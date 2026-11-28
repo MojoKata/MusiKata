@@ -74,6 +74,8 @@ const STROKE = {
     lyrics: "M4.5 3H15.5Q17.5 3 17.5 5V11.5Q17.5 13.5 15.5 13.5H8L4.5 17V13.5Q2.5 13.5 2.5 11.5V5"
         + "Q2.5 3 4.5 3Z M6 6.8H14 M6 9.8H11.5",
     eq: "M5 3V17M10 3V17M15 3V17",
+    // the Equalizer panel's delete button for a band (R19.2, N05)
+    trash: "M3.5 5.5H16.5M8 5.5L8.5 3H11.5L12 5.5M5 5.5H15L14 17H6Z M8.5 8.5L8.8 14M11.5 8.5L11.2 14",
     // the 3D analyzer's gear (R11.3.1)
     gear: ellipse(10, 10, 2.6, 2.6) + ellipse(10, 10, 5.2, 5.2) + spokes(10, 10, 5, 7.2, 8),
     // the mini player's Stay on top (R15.2) and the sleep timer's moon (R7.10)

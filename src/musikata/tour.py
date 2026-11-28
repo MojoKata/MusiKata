@@ -34,6 +34,7 @@ from .dragging import Dragging
 from .duplicates import Duplicates
 from .edittags import EditTags
 from .encodings import FixEncoding
+from .equalizer import EqualizerPanel
 from .genres import Genres
 from .history import ChangeHistory
 from .infer import InferFromPath
@@ -64,7 +65,11 @@ SIZES = (SHOT, DESIGN)
 # settled to nothing, and the analyzer shows a still landscape of generated spectra, as the mockup
 # draws one (analyzeritem.generated: with nothing heard it would be flat). N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
-# 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second).
+# 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
+# and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
+# genre on, so Signal Fires plays Electronic, its fourth band selected; N06 a custom graphic preset,
+# Car, chosen for this song (EqualizerPanel.go: nothing is kept, and what was there before is put
+# back at the next screen).
 # T01 is Infer tags from path (R3) over L08's folder of songs, as its mockup draws it; T03 is
 # Organize files (R12) over Your music folders, on the whole library, as its mockup draws it. The
 # first queues Glass Harbor, paused at its first song, so every screen after it shows the
@@ -211,6 +216,14 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "lyrics": {"at": 98},
         },
     ),
+    (
+        "N05-equalizer",
+        {**MINI, "nowPlaying": "waveform", "equalizer": "parametric"},
+    ),
+    (
+        "N06-equalizer-graphic",
+        {**MINI, "nowPlaying": "waveform", "equalizer": "graphic"},
+    ),
     ("M01-mini-1-strip", {**MINI, "mini": "strip"}),
     ("M01-mini-2-cover", {**MINI, "mini": "cover", "miniHover": True}),
     ("M01-mini-3-card", {**MINI, "mini": "card"}),
@@ -350,6 +363,7 @@ class Tour(QObject):
         tints: Tints | None = None,
         lyrics: Lyrics | None = None,
         mini: MiniPlayer | None = None,
+        equalizer: EqualizerPanel | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -364,6 +378,7 @@ class Tour(QObject):
         self.encodings, self.infer, self.dragging = encodings, infer, dragging
         self.smart, self.organize, self.removing = smart, organize, removing
         self.now, self.tints, self.lyrics, self.mini = now, tints, lyrics, mini
+        self.equalizer = equalizer
         self.faults: list[str] = []
         self.saved: list[str] = []
         self._i = 0
@@ -423,6 +438,8 @@ class Tour(QObject):
             self.lyrics.go(step)
         if self.now is not None and "view" in step:
             self.now.go(step)
+        if self.equalizer is not None and "view" in step:
+            self.equalizer.go(step)
         if self.mini is not None and "view" in step:
             self.mini.go(step)
         if "view" in step:

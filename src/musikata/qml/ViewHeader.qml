@@ -9,7 +9,8 @@ import "."
 // path, a crumb per folder, each opening its folder; when they don't fit, the middle ones become …,
 // a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
 // the way back stands in the title's place, the count says what a search leaves of the page, and
-// the search filters the page (R2.7). What each says is the library's.
+// the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order.
+// What each says is the library's.
 Item {
     id: header
     required property var library
@@ -17,6 +18,7 @@ Item {
     property var organize: null        // Organize files (R12.2), in Folders and on an album's page
     property var removing: null        // in Folders: Ignore this folder and Move to trash (R2.11)
     property var mini: null            // ⋮ › Mini player (R15.1)
+    property var equalizer: null       // ⋮ › Equalizer… (R19.2)
     property bool open: false           // the search box opened from its icon on a narrow header
     readonly property real fieldMax: 250
     readonly property real fieldMin: 180
@@ -406,6 +408,13 @@ Item {
             visible: header.mini !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.mini.open()
+        }
+        MenuItem {
+            objectName: "equalizerItem"
+            text: qsTr("Equalizer…")
+            visible: header.equalizer !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.equalizer.open()
         }
     }
 }

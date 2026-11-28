@@ -6,8 +6,9 @@ import "."
 
 // Now Playing (R11.4), over everything above the now-playing bar, the sidebar and the header
 // included; the view it was opened from stays underneath. Its top row: ‹ Library on the left, the
-// visualization picker (R11.4.5), the Lyrics switch (R17.3) and the Equalizer button (R19.2, a later
-// slice's) in the middle; the window buttons are the system's, as for the rest of the window. Esc or ‹ Library closes it (R11.4.4), as the bar's Now Playing button does. Its background
+// visualization picker (R11.4.5), the Lyrics switch (R17.3) and the Equalizer button (R19.2), which
+// opens the Equalizer panel over it, in the middle; the window buttons are the system's, as for the
+// rest of the window. Esc or ‹ Library closes it (R11.4.4), as the bar's Now Playing button does. Its background
 // is tinted with the cover's colour (R6.2.2).
 //
 // With Waveform (R11.4.1, N01-now-playing-waveform): the cover large on the left, then "Now playing ·
@@ -40,6 +41,7 @@ Rectangle {
     property var playlists: null       // the queue's Save as playlist… (R8.3)
     property var dragging: null        // songs dropped on the queue play next (R6.10)
     property var lyrics: null          // the song's lyrics and the Lyrics switch (R17)
+    property var equalizer: null       // the Equalizer panel its button opens (R19.2)
     readonly property bool words: np.lyrics !== null && np.lyrics.on
     readonly property var song: now.details
     readonly property string cover: np.song.cover || np.player.cover
@@ -389,13 +391,15 @@ Rectangle {
             Accessible.checked: np.words
             onClicked: np.lyrics.toggle()
         }
-        TopButton {
+        TopButton {  // the Equalizer panel (R19.2), shown open while it is
             objectName: "equalizerButton"
             icon: "eq"
             label: ""
             name: qsTr("Equalizer")
             width: 40
-            later: np.now.equalizerLater
+            open: np.equalizer !== null && np.equalizer.opened
+            visible: np.equalizer !== null
+            onClicked: np.equalizer.toggle()
         }
     }
 

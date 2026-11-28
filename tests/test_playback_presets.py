@@ -11,6 +11,7 @@ Equalizer APO's files are data from outside: each shape testing.md's "Shapes" li
 
 import math
 import re
+from dataclasses import replace
 
 import numpy as np
 import pytest
@@ -229,6 +230,86 @@ def test_bands_set_are_heard_wherever_that_preset_plays_until_another_is_chosen(
     assert choice.set_bands("Rock", -3, None, [20.0] * 10).gains == (12.0,) * 10
     choice.choose("Pop", 0)
     assert choice.edit is None and choice.preset("Rock") == presets.find("Rock", ())
+
+
+# ---------- the panel's preset actions (R19.3, R19.4) ----------
+
+
+def test_a_new_presets_name_is_the_one_wanted_or_the_first_free_after_it():
+    assert presets.unique_name("Car", ["Rock"]) == "Car"
+    assert presets.unique_name("rock", presets.BUILT_IN_NAMES) == "rock 2"  # case aside
+    assert presets.unique_name("Car", ["Car", "car 2", "Car 3"]) == "Car 4"
+    assert presets.unique_name("  ", []) == "Preset"
+
+
+def test_a_name_that_cant_be_a_custom_presets_says_why():
+    names = (*presets.BUILT_IN_NAMES, "Car")
+    assert presets.name_problem(" ", names) == "A preset needs a name"
+    assert presets.name_problem("bass BOOST", names) == "bass BOOST is a built-in preset's name"
+    assert presets.name_problem(" car ", names) == "There is a preset named car already"
+    assert presets.name_problem("CAR", names, old="Car") == ""  # renaming it: its case changed
+    assert presets.name_problem("Van", names) == ""
+
+
+def test_duplicate_save_as_and_import_add_a_custom_preset_under_a_free_name():
+    choice = presets.Choice(on=True, chosen="Rock")
+    made = choice.add(replace(presets.find("Rock", ()), name="Rock"))
+    assert made.name == "Rock 2" and choice.custom == (made,)
+    assert choice.names()[-1] == "Rock 2"
+
+
+def test_update_saves_the_bands_set_into_the_custom_preset_and_changed_says_until_then():
+    car = Preset("Car", "graphic", -2.0, gains=(1.0,) * 10)
+    choice = presets.Choice(on=True, chosen="Car", custom=(car,))
+    assert not choice.changed("Car") and not choice.update("Car")  # nothing set
+    choice.set_bands("Car", -2.0, None, [3.0] * 10)
+    assert choice.changed("Car") and not choice.changed("Rock")
+    assert choice.update("Car") and choice.edit is None
+    assert choice.custom[0].gains == (3.0,) * 10 and not choice.changed("Car")
+    choice.set_bands("Rock", -4.5, list(presets.find("Rock", ()).bands))  # as it is: no change
+    assert not choice.changed("Rock")
+    assert not choice.update("Rock")  # a built-in one is never updated
+    choice.set_bands("Car", -2.0, None, [3.0] * 10)  # the same as saved: no change either
+    assert not choice.changed("Car")
+
+
+def test_rename_follows_the_preset_wherever_it_is_named_and_refuses_a_name_taken():
+    car = Preset("Car", "parametric", 0.0, (Band("bell", 100),))
+    choice = presets.Choice(on=True, chosen="Car", by_genre=True, custom=(car,),
+                            table={"Rock": "Car", "Jazz": "Jazz"}, for_song=(3, "Car"))  # fmt: skip
+    choice.set_bands("Car", -1.0, [Band("bell", 200)])
+    assert choice.rename("Car", "Rock") == "Rock is a built-in preset's name"
+    assert choice.rename("Rock", "Van") == "Rock isn't a preset of your own"
+    assert choice.rename("Car", " Van ") == ""
+    assert [p.name for p in choice.custom] == ["Van"] and choice.chosen == "Van"
+    assert choice.table == {"Rock": "Van", "Jazz": "Jazz"} and choice.for_song == (3, "Van")
+    assert choice.edit is not None and choice.edit.name == "Van"
+    assert choice.pick([], 3) == presets.Pick("Van", "song")
+
+
+def test_delete_takes_the_preset_and_its_genres_and_flat_is_chosen_in_its_place():
+    car = Preset("Car", "parametric", 0.0, (Band("bell", 100),))
+    van = replace(car, name="Van")
+    choice = presets.Choice(on=True, chosen="Car", by_genre=True, custom=(car, van),
+                            table={"Rock": "Car", "Jazz": "Van"}, for_song=(3, "Car"))  # fmt: skip
+    choice.set_bands("Car", -1.0, [Band("bell", 200)])
+    assert not choice.delete("Rock")  # a built-in one stays
+    assert choice.delete("Car")
+    assert choice.custom == (van,) and choice.table == {"Jazz": "Van"}
+    assert choice.chosen == presets.FLAT and choice.for_song is None and choice.edit is None
+    assert choice.delete("Van") and choice.chosen == presets.FLAT and choice.table == {}
+
+
+def test_the_genre_table_takes_a_genre_in_one_spelling_and_a_preset_there_is():
+    choice = presets.Choice(on=True, key=lambda g: g.casefold().replace("-", ""))
+    assert choice.set_genre(" hip-hop ", "Bass boost")
+    assert choice.table["hip-hop"] == "Bass boost"
+    assert choice.set_genre("HipHop", "Loudness")  # the same genre in another spelling
+    assert "hip-hop" not in choice.table and choice.table["HipHop"] == "Loudness"
+    assert not choice.set_genre("Rock", "No such preset") and choice.table["Rock"] == "Rock"
+    assert not choice.set_genre("  ", "Flat")
+    assert choice.remove_genre("hiphop") and "HipHop" not in choice.table
+    assert not choice.remove_genre("hiphop")
 
 
 # ---------- Equalizer APO's text (R19.7) ----------

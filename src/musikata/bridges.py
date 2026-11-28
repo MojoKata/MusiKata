@@ -2504,6 +2504,27 @@ class Player(QObject):
             self.equalizer.set_bands(name, preamp, kept)
         self._retone()
 
+    def equalizer_changed(self, *kept: str) -> None:
+        """The Equalizer panel changed `equalizer` (R19.2): heard at once, and the fields `kept`
+        names (on, preset, by_genre, presets, genres) kept in the shared settings (R19.5)."""
+        if kept:
+            c = self.equalizer
+            values: dict[str, object] = {
+                "on": c.on, "preset": c.chosen, "by_genre": c.by_genre,
+                "presets": list(c.custom), "genres": dict(c.table),
+            }  # fmt: skip
+            self._remember_equalizer(**{k: values[k] for k in kept})
+        self._retone()
+
+    def equalizer_ticket(self) -> int:
+        """The ticket of the song the engine was last asked to play (0: none), which a preset
+        chosen for this song is chosen under (R19.4)."""
+        return self._requested
+
+    def equalizer_pick(self) -> presets.Pick:
+        """The preset the song shown plays, and why (R19.4): what the Equalizer panel shows."""
+        return self._pick()
+
     def _get_equalizer_on(self) -> bool:
         return self.equalizer.on
 

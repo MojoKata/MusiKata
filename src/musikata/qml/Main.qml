@@ -37,6 +37,9 @@ import "."
 // page, the selection bars and the right-click menus, and for files dropped from outside. Move to
 // trash (R2.11), from the right-click menus, an album's ⋯ menu, Folders' ⋮ menu and Delete in the
 // library views, asks first over the window; Ignore this folder (R2.11.1) doesn't.
+// The Equalizer panel (R19.2) floats over the view above the bar, opened from Now Playing's Equalizer
+// button or ⋮ › Equalizer…; while it is open `/` and Ctrl+E don't act on the view under it, and its
+// Delete asks first over the window (R6.8).
 // Now Playing (R11.4) opens from the bar's Now Playing button or its cover over everything above the
 // bar, the sidebar and the header included; while it is open, the shortcuts of the view under it
 // (`/`, Ctrl+E) don't act on it, and Esc closes it (R11.4.4). An album's page and Folders' Cards are
@@ -66,6 +69,7 @@ Window {
     required property var tints
     required property var lyrics
     required property var mini
+    required property var equalizer
     width: 1280
     height: 800
     minimumWidth: 960
@@ -132,6 +136,7 @@ Window {
         organize: win.organize
         removing: win.removing
         mini: win.mini
+        equalizer: win.equalizer
     }
     Item {  // the panel docked on the right: Change history over Edit tags
         enabled: !win.modal  // nothing behind a dialog takes a click
@@ -213,7 +218,7 @@ Window {
     }
     Shortcut {
         sequence: "/"
-        enabled: win.library.searchable && !win.modal && !win.nowPlaying.opened
+        enabled: win.library.searchable && !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
         onActivated: header.openSearch()
     }
     Loader {
@@ -243,6 +248,7 @@ Window {
     Component { id: playlist; PlaylistPage { objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
 
     NowPlayingView {  // over everything above the bar (R11.4)
+        id: nowView
         enabled: !win.modal  // nothing behind a dialog takes a click
         objectName: "nowPlaying"
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bar.top }
@@ -256,6 +262,14 @@ Window {
         playlists: win.playlists
         dragging: win.dragging
         lyrics: win.lyrics
+        equalizer: win.equalizer
+    }
+    EqualizerPanel {  // over the view above the bar, while the music plays (R19.2)
+        enabled: !win.modal  // nothing behind a dialog takes a click
+        objectName: "equalizer"
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bar.top }
+        eq: win.equalizer
+        onClosed: if (win.nowPlaying.opened) nowView.forceActiveFocus()
     }
     UpNext {
         enabled: !win.modal  // nothing behind a dialog takes a click
@@ -341,6 +355,11 @@ Window {
         anchors.fill: parent
         copies: win.playlists
     }
+    CopiesQuestion {  // the Equalizer panel's Delete (R19.3, R6.8)
+        objectName: "equalizerQuestion"
+        anchors.fill: parent
+        copies: win.equalizer
+    }
     CopiesQuestion {  // Move to trash's question (R2.11, R6.8)
         objectName: "removingQuestion"
         anchors.fill: parent
@@ -353,7 +372,7 @@ Window {
     }
     Shortcut {
         sequence: "Ctrl+E"
-        enabled: !win.modal && !win.nowPlaying.opened
+        enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
         onActivated: win.edit.editCurrent(win.library)
     }
     Repeater {  // Ctrl+0 to Ctrl+5 (⌘ on macOS) rate the selection, Ctrl+0 clearing it (R10.2)

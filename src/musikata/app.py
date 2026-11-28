@@ -44,6 +44,7 @@ from musikata_core import (
     workers,
 )
 from musikata_core import folders as index_folders
+from musikata_core import genres as index_genres
 from musikata_core import playlists as index_playlists
 from musikata_core.audio.decode import DecodeError
 from musikata_core.clock import Clock, SystemClock
@@ -51,7 +52,7 @@ from musikata_core.ratings import Writing, set_everything
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
-from . import analyzeritem, discitem, garbage, media, spectrumitem, waveitem
+from . import analyzeritem, curveitem, discitem, garbage, media, spectrumitem, waveitem
 from .albumart import AlbumArt, ArtImages
 from .attention import Attention, NameMerge
 from .bridges import Library, Player
@@ -60,6 +61,7 @@ from .dragging import Dragging
 from .duplicates import Duplicates, plays_back, remover
 from .edittags import EditTags
 from .encodings import FixEncoding
+from .equalizer import EqualizerPanel
 from .firstrun import FirstRun, music_folder
 from .genres import Genres
 from .history import ChangeHistory
@@ -197,6 +199,7 @@ class Shell:
     tints: Tints | None = None
     lyrics: Lyrics | None = None
     mini: MiniPlayer | None = None
+    equalizer: EqualizerPanel | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -211,7 +214,7 @@ class Shell:
             self.edit, self.ratings, self.art, self.genres, self.attention, self.names,
             self.copies, self.encodings, self.infer, self.playlists, self.dragging, self.smart,
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
-            self.mini,
+            self.mini, self.equalizer,
         )  # fmt: skip
 
 
@@ -241,6 +244,7 @@ def close_bridges(
     tints: Tints | None = None,
     lyrics: Lyrics | None = None,
     mini: MiniPlayer | None = None,
+    equalizer: EqualizerPanel | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colours' thread
@@ -259,6 +263,8 @@ def close_bridges(
         tints.close()
     if lyrics is not None:
         lyrics.close()
+    if equalizer is not None:
+        equalizer.shut()
     if edit is not None:
         edit.close()
     if art is not None:
@@ -295,8 +301,8 @@ def close_bridges(
     index.close()
     release(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
-        smart, organize, removing, attention, ratings, changes, lyrics, now, mini, player,
-        waveforms, tints, library,
+        smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
+        player, waveforms, tints, library,
     )  # fmt: skip
 
 
@@ -416,6 +422,12 @@ def load(
     mini = MiniPlayer(
         player, index.read, shared.mini_player, look.minimize_for_mini, keep=player.remember_mini
     )
+    # the Equalizer panel (R19.2), over the player's equalizer, its genre table offering the
+    # library's genres and the genre list (R9.6)
+    panel = EqualizerPanel(
+        player, index.read,
+        tags_settings.genres if tags_settings.genres is not None else index_genres.BUILT_IN,
+    )  # fmt: skip
     thumbs = ArtImages()
     engine.addImageProvider("albumart", thumbs)
     album_art = AlbumArt(
@@ -481,12 +493,14 @@ def load(
             "tints": tints,
             "lyrics": words,
             "mini": mini,
+            "equalizer": panel,
         }  # fmt: skip
     )
     waveitem.register()
     spectrumitem.register()
     analyzeritem.register()
     discitem.register()
+    curveitem.register()
     engine.load(QUrl.fromLocalFile(QML))
     objects = engine.rootObjects()
     if not objects or not isinstance(objects[0], QQuickWindow):
@@ -497,7 +511,7 @@ def load(
                       copies=copies, encodings=fix, infer=infer, playlists=lists,
                       dragging=dragging, smart=smart, organize=files,
                       removing=removing, waveforms=waveforms, now=now,
-                      tints=tints, lyrics=words, mini=mini)  # fmt: skip
+                      tints=tints, lyrics=words, mini=mini, equalizer=panel)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -508,7 +522,7 @@ def load(
     return Shell(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
-        dragging, smart, files, removing, waveforms, now, tints, words, mini,
+        dragging, smart, files, removing, waveforms, now, tints, words, mini, panel,
     )  # fmt: skip
 
 
@@ -989,11 +1003,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         tints = session.shell.tints if session.shell is not None else None
         words = session.shell.lyrics if session.shell is not None else None
         mini = session.shell.mini if session.shell is not None else None
+        panel = session.shell.equalizer if session.shell is not None else None
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,
             copies=copies, encodings=fix, infer=infer, dragging=dragging, smart=smart,
             organize=files, removing=removing, now=now, tints=tints, lyrics=words, mini=mini,
+            equalizer=panel,
         ).start()  # fmt: skip
     else:
         session.window.show()
