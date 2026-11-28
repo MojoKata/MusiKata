@@ -643,6 +643,7 @@ class EqualizerPanel(QObject):
             log.warning("couldn't export to %s: %s", path, problem)
             self._message = f"Couldn't export to {file}: {problem}"
         else:
+            log.info("wrote %s: the equalizer's preset exported", path)
             self._message = f"Exported to {file}"
         self._details = []
         self._refresh()

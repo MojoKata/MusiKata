@@ -24,7 +24,7 @@ from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, Qt, QUrl, Signal
+from PySide6.QtCore import QObject, Qt, QUrl, Signal, qVersion
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
@@ -52,7 +52,7 @@ from musikata_core.ratings import Writing, set_everything
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
-from . import analyzeritem, curveitem, discitem, garbage, media, spectrumitem, waveitem
+from . import analyzeritem, applog, curveitem, discitem, garbage, media, spectrumitem, waveitem
 from .albumart import AlbumArt, ArtImages
 from .attention import Attention, NameMerge
 from .bridges import Library, Player
@@ -200,6 +200,7 @@ class Shell:
     lyrics: Lyrics | None = None
     mini: MiniPlayer | None = None
     equalizer: EqualizerPanel | None = None
+    app_log: applog.AppLog | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -214,7 +215,7 @@ class Shell:
             self.edit, self.ratings, self.art, self.genres, self.attention, self.names,
             self.copies, self.encodings, self.infer, self.playlists, self.dragging, self.smart,
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
-            self.mini, self.equalizer,
+            self.mini, self.equalizer, self.app_log,
         )  # fmt: skip
 
 
@@ -245,6 +246,7 @@ def close_bridges(
     lyrics: Lyrics | None = None,
     mini: MiniPlayer | None = None,
     equalizer: EqualizerPanel | None = None,
+    app_log: applog.AppLog | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colours' thread
@@ -265,6 +267,8 @@ def close_bridges(
         lyrics.close()
     if equalizer is not None:
         equalizer.shut()
+    if app_log is not None:
+        app_log.close()
     if edit is not None:
         edit.close()
     if art is not None:
@@ -302,7 +306,7 @@ def close_bridges(
     release(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
         smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
-        player, waveforms, tints, library,
+        app_log, player, waveforms, tints, library,
     )  # fmt: skip
 
 
@@ -339,6 +343,7 @@ def load(
     tags_settings = settings.root_tags(root) if not missing else settings.RootTags()
     # the user's own path patterns (R3.3), which tags match path is worked out with (R3.9)
     user = tags_settings.patterns
+    refuse_patterns(root, user)
     index.write(lambda c: index_folders.set_user_patterns(c, user)).result()
     cache = cache_of(index, env)
     library = Library(
@@ -428,6 +433,8 @@ def load(
         player, index.read,
         tags_settings.genres if tags_settings.genres is not None else index_genres.BUILT_IN,
     )  # fmt: skip
+    # ⋮ › Show app log (R14.4)
+    app_log = applog.AppLog(applog.file_of(env))
     thumbs = ArtImages()
     engine.addImageProvider("albumart", thumbs)
     album_art = AlbumArt(
@@ -494,6 +501,7 @@ def load(
             "lyrics": words,
             "mini": mini,
             "equalizer": panel,
+            "appLog": app_log,
         }  # fmt: skip
     )
     waveitem.register()
@@ -511,7 +519,8 @@ def load(
                       copies=copies, encodings=fix, infer=infer, playlists=lists,
                       dragging=dragging, smart=smart, organize=files,
                       removing=removing, waveforms=waveforms, now=now,
-                      tints=tints, lyrics=words, mini=mini, equalizer=panel)  # fmt: skip
+                      tints=tints, lyrics=words, mini=mini, equalizer=panel,
+                      app_log=app_log)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -522,8 +531,21 @@ def load(
     return Shell(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
-        dragging, smart, files, removing, waveforms, now, tints, words, mini, panel,
+        dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
     )  # fmt: skip
+
+
+def refuse_patterns(root: str, user: Sequence[str]) -> list[str]:
+    """The user's own path patterns (R3.3) that R3.2 can't use, each logged as a setting refused
+    (R13.9): detection passes them by (patterns.patterns_of). Those patterns."""
+    refused = []
+    for text in user:
+        problem = patterns.parse(text).problem
+        if problem:
+            log.warning("%s: patterns.user %r can't be used (%s): passed by",
+                        settings.root_path(root), text, problem)  # fmt: skip
+            refused.append(text)
+    return refused
 
 
 def organize_files(
@@ -969,11 +991,15 @@ class PlayOnce:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    logging.basicConfig(
-        level=logging.DEBUG if os.environ.get("MUSIKATA_DEBUG") else logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
     opts = options(sys.argv[1:] if argv is None else argv, os.environ)
+    applog.start(os.environ)  # the App log (R14): its file, and stderr
+    applog.catch_uncaught()
+    log.info(
+        "%s",
+        applog.started_text(
+            __version__, platform.platform(), platform.python_version(), qVersion()
+        ),
+    )
     app = QGuiApplication(sys.argv[:1])
     collector = garbage.start(app, SystemClock())  # before any thread starts (A1.3)
     app.setApplicationName("MusiKata")
@@ -1021,4 +1047,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     if once is not None:
         code, why = outcome(once.last, once.error, last, once.decoded)
         print(f"{opts.play}: {why}", flush=True)
+    log.info("%s", applog.stopped_text(__version__, code))
     return code

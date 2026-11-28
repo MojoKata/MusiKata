@@ -32,9 +32,10 @@ release carries, which a script fetches, with every package at its pin (`packagi
 .venv/bin/python -m pytest             # all of tier 1's tests
 ```
 
-`MUSIKATA_DATA` points the database, the caches and the shared settings at another folder, so a
-development copy never touches the real library's index or changes the configured root (R2.1);
-`MUSIKATA_DEBUG=1` adds debug lines to the log (R14.5).
+`MUSIKATA_DATA` points the database, the caches, the shared settings and the App log (its `logs`)
+at another folder, so a development copy never touches the real library's index, changes the
+configured root (R2.1) or writes the real log (R14.3); `MUSIKATA_DEBUG=1` adds debug lines to the
+log (R14.5).
 
 ## Before each commit
 

@@ -558,9 +558,10 @@ def _with_computer(
     return data
 
 
-def save(path: str, data: Mapping[str, object]) -> bool:
+def save(path: str, data: Mapping[str, object], why: str) -> bool:
     """Writes `data` to the file at `path`, to a temporary file beside it and moved over the old one
-    (A2.8), so a crash or a sync never leaves half a file; False, logged, when it can't be."""
+    (A2.8), so a crash or a sync never leaves half a file, and logs it with `why` (R14.1); False,
+    logged, when it can't be."""
     tmp = path + ".tmp"
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -571,6 +572,7 @@ def save(path: str, data: Mapping[str, object]) -> bool:
     except OSError as e:
         log.warning("couldn't write %s: %s", path, e)
         return False
+    log.info("wrote %s: %s", path, why)
     return True
 
 
@@ -593,7 +595,7 @@ def set_playback(path: str, home: str, computer_name: str, **fields: object) -> 
     `path`, the rest as it was; False, logged, when they can't be written (`_writable`)."""
     what = ", ".join(f"{k} {v}" for k, v in fields.items())
     shared = _writable(path, home, what)
-    return shared is not None and save(path, with_playback(shared, computer_name, fields))
+    return shared is not None and save(path, with_playback(shared, computer_name, fields), what)
 
 
 def set_appearance(path: str, home: str, computer_name: str, **fields: object) -> bool:
@@ -603,7 +605,7 @@ def set_appearance(path: str, home: str, computer_name: str, **fields: object) -
     they can't be written (`_writable`)."""
     what = ", ".join(f"{k} {v}" for k, v in fields.items())
     shared = _writable(path, home, what)
-    return shared is not None and save(path, with_appearance(shared, computer_name, fields))
+    return shared is not None and save(path, with_appearance(shared, computer_name, fields), what)
 
 
 def set_mini_player(path: str, home: str, computer_name: str, **fields: object) -> bool:
@@ -612,7 +614,7 @@ def set_mini_player(path: str, home: str, computer_name: str, **fields: object) 
     written (`_writable`)."""
     what = "the mini player's " + ", ".join(fields)
     shared = _writable(path, home, what)
-    return shared is not None and save(path, with_mini_player(shared, computer_name, fields))
+    return shared is not None and save(path, with_mini_player(shared, computer_name, fields), what)
 
 
 def set_equalizer(path: str, home: str, computer_name: str, **fields: object) -> bool:
@@ -621,7 +623,7 @@ def set_equalizer(path: str, home: str, computer_name: str, **fields: object) ->
     (`_writable`)."""
     what = "the equalizer's " + ", ".join(fields)
     shared = _writable(path, home, what)
-    return shared is not None and save(path, with_equalizer(shared, computer_name, fields))
+    return shared is not None and save(path, with_equalizer(shared, computer_name, fields), what)
 
 
 def computer_id(path: str, home: str, computer_name: str) -> str | None:
@@ -636,7 +638,7 @@ def computer_id(path: str, home: str, computer_name: str) -> str | None:
     data = _with_computer(shared, computer_name, _new_id)
     made = data["computer"]
     assert isinstance(made, dict)
-    return str(made["id"]) if save(path, data) else None
+    return str(made["id"]) if save(path, data, "this computer's id") else None
 
 
 def choose_root(path: str, home: str, root: str, computer_name: str) -> bool:
@@ -648,7 +650,7 @@ def choose_root(path: str, home: str, root: str, computer_name: str) -> bool:
         return False
     if shared.problems and not shared.data and os.path.exists(path):
         log.warning("%s couldn't be read: it is written anew", path)
-    if save(path, with_root(shared, root, computer_name)):
+    if save(path, with_root(shared, root, computer_name), "the music root"):
         log.info("the music root is %s from now on", root)
         return True
     return False

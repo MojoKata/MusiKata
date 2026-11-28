@@ -145,6 +145,7 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata_core.online` | online | `http`, `musicbrainz`, `coverart`, `lrclib` (A7) |
 | `musikata_core.update` | online | Checking for, fetching and checking a release (R1.9) |
 | `musikata.app` | app | Starting, one MusiKata at a time, opening files (R1.6, R1.7) |
+| `musikata.applog` | app | The App log (R14): its file in the log folder of R1.5, turned over at 2 MB, each line's time and level, stderr's lines, the exceptions nothing caught, and ⋮ › Show app log, the file selected in the system's file manager |
 | `musikata.bridges` | app | `Backend`, `Player` and `Library`, as QML sees them (A1.2) |
 | `musikata.models` | app | The list models (A1.5) |
 | `musikata.garbage` | app | Garbage collected on the GUI thread only: when to collect what, from the counts and the time, and the timer that asks (A1.3) |

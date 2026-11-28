@@ -809,7 +809,8 @@ def scan(
     if not os.path.isdir(root):  # gone with its drive (R2.10): nothing is taken for removed
         log.warning("didn't scan %s: it isn't there", root)
         return Result(missing=True)
-    now = (clock or SystemClock()).now().timestamp()
+    clock = clock or SystemClock()
+    now, started = clock.now().timestamp(), clock.monotonic()
     cues: dict[str, list[art.Image]] = {}
     lists: dict[str, list[playlists.Found]] = {}
     if scope is None:
@@ -841,6 +842,9 @@ def scan(
         )
         if scope is not None:
             copies.update(_elsewhere(c, root, batch, indexed, moves))
+        for r in batch:  # read on a worker process, whose own log goes nowhere (R14.1)
+            if r.error is not None:
+                log.warning("couldn't read %s: %s", full_path(root, r.seen.path), r.error)
 
         def write(c: sqlite3.Connection, b: list[Read] = batch) -> Result:
             return write_batch(c, b, moves, images, when)
@@ -892,12 +896,13 @@ def scan(
     total.playlists = playlists.refresh(root, index, lists, answered)[0]
     used = {hashes[p] for p in taken}
     total.copied = {h: p for h, p in copies.items() if h not in used and p not in gone}
+    took = clock.monotonic() - started
     if scope is None:
-        log.info("scanned %s: %s", root, total)
+        log.info("scanned %s in %.1f s: %s", root, took, total)
     else:
         total.gone_folders = {
             f for f in scope.known if f not in tree.folders and in_scope(f, scope, tree)
         }
         named = ", ".join(f or "." for f in sorted(scope.folders))
-        log.info("rescanned %s in %s: %s", named, root, total)
+        log.info("rescanned %s in %s in %.1f s: %s", named, root, took, total)
     return total

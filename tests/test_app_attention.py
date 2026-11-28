@@ -187,11 +187,13 @@ def test_a_file_manager_that_fails_or_cant_start_is_logged_and_the_folder_opened
         return run
 
     monkeypatch.setattr(attention_app.subprocess, "run", answering(0))
-    assert attention_app._run(["dbus-send", "--session"]) is True
+    assert attention_app.run_file_manager(["dbus-send", "--session"]) is True
     monkeypatch.setattr(attention_app.subprocess, "run", answering(1))
-    assert attention_app._run(["explorer", "/select,a"]) is (sys.platform in ("win32", "darwin"))
+    assert attention_app.run_file_manager(["explorer", "/select,a"]) is (
+        sys.platform in ("win32", "darwin")
+    )
     monkeypatch.setattr(attention_app.subprocess, "run", answering(error=OSError("not found")))
-    assert attention_app._run(["dbus-send"]) is False
+    assert attention_app.run_file_manager(["dbus-send"]) is False
     assert "couldn't show the file in its folder: not found" in caplog.text
     assert len(ran) == 3
 

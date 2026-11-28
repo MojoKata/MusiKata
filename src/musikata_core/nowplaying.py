@@ -416,7 +416,7 @@ def write(where: Places, data: Mapping[str, object], computer: str | None) -> st
     (R1.5.2) or there is no id, to the one beside the index; the path written, None when neither
     could be (logged)."""
     for path in (where.root_file(computer), where.local):
-        if path is not None and settings.save(path, data):
+        if path is not None and settings.save(path, data, "what is playing"):
             return path
     return None
 

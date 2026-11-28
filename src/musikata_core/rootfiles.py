@@ -860,7 +860,7 @@ class Keeping:
         entries = self._index.write(lambda c: own(c, self.me)).result()
         path = file_of(self._musikata, self.me)
         data = document(self.me, self._name, entries, self._kept)
-        return path if settings.save(path, data) else None
+        return path if settings.save(path, data, "this computer's play counts") else None
 
     def _own_id(self) -> bool:
         """Whether this computer has an id for its file, made now (`make`) when it has none yet,
@@ -1099,7 +1099,7 @@ def save_ignored(path: str, mine: Sequence[Dismissal]) -> list[Dismissal]:
             f"the music folder's ignored.json can't be read, so it isn't written over ({why})"
         )
     entries = merge_ignored(found.entries if found is not None else (), mine)
-    if not settings.save(path, ignored_document(entries, found)):
+    if not settings.save(path, ignored_document(entries, found), "Needs attention's dismissals"):
         raise IgnoredError("the music folder's ignored.json couldn't be written")
     return entries
 

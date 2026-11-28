@@ -70,6 +70,7 @@ Window {
     required property var lyrics
     required property var mini
     required property var equalizer
+    required property var appLog
     width: 1280
     height: 800
     minimumWidth: 960
@@ -139,6 +140,7 @@ Window {
         mini: win.mini
         equalizer: win.equalizer
         sleep: win.player.sleepTimer
+        appLog: win.appLog
     }
     Item {  // the panel docked on the right: Change history over Edit tags
         enabled: !win.modal  // nothing behind a dialog takes a click

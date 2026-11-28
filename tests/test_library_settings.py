@@ -226,7 +226,7 @@ def test_a_file_that_cant_be_read_or_written_is_logged(tmp_path, caplog):
     folder.mkdir()  # a folder where the file should be: neither read nor replaced
     with caplog.at_level(logging.WARNING):
         got = settings.load(str(folder), HOME)
-        assert not settings.save(str(folder), {"format": 1})
+        assert not settings.save(str(folder), {"format": 1}, "a test")
     assert got.root is None and "couldn't be read" in got.problems[0]
     assert "couldn't read" in caplog.text and "couldn't write" in caplog.text
 

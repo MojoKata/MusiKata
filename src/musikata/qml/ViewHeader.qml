@@ -10,7 +10,8 @@ import "."
 // a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
 // the way back stands in the title's place, the count says what a search leaves of the page, and
 // the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
-// Sleep timer is a submenu of its choices (R7.10).
+// Sleep timer is a submenu of its choices (R7.10); Settings… and the theme, when built, go between
+// it and Show app log (R14.4).
 // What each says is the library's.
 Item {
     id: header
@@ -21,6 +22,7 @@ Item {
     property var mini: null            // ⋮ › Mini player (R15.1)
     property var equalizer: null       // ⋮ › Equalizer… (R19.2)
     property var sleep: null           // ⋮ › Sleep timer (R7.10)
+    property var appLog: null          // ⋮ › Show app log (R14.4)
     property bool open: false           // the search box opened from its icon on a narrow header
     readonly property real fieldMax: 250
     readonly property real fieldMin: 180
@@ -434,6 +436,13 @@ Item {
                     onTriggered: header.sleep.choose(modelData.key)
                 }
             }
+        }
+        MenuItem {
+            objectName: "showAppLog"
+            text: qsTr("Show app log")
+            visible: header.appLog !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.appLog.show()
         }
     }
 }

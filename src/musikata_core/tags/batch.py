@@ -103,6 +103,8 @@ class Batch[T]:
         """Writes each file in turn, until done or cancelled, and says how it went."""
         out: Outcome[T] = Outcome()
         total = len(self._jobs)
+        # what the save is, so the App log says why each file after it was written (R14.1)
+        log.info("%s: saving %d files", self._action, total)
         for n, job in enumerate(self._jobs):
             if self._cancel.is_set():
                 out.cancelled, out.left = True, self._jobs[n:]
@@ -125,7 +127,8 @@ class Batch[T]:
                 functools.partial(self._record.done, self._action, self._description)
             )
         log.info(
-            "saved %d of %d files%s%s",
+            "%s: saved %d of %d files%s%s",
+            self._action,
             len(out.saved),
             total,
             f", {len(out.failed)} failed" if out.failed else "",

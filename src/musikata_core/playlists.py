@@ -656,6 +656,7 @@ def export(
     try:
         write_file(path, plan.playlist)
         out.playlist = path
+        log.info("wrote %s: a playlist exported, %d songs copied", path, out.copied)
     except OSError as e:
         log.warning("couldn't write %s: %s", path, e)
         out.failed.append((plan.name, f"couldn't be written: {e.strerror or e}"))
@@ -878,8 +879,9 @@ class Store:
 
     # ---------- writing ----------
 
-    def _write(self, path: str, p: Playlist, kind: str) -> int:
-        """`p` written as the playlist at `path` in R8.1's form and indexed: its id."""
+    def _write(self, path: str, p: Playlist, kind: str, why: str) -> int:
+        """`p` written as the playlist at `path` in R8.1's form and indexed, logged with `why`
+        (R14.1): its id."""
         folder = path.rpartition("/")[0]
         known = self._songs(filter(None, (resolve(e.location, folder, self.root)
                                           for e in p.entries)))  # fmt: skip
@@ -889,7 +891,9 @@ class Store:
         try:
             st = write_file(full, data)
         except OSError as e:
+            log.warning("couldn't write %s: %s", full, e)
             raise PlaylistError(f"{name_of(path)} couldn't be written: {e.strerror or e}") from e
+        log.info("wrote %s: %s", full, why)
         root, legacy = self.root, self.legacy
         return self.index.write(
             lambda c: index_file(c, root, path, data, st.st_size, st.st_mtime_ns, legacy)
@@ -902,12 +906,12 @@ class Store:
         if reading is not None and reading.smart:
             raise PlaylistError(f"{name_of(path)} is a smart playlist: its rule chooses its songs")
 
-    def _change(self, playlist: int, plan: Callable[[Playlist, str], Playlist]) -> int:
+    def _change(self, playlist: int, plan: Callable[[Playlist, str], Playlist], why: str) -> int:
         with self._lock:
             path, kind = self._row(playlist)
             p = self._read(path)
             self._plain(path, p)
-            return self._write(path, plan(p, path.rpartition("/")[0]), kind)
+            return self._write(path, plan(p, path.rpartition("/")[0]), kind, why)
 
     def _new_path(self, name: str, folder: str) -> str:
         made = file_name(name) or NEW_NAME
@@ -925,7 +929,8 @@ class Store:
                 raise PlaylistError(why) from e
             path = self._new_path(name, self.folder)
             paths = self.paths_of(songs)
-            playlist = self._write(path, added(Playlist(), paths, self.folder), "m3u8")
+            made = added(Playlist(), paths, self.folder)
+            playlist = self._write(path, made, "m3u8", f"a new playlist of {len(paths)} songs")
             return Changed(playlist, name_of(path), len(paths))
 
     def create_smart(self, rule: smart.Rule, paths: Sequence[str], name: str) -> Changed:
@@ -939,7 +944,9 @@ class Store:
                 raise PlaylistError(why) from e
             path = self._new_path(name, self.folder)
             made = added(Playlist(header=(smart.rule_line(rule),)), paths, self.folder)
-            playlist = self._write(path, made, "m3u8")
+            playlist = self._write(
+                path, made, "m3u8", f"a new smart playlist of {len(paths)} songs"
+            )
             return Changed(playlist, name_of(path), len(paths))
 
     def set_rule(self, playlist: int, rule: smart.Rule, paths: Sequence[str]) -> Changed:
@@ -955,7 +962,7 @@ class Store:
             folder = path.rpartition("/")[0]
             made = added(replace(p, entries=(), header=smart.with_rule(p.header, rule)), paths,
                          folder)  # fmt: skip
-            written = self._write(path, made, kind)
+            written = self._write(path, made, kind, f"its rule edited, {len(paths)} songs")
             return Changed(written, name_of(path), len(paths))
 
     def refill(self, playlist: int, text: str, paths: Sequence[str]) -> bool:
@@ -972,8 +979,8 @@ class Store:
             there = [resolve(e.location, folder, self.root) for e in p.entries]
             if not smart.changed(there, paths):
                 return False
-            self._write(path, added(replace(p, entries=()), paths, folder), kind)
-            log.info("kept the smart playlist %s current: %d songs", path, len(paths))
+            made = added(replace(p, entries=()), paths, folder)
+            self._write(path, made, kind, f"a smart playlist kept current, {len(paths)} songs")
             return True
 
     def add(self, playlist: int, songs: Sequence[int]) -> Changed:
@@ -988,7 +995,7 @@ class Store:
             seen["already"] = already_in(p, paths, folder, self.root)
             return added(p, paths, folder)
 
-        written = self._change(playlist, plan)
+        written = self._change(playlist, plan, f"{len(paths)} songs added")
         start = seen["start"]
         return Changed(written, self.name(written), len(paths),
                        tuple(range(start, start + len(paths))), tuple(paths),
@@ -1003,7 +1010,7 @@ class Store:
             out, taken["n"] = taken_back(p, positions, paths, folder, self.root)
             return out
 
-        written = self._change(playlist, plan)
+        written = self._change(playlist, plan, "an addition undone")
         return Changed(written, self.name(written), taken["n"])
 
     def _places(self, playlist: int, entries: Collection[int]) -> dict[int, str]:
@@ -1025,7 +1032,11 @@ class Store:
         """The entries `entries` (their ids in the index) taken out (R8.6); each is matched to the
         file again by its place and what it names, so one another program moved since stays."""
         rows = self._places(playlist, entries)
-        written = self._change(playlist, lambda p, _folder: removed(p, self._still(p, rows)))
+        written = self._change(
+            playlist,
+            lambda p, _folder: removed(p, self._still(p, rows)),
+            f"{len(rows)} entries taken out",
+        )
         return Changed(written, self.name(written), len(rows))
 
     def _reorder(
@@ -1043,7 +1054,9 @@ class Store:
             new = order(len(p.entries), there)
             places = places_of(new, there)
             if new != list(range(len(p.entries))):
-                playlist = self._write(path, reordered(p, new), kind)
+                playlist = self._write(
+                    path, reordered(p, new), kind, f"{len(places)} entries moved"
+                )
         return Changed(playlist, self.name(playlist), len(places), places)
 
     def move(self, playlist: int, entries: Collection[int], before: int) -> Changed:
@@ -1062,7 +1075,9 @@ class Store:
         paths = self.paths_of([song])
         if not paths:
             raise PlaylistError("That song isn't in the library any more")
-        written = self._change(playlist, lambda p, folder: fixed(p, location, paths[0], folder))
+        written = self._change(
+            playlist, lambda p, folder: fixed(p, location, paths[0], folder), "a missing song found"
+        )
         return Changed(written, self.name(written), 1)
 
     def rename(self, playlist: int, name: str) -> Changed:
@@ -1108,8 +1123,10 @@ class Store:
                     data = f.read()
                 st = write_file(full_path(self.root, new), data)
             except OSError as e:
+                log.warning("couldn't copy %s to %s: %s", path, new, e)
                 why = f"{name_of(path)} couldn't be copied: {e.strerror or e}"
                 raise PlaylistError(why) from e
+            log.info("wrote %s: a copy of %s", full_path(self.root, new), path)
             root, legacy = self.root, self.legacy
             copy = self.index.write(
                 lambda c: index_file(c, root, new, data, st.st_size, st.st_mtime_ns, legacy)
@@ -1159,7 +1176,7 @@ class Store:
                     path, kind = self._row(playlist)
                     p = repointed(self._read(path), path.rpartition("/")[0], self.root, moves)
                     if p is not None:
-                        self._write(path, p, kind)
+                        self._write(path, p, kind, "pointed at the files moved")
                         done.append(path)
                 except PlaylistError as e:
                     log.warning("a playlist naming a moved file wasn't changed: %s", e)

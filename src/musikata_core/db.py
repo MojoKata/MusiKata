@@ -12,6 +12,7 @@ the index is rebuilt from the files, losing only time)."""
 
 from __future__ import annotations
 
+import logging
 import queue
 import sqlite3
 import threading
@@ -20,6 +21,7 @@ from concurrent.futures import Future
 from typing import TypeVar
 
 T = TypeVar("T")
+log = logging.getLogger(__name__)
 
 # R4.1's fields as the song table's columns, in Tags' order
 FIELDS = (
@@ -391,7 +393,11 @@ class Index:
         self._reading: dict[int, sqlite3.Connection] = {}  # each thread's, by its holder
         self._reading_lock = threading.RLock()  # a holder may go (__del__) while it is held
         writer = connect(path)
-        migrate(writer)
+        before = int(writer.execute("PRAGMA user_version").fetchone()[0])
+        after = migrate(writer)
+        if before != after:  # the index's own file, made or migrated (R14.1)
+            how = "made" if before == 0 else f"migrated from version {before}"
+            log.info("wrote %s: the library's index, %s, at version %d", path, how, after)
         self._thread = threading.Thread(
             target=self._run, args=(writer,), name="index writer", daemon=True
         )

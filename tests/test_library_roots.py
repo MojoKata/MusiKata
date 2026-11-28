@@ -42,6 +42,21 @@ def test_where_each_platform_keeps_its_caches_and_musikata_data_moves_them():
     assert roots.caches_dir({**env, "MUSIKATA_DATA": "/d"}, "linux") == os.path.join("/d", "cache")
 
 
+def test_where_each_platform_keeps_its_app_log_and_musikata_data_moves_it():
+    """R14.3, R1.5's table."""
+    env = {"HOME": "/h"}
+    assert roots.logs_dir(env, "linux") == os.path.join("/h", ".local", "state", "musikata")
+    assert roots.logs_dir({**env, "XDG_STATE_HOME": "/s"}, "linux") == os.path.join(
+        "/s", "musikata"
+    )
+    assert roots.logs_dir(env, "darwin") == os.path.join("/h", "Library", "Logs", "MusiKata")
+    assert roots.logs_dir({"USERPROFILE": "/u"}, "win32") == os.path.join(
+        "/u", "AppData", "Local", "MusiKata", "Logs"
+    )
+    assert roots.logs_dir({"LOCALAPPDATA": "/l"}, "win32") == os.path.join("/l", "MusiKata", "Logs")
+    assert roots.logs_dir({**env, "MUSIKATA_DATA": "/d"}, "linux") == os.path.join("/d", "logs")
+
+
 def test_decide_a_root_seen_at_its_path_moved_or_copied():
     assert roots.decide(None, "/m", False) == "use"
     assert roots.decide("/m", "/m", True) == "use"
