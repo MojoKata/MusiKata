@@ -461,9 +461,13 @@ def shell(tmp_path, qapp):
 
 
 def items(window):
+    """The window's items, never a popup's (a tooltip's, a menu's): those are passed by with the
+    overlay that holds them (testing.md)."""
     found = []
 
     def walk(item):
+        if item.inherits("QQuickOverlay"):
+            return
         found.append(item)
         for child in item.childItems():
             walk(child)

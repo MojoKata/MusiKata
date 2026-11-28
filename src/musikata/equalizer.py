@@ -290,7 +290,7 @@ def actions(built_in: bool, changed: bool) -> list[dict[str, str]]:
     """The preset's actions beside the kind switch (N05, N06): a built-in one can't be changed,
     so it is duplicated, or its bands as set saved as new; a custom one is updated, renamed or
     deleted (R19.3). Import… and Export… go with a built-in's, and in the picker's menu with
-    Save as new… for every preset."""
+    New preset and Save as new… for every preset."""
     if built_in:
         first = {"id": "saveAs", "label": "Save as new…"} if changed else {
             "id": "duplicate", "label": "Duplicate"}  # fmt: skip
@@ -299,8 +299,13 @@ def actions(built_in: bool, changed: bool) -> list[dict[str, str]]:
             {"id": "delete", "label": "Delete"}]  # fmt: skip
 
 
-MENU_ACTIONS = [{"id": "saveAs", "label": "Save as new…"}, {"id": "import", "label": "Import…"},
-                {"id": "export", "label": "Export…"}]  # fmt: skip
+MENU_ACTIONS = [
+    {"id": "new", "label": "New preset"},
+    {"id": "saveAs", "label": "Save as new…"},
+    {"id": "import", "label": "Import…"},
+    {"id": "export", "label": "Export…"},
+]
+NEW_PRESET = "New preset"  # New preset's name, or the first free one after it (R19.3)
 
 
 def imported_text(name: str, file: str, imported: Imported) -> tuple[str, list[str]]:
@@ -526,11 +531,16 @@ class EqualizerPanel(QObject):
 
     @Slot(str)
     def act(self, action: str) -> None:
-        """One of the preset's actions: Duplicate, Save as new…, Update, Rename…, Delete (asked
-        first). Import… and Export… are the file dialogs' (`importFile`, `exportFile`)."""
+        """One of the preset's actions: New preset, Duplicate, Save as new…, Update, Rename…,
+        Delete (asked first). Import… and Export… are the file dialogs' (`importFile`,
+        `exportFile`)."""
         name = self._name()
         names = self._choice.names()
-        if action == "duplicate":
+        if action == "new":  # R19.1, R19.3: Flat's five bands, chosen and kept at once
+            made = self._choice.add(presets.new_parametric(NEW_PRESET))
+            self._player.equalizer_changed("presets")
+            self._player.choosePreset(made.name)
+        elif action == "duplicate":
             made = self._choice.add(replace(self._preset(), name=f"{name} copy"))
             self._player.equalizer_changed("presets")
             self._player.choosePreset(made.name)

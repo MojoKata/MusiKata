@@ -45,8 +45,9 @@ R19.3. **Presets.**
 - **Built in:** Flat, Bass boost, Treble boost, Vocal, Rock, Pop, Jazz, Classical, Electronic and
   Loudness, all parametric. They can't be changed or removed; **Duplicate** makes a custom copy of
   one.
-- **Custom:** **Save as new…** makes one from the bands as they are; **Update** saves the bands
-  into the custom preset chosen; **Rename…** and **Delete** (after asking) do what they say.
+- **Custom:** **New preset** starts a parametric one from Flat's five bands (R19.1); **Save as
+  new…** makes one from the bands as they are; **Update** saves the bands into the custom preset
+  chosen; **Rename…** and **Delete** (after asking) do what they say.
 - Changing a band while a preset is chosen shows it as changed ("Bass boost (changed)") until it
   is saved as new, updated, or another preset is chosen.
 

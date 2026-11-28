@@ -404,6 +404,10 @@ def test_the_window_gives_the_menu_the_app_log_of_its_data_folder(tmp_path, qapp
 
 
 def _items(item):
+    """`item` and the items under it, never a popup's: those are passed by with the overlay that
+    holds them (testing.md)."""
+    if item.inherits("QQuickOverlay"):
+        return
     yield item
     for child in item.childItems():
         yield from _items(child)

@@ -13,7 +13,7 @@ free software under the GPL, version 3 or later ([`LICENSE`](LICENSE)).
 | Requirements R1 to R19, architecture A1 to A7, process | Written; no open questions |
 | Mockups of every screen of the first release | Drawn ([`docs/mockups/`](docs/mockups/README.md)) |
 | Tooling, from AppKata: the documents and private-names checks, areas, skip lists, the clock harness, coverage floors, the Pages site, mutation testing, releases | Written; runs once `packaging/versions.env` and the first code exist |
-| Code and its tests, builds | Slices 1 to 7, tooling, the skeleton, the library, playback, editing, tidying and files, done; slice 8, Now Playing, underway ([#25](https://github.com/MojoKata/MusiKata/issues/25)) |
+| Code and its tests, builds | Slices 1 to 8, tooling, the skeleton, the library, playback, editing, tidying, files and Now Playing, done; slice 9, sound and settings, underway ([#26](https://github.com/MojoKata/MusiKata/issues/26)) |
 
 ## The build order
 
