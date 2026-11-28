@@ -182,13 +182,30 @@ ONLINE = os.path.join(os.path.dirname(__file__), "data", "online")  # the record
 
 
 def recorded(name, status=200, **headers):
-    """A service's recorded answer (tests/data/online/<service>/<name>.json, A7.8) as the network
-    would give it, with `status` and `headers` (`retry_after="2"` is Retry-After: 2)."""
+    """A service's recorded answer (tests/data/online/<service>/<name>.json, A7.8; a name with an
+    extension, that file) as the network would give it, with `status` and `headers`
+    (`retry_after="2"` is Retry-After: 2)."""
+    from musikata_core.online.http import Answer
+
+    with open(
+        os.path.join(ONLINE, name if os.path.splitext(name)[1] else f"{name}.json"), "rb"
+    ) as f:
+        body = f.read()
+    return Answer(status, body, {k.replace("_", "-"): v for k, v in headers.items()})
+
+
+def varied(name, change, status=200):
+    """A recorded answer (`recorded`) in a shape the service can give but the recording doesn't
+    show (a field null, of another type, or added): its JSON read, given to `change`, which edits
+    it in place, and written again. The file itself stays the service's own (A7.8)."""
+    import json
+
     from musikata_core.online.http import Answer
 
     with open(os.path.join(ONLINE, f"{name}.json"), "rb") as f:
-        body = f.read()
-    return Answer(status, body, {k.replace("_", "-"): v for k, v in headers.items()})
+        value = json.loads(f.read().decode("utf-8-sig"))
+    change(value)
+    return Answer(status, json.dumps(value, ensure_ascii=False).encode())
 
 
 class Recorded:

@@ -1,1 +1,1 @@
-{"code": 404, "name": "TrackNotFound", "message": "Failed to find specified track"}
+{"message":"Failed to find specified track","name":"TrackNotFound","statusCode":404}

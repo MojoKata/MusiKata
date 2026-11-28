@@ -6,14 +6,18 @@ sound fills in, failing at once with a message, sending nothing.
 Why: Identify by sound (R16.6) stands on this; a result naming no recording is "Not recognised",
 never a guess, and AcoustID's own errors must say why rather than crash.
 
-The recorded answers (tests/data/online/acoustid/), written by hand in the shapes of the example
-answer and the error of AcoustID's web service documentation (https://acoustid.org/webservice:
-`status`, `results` with `score`, `id` and `recordings`, each with `duration`, `releasegroups`,
-`title`, `id` and `artists`; and `{"status": "error", "error": {"code", "message"}}`), with the
-demo library's names: `lookup.json`, a result naming no recording before a surer one with two
-recordings, one with nothing but its id, a release group with a field added; `lookup-unknown.json`,
-a fingerprint known but naming nothing; `error-key.json`, its answer to a key it doesn't know
-(code 4)."""
+The recorded answers (tests/data/online/acoustid/): `error-key.json` and `error-no-key.json` are
+AcoustID's own, recorded on 2026-11-28 with MusiKata's User-Agent (A7.2), its answers (each a
+`400`) to https://api.acoustid.org/v2/lookup?client=a-test-key&meta=recordings+releasegroups+
+compress&duration=30&fingerprint=AQAAAA&format=json, a key it doesn't know (code 4), and to the
+same with `client=` empty (code 2). A lookup that finds something can't be recorded until
+MusiKata has its own application key (A7.3, R16.6), so `lookup.json` and `lookup-unknown.json`
+are still written by hand, in the shape of the example answer of AcoustID's web service
+documentation (https://acoustid.org/webservice: `status`, `results` with `score`, `id` and
+`recordings`, each with `duration`, `releasegroups`, `title`, `id` and `artists`), with the demo
+library's names: `lookup.json`, a result naming no recording before a surer one with two
+recordings, one with nothing but its id, a release group with a field added;
+`lookup-unknown.json`, a fingerprint known but naming nothing."""
 
 from fakes import FakeClock, FakeSleep, Recorded, recorded
 
@@ -67,6 +71,9 @@ def test_its_own_error_says_why_beside_a_400_or_a_200(caplog):
     c, _net = client(("", recorded("acoustid/error-key")))
     got = acoustid.lookup(c, "AQAD", 200, key="wrong")
     assert got.failure.kind == http.REFUSED and "error 4" in got.failure.detail
+    c, _net = client(("", recorded("acoustid/error-no-key", 400)))
+    got = acoustid.lookup(c, "AQAD", 200, key=KEY)
+    assert got.failure.kind == http.REFUSED and "missing required parameter" in got.failure.detail
     c, _net = client(("", http.Answer(400, b"<html>bad request</html>")))
     got = acoustid.lookup(c, "AQAD", 200, key=KEY)
     assert got.failure.kind == http.REFUSED and "without its own error" in got.failure.detail

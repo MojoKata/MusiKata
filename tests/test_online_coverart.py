@@ -5,17 +5,21 @@ answers (A7.8), in the shapes the archive writes (testing.md, "Shapes").
 Why: Find online (R16.4) stands on these; an address in the list is fetched only when it is the
 archive's own, over HTTPS, so nothing goes to a host R16.1 doesn't name.
 
-The recorded answers (tests/data/online/coverart/), written by hand in the shape of the example
-answer of the archive's documentation (https://musicbrainz.org/doc/Cover_Art_Archive/API: `images`
-with `approved`, `back`, `comment`, `edit`, `front`, `id`, `image`, `thumbnails` and `types`, and
-`release`), with the demo library's release ids: `images.json`, a back cover listed before the
-front, ids as numbers, `http://` and `https://` addresses, thumbnails at 250, 500 and 1200 beside
-the older `small` and `large`; `images-older.json`, as the archive answered before its 1200 copies
-(`small` and `large` alone), an id as text, `front` null, types null and holding what isn't text,
-and addresses on another host; `images-none.json`, a release with no images. A 404 is the
-archive's answer for a release it has nothing for."""
+The recorded answers (tests/data/online/coverart/): `none-404.html` is the archive's own, recorded
+on 2026-11-28 with MusiKata's User-Agent (A7.2), its answer (a `404` in HTML) to
+https://coverartarchive.org/release/c90d42c7-a19b-4908-9f8f-ac27e1d62929, a release it has nothing
+for. The archive answers a release it has images of by a redirect to archive.org, which refused
+every connection from where the answers were recorded, so `images.json` and `images-older.json`
+are still written by hand, in the shape of the example answer of the archive's documentation
+(https://musicbrainz.org/doc/Cover_Art_Archive/API: `images` with `approved`, `back`, `comment`,
+`edit`, `front`, `id`, `image`, `thumbnails` and `types`, and `release`): `images.json`, a back
+cover listed before the front, ids as numbers, `http://` and `https://` addresses, thumbnails at
+250, 500 and 1200 beside the older `small` and `large`; `images-older.json`, as the archive
+answered before its 1200 copies (`small` and `large` alone), an id as text, `front` null, types
+null and holding what isn't text, and addresses on another host. A list with no images is made
+from `images.json` (`varied`)."""
 
-from fakes import FakeClock, FakeSleep, Recorded, recorded
+from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
 
 from musikata_core.online import coverart, http
 
@@ -72,9 +76,9 @@ def test_an_image_is_fetched_over_https_from_the_archive_only():
 
 
 def test_a_release_with_no_images_or_unknown_is_nothing_found_and_an_empty_image_broken():
-    c, _net = client(("", recorded("coverart/images-none")))
+    c, _net = client(("", varied("coverart/images", lambda a: a.update(images=[]))))
     assert coverart.images(c, FOUND).failure.kind == http.NOT_FOUND
-    c, _net = client(("", http.Answer(404, b"Not Found")))
+    c, _net = client(("", recorded("coverart/none-404.html", 404)))
     assert coverart.images(c, FOUND).failure.kind == http.NOT_FOUND
     c, net = client(("", http.Answer(200, b"")))
     assert coverart.image(c, f"{ARCHIVE}/1.jpg").failure.kind == http.BROKEN

@@ -3,7 +3,11 @@ recorded answers: every service answering as MusiKata reads it passes; a service
 answering in a shape MusiKata can no longer read, fails the run and is named.
 
 Why: the weekly job is the only notice of a changed API before a user's lookup fails; a check that
-passes whatever the services answer would give none."""
+passes whatever the services answer would give none.
+
+The answers are the services' own, as tests/data/online/ recorded them (each test file of a service
+says when and from where): the search the check makes (Nirvana's Nevermind), a release of it, and
+AcoustID's answer to a lookup without a key, the one the check makes until MusiKata has its own."""
 
 import importlib.util
 import os
@@ -19,15 +23,17 @@ spec = importlib.util.spec_from_file_location(
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
-RELEASE = "6f1c2a3e-8b4d-4e5f-9a1b-2c3d4e5f6a7b"
+# the first release the recorded search finds, which the check fetches (the recorded release is
+# another of the same search's) and whose images it asks for first (the archive has none of it here)
+RELEASE = "0fb1bdd3-1443-4569-943f-fc69c6424f99"
 SERVICES = (
     ("musicbrainz.org/ws/2/release/?", recorded("musicbrainz/search")),
     (f"musicbrainz.org/ws/2/release/{RELEASE}", recorded("musicbrainz/release")),
-    ("coverartarchive.org/release/9c8b", recorded("coverart/images-none")),
+    (f"coverartarchive.org/release/{RELEASE}", recorded("coverart/none-404.html", 404)),
     ("coverartarchive.org/release/", recorded("coverart/images")),
     ("lrclib.net/api/search", recorded("lrclib/search")),
     ("lrclib.net/api/get", recorded("lrclib/get")),
-    ("api.acoustid.org", http.Answer(400, recorded("acoustid/error-key").body)),
+    ("api.acoustid.org", recorded("acoustid/error-no-key", 400)),
 )
 
 
