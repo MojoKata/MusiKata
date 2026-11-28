@@ -44,6 +44,45 @@ def test_the_walk_skips_hidden_ignored_and_settings_folders_and_the_roots_own(tm
     assert found == ["a/1.mp3", "b/3.flac", "c/d/7.OPUS"]
 
 
+def _going_after_listing(monkeypatch, *paths):
+    """The files at `paths` removed just after their folder is listed, as a file can go at any
+    time: the walk then holds their entries, and finds them gone when it looks at them."""
+    listed = os.scandir
+
+    def scandir(folder):
+        entries = list(listed(folder))
+        for path in paths:
+            if os.path.exists(path) and os.path.dirname(path) == os.fspath(folder):
+                os.remove(path)
+        return iter(entries)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+
+
+def test_a_file_gone_between_the_listing_and_its_look_is_passed_by_not_a_failed_walk(
+    tmp_path, monkeypatch
+):
+    """A file removed while the walk goes (a download's part file, an editor's temporary) is
+    passed by like any file gone, and the walk goes on: in the root, never the scan failed, and in
+    a folder, never the rest of that folder lost (A2.2)."""
+    r = str(tmp_path)
+    for p in ("a.mp3", "gone.txt", "z.mp3", "f/1.mp3", "f/gone.txt", "f/9.mp3"):
+        _touch(os.path.join(r, p))
+    _going_after_listing(monkeypatch, os.path.join(r, "gone.txt"), os.path.join(r, "f", "gone.txt"))
+    assert [s.path for s in scanner.walk(r)] == ["a.mp3", "f/1.mp3", "f/9.mp3", "z.mp3"]
+
+
+def test_settings_list_of_ignored_folders_passes_by_a_file_gone_after_the_listing(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "Music"
+    (root / "A").mkdir(parents=True)
+    (root / "A" / scanner.IGNORE).write_text("")
+    _touch(str(root / "gone.txt"))
+    _going_after_listing(monkeypatch, str(root / "gone.txt"))
+    assert scanner.ignored_folders(str(root)) == ["A"]
+
+
 @pytest.mark.skipif(not hasattr(os, "symlink") or sys.platform.startswith("win"), reason="links")
 def test_links_are_followed_and_one_leading_back_is_skipped_and_logged(tmp_path, caplog):
     music, other = tmp_path / "Music", tmp_path / "Elsewhere"
