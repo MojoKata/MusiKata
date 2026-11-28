@@ -13,7 +13,8 @@ import "."
 // kept; the selection bar below counts the copies checked, with Move N to the trash, which asks
 // first (musikata.duplicates), and ✕, which unchecks them.
 // What each says and does is musikata.attention's; `loading` is what the tour waits on: the
-// entries still being found.
+// entries still being found. While the music root is read-only (R1.5.2, Library.writeNote), the
+// actions that would change its files (`writes`) and the move to the trash wait, saying why.
 Item {
     id: view
     required property var library
@@ -163,7 +164,7 @@ Item {
                             required property var modelData
                             objectName: "attentionGroup-" + modelData.name
                             label: modelData.label
-                            later: modelData.later
+                            later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 34
                             onClicked: view.attention.act(row.index, modelData.name)
                         }
@@ -238,7 +239,7 @@ Item {
                             objectName: "attentionAction-" + modelData.name
                             label: modelData.label
                             quiet: modelData.name === "ignore"
-                            later: modelData.later
+                            later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 32
                             onClicked: view.attention.act(row.index, modelData.name)
                         }
@@ -331,7 +332,7 @@ Item {
                             objectName: "attentionAction-" + modelData.name
                             label: modelData.label
                             quiet: modelData.name === "ignore"
-                            later: modelData.later
+                            later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 32
                             onClicked: view.attention.act(row.index, modelData.name)
                         }
@@ -380,6 +381,7 @@ Item {
                 label: view.model.moveLabel
                 quiet: true
                 height: 34
+                later: view.library.writeNote  // the root read-only (R1.5.2)
                 onClicked: view.copies.moveChecked()
             }
             Item {

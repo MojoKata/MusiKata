@@ -14,6 +14,7 @@ Rectangle {
     signal toggled()
     signal rated(int star)  // a star of a file's rating clicked (R10.2)
     required property var columns       // [x, width]: check, name, artist, album, year, rating, time
+    property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
     required property bool isFolder
     required property string name
     required property string line
@@ -125,6 +126,7 @@ Rectangle {
         visible: !row.isFolder
         rating: row.rating
         settable: !row.isFolder
+        later: row.rateLater
         onClicked: (star) => row.rated(star)
     }
     Cell { column: 6; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }

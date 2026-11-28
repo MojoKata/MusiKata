@@ -119,7 +119,7 @@ def test_the_panels_menu_has_fix_encoding_when_its_songs_need_it():
     as the tools, it waits on changes not saved and on a save going on."""
     assert "encoding" not in [t["name"] for t in menu_of(3, False, False)]
     item = menu_of(3, False, False, True)[-1]
-    assert item == {"name": "encoding", "label": "Fix encoding…", "later": ""}
+    assert item == {"name": "encoding", "label": "Fix encoding…", "later": "", "writes": True}
     assert menu_of(3, True, False, True)[-1]["later"] == "Save or revert your changes first"
     assert menu_of(3, False, True, True)[-1]["later"] == "A save is going on"
 

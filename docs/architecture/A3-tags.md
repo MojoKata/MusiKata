@@ -58,6 +58,11 @@ value written, which Undo checks the file against so a file changed since is nev
 unasked (R4.9.1). Each entry is one JSON file in `<root>/.musikata/history/`, named by its time
 and the computer that saved it, so entries from several computers never collide; old covers are
 kept beside them in `history/images/`, by hash, until the last entry naming them expires. The
+entry is written first: each file read as it is, its path, audio hash, old values and the values
+to be written, and its old covers kept; then the files are changed. An entry that can't be
+written stops the save before any file is touched (R4.9). There is no "done" step: a save that
+stops partway leaves its entry naming files it never reached, which Undo passes by, finding them
+still holding their old values, and an entry whose save wrote no file at all is deleted. The
 index (A2.1) lists the entries for the Change history view. Undo is another write of those values,
 through A3.4, and is itself an entry, so it can be redone. Entries past their age (R4.9) are
 removed by whichever computer starts first.

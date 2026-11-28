@@ -195,6 +195,7 @@ Item {
             onTapped: (modifiers) => page.tapped(index, modifiers)
             onActivated: page.player.playFrom(page.songs, index)
             onMenu: songMenu.openFor(page.songs, index)
+            rateLater: page.ratings !== null ? page.ratings.rateNote : ""
             onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.songs, index, star) }
             onFind: if (page.playlists) page.playlists.findRow(page.songs, index)
             DragSource {  // by its handle or anywhere on it: within the playlist, or elsewhere (R8.5)
@@ -262,6 +263,7 @@ Item {
     }
     SongMenu {
         id: songMenu
+        writeNote: page.library.writeNote
         player: page.player
         edit: page.edit
         infer: page.infer
@@ -272,6 +274,7 @@ Item {
     }
     SelectionBar {
         objectName: "playlistSelectionBar"
+        writeNote: page.library.writeNote  // its actions that change files (R1.5.2)
         text: page.songs.selectionText
         playLabel: qsTr("Play next")
         playObjectName: "playNextSelection"

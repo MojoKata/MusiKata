@@ -14,6 +14,7 @@ import "."
 Item {
     id: dialog
     required property var organize
+    property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property real pad: 32
     readonly property bool loading: dialog.organize.loading  // the tour waits for the songs
     visible: dialog.organize.opened
@@ -358,7 +359,7 @@ Item {
                 icon: "arrow"
                 primary: true
                 height: 40
-                later: dialog.organize.actionLater
+                later: dialog.writeNote || dialog.organize.actionLater
                 onClicked: dialog.organize.run()
             }
         }

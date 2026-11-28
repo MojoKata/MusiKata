@@ -12,11 +12,14 @@ import "."
 // why, Retry and Dismiss; "3 fields will change on 4 songs", **Revert** and **Save to 4 files**.
 // The ⋯ menu holds the bulk tools of R4.5 (`tools`), each opening its dialog (ToolDialog; Infer from
 // path, R3's own, InferDialog); one that can't be used now is faded and says why in its tooltip.
-// Esc or the × closes it. What it shows and does is the bridge's (musikata.edittags).
+// Esc or the × closes it. What it shows and does is the bridge's (musikata.edittags). While the
+// music root is read-only (R1.5.2, `writeNote`: Library.writeNote) its fields are disabled, saying
+// why when hovered, and Save, Retry and the tools wait, saying why.
 Rectangle {
     id: panel
     required property var edit
     property var art: null  // the Album art dialog (R5.2)
+    property string writeNote: ""  // why the root's files can't be changed (Library.writeNote)
     property bool loading: panel.edit.loading  // the tour waits while its songs are read
     readonly property real pad: 24
     readonly property real inner: width - 2 * pad
@@ -57,16 +60,12 @@ Rectangle {
             objectName: "toolMenu"
             Repeater {
                 model: panel.edit.tools
-                MenuItem {
+                LaterItem {
                     required property var modelData
                     objectName: "tool-" + modelData.name
                     text: modelData.label
-                    opacity: modelData.later === "" ? 1 : 0.45
-                    Accessible.description: modelData.later
-                    ToolTip.visible: hovered && modelData.later !== ""
-                    ToolTip.text: modelData.later
-                    ToolTip.delay: 400
-                    onTriggered: if (modelData.later === "") panel.edit.runTool(modelData.name)
+                    later: (modelData.writes ? panel.writeNote : "") || modelData.later
+                    onChosen: panel.edit.runTool(modelData.name)
                 }
             }
         }
@@ -109,12 +108,18 @@ Rectangle {
         contentHeight: body.height + 12
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { }
+        HoverHandler { id: fieldsHover; enabled: panel.writeNote !== "" }
+        ToolTip.visible: fieldsHover.hovered && panel.writeNote !== ""
+        ToolTip.text: panel.writeNote
+        ToolTip.delay: 400
 
         Column {
             id: body
+            objectName: "editBody"
             x: panel.pad
             width: panel.inner
             spacing: 8
+            enabled: panel.writeNote === ""  // R1.5.2: nothing can be saved, so nothing edited
 
             Item {  // the cover and what is edited (R4.2)
                 width: parent.width
@@ -405,7 +410,7 @@ Rectangle {
                 }
                 Row {
                     spacing: 8
-                    Btn { objectName: "saveFirst"; label: qsTr("Save"); icon: "check"; height: 32; onClicked: panel.edit.answer("save") }
+                    Btn { objectName: "saveFirst"; label: qsTr("Save"); icon: "check"; height: 32; later: panel.writeNote; onClicked: panel.edit.answer("save") }
                     Btn { objectName: "discard"; label: qsTr("Discard"); quiet: true; height: 32; onClicked: panel.edit.answer("discard") }
                 }
             }
@@ -504,7 +509,7 @@ Rectangle {
                 }
                 Row {
                     spacing: 8
-                    Btn { objectName: "retrySave"; label: qsTr("Retry"); icon: "refresh"; height: 32; later: panel.edit.saveNote; onClicked: panel.edit.retry() }
+                    Btn { objectName: "retrySave"; label: qsTr("Retry"); icon: "refresh"; height: 32; later: panel.writeNote || panel.edit.saveNote; onClicked: panel.edit.retry() }
                     Btn { objectName: "dismissFailed"; label: qsTr("Dismiss"); quiet: true; height: 32; onClicked: panel.edit.dismissFailed() }
                 }
             }
@@ -546,7 +551,7 @@ Rectangle {
                 icon: "check"
                 primary: true
                 height: 36
-                later: panel.edit.canSave ? "" : (panel.edit.saveNote || qsTr("Nothing to save"))
+                later: panel.writeNote || (panel.edit.canSave ? "" : (panel.edit.saveNote || qsTr("Nothing to save")))
                 onClicked: panel.edit.save()
             }
         }

@@ -43,7 +43,7 @@ Item {
             primary: true
             minWidth: 104
             height: 36
-            later: view.library.available ? "" : view.library.playNote
+            later: view.library.available ? view.library.writeNote : view.library.playNote  // R1.5.2
             onClicked: view.genres.review()
         }
     }

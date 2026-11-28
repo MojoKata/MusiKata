@@ -31,7 +31,7 @@ Item {
     }
     Keys.onReturnPressed: page.player.playSelection(page.songs)
     Keys.onEnterPressed: page.player.playSelection(page.songs)
-    Keys.onDeletePressed: if (page.removing !== null) page.removing.askSelection(page.songs)
+    Keys.onDeletePressed: if (page.removing !== null && page.library.writeNote === "") page.removing.askSelection(page.songs)
     Keys.onPressed: (event) => {
         const row = page.songs.press(event.key, event.modifiers, Math.max(1, Math.floor(list.height / 42)))
         event.accepted = row !== -2
@@ -196,6 +196,7 @@ Item {
             onTapped: (modifiers) => page.tapped(index, modifiers)
             onActivated: page.player.playFrom(page.songs, index)
             onMenu: songMenu.openFor(page.songs, index)
+            rateLater: page.ratings !== null ? page.ratings.rateNote : ""
             onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.songs, index, star) }
             DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.songs, index) }
         }
@@ -212,6 +213,6 @@ Item {
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
     }
-    SongMenu { id: songMenu; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists }
+    SongMenu { id: songMenu; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
     GenreMenu { id: genreMenu; library: page.library; player: page.player; genres: page.genres }
 }

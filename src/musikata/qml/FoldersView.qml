@@ -67,7 +67,7 @@ Item {
     TapHandler { acceptedButtons: Qt.BackButton; onTapped: view.folders.back() }
     Keys.onReturnPressed: if (view.current >= 0) view.folders.activate(view.current)
     Keys.onEnterPressed: if (view.current >= 0) view.folders.activate(view.current)
-    Keys.onDeletePressed: if (view.removing !== null) view.removing.askSelection(view.rowsModel)
+    Keys.onDeletePressed: if (view.removing !== null && view.library.writeNote === "") view.removing.askSelection(view.rowsModel)
     // ← and → move the selection here, rather than seek (R6.9); Alt+← stays Back
     Keys.onShortcutOverride: (event) => event.accepted = (event.key === Qt.Key_Left || event.key === Qt.Key_Right) && !(event.modifiers & Qt.AltModifier)
     Keys.onLeftPressed: view.step(-1)
@@ -145,7 +145,7 @@ Item {
                                     : modelData.action === "infer" ? "inferFolder" : ""
                         label: modelData.label
                         icon: modelData.icon
-                        later: modelData.later
+                        later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                         primary: modelData.primary === true
                         onClicked: {
                             if (modelData.action === "edit")
@@ -411,6 +411,7 @@ Item {
                     onActivated: view.folders.activate(cell.index)
                     onToggled: view.rowsModel.toggle(cell.index)
                     onMenu: songMenu.openFor(view.rowsModel, cell.index)
+                    rateLater: view.ratings !== null ? view.ratings.rateNote : ""
                     onRated: (star) => { if (view.ratings) view.ratings.rateRow(view.rowsModel, cell.index, star) }
                     DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
                 }
@@ -488,10 +489,11 @@ Item {
         return out
     }
 
-    SongMenu { id: songMenu; player: view.player; edit: view.edit; art: view.art; infer: view.infer; organize: view.organize; reveal: view.attention; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists }
+    SongMenu { id: songMenu; player: view.player; edit: view.edit; art: view.art; infer: view.infer; organize: view.organize; reveal: view.attention; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
 
     SelectionBar {
         objectName: "selectionBar"
+        writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
         text: view.folders.selectionText
         laterActions: view.folders.laterActions
         playlists: view.playlists

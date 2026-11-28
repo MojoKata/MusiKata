@@ -63,8 +63,9 @@ and finds every tag, cover, rating and playlist in its files and every play, dis
 save in its `.musikata` folder (Principle 1).
 
 R1.5.2. A root whose `.musikata` folder can't be written (a read-only share, a full drive) still
-opens. Its settings can't be changed, and Settings says why; its plays, dismissals and change
-history are kept in this computer's index only, and Settings says that too.
+opens. Its settings can't be changed, and Settings says why. Its plays and dismissals are kept in
+this computer's index only. Its files can't be changed either, since no Undo could be kept: the
+actions that would change them are disabled with "Music root is readonly", and Settings says so.
 
 R1.6. **One MusiKata at a time.** Starting MusiKata while it is already running (from the app menu,
 or by opening a music file or playlist with it) hands its arguments to the running MusiKata over a

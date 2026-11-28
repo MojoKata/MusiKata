@@ -16,6 +16,7 @@ import "."
 Item {
     id: dialog
     required property var tool
+    property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property var options: dialog.tool.options
     readonly property real pad: 32
     visible: dialog.tool.opened
@@ -297,7 +298,7 @@ Item {
                 icon: "check"
                 primary: true
                 height: 40
-                later: dialog.tool.saveLater
+                later: dialog.writeNote || dialog.tool.saveLater
                 onClicked: dialog.tool.save()
             }
         }

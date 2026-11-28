@@ -14,6 +14,7 @@ Rectangle {
     signal menu()
     signal rated(int star)  // a star of its rating clicked (R10.2)
     required property var columns       // [x, width] of each column: #, title, extra, rating, plays, time
+    property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
     required property string path
     required property bool playing
     required property string track
@@ -89,6 +90,7 @@ Rectangle {
         rating: row.rating
         size: 12
         settable: true
+        later: row.rateLater
         onClicked: (star) => row.rated(star)
     }
     Cell { column: 4; text: row.plays; horizontalAlignment: Text.AlignRight }

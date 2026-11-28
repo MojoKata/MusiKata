@@ -115,13 +115,15 @@ MISSING_LOCKED = "The music folder isn't there: its settings can't be changed un
 
 
 def locked_text(root_dir: str, writable: bool, newer: bool) -> str:
-    """Why the root's own settings can't be changed (R1.5.2, A2.10), or ""."""
+    """Why the root's own settings can't be changed (R1.5.2, A2.10), or "": a root whose
+    `.musikata` can't be written says that its music can't be changed either (the actions that
+    would are disabled, app.Library.writeNote)."""
     if newer:
         return "A newer MusiKata wrote this music folder's settings: update MusiKata to change them"
     if not writable:
         return (f"{root_dir}'s .musikata folder can't be written, so its settings can't be "
-                "changed; its plays, dismissals and change history are kept on this computer "
-                "only")  # fmt: skip
+                "changed, and changes to its music are off too, as no Undo could be kept; its "
+                "plays and dismissals are kept on this computer only")  # fmt: skip
     return ""
 
 

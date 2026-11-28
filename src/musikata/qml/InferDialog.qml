@@ -14,6 +14,7 @@ import "."
 Item {
     id: dialog
     required property var infer
+    property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property real pad: 32
     readonly property bool loading: dialog.infer.loading  // the tour waits for the songs
     visible: dialog.infer.opened
@@ -347,7 +348,7 @@ Item {
                 icon: "check"
                 primary: true
                 height: 40
-                later: dialog.infer.saveLater
+                later: dialog.writeNote || dialog.infer.saveLater
                 onClicked: dialog.infer.save()
             }
         }

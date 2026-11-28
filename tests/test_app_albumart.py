@@ -482,9 +482,10 @@ def test_the_files_that_fail_are_listed_with_why_and_retry_saves_them(root, qtbo
 
 def test_more_than_a_few_files_show_progress_and_cancel_stops_between_files(root, qtbot, qapp):
     music, _, album_id = root
-    go = threading.Event()
+    go, writing = threading.Event(), threading.Event()
 
     def write(job):
+        writing.set()  # the entry is kept, and the first file is being written (A3.5)
         go.wait(WAIT / 1000)
         return write_song(job)
 
@@ -497,6 +498,7 @@ def test_more_than_a_few_files_show_progress_and_cancel_stops_between_files(root
         assert a.property("progress") == {"text": "Saving 0 of 7 files…", "fraction": 0.0}
         a.save()  # a second save waits for the first
         a.openAlbum(album_id)  # and so does opening it again
+        qtbot.waitUntil(writing.is_set, timeout=WAIT)
         a.cancel()
         go.set()
         qtbot.waitUntil(lambda: not a.property("saving"), timeout=WAIT)

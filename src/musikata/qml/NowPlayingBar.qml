@@ -111,6 +111,7 @@ Rectangle {
             rating: bar.player.rating
             size: 11
             settable: bar.ratings !== null
+            later: bar.ratings !== null ? bar.ratings.rateNote : ""  // R1.5.2
             onClicked: (star) => bar.ratings.ratePlaying(bar.player, star)
         }
     }

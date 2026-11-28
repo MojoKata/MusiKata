@@ -463,6 +463,6 @@ def test_the_selection_bars_offer_infer_from_path():
     from musikata import folders, models
 
     assert {"label": "Infer from path", "icon": "wand", "later": "",
-            "action": "infer"} in models.SONG_LATER  # fmt: skip
+            "action": "infer", "writes": True} in models.SONG_LATER  # fmt: skip
     assert folders.INFER in folders.LATER and folders.STRIP[0]["action"] == "infer"
     assert folders.STRIP[0]["primary"] is True

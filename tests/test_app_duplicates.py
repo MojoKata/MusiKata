@@ -363,7 +363,7 @@ def test_moving_the_others_gives_the_kept_copy_their_plays_and_rating_in_one_ent
     trash = Trash(str(tmp_path / "Trash"))
     clock = FakeClock(NOW)
     w = ratings.Writing(music, index, write_file, True, clock)
-    rec = history.Recording(music, lambda: ME, clock)
+    rec = history.Recording(music, lambda: ME, clock, kept=w.kept)
     plans = [duplicates.plan(signal, ids[rel["signal"]], {ids[rel["rip"]]}),
              duplicates.plan(moon, ids[rel["moon"]], {ids[rel["radio"]]})]  # fmt: skip
     out = copies_app.move(music, plans, trash, copies_app.remover(music, index), w, rec,
@@ -400,6 +400,54 @@ def test_a_copy_that_cant_go_to_the_trash_stays_with_its_plays_and_rating(root, 
     ]  # fmt: skip
     assert os.path.exists(paths["rip"]) and w.kept(paths["signal"]) == 0
     assert rootfiles.totals(index.read(), [ids[rel["signal"]]]) == {ids[rel["signal"]]: 5}
+
+
+def test_a_move_whose_entry_cant_be_written_moves_nothing(root, tmp_path):
+    """R4.9, A3.5: the entry, the copies going, the plays foreseen and the rating, is written
+    before anything changes; when it can't be, no copy goes, no play moves, no rating is
+    written."""
+    music, index, paths, rel, ids = root
+    signal = next(g for g in duplicates.found(index.read()) if not g.likely)
+    with open(history.folder_of(music), "w") as f:
+        f.write("a file where the folder should be")
+    trash = Trash(str(tmp_path / "Trash"))
+    w = ratings.Writing(music, index, write_file, True, FakeClock(NOW))
+    rec = history.Recording(music, lambda: ME, FakeClock(NOW), kept=w.kept)
+    plan = duplicates.plan(signal, ids[rel["signal"]], {ids[rel["rip"]]})
+    out = copies_app.move(music, [plan], trash, copies_app.remover(music, index), w, rec,
+                          plays_of(index))  # fmt: skip
+    assert out.outcome.refused == history.UNKEPT and out.trashed == [] and trash.moved == []
+    assert os.path.exists(paths["rip"]) and w.kept(paths["signal"]) == 0
+    assert rootfiles.totals(index.read(), [ids[rel["signal"]], ids[rel["rip"]]]) == {
+        ids[rel["signal"]]: 5, ids[rel["rip"]]: 2
+    }  # fmt: skip
+
+
+def test_undo_passes_by_the_plays_of_a_copy_that_didnt_go(root, tmp_path):
+    """A3.5: the entry names every copy going, written first; one that couldn't go keeps its
+    plays, and Undo gives back only the plays that moved."""
+    music, index, paths, rel, ids = root
+    signal = next(g for g in duplicates.found(index.read()) if not g.likely)
+    moon = next(g for g in duplicates.found(index.read()) if g.likely)
+    trash = Trash(str(tmp_path / "Trash"), refuse={"Moonpull (radio).wav"})
+    clock = FakeClock(NOW)
+    w = ratings.Writing(music, index, write_file, True, clock)
+    rec = history.Recording(music, lambda: ME, clock, kept=w.kept)
+    plans = [duplicates.plan(signal, ids[rel["signal"]], {ids[rel["rip"]]}),
+             duplicates.plan(moon, ids[rel["moon"]], {ids[rel["radio"]]})]  # fmt: skip
+    out = copies_app.move(music, plans, trash, copies_app.remover(music, index), w, rec,
+                          plays_of(index))  # fmt: skip
+    assert [c.path for c in out.trashed] == [rel["rip"]] and out.plays == 2
+    entry = history.read(history.folder_of(music), out.outcome.entry)
+    assert rel["radio"] in [f.path for f in entry.files]  # written ahead: named, though it stayed
+    totals = rootfiles.totals(index.read(), [ids[rel["moon"]], ids[rel["radio"]]])
+    assert totals == {ids[rel["moon"]]: 3, ids[rel["radio"]]: 4}
+    p = history.plan(entry, music, history.finder(index.read()), look=history.looking(w.kept))
+    back = copies_app.plays_back(plays_of(index), lambda: ME)
+    history.undo(p, music, True, w, None, plays=back)
+    mine = {e.path: e.count for e in rootfiles.own(index.read(), ME)}
+    assert (mine[rel["moon"]], mine[rel["radio"]]) == (3, 4)  # nothing taken from the kept one
+    assert mine[rel["signal"]] == 7  # the rip's given back, standing for its exact copy (A2.8)
 
 
 def ask_and_move(d, qtbot, about=None):
@@ -668,9 +716,9 @@ def test_a_move_whose_plays_or_rating_fail_says_so_and_the_files_still_went(root
 def test_plays_are_given_back_only_for_this_computers_entries(root):
     music, index, paths, rel, ids = root
     back = copies_app.plays_back(plays_of(index), lambda: ME)
-    assert back("another", []) == []
-    assert copies_app.plays_back(None, lambda: ME)(ME, []) == []
-    assert back(ME, []) == []
+    assert back("another", [], False) == [] and back("another", [], True) == []
+    assert copies_app.plays_back(None, lambda: ME)(ME, [], False) == []
+    assert back(ME, [], False) == [] and back(ME, [], True) == []
 
 
 # ---------- in the window ----------

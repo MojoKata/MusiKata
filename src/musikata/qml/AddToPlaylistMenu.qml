@@ -6,7 +6,8 @@ import "."
 // the songs the list's selection stands for (`row` -1), or the row right-clicked (its own row, or
 // the selection when the row is in it), at the playlist's end; New playlist… makes one holding them,
 // its name selected for editing in the sidebar (R8.3). A smart playlist is listed faded: its rule
-// chooses its songs (R8.9). Its own menu, or a submenu of SongMenu.
+// chooses its songs (R8.9). Its own menu, or a submenu of SongMenu. While the playlists can't be
+// changed (R1.5.2: the music root read-only, `playlists.editNote`), each waits, saying why.
 Menu {
     id: menu
     required property var playlists   // the bridge that changes them (musikata.playlists)
@@ -23,22 +24,25 @@ Menu {
 
     Instantiator {
         model: menu.list
-        delegate: MenuItem {
+        delegate: LaterItem {
             required property int playlistId
             required property string name
             required property bool smart
             objectName: "addTo-" + name
             text: name
             enabled: !smart
-            onTriggered: menu.playlists.addTo(playlistId, menu.songs, menu.row)
+            // a delegate let go of outlives its menu's context a moment: null then
+            later: menu !== null && menu.playlists !== null ? menu.playlists.editNote : ""
+            onChosen: menu.playlists.addTo(playlistId, menu.songs, menu.row)
         }
         onObjectAdded: (index, object) => menu.insertItem(index, object)
         onObjectRemoved: (index, object) => menu.removeItem(object)
     }
     MenuSeparator { visible: menu.list !== null && menu.list.count > 0 }
-    MenuItem {
+    LaterItem {
         objectName: "addToNew"
         text: qsTr("New playlist…")
-        onTriggered: menu.playlists.createFrom(menu.songs, menu.row)
+        later: menu.playlists !== null ? menu.playlists.editNote : ""
+        onChosen: menu.playlists.createFrom(menu.songs, menu.row)
     }
 }

@@ -43,6 +43,7 @@ Rectangle {
             icon: "undo"
             quiet: true
             height: 32
+            later: bar.history.messageUndoNote  // the music root read-only (R1.5.2)
             onClicked: bar.history.undoMessage()
         }
         Item {

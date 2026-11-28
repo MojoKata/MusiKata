@@ -611,7 +611,8 @@ def test_the_selection_bars_and_menus_name_organize():
     version's."""
     from musikata import folders, models
 
-    organize_action = {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize"}
+    organize_action = {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize",
+                       "writes": True}  # fmt: skip
     assert organize_action in models.SONG_LATER and organize_action in folders.LATER
     assert folders.selection_actions(True)[-1] == organize_action
 

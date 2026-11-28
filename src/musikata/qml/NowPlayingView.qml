@@ -529,6 +529,7 @@ Rectangle {
                 size: 16
                 spacing: 5
                 settable: np.ratings !== null
+                later: np.ratings !== null ? np.ratings.rateNote : ""  // R1.5.2
                 onClicked: (star) => np.ratings.ratePlaying(np.player, star)
             }
             Item { width: 1; height: 14 }
@@ -779,6 +780,7 @@ Rectangle {
                     size: 14
                     spacing: 5
                     settable: np.ratings !== null
+                    later: np.ratings !== null ? np.ratings.rateNote : ""  // R1.5.2
                     onClicked: (star) => np.ratings.ratePlaying(np.player, star)
                 }
                 Rectangle {

@@ -20,6 +20,7 @@ What the dialog's values make of a rule is decided here as plain functions (`rul
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 from collections.abc import Callable, Mapping
 from concurrent.futures import Executor, ThreadPoolExecutor
@@ -34,12 +35,28 @@ from musikata_core.clock import Clock, SystemClock
 from musikata_core.playlists import Changed, PlaylistError, Store
 from musikata_core.smart import Reading, Rule
 
+from .history import READ_ONLY
 from .models import plural
 
 if TYPE_CHECKING:
     from .bridges import Library
 
 log = logging.getLogger(__name__)
+
+
+def edit_note(library: Library | None, store: Store) -> str:
+    """Why playlists can't be changed (R1.5.2): the root is read-only (Library.read_only) and its
+    playlists folder (R13.6) is under it; "" when they can."""
+    if library is None or not library.read_only:
+        return ""
+    root = os.path.abspath(store.root)
+    folder = os.path.abspath(os.path.join(root, store.folder))
+    try:
+        under = os.path.commonpath([root, folder]) == root
+    except ValueError:  # on another drive (Windows): outside the root
+        under = False
+    return READ_ONLY if under else ""
+
 
 NOT_THERE = "Playlists can't be changed while the music folder isn't available"  # R2.10
 # the conditions, in the dialog's order: name, label, the unit after its value
@@ -364,6 +381,9 @@ class SmartPlaylists(QObject):
         if not self._available():
             self._say(NOT_THERE)
             return False
+        if edit_note(self._library, self._store):  # R1.5.2
+            self._say(READ_ONLY)
+            return False
         return True
 
     def _recount(self) -> None:
@@ -510,7 +530,8 @@ class SmartPlaylists(QObject):
         return matches_text(self._count, rule.limit)
 
     def _get_later(self) -> str:
-        return rule_of(self._form)[1] if self._form is not None else ""
+        note = edit_note(self._library, self._store)  # R1.5.2
+        return note or (rule_of(self._form)[1] if self._form is not None else "")
 
     opened = QtProperty(bool, lambda self: self._form is not None, notify=changed)
     title = QtProperty(str, _get_title, notify=changed)

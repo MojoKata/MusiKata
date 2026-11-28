@@ -533,7 +533,7 @@ class EditTags(QObject):
         undoable = self._history is not None and self._settings.history
         self._bulk.open(name, songs, options, undoable)
 
-    def _menu(self) -> list[dict[str, str]]:
+    def _menu(self) -> list[dict[str, object]]:
         flagged = self._encodings is not None and any(s.encoding for s in self._songs)
         menu = menu_of(len(self._songs), self.unsaved(), self._batch is not None, flagged)
         if not self._available():

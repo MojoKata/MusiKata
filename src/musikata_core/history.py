@@ -22,8 +22,13 @@ names the path it had (`from`); Undo moves it back there (organize.move_file), n
 that has taken its place since, and the moves are followed in the index and the playlists by the
 caller (organize.Follower).
 
-Recording is `Recording`, the tags.Recorder every save's batch is given (tags.batch): it is told
-each file as it is written, keeping its old cover then, and writes the entry at the end.
+Recording is `Recording`, the tags.Recorder every save's batch is given (tags.batch), and it is
+done ahead of the files: each file is read as it is (`foreseen`, what the save's writer will do,
+nothing written), its old cover kept then, and the entry written before the first file is. An
+entry that can't be written stops the save before any file is touched (R4.9: `Unkept`, the
+message saying why). There is no "done" step: a save that stops partway leaves its entry naming
+files it never reached, which Undo passes by, finding them as they were (still holding the old
+values, R4.9.1, or, a move, at the old place), and an entry whose save wrote no file is removed.
 
 Undo is another save: `plan` finds each file the entry touched where it is now (by its path, else
 by its audio hash: a file moved, A2.8) and what undoing it would lose: a field whose value now is
@@ -67,7 +72,8 @@ from .rootfiles import Entry as Plays
 from .tags import Batch, Failed, Job, Outcome, Picture, Tags, WriteError, Written, compose
 from .tags import pictures as read_pictures
 from .tags import read as read_tags
-from .tags.batch import Progress
+from .tags.batch import Progress, Unkept
+from .tags.safe import preview, reason
 
 log = logging.getLogger(__name__)
 
@@ -704,12 +710,74 @@ def prune(history: str, named: Collection[str], now: float, grace: float = GRACE
 # ---------- recording a save ----------
 
 
+# what writing a job will do, nothing written yet (`foreseen`): what a save's writer gives
+Foreseen = Written | ImageWritten | Moved | Trashed
+
+# the message when a save is refused for want of its entry (R4.9, R1.5.2)
+UNKEPT = (
+    "The music root's .musikata can't be written, so no Undo could be kept; nothing was changed"
+)
+NO_ID = "This computer has no id (its settings can't be written), so no Undo could be kept; nothing"
+NO_ID += " was changed"
+
+
+def foreseen(
+    job: Job,
+    root: str,
+    kept: Callable[[str], int | None] | None = None,
+    audio_hash: Callable[[str, str], str] = scanner.audio_hash,
+) -> Foreseen:
+    """What writing `job` with a save's writer (art.writer over ratings.Writing, organize's
+    move_file and trasher, Undo's with_covers) will do, nothing written, for the entry kept
+    before it (A3.5): a move (R12) or a file to the trash (R2.11) as its job names it, an image
+    file (cover.jpg, an `.lrc`) with the bytes it has now, a song as safe.preview reads it, its
+    rating, when `kept` says ratings.json keeps it (ratings.Writing.kept; None there: its file
+    does), as kept there. Old covers an undo puts back are read from the root's history. Raises
+    WriteError when the file can't be read."""
+    changes = job.changes
+    if organize.MOVE in changes:
+        digest = changes.get(organize.HASH)
+        return Moved(str(changes[organize.MOVE]), job.path, digest if isinstance(digest, str)
+                     else None)  # fmt: skip
+    if organize.TRASH in changes:
+        digest, songs = changes.get(organize.HASH), changes.get(organize.SONGS)
+        return Trashed(job.path, digest if isinstance(digest, str) else None,
+                       tuple(songs) if isinstance(songs, tuple) else ())  # fmt: skip
+    job = resolved(job, folder_of(root))
+    if "image" in job.changes:
+        data = job.changes["image"]
+        try:
+            with open(job.path, "rb") as f:
+                before: bytes | None = f.read()
+        except FileNotFoundError:
+            before = None
+        except OSError as e:
+            raise WriteError(job.path, reason(e, "reading")) from e
+        return ImageWritten(job.path, before, data if isinstance(data, bytes) else None)
+    rating = kept(job.path) if kept is not None and "rating" in job.changes else None
+    if rating is None:
+        return preview(job.path, job.changes, audio_hash=audio_hash)
+    stars = compose.normalize({"rating": job.changes["rating"]})["rating"]
+    assert isinstance(stars, int)
+    rest = {k: v for k, v in job.changes.items() if k != "rating"}
+    found = preview(job.path, rest, audio_hash=audio_hash)
+    changed = set(found.changed) | ({"rating"} if stars != rating else set())
+    return dataclasses.replace(
+        found, tags=dataclasses.replace(found.tags, rating=stars),
+        before=dataclasses.replace(found.before or found.tags, rating=rating),
+        changed=tuple(f for f in compose.FIELDS if f in changed),
+    )  # fmt: skip
+
+
 class Recording:
-    """Keeps one save in the change history (tags.Recorder): each file written, as it is
-    (`saved`), its old cover kept at once, and the entry written at the end (`done`), once, by
-    `computer` (its id, made when it has none: settings.computer_id), at `clock`'s time. `undoes`:
-    the entry this save undoes. Nothing is written when no file changed, or the computer has no
-    id; a failure to write is logged, and the save stands without its entry."""
+    """Keeps one save in the change history (tags.Recorder), ahead of its files (A3.5): each
+    file the save will write, read as it is now (`ahead`, by `foresee`: `foreseen`, with the
+    ratings `kept` beside the songs), its old cover kept in images/ at once; then the entry
+    written (`keep`), once, by `computer` (its id, made when it has none: settings.computer_id),
+    at `clock`'s time, before the first file is; and taken out again when the save wrote none
+    (`drop`). `undoes`: the entry this save undoes. Nothing is kept when no file will change;
+    an entry, or an old cover, that can't be written, or a computer with no id, raises Unkept, and
+    the save isn't made (R4.9)."""
 
     def __init__(
         self,
@@ -717,13 +785,24 @@ class Recording:
         computer: Callable[[], str | None],
         clock: Clock,
         undoes: str | None = None,
+        *,
+        kept: Callable[[str], int | None] | None = None,
+        foresee: Callable[[Job], Foreseen] | None = None,
     ) -> None:
         self._root, self._computer, self._clock, self._undoes = root, computer, clock, undoes
         self._history = folder_of(root)
+        self._foresee = foresee or (lambda job: foreseen(job, root, kept))
+        self._unkept = ""  # an old cover that couldn't be kept: the entry isn't, then
         self.files: list[FileChange] = []
 
-    def saved(self, written: Written | ImageWritten | Moved | Trashed) -> None:
-        """A file written (safe.Written, or art.ImageWritten for cover.jpg): what it changed kept,
+    def ahead(self, job: Job) -> None:
+        """A file the save will write, read as it is now and what it will be (`saved`). Raises
+        WriteError when it can't be read."""
+        self.saved(self._foresee(job))
+
+    def saved(self, written: Foreseen) -> None:
+        """A file the save writes, as `foreseen` says it will be, or as written (safe.Written, or
+        art.ImageWritten for cover.jpg): what it changes kept,
         its old cover, other pictures or image in images/; a file moved (organize.Moved, R12):
         the path it had; or a file or folder moved to the trash (organize.Trashed, R2.11): each
         song that went, or the file itself."""
@@ -752,11 +831,7 @@ class Recording:
         old_cover = new_cover = None
         if cover:
             if written.cover_before is not None:
-                try:
-                    old_cover = keep_image(self._history, written.cover_before.data)
-                except OSError as e:
-                    old_cover = image_hash(written.cover_before.data)
-                    log.warning("couldn't keep the old cover of %s: %s", path, e)
+                old_cover = self._keep(written.cover_before.data, path)
             if written.cover_after is not None:
                 new_cover = image_hash(written.cover_after.data)
         others = None
@@ -788,10 +863,13 @@ class Recording:
         self.files += [FileChange(p, h, {}, trashed=True) for p, h in went]
 
     def _keep(self, data: bytes, path: str) -> str:
+        """An old cover, picture or image kept in images/ (its hash); one that can't be keeps the
+        entry from being written, so the save isn't made (`keep`)."""
         try:
             return keep_image(self._history, data)
         except OSError as e:
             log.warning("couldn't keep an old picture of %s: %s", path, e)
+            self._unkept = self._unkept or f"{self._history}/images: {e}"
             return image_hash(data)
 
     def _image(self, written: ImageWritten) -> None:
@@ -813,27 +891,48 @@ class Recording:
         file of the entry (`combined`)."""
         self.files.append(change)
 
-    def done(self, action: str, description: str) -> str | None:
-        """The entry written for the files saved; its name, None when none was."""
+    def keep(self, action: str, description: str) -> str | None:
+        """The entry written for the files the save will write and the changes noted, before any
+        of them is made (A3.5); its name, None when there is nothing to keep. Raises Unkept, the
+        message saying why, when it can't be written: the save isn't made then (R4.9)."""
         self.files = combined(self.files)
         if not self.files:
             return None
         computer = self._computer()
         if not computer:
-            log.warning("this computer has no id: the save isn't kept in the change history")
-            return None
+            log.warning("this computer has no id: no Undo could be kept, so the save isn't made")
+            raise Unkept(NO_ID)
+        if self._unkept:
+            log.warning("couldn't keep the old pictures of the save (%s): it isn't made",
+                        self._unkept)  # fmt: skip
+            raise Unkept(UNKEPT)
         entry = Entry(
             "", self._clock.now(), computer, action, description, tuple(self.files), self._undoes
         )
         try:
             written = save_entry(self._history, entry)
         except OSError as e:
-            log.warning("couldn't keep the save in the change history (%s): %s", self._history, e)
-            return None
+            log.warning("couldn't write the change history's entry in %s (%s), so no Undo could be"
+                        " kept: the save (%s, %d files) isn't made", self._history, e, action,
+                        len(self.files))  # fmt: skip
+            raise Unkept(UNKEPT) from e
         path = os.path.join(self._history, written.name)
-        log.info("wrote %s: the change history's entry of a save (%s, %d files)", path, action,
-                 len(self.files))  # fmt: skip
+        log.info("wrote %s: the change history's entry of a save (%s, %d files), before its"
+                 " files", path, action, len(self.files))  # fmt: skip
         return written.name
+
+    def drop(self, name: str) -> None:
+        """The entry `name` taken out again: its save wrote no file, so there is nothing to list
+        or undo (A3.5). One that can't be removed is logged; its Undo changes nothing."""
+        path = os.path.join(self._history, name)
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            return
+        except OSError as e:
+            log.warning("couldn't remove %s, the entry of a save that wrote no file: %s", path, e)
+            return
+        log.info("removed %s: its save wrote no file", path)
 
 
 def combined(files: Sequence[FileChange]) -> list[FileChange]:
@@ -1055,6 +1154,8 @@ def _unmove(change: FileChange, root: str, find: Callable[[str], Sequence[str]])
     if not os.path.lexists(scanner.full_path(root, change.path)):
         found = find(change.hash) if change.hash is not None else ()
         path = next((p for p in found if os.path.exists(scanner.full_path(root, p))), None)
+        if path is None and os.path.lexists(scanner.full_path(root, change.moved_from)):
+            path = change.moved_from  # never moved: its save stopped before it (A3.5)
     if path is None:
         return FileUndo(change, None, why="it isn't there any more")
     if organize.same_path(path, change.moved_from):  # back already, or but for its case
@@ -1093,12 +1194,14 @@ def jobs(plan_: Plan, root: str, overwrite: bool) -> list[Job]:
         organize.Move(f.path, f.change.moved_from, hash=f.change.hash)
         for f in doing
         if f.path is not None and f.change.moved_from is not None and not f.change.tags
-    ]
+        and f.path != f.change.moved_from  # where it was already (never moved): nothing to do
+    ]  # fmt: skip
     back = {m.old: job for m, job in zip(moves, organize.move_jobs(root, moves), strict=True)}
     for f in doing:
         assert f.path is not None
         if f.change.moved_from is not None and not f.change.tags:  # a move (R12): back
-            out.append(back[f.path])
+            if f.path in back:
+                out.append(back[f.path])
             continue
         if not f.change.image and not f.change.tags:
             continue  # its plays alone (R2.12): `undo` gives them back
@@ -1121,38 +1224,46 @@ def jobs(plan_: Plan, root: str, overwrite: bool) -> list[Job]:
 Writer = Callable[[Job], Written | ImageWritten | Moved]  # a save's writer: art.writer's
 
 
-def with_covers(write: Writer, history: str) -> Writer:
-    """`write` (art.writer, as a batch's writer), with the covers, pictures and images kept in
-    history/images loaded as their file is written; one no longer kept fails that file, with
-    why."""
+def resolved(job: Job, history: str) -> Job:
+    """`job` with the covers, pictures and images kept in history/images (KeptCover, KeptPicture)
+    loaded as the writers take them; `job` itself when it names none. Raises WriteError when one
+    is no longer kept."""
 
-    def load(job: Job, digest: str) -> bytes:
+    def load(digest: str) -> bytes:
         data = load_image(history, digest)
         if data is None:
             raise WriteError(job.path, "its old cover isn't in the change history any more")
         return data
 
+    changes = dict(job.changes)
+    cover, image, others = changes.get("cover"), changes.get("image"), changes.get("others")
+    kept = isinstance(others, tuple) and any(isinstance(p, KeptPicture) for p in others)
+    if not isinstance(cover, KeptCover) and not isinstance(image, KeptCover) and not kept:
+        return job
+    if isinstance(cover, KeptCover):
+        data = load(cover.hash)
+        changes["cover"] = Picture(compose.FRONT, compose.image_mime(data), data)
+    if isinstance(image, KeptCover):
+        changes["image"] = load(image.hash)
+    if kept and isinstance(others, tuple):
+        pictures = []
+        for p in others:
+            if isinstance(p, KeptPicture):
+                data = load(p.hash)
+                pictures.append(Picture(p.type, p.mime or compose.image_mime(data), data, p.desc))
+        changes["others"] = tuple(pictures)
+    return Job(job.path, changes)
+
+
+def with_covers(write: Writer, history: str) -> Writer:
+    """`write` (art.writer, as a batch's writer), with the covers, pictures and images kept in
+    history/images loaded as their file is written (`resolved`); one no longer kept fails that
+    file, with why."""
+
     def writer(job: Job) -> Written | ImageWritten | Moved:
         if organize.MOVE in job.changes:  # a move undone (R12): no file written, a rename
             return organize.move_file(job)
-        changes = dict(job.changes)
-        cover = changes.get("cover")
-        if isinstance(cover, KeptCover):
-            data = load(job, cover.hash)
-            changes["cover"] = Picture(compose.FRONT, compose.image_mime(data), data)
-        image = changes.get("image")
-        if isinstance(image, KeptCover):
-            changes["image"] = load(job, image.hash)
-        others = changes.get("others")
-        if isinstance(others, tuple) and any(isinstance(p, KeptPicture) for p in others):
-            pictures = []
-            for p in others:
-                if isinstance(p, KeptPicture):
-                    data = load(job, p.hash)
-                    mime = p.mime or compose.image_mime(data)
-                    pictures.append(Picture(p.type, mime, data, p.desc))
-            changes["others"] = tuple(pictures)
-        return write(Job(job.path, changes))
+        return write(resolved(job, history))
 
     return writer
 
@@ -1167,8 +1278,9 @@ def description_of(entry: Entry, files: int) -> str:
 
 
 # gives back the plays of the files of an entry saved on a computer (its id): R2.12's, each where
-# it is now; what was given back, as the undo's entry keeps it
-PlaysBack = Callable[[str, Sequence["FileUndo"]], list[FileChange]]
+# it is now; what was given back, as the undo's entry keeps it. Asked `ahead`, what it would give
+# back, nothing moved (db.dry), for the entry kept before (A3.5)
+PlaysBack = Callable[[str, Sequence["FileUndo"], bool], list[FileChange]]
 
 
 def plays_undone(f: FileUndo, moved: Sequence[Plays]) -> FileChange:
@@ -1222,10 +1334,16 @@ def undo(
     todo = jobs(plan_, root, overwrite)
     moving = [f for f in plan_.files if f.change.plays and not f.why and f.path is not None
               and (not f.lost or overwrite)]  # fmt: skip
+    then = None
     if moving and plays is not None:
-        for change in plays(plan_.entry.computer, moving):
-            if record is not None:
+        computer, give = plan_.entry.computer, plays
+        if record is not None:  # what it will give back, in the entry kept first (A3.5)
+            for change in give(computer, moving, True):
                 record.note(change)
+
+        def then() -> bool:
+            return bool(give(computer, moving, False))
+
     undone = len(todo) + sum(1 for f in moving if not f.change.tags)
     batch: Batch[Written | ImageWritten | Moved] = Batch(
         todo,
@@ -1234,6 +1352,7 @@ def undo(
         record=record,
         action=UNDO,
         description=description_of(plan_.entry, undone),
+        then=then,
     )
     out = batch.run()
     for f in plan_.failed:

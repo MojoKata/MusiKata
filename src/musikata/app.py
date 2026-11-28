@@ -364,6 +364,9 @@ def load(
         given=given, trim=functools.partial(trim_cache, cache), remembered=remembered_in(index),
     )  # fmt: skip
     library.set_skip(found.skip, rescan=False)  # the folders to skip (R2.3.1, R13.2)
+    # a root whose .musikata can't be written is read-only, whatever the history's setting: no
+    # Undo could be kept for a change to its files (R1.5.2)
+    library.set_read_only(not missing and not root_writable(root))
     player = Player(
         root,
         playback(),
@@ -398,6 +401,12 @@ def load(
     changes = keep_history(
         library, root, index, shared, clock, make, missing, tags_settings, writing
     )
+    # a save refused for want of its entry: the root read-only from then on (R4.9, R1.5.2); an
+    # undo, which changes the files as a save does, waits while it is
+    changes.refused = functools.partial(library.set_read_only, True)
+    changes.read_only = lambda: library.read_only
+    library.writableChanged.connect(changes.changed)
+    library.writableChanged.connect(changes.messageChanged)
     # Fix encoding… (R4.10), from Needs attention and the Edit tags panel
     fix = FixEncoding(
         root, index.read, writing, changes, saved=library.saved, undoable=tags_settings.history,
@@ -436,6 +445,8 @@ def load(
         available=lambda: bool(library.property("available")),
         legacy=index_playlists.legacy_encoding(),
     )  # fmt: skip
+    words.read_only = lambda: library.read_only  # Add… and Edit… wait (R1.5.2)
+    library.writableChanged.connect(words.changed)
     # the mini player (R15): its layout, Stay on top and places as kept, the main window minimized
     # as it opens as Appearance says (R13.8), what changes kept on the thread that keeps the rest
     mini = MiniPlayer(
@@ -472,12 +483,14 @@ def load(
         store, library, index.read, say=changes.say, offer=changes.offer,
         available=lambda: bool(library.property("available")), home=home_of(env),
     )  # fmt: skip
+    library.writableChanged.connect(lists.changed)  # its editNote (R1.5.2)
     # smart playlists (R8.9): made and edited through the store, and kept current after a scan,
     # a save or a rating (the library read again) and after plays
     smart = SmartPlaylists(
         store, library, index.read, clock, say=changes.say, rename=lists.startRename,
         available=lambda: bool(library.property("available")),
     )  # fmt: skip
+    library.writableChanged.connect(smart.changed)  # its saveLater (R1.5.2)
     library.reloaded.connect(smart.poke)
     if counts is not None:
         counts.changed.connect(smart.pokePlays)
@@ -981,11 +994,14 @@ def rate_songs(
     and kept in the change history; the ratings being saved shown at once in the lists and the
     bar; the root's ratings.json read into the index, off the GUI thread, and again when another
     computer changes it (R10.3, A2.8), the lists reading their rows again then. A root that isn't
-    there (R2.10) rates nothing, saying why."""
+    there (R2.10) rates nothing, saying why; a read-only one (R1.5.2) nothing while ratings go
+    into the files."""
     rating = Ratings(
         root, index, writing, changes, clock, saved=library.saved,
         available=lambda: bool(library.property("available")), watching=not missing,
+        read_only=lambda: library.read_only,
     )  # fmt: skip
+    library.writableChanged.connect(rating.noteChanged)
     rating.shownChanged.connect(library.show_ratings)
     rating.shownChanged.connect(player.show_ratings)
     rating.changed.connect(library.ratings_changed)

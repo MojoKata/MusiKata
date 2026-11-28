@@ -24,6 +24,7 @@ import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 
+from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, Signal, Slot
 
 from musikata_core import db, ratings, rootfiles, scanner, settings, watch
@@ -33,7 +34,7 @@ from musikata_core.tags import save as save_tags
 
 from .bridges import Player
 from .edittags import songs_text, target_of
-from .history import RATE, ChangeHistory
+from .history import RATE, READ_ONLY, ChangeHistory
 from .models import PagedModel
 
 log = logging.getLogger(__name__)
@@ -109,10 +110,16 @@ class Ratings(QObject):
     `write` (ratings.Writing), kept by `history` (None: no message, no entry), its files' rows
     updated by `saved` (Library.saved). `available` says whether the root is there (R2.10). The
     saves run on `executor`, one at a time (its own thread when None); with `watching`, the
-    root's `.musikata` is watched on `clock` for another computer's ratings."""
+    root's `.musikata` is watched on `clock` for another computer's ratings.
+
+    A root whose `.musikata` can't be written (`read_only`, app.Library.read_only; R1.5.2) rates
+    nothing while ratings go into the files (`rateNote` says why to every star, and a rating asked
+    for is said so); kept beside the files instead, a rating goes into this computer's index
+    only, and no entry is kept, as none could be (R4.9)."""
 
     shownChanged = Signal(object)  # the ratings being saved, by song id, for the lists and the bar
     changed = Signal()  # ratings.json was read again: the lists read their rows again
+    noteChanged = Signal()  # the root became read-only, or writable (R1.5.2)
     _done = Signal(object, object, int, int)  # a save's outcome, its songs by path, ticket, stars
     _read = Signal()  # ratings.json read into the index
 
@@ -128,9 +135,11 @@ class Ratings(QObject):
         executor: Executor | None = None,
         watching: bool = True,
         parent: QObject | None = None,
+        read_only: Callable[[], bool] = lambda: False,
     ) -> None:
         super().__init__(parent)
         self._root, self._index, self._write, self._history = root, index, write, history
+        self._read_only = read_only
         self._clock, self._saved, self._available = clock, saved, available
         self._executor = executor
         self._watching = watching
@@ -234,6 +243,9 @@ class Ratings(QObject):
         if not self._available():
             self._say(NOT_THERE)
             return
+        if self._get_rate_note():
+            self._say(self._get_rate_note())
+            return
         self._tickets += 1
         ticket = self._tickets
         for song in songs:
@@ -241,7 +253,10 @@ class Ratings(QObject):
             self._ticket_of[song] = ticket
             self._settled.discard(song)
         self.shownChanged.emit(dict(self._shown))
-        record = self._history.recording() if self._history is not None else None
+        # a read-only root's ratings, kept beside the files, go into the index only: no entry
+        # could be kept, and none is needed for a change to no file of the root (R1.5.2)
+        keep = self._history is not None and not self._read_only()
+        record = self._history.recording() if keep and self._history is not None else None
         root, read, write = self._root, self._index.read, self._write
         wanted = list(songs)
 
@@ -303,6 +318,15 @@ class Ratings(QObject):
         if self._history is not None:
             self._history.say(text)
 
+    def _get_rate_note(self) -> str:
+        """Why a rating can't be set (R1.5.2): the root is read-only and ratings go into the
+        files; "" when it can."""
+        in_files = not isinstance(self._write, ratings.Writing) or self._write.in_files
+        return READ_ONLY if in_files and self._read_only() else ""
+
+    # why every star waits: the root read-only while ratings go into the files; "" when they can
+    rateNote = QtProperty(str, _get_rate_note, notify=noteChanged)
+
     def close(self) -> None:
         """Stops watching and waits for a save going on; nothing starts after. What the threads
         held is let go, so this object goes with its window (A1.3)."""
@@ -316,6 +340,7 @@ class Ratings(QObject):
         self._history = None
         self._saved = None
         self._available = _gone
+        self._read_only = _gone
 
 
 def _gone() -> bool:

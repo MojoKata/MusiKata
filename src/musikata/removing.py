@@ -105,7 +105,9 @@ def done_text(removal: Removal, out: Outcome[Any], listed: bool = False) -> str:
     """The message after a removal (R6.7, R2.11): what went, or how many of the files and folders
     did and the first that didn't with why; whether those gone stay listed until the next scan
     (`listed`: taking them out of the index failed); and that Undo can't take them out of the
-    trash."""
+    trash; or why nothing went, when no Undo could be kept (R4.9)."""
+    if out.refused:
+        return out.refused
     done, failed = len(out.saved), len(out.failed)
     if not done and not failed:
         return NOTHING
@@ -343,6 +345,7 @@ class Removing(QObject):
         if self._history is not None:
             self._history.say(done_text(asked, out.outcome, out.listed))
             self._history.refresh()
+            self._history.note_refused(out.outcome)
 
     # ---------- Ignore this folder (R2.11.1) ----------
 

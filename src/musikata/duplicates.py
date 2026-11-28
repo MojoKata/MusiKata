@@ -46,7 +46,8 @@ from musikata_core import art, db, duplicates, history, rootfiles, scanner
 from musikata_core.attention import Entry
 from musikata_core.duplicates import Copy, Plan
 from musikata_core.history import FileChange
-from musikata_core.tags import Batch, Job, Outcome, Written
+from musikata_core.tags import Batch, Failed, Job, Outcome, WriteError, Written
+from musikata_core.tags.batch import UNKEPT, Unkept
 
 from .history import COPIES, IN_TRASH, ChangeHistory
 from .models import plural, time_text
@@ -262,51 +263,61 @@ def move(
     plays: PlaysChange | None = None,
     repoint: Callable[[Mapping[str, str]], object] | None = None,
 ) -> Moved:
-    """R2.12's Move the others to the trash, on the calling thread (never the GUI's): each copy
-    of `plans` that goes moved to the trash (`trash`); this computer's plays of those moved given
-    to the copy kept (`plays`, rootfiles.Keeping.change; None: none are counted); their rows taken
-    out of the index (`remove`, scanner.remove); the playlists naming them pointed at the copy
-    kept (`repoint`, playlists.Store.repoint, R8); the kept copy given their highest rating
-    (`write`, ratings.Writing); all one entry (`record`; None: the history is off), the rating a
-    file of it and the plays and the files moved noted. Once a file has gone, a step that fails
-    is logged and noted in what it gives (`Moved`), and the steps after it still run."""
+    """R2.12's Move the others to the trash, on the calling thread (never the GUI's), all one
+    entry (`record`; None: the history is off) written before anything changes (A3.5): the copies
+    that go, the plays the copies kept will take from them, foreseen (db.dry), and the kept copy's
+    highest rating, read as it is now; an entry that can't be written changes nothing (R4.9).
+    Then each copy is moved to the trash (`trash`); this computer's plays of those moved are given
+    to the copy kept (`plays`, rootfiles.Keeping.change; None: none are counted); their rows are
+    taken out of the index (`remove`, scanner.remove); the playlists naming them are pointed at
+    the copy kept (`repoint`, playlists.Store.repoint, R8); and the kept copy is given their
+    highest rating (`write`, ratings.Writing). Once a file has gone, a step that fails is logged
+    and noted in what it gives (`Moved`), and the steps after it still run. A copy that doesn't
+    go keeps its plays and rating: the entry names them, as a save that stops partway names files
+    it never reached, and Undo passes them by (history.plays_back)."""
     out = Moved()
-    done: list[tuple[Plan, list[Copy]]] = []
+    why: dict[str, str] = {}  # the copies that didn't go, by path
+    going: list[tuple[Plan, list[Copy]]] = []
     for p in plans:
-        went = []
+        there = []
         for c in p.gone:
-            name = c.path.rpartition("/")[2]
-            path = scanner.full_path(root, c.path)
-            if not os.path.exists(path):
-                out.failed.append((name, "isn't there any more"))
-            elif trash(path):
+            if os.path.exists(scanner.full_path(root, c.path)):
+                there.append(c)
+            else:
+                why[c.path] = "isn't there any more"
+        if there:
+            going.append((p, there))
+    if not going:
+        out.failed = _failed(plans, why)
+        return out
+    entry = None
+    if record is not None:
+        try:
+            entry = _kept(root, going, record, plays)
+        except Unkept as e:
+            jobs = [Job(scanner.full_path(root, c.path), {}) for _, there in going for c in there]
+            out.outcome = Outcome(failed=[Failed(j, UNKEPT) for j in jobs], refused=e.why)
+            out.failed = _failed(plans, why)
+            return out
+    done: list[tuple[Plan, list[Copy]]] = []
+    for p, there in going:
+        went = []
+        for c in there:
+            if trash(scanner.full_path(root, c.path)):
                 log.info("moved %s, a copy of %s, to the trash", c.path, p.kept.path)
                 went.append(c)
             else:
-                out.failed.append((name, "couldn't be moved to the trash"))
+                why[c.path] = "couldn't be moved to the trash"
         out.trashed += went
         if went:
             done.append((p, went))
-    taken: dict[int, list[rootfiles.Entry]] = {}
-    if done and plays is not None:
-
-        def take(c: sqlite3.Connection, me: str) -> dict[int, list[rootfiles.Entry]]:
-            return {p.kept.song: rootfiles.take_plays(c, me, p.kept.song,
-                                                      [g.song for g in went],
-                                                      [g.path for g in went])
-                    for p, went in done}  # fmt: skip
-
-        try:
-            found = plays(take).result()
-        except Exception:  # noqa: BLE001  (logged; the message says the plays weren't given)
-            log.exception("giving the copies kept the plays of those moved to the trash failed")
-            found = None
-        if isinstance(found, dict):  # Keeping gives None for a job that broke, logged there
-            taken = found
-            out.plays = sum(e.count for moved in taken.values() for e in moved)
-        else:
-            out.plays_left = True
-            log.warning("the plays of the copies moved to the trash weren't given to those kept")
+    out.failed = _failed(plans, why)
+    taken = _plays(plays, _taking(done)) if done else None
+    if taken is not None:
+        out.plays = sum(e.count for moved in taken.values() for e in moved)
+    elif done and plays is not None:
+        out.plays_left = True
+        log.warning("the plays of the copies moved to the trash weren't given to those kept")
     if out.trashed:
         try:
             remove([c.path for c in out.trashed])
@@ -321,25 +332,89 @@ def move(
             repoint({c.path: p.kept.path for p, went in done for c in went})
         except Exception:  # noqa: BLE001  (logged; the playlists show the entries missing)
             log.exception("the playlists naming the copies moved to the trash weren't changed")
-    jobs = []
-    for p, went in done:
-        best = duplicates.plan(duplicates.Group((p.kept, *went), False), p.kept.song,
-                               {c.song for c in went})  # fmt: skip
-        if record is not None:
-            if taken.get(p.kept.song):
-                record.note(FileChange(p.kept.path, p.kept.hash, {},
-                                       plays_from=tuple(taken[p.kept.song])))  # fmt: skip
-            for c in went:
-                record.note(FileChange(c.path, c.hash, {}, trashed=True))
-        if best.stars is not None:
-            jobs.append(Job(scanner.full_path(root, p.kept.path), {"rating": best.stars}))
-    batch: Batch[Written] = Batch(jobs, write, record=record, action=COPIES,
-                                  description=description_of([p for p, _ in done],
-                                                             len(out.trashed)))  # fmt: skip
-    out.outcome = batch.run() if done else Outcome()
+    batch: Batch[Written] = Batch(_rating_jobs(root, done), write, action=COPIES)
+    out.outcome = batch.run()
     for f in out.outcome.failed:
         log.warning("the rating of %s, the copy kept, wasn't written: %s", f.job.path, f.why)
+    if entry is not None and record is not None and not (out.trashed or out.outcome.saved):
+        record.drop(entry)  # nothing went and nothing was written: no change to list (A3.5)
+        entry = None
+    out.outcome.entry = entry
     return out
+
+
+def _failed(plans: Sequence[Plan], why: Mapping[str, str]) -> list[tuple[str, str]]:
+    """The copies of `plans` that didn't go, in their order: each one's name and why."""
+    return [(c.path.rpartition("/")[2], why[c.path]) for p in plans for c in p.gone
+            if c.path in why]  # fmt: skip
+
+
+def _taking(
+    going: Sequence[tuple[Plan, Sequence[Copy]]],
+) -> Callable[[sqlite3.Connection, str], dict[int, list[rootfiles.Entry]]]:
+    """This computer's plays (its rows' key `me`) of the copies of `going` given to the copy
+    kept, in the writer's transaction (rootfiles.take_plays): what each kept copy took."""
+
+    def take(c: sqlite3.Connection, me: str) -> dict[int, list[rootfiles.Entry]]:
+        return {p.kept.song: rootfiles.take_plays(c, me, p.kept.song, [g.song for g in copies],
+                                                  [g.path for g in copies])
+                for p, copies in going}  # fmt: skip
+
+    return take
+
+
+def _rating_jobs(root: str, going: Sequence[tuple[Plan, Sequence[Copy]]]) -> list[Job]:
+    """The kept copies' ratings to write: each the highest of its copies going, when higher than
+    its own (duplicates.plan)."""
+    jobs = []
+    for p, copies in going:
+        best = duplicates.plan(duplicates.Group((p.kept, *copies), False), p.kept.song,
+                               {c.song for c in copies})  # fmt: skip
+        if best.stars is not None:
+            jobs.append(Job(scanner.full_path(root, p.kept.path), {"rating": best.stars}))
+    return jobs
+
+
+def _kept(
+    root: str,
+    going: Sequence[tuple[Plan, Sequence[Copy]]],
+    record: history.Recording,
+    plays: PlaysChange | None,
+) -> str | None:
+    """The entry of a move, written before anything changes (A3.5): the kept copies' ratings, the
+    plays they will take, foreseen (db.dry), and the copies going to the trash; its name. Raises
+    Unkept when it can't be written."""
+    take = _taking(going)
+    foreseen = _plays(plays, lambda c, me: db.dry(c, lambda: take(c, me))) or {}
+    for p, there in going:
+        for job in _rating_jobs(root, [(p, there)]):
+            try:
+                record.ahead(job)
+            except WriteError as e:  # its write fails too, and says why
+                log.warning("the rating of %s can't be read for the change history: %s",
+                            job.path, e.why)  # fmt: skip
+        if foreseen.get(p.kept.song):
+            record.note(FileChange(p.kept.path, p.kept.hash, {},
+                                   plays_from=tuple(foreseen[p.kept.song])))  # fmt: skip
+        for c in there:
+            record.note(FileChange(c.path, c.hash, {}, trashed=True))
+    return record.keep(COPIES, description_of([p for p, _ in going],
+                                              sum(len(t) for _, t in going)))  # fmt: skip
+
+
+def _plays(
+    plays: PlaysChange | None, fn: Callable[[sqlite3.Connection, str], object]
+) -> dict[int, list[rootfiles.Entry]] | None:
+    """`fn` run on this computer's plays (`plays`), its answer; None when none are counted or it
+    failed (logged)."""
+    if plays is None:
+        return None
+    try:
+        found = plays(fn).result()
+    except Exception:  # noqa: BLE001  (logged; the message says the plays weren't given)
+        log.exception("giving the copies kept the plays of those moved to the trash failed")
+        return None
+    return found if isinstance(found, dict) else None  # Keeping gives None for a job that broke
 
 
 def remover(root: str, index: db.Index) -> Callable[[Sequence[str]], object]:
@@ -352,11 +427,18 @@ def plays_back(change: PlaysChange | None, own: Callable[[], str | None]) -> his
     through `change` (rootfiles.Keeping.change), when the entry is this computer's (`own`, its
     id); another computer's plays are its own file's, so its entry's are left as they are."""
 
-    def back(computer: str, files: Sequence[history.FileUndo]) -> list[FileChange]:
+    def back(computer: str, files: Sequence[history.FileUndo], ahead: bool) -> list[FileChange]:
         if change is None or computer != own():
-            log.info("the plays moved on %s aren't this computer's to give back", computer)
+            if not ahead:
+                log.info("the plays moved on %s aren't this computer's to give back", computer)
             return []
-        found = change(lambda c, _me: history.plays_back(c, _me, files)).result()
+
+        def give(c: sqlite3.Connection, me: str) -> list[FileChange]:
+            if ahead:  # what it will give back, for the undo's entry kept first (A3.5)
+                return db.dry(c, lambda: history.plays_back(c, me, files))
+            return history.plays_back(c, me, files)
+
+        found = change(give).result()
         return found if isinstance(found, list) else []
 
     return back

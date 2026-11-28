@@ -8,7 +8,9 @@ import "."
 // Delete playlist… (R8.4), taking songs and files dropped on it, highlighted and named while a drag
 // is over it (R8.5; a smart playlist refuses them, saying why, R8.9), and
 // the music root's card at the bottom (R2.1.1): its path, its line, and its dot, red with the card
-// when the root isn't there (R2.10).
+// when the root isn't there (R2.10). While the playlists can't be changed (R1.5.2: the music root
+// read-only, its playlists folder under it; `playlists.editNote`), + , New smart playlist… and the
+// menu's items wait, saying why.
 Rectangle {
     id: side
     required property var library
@@ -91,17 +93,24 @@ Rectangle {
         font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
     }
     Item {  // + (R8.3): New playlist, its name selected for editing
+        id: newPlaylist
         objectName: "newPlaylist"
         x: side.width - 22 - width + 6
         anchors.verticalCenter: playlistsTitle.verticalCenter
         width: 24
         height: 24
+        readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("New playlist")
-        HoverHandler { id: plusHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (side.playlists) side.playlists.create() }
-        Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: plusHover.hovered }
+        Accessible.description: later
+        opacity: later === "" ? 1 : 0.45
+        HoverHandler { id: plusHover; cursorShape: newPlaylist.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { enabled: newPlaylist.later === ""; onTapped: if (side.playlists) side.playlists.create() }
+        Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: plusHover.hovered && newPlaylist.later === "" }
         Icon { anchors.centerIn: parent; name: "plus"; size: 15; color: Theme.muted }
+        ToolTip.visible: plusHover.hovered && later !== ""
+        ToolTip.text: later
+        ToolTip.delay: 400
     }
     Item {  // New smart playlist… (R8.9): its dialog, the rule chosen there
         id: newSmart
@@ -110,14 +119,17 @@ Rectangle {
         anchors.verticalCenter: playlistsTitle.verticalCenter
         width: 24
         height: 24
+        readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("New smart playlist…")
-        HoverHandler { id: smartHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: if (side.smart) side.smart.openNew() }
-        Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: smartHover.hovered }
+        Accessible.description: later
+        opacity: later === "" ? 1 : 0.45
+        HoverHandler { id: smartHover; cursorShape: newSmart.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { enabled: newSmart.later === ""; onTapped: if (side.smart) side.smart.openNew() }
+        Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: smartHover.hovered && newSmart.later === "" }
         Icon { anchors.centerIn: parent; name: "wand"; size: 15; color: Theme.muted }
         ToolTip.visible: smartHover.hovered
-        ToolTip.text: qsTr("New smart playlist…")
+        ToolTip.text: newSmart.later || qsTr("New smart playlist…")
         ToolTip.delay: 400
     }
     ListView {
@@ -164,20 +176,23 @@ Rectangle {
             playlistMenu.playlist = id
             playlistMenu.popup()
         }
-        MenuItem {
+        LaterItem {
             objectName: "renamePlaylist"
             text: qsTr("Rename")
-            onTriggered: side.playlists.startRename(playlistMenu.playlist)
+            later: side.playlists !== null ? side.playlists.editNote : ""
+            onChosen: side.playlists.startRename(playlistMenu.playlist)
         }
-        MenuItem {
+        LaterItem {
             objectName: "duplicatePlaylist"
             text: qsTr("Duplicate")
-            onTriggered: side.playlists.duplicate(playlistMenu.playlist)
+            later: side.playlists !== null ? side.playlists.editNote : ""
+            onChosen: side.playlists.duplicate(playlistMenu.playlist)
         }
-        MenuItem {
+        LaterItem {
             objectName: "deletePlaylist"
             text: qsTr("Delete playlist…")
-            onTriggered: side.playlists.askDelete(playlistMenu.playlist)
+            later: side.playlists !== null ? side.playlists.editNote : ""
+            onChosen: side.playlists.askDelete(playlistMenu.playlist)
         }
     }
 

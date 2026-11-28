@@ -446,6 +446,18 @@ def song_of(c: sqlite3.Connection, path: str) -> Song | None:
     )  # fmt: skip
 
 
+def kept(root: str, c: sqlite3.Connection, write_ratings: bool, path: str) -> int | None:
+    """The rating of the song at `path` (a whole path) under `root` as ratings.json keeps it,
+    read from the index on `c`, 0 when it has none there; None when its file keeps it (`in_file`,
+    with R10.3's `write_ratings`), its tags saying it."""
+    rel = rootfiles.path_under(root, path)
+    song = song_of(c, rel) if rel is not None else None
+    kind = song.kind if song is not None else EXTENSIONS.get(os.path.splitext(path)[1].lower())
+    if in_file(kind, write_ratings):
+        return None
+    return song.rating if song is not None else 0
+
+
 class Writing:
     """A save's writer (tags.Batch's `write`) for the root `root`, whose index is `index`: a
     file's changes written by `write_file` (safe.save, with the root's settings), but its rating
@@ -471,15 +483,15 @@ class Writing:
         ratings kept where "Write ratings into the files" says, from the next save."""
         self._write_file, self._write_ratings = write_file, write_ratings
 
+    @property
+    def in_files(self) -> bool:
+        """Whether ratings go into the songs' files (R10.3's setting), those that can hold one."""
+        return self._write_ratings
+
     def kept(self, path: str) -> int | None:
         """The rating of the song at `path` (a whole path) as ratings.json keeps it, 0 when it
-        has none there; None when its file keeps it (its tags say it)."""
-        rel = rootfiles.path_under(self._root, path)
-        song = song_of(self._index.read(), rel) if rel is not None else None
-        kind = song.kind if song is not None else EXTENSIONS.get(os.path.splitext(path)[1].lower())
-        if in_file(kind, self._write_ratings):
-            return None
-        return song.rating if song is not None else 0
+        has none there; None when its file keeps it (its tags say it): `kept`."""
+        return kept(self._root, self._index.read(), self._write_ratings, path)
 
     def __call__(self, job: Job) -> Written:
         if "rating" not in job.changes:
