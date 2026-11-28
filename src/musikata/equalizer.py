@@ -934,6 +934,10 @@ class EqualizerPanel(QObject):
         self._heard()
         self.open()
 
+    def set_genre_list(self, genre_list: Sequence[str]) -> None:
+        """The Genre list (R9.6) changed in Settings (R13.3): the genre table offers it."""
+        self._genre_list = tuple(genre_list)
+
     def shut(self) -> None:
         """For closing the window: a file being read or written is waited for; nothing starts
         after."""

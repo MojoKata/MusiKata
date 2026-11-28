@@ -1,0 +1,788 @@
+"""The Settings dialog (src/musikata/preferences.py, SettingsDialog.qml; R13, S01-settings-tags,
+R6.6's ⋮ › Settings… and Theme): its rows and what a change writes as plain functions; the bridge
+over stand-in hooks, each change in effect at once and kept in its file; and the dialog in the
+window, opened by Ctrl+, and the ⋮ menu, its changes reaching what they change: the next save's
+ID3 version, the history, the sort keys, the playlists, the folders skipped, the theme, the tints,
+the device and ReplayGain.
+
+Why: a setting that is shown but not read, read but not kept, kept in the wrong file, or kept but
+taking effect only at the next start breaks R13.1's "changes take effect at once" in front of the
+user; and a file rewritten with a value it couldn't use, or over a newer MusiKata's, loses what
+another computer wrote (R13.9, A2.10)."""
+
+import json
+import logging
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+
+import pytest
+from fakes import FakeClock, FakeEngine, fill
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtTest import QTest
+
+from musikata import app, layout, preferences, tour
+from musikata.preferences import ROOT, SHARED, Change, Hooks, Preferences, State
+from musikata_core import albums, db, nowplaying, settings
+from musikata_core import folders as index_folders
+from musikata_core.genres import BUILT_IN as BUILT_IN_GENRES
+
+WAIT = 10_000
+
+
+def state(**root_groups):
+    """A State over a root's settings.json of `root_groups`."""
+    found = settings.parse_root(json.dumps({"format": 1, **root_groups}))
+    return State(found, settings.shared_values(settings.Shared()), "/home/ana/Music", "/home/ana")
+
+
+def row(group, key, s=None):
+    return next(r for r in preferences.rows_of(group, s or state()) if r["key"] == key)
+
+
+# ---------- the rows (R13.2 to R13.8, R13.10, R13.11) ----------
+
+
+def test_the_groups_are_s01s_in_its_order_and_each_row_has_a_name_a_line_and_a_control():
+    assert [n for _, n, _ in preferences.GROUPS] == [
+        "Library", "Tags", "Path patterns", "Album art", "Playlists", "Playback", "Appearance",
+        "Online", "Lyrics",
+    ]  # fmt: skip
+    kinds = {"choice", "switch", "number", "text", "list", "buttons", "menu"}
+    for group, _, _ in preferences.GROUPS:
+        rows = preferences.rows_of(group, state())
+        assert rows, group
+        for r in rows:
+            assert r["name"] and r["about"] and r["kind"] in kinds and r["file"] in (ROOT, SHARED)
+
+
+def test_tags_are_s01s_rows_with_r13_3s_defaults():
+    rows = preferences.rows_of("tags", state())
+    assert [r["name"] for r in rows] == [
+        "ID3 version for MP3", "Write ratings into the files", "Rating scale in files",
+        "Keep a history of tag changes", "Days the history keeps a save", "Genre list",
+        "Articles skipped when sorting", "Leave file modification times alone",
+    ]  # fmt: skip
+    values = {r["key"]: r.get("value") for r in rows}
+    assert values["tags.id3_version"] == "2.4" and values["tags.write_ratings"] is True
+    assert values["tags.rating_scale"] == "windows-media" and values["tags.history"] is True
+    assert values["tags.history_days"] == 90 and values["tags.keep_modified_times"] is False
+    assert [o["label"] for o in row("tags", "tags.rating_scale")["options"]] == [
+        "Windows Media", "MusiKata"]  # fmt: skip
+    assert [i["text"] for i in row("tags", "tags.articles")["items"]] == ["The", "A", "An"]
+    assert row("tags", "tags.history")["about"].endswith("for 90 days.")
+    off = state(tags={"history": False, "history_days": 30})
+    assert not row("tags", "tags.history_days", off)["enabled"]
+    assert row("tags", "tags.history", off)["about"].endswith("for 30 days.")
+
+
+def test_every_group_says_which_file_its_rows_are_in_and_library_says_it_row_by_row():
+    """R13.9: Library holds the configured root and Watch (shared) beside the folders to skip
+    (the root's own); every other group is one file's."""
+    s = state()
+    files = {g: preferences.file_of(g, s) for g, _, _ in preferences.GROUPS}
+    assert files == {
+        "library": "", "tags": ROOT, "patterns": ROOT, "art": ROOT, "playlists": ROOT,
+        "playback": SHARED, "appearance": SHARED, "online": SHARED, "lyrics": ROOT,
+    }  # fmt: skip
+    assert [r["file"] for r in preferences.rows_of("library", s)] == [SHARED, SHARED, ROOT]
+    assert preferences.pill_of(ROOT) == {"label": "Root", "tip": preferences.PILLS[ROOT][1],
+                                         "tone": "quiet"}  # fmt: skip
+    assert preferences.pill_of(SHARED)["label"] == "Shared"
+    assert preferences.pill_of("") == {"label": "", "tip": "", "tone": ""}
+    assert preferences.pill_of(ROOT, "it can't be written") == {
+        "label": "Read-only", "tip": "it can't be written", "tone": "warn"}  # fmt: skip
+    assert all(len(p[0].split()) == 1 for p in preferences.PILLS.values())  # one word (Chip.qml)
+
+
+def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why():
+    """R1.5.2, A2.10."""
+    assert "can't be written" in preferences.locked_text("~/usb", False, False)
+    assert "newer MusiKata" in preferences.locked_text("~/usb", True, True)
+    assert preferences.locked_text("~/usb", True, False) == ""
+    s = replace(state(), locked="it can't be written")
+    assert not any(r["enabled"] for r in preferences.rows_of("tags", s))
+    assert all(r["enabled"] for r in preferences.rows_of("playback", s))
+    assert preferences.change("tags.history", False, s) == "it can't be written"
+    assert preferences.listed("tags.articles", "add", -1, "Die", s) == "it can't be written"
+
+
+def test_appearances_text_size_and_reduce_motion_and_online_are_kept_for_later():
+    """R13.8: Text size and Reduce motion are kept and shown, their effect R18's (slice 11);
+    R13.10: Online's switches are kept, the lookups slice 10's, its note saying so."""
+    look = {r["key"]: r for r in preferences.rows_of("appearance", state())}
+    assert look["appearance.text_size"]["later"] and look["appearance.reduce_motion"]["later"]
+    assert not look["appearance.theme"]["later"] and not look["appearance.tint"]["later"]
+    online = preferences.rows_of("online", state())
+    assert [r["name"] for r in online] == [
+        "Allow online lookups", "MusicBrainz", "Cover Art Archive", "AcoustID", "LRCLIB",
+        "Save MusicBrainz ids in tags", "Clear lookup cache", "Check for updates weekly",
+    ]  # fmt: skip
+    assert all(not r["enabled"] for r in online[1:5])  # each service under Allow, while it's off
+    assert "0 bytes" in online[6]["about"] and "later version" in preferences.NOTES["online"]
+
+
+def test_the_device_menu_offers_the_default_each_output_and_a_chosen_one_gone():
+    """R7.7, R13.7."""
+    outputs = (("pa:1", "Speakers"), ("pa:2", "USB DAC"))
+    assert preferences.device_options(outputs, None) == [
+        {"value": "", "label": "System default"}, {"value": "pa:1", "label": "Speakers"},
+        {"value": "pa:2", "label": "USB DAC"},
+    ]  # fmt: skip
+    gone = preferences.device_options(outputs, "pa:9")
+    assert gone[-1] == {"value": "pa:9", "label": "pa:9 (not connected)"}
+    s = replace(state(), devices=outputs)
+    assert row("playback", "playback.device", s)["value"] == ""
+
+
+def test_the_folders_to_skip_are_the_settings_then_those_a_musikataignore_keeps_out():
+    s = replace(state(skip=["_Incoming"]), ignored=("Old", "_Incoming"))
+    items = preferences.skipped_items(s)
+    assert [(i["text"], i["source"]) for i in items] == [("_Incoming", "skip"), ("Old", "ignore")]
+    assert "Ignore this folder" in items[1]["tip"]
+
+
+def test_what_is_typed_is_checked_as_r3_2_r12_1_r13_5_and_r8_1_say():
+    assert preferences.pattern_problem("") == "" and preferences.layout_problem(" ") == ""
+    assert "token" in preferences.pattern_problem("{artist}/{albm}")
+    assert "names nothing" in preferences.layout_problem("{*}/{title}")
+    assert preferences.folder_problem("Lists/Mine") == ""
+    assert "under the music folder" in preferences.folder_problem("/etc")
+    s = replace(state(), typed={"patterns.organize": "{albumartist", "album_art.file_name": "x"})
+    assert "brace" in row("patterns", "patterns.organize", s)["error"]
+    assert row("patterns", "patterns.organize", s)["value"] == "{albumartist"
+    assert ".jpg" in row("art", "album_art.file_name", s)["error"]
+
+
+def test_the_layouts_example_is_where_it_puts_a_song_of_the_library(tmp_path):
+    index = db.Index(str(tmp_path / "musikata.db"))
+    try:
+        c = index.read()
+        assert preferences.example_of(c, "") == ""  # an empty library
+        fill(index, [{"path": "x/04 Signal Fires.flac", "title": "Signal Fires",
+                      "artist": "Lumen Drift", "album": "Glass Harbor", "track": 4,
+                      "year": 2022}])  # fmt: skip
+        assert (
+            preferences.example_of(c, "")
+            == "Lumen Drift/2022 - Glass Harbor/04 - Signal Fires.flac"
+        )
+        assert preferences.example_of(c, "{artist}/{title}") == "Lumen Drift/Signal Fires.flac"
+        assert preferences.example_of(c, "{albm}") == ""
+    finally:
+        index.close()
+
+
+def test_the_theme_is_dark_unless_light_is_chosen_or_the_system_says_light():
+    """R6.2: dark is the design target."""
+    assert preferences.dark_of("dark", "light") and not preferences.dark_of("light", "dark")
+    assert preferences.dark_of("system", "dark") and preferences.dark_of("system", "")
+    assert not preferences.dark_of("system", "light")
+
+
+# ---------- a change (what a row's control writes) ----------
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "want"),
+    [
+        ("tags.id3_version", "2.3", Change(ROOT, "tags", {"id3_version": "2.3"})),
+        ("tags.history", False, Change(ROOT, "tags", {"history": False})),
+        ("tags.history_days", 30.0, Change(ROOT, "tags", {"history_days": 30})),
+        ("album_art.embed_max", "800", Change(ROOT, "album_art", {"embed_max": 800})),
+        ("album_art.file_name", " folder.jpg ", Change(ROOT, "album_art",
+                                                      {"file_name": "folder.jpg"})),
+        ("patterns.organize", "", Change(ROOT, "patterns", {"organize": None})),
+        ("playlists.encoding", "m3u", Change(ROOT, "playlists", {"encoding": "m3u"})),
+        ("lyrics.save", "both", Change(ROOT, "lyrics", {"save": "both"})),
+        ("library.watch", False, Change(SHARED, "library", {"watch": False})),
+        ("playback.device", "", Change(SHARED, "playback", {"device": None})),
+        ("playback.replaygain_default", -9, Change(SHARED, "playback",
+                                                   {"replaygain_default": -9.0})),
+        ("appearance.analyzer_bands", 128.0, Change(SHARED, "appearance",
+                                                    {"analyzer_bands": 128})),
+        ("appearance.theme", "light", Change(SHARED, "appearance", {"theme": "light"})),
+        ("online.check_updates", True, Change(SHARED, "online", {"check_updates": True})),
+        ("tags.id3_version", "2.2", "One of 2.3, 2.4"),
+        ("tags.history", "no", "On or off"),
+        ("tags.history_days", 0, "From 1 to 3650 days"),
+        ("tags.history_days", 1.5, "From 1 to 3650 days"),
+        ("album_art.jpeg_quality", "high", "From 1 to 100"),
+        ("album_art.jpeg_quality", True, "From 1 to 100"),
+        ("album_art.file_name", "cover.png", "The cover is written as a JPEG: end it in .jpg"),
+        ("playlists.folder", "../out", "A folder under the music folder, not hidden, such as"
+                                       " Playlists"),
+        ("appearance.analyzer_bands", True, "One of 48, 96, 128"),
+        ("tags.genres", "x", "Genre list isn't set this way"),
+        ("nothing.here", 1, "no such setting: nothing.here"),
+    ],
+)  # fmt: skip
+def test_a_rows_change_writes_its_field_in_its_file_or_says_why_it_cant(key, value, want):
+    assert preferences.change(key, value, state()) == want
+
+
+def test_a_service_is_switched_on_its_own_once_lookups_are_allowed():
+    allowed = preferences.applied(state(), Change(SHARED, "online", {"allowed": True}))
+    got = preferences.change("online.services.lrclib", False, allowed)
+    assert isinstance(got, Change) and got.fields["services"]["lrclib"] is False
+    assert got.fields["services"]["musicbrainz"] is True
+    assert preferences.change("online.services.lrclib", 0, allowed) == "On or off"
+
+
+@pytest.mark.parametrize(
+    ("key", "action", "index", "text", "want"),
+    [
+        ("tags.articles", "add", -1, " Die ", ("The", "A", "An", "Die")),
+        ("tags.articles", "add", -1, "the", "the is in the list already"),
+        ("tags.articles", "add", -1, "La Le", "One word, such as Die"),
+        ("tags.articles", "remove", 0, "", ("A", "An")),
+        ("tags.articles", "remove", 5, "", "No such item"),
+        ("patterns.user", "add", -1, "{artist}/{title}", ("{artist}/{album}", "{title}",
+                                                          "{artist}/{title}")),
+        ("patterns.user", "add", -1, "", "Type a pattern"),
+        ("patterns.user", "add", -1, "{artist}/{titl}", "{titl} isn't a token"),
+        ("patterns.user", "add", -1, "{title}", "That pattern is in the list already"),
+        ("patterns.user", "down", 0, "", ("{title}", "{artist}/{album}")),
+        ("patterns.user", "up", 1, "", ("{title}", "{artist}/{album}")),
+        ("patterns.user", "up", 0, "", "It can't move further"),
+        ("skip", "add", -1, "_Incoming\\Unsorted/", ("Old", "_Incoming/Unsorted")),
+        ("skip", "add", -1, "/etc", "A folder under the music folder, such as _Incoming/Unsorted"),
+        ("skip", "add", -1, "Old", "Old is skipped already"),
+        ("skip", "remove", 0, "", ()),
+        ("skip", "sort", 0, "", "no such action: sort"),
+        ("tags.genres", "add", -1, "x", "no such list: tags.genres"),
+    ],
+)  # fmt: skip
+def test_a_lists_add_remove_and_moves_write_the_whole_list_or_say_why_not(
+    key, action, index, text, want
+):
+    """R13.2, R13.3 (Add and remove), R13.4 (Add, reorder and remove, R3.2's errors)."""
+    s = state(patterns={"user": ["{artist}/{album}", "{title}"]}, skip=["Old"])
+    got = preferences.listed(key, action, index, text, s)
+    if isinstance(want, str):
+        assert got == want
+    else:
+        assert isinstance(got, Change) and got.file == ROOT and list(got.fields.values()) == [want]
+
+
+def test_a_change_applied_is_the_file_as_it_would_read_and_the_shared_values_with_it():
+    s = preferences.applied(state(), Change(ROOT, "tags", {"articles": ("Die",)}))
+    assert s.root.tags.articles == ("Die",) and s.root.data["tags"] == {"articles": ["Die"]}
+    s = preferences.applied(s, Change(ROOT, "", {"skip": ("A",)}))
+    assert s.root.skip == ("A",) and s.root.tags.articles == ("Die",)
+    s = preferences.applied(s, Change(SHARED, "appearance", {"tint": False}))
+    assert s.shared["appearance"]["tint"] is False and s.shared["appearance"]["theme"] == "system"
+
+
+def test_the_genre_lists_sheet_is_one_genre_a_line_the_built_in_one_until_set():
+    """R9.6, R13.3."""
+    assert preferences.genre_text(state()).splitlines() == list(BUILT_IN_GENRES)
+    assert preferences.genre_text(state(tags={"genres": ["Rock", "Jazz"]})) == "Rock\nJazz"
+    assert preferences.genres_of(" Rock \n\nJazz\nRock\n") == ("Rock", "Jazz")
+    assert preferences.genres_of("\n".join(BUILT_IN_GENRES)) is None
+    assert preferences.genres_of("") == ()
+    assert preferences.same_of("Hip-Hop; Hip Hop, hiphop\nRock\n, ,") == (
+        ("Hip-Hop", "Hip Hop", "hiphop"),)  # fmt: skip
+    s = state(tags={"same_genres": [["Electronic", "Electronica"]]})
+    assert preferences.same_text(s) == "Electronic, Electronica"
+
+
+# ---------- the bridge over stand-in hooks ----------
+
+
+class Seen:
+    """Stand-in hooks: what each was given."""
+
+    def __init__(self):
+        self.root, self.kept, self.shared, self.unignored, self.calls = [], [], [], [], []
+
+    def hooks(self, **more):
+        return Hooks(
+            root_changed=self.root.append, keep_root=self.kept.append,
+            shared_changed=lambda g, f: self.shared.append((g, dict(f))),
+            devices=lambda: [("pa:1", "Speakers")], ignored=lambda skip: ["Old"],
+            unignore=self.unignored.append, example=lambda layout: f"e.g. {layout or 'default'}",
+            rescan=lambda: self.calls.append("rescan"),
+            equalizer=lambda: self.calls.append("equalizer"), **more,
+        )  # fmt: skip
+
+
+@pytest.fixture
+def bridge(qapp):
+    made = []
+
+    def make(s=None, system=lambda: ""):
+        seen = Seen()
+        b = Preferences(s or state(), seen.hooks(), system)
+        made.append(b)
+        return b, seen
+
+    yield make
+    for b in made:
+        b.shut()
+
+
+def looked(b, qtbot):
+    qtbot.waitUntil(lambda: b.state.ignored == ("Old",), timeout=WAIT)
+
+
+def test_it_opens_at_tags_finding_the_outputs_and_the_folders_ignored(bridge, qtbot):
+    b, seen = bridge()
+    assert not b.property("opened") and b.property("group") == "tags"
+    b.open()
+    assert b.property("opened") and b.property("title") == "Tags"
+    assert b.state.devices == (("pa:1", "Speakers"),)
+    looked(b, qtbot)
+    assert b.state.example == "e.g. default"
+    assert [g["chosen"] for g in b.property("groups")][:2] == [False, True]
+    assert b.property("pill")["label"] == "Root" and b.property("note").startswith("Changes")
+    b.choose("library")
+    assert b.property("title") == "Library" and b.property("pill")["label"] == ""
+    assert b.property("rows")[0]["about"] == "~/Music"  # the root's path, as its card shows it
+    assert b.property("rowPills")[SHARED]["label"] == "Shared"
+    b.choose("nothing")
+    assert b.property("group") == "library"
+    b.close()
+    assert not b.property("opened")
+
+
+def test_a_root_change_is_given_to_its_consumers_and_kept_in_its_file_at_once(bridge, qtbot):
+    """R13.1: no Save button."""
+    b, seen = bridge()
+    with qtbot.waitSignal(b.changed):
+        b.set("tags.id3_version", "2.3")
+    assert [r.tags.id3_version for r in seen.root] == ["2.3"]
+    assert seen.kept == [Change(ROOT, "tags", {"id3_version": "2.3"})]
+    assert b.state.root.tags.id3_version == "2.3" and b.property("message") == ""
+    b.set("tags.history_days", 0)
+    assert b.property("message") == "From 1 to 3650 days" and len(seen.kept) == 1
+    b.set("patterns.organize", "{albumartist")  # a text not yet a layout: kept as typed
+    assert b.state.typed == {"patterns.organize": "{albumartist"} and len(seen.kept) == 1
+    b.set("patterns.organize", "{artist}/{title}")
+    assert b.state.typed == {} and seen.kept[-1].fields == {"organize": "{artist}/{title}"}
+    qtbot.waitUntil(lambda: b.state.example == "e.g. {artist}/{title}", timeout=WAIT)
+
+
+def test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system(bridge, qtbot):
+    scheme = ["dark"]
+    b, seen = bridge(system=lambda: scheme[0])
+    assert b.property("dark")
+    assert [t["checked"] for t in b.property("themes")] == [True, False, False]
+    with qtbot.waitSignal(b.darkChanged):
+        b.setTheme("light")
+    assert not b.property("dark") and seen.shared == [("appearance", {"theme": "light"})]
+    assert [t["key"] for t in b.property("themes") if t["checked"]] == ["light"]
+    b.setTheme("system")
+    assert b.property("dark")
+    scheme[0] = "light"
+    with qtbot.waitSignal(b.darkChanged):
+        b.systemChanged()
+    assert not b.property("dark")
+    b.open()
+    b.set("playback.device", "pa:1")
+    assert seen.shared[-1] == ("playback", {"device": "pa:1"}) and seen.root == []
+
+
+def test_lists_buttons_and_the_genre_sheet_act(bridge, qtbot):
+    b, seen = bridge(state(skip=["_Incoming"]))
+    b.open()
+    looked(b, qtbot)
+    b.act("tags.articles", "add", -1, "Die")
+    assert seen.kept[-1] == Change(ROOT, "tags", {"articles": ("The", "A", "An", "Die")})
+    b.act("tags.articles", "add", -1, "die")
+    assert b.property("message") == "die is in the list already"
+    b.act("skip", "remove", 1, "")  # Old, kept out by its .musikataignore: let back in
+    assert (
+        seen.unignored == ["Old"] and b.state.ignored == () and b.state.root.skip == ("_Incoming",)
+    )
+    b.act("skip", "remove", 0, "")  # _Incoming, skipped by the settings
+    assert b.state.root.skip == () and seen.kept[-1] == Change(ROOT, "", {"skip": ()})
+    b.act("library.root", "rescan")
+    with qtbot.waitSignal(b.pickRoot):
+        b.act("library.root", "change")
+    assert not b.property("opened")
+    b.open()
+    b.act("playback.equalizer", "equalizer")
+    assert seen.calls == ["rescan", "equalizer"] and not b.property("opened")
+    b.act("online.cache", "clear")
+    assert b.property("message") == preferences.EMPTY_CACHE
+    b.act("tags.genres", "edit")
+    assert b.property("genreSheet")
+    assert b.property("genreText").splitlines() == list(BUILT_IN_GENRES)
+    b.saveGenres("Rock\nJazz", "Electronic, Electronica\nAlone")
+    assert not b.property("genreSheet") and b.state.root.tags.genres == ("Rock", "Jazz")
+    assert b.state.root.tags.same_genres == (("Electronic", "Electronica"),)
+    assert b.property("sameText") == "Electronic, Electronica"
+    b.editGenres()
+    b.closeGenres()
+    assert not b.property("genreSheet")
+    b.resetGenres("")
+    assert b.state.root.tags.genres is None and b.state.root.tags.same_genres == ()
+    assert seen.kept[-1].fields == {"genres": None, "same_genres": ()}
+
+
+def test_a_locked_root_changes_nothing_and_says_why(bridge, qtbot):
+    b, seen = bridge(replace(state(skip=["A"]), locked="it can't be written"))
+    b.open()
+    looked(b, qtbot)
+    b.set("tags.history", False)
+    b.act("skip", "remove", 1, "")
+    b.saveGenres("Rock", "")
+    assert seen.kept == seen.root == seen.unignored == []
+    assert b.property("message") == "it can't be written" == b.property("locked")
+    assert b.property("pill")["label"] == "Read-only"
+
+
+def test_a_tours_step_opens_a_group_and_any_other_closes_it(bridge):
+    b, _ = bridge(replace(state(), locked="the demo library is mounted read-only"))
+    b.go({"view": "albums", "settings": "patterns"})
+    assert b.property("opened") and b.property("group") == "patterns"
+    assert b.property("locked") == ""  # as S01 draws it
+    b.go({"view": "albums"})
+    assert not b.property("opened")
+
+
+# ---------- in the window ----------
+
+
+@pytest.fixture
+def shell(tmp_path, qapp):
+    root = tmp_path / "Music"
+    root.mkdir()
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    s = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine)
+    fill(s.index, [
+        {"path": "Lumen Drift/Glass Harbor/04 Signal Fires.flac", "title": "Signal Fires",
+         "artist": "The Lumen Drift", "album": "Glass Harbor", "track": 4, "year": 2022,
+         "length": 200.0},
+    ])  # fmt: skip
+    s.library.reload()
+    s.window.show()
+    s.music = str(root)
+    yield s
+    s.close()
+
+
+def find(shell, name):
+    """The one visible item named `name`, never one of a popup's (a tooltip's, a menu's): those
+    are passed by with the overlay that holds them (testing.md)."""
+    found = []
+
+    def walk(item):
+        if item.inherits("QQuickOverlay"):
+            return
+        if item.objectName() == name:
+            found.append(item)
+        for child in item.childItems():
+            walk(child)
+
+    walk(shell.window.contentItem())
+    picked = [i for i in found if i.isVisible()] or found
+    assert len(picked) == 1, (name, found)
+    return picked[0]
+
+
+def settle(shell, qtbot):
+    shell.window.grabWindow()
+    qtbot.waitUntil(lambda: not tour.loading(shell.window.contentItem()), timeout=WAIT)
+
+
+def click(shell, item):
+    at = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
+
+
+@pytest.mark.slow
+def test_every_group_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot, qtlog):
+    """S01 and the rest, at the mockups' size and the design point (R6.2.1), in both themes."""
+    prefs = shell.prefs
+    for theme in ("dark", "light"):
+        prefs.setTheme(theme)
+        for size in (tour.SHOT, tour.DESIGN):
+            shell.window.resize(*size)
+            qtbot.waitUntil(lambda s=size: (shell.window.width(), shell.window.height()) == s,
+                            timeout=WAIT)  # fmt: skip
+            for group, _, _ in preferences.GROUPS:
+                prefs.go({"settings": group})
+                settle(shell, qtbot)
+                assert layout.faults(shell.window) == [], (theme, size, group)
+    prefs.editGenres()
+    settle(shell, qtbot)
+    assert find(shell, "genreSheet").isVisible() and layout.faults(shell.window) == []
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
+def test_ctrl_comma_opens_it_and_esc_the_x_and_a_click_beside_close_it(shell, qtbot):
+    """R13.1, R6.9: ⌘, on macOS, Qt's Ctrl."""
+    prefs = shell.prefs
+    settle(shell, qtbot)
+    QTest.keyClick(shell.window, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: prefs.property("opened"), timeout=WAIT)
+    qtbot.waitUntil(lambda: find(shell, "settingsDialog").hasActiveFocus(), timeout=WAIT)
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not prefs.property("opened"), timeout=WAIT)
+    prefs.open()
+    settle(shell, qtbot)
+    click(shell, find(shell, "closeSettings"))
+    qtbot.waitUntil(lambda: not prefs.property("opened"), timeout=WAIT)
+    prefs.open()
+    settle(shell, qtbot)
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0),
+                     QPointF(8, 8).toPoint())  # fmt: skip
+    qtbot.waitUntil(lambda: not prefs.property("opened"), timeout=WAIT)
+
+
+@pytest.mark.slow
+def test_a_group_a_segment_and_a_switch_clicked_change_their_setting(shell, qtbot):
+    prefs = shell.prefs
+    prefs.open()
+    settle(shell, qtbot)
+    click(shell, find(shell, "group_lyrics"))
+    qtbot.waitUntil(lambda: prefs.property("group") == "lyrics", timeout=WAIT)
+    settle(shell, qtbot)
+    find(shell, "choice_lyrics.save_both").forceActiveFocus()  # the keyboard's way (R18.2)
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: prefs.state.root.lyrics == "both", timeout=WAIT)
+    find(shell, "group_tags").forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)
+    qtbot.waitUntil(lambda: prefs.property("group") == "tags", timeout=WAIT)
+    settle(shell, qtbot)
+    click(shell, find(shell, "switch_tags.write_ratings"))
+    qtbot.waitUntil(lambda: not prefs.state.root.tags.write_ratings, timeout=WAIT)
+    qtbot.waitUntil(
+        lambda: find(shell, "switch_tags.write_ratings").hasActiveFocus(), timeout=WAIT
+    )  # the switch used keeps the focus as the rows are made again
+    assert prefs.property("pill")["label"] == "Root"
+
+
+def test_the_more_menu_offers_settings_and_the_theme_after_the_sleep_timer():
+    """R6.6: Settings…, then the theme (Match system, Dark, Light), then Show app log; read from
+    the source, as a menu (a Popup) isn't touched from Python (testing.md)."""
+    with open(os.path.join(os.path.dirname(app.QML), "ViewHeader.qml"), encoding="utf-8") as f:
+        header = f.read()
+    menu = header[header.index('objectName: "moreMenu"') :]
+    order = [menu.index(n) for n in ('"sleepItem"', '"settingsItem"', '"themeItem"',
+                                     '"showAppLog"')]  # fmt: skip
+    assert order == sorted(order)
+    item = menu[menu.index('"settingsItem"') :]
+    assert 'qsTr("Settings…")' in item and "header.settings.open()" in item
+    theme = menu[menu.index('"themeItem"') : menu.index('"showAppLog"')]
+    assert "header.settings.themes" in theme and "header.settings.setTheme(modelData.key)" in theme
+    with open(app.QML, encoding="utf-8") as f:
+        main = f.read()
+    assert "settings: win.settings" in main and 'sequence: "Ctrl+,"' in main
+    assert 'Binding { target: Theme; property: "dark"; value: win.settings.dark }' in main
+
+
+@pytest.mark.slow
+def test_root_changes_reach_what_writes_with_them_at_once(shell, qtbot):
+    """R13.3 to R13.6, R13.11: the next save, sort, plan or playlist is made with the change, and
+    the root's settings.json says it, written on the keeping thread."""
+    prefs, root = shell.prefs, shell.music
+    prefs.set("tags.id3_version", "2.3")
+    prefs.set("tags.history_days", 30)
+    prefs.set("tags.history", False)
+    prefs.set("tags.write_ratings", False)
+    prefs.set("tags.keep_modified_times", True)
+    prefs.set("tags.rating_scale", "musikata")
+    tags_now = shell.edit._settings
+    assert (tags_now.id3_version, tags_now.keep_modified_times, tags_now.rating_scale) == (
+        "2.3",
+        True,
+        "musikata",
+    )  # what the next save writes with (R4.7.1, R4.7.2, R10.4.1)
+    assert shell.changes._settings == tags_now and not shell.changes._settings.history
+    assert shell.changes._settings.history_days == 30
+    assert not shell.ratings._write._write_ratings  # every rating in ratings.json (R10.3)
+    qtbot.waitUntil(lambda: shell.index.read().execute(
+        "SELECT everything FROM rating_rule").fetchone() == (1,), timeout=WAIT)  # fmt: skip
+    assert not shell.encodings._undoable and not shell.infer._undoable
+    assert not shell.names._undoable and not shell.genres._undoable
+    prefs.act("tags.articles", "remove", 0, "")  # The: no longer skipped
+    qtbot.waitUntil(lambda: albums.articles_of(shell.index.read()) == ("A", "An"), timeout=WAIT)
+    qtbot.waitUntil(lambda: shell.index.read().execute("SELECT artist_key FROM album").fetchone()
+                    == ("the lumen drift",), timeout=WAIT)  # fmt: skip
+    prefs.set("patterns.organize", "{artist}/{title}")
+    assert shell.organize.property("layout") == "{artist}/{title}"
+    prefs.set("album_art.file_name", "folder.jpg")
+    prefs.set("album_art.embed_max", 800)
+    assert shell.art._fresh_options().side == 800
+    prefs.set("album_art.attention_min", 300)
+    assert shell.art._fresh_options().name == "folder.jpg"
+    assert shell.library.property("attention").min_side == 300
+    prefs.set("playlists.encoding", "m3u")
+    prefs.set("playlists.relative", False)
+    prefs.set("playlists.folder", "Lists")
+    made = shell.playlists._store.create(name="Car")
+    assert os.path.isfile(os.path.join(root, "Lists", "Car.m3u"))
+    prefs.set("lyrics.save", "tags")
+    assert shell.lyrics._setting() == "tags"
+    prefs.act("patterns.user", "add", -1, "{artist}/{album}/{track} - {title}")
+    qtbot.waitUntil(
+        lambda: (
+            index_folders.user_patterns(shell.index.read())
+            == ["{artist}/{album}/{track} - {title}"]
+        ),
+        timeout=WAIT,
+    )  # tried first from now on (R3.3)
+    prefs.saveGenres("Rock\nJazz", "Electronic, Electronica")
+    assert shell.edit._genre_list == ("Rock", "Jazz") == shell.equalizer._genre_list  # R9.6
+    assert shell.genres._same == [("Electronic", "Electronica")]  # R9.5
+    assert shell.library.property("attention").same == [("Electronic", "Electronica")]
+    qtbot.waitUntil(lambda: os.path.isfile(settings.root_path(root)), timeout=WAIT)
+
+    def kept():
+        with open(settings.root_path(root), encoding="utf-8") as f:
+            doc = json.load(f)
+        return doc.get("patterns", {}).get("user") == ["{artist}/{album}/{track} - {title}"]
+
+    qtbot.waitUntil(kept, timeout=WAIT)
+    with open(settings.root_path(root), encoding="utf-8") as f:
+        doc = json.load(f)
+    assert doc["tags"] == {
+        "id3_version": "2.3", "history_days": 30, "history": False, "write_ratings": False,
+        "keep_modified_times": True, "rating_scale": "musikata", "articles": ["A", "An"],
+        "genres": ["Rock", "Jazz"], "same_genres": [["Electronic", "Electronica"]],
+    }  # fmt: skip
+    assert doc["album_art"] == {"file_name": "folder.jpg", "embed_max": 800, "attention_min": 300}
+    assert doc["playlists"] == {"encoding": "m3u", "relative": False, "folder": "Lists"}
+    assert doc["lyrics"] == {"save": "tags"} and doc["patterns"]["organize"] == "{artist}/{title}"
+    assert made.name == "Car"
+
+
+@pytest.mark.slow
+def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
+    """R13.2, R13.7, R13.8: Watch, the device and ReplayGain, the tints, minimizing, the
+    analyzer; the shared settings.json says them, written on the keeping thread."""
+    prefs = shell.prefs
+    prefs.set("library.watch", False)
+    assert not shell.library.watching and shell.library.watcher is None
+    prefs.set("playback.replaygain", "track")
+    prefs.set("playback.replaygain_default", -9)
+    prefs.set("playback.resume", False)
+    assert shell.player.playback.replaygain == "track"
+    assert shell.player.playback.replaygain_default == -9.0 and not shell.player.playback.resume
+    assert shell.now._replaygain == "track"
+    prefs.hooks.devices = lambda: [("pa:test", "Test output")]
+    prefs.open()
+    prefs.set("playback.device", "pa:test")
+    assert shell.player.playback.device == "pa:test"
+    song = shell.index.read().execute("SELECT id FROM song").fetchone()[0]
+    shell.player.play_songs([song], "")  # the playback thread hears it as it starts
+    qtbot.waitUntil(lambda: shell.player._engine.device == "pa:test", timeout=WAIT)
+    prefs.close()
+    prefs.set("appearance.tint", False)
+    assert not shell.tints.on and shell.tints.of("image://covers/x") == ""
+    prefs.set("appearance.minimize_for_mini", False)
+    assert not shell.mini._minimize
+    prefs.set("appearance.analyzer_bands", 48)
+    prefs.set("appearance.analyzer_seconds", 1.5)
+    assert shell.now.property("analyzerBands") == 48
+    assert shell.now.property("analyzerSeconds") == 1.5
+    prefs.set("library.watch", True)
+    assert shell.library.watching
+    prefs.open()
+    prefs.act("playback.equalizer", "equalizer")  # Equalizer… (R13.7, R19.2)
+    assert shell.equalizer.property("opened") and not prefs.property("opened")
+
+
+def test_a_new_roots_settings_are_copied_from_the_configured_roots_as_it_opens(tmp_path, caplog):
+    """R13.9.1, through the app: a root opened for the first time takes the configured root's, a
+    root that isn't there the defaults, and every value it can't use is logged (R13.9)."""
+    caplog.set_level(logging.INFO)
+    first = tmp_path / "Music"
+    (first / ".musikata").mkdir(parents=True)
+    (first / ".musikata" / "settings.json").write_text(
+        json.dumps({"format": 1, "tags": {"id3_version": "2.3", "history_days": "x"}})
+    )
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    found = app.root_settings(str(usb), str(first), False)
+    assert found.tags.id3_version == "2.3" and found.tags.history_days == 90
+    assert (
+        "starts with" in caplog.text and "tags.history_days isn't a number of days" in caplog.text
+    )
+    assert (usb / ".musikata" / "settings.json").is_file()
+    assert app.root_settings(str(tmp_path / "gone"), str(first), True) == settings.Root()
+    assert app.root_writable(str(usb))
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                    reason="permissions: POSIX, not as root")  # fmt: skip
+def test_a_root_whose_musikata_cant_be_written_isnt_writable(tmp_path):
+    root = tmp_path / "Music"
+    (root / ".musikata").mkdir(parents=True)
+    os.chmod(root / ".musikata", 0o500)
+    try:
+        assert not app.root_writable(str(root))
+    finally:
+        os.chmod(root / ".musikata", 0o700)
+
+
+def test_resume_off_starts_with_an_empty_queue_and_on_brings_it_back(
+    tmp_path, qapp, caplog, monkeypatch
+):
+    """R1.8, R13.7: Resume where I left off; either way, what plays is kept from now on."""
+    caplog.set_level(logging.INFO)
+    root = tmp_path / "Music"
+    (root / ".musikata").mkdir(parents=True)
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    index = db.Index(str(tmp_path / "index.db"))
+    restored = []
+    real = nowplaying.restore
+    monkeypatch.setattr(nowplaying, "restore", lambda *a: restored.append(1) or real(*a))
+    try:
+        for resume in (False, True):
+            shared = settings.Shared(playback=settings.Playback(resume=resume))
+            player = app.Player(str(root), FakeEngine(), read=index.read)
+            try:
+                app.keep_playing(player, str(root), index, shared, env, FakeClock())
+                assert player._keeping is not None and len(player.queue) == 0
+            finally:
+                player.close()
+            assert restored == ([1] if resume else [])
+        assert "Resume where I left off is off" in caplog.text
+    finally:
+        index.close()
+
+
+@pytest.mark.slow
+def test_the_folders_to_skip_go_to_each_scan_and_one_let_back_in_is_scanned(
+    shell, qtbot, monkeypatch
+):
+    """R13.2, R2.3.1, R2.11.1: the folders the root's settings skip are passed by from the scan
+    the change starts; a folder whose .musikataignore is taken away is scanned again."""
+    from musikata import bridges
+
+    seen = []
+    real = bridges.scanner.scan
+    monkeypatch.setattr(bridges.scanner, "scan", lambda *a, **k: seen.append(k["skip"]) or real(
+        *a, **k))  # fmt: skip
+    root = shell.music
+    os.makedirs(os.path.join(root, "Old"))
+    open(os.path.join(root, "Old", ".musikataignore"), "w").close()
+    prefs = shell.prefs
+    prefs.open()
+    qtbot.waitUntil(lambda: prefs.state.ignored == ("Old",), timeout=WAIT)
+    prefs.act("skip", "add", -1, "_Incoming")
+    qtbot.waitUntil(lambda: ("_Incoming",) in seen, timeout=WAIT)
+    qtbot.waitUntil(lambda: not shell.library.scanning, timeout=WAIT)
+    prefs.act("skip", "remove", 1, "")  # Old: its .musikataignore taken away, then a scan
+    assert not os.path.exists(os.path.join(root, "Old", ".musikataignore"))
+    qtbot.waitUntil(lambda: len(seen) >= 2, timeout=WAIT)
+
+
+@pytest.mark.slow
+def test_a_root_that_isnt_there_shows_its_settings_unchanged_and_makes_nothing(tmp_path, qapp):
+    """R2.10, R1.5.2: nothing is made in the place of a root that isn't there."""
+    gone = tmp_path / "usb" / "Music"
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    s = app.load(str(gone), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine)
+    try:
+        assert s.prefs.property("locked") == preferences.MISSING_LOCKED
+        s.prefs.set("lyrics.save", "both")
+        assert s.prefs.property("message") == preferences.MISSING_LOCKED
+        assert not os.path.exists(tmp_path / "usb")
+    finally:
+        s.close()

@@ -644,6 +644,17 @@ def test_a_new_device_of_another_rate_hears_the_song_on_from_the_same_instant():
     assert np.abs(out[:2000, 0] - on).max() < 1e-3  # resampled from there, no click at its start
 
 
+def test_a_new_device_of_a_lower_rate_never_takes_the_position_back():
+    """R7.7: a place between two of the new rate's frames (frame 16,127 at 44.1 kHz is 8,063.5 at
+    22.05) goes on from the later one, so the position shown never moves back as the device
+    changes; it moves on by less than one of the new frames."""
+    d = Device({"a": Wave(sine(44100, 44100), 44100)}, rate=44100, step=441).start("a")
+    d.run(until=lambda: d.stream.taken >= 17000)
+    before = d.feed.position(16127)
+    assert d.feed.move(stream.Stream(22050, 2), d.open, 16127) is None
+    assert before <= d.feed.position(0) < before + 1 / 22050
+
+
 def test_a_song_that_cant_be_opened_for_the_new_device_fails():
     d = Device({"a": Tune(0, 900)}).start("a")
     d.run(until=lambda: d.stream.taken >= 100)

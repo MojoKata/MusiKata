@@ -897,6 +897,14 @@ class EditTags(QObject):
         if not self._loading:  # the songs it edits already: nothing to read first
             self._then()
 
+    def set_settings(self, tags_settings: settings.RootTags) -> None:
+        """The root's Tags settings changed in Settings (R13.3): the next save is written and
+        kept with them, and the Genre list (R9.6) suggests theirs."""
+        self._settings = tags_settings
+        self._genre_list = (
+            tags_settings.genres if tags_settings.genres is not None else BUILT_IN_GENRES
+        )
+
     def close(self) -> None:
         """For closing the window: a save going on stops before its next file and is waited for;
         nothing starts after. What the threads held is let go (A1.3)."""

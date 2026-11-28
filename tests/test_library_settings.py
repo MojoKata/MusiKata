@@ -9,6 +9,7 @@ data from outside: each shape testing.md's "Shapes" lists for `settings` has its
 import json
 import logging
 import os
+import sys
 
 import jsonschema
 import pytest
@@ -303,7 +304,7 @@ def test_shuffle_and_repeat_never_go_into_a_newer_or_unreadable_file(tmp_path, c
 
 def test_the_visualization_is_read_from_appearance_waveform_by_default():
     got = parse({"format": 1, "appearance": {"theme": "dark", "visualization": "none"}})
-    assert got.appearance == settings.Appearance("none") and got.problems == ()
+    assert got.appearance == settings.Appearance("none", theme="dark") and got.problems == ()
     assert parse({"format": 1}).appearance.visualization == "waveform"
 
 
@@ -961,3 +962,364 @@ def test_the_equalizer_set_keeps_the_rest_of_the_file_and_what_it_doesnt_know(tm
     newer = tmp_path / "newer.json"
     newer.write_text(json.dumps({"format": 2}))
     assert not settings.set_equalizer(str(newer), HOME, "PC", on=True)
+
+
+# ---------- Settings (R13): the rest of both files, rewriting, a new root's copy ----------
+
+ROOT_SCHEMA = SCHEMA.replace("shared-settings", "root-settings")
+SHARED_EXAMPLE = {  # A2.10's, the parts Settings shows
+    "format": 1,
+    "library": {"root": "/home/ana/Music", "watch": True},
+    "playback": {"device": None, "replaygain": "album", "replaygain_default": -6.0, "resume": True,
+                 "shuffle": False, "repeat": "off"},
+    "appearance": {"theme": "system", "visualization": "waveform", "lyrics": False,
+                   "analyzer_bands": 96, "analyzer_seconds": 3, "tint": True,
+                   "minimize_for_mini": True, "text_size": 100, "reduce_motion": "system"},
+    "online": {"allowed": False, "services": {"musicbrainz": True, "coverartarchive": True,
+               "lrclib": True}, "save_mbids": True, "check_updates": False},
+}  # fmt: skip
+ROOT_A2_10 = {  # A2.10's root settings.json
+    "format": 1,
+    "tags": {"id3_version": "2.4", "write_ratings": True, "rating_scale": "windows-media",
+             "history": True, "history_days": 90, "articles": ["The", "A", "An"],
+             "same_genres": [["Electronic", "Electronica"]], "keep_modified_times": False},
+    "patterns": {"user": ["{albumartist}/{album}/{track} - {title}"],
+                 "organize": "{albumartist}/{year} - {album}/{disc-}{track:02} - {title}"},
+    "album_art": {"file_name": "cover.jpg", "embed_max": 1200, "jpeg_quality": 90,
+                  "attention_min": 500},
+    "playlists": {"folder": "Playlists", "relative": True, "encoding": "m3u8"},
+    "lyrics": {"save": "lrc"},
+    "skip": ["_Incoming/Unsorted"],
+}  # fmt: skip
+
+
+def validate(doc, schema):
+    with open(schema, encoding="utf-8") as f:
+        jsonschema.validate(doc, json.load(f))
+
+
+def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_online():
+    got = parse(SHARED_EXAMPLE)
+    assert got.problems == () and got.playback.resume
+    a = got.appearance
+    assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
+    assert got.online == settings.Online()  # A2.10's are the defaults, AcoustID's on too
+    assert got.online.services == dict.fromkeys(settings.SERVICES, True)
+    off = parse({"format": 1, "playback": {"resume": False}, "appearance": {
+        "theme": " Light ", "tint": False, "text_size": "125", "reduce_motion": "ON"},
+        "online": {"allowed": True, "services": {"LRCLIB": False, "newservice": False},
+                   "save_mbids": False, "check_updates": True}})  # fmt: skip
+    assert off.problems == () and not off.playback.resume
+    a = off.appearance
+    assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("light", False, 125, "on")
+    assert off.online.allowed and off.online.check_updates and not off.online.save_mbids
+    assert off.online.services["lrclib"] is False and "newservice" not in off.online.services
+
+
+@pytest.mark.parametrize(
+    "doc, problem",
+    [
+        ({"playback": {"resume": "yes"}}, "playback.resume isn't true or false"),
+        ({"appearance": {"theme": "dusk"}}, "appearance.theme isn't system or dark or light"),
+        ({"appearance": {"theme": None}}, "appearance.theme isn't"),
+        ({"appearance": {"tint": 1}}, "appearance.tint isn't true or false"),
+        ({"appearance": {"text_size": 80}}, "appearance.text_size isn't 90 to 150 per cent"),
+        ({"appearance": {"text_size": 112.5}}, "appearance.text_size isn't 90 to 150"),
+        ({"appearance": {"text_size": True}}, "appearance.text_size isn't 90 to 150"),
+        ({"appearance": {"reduce_motion": "sometimes"}}, "appearance.reduce_motion isn't"),
+        ({"online": []}, "online isn't a group"),
+        ({"online": {"services": ["musicbrainz"]}}, "online.services isn't a group"),
+        ({"online": {"services": {"lrclib": "off"}}}, "online.services.lrclib isn't true or"),
+        ({"online": {"allowed": "true"}}, "online.allowed isn't true or false"),
+    ],
+)
+def test_the_new_shared_values_broken_take_their_defaults(doc, problem):
+    got = parse({"format": 1, **doc})
+    assert any(problem in p for p in got.problems), got.problems
+    assert got.playback.resume and got.online == settings.Online()
+    a = got.appearance
+    assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
+
+
+def test_a_shared_change_keeps_the_rest_and_writes_defaults_for_what_couldnt_be_used(tmp_path):
+    """R13.9: the dialog shows the default, and a file rewritten writes it."""
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "format": 1, "computer": {"id": "b2c4", "name": "Studio-PC"}, "mine": {"x": 1},
+        "library": {"root": "/home/ana/Music", "watch": "sometimes"},
+        "appearance": {"theme": "dusk", "analyzer_seconds": 3, "visualization": "Analyzer"},
+        "playback": {"device": "", "replaygain_default": "-8 dB"},
+        "online": {"services": {"lrclib": "off", "newservice": True}},
+    }))  # fmt: skip
+    assert settings.set_shared(str(path), HOME, "Studio-PC", "online", allowed=True)
+    doc = json.loads(path.read_text())
+    validate(doc, SCHEMA)
+    assert doc["mine"] == {"x": 1} and doc["computer"] == {"id": "b2c4", "name": "Studio-PC"}
+    assert doc["library"] == {"root": "/home/ana/Music", "watch": True}
+    assert doc["appearance"] == {"theme": "system", "analyzer_seconds": 3,
+                                 "visualization": "analyzer"}  # 3 left as written  # fmt: skip
+    assert doc["playback"] == {"replaygain_default": -8.0}  # the broken device taken out
+    assert doc["online"] == {"allowed": True, "services": {"lrclib": True, "newservice": True}}
+    assert settings.load(str(path), HOME).problems == ()
+
+
+def test_a_shared_change_is_never_written_into_a_newer_or_unreadable_file(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text('{"format": 2, "online": {"allowed": false}}')
+    assert not settings.set_shared(str(path), HOME, "Studio-PC", "online", allowed=True)
+    path.write_text('{"format": 1, "online"')
+    assert not settings.set_shared(str(path), HOME, "Studio-PC", "online", allowed=True)
+    assert path.read_text() == '{"format": 1, "online"'
+
+
+def test_a2_10s_root_example_reads_whole_as_written():
+    got = settings.parse_root(json.dumps(ROOT_A2_10))
+    assert got.problems == () and not got.newer
+    assert got.tags.articles == ("The", "A", "An") and got.skip == ("_Incoming/Unsorted",)
+    assert got.art == settings.RootArt() and got.playlists == settings.RootPlaylists()
+    assert got.lyrics == "lrc" and got.tags.patterns == ("{albumartist}/{album}/{track} - {title}",)
+    assert settings.root_values(got)["album_art"] == ROOT_A2_10["album_art"]
+    none = settings.parse_root("{}")
+    assert (none.tags, none.art, none.playlists, none.skip) == (
+        settings.RootTags(),
+        settings.RootArt(),
+        settings.RootPlaylists(),
+        (),
+    )
+
+
+@pytest.mark.parametrize(
+    "doc, check, problem",
+    [
+        (
+            {
+                "album_art": {
+                    "file_name": "Folder.JPG",
+                    "embed_max": "800",
+                    "jpeg_quality": 75.0,
+                    "attention_min": 300,
+                }
+            },
+            lambda r: r.art == settings.RootArt("Folder.JPG", 800, 75, 300),
+            "",
+        ),
+        (
+            {"album_art": {"file_name": "covers/cover.jpg"}},
+            lambda r: r.art.file_name == "cover.jpg",
+            "album_art.file_name isn't a cover's file name",
+        ),
+        (
+            {"album_art": {"file_name": "cover.png"}},
+            lambda r: r.art.file_name == "cover.jpg",
+            "album_art.file_name",
+        ),
+        (
+            {"album_art": {"file_name": ".cover.jpg"}},
+            lambda r: r.art.file_name == "cover.jpg",
+            "album_art.file_name",
+        ),
+        (
+            {"album_art": {"embed_max": 0}},
+            lambda r: r.art.embed_max == 1200,
+            "album_art.embed_max isn't 1 to 10000",
+        ),
+        (
+            {"album_art": {"jpeg_quality": 101}},
+            lambda r: r.art.jpeg_quality == 90,
+            "album_art.jpeg_quality isn't 1 to 100",
+        ),
+        (
+            {"album_art": {"attention_min": "big"}},
+            lambda r: r.art.attention_min == 500,
+            "album_art.attention_min",
+        ),
+        ({"album_art": "big"}, lambda r: r.art == settings.RootArt(), "album_art isn't a group"),
+        (
+            {"playlists": {"relative": False, "encoding": " M3U "}},
+            lambda r: (r.playlists.relative, r.playlists.encoding) == (False, "m3u"),
+            "",
+        ),
+        (
+            {"playlists": {"relative": "no"}},
+            lambda r: r.playlists.relative,
+            "playlists.relative isn't true or false",
+        ),
+        (
+            {"playlists": {"encoding": "utf-16"}},
+            lambda r: r.playlists.encoding == "m3u8",
+            "playlists.encoding isn't m3u8 or m3u",
+        ),
+        (
+            {"skip": ["a\\b/", "/abs", "../out", "a/b", 3, "C:\\x"]},
+            lambda r: r.skip == ("a/b",),
+            "skip holds what isn't a folder under the root",
+        ),
+        ({"skip": "_Incoming"}, lambda r: r.skip == (), "skip isn't a list of folders"),
+        (
+            {"tags": {"articles": ["Die", " Le ", "", "Die"]}},
+            lambda r: r.tags.articles == ("Die", "Le"),
+            "",
+        ),
+        ({"tags": {"articles": []}}, lambda r: r.tags.articles == (), ""),
+        (
+            {"tags": {"articles": "The"}},
+            lambda r: r.tags.articles == ("The", "A", "An"),
+            "tags.articles isn't a list of words",
+        ),
+        (
+            {"format": 2, "lyrics": {"save": "both"}},
+            lambda r: r.newer and r.lyrics == "both",
+            "from a newer MusiKata",
+        ),
+    ],
+)
+def test_the_roots_other_values_broken_or_in_another_form(doc, check, problem):
+    got = settings.parse_root(json.dumps({"format": 1, **doc}))
+    assert check(got), got
+    assert any(problem in p for p in got.problems) if problem else got.problems == ()
+
+
+def test_a_roots_file_not_json_or_not_an_object_reads_as_the_defaults():
+    for text in ("", '{"format": 1, "tags"', "[1]"):
+        got = settings.parse_root(text)
+        assert got.problems and got.art == settings.RootArt() and got.data == {}
+
+
+def test_a_root_change_keeps_the_rest_and_writes_defaults_for_what_couldnt_be_used(tmp_path):
+    """R13.9, A2.10: fields it doesn't know stay; values it couldn't use are written as their
+    defaults; a field set to None goes (its default)."""
+    root = tmp_path / "Music"
+    (root / ".musikata").mkdir(parents=True)
+    path = root / ".musikata" / "settings.json"
+    path.write_text(json.dumps({
+        "format": 1, "mine": [1],
+        "tags": {"id3_version": 2.3, "history_days": "x", "genres": "Rock", "theirs": True},
+        "album_art": {"jpeg_quality": "75"}, "skip": ["ok", 3],
+        "patterns": {"organize": "  "},
+    }))  # fmt: skip
+    found = settings.set_root(str(root), "tags", keep_modified_times=True)
+    doc = json.loads(path.read_text())
+    validate(doc, ROOT_SCHEMA)
+    assert doc["mine"] == [1] and doc["skip"] == ["ok"] and doc["patterns"] == {}
+    assert doc["tags"] == {"id3_version": "2.3", "history_days": 90, "theirs": True,
+                           "keep_modified_times": True}  # fmt: skip
+    assert doc["album_art"] == {"jpeg_quality": 75}
+    assert found is not None and found.tags.keep_modified_times and found.problems == ()
+    found = settings.set_root(str(root), "", skip=("ok", "_Incoming"))
+    assert found is not None and found.skip == ("ok", "_Incoming")
+    found = settings.set_root(str(root), "tags", genres=None, articles=())
+    doc = json.loads(path.read_text())
+    assert "genres" not in doc["tags"] and doc["tags"]["articles"] == []
+    validate(doc, ROOT_SCHEMA)
+
+
+def test_a_root_change_with_no_file_makes_one_valid_under_its_schema(tmp_path):
+    root = tmp_path / "Music"
+    root.mkdir()
+    found = settings.set_root(str(root), "patterns", user=("{artist}/{title}",))
+    doc = json.loads((root / ".musikata" / "settings.json").read_text())
+    assert doc == {"format": 1, "patterns": {"user": ["{artist}/{title}"]}}
+    validate(doc, ROOT_SCHEMA)
+    assert found is not None and found.tags.patterns == ("{artist}/{title}",)
+
+
+def test_a_root_change_is_never_written_over_a_newer_or_unreadable_file(tmp_path, caplog):
+    root = tmp_path / "Music"
+    (root / ".musikata").mkdir(parents=True)
+    path = root / ".musikata" / "settings.json"
+    path.write_text('{"format": 2}')
+    assert settings.set_root(str(root), "lyrics", save="tags") is None
+    assert "newer MusiKata" in caplog.text and path.read_text() == '{"format": 2}'
+    path.write_text('{"format": 1, "lyr')
+    assert settings.set_root(str(root), "lyrics", save="tags") is None
+    assert path.read_text() == '{"format": 1, "lyr' and "left as it is" in caplog.text
+    path.unlink()
+    path.mkdir()  # can't be read
+    assert settings.set_root(str(root), "lyrics", save="tags") is None
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                    reason="permissions: POSIX, not as root")  # fmt: skip
+def test_a_root_change_into_a_musikata_that_cant_be_written_says_so(tmp_path, caplog):
+    root = tmp_path / "Music"
+    (root / ".musikata").mkdir(parents=True)
+    os.chmod(root / ".musikata", 0o500)
+    try:
+        assert settings.set_root(str(root), "lyrics", save="tags") is None
+        assert "couldn't write" in caplog.text
+    finally:
+        os.chmod(root / ".musikata", 0o700)
+
+
+# ---------- R13.9.1: a new root starts with the configured root's settings ----------
+
+
+def _root_with(tmp_path, name, doc=None):
+    root = tmp_path / name
+    root.mkdir()
+    if doc is not None:
+        (root / ".musikata").mkdir()
+        (root / ".musikata" / "settings.json").write_text(
+            doc if isinstance(doc, str) else json.dumps(doc)
+        )
+    return str(root)
+
+
+def test_a_new_root_starts_with_a_copy_of_the_configured_roots_own_settings(tmp_path, caplog):
+    """R13.9.1: a second root (a USB drive) is tagged and named the way the first one is."""
+    caplog.set_level(logging.INFO)
+    first = _root_with(tmp_path, "Music", {**ROOT_A2_10, "tags": {"id3_version": "2.3"}})
+    usb = _root_with(tmp_path, "usb")
+    text, source = settings.first_settings(usb, first)
+    assert source == "copied" and settings.parse_root(text).tags.id3_version == "2.3"
+    copied = os.path.join(usb, ".musikata", "settings.json")
+    with open(copied, encoding="utf-8") as f:
+        assert json.load(f) == {**ROOT_A2_10, "tags": {"id3_version": "2.3"}}
+    assert "copied for a new root" in caplog.text
+    text, source = settings.first_settings(usb, first)  # its own from now on
+    assert source == "own" and settings.parse_root(text).tags.id3_version == "2.3"
+
+
+def test_a_new_root_with_no_configured_root_or_none_to_copy_starts_with_the_defaults(tmp_path):
+    usb = _root_with(tmp_path, "usb")
+    assert settings.first_settings(usb, None) == (None, "defaults")
+    bare = _root_with(tmp_path, "Music")  # the configured root has no settings of its own
+    assert settings.first_settings(usb, bare) == (None, "defaults")
+    broken = _root_with(tmp_path, "Broken", '{"format": 1, "ta')
+    assert settings.first_settings(usb, broken) == (None, "defaults")
+    newer = _root_with(tmp_path, "Newer", '{"format": 2}')
+    assert settings.first_settings(usb, newer) == (None, "defaults")
+    assert settings.first_settings(usb, usb) == (None, "defaults")  # the configured root itself
+    assert not os.path.exists(os.path.join(usb, ".musikata"))
+
+
+def test_a_root_with_its_own_settings_keeps_them(tmp_path):
+    first = _root_with(tmp_path, "Music", {"format": 1, "lyrics": {"save": "tags"}})
+    usb = _root_with(tmp_path, "usb", {"format": 1, "lyrics": {"save": "both"}})
+    text, source = settings.first_settings(usb, first)
+    assert source == "own" and settings.parse_root(text).lyrics == "both"
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                    reason="permissions: POSIX, not as root")  # fmt: skip
+def test_a_new_root_that_cant_be_written_uses_the_copy_without_writing_it(tmp_path):
+    """R13.9.1, R1.5.2: the copy is written into its .musikata when that can be written."""
+    first = _root_with(tmp_path, "Music", {"format": 1, "lyrics": {"save": "tags"}})
+    usb = _root_with(tmp_path, "usb")
+    os.chmod(usb, 0o500)
+    try:
+        text, source = settings.first_settings(usb, first)
+        assert source == "copied" and settings.parse_root(text).lyrics == "tags"
+        assert not os.path.exists(os.path.join(usb, ".musikata"))
+    finally:
+        os.chmod(usb, 0o700)
+
+
+def test_what_cant_be_the_cover_files_name_or_a_skipped_folder():
+    assert settings.cover_name_problem("cover.jpg") == ""
+    assert settings.cover_name_problem(" Folder.JPEG ") == ""
+    assert "file name" in settings.cover_name_problem(" ")
+    assert "no folder" in settings.cover_name_problem("art\\cover.jpg")
+    assert ".jpg" in settings.cover_name_problem("cover.webp")
+    assert settings.skip_folder(" _Incoming\\Unsorted/ ") == "_Incoming/Unsorted"
+    assert settings.skip_folder("a/./b") is None and settings.skip_folder("") is None

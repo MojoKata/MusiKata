@@ -400,7 +400,7 @@ Item {
             columnSpacing: 32
             rowSpacing: 12
             Option { name: "embed"; label: qsTr("Embed in every song of the album"); on: dialog.art.options.embed === true; width: (card.width - 2 * dialog.pad - 32) / 2 }
-            Option { name: "folder"; label: qsTr("Save as cover.jpg in the folder"); on: dialog.art.options.folder === true }
+            Option { name: "folder"; label: dialog.art.options.folderLabel || ""; on: dialog.art.options.folder === true }
             Option { name: "shrink"; label: dialog.art.options.shrinkLabel || ""; on: dialog.art.options.shrink === true; width: (card.width - 2 * dialog.pad - 32) / 2 }
             Option { name: "removeOthers"; label: qsTr("Remove other embedded images"); on: dialog.art.options.removeOthers === true }
         }

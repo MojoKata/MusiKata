@@ -5,8 +5,8 @@ the open folder: where it is (the crumbs, the title, the count, R2.9.1), going u
 mode (R2.9.4), a folder of songs' strip (R2.9.7), and Play. The mode is the QML delegate, not
 another model, so switching modes keeps the selection and the place (A2.7).
 
-Where Folders was left (the open folder and the mode) is a `Remembered`: kept for the run here; the
-Settings store that keeps it between runs comes with slice 9 (R13), and is given in its place.
+Where Folders was left (the open folder and the mode) is a `Remembered`, which the app keeps in the
+root's index between runs (app.remembered_in).
 
 What every text says, and what a click does, is decided here (docs/process/coding.md: QML only lays
 out and binds); a song to play goes out by the `play` signal, which the app connects to the
@@ -14,6 +14,7 @@ Player."""
 
 from __future__ import annotations
 
+import dataclasses
 import sqlite3
 import sys
 from collections import Counter
@@ -82,11 +83,18 @@ CHIP_HOW = {"missing": "{} missing", "case": "{} case differs", "differs": "{} d
 @dataclass
 class Remembered:
     """Where Folders was left (R2.9.1): the open folder (its path under the root) and the view
-    mode, which it opens with next time. This one lasts the run; the Settings store of slice 9
-    keeps them between runs."""
+    mode, which it opens with next time; `keep`, given, keeps them between runs (the root's
+    index: musikata_core.folders.set_remembered), called as either changes."""
 
     folder: str = ""
     mode: str = DEFAULT_MODE
+    keep: Callable[[str, str], object] | None = dataclasses.field(
+        default=None, compare=False, repr=False
+    )
+
+    def changed(self) -> None:
+        if self.keep is not None:
+            self.keep(self.folder, self.mode)
 
 
 # ---------- what the texts say ----------
@@ -769,7 +777,9 @@ class FolderView(QObject):
 
     def _show(self, path: str) -> None:
         self._model.open(path)
-        self._remembered.folder = path
+        if path != self._remembered.folder:
+            self._remembered.folder = path
+            self._remembered.changed()
         self._load()
         self.opened.emit()
 
@@ -831,7 +841,9 @@ class FolderView(QObject):
         """One of the four modes (R2.9.4), the same for every folder."""
         if mode not in {m["mode"] for m in MODES}:
             raise ValueError(f"no such mode: {mode}")
-        self._mode = self._remembered.mode = mode
+        if mode != self._remembered.mode:
+            self._mode = self._remembered.mode = mode
+            self._remembered.changed()
         self.modeChanged.emit()
 
     @Slot(list, float, float, float, result=int)

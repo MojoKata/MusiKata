@@ -48,6 +48,7 @@ from PySide6.QtQuick import QQuickImageProvider
 
 from musikata_core import art, scanner
 from musikata_core.art import Added, Album, Candidate, Forms, ImageInfo, ImageWritten, Options
+from musikata_core.settings import RootArt
 from musikata_core.tags import Batch, Failed, Job, Outcome, TagReadError, Written
 from musikata_core.tags import pictures as read_pictures
 from musikata_core.tags.read import EXTENSIONS
@@ -114,20 +115,22 @@ def encoded(image: QImage, kind: str, quality: int = art.QUALITY) -> bytes:
     return bytes(out.data())
 
 
-def forms_of(data: bytes, info: ImageInfo, image: QImage, side: int = art.SHRINK) -> Forms:
+def forms_of(
+    data: bytes, info: ImageInfo, image: QImage, side: int = art.SHRINK, quality: int = art.QUALITY
+) -> Forms:
     """What the image `data` (decoded as `image`) is written as (art.Forms): embedded as it is,
     unless a CMYK JPEG or a WebP (made a JPEG, or a PNG when it has transparency); shrunk to
     `side` as a JPEG when larger (R5.3); cover.jpg as it is when an RGB JPEG, else made one."""
     embed = data
     if art.needs_converting(info, jpeg=False):
-        embed = encoded(image, "PNG" if info.alpha else "JPEG")
+        embed = encoded(image, "PNG" if info.alpha else "JPEG", quality)
     shrunk = None
     if art.needs_shrinking(info, side):
         fitted = QSize(info.width, info.height).scaled(
             side, side, Qt.AspectRatioMode.KeepAspectRatio
         )
-        shrunk = encoded(decode(data, fitted), "JPEG")
-    folder = encoded(image, "JPEG") if art.needs_converting(info, jpeg=True) else data
+        shrunk = encoded(decode(data, fitted), "JPEG", quality)
+    folder = encoded(image, "JPEG", quality) if art.needs_converting(info, jpeg=True) else data
     return Forms(embed, shrunk, folder)
 
 
@@ -140,7 +143,9 @@ class Prepared:
     problem: str = ""
 
 
-def prepare(data: bytes, side: int = art.SHRINK, thumb: int = THUMB) -> Prepared:
+def prepare(
+    data: bytes, side: int = art.SHRINK, thumb: int = THUMB, quality: int = art.QUALITY
+) -> Prepared:
     """An image from anywhere checked (art.problem), decoded and made ready; never raises."""
     info = art.sniff(data)
     why = art.problem(data, info)
@@ -148,7 +153,8 @@ def prepare(data: bytes, side: int = art.SHRINK, thumb: int = THUMB) -> Prepared
         return Prepared(None, QImage(), why)
     try:
         image = decode(data)
-        return Prepared(forms_of(data, info, image, side), covers.thumbnail(data, thumb))
+        forms = forms_of(data, info, image, side, quality)
+        return Prepared(forms, covers.thumbnail(data, thumb))
     except ArtError as e:
         return Prepared(None, QImage(), e.why)
 
@@ -282,13 +288,15 @@ class Loaded:
     large: QImage
 
 
-def load(root: str, target: Target, side: int = art.SHRINK) -> Loaded:
+def load(root: str, target: Target, side: int = art.SHRINK, quality: int = art.QUALITY) -> Loaded:
     """On the search thread: the album's songs' pictures and folders' images read, gathered
     (art.gather), and every candidate decoded and made ready."""
     songs = read_songs(root, target.paths)
     images = read_images(root, target.folders)
     album = art.gather(songs, images, folders=target.folders)
-    ready = {c.key: prepare(c.data, side) for c in album.candidates if not c.problem}
+    ready = {
+        c.key: prepare(c.data, side, quality=quality) for c in album.candidates if not c.problem
+    }
     large = QImage()  # empty when it can't be decoded: the current cover then shows as none
     if album.current.data is not None:
         large = covers.thumbnail(album.current.data, LARGE)
@@ -337,7 +345,8 @@ def options_of(options: Options) -> dict[str, Any]:
     side = f"{options.side} × {options.side}"
     return {"embed": options.embed, "folder": options.folder, "shrink": options.shrink,
             "removeOthers": options.remove_others,
-            "shrinkLabel": f"Shrink to {side} before embedding"}  # fmt: skip
+            "shrinkLabel": f"Shrink to {side} before embedding",
+            "folderLabel": f"Save as {options.name} in the folder"}  # fmt: skip
 
 
 OPTION_NAMES = {"embed": "embed", "folder": "folder", "shrink": "shrink",
@@ -369,8 +378,10 @@ class AlbumArt(QObject):
         images: ArtImages | None = None,
         available: Callable[[], bool] = lambda: True,
         parent: QObject | None = None,
+        cover: Callable[[], RootArt] = RootArt,
     ) -> None:
         super().__init__(parent)
+        self._cover = cover  # the root's Album art settings, as they are now (R13.5)
         self._root, self._read, self._write, self._trash = root, read, write, trash
         self._history, self._saved, self._available = history, saved, available
         self._executor = executor
@@ -383,7 +394,7 @@ class AlbumArt(QObject):
         self._ready: dict[str, Prepared] = {}
         self._added: list[Added] = []
         self._chosen: str | None = None
-        self._options = Options()
+        self._options = self._fresh_options()
         self._message = ""
         self._then_urls: list[str] = []
         self._then_choose: str = ""
@@ -437,18 +448,25 @@ class AlbumArt(QObject):
         self._open, self._loading = True, True
         self._ticket += 1
         ticket, root, read, side = self._ticket, self._root, self._read, self._options.side
+        quality = self._cover().jpeg_quality
 
         def work() -> Loaded | None:
             target = find(read())
-            return load(root, target, side) if target is not None else None
+            return load(root, target, side, quality) if target is not None else None
 
         self._searcher.submit("load", work, lambda found: self._on_loaded(ticket, found))
         self.changed.emit()
 
+    def _fresh_options(self) -> Options:
+        """R5.3's checkboxes as they start, with the size and the cover file's name Settings
+        gives (R13.5)."""
+        kept = self._cover()
+        return Options(side=kept.embed_max, name=kept.file_name)
+
     def _reset(self) -> None:
         self._target, self._album, self._ready, self._added = None, None, {}, []
         self._chosen, self._message, self._failed = None, "", []
-        self._options = Options()
+        self._options = self._fresh_options()
         self.images.clear()
 
     def _on_loaded(self, ticket: int, found: Loaded | None) -> None:
@@ -531,7 +549,7 @@ class AlbumArt(QObject):
             self._say(refused[-1])
         if not files or self._album is None:
             return
-        side = self._options.side
+        side, quality = self._options.side, self._cover().jpeg_quality
 
         def work() -> list[tuple[Added | None, Prepared | None, str]]:
             out: list[tuple[Added | None, Prepared | None, str]] = []
@@ -540,7 +558,7 @@ class AlbumArt(QObject):
                 if data is None:
                     out.append((None, None, f"{name}: {why}"))
                     continue
-                ready = prepare(data, side)
+                ready = prepare(data, side, quality=quality)
                 out.append((Added(origin, name, data), ready, f"{name}: {ready.problem}"))
             return out
 
@@ -549,7 +567,7 @@ class AlbumArt(QObject):
     def _add_bytes(self, items: list[tuple[str, str, bytes | QImage]]) -> None:
         if self._album is None:
             return
-        side = self._options.side
+        side, quality = self._options.side, self._cover().jpeg_quality
 
         def work() -> list[tuple[Added | None, Prepared | None, str]]:
             out: list[tuple[Added | None, Prepared | None, str]] = []
@@ -559,7 +577,7 @@ class AlbumArt(QObject):
                 except ArtError as e:
                     out.append((None, None, f"The pasted image: {e.why}"))
                     continue
-                ready = prepare(data, side)
+                ready = prepare(data, side, quality=quality)
                 what = name or "The pasted image"
                 out.append((Added(origin, name, data), ready, f"{what}: {ready.problem}"))
             return out
@@ -614,7 +632,8 @@ class AlbumArt(QObject):
         """One of R5.3's checkboxes: "embed", "folder", "shrink", "removeOthers"."""
         if name not in OPTION_NAMES:
             raise ValueError(f"no such option: {name}")
-        self._options = replace(self._options, **{OPTION_NAMES[name]: bool(on)})
+        # only the four checkboxes, each a bool: never `side` or `name`
+        self._options = replace(self._options, **{OPTION_NAMES[name]: bool(on)})  # type: ignore[arg-type]
         self.changed.emit()
 
     def plan(self) -> art.Plan:
@@ -662,7 +681,7 @@ class AlbumArt(QObject):
         if self._batch is not None:
             self._tell("A save is going on: try again once it is done")
             return
-        root, read = self._root, self._read
+        root, read, kept = self._root, self._read, self._cover()
 
         def work() -> tuple[Target, art.Plan] | str:
             target = target_of_album(read(), album_id)
@@ -673,13 +692,14 @@ class AlbumArt(QObject):
             cover = art.extract(album)
             if cover is None:
                 return f"{target.title or 'This album'} has no embedded cover to save"
-            ready = prepare(cover.data)
+            ready = prepare(cover.data, kept.embed_max, quality=kept.jpeg_quality)
             if ready.forms is None:
                 return f"The embedded cover can't be saved: {ready.problem}"
-            options = Options(embed=False, folder=True, shrink=False, remove_others=False)
+            options = Options(embed=False, folder=True, shrink=False, remove_others=False,
+                              name=kept.file_name)  # fmt: skip
             planned = art.plan(album, ready.forms, options, root)
             if not planned.jobs:
-                return f"{art.COVER_JPG} is already the embedded cover"
+                return f"{kept.file_name} is already the embedded cover"
             return target, planned
 
         def then(found: tuple[Target, art.Plan] | str | None) -> None:

@@ -1,21 +1,20 @@
 """The shared settings (R13.9, A2.10): `settings.json` in the shared settings folder (R1.5), what
 belongs to this computer and this person, the configured root (R2.1) among it.
 
-This much is what the configured root and playing need: where the file is, reading it in whatever
-shape a person, a sync tool or another version of MusiKata left it, and writing the root back,
-every field it doesn't know kept (A2.10); this computer's id (A2.8), made when it has none;
-Playback's output device and ReplayGain (R13.7), read only, until Settings (R13) writes them;
-shuffle and repeat (R7.3), written when the user changes them; and Now Playing's visualization
-(R11.4.5), written when the picker changes it, and the 3D analyzer's bands and speed (R11.3.1),
-written when its gear changes them; whether opening the mini player minimizes the main window
-(R13.8, R15.1), read only until Settings writes it; and the mini player's layout, Stay on top and
-each layout's place and size (R15.2, R15.3), written when they change; and the equalizer's
-group (R19.5): whether it is on, the preset chosen, Choose by genre, the custom presets and the
-genre table, each written when it changes. Of the root's own
-`settings.json`,
-the Tags settings that writing tags needs (R13.3: R4.7.1, R4.7.2, and the change history's, R4.9)
-are read (`root_tags`), with the genre list and the genres the user has said are the same (R9.5,
-R9.6). The rest of both files comes with Settings.
+Where the file is, reading it in whatever shape a person, a sync tool or another version of
+MusiKata left it, and writing it back, every field it doesn't know kept (A2.10): the configured
+root and Watch for changes (R2.1, R13.2); this computer's id (A2.8), made when it has none;
+Playback (R13.7: the output device, ReplayGain and its pre-amp, Resume where I left off) and
+shuffle and repeat (R7.3); Appearance (R13.8: the theme, Now Playing's visualization, R11.4.5, the
+3D analyzer's bands and speed, R11.3.1, the tint, minimizing for the mini player, the text size and
+Reduce motion); Online (R13.10); the mini player's layout, Stay on top and places (R15.2, R15.3);
+and the equalizer's group (R19.5). Settings (R13) writes each group's fields (`set_shared`), the
+player's and the panels' own changes theirs (`set_playback`, …), on the thread that keeps them.
+
+The root's own `settings.json` (R13.9) is read whole (`parse_root`: Tags, Path patterns and the
+Organize layout, Album art, Playlists, Lyrics and the folders to skip) and written a group at a
+time (`set_root`); a root opened for the first time starts with a copy of the configured root's
+(`first_settings`, R13.9.1). `root_tags`, `root_playlists` and `root_lyrics` read one part of it.
 
 A value it can't use is reported in the App log and its default used (R13.9); a file of a newer
 format is read for what it can and never written (A2.10)."""
@@ -32,6 +31,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from .audio.presets import BUILT_IN_NAMES, FLAT, GENRES, Preset, preset_data, preset_of
+from .sortnames import ARTICLES
 
 log = logging.getLogger(__name__)
 FORMAT = 1  # the shared settings.json's format (A2.10)
@@ -74,12 +74,16 @@ class Playback:
     replaygain_default: float = -6.0
     shuffle: bool = False
     repeat: str = "off"
+    resume: bool = True
 
 
 VISUALIZATIONS = ("waveform", "analyzer", "none")  # R11.4.5: Waveform the default
 ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
+THEMES = ("system", "dark", "light")  # R6.2, R13.8: Match system the default
+TEXT_SIZES = (90, 150)  # R18.3, R13.8: the text size in per cent, at least and at most
+REDUCE_MOTION = ("system", "on", "off")  # R18.5, R13.8: Match system the default
 
 
 @dataclass(frozen=True)
@@ -95,6 +99,25 @@ class Appearance:
     analyzer_seconds: float = 3.0
     lyrics: bool = False
     minimize_for_mini: bool = True
+    theme: str = "system"
+    tint: bool = True
+    text_size: int = 100
+    reduce_motion: str = "system"
+
+
+SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, each its own switch
+
+
+@dataclass(frozen=True)
+class Online:
+    """R13.10's Online as kept: Allow online lookups (off, R16.2), each service's own switch (on;
+    R16.1's, by SERVICES' names), Save MusicBrainz ids in tags (on, R16.9) and Check for updates
+    weekly (off, R1.9). The lookups themselves are slice 10's: these are kept and shown."""
+
+    allowed: bool = False
+    services: Mapping[str, bool] = field(default_factory=lambda: dict.fromkeys(SERVICES, True))
+    save_mbids: bool = True
+    check_updates: bool = False
 
 
 MINI_LAYOUTS = ("strip", "cover", "card", "analyzer", "disc", "details", "remote")  # R15.3's order
@@ -146,6 +169,45 @@ class Shared:
     data: Mapping[str, object] = field(default_factory=dict)
     newer: bool = False
     problems: tuple[str, ...] = ()
+    online: Online = field(default_factory=Online)
+
+
+def _flag(
+    group: Mapping[str, object], key: str, default: bool, problems: list[str], where: str
+) -> bool:
+    """`where`.`key` of `group`, true or false; its default, named in `problems`, when it is
+    neither."""
+    value = group.get(key, default)
+    if isinstance(value, bool):
+        return value
+    problems.append(f"{where}.{key} isn't true or false: {value!r}; {'on' if default else 'off'}")
+    return default
+
+
+def _choice(
+    group: Mapping[str, object],
+    key: str,
+    choices: tuple[str, ...],
+    default: str,
+    problems: list[str],
+    where: str,
+) -> str:
+    """`where`.`key` of `group`, one of `choices`, read in any case and with spaces around it; its
+    default, named in `problems`, when it is none of them."""
+    value = group.get(key, default)
+    if isinstance(value, str) and value.strip().lower() in choices:
+        return value.strip().lower()
+    problems.append(f"{where}.{key} isn't {' or '.join(choices)}: {value!r}; {default}")
+    return default
+
+
+def _whole(value: object, least: int, most: int) -> int | None:
+    """A whole number from `least` to `most`, also as 90.0 or "90", as a person may write it; None
+    when it isn't one."""
+    number = _number(value)
+    if number is None or number != int(number) or not least <= number <= most:
+        return None
+    return int(number)
 
 
 def _root(value: object, home: str, problems: list[str]) -> str | None:
@@ -190,7 +252,9 @@ def _playback(value: object, problems: list[str]) -> Playback:
     else:
         problems.append(f"playback.repeat isn't off, all or one: {repeat!r}; off")
         repeat = default.repeat
-    return Playback(device, mode, _decibels(value, "replaygain_default", problems), shuffle, repeat)
+    resume = _flag(value, "resume", default.resume, problems, "playback")
+    gain = _decibels(value, "replaygain_default", problems)
+    return Playback(device, mode, gain, shuffle, repeat, resume)
 
 
 def _appearance(value: object, problems: list[str]) -> Appearance:
@@ -229,7 +293,49 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
     if not isinstance(minimize, bool):
         problems.append(f"appearance.minimize_for_mini isn't true or false: {minimize!r}; on")
         minimize = default.minimize_for_mini
-    return Appearance(shown, int(bands), float(seconds), lyrics, minimize)
+    theme = _choice(value, "theme", THEMES, default.theme, problems, "appearance")
+    tint = _flag(value, "tint", default.tint, problems, "appearance")
+    size = _whole(value.get("text_size", default.text_size), *TEXT_SIZES)
+    if size is None:
+        problems.append(
+            f"appearance.text_size isn't {TEXT_SIZES[0]} to {TEXT_SIZES[1]} per cent:"
+            f" {value.get('text_size')!r}; {default.text_size}"
+        )
+        size = default.text_size
+    motion = _choice(
+        value, "reduce_motion", REDUCE_MOTION, default.reduce_motion, problems, "appearance"
+    )
+    return Appearance(
+        shown, int(bands), float(seconds), lyrics, minimize, theme, tint, size, motion
+    )
+
+
+def _online(value: object, problems: list[str]) -> Online:
+    """online (R13.10): what of it can be used, the rest its defaults (R13.9). A service this
+    version doesn't know is left in the file and not read."""
+    if not isinstance(value, dict):
+        problems.append(f"online isn't a group: {value!r}")
+        return Online()
+    default = Online()
+    found = value.get("services", {})
+    if not isinstance(found, dict):
+        problems.append(f"online.services isn't a group: {found!r}; each on")
+        found = {}
+    services = dict(default.services)
+    for name, on in found.items():
+        key = name.strip().lower() if isinstance(name, str) else ""
+        if key not in SERVICES:
+            continue
+        if isinstance(on, bool):
+            services[key] = on
+        else:
+            problems.append(f"online.services.{name} isn't true or false: {on!r}; on")
+    return Online(
+        _flag(value, "allowed", default.allowed, problems, "online"),
+        services,
+        _flag(value, "save_mbids", default.save_mbids, problems, "online"),
+        _flag(value, "check_updates", default.check_updates, problems, "online"),
+    )
 
 
 def _mini_player(value: object, problems: list[str]) -> MiniPlayer:
@@ -414,6 +520,7 @@ def parse(text: str, home: str) -> Shared:
     appearance = _appearance(data.get("appearance", {}), problems)
     mini_player = _mini_player(data.get("mini_player", {}), problems)
     equalizer = _equalizer(data.get("equalizer", {}), problems)
+    online = _online(data.get("online", {}), problems)
     return Shared(
         root=root,
         watch=watch,
@@ -426,6 +533,7 @@ def parse(text: str, home: str) -> Shared:
         data=data,
         newer=newer,
         problems=tuple(problems),
+        online=online,
     )
 
 
@@ -541,12 +649,91 @@ def _with_group(
     return data
 
 
+def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
+    """The shared settings' plain values as the file holds them, by group: what Settings shows
+    (R13.2, R13.7, R13.8, R13.10), each the default where the file's couldn't be used (R13.9)."""
+    p, a, o, e, m = (
+        shared.playback,
+        shared.appearance,
+        shared.online,
+        shared.equalizer,
+        shared.mini_player,
+    )
+    return {
+        "library": {"watch": shared.watch},
+        "playback": {
+            "device": p.device, "replaygain": p.replaygain,
+            "replaygain_default": p.replaygain_default, "resume": p.resume,
+            "shuffle": p.shuffle, "repeat": p.repeat,
+        },
+        "appearance": {
+            "theme": a.theme, "visualization": a.visualization, "lyrics": a.lyrics,
+            "analyzer_bands": a.analyzer_bands, "analyzer_seconds": a.analyzer_seconds,
+            "tint": a.tint, "minimize_for_mini": a.minimize_for_mini, "text_size": a.text_size,
+            "reduce_motion": a.reduce_motion,
+        },
+        "online": {
+            "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,
+            "check_updates": o.check_updates,
+        },
+        "equalizer": {"on": e.on, "preset": e.preset, "by_genre": e.by_genre},
+        "mini_player": {"layout": m.layout, "stay_on_top": m.stay_on_top},
+    }  # fmt: skip
+
+
+def mended(data: Mapping[str, object], values: Mapping[str, Mapping[str, object]]) -> None:
+    """Puts each of `values` (a group's known fields, as read: R13.9's defaults where the file's
+    couldn't be used) in place of the file's own in `data`, where the file has that field and its
+    value isn't the one read, so a file rewritten holds no value it couldn't use; a group that
+    isn't one is written anew. Fields left out stay out, and fields it doesn't know stay as they
+    are (A2.10). A group of groups (`online.services`) is mended a field at a time."""
+    assert isinstance(data, dict)
+    for name, known in values.items():
+        if name == "":  # the file's own top-level fields (the root's `skip`)
+            group: object = data
+        else:
+            group = data.get(name)
+            if name in data and not isinstance(group, dict):
+                group = data[name] = {}
+            if not isinstance(group, dict):
+                continue
+            group = data[name] = dict(group)
+        assert isinstance(group, dict)
+        for key, value in known.items():
+            if key not in group:
+                continue
+            if isinstance(value, dict) and isinstance(group[key], dict):
+                inner = dict(group[key])
+                for k, v in value.items():
+                    if k in inner and not _same(inner[k], v):
+                        inner[k] = v
+                group[key] = inner
+            elif value is None:
+                if group[key] is not None:
+                    del group[key]
+            elif not _same(group[key], value):
+                group[key] = value
+
+
+def _same(written: object, value: object) -> bool:
+    """Whether `written` is `value` as the file should hold it: a number of the same value (3 for
+    3.0), never a bool for a number, a list for a tuple."""
+    if isinstance(value, tuple):
+        value = [list(v) if isinstance(v, tuple) else v for v in value]
+    numbers = all(isinstance(v, int | float) and not isinstance(v, bool) for v in (written, value))
+    if numbers:
+        return written == value
+    return type(written) is type(value) and written == value
+
+
 def _with_computer(
     shared: Shared, computer_name: str, new_id: Callable[[], str]
 ) -> dict[str, object]:
     """The file's content as read, at this format, with this computer's id made when it has none
-    and its name when it has none."""
+    and its name when it has none, and the values it couldn't use written as their defaults
+    (`mended`, R13.9)."""
     data = dict(shared.data)
+    mended(data, shared_values(shared))
     data["format"] = FORMAT
     computer = data.get("computer")
     computer = dict(computer) if isinstance(computer, dict) else {}
@@ -626,6 +813,17 @@ def set_equalizer(path: str, home: str, computer_name: str, **fields: object) ->
     return shared is not None and save(path, with_equalizer(shared, computer_name, fields), what)
 
 
+def set_shared(path: str, home: str, computer_name: str, group: str, **fields: object) -> bool:
+    """Keeps `fields` in `group` of the shared settings at `path` (a change made in Settings,
+    R13.2, R13.8, R13.10), the rest as it was and what it couldn't use written as its default
+    (R13.9); False, logged, when they can't be written (`_writable`)."""
+    what = ", ".join(f"{group}.{k}" for k in fields)
+    shared = _writable(path, home, what)
+    return shared is not None and save(
+        path, _with_group(shared, computer_name, group, fields, _new_id), what
+    )
+
+
 def computer_id(path: str, home: str, computer_name: str) -> str | None:
     """This computer's id (A2.8), from the shared settings at `path`, made and written there when
     they have none; None, logged, when it has none and one can't be written."""
@@ -692,6 +890,7 @@ class RootTags:
     same_genres: tuple[tuple[str, ...], ...] = ()
     patterns: tuple[str, ...] = ()
     layout: str | None = None
+    articles: tuple[str, ...] = ARTICLES
 
 
 def _days(value: object) -> int | None:
@@ -801,11 +1000,17 @@ def parse_root_tags(text: str) -> RootTags:
                 f"tags.genres isn't a list of genres: {group['genres']!r}; the built-in"
             )
     same = _same_genres(group.get("same_genres", []), problems)
+    articles = _names(group.get("articles", list(ARTICLES)))
+    if articles is None:
+        problems.append(
+            f"tags.articles isn't a list of words: {group.get('articles')!r}; The, A and An"
+        )
+        articles = ARTICLES
     user = _user_patterns(data.get("patterns", {}), problems)
     layout = _layout(data.get("patterns", {}), problems)
     return RootTags(
         str(version), keep, history, days, write_ratings, str(scale), tuple(problems), genres, same,
-        user, layout,
+        user, layout, articles,
     )  # fmt: skip
 
 
@@ -844,8 +1049,8 @@ def _user_patterns(group: object, problems: list[str]) -> tuple[str, ...]:
 
 def root_tags(root: str) -> RootTags:
     """The root's Tags settings for writing (`parse_root_tags`) from its settings.json; the
-    defaults when it has none, or it can't be read, each problem logged. A root without its own
-    file takes the configured root's when Settings comes (R13.9.1); until then, the defaults."""
+    defaults when it has none, or it can't be read, each problem logged. A root opened for the
+    first time is given its copy of the configured root's first (`first_settings`, R13.9.1)."""
     path = root_path(root)
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
@@ -953,3 +1158,263 @@ def root_lyrics(root: str) -> str:
     for problem in problems:
         log.warning("%s: %s", path, problem)
     return save
+
+
+# ---------- the root's own settings.json, whole (R13.2 to R13.6, R13.9, R13.11) ----------
+
+COVER_NAME = "cover.jpg"  # R5.3, R13.5: the cover file's name
+EMBED_MAX = 1200  # R5.3, R13.5: the largest side embedded
+JPEG_QUALITY = 90  # R5.3, R13.5
+ATTENTION_MIN = 500  # R5.6, R13.5: a cover under this a side needs attention
+PLAYLIST_KINDS = ("m3u8", "m3u")  # R13.6: new playlists' kind, UTF-8 or the system's encoding
+
+
+@dataclass(frozen=True)
+class RootArt:
+    """R13.5's Album art: the cover file's name, the largest side an image is shrunk to before it
+    is embedded and the JPEG quality it is saved at (R5.3), and the side under which Needs
+    attention reports a cover (R5.6)."""
+
+    file_name: str = COVER_NAME
+    embed_max: int = EMBED_MAX
+    jpeg_quality: int = JPEG_QUALITY
+    attention_min: int = ATTENTION_MIN
+
+
+@dataclass(frozen=True)
+class RootPlaylists:
+    """R13.6's Playlists: the playlists folder under the root (R8.1), whether entries are written
+    relative to the playlist (on), and the kind new playlists are made as (`m3u8`, UTF-8; `m3u`,
+    the system's encoding, for old players)."""
+
+    folder: str = PLAYLISTS_FOLDER
+    relative: bool = True
+    encoding: str = "m3u8"
+
+
+@dataclass(frozen=True)
+class Root:
+    """The root's own settings.json as read (R13.9): Tags, Path patterns and the layout
+    (`tags`, RootTags), Album art (`art`), Playlists (`playlists`), where saved lyrics go
+    (`lyrics`, one of LYRICS_SAVE) and the folders to skip (`skip`, under the root with `/`);
+    `data`, the file as read, which a rewrite keeps; `newer`, a newer MusiKata's format, never
+    written; and what couldn't be used, for the log."""
+
+    tags: RootTags = field(default_factory=RootTags)
+    art: RootArt = field(default_factory=RootArt)
+    playlists: RootPlaylists = field(default_factory=RootPlaylists)
+    lyrics: str = LYRICS_SAVE[0]
+    skip: tuple[str, ...] = ()
+    data: Mapping[str, object] = field(default_factory=dict)
+    newer: bool = False
+    problems: tuple[str, ...] = ()
+
+
+def _sides(group: Mapping[str, object], key: str, default: int, most: int, problems: list[str]
+           ) -> int:  # fmt: skip
+    value = _whole(group.get(key, default), 1, most)
+    if value is None:
+        problems.append(f"album_art.{key} isn't 1 to {most}: {group.get(key)!r}; {default}")
+        return default
+    return value
+
+
+def _art(value: object, problems: list[str]) -> RootArt:
+    """album_art (R13.5): what of it can be used, the rest its defaults (R13.9). The file name is
+    a name alone, no folder, with an image's extension."""
+    if not isinstance(value, dict):
+        problems.append(f"album_art isn't a group: {value!r}")
+        return RootArt()
+    default = RootArt()
+    name = value.get("file_name", default.file_name)
+    if not isinstance(name, str) or cover_name_problem(name):
+        problems.append(f"album_art.file_name isn't a cover's file name: {name!r}; cover.jpg")
+        name = default.file_name
+    return RootArt(
+        name.strip(),
+        _sides(value, "embed_max", default.embed_max, 10_000, problems),
+        _sides(value, "jpeg_quality", default.jpeg_quality, 100, problems),
+        _sides(value, "attention_min", default.attention_min, 10_000, problems),
+    )
+
+
+def cover_name_problem(name: str) -> str:
+    """Why `name` can't be the cover file's name (R13.5): empty, holding a folder, hidden, or not
+    a JPEG's name (`cover.jpg` is written as a JPEG); "" when it can."""
+    name = name.strip()
+    if not name:
+        return "Type a file name, such as cover.jpg"
+    if "/" in name or "\\" in name or name.startswith("."):
+        return "A file name alone, with no folder"
+    if not name.lower().endswith((".jpg", ".jpeg")):
+        return "The cover is written as a JPEG: end it in .jpg"
+    return ""
+
+
+def _skip(value: object, problems: list[str]) -> tuple[str, ...]:
+    """skip (R13.2): folders under the root with `/` (`\\` read as `/`, the `/` at their ends
+    taken off), each once; one that isn't a folder under the root is named and passed by."""
+    if not isinstance(value, list):
+        problems.append(f"skip isn't a list of folders: {value!r}; none")
+        return ()
+    out: list[str] = []
+    for item in value:
+        folder = skip_folder(item) if isinstance(item, str) else None
+        if folder is None:
+            problems.append(f"skip holds what isn't a folder under the root: {item!r}")
+        elif folder not in out:
+            out.append(folder)
+    return tuple(out)
+
+
+def skip_folder(text: str) -> str | None:
+    """`text` as a folder under the root, with `/`; None when it can't be one (empty, absolute,
+    a drive's, leading out through `..`)."""
+    slashed = text.replace("\\", "/").strip()
+    folder = slashed.strip("/")
+    parts = folder.split("/")
+    if (
+        not folder
+        or slashed.startswith("/")
+        or (len(folder) > 1 and folder[1] == ":")
+        or any(not p.strip() or p in (".", "..") for p in parts)
+    ):
+        return None
+    return "/".join(p.strip() for p in parts)
+
+
+def parse_root(text: str) -> Root:
+    """The root's own settings in `text`, its settings.json, whatever was written there: what
+    can't be used is named in `problems` and takes its default (R13.9); a newer format is read for
+    what it can and marked never to be written (A2.10)."""
+    tags = parse_root_tags(text)
+    folder, folder_problems = parse_root_playlists(text)
+    lyrics, lyrics_problems = parse_root_lyrics(text)
+    try:
+        data = json.loads(text.removeprefix("\ufeff"))
+    except ValueError:
+        return Root(tags, playlists=RootPlaylists(folder), lyrics=lyrics, problems=tags.problems)
+    if not isinstance(data, dict):
+        return Root(tags, playlists=RootPlaylists(folder), lyrics=lyrics, problems=tags.problems)
+    problems = list(tags.problems) + list(folder_problems) + list(lyrics_problems)
+    fmt = data.get("format")
+    newer = isinstance(fmt, int) and not isinstance(fmt, bool) and fmt > FORMAT
+    if newer:
+        problems.append(f"it is format {fmt}, from a newer MusiKata: it is read, not written")
+    group = data.get("playlists", {})
+    group = group if isinstance(group, dict) else {}
+    playlists = RootPlaylists(
+        folder,
+        _flag(group, "relative", True, problems, "playlists"),
+        _choice(group, "encoding", PLAYLIST_KINDS, "m3u8", problems, "playlists"),
+    )
+    return Root(
+        tags, _art(data.get("album_art", {}), problems), playlists, lyrics,
+        _skip(data.get("skip", []), problems), data, newer, tuple(problems),
+    )  # fmt: skip
+
+
+def read_root(path: str) -> tuple[str | None, str]:
+    """The text of the root's settings.json at `path` (None: there is none) and why it couldn't
+    be read ("" when it could)."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read(), ""
+    except FileNotFoundError:
+        return None, ""
+    except OSError as e:
+        log.warning("couldn't read %s: %s; its settings take their defaults", path, e)
+        return None, str(e)
+
+
+def root_values(found: Root) -> dict[str, dict[str, object]]:
+    """The root's settings' values as the file holds them, by group ("" for the file's own
+    fields, `skip`): what Settings shows (R13.2 to R13.6, R13.11), each the default where the
+    file's couldn't be used (R13.9)."""
+    t, a, p = found.tags, found.art, found.playlists
+    return {
+        "tags": {
+            "id3_version": t.id3_version, "write_ratings": t.write_ratings,
+            "rating_scale": t.rating_scale, "history": t.history,
+            "history_days": t.history_days, "genres": t.genres, "same_genres": t.same_genres,
+            "articles": t.articles, "keep_modified_times": t.keep_modified_times,
+        },
+        "patterns": {"user": t.patterns, "organize": t.layout},
+        "album_art": {
+            "file_name": a.file_name, "embed_max": a.embed_max, "jpeg_quality": a.jpeg_quality,
+            "attention_min": a.attention_min,
+        },
+        "playlists": {"folder": p.folder, "relative": p.relative, "encoding": p.encoding},
+        "lyrics": {"save": found.lyrics},
+        "": {"skip": found.skip},
+    }  # fmt: skip
+
+
+def with_root_fields(found: Root, group: str, fields: Mapping[str, object]) -> dict[str, object]:
+    """The root's settings.json's content with `fields` set in `group` ("" for the file's own,
+    `skip`): the rest as it was read, fields it doesn't know included (A2.10), and the values it
+    couldn't use written as their defaults (`mended`, R13.9). A value of None takes the field
+    out (its default)."""
+    data = dict(found.data)
+    data["format"] = FORMAT
+    mended(data, root_values(found))
+    if group:
+        old = data.get(group)
+        target = dict(old) if isinstance(old, dict) else {}
+        data[group] = target
+    else:
+        target = data
+    for key, value in fields.items():
+        if value is None:
+            target.pop(key, None)
+        else:
+            target[key] = [list(v) if isinstance(v, tuple) else v for v in value] if isinstance(
+                value, tuple | list) else value  # fmt: skip
+    return data
+
+
+def set_root(root: str, group: str, **fields: object) -> Root | None:
+    """Keeps `fields` in `group` of the root's own settings.json (R13.9), read again first so
+    what another computer wrote since is kept; the settings as written, or None, logged, when they
+    can't be: a newer MusiKata's file (A2.10), one that can't be read, which writing would empty,
+    or a .musikata that can't be written (R1.5.2)."""
+    path = root_path(root)
+    what = ", ".join(f"{group}.{k}" if group else k for k in fields)
+    text, error = read_root(path)
+    if error:
+        log.warning("didn't keep %s: %s couldn't be read", what, path)
+        return None
+    found = parse_root(text) if text is not None else Root()
+    if found.newer:
+        log.warning("didn't keep %s: %s is a newer MusiKata's", what, path)
+        return None
+    if text is not None and not found.data and found.problems:
+        log.warning("didn't keep %s: %s couldn't be read, and is left as it is", what, path)
+        return None
+    data = with_root_fields(found, group, fields)
+    if not save(path, data, what):
+        return None
+    return parse_root(json.dumps(data))
+
+
+def first_settings(root: str, configured: str | None) -> tuple[str | None, str]:
+    """The root's own settings.json's text (None: none, the defaults) and where it came from
+    ("own", "copied", "defaults"). A root opened for the first time, without one, starts with a
+    copy of the configured root's (R13.9.1), so a second root is tagged and named the way the
+    first is; the copy is written into its .musikata when that can be written (R1.5.2), and used
+    for this run either way. With no configured root, or the configured root's own file missing
+    or unreadable, it starts with the defaults."""
+    text, error = read_root(root_path(root))
+    if text is not None or error:
+        return text, "own"
+    if configured is None or os.path.normpath(configured) == os.path.normpath(root):
+        return None, "defaults"
+    copied, _ = read_root(root_path(configured))
+    if copied is None:
+        return None, "defaults"
+    found = parse_root(copied)
+    if not found.data or found.newer:  # nothing to copy, or a newer MusiKata's
+        return None, "defaults"
+    data = dict(found.data)
+    save(root_path(root), data, f"the settings of {configured}, copied for a new root (R13.9.1)")
+    return copied, "copied"

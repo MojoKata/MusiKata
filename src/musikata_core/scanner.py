@@ -231,9 +231,10 @@ def walk(
             if now is not None and is_leftover(entry.name) and not entry.is_dir():
                 remove_stale(entry.path, now)
                 continue
-            if _hidden(entry) or path in skipped:
-                continue
             try:
+                # its stat can find it gone since the listing, as a file can go at any time
+                if _hidden(entry) or path in skipped:
+                    continue
                 if entry.is_dir():  # follows links (R2.3.2)
                     if path in known:
                         tree.passed.add(path)
@@ -753,6 +754,54 @@ def forget(index: db.Index, folder: str) -> int:
     taken: int = index.write(write).result()
     log.info("took the %d songs beneath %s, ignored, out of the library", taken, folder)
     return taken
+
+
+def ignored_folders(root: str, skip: Iterable[str] = ()) -> list[str]:
+    """The folders under the root a `.musikataignore` keeps out of the library (R2.11.1), with
+    `/`, in order: what Settings lists beside the folders it skips (R13.2). Hidden folders, the
+    root's `.musikata` and the folders `skip` names aren't looked in; a folder that can't be listed
+    is passed by."""
+    skipped, found, seen = set(skip), [], set()
+
+    def look(folder: str, rel: str) -> None:
+        real = os.path.realpath(folder)
+        if real in seen:  # a link back to a folder looked in already (R2.3.2)
+            return
+        seen.add(real)
+        try:
+            entries = sorted(os.scandir(folder), key=lambda e: e.name)
+        except OSError:
+            return
+        if rel and any(e.name == IGNORE for e in entries):
+            found.append(rel)
+            return
+        for e in entries:
+            sub = f"{rel}/{e.name}" if rel else e.name
+            try:
+                if _hidden(e) or sub in skipped:  # the root's .musikata is hidden too
+                    continue
+                if e.is_dir():
+                    look(e.path, sub)
+            except OSError:
+                continue
+
+    look(root, "")
+    return found
+
+
+def unignore(root: str, folder: str) -> bool:
+    """Takes a folder's `.musikataignore` away (Settings' list, R13.2), so the next scan walks it
+    again; whether it could be."""
+    path = os.path.join(full_path(root, folder), IGNORE)
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return True
+    except OSError as e:
+        log.warning("couldn't remove %s: %s", path, e)
+        return False
+    log.info("removed %s: %s is back in the library", path, folder)
+    return True
 
 
 def ignore(root: str, folder: str) -> str:

@@ -45,7 +45,7 @@ from PySide6.QtCore import (
     Slot,
 )
 
-from musikata_core import attention, organize, patterns, scanner
+from musikata_core import albums, attention, organize, patterns, scanner, sortnames
 from musikata_core import folders as index_folders
 from musikata_core.clock import Clock, SystemClock
 from musikata_core.organize import Checking, Followed, Move, Moved, Outside, Source
@@ -247,12 +247,13 @@ def checked_over(
     layout: patterns.Pattern,
     beside: Mapping[str, Collection[str]],
     prune: bool = True,
+    articles: Sequence[str] = sortnames.ARTICLES,
 ) -> Checking:
     """The plan of `sources`, made once on the thread with what the disk says is taken, then
     checked over with a lookup of the paths its moves take that a file has, so a checkbox reads
-    nothing from the disk (R12.4)."""
+    nothing from the disk (R12.4). `articles`: the root's (R13.3), for the sort tokens (R12.1)."""
     on_disk = organize.taken_in(root)
-    checking = Checking(sources, layout, beside, on_disk, prune=prune)
+    checking = Checking(sources, layout, beside, on_disk, articles, prune=prune)
     taken = {m.new for m in checking.rows if on_disk(m.new)}
     checking.exists = taken.__contains__
     return checking
@@ -263,7 +264,8 @@ def load_songs(c: sqlite3.Connection, root: str, ids: Sequence[int], layout: pat
     """On the thread: Organize files' songs (`ids`), the folders beside them, and the plan."""
     sources = organize.sources_of(c, ids)
     beside = organize.listing(root, [s.path for s in sources])
-    return Loaded(sources, beside, {False: checked_over(root, sources, layout, beside)},
+    checking = checked_over(root, sources, layout, beside, articles=albums.articles_of(c))
+    return Loaded(sources, beside, {False: checking},
                   organize.playlists_naming(c, [s.path for s in sources]))  # fmt: skip
 
 
@@ -293,7 +295,9 @@ def load_outside(c: sqlite3.Connection, root: str, paths: Sequence[str], layout:
     for filled in (False, True):
         sources = [replace(s, tags=with_fields(s.tags, out.inferred.get(s.path, {})))
                    if filled else s for s in out.sources]  # fmt: skip
-        out.checking[filled] = checked_over(root, sources, layout, out.beside, prune=False)
+        out.checking[filled] = checked_over(
+            root, sources, layout, out.beside, prune=False, articles=albums.articles_of(c)
+        )
     return out
 
 
@@ -383,6 +387,7 @@ class OrganizeFiles(QObject):
 
     changed = Signal()
     moreChanged = Signal()  # the line under the list: the plan, or how many rows show
+    layoutChanged = Signal()  # the root's layout, changed in Settings (R13.4)
     _progressed = Signal(int, int, str)
     _done = Signal(object, object, object)  # the outcome, what followed, the songs added
 
@@ -408,13 +413,8 @@ class OrganizeFiles(QObject):
         self._root, self._read, self._follow, self._history = root, read, follow, history
         self._library, self._index_write, self._write = library, index_write, write
         self._add_songs, self._available, self._home = add_songs, available, home
-        self._layout_text, self._user = layout, list(user)
-        self._layout = patterns.parse(layout, naming=True)
-        if self._layout.problem:
-            log.warning("the root's layout %r can't be used (%s): the default is",
-                        layout, self._layout.problem)  # fmt: skip
-            self._layout_text = patterns.LAYOUT
-            self._layout = patterns.parse(patterns.LAYOUT, naming=True)
+        self._user = list(user)
+        self._set_layout(layout)
         self._clock = clock or SystemClock()
         self._executor = executor
         self._searcher = Searcher(self)
@@ -519,6 +519,22 @@ class OrganizeFiles(QObject):
         self._searcher.submit(("organize", id(self)), lambda: work(read()), then)
 
     # ---------- the plan ----------
+
+    def _set_layout(self, layout: str) -> None:
+        self._layout_text = layout
+        self._layout = patterns.parse(layout, naming=True)
+        if self._layout.problem:
+            log.warning("the root's layout %r can't be used (%s): the default is",
+                        layout, self._layout.problem)  # fmt: skip
+            self._layout_text = patterns.LAYOUT
+            self._layout = patterns.parse(patterns.LAYOUT, naming=True)
+
+    def set_settings(self, layout: str, user: Sequence[str]) -> None:
+        """The root's layout (R12.1) and the user's own patterns (R3.3) changed in Settings
+        (R13.4): the next plan is made with them."""
+        self._user = list(user)
+        self._set_layout(layout)
+        self.layoutChanged.emit()
 
     def _replan(self) -> None:
         """The plan loaded (or none), Infer from path's or not (R12.5), the checkboxes of the
@@ -749,7 +765,7 @@ class OrganizeFiles(QObject):
                        notify=changed)  # fmt: skip
     layoutLabel = QtProperty(str, lambda self: layout_label(self._root, self._home),
                              constant=True)  # fmt: skip
-    layout = QtProperty(str, lambda self: self._layout_text, constant=True)
+    layout = QtProperty(str, lambda self: self._layout_text, notify=layoutChanged)
     moves = QtProperty(QObject, lambda self: self._moves, constant=True)
     more = QtProperty(
         str,

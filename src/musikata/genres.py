@@ -699,6 +699,18 @@ class Genres(QObject):
             self._menu_for = ""
             self.menuForChanged.emit()
 
+    def set_undoable(self, on: bool) -> None:
+        """Keep a history of tag changes (R4.9), changed in Settings (R13.3): whether the next
+        save is kept for Undo, and what its banner and preview say."""
+        self._undoable = on and self._history is not None
+        self.changed.emit()
+
+    def set_same(self, same: Sequence[Sequence[str]]) -> None:
+        """The genres the user has said are the same (R9.5), as the root's settings say now:
+        the banner's groups worked out again."""
+        self._same = [tuple(g) for g in same]
+        self.refresh()
+
     def shut(self) -> None:
         """For closing the window: a save going on stops before its next file and is waited for;
         nothing starts after. What the threads held is let go (A1.3)."""

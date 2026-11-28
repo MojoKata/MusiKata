@@ -339,14 +339,22 @@ def extinf_of(song: Song) -> tuple[int | None, str]:
     return seconds, text
 
 
-def normal(p: Playlist, folder: str, root: str, known: Mapping[str, Song]) -> Playlist:
+def normal(
+    p: Playlist, folder: str, root: str, known: Mapping[str, Song], relative: bool = True
+) -> Playlist:
     """A playlist in R8.1's form, as MusiKata writes one: each entry under the root named relative
-    to `folder` with `/`, its `#EXTINF` from its song (`known`, by path), else the one it had,
-    else its file's name; an entry outside the root as it was written."""
+    to `folder` with `/` (or, with `relative` off, R13.6, by its whole path on this computer), its
+    `#EXTINF` from its song (`known`, by path), else the one it had, else its file's name; an entry
+    outside the root as it was written."""
     out = []
     for e in p.entries:
         path = resolve(e.location, folder, root)
-        location = relative_to(path, folder) if path is not None else e.location.strip()
+        if path is None:
+            location = e.location.strip()
+        elif relative:
+            location = relative_to(path, folder)
+        else:
+            location = full_path(root, path)
         song = known.get(path) if path is not None else None
         if song is not None:
             seconds, title = extinf_of(song)
@@ -818,9 +826,13 @@ class Store:
         index: db.Index,
         folder: str = FOLDER,
         legacy: str | None = None,
+        relative: bool = True,
+        kind: str = "m3u8",
     ) -> None:
         self.root, self.index, self.folder = root, index, folder
         self.legacy = legacy or legacy_encoding()
+        # R13.6: entries relative to the playlist, and the kind new playlists are made as
+        self.relative, self.kind = relative, kind
         self._lock = threading.Lock()
 
     # ---------- reading ----------
@@ -885,7 +897,7 @@ class Store:
         folder = path.rpartition("/")[0]
         known = self._songs(filter(None, (resolve(e.location, folder, self.root)
                                           for e in p.entries)))  # fmt: skip
-        data = compose(normal(p, folder, self.root, known),
+        data = compose(normal(p, folder, self.root, known, self.relative),
                        p.encoding if kind == "m3u" else "utf-8")  # fmt: skip
         full = full_path(self.root, path)
         try:
@@ -913,10 +925,14 @@ class Store:
             self._plain(path, p)
             return self._write(path, plan(p, path.rpartition("/")[0]), kind, why)
 
+    def _new_encoding(self) -> str:
+        """A new playlist's encoding: UTF-8 for an .m3u8, the system's for an .m3u (R13.6)."""
+        return self.legacy if self.kind == "m3u" else "utf-8"
+
     def _new_path(self, name: str, folder: str) -> str:
         made = file_name(name) or NEW_NAME
         made = unique(made, self._taken(folder))
-        return f"{folder}/{made}.m3u8" if folder else f"{made}.m3u8"
+        return f"{folder}/{made}.{self.kind}" if folder else f"{made}.{self.kind}"
 
     def create(self, songs: Sequence[int] = (), name: str = NEW_NAME) -> Changed:
         """A new playlist (R8.3) in the playlists folder, made when it isn't there: `name`, or
@@ -929,8 +945,9 @@ class Store:
                 raise PlaylistError(why) from e
             path = self._new_path(name, self.folder)
             paths = self.paths_of(songs)
-            made = added(Playlist(), paths, self.folder)
-            playlist = self._write(path, made, "m3u8", f"a new playlist of {len(paths)} songs")
+            made = added(Playlist(encoding=self._new_encoding()), paths, self.folder)
+            why = f"a new playlist of {len(paths)} songs"
+            playlist = self._write(path, made, self.kind, why)
             return Changed(playlist, name_of(path), len(paths))
 
     def create_smart(self, rule: smart.Rule, paths: Sequence[str], name: str) -> Changed:
@@ -943,9 +960,10 @@ class Store:
                 why = f"The playlists folder couldn't be made: {e.strerror or e}"
                 raise PlaylistError(why) from e
             path = self._new_path(name, self.folder)
-            made = added(Playlist(header=(smart.rule_line(rule),)), paths, self.folder)
+            made = added(Playlist(header=(smart.rule_line(rule),), encoding=self._new_encoding()),
+                         paths, self.folder)  # fmt: skip
             playlist = self._write(
-                path, made, "m3u8", f"a new smart playlist of {len(paths)} songs"
+                path, made, self.kind, f"a new smart playlist of {len(paths)} songs"
             )
             return Changed(playlist, name_of(path), len(paths))
 

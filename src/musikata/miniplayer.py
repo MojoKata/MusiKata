@@ -452,6 +452,11 @@ class MiniPlayer(QObject):
 
     # ---------- opening and closing (R15.1) ----------
 
+    def set_minimize(self, on: bool) -> None:
+        """Minimize MusiKata when the mini player opens (R15.1), changed in Settings (R13.8):
+        from the next time it opens."""
+        self._minimize = on
+
     @Slot()
     def open(self) -> None:
         """Shows it at its layout's place, the main window minimized when the setting says so; it

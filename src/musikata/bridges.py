@@ -23,6 +23,7 @@ import sqlite3
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import BrokenExecutor, Executor
+from dataclasses import replace
 from typing import Any, Protocol
 
 from PySide6.QtCore import Property as QtProperty
@@ -546,6 +547,7 @@ class Library(QObject):
     reloaded = Signal()  # the rows were read again, after a scan or a save (`reload`)
     _progress = Signal(int, int)
     _finished = Signal(object)
+    _rewritten = Signal()  # a change of the root's settings worked into the index (`rewrite`)
     _reached = Signal(str, str, object)  # a folder a scan's walk listed (scanner.Reached)
     _indexed = Signal(object)  # the rows of files MusiKata wrote updated (`saved`), or why not
     _ran = Signal(object)  # a job run between scans (`between`): its `then`, and what it gave
@@ -573,6 +575,7 @@ class Library(QObject):
         self._workers_lock = threading.Lock()  # made from the scan's thread or a waveform's
         self._clock = clock if clock is not None else SystemClock()
         self._watching = watching
+        self._skip: tuple[str, ...] = ()  # the folders the root's settings skip (R2.3.1, R13.2)
         self._watcher: watch.Watcher | None = None
         self._own = watch.OwnWrites(self._clock)
         self._copied: dict[str, str] = {}  # copies made while watching (scanner.scan)
@@ -623,6 +626,7 @@ class Library(QObject):
         self.last: scanner.Result | BaseException | None = None  # the last scan's outcome
         self._progress.connect(self._on_progress)
         self._finished.connect(self._on_finished)
+        self._rewritten.connect(self.reload)
         self._reached.connect(self._on_reached)
         self._indexed.connect(self._on_indexed)
         self._ran.connect(self._on_ran)
@@ -643,6 +647,13 @@ class Library(QObject):
         if missing:
             self._presence.start()
         self.reload()
+
+    def rewrite(self, fn: Callable[[sqlite3.Connection], object]) -> None:
+        """A change of the root's settings worked into the index by `fn` on the writer thread (the
+        articles' sort keys, R2.13; the user's patterns' states, R3.9: R13.3, R13.4), the lists
+        read again after it, on the GUI thread."""
+        future = self._index.write(fn)
+        future.add_done_callback(lambda _f: self._rewritten.emit())
 
     def reload(self) -> None:
         """Reads the lists, the counts and the chips afresh (after a scan), and the open page,
@@ -922,6 +933,7 @@ class Library(QObject):
                 self._root,
                 self._index,
                 self.workers(),
+                skip=self._skip,
                 progress=self._progress.emit if scope is None else None,
                 scope=scope,
                 expected=expected,
@@ -1199,6 +1211,30 @@ class Library(QObject):
         else:
             self._watcher.update(result.folders, result.gone_folders)
         self._watcher.scanned(result.read)
+
+    def set_skip(self, folders: Sequence[str], rescan: bool = True) -> None:
+        """The folders the root's settings skip (R2.3.1, R13.2), passed by from the next scan;
+        with `rescan`, one starts now, so their songs leave the library, or come back, at once."""
+        self._skip = tuple(folders)
+        if rescan:
+            self.rescan()
+
+    def set_watching(self, on: bool) -> None:
+        """Watch for changes (R2.4, R13.2) turned on or off: off, the watcher is let go of; on, a
+        scan starts, whose walk watches the root again."""
+        if on == self._watching:
+            return
+        self._watching = on
+        if not on and self._watcher is not None:
+            self._watcher.close()
+            self._watcher = None
+        if on:
+            self.rescan()
+
+    @property
+    def watching(self) -> bool:
+        """Whether the root is watched for changes (R2.4)."""
+        return self._watching
 
     @property
     def watcher(self) -> watch.Watcher | None:
@@ -1930,6 +1966,28 @@ class Player(QObject):
         thread."""
         if self._keeping is not None:
             self._keeping.equalizer(**fields)
+
+    def set_playback(self, **fields: object) -> None:
+        """Settings' Playback (R13.7) changed: the output device (by its id, None for the
+        system's default; what plays moves to it at once, R7.7), ReplayGain's mode and pre-amp
+        (R7.5, heard from the next song asked for), or Resume where I left off (R1.8, read at the
+        next start). Kept in the shared settings on the keeping thread."""
+        self._settings = replace(self._settings, **fields)  # type: ignore[arg-type]
+        if "device" in fields:
+            self._choose.emit(self._settings.device or "")
+        self._remember(**fields)
+
+    @property
+    def playback(self) -> settings.Playback:
+        """Playback's settings as they are now (R13.7)."""
+        return self._settings
+
+    def remember_settings(self, write: Callable[[], object]) -> None:
+        """A change made in Settings (R13): `write` keeps it, on the thread that keeps the rest of
+        the shared settings, so no two writes of a file overlap and the GUI thread never waits on
+        one. Without a keeper (the tour's), nothing is kept."""
+        if self._keeping is not None:
+            self._keeping.run(write)
 
     def remember_mini(self, **fields: object) -> None:
         """The mini player's layout, Stay on top or a layout's place (R15.2, R15.3): kept in the

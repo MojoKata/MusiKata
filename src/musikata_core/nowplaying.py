@@ -560,6 +560,11 @@ class Keeping:
         set_equalizer = self._set_equalizer
         return self._submit(lambda: set_equalizer(**fields))
 
+    def run(self, job: Callable[[], object]) -> Future[object]:
+        """Runs `job` (a change Settings keeps, R13) on the keeping thread, after the writes asked
+        for before it, logged if it breaks."""
+        return self._submit(job)
+
     def close(self) -> None:
         """Waits for the writes asked for, then ends the thread: for quitting."""
         if self._executor is not None:

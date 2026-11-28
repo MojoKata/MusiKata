@@ -342,6 +342,19 @@ def test_save_as_cover_jpg_writes_each_folder_whose_cover_jpg_isnt_it_in_its_own
     assert art.save_label(art.Plan(at_root.jobs)) == "Save 1 file"
 
 
+def test_the_cover_files_name_is_the_one_settings_gives_in_any_case():
+    """R13.5: the cover file name (`cover.jpg`), a setting; one of any case there is replaced."""
+    songs, _ = glass_harbor()
+    named = Options(name="folder.jpg")
+    album = album_of(songs, [FolderImage("LD/GH", "Folder.JPG", SMALL),
+                             FolderImage("LD/GH", "cover.jpg", SMALL)])  # fmt: skip
+    p = art.plan(album, art.same_forms(COVER), named, ROOT)
+    assert [j.path for j in p.jobs] == ["/m/LD/GH/Folder.JPG"]
+    assert art.footer(p, named, album.candidates[0]) == "Writes folder.jpg"
+    bare = art.plan(album_of(songs, []), art.same_forms(COVER), named, ROOT)
+    assert [j.path for j in bare.jobs] == ["/m/LD/GH/folder.jpg"]
+
+
 def test_shrink_embeds_the_shrunk_form_and_cover_jpg_keeps_the_full_size():
     songs, images = glass_harbor()
     album = album_of(songs, [])

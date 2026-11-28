@@ -601,6 +601,12 @@ class ChangeHistory(QObject):
             self._message = {}
             self.messageChanged.emit()
 
+    def set_settings(self, tags_settings: settings.RootTags) -> None:
+        """The root's Tags settings changed in Settings (R13.3): whether saves are kept, for how
+        many days (the next start removes what is older), and how an undo writes its files."""
+        self._settings = tags_settings
+        self.changed.emit()
+
     def close(self) -> None:
         """Stops watching and waits for the job running; nothing starts after. What the threads
         held is let go, so this object goes with its window (A1.3)."""

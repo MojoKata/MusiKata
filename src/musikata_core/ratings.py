@@ -466,6 +466,11 @@ class Writing:
         self._write_ratings, self._clock = write_ratings, clock
         self._musikata = rootfiles.folder_of(root)
 
+    def set_settings(self, write_file: Callable[[Job], Written], write_ratings: bool) -> None:
+        """The root's Tags settings changed in Settings (R13.3): files are written with them, and
+        ratings kept where "Write ratings into the files" says, from the next save."""
+        self._write_file, self._write_ratings = write_file, write_ratings
+
     def kept(self, path: str) -> int | None:
         """The rating of the song at `path` (a whole path) as ratings.json keeps it, 0 when it
         has none there; None when its file keeps it (its tags say it)."""

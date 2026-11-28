@@ -323,8 +323,19 @@ def _v16(c: sqlite3.Connection) -> None:
     c.execute("UPDATE song SET mtime_ns = -1")
 
 
+def _v17(c: sqlite3.Connection) -> None:
+    """The articles skipped when sorting (R2.13, R13.3), as the root's settings name them
+    (`article`), in order: the sort keys of songs, albums and artists are made with them
+    (albums.articles_of). R2.13's own until the settings are read, so no key changes. And where
+    Folders was left on this computer (R2.9.1: `remembered`, the open folder and the view mode
+    by name), so it opens there next time."""
+    c.execute("CREATE TABLE article (position INTEGER PRIMARY KEY, text TEXT NOT NULL)")
+    c.executemany("INSERT INTO article VALUES (?, ?)", [(0, "The"), (1, "A"), (2, "An")])
+    c.execute("CREATE TABLE remembered (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
-    _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16,
+    _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16, _v17,
 ]  # fmt: skip
 
 

@@ -878,6 +878,11 @@ class NameMerge(QObject):
         self._preview.show(Planned((), (), ()))
         self.changed.emit()
 
+    def set_undoable(self, on: bool) -> None:
+        """Keep a history of tag changes (R4.9), changed in Settings (R13.3): whether the next
+        save is kept for Undo, and what its preview says."""
+        self._undoable = on and self._history is not None
+
     def shut(self) -> None:
         """For closing the window: a save going on stops before its next file and is waited for;
         nothing starts after. What the threads held is let go (A1.3)."""

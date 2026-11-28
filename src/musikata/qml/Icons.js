@@ -78,6 +78,9 @@ const STROKE = {
     trash: "M3.5 5.5H16.5M8 5.5L8.5 3H11.5L12 5.5M5 5.5H15L14 17H6Z M8.5 8.5L8.8 14M11.5 8.5L11.2 14",
     // the 3D analyzer's gear (R11.3.1)
     gear: ellipse(10, 10, 2.6, 2.6) + ellipse(10, 10, 5.2, 5.2) + spokes(10, 10, 5, 7.2, 8),
+    // Settings' groups (S01): Appearance's sun and Online's globe
+    sun: ellipse(10, 10, 3.2, 3.2) + spokes(10, 10, 5, 7.5, 8),
+    globe: ellipse(10, 10, 7, 7) + ellipse(10, 10, 3, 7) + "M3 10H17",
     // the mini player's Stay on top (R15.2) and the sleep timer's moon (R7.10)
     pin: "M7 2.5H13L12 8L15 11.5H5L8 8Z M10 11.5V17.5",
     moon: "M8.52 3.16A7 7 0 1 0 16.84 11.48A6 6 0 0 1 8.52 3.16Z",
