@@ -28,6 +28,7 @@ Window {
     property var dragging: null        // songs dropped on it (R7.2)
     property var now: null             // the analyzer's bands and speed (R11.3.1)
     readonly property var words: mini.words
+    readonly property var sleep: player.sleepTimer  // R7.10
     readonly property bool hasSong: mini.hasSong
     readonly property string cover: words.cover || ""
     readonly property string tintName: tints !== null && cover !== "" ? (tints.revision, tints.of(cover)) : ""
@@ -827,6 +828,7 @@ Window {
             property string note           // what it shows on the right: its number, its keys
             property string mark           // its icon on the left: the check, the moon
             property bool mono: false
+            property color ink: Theme.faint  // the note's colour
             property string later: ""      // a later slice's: faded, saying so in its tooltip
             text: entry.label
             implicitHeight: 30
@@ -854,7 +856,7 @@ Window {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: entry.note
-                    color: Theme.faint
+                    color: entry.ink
                     font { family: entry.mono ? Theme.mono : Theme.sans; pixelSize: 11 }
                 }
             }
@@ -959,11 +961,16 @@ Window {
         MenuSeparator {
             contentItem: Rectangle { implicitHeight: 1; color: Theme.borderStrong }
         }
-        Entry {  // R7.10: slice 9's
+        Entry {  // R7.10: the time left while one runs, and its choices beside the menu
             objectName: "miniSleep"
             label: qsTr("Sleep timer")
             mark: "moon"
-            later: miniWin.mini.sleepLater
+            note: (miniWin.sleep.running ? miniWin.sleep.leftText + "  " : "") + "›"
+            mono: true
+            ink: miniWin.sleep.running ? Theme.accentHi : Theme.faint
+            Accessible.role: Accessible.ButtonMenu
+            Accessible.description: miniWin.sleep.tip
+            onTriggered: sleepMenu.popup(card, card.width - sleepMenu.width - 6, -sleepMenu.implicitHeight - 8)
         }
         Entry {
             objectName: "miniStayOnTop"
@@ -984,6 +991,13 @@ Window {
             label: qsTr("Close mini player")
             onTriggered: miniWin.mini.close()
         }
+    }
+    SleepMenu {  // Sleep timer's choices (R7.10); Custom… asks over the main window, brought back
+        id: sleepMenu
+        objectName: "miniSleepMenu"
+        popupType: Popup.Window
+        sleep: miniWin.sleep
+        onChosen: (key) => { if (key === "custom") miniWin.mini.showMain() }
     }
     Connections {  // the tour's M02
         target: miniWin.mini

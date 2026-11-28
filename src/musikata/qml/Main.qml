@@ -85,6 +85,7 @@ Window {
                                   || win.organize.opened
                                   || win.removing.question.title !== undefined
                                   || win.lyrics.editing
+                                  || win.player.sleepTimer.sheet.title !== undefined
 
     DropArea {  // files from another app dropped anywhere else (R6.10): into the library (R12.5)
         objectName: "windowDrop"
@@ -137,6 +138,7 @@ Window {
         removing: win.removing
         mini: win.mini
         equalizer: win.equalizer
+        sleep: win.player.sleepTimer
     }
     Item {  // the panel docked on the right: Change history over Edit tags
         enabled: !win.modal  // nothing behind a dialog takes a click
@@ -364,6 +366,11 @@ Window {
         objectName: "removingQuestion"
         anchors.fill: parent
         copies: win.removing
+    }
+    SleepSheet {  // the sleep timer's Custom… (R7.10, R6.8)
+        objectName: "sleepOverlay"
+        anchors.fill: parent
+        sleep: win.player.sleepTimer
     }
     LyricsEditor {  // Edit… and Add… of Now Playing's lyrics (R17.5)
         objectName: "lyricsOverlay"
