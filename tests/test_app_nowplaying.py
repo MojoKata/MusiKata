@@ -885,8 +885,10 @@ def test_the_bar_shows_the_song_and_its_buttons_play_it(shell, qtbot, qtlog):
     assert p.property("shuffle") is True
     QTest.keyClick(shell.window, Qt.Key.Key_Space)
     qtbot.waitUntil(lambda: p.property("paused"), timeout=WAIT)
-    QTest.keyClick(shell.window, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(shell.window, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)  # R6.9
+    qtbot.waitUntil(lambda: p.property("title") != "Glass Harbor", timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_Left, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: p.property("title") == "Glass Harbor", timeout=WAIT)
     click(shell, find(shell, "previous"))
     click(shell, find(shell, "queueButton"))
     qtbot.waitUntil(lambda: find(shell, "upNext").isVisible(), timeout=WAIT)

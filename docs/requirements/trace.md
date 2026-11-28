@@ -349,6 +349,20 @@ A table row is traced whole, its cells as written.
 | R6.6 | The ⋮ menu, in this order: | test_the_menus_offer_it_where_r6_6_and_r15_4_say_and_custom_brings_the_window_back, test_now_playings_button_and_the_more_menu_open_it_and_esc_x_and_a_click_beside_close_it, test_the_more_menus_mini_player_and_ctrl_shift_m_open_it |
 | R6.6 | Rescan library (R2.3), Change history (R4.9), Mini player (R15), Equalizer… (R19), Sleep timer (R7.10) | test_the_sort_menu_orders_albums_and_the_more_menu_rescans, test_the_change_history_panel_lists_the_saves_and_undoes_one_with_no_qml_warning, test_the_more_menus_mini_player_and_ctrl_shift_m_open_it, test_now_playings_button_and_the_more_menu_open_it_and_esc_x_and_a_click_beside_close_it, test_the_menus_offer_it_where_r6_6_and_r15_4_say_and_custom_brings_the_window_back, test_the_menu_offers_r7_10s_choices_in_order_the_one_running_checked, test_the_more_menu_offers_show_app_log_after_the_sleep_timer, test_the_window_gives_the_menu_the_app_log_of_its_data_folder, test_the_more_menu_offers_settings_and_the_theme_after_the_sleep_timer, test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system, later: #28 |
 
+## 6.9. Keyboard
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R6.9 | Space plays and pauses | test_the_bar_shows_the_song_and_its_buttons_play_it, test_the_wheel_changes_the_volume_and_its_keys_work_while_it_has_focus |
+| R6.9 | Ctrl+→ / Ctrl+← (⌘ on macOS) next and previous; ← / → seek 5 seconds; / search | test_the_bar_shows_the_song_and_its_buttons_play_it, test_the_wheel_changes_the_volume_and_its_keys_work_while_it_has_focus, test_left_and_right_seek_five_seconds_unless_a_list_or_box_uses_them, test_slash_opens_the_search_typing_filters_and_escape_clears_it, test_on_a_page_slash_opens_the_search_typing_filters_the_page_and_escape_clears_it, tier 3: on macOS ⌘ takes Ctrl's place in each of R6.9's keys |
+| R6.9 | Ctrl+0 to Ctrl+5 rate the selection | test_the_selection_rated_by_the_keys_is_the_open_views, test_stars_clicked_and_ctrl_keys_rate_songs_in_the_window_with_undo_and_no_qml_warning |
+| R6.9 | Enter plays the selection (in Folders, opens a folder) | test_songs_are_selected_by_clicks_checkboxes_and_keys_and_enter_plays_the_selection, test_an_albums_songs_are_selected_and_enter_plays_them_and_up_next_takes_its_keys, test_clicks_select_open_and_play_folders_and_the_crumbs_and_keys_go_up_and_back |
+| R6.9 | Alt+↑ / ⌘↑ and Backspace go up a folder (R2.9.1) | test_going_up_is_alt_up_or_cmd_up_on_macos_and_backspace, test_clicks_select_open_and_play_folders_and_the_crumbs_and_keys_go_up_and_back |
+| R6.9 | Ctrl+Shift+M / ⇧⌘M the mini player (R15.1) | test_the_more_menus_mini_player_and_ctrl_shift_m_open_it, tier 3: on macOS ⇧⌘M opens the mini player and closes it again |
+| R6.9 | Delete removes from a playlist, and in the library views moves to the trash after asking (R2.11) | test_p01_a_playlists_page_loads_from_the_sidebar_with_no_qml_warning_and_its_text_in_its_boxes, test_delete_and_the_menus_ask_in_the_window_with_no_qml_warning |
+| R6.9 | Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder (R18.2) | test_ctrl_shift_up_and_down_are_the_keys_that_move_songs_in_a_playlist, test_a_playlists_songs_are_moved_by_dragging_and_by_keys_and_stay_selected, test_ctrl_shift_down_moves_the_songs_selected_in_a_playlist |
+| R6.9 | Every action is reachable by keyboard, and focus is always visible | later: #28 |
+
 ## 6.10. Drag and drop
 
 | Item | Sentence starts | Shown by |
