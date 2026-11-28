@@ -22,7 +22,7 @@ import sys
 import numpy as np
 import pytest
 from fakes import FakeClock, fill
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QObject, QPointF, Qt, Slot
 from PySide6.QtMultimedia import QAudioDevice, QAudioFormat, QMediaDevices
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -126,6 +126,31 @@ def queued(tmp_path, null_output):
     for p in made:
         p.close()
     index.close()
+
+
+@pytest.fixture(autouse=True)
+def no_timer_stopped_from_another_thread(qtlog):
+    """Qt's word that a timer was started or stopped from a thread it doesn't live on, said in any
+    test here, fails it: the playback thread touches only what lives on it (A1.3)."""
+    yield
+    crossed = [r.message for r in qtlog.records if "from another thread" in r.message]
+    assert crossed == []
+
+
+class HeardHere(QObject):
+    """What an engine's signal said, heard on the GUI thread, where this lives: queued to it.
+    pytest-qt's waitSignal isn't used for the engine's: its handler runs on the thread that
+    emits, the playback thread, and there stops its own timeout timer, which lives on the GUI
+    thread ("QObject::killTimer: Timers cannot be stopped from another thread")."""
+
+    def __init__(self, signal):
+        super().__init__()
+        self.args = []
+        signal.connect(self._hear, Qt.ConnectionType.QueuedConnection)
+
+    @Slot(str)
+    def _hear(self, said):
+        self.args.append([said])
 
 
 def heard(p):
@@ -556,11 +581,12 @@ def test_a_device_that_goes_away_pauses_and_moves_to_the_default_from_the_same_s
     assert engine._feed.stream.rate == 22_050
     before = p.property("position")
     unload()
-    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as moved:
-        engine._devices.audioOutputsChanged.emit()  # as Qt would
+    moved = HeardHere(engine.outputChanged)
+    engine._devices.audioOutputsChanged.emit()  # as Qt would
+    qtbot.waitUntil(lambda: bool(moved.args), timeout=WAIT)
     qtbot.waitUntil(lambda: p.property("paused"), timeout=WAIT)
     default = QMediaDevices.defaultAudioOutput()
-    assert moved.args == [default.description()] and engine._sink is not old_sink
+    assert moved.args == [[default.description()]] and engine._sink is not old_sink
     assert player.device_id(engine._device) == player.device_id(default)
     rate = default.preferredFormat().sampleRate()
     assert engine._feed.stream.rate == rate != 22_050  # resampled for it from here on
@@ -589,17 +615,19 @@ def test_a_device_chosen_in_settings_takes_what_plays_at_once_from_the_same_samp
     qtbot.waitUntil(lambda: p.property("position") > 0.3, timeout=WAIT)
     old_sink = engine._sink
     before = p.property("position")
-    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as moved:
-        p.set_playback(device=player.device_id(device))
-    assert moved.args == [device.description()] and engine._sink is not old_sink
+    moved = HeardHere(engine.outputChanged)
+    p.set_playback(device=player.device_id(device))
+    qtbot.waitUntil(lambda: bool(moved.args), timeout=WAIT)
+    assert moved.args == [[device.description()]] and engine._sink is not old_sink
     assert player.device_id(engine._device) == player.device_id(device)
     at = engine._feed.position(0)
     assert before <= at < before + 0.5  # where the old device had got to
     assert engine._started and p.property("playing")  # still playing: nothing to press
     qtbot.waitUntil(lambda: p.property("position") > at + 0.1, timeout=WAIT)
-    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as back:
-        p.set_playback(device=None)
-    assert back.args == [QMediaDevices.defaultAudioOutput().description()]
+    back = HeardHere(engine.outputChanged)
+    p.set_playback(device=None)
+    qtbot.waitUntil(lambda: bool(back.args), timeout=WAIT)
+    assert back.args == [[QMediaDevices.defaultAudioOutput().description()]]
     assert p.playback.device is None
     qtbot.waitUntil(lambda: p.last == "ended", timeout=WAIT)
 
