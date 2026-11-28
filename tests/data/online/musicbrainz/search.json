@@ -1,0 +1,60 @@
+{
+  "created": "2026-11-20T18:04:12.345Z",
+  "count": 3,
+  "offset": 0,
+  "releases": [
+    {
+      "id": "6f1c2a3e-8b4d-4e5f-9a1b-2c3d4e5f6a7b",
+      "score": 100,
+      "status-id": "4e304316-386d-3409-af2e-78857eec5cfe",
+      "packaging-id": "ec27701a-4a22-37f4-bfac-6616e0f9750a",
+      "artist-credit-id": "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d",
+      "count": 1,
+      "title": "Tide Tables",
+      "status": "Official",
+      "packaging": "Jewel Case",
+      "text-representation": {"language": "eng", "script": "Latn"},
+      "artist-credit": [
+        {"name": "Lumen Drift", "artist": {"id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", "name": "Lumen Drift", "sort-name": "Lumen Drift"}}
+      ],
+      "release-group": {"id": "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d", "type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc", "primary-type-id": "f529b476-6e62-324f-b0aa-1f3e33d313fc", "title": "Tide Tables", "primary-type": "Album"},
+      "date": "2019-04-12",
+      "country": "GB",
+      "release-events": [{"date": "2019-04-12", "area": {"id": "8a754a16-0027-3a29-b6d7-2b40ea0481ed", "name": "United Kingdom", "sort-name": "United Kingdom", "iso-3166-1-codes": ["GB"]}}],
+      "barcode": "5012345678900",
+      "label-info": [{"catalog-number": "HRB 012", "label": {"id": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e", "name": "Harbour Lights"}}],
+      "track-count": 10,
+      "media": [{"format": "CD", "disc-count": 1, "track-count": 10}],
+      "tags": [{"count": 1, "name": "ambient"}]
+    },
+    {
+      "id": "9c8b7a6f-5e4d-4c3b-8a2f-1e0d9c8b7a6f",
+      "score": 91,
+      "title": "Tide Tables",
+      "status": "Official",
+      "artist-credit": [
+        {"name": "Lumen Drift", "joinphrase": " & ", "artist": {"id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", "name": "Lumen Drift", "sort-name": "Lumen Drift"}},
+        {"name": "Марина Северная", "artist": {"id": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7", "name": "Марина Северная", "sort-name": "Северная, Марина"}}
+      ],
+      "release-group": {"id": "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d", "primary-type": "Album", "secondary-types": ["Remix"]},
+      "date": "2020-03",
+      "country": "XW",
+      "label-info": [],
+      "track-count": 13,
+      "media": [{"format": "CD", "disc-count": 2, "track-count": 10}, {"format": "CD", "disc-count": 2, "track-count": 3}]
+    },
+    {
+      "id": "0e1f2a3b-4c5d-4e6f-8a7b-9c0d1e2f3a4b",
+      "score": "64",
+      "title": "Tide Tables (Live)",
+      "artist-credit": [{"artist": {"id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", "name": "Lumen Drift"}}],
+      "date": "2021",
+      "country": null,
+      "label-info": null,
+      "track-count": null,
+      "media": [{"format": "Digital Media", "track-count": 9}, {"track-count": 2}]
+    },
+    {"id": "not-an-id", "title": "Broken entry"},
+    "not an object"
+  ]
+}

@@ -112,7 +112,7 @@ SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, 
 class Online:
     """R13.10's Online as kept: Allow online lookups (off, R16.2), each service's own switch (on;
     R16.1's, by SERVICES' names), Save MusicBrainz ids in tags (on, R16.9) and Check for updates
-    weekly (off, R1.9). The lookups themselves are slice 10's: these are kept and shown."""
+    weekly (off, R1.9). The online client's gate reads the first two (online.http.Gate)."""
 
     allowed: bool = False
     services: Mapping[str, bool] = field(default_factory=lambda: dict.fromkeys(SERVICES, True))

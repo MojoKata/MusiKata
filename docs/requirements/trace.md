@@ -677,9 +677,9 @@ A table row is traced whole, its cells as written.
 | R13.9 | Tags (R13.3), Path patterns and the Organize layout (R13.4), Album art | test_every_group_says_which_file_its_rows_are_in_and_library_says_it_row_by_row, test_root_changes_reach_what_writes_with_them_at_once, test_shared_changes_reach_what_plays_and_shows_at_once |
 | R13.9.1 | A root opened for the first time, without a settings.json of its own, starts with a copy of the configured root's own settings | test_a_new_root_starts_with_a_copy_of_the_configured_roots_own_settings, test_a_new_root_with_no_configured_root_or_none_to_copy_starts_with_the_defaults, test_a_root_with_its_own_settings_keeps_them, test_a_new_roots_settings_are_copied_from_the_configured_roots_as_it_opens |
 | R13.9.1 | The copy is written into its .musikata/ when that can be written (R1.5.2) | test_a_new_root_starts_with_a_copy_of_the_configured_roots_own_settings, test_a_new_root_that_cant_be_written_uses_the_copy_without_writing_it |
-| R13.10 | Allow online lookups (off) (R16.2), and under it each service with its own switch | test_appearances_text_size_and_reduce_motion_and_online_are_kept_for_later, test_a_service_is_switched_on_its_own_once_lookups_are_allowed, test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_online, later: #27 |
+| R13.10 | Allow online lookups (off) (R16.2), and under it each service with its own switch | test_appearances_text_size_and_reduce_motion_and_online_are_kept_for_later, test_a_service_is_switched_on_its_own_once_lookups_are_allowed, test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_online, test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots, test_nothing_is_requested_while_lookups_are_off_or_the_services_own_switch_is |
 | R13.10 | Save MusicBrainz ids in tags (on) (R16.9) | test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_online, later: #27 |
-| R13.10 | Clear lookup cache, with its size | test_appearances_text_size_and_reduce_motion_and_online_are_kept_for_later, test_lists_buttons_and_the_genre_sheet_act, later: #27 |
+| R13.10 | Clear lookup cache, with its size | test_appearances_text_size_and_reduce_motion_and_online_are_kept_for_later, test_lists_buttons_and_the_genre_sheet_act, test_clear_lookup_cache_shows_its_size_found_as_it_opens_and_empties_it, test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots, test_its_size_is_every_answer_and_image_and_clear_empties_it |
 | R13.10 | Check for updates weekly (off) (R1.9) | test_a_rows_change_writes_its_field_in_its_file_or_says_why_it_cant, test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_online, later: #28 |
 | R13.11 | Lyrics: where saved lyrics go | test_root_changes_reach_what_writes_with_them_at_once, test_a_group_a_segment_and_a_switch_clicked_change_their_setting |
 | R13.11 | Beside the song as .lrc (the default), In the song's tags, or Both | test_a_rows_change_writes_its_field_in_its_file_or_says_why_it_cant, test_where_saved_lyrics_go_is_the_roots_lyrics_save_lrc_by_default |
@@ -723,6 +723,50 @@ A table row is traced whole, its cells as written.
 | R15.4 | Dropping songs onto it adds them to the queue (R7.2) | test_songs_dropped_on_it_are_added_to_the_queue_to_play_next, tier 3: on each platform songs dragged from the file manager onto the mini player play next |
 | R15.5 | Its spectrum and analyzer come from the same audio as Now Playing's (A5.2), and stop drawing when it is hidden, covered by a full-screen window, or playback is paused (as R11.3.2) | test_its_visuals_draw_only_while_it_is_exposed_and_playing, test_it_draws_its_ring_and_rays_and_plays_only_while_shown_and_playing, test_what_the_device_plays_reaches_the_analyzer_only_while_a_view_wants_it, test_an_expose_event_is_followed_and_others_pass_through, tier 3: on macOS the mini player's visuals stop while a full-screen window covers it |
 | R15.5 | With no song playing it shows the last one, paused | test_with_no_song_playing_it_shows_the_last_one_paused_and_play_plays_it |
+
+## 16.1. The services
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R16.1 | These, and no others; none needs an account | test_every_request_a_service_module_can_make_is_on_the_allow_list, test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_a_request_is_https_to_its_services_host_naming_musikata_and_nothing_else |
+| R16.1 | \| MusicBrainz (musicbrainz.org) \| Albums, artists, track lists, dates, ids (R16.5) \| Album artist and album title; then the id of the release chosen \| | test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_a_search_finds_up_to_ten_releases_by_album_artist_and_title_best_first, test_a_release_is_fetched_with_its_recordings, later: #27 |
+| R16.1 | \| Cover Art Archive (coverartarchive.org) \| Covers (R16.4) \| The MusicBrainz id of a release \| | test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_a_releases_images_are_listed_front_covers_first_with_their_sizes, test_an_image_is_fetched_over_https_from_the_archive_only, later: #27 |
+| R16.1 | \| AcoustID (acoustid.org) \| Naming a file by its sound (R16.6) \| The file's audio fingerprint (A7.3) and its length \| | test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_a_fingerprint_is_looked_up_with_its_length_and_the_surest_result_first, later: #27 |
+| R16.1 | \| LRCLIB (lrclib.net) \| Lyrics (R17.4) \| Artist, title, album and length of one song \| | test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_get_finds_the_one_song_by_artist_title_album_and_length, test_search_lists_near_matches_timed_plain_and_instrumental, later: #27 |
+| R16.1 | \| GitHub (github.com) \| MusiKata's own updates (R1.9) \| Nothing but the request for MusiKata's latest release \| | later: #28 |
+
+## 16.2. Off until the user turns it on
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R16.2 | Off until the user turns it on | test_nothing_is_requested_at_all_while_lookups_are_off, test_nothing_is_requested_while_lookups_are_off_or_the_services_own_switch_is |
+| R16.2 | Allow online lookups in Settings (R13.10) is off when MusiKata is installed | test_nothing_is_requested_while_lookups_are_off_or_the_services_own_switch_is, test_nothing_is_requested_at_all_while_lookups_are_off, test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots |
+| R16.2 | The Find online… and Look up… buttons are always there | later: #27 |
+| R16.2 | Each service can be turned off on its own | test_nothing_is_requested_while_lookups_are_off_or_the_services_own_switch_is, test_nothing_is_requested_at_all_while_lookups_are_off, test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots, test_lookups_turned_off_while_one_waits_to_ask_again_stop_it |
+
+## 16.3. What is sent, and what never is
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R16.3 | What is sent, and what never is | test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_nothing_about_the_user_or_the_computer_is_in_any_request |
+| R16.3 | Only what the lookup needs, as the table in R16.1 says | test_every_request_a_service_module_can_make_is_on_the_allow_list, test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_an_image_is_fetched_over_https_from_the_archive_only, test_a_release_id_that_isnt_one_is_never_sent |
+| R16.3 | File paths, the rest of the library, play counts and ratings, and anything about the user or the computer are never sent | test_nothing_about_the_user_or_the_computer_is_in_any_request, test_each_request_sends_only_r16_1s_fields_and_musikatas_name, test_a_request_is_https_to_its_services_host_naming_musikata_and_nothing_else, test_nothing_kept_is_ever_sent |
+| R16.3 | Every dialog that looks something up says in its footer what it sends and to whom | later: #27 |
+
+## 16.7. When a lookup fails
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R16.7 | With no network, a service that doesn't answer, or nothing found, the dialog says which | test_each_failure_is_a_result_in_r16_7s_words_never_an_exception, test_a_lookup_while_offline_says_so_in_r16_7s_words, test_a_search_that_finds_nothing_says_so_in_r16_7s_words, test_without_retry_after_the_wait_doubles_to_a_minute_then_gives_up, test_a_song_it_hasnt_is_nothing_found, test_a_fingerprint_it_cant_name_is_not_recognised, later: #27 |
+| R16.7 | Check the connection and try again.", "No release matches Tide Tables by Lumen Drift"), and nothing changes | test_each_failure_is_a_result_in_r16_7s_words_never_an_exception, test_a_lookup_while_offline_says_so_in_r16_7s_words, test_a_search_that_finds_nothing_says_so_in_r16_7s_words, later: #27 |
+| R16.7 | Lookups are kept to each service's pace (A7.2), so a long one shows its progress and can be cancelled | test_musicbrainz_is_asked_once_a_second_by_the_clock_given, test_acoustid_three_a_second_and_the_others_one_at_a_time_without_a_wait, test_a_host_is_asked_one_request_at_a_time, test_cancel_ends_a_wait_for_an_answer_at_once, test_cancel_ends_a_retrys_wait_and_one_set_before_asks_nothing, test_cancel_ends_a_wait_for_the_pace_and_for_the_host, later: #27 |
+
+## 16.8. Asking again
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R16.8 | Answers are kept in the cache (R1.5) for 30 days, so reopening a dialog doesn't ask again | test_an_answer_is_kept_by_its_request_and_given_again_for_30_days, test_the_client_asks_once_and_then_reads_the_cache_on_the_indexs_threads, test_an_answer_kept_is_given_again_without_asking_and_a_failure_is_never_kept, test_its_size_is_every_answer_and_image_and_clear_empties_it, test_clear_lookup_cache_shows_its_size_found_as_it_opens_and_empties_it, test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots |
+| R16.8 | Clear lookup cache (R13.10) empties it | test_its_size_is_every_answer_and_image_and_clear_empties_it, test_clear_lookup_cache_shows_its_size_found_as_it_opens_and_empties_it, test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots |
 
 ## 17. Lyrics
 

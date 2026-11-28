@@ -49,6 +49,8 @@ from musikata_core import genres as index_genres
 from musikata_core import playlists as index_playlists
 from musikata_core.audio.decode import DecodeError
 from musikata_core.clock import Clock, SystemClock
+from musikata_core.online import http as online_http
+from musikata_core.online.cache import Cache as LookupCache
 from musikata_core.ratings import Writing, set_everything
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
@@ -149,6 +151,19 @@ def cache_of(index: db.Index, env: Mapping[str, str]) -> str:
     return os.path.join(roots.caches_dir(env), key_of(index), "covers")
 
 
+def lookups_of(
+    index: db.Index, env: Mapping[str, str], shared: settings.Shared, clock: Clock
+) -> tuple[online_http.Gate, LookupCache, online_http.Client]:
+    """The online client every lookup goes through (A7.1), on the thread pool's threads: its gate
+    Settings' Online switches as read (R16.2, R13.10), which Settings changes as they change
+    (`preferences_of`); its cache the index's `lookup` table and the root's cache folder beside
+    the thumbnails (A7.7)."""
+    gate = online_http.Gate(shared.online)
+    folder = os.path.join(roots.caches_dir(env), key_of(index), "lookup")
+    store = LookupCache(index.read, lambda fn: index.write(fn).result(), folder, clock)
+    return gate, store, online_http.Client(gate, store=store, clock=clock)
+
+
 def remove_stale(env: Mapping[str, str], clock: Clock, keep: str) -> list[str]:
     """Removes the index and caches of every root not opened for 180 days but the one under
     `keep`, the root being opened (A2.9; roots.remove_stale, which logs each)."""
@@ -205,6 +220,7 @@ class Shell:
     equalizer: EqualizerPanel | None = None
     app_log: applog.AppLog | None = None
     prefs: Preferences | None = None
+    lookups: online_http.Client | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -359,6 +375,7 @@ def load(
     index.write(lambda c: index_folders.set_user_patterns(c, user)).result()
     index.write(lambda c: albums.set_articles(c, tags_settings.articles)).result()
     cache = cache_of(index, env)
+    gate, lookup_cache, lookups = lookups_of(index, env, shared, clock)
     library = Library(
         root, index, home_of(env), pool, clock=clock, watching=shared.watch, missing=missing,
         given=given, trim=functools.partial(trim_cache, cache), remembered=remembered_in(index),
@@ -509,7 +526,7 @@ def load(
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
                        store)  # fmt: skip
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
-                           panel, index.read)  # fmt: skip
+                           panel, index.read, gate, lookup_cache)  # fmt: skip
     engine.setInitialProperties(
         {
             "library": library,
@@ -567,7 +584,7 @@ def load(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
-        prefs,
+        prefs, lookups,
     )  # fmt: skip
 
 
@@ -681,12 +698,15 @@ def preferences_of(
     library: Library,
     panel: EqualizerPanel,
     read: Callable[[], sqlite3.Connection],
+    gate: online_http.Gate,
+    lookup_cache: LookupCache,
 ) -> Preferences:
     """The Settings dialog (R13) over the root's settings and the shared ones as read: a change
     of the root's given to `live` and written to its settings.json, a shared one given to what
-    it changes (the player, Now Playing, the tints, the mini player, the library's watching) and
-    kept in the shared settings.json, each file written on the player's keeping thread (A1.3).
-    Match system follows the system's colour scheme (R6.2)."""
+    it changes (the player, Now Playing, the tints, the mini player, the library's watching, the
+    online lookups' gate) and kept in the shared settings.json, each file written on the player's
+    keeping thread (A1.3). Match system follows the system's colour scheme (R6.2); Clear lookup
+    cache shows and empties `lookup_cache` (R13.10)."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
     missing = not os.path.isdir(root)
 
@@ -713,6 +733,8 @@ def preferences_of(
             mini.set_minimize(bool(given["minimize_for_mini"]))
         if group == "library" and "watch" in given:
             library.set_watching(bool(given["watch"]))
+        if group == "online":  # the gate every lookup passes, at once (R16.2, R13.10)
+            gate.set(**given)
         player.remember_settings(lambda: settings.set_shared(path, home, name, group, **given))
 
     values = settings.shared_values(shared)
@@ -731,7 +753,8 @@ def preferences_of(
         devices=outputs_of, ignored=lambda skip: scanner.ignored_folders(root, skip),
         unignore=lambda folder: scanner.unignore(root, folder) and library.rescan(),
         example=lambda layout: example_of(read(), layout),
-        rescan=library.rescan, equalizer=panel.open,
+        rescan=library.rescan, equalizer=panel.open, cache_size=lookup_cache.size,
+        clear_cache=lookup_cache.clear,
     )  # fmt: skip
     hints = QGuiApplication.styleHints()
 

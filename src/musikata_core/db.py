@@ -334,8 +334,21 @@ def _v17(c: sqlite3.Connection) -> None:
     c.execute("CREATE TABLE remembered (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
 
 
+def _v18(c: sqlite3.Connection) -> None:
+    """The lookup cache (A2.1's lookup, A7.7, R16.8): each answer an online service gave, by its
+    request (the URL asked), with when it was fetched (UTC, as text that sorts by time), its bytes
+    or, for an image, the name of its file in the root's cache folder, and its size in bytes.
+    Filled by lookups, so nothing needs reading again."""
+    c.execute(
+        "CREATE TABLE lookup (request TEXT PRIMARY KEY, fetched TEXT NOT NULL, body BLOB,"
+        " file TEXT, size INTEGER NOT NULL)"
+    )
+    c.execute("CREATE INDEX lookup_fetched ON lookup (fetched)")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16, _v17,
+    _v18,
 ]  # fmt: skip
 
 

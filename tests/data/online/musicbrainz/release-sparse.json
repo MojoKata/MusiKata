@@ -1,0 +1,25 @@
+{
+  "id": "9c8b7a6f-5e4d-4c3b-8a2f-1e0d9c8b7a6f",
+  "title": "潮汐表",
+  "date": "2020",
+  "country": null,
+  "barcode": null,
+  "artist-credit": [
+    {"name": "Lumen Drift", "joinphrase": " & ", "artist": {"id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", "name": "Lumen Drift", "sort-name": "Lumen Drift"}},
+    {"name": "Марина Северная", "joinphrase": "", "artist": {"id": "3e4f5a6b-7c8d-4e9f-a0b1-c2d3e4f5a6b7", "name": "Марина Северная", "sort-name": "Северная, Марина"}}
+  ],
+  "label-info": [{"catalog-number": null, "label": null}],
+  "release-group": null,
+  "something-new": {"added": "by a later version of the web service"},
+  "media": [
+    {"position": 1, "format": "CD", "tracks": [
+      {"id": "11111111-2222-4333-8444-555555555555", "position": 1, "title": "引き潮", "length": 200500, "recording": {"id": "66666666-7777-4888-9999-aaaaaaaaaaaa", "title": "引き潮", "length": 200500}}
+    ]},
+    {"position": 2, "format": null, "tracks": [
+      {"id": "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff", "position": "1", "length": "180000", "recording": {"id": "12121212-3434-4565-8787-909090909090", "title": "Отлив"}},
+      {"id": "13131313-2424-4535-8646-757575757575", "title": "No position", "recording": null},
+      "not a track"
+    ]},
+    {"position": 3, "tracks": null}
+  ]
+}

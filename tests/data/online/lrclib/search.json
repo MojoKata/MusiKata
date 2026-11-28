@@ -1,0 +1,36 @@
+[
+  {
+    "id": 3396226,
+    "name": "Signal Fires",
+    "trackName": "Signal Fires",
+    "artistName": "Lumen Drift",
+    "albumName": "Tide Tables",
+    "duration": 233,
+    "instrumental": false,
+    "plainLyrics": "Lanterns on the water\nCalling out across the bay",
+    "syncedLyrics": "[00:17.12] Lanterns on the water\n[00:21.40] Calling out across the bay"
+  },
+  {
+    "id": 4012881,
+    "name": "Signal Fires (Live)",
+    "trackName": "Signal Fires (Live)",
+    "artistName": "Lumen Drift",
+    "albumName": null,
+    "duration": 251.5,
+    "instrumental": false,
+    "plainLyrics": "Lanterns on the water",
+    "syncedLyrics": null
+  },
+  {
+    "id": 5120934,
+    "trackName": "Signal Fires (Instrumental)",
+    "artistName": "Lumen Drift",
+    "albumName": "Tide Tables",
+    "duration": "233",
+    "instrumental": true,
+    "plainLyrics": null,
+    "syncedLyrics": null
+  },
+  {"trackName": "No id"},
+  42
+]
