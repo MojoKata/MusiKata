@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
@@ -669,16 +670,13 @@ def shell(made, tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    return found
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
+    (tree.py)."""
+    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
 
 
 def click(shell, item, button=Qt.MouseButton.LeftButton):
@@ -699,25 +697,25 @@ def test_the_genres_view_loads_with_its_banner_tiles_and_menu_and_no_qml_warning
     """G01-genres in the window: the sidebar's Genres, the banner, a tile per genre with its
     covers, Electronic's ⋯ menu open; every text in its box. Review… opens the merge's preview
     over the window, and its save writes the files and offers Undo."""
-    side = find(shell, "side-genres")
+    side = find_in_popups(shell, "side-genres")
     assert len(side) == 1
     click(shell, side[0])
     assert shell.library.property("view") == "genres"
     shell.genres.go({"view": "genres", "genreMenu": "Electronic"})
     settled(shell, qtbot)
-    qtbot.waitUntil(lambda: bool(find(shell, "genreBanner")), timeout=WAIT)
-    assert find(shell, "genrePlayAll") and find(shell, "genreMerge")
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "genreBanner")), timeout=WAIT)
+    assert find_in_popups(shell, "genrePlayAll") and find_in_popups(shell, "genreMerge")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
     shell.genres.go({"view": "genres"})
-    click(shell, find(shell, "genreReview")[0])
-    qtbot.waitUntil(lambda: bool(find(shell, "toolDialog")), timeout=WAIT)
+    click(shell, find_in_popups(shell, "genreReview")[0])
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "toolDialog")), timeout=WAIT)
     qtbot.waitUntil(lambda: shell.genres.property("saveLater") == "", timeout=WAIT)
     settled(shell, qtbot)
     assert layout.faults(shell.window) == []
     with qtbot.waitSignal(shell.changes.messageChanged, timeout=WAIT):
-        click(shell, find(shell, "saveTool")[0])
-    qtbot.waitUntil(lambda: not find(shell, "toolDialog"), timeout=WAIT)
+        click(shell, find_in_popups(shell, "saveTool")[0])
+    qtbot.waitUntil(lambda: not find_in_popups(shell, "toolDialog"), timeout=WAIT)
     music = shell.music_
     got = [tags.read(os.path.join(music, "Lumen Drift", "Tide Tables", f"0{n}.flac"))[0].genres
            for n in range(1, 5)]  # fmt: skip

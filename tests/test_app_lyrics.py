@@ -12,6 +12,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, QPointF, Qt, Signal, Slot
@@ -426,18 +427,7 @@ def shell(tmp_path, qapp):
 
 
 def find(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    picked = [i for i in found if i.isVisible()] or found
-    assert len(picked) == 1, (name, found)
-    return picked[0]
+    return tree.one(shell.window.contentItem(), name)
 
 
 def click(shell, item, x=None, y=None):
@@ -448,13 +438,8 @@ def click(shell, item, x=None, y=None):
 
 def line_item(item, index):
     """The row of a lyrics list at `index`."""
-    if item.property("past") is not None and item.property("index") == index:
-        return item
-    for child in item.childItems():
-        found = line_item(child, index)
-        if found is not None:
-            return found
-    return None
+    rows = (i for i in tree.walk(item) if i.property("past") is not None)
+    return next((i for i in rows if i.property("index") == index), None)
 
 
 def settle(shell, qtbot):

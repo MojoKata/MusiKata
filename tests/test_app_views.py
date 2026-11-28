@@ -11,6 +11,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock
 from PySide6.QtCore import QBuffer, QPointF, Qt, QUrl
 from PySide6.QtGui import QAccessible, QColor, QImage
@@ -77,16 +78,7 @@ def settle(shell, qtbot):
 
 
 def items(root, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(root)
-    return found
+    return tree.named(root, name)
 
 
 def one(shell, name):
@@ -287,17 +279,13 @@ def test_a_narrow_header_shows_the_search_as_its_icon_which_opens_it_over_the_ti
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 
-def every_item(item):
-    yield item
-    for child in item.childItems():
-        yield from every_item(child)
-
-
 def menu_item(shell, text, qtbot):
-    """The item of the menu open now that says `text`, once it shows."""
+    """The item of the menu open now that says `text`, once it shows: a walk into the window's
+    overlay (tree.py), as these tests still click a menu's item as a user would."""
 
     def shown():
-        menu = (i for i in every_item(shell.window.contentItem()) if i.inherits("QQuickMenuItem"))
+        every = tree.walk(shell.window.contentItem(), popups=True)
+        menu = (i for i in every if i.inherits("QQuickMenuItem"))
         return [i for i in menu if i.property("text") == text and visible(i)]
 
     qtbot.waitUntil(lambda: bool(shown()), timeout=WAIT)
@@ -415,7 +403,7 @@ def test_songs_are_selected_by_clicks_checkboxes_and_keys_and_enter_plays_the_se
     bar = one(shell, "songsSelectionBar")
     qtbot.waitUntil(lambda: visible(bar), timeout=WAIT)
     assert one(shell, "selectionText").property("text") == "2 selected"
-    check = [i for i in every_item(row("Tide Tables 1")) if i.property("mark") is not None][0]
+    check = [i for i in tree.walk(row("Tide Tables 1")) if i.property("mark") is not None][0]
     click(shell, check)  # its checkbox: added
     qtbot.waitUntil(lambda: songs.property("selectionCount") == 3, timeout=WAIT)
     press(shell, Qt.Key.Key_Escape)
@@ -507,7 +495,7 @@ def test_folders_loads_in_every_mode_with_no_warning_and_its_text_in_its_boxes(
 
 
 def tiles(shell):
-    found = [i for i in every_item(shell.window.contentItem()) if i.inherits("FolderTile_QMLTYPE")
+    found = [i for i in tree.walk(shell.window.contentItem()) if i.inherits("FolderTile_QMLTYPE")
              or (i.property("cover") is not None and i.property("line") is not None
                  and i.property("large") is not None)]  # fmt: skip
     return sorted(found, key=lambda i: (i.mapToScene(QPointF(0, 0)).y(),
@@ -615,7 +603,7 @@ def test_a_drag_box_and_lists_checkboxes_select_and_the_selection_stays_across_m
     click(shell, one(shell, "selectAll"))
     qtbot.waitUntil(lambda: f.property("selectionState") == "none", timeout=WAIT)
     rows = one(shell, "folderRows")
-    check = [i for i in every_item(rows) if i.property("mark") is not None and visible(i)][0]
+    check = [i for i in tree.walk(rows) if i.property("mark") is not None and visible(i)][0]
     click(shell, check)
     qtbot.waitUntil(lambda: f.property("selectionCount") == 1, timeout=WAIT)
 

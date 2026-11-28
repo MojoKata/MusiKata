@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
@@ -750,16 +751,13 @@ def shell(tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    return found
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
+    (tree.py)."""
+    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
 
 
 def click(shell, item):
@@ -845,9 +843,9 @@ def test_add_to_playlist_from_songs_selection_bar_and_the_menu_with_no_qml_warni
     settled(shell, qtbot)
     songs.selectAll()
     settled(shell, qtbot)
-    click(shell, find(shell, "playlistSelection")[0])
-    qtbot.waitUntil(lambda: find(shell, "addTo-Road Trip") != [], timeout=WAIT)
-    click(shell, find(shell, "addTo-Road Trip")[0])
+    click(shell, find_in_popups(shell, "playlistSelection")[0])
+    qtbot.waitUntil(lambda: find_in_popups(shell, "addTo-Road Trip") != [], timeout=WAIT)
+    click(shell, find_in_popups(shell, "addTo-Road Trip")[0])
     qtbot.waitUntil(lambda: shell.library.property("playlists").items()[0]["count"] == "7",
                     timeout=WAIT)  # fmt: skip
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []

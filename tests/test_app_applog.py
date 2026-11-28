@@ -18,6 +18,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, wav
 
 from musikata import app, applog
@@ -397,17 +398,9 @@ def test_the_window_gives_the_menu_the_app_log_of_its_data_folder(tmp_path, qapp
     shell = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1))
     try:
         assert shell.app_log.file == str(tmp_path / "data" / "logs" / "musikata.log")
-        header = next(i for i in _items(shell.window.contentItem()) if i.objectName() == "header")
+        header = next(
+            i for i in tree.walk(shell.window.contentItem()) if i.objectName() == "header"
+        )
         assert header.property("appLog") is shell.app_log
     finally:
         shell.close()
-
-
-def _items(item):
-    """`item` and the items under it, never a popup's: those are passed by with the overlay that
-    holds them (testing.md)."""
-    if item.inherits("QQuickOverlay"):
-        return
-    yield item
-    for child in item.childItems():
-        yield from _items(child)

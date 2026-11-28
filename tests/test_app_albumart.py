@@ -19,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import tree
 from fakes import FakeClock
 from PySide6.QtCore import QBuffer, QMimeData, QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
@@ -676,16 +677,13 @@ def shell(made, tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    return found
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
+    (tree.py)."""
+    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
 
 
 def click(shell, item, button=Qt.MouseButton.LeftButton):
@@ -788,11 +786,11 @@ def test_save_cover_to_folder_is_on_the_album_pages_menu(shell, qtbot, qtlog):
     lib = shell.library
     (album_id,) = shell.index.read().execute("SELECT id FROM album").fetchone()
     lib.openAlbum(album_id)
-    qtbot.waitUntil(lambda: bool(find(shell, "albumMore")), timeout=WAIT)
-    click(shell, find(shell, "albumMore")[0])
-    qtbot.waitUntil(lambda: bool(find(shell, "saveCoverToFolder")), timeout=WAIT)
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "albumMore")), timeout=WAIT)
+    click(shell, find_in_popups(shell, "albumMore")[0])
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "saveCoverToFolder")), timeout=WAIT)
     with qtbot.waitSignal(shell.changes.messageChanged, timeout=WAIT):
-        click(shell, find(shell, "saveCoverToFolder")[0])
+        click(shell, find_in_popups(shell, "saveCoverToFolder")[0])
     qtbot.waitUntil(lambda: os.path.exists(os.path.join(shell.music_, "Lumen Drift",
                                                         "Glass Harbor", "cover.jpg")),
                     timeout=WAIT)  # fmt: skip

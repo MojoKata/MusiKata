@@ -18,6 +18,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill, played
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
@@ -262,29 +263,13 @@ def shell(tmp_path, qapp):
 
 
 def find_all(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    return found
+    return tree.named(shell.window.contentItem(), name)
 
 
 def rows_plays(item, row="SongRow"):
     """The plays each row of a list of songs shows (SongRow's, or TrackRow's), top to bottom."""
-    out = []
-
-    def walk(i):
-        if i.metaObject().className().startswith(row):
-            out.append((i.y(), i.property("plays")))
-        for child in i.childItems():
-            walk(child)
-
-    walk(item)
+    out = [(i.y(), i.property("plays")) for i in tree.walk(item)
+           if i.metaObject().className().startswith(row)]  # fmt: skip
     return [plays for _, plays in sorted(out)]
 
 

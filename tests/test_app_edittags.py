@@ -23,6 +23,7 @@ from datetime import UTC, datetime, timedelta
 
 import mutagen.id3
 import pytest
+import tree
 from fakes import FakeClock, fill
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
@@ -737,16 +738,13 @@ def shell(made, tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    return found
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
+    (tree.py)."""
+    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
 
 
 def click(shell, item):
@@ -813,19 +811,19 @@ def test_a_bulk_tool_opens_from_the_menu_previews_and_saves_with_no_qml_warning(
     e.editSelection(songs)
     qtbot.waitUntil(lambda: e.property("count") == 4 and not e.property("loading"), timeout=WAIT)
     settled(shell, qtbot)
-    click(shell, find(shell, "editTools")[0])
-    qtbot.waitUntil(lambda: bool(find(shell, "tool-replace")), timeout=WAIT)
-    assert find(shell, "tool-infer")[0].opacity() == 1  # R4.5.5: R3's dialog
-    click(shell, find(shell, "tool-replace")[0])
+    click(shell, find_in_popups(shell, "editTools")[0])
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "tool-replace")), timeout=WAIT)
+    assert find_in_popups(shell, "tool-infer")[0].opacity() == 1  # R4.5.5: R3's dialog
+    click(shell, find_in_popups(shell, "tool-replace")[0])
     tool = e.property("tool")
-    qtbot.waitUntil(lambda: bool(find(shell, "toolDialog")), timeout=WAIT)
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "toolDialog")), timeout=WAIT)
     assert tool.property("tool") == "replace"
     settled(shell, qtbot)  # the chips laid out where they are clicked
-    click(shell, find(shell, "toolField-artist")[0])
-    click(shell, find(shell, "tool-find")[0])
+    click(shell, find_in_popups(shell, "toolField-artist")[0])
+    click(shell, find_in_popups(shell, "tool-find")[0])
     for ch in "lumen drift":
         QTest.keyClick(shell.window, ch)
-    click(shell, find(shell, "tool-by")[0])
+    click(shell, find_in_popups(shell, "tool-by")[0])
     for ch in "Lumen Drift":
         QTest.keyClick(shell.window, ch)
     preview = tool.property("preview")
@@ -833,17 +831,17 @@ def test_a_bulk_tool_opens_from_the_menu_previews_and_saves_with_no_qml_warning(
     qtbot.waitUntil(lambda: preview.property("saveLabel") == "Save 1 file", timeout=WAIT)
     settled(shell, qtbot)
     assert layout.faults(shell.window) == []
-    assert len(find(shell, "previewCheck")) == 4
+    assert len(find_in_popups(shell, "previewCheck")) == 4
     with qtbot.waitSignal(shell.changes.messageChanged, timeout=WAIT):
-        click(shell, find(shell, "saveTool")[0])
-    assert not find(shell, "toolDialog")
+        click(shell, find_in_popups(shell, "saveTool")[0])
+    assert not find_in_popups(shell, "toolDialog")
     moonpull = os.path.join(shell.music_, "Lumen Drift", "Tide Tables", "04.flac")
     assert tags.read(moonpull)[0].artist == "Lumen Drift"
     for name in ("number", "tidy", "copy"):  # each dialog lays out in its box
         e.runTool(name)
         settled(shell, qtbot)
         assert layout.faults(shell.window) == [], name
-        click(shell, find(shell, "cancelTool")[0])
+        click(shell, find_in_popups(shell, "cancelTool")[0])
         assert not tool.property("opened")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 

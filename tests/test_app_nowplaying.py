@@ -21,6 +21,7 @@ import shutil
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtQuick import QQuickItem
@@ -847,30 +848,13 @@ def shell(tmp_path, qapp):
 
 
 def find(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
+    found = tree.named(shell.window.contentItem(), name)
     assert len(found) == 1, (name, found)
     return found[0]
 
 
 def find_all(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    return found
+    return tree.named(shell.window.contentItem(), name)
 
 
 def type_of(item):

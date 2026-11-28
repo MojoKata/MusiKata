@@ -181,9 +181,11 @@ entry for the list.
   A test never reaches a QtQuick.Controls `Popup` (a `Menu`, `ToolTip` or `Dialog`) from Python,
   not even by `findChild` to read one property: a later test then crashes about half the time
   (slice 8.5). It checks what the popup shows through the bridge or model that fills it, or its
-  order in the QML file. A test helper that walks the item tree passes by the window's
-  `QQuickOverlay`, where popups live: slice 9.5's `find()` walked into it, and a later test crashed
-  once.
+  order in the QML file. Tests walk the item tree with `tests/tree.py`, which passes by the window's
+  `QQuickOverlay`, where popups live: slice 9.5's own `find()` walked into it, and a later test
+  crashed once. Its `popups=True` is that hazard, kept only for the tests that still click a menu's
+  or a dialog's items (each file's `find_in_popups`, and `test_app_views.py`'s `menu_item`) until
+  they check through their bridges.
 
 Tests never need the network or a sound card: playback tests play into a null output and check
 positions and signals, and online lookups use recorded answers (A7.8). Qt has no null output of its
