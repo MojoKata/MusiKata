@@ -39,7 +39,7 @@ from musikata.history import (
     value_text,
     view_rows,
 )
-from musikata_core import db, scanner, settings, tags
+from musikata_core import db, history, scanner, settings, tags
 from musikata_core.history import Entry, FileChange, FileUndo, Lost, Plan, Recording, Row
 from musikata_core.tags import Batch, Failed, Job, Outcome
 
@@ -426,7 +426,9 @@ def test_with_the_history_off_saves_record_nothing_and_the_panel_says_so(root, q
     h = ChangeHistory(music, index, FakeClock(NOW), lambda: ME, ME, "Laptop", off,
                       executor=ThreadPoolExecutor(1), watching=False)  # fmt: skip
     try:
-        assert h.recording() is None
+        gate = h.recording()  # keeps nothing, but refuses while the root is read-only (R1.5.2)
+        assert not gate.keeps and gate.keep("edit-tags", "") is None
+        assert not os.path.exists(history.folder_of(music))
         started(h, qtbot)
         assert h.property("emptyText") == "The history of tag changes is off for this music folder"
         assert isinstance(ChangeHistory(music, index, FakeClock(), lambda: ME, ME, "L",

@@ -719,11 +719,13 @@ def preferences_of(
     values["appearance"].update(
         analyzer_bands=now.property("analyzerBands"), analyzer_seconds=now.property(
             "analyzerSeconds"))  # fmt: skip
-    state = State(
-        found, values, root, home,
-        MISSING_LOCKED if missing else locked_text(shown_path(root, home), root_writable(root),
-                                                   found.newer),
-    )  # fmt: skip
+
+    def locked() -> str:  # R1.5.2: the root read-only as Library knows it (at start, or later)
+        if missing:
+            return MISSING_LOCKED
+        return locked_text(shown_path(root, home), not library.read_only, found.newer)
+
+    state = State(found, values, root, home, locked())
     hooks = Hooks(
         root_changed=live.apply, keep_root=keep_root, shared_changed=shared_changed,
         devices=outputs_of, ignored=lambda skip: scanner.ignored_folders(root, skip),
@@ -738,6 +740,7 @@ def preferences_of(
         return {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}.get(scheme, "")
 
     prefs = Preferences(state, hooks, system)
+    library.writableChanged.connect(lambda: prefs.set_locked(locked()))  # a refused save (R4.9)
     hints.colorSchemeChanged.connect(prefs.systemChanged)
     return prefs
 

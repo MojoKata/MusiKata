@@ -11,18 +11,23 @@ bind to, never a Popup (testing.md)."""
 
 import json
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
 import tree
 from fakes import FakeClock, wav
+from PySide6.QtCore import QUrl
 
 from musikata import app, preferences, smart
 from musikata.history import READ_ONLY, ChangeHistory
 from musikata.ratings import Ratings
 from musikata_core import db, history, ratings, scanner, settings, tags
 from musikata_core.tags import Failed, Job, Outcome
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+import demo_library as demo  # noqa: E402
 
 WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
@@ -123,7 +128,7 @@ def test_a_save_refused_for_want_of_its_entry_says_why_and_makes_the_root_read_o
     music = music_of(tmp_path)
     s = opened(music, tmp_path, qtbot)
     try:
-        assert not s.library.property("readOnly")
+        assert not s.library.property("readOnly") and s.prefs.property("locked") == ""
         os.makedirs(os.path.dirname(history.folder_of(str(music))), exist_ok=True)
         with open(history.folder_of(str(music)), "w") as f:
             f.write("a file where the history's folder should be")
@@ -140,6 +145,103 @@ def test_a_save_refused_for_want_of_its_entry_says_why_and_makes_the_root_read_o
         assert s.changes.property("message")["text"] == history.UNKEPT
         assert s.library.property("writeNote") == READ_ONLY
         assert contents(paths) == before
+        # Settings says so at once, its root's rows unchanged from now on (R1.5.2)
+        assert "changes to its music are off too" in s.prefs.property("locked")
+    finally:
+        s.close()
+
+
+def files_of(music):
+    """Every file under the root but its .musikata, by path, with its bytes."""
+    out = {}
+    for folder, dirs, names in os.walk(music):
+        dirs[:] = [d for d in dirs if d != ".musikata"]
+        for n in names:
+            path = os.path.join(folder, n)
+            with open(path, "rb") as f:
+                out[os.path.relpath(path, music)] = f.read()
+    return out
+
+
+@pytest.mark.slow
+def test_every_save_into_a_read_only_root_is_refused_by_the_batch_with_the_history_off(
+    tmp_path, qapp, qtbot, monkeypatch
+):
+    """R1.5.2, R4.9: the disabling in the views is the UI over a rule the batch keeps. With the
+    history off (R13.3) and the root read-only, each bridge's own save, called directly, is
+    refused with the message of an entry that can't be written, and no file under the root
+    changes: Edit tags, Infer from path, Organize files, Album art, Move to trash, Ignore this
+    folder, a genre's rename and merge."""
+    music = tmp_path / "Music"
+    album = music / "Lumen Drift" / "Glass Harbor"
+    for n, title in ((1, "Tidewater"), (2, "Undertow")):
+        path = album / f"0{n} - {title}.wav"
+        wav(path, n)
+        tags.save(str(path), {"album": "Glass Harbor", "artist": "Lumen Drift", "track": n,
+                              "genres": ["Electronica" if n == 1 else "Electronic"]},
+                  audio_hash=scanner.audio_hash)  # fmt: skip
+    (music / ".musikata").mkdir()
+    (music / ".musikata" / "settings.json").write_text(
+        json.dumps({"format": 1, "tags": {"history": False}})
+    )
+    image = tmp_path / "front.jpg"
+    image.write_bytes(demo.cover_jpeg(3, 600))
+    monkeypatch.setattr(app, "root_writable", lambda root: False)
+    s = opened(music, tmp_path, qtbot)
+    h = s.changes
+
+    def refused(act, wait=lambda: True):
+        qtbot.waitUntil(wait, timeout=WAIT)
+        h.dismiss()
+        act()
+        qtbot.waitUntil(lambda: h.property("message").get("text") == history.UNKEPT,
+                        timeout=WAIT)  # fmt: skip
+
+    try:
+        before = files_of(music)
+        (album_id,) = s.index.read().execute("SELECT id FROM album").fetchone()
+        songs = s.library.property("album").property("songs")
+        s.library.openAlbum(album_id)
+        qtbot.waitUntil(lambda: songs.rowCount() == 2, timeout=WAIT)
+        e = s.edit
+        e.editAlbum(album_id, songs)
+        qtbot.waitUntil(lambda: e.property("count") == 2 and not e.property("loading"),
+                        timeout=WAIT)  # fmt: skip
+        e.setText("genres", "Ambient")
+        refused(e.save)
+        e.revert()
+        e.hide()
+        i = s.infer
+        i.openAlbum(album_id)
+        refused(i.save, lambda: i.property("opened") and not i.property("loading")
+                and i.property("saveLater") == "")  # fmt: skip
+        i.close()
+        o = s.organize
+        o.openAlbum(album_id)
+        refused(o.run, lambda: o.property("opened") and not o.property("loading"))
+        o.close()
+        a = s.art
+        a.openAlbum(album_id)
+        qtbot.waitUntil(lambda: not a.property("loading"), timeout=WAIT)
+        a.chooseFiles([QUrl.fromLocalFile(str(image)).toString()])
+        refused(a.save, lambda: a.property("canSave"))
+        a.cancel()
+        g = s.genres
+        g.rename("Electronica")
+        qtbot.waitUntil(lambda: g.property("footer") != "Reading the songs…", timeout=WAIT)
+        g.setOption("name", "Ambient")
+        refused(g.save)
+        g.close()
+        g.mergeInto("Electronica")
+        qtbot.waitUntil(lambda: g.property("footer") != "Reading the songs…", timeout=WAIT)
+        refused(g.save)
+        g.close()
+        r = s.removing
+        r.askAlbum(album_id)
+        refused(lambda: r.answer(True), lambda: bool(r.property("question").get("title")))
+        refused(lambda: r.ignoreFolder("Lumen Drift"))
+        assert files_of(music) == before
+        assert not (music / "Lumen Drift" / ".musikataignore").exists()
     finally:
         s.close()
 

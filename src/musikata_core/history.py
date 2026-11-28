@@ -777,7 +777,13 @@ class Recording:
     at `clock`'s time, before the first file is; and taken out again when the save wrote none
     (`drop`). `undoes`: the entry this save undoes. Nothing is kept when no file will change;
     an entry, or an old cover, that can't be written, or a computer with no id, raises Unkept, and
-    the save isn't made (R4.9)."""
+    the save isn't made (R4.9).
+
+    It is also where a read-only root (R1.5.2: its `.musikata` can't be written, `read_only`) is
+    kept from changing: every save into the root goes through a batch, and each batch is given a
+    Recording, one that `keeps` nothing when the history is off (R13.3) or the save isn't one the
+    history lists (Organize's files brought in, R12.5); `keep` refuses any of them while the root
+    is read-only, with the message and the App log line of an entry that can't be written."""
 
     def __init__(
         self,
@@ -788,17 +794,21 @@ class Recording:
         *,
         kept: Callable[[str], int | None] | None = None,
         foresee: Callable[[Job], Foreseen] | None = None,
+        keeps: bool = True,
+        read_only: Callable[[], bool] = lambda: False,
     ) -> None:
         self._root, self._computer, self._clock, self._undoes = root, computer, clock, undoes
         self._history = folder_of(root)
         self._foresee = foresee or (lambda job: foreseen(job, root, kept))
         self._unkept = ""  # an old cover that couldn't be kept: the entry isn't, then
+        self.keeps, self._read_only = keeps, read_only
         self.files: list[FileChange] = []
 
     def ahead(self, job: Job) -> None:
-        """A file the save will write, read as it is now and what it will be (`saved`). Raises
-        WriteError when it can't be read."""
-        self.saved(self._foresee(job))
+        """A file the save will write, read as it is now and what it will be (`saved`); nothing
+        read when it `keeps` nothing. Raises WriteError when it can't be read."""
+        if self.keeps:
+            self.saved(self._foresee(job))
 
     def saved(self, written: Foreseen) -> None:
         """A file the save writes, as `foreseen` says it will be, or as written (safe.Written, or
@@ -889,14 +899,20 @@ class Recording:
         """A change that isn't a file written (R2.12: a file moved to the trash, the plays the
         copy kept took), kept in the entry with the files saved; one of a file saved too is one
         file of the entry (`combined`)."""
-        self.files.append(change)
+        if self.keeps:
+            self.files.append(change)
 
     def keep(self, action: str, description: str) -> str | None:
         """The entry written for the files the save will write and the changes noted, before any
         of them is made (A3.5); its name, None when there is nothing to keep. Raises Unkept, the
-        message saying why, when it can't be written: the save isn't made then (R4.9)."""
+        message saying why, when it can't be written, or the root is read-only, whether it keeps
+        anything or not (R1.5.2): the save isn't made then (R4.9)."""
+        if self._read_only():
+            log.warning("%s's .musikata can't be written, so no Undo could be kept: the save (%s)"
+                        " isn't made (R1.5.2)", self._root, action)  # fmt: skip
+            raise Unkept(UNKEPT)
         self.files = combined(self.files)
-        if not self.files:
+        if not self.keeps or not self.files:
             return None
         computer = self._computer()
         if not computer:
@@ -1008,8 +1024,9 @@ class Plan:
 
     @property
     def in_trash(self) -> list[FileUndo]:
-        """The files the entry moved to the trash (R2.11, R2.12): Undo can't take them out."""
-        return [f for f in self.files if f.change.trashed]
+        """The files the entry moved to the trash (R2.11, R2.12): Undo can't take them out. One
+        still where it was never went (A3.5): it isn't among them."""
+        return [f for f in self.files if f.change.trashed and f.path is None]
 
 
 @dataclass(frozen=True)
@@ -1116,7 +1133,12 @@ def plan(
             out.append(FileUndo(change, change.path, lost_image(change, now_image)))
             continue
         if change.trashed and not change.tags and not change.plays:
-            out.append(FileUndo(change, None))  # in the trash: nothing Undo can do (R2.11)
+            if os.path.lexists(scanner.full_path(root, change.path)):
+                # never went: its save stopped before it (A3.5), passed by as any file it
+                # never reached, and not said to be in the trash
+                out.append(FileUndo(change, change.path))
+            else:
+                out.append(FileUndo(change, None))  # in the trash: nothing Undo can do (R2.11)
             continue
         if change.moved_from is not None and not change.tags:
             out.append(_unmove(change, root, find))
@@ -1337,7 +1359,7 @@ def undo(
     then = None
     if moving and plays is not None:
         computer, give = plan_.entry.computer, plays
-        if record is not None:  # what it will give back, in the entry kept first (A3.5)
+        if record is not None and record.keeps:  # what it gives back, in the entry kept first
             for change in give(computer, moving, True):
                 record.note(change)
 

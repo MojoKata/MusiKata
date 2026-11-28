@@ -432,17 +432,21 @@ class ChangeHistory(QObject):
 
     # ---------- undoing ----------
 
-    def recording(self, undoes: str | None = None) -> Recording | None:
-        """What a save's batch is given to keep it in the history (tags.Batch's `record`); None
-        when the root's settings turn the history off (R13.3)."""
-        if not self._settings.history:
-            return None
+    def recording(self, undoes: str | None = None, keep: bool = True) -> Recording:
+        """What a save's batch is given (tags.Batch's `record`): its entry kept in the history,
+        and, whatever the history, the save refused while the root is read-only (R1.5.2,
+        `read_only`). It keeps nothing when the root's settings turn the history off (R13.3), or
+        when the save isn't one the history lists (`keep` false: files brought in, R12.5)."""
         root, index, write_ratings = self._root, self._index, self._settings.write_ratings
 
         def kept(path: str) -> int | None:  # a rating ratings.json keeps (R10.3), as it is now
             return ratings.kept(root, index.read(), write_ratings, path)
 
-        return Recording(root, self._computer, self._clock, undoes, kept=kept)
+        def read_only() -> bool:  # asked on the save's thread: Library.read_only, a plain bool
+            return self.read_only()
+
+        return Recording(root, self._computer, self._clock, undoes, kept=kept,
+                         keeps=keep and self._settings.history, read_only=read_only)  # fmt: skip
 
     @Slot()
     def undoLast(self) -> None:  # noqa: N802

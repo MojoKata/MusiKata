@@ -385,7 +385,9 @@ def _kept(
     plays they will take, foreseen (db.dry), and the copies going to the trash; its name. Raises
     Unkept when it can't be written."""
     take = _taking(going)
-    foreseen = _plays(plays, lambda c, me: db.dry(c, lambda: take(c, me))) or {}
+    foreseen = {}
+    if record.keeps:  # nothing to foresee for a Recording that keeps nothing (the history off)
+        foreseen = _plays(plays, lambda c, me: db.dry(c, lambda: take(c, me))) or {}
     for p, there in going:
         for job in _rating_jobs(root, [(p, there)]):
             try:

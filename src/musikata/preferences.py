@@ -621,6 +621,13 @@ class Preferences(QObject):
             self.darkChanged.emit()
         self.changed.emit()
 
+    def set_locked(self, locked: str) -> None:
+        """Why the root's settings can't be changed, now (R1.5.2: `locked_text`): the root found
+        read-only by a refused save shows so at once, its rows unchanged from then on."""
+        if locked != self.state.locked:
+            self.state = replace(self.state, locked=locked)
+            self.changed.emit()
+
     # ---------- open, close and the group ----------
 
     @Slot()

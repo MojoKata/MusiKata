@@ -541,7 +541,8 @@ class Library(QObject):
     A root whose `.musikata` can't be written is read-only (R1.5.2, `set_read_only`): no Undo
     could be kept, so every action that would change its files is disabled, saying why
     (`writeNote`, READ_ONLY), in every view and dialog, which bind to it; nothing else decides
-    it."""
+    it. Underneath, every save into the root is refused while it is (history.Recording, which
+    each save's batch is given: ChangeHistory.recording), whatever the history's setting."""
 
     changed = Signal()  # the card's line, the counts, the genre chips, the empty texts
     writableChanged = Signal()  # the root became read-only, or writable again (R1.5.2)

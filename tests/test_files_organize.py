@@ -820,6 +820,27 @@ def test_a_removal_is_one_entry_naming_each_song_moved_to_the_trash_which_undo_l
     assert len(plan.in_trash) == 3 and history.jobs(plan, root, True) == []
 
 
+def test_undo_passes_by_a_file_whose_move_to_the_trash_never_happened(tmp_path):
+    """A3.5: a removal's entry is written before the first file goes; one that never went (the
+    save stopped first) is still where it was, and Undo passes it by as any file a save never
+    reached, saying nothing of the trash; one that went stays there (R2.11)."""
+    root = str(tmp_path)
+    (tmp_path / "stayed.mp3").write_bytes(b"still here")
+    rec = Recording(root, lambda: ME, FakeClock(WHEN))
+    rec.saved(organize.Trashed(str(tmp_path / "went.mp3"), "a" * 64))
+    rec.saved(organize.Trashed(str(tmp_path / "stayed.mp3"), "b" * 64))
+    entry = history.read(history.folder_of(root), rec.keep("trash", "2 songs to the trash"))
+    plan = history.plan(entry, root, lambda _h: [])
+    assert [f.change.path for f in plan.in_trash] == ["went.mp3"]
+    assert [(f.path, f.why, f.lost) for f in plan.files] == [(None, "", ()),
+                                                             ("stayed.mp3", "", ())]  # fmt: skip
+    assert history.jobs(plan, root, True) == []
+    from musikata.history import undone_text
+
+    said = undone_text(history.Outcome(), "2 songs to the trash", 0, len(plan.in_trash))
+    assert said.endswith("1 file moved to the trash stays there")
+
+
 # ---------- a .cue sheet's FILE lines follow the files it names (R12.3, A2.6) ----------
 
 
