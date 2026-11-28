@@ -22,7 +22,7 @@ import sys
 import numpy as np
 import pytest
 from fakes import FakeClock, fill
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QObject, QPointF, Qt, Slot
 from PySide6.QtMultimedia import QAudioDevice, QAudioFormat, QMediaDevices
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -128,6 +128,31 @@ def queued(tmp_path, null_output):
     index.close()
 
 
+@pytest.fixture(autouse=True)
+def no_timer_stopped_from_another_thread(qtlog):
+    """Qt's word that a timer was started or stopped from a thread it doesn't live on, said in any
+    test here, fails it: the playback thread touches only what lives on it (A1.3)."""
+    yield
+    crossed = [r.message for r in qtlog.records if "from another thread" in r.message]
+    assert crossed == []
+
+
+class HeardHere(QObject):
+    """What an engine's signal said, heard on the GUI thread, where this lives: queued to it.
+    pytest-qt's waitSignal isn't used for the engine's: its handler runs on the thread that
+    emits, the playback thread, and there stops its own timeout timer, which lives on the GUI
+    thread ("QObject::killTimer: Timers cannot be stopped from another thread")."""
+
+    def __init__(self, signal):
+        super().__init__()
+        self.args = []
+        signal.connect(self._hear, Qt.ConnectionType.QueuedConnection)
+
+    @Slot(str)
+    def _hear(self, said):
+        self.args.append([said])
+
+
 def heard(p):
     """What a player said, in order: the songs playing and the positions."""
     log = {"now": [], "positions": []}
@@ -190,6 +215,43 @@ def test_asking_an_engine_with_nothing_playing_to_pause_resume_or_stop_does_noth
     engine.resume()
     engine.stop()
     assert said == []
+
+
+def test_the_log_says_once_a_song_that_its_stream_ran_dry_and_that_its_end_is_drained(qapp, caplog):
+    """R14.1: what a song's end waits on, for a hang's log to say where it stopped: the stream
+    running dry mid-song (the decoder behind the device) and for how long, and the last frame
+    taken, the device left to play what it holds; each once a song, never each turn."""
+    now = [100.0]
+    engine = player.Engine(Tone(), monotonic=lambda: now[0])
+    ring = stream.Stream(1000, 2, ahead=0.1)
+    caplog.set_level(logging.INFO, logger="musikata.player")
+
+    def turn(seconds=0.02):
+        now[0] += seconds
+        engine._tell_dry(ring, "/m/a.flac")
+
+    ring.feed(np.zeros((40, 2), np.float32))
+    turn()
+    ring.take(60)  # 20 short: the decoder fell behind
+    turn()
+    ring.take(10)
+    turn(0.3)
+    ring.feed(np.zeros((40, 2), np.float32))
+    ring.take(10)
+    turn()  # flowing again
+    ring.take(60)  # dry again: not told twice
+    turn()
+    ring.feed(np.zeros((10, 2), np.float32))
+    turn()
+    ring.finish()
+    ring.take(60)
+    turn()
+    turn()
+    lines = [r.getMessage() for r in caplog.records]
+    assert lines == [
+        "the stream of /m/a.flac ran dry 0.0 s into it: the device had nothing to play for 0.32 s",
+        "/m/a.flac is decoded and taken to its end: the device plays what it holds",
+    ]
 
 
 def test_a_player_that_never_played_closes_at_once(tmp_path, qapp):
@@ -519,11 +581,12 @@ def test_a_device_that_goes_away_pauses_and_moves_to_the_default_from_the_same_s
     assert engine._feed.stream.rate == 22_050
     before = p.property("position")
     unload()
-    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as moved:
-        engine._devices.audioOutputsChanged.emit()  # as Qt would
+    moved = HeardHere(engine.outputChanged)
+    engine._devices.audioOutputsChanged.emit()  # as Qt would
+    qtbot.waitUntil(lambda: bool(moved.args), timeout=WAIT)
     qtbot.waitUntil(lambda: p.property("paused"), timeout=WAIT)
     default = QMediaDevices.defaultAudioOutput()
-    assert moved.args == [default.description()] and engine._sink is not old_sink
+    assert moved.args == [[default.description()]] and engine._sink is not old_sink
     assert player.device_id(engine._device) == player.device_id(default)
     rate = default.preferredFormat().sampleRate()
     assert engine._feed.stream.rate == rate != 22_050  # resampled for it from here on
@@ -552,17 +615,19 @@ def test_a_device_chosen_in_settings_takes_what_plays_at_once_from_the_same_samp
     qtbot.waitUntil(lambda: p.property("position") > 0.3, timeout=WAIT)
     old_sink = engine._sink
     before = p.property("position")
-    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as moved:
-        p.set_playback(device=player.device_id(device))
-    assert moved.args == [device.description()] and engine._sink is not old_sink
+    moved = HeardHere(engine.outputChanged)
+    p.set_playback(device=player.device_id(device))
+    qtbot.waitUntil(lambda: bool(moved.args), timeout=WAIT)
+    assert moved.args == [[device.description()]] and engine._sink is not old_sink
     assert player.device_id(engine._device) == player.device_id(device)
     at = engine._feed.position(0)
     assert before <= at < before + 0.5  # where the old device had got to
     assert engine._started and p.property("playing")  # still playing: nothing to press
     qtbot.waitUntil(lambda: p.property("position") > at + 0.1, timeout=WAIT)
-    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as back:
-        p.set_playback(device=None)
-    assert back.args == [QMediaDevices.defaultAudioOutput().description()]
+    back = HeardHere(engine.outputChanged)
+    p.set_playback(device=None)
+    qtbot.waitUntil(lambda: bool(back.args), timeout=WAIT)
+    assert back.args == [[QMediaDevices.defaultAudioOutput().description()]]
     assert p.playback.device is None
     qtbot.waitUntil(lambda: p.last == "ended", timeout=WAIT)
 
@@ -643,6 +708,16 @@ def test_play_starts_musikata_plays_a_file_to_its_end_and_quits(tmp_path, null_o
                        env=env, capture_output=True, text=True, timeout=120)  # fmt: skip
     assert (r.returncode, r.stdout) == (0, f"{song}: played to its end\n"), r.stderr
     assert "added=1" in r.stderr  # the scan ran, in the worker processes
+    # the App log follows the song to its end and the app through its close (R14.1), each once,
+    # so a run that hangs says where it stopped
+    said = [line.split(": ", 1)[-1] for line in r.stderr.splitlines()]
+    steps = [f"playing {song} on ", f"{song} is decoded and taken to its end",
+             f"played {song} to its end", f"--play: {song} ended; quitting", "closing MusiKata",
+             "closing the windows", "closing the player", "closing the library",
+             "closing the index", "closed"]  # fmt: skip
+    found = [next(i for i, line in enumerate(said) if line.startswith(s)) for s in steps]
+    assert found == sorted(found), r.stderr
+    assert sum(line.startswith(f"playing {song} on ") for line in said) == 1
 
 
 # ---------- the Songs list ----------

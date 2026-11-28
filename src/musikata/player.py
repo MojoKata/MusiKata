@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 
 from PySide6.QtCore import (
@@ -68,7 +69,7 @@ from musikata_core.audio import gain, stream
 from musikata_core.audio.decode import DecodeError, Decoder
 from musikata_core.audio.eq import Designs, Tone
 from musikata_core.audio.join import Feed, Playing, Song
-from musikata_core.audio.stream import Recent, Stream
+from musikata_core.audio.stream import Dry, Recent, Stream
 
 log = logging.getLogger(__name__)
 
@@ -246,10 +247,12 @@ class Engine(QObject):
         output: Callable[[], QAudioDevice] | None = None,
         fallback: Callable[[], QAudioDevice] = QMediaDevices.defaultAudioOutput,
         outputs: Callable[[], list[QAudioDevice]] = QMediaDevices.audioOutputs,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         """`output` gives the device to play on (by default the one chosen, `choose_device`, else
         the system's default); `fallback` the one to move to when it goes away (R7.7), and
-        `outputs` the devices there are, looked at when Qt says they changed."""
+        `outputs` the devices there are, looked at when Qt says they changed. `monotonic` times a
+        dry spell for the log (`Dry`)."""
         super().__init__()
         self._opener, self._output, self._fallback = opener, output, fallback
         self._outputs = outputs
@@ -275,6 +278,11 @@ class Engine(QObject):
         self.designs = Designs()  # the equalizer's filters built (A4.4), kept for the next songs
         self._tones: dict[int, Tone | None] = {}  # each song's tone as told, by ticket (R19)
         self._retones: dict[int, Tone | None] = {}  # tones changed for songs in the stream
+        # for the App log (R14.1): the stream running dry mid-song, and its end drained, each
+        # said once a song, never each turn
+        self._monotonic = monotonic
+        self._dry = Dry()
+        self._drained = False
 
     @Slot()
     def setup(self) -> None:
@@ -347,6 +355,9 @@ class Engine(QObject):
             return
         if not self._open_sink(device, fmt, ring, start=True):
             return
+        self._dry.reset()
+        self._drained = False
+        log.info("playing %s on %s at %d Hz", path, device.description(), rate)
         self.began.emit(ticket, path, self._length(song))
         assert self._timer is not None  # setup ran as the thread started
         self._timer.start()
@@ -428,6 +439,7 @@ class Engine(QObject):
     def stop(self) -> None:
         heard = self._feed.heard if self._feed is not None else None
         if self._halt() and heard is not None:
+            log.info("stopped %s", heard.path)
             self.stopped.emit(heard.ticket)
 
     @Slot()
@@ -484,6 +496,8 @@ class Engine(QObject):
             self._fail(f"the sound device stopped ({error.name})")
             return
         ring = self._feed.stream
+        heard = self._feed.heard
+        self._tell_dry(ring, heard.path if heard is not None else "")
         # the end: every frame taken, and the device has played what it held (it goes idle when
         # it finds nothing more; suspended, it is only paused)
         end = ring.drained and self._sink.state() == QtAudio.State.IdleState
@@ -492,7 +506,20 @@ class Engine(QObject):
             heard = self._feed.heard
             assert heard is not None
             self._halt()
+            log.info("played %s to its end", heard.path)
             self.ended.emit(heard.ticket)
+
+    def _tell_dry(self, ring: Stream, path: str) -> None:
+        """Says in the log, once a song, that the stream ran dry mid-song and for how long (the
+        decoder fell behind the device), and that its end is drained, the device left to play
+        what it holds before it goes idle and the song ends (R14.1). `path`: the song heard."""
+        dry = self._dry.seen(ring.short, self._monotonic())
+        if dry is not None:
+            log.info("the stream of %s ran dry %.1f s into it: the device had nothing to play "
+                     "for %.2f s", path, max(0.0, self._reported), dry)  # fmt: skip
+        if ring.drained and not self._drained:
+            self._drained = True
+            log.info("%s is decoded and taken to its end: the device plays what it holds", path)
 
     def _report(self, frame: int) -> None:
         """Says each song the device has reached by place `frame`, and where it is."""
@@ -500,6 +527,9 @@ class Engine(QObject):
         self.analyzer.hear(frame)
         reached: list[Playing] = self._feed.hear(frame)
         for playing in reached:
+            self._dry.reset(self._feed.stream.short)
+            self._drained = False
+            log.info("playing %s, joined to the song before it", playing.path)
             self.joined.emit(playing.ticket, playing.path, self._length(playing.song))
         position = self._feed.position(frame)
         if reached or abs(position - self._reported) >= MOVED_STEP:
@@ -569,6 +599,8 @@ class Engine(QObject):
                 was, device.description(), rate,
             )  # fmt: skip
         self._reported = -1.0
+        self._dry.reset()
+        self._drained = False
         self._report(0)
         if to is None and not self._paused:
             self._paused = True
