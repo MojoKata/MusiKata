@@ -210,6 +210,7 @@ class Shell:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
         what they bind to is still there; then the system's media controls and the bridges
         (`close_bridges`)."""
+        closing("the windows and their QML engine")
         if self.mini is not None:
             self.mini.detach()
         self.window.close()
@@ -263,7 +264,9 @@ def close_bridges(
     scan's thread and the worker processes, and the index; then deletes them (`release`)."""
     if controls is not None:
         controls.close()
+    closing("the player: what's playing kept, the playback thread ended")
     player.close()
+    closing("the threads of the waveforms, the cover colours and the tools")
     if waveforms is not None:
         waveforms.close()
     if tints is not None:
@@ -304,17 +307,26 @@ def close_bridges(
         attention.close()
     if ratings is not None:
         ratings.close()
+    closing("the play counts and the change history, their files written")
     if counts is not None:
         counts.close()
     if changes is not None:
         changes.close()
+    closing("the library: its watcher, its scan's thread and the worker processes")
     library.close()
+    closing("the index")
     index.close()
     release(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
         smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
         app_log, prefs, player, waveforms, tints, library,
     )  # fmt: skip
+
+
+def closing(what: str) -> None:
+    """A step of closing a window, in the App log (R14.1), before it is taken: a close that never
+    ends names the step it stopped in."""
+    log.info("closing %s", what)
 
 
 def release(*objects: QObject | None) -> None:
@@ -1130,6 +1142,7 @@ class Session(QObject):
         if self.first is not None:
             self.first.close()
         if self._cleanup is not None:
+            closing("the cleanup of old roots")  # A2.9
             self._cleanup.join()
         self._collect()
 
@@ -1188,6 +1201,7 @@ class PlayOnce:
                 self.decoded = decode_through(self._path, self._opener)
             except DecodeError as e:
                 self.error = f"{NO_DEVICE}, and {e}"
+        log.info("--play: %s %s; quitting", self._path, self.last or "never began")
         self._done()
 
 
@@ -1246,7 +1260,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             once = PlayOnce(session.shell.player, opts.play, app.quit)
     code = app.exec()
     last = session.library.last if session.library is not None else None
+    log.info("closing MusiKata")
     session.close()
+    log.info("closed")
     if once is not None:
         code, why = outcome(once.last, once.error, last, once.decoded)
         print(f"{opts.play}: {why}", flush=True)
