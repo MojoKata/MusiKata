@@ -90,6 +90,15 @@ def told(engine, qtbot, n):
     return list(engine.tones)
 
 
+def told_follower(engine, qtbot, n):
+    """The last of `n` tones, for the song told to follow, once both have reached the engine: the
+    Player tells a song's tone before it says the song follows, so the engine has it first."""
+    qtbot.waitUntil(
+        lambda: len(engine.tones) >= n and engine.follower[0] == engine.tones[-1][0], timeout=WAIT
+    )
+    return engine.tones[-1]
+
+
 def test_each_song_is_told_its_tone_before_it_is_asked_for_none_while_off(make, index, qtbot):
     p, engine, _ = make()
     playing, following = started(p, engine, qtbot, ids(index))
@@ -114,7 +123,7 @@ def test_by_genre_each_song_takes_its_first_genres_preset_else_the_one_chosen(ma
     )
     engine.join()
     qtbot.waitUntil(lambda: p.property("equalizerPreset") == "Electronic", timeout=WAIT)
-    assert told(engine, qtbot, 3)[-1] == (engine.follower[0], tone_of("Pop"))  # c: the chosen
+    assert told_follower(engine, qtbot, 3) == (engine.follower[0], tone_of("Pop"))  # c: the chosen
 
 
 def test_a_preset_chosen_by_hand_while_by_genre_plays_for_this_song_alone(make, index, qtbot):
@@ -128,7 +137,7 @@ def test_a_preset_chosen_by_hand_while_by_genre_plays_for_this_song_alone(make, 
     engine.join()  # b: its genre's again
     qtbot.waitUntil(lambda: p.property("equalizerPreset") == "Electronic", timeout=WAIT)
     assert p.property("equalizerChosenBy") == "genre"
-    assert told(engine, qtbot, 4)[-1] == (engine.follower[0], tone_of("Rock"))  # c: the chosen
+    assert told_follower(engine, qtbot, 4) == (engine.follower[0], tone_of("Rock"))  # c: the chosen
     p.choosePreset("No such preset")
     assert p.property("equalizerPreset") == "Electronic"
     qtbot.waitUntil(lambda: kept.calls == [{"preset": "Rock"}], timeout=WAIT)
