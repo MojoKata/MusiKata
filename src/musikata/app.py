@@ -1195,6 +1195,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     opts = options(sys.argv[1:] if argv is None else argv, os.environ)
     applog.start(os.environ)  # the App log (R14): its file, and stderr
     applog.catch_uncaught()
+    applog.crash_stacks()  # a crash or a watchdog's SIGABRT prints every thread's stack
     log.info(
         "%s",
         applog.started_text(

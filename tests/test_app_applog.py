@@ -7,6 +7,7 @@ out what did; it must hold what MusiKata did to the files and why, every error w
 nothing of the music's tags or the user beyond the paths, and it must never grow past its two
 files."""
 
+import faulthandler
 import io
 import json
 import logging
@@ -190,6 +191,16 @@ def test_an_exception_nothing_caught_is_logged_with_its_traceback(caplog, monkey
     ]  # fmt: skip
     assert all(r.levelno == logging.ERROR for r in errors)
     assert [bool(r.exc_info) for r in errors] == [True, True, False]
+
+
+def test_a_crash_prints_every_threads_stack_where_there_is_a_stderr(tmp_path):
+    was = faulthandler.is_enabled()
+    try:
+        with open(tmp_path / "stderr", "w", encoding="utf-8") as f:
+            assert applog.crash_stacks(f) and faulthandler.is_enabled()
+        assert not applog.crash_stacks(io.StringIO())  # no file under it
+    finally:
+        faulthandler.enable(sys.stderr) if was else faulthandler.disable()
 
 
 def test_scans_files_written_and_why_errors_and_the_indexs_own_files_are_logged(tmp_path, caplog):

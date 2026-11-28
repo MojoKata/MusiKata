@@ -43,8 +43,9 @@ HOME="$T/home" MUSIKATA_DATA="$T/data" arch "-$ARCH" "$T/MusiKata.app/Contents/M
 pid=$!
 n=0
 while kill -0 "$pid" 2>/dev/null && [ $n -lt 300 ]; do sleep 1; n=$((n + 1)); done
-if kill -0 "$pid" 2>/dev/null; then
-    kill "$pid"; echo "test-macos.sh: --play still ran after 300 s; it said:" >&2; tail -n 30 "$T/play.err" >&2; exit 1
+if kill -0 "$pid" 2>/dev/null; then  # SIGABRT: faulthandler prints every thread's stack first
+    kill -ABRT "$pid"; sleep 5; kill "$pid" 2>/dev/null || true
+    echo "test-macos.sh: --play still ran after 300 s; it said:" >&2; tail -n 200 "$T/play.err" >&2; exit 1
 fi
 wait "$pid" && st=0 || st=$?
 cat "$T/play.out"
