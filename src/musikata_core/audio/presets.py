@@ -15,7 +15,11 @@ eq.py's, and what is kept the shared settings' (settings.py, R19.5).
   line, and every band past the tenth, as skipped; `write_apo` writes a preset back, a graphic one
   as its ten bells.
 - **By genre** (R19.4): a song takes the preset of its first genre the table matches, else the
-  preset chosen; one chosen by hand for the song playing plays for it alone (`pick`)."""
+  preset chosen; one chosen by hand for the song playing plays for it alone (`pick`).
+- **What the Equalizer panel changes** (`Choice`, R19.3, R19.4): a preset's bands set and not
+  saved ("(changed)"), a custom preset added under a free name (`unique_name`), updated, renamed
+  wherever it is named or deleted with the genres it played for, a name refused with the reason
+  (`name_problem`), and the genre table's genres added and taken off."""
 
 from __future__ import annotations
 
@@ -615,3 +619,112 @@ class Choice:
             edited = Preset(name, "parametric", preamp, kept)
         self.edit = edited
         return edited
+
+    # ---------- the panel's preset actions (R19.3, R19.4) ----------
+
+    def changed(self, name: str) -> bool:
+        """Whether `name`'s bands are set and not saved (R19.3: "Bass boost (changed)")."""
+        if self.edit is None or self.edit.name != name:
+            return False
+        return self.edit != (find(name, self.custom) or BUILT_IN[0])
+
+    def add(self, preset: Preset) -> Preset:
+        """`preset` made a custom one (Duplicate, Save as new…, Import…, a kind changed, R19.3,
+        R19.6, R19.7), under its name or the first free one after it (`unique_name`)."""
+        made = replace(preset, name=unique_name(preset.name, self.names()))
+        self.custom = (*self.custom, made)
+        return made
+
+    def update(self, name: str) -> bool:
+        """Update (R19.3): the custom preset `name` takes its bands as set; False when it isn't a
+        custom one, or none are set."""
+        at = [i for i, p in enumerate(self.custom) if p.name == name]
+        if not at or self.edit is None or self.edit.name != name:
+            return False
+        custom = list(self.custom)
+        custom[at[0]] = self.edit
+        self.custom, self.edit = tuple(custom), None
+        return True
+
+    def rename(self, old: str, new: str) -> str:
+        """Rename… (R19.3): the custom preset `old` named `new`, wherever it is named (the
+        preset chosen, the genre table, one chosen for the song, its bands as set); "" when done,
+        else why not (`name_problem`)."""
+        new = new.strip()
+        problem = name_problem(new, self.names(), old)
+        if not problem and not any(p.name == old for p in self.custom):
+            problem = f"{old} isn't a preset of your own"
+        if problem:
+            return problem
+        self.custom = tuple(replace(p, name=new) if p.name == old else p for p in self.custom)
+        self.table = {g: new if p == old else p for g, p in self.table.items()}
+        if self.chosen == old:
+            self.chosen = new
+        if self.for_song is not None and self.for_song[1] == old:
+            self.for_song = (self.for_song[0], new)
+        if self.edit is not None and self.edit.name == old:
+            self.edit = replace(self.edit, name=new)
+        return ""
+
+    def delete(self, name: str) -> bool:
+        """Delete (R19.3): the custom preset `name` gone, and the genres it was chosen for with
+        it; Flat chosen in its place when it was the one chosen. False when it isn't a custom
+        one."""
+        if not any(p.name == name for p in self.custom):
+            return False
+        self.custom = tuple(p for p in self.custom if p.name != name)
+        self.table = {g: p for g, p in self.table.items() if p != name}
+        if self.chosen == name:
+            self.chosen = FLAT
+        if self.for_song is not None and self.for_song[1] == name:
+            self.for_song = None
+        if self.edit is not None and self.edit.name == name:
+            self.edit = None
+        return True
+
+    def set_genre(self, genre: str, name: str) -> bool:
+        """The genre table (R19.4): `genre` plays `name`, in place of a genre the table has under
+        another spelling (`key`). False when there is no such preset, or no genre."""
+        genre = genre.strip()
+        if not genre or name not in self.names():
+            return False
+        wanted = self.key(genre)
+        kept = {g: p for g, p in self.table.items() if self.key(g) != wanted}
+        self.table = {**kept, genre: name}
+        return True
+
+    def remove_genre(self, genre: str) -> bool:
+        """The genre table (R19.4): `genre`, in any spelling, taken off; False when it wasn't
+        there."""
+        wanted = self.key(genre)
+        kept = {g: p for g, p in self.table.items() if self.key(g) != wanted}
+        changed = len(kept) != len(self.table)
+        self.table = kept
+        return changed
+
+
+def unique_name(wanted: str, taken: Collection[str]) -> str:
+    """`wanted`, or when a preset is named so (its case aside, as the shared settings read names),
+    the first of "`wanted` 2", "`wanted` 3", … that none is."""
+    used = {t.casefold() for t in taken}
+    wanted = wanted.strip() or "Preset"
+    if wanted.casefold() not in used:
+        return wanted
+    n = 2
+    while f"{wanted} {n}".casefold() in used:
+        n += 1
+    return f"{wanted} {n}"
+
+
+def name_problem(name: str, names: Sequence[str], old: str | None = None) -> str:
+    """Why `name` can't be a custom preset's (R19.3), its case and the spaces round it aside, the
+    preset `old` being renamed set apart; "" when it can."""
+    name = name.strip()
+    if not name:
+        return "A preset needs a name"
+    wanted = name.casefold()
+    if wanted in (n.casefold() for n in BUILT_IN_NAMES):
+        return f"{name} is a built-in preset's name"
+    if any(n.casefold() == wanted and n != old for n in names):
+        return f"There is a preset named {name} already"
+    return ""

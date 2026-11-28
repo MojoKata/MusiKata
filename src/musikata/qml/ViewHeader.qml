@@ -9,7 +9,10 @@ import "."
 // path, a crumb per folder, each opening its folder; when they don't fit, the middle ones become …,
 // a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
 // the way back stands in the title's place, the count says what a search leaves of the page, and
-// the search filters the page (R2.7). What each says is the library's.
+// the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
+// Sleep timer is a submenu of its choices (R7.10); Settings… and the theme, when built, go between
+// it and Show app log (R14.4).
+// What each says is the library's.
 Item {
     id: header
     required property var library
@@ -17,6 +20,9 @@ Item {
     property var organize: null        // Organize files (R12.2), in Folders and on an album's page
     property var removing: null        // in Folders: Ignore this folder and Move to trash (R2.11)
     property var mini: null            // ⋮ › Mini player (R15.1)
+    property var equalizer: null       // ⋮ › Equalizer… (R19.2)
+    property var sleep: null           // ⋮ › Sleep timer (R7.10)
+    property var appLog: null          // ⋮ › Show app log (R14.4)
     property bool open: false           // the search box opened from its icon on a narrow header
     readonly property real fieldMax: 250
     readonly property real fieldMin: 180
@@ -332,9 +338,10 @@ Item {
             }
         }
 
-        Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, and Mini player, R15.1, so far; Organize
-            // files…, R12.2, first in Folders and on an album's page; in a folder of Folders,
-            // Ignore this folder and Move to trash, R2.11.1, R2.11)
+        Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, Mini player, R15.1,
+            // Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
+            // Folders and on an album's page; in a folder of Folders, Ignore this folder and Move
+            // to trash, R2.11.1, R2.11)
             id: moreButton
             objectName: "more"
             width: 34
@@ -406,6 +413,36 @@ Item {
             visible: header.mini !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.mini.open()
+        }
+        MenuItem {
+            objectName: "equalizerItem"
+            text: qsTr("Equalizer…")
+            visible: header.equalizer !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.equalizer.open()
+        }
+        Menu {  // R7.10: its choices, the one running checked, as the moon's (SleepMenu.qml)
+            id: sleepMenu
+            objectName: "sleepItem"
+            title: qsTr("Sleep timer")
+            Repeater {
+                model: header.sleep !== null ? header.sleep.choices : []
+                MenuItem {
+                    required property var modelData
+                    objectName: "headerSleep_" + modelData.key
+                    text: modelData.text
+                    checkable: true
+                    checked: modelData.checked
+                    onTriggered: header.sleep.choose(modelData.key)
+                }
+            }
+        }
+        MenuItem {
+            objectName: "showAppLog"
+            text: qsTr("Show app log")
+            visible: header.appLog !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.appLog.show()
         }
     }
 }

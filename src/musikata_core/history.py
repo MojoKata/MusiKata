@@ -319,11 +319,12 @@ def document(entry: Entry) -> dict[str, object]:
 
 def _values(value: object, where: str, problems: list[str]) -> dict[str, object] | None:
     """An entry's `fields` or `new`: each field it knows with a value it can use, by
-    compose.FIELDS' names; None when it isn't a group."""
+    compose.FIELDS' names; None when it isn't a group. A problem names the field, never its value,
+    a tag's, which the App log never holds (R14.2)."""
     if value is None:
         return None
     if not isinstance(value, dict):
-        problems.append(f"{where} isn't a group: {value!r}; left out")
+        problems.append(f"{where} isn't a group; left out")
         return None
     out: dict[str, object] = {}
     for key, v in value.items():
@@ -334,7 +335,7 @@ def _values(value: object, where: str, problems: list[str]) -> dict[str, object]
         try:
             compose.normalize({name: v})
         except ValueError:
-            problems.append(f"{where}: {key} isn't a value it can hold: {v!r}; left out")
+            problems.append(f"{where}: {key} isn't a value it can hold; left out")
             continue
         out[name] = v
     return out
@@ -412,7 +413,7 @@ def _image(path: str, value: dict[str, object], problems: list[str]) -> FileChan
 def _file(value: object, problems: list[str]) -> FileChange | None:
     """A file of `files`; None, with the problem, when it can't be used."""
     if not isinstance(value, dict):
-        problems.append(f"a file isn't an object: {value!r}; left out")
+        problems.append(f"a file isn't an object: {type(value).__name__}; left out")
         return None
     path = under_root(value.get("path"))
     if path is None:
@@ -580,6 +581,7 @@ def keep_image(history: str, data: bytes) -> str:
         return digest
     os.makedirs(os.path.dirname(path), exist_ok=True)
     _write(path, data)
+    log.info("wrote %s: an old cover kept for Undo", path)
     return digest
 
 
@@ -828,7 +830,9 @@ class Recording:
         except OSError as e:
             log.warning("couldn't keep the save in the change history (%s): %s", self._history, e)
             return None
-        log.info("kept %s in the change history: %d files", written.name, len(self.files))
+        path = os.path.join(self._history, written.name)
+        log.info("wrote %s: the change history's entry of a save (%s, %d files)", path, action,
+                 len(self.files))  # fmt: skip
         return written.name
 
 

@@ -81,6 +81,7 @@ from .nowplaying import (
 from .player import Engine, PlaybackThread, gain_of
 from .playlists import PlaylistList, PlaylistPage
 from .plays import PlayCounts
+from .sleeptimer import SleepTimer
 
 log = logging.getLogger(__name__)
 
@@ -1643,7 +1644,12 @@ class Player(QObject):
     `equalizerChosenBy`), choosing one (`choosePreset`), its bands set and heard before they are
     saved (`setBands`), and how far the level is held down to keep from clipping (`headroom`,
     R19.1), as the engine says the filter it built at the device's rate applies it. On or off and
-    the preset chosen are kept in the shared settings."""
+    the preset chosen are kept in the shared settings.
+
+    The sleep timer (R7.10) is its own (`sleep_timer`, sleeptimer.py; QML's `sleepTimer`), and
+    tells it its fade, a gain multiplied in after the volume, which stays as the user set it
+    (`fade`), and whether it ends with the song playing: then nothing is told to follow it, and
+    when it ends the queue's next song is cued, paused at its start (`slept`)."""
 
     changed = Signal()  # the song: its path, words, playing, paused, the length, the error
     positionChanged = Signal()
@@ -1651,6 +1657,7 @@ class Player(QObject):
     volumeChanged = Signal()
     nowPlaying = Signal(str)  # the path of the song playing or cued now, "" when none
     nextSong = Signal(str)  # the path of the song after it, "" when none or it can't play now
+    slept = Signal()  # the sleep timer's song or album ended: playback paused there (R7.10)
     _play = Signal(str, int, float, float)
     _follow = Signal(int, int, str, float)
     _seek = Signal(int, float)
@@ -1685,7 +1692,8 @@ class Player(QObject):
         self._rate = 0  # the device's rate, as the engine last said building a filter (0: none)
         self._applied: dict[Tone, float] = {}  # the headroom of each filter it built, by tone
         self._settings = playback if playback is not None else settings.Playback()
-        self._listening = Listening(clock if clock is not None else SystemClock())
+        clock = clock if clock is not None else SystemClock()
+        self._listening = Listening(clock)
         self._counts: PlayCounts | None = None
         self._root = root
         self._refuse = refuse  # why a song can't play now (Library.unplayable, R2.10)
@@ -1725,6 +1733,7 @@ class Player(QObject):
         self._position = self._length = 0.0
         self._error = ""
         self._volume = 1.0
+        self._fade = 1.0  # the sleep timer's fade, multiplied in after the volume (R7.10)
         self.last = ""  # how the last song stopped: "ended", "stopped" or "failed"
         self._play.connect(self._engine.play)
         self._follow.connect(self._engine.follow)
@@ -1745,6 +1754,7 @@ class Player(QObject):
         self._engine.ended.connect(self._on_ended)
         self._engine.stopped.connect(self._on_stopped)
         self._engine.failed.connect(self._on_failed)
+        self.sleep_timer = SleepTimer(self, read, clock, self)  # R7.10
 
     def _under_root(self, path: str) -> str:
         return os.path.relpath(path, self._root).replace(os.sep, "/")
@@ -1943,6 +1953,7 @@ class Player(QObject):
                     self.queue.add([found[0]])
             self._queue_changed()
         self.set_up_next(bool(step.get("upNext")))
+        self.sleep_timer.go(step)
 
     # ---------- what QML asks: changing the queue (R7.2) ----------
 
@@ -2135,8 +2146,20 @@ class Player(QObject):
         level = min(1.0, max(0.0, level))
         if level != self._volume:
             self._volume = level
-            self._set_gain.emit(gain_of(level))
+            self._set_gain.emit(gain_of(level) * self._fade)
             self.volumeChanged.emit()
+
+    def fade(self, gain: float) -> None:
+        """The sleep timer's fade (R7.10): a gain multiplied in after the volume, which stays as the
+        user set it, shown and kept; 1 when none fades."""
+        if gain != self._fade:
+            self._fade = gain
+            self._set_gain.emit(gain_of(self._volume) * gain)
+
+    def sleep_changed(self) -> None:
+        """The sleep timer started or stopped: what follows the song playing is told again, as
+        nothing when the timer ends with it (R7.10)."""
+        self._tell_following()
 
     @Slot(float)
     def seek(self, seconds: float) -> None:
@@ -2229,6 +2252,7 @@ class Player(QObject):
         """Stops the song and ends the playback thread: for closing. What's playing is kept
         first, and the writes asked for are waited for (R1.8)."""
         self._keep(nowplaying.QUIT)
+        self.sleep_timer.close()  # never kept: the next start has none (R7.10)
         if self._keeping is not None:
             self._keeping.close()
             self._keeping = None  # what the engine says as it stops changes nothing kept
@@ -2404,7 +2428,8 @@ class Player(QObject):
         current = self.queue.current
         entry = None
         if current is not None and current.key == self._playing_key:
-            entry = self.queue.following()
+            # nothing, when the sleep timer ends with this song (R7.10)
+            entry = None if self.sleep_timer.ends_with_song() else self.queue.following()
         key = entry.key if entry is not None else None
         path = ""
         info = self._song(entry.song) if entry is not None else None
@@ -2504,6 +2529,27 @@ class Player(QObject):
             self.equalizer.set_bands(name, preamp, kept)
         self._retone()
 
+    def equalizer_changed(self, *kept: str) -> None:
+        """The Equalizer panel changed `equalizer` (R19.2): heard at once, and the fields `kept`
+        names (on, preset, by_genre, presets, genres) kept in the shared settings (R19.5)."""
+        if kept:
+            c = self.equalizer
+            values: dict[str, object] = {
+                "on": c.on, "preset": c.chosen, "by_genre": c.by_genre,
+                "presets": list(c.custom), "genres": dict(c.table),
+            }  # fmt: skip
+            self._remember_equalizer(**{k: values[k] for k in kept})
+        self._retone()
+
+    def equalizer_ticket(self) -> int:
+        """The ticket of the song the engine was last asked to play (0: none), which a preset
+        chosen for this song is chosen under (R19.4)."""
+        return self._requested
+
+    def equalizer_pick(self) -> presets.Pick:
+        """The preset the song shown plays, and why (R19.4): what the Equalizer panel shows."""
+        return self._pick()
+
     def _get_equalizer_on(self) -> bool:
         return self.equalizer.on
 
@@ -2557,6 +2603,9 @@ class Player(QObject):
             return  # told to follow a song no longer playing
         told = self._followed
         self._requested = ticket
+        if self.sleep_timer.ends_with_song():  # set too late to keep it from joining (R7.10)
+            self._sleep_ends(self.queue.ended())
+            return
         entry = self.queue.ended()
         if entry is None or told is None or told[0] != ticket or entry.key != told[1]:
             if entry is None:
@@ -2613,11 +2662,24 @@ class Player(QObject):
         self._requested = 0
         self._playing(None)
         self._on = False
+        ends = self.sleep_timer.ends_with_song()
         entry = self.queue.ended() if self._info is not None else None
-        if entry is not None:
+        if ends:
+            self._sleep_ends(entry)
+        elif entry is not None:
             self._start(entry)
         else:
             self._finish("ended")
+
+    def _sleep_ends(self, entry: Entry | None) -> None:
+        """The sleep timer's song or album ended (R7.10): the queue's next song cued, paused at
+        its start, or nothing when the queue has played out."""
+        if entry is not None:
+            self._cue()  # the song joined, if one was, stopped
+        else:
+            self._stop_engine()
+            self._finish("ended")
+        self.slept.emit()
 
     @Slot(int)
     def _on_stopped(self, ticket: int) -> None:
@@ -2750,6 +2812,7 @@ class Player(QObject):
     upNext = QtProperty(QObject, _get_up_next, constant=True)
     upNextOpen = QtProperty(bool, _get_up_next_open, notify=queueChanged)
     queueList = QtProperty(QObject, _get_queue_list, constant=True)  # Now Playing's (R11.4.3)
+    sleepTimer = QtProperty(QObject, lambda self: self.sleep_timer, constant=True)  # R7.10
     equalizerOn = QtProperty(bool, _get_equalizer_on, notify=equalizerChanged)  # R19.1
     equalizerPreset = QtProperty(str, _get_equalizer_preset, notify=equalizerChanged)  # playing
     # why it plays (R19.4): "chosen" in the panel, by its "genre", or for this "song"

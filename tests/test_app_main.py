@@ -2,6 +2,8 @@
 A2.9 puts it, the window loaded over it, and a whole run: `python -m musikata --tour`."""
 
 import os
+import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -14,7 +16,7 @@ from PySide6.QtCore import QObject, QUrl
 from shiboken6 import Shiboken
 
 from musikata import app, media, tour
-from musikata_core import roots, settings
+from musikata_core import __version__, roots, settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -109,8 +111,6 @@ def run(*args):
 
 
 def test_the_version():
-    from musikata_core import __version__
-
     r = run("--version")
     assert r.returncode == 0 and r.stdout.strip() == f"MusiKata {__version__}"
 
@@ -127,6 +127,24 @@ def test_a_whole_run_scans_the_root_and_tours_it(tmp_path):
         in r.stdout
     )
     assert (tmp_path / "tour" / "L03-songs.png").exists()
+    # the App log (R14): in MUSIKATA_DATA's logs (own_home's), the run's start and stop with the
+    # version and platform, the scan with the file it couldn't read, each line as R14.5 says,
+    # and the same lines on stderr
+    with open(
+        os.path.join(os.environ["MUSIKATA_DATA"], "logs", "musikata.log"), encoding="utf-8"
+    ) as f:
+        lines = f.read().splitlines()
+    said = [line.split(" ", 3)[3] for line in lines]
+    assert said[0].startswith(
+        f"musikata.app: MusiKata {__version__} started on {platform.platform()}"
+    )
+    assert said[-1] == f"musikata.app: MusiKata {__version__} stopped, exit status 0"
+    assert any(
+        s.startswith(f"musikata_core.scanner: couldn't read {tmp_path / 'Music'}") for s in said
+    )
+    assert all(re.match(r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (INFO|WARN|ERROR) ", line)
+               for line in lines if not line.startswith((" ", "Traceback")))  # fmt: skip
+    assert lines[0] in r.stderr and lines[-1] in r.stderr
 
 
 @pytest.mark.slow

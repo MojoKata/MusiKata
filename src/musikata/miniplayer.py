@@ -59,7 +59,6 @@ SHOWN = 40  # how much of the card a screen must show, each way, for its place t
 SETTLE_MS = 400  # how long the window stands still before it snaps and its place is kept
 NOTCH = 120  # a wheel's notch, in Qt's eighths of a degree
 VOLUME_STEP = 0.05  # the volume a notch changes (R15.4)
-SLEEP_LATER = "The sleep timer comes in a later version"  # R7.10: slice 9 (#26)
 
 
 @dataclass(frozen=True)
@@ -495,6 +494,18 @@ class MiniPlayer(QObject):
         self.changed.emit()
 
     @Slot()
+    def showMain(self) -> None:  # noqa: N802
+        """The main window brought back as it was before it was minimized, and raised, this one
+        staying open: for what asks there, the sleep timer's Custom… (R7.10)."""
+        main = self._main
+        if main is None:
+            return
+        if not main.isVisible() or main.visibility() == QWindow.Visibility.Minimized:
+            main.setVisibility(self._main_was or QWindow.Visibility.Windowed)
+        main.raise_()
+        main.requestActivate()
+
+    @Slot()
     def toggle(self) -> None:
         """Ctrl+Shift+M (R6.9): opens it, or, open, Show MusiKata."""
         if self._opened:
@@ -694,4 +705,3 @@ class MiniPlayer(QObject):
     upNext = QtProperty(dict, lambda self: self._next, notify=songChanged)
     hasSong = QtProperty(bool, lambda self: bool(self._words), notify=songChanged)
     shortcut = QtProperty(str, lambda self: shortcut_text(self._platform), constant=True)
-    sleepLater = QtProperty(str, lambda self: SLEEP_LATER, constant=True)

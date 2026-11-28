@@ -286,6 +286,7 @@ def save(path: str, mine: Sequence[Entry], gone: Callable[[str], bool]) -> list[
         raise RatingsError(
             f"the music folder's ratings.json couldn't be written: {e.strerror or e}"
         ) from e
+    log.info("wrote %s: the ratings that can't go in their files", path)
     return entries
 
 

@@ -382,7 +382,7 @@ def reveal_command(path: str, platform: str, have: Callable[[str], object]) -> l
     return None
 
 
-def _run(command: list[str]) -> bool:
+def run_file_manager(command: list[str]) -> bool:
     """`command` run to its end (a few seconds at most); whether it did what it was asked."""
     try:
         done = subprocess.run(command, capture_output=True, timeout=10, check=False)  # noqa: S603
@@ -993,7 +993,7 @@ class Attention(QObject):
         watching: bool = True,
         executor: Executor | None = None,
         reveal: Callable[[str], list[str] | None] | None = None,
-        run: Callable[[list[str]], bool] = _run,
+        run: Callable[[list[str]], bool] = run_file_manager,
         open_folder: Callable[[str], object] | None = None,
         parent: QObject | None = None,
     ) -> None:
@@ -1005,7 +1005,7 @@ class Attention(QObject):
         self._watching = watching
         self._executor = executor
         self._reveal = reveal or (lambda p: reveal_command(p, sys.platform, shutil.which))
-        self._run_command, self._open_folder = run, open_folder or _open_folder
+        self._run_command, self._open_folder = run, open_folder or open_in_file_manager
         self._musikata = rootfiles.folder_of(root)
         self._watcher: watch.Watcher | None = None
         self._closed = False
@@ -1139,8 +1139,10 @@ class Attention(QObject):
                 except rootfiles.IgnoredError as err:
                     why = err.why
             else:
-                log.warning("%s can't be written: the dismissal of %s is kept in this computer's"
-                            " index only", musikata, d.about)  # fmt: skip
+                # its kind, not what it is about, which may be an artist's or an album's name
+                # (R14.2)
+                log.warning("%s can't be written: a dismissal (%s) is kept in this computer's"
+                            " index only", musikata, d.kind)  # fmt: skip
             if not why:
                 index.write(lambda c: rootfiles.load_ignored(c, [d])).result()
             self._kept.emit(why)
@@ -1174,5 +1176,6 @@ class Attention(QObject):
         self._copies = self._encoding = self._infer = None
 
 
-def _open_folder(folder: str) -> None:
+def open_in_file_manager(folder: str) -> None:
+    """The folder opened in the system's file manager: what Show in folder falls back on."""
     QDesktopServices.openUrl(QUrl.fromLocalFile(folder))

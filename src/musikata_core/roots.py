@@ -51,6 +51,21 @@ def caches_dir(env: Mapping[str, str], platform: str = sys.platform) -> str:
     return os.path.join(env.get("XDG_CACHE_HOME") or os.path.join(home, ".cache"), "musikata")
 
 
+def logs_dir(env: Mapping[str, str], platform: str = sys.platform) -> str:
+    """Where this computer keeps the App log (R14.3, R1.5's table); MUSIKATA_DATA moves it beside
+    the indexes and caches."""
+    if env.get("MUSIKATA_DATA"):
+        return os.path.join(env["MUSIKATA_DATA"], "logs")
+    home = env.get("HOME") or env.get("USERPROFILE") or os.path.expanduser("~")
+    if platform.startswith("win"):
+        local = env.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+        return os.path.join(local, "MusiKata", "Logs")
+    if platform == "darwin":
+        return os.path.join(home, "Library", "Logs", "MusiKata")
+    state = env.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
+    return os.path.join(state, "musikata")
+
+
 def path_key(root: str) -> str:
     """The folder name of a root that holds no id of its own (R1.5.2): a hash of its path."""
     return "path-" + hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:16]
@@ -89,8 +104,9 @@ def _read_json(path: str) -> dict[str, object] | None:
     return data if isinstance(data, dict) else None
 
 
-def _write_json(path: str, data: Mapping[str, object]) -> bool:
-    """Written to a temporary file beside it and moved over (A2.8); False when it can't be."""
+def _write_json(path: str, data: Mapping[str, object], why: str) -> bool:
+    """Written to a temporary file beside it and moved over (A2.8), and logged with `why` (R14.1);
+    False, logged, when it can't be."""
     tmp = path + ".tmp"
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -98,8 +114,10 @@ def _write_json(path: str, data: Mapping[str, object]) -> bool:
             json.dump(data, f, indent=2)
             f.write("\n")
         os.replace(tmp, path)
-    except OSError:
+    except OSError as e:
+        log.warning("couldn't write %s: %s", path, e)
         return False
+    log.info("wrote %s: %s", path, why)
     return True
 
 
@@ -115,7 +133,8 @@ def _new_id(root: str, data: Mapping[str, object] | None) -> str | None:
     new = str(uuid.uuid4())
     fields = dict(data or {})
     fields.update(format=fields.get("format", FORMAT), id=new)
-    return new if _write_json(os.path.join(root, ".musikata", "root.json"), fields) else None
+    written = _write_json(os.path.join(root, ".musikata", "root.json"), fields, "the root's id")
+    return new if written else None
 
 
 def find_index(root: str, base: str, clock: Clock) -> Found:
@@ -144,7 +163,7 @@ def find_index(root: str, base: str, clock: Clock) -> Found:
     folder = os.path.join(base, key)
     os.makedirs(folder, exist_ok=True)
     record = {"format": FORMAT, "path": root, "opened": clock.now().isoformat()}
-    _write_json(os.path.join(folder, "index.json"), record)
+    _write_json(os.path.join(folder, "index.json"), record, "where the root was opened, and when")
     return Found(folder, key, writable)
 
 

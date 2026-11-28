@@ -11,8 +11,10 @@ import "."
 // has it but a list or a box that uses them); on the right the queue button, which opens Up next (R7.2), and the volume;
 // and at the far end the Now Playing button (R11.4), which opens Now Playing over the window, is
 // lit while it is open, and closes it again (R6.5). A click on the cover opens Now Playing too. Just
-// left of it, the pop-out button opens the mini player (R15.1). The sleep timer's moon (R7.10) takes
-// its place on the right with its slice. What each says is the player's.
+// left of it, the pop-out button opens the mini player (R15.1). While a sleep timer runs, its moon
+// and the time left show left of the queue button (R7.10, N03), and a click opens its choices, to
+// change or cancel it; the seek bar narrows when there isn't room for them beside its length. What
+// each says is the player's, and the sleep timer's (sleeptimer.py).
 Rectangle {
     id: bar
     required property var player
@@ -22,6 +24,7 @@ Rectangle {
     property var now: null  // Now Playing (R11.4, nowplayingview.NowPlayingView)
     property var mini: null  // the mini player (R15.1, miniplayer.MiniPlayer)
     readonly property bool hasSong: player.path !== ""
+    readonly property var sleep: player.sleepTimer  // R7.10
     height: 88
     color: Theme.bar
 
@@ -210,7 +213,9 @@ Rectangle {
         objectName: "seekBar"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 51
-        width: Math.min(460, Math.max(160, bar.width - 2 * 400))
+        // centred, it leaves its length's room (10 + 44) and 8 more before the right's controls
+        width: Math.min(460, Math.max(160, Math.min(bar.width - 2 * 400,
+                                                    2 * (right.x - bar.width / 2 - 62))))
         height: 26
         enabled: bar.player.seekable
         // worked out still: a flat line filling in (R11.1.1); the tour waits for it
@@ -279,12 +284,45 @@ Rectangle {
         font { family: Theme.sans; pixelSize: 11; features: { "tnum": 1 } }
     }
 
-    // the queue and the volume
+    // the sleep timer's moon (R7.10), the queue and the volume
     Row {
+        id: right
         anchors.right: parent.right
         anchors.rightMargin: 112   // the mini player's and Now Playing's places (R15, R11.4)
         y: 25
         spacing: 8
+        Rectangle {  // the sleep timer's moon and time left (R7.10, N03): a click opens its choices
+            id: moon
+            objectName: "sleepMoon"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: bar.sleep.running
+            onVisibleChanged: if (!visible) sleepMenu.close()  // ended or cancelled: its menu goes
+            width: moonRow.width + 20
+            height: 30
+            radius: 15
+            color: moonHover.hovered ? Theme.hover : Theme.accentSoft
+            Accessible.role: Accessible.ButtonMenu
+            Accessible.name: qsTr("Sleep timer")
+            Accessible.description: bar.sleep.tip
+            Row {
+                id: moonRow
+                anchors.centerIn: parent
+                spacing: 6
+                Icon { anchors.verticalCenter: parent.verticalCenter; name: "moon"; size: 14; color: Theme.accentHi }
+                Text {
+                    objectName: "sleepLeft"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: bar.sleep.leftText
+                    color: Theme.accentHi
+                    font { family: Theme.mono; pixelSize: 12; weight: Font.DemiBold; features: { "tnum": 1 } }
+                }
+            }
+            HoverHandler { id: moonHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: sleepMenu.popup(moon, 0, -sleepMenu.implicitHeight - 6) }
+            ToolTip.visible: moonHover.hovered
+            ToolTip.text: bar.sleep.tip
+            ToolTip.delay: 600
+        }
         BarButton {
             objectName: "queueButton"
             icon: "queue"
@@ -356,6 +394,16 @@ Rectangle {
                 color: Theme.text
             }
         }
+    }
+
+    SleepMenu {  // the moon's: the sleep timer's choices, to change or cancel it (R7.10)
+        id: sleepMenu
+        objectName: "sleepMenu"
+        sleep: bar.sleep
+    }
+    Connections {  // the tour's N09
+        target: bar.sleep
+        function onMenuRequested() { sleepMenu.popup(moon, 0, -sleepMenu.implicitHeight - 6) }
     }
 
     // the mini player (R15.1): just left of Now Playing

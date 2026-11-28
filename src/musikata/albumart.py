@@ -694,8 +694,8 @@ class AlbumArt(QObject):
     def _tell(self, text: str) -> None:
         if self._history is not None:
             self._history.say(text)
-        else:
-            log.info("%s", text)
+        else:  # the message may name the album, a tag the App log never holds (R14.2)
+            log.info("Save cover to folder: nothing saved, and no message bar to say why")
 
     @Slot()
     def retry(self) -> None:
