@@ -13,7 +13,7 @@ import os
 import pytest
 from fakes import fill
 
-from musikata import bridges, folders
+from musikata import app, bridges, folders
 from musikata_core import db
 from musikata_core import folders as index_folders
 
@@ -190,6 +190,21 @@ def test_going_up_is_alt_up_or_cmd_up_on_macos_and_backspace(index, qapp):
         "Alt+Up", "Backspace"
     ]  # fmt: skip
     assert folders.FolderView(index.read, platform="darwin").property("upKeys")[0] == "Ctrl+Up"
+
+
+def test_where_folders_was_left_is_kept_in_the_index_for_the_next_run(index, qapp):
+    """R2.9.1: the open folder and the view mode kept between runs, on this computer, in the
+    root's index (written on its writer thread as they change)."""
+    first = app.remembered_in(index)
+    assert (first.folder, first.mode) == ("", folders.DEFAULT_MODE)
+    v = folders.FolderView(index.read, first)
+    v.open("Lumen Drift/Tide Tables")
+    v.setMode("cards")
+    v.setMode("cards")  # the same: nothing more to keep
+    index.write(lambda c: None).result()  # the writes asked before it are done
+    again = app.remembered_in(index)
+    assert (again.folder, again.mode) == ("Lumen Drift/Tide Tables", "cards")
+    assert folders.FolderView(index.read, again).property("path") == "Lumen Drift/Tide Tables"
 
 
 def test_the_open_folder_and_the_mode_are_remembered_for_next_time(index, qapp):

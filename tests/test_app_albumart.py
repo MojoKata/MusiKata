@@ -320,7 +320,8 @@ def test_the_dialog_shows_the_current_cover_and_the_covers_found_and_says_no_cha
     assert dialog.property("saveLabel") == "Done" and dialog.property("canSave")
     assert dialog.property("options") == {
         "embed": True, "folder": True, "shrink": True, "removeOthers": False,
-        "shrinkLabel": "Shrink to 1200 × 1200 before embedding"}  # fmt: skip
+        "shrinkLabel": "Shrink to 1200 × 1200 before embedding",
+        "folderLabel": "Save as cover.jpg in the folder"}  # fmt: skip
     key = key_of(dialog, "cover.jpg")
     assert not dialog.images.requestImage(key, None, None).isNull()
     dialog.save()  # Done: closes, writing nothing

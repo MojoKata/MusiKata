@@ -540,6 +540,34 @@ def test_a_device_that_goes_away_pauses_and_moves_to_the_default_from_the_same_s
 
 
 @pytest.mark.slow
+def test_a_device_chosen_in_settings_takes_what_plays_at_once_from_the_same_sample(
+    make, qtbot, second_output
+):
+    """R7.7, R13.7: the output device changed in Settings while a song plays: it goes on there,
+    playing, from where the old device had got to; the default chosen again brings it back."""
+    device, _unload, outputs = second_output
+    engine = player.Engine(Tone(3.0), outputs=outputs)  # the default (the null sink) first
+    p = make(engine=engine)
+    p.play("a.flac")
+    qtbot.waitUntil(lambda: p.property("position") > 0.3, timeout=WAIT)
+    old_sink = engine._sink
+    before = p.property("position")
+    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as moved:
+        p.set_playback(device=player.device_id(device))
+    assert moved.args == [device.description()] and engine._sink is not old_sink
+    assert player.device_id(engine._device) == player.device_id(device)
+    at = engine._feed.position(0)
+    assert before <= at < before + 0.5  # where the old device had got to
+    assert engine._started and p.property("playing")  # still playing: nothing to press
+    qtbot.waitUntil(lambda: p.property("position") > at + 0.1, timeout=WAIT)
+    with qtbot.waitSignal(engine.outputChanged, timeout=WAIT) as back:
+        p.set_playback(device=None)
+    assert back.args == [QMediaDevices.defaultAudioOutput().description()]
+    assert p.playback.device is None
+    qtbot.waitUntil(lambda: p.last == "ended", timeout=WAIT)
+
+
+@pytest.mark.slow
 def test_another_device_going_away_changes_nothing(make, qtbot, second_output):
     _, unload, outputs = second_output
     p = make(engine=player.Engine(Tone(3.0), outputs=outputs))  # on the null sink, the default

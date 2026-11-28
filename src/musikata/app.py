@@ -32,6 +32,7 @@ from shiboken6 import Shiboken
 
 from musikata_core import (
     __version__,
+    albums,
     db,
     history,
     nowplaying,
@@ -55,7 +56,7 @@ from musikata_core.tags import save as save_tags
 from . import analyzeritem, applog, curveitem, discitem, garbage, media, spectrumitem, waveitem
 from .albumart import AlbumArt, ArtImages
 from .attention import Attention, NameMerge
-from .bridges import Library, Player
+from .bridges import Library, Player, shown_path
 from .covers import Covers, trim_cache
 from .dragging import Dragging
 from .duplicates import Duplicates, plays_back, remover
@@ -63,6 +64,7 @@ from .edittags import EditTags
 from .encodings import FixEncoding
 from .equalizer import EqualizerPanel
 from .firstrun import FirstRun, music_folder
+from .folders import Remembered
 from .genres import Genres
 from .history import ChangeHistory
 from .infer import InferFromPath
@@ -70,9 +72,10 @@ from .lyrics import Lyrics
 from .miniplayer import MiniPlayer
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
-from .player import FALLBACK_RATE, NO_DEVICE, DecodedSong, Engine, Opener
+from .player import FALLBACK_RATE, NO_DEVICE, DecodedSong, Engine, Opener, outputs_of
 from .playlists import Playlists
 from .plays import PlayCounts
+from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, example_of, locked_text
 from .ratings import Ratings, file_writer
 from .removing import Removing
 from .smart import SmartPlaylists
@@ -201,6 +204,7 @@ class Shell:
     mini: MiniPlayer | None = None
     equalizer: EqualizerPanel | None = None
     app_log: applog.AppLog | None = None
+    prefs: Preferences | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -215,7 +219,7 @@ class Shell:
             self.edit, self.ratings, self.art, self.genres, self.attention, self.names,
             self.copies, self.encodings, self.infer, self.playlists, self.dragging, self.smart,
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
-            self.mini, self.equalizer, self.app_log,
+            self.mini, self.equalizer, self.app_log, self.prefs,
         )  # fmt: skip
 
 
@@ -247,6 +251,7 @@ def close_bridges(
     mini: MiniPlayer | None = None,
     equalizer: EqualizerPanel | None = None,
     app_log: applog.AppLog | None = None,
+    prefs: Preferences | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colours' thread
@@ -269,6 +274,8 @@ def close_bridges(
         equalizer.shut()
     if app_log is not None:
         app_log.close()
+    if prefs is not None:
+        prefs.shut()
     if edit is not None:
         edit.close()
     if art is not None:
@@ -306,7 +313,7 @@ def close_bridges(
     release(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
         smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
-        app_log, player, waveforms, tints, library,
+        app_log, prefs, player, waveforms, tints, library,
     )  # fmt: skip
 
 
@@ -339,18 +346,24 @@ def load(
     was playing comes back, cued, and is kept from now on (R1.8, `keep_playing`)."""
     index = open_index(root, env, clock)
     missing = not os.path.isdir(root)
+    shared = settings.load(settings.shared_path(env), home_of(env))  # Playback's (R13.7)
+    # the root's own settings (R13.9), a new root's copied from the configured root's (R13.9.1)
+    found = root_settings(root, shared.root, missing)
+    live = Live(found, root)
     # the root's Tags settings (R13.3): the history's, and what a save writes with (R4.7.1, R4.7.2)
-    tags_settings = settings.root_tags(root) if not missing else settings.RootTags()
-    # the user's own path patterns (R3.3), which tags match path is worked out with (R3.9)
+    tags_settings = found.tags
+    # the user's own path patterns (R3.3), which tags match path is worked out with (R3.9), and
+    # the articles the sort keys skip (R2.13)
     user = tags_settings.patterns
     refuse_patterns(root, user)
     index.write(lambda c: index_folders.set_user_patterns(c, user)).result()
+    index.write(lambda c: albums.set_articles(c, tags_settings.articles)).result()
     cache = cache_of(index, env)
     library = Library(
-        root, index, home_of(env), pool, clock=clock, watching=True, missing=missing, given=given,
-        trim=functools.partial(trim_cache, cache),
+        root, index, home_of(env), pool, clock=clock, watching=shared.watch, missing=missing,
+        given=given, trim=functools.partial(trim_cache, cache), remembered=remembered_in(index),
     )  # fmt: skip
-    shared = settings.load(settings.shared_path(env), home_of(env))  # Playback's (R13.7)
+    library.set_skip(found.skip, rescan=False)  # the folders to skip (R2.3.1, R13.2)
     player = Player(
         root,
         playback(),
@@ -381,6 +394,7 @@ def load(
     # where each rating goes (R10.3, R10.4): its file, or ratings.json, as the root's settings say
     index.write(lambda c: set_everything(c, not tags_settings.write_ratings))
     writing = Writing(root, index, file_writer(tags_settings), tags_settings.write_ratings, clock)
+    live.writing = writing
     changes = keep_history(
         library, root, index, shared, clock, make, missing, tags_settings, writing
     )
@@ -406,6 +420,7 @@ def load(
     engine.addImageProvider("covers", covers)
     # the covers' colours (R6.2.2), picked off the GUI thread and kept beside their thumbnails
     tints = Tints(covers.image, cache)
+    tints.set_on(shared.appearance.tint)  # Tint views with the cover's colour (R13.8)
     # Now Playing (R11.4), its visualization (R11.4.5) and the analyzer's bands and speed (R11.3.1)
     # as the shared settings keep them
     look = shared.appearance
@@ -415,10 +430,9 @@ def load(
     )  # fmt: skip
     # the lyrics of the song shown (R17), the switch kept as the visualization is, saved where the
     # root's settings say (R13.11) through the batch and the change history
-    save_to = settings.root_lyrics(root) if not missing else settings.LYRICS_SAVE[0]
     words = Lyrics(
         player, root, writing, changes, saved=library.saved, on=look.lyrics,
-        keep=player.remember_appearance, setting=lambda: save_to,
+        keep=player.remember_appearance, setting=lambda: live.root.lyrics,
         available=lambda: bool(library.property("available")),
         legacy=index_playlists.legacy_encoding(),
     )  # fmt: skip
@@ -439,7 +453,7 @@ def load(
     engine.addImageProvider("albumart", thumbs)
     album_art = AlbumArt(
         root, index.read, writing, changes, saved=library.saved, images=thumbs,
-        available=lambda: bool(library.property("available")),
+        available=lambda: bool(library.property("available")), cover=lambda: live.root.art,
     )  # fmt: skip
     genre_tools = Genres(
         root, index.read, writing, changes, saved=library.saved, same=tags_settings.same_genres,
@@ -449,9 +463,11 @@ def load(
     genre_tools.refresh()
     changes.plays = plays_back(counts.change if counts is not None else None, make)  # R2.12
     # playlists (R8): made in the root's playlists folder (R13.6), changed through the store
+    lists_settings = found.playlists
     store = index_playlists.Store(
-        root, index, settings.root_playlists(root) if not missing else index_playlists.FOLDER
-    )
+        root, index, lists_settings.folder, relative=lists_settings.relative,
+        kind=lists_settings.encoding,
+    )  # fmt: skip
     lists = Playlists(
         store, library, index.read, say=changes.say, offer=changes.offer,
         available=lambda: bool(library.property("available")), home=home_of(env),
@@ -467,15 +483,20 @@ def load(
         counts.changed.connect(smart.pokePlays)
     # drag and drop (R6.10, R8.5): onto playlists through `lists`, onto the queue through `player`
     dragging = Dragging(root, index.read, library, lists, player, say=changes.say)
-    files = organize_files(root, index, library, changes, store, lists, dragging, tags_settings,
+    files = organize_files(root, index, library, changes, store, lists, dragging, live,
                            home_of(env), clock)  # fmt: skip
     # Move to trash and Ignore this folder (R2.11, R2.11.1), between the library's scans
     removing = Removing(root, index, library, changes,
                         available=lambda: bool(library.property("available")))  # fmt: skip
     needs, names, copies = attend(
         library, root, index, clock, edit, album_art, genre_tools, writing, changes, tags_settings,
-        missing, counts, fix, infer, lists, store,
+        missing, counts, fix, infer, lists, store, found.art.attention_min,
     )  # fmt: skip
+    # the Settings dialog (R13), its changes given to what they change (`Live`)
+    live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
+                       store)  # fmt: skip
+    prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
+                           panel, index.read)  # fmt: skip
     engine.setInitialProperties(
         {
             "library": library,
@@ -502,6 +523,7 @@ def load(
             "mini": mini,
             "equalizer": panel,
             "appLog": app_log,
+            "settings": prefs,
         }  # fmt: skip
     )
     waveitem.register()
@@ -520,7 +542,7 @@ def load(
                       dragging=dragging, smart=smart, organize=files,
                       removing=removing, waveforms=waveforms, now=now,
                       tints=tints, lyrics=words, mini=mini, equalizer=panel,
-                      app_log=app_log)  # fmt: skip
+                      app_log=app_log, prefs=prefs)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -532,7 +554,179 @@ def load(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
+        prefs,
     )  # fmt: skip
+
+
+def remembered_in(index: db.Index) -> Remembered:
+    """Where Folders was left on this computer, from the root's index, and kept there as it
+    changes, on the writer thread, so Folders opens there next time (R2.9.1)."""
+    found = index_folders.remembered(index.read())
+    folder, mode = found if found is not None else ("", Remembered().mode)
+
+    def keep(folder: str, mode: str) -> None:
+        index.write(lambda c: index_folders.set_remembered(c, folder, mode))
+
+    return Remembered(folder, mode, keep)
+
+
+def root_settings(root: str, configured: str | None, missing: bool) -> settings.Root:
+    """The root's own settings (R13.9): its settings.json, or, the first time it is opened, a
+    copy of the configured root's, written into its .musikata when that can be written
+    (R13.9.1); the defaults for a root that isn't there (R2.10). Each value it can't use is
+    logged, its default used."""
+    if missing:
+        return settings.Root()
+    text, source = settings.first_settings(root, configured)
+    if source == "copied":
+        log.info("%s has no settings of its own: it starts with %s's (R13.9.1)", root, configured)
+    found = settings.parse_root(text) if text is not None else settings.Root()
+    for problem in found.problems:
+        log.warning("%s: %s", settings.root_path(root), problem)
+    return found
+
+
+def root_writable(root: str) -> bool:
+    """Whether the root's own settings can be written (R1.5.2): its .musikata, or the root where
+    it isn't made yet."""
+    folder = os.path.join(root, settings.ROOT_DIR)
+    return os.access(folder if os.path.isdir(folder) else root, os.W_OK)
+
+
+@dataclass
+class Parts:
+    """What the root's own settings reach once the window is made (`Live.apply`)."""
+
+    library: Library
+    index: db.Index
+    changes: ChangeHistory
+    edit: EditTags
+    fix: FixEncoding
+    infer: InferFromPath
+    names: NameMerge
+    genres: Genres
+    panel: EqualizerPanel
+    organize: OrganizeFiles
+    store: index_playlists.Store
+
+
+class Live:
+    """The root's own settings as they are now (R13.9): what reads them when it writes (a save's
+    files, covers, lyrics, the organize layout) reads `root`, and a change made in Settings is
+    given to what holds its own copy (`apply`), so it takes effect at once (R13.1)."""
+
+    def __init__(self, root: settings.Root, music: str = "") -> None:
+        self.root, self.music = root, music
+        self.writing: Writing | None = None
+        self.parts: Parts | None = None
+
+    def apply(self, new: settings.Root) -> None:
+        old, self.root = self.root, new
+        p, t = self.parts, new.tags
+        if self.writing is not None:
+            self.writing.set_settings(file_writer(t), t.write_ratings)
+        if p is None:
+            return
+        if t.write_ratings != old.tags.write_ratings:  # each rating where it is kept (R10.3)
+            p.index.write(lambda c: set_everything(c, not t.write_ratings))
+        p.changes.set_settings(t)
+        p.edit.set_settings(t)
+        for undoable in (p.fix, p.infer, p.names, p.genres):
+            undoable.set_undoable(t.history)
+        if t.same_genres != old.tags.same_genres:
+            p.genres.set_same(t.same_genres)
+        p.panel.set_genre_list(t.genres if t.genres is not None else index_genres.BUILT_IN)
+        p.organize.set_settings(t.layout or patterns.LAYOUT, t.patterns)
+        if t.patterns != old.tags.patterns:  # every folder worked out again (R3.9)
+            refuse_patterns(self.music, t.patterns)
+            user = list(t.patterns)
+            p.library.rewrite(lambda c: index_folders.set_user_patterns(c, user))
+        if t.articles != old.tags.articles:  # every sort key made again (R2.13)
+            articles = list(t.articles)
+            p.library.rewrite(lambda c: albums.set_articles(c, articles))
+        p.store.folder = new.playlists.folder
+        p.store.relative, p.store.kind = new.playlists.relative, new.playlists.encoding
+        model = p.library.property("attention")
+        if t.same_genres != old.tags.same_genres or new.art != old.art:
+            model.same = [tuple(g) for g in t.same_genres]
+            model.min_side = new.art.attention_min
+            model.refresh()
+        if new.skip != old.skip:
+            p.library.set_skip(new.skip)
+
+
+def preferences_of(
+    root: str,
+    env: Mapping[str, str],
+    found: settings.Root,
+    shared: settings.Shared,
+    live: Live,
+    player: Player,
+    now: NowPlayingView,
+    tints: Tints,
+    mini: MiniPlayer,
+    library: Library,
+    panel: EqualizerPanel,
+    read: Callable[[], sqlite3.Connection],
+) -> Preferences:
+    """The Settings dialog (R13) over the root's settings and the shared ones as read: a change
+    of the root's given to `live` and written to its settings.json, a shared one given to what
+    it changes (the player, Now Playing, the tints, the mini player, the library's watching) and
+    kept in the shared settings.json, each file written on the player's keeping thread (A1.3).
+    Match system follows the system's colour scheme (R6.2)."""
+    path, home, name = settings.shared_path(env), home_of(env), computer_name()
+    missing = not os.path.isdir(root)
+
+    def keep_root(done: Change) -> None:
+        group, fields = done.group, dict(done.fields)
+        player.remember_settings(lambda: settings.set_root(root, group, **fields))
+
+    def shared_changed(group: str, fields: Mapping[str, object]) -> None:
+        given = dict(fields)
+        if group == "playback":
+            player.set_playback(**given)  # kept on its own (R7.5, R7.7, R1.8)
+            if "replaygain" in given:
+                now.set_replaygain(str(given["replaygain"]))
+            return
+        if group == "appearance" and "analyzer_bands" in given:
+            now.setBands(int(given["analyzer_bands"]))  # type: ignore[call-overload]
+            return
+        if group == "appearance" and "analyzer_seconds" in given:
+            now.setSeconds(float(given["analyzer_seconds"]))  # type: ignore[arg-type]
+            return
+        if group == "appearance" and "tint" in given:
+            tints.set_on(bool(given["tint"]))
+        if group == "appearance" and "minimize_for_mini" in given:
+            mini.set_minimize(bool(given["minimize_for_mini"]))
+        if group == "library" and "watch" in given:
+            library.set_watching(bool(given["watch"]))
+        player.remember_settings(lambda: settings.set_shared(path, home, name, group, **given))
+
+    values = settings.shared_values(shared)
+    values["appearance"].update(
+        analyzer_bands=now.property("analyzerBands"), analyzer_seconds=now.property(
+            "analyzerSeconds"))  # fmt: skip
+    state = State(
+        found, values, root, home,
+        MISSING_LOCKED if missing else locked_text(shown_path(root, home), root_writable(root),
+                                                   found.newer),
+    )  # fmt: skip
+    hooks = Hooks(
+        root_changed=live.apply, keep_root=keep_root, shared_changed=shared_changed,
+        devices=outputs_of, ignored=lambda skip: scanner.ignored_folders(root, skip),
+        unignore=lambda folder: scanner.unignore(root, folder) and library.rescan(),
+        example=lambda layout: example_of(read(), layout),
+        rescan=library.rescan, equalizer=panel.open,
+    )  # fmt: skip
+    hints = QGuiApplication.styleHints()
+
+    def system() -> str:
+        scheme = hints.colorScheme()
+        return {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}.get(scheme, "")
+
+    prefs = Preferences(state, hooks, system)
+    hints.colorSchemeChanged.connect(prefs.systemChanged)
+    return prefs
 
 
 def refuse_patterns(root: str, user: Sequence[str]) -> list[str]:
@@ -556,7 +750,7 @@ def organize_files(
     store: index_playlists.Store,
     lists: Playlists,
     dragging: Dragging,
-    tags_settings: settings.RootTags,
+    live: Live,
     home: str,
     clock: Clock,
 ) -> OrganizeFiles:
@@ -573,12 +767,14 @@ def organize_files(
     follow = organize.Follower(root, write, store.repoint)
 
     def save_one(job: Job) -> Written:
+        tags_settings = live.root.tags  # as Settings says now (R13.3)
         return save_tags(
             job.path, job.changes, audio_hash=scanner.audio_hash,
             id3_version=tags_settings.id3_version, keep_mtime=tags_settings.keep_modified_times,
             rating_scale=tags_settings.rating_scale,
         )  # fmt: skip
 
+    tags_settings = live.root.tags
     files = OrganizeFiles(
         root, index.read, follow, changes, library, write, save_one, lists.add_songs,
         available=lambda: bool(library.property("available")), home=home,
@@ -613,6 +809,7 @@ def attend(
     infer: InferFromPath | None = None,
     lists: Playlists | None = None,
     store: index_playlists.Store | None = None,
+    min_side: int = settings.ATTENTION_MIN,
 ) -> tuple[Attention, NameMerge, Duplicates]:
     """Needs attention (R2.8): its list (Library's) told the genres the user has said are the
     same (R9.5); its actions on the Edit tags panel, Album art, the genres' merge and the merge of
@@ -625,6 +822,7 @@ def attend(
     it (A2.8). A root that isn't there (R2.10) lists what the index has."""
     model = library.property("attention")
     model.same = [tuple(g) for g in tags_settings.same_genres]
+    model.min_side = min_side  # the smallest cover before it needs attention (R5.6, R13.5)
     names = NameMerge(
         root, index.read, writing, changes, saved=library.saved, undoable=tags_settings.history,
         available=lambda: bool(library.property("available")),
@@ -660,10 +858,13 @@ def keep_playing(
     written (R1.5.2, A2.8). Read here, before the window shows, as the shared settings are."""
     where = nowplaying.places(root, os.path.dirname(index.path), shared.computer_id)
     kept = nowplaying.load(where)
-    state, dropped = nowplaying.restore(kept, nowplaying.finder(index.read()))
-    if dropped:
-        log.info("%d songs of the queue kept are no longer in the library", dropped)
-    player.restore(state)
+    if shared.playback.resume:  # Resume where I left off (R13.7), on by default
+        state, dropped = nowplaying.restore(kept, nowplaying.finder(index.read()))
+        if dropped:
+            log.info("%d songs of the queue kept are no longer in the library", dropped)
+        player.restore(state)
+    else:
+        log.info("Resume where I left off is off: the queue starts empty")
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
     player.keep(
         nowplaying.Keeping(
@@ -1030,12 +1231,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         words = session.shell.lyrics if session.shell is not None else None
         mini = session.shell.mini if session.shell is not None else None
         panel = session.shell.equalizer if session.shell is not None else None
+        prefs = session.shell.prefs if session.shell is not None else None
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,
             copies=copies, encodings=fix, infer=infer, dragging=dragging, smart=smart,
             organize=files, removing=removing, now=now, tints=tints, lyrics=words, mini=mini,
-            equalizer=panel,
+            equalizer=panel, prefs=prefs,
         ).start()  # fmt: skip
     else:
         session.window.show()

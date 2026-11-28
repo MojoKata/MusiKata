@@ -1,39 +1,42 @@
 pragma Singleton
 import QtQuick
 
-// The design tokens of R6.2, dark (the design target and the default), with the in-between shades
-// the mockups draw with (docs/mockups/src/render.py, C). Light and "Match system" (R6.6) come with
-// the ⋮ menu.
+// The design tokens of R6.2, dark (the design target and the default) and light, with the
+// in-between shades the mockups draw with (docs/mockups/src/render.py, C). `dark` is the theme
+// shown: Main.qml binds it to Settings' (R13.8; Match system, Dark or Light, also ⋮ › Theme, R6.6),
+// which Python works out (musikata.preferences.dark_of).
 QtObject {
-    readonly property color bg: "#0e1014"
-    readonly property color side: "#12151b"
-    readonly property color surface: "#171a21"
-    readonly property color raised: "#1e222b"
-    readonly property color hover: "#252a35"
-    readonly property color sel: "#2a2550"
-    readonly property color border: "#232731"
-    readonly property color borderStrong: "#323744"
-    readonly property color text: "#eceef4"
-    readonly property color cell: "#c9cdd8"         // a list's cells, a shade under text
-    readonly property color muted: "#99a0b2"
-    readonly property color faint: "#838a9d"
-    readonly property color accent: "#a78bfa"
-    readonly property color accentHi: "#c4b5fd"
-    readonly property color accentSoft: "#2b2450"
-    readonly property color primaryA: "#6d28d9"
-    readonly property color primaryB: "#7c3aed"
-    readonly property color cyan: "#22d3ee"
-    readonly property color pink: "#f472b6"
-    readonly property color ok: "#34d399"
-    readonly property color warn: "#fbbf24"
-    readonly property color err: "#fb7185"
-    readonly property color errSoft: "#3d1a22"     // behind what is red: the banner and card of R2.10
-    readonly property color warnSoft: "#3a2e12"    // behind what is amber: R2.10.1's question
-    readonly property color star: "#fbbf24"
-    readonly property color progress: "#4ade80"
-    readonly property color input: "#0f1217"
-    readonly property color bar: "#0b0d11"         // the now-playing bar (R6.5), under the window
-    readonly property color scrim: "#8c000000"     // over the window, behind a dialog (T01)
+    property bool dark: true
+    readonly property color bg: dark ? "#0e1014" : "#f7f8fa"
+    readonly property color side: dark ? "#12151b" : "#eef0f4"
+    readonly property color surface: dark ? "#171a21" : "#ffffff"
+    readonly property color raised: dark ? "#1e222b" : "#ffffff"
+    readonly property color hover: dark ? "#252a35" : "#e3e6ee"
+    readonly property color sel: dark ? "#2a2550" : "#e4ddfb"
+    readonly property color border: dark ? "#232731" : "#dde1e8"
+    readonly property color borderStrong: dark ? "#323744" : "#c3c8d3"
+    readonly property color text: dark ? "#eceef4" : "#14161c"
+    readonly property color cell: dark ? "#c9cdd8" : "#2b2f3a"         // a list's cells, a shade under text
+    readonly property color muted: dark ? "#99a0b2" : "#545b6b"
+    readonly property color faint: dark ? "#838a9d" : "#5c6373"
+    readonly property color accent: dark ? "#a78bfa" : "#6d4fd8"
+    readonly property color accentHi: dark ? "#c4b5fd" : "#5b3cc4"
+    readonly property color accentSoft: dark ? "#2b2450" : "#e9e3fd"
+    readonly property color primaryA: dark ? "#6d28d9" : "#6d28d9"
+    readonly property color primaryB: dark ? "#7c3aed" : "#7c3aed"
+    readonly property color cyan: dark ? "#22d3ee" : "#0e7490"
+    readonly property color pink: dark ? "#f472b6" : "#be185d"
+    readonly property color ok: dark ? "#34d399" : "#047857"
+    readonly property color warn: dark ? "#fbbf24" : "#b45309"
+    readonly property color err: dark ? "#fb7185" : "#be123c"
+    readonly property color errSoft: dark ? "#3d1a22" : "#fde8ec"     // behind what is red: the banner and card of R2.10
+    readonly property color warnSoft: dark ? "#3a2e12" : "#fdf3dc"    // behind what is amber: R2.10.1's question
+    readonly property color star: dark ? "#fbbf24" : "#d97706"
+    readonly property color progress: dark ? "#4ade80" : "#15803d"
+    readonly property color knob: dark ? "#eceef4" : "#ffffff"   // a switch's knob (S01)
+    readonly property color input: dark ? "#0f1217" : "#ffffff"
+    readonly property color bar: dark ? "#0b0d11" : "#e9ebf0"         // the now-playing bar (R6.5), under the window
+    readonly property color scrim: dark ? "#8c000000" : "#59000000"     // over the window, behind a dialog (T01)
     readonly property string sans: "Noto Sans"
     readonly property string mono: "Noto Sans Mono"  // paths and patterns as T03 shows them
 }

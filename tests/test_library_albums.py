@@ -276,3 +276,26 @@ def test_songs_at_the_root_have_their_folder_as_the_root(index):
 
 def test_refreshing_an_album_that_isnt_there_does_nothing(index):
     assert index.write(lambda c: albums.refresh_album(c, 99)).result() == set()
+
+
+def test_the_articles_settings_name_make_every_sort_key_again_when_they_change(index):
+    """R2.13, R13.3: The, A and An until the root's settings name others; a change makes every
+    song's, album's and artist's key again, and the next song written takes them too."""
+    fill(index, [
+        {"path": "a.flac", "artist": "Die Ärzte", "album": "Die Bestie", "title": "x"},
+        {"path": "b.flac", "artist": "The Cure", "album": "The Head", "title": "y"},
+    ])  # fmt: skip
+    keys = "SELECT artist_key, album_key FROM song ORDER BY path"
+    album_keys = "SELECT artist_key, title_key FROM album ORDER BY title"
+    artist_keys = "SELECT sort_key FROM artist ORDER BY name"
+    c = index.read()
+    assert albums.articles_of(c) == ("The", "A", "An")
+    assert [k[0] for k in rows(index, keys)] == ["die ärzte", "cure"]
+    assert not index.write(lambda w: albums.set_articles(w, ("The", "A", "An"))).result()
+    assert index.write(lambda w: albums.set_articles(w, ("Die",))).result()
+    assert albums.articles_of(index.read()) == ("Die",)
+    assert rows(index, keys) == [("ärzte", "bestie"), ("the cure", "the head")]
+    assert rows(index, album_keys) == [("ärzte", "bestie"), ("the cure", "the head")]
+    assert rows(index, artist_keys) == [("ärzte",), ("the cure",)]
+    fill(index, [{"path": "c.flac", "artist": "Die Toten Hosen", "album": "Opium", "title": "z"}])
+    assert rows(index, "SELECT artist_key FROM song WHERE path = 'c.flac'") == [("toten hosen",)]

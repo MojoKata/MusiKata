@@ -223,6 +223,42 @@ class Touched:
             self.artists.add(artist)
 
 
+def articles_of(c: sqlite3.Connection) -> tuple[str, ...]:
+    """The articles skipped when sorting (R2.13), as the index keeps them from the root's settings
+    (R13.3), in order."""
+    return tuple(str(t) for (t,) in c.execute("SELECT text FROM article ORDER BY position"))
+
+
+def set_articles(c: sqlite3.Connection, articles: Sequence[str]) -> bool:
+    """Keeps the articles skipped when sorting (the root's settings', R13.3) in the index; when
+    they are other than it had, every song's, album's and artist's sort key is made again with
+    them (R2.13). Whether they were."""
+    articles = tuple(str(a) for a in articles)
+    if articles_of(c) == articles:
+        return False
+    c.execute("DELETE FROM article")
+    c.executemany("INSERT INTO article VALUES (?, ?)", list(enumerate(articles)))
+    keys = [
+        (
+            sortnames.sort_key(
+                albumartist or artist, aasort if albumartist else (aasort or asort), articles
+            ),
+            sortnames.sort_key(album, albumsort, articles),
+            song_id,
+        )  # fmt: skip
+        for song_id, album, albumartist, artist, aasort, asort, albumsort in c.execute(
+            "SELECT id, album, albumartist, artist, albumartistsort, artistsort, albumsort"
+            " FROM song"
+        ).fetchall()
+    ]
+    c.executemany("UPDATE song SET artist_key = ?, album_key = ? WHERE id = ?", keys)
+    touched = Touched()
+    touched.albums.update(int(i) for (i,) in c.execute("SELECT id FROM album"))
+    touched.artists.update(int(i) for (i,) in c.execute("SELECT id FROM artist"))
+    refresh(c, touched)
+    return True
+
+
 def place(c: sqlite3.Connection, song_id: int, touched: Touched) -> None:
     """Puts a song just written on its album and under its artist (R2.5), and its sort keys
     (R2.13) on its row for the Songs list; the albums and artists it left or joined go in
@@ -245,8 +281,10 @@ def place(c: sqlite3.Connection, song_id: int, touched: Touched) -> None:
         (
             album_id,
             artist_id,
-            sortnames.sort_key(shown_artist, aasort if albumartist else (aasort or asort)),
-            sortnames.sort_key(album, albumsort),
+            sortnames.sort_key(
+                shown_artist, aasort if albumartist else (aasort or asort), articles_of(c)
+            ),
+            sortnames.sort_key(album, albumsort, articles_of(c)),
             song_id,
         ),
     )
@@ -347,7 +385,7 @@ def refresh_album(
     folder = most_common(folder_of(s.path) for s in songs) or ""
     image = _folder_image(folder, images, tuple(old[1:4]))
     image_size = _image_size(folder, images, image, tuple(old[1:]))
-    a = summarize(songs, genres, image)
+    a = summarize(songs, genres, image, articles_of(c))
     # Needs attention's (R2.8, R5.6): what its songs differ in, and its cover's size
     differs = attention.differs([
         attention.AlbumSong(s.album, s.albumartist, s.year, tuple(by_song.get(s.path, ())),
@@ -411,7 +449,13 @@ def refresh_artist(c: sqlite3.Connection, artist_id: int) -> None:
     ).fetchone()[0]
     c.execute(
         "UPDATE artist SET name = ?, sort_key = ?, albums = ?, songs = ? WHERE id = ?",
-        (name, sortnames.sort_key(name, most_common(sorts)), len(albums), songs, artist_id),
+        (
+            name,
+            sortnames.sort_key(name, most_common(sorts), articles_of(c)),
+            len(albums),
+            songs,
+            artist_id,
+        ),  # fmt: skip
     )
 
 

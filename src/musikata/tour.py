@@ -42,6 +42,7 @@ from .lyrics import Lyrics
 from .miniplayer import MiniPlayer
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
+from .preferences import Preferences
 from .removing import Removing
 from .smart import SmartPlaylists
 from .tints import Tints
@@ -100,6 +101,11 @@ SIZES = (SHOT, DESIGN)
 # generated one N02's is; M02 is the Remote with its right-click menu open (R15.4) and a sleep
 # timer running, 23:40 left beside its item, as the mockup draws it. Each is the
 # mini player's own window (and its menu's) on a plain desktop, at its layout's default size.
+# S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
+# its Path patterns, with the demo library's song as the layout's example, and its Library, whose
+# rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
+# rows are shown as a root that can be written shows them, the demo library being mounted
+# read-only).
 MINI = {"view": "album", "album": "Glass Harbor", "queue": "Glass Harbor", "at": 3,
         "added": ["Neap Tide", "Moonpull"]}  # fmt: skip
 STEPS: list[tuple[str, dict[str, Any]]] = [
@@ -269,6 +275,9 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("P02-smart-playlist", {"view": "playlist", "playlist": "Four stars and up"}),
     ("P03-smart-rule", {"view": "playlist", "playlist": "Four stars and up", "rule": True}),
     ("X03-change-history", {"view": "songs", "select": [], "history": True}),
+    ("S01-settings-tags", {"view": "albums", "settings": "tags"}),
+    ("S02-settings-patterns", {"view": "albums", "settings": "patterns"}),
+    ("S03-settings-library", {"view": "albums", "settings": "library"}),
     ("X01-first-run", {"state": "first-run"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
 ]
@@ -382,6 +391,7 @@ class Tour(QObject):
         lyrics: Lyrics | None = None,
         mini: MiniPlayer | None = None,
         equalizer: EqualizerPanel | None = None,
+        prefs: Preferences | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -396,7 +406,7 @@ class Tour(QObject):
         self.encodings, self.infer, self.dragging = encodings, infer, dragging
         self.smart, self.organize, self.removing = smart, organize, removing
         self.now, self.tints, self.lyrics, self.mini = now, tints, lyrics, mini
-        self.equalizer = equalizer
+        self.equalizer, self.prefs = equalizer, prefs
         self.faults: list[str] = []
         self.saved: list[str] = []
         self._i = 0
@@ -460,6 +470,8 @@ class Tour(QObject):
             self.equalizer.go(step)
         if self.mini is not None and "view" in step:
             self.mini.go(step)
+        if self.prefs is not None and "view" in step:
+            self.prefs.go(step)
         if "view" in step:
             for window in self._windows():
                 for analyzer in analyzers(window.contentItem()):

@@ -283,6 +283,12 @@ class NowPlayingView(QObject):
 
     # ---------- the song ----------
 
+    def set_replaygain(self, mode: str) -> None:
+        """ReplayGain's mode changed in Settings (R7.5, R13.7): the chip says the gain it plays at
+        from now on."""
+        self._replaygain = mode
+        self._song_changed()
+
     def _song_changed(self) -> None:
         """The song shown, or its words, changed: read again while open (closed, when opened)."""
         if not self._opened:

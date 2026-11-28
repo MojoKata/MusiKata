@@ -45,6 +45,9 @@ import "."
 // (`/`, Ctrl+E) don't act on it, and Esc closes it (R11.4.4). An album's page and Folders' Cards are
 // tinted with their covers' colours (R6.2.2, `tints`). The mini player (R15) is a window of its
 // own (MiniPlayer.qml), opened from the bar's pop-out button, ⋮ › Mini player and Ctrl+Shift+M.
+// Settings (R13.1) opens over the whole window from Ctrl+, (⌘, on macOS) and ⋮ › Settings…; its
+// Library › Change… opens the folder dialog Choose another folder… opens. The theme shown is
+// Settings' (R6.2: `settings.dark`), in this window and the mini player's.
 Window {
     id: win
     required property var library
@@ -71,6 +74,7 @@ Window {
     required property var mini
     required property var equalizer
     required property var appLog
+    required property var settings
     width: 1280
     height: 800
     minimumWidth: 960
@@ -87,7 +91,13 @@ Window {
                                   || win.removing.question.title !== undefined
                                   || win.lyrics.editing
                                   || win.player.sleepTimer.sheet.title !== undefined
+                                  || win.settings.opened
 
+    Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
+    Connections {  // Settings › Library › Change… (R2.1)
+        target: win.settings
+        function onPickRoot() { pick.open() }
+    }
     DropArea {  // files from another app dropped anywhere else (R6.10): into the library (R12.5)
         objectName: "windowDrop"
         anchors.fill: parent
@@ -141,6 +151,7 @@ Window {
         equalizer: win.equalizer
         sleep: win.player.sleepTimer
         appLog: win.appLog
+        settings: win.settings
     }
     Item {  // the panel docked on the right: Change history over Edit tags
         enabled: !win.modal  // nothing behind a dialog takes a click
@@ -378,6 +389,17 @@ Window {
         objectName: "lyricsOverlay"
         anchors.fill: parent
         lyrics: win.lyrics
+    }
+    SettingsDialog {  // Settings (R13.1, S01-settings-tags)
+        objectName: "settingsOverlay"
+        anchors.fill: parent
+        settings: win.settings
+    }
+    Shortcut {  // Settings (R13.1, R6.9): ⌘, on macOS
+        objectName: "settingsKey"
+        sequence: "Ctrl+,"
+        enabled: !win.modal
+        onActivated: win.settings.open()
     }
     Shortcut {
         sequence: "Ctrl+E"

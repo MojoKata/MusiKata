@@ -368,7 +368,23 @@ def test_an_index_of_slice_8_gains_whether_each_folder_groups_albums_and_is_read
     c.execute("PRAGMA user_version = 15")
     c.execute("INSERT INTO song (path, size, mtime_ns, path_state) VALUES ('a.flac', 1, 5, 1)")
     c.execute("INSERT INTO folder (path, name, name_key, fold) VALUES ('', '', '', '')")
-    assert db.migrate(c) == len(db.MIGRATIONS) == 16
+    assert db.migrate(c) == len(db.MIGRATIONS) == 17
     assert c.execute("SELECT mtime_ns, path_state FROM song").fetchall() == [(-1, 1)]
     assert c.execute("SELECT grouping FROM folder").fetchall() == [(None,)]
+    c.close()
+
+
+@pytest.mark.slow
+def test_an_index_of_slice_9_gains_r2_13s_articles_and_no_key_changes(tmp_path):
+    """Version 17 (R2.13, R13.3): the articles the sort keys skip, The, A and An until the root's
+    settings say others (albums.set_articles); nothing is read again."""
+    c = db.connect(str(tmp_path / "musikata.db"))
+    for step in db.MIGRATIONS[:16]:
+        step(c)
+    c.execute("PRAGMA user_version = 16")
+    c.execute("INSERT INTO song (path, size, mtime_ns) VALUES ('a.flac', 1, 5)")
+    assert db.migrate(c) == len(db.MIGRATIONS) == 17
+    assert c.execute("SELECT text FROM article ORDER BY position").fetchall() == [
+        ("The",), ("A",), ("An",)]  # fmt: skip
+    assert c.execute("SELECT mtime_ns FROM song").fetchall() == [(5,)]
     c.close()

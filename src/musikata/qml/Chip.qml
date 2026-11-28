@@ -5,7 +5,8 @@ import "."
 // A chip: a genre to filter by (R2.6), chosen or not, or an album's or a file's state (`tone`: ok,
 // warn, info, err; accent for why the equalizer's preset plays, R19.4). A state's chip says one
 // word, and its tooltip (`tip`) the detail: shown on hover, and while the chip has the focus; a
-// screen reader reads it as the chip's description.
+// screen reader reads it as the chip's description. A quiet chip (`quiet`) says a fact in muted
+// text on a thin outline: which settings file a row of Settings is in (R13.9).
 Rectangle {
     id: chip
     signal clicked()
@@ -17,6 +18,7 @@ Rectangle {
                         : tone === "info" ? "image" : ""
     readonly property color ink: tone === "ok" ? Theme.ok : tone === "warn" ? Theme.warn
                                  : tone === "err" ? Theme.err : tone === "accent" ? Theme.accentHi
+                                 : tone === "quiet" ? Theme.muted
                                  : chosen ? Theme.text : Theme.cell
     width: content.width + (tone ? 20 : 28)
     height: tone ? 26 : 32
@@ -25,8 +27,10 @@ Rectangle {
          : tone === "warn" ? Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.12)
          : tone === "err" ? Qt.rgba(Theme.err.r, Theme.err.g, Theme.err.b, 0.12)
          : tone === "accent" ? Theme.accentSoft
+         : tone === "quiet" ? "transparent"
          : chosen ? Theme.accentSoft : (hover.hovered && !tone ? Theme.hover : Theme.surface)
-    border.color: chosen ? Theme.accent : (tone ? "transparent" : Theme.border)
+    border.color: chosen ? Theme.accent : tone === "quiet" ? Theme.borderStrong
+                  : (tone ? "transparent" : Theme.border)
     Accessible.role: tone ? Accessible.StaticText : Accessible.Button
     Accessible.name: chip.label
     Accessible.description: chip.tip

@@ -499,6 +499,7 @@ class Options:
     shrink: bool = True
     remove_others: bool = False
     side: int = SHRINK
+    name: str = COVER_JPG  # the cover file's name (R13.5)
 
 
 @dataclass(frozen=True)
@@ -538,9 +539,13 @@ def full_path(root: str, rel: str) -> str:
     return os.path.join(root, *rel.split("/")) if rel else root
 
 
-def cover_jpg_of(images: Iterable[FolderImage], folder: str) -> FolderImage | None:
-    """A folder's cover.jpg as it is named there (Cover.JPG, any case), when it has one."""
-    return next((i for i in images if i.folder == folder and i.name.casefold() == COVER_JPG), None)
+def cover_jpg_of(
+    images: Iterable[FolderImage], folder: str, name: str = COVER_JPG
+) -> FolderImage | None:
+    """A folder's cover.jpg (or the cover file `name` Settings gives, R13.5) as it is named there
+    (Cover.JPG, any case), when it has one."""
+    wanted = name.casefold()
+    return next((i for i in images if i.folder == folder and i.name.casefold() == wanted), None)
 
 
 def plan(album: Album, forms: Forms, options: Options, root: str) -> Plan:
@@ -567,10 +572,10 @@ def plan(album: Album, forms: Forms, options: Options, root: str) -> Plan:
     written = []
     if options.folder:
         for folder in album.folders:
-            had = cover_jpg_of(album.images, folder)
+            had = cover_jpg_of(album.images, folder, options.name)
             if had is not None and had.data == forms.folder:
                 continue
-            name = had.name if had is not None else COVER_JPG
+            name = had.name if had is not None else options.name
             jobs.append(Job(full_path(root, f"{folder}/{name}" if folder else name),
                             {"image": forms.folder}))  # fmt: skip
             written.append(folder)
@@ -598,7 +603,7 @@ def footer(p: Plan, options: Options, chosen: Candidate | None) -> str:
         parts.append(f"removes the other images from {songs_text(p.removes)}")
     if p.folders:
         many = len(p.folders)
-        parts.append(f"writes {COVER_JPG}" + (f" in {many:,} folders" if many > 1 else ""))
+        parts.append(f"writes {options.name}" + (f" in {many:,} folders" if many > 1 else ""))
     if not parts:
         return "No change: the chosen cover is already on every song."
     text = _and(parts)

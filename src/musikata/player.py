@@ -110,6 +110,13 @@ def device_id(device: QAudioDevice) -> str:
     return bytes(device.id().data()).decode("utf-8", "replace")
 
 
+def outputs_of(
+    outputs: Callable[[], list[QAudioDevice]] = QMediaDevices.audioOutputs,
+) -> list[tuple[str, str]]:
+    """The system's sound outputs, (id, name) each, as Settings lists them (R7.7, R13.7)."""
+    return [(device_id(d), d.description()) for d in outputs()]
+
+
 def chosen_output(
     chosen: str, outputs: Callable[[], list[QAudioDevice]] = QMediaDevices.audioOutputs
 ) -> QAudioDevice:
@@ -285,9 +292,15 @@ class Engine(QObject):
 
     @Slot(str)
     def choose_device(self, chosen: str) -> None:
-        """The device chosen in Settings, by its id ("" for the system's default, R7.7): the next
-        song plays on it."""
+        """The device chosen in Settings, by its id ("" for the system's default, R7.7): what
+        plays moves to it at once, from the sample the old one had played, playing or paused as it
+        was (`_move`); the next song plays on it anyway."""
         self._chosen = chosen
+        if self._sink is None or self._feed is None or self._device is None:
+            return
+        device = chosen_output(chosen, self._outputs)
+        if not device.isNull() and device_id(device) != device_id(self._device):
+            self._move(device)
 
     @Slot(int, object)
     def equalize(self, ticket: int, tone: Tone | None) -> None:
@@ -519,16 +532,17 @@ class Engine(QObject):
         if self._sink is not None and self._gone():
             self._move()
 
-    def _move(self) -> None:
+    def _move(self, to: QAudioDevice | None = None) -> None:
         """The device in use went away: playing pauses, and goes on into a new sink on the
         default device, at its rate, from the sample the old device had played; it starts when
-        the user presses play (A4.6)."""
+        the user presses play (A4.6). Moved `to` a device chosen in Settings (R7.7), it goes on
+        there as it was, playing or paused."""
         assert self._sink is not None and self._feed is not None and self._device is not None
         place = self._heard()
         self._report(place)
         was = self._device.description()
         self._drop_sink()
-        device = self._fallback()
+        device = to if to is not None else self._fallback()
         if device.isNull():
             self._fail(NO_DEVICE)
             return
@@ -543,15 +557,20 @@ class Engine(QObject):
         heard = self._feed.heard
         if heard is not None:  # its filter at the new device's rate
             self._built(self._tones.get(heard.ticket))
-        if not self._fill(ring.ring.capacity) or not self._open_sink(device, fmt, ring, False):
+        start = to is not None and not self._paused
+        if not self._fill(ring.ring.capacity) or not self._open_sink(device, fmt, ring, start):
             return
-        log.warning(
-            "the sound device %s went away: paused, and moved to %s at %d Hz",
-            was, device.description(), rate,
-        )  # fmt: skip
+        if to is not None:
+            log.info("moved from %s to %s, chosen in Settings, at %d Hz",
+                     was, device.description(), rate)  # fmt: skip
+        else:
+            log.warning(
+                "the sound device %s went away: paused, and moved to %s at %d Hz",
+                was, device.description(), rate,
+            )  # fmt: skip
         self._reported = -1.0
         self._report(0)
-        if not self._paused:
+        if to is None and not self._paused:
             self._paused = True
             self.pausedChanged.emit(True)
         self.outputChanged.emit(device.description())

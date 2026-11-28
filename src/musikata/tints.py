@@ -1,6 +1,6 @@
 """The cover's colour (R6.2.2): the large views (an album's page, Now Playing) tint their background
 with their cover's dominant colour, and so do Folders' Cards (R2.9.4). R13.8's **Tint views with the
-cover's colour** comes with Settings (slice 9); until then the views are always tinted, its default.
+cover's colour** (on by default) turns it off: every tint is then "" (`on`, `set_on`).
 
 The colour is picked from the cover's thumbnail (covers.py) on a thread of its own ("tints"), never
 the GUI thread: the thumbnail read from the cache or made (`Covers.image`, as QML's image threads
@@ -153,12 +153,15 @@ class Tints(QObject):
         self._pending = 0
         self._lock = threading.Lock()
         self._revision = 0
+        self.on = True  # Tint views with the cover's colour (R6.2.2, R13.8)
         self._found.connect(self._on_found)
 
     @Slot(str, result=str)
     def of(self, url: str) -> str:
         """The tint of the cover at `url` (image://covers/…): known, or "" while it is picked
-        (`changed` says when it comes) or for none."""
+        (`changed` says when it comes) or for none, or with tinting off (R13.8)."""
+        if not self.on:
+            return ""
         if url in self._known:
             return self._known[url]
         if url and url not in self._asked and not self._closed and name_of(url) is not None:
@@ -171,6 +174,14 @@ class Tints(QObject):
                 self._thread.start()
             self._jobs.put(url)
         return ""
+
+    def set_on(self, on: bool) -> None:
+        """Tint views with the cover's colour (R13.8) turned on or off: every binding that asked
+        reads again at once."""
+        if on != self.on:
+            self.on = on
+            self._revision += 1
+            self.changed.emit()
 
     @property
     def busy(self) -> bool:

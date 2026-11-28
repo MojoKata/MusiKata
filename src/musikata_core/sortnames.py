@@ -12,8 +12,8 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 
-# R2.13's articles. R13.3's Settings list (slice 9) adds to them; until then each function takes
-# the list as an argument with this as its default.
+# R2.13's articles, the default of R13.3's list in the root's settings, which the index keeps
+# (albums.articles_of); each function takes the list as an argument with this as its default.
 ARTICLES: tuple[str, ...] = ("The", "A", "An")
 
 _NUMBER = re.compile(r"[0-9]+")

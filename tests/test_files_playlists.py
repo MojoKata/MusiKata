@@ -896,3 +896,28 @@ def test_the_songs_dropped_are_a_files_and_those_beneath_a_folder_each_once_in_t
     found = playlists.songs_dropped(index.read(), ["B/c.mp3", "A", "A/a.mp3", "A/cover.jpg", "Z"])
     assert found == [c, a, b]
     assert playlists.songs_dropped(index.read(), []) == []
+
+
+def test_new_playlists_are_made_as_settings_say_m3u_in_the_systems_encoding_or_whole_paths(
+    root, tmp_path
+):
+    """R13.6: the encoding for new playlists (.m3u8, UTF-8; or .m3u in the system's encoding for
+    old players), and Relative paths off naming each song by its whole path, from the next
+    write."""
+    music, index = root
+    store = playlists.Store(music, index, "Playlists", "cp1252", kind="m3u")
+    made = store.create(song_ids(index, "A/a.mp3"), name="Old car")
+    path = tmp_path / "Music" / "Playlists" / "Old car.m3u"
+    assert path.read_bytes() == b"#EXTM3U\n#EXTINF:200,A - Alpha\n../A/a.mp3\n"
+    assert index.read().execute("SELECT kind FROM playlist WHERE id = ?",
+                                (made.playlist,)).fetchone() == ("m3u",)  # fmt: skip
+    store.relative = False
+    store.add(made.playlist, song_ids(index, "B/c.mp3"))
+    whole = os.path.join(music, "A", "a.mp3"), os.path.join(music, "B", "c.mp3")
+    assert path.read_bytes().decode("cp1252").splitlines()[2::2] == list(whole)
+    store.kind, store.relative = "m3u8", True
+    store.add(made.playlist, song_ids(index, "A/b.mp3"))
+    assert path.read_bytes().decode().splitlines()[2::2] == [
+        "../A/a.mp3", "../B/c.mp3", "../A/b.mp3"]  # fmt: skip
+    assert store.create(name="New").name == "New"
+    assert (tmp_path / "Music" / "Playlists" / "New.m3u8").is_file()

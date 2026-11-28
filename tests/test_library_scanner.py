@@ -746,3 +746,33 @@ def test_ignoring_a_folder_writes_its_musikataignore_and_its_songs_leave_at_once
             scanner.ignore(str(root), "")
     finally:
         index.close()
+
+
+def test_settings_list_the_folders_a_musikataignore_keeps_out_and_let_one_back_in(tmp_path):
+    """R2.11.1, R13.2: Settings lists the folders ignored, but not inside one, a hidden one or one
+    the settings skip; taking a folder's .musikataignore away lets the next scan walk it."""
+    root = tmp_path / "Music"
+    for folder in ("A/Out", "A/Out/Deeper", "B", ".hidden/Out", "Skipped/Out", ".musikata"):
+        (root / folder).mkdir(parents=True)
+    for folder in ("A/Out", "A/Out/Deeper", ".hidden/Out", "Skipped/Out", "B"):
+        (root / folder / scanner.IGNORE).write_text("")
+    os.symlink(root / "A", root / "B" / "loop")  # a link back is looked in once
+    assert scanner.ignored_folders(str(root), ("Skipped",)) == ["A/Out", "B"]
+    assert scanner.unignore(str(root), "B") and not (root / "B" / scanner.IGNORE).exists()
+    assert scanner.unignore(str(root), "B")  # none there: nothing to do
+    assert scanner.ignored_folders(str(root), ("Skipped",)) == ["A/Out"]
+    assert scanner.ignored_folders(str(tmp_path / "gone")) == []
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                    reason="permissions: POSIX, not as root")  # fmt: skip
+def test_an_ignore_file_that_cant_be_removed_says_so(tmp_path, caplog):
+    folder = tmp_path / "Music" / "A"
+    folder.mkdir(parents=True)
+    (folder / scanner.IGNORE).write_text("")
+    os.chmod(folder, 0o500)
+    try:
+        assert not scanner.unignore(str(tmp_path / "Music"), "A")
+        assert "couldn't remove" in caplog.text
+    finally:
+        os.chmod(folder, 0o700)

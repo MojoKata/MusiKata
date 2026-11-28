@@ -192,6 +192,21 @@ def diffs_of(text: object) -> tuple[patterns.Difference, ...]:
     )
 
 
+def remembered(c: sqlite3.Connection) -> tuple[str, str] | None:
+    """Where Folders was left on this computer (R2.9.1): the open folder and the view mode, as
+    the index keeps them; None before it was ever left anywhere."""
+    found = dict(c.execute("SELECT name, value FROM remembered").fetchall())
+    if "folder" not in found or "mode" not in found:
+        return None
+    return str(found["folder"]), str(found["mode"])
+
+
+def set_remembered(c: sqlite3.Connection, folder: str, mode: str) -> None:
+    """Keeps where Folders was left (R2.9.1), so it opens there next time."""
+    c.executemany("INSERT OR REPLACE INTO remembered VALUES (?, ?)",
+                  [("folder", folder), ("mode", mode)])  # fmt: skip
+
+
 def user_patterns(c: sqlite3.Connection) -> list[str]:
     """The user's own patterns (R3.3, R13.4) as the index keeps them, in order."""
     return [str(t) for (t,) in c.execute("SELECT text FROM user_pattern ORDER BY position")]
