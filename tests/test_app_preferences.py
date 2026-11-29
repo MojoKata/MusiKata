@@ -110,11 +110,11 @@ def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why
     assert preferences.listed("tags.articles", "add", -1, "Die", s) == "it can't be written"
 
 
-def test_appearances_text_size_and_reduce_motion_and_online_are_kept_for_later():
+def test_appearances_text_size_and_reduce_motion_are_kept_for_later_and_onlines_rows_work():
     """R13.8: Text size and Reduce motion are kept and shown, their effect R18's (slice 11);
-    R13.10: Online's switches are kept, and its note says what waits on a later version: checking
-    for updates (slice 11). Naming a file by its sound has MusiKata's AcoustID key, so it waits on
-    nothing."""
+    R13.10: Online's switches are kept and nothing of it waits on a later version, so the group
+    has no note and no row a Later pill: checking for updates is built (R1.9). Allow online lookups
+    says what it gates, which isn't the update check."""
     look = {r["key"]: r for r in preferences.rows_of("appearance", state())}
     assert look["appearance.text_size"]["later"] and look["appearance.reduce_motion"]["later"]
     assert not look["appearance.theme"]["later"] and not look["appearance.tint"]["later"]
@@ -124,9 +124,12 @@ def test_appearances_text_size_and_reduce_motion_and_online_are_kept_for_later()
         "Save MusicBrainz ids in tags", "Clear lookup cache", "Check for updates weekly",
     ]  # fmt: skip
     assert all(not r["enabled"] for r in online[1:5])  # each service under Allow, while it's off
-    note = preferences.NOTES["online"]
-    assert "0 bytes" in online[6]["about"] and "later version" in note
-    assert note == "Checking for updates comes in a later version." and "AcoustID" not in note
+    assert "0 bytes" in online[6]["about"]
+    assert "online" not in preferences.NOTES and not any(r["later"] for r in online)
+    assert "never goes online" not in online[0]["about"] and "looked up" in online[0]["about"]
+    assert (
+        online[7]["about"] == "Asks GitHub for MusiKata's latest release, and sends nothing else."
+    )
 
 
 def test_the_device_menu_offers_the_default_each_output_and_a_chosen_one_gone():

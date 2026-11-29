@@ -37,6 +37,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QWindow
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 
+from musikata_core import __version__, update
 from musikata_core.online import fingerprint, http
 
 from . import layout
@@ -64,6 +65,7 @@ from .removing import Removing
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
+from .updates import Updates
 
 # the mockups' size, the smallest the layout is checked at, and the screenshots'; the design point,
 # MusiKata maximized on a 1920 x 1080 screen (R6.2.1), less what a panel or taskbar takes
@@ -141,7 +143,9 @@ SIZES = (SHOT, DESIGN)
 # its Path patterns, with the demo library's song as the layout's example, and its Library, whose
 # rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
 # rows are shown as a root that can be written shows them, the demo library being mounted
-# read-only).
+# read-only). X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
+# (`Services`, `release_of`): the next minor version after this one is out, its notes shown with
+# Release page, Later and Update.
 MINI = {"view": "album", "album": "Glass Harbor", "queue": "Glass Harbor", "at": 3,
         "added": ["Neap Tide", "Moonpull"]}  # fmt: skip
 STEPS: list[tuple[str, dict[str, Any]]] = [
@@ -350,6 +354,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S01-settings-tags", {"view": "albums", "settings": "tags"}),
     ("S02-settings-patterns", {"view": "albums", "settings": "patterns"}),
     ("S03-settings-library", {"view": "albums", "settings": "library"}),
+    ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X01-first-run", {"state": "first-run"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
 ]
@@ -469,6 +474,7 @@ class Tour(QObject):
         identify: IdentifyBySound | None = None,
         find_lyrics: FindLyrics | None = None,
         album_lyrics: AlbumLyrics | None = None,
+        updates: Updates | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -486,6 +492,7 @@ class Tour(QObject):
         self.equalizer, self.prefs, self.covers = equalizer, prefs, covers
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
+        self.updates = updates
         self.faults: list[str] = []
         self.saved: list[str] = []
         self._i = 0
@@ -562,6 +569,8 @@ class Tour(QObject):
             self.mini.go(step)
         if self.prefs is not None and "view" in step:
             self.prefs.go(step)
+        if self.updates is not None and "view" in step:
+            self.updates.go(step)
         if "view" in step:
             for window in self._windows():
                 for analyzer in analyzers(window.contentItem()):
@@ -765,7 +774,7 @@ class Services:
     (a deluxe edition with two more; DOUBTFUL's albums with three named otherwise); the Cover Art
     Archive lists a front cover for each, painted as asked for (`cover_art`); AcoustID recognises
     the files HEARD names, each as its album's song on its first edition (T08), and nothing
-    else."""
+    else; GitHub's latest release of MusiKata is the next minor version (`release_of`, X04)."""
 
     def __init__(self, read: Callable[[], sqlite3.Connection]) -> None:
         self._read = read
@@ -776,6 +785,8 @@ class Services:
     def __call__(self, url: str, headers: Mapping[str, str], timeout: float) -> http.Answer:
         parts = urllib.parse.urlsplit(url)
         path = parts.path
+        if parts.hostname == update.HOST and path == update.latest_request().path:
+            return _json(release_of(__version__))
         if parts.hostname == "api.acoustid.org" and path == "/v2/lookup":
             asked = dict(urllib.parse.parse_qsl(parts.query)).get("fingerprint", "")
             return self._acoustid(heard_of(asked))
@@ -920,6 +931,41 @@ def _images(rid: str) -> dict[str, Any]:
     return {"release": f"https://musicbrainz.org/release/{rid}", "images": [
         {"id": 1, "front": True, "types": ["Front"], "image": f"{at}.jpg",
          "thumbnails": {str(s): f"{at}-{s}.jpg" for s in (250, 500, 1200)}}]}  # fmt: skip
+
+
+# X04's release notes, as scripts/publish.sh takes them from a release's record (its Notes)
+NOTES = """### New
+
+* **Check for updates…** in the ⋮ menu, and **Check for updates weekly** in Settings › Online.
+* The AppImage updates itself; the Windows installer and the Mac's `.dmg` open.
+
+### Fixes
+
+* A release dated by its year alone sorts after the fuller dates of that year.
+
+**Full Changelog**: https://github.com/MojoKata/MusiKata/compare/v0.1.0...v0.2.0
+"""
+
+
+def release_of(running: str) -> dict[str, Any]:
+    """GitHub's latest release of MusiKata for the tour (X04), in the shape its API gives
+    (tests/data/online/github/): the minor version after `running`, its four builds and their
+    .sha256 files and the AppImage's signature, as scripts/publish.sh names them."""
+    key = update.version_key(running)
+    numbers = list(key[0]) if key is not None else [0]
+    major, minor = (numbers + [0, 0])[:2]
+    version = f"{major}.{minor + 1}.0"
+    names = [f"MusiKata-{version}-x86_64.AppImage", f"MusiKata-{version}-setup.exe",
+             f"MusiKata-{version}-arm64.dmg", f"MusiKata-{version}-x86_64.dmg"]  # fmt: skip
+    files = [*names, *(f"{n}.sha256" for n in names), f"{names[0]}.asc"]
+    return {
+        "tag_name": f"v{version}", "name": f"MusiKata {version}", "draft": False,
+        "prerelease": False, "published_at": "2026-12-01T17:00:00Z",
+        "html_url": f"{update.RELEASES}/tag/v{version}",
+        "body": NOTES.replace("v0.1.0...v0.2.0", f"v{running}...v{version}"),
+        "assets": [{"id": 1000 + i, "name": n, "size": 180_000_000 if i < 4 else 120,
+                    "content_type": "application/octet-stream"} for i, n in enumerate(files)],
+    }  # fmt: skip
 
 
 def _json(value: object) -> http.Answer:

@@ -43,6 +43,7 @@ from musikata_core import (
     roots,
     scanner,
     settings,
+    update,
     workers,
 )
 from musikata_core import folders as index_folders
@@ -98,6 +99,7 @@ from .removing import Removing
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
+from .updates import Then, Updates
 from .waveforms import Waveforms
 
 QML = os.path.join(os.path.dirname(os.path.abspath(__file__)), "qml", "Main.qml")
@@ -278,6 +280,7 @@ class Shell:
     identify: IdentifyBySound | None = None
     find_lyrics: FindLyrics | None = None
     album_lyrics: AlbumLyrics | None = None
+    updates: Updates | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -294,7 +297,7 @@ class Shell:
             self.copies, self.encodings, self.infer, self.playlists, self.dragging, self.smart,
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
             self.mini, self.equalizer, self.app_log, self.prefs, self.covers_online,
-            self.tags_online, self.identify, self.find_lyrics, self.album_lyrics,
+            self.tags_online, self.identify, self.find_lyrics, self.album_lyrics, self.updates,
         )  # fmt: skip
 
 
@@ -332,6 +335,7 @@ def close_bridges(
     identify: IdentifyBySound | None = None,
     find_lyrics: FindLyrics | None = None,
     album_lyrics: AlbumLyrics | None = None,
+    updates: Updates | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colours' thread
@@ -371,6 +375,8 @@ def close_bridges(
     for found_lyrics in (find_lyrics, album_lyrics):
         if found_lyrics is not None:
             found_lyrics.shut()
+    if updates is not None:
+        updates.shut()
     if genres is not None:
         genres.shut()
     if names is not None:
@@ -408,7 +414,7 @@ def close_bridges(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
         smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
         app_log, prefs, player, waveforms, tints, library, covers_online, tags_online, identify,
-        find_lyrics, album_lyrics,
+        find_lyrics, album_lyrics, updates,
     )  # fmt: skip
 
 
@@ -439,6 +445,7 @@ def load(
     controls: Callable[[Player, QQuickWindow, media.Art], media.MediaControls] = media.start,
     keep: bool = True,
     services: Services | None = None,
+    then: Then | None = None,
 ) -> Shell:
     """The window over the root's index, not yet shown, the root watched once scanned (A2.4).
     `playback` makes the playback thread's engine (a test's plays generated audio on a device it
@@ -446,7 +453,9 @@ def load(
     A root that isn't there opens with its library as it was (R2.10). `controls` starts the
     system's media controls over the player, the window and the cover cache (A4.5). `keep`: what
     was playing comes back, cued, and is kept from now on (R1.8, `keep_playing`). `services` plays
-    the online services back for the tour (`lookups_of`)."""
+    the online services back for the tour (`lookups_of`), GitHub's answer to the update check
+    among them (`updates_of`); `then` is what starts once MusiKata has closed, after Update
+    (R1.9)."""
     index = open_index(root, env, clock)
     missing = not os.path.isdir(root)
     shared = settings.load(settings.shared_path(env), home_of(env))  # Playback's (R13.7)
@@ -652,6 +661,9 @@ def load(
                            panel, index.read, gate, lookup_cache)  # fmt: skip
     looking.allow = lambda: prefs.set("online.allowed", True)  # R16.2's Allow online lookups
     looking.settings = functools.partial(open_settings, prefs, "online")
+    # ⋮ › Check for updates… and the weekly check (R1.9), when GitHub answered kept as Settings'
+    # changes are (A2.10)
+    updates = updates_of(index, env, clock, player, services, then)
     engine.setInitialProperties(
         {
             "library": library,
@@ -684,6 +696,7 @@ def load(
             "identify": identify,
             "findLyrics": find_lyrics,
             "albumLyrics": album_lyrics,
+            "updates": updates,
         }  # fmt: skip
     )
     waveitem.register()
@@ -704,7 +717,7 @@ def load(
                       tints=tints, lyrics=words, mini=mini, equalizer=panel,
                       app_log=app_log, prefs=prefs, covers_online=covers_online,
                       tags_online=tags_online, identify=identify, find_lyrics=find_lyrics,
-                      album_lyrics=album_lyrics)  # fmt: skip
+                      album_lyrics=album_lyrics, updates=updates)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -716,8 +729,41 @@ def load(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
-        prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics,
+        prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
     )  # fmt: skip
+
+
+def updates_of(
+    index: db.Index,
+    env: Mapping[str, str],
+    clock: Clock,
+    player: Player,
+    services: Services | None = None,
+    then: Then | None = None,
+) -> Updates:
+    """The update check's dialog (R1.9) over a client of its own: one only GitHub passes, as the
+    check is its own asking and no lookup of R16.2's (musikata_core.update), with no cache, so a
+    check asks again; the tour's plays GitHub back (`services`). When GitHub answered is kept in
+    the shared settings on the player's keeping thread; Update's file is downloaded into the
+    caches (R1.5) unless it is the AppImage, whose new file goes beside it; what starts after
+    Update is `then`'s, and MusiKata quits from the event loop (windows.quit_later, A1.3)."""
+    path, home, name = settings.shared_path(env), home_of(env), computer_name()
+    transport = services(index.read) if services is not None else online_http.urllib_transport
+    client = online_http.Client(lambda service: service == update.SERVICE, transport, clock=clock)
+    folder = os.path.join(roots.caches_dir(env), "updates")
+
+    def keep(when: str) -> None:
+        player.remember_settings(
+            lambda: settings.set_shared(path, home, name, "online", updates_checked=when)
+        )
+
+    def finish(argv: Sequence[str]) -> None:
+        if then is not None:
+            then.set(argv)
+        windows.quit_later()
+
+    return Updates(client, lambda: update.where_of(env, folder), keep=keep, finish=finish,
+                   clock=clock)  # fmt: skip
 
 
 def open_settings(prefs: Preferences, group: str) -> None:
@@ -1239,10 +1285,12 @@ class Session(QObject):
         keep: bool = True,
         collect: Callable[[], object] = gc.collect,
         services: Services | None = None,
+        then: Then | None = None,
     ) -> None:
         super().__init__()
         self._env, self._clock, self.given = env, clock, given
         self._services = services  # the tour's online services, played back (tour.Services)
+        self._then = then  # what starts once MusiKata has closed, after Update (R1.9)
         self._pool, self._playback, self._controls = pool, playback, controls
         self._keep, self._collect = keep, collect
         self.shell: Shell | None = None
@@ -1281,6 +1329,7 @@ class Session(QObject):
             self._controls,
             self._keep,
             self._services,
+            self._then,
         )
         shell.library.rootChosen.connect(self.choose, Qt.ConnectionType.QueuedConnection)
         self.shell = shell
@@ -1323,6 +1372,15 @@ class Session(QObject):
             closing("the cleanup of old roots")  # A2.9
             self._cleanup.join()
         self._collect()
+
+
+def weekly(updates: Updates | None, env: Mapping[str, str]) -> bool:
+    """The weekly check at start (R1.9, R13.10), as the shared settings say: Check for updates
+    weekly, and when GitHub last answered. Whether it asked."""
+    if updates is None:
+        return False
+    online = settings.load(settings.shared_path(env), home_of(env)).online
+    return updates.weekly(online.check_updates, online.updates_checked)
 
 
 NO_DEVICE_STATUS = 3  # --play's status when the file decoded to its end with no device to play on
@@ -1411,8 +1469,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .tour import Services as TourServices
 
         services = TourServices
+    then = Then()  # what starts once MusiKata has closed, after Update (R1.9)
     session = Session(os.environ, SystemClock(), given, keep=not opts.tour, collect=collector.full,
-                      services=services)  # fmt: skip
+                      services=services, then=then)  # fmt: skip
     session.start(root)
     once = None
     if opts.tour:
@@ -1442,6 +1501,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         by_sound = session.shell.identify if session.shell is not None else None
         find_lyrics = session.shell.find_lyrics if session.shell is not None else None
         album_lyrics = session.shell.album_lyrics if session.shell is not None else None
+        updates = session.shell.updates if session.shell is not None else None
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,
@@ -1449,10 +1509,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             organize=files, removing=removing, now=now, tints=tints, lyrics=words, mini=mini,
             equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
             identify=by_sound,
-            find_lyrics=find_lyrics, album_lyrics=album_lyrics,
+            find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates,
         ).start()  # fmt: skip
     else:
         session.window.show()
+        if session.shell is not None and not opts.play:  # Check for updates weekly (R1.9, R13.10)
+            weekly(session.shell.updates, os.environ)
         if opts.play and session.shell is not None:
             # quit from the event loop, never from inside the Player's signal: Cocoa's quit
             # waits on Qt Quick's render thread, which waits on the GIL (windows, A1.3)
@@ -1462,6 +1524,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     log.info("closing MusiKata")
     session.close()
     log.info("closed")
+    then.run()  # the AppImage restarted, the installer or the .dmg started, after Update (R1.9)
     if once is not None:
         code, why = outcome(once.last, once.error, last, once.decoded)
         print(f"{opts.play}: {why}", flush=True)

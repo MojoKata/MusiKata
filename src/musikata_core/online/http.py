@@ -2,16 +2,20 @@
 
 A service module turns what it looks up into a `Request` (its service, path and query: what R16.1
 says it sends and nothing else, R16.3), and `Client.get` gives back a `Result`: the answer's bytes,
-or a `Failure` in R16.7's words. In order, `get`:
+or a `Failure` in R16.7's words; `Client.download` gives a large answer to a writer a part at a
+time, as it comes (a release's build, R1.9). In order, `get`:
 
-1. asks the gate (`Gate`, R16.2, R13.10): nothing is requested while Allow online lookups is off or
-   the service's own switch is, and this is the one place that asks;
+1. asks the gate it is given: the lookups' (`Gate`, R16.2, R13.10), so nothing is requested while
+   Allow online lookups is off or the service's own switch is, and this is the one place that asks;
+   GitHub, which only the update check asks (musikata_core.update, R1.9), is never a lookup's, and
+   the check's own client lets only it through;
 2. reads the cache (`cache.Cache`, A7.7): an answer fetched in the last 30 days is given again;
 3. waits its turn at the host (`Limiter`): one request at a time, at the service's pace;
 4. asks over HTTPS, with certificates checked against the system's trust store (`truststore`), the
    request naming MusiKata and its version, never the user (`USER_AGENT`);
 5. on a `503` or `429`, waits as `Retry-After` says, or 1, 2, 4 … seconds, and asks again; a wait
-   past a minute gives up (R16.7).
+   past a minute gives up (R16.7); a host that says its limit for this network is used up
+   (`X-RateLimit-Remaining: 0`, GitHub's) gives up at once (`LIMITED`).
 
 Every wait ends at once when the lookup is cancelled (`Cancel`), the request itself included: it
 runs on a thread of its own, and a cancelled lookup doesn't wait for its answer. Nothing escapes
@@ -48,28 +52,33 @@ log = logging.getLogger(__name__)
 
 # A7.2: the application and where to reach its maintainers, nothing about the user (R16.3)
 USER_AGENT = f"MusiKata/{__version__} ( https://github.com/MojoKata/MusiKata )"
-# R16.1's services, by the names Settings keeps their switches under (settings.SERVICES)
+# R16.1's services: the lookups, by the names Settings keeps their switches under
+# (settings.SERVICES), and GitHub, asked only for MusiKata's latest release (R1.9)
 HOSTS = {
     "musicbrainz": "musicbrainz.org",
     "coverartarchive": "coverartarchive.org",
     "acoustid": "api.acoustid.org",
     "lrclib": "lrclib.net",
+    "github": "api.github.com",
 }
-assert set(HOSTS) == set(SERVICE_NAMES)
+assert set(HOSTS) == {*SERVICE_NAMES, "github"}
 # A7.2: the least time between the starts of two requests to a host, in seconds; every host is
 # asked one request at a time. MusicBrainz one a second, AcoustID three a second, as their rules
-# say; the Cover Art Archive and LRCLIB one at a time.
+# say; the Cover Art Archive, LRCLIB and GitHub one at a time.
 PACES = {
     "musicbrainz.org": 1.0,
     "api.acoustid.org": 1 / 3,
     "coverartarchive.org": 0.0,
     "lrclib.net": 0.0,
+    "api.github.com": 0.0,
 }
 TIMEOUT = 30.0  # seconds a service has to answer before it "doesn't answer" (R16.7)
 FIRST_WAIT = 1.0  # after a 503 or 429 without Retry-After; doubled each time (A7.2)
 LONGEST_WAIT = 60.0  # a wait longer than this gives up instead (A7.2)
 MOST_TRIES = 7  # a first request and six more: 1 + 2 + 4 + 8 + 16 + 32 seconds' waits
 MOST_BYTES = 64_000_000  # an answer larger than this is broken (a cover's original is far less)
+MOST_DOWNLOAD = 2_000_000_000  # a download larger than this is broken (a build is a few hundred MB)
+PART = 1 << 16  # the bytes a download is read and written in at a time
 
 # R16.7's failures, as Failure.kind
 OFF = "off"  # Allow online lookups, or the service's own switch, is off (R16.2)
@@ -78,6 +87,7 @@ OFFLINE = "offline"  # no network: the host couldn't be reached
 NO_ANSWER = "no answer"  # the service didn't answer in time, failed, or stayed busy
 REFUSED = "refused"  # the service answered that it won't (a 4xx but 404 and 429)
 NOT_FOUND = "not found"  # the service has nothing for it
+LIMITED = "limited"  # the host's limit for this network is used up for now (GitHub's, R1.9)
 BROKEN = "broken"  # the answer couldn't be read
 CANCELLED = "cancelled"
 
@@ -107,6 +117,7 @@ class Failure:
             NO_ANSWER: f"{h} didn't answer. Try again later.",
             REFUSED: f"{h} refused the request.",
             NOT_FOUND: f"{h} found nothing.",
+            LIMITED: f"{h} is limiting how often it is asked from this network. Try again later.",
             BROKEN: f"{h}'s answer couldn't be read. Try again later.",
             CANCELLED: "Cancelled.",
         }.get(self.kind, f"The lookup from {h} failed.")
@@ -132,13 +143,15 @@ def failed(kind: str, host: str, message: str = "", detail: str = "") -> Result[
 @dataclass(frozen=True)
 class Request:
     """What is asked of a service: the service (a key of HOSTS), the path with its parts already
-    quoted, and the query's fields in order; `image` for a picture (kept as a file, A7.7). The URL
-    is always HTTPS to the service's own host."""
+    quoted, and the query's fields in order; `image` for a picture (kept as a file, A7.7);
+    `download` for a file's own bytes (a release's build, R1.9). The URL is always HTTPS to the
+    service's own host."""
 
     service: str
     path: str
     query: tuple[tuple[str, str], ...] = ()
     image: bool = False
+    download: bool = False
 
     @property
     def host(self) -> str:
@@ -152,7 +165,8 @@ class Request:
     @property
     def headers(self) -> dict[str, str]:
         """Everything sent beside the URL: MusiKata's name (A7.2) and what it accepts."""
-        accept = "image/*" if self.image else "application/json"
+        accept = ("image/*" if self.image else "application/octet-stream" if self.download
+                  else "application/json")  # fmt: skip
         return {"User-Agent": USER_AGENT, "Accept": accept}
 
 
@@ -173,7 +187,8 @@ class Gate:
 
     def __call__(self, service: str) -> bool:
         online = self.online
-        return online.allowed and service in HOSTS and online.services.get(service, True) is True
+        return (online.allowed and service in SERVICE_NAMES
+                and online.services.get(service, True) is True)  # fmt: skip
 
 
 # ---------- cancelling and waiting ----------
@@ -267,6 +282,16 @@ class Transport(Protocol):
     def __call__(self, url: str, headers: Mapping[str, str], timeout: float) -> Answer: ...
 
 
+class Stream(Protocol):
+    """Asks `url` as a Transport does, but gives a 200's body to `write` a part at a time as it
+    comes, the Answer's body left empty; another status's body is in the Answer. `write` may
+    raise to stop it."""
+
+    def __call__(
+        self, url: str, headers: Mapping[str, str], timeout: float, write: Callable[[bytes], None]
+    ) -> Answer: ...
+
+
 class _HttpsOnly(urllib.request.HTTPRedirectHandler):
     """Follows a redirect only to HTTPS (A7.1): the Cover Art Archive's go to archive.org."""
 
@@ -305,6 +330,32 @@ def urllib_transport(
     try:
         with open_with().open(request, timeout=timeout) as response:
             return Answer(response.status, _body(response), _lower(response.headers))
+    except urllib.error.HTTPError as e:
+        with e:
+            return Answer(e.code, _body(e), _lower(e.headers))
+
+
+def urllib_stream(
+    url: str,
+    headers: Mapping[str, str],
+    timeout: float,
+    write: Callable[[bytes], None],
+    open_with: Callable[[], urllib.request.OpenerDirector] = opener,
+) -> Answer:
+    """The Stream over `urllib.request` (A7.1): a 200's body read PART bytes at a time, each part
+    given to `write`; more than MOST_DOWNLOAD is broken (a ValueError)."""
+    request = urllib.request.Request(url, headers=dict(headers))
+    try:
+        with open_with().open(request, timeout=timeout) as response:
+            if response.status != 200:
+                return Answer(response.status, _body(response), _lower(response.headers))
+            got = 0
+            while part := response.read(PART):
+                got += len(part)
+                if got > MOST_DOWNLOAD:
+                    raise ValueError(f"a download over {MOST_DOWNLOAD} bytes")
+                write(part)
+            return Answer(200, b"", _lower(response.headers))
     except urllib.error.HTTPError as e:
         with e:
             return Answer(e.code, _body(e), _lower(e.headers))
@@ -351,8 +402,9 @@ class Store(Protocol):
 
 class Client:
     """Asks the services (A7.1, A7.2). `allowed` is the gate (`Gate`); `transport` the network
-    (urllib_transport); `store` the cache, or None; `clock` and `sleep` what the pace and the
-    retries wait by; `paces` each host's (PACES)."""
+    (urllib_transport), and `stream` it for a download (urllib_stream); `store` the cache, or
+    None; `clock` and `sleep` what the pace and the retries wait by; `paces` each host's
+    (PACES)."""
 
     def __init__(
         self,
@@ -362,8 +414,10 @@ class Client:
         clock: Clock | None = None,
         sleep: Callable[[float, Cancel], bool] = real_sleep,
         paces: Mapping[str, float] = PACES,
+        stream: Stream = urllib_stream,
     ) -> None:
         self._allowed, self._transport, self._store = allowed, transport, store
+        self._stream = stream
         self._clock = clock or SystemClock()
         self._sleep = sleep
         self._limiters = {h: Limiter(p, self._clock, sleep) for h, p in paces.items()}
@@ -371,8 +425,20 @@ class Client:
     def get(self, request: Request, cancel: Cancel | None = None) -> Result[bytes]:
         """The answer to `request`, from the cache or the service, or why there is none (R16.7).
         Never raises."""
+        return self._logged(request, lambda: self._get(request, cancel or Cancel(), None))
+
+    def download(
+        self, request: Request, write: Callable[[bytes], None], cancel: Cancel | None = None
+    ) -> Result[bytes]:
+        """`request`'s answer given to `write` a part at a time as it comes, never kept in the
+        cache: an empty value once it has all come, or why it didn't (R16.7). `write` may raise to
+        stop it (a disk full): that is a broken download, its error in the failure's detail.
+        Never raises."""
+        return self._logged(request, lambda: self._get(request, cancel or Cancel(), write))
+
+    def _logged(self, request: Request, ask: Callable[[], Result[bytes]]) -> Result[bytes]:
         try:
-            got = self._get(request, cancel or Cancel())
+            got = ask()
         except Exception as e:  # nothing escapes a worker (R16.7): it is said, and logged
             log.exception("the lookup %s failed", request.url)
             got = failed(BROKEN, request.host, detail=repr(e))
@@ -381,31 +447,39 @@ class Client:
                         got.failure.detail)  # fmt: skip
         return got
 
-    def _get(self, request: Request, cancel: Cancel) -> Result[bytes]:
+    def _get(
+        self, request: Request, cancel: Cancel, write: Callable[[bytes], None] | None
+    ) -> Result[bytes]:
         host = request.host
         if not self._allowed(request.service):  # R16.2: the one check, before anything
             return failed(OFF, host)
         if cancel.is_set():
             return failed(CANCELLED, host)
-        kept = self._kept(request)
+        kept = self._kept(request) if write is None else None
         if kept is not None:
             return Result(kept)
         limiter = self._limiters[host]
         if not limiter.take(cancel):
             return failed(CANCELLED, host)
         try:
-            return self._ask(request, limiter, cancel)
+            return self._ask(request, limiter, cancel, write)
         finally:
             limiter.give()
 
-    def _ask(self, request: Request, limiter: Limiter, cancel: Cancel) -> Result[bytes]:
+    def _ask(
+        self,
+        request: Request,
+        limiter: Limiter,
+        cancel: Cancel,
+        write: Callable[[bytes], None] | None,
+    ) -> Result[bytes]:
         host, wait = request.host, FIRST_WAIT
         for tries in range(1, MOST_TRIES + 1):
             if not self._allowed(request.service):  # turned off while it waited
                 return failed(OFF, host)
             if not limiter.space(cancel):
                 return failed(CANCELLED, host)
-            answer = self._call(request, cancel)
+            answer = self._call(request, cancel, write)
             if answer is None:
                 return failed(CANCELLED, host)
             if _timed_out(answer):
@@ -413,8 +487,13 @@ class Client:
             if isinstance(answer, BaseException):
                 return failed(OFFLINE, host, detail=repr(answer))
             if answer.status == 200:
-                self._keep(request, answer.body)
+                if write is None:
+                    self._keep(request, answer.body)
                 return Result(answer.body)
+            if answer.status in (403, 429) and answer.headers.get("x-ratelimit-remaining") == "0":
+                return failed(LIMITED, host, detail=(  # GitHub's: until X-RateLimit-Reset
+                    f"HTTP {answer.status}; the limit resets at "
+                    f"{answer.headers.get('x-ratelimit-reset', '?')}"))  # fmt: skip
             if answer.status in (429, 503):
                 given = retry_after(answer.headers.get("retry-after"), self._clock.now())
                 pause = wait if given is None else given
@@ -433,17 +512,31 @@ class Client:
                                           body=answer.body))  # fmt: skip
         raise AssertionError("unreachable")  # pragma: no cover
 
-    def _call(self, request: Request, cancel: Cancel) -> Answer | BaseException | None:
+    def _call(
+        self, request: Request, cancel: Cancel, write: Callable[[bytes], None] | None
+    ) -> Answer | BaseException | None:
         """The request on a thread of its own, so a Cancel ends the wait for it at once: its
-        Answer, the OSError (or other error) it raised, or None if cancelled."""
+        Answer, the OSError (or other error) it raised, or None if cancelled. A download's parts
+        go to `write` from that thread; a Cancel stops them before the next part."""
         out: list[Answer | BaseException] = []
+
+        def given(part: bytes) -> None:
+            if cancel.is_set():
+                raise _Stopped("cancelled")
+            assert write is not None
+            write(part)
 
         def run() -> None:
             try:
-                out.append(self._transport(request.url, request.headers, TIMEOUT))
+                if write is None:
+                    out.append(self._transport(request.url, request.headers, TIMEOUT))
+                else:
+                    out.append(self._stream(request.url, request.headers, TIMEOUT, given))
+            except _Stopped as e:
+                out.append(e)
             except (OSError, ValueError) as e:  # no network, a timeout, an answer too large
                 out.append(e)
-            except Exception as e:  # a bug of the edge's: logged by get, said as broken
+            except Exception as e:  # a bug of the edge's, or the writer's: said as broken
                 out.append(RuntimeError(repr(e)))
             finally:
                 cancel.wake()
@@ -452,6 +545,8 @@ class Client:
         if cancel.wait(None, until=lambda: bool(out)):
             return None
         got = out[0]
+        if isinstance(got, _Stopped):
+            return None
         if isinstance(got, ValueError | RuntimeError):
             raise got
         return got
@@ -472,6 +567,10 @@ class Client:
             self._store.put(request.url, body, request.image)
         except Exception:  # the answer is still given; only asking again isn't saved
             log.exception("the lookup cache couldn't keep %s; it will be asked again", request.url)
+
+
+class _Stopped(Exception):
+    """A download stopped by its Cancel, between two parts."""
 
 
 def _timed_out(answer: object) -> bool:

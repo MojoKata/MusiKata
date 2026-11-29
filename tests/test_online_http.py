@@ -113,9 +113,11 @@ def test_acoustid_three_a_second_and_the_others_one_at_a_time_without_a_wait():
         c.get(http.Request("acoustid", f"/v2/lookup/{n}"))
         c.get(http.Request("lrclib", f"/api/get/{n}"))
         c.get(http.Request("coverartarchive", f"/release/{n}"))
+        c.get(http.Request("github", f"/repos/MojoKata/MusiKata/releases/{n}"))
     assert sleep.waits == [pytest.approx(1 / 3)] * 2
     assert http.PACES == {"musicbrainz.org": 1.0, "api.acoustid.org": 1 / 3,
-                          "coverartarchive.org": 0.0, "lrclib.net": 0.0}  # fmt: skip
+                          "coverartarchive.org": 0.0, "lrclib.net": 0.0,
+                          "api.github.com": 0.0}  # fmt: skip
 
 
 def test_a_slow_answer_counts_towards_the_pace():
@@ -448,3 +450,109 @@ def test_an_answer_that_cant_be_read_is_broken_and_a_failure_passes_through(capl
     off = http.failed(http.OFF, "lrclib.net")
     assert http.parsed(off, read, "lrclib.net").failure == off.failure
     assert http.parsed(http.Result(b"[1]"), http.json_of, "x").value == [1]
+
+
+# ---------- a download (R1.9: a release's build) ----------
+
+GH = http.Request("github", "/repos/MojoKata/MusiKata/releases/assets/7", download=True)
+
+
+def streaming(*answers):
+    """A Stream giving each answer in turn: bytes are a 200's body, given four at a time."""
+    calls = []
+
+    def stream(url, headers, timeout, write):
+        calls.append((url, dict(headers), timeout))
+        answer = answers[min(len(calls), len(answers)) - 1]
+        if isinstance(answer, BaseException):
+            raise answer
+        if isinstance(answer, http.Answer):
+            return answer
+        for at in range(0, len(answer), 4):
+            write(answer[at : at + 4])
+        return http.Answer(200)
+
+    stream.calls = calls
+    return stream
+
+
+class Kept:
+    def __init__(self):
+        self.put_calls = []
+
+    def get(self, key):
+        return b"kept"
+
+    def put(self, key, body, image):
+        self.put_calls.append(key)
+
+
+def test_a_download_gives_its_parts_as_they_come_and_is_never_kept():
+    stream = streaming(http.Answer(503, b"", {"retry-after": "1"}), b"0123456789")
+    clock = FakeClock()
+    store = Kept()
+    c = http.Client(lambda s: True, Recorded(), store, clock, FakeSleep(clock), stream=stream)
+    parts = []
+    got = c.download(GH, parts.append)
+    assert got.ok and got.value == b"" and parts == [b"0123", b"4567", b"89"]
+    assert len(stream.calls) == 2 and store.put_calls == []  # the 503 asked again; nothing kept
+    url, headers, timeout = stream.calls[0]
+    assert url == "https://api.github.com/repos/MojoKata/MusiKata/releases/assets/7"
+    assert headers["Accept"] == "application/octet-stream" and timeout == http.TIMEOUT
+
+
+def test_a_download_stops_at_its_cancel_and_at_its_writers_error():
+    cancel = http.Cancel()
+
+    def write(part):
+        cancel.set()  # cancelled once the first part is written
+
+    stream = streaming(b"0123456789")
+    c = http.Client(lambda s: True, Recorded(), stream=stream)
+    assert c.download(GH, write, cancel).failure.kind == http.CANCELLED
+
+    def full(part):
+        raise RuntimeError("no room")
+
+    got = http.Client(lambda s: True, Recorded(), stream=streaming(b"0123")).download(GH, full)
+    assert got.failure.kind == http.BROKEN and "no room" in got.failure.detail
+    off = http.Client(lambda s: False, Recorded(), stream=streaming(b"0123"))
+    assert off.download(GH, list().append).failure.kind == http.OFF
+    gone = http.Client(lambda s: True, Recorded(), stream=streaming(OSError("down")))
+    assert gone.download(GH, list().append).failure.kind == http.OFFLINE
+
+
+def test_a_limit_used_up_for_this_network_gives_up_at_once():
+    """GitHub's limit (X-RateLimit-Remaining: 0, on a 403 or a 429) lasts up to an hour: it is
+    said at once, never waited out or asked again; a 403 without it is a refusal."""
+    for status in (403, 429):
+        limited = http.Answer(status, b"{}", {"x-ratelimit-remaining": "0",
+                                              "x-ratelimit-reset": "1795935106"})  # fmt: skip
+        net = Recorded(("", limited))
+        got = client(net).get(GH)
+        assert got.failure.kind == http.LIMITED and len(net.calls) == 1
+        assert "1795935106" in got.failure.detail
+        assert got.failure.text == ("api.github.com is limiting how often it is asked from this "
+                                    "network. Try again later.")  # fmt: skip
+    assert client(Recorded(("", http.Answer(403, b"")))).get(GH).failure.kind == http.REFUSED
+
+
+def test_the_urllib_stream_reads_a_200_a_part_at_a_time_and_any_other_status_whole(monkeypatch):
+    monkeypatch.setattr(http, "PART", 3)
+    parts = []
+    ok = FakeOpener(FakeResponse(b"12345678", headers={"Content-Length": "8"}))
+    got = http.urllib_stream("https://api.github.com/x", {"User-Agent": "x"}, 5.0, parts.append,
+                             lambda: ok)  # fmt: skip
+    assert got == http.Answer(200, b"", {"content-length": "8"})
+    assert parts == [b"123", b"456", b"78"]
+    other = FakeOpener(FakeResponse(b"moved", status=304))
+    assert http.urllib_stream("https://x", {}, 5.0, parts.append, lambda: other).body == b"moved"
+    headers = email.message.Message()
+    gone = urllib.error.HTTPError("https://x", 404, "gone", headers, io.BytesIO(b"{}"))
+    assert http.urllib_stream("https://x", {}, 5.0, parts.append, lambda: FakeOpener(gone)) == (
+        http.Answer(404, b"{}", {})
+    )
+    monkeypatch.setattr(http, "MOST_DOWNLOAD", 4)
+    with pytest.raises(ValueError, match="over 4 bytes"):
+        http.urllib_stream("https://x", {}, 5.0, parts.append,
+                           lambda: FakeOpener(FakeResponse(b"123456")))  # fmt: skip

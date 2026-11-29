@@ -29,6 +29,7 @@ import sys
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from .audio.presets import BUILT_IN_NAMES, FLAT, GENRES, Preset, preset_data, preset_of
 from .sortnames import ARTICLES
@@ -112,12 +113,15 @@ SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, 
 class Online:
     """R13.10's Online as kept: Allow online lookups (off, R16.2), each service's own switch (on;
     R16.1's, by SERVICES' names), Save MusicBrainz ids in tags (on, R16.9) and Check for updates
-    weekly (off, R1.9). The online client's gate reads the first two (online.http.Gate)."""
+    weekly (off, R1.9), with when GitHub last answered a check (`updates_checked`, a time as A2.10
+    writes one; None when it never has), which the weekly check goes by. The online client's gate
+    reads the first two (online.http.Gate)."""
 
     allowed: bool = False
     services: Mapping[str, bool] = field(default_factory=lambda: dict.fromkeys(SERVICES, True))
     save_mbids: bool = True
     check_updates: bool = False
+    updates_checked: str | None = None
 
 
 MINI_LAYOUTS = ("strip", "cover", "card", "analyzer", "disc", "details", "remote")  # R15.3's order
@@ -330,12 +334,33 @@ def _online(value: object, problems: list[str]) -> Online:
             services[key] = on
         else:
             problems.append(f"online.services.{name} isn't true or false: {on!r}; on")
+    checked = value.get("updates_checked")
+    when = time_of(checked)
+    if checked is not None and when is None:
+        problems.append(f"online.updates_checked isn't a time with its zone: {checked!r}; never")
     return Online(
         _flag(value, "allowed", default.allowed, problems, "online"),
         services,
         _flag(value, "save_mbids", default.save_mbids, problems, "online"),
         _flag(value, "check_updates", default.check_updates, problems, "online"),
+        when,
     )
+
+
+def time_text(when: datetime) -> str:
+    """`when` as A2.10 writes a time: UTC, ISO 8601, to the second."""
+    return when.astimezone(UTC).replace(microsecond=0, tzinfo=None).isoformat() + "Z"
+
+
+def time_of(value: object) -> str | None:
+    """A time as A2.10 writes it, from `value`; None when it isn't a time with its zone."""
+    if not isinstance(value, str):
+        return None
+    try:
+        when = datetime.fromisoformat(value.strip())
+    except ValueError:
+        return None
+    return time_text(when) if when.tzinfo is not None else None
 
 
 def _mini_player(value: object, problems: list[str]) -> MiniPlayer:
@@ -674,7 +699,7 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
         },
         "online": {
             "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,
-            "check_updates": o.check_updates,
+            "check_updates": o.check_updates, "updates_checked": o.updates_checked,
         },
         "equalizer": {"on": e.on, "preset": e.preset, "by_genre": e.by_genre},
         "mini_player": {"layout": m.layout, "stay_on_top": m.stay_on_top},

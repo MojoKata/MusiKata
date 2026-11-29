@@ -313,6 +313,11 @@
         },
         "check_updates": {
           "type": "boolean"
+        },
+        "updates_checked": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When GitHub last answered a check for updates, UTC (R1.9)"
         }
       },
       "description": "R13.10"

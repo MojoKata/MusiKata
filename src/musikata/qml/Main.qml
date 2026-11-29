@@ -48,7 +48,9 @@ import "."
 // own (MiniPlayer.qml), opened from the bar's pop-out button, ⋮ › Mini player and Ctrl+Shift+M.
 // Settings (R13.1) opens over the whole window from Ctrl+, (⌘, on macOS) and ⋮ › Settings…; its
 // Library › Change… opens the folder dialog Choose another folder… opens. The theme shown is
-// Settings' (R6.2: `settings.dark`), in this window and the mini player's.
+// Settings' (R6.2: `settings.dark`), in this window and the mini player's. ⋮ › Check for updates…
+// (R1.9), and the weekly check at start when it finds a newer release, open the update's dialog
+// over the whole window.
 Window {
     id: win
     required property var library
@@ -81,6 +83,7 @@ Window {
     required property var identify
     required property var findLyrics
     required property var albumLyrics
+    required property var updates
     width: 1280
     height: 800
     minimumWidth: 960
@@ -100,6 +103,7 @@ Window {
                                   || win.settings.opened || win.coversOnline.opened
                                   || win.tagsOnline.opened || win.identify.opened
                                   || win.findLyrics.opened || win.albumLyrics.opened
+                                  || win.updates.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Connections {  // Settings › Library › Change… (R2.1)
@@ -160,6 +164,7 @@ Window {
         sleep: win.player.sleepTimer
         appLog: win.appLog
         settings: win.settings
+        updates: win.updates
     }
     Item {  // the panel docked on the right: Change history over Edit tags
         enabled: !win.modal  // nothing behind a dialog takes a click
@@ -365,6 +370,11 @@ Window {
         anchors.fill: parent
         find: win.albumLyrics
         writeNote: win.albumLyrics.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+    }
+    UpdateDialog {  // ⋮ › Check for updates… and the weekly check's newer release (R1.9)
+        objectName: "updateOverlay"
+        anchors.fill: parent
+        updates: win.updates
     }
     ReviewDialog {
         objectName: "reviewOverlay"
