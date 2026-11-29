@@ -629,8 +629,9 @@ class Choice:
         return self.edit != (find(name, self.custom) or BUILT_IN[0])
 
     def add(self, preset: Preset) -> Preset:
-        """`preset` made a custom one (Duplicate, Save as new…, Import…, a kind changed, R19.3,
-        R19.6, R19.7), under its name or the first free one after it (`unique_name`)."""
+        """`preset` made a custom one (New preset, Duplicate, Save as new…, Import…, a kind
+        changed, R19.3, R19.6, R19.7), under its name or the first free one after it
+        (`unique_name`)."""
         made = replace(preset, name=unique_name(preset.name, self.names()))
         self.custom = (*self.custom, made)
         return made

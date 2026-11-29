@@ -5,7 +5,8 @@ import "."
 // A genre's ⋯ menu (R9.4, G01-genres), on its tile and on its page: Play all, from its first song
 // in its page's order (R7.1); Rename… and Merge into…, each opening its dialog over the window with
 // the preview of the files that change (musikata.genres); and Select its songs, its page with every
-// song of it selected. Drawn as the mockup draws it: each item its icon and its label.
+// song of it selected. Drawn as the mockup draws it: each item its icon and its label. Rename… and
+// Merge into… wait while the music root is read-only, saying why (Library.writeNote, R1.5.2).
 Menu {
     id: menu
     required property var library
@@ -32,6 +33,12 @@ Menu {
     component Entry: MenuItem {
         id: item
         required property string iconName
+        property string later: ""  // why it waits, its tooltip; "" when it doesn't
+        opacity: later === "" ? 1 : 0.45
+        Accessible.description: later
+        ToolTip.visible: hovered && later !== ""
+        ToolTip.text: later
+        ToolTip.delay: 400
         leftPadding: 16
         rightPadding: 16
         implicitHeight: 36
@@ -70,14 +77,16 @@ Menu {
         text: qsTr("Rename…")
         iconName: "genre"
         enabled: menu.library.available
-        onTriggered: menu.genres.rename(menu.genre)
+        later: menu.library.writeNote
+        onTriggered: if (later === "") menu.genres.rename(menu.genre)
     }
     Entry {
         objectName: "genreMerge"
         text: qsTr("Merge into…")
         iconName: "merge"
         enabled: menu.library.available
-        onTriggered: menu.genres.mergeInto(menu.genre)
+        later: menu.library.writeNote
+        onTriggered: if (later === "") menu.genres.mergeInto(menu.genre)
     }
     Entry {
         objectName: "genreSelect"

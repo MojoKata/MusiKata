@@ -53,7 +53,7 @@ SOURCE_LIST = 500  # the songs Copy from… offers to copy from, in the list's o
 
 def menu_of(
     songs: int, unsaved: bool, saving: bool, encoding: bool = False
-) -> list[dict[str, str]]:
+) -> list[dict[str, object]]:
     """The ⋯ menu's items (R4.5): each tool's name and label, and why it can't be used now ("" when
     it can): a save going on, changes typed and not saved (a tool plans from the files' tags),
     fewer than two songs to copy between; Infer from path is R3's dialog (R4.5.5). When the
@@ -69,10 +69,11 @@ def menu_of(
             if name == "copy" and songs < 2
             else ""
         )
-        out.append({"name": name, "label": label, "later": later})
+        out.append({"name": name, "label": label, "later": later, "writes": True})
     if encoding:
         later = SAVING if saving else UNSAVED if unsaved else ""
-        out.append({"name": ENCODING_TOOL, "label": ENCODING_LABEL, "later": later})
+        out.append({"name": ENCODING_TOOL, "label": ENCODING_LABEL, "later": later,
+                    "writes": True})  # fmt: skip
     return out
 
 

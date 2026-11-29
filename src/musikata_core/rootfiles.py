@@ -515,7 +515,10 @@ def give_plays(
     """Undoing `take_plays`: song `song`'s plays by `computer` lessened by those `moved` into it
     (never below none), and each entry of `moved` a row again, standing for the song it names (by
     path, else by hash: a copy gone in the trash stands for its exact copy, A2.8, else waits for
-    its file to come back). The plays given back, by the entries of `moved`."""
+    its file to come back). The plays given back, by the entries of `moved`. An entry whose
+    plays never moved (its rows still there: a save that stopped before it, its entry kept ahead,
+    A3.5) is passed by."""
+    moved = [e for e in moved if not _rows_of(c, computer, e.path)]
     rows = c.execute(
         "SELECT id, count FROM play WHERE computer = ? AND song_id = ? ORDER BY id",
         (computer, song),
@@ -530,6 +533,14 @@ def give_plays(
         left -= back[-1].count
     _insert(c, computer, back)
     return back
+
+
+def _rows_of(c: sqlite3.Connection, computer: str, path: str) -> bool:
+    """Whether `computer` has a row of plays for the song at `path`."""
+    found = c.execute(
+        "SELECT 1 FROM play WHERE computer = ? AND path = ? LIMIT 1", (computer, path)
+    )
+    return found.fetchone() is not None
 
 
 def take_back(

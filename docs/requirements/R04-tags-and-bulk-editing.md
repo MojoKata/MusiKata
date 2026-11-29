@@ -70,7 +70,8 @@ R4.8. **One song.** For a single song the panel also shows the file's path, kind
 rate, sample rate, size and the tags MusiKata keeps without showing (R4.1.1), read only.
 
 R4.9. **The change history and Undo.** Every save (from the panel, R3, R5, R9, R10, R12) is one
-entry in the change history, holding each file's old values. Ctrl+Z / ⌘Z, or **Undo** in the
+entry in the change history, holding each file's old values. The entry is kept before the files
+are changed, and a change whose entry can't be kept isn't made. Ctrl+Z / ⌘Z, or **Undo** in the
 message that follows a save, puts back the most recent entry; ⋮ › **Change history** lists the
 entries by day, each with the files it touched and the computer that saved it, and undoes any of
 them file by file. The history is kept in the root's `.musikata/history/` (R1.5), so a save made on

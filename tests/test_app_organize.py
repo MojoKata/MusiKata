@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+import tree
 from fakes import FakeClock, wav
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
@@ -552,16 +553,13 @@ def shell(root, tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    return found
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
+    (tree.py)."""
+    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
 
 
 def click(shell, item):
@@ -587,20 +585,20 @@ def test_organize_files_opens_from_folders_menu_with_no_qml_warning_and_its_text
     lib.show("folders")
     settled(shell, qtbot)
     assert lib.property("canOrganize")
-    click(shell, find(shell, "more")[0])
-    qtbot.waitUntil(lambda: find(shell, "organizeView") != [], timeout=WAIT)
+    click(shell, find_in_popups(shell, "more")[0])
+    qtbot.waitUntil(lambda: find_in_popups(shell, "organizeView") != [], timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     o = shell.organize
     o.openView(lib)  # what ⋮ › Organize files… does
     qtbot.waitUntil(lambda: o.property("opened") and not o.property("loading"), timeout=WAIT)
     settled(shell, qtbot)
-    assert find(shell, "organizeDialog") and find(shell, "organizePlaylists")
-    assert find(shell, "organizeMore") and find(shell, "organizeLayout")
+    assert find_in_popups(shell, "organizeDialog") and find_in_popups(shell, "organizePlaylists")
+    assert find_in_popups(shell, "organizeMore") and find_in_popups(shell, "organizeLayout")
     assert layout.faults(shell.window) == []
     before = o.property("footer")
-    click(shell, find(shell, "organizeCheck")[0])
+    click(shell, find_in_popups(shell, "organizeCheck")[0])
     assert o.property("footer") != before
-    click(shell, find(shell, "cancelOrganize")[0])
+    click(shell, find_in_popups(shell, "cancelOrganize")[0])
     qtbot.waitUntil(lambda: not o.property("opened"), timeout=WAIT)
     lib.show("songs")
     settled(shell, qtbot)
@@ -613,7 +611,8 @@ def test_the_selection_bars_and_menus_name_organize():
     version's."""
     from musikata import folders, models
 
-    organize_action = {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize"}
+    organize_action = {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize",
+                       "writes": True}  # fmt: skip
     assert organize_action in models.SONG_LATER and organize_action in folders.LATER
     assert folders.selection_actions(True)[-1] == organize_action
 

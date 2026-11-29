@@ -21,6 +21,7 @@ import shutil
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtQuick import QQuickItem
@@ -847,30 +848,13 @@ def shell(tmp_path, qapp):
 
 
 def find(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
+    found = tree.named(shell.window.contentItem(), name)
     assert len(found) == 1, (name, found)
     return found[0]
 
 
 def find_all(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    return found
+    return tree.named(shell.window.contentItem(), name)
 
 
 def type_of(item):
@@ -901,8 +885,10 @@ def test_the_bar_shows_the_song_and_its_buttons_play_it(shell, qtbot, qtlog):
     assert p.property("shuffle") is True
     QTest.keyClick(shell.window, Qt.Key.Key_Space)
     qtbot.waitUntil(lambda: p.property("paused"), timeout=WAIT)
-    QTest.keyClick(shell.window, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(shell.window, Qt.Key.Key_Right, Qt.KeyboardModifier.ControlModifier)  # R6.9
+    qtbot.waitUntil(lambda: p.property("title") != "Glass Harbor", timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_Left, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: p.property("title") == "Glass Harbor", timeout=WAIT)
     click(shell, find(shell, "previous"))
     click(shell, find(shell, "queueButton"))
     qtbot.waitUntil(lambda: find(shell, "upNext").isVisible(), timeout=WAIT)

@@ -103,7 +103,7 @@ class Group:
     note: str
     kinds: tuple[str, ...]
     noun: str
-    action: dict[str, str] | None = None
+    action: dict[str, object] | None = None
 
 
 GROUPS = (
@@ -124,7 +124,7 @@ GROUPS = (
     Group("encoding", "Wrong encoding", "TAGS IN THE WRONG TEXT ENCODING",
           "Saved as Latin-1 but read better another way: Fix encoding… writes the reading chosen"
           " as Unicode, and Undo puts the old bytes back.", (attention.ENCODING,), "song",
-          {"name": "fix", "label": "Fix encoding…", "later": ""}),
+          {"name": "fix", "label": "Fix encoding…", "later": "", "writes": True}),
     Group("one-file", "Album in one file", "ALBUM IN ONE FILE",
           "It plays as one song; splitting it into its tracks comes in a later version.",
           (attention.ONE_FILE,), "album"),
@@ -176,8 +176,13 @@ def size_text(width: int | None, height: int | None) -> str:
     return f"{width:,} × {height:,}" if width is not None and height is not None else ""
 
 
-def _action(name: str, label: str) -> dict[str, str]:
-    return {"name": name, "label": label, "later": ""}
+WRITES = frozenset({"art", "merge", "edit", "fix", "infer"})  # change the root's files (R1.5.2)
+
+
+def _action(name: str, label: str) -> dict[str, object]:
+    """An entry's action: its name and label, why it can't be used ("" when it can), and whether
+    it changes the root's files (`writes`: disabled while the root is read-only, R1.5.2)."""
+    return {"name": name, "label": label, "later": "", "writes": name in WRITES}
 
 
 IGNORE = _action("ignore", "Ignore")

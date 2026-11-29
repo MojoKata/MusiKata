@@ -75,6 +75,7 @@ Rectangle {
             visible: panel.lyrics.canEdit
             minWidth: 96
             label: panel.state_ === "missing" ? qsTr("Add…") : qsTr("Edit…")
+            later: panel.lyrics.editLater  // the music root read-only (R1.5.2)
             onClicked: panel.state_ === "missing" ? panel.lyrics.add() : panel.lyrics.edit()
         }
     }

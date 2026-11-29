@@ -82,7 +82,7 @@ Rectangle {
             label: qsTr("Save as playlist…")
             icon: "playlist"
             height: 32
-            later: panel.playlists === null ? qsTr("Playlists aren't open") : ""
+            later: panel.playlists === null ? qsTr("Playlists aren't open") : panel.playlists.editNote
             onClicked: {
                 panel.playlists.saveQueue(panel.player)
                 panel.savedAsPlaylist()

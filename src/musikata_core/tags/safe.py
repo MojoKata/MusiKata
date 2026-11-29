@@ -22,7 +22,7 @@ import stat
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import compose, write
 from .fields import AudioInfo, Picture, Tags
@@ -105,12 +105,7 @@ def save(
     took, A3.6).
     Raises WriteError, the file as it was, when it can't be written; ValueError for changes that
     aren't R4.1's fields, or a rating for a WAV or AIFF file, which R10.4 keeps out of it."""
-    normalized = compose.normalize(changes)
-    kind = EXTENSIONS.get(os.path.splitext(path)[1].lower())
-    if kind not in compose.ID3_KINDS:
-        normalized.pop(compose.LATIN1, None)  # text has no encoding to choose but in ID3
-    if "rating" in normalized and kind in compose.UNRATED:
-        raise ValueError(f"{path}: a {kind} file holds no rating; R10.4 keeps it in ratings.json")
+    normalized = _normalized(path, changes)
     tmp = tmp_path(path)
     step = "reading"
     replaced = False
@@ -165,15 +160,74 @@ def save(
         if not replaced:
             remove(tmp)
     log.info("wrote the tags of %s: %s", path, ", ".join(sorted(change)))
+    return _written(
+        Written(path, tags, tmp_info, new_hash, done.st_size, done.st_mtime_ns, before),
+        change, normalized, old_cover, old_others,
+    )  # fmt: skip
+
+
+def preview(path: str, changes: Mapping[str, object], *, audio_hash: AudioHash) -> Written:
+    """What `save` would make of the song at `path` with `changes`, nothing written: the tags it
+    would read as then (compose.expected), the fields it would change, and the pictures it had,
+    as `save` says them; its audio hash, size and modification time as they are now. The change
+    history keeps its entry from it before the file is written (A3.5). Raises WriteError when the
+    file can't be read, or is read-only (`save` would refuse it); ValueError as `save` does."""
+    normalized = _normalized(path, changes)
+    try:
+        st = os.stat(path)
+        if read_only(path, st):
+            why = "it is read-only: let it be written to, then try again"
+            log.warning("didn't write the tags of %s: %s", path, why)
+            raise WriteError(path, why)
+        before, info = read(path)
+        change = compose.effective(normalized, before)
+        digest = audio_hash(path, info.kind)
+        old_cover = old_others = None
+        if any(name in change for name in compose.PICTURES):
+            typed = info.kind not in ("aac", "alac")
+            had = pictures(path)
+            old_cover = compose.cover_of(had, typed)
+            old_others = tuple(compose.others_of(had, typed))
+    except (OSError, TagReadError) as e:  # the log says so as `save` does: nothing is written
+        log.warning("didn't write the tags of %s (reading): %s", path, e)
+        raise WriteError(path, reason(e, "reading")) from e
+    now = Written(path, compose.expected(before, change), info, digest, st.st_size,
+                  st.st_mtime_ns, before)  # fmt: skip
+    return _written(now, change, normalized, old_cover, old_others)
+
+
+def _normalized(path: str, changes: Mapping[str, object]) -> dict[str, object]:
+    """`changes` as compose.normalize makes them, for the kind of file `path` is: Latin-1 asked
+    only of ID3 (text has no encoding to choose elsewhere). Raises ValueError for changes that
+    aren't R4.1's fields, or a rating for a WAV or AIFF file (R10.4)."""
+    normalized = compose.normalize(changes)
+    kind = EXTENSIONS.get(os.path.splitext(path)[1].lower())
+    if kind not in compose.ID3_KINDS:
+        normalized.pop(compose.LATIN1, None)
+    if "rating" in normalized and kind in compose.UNRATED:
+        raise ValueError(f"{path}: a {kind} file holds no rating; R10.4 keeps it in ratings.json")
+    return normalized
+
+
+def _written(
+    now: Written,
+    change: Mapping[str, object],
+    normalized: Mapping[str, object],
+    old_cover: Picture | None,
+    old_others: tuple[Picture, ...] | None,
+) -> Written:
+    """`now` with what the change history keeps of `change` (A3.5): the fields it changed, and the
+    pictures it had and has, when they changed."""
+    if not change:
+        return now
     new_cover: Picture | None = normalized.get("cover")  # type: ignore[assignment]
     new_others: tuple[Picture, ...] | None = normalized.get("others")  # type: ignore[assignment]
-    return Written(
-        path, tags, tmp_info, new_hash, done.st_size, done.st_mtime_ns, before,
-        tuple(f for f in compose.FIELDS if f in change),
-        old_cover if "cover" in change else None,
-        new_cover if "cover" in change else None,
-        old_others if "others" in change else None,
-        new_others if "others" in change else None,
+    return replace(
+        now, changed=tuple(f for f in compose.FIELDS if f in change),
+        cover_before=old_cover if "cover" in change else None,
+        cover_after=new_cover if "cover" in change else None,
+        others_before=old_others if "others" in change else None,
+        others_after=new_others if "others" in change else None,
     )  # fmt: skip
 
 

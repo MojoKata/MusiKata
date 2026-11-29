@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QObject, QPointF, QUrl, Signal
 from PySide6.QtGui import QColor
@@ -244,16 +245,7 @@ def shell(tmp_path, qapp):
 
 
 def find(shell, name):
-    def walk(item):
-        if item.objectName() == name:
-            return item
-        for child in item.childItems():
-            got = walk(child)
-            if got is not None:
-                return got
-        return None
-
-    return walk(shell.window.contentItem())
+    return next((i for i in tree.walk(shell.window.contentItem()) if i.objectName() == name), None)
 
 
 @pytest.mark.slow

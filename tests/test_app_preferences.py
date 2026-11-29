@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
@@ -464,22 +465,7 @@ def shell(tmp_path, qapp):
 
 
 def find(shell, name):
-    """The one visible item named `name`, never one of a popup's (a tooltip's, a menu's): those
-    are passed by with the overlay that holds them (testing.md)."""
-    found = []
-
-    def walk(item):
-        if item.inherits("QQuickOverlay"):
-            return
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    picked = [i for i in found if i.isVisible()] or found
-    assert len(picked) == 1, (name, found)
-    return picked[0]
+    return tree.one(shell.window.contentItem(), name)
 
 
 def settle(shell, qtbot):

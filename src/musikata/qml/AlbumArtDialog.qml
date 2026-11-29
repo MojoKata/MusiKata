@@ -16,6 +16,7 @@ import "."
 Item {
     id: dialog
     required property var art
+    property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property bool loading: dialog.art.loading  // the tour waits while the art is read
     readonly property real pad: 28
     visible: dialog.art.opened
@@ -472,7 +473,7 @@ Item {
                 height: 40
                 primary: true
                 label: dialog.art.saveLabel
-                later: dialog.art.canSave ? "" : (dialog.art.saving ? qsTr("Saving…") : qsTr("Choose a cover first"))
+                later: dialog.writeNote || (dialog.art.canSave ? "" : (dialog.art.saving ? qsTr("Saving…") : qsTr("Choose a cover first")))
                 onClicked: dialog.art.save()
             }
         }

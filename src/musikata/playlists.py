@@ -68,7 +68,7 @@ from .models import (
     time_text,
     title_of,
 )
-from .smart import NEWER_LATER, reading_text
+from .smart import NEWER_LATER, edit_note, reading_text
 
 if TYPE_CHECKING:
     from .bridges import Library
@@ -87,8 +87,8 @@ ADD = {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playl
 ACTIONS = [
     REMOVE,
     ADD,
-    {"label": "Edit tags", "icon": "genre", "later": "", "action": "edit"},
-    {"label": "Infer from path", "icon": "wand", "later": "", "action": "infer"},
+    {"label": "Edit tags", "icon": "genre", "later": "", "action": "edit", "writes": True},
+    {"label": "Infer from path", "icon": "wand", "later": "", "action": "infer", "writes": True},
 ]
 SMART_ACTIONS = ACTIONS[1:]  # a smart playlist's: its rule chooses its songs (R8.9)
 EXPORT_MODES = (
@@ -717,7 +717,15 @@ class Playlists(QObject):
         if not self._available():
             self._say(NOT_THERE)
             return False
+        note = self._get_edit_note()
+        if note:  # R1.5.2: the root read-only, its playlists folder under it
+            self._say(note)
+            return False
         return True
+
+    def _get_edit_note(self) -> str:
+        """Why playlists can't be changed (R1.5.2; smart.edit_note); "" when they can."""
+        return edit_note(self._library, self._store)
 
     # ---------- making, renaming, duplicating, deleting (R8.3, R8.4) ----------
 
@@ -1210,6 +1218,8 @@ class Playlists(QObject):
         str, lambda self: self._shown(self._export.get("folder", "")), notify=changed
     )
     exportLater = QtProperty(str, lambda self: self._export_later(), notify=changed)
+    # why a playlist can't be changed: the root read-only, its playlists folder under it (R1.5.2)
+    editNote = QtProperty(str, _get_edit_note, notify=changed)
     exportText = QtProperty(str, _get_export_text, notify=changed)
     exporting = QtProperty(bool, lambda self: self._exporting, notify=changed)
     exportProgress = QtProperty(

@@ -222,7 +222,7 @@ Rectangle {
                     label: qsTr("Undo")
                     icon: "undo"
                     height: 30
-                    later: panel.history.busy ? qsTr("An undo is going on") : ""
+                    later: panel.history.undoNote || (panel.history.busy ? qsTr("An undo is going on") : "")
                     Accessible.name: qsTr("Undo") + " " + (row.modelData.text || "")
                     onClicked: panel.history.undo(row.modelData.name)
                 }
@@ -263,12 +263,15 @@ Rectangle {
                     height: 32
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Undo") + " " + (row.modelData.text || "")
-                    Rectangle { anchors.fill: parent; radius: 8; color: undoHover.hovered ? Theme.raised : "transparent" }
-                    Icon { anchors.centerIn: parent; name: "undo"; size: 15; color: undoHover.hovered ? Theme.accentHi : Theme.muted }
-                    HoverHandler { id: undoHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !panel.history.busy; onTapped: panel.history.undoFile(row.modelData.name, row.modelData.position) }
+                    readonly property string later: panel.history.undoNote  // R1.5.2
+                    Accessible.description: fileUndo.later
+                    opacity: fileUndo.later === "" ? 1 : 0.45
+                    Rectangle { anchors.fill: parent; radius: 8; color: undoHover.hovered && fileUndo.later === "" ? Theme.raised : "transparent" }
+                    Icon { anchors.centerIn: parent; name: "undo"; size: 15; color: undoHover.hovered && fileUndo.later === "" ? Theme.accentHi : Theme.muted }
+                    HoverHandler { id: undoHover; cursorShape: fileUndo.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    TapHandler { enabled: !panel.history.busy && fileUndo.later === ""; onTapped: panel.history.undoFile(row.modelData.name, row.modelData.position) }
                     ToolTip.visible: undoHover.hovered
-                    ToolTip.text: qsTr("Undo this file only")
+                    ToolTip.text: fileUndo.later || qsTr("Undo this file only")
                     ToolTip.delay: 400
                 }
             }

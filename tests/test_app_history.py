@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
+import tree
 from fakes import FakeClock, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
@@ -38,7 +39,7 @@ from musikata.history import (
     value_text,
     view_rows,
 )
-from musikata_core import db, scanner, settings, tags
+from musikata_core import db, history, scanner, settings, tags
 from musikata_core.history import Entry, FileChange, FileUndo, Lost, Plan, Recording, Row
 from musikata_core.tags import Batch, Failed, Job, Outcome
 
@@ -425,7 +426,9 @@ def test_with_the_history_off_saves_record_nothing_and_the_panel_says_so(root, q
     h = ChangeHistory(music, index, FakeClock(NOW), lambda: ME, ME, "Laptop", off,
                       executor=ThreadPoolExecutor(1), watching=False)  # fmt: skip
     try:
-        assert h.recording() is None
+        gate = h.recording()  # keeps nothing, but refuses while the root is read-only (R1.5.2)
+        assert not gate.keeps and gate.keep("edit-tags", "") is None
+        assert not os.path.exists(history.folder_of(music))
         started(h, qtbot)
         assert h.property("emptyText") == "The history of tag changes is off for this music folder"
         assert isinstance(ChangeHistory(music, index, FakeClock(), lambda: ME, ME, "L",
@@ -474,16 +477,13 @@ def shell(made, tmp_path, qapp):
 
 
 def find(shell, name):
-    found = []
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    return found
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
+    (tree.py)."""
+    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
 
 
 def click(shell, item):
@@ -500,30 +500,30 @@ def test_the_change_history_panel_lists_the_saves_and_undoes_one_with_no_qml_war
     h = shell.changes
     qtbot.waitUntil(lambda: len(entries(h)) == 2 and not h.property("loading"), timeout=WAIT)
     shell.library.show("songs")
-    menu = find(shell, "more")[0]
+    menu = find_in_popups(shell, "more")[0]
     click(shell, menu)
-    qtbot.waitUntil(lambda: bool(find(shell, "changeHistory")), timeout=WAIT)
-    click(shell, find(shell, "changeHistory")[0])
-    qtbot.waitUntil(lambda: bool(find(shell, "historyPanel")), timeout=WAIT)
-    qtbot.waitUntil(lambda: len(find(shell, "undoEntry")) == 2, timeout=WAIT)
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "changeHistory")), timeout=WAIT)
+    click(shell, find_in_popups(shell, "changeHistory")[0])
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "historyPanel")), timeout=WAIT)
+    qtbot.waitUntil(lambda: len(find_in_popups(shell, "undoEntry")) == 2, timeout=WAIT)
     shell.window.grabWindow()
-    assert len(find(shell, "undoFile")) == 3
+    assert len(find_in_popups(shell, "undoFile")) == 3
     assert layout.faults(shell.window) == []
     with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
-        click(shell, find(shell, "undoFile")[0])  # the newest save's one file
+        click(shell, find_in_popups(shell, "undoFile")[0])  # the newest save's one file
     assert tags.read(shell.paths_[0])[0].title == "Neap Tide"
-    qtbot.waitUntil(lambda: bool(find(shell, "messageUndo")), timeout=WAIT)
+    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "messageUndo")), timeout=WAIT)
     shell.window.grabWindow()
     assert layout.faults(shell.window) == []
     with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
-        click(shell, find(shell, "messageUndo")[0])  # redone
+        click(shell, find_in_popups(shell, "messageUndo")[0])  # redone
     qtbot.waitUntil(lambda: tags.read(shell.paths_[0])[0].title == "Spring Tide", timeout=WAIT)
     qtbot.waitUntil(lambda: not h.property("busy"), timeout=WAIT)
     shell.window.requestActivate()
     with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
         QTest.keyClick(shell.window, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
     qtbot.waitUntil(lambda: tags.read(shell.paths_[0])[0].title == "Neap Tide", timeout=WAIT)
-    click(shell, find(shell, "closeHistory")[0])
+    click(shell, find_in_popups(shell, "closeHistory")[0])
     assert not h.property("opened")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert not tour.loading(shell.window.contentItem())

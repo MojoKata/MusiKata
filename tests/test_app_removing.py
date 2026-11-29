@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import tree
 from fakes import FakeClock, played, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
@@ -439,16 +440,13 @@ def shell(root, tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    return found
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
+    (tree.py)."""
+    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
 
 
 def settled(shell, qtbot):
@@ -474,34 +472,34 @@ def test_delete_and_the_menus_ask_in_the_window_with_no_qml_warning(shell, qtbot
     model = lib.property("songs")
     qtbot.waitUntil(lambda: model.rowCount() == 4, timeout=WAIT)
     model.click(0, False, False)
-    view = find(shell, "songs")[0].parentItem().parentItem()
+    view = find_in_popups(shell, "songs")[0].parentItem().parentItem()
     view.forceActiveFocus()
     with qtbot.waitSignal(r.changed, timeout=WAIT,
                           check_params_cb=lambda: r.property("question") != {}):  # fmt: skip
         QTest.keyClick(shell.window, Qt.Key.Key_Delete)
     settled(shell, qtbot)
-    assert find(shell, "copiesQuestion") and r.property("question")["title"] == (
+    assert find_in_popups(shell, "copiesQuestion") and r.property("question")["title"] == (
         "Move 1 song to the trash?")  # fmt: skip
     assert layout.faults(shell.window) == []
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: r.property("question") == {}, timeout=WAIT)
-    rows = [c for c in find(shell, "songs")[0].property("contentItem").childItems()
+    rows = [c for c in find_in_popups(shell, "songs")[0].property("contentItem").childItems()
             if c.isVisible()]  # fmt: skip
     click(shell, rows[0], Qt.MouseButton.RightButton)
-    qtbot.waitUntil(lambda: find(shell, "trashRow") != [], timeout=WAIT)
-    assert find(shell, "ignoreFolderRow") == []
+    qtbot.waitUntil(lambda: find_in_popups(shell, "trashRow") != [], timeout=WAIT)
+    assert find_in_popups(shell, "ignoreFolderRow") == []
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     lib.show("folders")
     lib.property("folders").setMode("list")
     settled(shell, qtbot)
-    click(shell, find(shell, "folderListRow")[0], Qt.MouseButton.RightButton)
-    qtbot.waitUntil(lambda: find(shell, "ignoreFolderRow") != [], timeout=WAIT)
-    assert find(shell, "trashRow")
+    click(shell, find_in_popups(shell, "folderListRow")[0], Qt.MouseButton.RightButton)
+    qtbot.waitUntil(lambda: find_in_popups(shell, "ignoreFolderRow") != [], timeout=WAIT)
+    assert find_in_popups(shell, "trashRow")
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     lib.property("folders").open("Kindling")
     settled(shell, qtbot)
-    click(shell, find(shell, "more")[0])
-    qtbot.waitUntil(lambda: find(shell, "ignoreFolder") != [], timeout=WAIT)
-    assert find(shell, "trashFolder")
+    click(shell, find_in_popups(shell, "more")[0])
+    qtbot.waitUntil(lambda: find_in_popups(shell, "ignoreFolder") != [], timeout=WAIT)
+    assert find_in_popups(shell, "trashFolder")
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     assert [m.message for m in qtlog.records if "qml" in m.message.lower()] == []

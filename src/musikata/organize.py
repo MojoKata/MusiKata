@@ -602,7 +602,9 @@ class OrganizeFiles(QObject):
             def writer(job: Job) -> Moved:
                 return organize.add_file(job, copy, write)
 
-            batch: Batch[Any] = Batch(jobs, writer, self._progressed.emit)
+            # not an entry of the history, but refused all the same while the root is read-only
+            gate = self._history.recording(keep=False) if self._history is not None else None
+            batch: Batch[Any] = Batch(jobs, writer, self._progressed.emit, record=gate)
         else:
             jobs = organize.move_jobs(root, chosen)
             record = self._history.recording() if self._history is not None else None

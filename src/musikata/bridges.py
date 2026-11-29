@@ -44,6 +44,7 @@ from .folders import SEARCH_HINT as FOLDERS_SEARCH_HINT
 from .folders import FolderView, Remembered, match_chip
 from .genres import SORT_LABELS as GENRE_SORT_LABELS
 from .genres import GenrePage, GenresModel
+from .history import READ_ONLY
 from .models import (
     ALBUM_SORT_LABELS,
     AlbumsModel,
@@ -535,9 +536,16 @@ class Library(QObject):
     which with `rootChosen`, for app.Session to open it. `pool` makes the worker processes
     (A1.3), once, when a scan first needs them; they end with `close`, or are made anew when one
     has died. `trim` is given the scan thread's connection to the index after each scan that found
-    the root, to trim the cover cache (covers.trim_cache, A2.7)."""
+    the root, to trim the cover cache (covers.trim_cache, A2.7).
+
+    A root whose `.musikata` can't be written is read-only (R1.5.2, `set_read_only`): no Undo
+    could be kept, so every action that would change its files is disabled, saying why
+    (`writeNote`, READ_ONLY), in every view and dialog, which bind to it; nothing else decides
+    it. Underneath, every save into the root is refused while it is (history.Recording, which
+    each save's batch is given: ChangeHistory.recording), whatever the history's setting."""
 
     changed = Signal()  # the card's line, the counts, the genre chips, the empty texts
+    writableChanged = Signal()  # the root became read-only, or writable again (R1.5.2)
     scanningChanged = Signal()
     viewChanged = Signal()  # the view, and its header's title, modes and sorts
     searchChanged = Signal()
@@ -633,6 +641,7 @@ class Library(QObject):
         self._counts = (0, 0, 0)
         self._given = given
         self._missing = missing  # the root isn't there (R2.10)
+        self._read_only = False  # its .musikata can't be written (R1.5.2)
         self._links: frozenset[str] = frozenset()  # linked folders that can't be reached
         self._reach = (missing, self._links)  # as reachChanged last said
         self._held: list[str] = []  # songs gone, waiting on the user's answer (R2.10.1)
@@ -1405,6 +1414,25 @@ class Library(QObject):
     def _get_question(self) -> dict[str, str]:
         return question(self._get_root(), len(self._held))
 
+    def set_read_only(self, read_only: bool) -> None:
+        """The root found read-only (R1.5.2): at start (app.root_writable), or by a save refused
+        for want of its change history's entry (R4.9); or writable again."""
+        if read_only != self._read_only:
+            self._read_only = read_only
+            if read_only:
+                log.warning("%s's .musikata can't be written: its files can't be changed (R1.5.2)",
+                            self._get_root())  # fmt: skip
+            self.writableChanged.emit()
+
+    @property
+    def read_only(self) -> bool:
+        return self._read_only
+
+    def _get_write_note(self) -> str:
+        """Why an action that would change the root's files is disabled (R1.5.2); "" when it
+        isn't."""
+        return READ_ONLY if self._read_only else ""
+
     def _get_play_note(self) -> str:
         """Why nothing plays (R2.10): the root isn't there; "" when it is."""
         return f"Playing waits until {self._get_root()} is back" if self._missing else ""
@@ -1561,6 +1589,9 @@ class Library(QObject):
     banner = QtProperty(dict, _get_banner, notify=changed)  # {} when there is none (R2.10)
     question = QtProperty(dict, _get_question, notify=changed)  # {} when none (R2.10.1)
     playNote = QtProperty(str, _get_play_note, notify=changed)  # why Play waits; "" when it can
+    # the root's .musikata can't be written (R1.5.2): what would change its files is disabled
+    readOnly = QtProperty(bool, lambda self: self._read_only, notify=writableChanged)
+    writeNote = QtProperty(str, _get_write_note, notify=writableChanged)  # why; "" when it can
     songs = QtProperty(QObject, _get_songs, constant=True)
     albums = QtProperty(QObject, _get_albums, constant=True)
     artists = QtProperty(QObject, _get_artists, constant=True)

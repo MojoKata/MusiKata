@@ -28,7 +28,7 @@ Item {
     }
     Keys.onReturnPressed: page.player.playSelection(page.others)
     Keys.onEnterPressed: page.player.playSelection(page.others)
-    Keys.onDeletePressed: if (page.removing !== null) page.removing.askSelection(page.others)
+    Keys.onDeletePressed: if (page.removing !== null && page.library.writeNote === "") page.removing.askSelection(page.others)
     Keys.onPressed: (event) => {
         const row = page.others.press(event.key, event.modifiers, Math.max(1, Math.floor(list.height / 42)))
         event.accepted = row !== -2
@@ -169,6 +169,7 @@ Item {
             onTapped: (modifiers) => page.tapped(index, modifiers)
             onActivated: page.player.playFrom(page.others, index)
             onMenu: songMenu.openFor(page.others, index)
+            rateLater: page.ratings !== null ? page.ratings.rateNote : ""
             onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.others, index, star) }
             DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.others, index) }
         }
@@ -185,5 +186,5 @@ Item {
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
     }
-    SongMenu { id: songMenu; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists }
+    SongMenu { id: songMenu; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
 }

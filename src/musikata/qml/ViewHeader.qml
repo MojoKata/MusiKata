@@ -12,6 +12,8 @@ import "."
 // the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
 // Sleep timer is a submenu of its choices (R7.10); then Settings… (R13.1) and Theme, a submenu of
 // Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4).
+// Its items that would change the music root's files wait while it is read-only, saying why
+// (Library.writeNote, R1.5.2).
 // What each says is the library's.
 Item {
     id: header
@@ -373,28 +375,31 @@ Item {
     Menu {
         id: moreMenu
         objectName: "moreMenu"
-        MenuItem {
+        LaterItem {
             objectName: "organizeView"
             text: qsTr("Organize files…")
             visible: header.organize !== null && header.library.canOrganize
             height: visible ? implicitHeight : 0
-            onTriggered: header.organize.openView(header.library)
+            later: header.library.writeNote
+            onChosen: header.organize.openView(header.library)
         }
-        MenuItem {
+        LaterItem {
             objectName: "ignoreFolder"
             text: qsTr("Ignore this folder")
             visible: header.removing !== null && header.library.view === "folders"
                      && header.library.folders.path !== ""
             height: visible ? implicitHeight : 0
-            onTriggered: header.removing.ignoreFolder(header.library.folders.path)
+            later: header.library.writeNote
+            onChosen: header.removing.ignoreFolder(header.library.folders.path)
         }
-        MenuItem {
+        LaterItem {
             objectName: "trashFolder"
             text: qsTr("Move to trash")
             visible: header.removing !== null && header.library.view === "folders"
                      && header.library.folders.path !== ""
             height: visible ? implicitHeight : 0
-            onTriggered: header.removing.askFolder(header.library.folders.path)
+            later: header.library.writeNote
+            onChosen: header.removing.askFolder(header.library.folders.path)
         }
         MenuItem {
             objectName: "rescan"

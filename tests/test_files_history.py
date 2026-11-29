@@ -26,6 +26,7 @@ from hypothesis import strategies as st
 from musikata_core import art, db, history, ratings, rootfiles, scanner, tags
 from musikata_core.history import Broken, Current, Entry, FileChange, Recording
 from musikata_core.tags import AudioInfo, Batch, Job, Picture, Tags, Written
+from musikata_core.tags.batch import Unkept
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -229,20 +230,22 @@ def written(path, before, after, changed, cover_before=None, cover_after=None):
     return Written(path, after, INFO, H1, 100, 1, before, changed, cover_before, cover_after)
 
 
+def fake_written(job):
+    """What a fake writer gives, and the entry foresees, for jobs of 1.flac to 3.flac: 3.flac
+    already as asked."""
+    if job.path.endswith("3.flac"):
+        return written(job.path, Tags(genres=("Ambient",)), Tags(genres=("Ambient",)), ())
+    return written(job.path, Tags(genres=("Electronica",), year=2019),
+                   Tags(genres=("Ambient",), year=2019), ("genres",))  # fmt: skip
+
+
 def test_a_save_is_one_entry_written_once_by_its_batch(tmp_path, caplog):
     """R4.9: every save is one entry, holding each file's old values; files unchanged are none."""
     root = str(tmp_path / "Music")
     clock = FakeClock(WHEN)
-    rec = Recording(root, lambda: ME, clock)
+    rec = Recording(root, lambda: ME, clock, foresee=fake_written)
     jobs = [Job(os.path.join(root, "LD", f"{n}.flac"), {"genres": ["Ambient"]}) for n in (1, 2, 3)]
-
-    def write(job):
-        if job.path.endswith("3.flac"):
-            return written(job.path, Tags(genres=("Ambient",)), Tags(genres=("Ambient",)), ())
-        return written(job.path, Tags(genres=("Electronica",), year=2019),
-                       Tags(genres=("Ambient",), year=2019), ("genres",))  # fmt: skip
-
-    out = Batch(jobs, write, record=rec, description="Genre on 3 songs").run()
+    out = Batch(jobs, fake_written, record=rec, description="Genre on 3 songs").run()
     assert out.entry == NAME
     folder = history.folder_of(root)
     assert history.names(folder) == [NAME]
@@ -258,15 +261,44 @@ def test_a_save_is_one_entry_written_once_by_its_batch(tmp_path, caplog):
     assert not [n for n in os.listdir(folder) if n.endswith(".tmp")]
 
 
+def test_the_entry_is_written_before_the_first_file(tmp_path):
+    """R4.9, A3.5: the entry, and the old covers, are in the history before any file is written;
+    each file read as it is now, through the same reader the writer gives the old values of."""
+    root = tmp_path / "Music"
+    (root / "LD").mkdir(parents=True)
+    paths = [str(root / "LD" / f"{n}.flac") for n in (1, 2)]
+    for p in paths:
+        with open(p, "wb") as f:
+            f.write(b"x")
+    folder = history.folder_of(str(root))
+    old = Picture(3, "image/jpeg", COVER)
+    seen = []
+
+    def foresee(job):
+        return written(job.path, Tags(has_cover=True), Tags(has_cover=True), ("cover",), old,
+                       Picture(3, "image/png", b"\x89PNGnew"))  # fmt: skip
+
+    def write(job):
+        seen.append((history.names(folder), os.listdir(os.path.join(folder, "images"))))
+        return foresee(job)
+
+    rec = Recording(str(root), lambda: ME, FakeClock(WHEN), foresee=foresee)
+    out = Batch([Job(p, {"cover": None}) for p in paths], write, record=rec).run()
+    assert out.entry == NAME and len(out.saved) == 2
+    assert seen == [([NAME], [history.image_hash(COVER)])] * 2
+
+
 def test_a_save_that_changed_nothing_or_without_a_computer_id_keeps_no_entry(tmp_path, caplog):
+    """R4.9: nothing to keep keeps nothing; a computer without an id can't name an entry, so the
+    save isn't made."""
     root = str(tmp_path)
     rec = Recording(root, lambda: ME, FakeClock())
-    assert rec.done("edit-tags", "") is None  # no file written
+    assert rec.keep("edit-tags", "") is None  # no file to write
     rec = Recording(root, lambda: None, FakeClock())
     rec.saved(written(str(tmp_path / "a.flac"), Tags(), Tags(title="A"), ("title",)))
-    with caplog.at_level(logging.WARNING):
-        assert rec.done("edit-tags", "") is None
-    assert "no id" in caplog.text
+    with caplog.at_level(logging.WARNING), pytest.raises(Unkept) as refused:
+        rec.keep("edit-tags", "")
+    assert "no id" in caplog.text and "nothing was changed" in refused.value.why
     rec = Recording(root, lambda: ME, FakeClock())
     rec.saved(written("/elsewhere/a.flac", Tags(), Tags(title="A"), ("title",)))  # not the root's
     rec.saved(Written(str(tmp_path / "b.flac"), Tags(), INFO, H1, 1, 1))  # an older Written
@@ -274,29 +306,52 @@ def test_a_save_that_changed_nothing_or_without_a_computer_id_keeps_no_entry(tmp
     assert not os.path.exists(history.folder_of(root))
 
 
-def test_an_entry_that_cant_be_written_leaves_the_save_as_it_is_and_says_so(tmp_path, caplog):
+def test_an_entry_that_cant_be_written_refuses_the_save_and_says_why(tmp_path, caplog):
+    """R4.9: no entry, no change: every file is left byte for byte as it was, listed with why, and
+    the message and the log say why (R6.7, R14)."""
     root = tmp_path / "Music"
     (root / ".musikata").mkdir(parents=True)
     (root / ".musikata" / "history").write_text("a file where the folder should be")
-    rec = Recording(str(root), lambda: ME, FakeClock())
-    out = Batch([Job(str(root / "a.flac"), {"title": "A"})],
-                lambda job: written(job.path, Tags(), Tags(title="A"), ("title",)),
-                record=rec).run()  # fmt: skip
-    assert len(out.saved) == 1 and out.entry is None
-    assert "couldn't keep the save in the change history" in caplog.text
+    rec = Recording(str(root), lambda: ME, FakeClock(), foresee=fake_written)
+    wrote = []
+    jobs = [Job(str(root / f"{n}.flac"), {"genres": ["Ambient"]}) for n in (1, 2)]
+    with caplog.at_level(logging.WARNING):
+        out = Batch(jobs, wrote.append, record=rec).run()
+    assert wrote == [] and out.saved == [] and out.entry is None
+    assert out.refused == history.UNKEPT
+    assert "can't be written, so no Undo could be kept; nothing was changed" in out.refused
+    assert [(f.job, f.why) for f in out.failed] == [(j, tags.batch.UNKEPT) for j in jobs]
+    assert "couldn't write the change history's entry" in caplog.text
+    assert "none of its 2 files was written" in caplog.text
 
 
-def test_a_recorder_that_fails_is_logged_and_never_fails_the_save(caplog):
+def test_a_recorder_that_fails_refuses_the_save_and_a_file_it_cant_read_is_listed(caplog):
     class Failing:
-        def saved(self, w):
-            raise RuntimeError("a bug")
+        def ahead(self, job):
+            if job.path == "b.flac":
+                raise tags.WriteError(job.path, "it can't be read")
+            if job.path == "c.flac":
+                raise RuntimeError("a bug")
 
-        def done(self, action, description):
+        def keep(self, action, description):
             raise RuntimeError("another")
 
-    out = Batch([Job("a.flac", {})], lambda job: job.path, record=Failing()).run()
-    assert out.saved == ["a.flac"] and out.entry is None
-    assert caplog.text.count("keeping the save in the change history failed") == 2
+        def drop(self, name):
+            raise AssertionError("no entry to drop")
+
+    jobs = [Job(p, {}) for p in ("a.flac", "b.flac", "c.flac")]
+    out = Batch(jobs, lambda job: job.path, record=Failing()).run()
+    assert out.saved == [] and out.entry is None and out.refused
+    assert len(out.failed) == 3
+    assert "reading c.flac for the change history failed" in caplog.text
+    assert "keeping the change history's entry failed" in caplog.text
+
+
+def test_a_file_that_cant_be_read_ahead_is_listed_and_the_rest_saved(tmp_path):
+    rec = Recording(str(tmp_path), lambda: ME, FakeClock(WHEN))
+    jobs = [Job(str(tmp_path / "gone.flac"), {"title": "A"})]
+    out = Batch(jobs, lambda job: pytest.fail("never written"), record=rec).run()
+    assert [f.why for f in out.failed] == ["it isn't there any more"] and out.entry is None
 
 
 def test_two_saves_in_one_millisecond_are_two_entries(tmp_path):
@@ -306,7 +361,7 @@ def test_two_saves_in_one_millisecond_are_two_entries(tmp_path):
     for title in ("A", "B"):
         rec = Recording(root, lambda: ME, clock)
         rec.saved(written(str(tmp_path / "a.flac"), Tags(), Tags(title=title), ("title",)))
-        made.append(rec.done("edit-tags", title))
+        made.append(rec.keep("edit-tags", title))
     assert made == [NAME, f"20261125T204512346Z-{ME}.json"]
 
 
@@ -330,10 +385,13 @@ def test_an_old_cover_is_kept_once_by_hash_however_many_entries_name_it(tmp_path
         (True, digest, None),
     ]
     assert history.load_image(folder, digest) == COVER
-    # one that can't be kept is still named, and the log says so
+    # one that can't be kept is still named, the log says so, and the entry isn't kept: the save
+    # isn't made (R4.9)
     monkeypatch.setattr(history, "keep_image", lambda *a: (_ for _ in ()).throw(OSError("full")))
     rec.saved(written(str(tmp_path / "5.flac"), Tags(has_cover=True), Tags(), ("cover",), old))
     assert rec.files[-1].old_cover == digest
+    with pytest.raises(Unkept):
+        rec.keep("edit-tags", "")
 
 
 def test_a_kept_cover_damaged_or_gone_isnt_used(tmp_path, caplog):
@@ -640,6 +698,171 @@ def read(path):
     return tags.read(path)[0]
 
 
+def save_tags(job):
+    return tags.save(job.path, job.changes, audio_hash=scanner.audio_hash)
+
+
+def contents(paths):
+    out = {}
+    for p in paths:
+        with open(p, "rb") as f:
+            out[p] = f.read()
+    return out
+
+
+def test_a_saves_entry_is_kept_before_its_first_file_is_written(library):
+    """R4.9, A3.5: the entry, each file's old values and the values to be written, is in the
+    history before the first file is written: a hook on the writer finds it there, the files as
+    they were."""
+    root, i, clock, paths = library
+    folder = history.folder_of(root)
+    before = contents(paths)
+    seen = []
+
+    def write(job):
+        if not seen:
+            found = history.names(folder)
+            entry = history.read(folder, found[0]) if found else None
+            seen.append((found, entry, contents(paths) == before))
+        return save_tags(job)
+
+    rec = Recording(root, lambda: ME, clock)
+    out = Batch([Job(p, {"album": "Tide Tables"}) for p in paths], write, record=rec).run()
+    ((found, entry, untouched),) = seen
+    assert found == [out.entry] and untouched
+    assert [(f.path, f.old, f.new) for f in entry.files] == [
+        (f"LD/{os.path.basename(p)}", {"album": read_was}, {"album": "Tide Tables"})
+        for p, read_was in zip(paths, [None, None, None], strict=True)
+    ]
+    assert all(read(p).album == "Tide Tables" for p in paths)
+
+
+def test_a_save_whose_entry_cant_be_written_changes_no_file(library, caplog):
+    """R4.9: an entry that can't be written (the history folder a file, as a read-only share or
+    a full drive refuses it) changes nothing: every file byte for byte as it was, each listed
+    with why, and the message (R6.7) and the App log (R14) say why."""
+    root, i, clock, paths = library
+    os.makedirs(os.path.join(root, ".musikata"), exist_ok=True)
+    with open(history.folder_of(root), "w") as f:
+        f.write("not a folder")
+    before = contents(paths)
+    with caplog.at_level(logging.WARNING):
+        out = save(root, clock, paths, {"album": "Tide Tables", "cover": None})
+    assert contents(paths) == before
+    assert out.saved == [] and out.entry is None and len(out.failed) == 3
+    assert out.refused == history.UNKEPT == (
+        "The music root's .musikata can't be written, so no Undo could be kept; nothing was"
+        " changed"
+    )  # fmt: skip
+    assert {f.why for f in out.failed} == {"wasn't changed, as no Undo could be kept"}
+    assert "couldn't keep an old picture of LD/01.flac" in caplog.text
+    assert "no Undo could be kept; nothing was changed; none of its 3 files was written" in (
+        caplog.text
+    )  # fmt: skip
+    # with the history off (R13.3), nothing is refused for want of an entry
+    out = Batch([Job(p, {"album": "Tide Tables"}) for p in paths], save_tags).run()
+    assert len(out.saved) == 3 and not out.refused
+
+
+def test_a_save_that_stops_partway_keeps_its_entry_and_undo_passes_by_what_it_never_reached(
+    library,
+):
+    """A3.5: no "done" step. The second of three files fails: the entry, written first, names all
+    three; Undo puts back the first and passes by the others, which hold their old values
+    (R4.9.1)."""
+    root, i, clock, paths = library
+
+    def write(job):
+        if job.path == paths[1]:
+            raise tags.WriteError(job.path, "the disk is full")
+        return save_tags(job)
+
+    rec = Recording(root, lambda: ME, clock)
+    out = Batch([Job(p, {"album": "Tide Tables"}) for p in paths], write, record=rec).run()
+    assert len(out.saved) == 2 and [f.why for f in out.failed] == ["the disk is full"]
+    entry = history.read(history.folder_of(root), out.entry)
+    assert len(entry.files) == 3
+    clock.advance(seconds=1)
+    p, undone = undo(root, i, clock, out.entry)
+    assert p.changed == [] and undone.failed == []
+    assert [read(x).album for x in paths] == [None, None, None]
+    redo = history.read(history.folder_of(root), undone.entry)
+    assert [f.path for f in redo.files] == ["LD/01.flac", "LD/03.flac"]  # the one not reached: none
+
+
+def test_a_save_that_writes_no_file_leaves_no_entry(library):
+    """A3.5: the first file fails and the save stops there (cancelled), or every file fails: the
+    entry written ahead is taken out again, so Change history never lists a save that didn't
+    happen."""
+    root, i, clock, paths = library
+    folder = history.folder_of(root)
+    batch = None
+
+    def stop(job):
+        batch.cancel()
+        raise tags.WriteError(job.path, "it is read-only")
+
+    batch = Batch([Job(p, {"album": "X"}) for p in paths], stop,
+                  record=Recording(root, lambda: ME, clock))  # fmt: skip
+    out = batch.run()
+    assert out.entry is None and out.cancelled and len(out.left) == 2
+    assert history.names(folder) == []
+
+    def fail(job):
+        raise tags.WriteError(job.path, "it is read-only")
+
+    out = Batch([Job(p, {"album": "X"}) for p in paths], fail,
+                record=Recording(root, lambda: ME, clock)).run()  # fmt: skip
+    assert out.entry is None and len(out.failed) == 3 and history.names(folder) == []
+    assert all(read(p).album is None for p in paths)
+
+
+def test_a_save_cancelled_before_its_entry_is_kept_writes_nothing(library):
+    """R4.7: Cancel while the files are read ahead (A3.5): no entry, no file, every file left."""
+    root, i, clock, paths = library
+    batch = None
+
+    class Cancelling(Recording):
+        def ahead(self, job):
+            super().ahead(job)
+            batch.cancel()
+
+    batch = Batch([Job(p, {"album": "X"}) for p in paths], lambda job: pytest.fail("written"),
+                  record=Cancelling(root, lambda: ME, clock))  # fmt: skip
+    out = batch.run()
+    assert out.cancelled and out.left == [Job(p, {"album": "X"}) for p in paths]
+    assert out.entry is None and out.failed == [] and out.saved == []
+    assert history.names(history.folder_of(root)) == []
+
+
+def test_undos_own_entry_is_written_ahead_too(library):
+    """R4.9: Undo is a save of its own, its entry (which `undoes` the first) written before its
+    first file; refused, it changes nothing."""
+    root, i, clock, paths = library
+    out = save(root, clock, paths, {"album": "Tide Tables"})
+    folder = history.folder_of(root)
+    e = history.read(folder, out.entry)
+    p = history.plan(e, root, history.finder(i.read()))
+    seen = []
+
+    def write(job):
+        if not seen:
+            seen.append([history.read(folder, n).undoes for n in history.names(folder)])
+        return save_tags(job)
+
+    undone = history.undo(p, root, False, write, Recording(root, lambda: ME, clock, e.name))
+    assert seen == [[None, e.name]] and undone.entry is not None
+    assert all(read(x).album is None for x in paths)
+    # an undo whose entry can't be written puts nothing back
+    clock.advance(seconds=1)
+    again = save(root, clock, paths, {"album": "Tide Tables"})
+    p = history.plan(history.read(folder, again.entry), root, history.finder(i.read()))
+    before = contents(paths)
+    rec = Recording(root, lambda: None, clock, again.entry)  # no id: no entry can be named
+    refused = history.undo(p, root, False, save_tags, rec)
+    assert refused.refused == history.NO_ID and refused.saved == [] and contents(paths) == before
+
+
 def test_a_save_undone_puts_back_each_files_old_values_and_redone_the_new_ones(library):
     """R4.9: every save one entry; Undo writes the old values through A3.4 as another entry, so
     it can be redone; the batch every later save goes through records it (A3.5)."""
@@ -746,7 +969,7 @@ def test_a_rating_kept_beside_the_files_is_undone_where_it_is_kept(tmp_path):
             return tags.save(job.path, job.changes, audio_hash=scanner.audio_hash)
 
         w = ratings.Writing(str(root), i, write_file, True, clock)
-        rec = Recording(str(root), lambda: ME, clock)
+        rec = Recording(str(root), lambda: ME, clock, kept=w.kept)
         out = Batch([Job(path, {"rating": 4})], w, record=rec, action="rate").run()
         entry = history.read(history.folder_of(str(root)), out.entry)
         assert (entry.files[0].old, entry.files[0].new) == ({"rating": 0}, {"rating": 4})
@@ -756,8 +979,8 @@ def test_a_rating_kept_beside_the_files_is_undone_where_it_is_kept(tmp_path):
         w(Job(path, {"rating": 2}))  # rated again since
         p = history.plan(entry, str(root), history.finder(i.read()), look=look)
         assert [(x.field, x.now, x.back) for x in p.changed[0].lost] == [("rating", 2, 0)]
-        undone = history.undo(p, str(root), True, w, Recording(str(root), lambda: ME, clock,
-                                                                 entry.name))  # fmt: skip
+        rec = Recording(str(root), lambda: ME, clock, entry.name, kept=w.kept)
+        undone = history.undo(p, str(root), True, w, rec)
         assert undone.failed == [] and w.kept(path) == 0
         assert i.read().execute("SELECT rating FROM song").fetchone() == (0,)
         assert ratings.read(ratings.file_of(str(root))).entries[0].stars == 0
@@ -955,15 +1178,15 @@ def test_a_move_to_the_trash_is_one_entry_with_the_rating_plays_and_files_it_mov
     copies moved to the trash (noted) are one entry, each file named once, valid under its
     schema and read back; the index lists the plays and the trash among its fields."""
     root = str(tmp_path / "Music")
-    rec = Recording(root, lambda: ME, FakeClock(WHEN))
-    took = history.Plays("_Incoming/Moonpull.m4a", H2, 6, PLAYED)
-    rec.note(FileChange("LD/04.flac", H1, {}, plays_from=(took,)))
-    rec.note(FileChange("_Incoming/Moonpull.m4a", H2, {}, trashed=True))
-    jobs = [Job(os.path.join(root, "LD", "04.flac"), {"rating": 5})]
 
     def write(job):
         return written(job.path, Tags(rating=4), Tags(rating=5), ("rating",))
 
+    rec = Recording(root, lambda: ME, FakeClock(WHEN), foresee=write)
+    took = history.Plays("_Incoming/Moonpull.m4a", H2, 6, PLAYED)
+    rec.note(FileChange("LD/04.flac", H1, {}, plays_from=(took,)))
+    rec.note(FileChange("_Incoming/Moonpull.m4a", H2, {}, trashed=True))
+    jobs = [Job(os.path.join(root, "LD", "04.flac"), {"rating": 5})]
     out = Batch(jobs, write, record=rec, action="copies", description="Moonpull").run()
     with open(os.path.join(history.folder_of(root), out.entry), encoding="utf-8") as f:
         doc = json.load(f)
@@ -1046,13 +1269,16 @@ def test_undo_gives_back_the_plays_and_leaves_the_files_in_the_trash(tmp_path):
     assert history.jobs(p, str(root), overwrite=False) == []
     asked = []
 
-    def plays(computer, files):
-        asked.append((computer, [f.path for f in files]))
+    def plays(computer, files, ahead):
+        names = history.names(history.folder_of(str(root)))
+        asked.append((computer, [f.path for f in files], ahead, len(names)))
         return [history.plays_undone(f, f.change.plays_from) for f in files]
 
     rec = Recording(str(root), lambda: ME, FakeClock(WHEN + timedelta(minutes=1)), NAME)
     out = history.undo(p, str(root), False, lambda j: None, rec, plays=plays)
-    assert asked == [(ME, ["LD/04.flac"])] and out.failed == [] and out.saved == []
+    # foreseen for the entry, then given back once it is written (A3.5)
+    assert asked == [(ME, ["LD/04.flac"], True, 0), (ME, ["LD/04.flac"], False, 1)]
+    assert out.failed == [] and out.saved == []
     undone = history.read(history.folder_of(str(root)), out.entry)
     assert undone.description == "Undo: Moonpull" and undone.undoes == NAME
     (f,) = undone.files

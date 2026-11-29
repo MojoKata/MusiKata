@@ -11,6 +11,7 @@ import shutil
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, wav
 
 from musikata import bridges
@@ -342,15 +343,7 @@ def test_a_remove_asked_for_while_a_scan_runs_waits_its_turn(index, music, tmp_p
 
 
 def find(window, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(window.contentItem())
+    found = tree.named(window.contentItem(), name)
     assert len(found) == 1, name
     return found[0]
 

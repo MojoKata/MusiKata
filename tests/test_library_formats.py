@@ -113,7 +113,7 @@ def test_a_history_entry_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_
     path = str(tmp_path / "Lumen Drift" / "04 Signal Fires.flac")
     rec.saved(Written(path, after, info, "3f" * 32, 1, 1, before, ("year", "genres", "cover"),
                       old, new))  # fmt: skip
-    name = rec.done("edit-tags", "Year and Genre on 1 song")
+    name = rec.keep("edit-tags", "Year and Genre on 1 song")
     with open(os.path.join(history.folder_of(str(tmp_path)), name), encoding="utf-8") as f:
         written = json.load(f)
     jsonschema.validate(written, schema)

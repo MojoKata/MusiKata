@@ -60,14 +60,33 @@ DEFAULT_MODE = "small"
 # album (`selection_actions`), and Organize… (R12.2); the right-click menu holds Play next, Add to
 # queue (R7.2), Add to playlist, Edit tags, Infer from path, Album art (when the row's songs are one
 # album), Organize files… and Show in file manager, and dragging (R6.10) comes whole with its own
-EDIT = {"label": "Edit tags", "icon": "genre", "later": "", "action": "edit"}
-ART = {"label": "Album art", "icon": "image", "later": "", "action": "art"}
-INFER = {"label": "Infer from path", "icon": "wand", "later": "", "action": "infer"}
-LATER = [
+# (`writes`: it changes the root's files, disabled while the root is read-only, R1.5.2)
+EDIT: dict[str, object] = {
+    "label": "Edit tags",
+    "icon": "genre",
+    "later": "",
+    "action": "edit",
+    "writes": True,
+}
+ART: dict[str, object] = {
+    "label": "Album art",
+    "icon": "image",
+    "later": "",
+    "action": "art",
+    "writes": True,
+}
+INFER: dict[str, object] = {
+    "label": "Infer from path",
+    "icon": "wand",
+    "later": "",
+    "action": "infer",
+    "writes": True,
+}
+LATER: list[dict[str, object]] = [
     {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"},
     EDIT,
     INFER,
-    {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize"},
+    {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize", "writes": True},
 ]
 # a folder of songs' buttons (R2.9.7, L08): Infer from path (R3.1, the first), Edit tags (R4.2)
 # and Album art (R5.2)
@@ -123,7 +142,7 @@ def selection_text(folders: int, files: int, songs: int) -> str:
     return " · ".join([*parts, plural(songs, "song")]) + " selected"
 
 
-def selection_actions(one_album: bool) -> list[dict[str, str]]:
+def selection_actions(one_album: bool) -> list[dict[str, object]]:
     """The selection bar's actions after Play (R2.9.6), in its order: Album art among them when
     the songs selected are one album."""
     if not one_album:

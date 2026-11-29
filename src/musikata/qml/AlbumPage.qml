@@ -13,7 +13,8 @@ import "."
 // opens its menu (R7.2). Its songs are selected as the Songs list's are (R2.6), clicks and keys
 // forwarded to the model; Enter plays the selection from its first song, the rest of the album after
 // it (R7.1), and the menu acts on the selection when the row is in it.
-// A song dragged carries it, or the selection when it is in it (R6.10, DragSource).
+// A song dragged carries it, or the selection when it is in it (R6.10, DragSource). While the music
+// root is read-only (R1.5.2, Library.writeNote), what would change its files waits, saying why.
 Item {
     id: page
     required property var library
@@ -40,7 +41,7 @@ Item {
     }
     Keys.onReturnPressed: page.player.playSelection(page.tracks)
     Keys.onEnterPressed: page.player.playSelection(page.tracks)
-    Keys.onDeletePressed: if (page.removing !== null) page.removing.askSelection(page.tracks)
+    Keys.onDeletePressed: if (page.removing !== null && page.library.writeNote === "") page.removing.askSelection(page.tracks)
     Keys.onPressed: (event) => {
         const row = page.tracks.press(event.key, event.modifiers, Math.max(1, Math.floor(songs.height / 42)))
         event.accepted = row !== -2
@@ -144,13 +145,14 @@ Item {
                 objectName: "editAlbum"
                 label: qsTr("Edit tags")
                 icon: "genre"
+                later: page.library.writeNote  // the root read-only (R1.5.2)
                 onClicked: page.edit.editAlbum(page.album.id, page.tracks)
             }
             Btn {
                 objectName: "albumArt"
                 label: qsTr("Album art")
                 icon: "image"
-                later: page.library.playNote  // the root isn't there (R2.10)
+                later: page.library.playNote || page.library.writeNote  // R2.10, R1.5.2
                 onClicked: page.art.openAlbum(page.album.id)
             }
             Btn {
@@ -163,29 +165,33 @@ Item {
                 onClicked: albumMenu.popup(albumMore, 0, albumMore.height)
                 Menu {
                     id: albumMenu
-                    MenuItem {
+                    LaterItem {
                         objectName: "inferAlbum"
                         text: qsTr("Infer from path")
                         enabled: page.infer !== null
-                        onTriggered: page.infer.openAlbum(page.album.id)
+                        later: page.library.writeNote
+                        onChosen: page.infer.openAlbum(page.album.id)
                     }
-                    MenuItem {
+                    LaterItem {
                         objectName: "organizeAlbum"
                         text: qsTr("Organize files…")
                         enabled: page.organize !== null
-                        onTriggered: page.organize.openAlbum(page.album.id)
+                        later: page.library.writeNote
+                        onChosen: page.organize.openAlbum(page.album.id)
                     }
-                    MenuItem {
+                    LaterItem {
                         objectName: "saveCoverToFolder"
                         text: qsTr("Save cover to folder")
                         enabled: page.library.playNote === ""
-                        onTriggered: page.art.saveToFolder(page.album.id)
+                        later: page.library.writeNote
+                        onChosen: page.art.saveToFolder(page.album.id)
                     }
-                    MenuItem {
+                    LaterItem {
                         objectName: "trashAlbum"
                         text: qsTr("Move to trash")
                         enabled: page.removing !== null && page.library.playNote === ""
-                        onTriggered: page.removing.askAlbum(page.album.id)
+                        later: page.library.writeNote
+                        onChosen: page.removing.askAlbum(page.album.id)
                     }
                 }
             }
@@ -256,6 +262,7 @@ Item {
                 width: songs.width
                 columns: table.columns
                 focused: page.activeFocus
+                rateLater: page.ratings !== null ? page.ratings.rateNote : ""
                 onTapped: (modifiers) => page.tapped(index, modifiers)
                 onActivated: page.player.playFrom(page.tracks, index)
                 onMenu: songMenu.openFor(page.tracks, index)
@@ -276,5 +283,5 @@ Item {
             font { family: Theme.sans; pixelSize: 14 }
         }
     }
-    SongMenu { id: songMenu; player: page.player; edit: page.edit; infer: page.infer; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists }
+    SongMenu { id: songMenu; player: page.player; edit: page.edit; infer: page.infer; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
 }

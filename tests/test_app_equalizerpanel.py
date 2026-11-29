@@ -17,6 +17,7 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
 from PySide6.QtTest import QTest
@@ -188,7 +189,9 @@ def test_a_built_in_presets_actions_duplicate_and_a_custom_ones_update_rename_an
     assert labels(True, False) == ["Duplicate", "Import…", "Export…"]
     assert labels(True, True) == ["Save as new…", "Import…", "Export…"]
     assert labels(False, False) == labels(False, True) == ["Update", "Rename…", "Delete"]
-    assert [x["label"] for x in equalizer.MENU_ACTIONS] == ["Save as new…", "Import…", "Export…"]
+    assert [x["label"] for x in equalizer.MENU_ACTIONS] == [
+        "New preset", "Save as new…", "Import…", "Export…"
+    ]  # fmt: skip
 
 
 def test_genres_offered_are_the_librarys_then_the_lists_once_each_and_none_the_table_has():
@@ -489,6 +492,26 @@ def test_duplicate_and_save_as_new_make_a_custom_preset_kept_and_chosen(make, qt
     assert panel.property("sheet") == {}
 
 
+def test_new_preset_makes_a_custom_parametric_one_of_flats_bands_chosen_and_kept(make, qtbot):
+    """R19.1, R19.3: New preset starts a parametric one from Flat's five bands, named "New
+    preset" or the first free name after it, chosen and kept at once."""
+    taken = Preset("new preset", "graphic", 0.0, gains=(3.0,) * 10)
+    panel, p, engine, kept = make(on=True, preset="Rock", presets=(taken,))
+    panel.open()
+    panel.act("new")
+    assert panel.property("name") == "New preset 2" and not panel.property("builtIn")
+    assert panel.property("kind") == "parametric" and panel.property("sheet") == {}
+    made = presets.find("New preset 2", p.equalizer.custom)
+    assert made == presets.new_parametric("New preset 2")
+    assert made.bands == presets.find("Flat", ()).bands and made.preamp == 0.0
+    assert [a["id"] for a in panel.property("actions")] == ["update", "rename", "delete"]
+    qtbot.waitUntil(lambda: kept.last("preset") == "New preset 2", timeout=WAIT)
+    assert [x.name for x in kept.last("presets")] == ["new preset", "New preset 2"]
+    panel.act("new")
+    assert panel.property("name") == "New preset 3"
+    assert [x.name for x in p.equalizer.custom] == ["new preset", "New preset 2", "New preset 3"]
+
+
 def test_update_rename_and_delete_change_a_custom_preset_and_keep_it(make, qtbot):
     """R19.3: Update saves the bands into it; Rename… everywhere it is named; Delete after
     asking (R6.8)."""
@@ -741,18 +764,7 @@ def shell(tmp_path, qapp):
 
 
 def find(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    picked = [i for i in found if i.isVisible()] or found
-    assert len(picked) == 1, (name, found)
-    return picked[0]
+    return tree.one(shell.window.contentItem(), name)
 
 
 def at(shell, item, x=None, y=None):

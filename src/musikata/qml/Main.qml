@@ -165,6 +165,7 @@ Window {
             focus: visible
             edit: win.edit
             art: win.art
+            writeNote: win.library.writeNote
         }
         ChangeHistoryPanel {
             objectName: "historyPanel"
@@ -319,16 +320,19 @@ Window {
         objectName: "toolOverlay"
         anchors.fill: parent
         tool: win.genres.opened ? win.genres : win.names.opened ? win.names : win.edit.tool  // never two: each is modal
+        writeNote: win.library.writeNote
     }
     AlbumArtDialog {
         objectName: "artOverlay"
         anchors.fill: parent
         art: win.art
+        writeNote: win.library.writeNote
     }
     ReviewDialog {
         objectName: "reviewOverlay"
         anchors.fill: parent
         copies: win.copies
+        writeNote: win.library.writeNote
     }
     CopiesQuestion {
         objectName: "questionOverlay"
@@ -339,16 +343,19 @@ Window {
         objectName: "fixOverlay"
         anchors.fill: parent
         fix: win.encodings
+        writeNote: win.library.writeNote
     }
     InferDialog {
         objectName: "inferOverlay"
         anchors.fill: parent
         infer: win.infer
+        writeNote: win.library.writeNote
     }
     OrganizeDialog {
         objectName: "organizeOverlay"
         anchors.fill: parent
         organize: win.organize
+        writeNote: win.library.writeNote
     }
     FindDialog {
         objectName: "findOverlay"
@@ -401,9 +408,9 @@ Window {
         enabled: !win.modal
         onActivated: win.settings.open()
     }
-    Shortcut {
+    Shortcut {  // Edit tags (R6.9), while the root's files can be changed (R1.5.2)
         sequence: "Ctrl+E"
-        enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
+        enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened && win.library.writeNote === ""
         onActivated: win.edit.editCurrent(win.library)
     }
     Repeater {  // Ctrl+0 to Ctrl+5 (⌘ on macOS) rate the selection, Ctrl+0 clearing it (R10.2)

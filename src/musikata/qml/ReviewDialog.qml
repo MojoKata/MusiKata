@@ -11,6 +11,7 @@ import "."
 Item {
     id: dialog
     required property var copies
+    property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property real pad: 32
     visible: dialog.copies.opened
     onVisibleChanged: if (visible) card.forceActiveFocus()
@@ -180,7 +181,7 @@ Item {
                 label: dialog.copies.moveLabel
                 primary: true
                 height: 40
-                later: dialog.copies.moveLater
+                later: dialog.writeNote || dialog.copies.moveLater
                 onClicked: dialog.copies.move()
             }
         }

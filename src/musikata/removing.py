@@ -35,6 +35,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 from musikata_core import art, db, history, organize, scanner
 from musikata_core.organize import Removal, Trashed
 from musikata_core.tags import Batch, Job, Outcome
+from musikata_core.tags.batch import Unkept
 
 from .folders import FolderModel
 from .history import IN_TRASH, TRASH, ChangeHistory
@@ -47,6 +48,7 @@ log = logging.getLogger(__name__)
 
 NOT_THERE = "Nothing can be moved to the trash while the music folder isn't available"  # R2.10
 NOT_IGNORED = "No folder can be ignored while the music folder isn't available"  # R2.10
+IGNORE = "ignore"  # Ignore this folder (R2.11.1), as the App log names what was refused
 NOTHING = "Nothing to move to the trash"
 
 
@@ -105,7 +107,9 @@ def done_text(removal: Removal, out: Outcome[Any], listed: bool = False) -> str:
     """The message after a removal (R6.7, R2.11): what went, or how many of the files and folders
     did and the first that didn't with why; whether those gone stay listed until the next scan
     (`listed`: taking them out of the index failed); and that Undo can't take them out of the
-    trash."""
+    trash; or why nothing went, when no Undo could be kept (R4.9)."""
+    if out.refused:
+        return out.refused
     done, failed = len(out.saved), len(out.failed)
     if not done and not failed:
         return NOTHING
@@ -343,6 +347,7 @@ class Removing(QObject):
         if self._history is not None:
             self._history.say(done_text(asked, out.outcome, out.listed))
             self._history.refresh()
+            self._history.note_refused(out.outcome)
 
     # ---------- Ignore this folder (R2.11.1) ----------
 
@@ -356,8 +361,19 @@ class Removing(QObject):
             self._say(NOT_IGNORED)
             return
         root, index = self._root, self._index
-        self._library.between(lambda: ignore(root, index, folder),
-                              lambda out: self._ignored(folder, out))  # fmt: skip
+        # the file it writes into the root is refused, as a save is, while the root is read-only
+        # (R1.5.2): not an entry of the history, but kept from changing by the same gate
+        gate = self._history.recording(keep=False) if self._history is not None else None
+
+        def job() -> object:
+            try:
+                if gate is not None:
+                    gate.keep(IGNORE, f"Ignore {organize.name_of(folder)}")
+            except Unkept as e:
+                return e
+            return ignore(root, index, folder)
+
+        self._library.between(job, lambda out: self._ignored(folder, out))
 
     @Slot(QObject, int)
     def ignoreRow(self, model: QObject, row: int) -> None:  # noqa: N802
@@ -374,6 +390,8 @@ class Removing(QObject):
     def _ignored(self, folder: str, out: object) -> None:
         if isinstance(out, int):
             self._say(ignored_text(folder, out))
+        elif isinstance(out, Unkept):
+            self._say(out.why)
         else:
             self._say(f"{organize.name_of(folder)} couldn't be ignored: {out}")
 

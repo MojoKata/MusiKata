@@ -11,6 +11,7 @@ clicked would each strand the user in it or mislead them about what they hear.""
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import QBuffer, QPointF, Qt
 from PySide6.QtGui import QColor, QImage
@@ -132,18 +133,12 @@ def shell(tmp_path, qapp):
 def find(shell, name):
     """The item named `name`: the one shown when there are several (Up next's queue and Now
     Playing's share their parts)."""
-    found = []
+    return tree.one(shell.window.contentItem(), name)
 
-    def walk(item):
-        if item.objectName() == name:
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
 
-    walk(shell.window.contentItem())
-    picked = [i for i in found if i.isVisible()] or found
-    assert len(picked) == 1, (name, found)
-    return picked[0]
+def find_in_popups(shell, name):
+    """`find`, into the window's overlay too: these tests still click a menu's items (tree.py)."""
+    return tree.one(shell.window.contentItem(), name, popups=True)
 
 
 def click(shell, item, x=None, y=None):
@@ -289,16 +284,24 @@ def test_the_pickers_menu_chooses_a_visualization_and_the_later_ones_say_so(shel
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     now.open()
     settle(shell, qtbot)
-    click(shell, find(shell, "visualizationPicker"))
-    qtbot.waitUntil(lambda: find(shell, "chooseWaveform").isVisible(), timeout=WAIT)
-    click(shell, find(shell, "chooseWaveform"))
+    click(shell, find_in_popups(shell, "visualizationPicker"))
+    qtbot.waitUntil(lambda: find_in_popups(shell, "chooseWaveform").isVisible(), timeout=WAIT)
+    click(shell, find_in_popups(shell, "chooseWaveform"))
     qtbot.waitUntil(lambda: now.property("mode") == "waveform", timeout=WAIT)
-    assert find(shell, "waveformMode").isVisible() and not find(shell, "queueMode").isVisible()
-    assert find(shell, "lyricsSwitch").property("later") == ""  # R17.3: built (lyrics.py)
-    assert find(shell, "equalizerButton").property("later") == ""  # R19.2: built (equalizer.py)
+    assert (
+        find_in_popups(shell, "waveformMode").isVisible()
+        and not find_in_popups(shell, "queueMode").isVisible()
+    )
+    assert find_in_popups(shell, "lyricsSwitch").property("later") == ""  # R17.3: built (lyrics.py)
+    assert (
+        find_in_popups(shell, "equalizerButton").property("later") == ""
+    )  # R19.2: built (equalizer.py)
     now.setMode("analyzer")
     settle(shell, qtbot)
-    assert find(shell, "analyzer").isVisible() and not find(shell, "waveformMode").isVisible()
+    assert (
+        find_in_popups(shell, "analyzer").isVisible()
+        and not find_in_popups(shell, "waveformMode").isVisible()
+    )
 
 
 @pytest.mark.slow
@@ -327,16 +330,16 @@ def test_the_gear_lists_the_bands_and_speeds_the_current_ones_checked_and_kept(s
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     now.go({"nowPlaying": "analyzer"})
     settle(shell, qtbot)
-    analyzer = find(shell, "analyzer")
-    assert find(shell, "analyzerCard").isVisible()  # the song's card, top left (R11.4.2)
-    assert find(shell, "analyzerAgo").property("text") == "← 3 seconds ago"
-    click(shell, find(shell, "analyzerGear"))
-    qtbot.waitUntil(lambda: find(shell, "bands128").isVisible(), timeout=WAIT)
-    click(shell, find(shell, "bands128"))
+    analyzer = find_in_popups(shell, "analyzer")
+    assert find_in_popups(shell, "analyzerCard").isVisible()  # the song's card, top left (R11.4.2)
+    assert find_in_popups(shell, "analyzerAgo").property("text") == "← 3 seconds ago"
+    click(shell, find_in_popups(shell, "analyzerGear"))
+    qtbot.waitUntil(lambda: find_in_popups(shell, "bands128").isVisible(), timeout=WAIT)
+    click(shell, find_in_popups(shell, "bands128"))
     qtbot.waitUntil(lambda: analyzer.property("bands") == 128, timeout=WAIT)
-    click(shell, find(shell, "analyzerGear"))
-    qtbot.waitUntil(lambda: find(shell, "speedSlow").isVisible(), timeout=WAIT)
-    click(shell, find(shell, "speedSlow"))
+    click(shell, find_in_popups(shell, "analyzerGear"))
+    qtbot.waitUntil(lambda: find_in_popups(shell, "speedSlow").isVisible(), timeout=WAIT)
+    click(shell, find_in_popups(shell, "speedSlow"))
     qtbot.waitUntil(lambda: analyzer.property("seconds") == 6.0, timeout=WAIT)
     assert now.property("analyzerText") == "Bands: 128 · Speed: 0.5×"
     now.go({})
@@ -403,15 +406,10 @@ def test_the_cover_of_now_playing_an_album_and_a_folders_card_tint_what_is_behin
     settle(shell, qtbot)
 
     def cards():
-        found = {}
-
-        def walk(item):
-            if item.property("tint") is not None and item.property("pathChip") is not None:
-                found[item.property("name")] = item.property("tint")
-            for child in item.childItems():
-                walk(child)
-
-        walk(shell.window.contentItem())
-        return found
+        return {
+            i.property("name"): i.property("tint")
+            for i in tree.walk(shell.window.contentItem())
+            if i.property("tint") is not None and i.property("pathChip") is not None
+        }
 
     qtbot.waitUntil(lambda: cards().get("Glass Harbor") == blue, timeout=WAIT)

@@ -30,7 +30,7 @@ from musikata_core.lyrics import Found
 from musikata_core.tags import Batch, Failed, Job, Outcome, TagReadError, Written
 from musikata_core.tags import read as read_tags
 
-from .history import LYRICS, ChangeHistory
+from .history import LYRICS, READ_ONLY, ChangeHistory
 from .models import time_text
 from .preview import failed_text
 
@@ -215,6 +215,8 @@ class Lyrics(QObject):
         super().__init__(parent)
         self._player, self._root, self._write, self._history = player, root, write, history
         self._saved, self._keep, self._available = saved, keep, available
+        # whether the root is read-only (R1.5.2; app.Library.read_only): Add… and Edit… wait
+        self.read_only: Callable[[], bool] = lambda: False
         self._setting = setting or (lambda: lyrics.SAVE[0])
         self._legacy, self._trash, self._read = legacy, trash, read
         self._on = on
@@ -340,7 +342,7 @@ class Lyrics(QObject):
         self._open("", True)
 
     def _open(self, text: str, adding: bool) -> None:
-        if self._loaded is None or self._saving:
+        if self._loaded is None or self._saving or self._edit_later():
             return
         self._editing, self._adding = True, adding
         self._text = self._original = text
@@ -430,10 +432,15 @@ class Lyrics(QObject):
     def _can_edit(self) -> bool:
         return bool(self._path) and not os.path.isabs(self._path) and self._loaded is not None
 
+    def _edit_later(self) -> str:
+        """Why Add… and Edit… wait (R1.5.2): the root is read-only; "" when they don't."""
+        return READ_ONLY if self.read_only() else ""
+
     def _save_later(self) -> str:
         here = bool(self._path) and not os.path.isabs(self._path)
-        return save_later(self._editing, self._saving, self._text != self._original,
-                          self._available(), here)  # fmt: skip
+        return self._edit_later() or save_later(
+            self._editing, self._saving, self._text != self._original, self._available(), here
+        )
 
     def _can_save(self) -> bool:
         return self._editing and self._loaded is not None and not self._save_later()
@@ -463,7 +470,7 @@ class Lyrics(QObject):
             self._history.messageChanged.disconnect(self.reread)
         self._write = self._saved = self._keep = None
         self._history = None
-        self._available = _gone
+        self._available = self.read_only = _gone
 
     # ---------- what QML reads ----------
 
@@ -498,6 +505,7 @@ class Lyrics(QObject):
     currentText = QtProperty(str, lambda self: self._sung()[0], notify=lineChanged)
     nextText = QtProperty(str, lambda self: self._sung()[1], notify=lineChanged)
     canEdit = QtProperty(bool, _can_edit, notify=changed)
+    editLater = QtProperty(str, _edit_later, notify=changed)  # why Add… and Edit… wait (R1.5.2)
     editing = QtProperty(bool, lambda self: self._editing, notify=changed)
     adding = QtProperty(bool, lambda self: self._adding, notify=changed)
     editTitle = QtProperty(

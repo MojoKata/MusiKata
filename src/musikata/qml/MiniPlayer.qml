@@ -530,6 +530,7 @@ Window {
             size: 11
             spacing: 2.5
             settable: miniWin.ratings !== null && miniWin.player.path !== ""
+            later: miniWin.ratings !== null ? miniWin.ratings.rateNote : ""  // R1.5.2
             onClicked: (star) => miniWin.ratings.ratePlaying(miniWin.player, star)
         }
         Text {

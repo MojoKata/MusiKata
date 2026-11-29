@@ -8,7 +8,9 @@ import "."
 // `act`, Edit tags left out while the panel already edits the selection (`editing`); Add to
 // playlist, its menu of the playlists over the bar when the view gives it `playlists` (R8); the
 // actions of later slices (Organize…) faded, saying so in their tooltips, those that don't fit left
-// out from the last (L07-folders-list, the panel open beside it); and ✕, which clears it.
+// out from the last (L07-folders-list, the panel open beside it); and ✕, which clears it. An action
+// that changes the music root's files (`writes`) waits while it is read-only, saying why
+// (`writeNote`, Library.writeNote, R1.5.2).
 Rectangle {
     id: bar
     signal play()
@@ -22,6 +24,7 @@ Rectangle {
     property var playlists: null       // Add to playlist's bridge (musikata.playlists), and
     property var playlistList: null    // the playlists its menu lists (library.playlists),
     property var songs: null           // for the songs this list has selected
+    property string writeNote: ""      // why its files can't be changed (Library.writeNote)
     readonly property real room: (parent ? parent.width - 32 : 100000) - 32
     // how many of `laterActions` fit, in order: the rest are left out
     readonly property int fits: {
@@ -115,7 +118,7 @@ Rectangle {
                 visible: !byEdit && index < bar.fits
                 label: modelData.label
                 icon: modelData.icon
-                later: modelData.later
+                later: (modelData.writes ? bar.writeNote : "") || modelData.later
                 onClicked: {
                     if (modelData.action === "playlist" && bar.playlists !== null)
                         addMenu.openFor(bar.songs, -1, barAction, 0, -addMenu.implicitHeight - 6)

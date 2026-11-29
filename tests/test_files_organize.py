@@ -530,7 +530,8 @@ def test_a_move_entrys_shapes_are_read_for_what_can_be_used(caplog):
 
 def test_a_move_that_fails_midway_keeps_what_moved_recorded_and_says_what_didnt(library):
     """R12.4: a move that fails midway leaves what moved recorded and undoable, and says what
-    didn't."""
+    didn't. The entry, written before the first move (A3.5), names every move planned; Undo moves
+    back the one made and passes by those never made, each where it was."""
     root, index = library
     clock = FakeClock(WHEN)
     os.chmod(os.path.join(root, "Old"), 0o500)  # its files can't leave it
@@ -541,10 +542,19 @@ def test_a_move_that_fails_midway_keeps_what_moved_recorded_and_says_what_didnt(
     assert organize.pairs_of(root, out.saved) == [("c.wav", "Lumen Drift/Unknown album/Loose.wav")]
     assert len(out.failed) == 4 and all("can't be written" in f.why for f in out.failed)
     e = history.read(history.folder_of(root), out.entry)
-    assert [(f.moved_from, f.path) for f in e.files] == [
-        ("c.wav", "Lumen Drift/Unknown album/Loose.wav")
+    assert len(e.files) == 5
+    assert ("c.wav", "Lumen Drift/Unknown album/Loose.wav") in [
+        (f.moved_from, f.path) for f in e.files
     ]
     assert followed.removed == [] and os.path.isdir(os.path.join(root, "Old"))
+    p = history.plan(e, root, history.finder(index.read()))
+    assert p.failed == [] and p.taken == [] and p.changed == []
+    assert [j.path for j in history.jobs(p, root, False)] == [
+        os.path.join(root, "Lumen Drift", "Unknown album", "Loose.wav")
+    ]
+    done = history.undo(p, root, False, lambda job: None, None)
+    assert organize.pairs_of(root, done.saved) == [("Lumen Drift/Unknown album/Loose.wav", "c.wav")]
+    assert sorted(os.listdir(os.path.join(root, "Old"))) == ["a.lrc", "a.wav", "b.wav", "cover.jpg"]
 
 
 def test_the_index_follows_by_id_and_a_stale_row_at_the_new_path_goes(library, caplog):
@@ -799,7 +809,7 @@ def test_a_removal_is_one_entry_naming_each_song_moved_to_the_trash_which_undo_l
                                                             ("K/b.mp3", None))))  # fmt: skip
     rec.saved(organize.Trashed(str(tmp_path / "c.mp3"), "c" * 64))
     rec.saved(organize.Trashed("/elsewhere/d.mp3", "d" * 64))
-    name = rec.done("trash", "3 songs to the trash")
+    name = rec.keep("trash", "3 songs to the trash")
     entry = history.read(history.folder_of(root), name)
     assert [(f.path, f.hash, f.trashed) for f in entry.files] == [
         ("K/a.mp3", "a" * 64, True),
@@ -808,6 +818,27 @@ def test_a_removal_is_one_entry_naming_each_song_moved_to_the_trash_which_undo_l
     ]
     plan = history.plan(entry, root, lambda _h: [])
     assert len(plan.in_trash) == 3 and history.jobs(plan, root, True) == []
+
+
+def test_undo_passes_by_a_file_whose_move_to_the_trash_never_happened(tmp_path):
+    """A3.5: a removal's entry is written before the first file goes; one that never went (the
+    save stopped first) is still where it was, and Undo passes it by as any file a save never
+    reached, saying nothing of the trash; one that went stays there (R2.11)."""
+    root = str(tmp_path)
+    (tmp_path / "stayed.mp3").write_bytes(b"still here")
+    rec = Recording(root, lambda: ME, FakeClock(WHEN))
+    rec.saved(organize.Trashed(str(tmp_path / "went.mp3"), "a" * 64))
+    rec.saved(organize.Trashed(str(tmp_path / "stayed.mp3"), "b" * 64))
+    entry = history.read(history.folder_of(root), rec.keep("trash", "2 songs to the trash"))
+    plan = history.plan(entry, root, lambda _h: [])
+    assert [f.change.path for f in plan.in_trash] == ["went.mp3"]
+    assert [(f.path, f.why, f.lost) for f in plan.files] == [(None, "", ()),
+                                                             ("stayed.mp3", "", ())]  # fmt: skip
+    assert history.jobs(plan, root, True) == []
+    from musikata.history import undone_text
+
+    said = undone_text(history.Outcome(), "2 songs to the trash", 0, len(plan.in_trash))
+    assert said.endswith("1 file moved to the trash stays there")
 
 
 # ---------- a .cue sheet's FILE lines follow the files it names (R12.3, A2.6) ----------

@@ -19,7 +19,10 @@ environment leaves this list, and R1.1, together.
   fake clock (`coding.md`). A test that must wait on real work (a worker process, a thread, the file
   watcher, a QML view loading, the tour) waits for the signal or state that says it is done
   (pytest-qt's `waitSignal` and `waitUntil`, or polling), under a generous timeout that only a
-  failure ever reaches; it never sleeps a set time and hopes the work is finished. The one fixed
+  failure ever reaches; it never sleeps a set time and hopes the work is finished. A message's order
+  isn't a test's clock: a test waits for the state it asserts, never one signal as a proxy for
+  another. The Player tells the engine a song's tone before it says the song follows, and a test
+  that read the follower as soon as the tone came failed on CI's faster runner (#104). The one fixed
   wait is to show that nothing happens (no second rescan of MusiKata's own write, no request while
   lookups are off): it waits a set time, as short as the claim allows, then checks that nothing
   changed.
@@ -178,7 +181,11 @@ entry for the list.
   A test never reaches a QtQuick.Controls `Popup` (a `Menu`, `ToolTip` or `Dialog`) from Python,
   not even by `findChild` to read one property: a later test then crashes about half the time
   (slice 8.5). It checks what the popup shows through the bridge or model that fills it, or its
-  order in the QML file.
+  order in the QML file. Tests walk the item tree with `tests/tree.py`, which passes by the window's
+  `QQuickOverlay`, where popups live: slice 9.5's own `find()` walked into it, and a later test
+  crashed once. Its `popups=True` is that hazard, kept only for the tests that still click a menu's
+  or a dialog's items (each file's `find_in_popups`, and `test_app_views.py`'s `menu_item`) until
+  they check through their bridges.
 
 Tests never need the network or a sound card: playback tests play into a null output and check
 positions and signals, and online lookups use recorded answers (A7.8). Qt has no null output of its

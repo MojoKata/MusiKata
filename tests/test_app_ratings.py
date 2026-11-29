@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 
 import pytest
+import tree
 from fakes import FakeClock, wav
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
@@ -34,7 +35,7 @@ from musikata.ratings import (
     new_rating,
     rated_text,
 )
-from musikata_core import db, ratings, scanner, settings, tags
+from musikata_core import db, history, ratings, scanner, settings, tags
 from musikata_core.clock import SystemClock
 from musikata_core.tags import Failed, Job, Outcome, Tags, Written
 
@@ -357,16 +358,7 @@ def shell(made, tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    return found
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
 
 def click_star(shell, stars, star):
@@ -397,6 +389,10 @@ def test_stars_clicked_and_ctrl_keys_rate_songs_in_the_window_with_undo_and_no_q
     FLACs' files, the WAV's ratings.json) with its message and Undo; R10.1: the album's page
     shows the average of its rated songs; every text in its box."""
     lib, h, p = shell.library, shell.changes, shell.player
+
+    def says(text):  # the message itself: another one's timing out also says messageChanged
+        qtbot.waitUntil(lambda: h.property("message").get("text") == text, timeout=WAIT)
+
     lib.show("songs")
     songs = lib.property("songs")
     qtbot.waitUntil(lambda: songs.rowCount() == 4, timeout=WAIT)
@@ -404,31 +400,29 @@ def test_stars_clicked_and_ctrl_keys_rate_songs_in_the_window_with_undo_and_no_q
     assert layout.faults(shell.window) == []
     first = songs.row(0)["title"]
     stars = find(shell, "rowStars")[0]
-    with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
-        click_star(shell, stars, 2)
-    assert h.property("message")["text"] == "1 song rated 2 stars"
+    click_star(shell, stars, 2)
+    says("1 song rated 2 stars")
     qtbot.waitUntil(lambda: by_title(shell)[first] == 2, timeout=WAIT)  # its row, once written
     songs.selectAll()
     shell.window.requestActivate()
     qtbot.waitUntil(lambda: shell.window.isActive(), timeout=WAIT)
-    with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
-        QTest.keyClick(shell.window, Qt.Key.Key_3, Qt.KeyboardModifier.ControlModifier)
-    assert h.property("message")["text"] == "4 songs rated 3 stars"
+    QTest.keyClick(shell.window, Qt.Key.Key_3, Qt.KeyboardModifier.ControlModifier)
+    says("4 songs rated 3 stars")
     qtbot.waitUntil(lambda: set(by_title(shell).values()) == {3}, timeout=WAIT)
     album = os.path.join(shell.music_, "Lumen Drift", "Glass Harbor")
     assert tags.read(os.path.join(album, "02.flac"))[0].rating == 3  # in the file (R10.4)
     assert tags.read(os.path.join(album, "04.wav"))[0].rating is None  # beside it (R10.3)
     assert ratings.read(ratings.file_of(shell.music_)).entries[0].stars == 3
     qtbot.waitUntil(lambda: songs.rating_at(0) == 3 and not shell.ratings.shown(), timeout=WAIT)
-    with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
-        QTest.keyClick(shell.window, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
-    assert h.property("message")["text"] == "Undone: 3 stars on 4 songs"
+    saved = h.property("message")["undo"]  # Ctrl+Z undoes it once the index lists it
+    qtbot.waitUntil(lambda: history.last(shell.index.read()) == saved, timeout=WAIT)
+    QTest.keyClick(shell.window, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    says("Undone: 3 stars on 4 songs")
     before = {"Tidewater": 4, "Glass Harbor": 5, "Undertow": 3, "Signal Fires": 0, first: 2}
     qtbot.waitUntil(lambda: {t: r or 0 for t, r in by_title(shell).items()} == before,
                     timeout=WAIT)  # fmt: skip
-    with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
-        QTest.keyClick(shell.window, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
-    assert h.property("message")["text"] == "Rating cleared on 4 songs"
+    QTest.keyClick(shell.window, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
+    says("Rating cleared on 4 songs")
     qtbot.waitUntil(lambda: set(by_title(shell).values()) == {0, None}, timeout=WAIT)
     p.cue(songs.queue_from(0)[0], "Songs")
     qtbot.waitUntil(lambda: bool(find(shell, "barRating")), timeout=WAIT)

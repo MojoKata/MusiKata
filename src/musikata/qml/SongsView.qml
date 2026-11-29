@@ -35,7 +35,7 @@ Item {
     }
     Keys.onReturnPressed: view.player.playSelection(view.songs)
     Keys.onEnterPressed: view.player.playSelection(view.songs)
-    Keys.onDeletePressed: if (view.removing !== null) view.removing.askSelection(view.songs)
+    Keys.onDeletePressed: if (view.removing !== null && view.library.writeNote === "") view.removing.askSelection(view.songs)
     Keys.onPressed: (event) => {
         const row = view.songs.press(event.key, event.modifiers, Math.max(1, Math.floor(list.height / 36)))
         event.accepted = row !== -2
@@ -143,12 +143,13 @@ Item {
                 onToggled: view.songs.toggle(index)
                 onActivated: view.player.playFrom(view.songs, index)
                 onMenu: songMenu.openFor(view.songs, index)
+                rateLater: view.ratings !== null ? view.ratings.rateNote : ""
                 onRated: (star) => { if (view.ratings) view.ratings.rateRow(view.songs, index, star) }
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.songs, index) }
             }
             ScrollBar.vertical: ScrollBar { }
         }
-        SongMenu { id: songMenu; player: view.player; edit: view.edit; infer: view.infer; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists }
+        SongMenu { id: songMenu; player: view.player; edit: view.edit; infer: view.infer; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
         Connections {
             target: view.songs
             // once the list has taken its rows: a search's come with the selection it waited for
@@ -156,6 +157,7 @@ Item {
         }
         SelectionBar {
             objectName: "songsSelectionBar"
+            writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
             text: view.songs.selectionText
             playLabel: qsTr("Play next")
             playObjectName: "playNextSelection"

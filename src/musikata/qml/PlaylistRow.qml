@@ -17,6 +17,7 @@ Rectangle {
     signal rated(int star)
     signal find()
     required property var columns      // [x, width] of each column: handle, #, title, album, genre, rating, time
+    property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
     required property string number
     required property string title
     required property string artist
@@ -124,6 +125,7 @@ Rectangle {
         rating: row.rating
         size: 12
         settable: true
+        later: row.rateLater
         onClicked: (star) => row.rated(star)
     }
     Btn {  // Find (R8.7): the file looked for under the root by its name and its tags

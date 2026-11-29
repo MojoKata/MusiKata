@@ -14,6 +14,7 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import QBuffer, QEvent, QObject, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QWheelEvent, QWindow
@@ -230,22 +231,12 @@ def shell(tmp_path, qapp):
 
 
 def items(window):
-    found = []
-
-    def walk(item):
-        found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(window.contentItem())
-    return found
+    """The window's items, never a popup's (tree.walk)."""
+    return list(tree.walk(window.contentItem()))
 
 
 def find(window, name):
-    found = [i for i in items(window) if i.objectName() == name]
-    picked = [i for i in found if i.isVisible()] or found
-    assert len(picked) == 1, (name, found)
-    return picked[0]
+    return tree.one(window.contentItem(), name)
 
 
 def click(window, item):

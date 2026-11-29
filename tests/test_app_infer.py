@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 import mutagen.id3
 import mutagen.wave
 import pytest
+import tree
 from fakes import FakeClock, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
@@ -409,16 +410,7 @@ def shell(root, tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    return found
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
 
 def click(shell, item):
@@ -471,6 +463,6 @@ def test_the_selection_bars_offer_infer_from_path():
     from musikata import folders, models
 
     assert {"label": "Infer from path", "icon": "wand", "later": "",
-            "action": "infer"} in models.SONG_LATER  # fmt: skip
+            "action": "infer", "writes": True} in models.SONG_LATER  # fmt: skip
     assert folders.INFER in folders.LATER and folders.STRIP[0]["action"] == "infer"
     assert folders.STRIP[0]["primary"] is True

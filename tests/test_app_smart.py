@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import tree
 from fakes import FakeClock, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
@@ -401,16 +402,7 @@ def shell(tmp_path, qapp, qtbot):
 
 
 def find(shell, name):
-    found = []
-
-    def walk(item):
-        if item.objectName() == name and item.isVisible():
-            found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(shell.window.contentItem())
-    return found
+    return tree.named(shell.window.contentItem(), name, visible=True)
 
 
 def click(shell, item):

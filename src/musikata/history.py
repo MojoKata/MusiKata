@@ -24,11 +24,12 @@ import os
 from collections.abc import Callable, Collection, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from datetime import datetime, timedelta, tzinfo
+from typing import Any
 
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, QTimer, Signal, Slot
 
-from musikata_core import art, db, history, organize, rootfiles, scanner, settings, watch
+from musikata_core import art, db, history, organize, ratings, rootfiles, scanner, settings, watch
 from musikata_core.clock import Clock
 from musikata_core.history import Lost, Plan, Recording, Row
 from musikata_core.tags import Job, Outcome, Written
@@ -41,6 +42,9 @@ FILES = 3  # the files an entry shows until it is opened whole
 NOT_THERE = "Nothing can be undone while the music folder isn't available"  # R2.10
 MESSAGE_MS = 8_000  # how long a message stays (R6.7: short-lived)
 IN_TRASH = "Undo can't take files out of the trash"  # R2.11
+# why an action that would change the root's files is disabled: its .musikata can't be written, so
+# no Undo could be kept (R1.5.2; app.Library.writeNote)
+READ_ONLY = "Music root is readonly"
 LABELS = {
     "title": "Title", "artist": "Artist", "album": "Album", "albumartist": "Album artist",
     "track": "Track", "tracktotal": "Track total", "disc": "Disc", "disctotal": "Disc total",
@@ -208,9 +212,11 @@ def question_of(plan: Plan) -> dict[str, object]:
     }
 
 
-def saved_text(outcome: Outcome[Written]) -> str:
+def saved_text(outcome: Outcome[Any]) -> str:
     """The message after a save (R6.7): how many files were saved, and those that weren't, or
-    that a cancel left (R4.7)."""
+    that a cancel left (R4.7); or why none was, when no Undo could be kept (R4.9)."""
+    if outcome.refused:
+        return outcome.refused
     done, failed = len(outcome.saved), len(outcome.failed)
     if outcome.cancelled:
         whole = done + failed + len(outcome.left)
@@ -297,6 +303,12 @@ class ChangeHistory(QObject):
         super().__init__(parent)
         self._writer, self._look, self._available = write, look, available
         self.plays = plays
+        # told, on this thread, when a save was refused for want of its entry (R4.9): the root
+        # is read-only from then on (R1.5.2; app.Library.set_read_only)
+        self.refused: Callable[[], object] | None = None
+        # whether the root is read-only (R1.5.2; app.Library.read_only): nothing is undone then,
+        # an undo changing its files as a save does
+        self.read_only: Callable[[], bool] = lambda: False
         # what follows files an undo moves back (R12.4: organize.Follower), and is told on this
         # thread once it has (the library read again)
         self.follow: Callable[[Sequence[tuple[str, str]]], object] | None = None
@@ -420,12 +432,21 @@ class ChangeHistory(QObject):
 
     # ---------- undoing ----------
 
-    def recording(self, undoes: str | None = None) -> Recording | None:
-        """What a save's batch is given to keep it in the history (tags.Batch's `record`); None
-        when the root's settings turn the history off (R13.3)."""
-        if not self._settings.history:
-            return None
-        return Recording(self._root, self._computer, self._clock, undoes)
+    def recording(self, undoes: str | None = None, keep: bool = True) -> Recording:
+        """What a save's batch is given (tags.Batch's `record`): its entry kept in the history,
+        and, whatever the history, the save refused while the root is read-only (R1.5.2,
+        `read_only`). It keeps nothing when the root's settings turn the history off (R13.3), or
+        when the save isn't one the history lists (`keep` false: files brought in, R12.5)."""
+        root, index, write_ratings = self._root, self._index, self._settings.write_ratings
+
+        def kept(path: str) -> int | None:  # a rating ratings.json keeps (R10.3), as it is now
+            return ratings.kept(root, index.read(), write_ratings, path)
+
+        def read_only() -> bool:  # asked on the save's thread: Library.read_only, a plain bool
+            return self.read_only()
+
+        return Recording(root, self._computer, self._clock, undoes, kept=kept,
+                         keeps=keep and self._settings.history, read_only=read_only)  # fmt: skip
 
     @Slot()
     def undoLast(self) -> None:  # noqa: N802
@@ -454,6 +475,9 @@ class ChangeHistory(QObject):
     def _plan_undo(self, name: str, which: Collection[int] | None) -> None:
         if not self._available():  # R2.10: no change to files while the root isn't there
             self.say(NOT_THERE)
+            return
+        if self.read_only():  # R1.5.2: its files aren't changed, by an undo either
+            self.say(READ_ONLY)
             return
         if self._busy:
             log.info("an undo is still going on: %s waits for another try", name)
@@ -548,22 +572,31 @@ class ChangeHistory(QObject):
         if self.moved is not None and organize.pairs_of(self._root, out.saved):
             self.moved()  # files moved back (R12): the lists read again, the plays named anew
         self._offered = None
-        self._message = {"text": undone_text(out, what, skipped, in_trash),
+        self._message = {"text": out.refused or undone_text(out, what, skipped, in_trash),
                          "undo": out.entry or ""}  # fmt: skip
         self._timer.start()
         self.messageChanged.emit()
         self._on_read(self._names)
+        self.note_refused(out)
 
     # ---------- the message (R6.7) ----------
 
     def after_save(self, outcome: Outcome[Written], text: str = "") -> None:
         """A save finished (the panel's, R3's, …): its message (`text`, else `saved_text`), with
-        Undo when it made an entry."""
+        Undo when it made an entry; why nothing was saved, when no Undo could be kept (R4.9)."""
         self._offered = None
-        self._message = {"text": text or saved_text(outcome), "undo": outcome.entry or ""}
+        text = outcome.refused or text or saved_text(outcome)
+        self._message = {"text": text, "undo": outcome.entry or ""}
         self._timer.start()
         self.messageChanged.emit()
         self.refresh()
+        self.note_refused(outcome)
+
+    def note_refused(self, outcome: Outcome[Any]) -> None:
+        """A save refused for want of its entry (R4.9): the root read-only from now on
+        (R1.5.2), told to `refused`."""
+        if outcome.refused and self.refused is not None:
+            self.refused()
 
     def say(self, text: str) -> None:
         """A short-lived message (R6.7) with no Undo: why something can't be done now."""
@@ -620,6 +653,8 @@ class ChangeHistory(QObject):
             self._executor = None
         self._plan = None
         self._saved = self._writer = self._look = self.plays = None
+        self.refused = None
+        self.read_only = _never
         self.follow = self.moved = None
         self._offered = None
 
@@ -643,6 +678,16 @@ class ChangeHistory(QObject):
     def _get_message(self) -> dict[str, object]:
         return self._message
 
+    def _get_undo_note(self) -> str:
+        """Why Undo is disabled (R1.5.2): the root is read-only; "" when it isn't."""
+        return READ_ONLY if self.read_only() else ""
+
+    def _get_message_note(self) -> str:
+        """Why the message's Undo is disabled: an entry's, while the root is read-only (R1.5.2);
+        a change's own (`offer`) says for itself."""
+        undo = self._message.get("undo")
+        return self._get_undo_note() if undo and undo != OFFERED else ""
+
     def _get_count_text(self) -> str:
         n = sum(1 for r in self._rows if r["kind"] == "entry")
         return f"{n:,} save" if n == 1 else f"{n:,} saves"
@@ -658,7 +703,16 @@ class ChangeHistory(QObject):
     opened = QtProperty(bool, _get_opened, notify=changed)
     loading = QtProperty(bool, _get_loading, notify=changed)
     busy = QtProperty(bool, _get_busy, notify=changed)
+    undoNote = QtProperty(str, _get_undo_note, notify=changed)  # why Undo waits; "" when it can
     countText = QtProperty(str, _get_count_text, notify=changed)
     emptyText = QtProperty(str, _get_empty_text, notify=changed)
     question = QtProperty(dict, _get_question, notify=questionChanged)  # {} when none
     message = QtProperty(dict, _get_message, notify=messageChanged)  # {} when none
+    messageUndoNote = QtProperty(
+        str, _get_message_note, notify=messageChanged
+    )  # why its Undo waits
+
+
+def _never() -> bool:
+    """A closed window's root: never read-only, as nothing is undone in it any more."""
+    return False

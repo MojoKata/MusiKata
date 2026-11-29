@@ -12,7 +12,9 @@ import "."
 // playlist (R8.6). Organize files… (R12.2, R2.9.6), the same way, when the view gives it the
 // dialog; and in Folders, Show in file manager (R2.9.6), the row's folder or file shown there.
 // Move to trash (R2.11), the same way, when the view gives it `removing`, asked first; and on a
-// folder's row in Folders, Ignore this folder (R2.11.1).
+// folder's row in Folders, Ignore this folder (R2.11.1). While the music root is read-only
+// (R1.5.2, `writeNote`), what would change its files waits, saying why; and the playlists' changes
+// while its playlists folder is under it (`playlists.editNote`).
 Menu {
     id: menu
     required property var player
@@ -29,6 +31,7 @@ Menu {
     property int row: -1
     property int album: -1             // the album the row's songs are on, -1 for none
     property string folder: ""         // the folder the row is in Folders, "" for a file's
+    property string writeNote: ""      // why its files can't be changed (Library.writeNote)
 
     function openFor(songs, row) {
         menu.songs = songs
@@ -57,40 +60,45 @@ Menu {
         songs: menu.songs
         row: menu.row
     }
-    MenuItem {
+    LaterItem {
         objectName: "newFromSelection"
         text: qsTr("New playlist from selection")
         visible: menu.playlists !== null
         height: visible ? implicitHeight : 0
-        onTriggered: menu.playlists.createFrom(menu.songs, menu.row)
+        later: menu.playlists !== null ? menu.playlists.editNote : ""
+        onChosen: menu.playlists.createFrom(menu.songs, menu.row)
     }
-    MenuItem {
+    LaterItem {
         objectName: "removeFromPlaylist"
         text: qsTr("Remove from playlist")
         visible: menu.playlists !== null && menu.inPlaylist
         height: visible ? implicitHeight : 0
-        onTriggered: menu.playlists.removeRow(menu.songs, menu.row)
+        later: menu.playlists !== null ? menu.playlists.editNote : ""
+        onChosen: menu.playlists.removeRow(menu.songs, menu.row)
     }
-    MenuItem {
+    LaterItem {
         objectName: "editTags"
         text: qsTr("Edit tags")
         visible: menu.edit !== null
         height: visible ? implicitHeight : 0
-        onTriggered: menu.edit.editRow(menu.songs, menu.row)
+        later: menu.writeNote
+        onChosen: menu.edit.editRow(menu.songs, menu.row)
     }
-    MenuItem {
+    LaterItem {
         objectName: "inferRow"
         text: qsTr("Infer from path")
         visible: menu.infer !== null
         height: visible ? implicitHeight : 0
-        onTriggered: menu.infer.openRow(menu.songs, menu.row)
+        later: menu.writeNote
+        onChosen: menu.infer.openRow(menu.songs, menu.row)
     }
-    MenuItem {
+    LaterItem {
         objectName: "organizeRow"
         text: qsTr("Organize files…")
         visible: menu.organize !== null
         height: visible ? implicitHeight : 0
-        onTriggered: menu.organize.openRow(menu.songs, menu.row)
+        later: menu.writeNote
+        onChosen: menu.organize.openRow(menu.songs, menu.row)
     }
     MenuItem {
         objectName: "showInFileManager"
@@ -99,25 +107,28 @@ Menu {
         height: visible ? implicitHeight : 0
         onTriggered: menu.reveal.showRow(menu.songs, menu.row)
     }
-    MenuItem {
+    LaterItem {
         objectName: "albumArtRow"
         text: qsTr("Album art")
         visible: menu.album >= 0
         height: visible ? implicitHeight : 0
-        onTriggered: menu.art.openAlbum(menu.album)
+        later: menu.writeNote
+        onChosen: menu.art.openAlbum(menu.album)
     }
-    MenuItem {
+    LaterItem {
         objectName: "ignoreFolderRow"
         text: qsTr("Ignore this folder")
         visible: menu.folder !== ""
         height: visible ? implicitHeight : 0
-        onTriggered: menu.removing.ignoreFolder(menu.folder)
+        later: menu.writeNote
+        onChosen: menu.removing.ignoreFolder(menu.folder)
     }
-    MenuItem {
+    LaterItem {
         objectName: "trashRow"
         text: qsTr("Move to trash")
         visible: menu.removing !== null
         height: visible ? implicitHeight : 0
-        onTriggered: menu.removing.askRow(menu.songs, menu.row)
+        later: menu.writeNote
+        onChosen: menu.removing.askRow(menu.songs, menu.row)
     }
 }

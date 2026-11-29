@@ -12,6 +12,7 @@ import "."
 Item {
     id: dialog
     required property var fix
+    property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property real pad: 28
     readonly property bool loading: dialog.fix.loading  // the tour waits for the songs
     visible: dialog.fix.opened
@@ -308,7 +309,7 @@ Item {
                 icon: "check"
                 primary: true
                 height: 40
-                later: dialog.fix.saveLater
+                later: dialog.writeNote || dialog.fix.saveLater
                 onClicked: dialog.fix.save()
             }
         }

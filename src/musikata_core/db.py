@@ -368,6 +368,18 @@ def migrate(c: sqlite3.Connection) -> int:
     return len(MIGRATIONS)
 
 
+def dry[T](c: sqlite3.Connection, fn: Callable[[], T]) -> T:
+    """What `fn` gives, run on `c` (in a transaction: the writer's) in a savepoint rolled back
+    after it, so nothing it changed stays: what a change would do, foreseen (A3.5's entry, kept
+    before the change is made)."""
+    c.execute("SAVEPOINT dry")
+    try:
+        return fn()
+    finally:
+        c.execute("ROLLBACK TO dry")
+        c.execute("RELEASE dry")
+
+
 class NewerIndexError(Exception):
     """An index a newer MusiKata made."""
 

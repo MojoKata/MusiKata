@@ -19,6 +19,7 @@ import random
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QWindow
@@ -461,15 +462,8 @@ def shell(tmp_path, qapp):
 
 
 def items(window):
-    found = []
-
-    def walk(item):
-        found.append(item)
-        for child in item.childItems():
-            walk(child)
-
-    walk(window.contentItem())
-    return found
+    """The window's items, never a popup's (tree.walk)."""
+    return list(tree.walk(window.contentItem()))
 
 
 def find(window, name):
