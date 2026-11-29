@@ -37,8 +37,10 @@ and `THIRD-PARTY-NOTICES.txt` made from the packages it installed (`scripts/thir
 A6.6), registers the file kinds of R1.7 for "Open with" only, and is started once by its test
 script, which makes a demo file and runs `musikata --play FILE`: MusiKata's window over a root
 holding the file, the root scanned, and the file played to its end, then it quits, 0 when all went
-well. Each writes `build/release/` with a `.sha256` beside the build; CI's jobs `appimage`, `windows`,
-`macos-arm64` and `macos-x86_64` build, start and keep each, and `ci` needs them.
+well; and `musikata --fingerprint` on a generated tone, which runs the fpcalc the build carries
+beside its packages (A7.3) and fails when it can't be found or run. Each writes `build/release/`
+with a `.sha256` beside the build; CI's jobs `appimage`, `windows`, `macos-arm64` and
+`macos-x86_64` build, start and keep each, and `ci` needs them.
 
 | Build | Started by | Where, and on what sound device |
 |---|---|---|

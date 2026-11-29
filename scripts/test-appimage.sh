@@ -5,7 +5,8 @@
 # server, it plays a demo file to its end on X11 (Xvfb) and quits, so a part of Qt trimmed by mistake (A6.2), a library the AppImage
 # lacks, or a decoder PyAV's FFmpeg lacks fails it. The sound device is PulseAudio's null sink, as
 # in tier 1 (scripts/test-tier1.sh). Also checks --version, the .desktop file's file kinds (R1.7)
-# and the license files (A6.6).
+# and the license files (A6.6), and that the fpcalc it carries is found and runs (A7.3): MusiKata's
+# --fingerprint fingerprints a tone with it.
 #
 # The demo file is made with the AppImage's own Python and PyAV (scripts/demo_library.py).
 #   scripts/test-appimage.sh [APPIMAGE]      build/release/MusiKata-<version>-x86_64.AppImage by default
@@ -33,8 +34,13 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$APPIMAGE:/r/Mu
     grep -q "^MimeType=audio/mpeg;audio/flac;.*audio/x-mpegurl;" squashfs-root/musikata.desktop
     grep -q "^PySide6_Essentials" squashfs-root/usr/share/licenses/musikata/THIRD-PARTY-NOTICES.txt
     grep -q "GNU GENERAL PUBLIC LICENSE" squashfs-root/usr/share/licenses/musikata/LICENSE.txt
+    grep -q "^Chromaprint fpcalc " squashfs-root/usr/share/licenses/musikata/THIRD-PARTY-NOTICES.txt
     echo "the .desktop file lists the file kinds, and the license files are there"
-    squashfs-root/usr/python/bin/python3 -c "import sys; sys.path.insert(0, \"/scripts\"); import demo_library as d; d.encode(\"/tmp/music/demo.mp3\", \"mp3\", 3.0, 440)"
+    squashfs-root/usr/python/bin/python3 -c "import sys; sys.path.insert(0, \"/scripts\"); import demo_library as d; d.encode(\"/tmp/music/demo.mp3\", \"mp3\", 3.0, 440); d.encode(\"/tmp/tone.flac\", \"flac\", 20.0, 440)"
+    ./MusiKata.AppImage --appimage-extract-and-run --fingerprint /tmp/tone.flac > /tmp/fp.out 2>&1 && st=0 || st=$?
+    cat /tmp/fp.out
+    [ "$st" = 0 ] && grep -q "tone.flac: fingerprinted by .*/usr/lib/musikata/fpcalc" /tmp/fp.out ||
+        { echo "test-appimage.sh: the fpcalc beside MusiKata did not fingerprint a tone ($st)" >&2; exit 1; }
     export XDG_RUNTIME_DIR=$(mktemp -d)
     pulseaudio --daemonize=yes -n --exit-idle-time=-1 --use-pid-file=no --log-level=error \
         --load=module-native-protocol-unix --load="module-null-sink sink_name=musikata_null norewinds=1"

@@ -2,7 +2,8 @@
 # Starts a macOS build once (build-and-release.md, "The builds"), on the Mac that built it: the
 # .dmg is mounted and MusiKata.app copied out of it, its Info.plist checked for the file kinds of R1.7
 # at the Alternate rank (offered in Open With, never the default; A6.5) and the .dmg for the license
-# files (A6.6); then the app plays a demo file to its end and quits, the x86_64 one under Rosetta.
+# files (A6.6); then the app fingerprints a tone with the fpcalc it carries (--fingerprint, A7.3), and
+# plays a demo file to its end and quits, the x86_64 one under Rosetta.
 # So a part of Qt trimmed by mistake (A6.2), a module PyInstaller left out, a library of the wrong
 # chip or a decoder PyAV's FFmpeg lacks fails it. GitHub's macOS runners have sound devices, so the
 # file is played, not only decoded: a Mac with none fails it.
@@ -24,6 +25,7 @@ trap 'hdiutil detach -quiet "$T/mnt" 2>/dev/null || true; rm -rf "$T"' EXIT
 echo "== $(basename "$DMG") ($(du -h "$DMG" | cut -f1)), started on macOS $(sw_vers -productVersion) ($(uname -m))"
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$T/mnt" "$DMG"
 test -f "$T/mnt/LICENSE.txt" && test -f "$T/mnt/THIRD-PARTY-NOTICES.txt" && test -L "$T/mnt/Applications"
+grep -q "^Chromaprint fpcalc " "$T/mnt/THIRD-PARTY-NOTICES.txt"
 ditto "$T/mnt/MusiKata.app" "$T/MusiKata.app"
 hdiutil detach -quiet "$T/mnt"
 PLIST="$T/MusiKata.app/Contents/Info.plist"
@@ -36,7 +38,13 @@ echo "the .dmg holds the license files, and the bundle offers the file kinds at 
 echo "sound devices: $(system_profiler SPAudioDataType 2>/dev/null | grep -c 'Output Channels' || true) with outputs"
 
 mkdir -p "$T/Music" "$T/home"
-arch "-$ARCH" "$PY" -c "import sys; sys.path.insert(0, '$HERE/scripts'); import demo_library as d; d.encode('$T/Music/demo.mp3', 'mp3', 3.0, 440)"
+arch "-$ARCH" "$PY" -c "import sys; sys.path.insert(0, '$HERE/scripts'); import demo_library as d; d.encode('$T/Music/demo.mp3', 'mp3', 3.0, 440); d.encode('$T/tone.flac', 'flac', 20.0, 440)"
+# the fpcalc the bundle carries, for this chip, found and run (A7.3)
+[ "$(lipo -archs "$T/MusiKata.app/Contents/Frameworks/fpcalc")" = "$ARCH" ] || { echo "test-macos.sh: the bundle's fpcalc isn't $ARCH" >&2; exit 1; }
+HOME="$T/home" arch "-$ARCH" "$T/MusiKata.app/Contents/MacOS/musikata" --fingerprint "$T/tone.flac" > "$T/fp.out" 2>&1 && st=0 || st=$?
+cat "$T/fp.out"
+[ "$st" = 0 ] && grep -q "tone.flac: fingerprinted by .*/Contents/Frameworks/fpcalc" "$T/fp.out" ||
+    { echo "test-macos.sh: the fpcalc in the bundle did not fingerprint a tone ($st)" >&2; exit 1; }
 # a watchdog: macOS has no timeout(1)
 HOME="$T/home" MUSIKATA_DATA="$T/data" arch "-$ARCH" "$T/MusiKata.app/Contents/MacOS/musikata" \
     --root "$T/Music" --play "$T/Music/demo.mp3" > "$T/play.out" 2> "$T/play.err" &
@@ -63,4 +71,4 @@ if [ "$st" != 0 ] || ! grep -q "added=1" "$T/play.err"; then
     echo "test-macos.sh: --play ended $st (3: no sound device), or its scan did not run; it said:" >&2
     tail -n 30 "$T/play.err" >&2; exit 1
 fi
-echo "test-macos.sh: MusiKata.app ($ARCH) played the demo file to its end, and scanned its root"
+echo "test-macos.sh: MusiKata.app ($ARCH) fingerprinted a tone with its fpcalc, played the demo file to its end, and scanned its root"

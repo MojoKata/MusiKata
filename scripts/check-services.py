@@ -8,9 +8,9 @@ thing that does, by hand and once a week in CI (.github/workflows/services.yml).
     build/python-3.14/python/bin/python3 scripts/check-services.py
 
 It needs truststore, as MusiKata does (A7.1): the release's Python with the packages MusiKata
-carries (packaging/versions.env's RUNTIME). Until Identify by sound gives MusiKata its AcoustID
-key (R16.6), AcoustID is asked without one, and its own error, in the shape MusiKata reads, is the
-answer checked.
+carries (packaging/versions.env's RUNTIME). Until MusiKata's AcoustID key is set in
+acoustid.APPLICATION_KEY (A7.3; before the release, #28), AcoustID is asked without one, and its
+own error, in the shape MusiKata reads, is the answer checked.
 
 Prints a line per service, and exits 1 when one couldn't be reached or answered in a shape MusiKata
 can't read."""

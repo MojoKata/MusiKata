@@ -436,6 +436,59 @@ def test_every_group_holds_what_needs_attention_in_order(library):
     assert not any(e.kind == "album-differs" and e.about == "MO/K" for e in got)
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["", None, "track01", "Track 01", "01", "AudioTrack 3", "untitled_12", "Piste 4", "Pista 07",
+     "TRACK-1 (copy)", "8f3a9c2e1b7d", "Unknown Artist", "unknown album", "ＴＲＡＣＫ０１",
+     "New Recording 12", "  ", "-- 03 --"],
+)  # fmt: skip
+def test_a_name_of_numbers_marks_and_rippers_words_says_nothing(name):
+    """R2.8, R16.6: what rippers, recorders and phones name a file that says nothing of the song,
+    in any case and width."""
+    assert attention.says_nothing(name)
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["Signal Fires", "01 - Neap Tide", "Track 01 - Moonpull", "Ödön", "Маяк", "Tide", "Live",
+     "Unknown Pleasures", "untitled (Ana)", "Album", "Artist", "黒い"],
+)  # fmt: skip
+def test_a_name_with_a_word_of_its_own_says_something(name):
+    assert not attention.says_nothing(name)
+
+
+def test_files_whose_title_artist_album_and_name_say_nothing_are_listed_by_path(index):
+    """R2.8, R16.6: a file is listed when its title, artist, album and file name all say nothing
+    (its folders aren't asked), by path, with its folder and length; a file that couldn't be read
+    isn't (it has its own group)."""
+    from fakes import fill
+
+    fill(index, [
+        {"path": "In/new rips/track01.mp3"},
+        {"path": "In/new rips/track02.mp3", "title": "Track 2", "artist": "Unknown Artist"},
+        {"path": "In/track03.mp3", "album": "Tide Tables"},
+        {"path": "In/track04.mp3", "artist": "Lumen Drift"},
+        {"path": "In/track05.mp3"},
+        {"path": "In/Signal Fires.mp3"},
+        {"path": "Lumen Drift/Tide Tables/01.flac", "title": "Neap Tide"},
+        {"path": "untitled.wav", "length": 12.5},
+    ])  # fmt: skip
+    index.write(
+        lambda c: c.execute("UPDATE song SET error = 'bad' WHERE path = 'In/track05.mp3'")
+    ).result()
+    found = attention.unnamed(index.read())
+    assert [(e.about, e.key, e.title, e.length) for e in found] == [
+        ("In/new rips/track01.mp3", "In/new rips", "track01.mp3", 60.0),
+        ("In/new rips/track02.mp3", "In/new rips", "track02.mp3", 60.0),
+        ("untitled.wav", "", "untitled.wav", 12.5),
+    ]
+    assert all(e.kind == attention.UNNAMED and e.song is not None for e in found)
+    assert [e.about for e in attention.find(index.read()) if e.kind == attention.UNNAMED] == [
+        e.about for e in found
+    ]
+    assert attention.UNNAMED in attention.BY_SONG  # Ignore keeps it by its path and audio hash
+
+
 def test_genres_the_user_said_are_the_same_are_a_names_entry_and_covers_take_the_setting(library):
     got = attention.find(library.read(), same=[["Electronic", "Ambient"]], min_side=200)
     assert not any(e.kind == "cover-small" for e in got)

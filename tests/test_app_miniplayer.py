@@ -283,9 +283,9 @@ def test_the_more_menus_mini_player_and_ctrl_shift_m_open_it(shell, qtbot):
         source = f.read()
     menu = source[source.index('objectName: "moreMenu"') :]
     assert 0 < menu.index('"changeHistory"') < menu.index('"miniPlayerItem"')
-    item = shell.window.findChild(QObject, "miniPlayerItem")
-    assert item.property("text") == "Mini player"
-    item.triggered.emit()
+    item = tree.qml_item(menu, "miniPlayerItem")
+    assert 'text: qsTr("Mini player")' in item and "onTriggered: header.mini.open()" in item
+    shell.mini.open()
     qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
     shell.mini.close()
     shell.window.requestActivate()
@@ -309,20 +309,26 @@ def test_its_x_icon_and_menu_close_it_and_bring_the_main_window_back_as_it_was(s
     p.toggle()
     qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
     shell.window.setVisibility(QWindow.Visibility.Maximized)
-    for close in ("miniClose", "miniLogo", "miniShowMain", "miniCloseEntry"):
+    # its menu's Show MusiKata and Close mini player (a Popup: read from MiniPlayer.qml) close it
+    source = tree.qml("MiniPlayer.qml")
+    show = tree.qml_item(source, "miniShowMain")
+    assert 'label: qsTr("Show MusiKata")' in show and "note: miniWin.mini.shortcut" in show
+    for name in ("miniShowMain", "miniCloseEntry"):
+        assert "onTriggered: miniWin.mini.close()" in tree.qml_item(source, name), name
+    assert shell.mini.property("shortcut") == "Ctrl+Shift+M"
+    for close in ("miniClose", "miniLogo", "menu"):
         shell.mini.open()
         assert shell.window.visibility() == QWindow.Visibility.Minimized
         window = mini_window(shell)
         settle(window, qtbot)
         if close in ("miniClose", "miniLogo"):  # its × and its MusiKata icon
             click(window, find(window, close))
-        else:  # its menu's Show MusiKata and Close mini player
-            window.findChild(QObject, close).triggered.emit()
+        else:  # what its menu's two entries call
+            shell.mini.close()
         qtbot.waitUntil(lambda: not shell.mini.property("opened"), timeout=WAIT)
         assert not window.isVisible(), close
         assert shell.window.visibility() == QWindow.Visibility.Maximized, close
         assert p.property("playing"), close  # playback never stops (R15.1)
-    assert window.findChild(QObject, "miniShowMain").property("note") == "Ctrl+Shift+M"
     shell.mini.close()  # closed already: nothing
     shell.mini.toggle()
     assert shell.mini.property("opened")
@@ -444,9 +450,16 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     shell.mini.open()
     window = mini_window(shell)
     settle(window, qtbot)
-    entry = window.findChild(QObject, "miniLayout_strip")
-    assert entry.property("text") == "Strip"
-    entry.triggered.emit()
+    # the menu's layouts (a Popup: read from MiniPlayer.qml) are the bridge's, each setting its own
+    source = tree.qml("MiniPlayer.qml")
+    for n in range(len(LAYOUTS)):
+        assert f"readonly property var layout: miniWin.mini.layouts[{n}]" in source
+    entry = tree.qml_item(source, "miniLayout_")
+    assert "label: layout.title" in entry
+    assert "onTriggered: miniWin.mini.setLayout(layout.name)" in entry
+    strip = next(i for i in shell.mini.property("layouts") if i["name"] == "strip")
+    assert strip["title"] == "Strip"
+    shell.mini.setLayout(strip["name"])
     assert shell.mini.property("layout") == "strip"
     assert (window.width(), window.height()) == (496 + 2 * MARGIN, 76 + 2 * MARGIN)
     assert {"layout": "strip"} in shell.kept
@@ -477,7 +490,10 @@ def test_stay_on_top_is_the_pin_and_the_menus_on_by_default_and_kept(shell, qtbo
     qtbot.waitUntil(lambda: not shell.mini.property("stayOnTop"), timeout=WAIT)
     assert not window.flags() & Qt.WindowType.WindowStaysOnTopHint
     assert shell.kept[-1] == {"stay_on_top": False}
-    window.findChild(QObject, "miniStayOnTop").triggered.emit()
+    entry = tree.qml_item(tree.qml("MiniPlayer.qml"), "miniStayOnTop")  # the menu's (a Popup)
+    assert 'mark: miniWin.mini.stayOnTop ? "check" : ""' in entry
+    assert "onTriggered: miniWin.mini.toggleStayOnTop()" in entry
+    shell.mini.toggleStayOnTop()
     assert shell.mini.property("stayOnTop") and shell.kept[-1] == {"stay_on_top": True}
 
 

@@ -113,13 +113,13 @@ Item {
                     color: Theme.muted
                     font { family: Theme.sans; pixelSize: 13 }
                 }
-                Row {  // the group's own action, open as folded (Find covers online)
+                Row {  // the group's own action, open as folded (Find covers online, Identify by sound)
                     id: openActions
                     anchors.right: parent.right
                     y: 3
                     spacing: 8
                     Repeater {
-                        model: row.type === "group" && row.open ? row.actions.filter(a => a.name === "online") : []
+                        model: row.type === "group" && row.open ? row.actions.filter(a => a.name === "online" || a.name === "identify") : []
                         Btn {
                             required property var modelData
                             objectName: "attentionOpenGroup-" + modelData.name

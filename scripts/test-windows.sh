@@ -5,7 +5,8 @@
 # musikata.exe plays a demo file to its end and quits, with an X server (Xvfb) and PulseAudio's null
 # sink as the sound device, which Wine's audio driver plays into (as in tier 1,
 # scripts/test-tier1.sh). So a part of Qt trimmed by mistake (A6.2), a module PyInstaller left out,
-# or a decoder PyAV's FFmpeg lacks fails it.
+# or a decoder PyAV's FFmpeg lacks fails it. musikata.exe --fingerprint then fingerprints a tone
+# with the fpcalc.exe it carries, so a build that can't find or run it fails too (A7.3).
 #
 # Wine stands in for Windows here: Windows itself is tier 3's (docs/process/testing.md). Qt's Windows
 # audio finds no device under Wine 11 (it passes over each endpoint Wine gives, which has no
@@ -39,11 +40,18 @@ docker run --rm -v "$SETUP:/r/setup.exe:ro" -v "$HERE/scripts:/scripts:ro" -v "$
     for _ in $(seq 100); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 0.1; done
     export DISPLAY=:99
     wine python -m pip install -q --no-deps --disable-pip-version-check --cache-dir Z:/tmp/pip $RUNTIME 2>/dev/null
-    wine python -c "import sys; sys.path.insert(0, \"Z:/scripts\"); import demo_library as d; d.encode(\"Z:/tmp/music/demo.mp3\", \"mp3\", 3.0, 440)" 2>/dev/null
+    wine python -c "import sys; sys.path.insert(0, \"Z:/scripts\"); import demo_library as d; d.encode(\"Z:/tmp/music/demo.mp3\", \"mp3\", 3.0, 440); d.encode(\"Z:/tmp/tone.flac\", \"flac\", 20.0, 440)" 2>/dev/null
     wine Z:/r/setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/LOG=Z:\\tmp\\out\\setup.log" 2>/dev/null || true
     APP="$WINEPREFIX/drive_c/users/$(whoami)/AppData/Local/Programs/MusiKata"
     test -f "$APP/musikata.exe" || { echo "test-windows.sh: Setup installed no musikata.exe; its log:" >&2; tail -n 20 /tmp/out/setup.log >&2; exit 1; }
     test -f "$APP/LICENSE.txt" && test -f "$APP/THIRD-PARTY-NOTICES.txt"
+    grep -q "^Chromaprint fpcalc " "$APP/THIRD-PARTY-NOTICES.txt"
+    timeout 120 wine "$APP/musikata.exe" --fingerprint Z:/tmp/tone.flac > /tmp/out/fp.log 2>&1 && st=0 || st=$?
+    grep -E "tone.flac: " /tmp/out/fp.log | tr -d "\r"
+    if [ "$st" != 0 ] || ! grep -q "tone.flac: fingerprinted by .*fpcalc.exe" /tmp/out/fp.log; then
+        echo "test-windows.sh: musikata.exe --fingerprint ended $st: the fpcalc.exe it carries did not fingerprint a tone; Wine said:" >&2
+        grep -vE "fixme:" /tmp/out/fp.log | tail -n 20 >&2; exit 1
+    fi
     # each kind under OpenWithProgids, and no default taken (the value of the extension itself)
     wine python -c "
 import sys, winreg
@@ -69,5 +77,6 @@ for ext, prog in ((\".mp3\", \"MusiKata.Audio\"), (\".flac\", \"MusiKata.Audio\"
         echo "test-windows.sh: musikata.exe --play ended $st, or its scan did not run; Wine said:" >&2
         grep -vE "fixme:" /tmp/out/play.log | tail -n 30 >&2; exit 1
     fi'
-echo "test-windows.sh: the installed MusiKata started under Wine, scanned its root, and played the demo"
-echo "file to its end, or, where Qt finds no sound device under Wine, decoded it to its end (--play's 3)"
+echo "test-windows.sh: the installed MusiKata started under Wine, fingerprinted a tone with its fpcalc.exe,"
+echo "scanned its root, and played the demo file to its end, or, where Qt finds no sound device under"
+echo "Wine, decoded it to its end (--play's 3)"

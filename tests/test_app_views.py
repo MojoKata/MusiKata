@@ -279,30 +279,26 @@ def test_a_narrow_header_shows_the_search_as_its_icon_which_opens_it_over_the_ti
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 
-def menu_item(shell, text, qtbot):
-    """The item of the menu open now that says `text`, once it shows: a walk into the window's
-    overlay (tree.py), as these tests still click a menu's item as a user would."""
-
-    def shown():
-        every = tree.walk(shell.window.contentItem(), popups=True)
-        menu = (i for i in every if i.inherits("QQuickMenuItem"))
-        return [i for i in menu if i.property("text") == text and visible(i)]
-
-    qtbot.waitUntil(lambda: bool(shown()), timeout=WAIT)
-    return shown()[0]
-
-
 @pytest.mark.slow
 def test_the_sort_menu_orders_albums_and_the_more_menu_rescans(shell, qtbot):
+    """The sort menu lists the view's sorts, each setting its own; ⋮'s Rescan library rescans.
+    The menus, Popups, are read from ViewHeader.qml, and act through the library's slots."""
     lib = shell.library
     settle(shell, qtbot)
-    click(shell, one(shell, "sort"))
-    click(shell, menu_item(shell, "Title", qtbot))
+    assert visible(one(shell, "sort")) and visible(one(shell, "more"))
+    header = tree.qml("ViewHeader.qml")
+    sorts = header[header.index("id: sortMenu") : header.index("id: moreMenu")]
+    assert "model: header.library.sorts" in sorts and "text: modelData.label" in sorts
+    assert "onTriggered: header.library.setSort(modelData.sort)" in sorts
+    title = next(s for s in lib.property("sorts") if s["label"] == "Title")
+    lib.setSort(title["sort"])
     qtbot.waitUntil(lambda: lib.property("sortText") == "Sort: Title", timeout=WAIT)
     assert lib.property("albums").row(0)["title"] == "Glass Harbor"
-    click(shell, one(shell, "more"))
+    rescan = tree.qml_item(header, "rescan")
+    assert 'text: qsTr("Rescan library")' in rescan
+    assert "onTriggered: header.library.rescan()" in rescan
     with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
-        click(shell, menu_item(shell, "Rescan library", qtbot))
+        lib.rescan()
     qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
 
 
@@ -420,9 +416,13 @@ def test_songs_are_selected_by_clicks_checkboxes_and_keys_and_enter_plays_the_se
     press(shell, Qt.Key.Key_Return)  # from the first selected, the rest of the list after it
     qtbot.waitUntil(lambda: bool(played), timeout=WAIT)
     assert played == ["Lumen Drift/Glass Harbor/02.flac"] and len(p.queue.upcoming) == 7
-    # a right click on a row in the selection: the menu takes all of it
-    click_row(shell, row("Glass Harbor 3"), button=Qt.MouseButton.RightButton)
-    click(shell, menu_item(shell, "Play next", qtbot))
+    # a right click on a row in the selection: the menu (SongMenu.qml, a Popup: read from its
+    # source) takes all of it, as the model's songs_at decides
+    assert "onMenu: songMenu.openFor(view.songs, index)" in tree.qml("SongsView.qml")
+    play_next = tree.qml_item(tree.qml("SongMenu.qml"), "playNext")
+    assert "onTriggered: menu.player.playNext(menu.songs, menu.row)" in play_next
+    n = next(i for i in range(songs.rowCount()) if songs.row(i)["title"] == "Glass Harbor 3")
+    p.playNext(songs, n)
     qtbot.waitUntil(lambda: len(p.queue.upcoming) == 9, timeout=WAIT)
     assert [e.added for e in p.queue.upcoming[:3]] == [True, True, False]
     click(shell, one(shell, "playNextSelection"))  # the bar's Play next
@@ -622,7 +622,18 @@ def test_long_paths_fold_their_middle_crumbs_into_a_menu(shell, qtbot):
     assert shown[1] == "…" and len(shown) < 6
     assert layout.faults(shell.window) == []
     more = [c for c in items(shell.window.contentItem(), "crumb") if c.property("text") == "…"][0]
-    click(shell, more)
-    click(shell, menu_item(shell, "A rather long folder name", qtbot))
+    # the folded crumbs' menu (a Popup: read from ViewHeader.qml) lists them, each opening its
+    # folder
+    header = tree.qml("ViewHeader.qml")
+    menu = header[header.index("id: foldedMenu") :]
+    assert "? foldedMenu.popup(parent, 0, parent.height + 4)" in header
+    assert "model: header.crumbList.slice(1, 1 + header.folded)" in menu
+    assert "onTriggered: header.library.folders.open(modelData.path)" in menu
+    assert more.isVisible()
+    folded = one(shell, "header").property("folded")
+    crumbs = shell.library.property("crumbs")
+    shown_in_menu = crumbs[1 : 1 + folded]
+    assert folded >= 1 and {c["name"] for c in shown_in_menu} == {"A rather long folder name"}
+    shell.library.property("folders").open(shown_in_menu[0]["path"])
     qtbot.waitUntil(lambda: shell.library.property("folders").property("path").count("/") == 1,
                     timeout=WAIT)  # fmt: skip

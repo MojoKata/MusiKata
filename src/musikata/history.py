@@ -65,13 +65,14 @@ ORGANIZE = "organize"  # files moved and renamed to match their tags (R12)
 TRASH = "trash"  # songs, folders and the files beside them moved to the trash (R2.11)
 LYRICS = "lyrics"  # a song's lyrics edited or added (R17.5)
 LOOKUP = "look-up-tags"  # tags looked up on MusicBrainz (R16.5.1)
+IDENTIFY = "identify-by-sound"  # tags of the recordings files were found to be by sound (R16.6)
 OFFERED = "offered"  # a message's Undo that isn't an entry's: the change's own (`offer`)
 ACTIONS = {history.ACTION: "Edited tags", history.UNDO: "Undo", RATE: "Rated songs",
            ART: "Album art", GENRE: "Genres", NAMES: "Names merged",
            COPIES: "Copies moved to the trash", ENCODING: "Encoding fixed",
            INFER: "Tags from paths", ORGANIZE: "Organize files",
            TRASH: "Moved to the trash", LYRICS: "Lyrics",
-           LOOKUP: "Tags looked up"}  # fmt: skip  # an entry
+           LOOKUP: "Tags looked up", IDENTIFY: "Identified by sound"}  # fmt: skip  # an entry
 # with no description, by its action
 
 

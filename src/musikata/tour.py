@@ -15,10 +15,13 @@ loads off the GUI thread is polled for until nothing on the screen says it is `l
 
 The tour never touches the network: the online services are played back (`Services`, A7.8), the
 client's transport over the demo library's own albums and songs, and lookups are allowed for its
-run."""
+run. Identify by sound's fingerprints are played back too (`fingerprints`: never fpcalc), and
+looked up with a key of the tour's own (TOUR_KEY), so its screen shows what MusiKata does once it
+has its AcoustID key."""
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -35,7 +38,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QWindow
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 
-from musikata_core.online import http
+from musikata_core.online import fingerprint, http
 
 from . import layout
 from .albumart import AlbumArt, encoded
@@ -50,6 +53,7 @@ from .encodings import FixEncoding
 from .equalizer import EqualizerPanel
 from .genres import Genres
 from .history import ChangeHistory
+from .identify import IdentifyBySound
 from .infer import InferFromPath
 from .lyrics import Lyrics
 from .lyricsonline import AlbumLyrics, FindLyrics
@@ -105,7 +109,11 @@ SIZES = (SHOT, DESIGN)
 # same services played back: the four editions with their pills, three shown, the best chosen, the
 # preview of what it changes (the year one song lacks, an artist in lower case, and the MusicBrainz
 # ids no demo song holds yet) with the songs' lengths beside the release's (a second each, as the
-# demo library's are), the footer saying what was sent. L15 has no mockup: Needs attention's Find
+# demo library's are), the footer saying what was sent. T08 has no mockup: Identify by sound
+# (R16.6) over Needs attention's Other, on the demo library's files whose tags and path say
+# nothing, their fingerprints and AcoustID's answers played back with the tour's own key
+# (`fingerprints`, `Services`): two recognised, Sure and Likely, one Doubtful and unchecked, one
+# Not recognised, the footer saying what was sent. L15 has no mockup: Needs attention's Find
 # covers online (R16.4.1) over L09's Covers, on the first three of its albums, a doubtful one
 # unchecked. L16 has no mockup: Glass Harbor's Find lyrics (R17.4) over its page, its songs but
 # Signal Fires (which has its .lrc) looked up from the played-back services: timed, plain, an
@@ -322,6 +330,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("G01-genres", {"view": "genres", "genreMenu": "Electronic"}),
     ("L09-needs-attention", {"view": "attention", "attention": "copies"}),
     ("L15-find-covers-online", {"view": "attention", "attention": "covers", "findCovers": 3}),
+    ("T08-identify-by-sound", {"view": "attention", "attention": "other", "identify": True}),
     ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),
     (
         "L13-same-song-review",
@@ -458,6 +467,7 @@ class Tour(QObject):
         prefs: Preferences | None = None,
         covers: FindCovers | None = None,
         lookup: LookUpTags | None = None,
+        identify: IdentifyBySound | None = None,
         find_lyrics: FindLyrics | None = None,
         album_lyrics: AlbumLyrics | None = None,
     ) -> None:
@@ -475,7 +485,7 @@ class Tour(QObject):
         self.smart, self.organize, self.removing = smart, organize, removing
         self.now, self.tints, self.lyrics, self.mini = now, tints, lyrics, mini
         self.equalizer, self.prefs, self.covers = equalizer, prefs, covers
-        self.lookup = lookup
+        self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -522,6 +532,8 @@ class Tour(QObject):
             self.covers.go(step, self.library.property("attention"))
         if self.lookup is not None and "view" in step:
             self.lookup.go(step)
+        if self.identify is not None and "view" in step:
+            self.identify.go(step, fingerprints, TOUR_KEY)
         if self.copies is not None and "view" in step:
             self.copies.go(step)
         if self.encodings is not None and "view" in step:
@@ -721,12 +733,41 @@ def cover_art(motif: str, seed: int, side: int) -> bytes:
     return encoded(image, "JPEG", 85)
 
 
+TOUR_KEY = "musikata-tour"  # the tour's AcoustID key: its lookups are played back, never sent
+# what the tour's AcoustID hears in the demo library's files whose tags say nothing (T08): the album
+# and the place of the song each is, and how sure it is; the rest it doesn't recognise
+HEARD = {
+    "track01.mp3": ("Tide Tables", 0, 0.97),
+    "track02.mp3": ("Glass Harbor", 1, 0.78),
+    "untitled 03.mp3": ("Kindling", 2, 0.56),
+}
+
+
+def fingerprints(args: Sequence[str], timeout: float, cancel: http.Cancel) -> fingerprint.Ran:
+    """fpcalc played back (T08): a made-up fingerprint naming the file, as fpcalc's JSON."""
+    name = os.path.basename(args[-1]).encode()
+    made = {"duration": 200.0, "fingerprint": "TOUR" + base64.urlsafe_b64encode(name).decode()}
+    return fingerprint.Ran(0, json.dumps(made).encode())
+
+
+def heard_of(fingerprint_: str) -> str:
+    """The file's name a fingerprint of `fingerprints` names ("" for another)."""
+    if not fingerprint_.startswith("TOUR"):
+        return ""
+    try:
+        return base64.urlsafe_b64decode(fingerprint_[4:]).decode()
+    except ValueError:
+        return ""
+
+
 class Services:
     """The online services played back for the tour (A1.6, A7.8): the client's transport, so the
     tour never touches the network. MusicBrainz's search finds four editions of the album it is
     asked for (EDITIONS: T04's), their tracks the album's own songs in the index, read by `read`
     (a deluxe edition with two more; DOUBTFUL's albums with three named otherwise); the Cover Art
-    Archive lists a front cover for each, painted as asked for (`cover_art`)."""
+    Archive lists a front cover for each, painted as asked for (`cover_art`); AcoustID recognises
+    the files HEARD names, each as its album's song on its first edition (T08), and nothing
+    else."""
 
     def __init__(self, read: Callable[[], sqlite3.Connection]) -> None:
         self._read = read
@@ -737,6 +778,9 @@ class Services:
     def __call__(self, url: str, headers: Mapping[str, str], timeout: float) -> http.Answer:
         parts = urllib.parse.urlsplit(url)
         path = parts.path
+        if parts.hostname == "api.acoustid.org" and path == "/v2/lookup":
+            asked = dict(urllib.parse.parse_qsl(parts.query)).get("fingerprint", "")
+            return self._acoustid(heard_of(asked))
         if parts.hostname == "musicbrainz.org" and path == "/ws/2/release/":
             query = dict(urllib.parse.parse_qsl(parts.query)).get("query", "")
             return self._search(_quoted(query, "release"), _quoted(query, "artist"))
@@ -757,6 +801,34 @@ class Services:
             motif, seed, side = cover
             return http.Answer(200, cover_art(motif, seed, int(image.group(3) or side)))
         return http.Answer(404, b"Not Found")
+
+    def _acoustid(self, name: str) -> http.Answer:
+        """AcoustID's answer for the file `name` (HEARD), in the shape its lookup gives."""
+        if name not in HEARD:
+            return _json({"status": "ok", "results": []})
+        title, n, score = HEARD[name]
+        row = self._read().execute("SELECT artist FROM album WHERE title = ? ORDER BY id LIMIT 1",
+                                   (title,)).fetchone()  # fmt: skip
+        artist = str(row[0] or "") if row is not None else ""
+        self._search(title, artist)  # its editions, the first of which it is on
+        rid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"musikata-tour/{artist}/{title}/0"))
+        with self._lock:
+            release = self._releases.get(rid)
+        tracks = release["media"][0]["tracks"] if release is not None else []
+        if release is None or n >= len(tracks):
+            return _json({"status": "ok", "results": []})
+        track = tracks[n]
+        group = str(uuid.uuid5(uuid.NAMESPACE_URL, f"musikata-tour/{artist}/{title}"))
+        return _json({"status": "ok", "results": [{
+            "id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"musikata-tour/heard/{name}")),
+            "score": score, "recordings": [{
+                "id": track["recording"]["id"], "title": track["title"],
+                "duration": (track["length"] or 0) / 1000, "artists": [{"name": artist}],
+                "releasegroups": [{"id": group, "title": title, "type": "Album", "releases": [
+                    {"id": rid, "title": title, "country": release["country"],
+                     "date": {"year": int(release["date"])}}]}],
+            }],
+        }]})  # fmt: skip
 
     def _search(self, title: str, artist: str) -> http.Answer:
         c = self._read()
@@ -840,7 +912,7 @@ def _release(
         "label-info": [{"label": {"name": LABEL}}],
         "media": [{"position": 1, "format": kind, "tracks": [
             {"position": i, "title": t, "length": round(length * 1000) if length else None,
-             "recording": {"title": t}}
+             "recording": {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, f"{rid}/{i}")), "title": t}}
             for i, (t, length) in enumerate(tracks, 1)]}],
     }  # fmt: skip
 

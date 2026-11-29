@@ -4,7 +4,8 @@
 #
 #   python-build-standalone (PYTHON_BUILD, x86_64, glibc 2.17+)  +  PySide6 and RUNTIME from PyPI
 #   (packaging/versions.env, R1.2), Qt trimmed to packaging/qt-modules.txt (A6.2)
-#   +  src/musikata, src/musikata_core  ->  AppDir  ->  appimagetool (APPIMAGETOOL_URL and its runtime)
+#   +  src/musikata, src/musikata_core, and Chromaprint's fpcalc beside them (FPCALC_LINUX_URL, A7.3)
+#   ->  AppDir  ->  appimagetool (APPIMAGETOOL_URL and its runtime)
 #
 # In an Ubuntu 22.04 container (JAMMY_IMAGE, glibc 2.35, the oldest R1.1's desktops have), as
 # AppKata's AppImage is: the AppImage's Python runs PySide6 while it builds. Downloads are cached in
@@ -45,6 +46,7 @@ APPIMAGETOOL=$PINNED
 chmod +x "$APPIMAGETOOL"
 pinned "$APPIMAGE_RUNTIME_URL" "$APPIMAGE_RUNTIME_SHA256"
 RUNTIME_FILE=$PINNED
+fetch_fpcalc LINUX "$CACHE"
 
 # --- the AppDir: Python, then what MusiKata runs on, installed into it
 echo "== AppDir ($(basename "$PYTHON_TARBALL"))"
@@ -82,6 +84,8 @@ rm -rf "$L/python$PY_SERIES/idlelib" "$L/python$PY_SERIES/tkinter" "$L/python$PY
     "$APPDIR/usr/python/bin"/idle* "$APPDIR/usr/python/bin"/pip* "$APPDIR/usr/python/bin"/pydoc* \
     "$APPDIR/usr/python/bin"/python*-config "$SITE"/bin
 cp -r "$HERE/src/musikata" "$HERE/src/musikata_core" "$APPDIR/usr/lib/musikata/"
+# fpcalc beside the packages, where Identify by sound finds it (musikata_core.online.fingerprint)
+cp "$FPCALC" "$APPDIR/usr/lib/musikata/fpcalc" && chmod 755 "$APPDIR/usr/lib/musikata/fpcalc"
 find "$APPDIR/usr/lib/musikata" -name __pycache__ -prune -exec rm -rf {} +
 "$PY" -m compileall -q -j 0 "$APPDIR/usr/lib/musikata" "$APPDIR/usr/python/lib/python$PY_SERIES" >/dev/null 2>&1 || true
 

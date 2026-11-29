@@ -32,10 +32,11 @@ What each group holds:
   song of the library is at (outside the root, or not there), an entry each for the place it names
   in each playlist, about the playlist and that place (`missing_about`), with the playlist's
   modification time.
+- **Files whose tags and path say nothing** (`UNNAMED`, R2.8, R16.6): a song read well whose title,
+  artist and album say nothing (none, or only what `says_nothing` passes by: "Track 01", "Unknown
+  Artist") and whose file name says nothing either: what Identify by sound is for. Its folders
+  aren't asked: they may say the album or the artist, never which song it is.
 - **Files that couldn't be read** (`UNREADABLE`): `song.error`.
-
-The group owned by a later piece (files whose tags say nothing, R16.6) joins `KINDS` with its own
-finder.
 
 **Ignore** (R2.8): an entry the user dismisses is kept in the root's `ignored.json`
 (rootfiles.Dismissal, A2.8) by its kind and what it is about (a song by its path and audio hash, an
@@ -51,6 +52,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import sqlite3
 import unicodedata
 from collections import Counter
@@ -76,12 +78,13 @@ COPIES = "same-song"  # R2.12
 ENCODING = "wrong-encoding"  # R4.10
 PATH = "path-differs"  # R3.9
 MISSING = "playlist-missing"  # R8.7
+UNNAMED = "says-nothing"  # R16.6: its tags and path say nothing of what it is
 # every kind this piece finds, in the order the view lists them
 KINDS = (PATH, COPIES, COVER_NONE, COVER_SMALL, NAMES_ARTIST, NAMES_ALBUM, NAMES_GENRE, ENCODING,
-         ALBUM_DIFFERS, ONE_FILE, MISSING, UNREADABLE)  # fmt: skip
+         ALBUM_DIFFERS, ONE_FILE, MISSING, UNNAMED, UNREADABLE)  # fmt: skip
 NAMES = (NAMES_ARTIST, NAMES_ALBUM, NAMES_GENRE)
 # kinds about a song (a group of copies: its first by path): dismissed by its path and audio hash
-BY_SONG = (ONE_FILE, UNREADABLE, COPIES, ENCODING)
+BY_SONG = (ONE_FILE, UNREADABLE, COPIES, ENCODING, UNNAMED)
 # kinds about an album or a folder: by the folder ("." for the root's own)
 BY_ALBUM = (ALBUM_DIFFERS, COVER_NONE, COVER_SMALL, PATH)
 # kinds about a playlist's entry: by the playlist and the place it names, and its file's time
@@ -656,6 +659,44 @@ def _missing(c: sqlite3.Connection) -> list[Entry]:
     return out
 
 
+# what rippers, recorders and phones name a file or a title that says nothing of the song: words
+# passed by, beside numbers, marks and a run of hexadecimal digits (a hash)
+EMPTY_WORDS = frozenset({
+    "track", "tracks", "trk", "audio", "audiotrack", "untitled", "unknown", "title", "song",
+    "piste", "pista", "titel", "traccia", "spur", "faixa", "file", "cd", "disc", "disk", "side",
+    "take", "rec", "recording", "voice", "memo", "new", "copy", "of", "no", "nr",
+})  # fmt: skip
+PLACEHOLDERS = frozenset({"unknown artist", "unknown album"})  # a ripper's, for none (WMP's)
+_WORD = re.compile(r"[^\W\d_]+|\d+", re.UNICODE)
+_HASH = re.compile(r"(?i)[0-9a-f]{8,}")
+
+
+def says_nothing(name: str | None) -> bool:
+    """Whether a title or a file's name (its extension taken off) says nothing of the song: none,
+    or only numbers, marks, a hash and EMPTY_WORDS, in any case ("Track 01", "01", "AudioTrack 3",
+    "untitled_12", "Piste 4", "8f3a9c2e1b7d"), or a ripper's placeholder ("Unknown Artist")."""
+    text = _HASH.sub(" ", unicodedata.normalize("NFKC", name or ""))
+    if " ".join(_WORD.findall(text)).casefold() in PLACEHOLDERS:
+        return True
+    return all(w.isdigit() or w.casefold() in EMPTY_WORDS for w in _WORD.findall(text))
+
+
+def unnamed(c: sqlite3.Connection) -> list[Entry]:
+    """Songs whose title, artist, album and file name say nothing (R16.6, R2.8), by path: each
+    titled by its file's name, with its folder as its `key`, its length, audio hash and
+    modification time."""
+    out = []
+    for i, path, title, artist, album, length, h, m in c.execute(
+        "SELECT id, path, title, artist, album, length, audio_hash, mtime_ns FROM song"
+        " WHERE error IS NULL ORDER BY path"
+    ):
+        folder, _, name = str(path).rpartition("/")
+        if all(says_nothing(t) for t in (title, artist, album, os.path.splitext(name)[0])):
+            out.append(Entry(UNNAMED, path, name, song=i, key=folder, length=length, hash=h,
+                             modified=_seconds(m)))  # fmt: skip
+    return out
+
+
 def _unreadable(c: sqlite3.Connection) -> list[Entry]:
     return [
         Entry(UNREADABLE, path, path, song=i, error=error, hash=h, modified=_seconds(m))
@@ -685,6 +726,7 @@ def found(
         ALBUM_DIFFERS: _albums_differ(c),
         ONE_FILE: _one_file(c),
         MISSING: _missing(c),
+        UNNAMED: unnamed(c),
         UNREADABLE: _unreadable(c),
     }
     return [e for kind in KINDS for e in by_kind[kind]]

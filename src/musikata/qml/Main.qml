@@ -78,6 +78,7 @@ Window {
     required property var settings
     required property var coversOnline
     required property var tagsOnline
+    required property var identify
     required property var findLyrics
     required property var albumLyrics
     width: 1280
@@ -97,8 +98,8 @@ Window {
                                   || win.lyrics.editing
                                   || win.player.sleepTimer.sheet.title !== undefined
                                   || win.settings.opened || win.coversOnline.opened
-                                  || win.tagsOnline.opened || win.findLyrics.opened
-                                  || win.albumLyrics.opened
+                                  || win.tagsOnline.opened || win.identify.opened
+                                  || win.findLyrics.opened || win.albumLyrics.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Connections {  // Settings › Library › Change… (R2.1)
@@ -346,6 +347,12 @@ Window {
         anchors.fill: parent
         look: win.tagsOnline
         writeNote: win.tagsOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+    }
+    IdentifyDialog {  // Identify by sound (R16.6), from Needs attention and the panel
+        objectName: "identifyOverlay"
+        anchors.fill: parent
+        ident: win.identify
+        writeNote: win.identify.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
     }
     FindLyricsDialog {  // Find online… of Now Playing's lyrics (R17.4)
         objectName: "findLyricsOverlay"

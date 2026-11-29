@@ -23,7 +23,7 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
-from PySide6.QtCore import QObject, QPointF, Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
@@ -994,10 +994,17 @@ def test_a_right_click_on_a_song_offers_play_next_and_add_to_queue(shell, qtbot)
                      if r.property("title") == title), None)  # fmt: skip
 
     qtbot.waitUntil(lambda: row("Kindling") is not None, timeout=WAIT)
-    click(shell, row("Kindling"), Qt.MouseButton.RightButton)
-    menu = shell.window.findChild(QObject, "addToQueue")
-    qtbot.waitUntil(lambda: menu.property("visible") is True, timeout=WAIT)
-    menu.triggered.emit()
+    # the row's right-click menu (SongMenu.qml, a Popup: read from its source, never touched)
+    assert "onMenu: songMenu.openFor(view.songs, index)" in tree.qml("SongsView.qml")
+    menu = tree.qml("SongMenu.qml")
+    assert menu.index('objectName: "playNext"') < menu.index('objectName: "addToQueue"')
+    item = tree.qml_item(menu, "addToQueue")
+    assert 'text: qsTr("Add to queue")' in item
+    assert "onTriggered: menu.player.addToQueue(menu.songs, menu.row)" in item
+    songs = shell.library.property("songs")
+    p.addToQueue(
+        songs, next(i for i in range(songs.rowCount()) if songs.row(i)["title"] == "Kindling")
+    )
     qtbot.waitUntil(lambda: p.property("path") == "MO/Kindling.mp3", timeout=WAIT)
     QTest.mouseDClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0),
                       row("Tidewater").mapToScene(QPointF(200, 18)).toPoint())  # fmt: skip

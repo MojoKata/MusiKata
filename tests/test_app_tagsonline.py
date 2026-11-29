@@ -257,7 +257,7 @@ def test_save_writes_the_songs_checked_with_their_ids_as_one_change_that_undo_pu
     neap, _ = tags.read(os.path.join(folder, "01 - Neap Tide.flac"))
     assert slack.year == 2022 and moon.artist == "Lumen Drift"
     assert slack.mbids.album == release_id and neap.mbids.album == release_id
-    assert neap.mbids.recording == "" and neap.title == "Neap Tide"  # the tour's has no others
+    assert neap.mbids.recording and neap.title == "Neap Tide"  # the tour's recordings' made-up ids
     assert len(look.saved_) == 4
     message = look.history_.property("message")
     entry = history.read(history.folder_of(music), message["undo"])

@@ -62,3 +62,17 @@ def test_the_walk_finds_items_by_name_the_shown_one_first_and_never_enters_the_o
     assert tree.named(content, "inPopup") == []
     with pytest.raises(AssertionError):
         tree.one(content, "inPopup")
+
+
+def test_a_popups_items_are_read_from_their_qml_source_each_to_the_next_item():
+    text = (
+        'Menu {\n    MenuItem { objectName: "play"; onTriggered: menu.play() }\n'
+        '    MenuItem {\n        objectName: "addTo-" + name\n        text: name\n    }\n}\n'
+    )
+    play = tree.qml_item(text, "play")
+    assert play.startswith('objectName: "play"; onTriggered: menu.play() }') and "name" not in play
+    built = tree.qml_item(text, "addTo-")
+    assert built.startswith('objectName: "addTo-" + name') and "text: name" in built
+    with pytest.raises(ValueError):
+        tree.qml_item(text, "pla")  # a whole name, or the literal start of one built
+    assert 'objectName: "moreMenu"' in tree.qml("ViewHeader.qml")

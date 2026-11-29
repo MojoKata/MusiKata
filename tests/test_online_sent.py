@@ -60,8 +60,8 @@ ALLOWED = {
     ),
     "acoustid.lookup_request": (
         acoustid.lookup_request, (GIVEN["fingerprint"], 233.4, GIVEN["key"]),
-        "https://api.acoustid.org/v2/lookup?client={key}&meta=recordings releasegroups compress"
-        "&duration=233&fingerprint={fingerprint}&format=json",
+        "https://api.acoustid.org/v2/lookup?client={key}&meta=recordings releasegroups releases"
+        " compress&duration=233&fingerprint={fingerprint}&format=json",
     ),
 }  # fmt: skip
 # the fields of R16.1's table each service may be sent (the release's id, and the key, which

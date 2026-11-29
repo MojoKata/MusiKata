@@ -12,7 +12,10 @@ packages are the ones packaging/versions.env pins for running MusiKata (PYSIDE's
 the platform's media controls, MEDIA_WINDOWS or MEDIA_MACOS, A4.5), and with --frozen PyInstaller,
 whose bootloader starts the Windows and macOS builds; each must be
 installed at its pinned version, or nothing is written. --extra adds a part the build copies from
-elsewhere (the AppImage's xcb-util libraries), with its license text from FILE.
+elsewhere (the AppImage's xcb-util libraries), with its license text from FILE. Chromaprint's
+fpcalc, which every build carries (A7.3), is named at the version its pins in versions.env give
+(FPCALC_<PLATFORM>_URL), with Chromaprint's own license (packaging/licenses/Chromaprint.txt) and the
+LGPL-2.1 of the FFmpeg built into it.
 
 A package whose wheel doesn't carry its license's text (PySide6 and shiboken6, whose wheels carry
 only a note for Qt's commercial licensees, and most of PyObjC's) gets it from packaging/licenses/,
@@ -144,6 +147,31 @@ def license_texts(dist: md.Distribution) -> list[tuple[str, str]]:
     return out
 
 
+FPCALC = (
+    "Chromaprint's command-line tool, fpcalc, as Chromaprint's own release builds it, which "
+    "Identify by sound runs to fingerprint a file. Chromaprint's own code is under the MIT "
+    "license, and the FFmpeg it is built with (FFmpeg 8.0's audio decoders, "
+    "https://github.com/acoustid/ffmpeg-build) under the GNU LGPL version 2.1 or later, so fpcalc "
+    "as a whole is under the LGPL-2.1 (both texts below). Source: "
+    "https://github.com/acoustid/chromaprint (v{version}) and https://ffmpeg.org/releases/."
+)
+
+
+def fpcalc_version(env: str) -> str:
+    """The version of fpcalc the builds carry, from its pins' URLs (the same for every platform,
+    or "" when they differ or there are none)."""
+    found = set(re.findall(r"^FPCALC_\w+_URL=\S*/chromaprint-fpcalc-([\d.]+)-", env, re.M))
+    return found.pop() if len(found) == 1 else ""
+
+
+def fpcalc(version: str) -> str:
+    """fpcalc's part of the notices (A7.3, A6.6)."""
+    body = fill(FPCALC.format(version=version))
+    for name in ("Chromaprint.txt", "LGPL-2.1.txt"):
+        body += f"\n\n--- {name} ---\n\n{read(os.path.join(LICENSES, name)).strip()}"
+    return section(f"Chromaprint fpcalc {version}", body)
+
+
 def ffmpeg() -> str:
     """FFmpeg's version and license, as the PyAV installed says."""
     try:
@@ -200,9 +228,9 @@ def python_license() -> str:
     raise FileNotFoundError(f"no LICENSE.txt in {os.path.dirname(os.__file__)} or {sys.prefix}")
 
 
-def notices(packages: dict[str, str], extras: list[tuple[str, str]]) -> str:
-    """THIRD-PARTY-NOTICES.txt's text. Raises LookupError when a package isn't installed at its
-    pinned version."""
+def notices(packages: dict[str, str], extras: list[tuple[str, str]], fpcalc_at: str = "") -> str:
+    """THIRD-PARTY-NOTICES.txt's text, with fpcalc's part at `fpcalc_at` when given. Raises
+    LookupError when a package isn't installed at its pinned version."""
     out = [
         fill(
             "MusiKata is free software under the GNU General Public License, version 3 or later "
@@ -220,6 +248,8 @@ def notices(packages: dict[str, str], extras: list[tuple[str, str]]) -> str:
         if dist.version != pinned:
             raise LookupError(f"{name} is {dist.version}, packaging/versions.env pins {pinned}")
         out.append(package(name, dist))
+    if fpcalc_at:
+        out.append(fpcalc(fpcalc_at))
     for title, path in extras:
         out.append(section(title, read(path)))
     return "".join(out)
@@ -228,7 +258,10 @@ def notices(packages: dict[str, str], extras: list[tuple[str, str]]) -> str:
 def write(out: str, frozen: bool, extras: list[tuple[str, str]]) -> int:
     env = read(os.path.join(ROOT, "packaging", "versions.env"))
     try:
-        text = notices(carried(env, frozen), extras)
+        at = fpcalc_version(env)
+        if not at:
+            raise LookupError("versions.env pins no one version of fpcalc")
+        text = notices(carried(env, frozen), extras, at)
     except LookupError as e:
         print(f"third_party_notices: {e}", file=sys.stderr)
         return 1

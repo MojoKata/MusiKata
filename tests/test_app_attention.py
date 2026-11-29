@@ -487,6 +487,49 @@ def test_an_album_entrys_look_up_tags_opens_on_its_album(root, index, qtbot):
         bare.close()
 
 
+def test_identify_by_sound_opens_on_an_entrys_file_or_its_groups_and_waits_for_the_key(
+    root, index, qtbot, monkeypatch
+):
+    """R2.8, R16.6: a file whose tags and path say nothing has Identify by sound, as its group
+    has, which writes nothing itself; faded and doing nothing until MusiKata has its AcoustID key
+    (A7.3), then opening on the entry's file or on every file of the group."""
+    from musikata_core.online import acoustid, identify
+
+    class Identify:
+        def __init__(self):
+            self.opened = []
+
+        def open_entries(self, entries):
+            self.opened.append([e.about for e in entries])
+
+    fill(index, [{"path": "In/track01.flac"}, {"path": "In/Track 02.flac", "title": "Track 2"},
+                 {"path": "In/03.flac", "artist": "Unknown Artist"}])  # fmt: skip
+    found = Identify()
+    needs, model = make(root, index, identify=found)
+    try:
+        row = row_of(model, attention.UNNAMED)
+        action = model.row(row)["actions"][0]
+        assert (action["name"], action["writes"], action["later"]) == (
+            "identify", False, identify.NO_KEY)  # fmt: skip
+        assert model.row(row)["detail"] == "In · 1:00" and model.row(row)["icon"] == "file"
+        needs.act(row, "identify")  # faded: nothing
+        assert found.opened == []
+        monkeypatch.setattr(acoustid, "APPLICATION_KEY", "musikatas-own")
+        model.refresh()
+        row = row_of(model, attention.UNNAMED)
+        assert model.row(row)["actions"][0]["later"] == ""
+        needs.act(row, "identify")
+        assert found.opened == [[model.entry_at(row).about]]
+        model.choose("all")
+        group = next(i for i in range(model.rowCount()) if model.row(i)["type"] == "group"
+                     and model.row(i)["group"] == "unnamed")  # fmt: skip
+        assert model.row(group)["actions"][0]["label"] == "Identify by sound"
+        needs.act(group, "identify")
+        assert found.opened[-1] == ["In/03.flac", "In/Track 02.flac", "In/track01.flac"]
+    finally:
+        needs.close()
+
+
 def test_ignore_keeps_the_entry_dismissed_in_ignored_json_until_its_file_changes(
     root, index, qtbot
 ):

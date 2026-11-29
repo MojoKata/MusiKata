@@ -27,3 +27,40 @@ fetch_python() {
         { echo "$_name doesn't match its SHA-256" >&2; return 1; }
     mv "$PYTHON_TARBALL.part" "$PYTHON_TARBALL"
 }
+
+# Sourced: sha256_ok PIN FILE -- whether FILE is there and its SHA-256 is PIN: by GNU's sha256sum,
+# else by shasum. macOS has a sha256sum of its own that fails GNU's check form ("PIN  FILE" on
+# stdin, --quiet) whatever the file, so a sha256sum that says no is asked again of shasum, which
+# build-macos.sh checks Python with there; a file that isn't PIN fails both.
+sha256_ok() {
+    [ -f "$2" ] || return 1
+    { command -v sha256sum >/dev/null 2>&1 && echo "$1  $2" | sha256sum -c --quiet >/dev/null 2>&1; } ||
+        { command -v shasum >/dev/null 2>&1 && echo "$1  $2" | shasum -a 256 -c -s >/dev/null 2>&1; }
+}
+
+# Sourced: fetch_fpcalc PLATFORM CACHE -- Chromaprint's fpcalc for PLATFORM (LINUX, WINDOWS,
+# MACOS_ARM64 or MACOS_X86_64; A7.3), from the release packaging/versions.env pins
+# (FPCALC_<PLATFORM>_URL), downloaded once to CACHE and checked against FPCALC_<PLATFORM>_SHA256
+# each time, then unpacked beside it; sets FPCALC to the program (fpcalc, or fpcalc.exe).
+fetch_fpcalc() {
+    eval "_url=\$FPCALC_$1_URL _pin=\$FPCALC_$1_SHA256"
+    _archive=$2/$(printf %s "$_pin" | cut -c1-12)-${_url##*/}
+    _sum() { sha256_ok "$_pin" "$1"; }
+    mkdir -p "$2"
+    if ! _sum "$_archive"; then
+        echo "== Chromaprint's ${_url##*/}" >&2
+        curl -fsSL -o "$_archive.part" "$_url"
+        _sum "$_archive.part" || { echo "${_url##*/} isn't the file packaging/versions.env pins" >&2; return 1; }
+        mv "$_archive.part" "$_archive"
+    fi
+    _dir=${_archive%.tar.gz}
+    _dir=${_dir%.zip}
+    rm -rf "$_dir" && mkdir -p "$_dir"
+    case $_archive in
+        *.zip) python3 -m zipfile -e "$_archive" "$_dir" ;;
+        *) tar -xzf "$_archive" -C "$_dir" ;;
+    esac
+    FPCALC=$(find "$_dir" -type f \( -name fpcalc -o -name fpcalc.exe \) | head -1)
+    [ -n "$FPCALC" ] || { echo "${_url##*/} holds no fpcalc" >&2; return 1; }
+    chmod +x "$FPCALC"
+}

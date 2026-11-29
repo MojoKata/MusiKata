@@ -20,9 +20,14 @@ hidden = collect_submodules("musikata") + collect_submodules("musikata_core")
 # the license files, inside the macOS bundle (Windows' go beside musikata.exe, after PyInstaller)
 LICENSES = os.environ.get("MUSIKATA_LICENSES", "")
 licenses = [(os.path.join(LICENSES, f), ".") for f in ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt")]
+# Chromaprint's fpcalc (A7.3), beside the packages (sys._MEIPASS: _internal on Windows,
+# Contents/Frameworks in the macOS bundle, where PyInstaller signs it with the rest), where Identify
+# by sound finds it (musikata_core.online.fingerprint)
+FPCALC = os.environ["MUSIKATA_FPCALC"]
 a = Analysis(  # noqa: F821
     [os.path.join(SRC, "musikata", "__main__.py")],
     pathex=[SRC],
+    binaries=[(FPCALC, ".")],
     datas=[
         (os.path.join(SRC, "musikata", "qml"), "musikata/qml"),
         (os.path.join(SRC, "musikata_core", "schemas"), "musikata_core/schemas"),

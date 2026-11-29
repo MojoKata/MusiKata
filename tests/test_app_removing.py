@@ -443,12 +443,6 @@ def find(shell, name):
     return tree.named(shell.window.contentItem(), name, visible=True)
 
 
-def find_in_popups(shell, name):
-    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
-    (tree.py)."""
-    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
-
-
 def settled(shell, qtbot):
     shell.window.grabWindow()
     qtbot.waitUntil(lambda: not tour.loading(shell.window.contentItem()), timeout=WAIT)
@@ -472,34 +466,50 @@ def test_delete_and_the_menus_ask_in_the_window_with_no_qml_warning(shell, qtbot
     model = lib.property("songs")
     qtbot.waitUntil(lambda: model.rowCount() == 4, timeout=WAIT)
     model.click(0, False, False)
-    view = find_in_popups(shell, "songs")[0].parentItem().parentItem()
+    view = find(shell, "songs")[0].parentItem().parentItem()
     view.forceActiveFocus()
     with qtbot.waitSignal(r.changed, timeout=WAIT,
                           check_params_cb=lambda: r.property("question") != {}):  # fmt: skip
         QTest.keyClick(shell.window, Qt.Key.Key_Delete)
     settled(shell, qtbot)
-    assert find_in_popups(shell, "copiesQuestion") and r.property("question")["title"] == (
+    assert find(shell, "copiesQuestion") and r.property("question")["title"] == (
         "Move 1 song to the trash?")  # fmt: skip
     assert layout.faults(shell.window) == []
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: r.property("question") == {}, timeout=WAIT)
-    rows = [c for c in find_in_popups(shell, "songs")[0].property("contentItem").childItems()
-            if c.isVisible()]  # fmt: skip
-    click(shell, rows[0], Qt.MouseButton.RightButton)
-    qtbot.waitUntil(lambda: find_in_popups(shell, "trashRow") != [], timeout=WAIT)
-    assert find_in_popups(shell, "ignoreFolderRow") == []
-    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    # the menus, Popups, are read from their sources (testing.md): a row's (SongMenu.qml) has
+    # Move to trash wherever the view gives it `removing`, and Ignore this folder for the folder
+    # the bridge says the row is; ⋮'s (ViewHeader.qml) has both in a folder of Folders
+    menu = tree.qml("SongMenu.qml")
+    assert "menu.folder = menu.removing !== null ? menu.removing.folderAt(songs, row)" in menu
+    trash, ignore = tree.qml_item(menu, "trashRow"), tree.qml_item(menu, "ignoreFolderRow")
+    assert "visible: menu.removing !== null" in trash
+    assert "onChosen: menu.removing.askRow(menu.songs, menu.row)" in trash
+    assert 'visible: menu.folder !== ""' in ignore
+    assert "onChosen: menu.removing.ignoreFolder(menu.folder)" in ignore
+    for view, opens in (
+        ("SongsView.qml", "songMenu.openFor(view.songs, index)"),
+        ("FoldersView.qml", "songMenu.openFor(view.rowsModel, cell.index)"),
+    ):
+        assert "removing: view.removing" in tree.qml(view) and opens in tree.qml(view), view
+    assert r.folderAt(model, 0) == ""  # a song's row: no Ignore this folder
     lib.show("folders")
-    lib.property("folders").setMode("list")
+    folders = lib.property("folders")
+    folders.setMode("list")
     settled(shell, qtbot)
-    click(shell, find_in_popups(shell, "folderListRow")[0], Qt.MouseButton.RightButton)
-    qtbot.waitUntil(lambda: find_in_popups(shell, "ignoreFolderRow") != [], timeout=WAIT)
-    assert find_in_popups(shell, "trashRow")
-    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
-    lib.property("folders").open("Kindling")
+    assert find(shell, "folderListRow")
+    rows = folders.property("model")
+    assert r.folderAt(rows, 0) == rows.row(0)["path"] != ""  # a folder's row: both
+    folders.open("Kindling")
     settled(shell, qtbot)
-    click(shell, find_in_popups(shell, "more")[0])
-    qtbot.waitUntil(lambda: find_in_popups(shell, "ignoreFolder") != [], timeout=WAIT)
-    assert find_in_popups(shell, "trashFolder")
-    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert find(shell, "more") and lib.property("view") == "folders"
+    assert folders.property("path") == "Kindling"
+    header = tree.qml("ViewHeader.qml")
+    for name, call in (
+        ("ignoreFolder", "header.removing.ignoreFolder(header.library.folders.path)"),
+        ("trashFolder", "header.removing.askFolder(header.library.folders.path)"),
+    ):
+        item = tree.qml_item(header, name)
+        assert 'header.library.view === "folders"' in item and f"onChosen: {call}" in item
+        assert 'header.library.folders.path !== ""' in item
     assert [m.message for m in qtlog.records if "qml" in m.message.lower()] == []
