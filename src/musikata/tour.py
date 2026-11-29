@@ -57,6 +57,7 @@ from .organize import OrganizeFiles
 from .preferences import Preferences
 from .removing import Removing
 from .smart import SmartPlaylists
+from .tagsonline import LookUpTags
 from .tints import Tints
 
 # the mockups' size, the smallest the layout is checked at, and the screenshots'; the design point,
@@ -96,7 +97,11 @@ SIZES = (SHOT, DESIGN)
 # page, as its mockup draws it. T04 is Find online… (R16.4) in the Album art dialog of Kindling, an
 # album with no cover, opened over L07's Edit tags panel as its mockup draws it, the services played
 # back (`Services`): four releases found, best first, the best chosen and fetched at full size, the
-# footer saying what was sent. L15 has no mockup: Needs attention's Find covers online (R16.4.1)
+# footer saying what was sent. T05 is Look up tags (R16.5) over L08's folder of Tide Tables, the
+# same services played back: the four editions with their pills, the best chosen, the preview of
+# what it changes (the year one song lacks, an artist in lower case) with the songs' lengths beside
+# the release's (a second each, as the demo library's are), Save MusicBrainz ids on, the footer
+# saying what was sent. L15 has no mockup: Needs attention's Find covers online (R16.4.1)
 # over L09's Covers, on the first three of its albums, a doubtful one unchecked. G01 is Genres
 # (R9.1) with the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open,
 # as its mockup draws it. L09 is Needs attention (R2.8) with Same song twice chosen (R2.12), its
@@ -174,6 +179,15 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     (
         "T01-infer-from-path",
         {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small", "infer": True},
+    ),
+    (
+        "T05-look-up-tags",
+        {
+            "view": "folders",
+            "folder": "Lumen Drift/Tide Tables",
+            "mode": "small",
+            "lookUp": "Tide Tables",
+        },
     ),
     ("T03-organize-files", {"view": "folders", "folder": "", "mode": "small", "organize": ""}),
     (
@@ -423,6 +437,7 @@ class Tour(QObject):
         equalizer: EqualizerPanel | None = None,
         prefs: Preferences | None = None,
         covers: FindCovers | None = None,
+        lookup: LookUpTags | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -438,6 +453,7 @@ class Tour(QObject):
         self.smart, self.organize, self.removing = smart, organize, removing
         self.now, self.tints, self.lyrics, self.mini = now, tints, lyrics, mini
         self.equalizer, self.prefs, self.covers = equalizer, prefs, covers
+        self.lookup = lookup
         self.faults: list[str] = []
         self.saved: list[str] = []
         self._i = 0
@@ -481,6 +497,8 @@ class Tour(QObject):
             self.attention.go(step)
         if self.covers is not None and self.library is not None and "view" in step:
             self.covers.go(step, self.library.property("attention"))
+        if self.lookup is not None and "view" in step:
+            self.lookup.go(step)
         if self.copies is not None and "view" in step:
             self.copies.go(step)
         if self.encodings is not None and "view" in step:
@@ -626,6 +644,7 @@ EDITIONS = (
 # an album whose releases all name three of its songs otherwise: a doubtful match (L15)
 DOUBTFUL = frozenset({"Salt & Ember"})
 UNDATED = 2015  # the year of an album the library has none for (Kindling's, as T04 draws it)
+LABEL = "Glasswork Records"  # every edition's label, as T05 draws Tide Tables' (R16.5)
 PALETTES = (("#3b2a8a", "#6a5ae0", "#f6c445"), ("#5b2a86", "#b36ae2", "#e9d5ff"),
             ("#8a2a12", "#e2702a", "#f9b233"), ("#0f4c3a", "#2f8f6b", "#e8f5e9"))  # fmt: skip
 
@@ -736,6 +755,7 @@ def _release(
     credit = [{"name": artist, "artist": {"name": artist, "sort-name": artist}}]
     return {
         "id": rid, "title": title, "date": date, "country": country, "artist-credit": credit,
+        "label-info": [{"label": {"name": LABEL}}],
         "media": [{"position": 1, "format": kind, "tracks": [
             {"position": i, "title": t, "length": round(length * 1000) if length else None,
              "recording": {"title": t}}

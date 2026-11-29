@@ -6,7 +6,8 @@ import "."
 // which filters its songs (R2.7): the cover, the line over the title, the title,
 // the artist (a click opens their page), songs, length and format; Play and Shuffle, Edit tags (the
 // panel for its songs, R4.2), Album art (its dialog, R5.2) and ⋯, whose Infer from path opens its
-// dialog on the album's songs (R3.1) and Save cover to folder writes the embedded cover as cover.jpg
+// dialog on the album's songs (R3.1), Look up tags… opens its dialog on the album (R16.5) and Save
+// cover to folder writes the embedded cover as cover.jpg
 // (R5.5); an image dropped on the cover opens Album art with it
 // (R5.4); the album's state chips; and its songs. Play plays the album from its first song, Shuffle from one at random, the
 // rest shuffled (R7.1, R7.3); a song's double click plays it and the rest after it, its right click
@@ -24,6 +25,7 @@ Item {
     property var ratings: null  // a star clicked in a row rates its song (R10.2)
     property var art: null  // the Album art dialog (R5.2)
     property var infer: null  // Infer from path's dialog (R3.1)
+    property var lookup: null  // Look up tags' dialog (R16.5)
     property var organize: null  // Organize files' dialog (R12.2)
     property var removing: null  // Move to trash (R2.11): the ⋯ menu's, a row's, and Delete's
     property var dragging: null  // a song dragged: the selection when it is in it (R6.10)
@@ -171,6 +173,12 @@ Item {
                         enabled: page.infer !== null
                         later: page.library.writeNote
                         onChosen: page.infer.openAlbum(page.album.id)
+                    }
+                    LaterItem {  // R16.5: looking up writes nothing, so a read-only root leaves it be
+                        objectName: "lookUpAlbum"
+                        text: qsTr("Look up tags…")
+                        enabled: page.lookup !== null
+                        onChosen: page.lookup.openAlbum(page.album.id)
                     }
                     LaterItem {
                         objectName: "organizeAlbum"

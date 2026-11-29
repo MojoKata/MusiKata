@@ -11,7 +11,7 @@ full date it may have, Genre as a list (R9.2)."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from . import parse
@@ -46,13 +46,15 @@ class Planned:
     each song, the fields written again even where their value stays (`rewritten`: R4.10's text
     held as Latin-1, written as Unicode; none for a tool that changes values only); and what the
     preview notes under a song's file ("" for nothing: Infer from path's "Doesn't fit the
-    pattern", R3.4)."""
+    pattern", R3.4); and, for each song, what its save writes beside the fields that change,
+    never a change by itself (`riders`: Look up tags' MusicBrainz ids, R16.9)."""
 
     columns: tuple[str, ...]
     songs: tuple[Song, ...]
     new: tuple[Tags, ...]
     rewritten: tuple[tuple[str, ...], ...] = ()
     notes: tuple[str, ...] = ()
+    riders: tuple[Mapping[str, object], ...] = ()
 
     def note(self, i: int) -> str:
         """What the preview notes under song `i`'s file ("" for nothing)."""
@@ -66,11 +68,12 @@ class Planned:
 
     def jobs(self, chosen: Collection[int]) -> list[Job]:
         """The save of the songs at `chosen` (their places in `songs`) that would change: a job
-        each, setting the fields that change, as safe.save takes them."""
+        each, setting the fields that change and its `riders`, as safe.save takes them."""
         out = []
         for i, s in enumerate(self.songs):
             if i in chosen and (names := self.changed(i)):
-                out.append(Job(s.path, changes_of(names, self.new[i])))
+                rider = self.riders[i] if i < len(self.riders) else {}
+                out.append(Job(s.path, {**changes_of(names, self.new[i]), **rider}))
         return out
 
 

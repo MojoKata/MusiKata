@@ -22,7 +22,8 @@ entries, each with the action that fixes it, and Ignore.
   (musikata.coversonline's dialog).
 - **The actions** (`Attention`): Edit tags (the Edit tags panel on the album's songs, R4.2), Album
   art (its dialog, R5.2), Review… (musikata.duplicates' dialog, R2.12), Fix encoding…
-  (musikata.encodings' dialog, R4.10), Infer from path (musikata.infer's, R3), Merge (a genre's
+  (musikata.encodings' dialog, R4.10), Infer from path (musikata.infer's, R3), an album entry's
+  Look up tags… (musikata.tagsonline's dialog, R16.5), Merge (a genre's
   merge of R9.4; for an artist's or an album's names, `NameMerge`: the same preview, saved through
   the batch as one entry in the change history that Undo reverses), Show in folder (the system's
   file manager, the file selected where the platform can, `reveal_command`), and Ignore: the entry
@@ -187,6 +188,7 @@ def _action(name: str, label: str) -> dict[str, object]:
 
 
 IGNORE = _action("ignore", "Ignore")
+LOOKUP = _action("lookup", "Look up tags…")  # an album entry's (R16.5): looking up writes nothing
 
 
 def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dict[str, Any]:
@@ -206,7 +208,7 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
     elif e.kind in (attention.COVER_NONE, attention.COVER_SMALL):
         detail = (f"{who} · No cover" if e.kind == attention.COVER_NONE
                   else f"{who} · Cover {size_text(e.width, e.height)}")  # fmt: skip
-        actions = [_action("art", "Album art…")]
+        actions = [_action("art", "Album art…"), LOOKUP]
         icon = "album"
     elif e.kind in attention.NAMES:
         detail = f"{NAME_KINDS[e.kind]} · {spellings_text(e.names, e.counts)}"
@@ -219,7 +221,7 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
     elif e.kind == attention.ALBUM_DIFFERS:
         fields = and_text([FIELD_LABELS.get(f, f).lower() for f in e.fields])
         detail = f"{who} · Its songs' {fields} differ" if fields else who
-        actions = [_action("edit", "Edit tags"), _action("art", "Album art…")]
+        actions = [_action("edit", "Edit tags"), _action("art", "Album art…"), LOOKUP]
         icon = "album"
     elif e.kind == attention.ENCODING:
         parts = [e.artist, e.album_title, f"Reads as {encodings.label_of(e.key)}"]
@@ -980,7 +982,8 @@ class Attention(QObject):
     (musikata.genres) or `names` (`NameMerge`), Review… on `copies` (musikata.duplicates' dialog,
     R2.12), Fix encoding… on `encoding` (musikata.encodings' dialog, R4.10), Infer from path on
     `infer` (musikata.infer's, R3), Find on `playlists` (musikata.playlists' dialog, R8.7), the
-    Covers group's Find covers online on `online` (musikata.coversonline's, R16.4.1), Show
+    Covers group's Find covers online on `online` (musikata.coversonline's, R16.4.1), an album
+    entry's Look up tags… on `lookup` (musikata.tagsonline's, R16.5), Show
     in folder through `reveal` (a command, or the folder
     opened by `open_folder`), and Ignore. A dismissal is written into the root's
     ignored.json (read again and merged first) and the index on `executor` (its own thread when
@@ -1009,6 +1012,7 @@ class Attention(QObject):
         playlists: Playlists | None = None,
         watching: bool = True,
         online: QObject | None = None,
+        lookup: QObject | None = None,
         executor: Executor | None = None,
         reveal: Callable[[str], list[str] | None] | None = None,
         run: Callable[[list[str]], bool] = run_file_manager,
@@ -1020,6 +1024,7 @@ class Attention(QObject):
         self._edit, self._art, self._genres, self._names = edit, art, genres, names
         self._history, self._copies, self._encoding = history, copies, encoding
         self._infer, self._playlists, self._online = infer, playlists, online
+        self._lookup = lookup
         self._watching = watching
         self._executor = executor
         self._reveal = reveal or (lambda p: reveal_command(p, sys.platform, shutil.which))
@@ -1087,8 +1092,9 @@ class Attention(QObject):
     @Slot(int, str)
     def act(self, row: int, action: str) -> None:
         """An entry's action (row `row` of the list): "edit", "art", "merge", "review", "fix",
-        "infer", "find", "folder" or "ignore"; or a group's (its line's row): "fix", on its first
-        entry, or "online", Find covers online on every album of the Covers group (R16.4.1)."""
+        "infer", "find", "lookup", "folder" or "ignore"; or a group's (its line's row): "fix", on
+        its first entry, or "online", Find covers online on every album of the Covers group
+        (R16.4.1)."""
         e = self._model.entry_at(row)
         if e is None:
             first = self._model.first_of(row)
@@ -1113,11 +1119,13 @@ class Attention(QObject):
             self._encoding.open(e)
         elif action == "infer" and self._infer is not None:
             self._infer.open(e)
+        elif action == "lookup" and self._lookup is not None:
+            self._lookup.open(e)  # type: ignore[attr-defined]
         elif action == "find" and self._playlists is not None:
             self._playlists.find_entry(e)
         elif action == "folder":
             self.show_in_folder(scanner.full_path(self._root, e.about))
-        elif action not in ("edit", "art", "merge", "review", "fix", "infer", "find"):
+        elif action not in ("edit", "art", "merge", "review", "fix", "infer", "find", "lookup"):
             raise ValueError(f"no such action: {action}")
 
     def show_in_folder(self, path: str) -> None:
@@ -1193,7 +1201,7 @@ class Attention(QObject):
             self._executor.shutdown(wait=True)
             self._executor = None
         self._edit = self._art = self._genres = self._names = self._history = None
-        self._copies = self._encoding = self._infer = self._online = None
+        self._copies = self._encoding = self._infer = self._online = self._lookup = None
 
 
 def open_in_file_manager(folder: str) -> None:

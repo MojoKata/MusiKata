@@ -12,10 +12,12 @@ The recorded answers (tests/data/online/musicbrainz/) are the service's own, rec
 missing; two bootlegs whose label is `null`; a release of two CDs); `search-none.json`, the same
 search for an album and artist no one has; `release.json`,
 https://musicbrainz.org/ws/2/release/9dce399d-3ec7-34a4-97d0-b4bac54e5f08?inc=recordings+artist-
-credits+labels+release-groups&fmt=json (Nevermind, Mobile Fidelity's CD of 1996, each track's
-length beside its recording's); `release-sparse.json`, the same for c90d42c7-a19b-4908-9f8f-
-ac27e1d62929 (Hound Dog's LUCKY and HAPPY Live Best Hit: titles in Japanese, a year alone, no
-label, barcode or packaging, two discs with no format, the first with no lengths at all);
+credits+labels+release-groups+genres&fmt=json (Nevermind, Mobile Fidelity's CD of 1996, each
+track's length beside its recording's; no genres of its own, its group's four with their counts);
+`release-sparse.json`, the same for c90d42c7-a19b-4908-9f8f-ac27e1d62929 (Hound Dog's LUCKY and
+HAPPY Live Best Hit: titles in Japanese, a year alone, no label, barcode or packaging, two discs
+with no format, the first with no lengths at all, no genres anywhere): these two recorded again on
+2026-11-29 with `genres` added (Look up tags' Keep my genres, R16.5.1), the same answers otherwise;
 `404.json`, the same for 00000000-0000-4000-8000-000000000000, a release it hasn't; `503.json`,
 its answer while it was busy (to a search, with `Retry-After: 1`). The shapes MusicBrainz can give
 but these don't show (a date to the month, an artist credit of two in two scripts, a track's
@@ -104,7 +106,7 @@ def test_a_release_is_fetched_with_its_recordings():
     got = musicbrainz.release(c, FOUND).value
     assert net.urls == [
         f"https://musicbrainz.org/ws/2/release/{FOUND}?inc=recordings+artist-credits+labels"
-        "+release-groups&fmt=json"
+        "+release-groups+genres&fmt=json"
     ]
     assert (got.title, got.artist, got.artist_sort, got.date, got.year, got.country) == (
         "Nevermind", "Nirvana", "Nirvana", "1996-03-12", 1996, "US")  # fmt: skip
@@ -115,7 +117,13 @@ def test_a_release_is_fetched_with_its_recordings():
     assert got.tracks[0] == musicbrainz.Track(
         1, 1, "Smells Like Teen Spirit", 301.106, "Nirvana",
         "5fb524f1-8cc8-4c04-a921-e34c0a911ea7", "e18075e4-fb74-3896-8967-d4b1e683702f",
+        ("5b11f4ce-a62d-471e-81fc-a69a8278c7da",),
     )  # fmt: skip
+    assert got.artist_ids == ("5b11f4ce-a62d-471e-81fc-a69a8278c7da",)
+    assert (got.group_id, got.group_date, got.media) == (
+        "1b022e01-4da6-387b-8658-8678046e4cef", "1991-09-24", 1)  # fmt: skip
+    # none of its own: its group's, the most given first
+    assert got.genres == (("grunge", 52), ("alternative rock", 24), ("rock", 7), ("punk rock", 2))
     assert got.tracks[-1].title == "Something in the Way / Endless, Nameless"
     assert got.tracks[-1].length == 1235.16  # the track's, not its recording's 1235.066
 
@@ -147,6 +155,8 @@ def test_a_release_with_fields_null_and_in_other_scripts_reads_what_it_has():
     assert (got.tracks[1].disc, got.tracks[1].title, got.tracks[1].length) == (
         1, "俺はラッキースター", None)  # fmt: skip
     assert (got.tracks[15].disc, got.tracks[15].position, got.tracks[15].length) == (2, 1, 242.8)
+    assert (got.group_date, got.genres, got.media, got.on_disc(1), got.on_disc(2)) == (
+        "2000", (), 2, 15, 16)  # fmt: skip
 
 
 def test_a_release_with_fields_of_other_types_added_or_missing_reads_what_it_has():
@@ -216,3 +226,28 @@ def test_a_lookup_while_offline_says_so_in_r16_7s_words():
 def test_a_year_is_read_from_each_form_of_date():
     dates = ("2003", "2003-05", "2003-05-01", "", "19xx", "203")
     assert [musicbrainz.year_of(d) for d in dates] == [2003, 2003, 2003, None, None, None]
+
+
+def test_genres_and_the_artists_ids_are_read_in_the_shapes_they_take():
+    def change(release):
+        release["genres"] = [  # the release's own win over its group's
+            {"name": "grunge", "count": "3"}, {"name": "rock", "count": 3},
+            {"name": "", "count": 9}, {"count": 9}, {"name": "rock", "count": 1},
+            {"name": "noise", "count": None}, "not a genre",
+        ]  # fmt: skip
+        release["artist-credit"].append({"name": "Ana", "artist": {"id": "not an id"}})
+        release["artist-credit"].append(
+            {"name": "Ana", "artist": {"id": "0b11f4ce-a62d-471e-81fc-a69a8278c7da"}}
+        )
+        track = release["media"][0]["tracks"][0]
+        track["artist-credit"] = None  # the recording's credit then
+        release["media"][0]["tracks"][1]["artist-credit"] = []
+        release["media"][0]["tracks"][1]["recording"]["artist-credit"] = None  # the release's
+
+    c, _net = client(("", varied("musicbrainz/release", change)))
+    got = musicbrainz.release(c, FOUND).value
+    assert got.genres == (("grunge", 3), ("rock", 3), ("noise", 0))
+    assert got.artist_ids == (
+        "5b11f4ce-a62d-471e-81fc-a69a8278c7da", "0b11f4ce-a62d-471e-81fc-a69a8278c7da")  # fmt: skip
+    assert got.tracks[0].artist_ids == ("5b11f4ce-a62d-471e-81fc-a69a8278c7da",)
+    assert got.tracks[1].artist_ids == got.artist_ids

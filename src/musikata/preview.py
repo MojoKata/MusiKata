@@ -4,7 +4,10 @@ the change fills, and what the change notes under it ("Doesn't fit the pattern",
 that will change shows the old value struck through in red above the new one in green, "(empty)"
 standing for no value; each changed file has a checkbox, on at first, and unchecking it leaves
 the file alone; files with no change are listed dimmed and unchecked, the run of them after the
-last change ending in "+ 3 more files, unchanged" (T01-infer-from-path). The footer counts the
+last change ending in "+ 3 more files, unchanged" (T01-infer-from-path), or "songs" where the
+dialog speaks of songs (Look up tags, T05-look-up-tags). A dialog may add a last column of its own
+that isn't a field (`extra`: Look up tags' "Length · on release", each song's length beside its
+track's). The footer counts the
 files and changes that will be saved, and **Save N files** hands their jobs on to be saved
 (R4.7).
 
@@ -40,7 +43,7 @@ EMPTY = "(empty)"  # R3.7: no value, before or after
 TAIL = 1  # the unchanged files listed after the last change, before "+ N more files, unchanged"
 NARROW = ("track", "tracktotal", "disc", "disctotal", "year", "compilation")  # the narrow columns
 COLUMN_LABELS = {**LABELS, "track": "#"}
-ROLES = ("file", "folder", "changed", "checked", "cells", "note")
+ROLES = ("file", "folder", "changed", "checked", "cells", "note", "extra")
 
 
 def label_of(name: str) -> str:
@@ -98,10 +101,13 @@ def listed(changed: Sequence[bool], tail: int = TAIL, noted: Sequence[bool] = ()
     return len(changed) if len(changed) - shown < 2 else shown
 
 
-def more_text(unlisted: int) -> str:
-    """The files not listed, none of which change: + 3 more files, unchanged."""
+def more_text(unlisted: int, noun: str = "file") -> str:
+    """The files not listed, none of which change: + 3 more files, unchanged (`noun`: + 5 more
+    songs, unchanged)."""
     return (
-        f"+ {unlisted:,} more {'file' if unlisted == 1 else 'files'}, unchanged" if unlisted else ""
+        f"+ {unlisted:,} more {noun if unlisted == 1 else noun + 's'}, unchanged"
+        if unlisted
+        else ""
     )
 
 
@@ -163,23 +169,30 @@ class PreviewRows(QAbstractListModel):
 
 class Preview(QObject):
     """R3.7's preview of a planned change (tags.tools.Planned) of the files under `root`: its
-    rows, their checkboxes, the footer and Save."""
+    rows, their checkboxes, the footer and Save; `noun` is what the line after the rows counts
+    ("file", or "song")."""
 
     changed = Signal()  # the columns, the rows, the footer
 
-    def __init__(self, root: str, parent: QObject | None = None) -> None:
+    def __init__(self, root: str, parent: QObject | None = None, noun: str = "file") -> None:
         super().__init__(parent)
-        self._root, self._undoable = root, True
+        self._root, self._undoable, self._noun = root, True, noun
+        self._extra: tuple[str, tuple[str, ...]] = ("", ())
         self._planned = Planned((), (), ())
         self._changes: list[tuple[str, ...]] = []
         self._checked: set[int] = set()
         self._listed = 0
         self._rows = PreviewRows(self)
 
-    def show(self, planned: Planned, undoable: bool = True) -> None:
+    def show(
+        self, planned: Planned, undoable: bool = True, extra: tuple[str, Sequence[str]] = ("", ())
+    ) -> None:
         """Shows `planned`: every file that changes checked (R3.7). `undoable` says whether the
-        change history will keep its save (R4.9; off in the root's settings, R13.3)."""
+        change history will keep its save (R4.9; off in the root's settings, R13.3). `extra`, a
+        last column that isn't a field: its heading, and each file's text, in `planned`'s
+        order."""
         self._planned, self._undoable = planned, undoable
+        self._extra = (extra[0], tuple(extra[1]))
         self._changes = [planned.changed(i) for i in range(len(planned.songs))]
         self._checked = {i for i, c in enumerate(self._changes) if c}
         self._listed = listed(
@@ -193,8 +206,10 @@ class Preview(QObject):
         return self._listed
 
     def row(self, i: int) -> dict[str, Any]:
-        """Row `i` as QML shows it."""
-        return row_of(self._planned, i, i in self._checked, self._root)
+        """Row `i` as QML shows it, with its text in the extra column ("" for none)."""
+        texts = self._extra[1]
+        return {**row_of(self._planned, i, i in self._checked, self._root),
+                "extra": texts[i] if i < len(texts) else ""}  # fmt: skip
 
     @Slot(int)
     def toggle(self, i: int) -> None:
@@ -229,8 +244,9 @@ class Preview(QObject):
     columns = QtProperty(list, lambda self: columns_of(self._planned), notify=changed)
     rows = QtProperty(QObject, lambda self: self._rows, constant=True)
     total = QtProperty(int, lambda self: len(self._planned.songs), notify=changed)
-    more = QtProperty(str, lambda self: more_text(len(self._changes) - self._listed),
+    more = QtProperty(str, lambda self: more_text(len(self._changes) - self._listed, self._noun),
                       notify=changed)  # fmt: skip
+    extraHeading = QtProperty(str, lambda self: self._extra[0], notify=changed)
     footer = QtProperty(str, _get_footer, notify=changed)
     saveLabel = QtProperty(str, lambda self: save_text(self.counts()[0]), notify=changed)
     canSave = QtProperty(bool, lambda self: bool(self._checked), notify=changed)

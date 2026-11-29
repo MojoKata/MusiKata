@@ -8,15 +8,17 @@ import "."
 // R3.4). A value that will change shows the old value struck through in red
 // above the new one in green, "(empty)" in grey for none; each changed file has a checkbox, on at
 // first, and unchecking it leaves the file alone; a file with no change is dimmed, unchecked. The
-// unchanged files after the last change end in "+ 3 more files, unchanged". What it shows is the
-// preview's (musikata.preview).
+// unchanged files after the last change end in "+ 3 more files, unchanged". A dialog's own last
+// column, which isn't a field, follows the fields' (Look up tags' "Length · on release",
+// T05-look-up-tags). What it shows is the preview's (musikata.preview).
 Rectangle {
     id: table
     required property var preview
     readonly property real fileWidth: Math.max(160, width * 0.26)
     readonly property real narrowWidth: 120  // a number's or a year's column
+    readonly property real extraWidth: table.preview.extraHeading !== "" ? 200 : 0  // the dialog's own
     readonly property int wide: table.preview.columns.filter(c => !c.narrow).length
-    readonly property real wideWidth: (table.width - 72 - table.fileWidth - table.narrowWidth * (table.preview.columns.length - table.wide)) / Math.max(1, table.wide)
+    readonly property real wideWidth: (table.width - 72 - table.fileWidth - table.extraWidth - table.narrowWidth * (table.preview.columns.length - table.wide)) / Math.max(1, table.wide)
     function columnWidth(c) { return c.narrow ? table.narrowWidth : Math.max(120, table.wideWidth) }
     radius: 12
     color: Theme.surface
@@ -50,6 +52,17 @@ Rectangle {
                 font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
             }
         }
+        Text {
+            objectName: "previewExtraHeading"
+            width: table.extraWidth
+            height: head.height
+            visible: table.extraWidth > 0
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            text: table.preview.extraHeading
+            color: Theme.muted
+            font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
+        }
     }
     Rectangle { y: head.height; width: parent.width; height: 1; color: Theme.border }
 
@@ -72,6 +85,7 @@ Rectangle {
             required property bool checked
             required property var cells
             required property string note
+            required property string extra
             width: list.width
             height: 50
             Accessible.role: Accessible.Row
@@ -80,6 +94,8 @@ Rectangle {
             Check {
                 objectName: "previewCheck"
                 x: 16
+                // only on a row shown whole: its tick, a Shape, isn't held by the list's clip
+                visible: row.y - list.contentY >= -1 && row.y - list.contentY + row.height <= list.height + 1
                 anchors.verticalCenter: parent.verticalCenter
                 mark: row.checked ? "all" : "none"
                 opacity: row.changed ? 1 : 0.5
@@ -152,6 +168,17 @@ Rectangle {
                             }
                         }
                     }
+                }
+                Text {  // the dialog's own column (T05: the song's length beside its track's)
+                    objectName: "previewExtra"
+                    width: table.extraWidth
+                    height: row.height
+                    visible: table.extraWidth > 0
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    text: row.extra
+                    color: Theme.cell
+                    font { family: Theme.mono; pixelSize: 14 }
                 }
             }
         }

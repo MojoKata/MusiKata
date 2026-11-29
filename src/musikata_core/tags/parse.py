@@ -7,12 +7,12 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from mutagen.id3 import TCON
 
 from .. import lyrics as lrc
-from .fields import Tags
+from .fields import MBID_LISTS, MusicBrainzIds, Tags
 
 # a file's fields, by its own key: an ID3 frame id, an upper-cased Vorbis key, an MP4 atom
 Raw = Mapping[str, Sequence[str]]
@@ -258,6 +258,7 @@ def from_vorbis(raw: Raw, has_cover: bool = False) -> Tags:
         lyrics=lrc.chosen_tag(
             [*(get("LYRICS") or ()), *(get("SYNCEDLYRICS") or ()), *(get("UNSYNCEDLYRICS") or ())]
         ),
+        mbids=mbids(lambda k: get(k) or (), MBID_VORBIS),
         latin1=(),  # read.py's to say (A3.6)
     )
 
@@ -324,6 +325,10 @@ def from_id3(
         rg_album_peak=replaygain(txxx("REPLAYGAIN_ALBUM_PEAK")),
         has_cover=has_cover,
         lyrics=lyrics,
+        mbids=mbids(
+            _any_case(raw),
+            {**{k: f"TXXX:{d}" for k, d in MBID_TXXX.items()}, "recording": f"UFID:{MBID_UFID}"},
+        ),  # fmt: skip
         latin1=(),  # read.py's to say (A3.6)
     )
     return with_replaygain(tags, rva2_replaygain(rva2))
@@ -394,8 +399,57 @@ def from_mp4(
         rg_album_peak=replaygain(freeform("replaygain_album_peak")),
         has_cover=has_cover,
         lyrics=lrc.chosen_tag(get("\xa9lyr") or ()),
+        mbids=mbids(_any_case(raw), {k: f"----:com.apple.iTunes:{n}" for k, n in MBID_MP4.items()}),
         latin1=(),  # read.py's to say (A3.6)
     )
+
+
+# ---------- MusicBrainz ids (R16.9, A7.4) ----------
+
+# MusicBrainzIds' fields where MusicBrainz Picard writes them: as Vorbis comments, ID3 TXXX frames
+# by their descriptions (the recording's is a UFID frame of MBID_UFID's), and MP4 freeform atoms
+# (`----:com.apple.iTunes:<name>`). Picard's "track id" is the recording's in Vorbis and MP4.
+MBID_VORBIS = {
+    "album": "MUSICBRAINZ_ALBUMID", "releasegroup": "MUSICBRAINZ_RELEASEGROUPID",
+    "albumartist": "MUSICBRAINZ_ALBUMARTISTID", "artist": "MUSICBRAINZ_ARTISTID",
+    "recording": "MUSICBRAINZ_TRACKID", "releasetrack": "MUSICBRAINZ_RELEASETRACKID",
+}  # fmt: skip
+MBID_TXXX = {
+    "album": "MusicBrainz Album Id", "releasegroup": "MusicBrainz Release Group Id",
+    "albumartist": "MusicBrainz Album Artist Id", "artist": "MusicBrainz Artist Id",
+    "releasetrack": "MusicBrainz Release Track Id",
+}  # fmt: skip
+MBID_UFID = "http://musicbrainz.org"  # the UFID's owner, its data the recording's id
+MBID_MP4 = {**MBID_TXXX, "recording": "MusicBrainz Track Id"}
+_IDS = re.compile(r"[/;,\x00\s]+")  # what joins several ids in one value (Picard's "/" in ID3v2.3)
+
+
+def ids(values: Iterable[str]) -> tuple[str, ...]:
+    """The ids in `values`, each once and in order: values may each hold several, joined as
+    ID3v2.3's Picard joins them ("/"), or with ";", "," or NUL."""
+    out: list[str] = []
+    for v in values:
+        for part in _IDS.split(v):
+            if part and part not in out:
+                out.append(part)
+    return tuple(out)
+
+
+def mbids(found: Callable[[str], Sequence[str]], keys: Mapping[str, str]) -> MusicBrainzIds:
+    """The MusicBrainz ids of a file whose values are `found` by their key (`keys`: one of the
+    tables above, or a kind's own reading of it): several artists' ids for MBID_LISTS' fields, the
+    first id for the rest."""
+    fields: dict[str, object] = {}
+    for name, key in keys.items():
+        found_ids = ids(found(key))
+        fields[name] = found_ids if name in MBID_LISTS else (found_ids[0] if found_ids else "")
+    return MusicBrainzIds(**fields)  # type: ignore[arg-type]
+
+
+def _any_case(raw: Raw) -> Callable[[str], Sequence[str]]:
+    """A lookup of `raw`'s values by a key in any case."""
+    folded = {k.casefold(): v for k, v in raw.items()}
+    return lambda key: folded.get(key.casefold(), ())
 
 
 # RIFF INFO, the tags a WAV file holds beside an ID3 chunk (R2.2)

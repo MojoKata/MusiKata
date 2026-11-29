@@ -16,13 +16,14 @@ from typing import cast
 
 from .. import lyrics as lrc
 from . import parse
-from .fields import Picture, Tags
+from .fields import MBID_KEYS, MBID_LISTS, MusicBrainzIds, Picture, Tags
 
 # R4.1's fields a save can set, by the names Tags gives them (ReplayGain is read only)
 TEXT = ("title", "artist", "album", "albumartist", "composer", "comment", "artistsort",
         "albumartistsort", "albumsort")  # fmt: skip
 NUMBERS = ("track", "tracktotal", "disc", "disctotal")
-FIELDS = (*TEXT, *NUMBERS, "year", "genres", "compilation", "rating", "lyrics", "cover", "others")
+FIELDS = (*TEXT, *NUMBERS, "year", "genres", "compilation", "rating", "lyrics", "mbids", "cover",
+          "others")  # fmt: skip
 PICTURES = ("cover", "others")  # the fields that are pictures, which Tags doesn't hold
 LATIN1 = "latin1"  # not a field: the text fields a change writes as Latin-1 (A3.6; Undo's)
 ID3_KINDS = ("mp3", "wav", "aiff")  # the kinds whose tags are ID3, where text has an encoding
@@ -45,9 +46,10 @@ def normalize(changes: Mapping[str, object]) -> dict[str, object]:
     0 to 5, 0 cleared; the cover a Picture, or None to remove it; `others`, the pictures a song
     has but its front cover (R5.3: none, to remove them; an undo's, to put them back), a tuple of
     Pictures; the lyrics (R17.5) text as lyrics.tag_text makes it, None to remove them; `latin1`
-    (LATIN1), not a field, the text fields an ID3 tag is to hold as Latin-1, as
-    it did before a save Undo puts back (A3.6), in TEXT's order. Raises ValueError for a field
-    that isn't one, or a value of the wrong kind: a caller's mistake, not the file's."""
+    (LATIN1), not a field, the text fields an ID3 tag is to hold as Latin-1, as it did before a
+    save Undo puts back (A3.6), in TEXT's order; `mbids`, the MusicBrainz ids (R16.9), a
+    MusicBrainzIds, or the change history's dict of them (`mbids_of`). Raises ValueError for a
+    field that isn't one, or a value of the wrong kind: a caller's mistake, not the file's."""
     out: dict[str, object] = {}
     for name, value in changes.items():
         if name == LATIN1:
@@ -83,6 +85,8 @@ def normalize(changes: Mapping[str, object]) -> dict[str, object]:
             if value is not None and not isinstance(value, str):
                 raise ValueError(f"lyrics are text, not {value!r}")
             out[name] = lrc.tag_text(value)
+        elif name == "mbids":
+            out[name] = mbids_of(value)
         elif name == "cover":
             if value is not None and not isinstance(value, Picture):
                 raise ValueError(f"a cover is a Picture, not {value!r}")
@@ -96,6 +100,39 @@ def normalize(changes: Mapping[str, object]) -> dict[str, object]:
         else:
             raise ValueError(f"{name!r} isn't a field MusiKata writes")
     return out
+
+
+def mbids_of(value: object) -> MusicBrainzIds:
+    """MusicBrainz ids as a change sets them (R16.9): a MusicBrainzIds, or a dict of them by
+    MBID_KEYS' names (the change history's, MusicBrainzIds.as_dict), each stripped, an artist's
+    list of ids each once; None for none. Raises ValueError for another value, a key it doesn't
+    know, or an id that isn't text."""
+    if value is None:
+        return MusicBrainzIds()
+    if isinstance(value, MusicBrainzIds):
+        value = value.as_dict()
+    if not isinstance(value, Mapping):
+        raise ValueError(f"MusicBrainz ids are a group of ids, not {value!r}")
+    fields: dict[str, object] = {}
+    for key, v in value.items():
+        if key not in MBID_KEYS:
+            raise ValueError(f"{key!r} isn't a MusicBrainz id MusiKata writes")
+        if key in MBID_LISTS:
+            if isinstance(v, str) or not isinstance(v, Sequence):
+                raise ValueError(f"{key} is a list of ids, not {v!r}")
+            if not all(isinstance(i, str) for i in v):
+                raise ValueError(f"{key} holds ids, not {v!r}")
+            fields[key] = parse.ids(v)
+        elif v is None or isinstance(v, str):
+            fields[key] = (v or "").strip()
+        else:
+            raise ValueError(f"{key} is an id, not {v!r}")
+    return MusicBrainzIds(**fields)  # type: ignore[arg-type]
+
+
+def _mbid_values(ids: MusicBrainzIds, key: str) -> list[str]:
+    value = getattr(ids, key)
+    return list(value) if key in MBID_LISTS else ([value] if value else [])
 
 
 def _number(name: str, value: object) -> int | None:
@@ -232,7 +269,8 @@ def vorbis(change: Change, before: Tags) -> dict[str, list[str]]:
     remove it, in whatever case the file has it. Track and disc are written as TRACKNUMBER and
     TRACKTOTAL (DISCNUMBER, DISCTOTAL), the older TOTALTRACKS and TOTALDISCS removed; a field's
     older keys (ALBUM ARTIST, YEAR, and DESCRIPTION when the comment goes) go with it, so they
-    can't read back in its place. The rating is RATING and FMPS_RATING (R10.4)."""
+    can't read back in its place. The rating is RATING and FMPS_RATING (R10.4); the MusicBrainz
+    ids Picard's keys (R16.9, parse.MBID_VORBIS)."""
     out: dict[str, list[str]] = {}
     for name, key in parse.VORBIS.items():
         if name in change:
@@ -264,6 +302,10 @@ def vorbis(change: Change, before: Tags) -> dict[str, list[str]]:
     if "lyrics" in change:  # LYRICS, timed lyrics as LRC text (A7.6); the other spellings go
         out["LYRICS"] = _values(change["lyrics"])
         out.update(SYNCEDLYRICS=[], UNSYNCEDLYRICS=[])
+    if "mbids" in change:  # R16.9: Picard's keys, a value per artist's id
+        ids = cast(MusicBrainzIds, change["mbids"])
+        for key, comment in parse.MBID_VORBIS.items():
+            out[comment] = _mbid_values(ids, key)
     return out
 
 
@@ -275,8 +317,8 @@ def id3(change: Change, before: Tags) -> dict[str, list[str]]:
     it. Track and disc are TRCK and TPOS as "4/10" ("4" without a total, "0/10" without a number);
     the year is TDRC, a full date when there is one, and Mutagen writes it as TYER and TDAT in
     ID3v2.3; the older TYER, TDAT and TIME go when it changes. The comment (COMM), the rating
-    (POPM), the lyrics (USLT, SYLT: `id3_lyrics`) and the cover (APIC) are write.py's, as frames of
-    their own kind."""
+    (POPM), the lyrics (USLT, SYLT: `id3_lyrics`), the MusicBrainz ids (TXXX, UFID: `id3_mbids`)
+    and the cover (APIC) are write.py's, as frames of their own kind."""
     out: dict[str, list[str]] = {}
     for name, frame in parse.ID3.items():
         if name in change:
@@ -293,6 +335,18 @@ def id3(change: Change, before: Tags) -> dict[str, list[str]]:
     if "compilation" in change:
         out["TCMP"] = ["1"] if change["compilation"] else []
     return out
+
+
+def id3_mbids(change: Change) -> tuple[dict[str, list[str]], str | None]:
+    """The MusicBrainz ids a change writes into an ID3 tag (R16.9), as Picard writes them: each
+    TXXX frame's description with its ids (none to remove it; several artists' as several
+    values), and the recording's id for the UFID frame of parse.MBID_UFID (None to remove it).
+    Nothing when the change doesn't name them."""
+    if "mbids" not in change:
+        return {}, None
+    ids = cast(MusicBrainzIds, change["mbids"])
+    texts = {desc: _mbid_values(ids, key) for key, desc in parse.MBID_TXXX.items()}
+    return texts, ids.recording or None
 
 
 def id3_lyrics(change: Change) -> tuple[str | None, list[tuple[str, int]] | None]:
@@ -362,7 +416,9 @@ def mp4(change: Change, before: Tags) -> dict[str, object]:
     """The MP4 atoms a change rewrites, each with its new value as Mutagen takes it, None to
     remove it: text atoms a list of strings, trkn and disk a list of one (number, total) pair, 0
     for either missing, cpil True, ©gen one value per genre, the rating the freeform atom
-    `MP4_RATING` as a list of bytes (20 to 100, R10.4), the lyrics ©lyr (A7.6)."""
+    `MP4_RATING` as a list of bytes (20 to 100, R10.4), the lyrics ©lyr (A7.6), the MusicBrainz
+    ids Picard's freeform atoms (R16.9), each a list of bytes. A freeform atom (`----:`) replaces
+    one of its name in any case."""
     out: dict[str, object] = {}
     for name, atom in parse.MP4.items():
         if name in change:
@@ -382,6 +438,11 @@ def mp4(change: Change, before: Tags) -> dict[str, object]:
         out[MP4_RATING] = [str(stars * 20).encode()] if stars else None
     if "lyrics" in change:
         out["\xa9lyr"] = _values(change["lyrics"]) or None
+    if "mbids" in change:  # R16.9: Picard's freeform atoms, a value per artist's id
+        ids = cast(MusicBrainzIds, change["mbids"])
+        for key, name in parse.MBID_MP4.items():
+            values = [v.encode() for v in _mbid_values(ids, key)]
+            out[f"----:com.apple.iTunes:{name}"] = values or None
     return out
 
 

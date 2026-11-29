@@ -98,29 +98,38 @@ def _close(song: float | None, track: float | None) -> bool:
     return song is None or track is None or abs(song - track) <= TOLERANCE
 
 
-def score(songs: Sequence[Song], tracks: Sequence[musicbrainz.Track]) -> Score:
-    """How well the release's `tracks` (in its order) fit the album's `songs` (in theirs): each
-    song matched to an unused track of the same title and a length within TOLERANCE, the one
-    nearest its own place first."""
+def placed(songs: Sequence[Song], tracks: Sequence[musicbrainz.Track]) -> list[int | None]:
+    """Each of the album's `songs` (in their order) matched to a track of the release (its place
+    in `tracks`, in the release's order), as `score` matches them: an unused track of the same
+    title and a length within TOLERANCE, the one nearest the song's own place first; None for a
+    song with none."""
     titles = [plain(t.title) for t in tracks]
     used: set[int] = set()
-    places: list[int] = []
-    within: float | None = None
+    out: list[int | None] = []
     for i, song in enumerate(songs):
         wanted = plain(song.title)
-        if not wanted:
-            continue
         fits = [
             j
             for j, t in enumerate(tracks)
-            if j not in used and titles[j] == wanted and _close(song.length, t.length)
+            if wanted and j not in used and titles[j] == wanted and _close(song.length, t.length)
         ]
         if not fits:
+            out.append(None)
             continue
         j = min(fits, key=lambda j: (abs(j - i), j))
         used.add(j)
-        places.append(j)
-        track = tracks[j].length
+        out.append(j)
+    return out
+
+
+def score(songs: Sequence[Song], tracks: Sequence[musicbrainz.Track]) -> Score:
+    """How well the release's `tracks` (in its order) fit the album's `songs` (in theirs): each
+    song matched to a track as `placed` matches them."""
+    found = placed(songs, tracks)
+    places = [j for j in found if j is not None]
+    within: float | None = None
+    for song, j in zip(songs, found, strict=True):
+        track = tracks[j].length if j is not None else None
         if song.length is not None and track is not None:
             gap = abs(song.length - track)
             within = gap if within is None else max(within, gap)

@@ -67,11 +67,14 @@ class Question:
     allow: bool
 
 
-def question(online: Online, services: Sequence[str] = SERVICES) -> Question | None:
+def question(
+    online: Online, services: Sequence[str] = SERVICES, sends: str = SENDS
+) -> Question | None:
     """R16.2: the question Find online… asks while lookups are off, naming the services and what
-    is sent; while one of the services is switched off on its own, which; None when it may ask."""
+    is sent (`sends`: Look up tags says its own); while one of the services is switched off on
+    its own, which; None when it may ask."""
     if not online.allowed:
-        return Question(f"Online lookups are off. {SENDS}.", True)
+        return Question(f"Online lookups are off. {sends}.", True)
     off = [http.HOSTS[s] for s in services if online.services.get(s, True) is not True]
     if off:
         return Question(f"Lookups from {' and '.join(off)} are off in Settings.", False)

@@ -24,7 +24,8 @@ import "."
 // whole window (R2.12), and moving copies to the trash asks first, over it (R2.11). Fix encoding…
 // (R4.10), from Needs attention or the Edit tags panel's ⋯ menu, opens its dialog over the whole
 // window too, as Infer from path (R3) does from Folders, an album's page, the selection bars, the
-// right-click menus, the panel's ⋯ menu and Needs attention. A star clicked
+// right-click menus, the panel's ⋯ menu and Needs attention, and Look up tags (R16.5) from an
+// album's page, the panel's ⋯ menu and Needs attention's album entries. A star clicked
 // in a list's row or the bar sets that song's rating, and Ctrl+0 to Ctrl+5 (⌘ on macOS) the
 // selection's (R10.2). A playlist of the sidebar opens its page (R8.2, P01-playlist-drag); Delete
 // playlist asks first, over the window (R8.4, R6.8); Find (R8.7) and Export… (R8.8) open their
@@ -76,6 +77,7 @@ Window {
     required property var appLog
     required property var settings
     required property var coversOnline
+    required property var tagsOnline
     width: 1280
     height: 800
     minimumWidth: 960
@@ -93,6 +95,7 @@ Window {
                                   || win.lyrics.editing
                                   || win.player.sleepTimer.sheet.title !== undefined
                                   || win.settings.opened || win.coversOnline.opened
+                                  || win.tagsOnline.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Connections {  // Settings › Library › Change… (R2.1)
@@ -254,7 +257,7 @@ Window {
         })[win.library.view]
     }
     Component { id: albums; AlbumsView { library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
-    Component { id: album; AlbumPage { tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
+    Component { id: album; AlbumPage { tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
     Component { id: artists; ArtistsView { library: win.library; dragging: win.dragging } }
     Component { id: artist; ArtistPage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
     Component { id: genreList; GenresView { library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
@@ -334,6 +337,12 @@ Window {
         anchors.fill: parent
         covers: win.coversOnline
         writeNote: win.coversOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+    }
+    LookUpTagsDialog {  // Look up tags (R16.5), from an album's page, the panel, Needs attention
+        objectName: "lookUpOverlay"
+        anchors.fill: parent
+        look: win.tagsOnline
+        writeNote: win.tagsOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
     }
     ReviewDialog {
         objectName: "reviewOverlay"

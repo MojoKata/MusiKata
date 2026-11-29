@@ -7,7 +7,7 @@ songs, tools.py's (R4.5), Tidy case among them (case.py, R3.6.1); what a song ke
 showing, read.kept (R4.1.1, R4.8)."""
 
 from .batch import Batch, Failed, Job, Outcome, Recorder
-from .fields import AudioInfo, Picture, Tags
+from .fields import AudioInfo, MusicBrainzIds, Picture, Tags
 from .read import EXTENSIONS, TagReadError, kept, pictures, read
 from .safe import WriteError, Written, is_leftover, save
 
@@ -17,6 +17,7 @@ __all__ = [
     "Batch",
     "Failed",
     "Job",
+    "MusicBrainzIds",
     "Outcome",
     "Picture",
     "Recorder",

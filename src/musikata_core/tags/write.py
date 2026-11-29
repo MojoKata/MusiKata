@@ -116,6 +116,17 @@ def _id3(
         if lines:
             tags.add(mutagen.id3.SYLT(encoding=3, lang="eng", format=2, type=1, desc="",
                                       text=lines))  # fmt: skip
+    if "mbids" in change:  # R16.9: Picard's TXXX frames and UFID, in whatever case they were
+        described, recording = compose.id3_mbids(change)
+        for desc, values in described.items():
+            for frame in tags.getall("TXXX"):
+                if str(frame.desc).casefold() == desc.casefold():
+                    del tags[frame.HashKey]
+            if values:
+                tags.add(mutagen.id3.TXXX(encoding=3, desc=desc, text=values))
+        tags.delall(f"UFID:{parse.MBID_UFID}")
+        if recording:
+            tags.add(mutagen.id3.UFID(owner=parse.MBID_UFID, data=recording.encode()))
     if any(name in change for name in compose.PICTURES):
         _apic(tags, change)
     _versions(tags, version)
@@ -245,7 +256,7 @@ def _v1_comment(path: str, tags: mutagen.id3.ID3) -> None:
 
 def _mp4(tags: mutagen.mp4.MP4Tags, change: compose.Change, before: Tags) -> None:
     for atom, value in compose.mp4(change, before).items():
-        if atom == compose.MP4_RATING:  # a freeform name, in whatever case the file has it
+        if atom.startswith("----:"):  # a freeform name, in whatever case the file has it
             for key in [k for k in tags if k.lower() == atom.lower()]:
                 del tags[key]
             if value:

@@ -206,13 +206,16 @@ def file_field(path: str) -> str:
 def value_of(tags: Tags, name: str) -> object:
     """Field `name` (compose.FIELDS') of a file's tags as an entry keeps it: text or None, a number
     or None, the year as its full date when the file has one, else its year (None: none), genres
-    a list, compilation true or false, the rating 0 to 5 (0: none)."""
+    a list, compilation true or false, the rating 0 to 5 (0: none), the MusicBrainz ids a dict of
+    them (MusicBrainzIds.as_dict: none, {})."""
     if name == "year":
         return tags.date or tags.year
     if name == "genres":
         return list(tags.genres)
     if name == "rating":
         return tags.rating or 0
+    if name == "mbids":
+        return tags.mbids.as_dict()
     return getattr(tags, name)
 
 
