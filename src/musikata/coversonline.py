@@ -224,6 +224,7 @@ class FindCovers(QObject):
         self._available, self._cover = available, cover
         self.images = images or ArtImages()
         self._open = self._finding = self._closed = self._planning = False
+        self._shown_writable = False  # the tour's: as a writable root shows it (Preferences.go)
         self._rows: list[Row] = []
         self._ticket = self._generation = 0
         self._cancel = http.Cancel()
@@ -534,7 +535,7 @@ class FindCovers(QObject):
         if not self._open:
             return
         self._stop()
-        self._open = False
+        self._open = self._shown_writable = False
         self._question = None
         if self._batch is None:
             self._rows, self._failed, self._message, self._status = [], [], "", ""
@@ -543,7 +544,8 @@ class FindCovers(QObject):
 
     def go(self, step: dict[str, Any], model: QObject) -> None:
         """A tour's step (A1.6): {"findCovers": n} opens the dialog on the first n of Needs
-        attention's covers."""
+        attention's covers, shown as a root that can be written shows it (the tour's demo library
+        is mounted read-only, and a tour saves nothing)."""
         n = step.get("findCovers")
         if not n:
             if self._open:
@@ -551,6 +553,8 @@ class FindCovers(QObject):
             return
         entries = model.entries_of("covers")  # type: ignore[attr-defined]
         self.open(entries[: int(n)])
+        self._shown_writable = True
+        self.changed.emit()
 
     def shut(self) -> None:
         """For closing the window: a lookup stops, a save stops before its next file and is
@@ -615,6 +619,7 @@ class FindCovers(QObject):
     saveLabel = QtProperty(str, lambda self: save_label(len(self._checked())), notify=changed)
     saveLater = QtProperty(str, _get_save_later, notify=changed)
     failed = QtProperty(dict, _get_failed, notify=changed)
+    shownWritable = QtProperty(bool, lambda self: self._shown_writable, notify=changed)
     canFindAgain = QtProperty(
         bool,
         lambda self: (

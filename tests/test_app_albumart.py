@@ -661,7 +661,7 @@ def test_a_tours_step_opens_the_dialog_on_the_album_shown_and_closes_it(root, di
 
 FOUND = "9dce399d-3ec7-34a4-97d0-b4bac54e5f08"  # recorded releases' ids (test_online_covers.py)
 TWO_CDS = "af67f638-b9ff-4b76-9135-f9588ccdd281"
-PREVIEWS = {"27182818284": recorded("coverart/front-500.jpg").body,
+PREVIEWS = {"27182818284": image(500, 500, "#5040c0", fmt="JPEG"),
             "11111111111": image(500, 500, "#c06020", fmt="JPEG")}  # fmt: skip
 FULL = {"27182818284": image(1400, 1400, "#5040c0", fmt="JPEG"),
         "11111111111": image(1000, 1000, "#c06020", fmt="JPEG")}  # fmt: skip
@@ -914,6 +914,9 @@ def test_a_tours_step_finds_online_on_the_album_it_names(root, online, qtbot):
     online.go({"art": "Glass Harbor", "online": True}, None)
     qtbot.waitUntil(lambda: len(cards(online)) == 2 and not online.property("finding"),
                     timeout=WAIT)  # fmt: skip
+    assert online.property("shownWritable")  # as a writable root shows it (A1.6)
+    online.close()
+    assert not online.property("shownWritable")
     assert albumart.album_titled(index.read(), "Nothing") == -1
 
 

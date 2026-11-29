@@ -5,21 +5,20 @@ answers (A7.8), in the shapes the archive writes (testing.md, "Shapes").
 Why: Find online (R16.4) stands on these; an address in the list is fetched only when it is the
 archive's own, over HTTPS, so nothing goes to a host R16.1 doesn't name.
 
-The recorded answers (tests/data/online/coverart/) are the archive's own, recorded on 2026-11-28
-and 29 with MusiKata's User-Agent (A7.2), one request at a time, each through the archive's
-redirect to archive.org's download hosts: `images.json`,
-https://coverartarchive.org/release/9dce399d-3ec7-34a4-97d0-b4bac54e5f08 (Nevermind's 1996 CD:
-seven images, ids as numbers, `http://` addresses, thumbnails at 250, 500 and 1200 beside the older
+The recorded answers (tests/data/online/coverart/) are the archive's own, recorded on 2026-11-28 and
+29 with MusiKata's User-Agent (A7.2), one request at a time, each through the archive's redirect to
+archive.org's download hosts: `images.json`,
+https://coverartarchive.org/release/9dce399d-3ec7-34a4-97d0-b4bac54e5f08 (Nevermind's 1996 CD: seven
+images, ids as numbers, `http://` addresses, thumbnails at 250, 500 and 1200 beside the older
 `small` and `large`, its front cover first, a back cover typed Back and Spine, and a booklet's page
 typed Front and Booklet beside it, which `front` says isn't the front cover); `images-older.json`,
 the same for fc0a0afa-f96d-400f-8dc7-a802cd177f59 (the Open Goldberg Variations: an image whose id
-is text and whose copies are only the older `small` and `large`); `front-500.jpg`, that image's
-500-pixel copy (https://coverartarchive.org/release/fc0a0afa-f96d-400f-8dc7-a802cd177f59/
-9935180443-500.jpg), a recording and score its makers gave to the public domain; and
-`none-404.html`, the archive's `404` in HTML for c90d42c7-a19b-4908-9f8f-ac27e1d62929, a release it
-has nothing for. The shapes the archive can give but these don't show (`front` null, types null or
-holding what isn't text, addresses on another host, a list of no images) are made from them in the
-tests (`varied`)."""
+is text and whose copies are only the older `small` and `large`); and `none-404.html`, the archive's
+`404` in HTML for c90d42c7-a19b-4908-9f8f-ac27e1d62929, a release it has nothing for. The shapes the
+archive can give but these don't show (`front` null, types null or holding what isn't text,
+addresses on another host, a list of no images) are made from them in the tests (`varied`). An
+image's bytes are the test's own: nothing a service drew is committed, as its licence is its owner's
+(R16.10)."""
 
 from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
 
@@ -75,7 +74,7 @@ def test_an_older_answer_and_addresses_elsewhere_read_what_they_can():
 
 
 def test_an_image_is_fetched_over_https_from_the_archive_only():
-    jpeg = recorded("coverart/front-500.jpg").body
+    jpeg = b"\xff\xd8\xff\xe0 a JPEG's bytes, the test's own"
     c, net = client(("", http.Answer(200, jpeg)))
     got = coverart.image(c, f"http://coverartarchive.org/release/{OLDER}/9935180443-500.jpg")
     assert got.value == jpeg and jpeg[:2] == b"\xff\xd8"

@@ -309,10 +309,11 @@ def test_nothing_is_saved_while_the_root_isnt_there_and_a_tours_step_opens_it(ro
                 return entries(index) if group == "covers" else []
 
         f.go({"findCovers": 2}, Model())
-        assert len(f.property("rows")) == 2
+        assert len(f.property("rows")) == 2 and f.property("shownWritable")
         looked(f, qtbot)
         f.go({"view": "albums"}, Model())
         assert not f.property("opened") and f.property("rows") == []
+        assert not f.property("shownWritable")
     finally:
         f.shut()
         f.history_.close()
@@ -370,6 +371,11 @@ def test_find_covers_online_and_find_online_load_in_the_window_and_wait_on_a_rea
     s = app.load(str(music), env, FakeClock(datetime.now(UTC)), lambda: ThreadPoolExecutor(1),
                  services=tour.Services)  # fmt: skip
     try:
+        # the services' pace kept by a clock the test moves (A7.2), not waited out in real time
+        clock = FakeClock()
+        gate = http.Gate(settings.Online(allowed=True))
+        s.art.lookups.client = http.Client(gate, tour.Services(s.index.read), None, clock,
+                                           FakeSleep(clock))  # fmt: skip
         s.library.rescan()
         qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT * 3)
         s.window.show()
@@ -397,13 +403,25 @@ def test_find_covers_online_and_find_online_load_in_the_window_and_wait_on_a_rea
         assert len(find("findCoversRow")) == 3
         assert find("saveFindCovers")[0].property("later") == "Music root is readonly"
         f.close()
+        f.go({"findCovers": 3}, model)  # the tour's: as a writable root shows it (L15)
+        qtbot.waitUntil(lambda: f.property("opened") and not f.property("finding"), timeout=WAIT)
+        settled()
+        assert find("saveFindCovers")[0].property("later") == ""
+        f.close()
         a = s.art
-        a.go({"art": "Kindling", "online": True}, s.library)
-        qtbot.waitUntil(lambda: a.property("opened") and len(find("artCard")) == 4, timeout=WAIT)
+        a.openAlbum(album_titled(s.index.read(), "Kindling"))
+        qtbot.waitUntil(lambda: a.property("opened") and not a.property("loading"), timeout=WAIT)
+        a.findOnline()
+        qtbot.waitUntil(lambda: len(find("artCard")) == 4, timeout=WAIT)
         settled()
         assert layout.faults(s.window) == []
         assert find("saveArt")[0].property("later") == "Music root is readonly"
         assert find("artSent")[0].property("visible")
+        a.close()
+        a.go({"art": "Kindling", "online": True}, s.library)  # the tour's (T04): as writable
+        qtbot.waitUntil(lambda: a.property("opened") and len(find("artCard")) == 4, timeout=WAIT)
+        settled()
+        assert find("saveArt")[0].property("later") == ""
         a.close()
     finally:
         s.close()

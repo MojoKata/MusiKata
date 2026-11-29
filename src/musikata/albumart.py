@@ -530,6 +530,8 @@ class AlbumArt(QObject):
         self._find_cancel, self._fetch_cancel = http.Cancel(), http.Cancel()
         self._status = ""
         self._question: found_online.Question | None = None
+        # the tour shows the dialog as a writable root shows it (A1.6; Preferences.go)
+        self._shown_writable = False
         self._root, self._read, self._write, self._trash = root, read, write, trash
         self._history, self._saved, self._available = history, saved, available
         self._executor = executor
@@ -1110,6 +1112,7 @@ class AlbumArt(QObject):
         self._then_urls = []
         self._stop_looking()
         self._question = None
+        self._shown_writable = False
         if self._batch is None:
             self._reset()
         self.changed.emit()
@@ -1117,12 +1120,14 @@ class AlbumArt(QObject):
     def go(self, step: dict[str, Any], library: QObject) -> None:
         """A tour's step (A1.6): {"art": True} opens the dialog on the album the step shows,
         {"art": "Kindling"} on the album of that title; with "online", Find online… once it has
-        read the album (T04)."""
+        read the album (T04). It shows it as a root that can be written shows it, as T02 and T04
+        draw it (the tour's demo library is mounted read-only, and a tour saves nothing)."""
         given = step.get("art")
         if not given:
             if self._open:
                 self.close()
             return
+        self._shown_writable = True  # the demo library is mounted read-only; nothing is saved
         if isinstance(given, str):
             album_id = album_titled(self._read(), given)
         else:
@@ -1234,6 +1239,7 @@ class AlbumArt(QObject):
     question = QtProperty(dict, lambda self: question_view(self._question), notify=changed)
     sent = QtProperty(str, lambda self: found_online.SENT if self._asked else "", notify=changed)
     saveLater = QtProperty(str, _get_save_later, notify=changed)
+    shownWritable = QtProperty(bool, lambda self: self._shown_writable, notify=changed)
     current = QtProperty(dict, _get_current, notify=changed)
     candidates = QtProperty(list, _get_candidates, notify=changed)
     options = QtProperty(dict, lambda self: options_of(self._options), notify=changed)

@@ -327,13 +327,13 @@ Window {
         objectName: "artOverlay"
         anchors.fill: parent
         art: win.art
-        writeNote: win.library.writeNote
+        writeNote: win.art.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
     }
     FindCoversDialog {  // Needs attention's Find covers online (R16.4.1)
         objectName: "findCoversOverlay"
         anchors.fill: parent
         covers: win.coversOnline
-        writeNote: win.library.writeNote
+        writeNote: win.coversOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
     }
     ReviewDialog {
         objectName: "reviewOverlay"
