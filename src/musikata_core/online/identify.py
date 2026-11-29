@@ -99,10 +99,20 @@ def chosen(matches: Sequence[acoustid.Match]) -> tuple[float, acoustid.Recording
 def ranked(recording: acoustid.Recording) -> list[acoustid.Release]:
     """The recording's releases, the one to take its tags from first: an album's, then an EP's,
     a single's and the rest; one with no secondary type (a compilation, a live album) first; then
-    the earliest, a release with no date last."""
+    the earliest, a date naming only its year or month after the fuller dates within it (the
+    sparsest entries of MusicBrainz are dated so), a release with no date last."""
     return sorted(recording.releases, key=lambda r: (
-        TYPES.get(r.group_type.lower(), len(TYPES)), bool(r.secondary), r.date or "9999", r.id,
+        TYPES.get(r.group_type.lower(), len(TYPES)), bool(r.secondary), dated(r.date), r.id,
     ))  # fmt: skip
+
+
+def dated(date: str) -> str:
+    """`date` ("2012", "2012-05" or "2012-05-28") as it sorts in `ranked`: its missing month or
+    day after every one there is ("2012" as "2012-99-99"), no date after every date."""
+    if not date:
+        return "9999"
+    parts = date.split("-")
+    return "-".join(parts + ["99"] * (3 - len(parts)))
 
 
 def track_of(release: musicbrainz.Release, recording_id: str) -> int | None:

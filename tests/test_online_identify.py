@@ -4,18 +4,18 @@ chosen, the release fetched from MusicBrainz and mapped as Look up tags maps it;
 how sure each match is; the files not recognised left alone; what stops a run.
 
 The answers are played back through the client (A7.8), each the service's own, recorded on
-2026-11-29 with MusiKata's User-Agent and key: `acoustid/lookup-aria.json`, AcoustID's lookup of
-the Aria of the Open Goldberg Variations (Kimiko Ishizaka, CC0; see test_online_acoustid.py), and
+2026-11-29 with MusiKata's User-Agent and key: `acoustid/lookup-aria.json`, AcoustID's lookup of the
+Aria of the Open Goldberg Variations (Kimiko Ishizaka, CC0; see test_online_acoustid.py), and
 `musicbrainz/release-goldberg.json`, the release it leads to, as the run fetched it:
-https://musicbrainz.org/ws/2/release/2af1d3aa-699a-44b5-b505-9573a1ad5878?inc=recordings+artist-
-credits+labels+release-groups+genres&fmt=json (a German CD of 2012 dated by its year, its first
-release ranked: its tracks credited to Bach, a genre of its own and none on its group, no label or
-barcode). The fingerprint is fpcalc's JSON of that Aria, played back (`run`,
-`acoustid/fpcalc-aria.json`); no audio is committed. The shapes the recording doesn't show are
-varied from it (`odd`, `varied`): a result under MIN_SCORE first, a recording that names no
-release before the real one, a single, and an earlier release of its album that MusicBrainz
-hasn't (a 404); the compilation is AcoustID's own. Mapping and the preview are shown on 10.1's
-recorded Nevermind (`musicbrainz/release.json`, see test_online_musicbrainz.py).
+https://musicbrainz.org/ws/2/release/3c53507c-8a62-4c00-933f-d5bfda475b02?inc=recordings+artist-credits+labels+release-groups+genres&fmt=json
+(its worldwide digital release of 2012-05-28, 32 tracks; recorded on 2026-11-29 too). Its German CD
+of 2012, dated by its year only and the sparsest entry, ranks after every release dated within 2012.
+The fingerprint is fpcalc's JSON of that Aria, played back (`run`, `acoustid/fpcalc-aria.json`); no
+audio is committed. The shapes the recording doesn't show are varied from it (`odd`, `varied`): a
+result under MIN_SCORE first, a recording that names no release before the real one, a single, and
+an earlier release of its album that MusicBrainz hasn't (a 404); the compilation is AcoustID's own.
+Mapping and the preview are shown on 10.1's recorded Nevermind (`musicbrainz/release.json`, see
+test_online_musicbrainz.py).
 
 Why: this decides what a file the user can't name is, and writes it into the file; a guess, a
 doubtful match checked, a release the recording isn't on, or a run that sends without a key would
@@ -32,7 +32,8 @@ from musikata_core.tags import Tags
 
 KEY = "a-test-key"
 ARIA = "5ce6aad3-8a43-40b7-8af3-21cafd69fb7a"  # the Aria's recording
-GOLDBERG = "2af1d3aa-699a-44b5-b505-9573a1ad5878"  # the release it leads to, recorded
+GOLDBERG = "3c53507c-8a62-4c00-933f-d5bfda475b02"  # the release it leads to, recorded
+SPARSE = "2af1d3aa-699a-44b5-b505-9573a1ad5878"  # a German CD of it, dated by its year only
 EARLIER = "f3a4b5c6-d7e8-4f9a-8b1c-2d3e4f5a6b7c"  # an earlier release of its album: a 404
 SINGLE = "b2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f"  # a single of it, earlier still
 COMPILATION = "39dd4c48-f75b-49ea-84e7-2065e13c6268"  # AcoustID's own: Best of Breitband, Vol. 5
@@ -118,9 +119,9 @@ def test_an_albums_release_comes_first_then_without_secondary_types_then_the_ear
         acoustid.parse_lookup(recorded("acoustid/lookup-aria").body)
     )
     assert [r.id for r in identify.ranked(recording)] == [
-        GOLDBERG, "3c53507c-8a62-4c00-933f-d5bfda475b02", "b4154729-0b32-46d9-ba8f-04c337999102",
-        "d86d3987-6d1d-42cb-9c1c-bbc0ac51f7db", "fc0a0afa-f96d-400f-8dc7-a802cd177f59", COMPILATION,
-    ]  # fmt: skip
+        GOLDBERG, "b4154729-0b32-46d9-ba8f-04c337999102", "d86d3987-6d1d-42cb-9c1c-bbc0ac51f7db",
+        "fc0a0afa-f96d-400f-8dc7-a802cd177f59", SPARSE, COMPILATION,
+    ]  # fmt: skip  # three of 2012-05-28, one of 2012-06-17, then the one dated "2012"
     found = acoustid.parse_lookup(varied("acoustid/lookup-aria", odd).body)
     _score, recording = identify.chosen(found)
     ranked = [r.id for r in identify.ranked(recording)]
@@ -129,14 +130,20 @@ def test_an_albums_release_comes_first_then_without_secondary_types_then_the_ear
     other = acoustid.Recording("r", "T", None, (), (), (
         r("u", "", "", "", "Other"), r("e", "", "2001", "", "EP"), r("n", "", "", "", "Album"),
         r("c", "", "1990", "", "Album", ("Compilation",)), r("a", "", "1999", "", "Album"),
+        r("y", "", "1999-06", "", "Album"), r("d", "", "1999-06-30", "", "Album"),
+        r("m", "", "1999-07-01", "", "Album"), r("b", "", "1998-12-31", "", "Album"),
     ))  # fmt: skip
     assert [x.id for x in identify.ranked(other)] == [
+        "b",  # 1998
+        "d",  # 1999-06-30, before 1999-06, which names no day
+        "y",
+        "m",  # 1999-07-01, before 1999, which names no month
         "a",
-        "n",
+        "n",  # undated after dated
         "c",
         "e",
         "u",
-    ]  # undated after dated
+    ]
 
 
 def test_a_file_is_fingerprinted_looked_up_and_its_release_fetched_past_one_not_there():
