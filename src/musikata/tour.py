@@ -98,14 +98,15 @@ SIZES = (SHOT, DESIGN)
 # album with no cover, opened over L07's Edit tags panel as its mockup draws it, the services played
 # back (`Services`): four releases found, best first, the best chosen and fetched at full size, the
 # footer saying what was sent. T05 is Look up tags (R16.5) over L08's folder of Tide Tables, the
-# same services played back: the four editions with their pills, the best chosen, the preview of
-# what it changes (the year one song lacks, an artist in lower case) with the songs' lengths beside
-# the release's (a second each, as the demo library's are), Save MusicBrainz ids on, the footer
-# saying what was sent. L15 has no mockup: Needs attention's Find covers online (R16.4.1)
-# over L09's Covers, on the first three of its albums, a doubtful one unchecked. G01 is Genres
-# (R9.1) with the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open,
-# as its mockup draws it. L09 is Needs attention (R2.8) with Same song twice chosen (R2.12), its
-# groups of copies open and the other groups folded after it, as its mockup draws it. L14 has no
+# same services played back: the four editions with their pills, three shown, the best chosen, the
+# preview of what it changes (the year one song lacks, an artist in lower case, and the MusicBrainz
+# ids no demo song holds yet) with the songs' lengths beside the release's (a second each, as the
+# demo library's are), the footer saying what was sent. L15 has no mockup: Needs attention's Find
+# covers online (R16.4.1) over L09's Covers, on the first three of its albums, a doubtful one
+# unchecked. G01 is Genres (R9.1) with the banner of the demo library's near duplicates (R9.5) and
+# Electronic's ⋯ menu open, as its mockup draws it. L09 is Needs attention (R2.8) with Same song
+# twice chosen (R2.12), its groups of copies open and the other groups folded after it, as its
+# mockup draws it. L14 has no
 # mockup: Move to trash's question (R2.11) over
 # Folders, about Mara Okafor's Kindling, drawn after L13's. L13 has no mockup: the Review… dialog
 # of Signal Fires' copies

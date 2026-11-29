@@ -33,8 +33,8 @@ from PySide6.QtCore import (
 )
 
 from musikata_core import scanner
-from musikata_core.tags import Job
-from musikata_core.tags.tools import Planned, text_of
+from musikata_core.tags import Job, Tags
+from musikata_core.tags.tools import Planned, ids_text, text_of
 
 from .history import LABELS
 from .models import plural
@@ -43,7 +43,7 @@ EMPTY = "(empty)"  # R3.7: no value, before or after
 TAIL = 1  # the unchanged files listed after the last change, before "+ N more files, unchanged"
 NARROW = ("track", "tracktotal", "disc", "disctotal", "year", "compilation")  # the narrow columns
 COLUMN_LABELS = {**LABELS, "track": "#"}
-ROLES = ("file", "folder", "changed", "checked", "cells", "note", "extra")
+ROLES = ("file", "folder", "changed", "checked", "cells", "note", "extra", "lines")
 
 
 def label_of(name: str) -> str:
@@ -74,9 +74,10 @@ def file_of(path: str, root: str) -> tuple[str, str]:
 
 
 def row_of(planned: Planned, i: int, checked: bool, root: str) -> dict[str, Any]:
-    """Song `i`'s row: its file and folder, whether it changes and is checked, and a cell per
-    column: the old text and the new, each "(empty)" for none (and whether it is), and whether it
-    changes."""
+    """Song `i`'s row: its file and folder, whether it changes and is checked, a cell per column:
+    the old text and the new, each "(empty)" for none (and whether it is), and whether it
+    changes; and a line under the file for each of the planned change's `lines` it changes, its
+    field's name with the old and new values in its tooltip (`line_of`)."""
     song, new = planned.songs[i], planned.new[i]
     changed = planned.changed(i)
     name, folder = file_of(song.path, root)
@@ -87,7 +88,23 @@ def row_of(planned: Planned, i: int, checked: bool, root: str) -> dict[str, Any]
                       "oldEmpty": not old_text, "newEmpty": not new_text})  # fmt: skip
     return {"file": name, "folder": folder, "changed": bool(changed),
             "checked": checked and bool(changed), "cells": cells,
-            "note": planned.note(i)}  # fmt: skip
+            "note": planned.note(i), "lines": [line_of(n, song.tags, new)
+                                               for n in planned.lines if n in changed]}  # fmt: skip
+
+
+def detail_of(name: str, tags: Tags) -> str:
+    """A field's value as a line's tooltip says it: MusicBrainz ids a line each (R16.9); the rest
+    as a cell shows it, "(empty)" for none."""
+    if name == "mbids":
+        return ids_text(tags.mbids)
+    return text_of(name, tags) or EMPTY
+
+
+def line_of(name: str, old: Tags, new: Tags) -> dict[str, str]:
+    """A field shown as a line under the file, not a column (T05's MusicBrainz ids): its name,
+    and its tooltip, the value written, then the one it replaces."""
+    return {"label": label_of(name),
+            "tip": f"Written:\n{detail_of(name, new)}\n\nNow:\n{detail_of(name, old)}"}  # fmt: skip
 
 
 def listed(changed: Sequence[bool], tail: int = TAIL, noted: Sequence[bool] = ()) -> int:
@@ -230,9 +247,9 @@ class Preview(QObject):
         return self._planned.jobs(self._checked)
 
     def fields(self) -> list[str]:
-        """The columns that change on a file checked, in the columns' order."""
+        """The columns, then the lines, that change on a file checked, in their order."""
         names = {c for i in self._checked for c in self._changes[i]}
-        return [c for c in self._planned.columns if c in names]
+        return [c for c in (*self._planned.columns, *self._planned.lines) if c in names]
 
     def counts(self) -> tuple[int, int]:
         """The files checked, and the values they change (R3.8)."""
