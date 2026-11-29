@@ -15,7 +15,8 @@ and says why (R1.5.2, A2.10).
 
 Text size and Reduce motion (R13.8) are kept and shown; their effect is R18's, a later version's.
 Online's switches (R13.10) are the gate every lookup passes (`online.http.Gate`, given each change
-at once), though the lookups that ask are a later version's; Clear lookup cache shows the cache's
+at once): Find online… and Find covers online ask now (R16.4), the other lookups are a later
+version's; Clear lookup cache shows the cache's
 size, found off the GUI thread, and empties it there (A7.7)."""
 
 from __future__ import annotations
@@ -61,7 +62,8 @@ NOTES = {
     "tags": "Changes apply to the next save; files already written are not rewritten.",
     "art": "Changes apply to the next save; covers already written are not rewritten.",
     "playlists": "Changes apply to playlists written from now on; the others are left as they are.",
-    "online": "Online lookups come in a later version: these settings are kept until then.",
+    "online": "Covers are looked up now; tags, lyrics and naming a file by its sound come in a "
+    "later version.",
 }
 LATER_TIP = "Kept now; it takes effect in a later version of MusiKata"
 THEMES = (("system", "Match system"), ("dark", "Dark"), ("light", "Light"))  # R6.2, R6.6

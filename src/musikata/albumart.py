@@ -2,8 +2,8 @@
 page, the Edit tags panel's cover, or an image dropped on an album's cover in any view (R5.4); the
 current cover large with where it is, beside it the covers found (musikata_core.art.gather), each
 with its thumbnail, where it is, its size and a note, one chosen with its radio button; the drop
-zone, Choose file…, pasting (Ctrl+V / ⌘V) and Find online… (R16.4, a later version); R5.3's four
-checkboxes, and the footer saying what saving will change, or "No change". Saving is a batch
+zone, Choose file…, pasting (Ctrl+V / ⌘V) and Find online… (R16.4); R5.3's four checkboxes, and the
+footer saying what saving will change, or "No change". Saving is a batch
 (tags.Batch, R4.7) on a thread of its own, the songs' covers and cover.jpg in one entry of the
 change history (R4.9), with progress for more than a few files, Cancel, the files that failed
 listed with why and Retry; then the message that follows a save, with Undo (R6.7). The album
@@ -16,7 +16,16 @@ plain and tested apart; here Qt decodes each image (`decode`), and makes what is
 larger image shrunk to 1200 × 1200 and saved as JPEG at quality 90 before it is embedded (R5.3);
 cover.jpg a JPEG at full size, transparency laid on white. The songs' pictures and the folders'
 images are read, and every image decoded, off the GUI thread (models.Searcher's thread), and the
-thumbnails handed to QML through `ArtImages` (`image://albumart/<key>`)."""
+thumbnails handed to QML through `ArtImages` (`image://albumart/<key>`).
+
+**Find online…** (R16.4, T04-find-cover-online) looks the album up through the online client
+(`Lookups`, A7.1) on a thread of its own: the MusicBrainz releases that match its artist, title and
+songs, scored and best first (musikata_core.online.covers, A7.4), each one's front cover from the
+Cover Art Archive added to the candidates from its 500-pixel copy, with its release (year, country,
+format) and its match's word and detail, as they come. The one chosen is fetched at its full size on
+another thread, and saving writes that, as R5.3 says (A7.5). While lookups are off, R16.2's question
+comes first; the footer says what is sent and to whom (R16.3); a failure says which in R16.7's
+words, and nothing changes. Every image is decoded off the GUI thread (covers.decoded)."""
 
 from __future__ import annotations
 
@@ -48,7 +57,9 @@ from PySide6.QtQuick import QQuickImageProvider
 
 from musikata_core import art, scanner
 from musikata_core.art import Added, Album, Candidate, Forms, ImageInfo, ImageWritten, Options
-from musikata_core.settings import RootArt
+from musikata_core.online import coverart, http, match, musicbrainz
+from musikata_core.online import covers as found_online
+from musikata_core.settings import Online, RootArt
 from musikata_core.tags import Batch, Failed, Job, Outcome, TagReadError, Written
 from musikata_core.tags import pictures as read_pictures
 from musikata_core.tags.read import EXTENSIONS
@@ -65,10 +76,10 @@ ABOUT = (
     "Choose one cover for the album. It is embedded in every song and saved beside them as "
     "cover.jpg."
 )
-ONLINE_LATER = "Finding covers online comes in a later version"  # R16.4: slice 10
 NOTHING_PASTED = "There's no image on the clipboard to paste"
 NOT_A_FILE = "{} isn't a file on this computer: save the image to a file first, then drop that"
 THUMB = 112  # a candidate's thumbnail, in pixels (T02's 56, at twice the density)
+CARD = 288  # a cover found online's, as T04's cards show it (144, at twice the density)
 LARGE = 512  # the current cover's
 WHITE = QColor(255, 255, 255)  # what transparency is laid on in a JPEG
 RAW = ("image/jpeg", "image/png", "image/webp")  # an image on the clipboard as its own bytes
@@ -173,6 +184,7 @@ class Target:
     paths: tuple[str, ...]
     album_id: int = -1
     folder: str = ""
+    artist: str = ""  # its album artist, as a lookup sends it (R16.1)
 
     @property
     def folders(self) -> tuple[str, ...]:
@@ -181,13 +193,15 @@ class Target:
 
 def target_of_album(c: sqlite3.Connection, album_id: int) -> Target | None:
     """The album with that id, its songs in disc and track order; None when there is none."""
-    r = c.execute("SELECT title, folder FROM album WHERE id = ?", (album_id,)).fetchone()
+    r = c.execute("SELECT title, folder, artist FROM album WHERE id = ?", (album_id,)).fetchone()
     if r is None:
         return None
     paths = [str(p) for (p,) in c.execute(
         "SELECT path FROM song WHERE album_id = ? ORDER BY disc, track, path", (album_id,)
     )]  # fmt: skip
-    return Target(str(r[0] or ""), tuple(paths), album_id, str(r[1] or "")) if paths else None
+    if not paths:
+        return None
+    return Target(str(r[0] or ""), tuple(paths), album_id, str(r[1] or ""), str(r[2] or ""))
 
 
 def target_of_songs(c: sqlite3.Connection, ids: Sequence[int], title: str) -> Target | None:
@@ -208,6 +222,126 @@ def target_of_songs(c: sqlite3.Connection, ids: Sequence[int], title: str) -> Ta
     paths = sorted(str(p) for p, _ in rows)
     folder = Counter(p.rpartition("/")[0] for p in paths).most_common(1)[0][0]
     return Target(title, tuple(paths), folder=folder)
+
+
+def album_titled(c: sqlite3.Connection, title: str) -> int:
+    """The id of the first album titled `title` (the tour's); -1 when there is none."""
+    r = c.execute("SELECT id FROM album WHERE title = ? ORDER BY id LIMIT 1", (title,)).fetchone()
+    return int(r[0]) if r is not None else -1
+
+
+# ---------- what is looked up online (R16.4, A7.4) ----------
+
+
+@dataclass
+class Lookups:
+    """What the dialogs look up with: the online client (A7.1, on the threads it is given),
+    Settings' Online group as it is now (`online`, the gate's), and R16.2's buttons: `allow` turns
+    Allow online lookups on and keeps it (Settings' own change, R13.10), `settings` opens Settings
+    at Online."""
+
+    client: http.Client
+    online: Callable[[], Online] = Online
+    allow: Callable[[], object] = lambda: None
+    settings: Callable[[], object] = lambda: None
+
+
+def asked_of(c: sqlite3.Connection, target: Target) -> found_online.Asked:
+    """The album `target` as it is looked up (A7.4): its album artist and title, and its songs'
+    titles and lengths, in its order."""
+    found: dict[str, tuple[str, float | None]] = {}
+    paths = list(target.paths)
+    for i in range(0, len(paths), 500):
+        part = tuple(paths[i : i + 500])
+        marks = ", ".join("?" * len(part))
+        for path, title, length in c.execute(
+            f"SELECT path, title, length FROM song WHERE path IN ({marks})", part
+        ):
+            found[str(path)] = (str(title or ""), float(length) if length else None)
+    songs = tuple(match.Song(*found[p]) for p in paths if p in found)
+    return found_online.Asked(target.artist, target.title, songs)
+
+
+def question_view(q: found_online.Question | None) -> dict[str, Any]:
+    """R16.2's question as QML shows it: its words and its first button ({} for none)."""
+    if q is None:
+        return {}
+    return {"text": q.text, "first": "Allow online lookups" if q.allow else "Settings…",
+            "allow": q.allow}  # fmt: skip
+
+
+TONES = {match.EXACT: "ok", match.CLOSE: "accent", match.DOUBTFUL: "warn"}
+
+
+def match_tone(word: str) -> str:
+    """A match's pill's tone (Chip.qml): Exact ok, Close the accent, Doubtful a warning."""
+    return TONES.get(word, "")
+
+
+def about_of(target: Target | None, album: Album | None) -> str:
+    """The line under the dialog's title: what it does; once covers were found online, the album's
+    artist and songs and where its covers come from (T04)."""
+    if target is None or album is None or not any(c.origin == "online" for c in album.candidates):
+        return ABOUT
+    who = f"{target.artist} · " if target.artist else ""
+    local = any(c.origin != "online" for c in album.candidates)
+    where = ("Found in the folder or the songs, and online." if local
+             else "Nothing in the folder or the songs; these were found online.")  # fmt: skip
+    return f"{who}{art.songs_text(len(target.paths))}. {where}"
+
+
+def found_label(album: Album | None, finding: bool) -> str:
+    """The heading over the candidates: FOUND, or with covers found online where they are from
+    (T04)."""
+    online = finding or (album is not None and any(c.origin == "online" for c in album.candidates))
+    if not online:
+        return "FOUND"
+    if album is not None and any(c.origin != "online" for c in album.candidates):
+        return "FOUND, AND ONLINE · MUSICBRAINZ AND THE COVER ART ARCHIVE"
+    return "FOUND ONLINE · MUSICBRAINZ AND THE COVER ART ARCHIVE"
+
+
+def look_up(
+    client: http.Client,
+    asked: found_online.Asked,
+    cancel: http.Cancel,
+    told: Callable[[str], None],
+    found: Callable[[art.Online, QImage, str], None],
+) -> str:
+    """Find online… (R16.4) on the lookup's thread: the releases matching the album, best first,
+    each one's front cover's 500-pixel copy (A7.5) decoded and given to `found` with its thumbnail
+    and the address of its full size; `told` hears what it is doing. Why it found none, in R16.7's
+    words ("" when it found some, or was cancelled)."""
+    got = found_online.releases(client, asked, cancel, told)
+    if got.failure is not None:
+        return "" if got.failure.kind == http.CANCELLED else got.failure.text
+    assert got.value is not None
+    n = 0
+    for i, scored in enumerate(got.value, 1):
+        told(f"Fetching covers from {coverart.HOST}: {i:,} of {len(got.value):,}…")
+        image = found_online.front(client, scored.release.id, cancel)
+        if image.failure is not None:
+            if found_online.gives_up(image.failure):
+                return "" if image.failure.kind == http.CANCELLED else image.failure.text
+            continue
+        assert image.value is not None
+        preview = coverart.image(client, image.value.at(found_online.PREVIEW), cancel)
+        if preview.failure is not None:
+            if found_online.gives_up(preview.failure):
+                return "" if preview.failure.kind == http.CANCELLED else preview.failure.text
+            continue
+        assert preview.value is not None
+        ready = prepare(preview.value, thumb=CARD)
+        if ready.problem:
+            log.info("a cover found online can't be shown: %s", ready.problem)
+            continue
+        score = scored.score
+        found(art.Online(preview.value, scored.release.title or asked.title, scored.line,
+                         score.quality, score.text), ready.thumb, image.value.original)  # fmt: skip
+        n += 1
+    if n or cancel.is_set():
+        return ""
+    return found_online.no_cover(asked)
 
 
 def songs_in(c: sqlite3.Connection, folder: str) -> list[int]:
@@ -365,6 +499,7 @@ class AlbumArt(QObject):
     savingChanged = Signal()  # the progress, the files that failed
     _progressed = Signal(int, int, str)
     _done = Signal(object)
+    _looked = Signal(object)  # (ticket, what, …): a lookup's news, from its thread (R16.4)
 
     def __init__(
         self,
@@ -379,9 +514,22 @@ class AlbumArt(QObject):
         available: Callable[[], bool] = lambda: True,
         parent: QObject | None = None,
         cover: Callable[[], RootArt] = RootArt,
+        lookups: Lookups | None = None,
+        finder: Executor | None = None,
+        fetcher: Executor | None = None,
     ) -> None:
         super().__init__(parent)
         self._cover = cover  # the root's Album art settings, as they are now (R13.5)
+        # Find online… (R16.4): what it looks up with, and its threads: the lookup's, and the
+        # chosen cover's full size's
+        self.lookups, self._finder, self._fetcher = lookups, finder, fetcher
+        self._online: list[art.Online] = []  # the covers found, best first
+        self._addresses: dict[str, str] = {}  # each one's full size, by its key
+        self._fetching: set[str] = set()
+        self._finding = self._asked = self._then_find = False
+        self._find_cancel, self._fetch_cancel = http.Cancel(), http.Cancel()
+        self._status = ""
+        self._question: found_online.Question | None = None
         self._root, self._read, self._write, self._trash = root, read, write, trash
         self._history, self._saved, self._available = history, saved, available
         self._executor = executor
@@ -407,6 +555,7 @@ class AlbumArt(QObject):
         self._closed = False
         self._progressed.connect(self._on_progress)
         self._done.connect(self._on_done)
+        self._looked.connect(self._on_looked)
 
     # ---------- opening it (R5.2, R5.4) ----------
 
@@ -467,7 +616,17 @@ class AlbumArt(QObject):
         self._target, self._album, self._ready, self._added = None, None, {}, []
         self._chosen, self._message, self._failed = None, "", []
         self._options = self._fresh_options()
+        self._stop_looking()
+        self._online, self._addresses, self._fetching = [], {}, set()
+        self._asked, self._status, self._question = False, "", None
         self.images.clear()
+
+    def _stop_looking(self) -> None:
+        """A lookup and a fetch going on stop at once (R16.7); their news is no longer heard."""
+        self._find_cancel.set()
+        self._fetch_cancel.set()
+        self._find_cancel, self._fetch_cancel = http.Cancel(), http.Cancel()
+        self._finding = False
 
     def _on_loaded(self, ticket: int, found: Loaded | None) -> None:
         if ticket != self._ticket or not self._open:
@@ -492,6 +651,9 @@ class AlbumArt(QObject):
         urls, self._then_urls = self._then_urls, []
         if urls:
             self.addUrls(urls)
+        if self._then_find:
+            self._then_find = False
+            self.findOnline()
 
     # ---------- images from outside (R5.2.1) ----------
 
@@ -539,10 +701,170 @@ class AlbumArt(QObject):
             return
         self._say(NOTHING_PASTED)
 
+    # ---------- Find online… (R16.4, R16.2) ----------
+
     @Slot()
     def findOnline(self) -> None:  # noqa: N802
-        """Find online… (R16.4): a later version's."""
-        self._say(ONLINE_LATER)
+        """Find online… (R16.4): the album looked up, or R16.2's question first while lookups
+        are off."""
+        if self._album is None or self._target is None or self._finding:
+            return
+        if self.lookups is None:
+            self._say("Online lookups aren't available in this MusiKata")
+            return
+        self._question = found_online.question(self.lookups.online())
+        if self._question is None:
+            self._find()
+        self.changed.emit()
+
+    @Slot()
+    def allowLookups(self) -> None:  # noqa: N802
+        """R16.2's Allow online lookups: the setting turned on and kept, then the lookup."""
+        if self.lookups is None or self._question is None:
+            return
+        self.lookups.allow()
+        self._question = None
+        self.findOnline()
+
+    @Slot()
+    def openSettings(self) -> None:  # noqa: N802
+        """R16.2's Settings…, for a service switched off on its own: Settings at Online, over the
+        dialog."""
+        self._question = None
+        if self.lookups is not None:
+            self.lookups.settings()
+        self.changed.emit()
+
+    @Slot()
+    def notNow(self) -> None:  # noqa: N802
+        """R16.2's Not now: nothing is looked up."""
+        self._question = None
+        self.changed.emit()
+
+    @Slot()
+    def stopFinding(self) -> None:  # noqa: N802
+        """Stop, while it looks up (R16.7): at once; the covers found stay."""
+        if self._finding:
+            self._find_cancel.set()
+
+    def _find(self) -> None:
+        assert self.lookups is not None and self._target is not None
+        self._find_cancel.set()
+        cancel = self._find_cancel = http.Cancel()
+        self._finding, self._asked, self._message = True, True, ""
+        self._status = f"Asking {musicbrainz.HOST}…"
+        ticket, target, read, client = self._ticket, self._target, self._read, self.lookups.client
+        emit = self._looked.emit
+
+        def work() -> None:
+            why = "The lookup failed: the app log says why"
+            try:
+                why = look_up(
+                    client,
+                    asked_of(read(), target),
+                    cancel,
+                    lambda text: emit((ticket, "status", text)),
+                    lambda o, thumb, address: emit((ticket, "found", o, thumb, address)),
+                )
+            except Exception:  # noqa: BLE001  (a lookup that breaks says so, and is logged)
+                log.exception("Find online failed")
+            finally:
+                emit((ticket, "end", why if not cancel.is_set() else ""))
+
+        if self._finder is None:
+            self._finder = ThreadPoolExecutor(1, thread_name_prefix="find online")
+        self._finder.submit(work)
+
+    def _fetch(self, key: str) -> None:
+        """The cover found online `key` fetched at its full size (A7.5) on its own thread and made
+        ready to save; until then it can't be saved."""
+        ready = self._ready.get(key)
+        address = self._addresses.get(key)
+        if (self.lookups is None or key in self._fetching or address is None
+                or (ready is not None and ready.forms is not None)):  # fmt: skip
+            return
+        self._fetching.add(key)
+        ticket, cancel, client = self._ticket, self._fetch_cancel, self.lookups.client
+        side, quality, emit = self._options.side, self._cover().jpeg_quality, self._looked.emit
+
+        def work() -> None:
+            try:
+                got = coverart.image(client, address, cancel)
+                if got.failure is not None:
+                    why = "" if got.failure.kind == http.CANCELLED else got.failure.text
+                    emit((ticket, "full", key, None, None, why))
+                    return
+                assert got.value is not None
+                info = art.sniff(got.value)
+                full = prepare(got.value, side, quality=quality)
+                size = (info.width, info.height) if info is not None else None
+                emit((ticket, "full", key, full.forms, size, full.problem))
+            except Exception:  # noqa: BLE001  (a fetch that breaks says so, and is logged)
+                log.exception("a cover's full size couldn't be fetched")
+                emit((ticket, "full", key, None, None, "it couldn't be fetched"))
+
+        if self._fetcher is None:
+            self._fetcher = ThreadPoolExecutor(1, thread_name_prefix="cover full size")
+        self._fetcher.submit(work)
+
+    @Slot(object)
+    def _on_looked(self, news: tuple[Any, ...]) -> None:
+        ticket, what, *rest = news
+        if ticket != self._ticket or not self._open or self._album is None:
+            return
+        if what == "status":
+            self._status = str(rest[0])
+        elif what == "found":
+            found, thumb, address = rest
+            key = art.key_of(found.data)
+            if key not in self._addresses:
+                self._online.append(found)
+                self._addresses[key] = address
+                self._ready.setdefault(key, Prepared(None, thumb))
+                self.images.put(key, thumb)
+                self._regather()
+                if self._chosen is None:
+                    self._chosen = art.chosen_first(self._album)
+                self._fetch_chosen()
+        elif what == "end":
+            self._finding, self._status = False, ""
+            if rest[0]:
+                self._message = str(rest[0])
+        elif what == "full":
+            self._on_full(*rest)
+        self.changed.emit()
+
+    def _on_full(self, key: str, forms: Forms | None, size: tuple[int, int] | None,
+                 why: str) -> None:  # fmt: skip
+        self._fetching.discard(key)
+        old = self._ready.get(key)
+        thumb = old.thumb if old is not None else QImage()
+        if forms is not None and not why:
+            self._ready[key] = Prepared(forms, thumb)
+        problem = f"its full size couldn't be had: {why}" if why else ""
+        if forms is None and not why:
+            return  # cancelled: it is fetched again when chosen
+        self._online = [replace(o, size=size or o.size, problem=problem)
+                        if art.key_of(o.data) == key else o for o in self._online]  # fmt: skip
+        self._regather()
+
+    def _fetch_chosen(self) -> None:
+        chosen = self._chosen_candidate()
+        if chosen is not None and chosen.origin == "online" and not chosen.problem:
+            self._fetch(chosen.key)
+
+    def _regather(self) -> None:
+        """The candidates again from what was read, added and found online."""
+        if self._album is None:
+            return
+        album = self._album
+        self._album = with_problems(
+            art.gather(album.songs, album.images, self._added, album.folders, self._online),
+            self._ready,
+        )
+        self._generation += 1
+        for key, ready in self._ready.items():
+            self.images.put(key, ready.thumb)
 
     def _add(self, files: list[tuple[str, str]], refused: list[str]) -> None:
         if refused:
@@ -601,10 +923,7 @@ class AlbumArt(QObject):
                 self._ready[key] = ready
                 self.images.put(key, ready.thumb)
                 chosen = key
-            album = self._album
-            self._album = with_problems(
-                art.gather(album.songs, album.images, self._added, album.folders), self._ready
-            )
+            self._regather()
             if chosen is not None:
                 self._chosen = chosen
             self._message = why
@@ -625,6 +944,7 @@ class AlbumArt(QObject):
         if found is None or found.problem:
             return
         self._chosen = key
+        self._fetch_chosen()
         self.changed.emit()
 
     @Slot(str, bool)
@@ -788,29 +1108,41 @@ class AlbumArt(QObject):
         self._open = self._loading = False
         self._ticket += 1
         self._then_urls = []
+        self._stop_looking()
+        self._question = None
         if self._batch is None:
             self._reset()
         self.changed.emit()
 
     def go(self, step: dict[str, Any], library: QObject) -> None:
-        """A tour's step (A1.6): {"art": True} opens the dialog on the album the step shows."""
-        if not step.get("art"):
+        """A tour's step (A1.6): {"art": True} opens the dialog on the album the step shows,
+        {"art": "Kindling"} on the album of that title; with "online", Find online… once it has
+        read the album (T04)."""
+        given = step.get("art")
+        if not given:
             if self._open:
                 self.close()
             return
-        album = library.property("album")
-        album_id = int(album.property("id")) if album is not None else -1
+        if isinstance(given, str):
+            album_id = album_titled(self._read(), given)
+        else:
+            album = library.property("album")
+            album_id = int(album.property("id")) if album is not None else -1
         self.openAlbum(album_id)
+        self._then_find = bool(step.get("online"))
 
     def shut(self) -> None:
         """For closing the window: a save going on stops before its next file and is waited for;
         nothing starts after; what the threads held is let go (A1.3)."""
         self._closed = True
+        self._stop_looking()
         if self._batch is not None:
             self._batch.cancel()
-        if self._executor is not None:
-            self._executor.shutdown(wait=True)
-            self._executor = None
+        for pool in (self._executor, self._finder, self._fetcher):
+            if pool is not None:
+                pool.shutdown(wait=True)
+        self._executor = self._finder = self._fetcher = None
+        self.lookups = None
         self._batch = None
         self._searcher.wait()
         self._saved = self._history = None
@@ -831,21 +1163,45 @@ class AlbumArt(QObject):
         return [
             {"key": c.key, "source": f"image://albumart/{c.key}?{self._generation}",
              "title": c.title, "detail": c.detail, "chosen": c.key == self._chosen,
-             "usable": not c.problem}
+             "usable": not c.problem, "origin": c.origin, "release": c.release,
+             "word": c.word, "tip": c.tip, "tone": match_tone(c.word)}
             for c in self._album.candidates
         ]  # fmt: skip
+
+    def _get_online_tip(self) -> str:
+        """Find online…'s tooltip: what it sends and to whom (R16.3), and while lookups are off,
+        that it asks first (R16.2)."""
+        off = self.lookups is not None and found_online.question(self.lookups.online()) is not None
+        return found_online.SENDS + (". Online lookups are off: it asks first" if off else "")
 
     def _get_footer(self) -> str:
         if self._album is None:
             return ""
-        return art.footer(self.plan(), self._options, self._chosen_candidate())
+        chosen = self._chosen_candidate()
+        if chosen is not None and chosen.key in self._fetching:
+            return f"Fetching the chosen cover at its full size from {coverart.HOST}…"
+        return art.footer(self.plan(), self._options, chosen)
 
     def _get_save_label(self) -> str:
         return art.save_label(self.plan())
 
     def _get_can_save(self) -> bool:
         chosen = self._chosen_candidate()
-        return self._batch is None and chosen is not None and not chosen.problem
+        ready = self._ready.get(chosen.key) if chosen is not None else None
+        return (self._batch is None and chosen is not None and not chosen.problem
+                and ready is not None and ready.forms is not None)  # fmt: skip
+
+    def _get_save_later(self) -> str:
+        """Why Save can't be pressed now ("" when it can); the root read-only is QML's
+        (Library.writeNote, R1.5.2)."""
+        if self._get_can_save():
+            return ""
+        if self._batch is not None:
+            return "Saving…"
+        chosen = self._chosen_candidate()
+        if chosen is not None and chosen.key in self._fetching:
+            return f"Fetching the full size from {coverart.HOST}…"
+        return "Choose a cover first"
 
     def _get_progress(self) -> dict[str, Any]:
         done, total = self._progress
@@ -867,8 +1223,17 @@ class AlbumArt(QObject):
     loading = QtProperty(bool, lambda self: self._loading, notify=changed)
     saving = QtProperty(bool, lambda self: self._batch is not None, notify=savingChanged)
     title = QtProperty(str, _get_title, notify=changed)
-    about = QtProperty(str, lambda self: ABOUT, constant=True)
-    onlineNote = QtProperty(str, lambda self: ONLINE_LATER, constant=True)
+    about = QtProperty(str, lambda self: about_of(self._target, self._album), notify=changed)
+    foundLabel = QtProperty(str, lambda self: found_label(self._album, self._finding),
+                            notify=changed)  # fmt: skip
+    onlineTip = QtProperty(str, _get_online_tip, notify=changed)
+    online = QtProperty(bool, lambda self: self._finding or bool(self._online), notify=changed)
+    finding = QtProperty(bool, lambda self: self._finding, notify=changed)
+    fetching = QtProperty(bool, lambda self: bool(self._fetching), notify=changed)
+    status = QtProperty(str, lambda self: self._status, notify=changed)
+    question = QtProperty(dict, lambda self: question_view(self._question), notify=changed)
+    sent = QtProperty(str, lambda self: found_online.SENT if self._asked else "", notify=changed)
+    saveLater = QtProperty(str, _get_save_later, notify=changed)
     current = QtProperty(dict, _get_current, notify=changed)
     candidates = QtProperty(list, _get_candidates, notify=changed)
     options = QtProperty(dict, lambda self: options_of(self._options), notify=changed)

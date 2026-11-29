@@ -4,9 +4,9 @@ import "."
 
 // Needs attention (R2.8, L09-needs-attention): the chips across the top, All and a chip per group
 // with its count; then each group, a line folded with its count and its first entries and the
-// group's own action (Fix encoding… on its first entry; Find covers online, a later version's), or
-// open, its heading and note over
-// its entries, each with the action that fixes it and Ignore. A group's line opens or folds it.
+// group's own action (Fix encoding… on its first entry; Find covers online on every album of the
+// Covers group, R16.4.1), or open, its heading and note over its entries, the group's own action
+// beside them, each entry with the action that fixes it and Ignore. A group's line opens or folds it.
 // A group of copies (R2.12, L09's Same song twice) is drawn whole: its cover, title, artist and
 // lengths, Exact copies or Likely, Review… and Ignore, and a row per copy with Keep (a radio
 // button), Trash (a checkbox), its format, path, plays and rating, and why the copy proposed is
@@ -105,13 +105,30 @@ Item {
                 Text {
                     x: heading.x + heading.implicitWidth + 24
                     y: 10
-                    width: row.width - x
+                    width: (openActions.width ? openActions.x - 16 : row.width) - x
                     height: 22
                     verticalAlignment: Text.AlignVCenter
                     elide: Text.ElideRight
                     text: row.note
                     color: Theme.muted
                     font { family: Theme.sans; pixelSize: 13 }
+                }
+                Row {  // the group's own action, open as folded (Find covers online)
+                    id: openActions
+                    anchors.right: parent.right
+                    y: 3
+                    spacing: 8
+                    Repeater {
+                        model: row.type === "group" && row.open ? row.actions.filter(a => a.name === "online") : []
+                        Btn {
+                            required property var modelData
+                            objectName: "attentionOpenGroup-" + modelData.name
+                            label: modelData.label
+                            later: (modelData.writes ? view.library.writeNote : "") || modelData.later
+                            height: 32
+                            onClicked: view.attention.act(row.index, modelData.name)
+                        }
+                    }
                 }
             }
 

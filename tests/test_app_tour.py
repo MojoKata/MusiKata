@@ -149,3 +149,67 @@ def test_a_root_that_isnt_there_tours_its_library_as_it_was(tmp_path, qtbot, qap
     assert code == 0 and [os.path.basename(p) for p in t.saved] == ["X02-root-unavailable.png"]
     assert s.library.property("albumCountText") == "1 album"
     s.close()
+
+
+# ---------- the online services, played back (T04, L15) ----------
+
+
+def services(tmp_path):
+    from musikata_core import db
+
+    index = db.Index(str(tmp_path / "musikata.db"))
+    fill(index, [{"path": f"MO/{album}/{n}.flac", "title": f"Song {n}", "artist": "Mara Okafor",
+                  "albumartist": "Mara Okafor", "album": album, "track": n, "length": 200.0 + n,
+                  "year": year}
+                 for album, year in (("Kindling", None), ("Salt & Ember", 2018))
+                 for n in range(1, 5)])  # fmt: skip
+    return index, tour.Services(index.read)
+
+
+def test_the_tours_services_find_four_editions_of_an_album_from_its_own_songs(tmp_path, qapp):
+    """T04's releases: the album's own songs, a deluxe edition with two more, a year where the
+    library has none; each with a front cover painted at the size asked for; nothing else is
+    answered (A7.8: the tour never touches the network)."""
+    from musikata_core import art
+    from musikata_core.online import coverart, musicbrainz
+
+    index, played = services(tmp_path)
+    try:
+        asked = musicbrainz.search_request("Mara Okafor", "Kindling").url
+        found = musicbrainz.parse_search(played(asked, {}, 1).body)
+        assert [(f.title, f.date, f.country, f.format, f.tracks) for f in found] == [
+            ("Kindling", "2015", "GB", "CD", 4), ("Kindling", "2015", "US", "Digital Media", 4),
+            ("Kindling (Deluxe)", "2016", "GB", "CD", 6), ("Kindling", "2015", "DE", "Vinyl", 4),
+        ]  # fmt: skip
+        release = musicbrainz.parse_release(
+            played(musicbrainz.release_request(found[2].id).url, {}, 1).body
+        )
+        assert [(t.title, t.length) for t in release.tracks][:2] == [("Song 1", 201.0),
+                                                                     ("Song 2", 202.0)]  # fmt: skip
+        front = coverart.parse_images(played(coverart.images_request(found[0].id).url, {}, 1).body)
+        assert front[0].front and sorted(front[0].copies) == [250, 500, 1200]
+        preview = played(coverart.image_request(front[0].at(500)).url, {}, 1).body
+        full = played(coverart.image_request(front[0].original).url, {}, 1).body
+        assert art.sniff(preview).width == 500 and art.sniff(full).width == 1200
+        salt = musicbrainz.search_request("Mara Okafor", "Salt & Ember").url
+        doubtful = musicbrainz.parse_search(played(salt, {}, 1).body)[0]
+        tracks = musicbrainz.parse_release(
+            played(musicbrainz.release_request(doubtful.id).url, {}, 1).body
+        ).tracks
+        assert doubtful.date == "2018" and tracks[-1].title == "Song 4 (Live)"
+        nothing = musicbrainz.search_request("Nobody", "Nothing").url
+        assert musicbrainz.parse_search(played(nothing, {}, 1).body) == []
+        assert played(musicbrainz.release_request("0" * 8 + "-0000-4000-8000-" + "0" * 12).url,
+                      {}, 1).status == 404  # fmt: skip
+        assert played(f"https://coverartarchive.org/release/{'1' * 8}-1111-4111-8111-"
+                      f"{'1' * 12}", {}, 1).status == 404  # fmt: skip
+        assert played("https://lrclib.net/api/get", {}, 1).status == 404
+    finally:
+        index.close()
+
+
+def test_the_tours_covers_are_painted_as_t04_draws_them(qapp):
+    from musikata_core import art
+
+    for motif in ("sun", "rings", "target", "moon"):
+        assert art.sniff(tour.cover_art(motif, 3, 64)) == art.ImageInfo("jpeg", 64, 64)

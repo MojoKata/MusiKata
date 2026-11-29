@@ -20,7 +20,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import tree
-from fakes import FakeClock
+from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
 from PySide6.QtCore import QBuffer, QMimeData, QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
@@ -29,6 +29,7 @@ from musikata import albumart, app, layout, tour
 from musikata.albumart import AlbumArt, ArtError, ArtImages, Target, forms_of, prepare
 from musikata.history import ChangeHistory
 from musikata_core import art, db, history, scanner, settings, tags
+from musikata_core.online import covers, http
 from musikata_core.tags import WriteError
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -447,8 +448,8 @@ def test_pasting_takes_the_clipboards_own_bytes_else_its_image_else_says_none(ro
         dialog.paste_from(QMimeData(), bad)
         qtbot.waitUntil(lambda: "couldn't be made" in dialog.property("message"), timeout=WAIT)
     assert dialog.property("message") == "The pasted image: it couldn't be made a PNG"
-    dialog.findOnline()
-    assert dialog.property("message") == "Finding covers online comes in a later version"
+    dialog.findOnline()  # no online client given: it says so, and asks nothing
+    assert dialog.property("message") == "Online lookups aren't available in this MusiKata"
 
 
 def test_the_files_that_fail_are_listed_with_why_and_retry_saves_them(root, qtbot, qapp):
@@ -654,6 +655,266 @@ def test_a_tours_step_opens_the_dialog_on_the_album_shown_and_closes_it(root, di
     assert dialog.property("opened")
     dialog.go({"view": "songs"}, Library())
     assert not dialog.property("opened")
+
+
+# ---------- Find online… (R16.4) ----------
+
+FOUND = "9dce399d-3ec7-34a4-97d0-b4bac54e5f08"  # recorded releases' ids (test_online_covers.py)
+TWO_CDS = "af67f638-b9ff-4b76-9135-f9588ccdd281"
+PREVIEWS = {"27182818284": recorded("coverart/front-500.jpg").body,
+            "11111111111": image(500, 500, "#c06020", fmt="JPEG")}  # fmt: skip
+FULL = {"27182818284": image(1400, 1400, "#5040c0", fmt="JPEG"),
+        "11111111111": image(1000, 1000, "#c06020", fmt="JPEG")}  # fmt: skip
+
+
+def glass_harbor_release(rid, extra=0):
+    """The recorded release made Glass Harbor's: its six songs, lengths unknown, `extra` more."""
+
+    def change(release):
+        release["id"] = rid
+        tracks = release["media"][0]["tracks"][: 6 + extra]
+        for n, t in enumerate(tracks, 1):
+            t.update(title=f"Song {n}" if n <= 6 else f"Bonus {n}", length=None)
+            t["recording"]["length"] = None
+        release["media"][0]["tracks"] = tracks
+        if extra:  # the 2021 edition: a second CD, of nothing here
+            release.update(date="2021-09-24", country="XW")
+            release["media"].append({"position": 2, "format": "CD", "tracks": []})
+
+    return varied("musicbrainz/release", change)
+
+
+def images_of(number):
+    return varied("coverart/images", lambda a: a.update(images=[
+        {**i, "image": i["image"].replace("4286473684", number),
+         "thumbnails": {k: v.replace("4286473684", number) for k, v in i["thumbnails"].items()}}
+        for i in a["images"]]))  # fmt: skip
+
+
+def services(*first):
+    """The services as Glass Harbor's lookups find them: a search finding the 2021 edition on two
+    CDs (a Close match, two more tracks) before the recorded CD of 1996 (Exact), each with its own
+    front cover, its 500-pixel copy and its original."""
+
+    def search(answer):
+        two, one = answer["releases"][4], answer["releases"][1]
+        answer["releases"] = [two, one]
+
+    return Recorded(
+        *first,
+        *[(f"{n}-500.jpg", http.Answer(200, data)) for n, data in PREVIEWS.items()],
+        *[(f"{n}.jpg", http.Answer(200, data)) for n, data in FULL.items()],
+        (f"coverartarchive.org/release/{FOUND}", images_of("27182818284")),
+        (f"coverartarchive.org/release/{TWO_CDS}", images_of("11111111111")),
+        ("ws/2/release/?", varied("musicbrainz/search", search)),
+        (f"ws/2/release/{FOUND}", glass_harbor_release(FOUND)),
+        (f"ws/2/release/{TWO_CDS}", glass_harbor_release(TWO_CDS, 2)),
+    )
+
+
+class Kept(dict):
+    """The lookup cache, as a dict (A7.7)."""
+
+    def put(self, key, body, image):
+        self[key] = body
+
+
+def looking(net, online=None, kept=None):
+    clock = FakeClock()
+    gate = http.Gate(online or settings.Online(allowed=True))
+    client = http.Client(gate, net, kept, clock, FakeSleep(clock))
+    asked = []
+    found = albumart.Lookups(client, online=lambda: gate.online,
+                             allow=lambda: asked.append("allow") or gate.set(allowed=True),
+                             settings=lambda: asked.append("settings"))  # fmt: skip
+    found.asked_ = asked
+    return found
+
+
+@pytest.fixture
+def online(root, qapp):
+    a = make(root)
+    yield a
+    a.shut()
+    a.history_.close()
+
+
+def found_online(a, qtbot):
+    a.findOnline()
+    qtbot.waitUntil(lambda: not a.property("finding") and not a.property("fetching"),
+                    timeout=WAIT)  # fmt: skip
+
+
+def cards(a):
+    return [(c["title"], c["release"], c["word"], c["detail"]) for c in a.property("candidates")
+            if c["origin"] == "online"]  # fmt: skip
+
+
+@pytest.mark.slow
+def test_find_online_adds_the_releases_covers_best_first_and_saves_the_chosen_at_full_size(
+    root, online, qtbot
+):
+    """R16.4, A7.5 (T04): the releases matching the album, best first, each one's front cover
+    from its 500-pixel copy with its release, size and match; the one chosen fetched at its full
+    size and saved as R5.3 says, through the batch and the change history; the footer says what
+    was sent and to whom (R16.3)."""
+    music, index, album_id = root
+    net = services()
+    online.lookups = looking(net)
+    opened(online, qtbot, album_id)
+    assert online.property("sent") == "" and online.property("foundLabel") == "FOUND"
+    found_online(online, qtbot)
+    assert cards(online) == [
+        ("Nevermind", "1996 · US · CD", "Exact", "500 × 500+"),
+        ("Nevermind", "2021 · XW · 2×CD", "Close", "500 × 500+"),
+    ]
+    tips = [c["tip"] for c in online.property("candidates") if c["origin"] == "online"]
+    assert tips == ["6 of 6 songs", "6 of 6 songs · 8 tracks"]
+    assert [c["tone"] for c in online.property("candidates")][-2:] == ["ok", "accent"]
+    assert online.property("sent") == covers.SENT
+    assert online.property("foundLabel").startswith("FOUND, AND ONLINE")
+    assert online.property("about").startswith("Lumen Drift · 6 songs. Found in the folder")
+    assert not online.property("candidates")[-2]["chosen"]  # the current cover stays chosen
+    sent = list(net.urls)
+    assert all(u.split("/")[2] in ("musicbrainz.org", "coverartarchive.org") for u in sent)
+    assert not any(u.endswith("27182818284.jpg") for u in sent)  # no original until chosen
+    best = online.property("candidates")[-2]["key"]
+    online.choose(best)
+    assert online.property("saveLater").startswith("Fetching the full size")
+    assert online.property("footer").startswith("Fetching the chosen cover at its full size")
+    qtbot.waitUntil(lambda: online.property("canSave"), timeout=WAIT)
+    assert cards(online)[0][3] == "1400 × 1400"
+    assert net.urls[-1].endswith("/27182818284.jpg")
+    saved(online, qtbot)
+    folder = os.path.join(music, "LD", "GH")
+    assert art.sniff(read(os.path.join(folder, "cover.jpg"))) == art.ImageInfo("jpeg", 1400, 1400)
+    embedded = tags.pictures(os.path.join(folder, "01.flac"))[0].data
+    assert art.sniff(embedded) == art.ImageInfo("jpeg", 1200, 1200)  # shrunk to embed (R5.3)
+    message = online.history_.property("message")
+    assert message["text"] == "Saved 7 files" and message["undo"]
+
+
+def test_an_album_with_nothing_of_its_own_chooses_the_best_match_and_fetches_it(root, qtbot, qapp):
+    music, index, album_id = root
+    folder = os.path.join(music, "LD", "GH")
+    for name in ("cover.jpg", "back.png"):
+        os.remove(os.path.join(folder, name))
+    a = make(root)
+    try:
+        with pytest.MonkeyPatch.context() as m:  # its songs read as having no pictures
+            m.setattr(albumart, "read_songs", lambda root, paths: [
+                art.SongArt(p) for p in paths])  # fmt: skip
+            a.lookups = looking(services())
+            opened(a, qtbot, album_id)
+            found_online(a, qtbot)
+        chosen = [c for c in a.property("candidates") if c["chosen"]]
+        assert [c["release"] for c in chosen] == ["1996 · US · CD"] and a.property("canSave")
+        assert a.property("about") == (
+            "Lumen Drift · 6 songs. Nothing in the folder or the songs; these were found online."
+        )
+        assert a.property("foundLabel") == "FOUND ONLINE · MUSICBRAINZ AND THE COVER ART ARCHIVE"
+    finally:
+        a.shut()
+        a.history_.close()
+
+
+def test_while_lookups_are_off_it_asks_first_and_sends_nothing(root, online, qtbot):
+    """R16.2: the first Find online… while lookups are off asks, naming what is sent, with Allow
+    online lookups and Not now; a service off on its own offers Settings…."""
+    _music, _index, album_id = root
+    net = services()
+    online.lookups = looking(net, settings.Online())
+    opened(online, qtbot, album_id)
+    assert "it asks first" in online.property("onlineTip")
+    online.findOnline()
+    question = online.property("question")
+    assert question["first"] == "Allow online lookups" and question["allow"]
+    assert question["text"].startswith("Online lookups are off. Finding a cover sends the album")
+    assert net.calls == []
+    online.notNow()
+    assert online.property("question") == {} and net.calls == []
+    online.findOnline()
+    online.allowLookups()  # turned on and kept as Settings does, then looked up
+    qtbot.waitUntil(lambda: not online.property("finding"), timeout=WAIT)
+    assert online.lookups.asked_ == ["allow"] and len(cards(online)) == 2
+    assert online.property("onlineTip") == covers.SENDS
+    online.lookups = looking(
+        net, settings.Online(allowed=True, services={"coverartarchive": False})
+    )
+    online.findOnline()
+    assert online.property("question")["first"] == "Settings…"
+    online.openSettings()
+    assert online.lookups.asked_ == ["settings"] and online.property("question") == {}
+
+
+def test_a_failure_says_which_in_r16_7s_words_and_nothing_changes(root, online, qtbot):
+    _music, _index, album_id = root
+    online.lookups = looking(Recorded(("", OSError("Network is unreachable"))))
+    opened(online, qtbot, album_id)
+    before = online.property("candidates")
+    found_online(online, qtbot)
+    assert online.property("message") == (
+        "Couldn't reach musicbrainz.org. Check the connection and try again."
+    )
+    assert online.property("candidates") == before
+    online.lookups = looking(Recorded(("", recorded("musicbrainz/search-none"))))
+    found_online(online, qtbot)
+    assert online.property("message") == "No release matches Glass Harbor by Lumen Drift"
+    online.lookups = looking(services(("coverartarchive.org/release/", http.Answer(404, b""))))
+    found_online(online, qtbot)
+    assert online.property("message") == (
+        "No release of Glass Harbor by Lumen Drift has a front cover in the Cover Art Archive"
+    )
+    online.lookups = looking(services(("27182818284.jpg", OSError("unreachable"))))
+    found_online(online, qtbot)
+    best = online.property("candidates")[-2]["key"]
+    online.choose(best)
+    qtbot.waitUntil(lambda: not online.property("fetching"), timeout=WAIT)
+    assert cards(online)[0][3] == (
+        "Its full size couldn't be had: Couldn't reach coverartarchive.org. Check the connection"
+        " and try again."
+    )
+    assert not online.property("canSave")
+
+
+def test_stop_ends_a_lookup_at_once_and_closing_stops_it_too(root, online, qtbot):
+    _music, _index, album_id = root
+    let_go = threading.Event()
+    online.lookups = looking(Recorded(("", lambda url: let_go.wait(WAIT / 1000) and None)))
+    opened(online, qtbot, album_id)
+    online.findOnline()
+    qtbot.waitUntil(lambda: online.property("status") == "Asking musicbrainz.org…", timeout=WAIT)
+    online.stopFinding()
+    qtbot.waitUntil(lambda: not online.property("finding"), timeout=WAIT)
+    assert online.property("message") == "" and cards(online) == []
+    online.findOnline()
+    assert online.property("finding")
+    online.close()
+    assert not online.property("finding")
+    let_go.set()
+
+
+def test_reopening_the_dialog_doesnt_ask_again(root, online, qtbot):
+    """R16.8: the answers kept in the cache are given again without asking."""
+    _music, _index, album_id = root
+    net, kept = services(), Kept()
+    online.lookups = looking(net, kept=kept)
+    opened(online, qtbot, album_id)
+    found_online(online, qtbot)
+    asked = len(net.calls)
+    online.close()
+    opened(online, qtbot, album_id)
+    found_online(online, qtbot)
+    assert len(cards(online)) == 2 and len(net.calls) == asked
+
+
+def test_a_tours_step_finds_online_on_the_album_it_names(root, online, qtbot):
+    music, index, album_id = root
+    online.lookups = looking(services())
+    online.go({"art": "Glass Harbor", "online": True}, None)
+    qtbot.waitUntil(lambda: len(cards(online)) == 2 and not online.property("finding"),
+                    timeout=WAIT)  # fmt: skip
+    assert albumart.album_titled(index.read(), "Nothing") == -1
 
 
 # ---------- in the window ----------

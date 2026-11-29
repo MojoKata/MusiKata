@@ -109,8 +109,8 @@ def test_a_groups_line_counts_it_and_names_its_first_entries():
     row = group_row(BY["covers"], albums, False)
     assert (row["title"], row["count"], row["open"]) == ("Covers", 5, False)
     assert row["detail"] == "NO COVER, OR A SMALL ONE" and row["note"]
-    assert row["actions"] == [{"name": "online", "label": "Find covers online",
-                               "later": attention_app.ONLINE_LATER}]  # fmt: skip
+    assert row["actions"] == [{"name": "online", "label": "Find covers online", "later": "",
+                               "writes": False}]  # fmt: skip
     assert group_row(BY["names"], albums, True)["actions"] == []
 
 
@@ -422,6 +422,35 @@ def test_each_action_reaches_the_tool_that_fixes_its_entry(root, index, qtbot):
         model.refresh()
         needs.act(row_of(model, "names-genre"), "merge")
         assert needs.tools_.asked[-1] == ("genres", ["Soul", "soul"])
+    finally:
+        needs.close()
+
+
+def test_find_covers_online_opens_on_every_album_the_covers_group_lists(root, index, qtbot):
+    """R2.8, R16.4.1: the Covers group's own action, folded or open, on all of its albums."""
+
+    class Online:
+        def __init__(self):
+            self.opened = []
+
+        def open(self, entries):
+            self.opened.append([e.title for e in entries])
+
+    online = Online()
+    needs, model = make(root, index, online=online)
+    try:
+        model.choose("all")
+        group = next(
+            i
+            for i in range(model.rowCount())
+            if model.row(i)["type"] == "group" and model.row(i)["group"] == "covers"
+        )
+        needs.act(group, "online")
+        listed = [e.title for e in model.entries_of("covers")]
+        assert online.opened == [listed] and listed
+        with pytest.raises(ValueError, match="no such action"):  # an entry's row has it not
+            needs.act(row_of(model, "cover-none"), "online")
+        assert len(online.opened) == 1
     finally:
         needs.close()
 

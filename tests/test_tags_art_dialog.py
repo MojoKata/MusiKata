@@ -238,6 +238,35 @@ def test_an_image_that_cant_be_used_is_listed_with_why_and_never_chosen_first():
     assert art.chosen_first(ok) == art.key_of(png())
 
 
+def test_covers_found_online_come_last_best_first_with_their_release_and_match():
+    """R16.4 (T04): each cover found online, after what the album has, with its release, its
+    match's word and detail, and its size: its preview's, said as at least that, until its full
+    size is known; one already listed is listed once."""
+    songs, images = glass_harbor()
+    found = [
+        art.Online(jpeg(500, 500) + b"1", "Kindling", "2015 · GB · CD", "Exact", "10 of 10 songs"),
+        art.Online(jpeg(500, 500) + b"2", "Kindling", "2015 · US · Digital", "Exact", "",
+                   size=(3000, 3000)),
+        art.Online(jpeg(400, 300) + b"3", "Kindling (Deluxe)", "2016 · GB · CD", "Close", "x"),
+        art.Online(COVER, "Already", "", "Exact", ""),
+        art.Online(jpeg(500, 500) + b"4", "Broken", "", "Exact", "", problem="it was cut short"),
+    ]  # fmt: skip
+    album = art.gather(songs, images, online=found)
+    online = [c for c in album.candidates if c.origin == "online"]
+    assert [(c.title, c.release, c.word, c.detail) for c in online] == [
+        ("Kindling", "2015 · GB · CD", "Exact", "500 × 500+"),
+        ("Kindling", "2015 · US · Digital", "Exact", "3000 × 3000"),
+        ("Kindling (Deluxe)", "2016 · GB · CD", "Close", "400 × 300"),  # smaller: its own size
+        ("Broken", "", "Exact", "It was cut short"),
+    ]
+    assert online[0].tip == "10 of 10 songs"
+    # the album's own notes don't count the previews: cover.jpg isn't "lower resolution"
+    assert album.candidate(art.key_of(COVER)).note == "same as embedded"
+    assert art.chosen_first(album) == art.key_of(COVER)  # the current cover stays chosen
+    bare = art.gather([song(1)], [], online=found[:1])
+    assert art.chosen_first(bare) == online[0].key  # with none, the best match
+
+
 def test_folder_images_are_listed_in_r5_1s_order_and_back_covers_named_as_such():
     images = [FolderImage("A", n, d) for n, d in (
         ("zz big.jpg", jpeg(2000, 2000) * 2), ("Front.jpg", jpeg(10 + 90, 100)),

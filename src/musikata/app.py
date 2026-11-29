@@ -22,7 +22,7 @@ import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import Executor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal, qVersion
 from PySide6.QtGui import QGuiApplication
@@ -56,10 +56,11 @@ from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
 from . import analyzeritem, applog, curveitem, discitem, garbage, media, spectrumitem, waveitem
-from .albumart import AlbumArt, ArtImages
+from .albumart import AlbumArt, ArtImages, Lookups
 from .attention import Attention, NameMerge
 from .bridges import Library, Player, shown_path
 from .covers import Covers, trim_cache
+from .coversonline import FindCovers
 from .dragging import Dragging
 from .duplicates import Duplicates, plays_back, remover
 from .edittags import EditTags
@@ -151,17 +152,27 @@ def cache_of(index: db.Index, env: Mapping[str, str]) -> str:
     return os.path.join(roots.caches_dir(env), key_of(index), "covers")
 
 
+Services = Callable[[Callable[[], sqlite3.Connection]], online_http.Transport]
+
+
 def lookups_of(
-    index: db.Index, env: Mapping[str, str], shared: settings.Shared, clock: Clock
+    index: db.Index,
+    env: Mapping[str, str],
+    shared: settings.Shared,
+    clock: Clock,
+    services: Services | None = None,
 ) -> tuple[online_http.Gate, LookupCache, online_http.Client]:
     """The online client every lookup goes through (A7.1), on the thread pool's threads: its gate
     Settings' Online switches as read (R16.2, R13.10), which Settings changes as they change
     (`preferences_of`); its cache the index's `lookup` table and the root's cache folder beside
-    the thumbnails (A7.7)."""
-    gate = online_http.Gate(shared.online)
+    the thumbnails (A7.7). `services`, the tour's, plays the services back over the index instead
+    of the network (tour.Services, A7.8), lookups allowed."""
+    online = replace(shared.online, allowed=True) if services is not None else shared.online
+    gate = online_http.Gate(online)
     folder = os.path.join(roots.caches_dir(env), key_of(index), "lookup")
     store = LookupCache(index.read, lambda fn: index.write(fn).result(), folder, clock)
-    return gate, store, online_http.Client(gate, store=store, clock=clock)
+    transport = services(index.read) if services is not None else online_http.urllib_transport
+    return gate, store, online_http.Client(gate, transport, store=store, clock=clock)
 
 
 def remove_stale(env: Mapping[str, str], clock: Clock, keep: str) -> list[str]:
@@ -221,6 +232,7 @@ class Shell:
     app_log: applog.AppLog | None = None
     prefs: Preferences | None = None
     lookups: online_http.Client | None = None
+    covers_online: FindCovers | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -235,7 +247,7 @@ class Shell:
             self.edit, self.ratings, self.art, self.genres, self.attention, self.names,
             self.copies, self.encodings, self.infer, self.playlists, self.dragging, self.smart,
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
-            self.mini, self.equalizer, self.app_log, self.prefs,
+            self.mini, self.equalizer, self.app_log, self.prefs, self.covers_online,
         )  # fmt: skip
 
 
@@ -268,6 +280,7 @@ def close_bridges(
     equalizer: EqualizerPanel | None = None,
     app_log: applog.AppLog | None = None,
     prefs: Preferences | None = None,
+    covers_online: FindCovers | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colours' thread
@@ -296,6 +309,8 @@ def close_bridges(
         edit.close()
     if art is not None:
         art.shut()
+    if covers_online is not None:
+        covers_online.shut()
     if genres is not None:
         genres.shut()
     if names is not None:
@@ -329,7 +344,7 @@ def close_bridges(
     release(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
         smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
-        app_log, prefs, player, waveforms, tints, library,
+        app_log, prefs, player, waveforms, tints, library, covers_online,
     )  # fmt: skip
 
 
@@ -353,13 +368,15 @@ def load(
     given: bool = False,
     controls: Callable[[Player, QQuickWindow, media.Art], media.MediaControls] = media.start,
     keep: bool = True,
+    services: Services | None = None,
 ) -> Shell:
     """The window over the root's index, not yet shown, the root watched once scanned (A2.4).
     `playback` makes the playback thread's engine (a test's plays generated audio on a device it
     chooses). `given`: the root is for this run only, and the window's title names it (R2.1.2).
     A root that isn't there opens with its library as it was (R2.10). `controls` starts the
     system's media controls over the player, the window and the cover cache (A4.5). `keep`: what
-    was playing comes back, cued, and is kept from now on (R1.8, `keep_playing`)."""
+    was playing comes back, cued, and is kept from now on (R1.8, `keep_playing`). `services` plays
+    the online services back for the tour (`lookups_of`)."""
     index = open_index(root, env, clock)
     missing = not os.path.isdir(root)
     shared = settings.load(settings.shared_path(env), home_of(env))  # Playback's (R13.7)
@@ -375,7 +392,10 @@ def load(
     index.write(lambda c: index_folders.set_user_patterns(c, user)).result()
     index.write(lambda c: albums.set_articles(c, tags_settings.articles)).result()
     cache = cache_of(index, env)
-    gate, lookup_cache, lookups = lookups_of(index, env, shared, clock)
+    gate, lookup_cache, lookups = lookups_of(index, env, shared, clock, services)
+    # what Find online… and Find covers online look up with (R16.4, R16.2); R16.2's buttons are
+    # Settings', given once it is made
+    looking = Lookups(lookups, online=lambda: gate.online)
     library = Library(
         root, index, home_of(env), pool, clock=clock, watching=shared.watch, missing=missing,
         given=given, trim=functools.partial(trim_cache, cache), remembered=remembered_in(index),
@@ -482,6 +502,15 @@ def load(
     album_art = AlbumArt(
         root, index.read, writing, changes, saved=library.saved, images=thumbs,
         available=lambda: bool(library.property("available")), cover=lambda: live.root.art,
+        lookups=looking,
+    )  # fmt: skip
+    # Needs attention's Find covers online (R16.4.1), its covers found served to QML
+    found_covers = ArtImages()
+    engine.addImageProvider("foundcovers", found_covers)
+    covers_online = FindCovers(
+        root, index.read, writing, changes, lookups=looking, saved=library.saved,
+        images=found_covers, available=lambda: bool(library.property("available")),
+        cover=lambda: live.root.art,
     )  # fmt: skip
     genre_tools = Genres(
         root, index.read, writing, changes, saved=library.saved, same=tags_settings.same_genres,
@@ -520,13 +549,15 @@ def load(
                         available=lambda: bool(library.property("available")))  # fmt: skip
     needs, names, copies = attend(
         library, root, index, clock, edit, album_art, genre_tools, writing, changes, tags_settings,
-        missing, counts, fix, infer, lists, store, found.art.attention_min,
+        missing, counts, fix, infer, lists, store, found.art.attention_min, covers_online,
     )  # fmt: skip
     # the Settings dialog (R13), its changes given to what they change (`Live`)
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
                        store)  # fmt: skip
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache)  # fmt: skip
+    looking.allow = lambda: prefs.set("online.allowed", True)  # R16.2's Allow online lookups
+    looking.settings = functools.partial(open_settings, prefs, "online")
     engine.setInitialProperties(
         {
             "library": library,
@@ -554,6 +585,7 @@ def load(
             "equalizer": panel,
             "appLog": app_log,
             "settings": prefs,
+            "coversOnline": covers_online,
         }  # fmt: skip
     )
     waveitem.register()
@@ -572,7 +604,7 @@ def load(
                       dragging=dragging, smart=smart, organize=files,
                       removing=removing, waveforms=waveforms, now=now,
                       tints=tints, lyrics=words, mini=mini, equalizer=panel,
-                      app_log=app_log, prefs=prefs)  # fmt: skip
+                      app_log=app_log, prefs=prefs, covers_online=covers_online)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -584,8 +616,14 @@ def load(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
-        prefs, lookups,
+        prefs, lookups, covers_online,
     )  # fmt: skip
+
+
+def open_settings(prefs: Preferences, group: str) -> None:
+    """Settings opened at `group` (R16.2's Settings…: at Online)."""
+    prefs.open()
+    prefs.choose(group)
 
 
 def remembered_in(index: db.Index) -> Remembered:
@@ -849,6 +887,7 @@ def attend(
     lists: Playlists | None = None,
     store: index_playlists.Store | None = None,
     min_side: int = settings.ATTENTION_MIN,
+    online: FindCovers | None = None,
 ) -> tuple[Attention, NameMerge, Duplicates]:
     """Needs attention (R2.8): its list (Library's) told the genres the user has said are the
     same (R9.5); its actions on the Edit tags panel, Album art, the genres' merge and the merge of
@@ -874,7 +913,7 @@ def attend(
     )  # fmt: skip
     needs = Attention(root, index, model, clock, edit=edit, art=art, genres=genres, names=names,
                       history=changes, copies=copies, encoding=fix, infer=infer,
-                      playlists=lists, watching=not missing)  # fmt: skip
+                      playlists=lists, watching=not missing, online=online)  # fmt: skip
     if not missing:
         needs.start()
     else:
@@ -1093,9 +1132,11 @@ class Session(QObject):
         controls: Callable[[Player, QQuickWindow, media.Art], media.MediaControls] = media.start,
         keep: bool = True,
         collect: Callable[[], object] = gc.collect,
+        services: Services | None = None,
     ) -> None:
         super().__init__()
         self._env, self._clock, self.given = env, clock, given
+        self._services = services  # the tour's online services, played back (tour.Services)
         self._pool, self._playback, self._controls = pool, playback, controls
         self._keep, self._collect = keep, collect
         self.shell: Shell | None = None
@@ -1133,6 +1174,7 @@ class Session(QObject):
             self.given,
             self._controls,
             self._keep,
+            self._services,
         )
         shell.library.rootChosen.connect(self.choose, Qt.ConnectionType.QueuedConnection)
         self.shell = shell
@@ -1249,7 +1291,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.setApplicationVersion(__version__)
     configured = settings.load(settings.shared_path(os.environ), home_of(os.environ)).root
     root, given = root_for(opts, configured)
-    session = Session(os.environ, SystemClock(), given, keep=not opts.tour, collect=collector.full)
+    services: Services | None = None
+    if opts.tour:  # the tour never touches the network: the services are played back (A7.8)
+        from .tour import Services as TourServices
+
+        services = TourServices
+    session = Session(os.environ, SystemClock(), given, keep=not opts.tour, collect=collector.full,
+                      services=services)  # fmt: skip
     session.start(root)
     once = None
     if opts.tour:
@@ -1274,12 +1322,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         mini = session.shell.mini if session.shell is not None else None
         panel = session.shell.equalizer if session.shell is not None else None
         prefs = session.shell.prefs if session.shell is not None else None
+        found_covers = session.shell.covers_online if session.shell is not None else None
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,
             copies=copies, encodings=fix, infer=infer, dragging=dragging, smart=smart,
             organize=files, removing=removing, now=now, tints=tints, lyrics=words, mini=mini,
-            equalizer=panel, prefs=prefs,
+            equalizer=panel, prefs=prefs, covers=found_covers,
         ).start()  # fmt: skip
     else:
         session.window.show()
