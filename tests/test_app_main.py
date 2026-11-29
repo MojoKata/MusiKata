@@ -103,11 +103,11 @@ def test_a_window_without_its_optional_parts_closes_the_rest_in_order_and_delete
     assert not any(Shiboken.isValid(o) for o in (player, counts, library))
 
 
-def run(*args):
+def run(*args, **more):
     path = os.pathsep.join(
         p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p
     )
-    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=path)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=path, **more)
     return subprocess.run([sys.executable, "-m", "musikata", *args], env=env, cwd=ROOT,
                           capture_output=True, text=True, timeout=120)  # fmt: skip
 
@@ -156,6 +156,18 @@ def test_a_whole_first_run_with_nothing_configured_asks_for_the_root(tmp_path):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "the tour: 1 screens, 0 texts past their boxes" in r.stdout
     assert (tmp_path / "tour" / "X01-first-run.png").exists()
+
+
+@pytest.mark.slow
+def test_the_tour_has_qt_quick_draw_on_the_gui_thread_whatever_render_loop_is_asked_for(tmp_path):
+    """The tour's grabWindow, made with the GIL held, waits for the frame it asks for; drawn on a
+    render thread, a Qt Quick item made in Python wants the GIL there, and the two wait forever
+    (src/musikata/windows.py). So the tour has the basic render loop draw on the GUI thread. The
+    threaded one, asked for here, says each step of its thread ("RT - ") in these log lines."""
+    r = run("--tour", str(tmp_path / "tour"), QSG_RENDER_LOOP="threaded",
+            QT_LOGGING_RULES="qt.scenegraph.renderloop.debug=true")  # fmt: skip
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "RT - " not in r.stderr
 
 
 def test_play_ends_with_0_only_when_the_song_played_to_its_end_and_the_scan_went_well():

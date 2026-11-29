@@ -149,6 +149,7 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.bridges` | app | `Backend`, `Player` and `Library`, as QML sees them (A1.2) |
 | `musikata.models` | app | The list models (A1.5) |
 | `musikata.garbage` | app | Garbage collected on the GUI thread only: when to collect what, from the counts and the time, and the timer that asks (A1.3) |
+| `musikata.windows` | app | MusiKata quit, and a window hidden, closed or shown, from Python without the GIL held while Qt waits on Qt Quick's render thread: quitting queued to the event loop, the rest through `QMetaObject.invokeMethod` (A1.3) |
 | `musikata.preferences` | app | The Settings dialog (R13): opened from Ctrl+, and ⋮ › Settings…, its groups and their rows, which settings file each is in (R13.9), each change in effect at once and kept in the root's or the shared settings.json on the keeping thread; ⋮ › Theme and the theme shown (R6.2, R6.6) |
 | `musikata.selection` | app | A song list's selection, by song id, with its anchor and current row: clicks and keys as the lists take them, without Qt (R2.6, R7.1) |
 | `musikata.firstrun` | app | The first start: the root dropped, chosen or the platform's music folder (R2.1, X01-first-run) |

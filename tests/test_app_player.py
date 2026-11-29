@@ -720,6 +720,56 @@ def test_play_starts_musikata_plays_a_file_to_its_end_and_quits(tmp_path, null_o
     assert sum(line.startswith(f"playing {song} on ") for line in said) == 1
 
 
+# MusiKata as `python -m musikata` runs it, its QGuiApplication saying which Python frames are under
+# the Quit event Qt sends it as quitting begins, before the windows close
+QUIT_SEEN = """
+import sys, traceback
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtGui import QGuiApplication
+from musikata import app
+
+
+class Quits(QObject):  # a filter: it has returned before Qt runs what an event asks
+    def eventFilter(self, watched, e):
+        if e.type() == QEvent.Type.Quit:
+            print("quit under", [f.name for f in traceback.extract_stack()[:-1]], flush=True)
+        return False
+
+
+class Seen(QGuiApplication):
+    def __init__(self, argv):
+        super().__init__(argv)
+        self.quits = Quits()
+        self.installEventFilter(self.quits)
+
+
+app.QGuiApplication = Seen
+sys.exit(app.main(sys.argv[1:]))
+"""
+
+
+@pytest.mark.slow
+def test_play_quits_from_the_event_loop_never_from_inside_the_players_signal(tmp_path):
+    """--play's quit is queued to the event loop: made from the Player's signal (`PlayOnce`), the
+    GIL held, it froze MusiKata on macOS 1 run in 40, Cocoa's quit waiting on Qt Quick's render
+    thread while that waited on the GIL (src/musikata/windows.py)."""
+    root = tmp_path / "Music"
+    root.mkdir()
+    song = root / "tone.mp3"
+    demo.encode(str(song), "mp3", 0.3, 440)
+    path = os.pathsep.join(
+        p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p
+    )
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", HOME=str(tmp_path),
+               MUSIKATA_DATA=str(tmp_path / "data"), PYTHONPATH=path)  # fmt: skip
+    r = subprocess.run([sys.executable, "-c", QUIT_SEEN, "--root", str(root), "--play", str(song)],
+                       env=env, capture_output=True, text=True, timeout=120)  # fmt: skip
+    # played into the null sink, or decoded to its end where there is no sound device
+    assert r.returncode in (0, app.NO_DEVICE_STATUS), r.stdout + r.stderr
+    quits = [line for line in r.stdout.splitlines() if line.startswith("quit under")]
+    assert quits == ["quit under ['<module>', 'main']"], r.stdout  # app.exec(), and nothing else
+
+
 # ---------- the Songs list ----------
 
 

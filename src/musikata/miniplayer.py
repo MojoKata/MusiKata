@@ -48,6 +48,7 @@ from PySide6.QtGui import QGuiApplication, QWindow
 from musikata_core.settings import MINI_LAYOUT, MINI_LAYOUTS, Place
 from musikata_core.settings import MiniPlayer as Kept
 
+from . import windows
 from .models import artist_text, time_text
 from .nowplaying import SongInfo, read_songs
 
@@ -400,7 +401,7 @@ class MiniPlayer(QObject):
         self._opened = False
         if window is not None:
             window.removeEventFilter(self)
-            window.hide()
+            windows.hide(window)
 
     def _window_shown(self, shown: bool) -> None:
         """Its window hidden by the system (Alt+F4, the window manager): as its × does."""
@@ -414,7 +415,7 @@ class MiniPlayer(QObject):
             self._opened = False
             self._timer.stop()
             if self._window is not None:
-                self._window.hide()
+                windows.hide(self._window)
             self.changed.emit()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
@@ -488,11 +489,11 @@ class MiniPlayer(QObject):
         self._keep_place()
         self._opened = False
         if self._window is not None:
-            self._window.hide()
+            windows.hide(self._window)
         main = self._main
         if main is not None:
             if not main.isVisible() or main.visibility() == QWindow.Visibility.Minimized:
-                main.setVisibility(self._main_was or QWindow.Visibility.Windowed)
+                windows.show_as(main, self._main_was or QWindow.Visibility.Windowed)
             main.raise_()
             main.requestActivate()
         self._main_was = None
@@ -506,7 +507,7 @@ class MiniPlayer(QObject):
         if main is None:
             return
         if not main.isVisible() or main.visibility() == QWindow.Visibility.Minimized:
-            main.setVisibility(self._main_was or QWindow.Visibility.Windowed)
+            windows.show_as(main, self._main_was or QWindow.Visibility.Windowed)
         main.raise_()
         main.requestActivate()
 
