@@ -754,12 +754,6 @@ def find(shell, name):
     return tree.named(shell.window.contentItem(), name, visible=True)
 
 
-def find_in_popups(shell, name):
-    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
-    (tree.py)."""
-    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
-
-
 def click(shell, item):
     at = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
@@ -837,15 +831,25 @@ def test_add_to_playlist_from_songs_selection_bar_and_the_menu_with_no_qml_warni
 ):
     """L03, R2.9.6: Add to playlist on the selection bar opens the menu of the playlists; its
     playlist adds the selection; a row's menu has Add to playlist and New playlist from
-    selection."""
+    selection. The menu (AddToPlaylistMenu.qml, a Popup) is read from its source, its playlists
+    from the sidebar's list it is given, and its item acts through the playlists' bridge."""
     shell.library.show("songs")
     songs = shell.library.property("songs")
     settled(shell, qtbot)
     songs.selectAll()
     settled(shell, qtbot)
-    click(shell, find_in_popups(shell, "playlistSelection")[0])
-    qtbot.waitUntil(lambda: find_in_popups(shell, "addTo-Road Trip") != [], timeout=WAIT)
-    click(shell, find_in_popups(shell, "addTo-Road Trip")[0])
+    assert find(shell, "playlistSelection")
+    bar = tree.qml("SelectionBar.qml")
+    assert "addMenu.openFor(bar.songs, -1, barAction" in bar
+    assert "playlistList: view.library.playlists" in tree.qml("SongsView.qml")
+    menu = tree.qml("AddToPlaylistMenu.qml")
+    assert "model: menu.list" in menu
+    item = tree.qml_item(menu, "addTo-")
+    assert "text: name" in item
+    assert "onChosen: menu.playlists.addTo(playlistId, menu.songs, menu.row)" in item
+    road = next(m for m in shell.library.property("playlists").items() if m["name"] == "Road Trip")
+    assert not road["smart"]
+    shell.playlists.addTo(road["playlistId"], songs, -1)
     qtbot.waitUntil(lambda: shell.library.property("playlists").items()[0]["count"] == "7",
                     timeout=WAIT)  # fmt: skip
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []

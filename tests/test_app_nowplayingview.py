@@ -136,11 +136,6 @@ def find(shell, name):
     return tree.one(shell.window.contentItem(), name)
 
 
-def find_in_popups(shell, name):
-    """`find`, into the window's overlay too: these tests still click a menu's items (tree.py)."""
-    return tree.one(shell.window.contentItem(), name, popups=True)
-
-
 def click(shell, item, x=None, y=None):
     at = item.mapToScene(QPointF(item.width() / 2 if x is None else x,
                                  item.height() / 2 if y is None else y)).toPoint()  # fmt: skip
@@ -284,24 +279,26 @@ def test_the_pickers_menu_chooses_a_visualization_and_the_later_ones_say_so(shel
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     now.open()
     settle(shell, qtbot)
-    click(shell, find_in_popups(shell, "visualizationPicker"))
-    qtbot.waitUntil(lambda: find_in_popups(shell, "chooseWaveform").isVisible(), timeout=WAIT)
-    click(shell, find_in_popups(shell, "chooseWaveform"))
+    assert find(shell, "visualizationPicker").isVisible()
+    # its menu (a Popup: read from NowPlayingView.qml) lists the bridge's modes in order, the one
+    # shown checked, each setting it
+    view = tree.qml("NowPlayingView.qml")
+    assert "onTapped: pickerMenu.popup(picker, 0, picker.height + 6)" in view
+    for n, name in enumerate(("chooseWaveform", "chooseAnalyzer", "chooseNone")):
+        item = tree.qml_item(view, name)
+        assert f"mode: np.now.modes[{n}]; onTriggered: np.now.setMode(mode.mode)" in item
+    modes = now.property("modes")
+    assert [m["mode"] for m in modes] == ["waveform", "analyzer", "none"]
+    assert [m["mode"] for m in modes if m["checked"]] == [now.property("mode")]
+    now.setMode(now.property("modes")[0]["mode"])
     qtbot.waitUntil(lambda: now.property("mode") == "waveform", timeout=WAIT)
-    assert (
-        find_in_popups(shell, "waveformMode").isVisible()
-        and not find_in_popups(shell, "queueMode").isVisible()
-    )
-    assert find_in_popups(shell, "lyricsSwitch").property("later") == ""  # R17.3: built (lyrics.py)
-    assert (
-        find_in_popups(shell, "equalizerButton").property("later") == ""
-    )  # R19.2: built (equalizer.py)
+    assert [m["checked"] for m in now.property("modes")] == [True, False, False]
+    assert find(shell, "waveformMode").isVisible() and not find(shell, "queueMode").isVisible()
+    assert find(shell, "lyricsSwitch").property("later") == ""  # R17.3: built (lyrics.py)
+    assert find(shell, "equalizerButton").property("later") == ""  # R19.2: built (equalizer.py)
     now.setMode("analyzer")
     settle(shell, qtbot)
-    assert (
-        find_in_popups(shell, "analyzer").isVisible()
-        and not find_in_popups(shell, "waveformMode").isVisible()
-    )
+    assert find(shell, "analyzer").isVisible() and not find(shell, "waveformMode").isVisible()
 
 
 @pytest.mark.slow
@@ -330,16 +327,25 @@ def test_the_gear_lists_the_bands_and_speeds_the_current_ones_checked_and_kept(s
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     now.go({"nowPlaying": "analyzer"})
     settle(shell, qtbot)
-    analyzer = find_in_popups(shell, "analyzer")
-    assert find_in_popups(shell, "analyzerCard").isVisible()  # the song's card, top left (R11.4.2)
-    assert find_in_popups(shell, "analyzerAgo").property("text") == "← 3 seconds ago"
-    click(shell, find_in_popups(shell, "analyzerGear"))
-    qtbot.waitUntil(lambda: find_in_popups(shell, "bands128").isVisible(), timeout=WAIT)
-    click(shell, find_in_popups(shell, "bands128"))
+    analyzer = find(shell, "analyzer")
+    assert find(shell, "analyzerCard").isVisible()  # the song's card, top left (R11.4.2)
+    assert find(shell, "analyzerAgo").property("text") == "← 3 seconds ago"
+    assert find(shell, "analyzerGear").isVisible()
+    # the gear's menu (a Popup: read from NowPlayingView.qml) lists the bridge's choices, each
+    # setting its value
+    source = tree.qml("NowPlayingView.qml")
+    assert "onTapped: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6)" in source
+    for n, name in enumerate(("bands48", "bands96", "bands128")):
+        item = tree.qml_item(source, name)
+        assert f"choice: np.now.bandChoices[{n}]" in item
+        assert "onTriggered: np.now.setBands(choice.value)" in item
+    for n, name in enumerate(("speedSlow", "speedNormal", "speedFast")):
+        item = tree.qml_item(source, name)
+        assert f"choice: np.now.speedChoices[{n}]" in item
+        assert "onTriggered: np.now.setSeconds(choice.value)" in item
+    now.setBands(now.property("bandChoices")[2]["value"])
     qtbot.waitUntil(lambda: analyzer.property("bands") == 128, timeout=WAIT)
-    click(shell, find_in_popups(shell, "analyzerGear"))
-    qtbot.waitUntil(lambda: find_in_popups(shell, "speedSlow").isVisible(), timeout=WAIT)
-    click(shell, find_in_popups(shell, "speedSlow"))
+    now.setSeconds(now.property("speedChoices")[0]["value"])
     qtbot.waitUntil(lambda: analyzer.property("seconds") == 6.0, timeout=WAIT)
     assert now.property("analyzerText") == "Bands: 128 · Speed: 0.5×"
     now.go({})

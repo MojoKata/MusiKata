@@ -25,7 +25,10 @@ environment leaves this list, and R1.1, together.
   that read the follower as soon as the tone came failed on CI's faster runner (#104). The one fixed
   wait is to show that nothing happens (no second rescan of MusiKata's own write, no request while
   lookups are off): it waits a set time, as short as the claim allows, then checks that nothing
-  changed.
+  changed. `waitUntil` retries an assertion but ends at any other exception, so a helper it polls
+  returns a falsy value until the state comes and never raises on the way: the equalizer panel's
+  `Kept.last` raised `StopIteration` before the first value was kept, and failed a wait that
+  polled early.
 - **Speed.** A unit test runs in under 100 ms, or is marked `slow`. The rest, run by
   `pytest -m "not slow"`, take under 30 seconds, so they can run on every save; the whole of tier 1
   runs in under 5 minutes. Every run lists its slowest tests.
@@ -185,18 +188,24 @@ entry for the list.
 - **QML**: the models with a 50,000-row library; the views load with no QML warnings.
   A test never reaches a QtQuick.Controls `Popup` (a `Menu`, `ToolTip` or `Dialog`) from Python,
   not even by `findChild` to read one property: a later test then crashes about half the time
-  (slice 8.5). It checks what the popup shows through the bridge or model that fills it, or its
-  order in the QML file. Tests walk the item tree with `tests/tree.py`, which passes by the window's
+  (slice 8.5). It checks what the popup shows through the bridge or model that fills it, reads
+  its items' order and bindings from its QML file (`tree.qml`), and acts through the slot an item
+  calls. Tests walk the item tree with `tests/tree.py`, which passes by the window's
   `QQuickOverlay`, where popups live: slice 9.5's own `find()` walked into it, and a later test
-  crashed once. Its `popups=True` is that hazard, kept only for the tests that still click a menu's
-  or a dialog's items (each file's `find_in_popups`, and `test_app_views.py`'s `menu_item`) until
-  they check through their bridges.
+  crashed once.
 
 Tests never need the network or a sound card: playback tests play into a null output and check
 positions and signals, and online lookups use recorded answers (A7.8). Qt has no null output of its
 own, so tier 1's container runs PulseAudio with a null sink (`scripts/test-tier1.sh`); a run by hand
 without one skips the playback tests rather than play tones through the speakers. Only
 `scripts/check-services.py`, run by hand and weekly in CI, talks to the real services.
+
+The recorded answers (`tests/data/online/`) are recorded from the live services, never written by
+hand where a service can be reached; one that can't be yet (AcoustID's lookups that find
+something, which need MusiKata's key) says so. A shape the recordings don't show is varied from one
+of them in its test (`fakes.varied`), so the files stay as the service gave them. No image a
+service drew and no copyrighted lyrics are committed: the tests make their own images, and LRCLIB's
+recordings are of a hymn whose words are in the public domain.
 
 ## The clock harness
 

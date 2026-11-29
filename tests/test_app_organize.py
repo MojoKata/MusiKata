@@ -556,12 +556,6 @@ def find(shell, name):
     return tree.named(shell.window.contentItem(), name, visible=True)
 
 
-def find_in_popups(shell, name):
-    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
-    (tree.py)."""
-    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
-
-
 def click(shell, item):
     at = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
@@ -584,21 +578,25 @@ def test_organize_files_opens_from_folders_menu_with_no_qml_warning_and_its_text
     lib = shell.library
     lib.show("folders")
     settled(shell, qtbot)
-    assert lib.property("canOrganize")
-    click(shell, find_in_popups(shell, "more")[0])
-    qtbot.waitUntil(lambda: find_in_popups(shell, "organizeView") != [], timeout=WAIT)
-    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    assert lib.property("canOrganize") and find(shell, "more")
+    # ⋮'s menu (ViewHeader.qml, a Popup: read from its source) has it first while canOrganize
+    header = tree.qml("ViewHeader.qml")
+    menu = header[header.index('objectName: "moreMenu"') :]
+    item = tree.qml_item(menu, "organizeView")
+    assert menu.index('"organizeView"') < menu.index('"rescan"')
+    assert "visible: header.organize !== null && header.library.canOrganize" in item
+    assert "onChosen: header.organize.openView(header.library)" in item
     o = shell.organize
     o.openView(lib)  # what ⋮ › Organize files… does
     qtbot.waitUntil(lambda: o.property("opened") and not o.property("loading"), timeout=WAIT)
     settled(shell, qtbot)
-    assert find_in_popups(shell, "organizeDialog") and find_in_popups(shell, "organizePlaylists")
-    assert find_in_popups(shell, "organizeMore") and find_in_popups(shell, "organizeLayout")
+    assert find(shell, "organizeDialog") and find(shell, "organizePlaylists")
+    assert find(shell, "organizeMore") and find(shell, "organizeLayout")
     assert layout.faults(shell.window) == []
     before = o.property("footer")
-    click(shell, find_in_popups(shell, "organizeCheck")[0])
+    click(shell, find(shell, "organizeCheck")[0])
     assert o.property("footer") != before
-    click(shell, find_in_popups(shell, "cancelOrganize")[0])
+    click(shell, find(shell, "cancelOrganize")[0])
     qtbot.waitUntil(lambda: not o.property("opened"), timeout=WAIT)
     lib.show("songs")
     settled(shell, qtbot)

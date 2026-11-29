@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import tree
 from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
-from PySide6.QtCore import QBuffer, QMimeData, QObject, QPointF, Qt, QUrl
+from PySide6.QtCore import QBuffer, QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 
@@ -762,6 +762,7 @@ def test_find_online_adds_the_releases_covers_best_first_and_saves_the_chosen_at
     net = services()
     online.lookups = looking(net)
     opened(online, qtbot, album_id)
+    assert net.calls == []  # R5.1: online only when the user asks
     assert online.property("sent") == "" and online.property("foundLabel") == "FOUND"
     found_online(online, qtbot)
     assert cards(online) == [
@@ -946,12 +947,6 @@ def find(shell, name):
     return tree.named(shell.window.contentItem(), name, visible=True)
 
 
-def find_in_popups(shell, name):
-    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
-    (tree.py)."""
-    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
-
-
 def click(shell, item, button=Qt.MouseButton.LeftButton):
     at = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     QTest.mouseClick(shell.window, button, Qt.KeyboardModifier(0), at)
@@ -1028,10 +1023,19 @@ def test_album_art_opens_from_folders_bar_menu_and_strip_with_no_qml_warning(she
         return found[0] if found else None
 
     qtbot.waitUntil(lambda: row() is not None, timeout=WAIT)
-    click(shell, row(), Qt.MouseButton.RightButton)
-    item = shell.window.findChild(QObject, "albumArtRow")
-    qtbot.waitUntil(lambda: item.property("visible") is True, timeout=WAIT)
-    item.triggered.emit()
+    # the row's right-click menu (SongMenu.qml, a Popup: read from its source, never touched)
+    # shows Album art for the album the model says its songs are on, and opens it there
+    menu = tree.qml("SongMenu.qml")
+    assert "menu.album = menu.art !== null ? songs.albumAt(row) : -1" in menu
+    item = tree.qml_item(menu, "albumArtRow")
+    assert "visible: menu.album >= 0" in item and "onChosen: menu.art.openAlbum(menu.album)" in item
+    view = tree.qml("FoldersView.qml")
+    assert "art: view.art" in view
+    assert "onMenu: songMenu.openFor(view.rowsModel, cell.index)" in view
+    model = folders.property("model")
+    n = next(i for i in range(model.rowCount()) if model.row(i)["name"] == "Glass Harbor")
+    assert model.albumAt(n) >= 0
+    a.openAlbum(model.albumAt(n))
     qtbot.waitUntil(lambda: a.property("opened") and not a.property("loading"), timeout=WAIT)
     assert a.property("title") == "Album art · Glass Harbor"
     settled(shell, qtbot)
@@ -1049,14 +1053,20 @@ def test_album_art_opens_from_folders_bar_menu_and_strip_with_no_qml_warning(she
 
 @pytest.mark.slow
 def test_save_cover_to_folder_is_on_the_album_pages_menu(shell, qtbot, qtlog):
+    """R5.5: the album page's ⋯ shows its menu, whose Save cover to folder (AlbumPage.qml, read
+    from its source: a Popup is never touched) saves the page's album's cover as cover.jpg."""
     lib = shell.library
     (album_id,) = shell.index.read().execute("SELECT id FROM album").fetchone()
     lib.openAlbum(album_id)
-    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "albumMore")), timeout=WAIT)
-    click(shell, find_in_popups(shell, "albumMore")[0])
-    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "saveCoverToFolder")), timeout=WAIT)
+    qtbot.waitUntil(lambda: bool(find(shell, "albumMore")), timeout=WAIT)
+    page = tree.qml("AlbumPage.qml")
+    assert "onClicked: albumMenu.popup(albumMore, 0, albumMore.height)" in page
+    item = tree.qml_item(page, "saveCoverToFolder")
+    assert 'text: qsTr("Save cover to folder")' in item and "later: page.library.writeNote" in item
+    assert "onChosen: page.art.saveToFolder(page.album.id)" in item
+    assert lib.property("writeNote") == ""
     with qtbot.waitSignal(shell.changes.messageChanged, timeout=WAIT):
-        click(shell, find_in_popups(shell, "saveCoverToFolder")[0])
+        shell.art.saveToFolder(album_id)
     qtbot.waitUntil(lambda: os.path.exists(os.path.join(shell.music_, "Lumen Drift",
                                                         "Glass Harbor", "cover.jpg")),
                     timeout=WAIT)  # fmt: skip

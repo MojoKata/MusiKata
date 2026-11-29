@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
-from PySide6.QtCore import QObject, QPointF, Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
 from musikata import app, bridges, layout, tour
@@ -673,12 +673,6 @@ def find(shell, name):
     return tree.named(shell.window.contentItem(), name, visible=True)
 
 
-def find_in_popups(shell, name):
-    """`find`, into the window's overlay too: these tests still click a menu's or a dialog's items
-    (tree.py)."""
-    return tree.named(shell.window.contentItem(), name, visible=True, popups=True)
-
-
 def click(shell, item, button=Qt.MouseButton.LeftButton):
     at = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     QTest.mouseClick(shell.window, button, Qt.KeyboardModifier(0), at)
@@ -695,27 +689,34 @@ def test_the_genres_view_loads_with_its_banner_tiles_and_menu_and_no_qml_warning
     shell, qtbot, qtlog
 ):
     """G01-genres in the window: the sidebar's Genres, the banner, a tile per genre with its
-    covers, Electronic's ⋯ menu open; every text in its box. Review… opens the merge's preview
-    over the window, and its save writes the files and offers Undo."""
-    side = find_in_popups(shell, "side-genres")
+    covers; every text in its box. A tile's ⋯ menu (GenreMenu.qml, a Popup: read from its source;
+    the tour draws it open, G01) offers Play all, Rename…, Merge into… and Select its songs.
+    Review… opens the merge's preview over the window, and its save writes the files and offers
+    Undo."""
+    side = find(shell, "side-genres")
     assert len(side) == 1
     click(shell, side[0])
     assert shell.library.property("view") == "genres"
-    shell.genres.go({"view": "genres", "genreMenu": "Electronic"})
     settled(shell, qtbot)
-    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "genreBanner")), timeout=WAIT)
-    assert find_in_popups(shell, "genrePlayAll") and find_in_popups(shell, "genreMerge")
+    qtbot.waitUntil(lambda: bool(find(shell, "genreBanner")), timeout=WAIT)
+    menu = tree.qml("GenreMenu.qml")
+    names = ("genrePlayAll", "genreRename", "genreMerge", "genreSelect")
+    at = [menu.index(f'objectName: "{n}"') for n in names]
+    assert at == sorted(at)
+    assert "onTriggered: menu.player.playGenre(menu.genre)" in tree.qml_item(menu, "genrePlayAll")
+    merge = tree.qml_item(menu, "genreMerge")
+    assert 'onTriggered: if (later === "") menu.genres.mergeInto(menu.genre)' in merge
+    assert "onMenu: (button) => genreMenu.openFor(cell.name" in tree.qml("GenresView.qml")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
-    shell.genres.go({"view": "genres"})
-    click(shell, find_in_popups(shell, "genreReview")[0])
-    qtbot.waitUntil(lambda: bool(find_in_popups(shell, "toolDialog")), timeout=WAIT)
+    click(shell, find(shell, "genreReview")[0])
+    qtbot.waitUntil(lambda: bool(find(shell, "toolDialog")), timeout=WAIT)
     qtbot.waitUntil(lambda: shell.genres.property("saveLater") == "", timeout=WAIT)
     settled(shell, qtbot)
     assert layout.faults(shell.window) == []
     with qtbot.waitSignal(shell.changes.messageChanged, timeout=WAIT):
-        click(shell, find_in_popups(shell, "saveTool")[0])
-    qtbot.waitUntil(lambda: not find_in_popups(shell, "toolDialog"), timeout=WAIT)
+        click(shell, find(shell, "saveTool")[0])
+    qtbot.waitUntil(lambda: not find(shell, "toolDialog"), timeout=WAIT)
     music = shell.music_
     got = [tags.read(os.path.join(music, "Lumen Drift", "Tide Tables", f"0{n}.flac"))[0].genres
            for n in range(1, 5)]  # fmt: skip
@@ -766,8 +767,14 @@ def test_a_genres_song_list_has_play_next_and_add_to_queue_in_its_menu(shell, qt
         return next((r for r in rows if r.property("title") == title), None)
 
     qtbot.waitUntil(lambda: row("Slack Water") is not None, timeout=WAIT)
-    click(shell, row("Slack Water"), Qt.MouseButton.RightButton)
-    for name in ("playNext", "addToQueue"):
-        assert shell.window.findChild(QObject, name).property("visible") is True
-    shell.window.findChild(QObject, "addToQueue").triggered.emit()
+    # the row's right-click menu (SongMenu.qml, a Popup: read from its source) for its songs
+    assert "onMenu: songMenu.openFor(page.songs, index)" in tree.qml("GenrePage.qml")
+    menu = tree.qml("SongMenu.qml")
+    assert menu.index('objectName: "playNext"') < menu.index('objectName: "addToQueue"')
+    item = tree.qml_item(menu, "addToQueue")
+    assert "visible:" not in item  # on every list's menu
+    assert "onTriggered: menu.player.addToQueue(menu.songs, menu.row)" in item
+    songs = lib.property("genrePage").property("songs")
+    n = next(i for i in range(songs.rowCount()) if songs.row(i)["title"] == "Slack Water")
+    p.addToQueue(songs, n)
     qtbot.waitUntil(lambda: p.property("title") == "Slack Water", timeout=WAIT)  # cued
