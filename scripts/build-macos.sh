@@ -78,7 +78,16 @@ mkdir -p "$STAGE"
 ditto "$APP" "$STAGE/MusiKata.app"
 ln -s /Applications "$STAGE/Applications"
 cp "$W/licenses/LICENSE.txt" "$W/licenses/THIRD-PARTY-NOTICES.txt" "$STAGE/"
+# hdiutil create fails now and then on CI's Macs (#122's Intel build, with -quiet saying nothing),
+# so it has three tries, each failure's own words shown
+tries=1
 rm -f "$OUT"
-hdiutil create -quiet -volname MusiKata -srcfolder "$STAGE" -fs HFS+ -format UDZO "$OUT"
+until hdiutil create -volname MusiKata -srcfolder "$STAGE" -fs HFS+ -format UDZO "$OUT" >"$W/hdiutil.log" 2>&1; do
+    cat "$W/hdiutil.log" >&2
+    [ "$tries" -lt 3 ] || { echo "build-macos.sh: hdiutil create failed $tries times" >&2; exit 1; }
+    tries=$((tries + 1))
+    rm -f "$OUT"
+    sleep 5
+done
 (cd "$(dirname "$OUT")" && shasum -a 256 "$(basename "$OUT")" > "$(basename "$OUT").sha256")
 echo "wrote ${OUT#"$HERE/"} ($(du -h "$OUT" | cut -f1))"
