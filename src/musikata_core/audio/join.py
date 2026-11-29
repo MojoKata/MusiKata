@@ -511,8 +511,9 @@ class Feed:
         """The device changed (A4.6, R7.7): from now on the songs go into `stream`, at the new
         device's rate and channels, opened by `opener` for it. The song the device had played up
         to place `frame` of the old stream goes on from the same instant of it (to the frame, at
-        the new rate), opened again; the songs after it are let go of, and the one to follow it
-        is opened again when it is due. A Failure when the song can't be opened again."""
+        the new rate, rounded up), opened again; the songs after it are let go of, and the one to
+        follow it is opened again when it is due. A Failure when the song can't be opened
+        again."""
         self.hear(frame)
         playing = self.heard
         old = self.stream.rate
@@ -535,7 +536,9 @@ class Feed:
             if not isinstance(e, DecodeError):
                 log.error("opening %s again failed", playing.path, exc_info=e)
             return Failure(playing.ticket, why_of(e))
-        playing.mark, playing.offset = stream.written, at * stream.rate // old
+        # the new rate's frame at that instant or the first after it, never one before: the
+        # position never moves back as the device changes (R7.7)
+        playing.mark, playing.offset = stream.written, -(-at * stream.rate // old)
         playing.ramp_from = None
         self._eq.schedule(playing.mark, self._design(playing.ticket), ramped=False)
         self._decode(playing, playing.offset)

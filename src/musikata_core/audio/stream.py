@@ -163,6 +163,39 @@ class Stream:
         return self.finished and self.ring.held == 0
 
 
+class Dry:
+    """Whether the stream ran dry mid-song, for the App log (R14.1): the device asked for samples
+    the ring didn't have before the decoder had finished (`Stream.short` moved). Looked at once a
+    turn of the playback thread's loop (`seen`, with the count of short reads and the time); once
+    samples flow again, gives how long the first dry spell of the song lasted, from the first turn
+    that saw one to the first that saw none. Once a song: `reset` starts the next."""
+
+    def __init__(self) -> None:
+        self._short = 0
+        self._since: float | None = None
+        self._told = False
+
+    def reset(self, short: int = 0) -> None:
+        """A song begins, its stream's short reads at `short` so far."""
+        self._short, self._since, self._told = short, None, False
+
+    def seen(self, short: int, now: float) -> float | None:
+        """A turn at `now` (seconds) with `short` short reads so far: the seconds the stream was
+        dry, the first time this song's flows again; None otherwise."""
+        if short != self._short:
+            self._short = short
+            if self._since is None:
+                self._since = now
+            return None
+        if self._since is None:
+            return None
+        took, self._since = now - self._since, None
+        if self._told:
+            return None
+        self._told = True
+        return took
+
+
 RECENT_SECONDS = 1.0  # what the analyzer's ring holds (A4.3): the device's buffer and a frame's
 # 4,096 samples behind what it has played, with room to spare
 
