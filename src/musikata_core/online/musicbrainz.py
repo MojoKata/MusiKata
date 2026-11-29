@@ -4,7 +4,8 @@ it is sent is what R16.1 says: the album artist and title, then the id of the re
 
 Each answer is read into plain data in the shapes it comes in: fields missing, `null` or empty,
 fields it doesn't know, dates as a year, a month or a day, a length missing, text in any script.
-Matching a release against an album is A7.4's, and comes with Look up tags (R16.5)."""
+Matching a release against an album is A7.4's (match); what its fields become in the songs' tags,
+Look up tags' (tagging, R16.5)."""
 
 from __future__ import annotations
 
@@ -17,8 +18,9 @@ from musikata_core.online import http
 SERVICE = "musicbrainz"
 HOST = http.HOSTS[SERVICE]
 SEARCHED = 10  # A7.4: the search finds up to ten releases
-# what a release is fetched with (A7.4): its recordings, the artists, its labels and its group
-INCLUDED = "recordings artist-credits labels release-groups"
+# what a release is fetched with (A7.4): its recordings, the artists, its labels, its group, and
+# the genres MusicBrainz's users gave them (R16.5.1's Keep my genres, off)
+INCLUDED = "recordings artist-credits labels release-groups genres"
 MBID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -74,7 +76,8 @@ class Found:
 @dataclass(frozen=True)
 class Track:
     """One track of a release: its disc and place on it, title, length in seconds (None when
-    MusicBrainz has none), artist (as credited), and the recording's and the track's ids."""
+    MusicBrainz has none), artist (as credited), the recording's and the track's ids, and the ids
+    of the artists credited, in the credit's order."""
 
     disc: int
     position: int
@@ -83,13 +86,16 @@ class Track:
     artist: str
     recording_id: str
     track_id: str
+    artist_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Release:
     """A release with its recordings (A7.4): its id, title, artist as credited and that artist's
     id and sort name (the first credited), date, country, label, catalogue number, barcode, format,
-    the release group's id and type, and its tracks in order."""
+    the release group's id and type, and its tracks in order; the ids of every artist credited,
+    the release group's first date, its genres with how many gave each (the release's own, else
+    its group's), the most given first, and how many media (discs) it has."""
 
     id: str
     title: str
@@ -105,6 +111,10 @@ class Release:
     group_id: str
     group_type: str
     tracks: tuple[Track, ...]
+    artist_ids: tuple[str, ...] = ()
+    group_date: str = ""
+    genres: tuple[tuple[str, int], ...] = ()
+    media: int = 0
 
     @property
     def year(self) -> int | None:
@@ -113,6 +123,10 @@ class Release:
     @property
     def discs(self) -> int:
         return max((t.disc for t in self.tracks), default=0)
+
+    def on_disc(self, disc: int) -> int:
+        """How many tracks its disc `disc` has."""
+        return sum(t.disc == disc for t in self.tracks)
 
 
 def year_of(date: str) -> int | None:
@@ -130,6 +144,27 @@ def _credit(value: object) -> str:
         shown += http.text(c, "name") or http.text(http.group(c, "artist"), "name")
         shown += phrase if isinstance(phrase, str) else ""
     return shown.strip()
+
+
+def _credited(value: object) -> tuple[str, ...]:
+    """The ids of the artists an artist credit names, in its order, each once."""
+    out: list[str] = []
+    for c in http.items(value, "artist-credit"):
+        artist_id = http.text(http.group(c, "artist"), "id")
+        if is_mbid(artist_id) and artist_id not in out:
+            out.append(artist_id)
+    return tuple(out)
+
+
+def _genres(value: object) -> tuple[tuple[str, int], ...]:
+    """The genres of an entity, with how many gave each, the most given first (equals by name);
+    one with no name passed by."""
+    found: dict[str, int] = {}
+    for g in http.items(value, "genres"):
+        name = http.text(g, "name").strip()
+        if name and name not in found:
+            found[name] = max(0, int(http.number(g, "count") or 0))
+    return tuple(sorted(found.items(), key=lambda nc: (-nc[1], nc[0])))
 
 
 def _formats(media: list[dict[str, object]]) -> str:
@@ -189,6 +224,7 @@ def parse_release(body: bytes) -> Release:
                 ms / 1000 if ms is not None and ms > 0 else None,
                 _credit(t) or _credit(recording) or _credit(r),
                 http.text(recording, "id"), http.text(t, "id"),
+                _credited(t) or _credited(recording) or _credited(r),
             ))  # fmt: skip
     credits = http.items(r, "artist-credit")
     first = http.group(credits[0], "artist") if credits else {}
@@ -200,7 +236,8 @@ def parse_release(body: bytes) -> Release:
         http.text(first, "sort-name"), http.text(r, "date"), http.text(r, "country"),
         http.text(http.group(label, "label"), "name"), http.text(label, "catalog-number"),
         http.text(r, "barcode"), _formats(media), http.text(group, "id"),
-        http.text(group, "primary-type"), tuple(tracks),
+        http.text(group, "primary-type"), tuple(tracks), _credited(r),
+        http.text(group, "first-release-date"), _genres(r) or _genres(group), len(media),
     )  # fmt: skip
 
 

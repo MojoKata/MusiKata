@@ -889,6 +889,27 @@ def test_a_save_undone_puts_back_each_files_old_values_and_redone_the_new_ones(l
     assert len(history.names(folder)) == 3 and redone.entry is not None
 
 
+def test_musicbrainz_ids_saved_are_one_entry_and_undo_puts_back_those_there_were(library):
+    """R16.9, R4.9: Look up tags' ids are kept in the entry as a group (A2.10's schema holds it),
+    and Undo writes the ids each file had: none taken out, another's put back."""
+    root, i, clock, paths = library
+    had = tags.MusicBrainzIds(album="00000000-0000-4000-8000-000000000001")
+    save(root, clock, paths[:1], {"mbids": had})
+    ids = tags.MusicBrainzIds("9dce399d-3ec7-34a4-97d0-b4bac54e5f08", "", (), ("a", "b"), "r", "t")
+    out = save(root, clock, paths, {"mbids": ids, "title": "Neap Tide"}, "Look up tags")
+    with open(os.path.join(history.folder_of(root), out.entry), encoding="utf-8") as f:
+        doc = json.load(f)
+    valid(doc)
+    assert doc["files"][0]["fields"] == {"mbids": had.as_dict()}
+    assert doc["files"][1]["fields"] == {"mbids": {}}
+    assert doc["files"][1]["new"] == {"mbids": {"album": ids.album, "artist": ["a", "b"],
+                                                "recording": "r", "releasetrack": "t"}}  # fmt: skip
+    assert all(read(p).mbids == ids for p in paths)
+    p, undone = undo(root, i, clock, out.entry)
+    assert p.changed == [] and len(undone.saved) == 3
+    assert read(paths[0]).mbids == had and read(paths[1]).mbids == tags.MusicBrainzIds()
+
+
 def test_a_file_changed_since_is_reported_and_overwritten_only_when_the_user_says(library):
     """R4.9.1: undoing a file that has changed since asks first, and shows what would be lost;
     undone file by file, the others are left alone."""

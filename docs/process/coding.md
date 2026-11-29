@@ -147,6 +147,29 @@ and mutation testing finds them only slowly.
   a call made with the GIL held waits on forever, and `keep_holding` over and over, which also
   catches a call that first waits without the GIL and then takes a lock with it, as `connect`
   does.
+- On the GUI thread, no Qt call that waits on Qt Quick's render thread is made with the GIL held.
+  Where the render loop is threaded (macOS, Windows, a Linux desktop; tier 1's offscreen one is
+  the basic loop, which draws on the GUI thread), each window draws on a thread of its own and
+  calls the Qt Quick items made in Python there (`waveitem`, `spectrumitem`, `analyzeritem`,
+  `discitem`, `curveitem`: their `updatePaintNode`), which takes the GIL. Hiding or closing a
+  window waits for that thread to end its frame; quitting closes every window, and on macOS runs
+  Cocoa's own loop (`terminate`), which delivers a window's update request and waits for that
+  thread to take the frame; `grabWindow` waits for the frame it asks for. PySide keeps the GIL
+  through `QCoreApplication.quit`, `QWindow.close`, `hide`, `setVisible` and `setVisibility`, and
+  `QQuickWindow.grabWindow`: made from a slot, the GUI thread waits on the render thread while the
+  render thread waits on the GIL, and the app freezes (`--play`'s quit, made from the Player's
+  signal, did on macOS, 1 run in 40 in CI). So they go through `musikata.windows`: quitting is
+  queued to the event loop (`quit_later`), whose `exec` holds no GIL, so no Python frame is under
+  it; a window is closed, hidden or shown as a visibility (`close`, `hide`, `show_as`) through
+  `QMetaObject.invokeMethod`, which lets go of the GIL while Qt runs the call. The tour, which
+  grabs its screens, has the basic loop draw (`app.main`). What lets go of the GIL itself, by
+  PySide's typesystem (`allow-thread`), needs none of it: `exec`, `QWindow.show`, `showNormal`,
+  `showMinimized`, `showMaximized` and `showFullScreen`, `QDrag.exec`, `invokeMethod`, and
+  `Shiboken.delete`, which deletes an engine and its windows. `QCoreApplication.exit` only tells
+  the event loops to end. What Qt does on its own (a window's ×, the quit as the last window
+  closes, macOS's Quit menu) runs from the event loop, with no Python under it.
+  `tests/test_app_windows.py` holds a render thread inside a frame, wanting the GIL, while a slot
+  makes each call.
 - The sound device's callback only copies samples out of the ring buffer, at the volume (A4.4).
 
 ## QML

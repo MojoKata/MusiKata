@@ -257,7 +257,9 @@ class Kept:
         return True
 
     def last(self, name):
-        return next(c[name] for c in reversed(self.calls) if name in c)
+        """The value last kept for `name`; None before any is, so a `waitUntil` on it polls on
+        (it retries an assertion, but any other exception, as StopIteration, ends the wait)."""
+        return next((c[name] for c in reversed(self.calls) if name in c), None)
 
 
 @pytest.fixture

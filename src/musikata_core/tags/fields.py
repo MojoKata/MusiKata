@@ -7,10 +7,44 @@ from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
+class MusicBrainzIds:
+    """The MusicBrainz ids a song's tags hold (R16.9, A7.4), as MusicBrainz Picard writes them: the
+    release's (`album`), its release group's, its credited artists' (`albumartist`), the track's
+    credited artists' (`artist`), the recording's and the release's track's; "" or () for one the
+    file hasn't. Read and written whole: a save that names them writes each and removes those
+    left empty (R4.1.1 keeps them otherwise)."""
+
+    album: str = ""
+    releasegroup: str = ""
+    albumartist: tuple[str, ...] = ()
+    artist: tuple[str, ...] = ()
+    recording: str = ""
+    releasetrack: str = ""
+
+    def __bool__(self) -> bool:
+        return any(getattr(self, k) for k in MBID_KEYS)
+
+    def as_dict(self) -> dict[str, object]:
+        """The ids it holds, by MBID_KEYS' names, a list for those of several artists: what the
+        change history keeps (A3.5)."""
+        out: dict[str, object] = {}
+        for k in MBID_KEYS:
+            value = getattr(self, k)
+            if value:
+                out[k] = list(value) if k in MBID_LISTS else value
+        return out
+
+
+MBID_KEYS = ("album", "releasegroup", "albumartist", "artist", "recording", "releasetrack")
+MBID_LISTS = ("albumartist", "artist")  # ids of several artists each
+
+
+@dataclass(frozen=True)
 class Tags:
     """R4.1's fields as read. A field the file doesn't hold is None (or empty, for genres).
     `lyrics`: the lyrics its tags hold (R17.1), as lyrics.tag_text gives them: ID3's USLT, or its
-    SYLT as LRC text; Vorbis' LYRICS; MP4's ©lyr (lyrics.chosen_tag). `latin1`: the text fields an
+    SYLT as LRC text; Vorbis' LYRICS; MP4's ©lyr (lyrics.chosen_tag). `mbids`: the MusicBrainz
+    ids Picard's frames hold (MusicBrainzIds, R16.9). `latin1`: the text fields an
     ID3 tag holds as Latin-1 (its encoding 0) beyond ASCII, whose text is then its bytes exactly, a
     character a byte (A3.6); it isn't a field, and two Tags of the same values are equal whatever
     their text's encoding."""
@@ -39,6 +73,7 @@ class Tags:
     rg_album_peak: float | None = None
     has_cover: bool = False
     lyrics: str | None = None
+    mbids: MusicBrainzIds = MusicBrainzIds()  # R16.9: shown nowhere, written by Look up tags
     latin1: tuple[str, ...] = field(default=(), compare=False)
 
 

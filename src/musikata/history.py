@@ -52,7 +52,7 @@ LABELS = {
     "compilation": "Compilation", "rating": "Rating", "artistsort": "Artist sort",
     "albumartistsort": "Album artist sort", "albumsort": "Album sort", "cover": "Cover",
     "others": "Other pictures", "plays": "Plays", "trashed": "Moved to the trash",
-    "path": "Place", "lyrics": "Lyrics",
+    "path": "Place", "lyrics": "Lyrics", "mbids": "MusicBrainz ids",
 }  # fmt: skip
 RATE = "rate"  # a save of ratings (R10.2)
 ART = "album-art"  # a save of the Album art dialog, or Save cover to folder (R5.3, R5.5)
@@ -64,12 +64,14 @@ INFER = "infer"  # tags filled or corrected from the files' paths (R3.8)
 ORGANIZE = "organize"  # files moved and renamed to match their tags (R12)
 TRASH = "trash"  # songs, folders and the files beside them moved to the trash (R2.11)
 LYRICS = "lyrics"  # a song's lyrics edited or added (R17.5)
+LOOKUP = "look-up-tags"  # tags looked up on MusicBrainz (R16.5.1)
 OFFERED = "offered"  # a message's Undo that isn't an entry's: the change's own (`offer`)
 ACTIONS = {history.ACTION: "Edited tags", history.UNDO: "Undo", RATE: "Rated songs",
            ART: "Album art", GENRE: "Genres", NAMES: "Names merged",
            COPIES: "Copies moved to the trash", ENCODING: "Encoding fixed",
            INFER: "Tags from paths", ORGANIZE: "Organize files",
-           TRASH: "Moved to the trash", LYRICS: "Lyrics"}  # fmt: skip  # an entry
+           TRASH: "Moved to the trash", LYRICS: "Lyrics",
+           LOOKUP: "Tags looked up"}  # fmt: skip  # an entry
 # with no description, by its action
 
 

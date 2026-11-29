@@ -39,7 +39,7 @@ ALLOWED = {
     "musicbrainz.release_request": (
         musicbrainz.release_request, (GIVEN["release"],),
         "https://musicbrainz.org/ws/2/release/{release}?inc=recordings artist-credits labels "
-        "release-groups&fmt=json",
+        "release-groups genres&fmt=json",
     ),
     "coverart.images_request": (
         coverart.images_request, (GIVEN["release"],),

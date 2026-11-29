@@ -55,7 +55,17 @@ from musikata_core.ratings import Writing, set_everything
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
-from . import analyzeritem, applog, curveitem, discitem, garbage, media, spectrumitem, waveitem
+from . import (
+    analyzeritem,
+    applog,
+    curveitem,
+    discitem,
+    garbage,
+    media,
+    spectrumitem,
+    waveitem,
+    windows,
+)
 from .albumart import AlbumArt, ArtImages, Lookups
 from .attention import Attention, NameMerge
 from .bridges import Library, Player, shown_path
@@ -72,6 +82,7 @@ from .genres import Genres
 from .history import ChangeHistory
 from .infer import InferFromPath
 from .lyrics import Lyrics
+from .lyricsonline import AlbumLyrics, FindLyrics
 from .miniplayer import MiniPlayer
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
@@ -82,6 +93,7 @@ from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, exam
 from .ratings import Ratings, file_writer
 from .removing import Removing
 from .smart import SmartPlaylists
+from .tagsonline import LookUpTags
 from .tints import Tints
 from .waveforms import Waveforms
 
@@ -233,6 +245,9 @@ class Shell:
     prefs: Preferences | None = None
     lookups: online_http.Client | None = None
     covers_online: FindCovers | None = None
+    tags_online: LookUpTags | None = None
+    find_lyrics: FindLyrics | None = None
+    album_lyrics: AlbumLyrics | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -241,7 +256,7 @@ class Shell:
         closing("the windows and their QML engine")
         if self.mini is not None:
             self.mini.detach()
-        self.window.close()
+        windows.close(self.window)  # the GIL let go: Qt waits on the render thread (A1.3)
         Shiboken.delete(self.engine)
         close_bridges(
             self.player, self.counts, self.library, self.index, self.controls, self.changes,
@@ -249,6 +264,7 @@ class Shell:
             self.copies, self.encodings, self.infer, self.playlists, self.dragging, self.smart,
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
             self.mini, self.equalizer, self.app_log, self.prefs, self.covers_online,
+            self.tags_online, self.find_lyrics, self.album_lyrics,
         )  # fmt: skip
 
 
@@ -282,6 +298,9 @@ def close_bridges(
     app_log: applog.AppLog | None = None,
     prefs: Preferences | None = None,
     covers_online: FindCovers | None = None,
+    tags_online: LookUpTags | None = None,
+    find_lyrics: FindLyrics | None = None,
+    album_lyrics: AlbumLyrics | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colours' thread
@@ -314,6 +333,11 @@ def close_bridges(
         art.shut()
     if covers_online is not None:
         covers_online.shut()
+    if tags_online is not None:
+        tags_online.shut()
+    for found_lyrics in (find_lyrics, album_lyrics):
+        if found_lyrics is not None:
+            found_lyrics.shut()
     if genres is not None:
         genres.shut()
     if names is not None:
@@ -350,7 +374,8 @@ def close_bridges(
     release(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
         smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
-        app_log, prefs, player, waveforms, tints, library, covers_online,
+        app_log, prefs, player, waveforms, tints, library, covers_online, tags_online,
+        find_lyrics, album_lyrics,
     )  # fmt: skip
 
 
@@ -466,10 +491,15 @@ def load(
         root, index.read, writing, changes, saved=library.saved, undoable=tags_settings.history,
         available=lambda: bool(library.property("available")), home=home_of(env),
     )  # fmt: skip
+    # Look up tags (R16.5): from an album's page, the panel and Needs attention's album entries
+    tags_online = LookUpTags(
+        root, index.read, writing, changes, lookups=looking, saved=library.saved,
+        undoable=tags_settings.history, available=lambda: bool(library.property("available")),
+    )  # fmt: skip
     edit = EditTags(
         root, index.read, tags_settings, changes, saved=library.saved, write=writing,
         home=home_of(env), available=lambda: bool(library.property("available")), encodings=fix,
-        infer=infer,
+        infer=infer, lookup=tags_online,
     )  # fmt: skip
     library.reloaded.connect(edit.refresh)  # a scan, a save or an undo changed the rows
     rating = rate_songs(library, player, root, index, writing, changes, clock, missing)
@@ -496,6 +526,19 @@ def load(
     )  # fmt: skip
     words.read_only = lambda: library.read_only  # Add… and Edit… wait (R1.5.2)
     library.writableChanged.connect(words.changed)
+    # Find online… of the lyrics shown and an album's Find lyrics (R17.4): looked up as covers are
+    # (`looking`), saved where the root's settings say as Edit… saves (R13.11, R4.9)
+    find_lyrics = FindLyrics(
+        root, writing, changes, looking, saved=library.saved, setting=lambda: live.root.lyrics,
+        available=lambda: bool(library.property("available")),
+        legacy=index_playlists.legacy_encoding(),
+    )  # fmt: skip
+    words.find_online = find_lyrics.open
+    album_lyrics = AlbumLyrics(
+        root, index.read, writing, changes, looking, saved=library.saved,
+        setting=lambda: live.root.lyrics, available=lambda: bool(library.property("available")),
+        legacy=index_playlists.legacy_encoding(),
+    )  # fmt: skip
     # the mini player (R15): its layout, Stay on top and places as kept, the main window minimized
     # as it opens as Appearance says (R13.8), what changes kept on the thread that keeps the rest
     mini = MiniPlayer(
@@ -562,10 +605,11 @@ def load(
     needs, names, copies = attend(
         library, root, index, clock, edit, album_art, genre_tools, writing, changes, tags_settings,
         missing, counts, fix, infer, lists, store, found.art.attention_min, covers_online,
+        tags_online,
     )  # fmt: skip
     # the Settings dialog (R13), its changes given to what they change (`Live`)
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
-                       store)  # fmt: skip
+                       store, tags_online)  # fmt: skip
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache)  # fmt: skip
     looking.allow = lambda: prefs.set("online.allowed", True)  # R16.2's Allow online lookups
@@ -598,6 +642,9 @@ def load(
             "appLog": app_log,
             "settings": prefs,
             "coversOnline": covers_online,
+            "tagsOnline": tags_online,
+            "findLyrics": find_lyrics,
+            "albumLyrics": album_lyrics,
         }  # fmt: skip
     )
     waveitem.register()
@@ -616,7 +663,9 @@ def load(
                       dragging=dragging, smart=smart, organize=files,
                       removing=removing, waveforms=waveforms, now=now,
                       tints=tints, lyrics=words, mini=mini, equalizer=panel,
-                      app_log=app_log, prefs=prefs, covers_online=covers_online)  # fmt: skip
+                      app_log=app_log, prefs=prefs, covers_online=covers_online,
+                      tags_online=tags_online, find_lyrics=find_lyrics,
+                      album_lyrics=album_lyrics)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -628,7 +677,7 @@ def load(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
-        prefs, lookups, covers_online,
+        prefs, lookups, covers_online, tags_online, find_lyrics, album_lyrics,
     )  # fmt: skip
 
 
@@ -688,6 +737,7 @@ class Parts:
     panel: EqualizerPanel
     organize: OrganizeFiles
     store: index_playlists.Store
+    lookup: LookUpTags | None = None
 
 
 class Live:
@@ -711,8 +761,9 @@ class Live:
             p.index.write(lambda c: set_everything(c, not t.write_ratings))
         p.changes.set_settings(t)
         p.edit.set_settings(t)
-        for undoable in (p.fix, p.infer, p.names, p.genres):
-            undoable.set_undoable(t.history)
+        for undoable in (p.fix, p.infer, p.names, p.genres, p.lookup):
+            if undoable is not None:
+                undoable.set_undoable(t.history)
         if t.same_genres != old.tags.same_genres:
             p.genres.set_same(t.same_genres)
         p.panel.set_genre_list(t.genres if t.genres is not None else index_genres.BUILT_IN)
@@ -900,6 +951,7 @@ def attend(
     store: index_playlists.Store | None = None,
     min_side: int = settings.ATTENTION_MIN,
     online: FindCovers | None = None,
+    lookup: LookUpTags | None = None,
 ) -> tuple[Attention, NameMerge, Duplicates]:
     """Needs attention (R2.8): its list (Library's) told the genres the user has said are the
     same (R9.5); its actions on the Edit tags panel, Album art, the genres' merge and the merge of
@@ -925,7 +977,8 @@ def attend(
     )  # fmt: skip
     needs = Attention(root, index, model, clock, edit=edit, art=art, genres=genres, names=names,
                       history=changes, copies=copies, encoding=fix, infer=infer,
-                      playlists=lists, watching=not missing, online=online)  # fmt: skip
+                      playlists=lists, watching=not missing, online=online,
+                      lookup=lookup)  # fmt: skip
     if not missing:
         needs.start()
     else:
@@ -1098,7 +1151,7 @@ class FirstStart:
     first: FirstRun
 
     def close(self) -> None:
-        self.window.close()
+        windows.close(self.window)
         Shiboken.delete(self.engine)
         release(self.first)
 
@@ -1120,7 +1173,7 @@ def place_like(window: QQuickWindow, old: QQuickWindow) -> None:
     the place of, and shows it if `old` showed."""
     window.setGeometry(old.geometry())
     if old.isVisible():
-        window.setVisibility(old.visibility())
+        windows.show_as(window, old.visibility())
 
 
 class Session(QObject):
@@ -1300,6 +1353,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             __version__, platform.platform(), platform.python_version(), qVersion()
         ),
     )
+    if opts.tour:
+        # the tour's grabWindow, made with the GIL held, waits for the frame it asks for, whose
+        # Qt Quick items in Python want the GIL: so they are drawn on this thread (A1.3, windows)
+        os.environ["QSG_RENDER_LOOP"] = "basic"
     app = QGuiApplication(sys.argv[:1])
     collector = garbage.start(app, SystemClock())  # before any thread starts (A1.3)
     app.setApplicationName("MusiKata")
@@ -1338,17 +1395,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         panel = session.shell.equalizer if session.shell is not None else None
         prefs = session.shell.prefs if session.shell is not None else None
         found_covers = session.shell.covers_online if session.shell is not None else None
+        found_tags = session.shell.tags_online if session.shell is not None else None
+        find_lyrics = session.shell.find_lyrics if session.shell is not None else None
+        album_lyrics = session.shell.album_lyrics if session.shell is not None else None
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,
             copies=copies, encodings=fix, infer=infer, dragging=dragging, smart=smart,
             organize=files, removing=removing, now=now, tints=tints, lyrics=words, mini=mini,
-            equalizer=panel, prefs=prefs, covers=found_covers,
+            equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
+            find_lyrics=find_lyrics, album_lyrics=album_lyrics,
         ).start()  # fmt: skip
     else:
         session.window.show()
         if opts.play and session.shell is not None:
-            once = PlayOnce(session.shell.player, opts.play, app.quit)
+            # quit from the event loop, never from inside the Player's signal: Cocoa's quit
+            # waits on Qt Quick's render thread, which waits on the GIL (windows, A1.3)
+            once = PlayOnce(session.shell.player, opts.play, windows.quit_later)
     code = app.exec()
     last = session.library.last if session.library is not None else None
     log.info("closing MusiKata")

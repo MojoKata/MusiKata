@@ -67,7 +67,9 @@ def test_each_entry_says_what_it_is_and_has_the_action_that_fixes_it_then_ignore
     none = entry_row(Entry("cover-none", "MO/K", "Kindling", "Mara Okafor", 3))
     assert (none["title"], none["detail"], none["icon"]) == ("Kindling", "Mara Okafor · No cover",
                                                               "album")  # fmt: skip
-    assert [a["name"] for a in none["actions"]] == ["art", "ignore"] and none["group"] == "covers"
+    assert [a["name"] for a in none["actions"]] == ["art", "lookup", "ignore"] and none[
+        "group"
+    ] == "covers"
     small = entry_row(Entry("cover-small", "MO/SE", "Salt & Ember", "", 4, thumb="t", width=300,
                             height=300))  # fmt: skip
     assert small["detail"] == "Unknown artist · Cover 300 × 300"
@@ -86,7 +88,7 @@ def test_each_entry_says_what_it_is_and_has_the_action_that_fixes_it_then_ignore
     differs = entry_row(Entry("album-differs", "LD/TT", "Tide Tables", "Lumen Drift", 5,
                               fields=("albumartist", "year", "genre")))  # fmt: skip
     assert differs["detail"] == "Lumen Drift · Its songs' album artist, year and genre differ"
-    assert [a["name"] for a in differs["actions"]] == ["edit", "art", "ignore"]
+    assert [a["name"] for a in differs["actions"]] == ["edit", "art", "lookup", "ignore"]
     live = entry_row(Entry("album-in-one-file", "MO/Live/Live.mp3", "Live at the Lantern",
                            "Mara Okafor", cue="Live.cue", length=3725.0))  # fmt: skip
     assert live["detail"] == "Mara Okafor · 1:02:05 in one file, with Live.cue"
@@ -453,6 +455,36 @@ def test_find_covers_online_opens_on_every_album_the_covers_group_lists(root, in
         assert len(online.opened) == 1
     finally:
         needs.close()
+
+
+def test_an_album_entrys_look_up_tags_opens_on_its_album(root, index, qtbot):
+    """R2.8, R16.5: Needs attention's album entries (no cover or a small one, songs that differ)
+    have Look up tags…, which writes nothing itself, so a read-only root leaves it be."""
+
+    class Lookup:
+        def __init__(self):
+            self.opened = []
+
+        def open(self, entry):
+            self.opened.append(entry.album)
+
+    lookup = Lookup()
+    needs, model = make(root, index, lookup=lookup)
+    try:
+        for kind in ("cover-none", "album-differs"):
+            row = row_of(model, kind)
+            action = next(a for a in model.row(row)["actions"] if a["name"] == "lookup")
+            assert (action["label"], action["writes"]) == ("Look up tags…", False)
+            needs.act(row, "lookup")
+        assert lookup.opened == [model.entry_at(row_of(model, k)).album
+                                 for k in ("cover-none", "album-differs")]  # fmt: skip
+    finally:
+        needs.close()
+    bare, _model = make(root, index)  # without the dialog: nothing, never an error
+    try:
+        bare.act(row_of(_model, "cover-none"), "lookup")
+    finally:
+        bare.close()
 
 
 def test_ignore_keeps_the_entry_dismissed_in_ignored_json_until_its_file_changes(

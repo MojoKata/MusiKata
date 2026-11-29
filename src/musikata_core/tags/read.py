@@ -210,6 +210,8 @@ def _id3(tags: mutagen.id3.ID3 | None) -> Tags:
             raw[fid] += [str(g) for g in frame.genres]
         elif fid == "TXXX":
             raw[f"TXXX:{frame.desc}"] += [str(t) for t in frame.text]
+        elif fid == "UFID":  # the recording's MusicBrainz id, Picard's (R16.9)
+            raw[f"UFID:{frame.owner}"].append(bytes(frame.data).decode("ascii", "replace"))
         elif fid.startswith("T") and hasattr(frame, "text"):
             raw[fid] += [str(t) for t in frame.text]
     popms = [(f.email, int(f.rating)) for f in tags.getall("POPM")]

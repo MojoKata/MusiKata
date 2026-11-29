@@ -14,7 +14,8 @@ load, a search's rows to come), never a fixed time (docs/process/testing.md, "Pr
 loads off the GUI thread is polled for until nothing on the screen says it is `loading`.
 
 The tour never touches the network: the online services are played back (`Services`, A7.8), the
-client's transport over the demo library's own albums, and lookups are allowed for its run."""
+client's transport over the demo library's own albums and songs, and lookups are allowed for its
+run."""
 
 from __future__ import annotations
 
@@ -51,12 +52,14 @@ from .genres import Genres
 from .history import ChangeHistory
 from .infer import InferFromPath
 from .lyrics import Lyrics
+from .lyricsonline import AlbumLyrics, FindLyrics
 from .miniplayer import MiniPlayer
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .preferences import Preferences
 from .removing import Removing
 from .smart import SmartPlaylists
+from .tagsonline import LookUpTags
 from .tints import Tints
 
 # the mockups' size, the smallest the layout is checked at, and the screenshots'; the design point,
@@ -82,10 +85,12 @@ SIZES = (SHOT, DESIGN)
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
 # genre on, so Signal Fires plays Electronic, its fourth band selected; N06 a custom graphic preset,
 # Car, chosen for this song (EqualizerPanel.go: nothing is kept, and what was there before is put
-# back at the next screen). N03 shows a sleep timer running (R7.10), its moon and 23:40 left in the
-# bar, as its mockup draws it; N09 has no mockup: N03 with the moon's menu of choices open, 30
-# minutes checked (Player.go: the timer is held at its time, never counting down, and none runs on
-# a screen that doesn't name one).
+# back at the next screen). N10 has no mockup: Find online… (R17.4) over N04's view on Undertow,
+# a song with no lyrics, the services played back (`Services`): `get` has nothing, so `search`
+# lists three versions, timed first. N03 shows a sleep timer running (R7.10), its moon and 23:40
+# left in the bar, as its mockup draws it; N09 has no mockup: N03 with the moon's menu of choices
+# open, 30 minutes checked (Player.go: the timer is held at its time, never counting down, and none
+# runs on a screen that doesn't name one).
 # T01 is Infer tags from path (R3) over L08's folder of songs, as its mockup draws it; T03 is
 # Organize files (R12) over Your music folders, on the whole library, as its mockup draws it. The
 # first queues Glass Harbor, paused at its first song, so every screen after it shows the
@@ -96,11 +101,18 @@ SIZES = (SHOT, DESIGN)
 # page, as its mockup draws it. T04 is Find online… (R16.4) in the Album art dialog of Kindling, an
 # album with no cover, opened over L07's Edit tags panel as its mockup draws it, the services played
 # back (`Services`): four releases found, best first, the best chosen and fetched at full size, the
-# footer saying what was sent. L15 has no mockup: Needs attention's Find covers online (R16.4.1)
-# over L09's Covers, on the first three of its albums, a doubtful one unchecked. G01 is Genres
-# (R9.1) with the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open,
-# as its mockup draws it. L09 is Needs attention (R2.8) with Same song twice chosen (R2.12), its
-# groups of copies open and the other groups folded after it, as its mockup draws it. L14 has no
+# footer saying what was sent. T05 is Look up tags (R16.5) over L08's folder of Tide Tables, the
+# same services played back: the four editions with their pills, three shown, the best chosen, the
+# preview of what it changes (the year one song lacks, an artist in lower case, and the MusicBrainz
+# ids no demo song holds yet) with the songs' lengths beside the release's (a second each, as the
+# demo library's are), the footer saying what was sent. L15 has no mockup: Needs attention's Find
+# covers online (R16.4.1) over L09's Covers, on the first three of its albums, a doubtful one
+# unchecked. L16 has no mockup: Glass Harbor's Find lyrics (R17.4) over its page, its songs but
+# Signal Fires (which has its .lrc) looked up from the played-back services: timed, plain, an
+# instrumental and one not found. G01 is Genres (R9.1) with the banner of the demo library's near
+# duplicates (R9.5) and Electronic's ⋯ menu open, as its mockup draws it. L09 is Needs attention
+# (R2.8) with Same song twice chosen (R2.12), its groups of copies open and the other groups folded
+# after it, as its mockup draws it. L14 has no
 # mockup: Move to trash's question (R2.11) over
 # Folders, about Mara Okafor's Kindling, drawn after L13's. L13 has no mockup: the Review… dialog
 # of Signal Fires' copies
@@ -174,6 +186,15 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     (
         "T01-infer-from-path",
         {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small", "infer": True},
+    ),
+    (
+        "T05-look-up-tags",
+        {
+            "view": "folders",
+            "folder": "Lumen Drift/Tide Tables",
+            "mode": "small",
+            "lookUp": "Tide Tables",
+        },
     ),
     ("T03-organize-files", {"view": "folders", "folder": "", "mode": "small", "organize": ""}),
     (
@@ -258,6 +279,18 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     (
+        "N10-find-lyrics-online",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 4,
+            "nowPlaying": "none",
+            "lyrics": {"at": 0},
+            "findLyrics": True,
+        },
+    ),
+    (
         "N05-equalizer",
         {**MINI, "nowPlaying": "waveform", "equalizer": "parametric"},
     ),
@@ -289,6 +322,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("G01-genres", {"view": "genres", "genreMenu": "Electronic"}),
     ("L09-needs-attention", {"view": "attention", "attention": "copies"}),
     ("L15-find-covers-online", {"view": "attention", "attention": "covers", "findCovers": 3}),
+    ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),
     (
         "L13-same-song-review",
         {"view": "attention", "attention": "copies", "review": "Signal Fires"},
@@ -423,6 +457,9 @@ class Tour(QObject):
         equalizer: EqualizerPanel | None = None,
         prefs: Preferences | None = None,
         covers: FindCovers | None = None,
+        lookup: LookUpTags | None = None,
+        find_lyrics: FindLyrics | None = None,
+        album_lyrics: AlbumLyrics | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -438,6 +475,8 @@ class Tour(QObject):
         self.smart, self.organize, self.removing = smart, organize, removing
         self.now, self.tints, self.lyrics, self.mini = now, tints, lyrics, mini
         self.equalizer, self.prefs, self.covers = equalizer, prefs, covers
+        self.lookup = lookup
+        self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.faults: list[str] = []
         self.saved: list[str] = []
         self._i = 0
@@ -481,6 +520,8 @@ class Tour(QObject):
             self.attention.go(step)
         if self.covers is not None and self.library is not None and "view" in step:
             self.covers.go(step, self.library.property("attention"))
+        if self.lookup is not None and "view" in step:
+            self.lookup.go(step)
         if self.copies is not None and "view" in step:
             self.copies.go(step)
         if self.encodings is not None and "view" in step:
@@ -497,6 +538,11 @@ class Tour(QObject):
             self.removing.go(step)
         if self.lyrics is not None and "view" in step:
             self.lyrics.go(step)
+        if self.find_lyrics is not None and "view" in step:
+            shown = self.lyrics.shown_path() if self.lyrics is not None else ""
+            self.find_lyrics.go(step, shown)
+        if self.album_lyrics is not None and "view" in step:
+            self.album_lyrics.go(step)
         if self.now is not None and "view" in step:
             self.now.go(step)
         if self.equalizer is not None and "view" in step:
@@ -613,7 +659,7 @@ class Tour(QObject):
         self.done(1 if self.faults else 0)
 
 
-# ---------- the online services, played back (T04, L15) ----------
+# ---------- the online services, played back (T04, L15, N10, L16) ----------
 
 # the editions each album's search finds (T04's four): a title after the album's, years after its
 # own, a country, a format, its cover's full size and motif, and the bonus tracks it adds
@@ -626,6 +672,17 @@ EDITIONS = (
 # an album whose releases all name three of its songs otherwise: a doubtful match (L15)
 DOUBTFUL = frozenset({"Salt & Ember"})
 UNDATED = 2015  # the year of an album the library has none for (Kindling's, as T04 draws it)
+LABEL = "Glasswork Records"  # every edition's label, as T05 draws Tide Tables' (R16.5)
+# what LRCLIB has of the demo library's songs (N10, L16): by title, nothing; plain lyrics only; an
+# instrumental; nothing for `get`, three versions for `search` (N10's); every other song, timed
+LYRICS_NONE = frozenset({"Parallax"})
+LYRICS_PLAIN = frozenset({"Small Hours", "Breakers"})
+LYRICS_INSTRUMENTAL = frozenset({"Harbor Lights (Reprise)"})
+LYRICS_SEARCHED = frozenset({"Undertow"})
+# their words, made up as the demo library's own are (demo_library.SIGNAL_LYRICS)
+VERSES = ("Morning on the quay again", "nets hung out to dry", "every boat a little louder",
+          "every gull a little shy", "Lanterns in the rigging", "salt upon the stair",
+          "I keep the window open", "for the weather and the air")  # fmt: skip
 PALETTES = (("#3b2a8a", "#6a5ae0", "#f6c445"), ("#5b2a86", "#b36ae2", "#e9d5ff"),
             ("#8a2a12", "#e2702a", "#f9b233"), ("#0f4c3a", "#2f8f6b", "#e8f5e9"))  # fmt: skip
 
@@ -687,6 +744,8 @@ class Services:
             with self._lock:
                 found = self._releases.get(path.rpartition("/")[2])
             return _json(found) if found is not None else http.Answer(404, b"{}")
+        if parts.hostname == "lrclib.net" and path in ("/api/get", "/api/search"):
+            return self._lyrics(path == "/api/get", dict(urllib.parse.parse_qsl(parts.query)))
         image = re.fullmatch(r"/release/([0-9a-f-]{36})(?:/(\d+)(?:-(\d+))?\.jpg)?", path)
         if parts.hostname == "coverartarchive.org" and image is not None:
             with self._lock:
@@ -728,6 +787,48 @@ class Services:
                             "media": [{"format": kind, "track-count": len(tracks)}]})  # fmt: skip
         return _json({"count": len(found), "offset": 0, "releases": found})
 
+    def _lyrics(self, get: bool, query: Mapping[str, str]) -> http.Answer:
+        """LRCLIB's `get` or `search` for a song of the library by its title (LYRICS_*)."""
+        title = query.get("track_name", "")
+        artist, album = query.get("artist_name", ""), query.get("album_name", "")
+        row = (
+            self._read()
+            .execute("SELECT track FROM song WHERE title = ? ORDER BY path LIMIT 1", (title,))
+            .fetchone()
+        )
+        missing = http.Answer(404, b'{"name":"TrackNotFound","statusCode":404}')
+        if row is None or title in LYRICS_NONE:
+            return missing if get else _json([])
+        if get and title in LYRICS_SEARCHED:
+            return missing
+        seed = sum(map(ord, title))
+        if title in LYRICS_SEARCHED:  # N10's: two editions' timed lyrics and a plain copy
+            return _json(
+                [
+                    _lyric(seed, title, artist, album, "timed"),
+                    _lyric(seed + 1, title, artist, album, "plain"),
+                    _lyric(seed + 2, title, artist, "Harbor Lights - Live", "timed"),
+                ]
+            )
+        kind = ("plain" if title in LYRICS_PLAIN else
+                "instrumental" if title in LYRICS_INSTRUMENTAL else "timed")  # fmt: skip
+        found = _lyric(seed, title, artist, album, kind)
+        return _json(found if get else [found])
+
+
+def _lyric(seed: int, title: str, artist: str, album: str, kind: str) -> dict[str, Any]:
+    """A record as LRCLIB gives one: made-up words (VERSES, begun at `seed`), timed, plain only,
+    or none for an instrumental; a length made up from the seed, as the demo's songs last a
+    second."""
+    lines = [VERSES[(seed + i) % len(VERSES)] for i in range(6)]
+    plain = "\n".join(lines[:4] + [""] + lines[4:])
+    timed = "\n".join(f"[00:{18 + i * 4:02d}.{(seed * 7 + i) % 100:02d}] {line}"
+                      for i, line in enumerate(lines))  # fmt: skip
+    return {"id": 100_000 + seed, "trackName": title, "artistName": artist, "albumName": album,
+            "duration": float(150 + seed % 120), "instrumental": kind == "instrumental",
+            "plainLyrics": None if kind == "instrumental" else plain,
+            "syncedLyrics": timed if kind == "timed" else None}  # fmt: skip
+
 
 def _release(
     rid: str, title: str, artist: str, date: str, country: str, kind: str,
@@ -736,6 +837,7 @@ def _release(
     credit = [{"name": artist, "artist": {"name": artist, "sort-name": artist}}]
     return {
         "id": rid, "title": title, "date": date, "country": country, "artist-credit": credit,
+        "label-info": [{"label": {"name": LABEL}}],
         "media": [{"position": 1, "format": kind, "tracks": [
             {"position": i, "title": t, "length": round(length * 1000) if length else None,
              "recording": {"title": t}}

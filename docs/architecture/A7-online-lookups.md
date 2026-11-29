@@ -36,7 +36,11 @@ accents and punctuation are set aside, and in the same order. The score is what 
 an album's releases at the first that matches exactly, since none after it can score better.
 MusicBrainz's fields map to those of R4.1 as Picard maps
 them, and the ids go in the frames Picard writes (`TXXX:MusicBrainz Album Id`, `UFID` for the
-recording, and their Vorbis and MP4 equivalents), so the two agree.
+recording, and their Vorbis and MP4 equivalents), so the two agree. Three choices of its own keep
+the preview to what changes (R16.5.1): a song the score leaves unmatched is paired with the track at
+its own disc and number when their lengths agree (a title corrected); a release of one disc numbers
+the disc only of a song numbered already; and genres, fetched with the release, are written in
+Title Case (R3.6.1), as MusicBrainz gives them in lower case.
 
 A7.5. **Covers** (R16.4). The Cover Art Archive gives each release's front cover at 250, 500 and
 1200 pixels, and the original. Candidates are shown from the 500-pixel copy; the chosen one is
