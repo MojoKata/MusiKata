@@ -2,10 +2,12 @@
 says: the file's audio fingerprint and its length, with MusiKata's application key, which names
 the application, not the user (A7.3).
 
-The fingerprint is made by Chromaprint's `fpcalc`, and the key filled in, with Identify by sound
-(R16.6): until then APPLICATION_KEY is empty, and a lookup fails at once with a message, sending
-nothing. Answers are read in the shapes AcoustID gives: results with no recordings (a fingerprint
-it knows but can't name), recordings with no title or artists, a length missing, and its own
+The fingerprint is made by Chromaprint's `fpcalc` (fingerprint), for Identify by sound (R16.6,
+identify). Until MusiKata's key is set in APPLICATION_KEY, which is read at each lookup, a lookup
+fails at once with a message, sending nothing. Answers are read in the shapes AcoustID gives:
+results with no recordings (a fingerprint it knows but can't name), recordings with no title or
+artists, a length missing, their albums (release groups) with their types and the releases of
+each, a release's date as AcoustID's object of year, month and day or missing a part, and its own
 errors (`"status": "error"`) beside an HTTP 400."""
 
 from __future__ import annotations
@@ -16,19 +18,41 @@ from musikata_core.online import http
 
 SERVICE = "acoustid"
 HOST = http.HOSTS[SERVICE]
-# MusiKata's application key (A7.3), kept in the source as AcoustID intends; Identify by sound
-# (R16.6) fills it in
+# MusiKata's application key (A7.3), kept in the source as AcoustID intends. It must be set before
+# the first release (issue #28): until it is, Identify by sound (R16.6) is shown faded, sending
+# nothing; set, it works with no other change (read at each lookup, `key_of`).
 APPLICATION_KEY = ""
-META = "recordings releasegroups compress"  # what each result names: recordings and their albums
+# what each result names: its recordings, their albums (release groups), and each album's releases
+META = "recordings releasegroups releases compress"
 
 
-def lookup_request(fingerprint: str, length: float, key: str = APPLICATION_KEY) -> http.Request:
+def key_of(key: str | None = None) -> str:
+    """The application key a lookup is made with: `key` when given, else APPLICATION_KEY as it is
+    now."""
+    return APPLICATION_KEY if key is None else key
+
+
+def lookup_request(fingerprint: str, length: float, key: str | None = None) -> http.Request:
     """The lookup of `fingerprint` of a file `length` seconds long (whole seconds, as fpcalc
     gives it)."""
     return http.Request(SERVICE, "/v2/lookup", (
-        ("client", key), ("meta", META), ("duration", str(round(length))),
+        ("client", key_of(key)), ("meta", META), ("duration", str(round(length))),
         ("fingerprint", fingerprint), ("format", "json"),
     ))  # fmt: skip
+
+
+@dataclass(frozen=True)
+class Release:
+    """A release a recording is on, as AcoustID names it: its MusicBrainz id, title, date ("2003",
+    "2003-05" or "2003-05-01"; "" when none), country, and its album's (release group's) type
+    and secondary types ("Compilation", "Live", …)."""
+
+    id: str
+    title: str
+    date: str = ""
+    country: str = ""
+    group_type: str = ""
+    secondary: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -43,13 +67,14 @@ class Album:
 @dataclass(frozen=True)
 class Recording:
     """A recording a fingerprint is: its MusicBrainz id, title, length in seconds (None when
-    unknown), its artists' names and the albums it is on."""
+    unknown), its artists' names, the albums it is on, and their releases."""
 
     id: str
     title: str
     length: float | None
     artists: tuple[str, ...]
     albums: tuple[Album, ...]
+    releases: tuple[Release, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -69,7 +94,38 @@ class Refused(http.Unreadable):
         self.code, self.message = code, message
 
 
+def date_of(value: object) -> str:
+    """A release's date as AcoustID gives it, an object of `year`, `month` and `day` (or text), as
+    MusicBrainz writes one: "2003", "2003-05" or "2003-05-01"; "" without a year."""
+    if isinstance(value, str):
+        return value.strip()
+    parts = [http.number(value, k) for k in ("year", "month", "day")]
+    out = []
+    for n, width in zip(parts, (4, 2, 2), strict=True):
+        if n is None or n <= 0 or n != int(n):
+            break
+        out.append(f"{int(n):0{width}d}")
+    return "-".join(out)
+
+
+def _release(value: dict[str, object], group: dict[str, object]) -> Release:
+    secondary = group.get("secondarytypes")
+    return Release(
+        http.text(value, "id"), http.text(value, "title") or http.text(group, "title"),
+        date_of(value.get("date")), http.text(value, "country"), http.text(group, "type"),
+        tuple(t.strip() for t in secondary if isinstance(t, str) and t.strip())
+        if isinstance(secondary, list) else (),
+    )  # fmt: skip
+
+
 def _recording(value: dict[str, object]) -> Recording:
+    groups = http.items(value, "releasegroups")
+    releases = [_release(r, g) for g in groups for r in http.items(g, "releases")]
+    releases += [_release(r, {}) for r in http.items(value, "releases")]
+    kept: dict[str, Release] = {}  # each release once, as first named
+    for r in releases:
+        if r.id:
+            kept.setdefault(r.id, r)
     return Recording(
         http.text(value, "id"),
         http.text(value, "title"),
@@ -77,9 +133,10 @@ def _recording(value: dict[str, object]) -> Recording:
         tuple(n for n in (http.text(a, "name") for a in http.items(value, "artists")) if n),
         tuple(
             Album(http.text(g, "id"), http.text(g, "title"), http.text(g, "type"))
-            for g in http.items(value, "releasegroups")
+            for g in groups
             if http.text(g, "id")
         ),
+        tuple(kept.values()),
     )
 
 
@@ -109,11 +166,12 @@ def lookup(
     fingerprint: str,
     length: float,
     cancel: http.Cancel | None = None,
-    key: str = APPLICATION_KEY,
+    key: str | None = None,
 ) -> http.Result[list[Match]]:
     """The recordings `fingerprint` may be, surest first, or why there are none (R16.7; R16.6's
-    "Not recognised" is a result naming no recording). Without an application key, nothing is
-    sent."""
+    "Not recognised" is a result naming no recording). `key`: APPLICATION_KEY's, as it is now,
+    unless given; without one, nothing is sent."""
+    key = key_of(key)
     if not key:
         return http.failed(http.NO_KEY, HOST)
     got = client.get(lookup_request(fingerprint, length, key), cancel)

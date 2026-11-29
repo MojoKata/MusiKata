@@ -154,3 +154,38 @@ def test_write_writes_nothing_when_a_package_is_missing_and_says_which(tmp_path,
 def test_an_extra_needs_a_title_and_a_file(tmp_path):
     with pytest.raises(SystemExit):
         tpn.main(["write", str(tmp_path), "--extra", "no-file"])
+
+
+def test_fpcalc_is_named_at_its_pinned_version_with_chromaprints_license_and_the_lgpl_2_1():
+    """A7.3, A6.6: every build carries fpcalc, so the notices name it at the version its pins give,
+    with Chromaprint's own (MIT) license and the LGPL-2.1 of the FFmpeg built into it."""
+    env = "\n".join(
+        f"FPCALC_{p}_URL=https://github.com/acoustid/chromaprint/releases/download/v1.6.2/"
+        f"chromaprint-fpcalc-1.6.2-{a}"
+        for p, a in (("LINUX", "linux-x86_64.tar.gz"), ("WINDOWS", "windows-x86_64.zip"))
+    )
+    assert tpn.fpcalc_version(env) == "1.6.2"
+    assert tpn.fpcalc_version(env.replace("1.6.2-windows", "1.6.1-windows")) == ""  # two: none
+    assert tpn.fpcalc_version("") == ""
+    text = tpn.fpcalc("1.6.2")
+    assert text.startswith(f"{tpn.RULE}\nChromaprint fpcalc 1.6.2\n{tpn.RULE}\n")
+    for part in ("https://github.com/acoustid/chromaprint (v1.6.2)", "--- Chromaprint.txt ---",
+                 "Permission is hereby granted", "--- LGPL-2.1.txt ---",
+                 "GNU LESSER GENERAL PUBLIC LICENSE", "Version 2.1"):  # fmt: skip
+        assert part in text
+    av = md.version("av")
+    assert "Chromaprint fpcalc 1.6.2" in tpn.notices({"av": av}, [], "1.6.2")
+    assert "Chromaprint fpcalc" not in tpn.notices({"av": av}, [])
+
+
+def test_write_names_fpcalc_and_writes_nothing_when_its_pins_disagree(
+    tmp_path, monkeypatch, capsys
+):
+    pins = {"av": md.version("av")}
+    monkeypatch.setattr(tpn, "carried", lambda env, frozen=False: pins)
+    assert tpn.main(["write", str(tmp_path / "a")]) == 0
+    assert "\nChromaprint fpcalc " in (tmp_path / "a" / "THIRD-PARTY-NOTICES.txt").read_text()
+    monkeypatch.setattr(tpn, "fpcalc_version", lambda env: "")
+    assert tpn.main(["write", str(tmp_path / "b")]) == 1
+    assert "no one version of fpcalc" in capsys.readouterr().err
+    assert not (tmp_path / "b").exists()

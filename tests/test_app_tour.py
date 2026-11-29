@@ -213,3 +213,39 @@ def test_the_tours_covers_are_painted_as_t04_draws_them(qapp):
 
     for motif in ("sun", "rings", "target", "moon"):
         assert art.sniff(tour.cover_art(motif, 3, 64)) == art.ImageInfo("jpeg", 64, 64)
+
+
+def test_the_tours_acoustid_recognises_the_files_heard_names_and_nothing_else(tmp_path, qapp):
+    """T08: fpcalc played back, a fingerprint naming the file; AcoustID's answer naming the
+    album's song on its first edition, in the shape it gives, with the score HEARD says; another
+    fingerprint, or a file it doesn't name, recognised as nothing."""
+    from musikata_core.online import acoustid, fingerprint, http, musicbrainz
+
+    index, played = services(tmp_path)
+    try:
+        ran = tour.fingerprints(["fpcalc", "-json", "/x/untitled 03.mp3"], 5, http.Cancel())
+        heard = fingerprint.parse(ran.out)
+        assert tour.heard_of(heard.fingerprint) == "untitled 03.mp3" and heard.length == 200.0
+        assert tour.heard_of("AQADtE") == tour.heard_of("TOUR!!") == ""
+        asked = acoustid.lookup_request(heard.fingerprint, heard.length, tour.TOUR_KEY).url
+        (match,) = acoustid.parse_lookup(played(asked, {}, 1).body)
+        (recording,) = match.recordings
+        assert match.score == 0.56 and recording.title == "Song 3"
+        (release,) = recording.releases
+        assert (release.title, release.group_type, release.country) == ("Kindling", "Album", "GB")
+        fetched = musicbrainz.parse_release(
+            played(musicbrainz.release_request(release.id).url, {}, 1).body
+        )
+        assert fetched.tracks[2].recording_id == recording.id
+        other = fingerprint.parse(tour.fingerprints(["/x/track03.mp3"], 5, http.Cancel()).out)
+        nothing = acoustid.lookup_request(other.fingerprint, 200, tour.TOUR_KEY).url
+        assert acoustid.parse_lookup(played(nothing, {}, 1).body) == []
+        gone = dict(tour.HEARD)
+        tour.HEARD["track03.mp3"] = ("Nowhere", 0, 0.9)
+        try:
+            assert acoustid.parse_lookup(played(nothing, {}, 1).body) == []
+        finally:
+            tour.HEARD.clear()
+            tour.HEARD.update(gone)
+    finally:
+        index.close()

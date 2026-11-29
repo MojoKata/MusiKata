@@ -4,15 +4,18 @@
 # whose Python is PYTHON_BUILD's version, R1.2) freezes MusiKata with PySide6 trimmed to
 # packaging/qt-modules.txt (A6.2), RUNTIME and MEDIA_WINDOWS (A4.5), then Inno Setup under Wine
 # (INNOSETUP_IMAGE) makes the installer (packaging/windows/musikata.iss); every image and package
-# as packaging/versions.env pins it. scripts/test-windows.sh starts it once.
+# as packaging/versions.env pins it, Chromaprint's fpcalc.exe (FPCALC_WINDOWS_URL, A7.3) among them.
+# scripts/test-windows.sh starts it once.
 #   scripts/build-windows.sh
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 "$HERE/coworker/bin/deps" register "$HERE"   # the coworker protocol (the coworker/ submodule): remembers MusiKata, mentions what the host lacks
 VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$HERE/src/musikata_core/__init__.py")
 . "$HERE/packaging/versions.env"
+. "$HERE/scripts/lib-python.sh"
 W="$HERE/build/windows"
 mkdir -p "$HERE/build/release" "$HERE/build/wine-cache"
+fetch_fpcalc WINDOWS "$HERE/build/wine-cache"    # into the build beside the packages (musikata.spec)
 rm -rf "$W" && mkdir -p "$W"
 
 # Wine has no ICU, and Qt 6.10 and later import Windows' icuuc.dll: a stand-in, for Wine only
@@ -34,6 +37,7 @@ echo "== PyInstaller (Wine)"
 LOG="$W/pyinstaller.log"
 # shellcheck disable=SC2086 # PYINSTALLER, RUNTIME and MEDIA_WINDOWS are lists of pip specs
 docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e MUSIKATA_ICON='Z:\src\build\windows\musikata.ico' \
+    -e MUSIKATA_FPCALC="Z:/src${FPCALC#"$HERE"}" \
     -v "$HERE:/src" -v "$HERE/build/wine-cache:/cache" -w /src "$PYWINE_IMAGE" sh -c "
   set -e
   cp /cache/$ICU \$WINEPREFIX/drive_c/windows/system32/icuuc.dll
@@ -53,6 +57,7 @@ DIST="$W/dist/MusiKata"
 test -f "$DIST/musikata.exe" || { echo "build-windows.sh: PyInstaller made no musikata.exe" >&2; exit 1; }
 test -f "$DIST/_internal/musikata/qml/Main.qml" || { echo "build-windows.sh: the QML files are missing from the build" >&2; exit 1; }
 test -f "$DIST/LICENSE.txt" && test -f "$DIST/THIRD-PARTY-NOTICES.txt" || { echo "build-windows.sh: the license files are missing" >&2; exit 1; }
+test -f "$DIST/_internal/fpcalc.exe" || { echo "build-windows.sh: fpcalc.exe isn't beside the packages" >&2; exit 1; }
 # PyInstaller's Qt hook leaves out Qt's plugins and QML, with only a warning, when Qt won't load
 # under Wine
 for f in plugins/platforms/qwindows.dll qml/QtQuick/Controls/Basic Qt6Multimedia.dll; do

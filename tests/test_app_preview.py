@@ -151,3 +151,22 @@ def test_a_files_note_is_in_its_row_and_noted_files_are_listed_whatever_they_cha
     assert planned.note(5) == ""
     assert listed([True, False, False, False], noted=[False, False, False, True]) == 4
     assert listed([True, False, False, False]) == 2
+
+
+def test_a_dialogs_column_of_pills_comes_first_and_a_doubtful_file_starts_unchecked(qapp):
+    """R16.6: Identify by sound's Match column, a pill per file (its word, tone and tooltip) in
+    place of text, right after the file's column; a file `checked` leaves out starts unchecked,
+    and is still one that can be checked."""
+    p = Preview(ROOT)
+    planned = replace_in_field(songs(), "genres", "^electronica?$", "Electronic", regex=True)
+    sure = {"word": "Sure", "tip": "AcoustID is 97 % sure", "tone": "ok"}
+    p.show(planned, extra=("Match", ["", "", "", ""]), marks=[sure, {}, {}, {}],
+           checked=[True, False, True, True])  # fmt: skip
+    assert p.property("extraHeading") == "Match" and p.property("extraFirst")
+    assert p.row(0)["mark"] == sure and p.row(1)["mark"] == {} and p.row(1)["extra"] == ""
+    assert p.chosen() == [0]  # Spring Tide's change left unchecked
+    p.toggle(1)
+    assert p.chosen() == [0, 1]
+    p.show(planned, extra=("Length", ["1:00"]))
+    assert not p.property("extraFirst") and p.row(0)["extra"] == "1:00"
+    assert p.row(3)["mark"] == {} and p.row(3)["extra"] == "" and p.chosen() == [0, 1]

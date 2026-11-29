@@ -21,7 +21,9 @@ save is saved here as the panel's own are, named for the tool in the change hist
 path (R4.5.5) opens R3's own dialog over them (musikata.infer), which saves itself. When the songs
 edited hold text in the wrong encoding (R4.10), the menu has Fix encoding… too, which opens
 musikata.encodings' dialog over them; and Look up tags…, which opens musikata.tagsonline's dialog
-on their album when they are one album's (R16.5), faded and saying why otherwise."""
+on their album when they are one album's (R16.5), faded and saying why otherwise; and Identify by
+sound, which opens musikata.identify's dialog on the songs edited, any selection of them (R16.6),
+faded and saying why while this MusiKata has no AcoustID key or changes wait to be saved."""
 
 from __future__ import annotations
 
@@ -56,6 +58,8 @@ from musikata_core.tags import save as save_tags
 from .bridges import shown_path
 from .bulktools import (
     ENCODING_TOOL,
+    IDENTIFY_LABEL,
+    IDENTIFY_TOOL,
     INFER_TOOL,
     LOOKUP_LABEL,
     LOOKUP_TOOL,
@@ -287,6 +291,12 @@ def lookup_later(songs: Sequence[Song], unsaved: bool, saving: bool) -> str:
     return "" if len(albums) == 1 and None not in albums else NOT_ONE_ALBUM
 
 
+def identify_later(unavailable: str, unsaved: bool, saving: bool) -> str:
+    """Why Identify by sound can't be used from the panel now ("" when it can, R16.6): no AcoustID
+    key (`unavailable`, online.identify's), a save going on, or changes typed and not saved."""
+    return unavailable or (SAVING if saving else UNSAVED if unsaved else "")
+
+
 def failed_rows(failed: Sequence[Failed], root: str) -> list[dict[str, str]]:
     """The files a save couldn't write, each with why (R4.7): its name, its folder under the root,
     and the reason."""
@@ -411,11 +421,13 @@ class EditTags(QObject):
         infer: InferFromPath | None = None,
         parent: QObject | None = None,
         lookup: QObject | None = None,
+        identify: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._encodings = encodings  # Fix encoding…'s dialog (R4.10)
         self._infer = infer  # Infer from path's (R4.5.5, R3)
         self._lookup = lookup  # Look up tags' (R16.5: musikata.tagsonline)
+        self._identify = identify  # Identify by sound's (R16.6: musikata.identify)
         self._root, self._read, self._settings, self._home = root, read, tags_settings, home
         # the genres suggested beside the library's (R9.6): the root's list, else the built-in
         self._genre_list = (
@@ -557,6 +569,10 @@ class EditTags(QObject):
             if self._lookup is not None:
                 self._lookup.open_songs([s.id for s in self._songs])  # type: ignore[attr-defined]
             return
+        if name == IDENTIFY_TOOL:
+            if self._identify is not None:
+                self._identify.open_songs([s.id for s in self._songs])  # type: ignore[attr-defined]
+            return
         songs = [tools.Song(scanner.full_path(self._root, s.path), s.tags) for s in self._songs]
         undoable = self._history is not None and self._settings.history
         self._bulk.open(name, songs, options, undoable)
@@ -571,6 +587,11 @@ class EditTags(QObject):
             menu.append({"name": LOOKUP_TOOL, "label": LOOKUP_LABEL, "writes": False,
                          "later": lookup_later(self._songs, self.unsaved(),
                                                self._batch is not None)})  # fmt: skip
+        if self._identify is not None:  # R16.6: on any selection; identifying writes nothing
+            menu.append({"name": IDENTIFY_TOOL, "label": IDENTIFY_LABEL, "writes": False,
+                         "later": identify_later(
+                             self._identify.unavailable(),  # type: ignore[attr-defined]
+                             self.unsaved(), self._batch is not None)})  # fmt: skip
         return menu
 
     @Slot(object, str)

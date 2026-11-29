@@ -20,6 +20,9 @@ entries, each with the action that fixes it, and Ignore.
   differ and in what, whose Infer from path opens musikata.infer's dialog on its songs.
 - **Find covers online** (R16.4.1): the Covers group's own action, on every album it lists
   (musikata.coversonline's dialog).
+- **Files whose tags and path say nothing** (R16.6): an entry per file, whose Identify by sound,
+  or its group's on every file it lists, opens musikata.identify's dialog; faded, saying why,
+  while this MusiKata has no AcoustID key (identify.unavailable).
 - **The actions** (`Attention`): Edit tags (the Edit tags panel on the album's songs, R4.2), Album
   art (its dialog, R5.2), Review… (musikata.duplicates' dialog, R2.12), Fix encoding…
   (musikata.encodings' dialog, R4.10), Infer from path (musikata.infer's, R3), an album entry's
@@ -67,6 +70,7 @@ from musikata_core import attention, db, duplicates, encodings, rootfiles, scann
 from musikata_core.attention import Entry
 from musikata_core.clock import Clock
 from musikata_core.duplicates import Plan
+from musikata_core.online import identify as online_identify
 from musikata_core.tags import Batch, Failed, Job, Outcome, Written
 from musikata_core.tags.tools import Planned, Song
 
@@ -136,6 +140,10 @@ GROUPS = (
     Group("playlists", "Missing from playlists", "PLAYLIST ENTRIES WHOSE FILE IS MISSING",
           "Find looks under your music folder for the file by its name and its tags; choosing"
           " one fixes the entry.", (attention.MISSING,), "song"),
+    Group("unnamed", "Files that say nothing", "FILES WHOSE TAGS AND PATH SAY NOTHING",
+          "Identify by sound fingerprints each file and asks AcoustID which recording it is;"
+          " nothing is written until you save.", (attention.UNNAMED,), "file",
+          {"name": "identify", "label": "Identify by sound", "later": "", "writes": False}),
     Group("unreadable", "Files that couldn't be read", "FILES THAT COULDN'T BE READ",
           "Each with why; Show in folder opens it where it is.", (attention.UNREADABLE,), "file"),
 )  # fmt: skip
@@ -151,7 +159,7 @@ CHIPS = (
     ("names", "Names", ("names",)),
     ("encoding", "Wrong encoding", ("encoding",)),
     ("one-file", "Album in one file", ("one-file",)),
-    ("other", "Other", ("albums", "playlists", "unreadable")),
+    ("other", "Other", ("albums", "playlists", "unnamed", "unreadable")),
 )
 FIELD_LABELS = {"album": "Album", "albumartist": "Album artist", "year": "Year", "genre": "Genre",
                 "cover": "Cover", "track": "Track"}  # fmt: skip
@@ -188,6 +196,17 @@ def _action(name: str, label: str) -> dict[str, object]:
 
 
 IGNORE = _action("ignore", "Ignore")
+IDENTIFY = "identify"  # R16.6's, an entry's and its group's: faded while there is no AcoustID key
+
+
+def live(action: dict[str, object]) -> dict[str, object]:
+    """An action as it can be used now: Identify by sound's faded, saying why, while this MusiKata
+    has no AcoustID key (online.identify.unavailable, A7.3)."""
+    if action["name"] != IDENTIFY or action["later"]:
+        return action
+    return {**action, "later": online_identify.unavailable()}
+
+
 LOOKUP = _action("lookup", "Look up tags…")  # an album entry's (R16.5): looking up writes nothing
 
 
@@ -240,6 +259,11 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
         detail = missing_detail(e)
         actions = [_action("find", "Find…")]
         icon = "playlist"
+    elif e.kind == attention.UNNAMED:
+        parts = [e.key.replace("/", " › ") or "Your music folder", time_text(e.length)]
+        detail = " · ".join(p for p in parts if p)
+        actions = [live(_action(IDENTIFY, "Identify by sound"))]
+        icon = "file"
     else:
         detail = e.error
         actions = [_action("folder", "Show in folder")]
@@ -280,7 +304,7 @@ def short_of(e: Entry) -> str:
             if e.artist
             else (f"{e.title or os.path.basename(e.about)}, with a .cue")
         )
-    if e.kind == attention.UNREADABLE:
+    if e.kind in (attention.UNREADABLE, attention.UNNAMED):
         return os.path.basename(e.about)
     if e.kind == attention.PATH and e.about == attention.ROOT_FOLDER:
         return "Your music folder"
@@ -303,7 +327,8 @@ def group_row(group: Group, entries: Sequence[Entry], opened: bool) -> dict[str,
     return {
         "type": "group", "group": group.key, "kind": "", "title": group.label,
         "detail": group.heading, "cover": "", "icon": "", "open": opened,
-        "actions": [group.action] if group.action else [], "summary": summary_text(group, entries),
+        "actions": [live(group.action)] if group.action else [],
+        "summary": summary_text(group, entries),
         "note": group.note, "count": len(entries), "tone": "", "badge": "", "badgeTip": "",
         "copies": [],
     }  # fmt: skip
@@ -983,7 +1008,8 @@ class Attention(QObject):
     R2.12), Fix encoding… on `encoding` (musikata.encodings' dialog, R4.10), Infer from path on
     `infer` (musikata.infer's, R3), Find on `playlists` (musikata.playlists' dialog, R8.7), the
     Covers group's Find covers online on `online` (musikata.coversonline's, R16.4.1), an album
-    entry's Look up tags… on `lookup` (musikata.tagsonline's, R16.5), Show
+    entry's Look up tags… on `lookup` (musikata.tagsonline's, R16.5), Identify by sound, an
+    entry's and its group's, on `identify` (musikata.identify's, R16.6), Show
     in folder through `reveal` (a command, or the folder
     opened by `open_folder`), and Ignore. A dismissal is written into the root's
     ignored.json (read again and merged first) and the index on `executor` (its own thread when
@@ -1013,6 +1039,7 @@ class Attention(QObject):
         watching: bool = True,
         online: QObject | None = None,
         lookup: QObject | None = None,
+        identify: QObject | None = None,
         executor: Executor | None = None,
         reveal: Callable[[str], list[str] | None] | None = None,
         run: Callable[[list[str]], bool] = run_file_manager,
@@ -1024,7 +1051,7 @@ class Attention(QObject):
         self._edit, self._art, self._genres, self._names = edit, art, genres, names
         self._history, self._copies, self._encoding = history, copies, encoding
         self._infer, self._playlists, self._online = infer, playlists, online
-        self._lookup = lookup
+        self._lookup, self._identify = lookup, identify
         self._watching = watching
         self._executor = executor
         self._reveal = reveal or (lambda p: reveal_command(p, sys.platform, shutil.which))
@@ -1092,9 +1119,12 @@ class Attention(QObject):
     @Slot(int, str)
     def act(self, row: int, action: str) -> None:
         """An entry's action (row `row` of the list): "edit", "art", "merge", "review", "fix",
-        "infer", "find", "lookup", "folder" or "ignore"; or a group's (its line's row): "fix", on
-        its first entry, or "online", Find covers online on every album of the Covers group
-        (R16.4.1)."""
+        "infer", "find", "lookup", "identify", "folder" or "ignore"; or a group's (its line's row):
+        "fix", on its first entry, "online", Find covers online on every album of the Covers group
+        (R16.4.1), or "identify", Identify by sound on every file of its group (R16.6). Identify by
+        sound does nothing while it is faded (no AcoustID key: nothing is sent)."""
+        if action == IDENTIFY and online_identify.unavailable():
+            return
         e = self._model.entry_at(row)
         if e is None:
             first = self._model.first_of(row)
@@ -1102,6 +1132,8 @@ class Attention(QObject):
                 self._encoding.open(first)
             elif action == "online" and first is not None and self._online is not None:
                 self._online.open(self._model.entries_of("covers"))  # type: ignore[attr-defined]
+            elif action == IDENTIFY and first is not None and self._identify is not None:
+                self._identify.open_entries(self._model.entries_of("unnamed"))  # type: ignore[attr-defined]
             return
         if action == "ignore":
             self.ignore(e)
@@ -1121,11 +1153,14 @@ class Attention(QObject):
             self._infer.open(e)
         elif action == "lookup" and self._lookup is not None:
             self._lookup.open(e)  # type: ignore[attr-defined]
+        elif action == IDENTIFY and self._identify is not None:
+            self._identify.open_entries([e])  # type: ignore[attr-defined]
         elif action == "find" and self._playlists is not None:
             self._playlists.find_entry(e)
         elif action == "folder":
             self.show_in_folder(scanner.full_path(self._root, e.about))
-        elif action not in ("edit", "art", "merge", "review", "fix", "infer", "find", "lookup"):
+        elif action not in ("edit", "art", "merge", "review", "fix", "infer", "find", "lookup",
+                            IDENTIFY):  # fmt: skip
             raise ValueError(f"no such action: {action}")
 
     def show_in_folder(self, path: str) -> None:
@@ -1202,6 +1237,7 @@ class Attention(QObject):
             self._executor = None
         self._edit = self._art = self._genres = self._names = self._history = None
         self._copies = self._encoding = self._infer = self._online = self._lookup = None
+        self._identify = None
 
 
 def open_in_file_manager(folder: str) -> None:

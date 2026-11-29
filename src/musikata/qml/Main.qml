@@ -78,6 +78,7 @@ Window {
     required property var settings
     required property var coversOnline
     required property var tagsOnline
+    required property var identify
     width: 1280
     height: 800
     minimumWidth: 960
@@ -95,7 +96,7 @@ Window {
                                   || win.lyrics.editing
                                   || win.player.sleepTimer.sheet.title !== undefined
                                   || win.settings.opened || win.coversOnline.opened
-                                  || win.tagsOnline.opened
+                                  || win.tagsOnline.opened || win.identify.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Connections {  // Settings › Library › Change… (R2.1)
@@ -343,6 +344,12 @@ Window {
         anchors.fill: parent
         look: win.tagsOnline
         writeNote: win.tagsOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+    }
+    IdentifyDialog {  // Identify by sound (R16.6), from Needs attention and the panel
+        objectName: "identifyOverlay"
+        anchors.fill: parent
+        ident: win.identify
+        writeNote: win.identify.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
     }
     ReviewDialog {
         objectName: "reviewOverlay"

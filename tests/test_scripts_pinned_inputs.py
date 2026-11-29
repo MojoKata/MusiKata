@@ -259,3 +259,28 @@ def test_the_image_pins_in_versions_env_are_the_ones_deps_json_declares():
     env = dict(re.findall(r"^([A-Z]+_IMAGE)=(\S+)", _read("packaging/versions.env"), re.M))
     declared = {e["image"] for e in json.loads(_read(".coworker/deps.json"))["container_images"]}
     assert env and set(env.values()) == declared
+
+
+def test_fpcalc_is_chromaprints_own_release_one_version_for_each_platform_and_chip():
+    """A7.3, A6.1, A6.5: the fpcalc each build carries is Chromaprint's own release, the same
+    version on every platform, the macOS ones a chip's each (not the universal one), each with
+    its SHA-256."""
+    env = _read("packaging/versions.env")
+    assets = {
+        "LINUX": "linux-x86_64.tar.gz",
+        "WINDOWS": "windows-x86_64.zip",
+        "MACOS_ARM64": "macos-arm64.tar.gz",
+        "MACOS_X86_64": "macos-x86_64.tar.gz",
+    }
+    versions = set()
+    for platform, asset in assets.items():
+        url = _assigned(env, f"FPCALC_{platform}_URL")
+        m = re.fullmatch(
+            r"https://github\.com/acoustid/chromaprint/releases/download/v([\d.]+)/"
+            r"chromaprint-fpcalc-([\d.]+)-(.+)",
+            url,
+        )
+        assert m and m.group(1) == m.group(2) and m.group(3) == asset, url
+        versions.add(m.group(1))
+        assert SHA.match(_assigned(env, f"FPCALC_{platform}_SHA256")), platform
+    assert len(versions) == 1

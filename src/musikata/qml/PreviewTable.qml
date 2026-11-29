@@ -10,13 +10,16 @@ import "."
 // first, and unchecking it leaves the file alone; a file with no change is dimmed, unchecked. The
 // unchanged files after the last change end in "+ 3 more files, unchanged". A dialog's own last
 // column, which isn't a field, follows the fields' (Look up tags' "Length · on release",
-// T05-look-up-tags). What it shows is the preview's (musikata.preview).
+// T05-look-up-tags), a row's pill in place of its text where it has one (Identify by sound's Match,
+// R16.6: a word, the detail in its tooltip), a column of pills right after the file's, so it is
+// never the one cut off. What it shows is the preview's (musikata.preview).
 Rectangle {
     id: table
     required property var preview
     readonly property real fileWidth: Math.max(160, width * 0.26)
     readonly property real narrowWidth: 120  // a number's or a year's column
-    readonly property real extraWidth: table.preview.extraHeading !== "" ? 200 : 0  // the dialog's own
+    readonly property bool extraFirst: table.preview.extraFirst  // its pills after the file's column
+    readonly property real extraWidth: table.preview.extraHeading === "" ? 0 : table.extraFirst ? 130 : 200  // the dialog's own
     readonly property int wide: table.preview.columns.filter(c => !c.narrow).length
     readonly property real wideWidth: (table.width - 72 - table.fileWidth - table.extraWidth - table.narrowWidth * (table.preview.columns.length - table.wide)) / Math.max(1, table.wide)
     function columnWidth(c) { return c.narrow ? table.narrowWidth : Math.max(120, table.wideWidth) }
@@ -26,6 +29,41 @@ Rectangle {
     clip: true
     Accessible.role: Accessible.Table
     Accessible.name: qsTr("Preview")
+
+    component ExtraHeading: Text {  // the dialog's own column's heading
+        objectName: "previewExtraHeading"
+        width: table.extraWidth
+        height: head.height
+        verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
+        text: table.preview.extraHeading
+        color: Theme.muted
+        font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
+    }
+    component ExtraCell: Item {  // the dialog's own column (T05: the song's length beside its track's)
+        id: extraCell
+        required property string text
+        required property var mark
+        width: table.extraWidth
+        Text {
+            objectName: "previewExtra"
+            anchors.fill: parent
+            visible: !(extraCell.mark.word || "")
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+            text: extraCell.text
+            color: Theme.cell
+            font { family: Theme.mono; pixelSize: 14 }
+        }
+        Chip {  // a pill in its place: how sure a match is (R16.6), the detail in its tooltip
+            objectName: "previewMark"
+            anchors.verticalCenter: parent.verticalCenter
+            visible: (extraCell.mark.word || "") !== ""
+            label: extraCell.mark.word || ""
+            tone: extraCell.mark.tone || "quiet"
+            tip: extraCell.mark.tip || ""
+        }
+    }
 
     Row {  // the headings
         id: head
@@ -39,6 +77,7 @@ Rectangle {
             color: Theme.muted
             font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
         }
+        ExtraHeading { visible: table.extraWidth > 0 && table.extraFirst }
         Repeater {
             model: table.preview.columns
             Text {
@@ -52,17 +91,7 @@ Rectangle {
                 font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
             }
         }
-        Text {
-            objectName: "previewExtraHeading"
-            width: table.extraWidth
-            height: head.height
-            visible: table.extraWidth > 0
-            verticalAlignment: Text.AlignVCenter
-            elide: Text.ElideRight
-            text: table.preview.extraHeading
-            color: Theme.muted
-            font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
-        }
+        ExtraHeading { visible: table.extraWidth > 0 && !table.extraFirst }
     }
     Rectangle { y: head.height; width: parent.width; height: 1; color: Theme.border }
 
@@ -86,6 +115,7 @@ Rectangle {
             required property var cells
             required property string note
             required property string extra
+            required property var mark
             width: list.width
             height: 50
             Accessible.role: Accessible.Row
@@ -128,6 +158,7 @@ Rectangle {
                         font { family: Theme.sans; pixelSize: 12 }
                     }
                 }
+                ExtraCell { height: row.height; visible: table.extraWidth > 0 && table.extraFirst; text: row.extra; mark: row.mark }
                 Repeater {
                     model: row.cells
                     Item {
@@ -169,17 +200,7 @@ Rectangle {
                         }
                     }
                 }
-                Text {  // the dialog's own column (T05: the song's length beside its track's)
-                    objectName: "previewExtra"
-                    width: table.extraWidth
-                    height: row.height
-                    visible: table.extraWidth > 0
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    text: row.extra
-                    color: Theme.cell
-                    font { family: Theme.mono; pixelSize: 14 }
-                }
+                ExtraCell { height: row.height; visible: table.extraWidth > 0 && !table.extraFirst; text: row.extra; mark: row.mark }
             }
         }
         footer: Text {

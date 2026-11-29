@@ -29,6 +29,8 @@ def test_the_root_is_given_for_the_run_or_none_for_the_configured_one(tmp_path):
     assert got == app.Options(str(tmp_path / "Songs"), "out", "L03-songs")
     got = app.options(["--play", str(tmp_path / "a" / ".." / "x.mp3")], env)
     assert got.play == str(tmp_path / "x.mp3") and got.tour is None
+    got = app.options(["--fingerprint", str(tmp_path / "a" / ".." / "tone.flac")], env)
+    assert got.fingerprint == str(tmp_path / "tone.flac") and got.play is None
     assert app.home_of({"USERPROFILE": "C:\\Users\\ana"}) == "C:\\Users\\ana"
     assert app.home_of({}) == os.path.expanduser("~")
 
@@ -351,3 +353,21 @@ def test_a_session_not_started_has_no_window(tmp_path):
     with pytest.raises(AssertionError, match="hasn't started"):
         s.window  # noqa: B018
     s.close()
+
+
+def test_fingerprint_says_whether_the_fpcalc_found_fingerprinted_the_file():
+    """A7.3: a build's test (scripts/test-appimage.sh, test-windows.sh, test-macos.sh) runs
+    --fingerprint, which runs the fpcalc beside the packages, without a window."""
+    from musikata_core.online import fingerprint
+
+    said = []
+    good = b'{"duration": 20.0, "fingerprint": "AQADtEmUaEkS"}'
+
+    def run(args, timeout, cancel):
+        return fingerprint.Ran(0, good)
+
+    assert app.fingerprint_check("/t/tone.flac", "/app/fpcalc", run, said.append) == 0
+    assert said == ["tone.flac: fingerprinted by /app/fpcalc, 20 s, 12 characters"]
+    assert app.fingerprint_check("/t/tone.flac", None, run, said.append) == 1
+    assert said[-1] == f"tone.flac: not fingerprinted: {fingerprint.MISSING}"
+    assert app.main(["--fingerprint", "/no/such/tone.flac"]) == 1  # no window: never a Qt app
