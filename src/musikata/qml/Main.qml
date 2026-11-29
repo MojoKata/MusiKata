@@ -78,6 +78,8 @@ Window {
     required property var settings
     required property var coversOnline
     required property var tagsOnline
+    required property var findLyrics
+    required property var albumLyrics
     width: 1280
     height: 800
     minimumWidth: 960
@@ -95,7 +97,8 @@ Window {
                                   || win.lyrics.editing
                                   || win.player.sleepTimer.sheet.title !== undefined
                                   || win.settings.opened || win.coversOnline.opened
-                                  || win.tagsOnline.opened
+                                  || win.tagsOnline.opened || win.findLyrics.opened
+                                  || win.albumLyrics.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Connections {  // Settings › Library › Change… (R2.1)
@@ -257,7 +260,7 @@ Window {
         })[win.library.view]
     }
     Component { id: albums; AlbumsView { library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
-    Component { id: album; AlbumPage { tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
+    Component { id: album; AlbumPage { tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
     Component { id: artists; ArtistsView { library: win.library; dragging: win.dragging } }
     Component { id: artist; ArtistPage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
     Component { id: genreList; GenresView { library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
@@ -343,6 +346,18 @@ Window {
         anchors.fill: parent
         look: win.tagsOnline
         writeNote: win.tagsOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+    }
+    FindLyricsDialog {  // Find online… of Now Playing's lyrics (R17.4)
+        objectName: "findLyricsOverlay"
+        anchors.fill: parent
+        find: win.findLyrics
+        writeNote: win.findLyrics.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+    }
+    AlbumLyricsDialog {  // an album's Find lyrics (R17.4)
+        objectName: "albumLyricsOverlay"
+        anchors.fill: parent
+        find: win.albumLyrics
+        writeNote: win.albumLyrics.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
     }
     ReviewDialog {
         objectName: "reviewOverlay"

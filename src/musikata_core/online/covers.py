@@ -71,8 +71,8 @@ def question(
     online: Online, services: Sequence[str] = SERVICES, sends: str = SENDS
 ) -> Question | None:
     """R16.2: the question Find online… asks while lookups are off, naming the services and what
-    is sent (`sends`: Look up tags says its own); while one of the services is switched off on
-    its own, which; None when it may ask."""
+    is sent (`sends`: Look up tags and Find lyrics say their own); while one of the services is
+    switched off on its own, which; None when it may ask."""
     if not online.allowed:
         return Question(f"Online lookups are off. {sends}.", True)
     off = [http.HOSTS[s] for s in services if online.services.get(s, True) is not True]

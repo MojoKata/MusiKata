@@ -10,8 +10,9 @@ history.FileChange.image).
 What Now Playing shows of them is decided here as plain data and text (`line_rows`, `where_text`,
 …), tested without a window; the QML lays it out: with Waveform in Up next's place, with No
 visualization in the queue's, and with 3D analyzer the line sung and the next over the analyzer's
-lower part (R17.3). Find online… is R17.4's, slice 10's: shown, faded, saying so; and R17.5's Set
-time, timing plain lyrics by tapping along, is a later version's (#7, DEVELOP.md's Later)."""
+lower part (R17.3). Find online… (R17.4) opens musikata.lyricsonline's dialog on the song shown,
+whose Save writes what `jobs_of` says, as Save here does; and R17.5's Set time, timing plain lyrics
+by tapping along, is a later version's (#7, DEVELOP.md's Later)."""
 
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from musikata_core import art, lyrics, scanner
 from musikata_core.lyrics import Found
+from musikata_core.online.lyrics import Asked
 from musikata_core.tags import Batch, Failed, Job, Outcome, TagReadError, Written
 from musikata_core.tags import read as read_tags
 
@@ -38,7 +40,7 @@ log = logging.getLogger(__name__)
 
 MISSING = "No lyrics for this song"  # R17.3.1
 INSTRUMENTAL = "Instrumental"  # R17.2
-FIND_LATER = "Finding lyrics online comes in a later version"  # R17.4: slice 10 (#27)
+NO_LOOKUPS = "Online lookups aren't available in this MusiKata"  # Find online… (R17.4) can't
 NOT_THERE = "Saving waits until the music folder is back"  # R2.10
 NOT_HERE = "Only a song of the library can have lyrics saved"  # a file played from outside it
 
@@ -154,12 +156,14 @@ def description_of(title: str, had: bool, text: str) -> str:
 @dataclass(frozen=True)
 class Loaded:
     """A song's lyrics as read: the song's whole path, the lyrics it shows (None: none), the path
-    of its `.lrc` (None: it has none) and whether its tags hold lyrics."""
+    of its `.lrc` (None: it has none), whether its tags hold lyrics, and the song as Find online…
+    looks it up (its artist, title, album and length; None when its tags couldn't be read)."""
 
     path: str
     found: Found | None
     lrc: str | None
     tagged: bool
+    song: Asked | None = None
 
 
 def load(path: str, legacy: str = "cp1252") -> Loaded:
@@ -169,12 +173,29 @@ def load(path: str, legacy: str = "cp1252") -> Loaded:
     lrc_path = lyrics.find_lrc(path)
     data = lyrics.read_lrc(lrc_path) if lrc_path is not None else None
     tag = None
+    song = None
     try:
-        tag = read_tags(path)[0].lyrics
+        tags, info = read_tags(path)
+        tag = tags.lyrics
+        song = Asked(tags.artist or tags.albumartist or "", tags.title or "", tags.album or "",
+                     info.length or None)  # fmt: skip
     except (TagReadError, OSError) as e:
         log.warning("couldn't read the lyrics in the tags of %s: %s", path, e)
     found = lyrics.choose((lrc_path, data) if lrc_path and data is not None else None, tag, legacy)
-    return Loaded(path, found, lrc_path, tag is not None)
+    return Loaded(path, found, lrc_path, tag is not None, song)
+
+
+def jobs_of(setting: str, text: str, loaded: Loaded) -> list[Job]:
+    """What saving `text` as the lyrics of the song `loaded` writes, R13.11's `setting` saying
+    where (lyrics.saving): its `.lrc` (a file of the change history's entry, as cover.jpg is) and
+    its tags, each a job of the batch; none when there is nothing to change."""
+    plan = lyrics.saving(setting, text, loaded.lrc is not None, loaded.tagged)
+    jobs = []
+    if plan.file:
+        jobs.append(Job(loaded.lrc or lyrics.lrc_path(loaded.path), {"image": plan.data}))
+    if plan.tags:
+        jobs.append(Job(loaded.path, {"lyrics": plan.text}))
+    return jobs
 
 
 def _gone() -> bool:
@@ -217,6 +238,8 @@ class Lyrics(QObject):
         self._saved, self._keep, self._available = saved, keep, available
         # whether the root is read-only (R1.5.2; app.Library.read_only): Add… and Edit… wait
         self.read_only: Callable[[], bool] = lambda: False
+        # Find online… (R17.4): its dialog opened on the song at a whole path (app: FindLyrics)
+        self.find_online: Callable[[str], object] | None = None
         self._setting = setting or (lambda: lyrics.SAVE[0])
         self._legacy, self._trash, self._read = legacy, trash, read
         self._on = on
@@ -328,6 +351,22 @@ class Lyrics(QObject):
         if self._times and 0 <= row < len(self._rows):
             self._player.seek(float(self._rows[row]["time"]))  # type: ignore[attr-defined]
 
+    # ---------- Find online… (R17.4) ----------
+
+    @Slot()
+    def findOnline(self) -> None:  # noqa: N802
+        """Find online…: its dialog opened on the song shown (musikata.lyricsonline)."""
+        if self._path and self.find_online is not None and not self._closed:
+            self.find_online(self.shown_path())
+
+    def shown_path(self) -> str:
+        """The whole path of the song shown; "" for none."""
+        return self._full() if self._path else ""
+
+    def _find_later(self) -> str:
+        """Why Find online… waits ("" when it doesn't): this MusiKata can't look anything up."""
+        return "" if self.find_online is not None else NO_LOOKUPS
+
     # ---------- Edit… and Add… (R17.5) ----------
 
     @Slot()
@@ -375,14 +414,8 @@ class Lyrics(QObject):
         or says what failed, Save trying again."""
         if not self._can_save() or self._loaded is None or self._write is None:
             return
-        plan = self._plan()
-        assert plan is not None
-        song, lrc_path = self._loaded.path, self._loaded.lrc or lyrics.lrc_path(self._loaded.path)
-        jobs = []
-        if plan.file:
-            jobs.append(Job(lrc_path, {"image": plan.data}))
-        if plan.tags:
-            jobs.append(Job(song, {"lyrics": plan.text}))
+        song = self._loaded.path
+        jobs = jobs_of(self._setting(), self._text, self._loaded)
         if not jobs:
             self.cancel()
             return
@@ -470,6 +503,7 @@ class Lyrics(QObject):
             self._history.messageChanged.disconnect(self.reread)
         self._write = self._saved = self._keep = None
         self._history = None
+        self.find_online = None
         self._available = self.read_only = _gone
 
     # ---------- what QML reads ----------
@@ -519,4 +553,4 @@ class Lyrics(QObject):
     saving = QtProperty(bool, lambda self: self._saving, notify=changed)
     missingText = QtProperty(str, lambda self: MISSING, constant=True)
     instrumentalText = QtProperty(str, lambda self: INSTRUMENTAL, constant=True)
-    findLater = QtProperty(str, lambda self: FIND_LATER, constant=True)
+    findLater = QtProperty(str, _find_later, notify=changed)  # why Find online… waits
