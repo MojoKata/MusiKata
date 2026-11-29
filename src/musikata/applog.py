@@ -20,6 +20,7 @@ log.
 
 from __future__ import annotations
 
+import faulthandler
 import logging
 import os
 import shutil
@@ -173,6 +174,18 @@ def catch_uncaught() -> None:
         uncaught(args.exc_type, args.exc_value, args.exc_traceback, name)
 
     threading.excepthook = in_thread
+
+
+def crash_stacks(stream: TextIO | None = None) -> bool:
+    """A fatal signal (a crash, or the SIGABRT a test's watchdog sends a run that hangs) prints
+    every thread's stack to stderr, so it says where each thread was. False when there is no
+    stderr to print to (a windowed app on Windows)."""
+    out = sys.stderr if stream is None else stream
+    try:
+        faulthandler.enable(out, all_threads=True)
+    except AttributeError, ValueError, OSError, RuntimeError:  # no stream, or no file under it
+        return False
+    return True
 
 
 # ---------- Show app log (R14.4) ----------

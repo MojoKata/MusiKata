@@ -97,6 +97,21 @@ def test_the_device_takes_what_is_there_and_a_short_ring_before_the_end_is_count
     assert not s.drained
 
 
+def test_a_dry_spell_is_told_once_the_stream_flows_again_with_how_long_it_lasted():
+    """The App log's (R14.1) account of the decoder falling behind the device: the time from the
+    first turn that saw a short read to the first that saw none, once a song, never each turn."""
+    dry = stream.Dry()
+    assert dry.seen(0, 10.0) is None  # flowing
+    assert dry.seen(1, 10.02) is None  # dry since this turn
+    assert dry.seen(4, 10.04) is None  # still dry
+    assert dry.seen(4, 10.30) == pytest.approx(0.28)  # flowing again: told
+    assert dry.seen(4, 10.32) is None
+    assert dry.seen(5, 11.0) is None and dry.seen(5, 11.5) is None  # another spell: told once
+    dry.reset(5)  # the next song, its stream's count so far
+    assert dry.seen(5, 12.0) is None
+    assert dry.seen(6, 12.02) is None and dry.seen(6, 12.04) == pytest.approx(0.02)
+
+
 def test_the_song_is_drained_once_the_decoder_finished_and_the_device_took_the_last_frame():
     s = stream.Stream(1000, 1, ahead=0.1)
     s.feed(frames(0, 10, 1))

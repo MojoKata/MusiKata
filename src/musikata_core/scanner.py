@@ -231,9 +231,10 @@ def walk(
             if now is not None and is_leftover(entry.name) and not entry.is_dir():
                 remove_stale(entry.path, now)
                 continue
-            if _hidden(entry) or path in skipped:
-                continue
             try:
+                # its stat can find it gone since the listing, as a file can go at any time
+                if _hidden(entry) or path in skipped:
+                    continue
                 if entry.is_dir():  # follows links (R2.3.2)
                     if path in known:
                         tree.passed.add(path)
@@ -776,9 +777,9 @@ def ignored_folders(root: str, skip: Iterable[str] = ()) -> list[str]:
             return
         for e in entries:
             sub = f"{rel}/{e.name}" if rel else e.name
-            if _hidden(e) or sub in skipped:  # the root's .musikata is hidden too
-                continue
             try:
+                if _hidden(e) or sub in skipped:  # the root's .musikata is hidden too
+                    continue
                 if e.is_dir():
                     look(e.path, sub)
             except OSError:
