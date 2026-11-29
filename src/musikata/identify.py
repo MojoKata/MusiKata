@@ -20,9 +20,9 @@ and to whom (R16.3); a failure says which in R16.7's words. While the root is re
 Save waits, saying why (QML's: Library.writeNote, "Music root is readonly"); identifying still
 works.
 
-Until MusiKata has its AcoustID key (acoustid.APPLICATION_KEY, A7.3), Identify by sound is shown
-everywhere it is offered, faded, saying why (online.identify.unavailable), and opens on nothing, so
-nothing is sent. Set, it works with no other change.
+Its lookups carry MusiKata's AcoustID key (acoustid.APPLICATION_KEY, A7.3). In a build whose key
+is emptied, Identify by sound is shown everywhere it is offered, faded, saying why
+(online.identify.unavailable), and opens on nothing, so nothing is sent.
 
 What the dialog says is decided here as plain data and text (`mark_of`, `progress_of`, …), tested
 without a window; what a match makes of a file is musikata_core.online.identify's."""
@@ -168,7 +168,8 @@ class IdentifyBySound(QObject):
     # ---------- opening ----------
 
     def unavailable(self) -> str:
-        """Why Identify by sound can't be used now ("" when it can): no AcoustID key."""
+        """Why Identify by sound can't be used now ("" when it can): no AcoustID key (a build
+        whose key is emptied)."""
         return identify.unavailable(self._key())
 
     def open_songs(self, ids: Sequence[int]) -> None:
@@ -440,21 +441,18 @@ class IdentifyBySound(QObject):
         self,
         step: Mapping[str, Any],
         run: fingerprint.Runner | None = None,
-        key: str = "",
     ) -> None:
         """A tour's step (A1.6): {"identify": True} opens the dialog on Needs attention's files
-        whose tags and path say nothing, fingerprinted by `run` and looked up with `key` (the
-        tour's own, played back: never fpcalc or the network), shown as a root that can be
-        written shows it (the tour's demo library is mounted read-only, and a tour saves
-        nothing); without it the dialog is closed."""
+        whose tags and path say nothing, fingerprinted by `run` (the tour's own, played back: never
+        fpcalc) and looked up with the dialog's key, shown as a root that can be written shows it
+        (the tour's demo library is mounted read-only, and a tour saves nothing); without it the
+        dialog is closed."""
         if not step.get("identify"):
             if self._open:
                 self.close()
             return
         if run is not None:
             self._run_fpcalc, self._fpcalc = run, lambda: "fpcalc"
-        if key:
-            self._key = lambda: key
         self._load([e.song for e in attention.unnamed(self._read()) if e.song is not None])
         self._shown_writable = True
         self.changed.emit()

@@ -7,12 +7,14 @@ passes whatever the services answer would give none.
 
 The answers are the services' own, as tests/data/online/ recorded them (each test file of a service
 says when and from where): the search the check makes (Nirvana's Nevermind), a release of it, and
-AcoustID's answer to a lookup without a key, the one the check makes until MusiKata has its own."""
+AcoustID's answer to the lookup the check makes with MusiKata's key, of Variatio 1 of the Open
+Goldberg Variations by the fingerprint fpcalc made of it (see test_online_acoustid.py)."""
 
 import importlib.util
+import json
 import os
 
-from fakes import FakeClock, FakeSleep, Recorded, recorded
+from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
 
 from musikata_core.online import http
 
@@ -33,7 +35,7 @@ SERVICES = (
     ("coverartarchive.org/release/", recorded("coverart/images")),
     ("lrclib.net/api/search", recorded("lrclib/search")),
     ("lrclib.net/api/get", recorded("lrclib/get")),
-    ("api.acoustid.org", recorded("acoustid/error-no-key", 400)),
+    ("api.acoustid.org", recorded("acoustid/lookup")),
 )
 
 
@@ -66,7 +68,7 @@ def test_a_service_unreachable_or_answering_in_another_shape_fails_and_is_named(
         "musicbrainz.org", "coverartarchive.org", "lrclib.net", "api.acoustid.org"]  # fmt: skip
     assert all("answers as MusiKata reads it" not in line for line in lines), lines
     assert "couldn't be read" in lines[0] and "Couldn't reach lrclib.net" in lines[2]
-    assert "isn't its error" in lines[3]
+    assert "the lookup failed" in lines[3] and "refused" in lines[3]
 
 
 def test_each_check_names_what_changed():
@@ -85,10 +87,21 @@ def test_each_check_names_what_changed():
     assert "no tracks" in lines[0] and code == 1
 
 
-def test_with_musikatas_key_acoustid_is_asked_a_real_lookup(monkeypatch):
-    monkeypatch.setattr(check.acoustid, "APPLICATION_KEY", "a-key")
+def test_acoustid_is_asked_with_musikatas_key_for_a_recording_it_knows(monkeypatch):
     routes = [(t, a) for t, a in SERVICES if "acoustid" not in t]
-    code, lines, net = run(*routes, ("api.acoustid.org", recorded("acoustid/lookup-unknown")))
-    assert code == 0 and "client=a-key" in net.urls[-1]
+    code, lines, net = run(*SERVICES)
+    made = json.loads(recorded("acoustid/fpcalc-variatio1").body)
+    asked = net.urls[-1]
+    assert code == 0 and f"client={check.acoustid.APPLICATION_KEY}&" in asked
+    assert f"&duration=115&fingerprint={made['fingerprint']}&" in asked
+    code, lines, _net = run(*routes, ("api.acoustid.org", recorded("acoustid/lookup-unknown")))
+    assert code == 1 and "the lookup failed: api.acoustid.org found nothing" in lines[3]
+    weak = varied("acoustid/lookup", lambda v: v["results"][0].update(score=0.3))
+    code, lines, _net = run(*routes, ("api.acoustid.org", weak))
+    assert code == 1 and lines[3].endswith("the lookup named no recording on a release")
     code, lines, _net = run(*routes, ("api.acoustid.org", recorded("acoustid/error-key", 400)))
-    assert code == 1 and "refused" in lines[3]
+    assert code == 1 and "invalid API key" in lines[3]
+    monkeypatch.setattr(check.acoustid, "APPLICATION_KEY", "")  # a build whose key is emptied
+    code, lines, net = run(*SERVICES)
+    assert code == 1 and "no key for api.acoustid.org" in lines[3]
+    assert not [u for u in net.urls if "acoustid" in u]

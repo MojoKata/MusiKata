@@ -3,15 +3,19 @@ A7.2, A7.3): each file fingerprinted, asked of AcoustID at its pace, the recordi
 chosen, the release fetched from MusicBrainz and mapped as Look up tags maps it; the preview with
 how sure each match is; the files not recognised left alone; what stops a run.
 
-The answers are played back through the client (A7.8). MusiKata has no AcoustID application key yet
-(acoustid.APPLICATION_KEY, A7.3), so a lookup that finds something can't be recorded:
-`acoustid/lookup-nevermind.json` is written by hand in the shape of AcoustID's documented answer
-with `meta=recordings releasegroups releases` (https://acoustid.org/webservice), naming the
-recording of Smells Like Teen Spirit on the recorded Nevermind (`musicbrainz/release.json`, the
-service's own): a result under MIN_SCORE first, then a surer one with a recording that names no
-release and the real one, on a single, a compilation and two releases of Nevermind, the earlier of
-which isn't recorded (a 404). The fingerprints are fpcalc's JSON, played back (`run`); a test
-with a key injected stands for MusiKata's own.
+The answers are played back through the client (A7.8), each the service's own, recorded on
+2026-11-29 with MusiKata's User-Agent and key: `acoustid/lookup-aria.json`, AcoustID's lookup of
+the Aria of the Open Goldberg Variations (Kimiko Ishizaka, CC0; see test_online_acoustid.py), and
+`musicbrainz/release-goldberg.json`, the release it leads to, as the run fetched it:
+https://musicbrainz.org/ws/2/release/2af1d3aa-699a-44b5-b505-9573a1ad5878?inc=recordings+artist-
+credits+labels+release-groups+genres&fmt=json (a German CD of 2012 dated by its year, its first
+release ranked: its tracks credited to Bach, a genre of its own and none on its group, no label or
+barcode). The fingerprint is fpcalc's JSON of that Aria, played back (`run`,
+`acoustid/fpcalc-aria.json`); no audio is committed. The shapes the recording doesn't show are
+varied from it (`odd`, `varied`): a result under MIN_SCORE first, a recording that names no
+release before the real one, a single, and an earlier release of its album that MusicBrainz
+hasn't (a 404); the compilation is AcoustID's own. Mapping and the preview are shown on 10.1's
+recorded Nevermind (`musicbrainz/release.json`, see test_online_musicbrainz.py).
 
 Why: this decides what a file the user can't name is, and writes it into the file; a guess, a
 doubtful match checked, a release the recording isn't on, or a run that sends without a key would
@@ -20,27 +24,35 @@ write or send what the user didn't choose."""
 import json
 
 import pytest
-from fakes import FakeClock, FakeSleep, recorded
+from fakes import FakeClock, FakeSleep, recorded, varied
 
 from musikata_core.online import acoustid, fingerprint, http, identify, musicbrainz, tagging
 from musikata_core.settings import Online
 from musikata_core.tags import Tags
 
 KEY = "a-test-key"
-SPIRIT = "5fb524f1-8cc8-4c04-a921-e34c0a911ea7"
-NEVERMIND = "9dce399d-3ec7-34a4-97d0-b4bac54e5f08"
-EARLIER = "f3a4b5c6-d7e8-4f9a-8b1c-2d3e4f5a6b7c"  # Nevermind of 1991: not recorded, a 404
+ARIA = "5ce6aad3-8a43-40b7-8af3-21cafd69fb7a"  # the Aria's recording
+GOLDBERG = "2af1d3aa-699a-44b5-b505-9573a1ad5878"  # the release it leads to, recorded
+EARLIER = "f3a4b5c6-d7e8-4f9a-8b1c-2d3e4f5a6b7c"  # an earlier release of its album: a 404
+SINGLE = "b2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f"  # a single of it, earlier still
+COMPILATION = "39dd4c48-f75b-49ea-84e7-2065e13c6268"  # AcoustID's own: Best of Breitband, Vol. 5
+HEARD = json.loads(recorded("acoustid/fpcalc-aria").body)  # fpcalc's JSON of the Aria
+SPIRIT = (
+    "5fb524f1-8cc8-4c04-a921-e34c0a911ea7"  # Smells Like Teen Spirit, on the recorded Nevermind
+)
 
 
-def played(*names, fail=None):
-    """fpcalc played back: a fingerprint per file, naming it; `fail`, a file it can't read."""
+def played(fail=None, ran=None):
+    """fpcalc played back: its recorded JSON of the Aria for each file; `fail`, a file it can't
+    read; `ran`, a list each file run is added to."""
 
     def run(args, timeout, cancel):
         path = args[-1]
+        if ran is not None:
+            ran.append(path)
         if path == fail:
             return fingerprint.Ran(1, b"", b"ERROR: Could not read the input file\n")
-        return fingerprint.Ran(0, json.dumps({"duration": 301.2, "fingerprint": f"AQAD{path}"})
-                               .encode())  # fmt: skip
+        return fingerprint.Ran(0, recorded("acoustid/fpcalc-aria").body)
 
     return run
 
@@ -56,19 +68,44 @@ def client(*routes, sleep=None):
     return c
 
 
-def nevermind(**more):
+def odd(answer):
+    """The Aria's lookup in the shapes it doesn't show: a result under MIN_SCORE first, a recording
+    naming no release before the Aria's own, a single of it, and an earlier release of its album
+    (EARLIER, which MusicBrainz hasn't)."""
+    result = answer["results"][0]
+    aria = result["recordings"][0]
+    aria["releasegroups"][0]["releases"].append(
+        {"id": EARLIER, "title": "Open Goldberg Variations", "country": "XW",
+         "date": {"year": 2011, "month": 12}})  # fmt: skip
+    aria["releasegroups"].append(
+        {
+            "type": "Single",
+            "id": "a9c0d9b1-6b5f-4d1f-9f67-2c3f5c2d1e0a",
+            "title": "Aria",
+            "releases": [{"id": SINGLE, "title": "Aria", "date": {"year": 2011, "month": 9}}],
+        }
+    )
+    result["recordings"].insert(0, {"id": "0a0a0a0a-1b1b-4c2c-8d3d-4e4e4e4e4e4e", "title": "Aria"})
+    answer["results"].insert(0, {"score": 0.41, "id": "c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f",
+                                 "recordings": [{"id": "99999999-8888-4777-8666-555555555555",
+                                                 "title": "Not this one", "releasegroups": [
+        {"type": "Album", "id": "11111111-2222-4333-8444-555555555555", "title": "Elsewhere",
+         "releases": [{"id": "22222222-3333-4444-8555-666666666666"}]}]}]})  # fmt: skip
+
+
+def goldberg(**more):
     return client(
-        ("api.acoustid.org", more.get("acoustid", recorded("acoustid/lookup-nevermind"))),
+        ("api.acoustid.org", more.get("acoustid", varied("acoustid/lookup-aria", odd))),
         (f"/ws/2/release/{EARLIER}", recorded("musicbrainz/404", 404)),
-        (f"/ws/2/release/{NEVERMIND}", recorded("musicbrainz/release")),
+        (f"/ws/2/release/{GOLDBERG}", recorded("musicbrainz/release-goldberg")),
         ("musicbrainz.org", recorded("musicbrainz/404", 404)),
     )
 
 
 def test_the_surest_result_with_a_release_is_chosen_and_nothing_under_min_score():
-    found = acoustid.parse_lookup(recorded("acoustid/lookup-nevermind").body)
+    found = acoustid.parse_lookup(varied("acoustid/lookup-aria", odd).body)
     score, recording = identify.chosen(found)
-    assert score == 0.962 and recording.id == SPIRIT  # its recording with no release passed by
+    assert score == 0.9725738 and recording.id == ARIA  # its recording with no release passed by
     weak = [acoustid.Match("x", 0.49, found[0].recordings)]
     assert identify.chosen(weak) is None  # R16.6: it doesn't guess
     assert identify.chosen([]) is None
@@ -77,44 +114,59 @@ def test_the_surest_result_with_a_release_is_chosen_and_nothing_under_min_score(
 
 
 def test_an_albums_release_comes_first_then_without_secondary_types_then_the_earliest():
-    found = acoustid.parse_lookup(recorded("acoustid/lookup-nevermind").body)
-    _score, recording = identify.chosen(found)
+    _score, recording = identify.chosen(
+        acoustid.parse_lookup(recorded("acoustid/lookup-aria").body)
+    )
     assert [r.id for r in identify.ranked(recording)] == [
-        EARLIER, NEVERMIND, "e2f3a4b5-c6d7-4e8f-9a0b-1c2d3e4f5a6b",
-        "b2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f",
+        GOLDBERG, "3c53507c-8a62-4c00-933f-d5bfda475b02", "b4154729-0b32-46d9-ba8f-04c337999102",
+        "d86d3987-6d1d-42cb-9c1c-bbc0ac51f7db", "fc0a0afa-f96d-400f-8dc7-a802cd177f59", COMPILATION,
     ]  # fmt: skip
+    found = acoustid.parse_lookup(varied("acoustid/lookup-aria", odd).body)
+    _score, recording = identify.chosen(found)
+    ranked = [r.id for r in identify.ranked(recording)]
+    assert ranked[:2] == [EARLIER, GOLDBERG] and ranked[-2:] == [SINGLE, COMPILATION]
     r = acoustid.Release
-    odd = acoustid.Recording("r", "T", None, (), (), (
+    other = acoustid.Recording("r", "T", None, (), (), (
         r("u", "", "", "", "Other"), r("e", "", "2001", "", "EP"), r("n", "", "", "", "Album"),
-        r("a", "", "1999", "", "Album"),
+        r("c", "", "1990", "", "Album", ("Compilation",)), r("a", "", "1999", "", "Album"),
     ))  # fmt: skip
-    assert [x.id for x in identify.ranked(odd)] == ["a", "n", "e", "u"]  # undated after dated
+    assert [x.id for x in identify.ranked(other)] == [
+        "a",
+        "n",
+        "c",
+        "e",
+        "u",
+    ]  # undated after dated
 
 
 def test_a_file_is_fingerprinted_looked_up_and_its_release_fetched_past_one_not_there():
-    c = nevermind()
+    c = goldberg()
     steps = []
     got = identify.heard(c, "/m/track01.flac", "fpcalc", http.Cancel(), played(), KEY,
                          steps.append)  # fmt: skip
     h = got.value
-    assert h.found and h.score == 0.962 and h.recording.id == SPIRIT
-    assert h.release.id == NEVERMIND and h.release.tracks[h.track].title == (
-        "Smells Like Teen Spirit"
+    assert h.found and h.score == 0.9725738 and h.recording.id == ARIA
+    assert h.release.id == GOLDBERG and h.release.tracks[h.track].title == (
+        "Goldberg Variations, BWV 988: Aria"
     )
     assert steps == ["fingerprinting", "asking"]
     assert c.net_.urls[0] == (
         "https://api.acoustid.org/v2/lookup?client=a-test-key&meta=recordings+releasegroups"
-        "+releases+compress&duration=301&fingerprint=AQAD%2Fm%2Ftrack01.flac&format=json"
+        f"+releases+compress&duration=300&fingerprint={HEARD['fingerprint']}&format=json"
     )  # R16.1: the fingerprint and length, and the application's key; never the file's tags
     assert [u.split("?")[0] for u in c.net_.urls[1:]] == [
         f"https://musicbrainz.org/ws/2/release/{EARLIER}",
-        f"https://musicbrainz.org/ws/2/release/{NEVERMIND}",
+        f"https://musicbrainz.org/ws/2/release/{GOLDBERG}",
     ]
+    c = goldberg(acoustid=recorded("acoustid/lookup-aria"))  # as AcoustID answered it
+    h = identify.heard(c, "/m/track01.flac", "fpcalc", http.Cancel(), played(), KEY).value
+    assert h.found and h.release.id == GOLDBERG and h.track == 0 and len(c.net_.urls) == 2
 
 
 def test_a_fingerprint_acoustid_cant_name_is_not_recognised():
-    for answer in (recorded("acoustid/lookup-unknown"),
-                   http.Answer(200, b'{"status": "ok", "results": []}')):  # fmt: skip
+    known = varied("acoustid/lookup-unknown", lambda v: v["results"].append(
+        {"score": 0.71, "id": "cc33dd44-ee55-4ff6-8aa7-bb88cc99dd00"}))  # fmt: skip
+    for answer in (recorded("acoustid/lookup-unknown"), known):  # known, but naming nothing
         c = client(("api.acoustid.org", answer))
         h = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(), played(), KEY).value
         assert not h.found and h.why == identify.NOT_RECOGNISED
@@ -122,28 +174,28 @@ def test_a_fingerprint_acoustid_cant_name_is_not_recognised():
 
 
 def test_a_result_too_unsure_to_take_is_not_recognised():
-    weak = {"status": "ok", "results": [{"id": "x", "score": 0.3, "recordings": [
-        {"id": SPIRIT, "releasegroups": [{"id": "g", "type": "Album", "releases": [
-            {"id": NEVERMIND}]}]}]}]}  # fmt: skip
-    c = client(("api.acoustid.org", http.Answer(200, json.dumps(weak).encode())))
+    def weak(answer):
+        answer["results"][0]["score"] = 0.3
+
+    c = client(("api.acoustid.org", varied("acoustid/lookup-aria", weak)))
     h = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(), played(), KEY).value
     assert h.why == identify.NOT_RECOGNISED and len(c.net_.urls) == 1  # no release asked for
 
 
 def test_a_recording_no_release_of_which_can_be_had_says_so():
-    c = client(("api.acoustid.org", recorded("acoustid/lookup-nevermind")),
+    c = client(("api.acoustid.org", recorded("acoustid/lookup-aria")),
                ("musicbrainz.org", recorded("musicbrainz/404", 404)))  # fmt: skip
     h = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(), played(), KEY).value
-    assert not h.found and h.why == identify.NO_RELEASE and h.recording.id == SPIRIT
+    assert not h.found and h.why == identify.NO_RELEASE and h.recording.id == ARIA
     assert len([u for u in c.net_.urls if "musicbrainz" in u]) == identify.TRIED
-    other = client(("api.acoustid.org", recorded("acoustid/lookup-nevermind")),
+    other = client(("api.acoustid.org", recorded("acoustid/lookup-aria")),
                    ("musicbrainz.org", recorded("musicbrainz/release-sparse")))  # fmt: skip
     h = identify.heard(other, "/m/a.flac", "fpcalc", http.Cancel(), played(), KEY).value
     assert h.why == identify.NO_RELEASE  # releases that don't hold the recording
 
 
 def test_a_file_fpcalc_cant_read_is_noted_and_a_lookup_that_fails_stops_the_run():
-    c = nevermind()
+    c = goldberg()
     h = identify.heard(c, "/m/bad.flac", "fpcalc", http.Cancel(), played(fail="/m/bad.flac"),
                        KEY).value  # fmt: skip
     assert (
@@ -156,7 +208,7 @@ def test_a_file_fpcalc_cant_read_is_noted_and_a_lookup_that_fails_stops_the_run(
     assert (
         got.failure.text == "Couldn't reach api.acoustid.org. Check the connection and try again."
     )
-    busy = client(("api.acoustid.org", recorded("acoustid/lookup-nevermind")),
+    busy = client(("api.acoustid.org", recorded("acoustid/lookup-aria")),
                   ("musicbrainz.org", OSError("Network is unreachable")))  # fmt: skip
     got = identify.heard(busy, "/m/a.flac", "fpcalc", http.Cancel(), played(), KEY)
     assert got.failure.kind == http.OFFLINE and got.failure.host == "musicbrainz.org"
@@ -164,23 +216,22 @@ def test_a_file_fpcalc_cant_read_is_noted_and_a_lookup_that_fails_stops_the_run(
 
 def test_files_are_identified_one_after_another_at_acoustids_pace():
     """A7.2: three requests a second to api.acoustid.org, by the clock the client is given."""
-    c = nevermind()
-    seen = []
+    c = goldberg()
+    seen, ran, told = [], [], []
     failure = identify.identified(c, ["/m/1.flac", "/m/2.flac", "/m/3.flac"], "fpcalc",
                                   http.Cancel(), lambda i, h: seen.append((i, h.found)),
-                                  played(), KEY)  # fmt: skip
+                                  played(ran=ran), KEY, lambda i, what: told.append(i))  # fmt: skip
     assert failure is None and seen == [(0, True), (1, True), (2, True)]
+    assert ran == ["/m/1.flac", "/m/2.flac", "/m/3.flac"] and told == [0, 0, 1, 1, 2, 2]
     asked = [u for u in c.net_.urls if "acoustid" in u]
-    assert [u.split("fingerprint=")[1].split("&")[0] for u in asked] == [
-        "AQAD%2Fm%2F1.flac", "AQAD%2Fm%2F2.flac", "AQAD%2Fm%2F3.flac",
-    ]  # fmt: skip
+    assert len(asked) == 3 and all(f"fingerprint={HEARD['fingerprint']}&" in u for u in asked)
     unknown = client(("api.acoustid.org", recorded("acoustid/lookup-unknown")))
     assert identify.identified(unknown, ["/m/1.flac", "/m/2.flac", "/m/3.flac"], "fpcalc",
                                http.Cancel(), print, played(), KEY) is None  # fmt: skip
     assert unknown.sleep_.waits == pytest.approx([1 / 3, 1 / 3])  # AcoustID's pace, no more
 
 
-def test_a_run_stops_at_a_failure_at_cancel_and_without_fpcalc_or_a_key():
+def test_a_run_stops_at_a_failure_at_cancel_and_without_fpcalc_or_a_key(monkeypatch):
     told = []
     off = client(("api.acoustid.org", OSError("Network is unreachable")))
     seen = []
@@ -190,7 +241,7 @@ def test_a_run_stops_at_a_failure_at_cancel_and_without_fpcalc_or_a_key():
     assert failure.kind == http.OFFLINE and seen == [] and told == [(0, "fingerprinting"),
                                                                     (0, "asking")]  # fmt: skip
     cancel = http.Cancel()
-    c = nevermind()
+    c = goldberg()
     failure = identify.identified(c, ["/m/1.flac", "/m/2.flac"], "fpcalc", cancel,
                                   lambda i, h: cancel.set(), played(), KEY)  # fmt: skip
     assert failure.kind == http.CANCELLED  # after the first: the second never asked
@@ -198,29 +249,32 @@ def test_a_run_stops_at_a_failure_at_cancel_and_without_fpcalc_or_a_key():
     stopped = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(),
                              lambda a, t, k: fingerprint.Ran(-1, cancelled=True), KEY)  # fmt: skip
     assert stopped.failure.kind == http.CANCELLED
-    quiet = nevermind()
+    quiet = goldberg()
     none = identify.identified(quiet, ["/m/1.flac"], None, http.Cancel(), print, played(), KEY)
     assert none.kind == identify.NO_FPCALC and none.text == fingerprint.MISSING
     assert identify.heard(quiet, "/m/1.flac", None, http.Cancel(), played(), KEY).failure.text == (
         fingerprint.MISSING
     )
+    monkeypatch.setattr(acoustid, "APPLICATION_KEY", "")  # a build whose key is emptied
     nokey = identify.identified(quiet, ["/m/1.flac"], "fpcalc", http.Cancel(), print, played())
     assert nokey.kind == http.NO_KEY and nokey.text == identify.NO_KEY
     assert quiet.net_.calls == []  # nothing sent
 
 
-def test_without_the_key_it_is_unavailable_and_with_it_set_it_is_not(monkeypatch):
+def test_with_musikatas_key_it_is_available_and_without_one_it_is_not(monkeypatch):
+    assert identify.unavailable() == "" and acoustid.APPLICATION_KEY  # MusiKata's own (A7.3)
+    c = goldberg()
+    assert identify.identified(c, ["/m/1.flac"], "fpcalc", http.Cancel(), print, played()) is None
+    assert f"client={acoustid.APPLICATION_KEY}&" in c.net_.urls[0]
+    monkeypatch.setattr(acoustid, "APPLICATION_KEY", "")  # a build whose key is emptied
     assert (
         identify.unavailable()
         == identify.NO_KEY
-        == ("Identify by sound needs MusiKata's AcoustID key, which comes in a later version")
+        == "Identify by sound needs MusiKata's AcoustID key"
     )
     assert identify.unavailable("given") == ""
-    monkeypatch.setattr(acoustid, "APPLICATION_KEY", "musikatas-own")
-    assert identify.unavailable() == ""
-    c = nevermind()
-    assert identify.identified(c, ["/m/1.flac"], "fpcalc", http.Cancel(), print, played()) is None
-    assert "client=musikatas-own&" in c.net_.urls[0]
+    monkeypatch.setattr(acoustid, "APPLICATION_KEY", "another")
+    assert identify.unavailable() == ""  # read at each lookup
 
 
 def test_r16_2s_question_names_acoustid_and_musicbrainz_and_what_is_sent():
@@ -293,7 +347,8 @@ def test_a_files_name_is_its_last_part():
 
 
 @pytest.mark.parametrize("key", ["", None])
-def test_no_key_given_or_set_sends_nothing(key):
-    c = nevermind()
+def test_no_key_given_or_set_sends_nothing(key, monkeypatch):
+    monkeypatch.setattr(acoustid, "APPLICATION_KEY", "")  # a build whose key is emptied
+    c = goldberg()
     got = identify.heard(c, "/m/a.flac", "fpcalc", http.Cancel(), played(), key)
     assert got.failure.kind == http.NO_KEY and c.net_.calls == []

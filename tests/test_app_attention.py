@@ -491,9 +491,14 @@ def test_identify_by_sound_opens_on_an_entrys_file_or_its_groups_and_waits_for_t
     root, index, qtbot, monkeypatch
 ):
     """R2.8, R16.6: a file whose tags and path say nothing has Identify by sound, as its group
-    has, which writes nothing itself; faded and doing nothing until MusiKata has its AcoustID key
-    (A7.3), then opening on the entry's file or on every file of the group."""
+    has, which writes nothing itself; faded and doing nothing in a build whose AcoustID key is
+    emptied (A7.3), and with MusiKata's own opening on the entry's file or on every file of the
+    group."""
     from musikata_core.online import acoustid, identify
+
+    own = acoustid.APPLICATION_KEY
+    assert own  # MusiKata's
+    monkeypatch.setattr(acoustid, "APPLICATION_KEY", "")
 
     class Identify:
         def __init__(self):
@@ -514,7 +519,7 @@ def test_identify_by_sound_opens_on_an_entrys_file_or_its_groups_and_waits_for_t
         assert model.row(row)["detail"] == "In · 1:00" and model.row(row)["icon"] == "file"
         needs.act(row, "identify")  # faded: nothing
         assert found.opened == []
-        monkeypatch.setattr(acoustid, "APPLICATION_KEY", "musikatas-own")
+        monkeypatch.setattr(acoustid, "APPLICATION_KEY", own)
         model.refresh()
         row = row_of(model, attention.UNNAMED)
         assert model.row(row)["actions"][0]["later"] == ""

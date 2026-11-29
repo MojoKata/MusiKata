@@ -3,12 +3,12 @@ says: the file's audio fingerprint and its length, with MusiKata's application k
 the application, not the user (A7.3).
 
 The fingerprint is made by Chromaprint's `fpcalc` (fingerprint), for Identify by sound (R16.6,
-identify). Until MusiKata's key is set in APPLICATION_KEY, which is read at each lookup, a lookup
-fails at once with a message, sending nothing. Answers are read in the shapes AcoustID gives:
-results with no recordings (a fingerprint it knows but can't name), recordings with no title or
-artists, a length missing, their albums (release groups) with their types and the releases of
-each, a release's date as AcoustID's object of year, month and day or missing a part, and its own
-errors (`"status": "error"`) beside an HTTP 400."""
+identify). APPLICATION_KEY, MusiKata's key, is read at each lookup; a build whose constant is
+emptied has none, and its lookups fail at once with a message, sending nothing. Answers are read
+in the shapes AcoustID gives: results with no recordings (a fingerprint it knows but can't name),
+recordings with no title or artists, a length missing, their albums (release groups) with their
+types and the releases of each, a release's date as AcoustID's object of year, month and day or
+missing a part, and its own errors (`"status": "error"`) beside an HTTP 400."""
 
 from __future__ import annotations
 
@@ -18,10 +18,9 @@ from musikata_core.online import http
 
 SERVICE = "acoustid"
 HOST = http.HOSTS[SERVICE]
-# MusiKata's application key (A7.3), kept in the source as AcoustID intends. It must be set before
-# the first release (issue #28): until it is, Identify by sound (R16.6) is shown faded, sending
-# nothing; set, it works with no other change (read at each lookup, `key_of`).
-APPLICATION_KEY = ""
+# MusiKata's application key (A7.3), registered with AcoustID, kept in the source as it intends,
+# read at each lookup (`key_of`). Emptied, Identify by sound (R16.6) is faded, sending nothing.
+APPLICATION_KEY = "tJCkpjmnPy"
 # what each result names: its recordings, their albums (release groups), and each album's releases
 META = "recordings releasegroups releases compress"
 
@@ -170,7 +169,7 @@ def lookup(
 ) -> http.Result[list[Match]]:
     """The recordings `fingerprint` may be, surest first, or why there are none (R16.7; R16.6's
     "Not recognised" is a result naming no recording). `key`: APPLICATION_KEY's, as it is now,
-    unless given; without one, nothing is sent."""
+    unless given; without one (the constant emptied), nothing is sent."""
     key = key_of(key)
     if not key:
         return http.failed(http.NO_KEY, HOST)

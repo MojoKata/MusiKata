@@ -15,9 +15,8 @@ and says why (R1.5.2, A2.10).
 
 Text size and Reduce motion (R13.8) are kept and shown; their effect is R18's, a later version's.
 Online's switches (R13.10) are the gate every lookup passes (`online.http.Gate`, given each change
-at once); naming a file by its sound waits on MusiKata's AcoustID key (R16.6), and Check for
-updates weekly on R1.9, both a later version's, as the group's note says. Clear lookup cache shows
-the cache's size, found off the GUI thread, and empties it there (A7.7)."""
+at once); Check for updates weekly waits on R1.9, a later version's, as the group's note says.
+Clear lookup cache shows the cache's size, found off the GUI thread, and empties it there (A7.7)."""
 
 from __future__ import annotations
 
@@ -62,8 +61,7 @@ NOTES = {
     "tags": "Changes apply to the next save; files already written are not rewritten.",
     "art": "Changes apply to the next save; covers already written are not rewritten.",
     "playlists": "Changes apply to playlists written from now on; the others are left as they are.",
-    "online": "Naming a file by its sound needs MusiKata's AcoustID key; it and checking for "
-    "updates come in a later version.",
+    "online": "Checking for updates comes in a later version.",
 }
 LATER_TIP = "Kept now; it takes effect in a later version of MusiKata"
 THEMES = (("system", "Match system"), ("dark", "Dark"), ("light", "Light"))  # R6.2, R6.6
