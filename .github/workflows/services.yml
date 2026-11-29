@@ -1,0 +1,48 @@
+# The online services MusiKata looks things up in (A7.8, docs/process/testing.md, "CI"): one real
+# request to each, through MusiKata's own client and service modules (scripts/check-services.py),
+# once a week and by hand (Actions, services, Run workflow), never on a push or a pull request, so
+# a changed API is noticed before a user notices it. The run fails, naming the service, when one
+# can't be reached or answers in a shape MusiKata can't read. It runs on the release's Python with
+# the packages MusiKata carries (packaging/versions.env's RUNTIME: truststore checks the
+# certificates, A7.1). Each action is pinned by its commit SHA, as the repository requires
+# (genesis.md, 5).
+name: services
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"     # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash      # bash -eo pipefail: a script piped through tee fails the step when it fails
+
+concurrency:
+  group: services
+  cancel-in-progress: false
+
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/python-cache
+          key: services-${{ hashFiles('packaging/versions.env') }}
+      - name: the services
+        run: |
+          mkdir -p build
+          py=$(sh scripts/python-standalone.sh)
+          . packaging/versions.env
+          # shellcheck disable=SC2086 # RUNTIME is a list of pip specs
+          "$py" -m pip install -q --no-deps --disable-pip-version-check --target build/services-site $RUNTIME
+          PYTHONPATH=build/services-site "$py" scripts/check-services.py 2>&1 | tee build/ci-services.log
+      - if: failure()
+        run: sh scripts/ci-tail.sh build/ci-services.log check-services.py

@@ -176,3 +176,76 @@ class FakeEngine(QObject):
 
     def played(self):
         return [os.path.basename(a[1]) for a in self.asked if a[0] == "play"]
+
+
+ONLINE = os.path.join(os.path.dirname(__file__), "data", "online")  # the recorded answers (A7.8)
+
+
+def recorded(name, status=200, **headers):
+    """A service's recorded answer (tests/data/online/<service>/<name>.json, A7.8; a name with an
+    extension, that file) as the network would give it, with `status` and `headers`
+    (`retry_after="2"` is Retry-After: 2)."""
+    from musikata_core.online.http import Answer
+
+    with open(
+        os.path.join(ONLINE, name if os.path.splitext(name)[1] else f"{name}.json"), "rb"
+    ) as f:
+        body = f.read()
+    return Answer(status, body, {k.replace("_", "-"): v for k, v in headers.items()})
+
+
+def varied(name, change, status=200):
+    """A recorded answer (`recorded`) in a shape the service can give but the recording doesn't
+    show (a field null, of another type, or added): its JSON read, given to `change`, which edits
+    it in place, and written again. The file itself stays the service's own (A7.8)."""
+    import json
+
+    from musikata_core.online.http import Answer
+
+    with open(os.path.join(ONLINE, f"{name}.json"), "rb") as f:
+        value = json.loads(f.read().decode("utf-8-sig"))
+    change(value)
+    return Answer(status, json.dumps(value, ensure_ascii=False).encode())
+
+
+class Recorded:
+    """The network, played back (A7.8): each request whose URL holds a route's text gets the
+    route's answers in order, the last one again after them; an answer that is an exception is
+    raised, one that is callable is called with the URL first (a slow answer moves the clock).
+    `calls` is every request as it was made: its URL and headers."""
+
+    def __init__(self, *routes):
+        self.routes = [(text, list(answers)) for text, *answers in routes]
+        self.calls = []
+
+    def __call__(self, url, headers, timeout):
+        self.calls.append((url, dict(headers)))
+        for text, answers in self.routes:
+            if text in url:
+                answer = answers.pop(0) if len(answers) > 1 else answers[0]
+                if callable(answer) and not isinstance(answer, type):
+                    answer = answer(url)
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+        raise OSError(f"no recorded answer for {url}")
+
+    @property
+    def urls(self):
+        return [url for url, _ in self.calls]
+
+
+class FakeSleep:
+    """The waits of the online client (A7.2), made by moving `clock` instead of sleeping; each
+    wait's seconds in `waits`. A wait ends as cancelled when its Cancel is set, or `cancel_at` of
+    them have been made (then setting it)."""
+
+    def __init__(self, clock, cancel_at=None):
+        self.clock, self.waits, self.cancel_at = clock, [], cancel_at
+
+    def __call__(self, seconds, cancel):
+        self.waits.append(seconds)
+        if self.cancel_at is not None and len(self.waits) >= self.cancel_at:
+            cancel.set()
+        self.clock.advance(seconds=seconds)
+        return cancel.is_set()

@@ -14,8 +14,9 @@ in both (Library), one word with the detail in its tooltip (Chip.qml's `tip`). A
 and says why (R1.5.2, A2.10).
 
 Text size and Reduce motion (R13.8) are kept and shown; their effect is R18's, a later version's.
-Online (R13.10) is kept and shown too, its lookups a later version's; Clear lookup cache has
-nothing to clear until then."""
+Online's switches (R13.10) are the gate every lookup passes (`online.http.Gate`, given each change
+at once), though the lookups that ask are a later version's; Clear lookup cache shows the cache's
+size, found off the GUI thread, and empties it there (A7.7)."""
 
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ from musikata_core import albums, organize, patterns, settings
 from musikata_core.genres import BUILT_IN as BUILT_IN_GENRES
 
 from .bridges import shown_path
-from .models import Searcher
+from .models import Searcher, size_text
 
 log = logging.getLogger(__name__)
 
@@ -89,7 +90,8 @@ class State:
     (`shared`, settings.shared_values); the music root and the home it is shown under; why the
     root's settings can't be changed ("" when they can, R1.5.2); the sound outputs (id, name),
     the folders a .musikataignore keeps out (R2.11.1), the Organize layout's example from the
-    library (R13.4), and text typed into a field that isn't a value yet, by row."""
+    library (R13.4), text typed into a field that isn't a value yet, by row, and the bytes the
+    lookup cache holds (R13.10)."""
 
     root: settings.Root = field(default_factory=settings.Root)
     shared: Mapping[str, Mapping[str, object]] = field(
@@ -102,6 +104,7 @@ class State:
     ignored: tuple[str, ...] = ()
     example: str = ""
     typed: Mapping[str, str] = field(default_factory=dict)
+    cache: int = 0
 
 
 def dark_of(theme: str, system: str) -> bool:
@@ -304,7 +307,7 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "So Picard and later lookups go straight to the same release.", "switch",
                  SHARED, value=online["save_mbids"]),
             _row("online.cache", "Clear lookup cache",
-                 "Answers kept to save asking again: 0 bytes.", "buttons", SHARED,
+                 f"Answers kept to save asking again: {size_text(state.cache)}.", "buttons", SHARED,
                  actions=_options([("clear", "Clear")])),
             _row("online.check_updates", "Check for updates weekly",
                  "Asks GitHub for MusiKata's latest release, and sends nothing else.", "switch",
@@ -571,7 +574,8 @@ class Hooks:
     `devices`, the sound outputs; `ignored`, the folders a .musikataignore keeps out (off the GUI
     thread); `unignore`, one let back in (its .musikataignore removed, then a scan); `example`,
     the layout's example (off the GUI thread); `rescan` and `equalizer`, Library's Rescan and
-    Playback's Equalizer…."""
+    Playback's Equalizer…; `cache_size` and `clear_cache`, the lookup cache's bytes and Clear
+    lookup cache, which gives the bytes it held (both off the GUI thread, R13.10, A7.7)."""
 
     root_changed: Callable[[settings.Root], None] = lambda _r: None
     keep_root: Callable[[Change], None] = lambda _c: None
@@ -582,6 +586,8 @@ class Hooks:
     example: Callable[[str], str] = lambda _l: ""
     rescan: Callable[[], object] = lambda: None
     equalizer: Callable[[], object] = lambda: None
+    cache_size: Callable[[], int] = lambda: 0
+    clear_cache: Callable[[], int] = lambda: 0
 
 
 class Preferences(QObject):
@@ -656,22 +662,35 @@ class Preferences(QObject):
             self.changed.emit()
 
     def _look(self) -> None:
-        """The folders a .musikataignore keeps out and the layout's example, found off the GUI
-        thread (scanner.ignored_folders reads the disk, the example the index)."""
+        """The folders a .musikataignore keeps out, the layout's example and the lookup cache's
+        size, found off the GUI thread (scanner.ignored_folders reads the disk, the example and
+        the size the index)."""
         if self._closed:
             return
         skip, layout = (
             self.state.root.skip,
             self.state.typed.get("patterns.organize", self.state.root.tags.layout or ""),
         )
-        ignored, example = self.hooks.ignored, self.hooks.example
-        self._searcher.submit("look", lambda: (tuple(ignored(skip)), example(layout)),
+        ignored, example, size = self.hooks.ignored, self.hooks.example, self.hooks.cache_size
+        self._searcher.submit("look", lambda: (tuple(ignored(skip)), example(layout), size()),
                               self._looked)  # fmt: skip
 
-    def _looked(self, found: tuple[tuple[str, ...], str] | None) -> None:
+    def _looked(self, found: tuple[tuple[str, ...], str, int] | None) -> None:
         if found is None or self._closed:
             return
-        self.state = replace(self.state, ignored=found[0], example=found[1])
+        self.state = replace(self.state, ignored=found[0], example=found[1], cache=found[2])
+        self.changed.emit()
+
+    def _cleared(self, held: int | None) -> None:
+        """Clear lookup cache done (or failed: None, the log saying why): its size and what it
+        held."""
+        if self._closed:
+            return
+        if held is None:
+            self._message = "The lookup cache couldn't be cleared: the app log says why"
+        else:
+            self.state = replace(self.state, cache=0)
+            self._message = f"Cleared {size_text(held)} of lookups" if held else EMPTY_CACHE
         self.changed.emit()
 
     # ---------- changes ----------
@@ -725,9 +744,8 @@ class Preferences(QObject):
         if key == "tags.genres":
             self.editGenres()
             return
-        if key == "online.cache":  # nothing is cached until lookups come (R13.10: slice 10)
-            self._message = EMPTY_CACHE
-            self.changed.emit()
+        if key == "online.cache":  # emptied off the GUI thread (R13.10, A7.7)
+            self._searcher.submit("cache", self.hooks.clear_cache, self._cleared)
             return
         if key == "skip" and action == "remove":
             items = skipped_items(self.state)

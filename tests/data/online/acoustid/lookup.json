@@ -1,0 +1,26 @@
+{
+  "status": "ok",
+  "results": [
+    {
+      "score": 0.62,
+      "id": "aa11bb22-cc33-4dd4-8ee5-ff66aa77bb88"
+    },
+    {
+      "score": 0.987,
+      "id": "9ff43b6a-4f16-427c-93c2-92307ca505e0",
+      "recordings": [
+        {
+          "duration": 233,
+          "releasegroups": [
+            {"type": "Album", "id": "7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d", "title": "Tide Tables"},
+            {"type": "Single", "id": "8b9c0d1e-2f3a-4b4c-8d5e-6f7a8b9c0d1e", "title": "Signal Fires", "secondarytypes": ["Remix"]}
+          ],
+          "title": "Signal Fires",
+          "id": "f6a7b8c9-d0e1-4f2a-9b3c-4d5e6f7a8b9c",
+          "artists": [{"id": "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a", "name": "Lumen Drift"}, {"id": "4f5a6b7c-8d9e-4f0a-b1c2-d3e4f5a6b7c8", "name": "Ana", "joinphrase": " feat. "}]
+        },
+        {"id": "0f0f0f0f-1e1e-4d2d-8c3c-4b4b4b4b4b4b"}
+      ]
+    }
+  ]
+}

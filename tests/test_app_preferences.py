@@ -13,6 +13,7 @@ another computer wrote (R13.9, A2.10)."""
 import json
 import logging
 import os
+import socket
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -327,6 +328,36 @@ def looked(b, qtbot):
     qtbot.waitUntil(lambda: b.state.ignored == ("Old",), timeout=WAIT)
 
 
+def test_clear_lookup_cache_shows_its_size_found_as_it_opens_and_empties_it(qapp, qtbot):
+    """R13.10, A7.7: the cache's size, found off the GUI thread as the dialog opens, in its
+    row's line; Clear empties it there and says what it held, and a clear that fails says so."""
+    held = [251_000]
+
+    def clear():
+        if held[0] < 0:
+            raise OSError("the index is gone")
+        was, held[0] = held[0], 0
+        return was
+
+    b = Preferences(state(), Seen().hooks(cache_size=lambda: held[0], clear_cache=clear))
+    try:
+        b.open()
+        b.choose("online")
+        qtbot.waitUntil(lambda: b.state.cache == 251_000, timeout=WAIT)
+        cache = next(r for r in b.property("rows") if r["key"] == "online.cache")
+        assert cache["about"] == "Answers kept to save asking again: 251 KB."
+        b.act("online.cache", "clear")
+        qtbot.waitUntil(lambda: b.property("message") == "Cleared 251 KB of lookups", timeout=WAIT)
+        assert b.state.cache == 0 and held == [0]
+        b.act("online.cache", "clear")
+        qtbot.waitUntil(lambda: b.property("message") == preferences.EMPTY_CACHE, timeout=WAIT)
+        held[0] = -1
+        b.act("online.cache", "clear")
+        qtbot.waitUntil(lambda: "couldn't be cleared" in b.property("message"), timeout=WAIT)
+    finally:
+        b.shut()
+
+
 def test_it_opens_at_tags_finding_the_outputs_and_the_folders_ignored(bridge, qtbot):
     b, seen = bridge()
     assert not b.property("opened") and b.property("group") == "tags"
@@ -406,7 +437,7 @@ def test_lists_buttons_and_the_genre_sheet_act(bridge, qtbot):
     b.act("playback.equalizer", "equalizer")
     assert seen.calls == ["rescan", "equalizer"] and not b.property("opened")
     b.act("online.cache", "clear")
-    assert b.property("message") == preferences.EMPTY_CACHE
+    qtbot.waitUntil(lambda: b.property("message") == preferences.EMPTY_CACHE, timeout=WAIT)
     b.act("tags.genres", "edit")
     assert b.property("genreSheet")
     assert b.property("genreText").splitlines() == list(BUILT_IN_GENRES)
@@ -671,6 +702,44 @@ def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
     prefs.open()
     prefs.act("playback.equalizer", "equalizer")  # Equalizer… (R13.7, R19.2)
     assert shell.equalizer.property("opened") and not prefs.property("opened")
+
+
+def test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots(
+    shell, qtbot, monkeypatch, tmp_path
+):
+    """R13.10, R16.2, A7.7, A7.8: the app's client asks nothing while Allow online lookups is off
+    (the network's own calls watched); Settings' switches reach its gate at once; its cache is
+    the index's lookup table and the cache folder beside the thumbnails, which Clear lookup cache
+    shows and empties."""
+    from musikata_core.online import cache as lookup_cache
+    from musikata_core.online import http as online_http
+    from musikata_core.online import lrclib
+
+    made = []
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: made.append(a) or [])
+    monkeypatch.setattr(socket.socket, "connect", lambda self, *a: made.append(a))
+    client, prefs = shell.lookups, shell.prefs
+    got = lrclib.get(client, "The Lumen Drift", "Signal Fires", "Glass Harbor", 200)
+    assert got.failure.kind == online_http.OFF and made == []
+    gate = client._allowed
+    prefs.set("online.allowed", True)
+    assert gate("lrclib") and gate("musicbrainz")
+    prefs.set("online.services.lrclib", False)
+    assert not gate("lrclib") and gate("musicbrainz")
+    prefs.set("online.allowed", False)
+    assert not gate("musicbrainz")
+    store = client._store
+    assert isinstance(store, lookup_cache.Cache)
+    thumbnails = app.cache_of(shell.index, {"MUSIKATA_DATA": str(tmp_path / "data")})
+    assert store.folder == os.path.join(os.path.dirname(thumbnails), "lookup")
+    store.put("https://lrclib.net/api/get?x", b"x" * 3000, image=False)
+    prefs.open()
+    prefs.choose("online")
+    qtbot.waitUntil(lambda: prefs.state.cache == 3000, timeout=WAIT)
+    prefs.act("online.cache", "clear")
+    qtbot.waitUntil(lambda: prefs.property("message") == "Cleared 3.0 KB of lookups", timeout=WAIT)
+    assert store.size() == 0
+    prefs.close()
 
 
 def test_a_new_roots_settings_are_copied_from_the_configured_roots_as_it_opens(tmp_path, caplog):
