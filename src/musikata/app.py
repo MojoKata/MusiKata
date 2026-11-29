@@ -55,7 +55,17 @@ from musikata_core.ratings import Writing, set_everything
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
-from . import analyzeritem, applog, curveitem, discitem, garbage, media, spectrumitem, waveitem
+from . import (
+    analyzeritem,
+    applog,
+    curveitem,
+    discitem,
+    garbage,
+    media,
+    spectrumitem,
+    waveitem,
+    windows,
+)
 from .albumart import AlbumArt, ArtImages, Lookups
 from .attention import Attention, NameMerge
 from .bridges import Library, Player, shown_path
@@ -246,7 +256,7 @@ class Shell:
         closing("the windows and their QML engine")
         if self.mini is not None:
             self.mini.detach()
-        self.window.close()
+        windows.close(self.window)  # the GIL let go: Qt waits on the render thread (A1.3)
         Shiboken.delete(self.engine)
         close_bridges(
             self.player, self.counts, self.library, self.index, self.controls, self.changes,
@@ -1141,7 +1151,7 @@ class FirstStart:
     first: FirstRun
 
     def close(self) -> None:
-        self.window.close()
+        windows.close(self.window)
         Shiboken.delete(self.engine)
         release(self.first)
 
@@ -1163,7 +1173,7 @@ def place_like(window: QQuickWindow, old: QQuickWindow) -> None:
     the place of, and shows it if `old` showed."""
     window.setGeometry(old.geometry())
     if old.isVisible():
-        window.setVisibility(old.visibility())
+        windows.show_as(window, old.visibility())
 
 
 class Session(QObject):
@@ -1343,6 +1353,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             __version__, platform.platform(), platform.python_version(), qVersion()
         ),
     )
+    if opts.tour:
+        # the tour's grabWindow, made with the GIL held, waits for the frame it asks for, whose
+        # Qt Quick items in Python want the GIL: so they are drawn on this thread (A1.3, windows)
+        os.environ["QSG_RENDER_LOOP"] = "basic"
     app = QGuiApplication(sys.argv[:1])
     collector = garbage.start(app, SystemClock())  # before any thread starts (A1.3)
     app.setApplicationName("MusiKata")
@@ -1395,7 +1409,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         session.window.show()
         if opts.play and session.shell is not None:
-            once = PlayOnce(session.shell.player, opts.play, app.quit)
+            # quit from the event loop, never from inside the Player's signal: Cocoa's quit
+            # waits on Qt Quick's render thread, which waits on the GIL (windows, A1.3)
+            once = PlayOnce(session.shell.player, opts.play, windows.quit_later)
     code = app.exec()
     last = session.library.last if session.library is not None else None
     log.info("closing MusiKata")

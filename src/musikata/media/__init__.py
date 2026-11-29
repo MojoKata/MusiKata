@@ -21,11 +21,12 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from PySide6.QtCore import QCoreApplication, QObject, Signal, Slot
+from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QWindow
 
 from musikata_core.clock import Clock, SystemClock
 
+from .. import windows
 from .controls import (
     Backend,
     Command,
@@ -94,7 +95,8 @@ class MediaControls(QObject):
     """Follows `player` for the system's media controls through the backend `opener` starts
     (None: there is none), and obeys its commands. `art` finds a cover's file; `window` is raised
     by the system's Raise and given to the backend (Windows' controls are the window's); `leave`
-    ends MusiKata (MPRIS's Quit). `backend` is None when none started."""
+    ends MusiKata (MPRIS's Quit), from the event loop (`windows.quit_later`). `backend` is None
+    when none started."""
 
     commanded = Signal(object)  # a Command: sent from any thread, obeyed on the GUI thread
     _art_found = Signal(str, str)  # a cover's thumbnail name and its file ("" when none)
@@ -105,7 +107,7 @@ class MediaControls(QObject):
         opener: Opener | None,
         art: Art | None = None,
         window: QWindow | None = None,
-        leave: Callable[[], None] = QCoreApplication.quit,
+        leave: Callable[[], None] = windows.quit_later,
         clock: Clock | None = None,
     ) -> None:
         super().__init__()
