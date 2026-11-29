@@ -365,6 +365,33 @@ def test_nothing_is_saved_while_the_root_isnt_there_or_for_a_song_outside_it(mus
         bridge.close()
 
 
+def test_find_online_opens_its_dialog_on_the_song_shown_and_load_reads_what_it_asks(music, qtbot):
+    """R17.4: Find online… gives the dialog (musikata.lyricsonline) the song shown's whole path;
+    without one to open, it says why. What it asks is read with the lyrics: the song's artist,
+    title, album and length."""
+    player, bridge, _ = make(music, on=True)
+    opened = []
+    try:
+        assert bridge.property("findLater") == lyrics.NO_LOOKUPS
+        bridge.findOnline()  # nothing shown, nothing to open it with
+        bridge.find_online = opened.append
+        assert bridge.property("findLater") == "" and bridge.shown_path() == ""
+        bridge.findOnline()
+        assert opened == []
+        player.nowPlaying.emit("LD/06 - None.flac")
+        shown(qtbot, bridge, lyrics.MISSING_STATE)
+        bridge.findOnline()
+        assert opened == [os.path.join(music, "LD", "06 - None.flac")]
+    finally:
+        bridge.close()
+    assert bridge.find_online is None
+    tags.save(opened[0], {"title": "None", "artist": "LD", "album": "Al"},
+              audio_hash=scanner.audio_hash)  # fmt: skip
+    asked = lyrics.load(opened[0]).song
+    assert (asked.artist, asked.title, asked.album) == ("LD", "None", "Al")
+    assert asked.length == pytest.approx(0.1, abs=0.05)
+
+
 def test_the_tour_turns_the_switch_on_at_a_place_and_off_and_keeps_nothing(music, qtbot):
     player, bridge, kept = make(music)
     try:
@@ -471,7 +498,7 @@ def test_the_switch_shows_the_lyrics_in_each_mode_with_no_warning_and_text_in_it
         assert find(shell, panel).isVisible()
         hidden = "nowQueue" if mode == "none" else "nowUpNext"
         assert not find(shell, hidden).isVisible()
-        assert find(shell, "findLyrics").property("later") == lyrics.FIND_LATER
+        assert find(shell, "findLyrics").property("later") == ""  # R17.4: it opens
     else:
         assert find(shell, "analyzerLyrics").isVisible()
         assert find(shell, "analyzerNextLine").property("text") == "Lanterns on the water line"

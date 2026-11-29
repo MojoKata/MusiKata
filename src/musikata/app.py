@@ -72,6 +72,7 @@ from .genres import Genres
 from .history import ChangeHistory
 from .infer import InferFromPath
 from .lyrics import Lyrics
+from .lyricsonline import AlbumLyrics, FindLyrics
 from .miniplayer import MiniPlayer
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
@@ -233,6 +234,8 @@ class Shell:
     prefs: Preferences | None = None
     lookups: online_http.Client | None = None
     covers_online: FindCovers | None = None
+    find_lyrics: FindLyrics | None = None
+    album_lyrics: AlbumLyrics | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -249,6 +252,7 @@ class Shell:
             self.copies, self.encodings, self.infer, self.playlists, self.dragging, self.smart,
             self.organize, self.removing, self.waveforms, self.now, self.tints, self.lyrics,
             self.mini, self.equalizer, self.app_log, self.prefs, self.covers_online,
+            self.find_lyrics, self.album_lyrics,
         )  # fmt: skip
 
 
@@ -282,6 +286,8 @@ def close_bridges(
     app_log: applog.AppLog | None = None,
     prefs: Preferences | None = None,
     covers_online: FindCovers | None = None,
+    find_lyrics: FindLyrics | None = None,
+    album_lyrics: AlbumLyrics | None = None,
 ) -> None:
     """Closes what a window bound to, once it has gone: the system's media controls, the playback
     thread, the waveforms' thread (before the worker processes end), the cover colours' thread
@@ -314,6 +320,9 @@ def close_bridges(
         art.shut()
     if covers_online is not None:
         covers_online.shut()
+    for found_lyrics in (find_lyrics, album_lyrics):
+        if found_lyrics is not None:
+            found_lyrics.shut()
     if genres is not None:
         genres.shut()
     if names is not None:
@@ -350,7 +359,8 @@ def close_bridges(
     release(
         controls, counts, edit, art, genres, names, copies, encodings, infer, playlists, dragging,
         smart, organize, removing, attention, ratings, changes, lyrics, now, mini, equalizer,
-        app_log, prefs, player, waveforms, tints, library, covers_online,
+        app_log, prefs, player, waveforms, tints, library, covers_online, find_lyrics,
+        album_lyrics,
     )  # fmt: skip
 
 
@@ -496,6 +506,19 @@ def load(
     )  # fmt: skip
     words.read_only = lambda: library.read_only  # Add… and Edit… wait (R1.5.2)
     library.writableChanged.connect(words.changed)
+    # Find online… of the lyrics shown and an album's Find lyrics (R17.4): looked up as covers are
+    # (`looking`), saved where the root's settings say as Edit… saves (R13.11, R4.9)
+    find_lyrics = FindLyrics(
+        root, writing, changes, looking, saved=library.saved, setting=lambda: live.root.lyrics,
+        available=lambda: bool(library.property("available")),
+        legacy=index_playlists.legacy_encoding(),
+    )  # fmt: skip
+    words.find_online = find_lyrics.open
+    album_lyrics = AlbumLyrics(
+        root, index.read, writing, changes, looking, saved=library.saved,
+        setting=lambda: live.root.lyrics, available=lambda: bool(library.property("available")),
+        legacy=index_playlists.legacy_encoding(),
+    )  # fmt: skip
     # the mini player (R15): its layout, Stay on top and places as kept, the main window minimized
     # as it opens as Appearance says (R13.8), what changes kept on the thread that keeps the rest
     mini = MiniPlayer(
@@ -598,6 +621,8 @@ def load(
             "appLog": app_log,
             "settings": prefs,
             "coversOnline": covers_online,
+            "findLyrics": find_lyrics,
+            "albumLyrics": album_lyrics,
         }  # fmt: skip
     )
     waveitem.register()
@@ -616,7 +641,8 @@ def load(
                       dragging=dragging, smart=smart, organize=files,
                       removing=removing, waveforms=waveforms, now=now,
                       tints=tints, lyrics=words, mini=mini, equalizer=panel,
-                      app_log=app_log, prefs=prefs, covers_online=covers_online)  # fmt: skip
+                      app_log=app_log, prefs=prefs, covers_online=covers_online,
+                      find_lyrics=find_lyrics, album_lyrics=album_lyrics)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -628,7 +654,7 @@ def load(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
-        prefs, lookups, covers_online,
+        prefs, lookups, covers_online, find_lyrics, album_lyrics,
     )  # fmt: skip
 
 
@@ -1338,12 +1364,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         panel = session.shell.equalizer if session.shell is not None else None
         prefs = session.shell.prefs if session.shell is not None else None
         found_covers = session.shell.covers_online if session.shell is not None else None
+        find_lyrics = session.shell.find_lyrics if session.shell is not None else None
+        album_lyrics = session.shell.album_lyrics if session.shell is not None else None
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,
             copies=copies, encodings=fix, infer=infer, dragging=dragging, smart=smart,
             organize=files, removing=removing, now=now, tints=tints, lyrics=words, mini=mini,
-            equalizer=panel, prefs=prefs, covers=found_covers,
+            equalizer=panel, prefs=prefs, covers=found_covers, find_lyrics=find_lyrics,
+            album_lyrics=album_lyrics,
         ).start()  # fmt: skip
     else:
         session.window.show()
