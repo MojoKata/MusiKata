@@ -8,9 +8,9 @@ thing that does, by hand and once a week in CI (.github/workflows/services.yml).
     build/python-3.14/python/bin/python3 scripts/check-services.py
 
 It needs truststore, as MusiKata does (A7.1): the release's Python with the packages MusiKata
-carries (packaging/versions.env's RUNTIME). Until MusiKata's AcoustID key is set in
-acoustid.APPLICATION_KEY (A7.3; before the release, #28), AcoustID is asked without one, and its
-own error, in the shape MusiKata reads, is the answer checked.
+carries (packaging/versions.env's RUNTIME). AcoustID is asked with MusiKata's own key
+(acoustid.APPLICATION_KEY, A7.3) for a recording it knows: Variatio 1 of the Open Goldberg
+Variations, by the fingerprint fpcalc made of it (FINGERPRINT, the one the tests play back).
 
 Prints a line per service, and exits 1 when one couldn't be reached or answered in a shape MusiKata
 can't read."""
@@ -20,10 +20,21 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 
-from musikata_core.online import acoustid, coverart, http, lrclib, musicbrainz  # noqa: E402
+from musikata_core.online import (  # noqa: E402
+    acoustid,
+    coverart,
+    fingerprint,
+    http,
+    identify,
+    lrclib,
+    musicbrainz,
+)
 
 ARTIST, ALBUM = "Nirvana", "Nevermind"  # an album every service has had for years
 SONG = "Smells Like Teen Spirit"
+# a recording AcoustID knows, as fpcalc fingerprinted it: Variatio 1 of the Open Goldberg Variations
+FINGERPRINT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "data",
+                           "online", "acoustid", "fpcalc-variatio1.json")  # fmt: skip
 
 
 def check_musicbrainz(client):
@@ -71,26 +82,17 @@ def check_lrclib(client):
     return "" if got.value.plain or got.value.timed else "get gave no lyrics"
 
 
-def check_acoustid(client):
-    """With MusiKata's key, a lookup of a fingerprint it can't know reads as a lookup; without
-    one, AcoustID's error reads as its own."""
-    key = acoustid.APPLICATION_KEY
-    if key:
-        got = acoustid.lookup(client, "AQAAAA", 30, key=key)
-        if got.ok or got.failure.kind == http.NOT_FOUND:
-            return ""
+def check_acoustid(client, made=FINGERPRINT):
+    """With MusiKata's key, the lookup of the fingerprint in the file `made` (fpcalc's JSON) names a
+    recording on a release, as Identify by sound takes one."""
+    with open(made, "rb") as f:
+        heard = fingerprint.parse(f.read())
+    got = acoustid.lookup(client, heard.fingerprint, heard.length)
+    if not got.ok:
         return f"the lookup failed: {got.failure.text} {got.failure.detail}"
-    got = client.get(acoustid.lookup_request("AQAAAA", 30, key=""))
-    body = got.value if got.ok else got.failure.body
-    if not body:
-        return f"no answer: {got.failure.text} {got.failure.detail}"
-    try:
-        acoustid.parse_lookup(body)
-    except acoustid.Refused:
-        return ""
-    except http.Unreadable as e:
-        return f"its answer to a lookup without a key isn't its error: {e}"
-    return "a lookup without a key wasn't refused"
+    if identify.chosen(got.value) is None:
+        return "the lookup named no recording on a release"
+    return ""
 
 
 def main(client=None, out=print):

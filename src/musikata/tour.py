@@ -16,8 +16,7 @@ loads off the GUI thread is polled for until nothing on the screen says it is `l
 The tour never touches the network: the online services are played back (`Services`, A7.8), the
 client's transport over the demo library's own albums and songs, and lookups are allowed for its
 run. Identify by sound's fingerprints are played back too (`fingerprints`: never fpcalc), and
-looked up with a key of the tour's own (TOUR_KEY), so its screen shows what MusiKata does once it
-has its AcoustID key."""
+looked up with MusiKata's own AcoustID key, as the app looks them up."""
 
 from __future__ import annotations
 
@@ -109,17 +108,17 @@ SIZES = (SHOT, DESIGN)
 # same services played back: the four editions with their pills, three shown, the best chosen, the
 # preview of what it changes (the year one song lacks, an artist in lower case, and the MusicBrainz
 # ids no demo song holds yet) with the songs' lengths beside the release's (a second each, as the
-# demo library's are), the footer saying what was sent. T08 has no mockup: Identify by sound
-# (R16.6) over Needs attention's Other, on the demo library's files whose tags and path say
-# nothing, their fingerprints and AcoustID's answers played back with the tour's own key
-# (`fingerprints`, `Services`): two recognised, Sure and Likely, one Doubtful and unchecked, one
-# Not recognised, the footer saying what was sent. L15 has no mockup: Needs attention's Find
-# covers online (R16.4.1) over L09's Covers, on the first three of its albums, a doubtful one
-# unchecked. L16 has no mockup: Glass Harbor's Find lyrics (R17.4) over its page, its songs but
-# Signal Fires (which has its .lrc) looked up from the played-back services: timed, plain, an
-# instrumental and one not found. G01 is Genres (R9.1) with the banner of the demo library's near
-# duplicates (R9.5) and Electronic's ⋯ menu open, as its mockup draws it. L09 is Needs attention
-# (R2.8) with Same song twice chosen (R2.12), its groups of copies open and the other groups folded
+# demo library's are), the footer saying what was sent. T08 has no mockup: Identify by sound (R16.6)
+# over Needs attention's Other, on the demo library's files whose tags and path say nothing, their
+# fingerprints and AcoustID's answers played back (`fingerprints`, `Services`): two recognised, Sure
+# and Likely, one Doubtful and unchecked, one Not recognised, the footer saying what was sent. L15
+# has no mockup: Needs attention's Find covers online (R16.4.1) over L09's Covers, on the first
+# three of its albums, a doubtful one unchecked. L16 has no mockup: Glass Harbor's Find lyrics
+# (R17.4) over its page, its songs but Signal Fires (which has its .lrc) looked up from the
+# played-back services: timed, plain, an instrumental and one not found. G01 is Genres (R9.1) with
+# the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open, as its
+# mockup draws it. L09 is Needs attention (R2.8) with Same song twice chosen (R2.12), its groups of
+# copies open and the other groups folded
 # after it, as its mockup draws it. L14 has no
 # mockup: Move to trash's question (R2.11) over
 # Folders, about Mara Okafor's Kindling, drawn after L13's. L13 has no mockup: the Review… dialog
@@ -533,7 +532,7 @@ class Tour(QObject):
         if self.lookup is not None and "view" in step:
             self.lookup.go(step)
         if self.identify is not None and "view" in step:
-            self.identify.go(step, fingerprints, TOUR_KEY)
+            self.identify.go(step, fingerprints)
         if self.copies is not None and "view" in step:
             self.copies.go(step)
         if self.encodings is not None and "view" in step:
@@ -733,7 +732,6 @@ def cover_art(motif: str, seed: int, side: int) -> bytes:
     return encoded(image, "JPEG", 85)
 
 
-TOUR_KEY = "musikata-tour"  # the tour's AcoustID key: its lookups are played back, never sent
 # what the tour's AcoustID hears in the demo library's files whose tags say nothing (T08): the album
 # and the place of the song each is, and how sure it is; the rest it doesn't recognise
 HEARD = {

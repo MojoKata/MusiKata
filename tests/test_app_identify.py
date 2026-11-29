@@ -2,14 +2,15 @@
 R16.5.1, R16.2, R16.3, R16.7, R1.5.2, R4.9, A7.3): files that say nothing identified one after
 another with progress and Cancel, previewed as Look up tags previews with how sure each match is in
 a pill, the files not recognised listed and left alone; Save writing the files checked as one change
-Undo puts back; R16.2's question; R16.7's failures; and, while MusiKata has no AcoustID key,
-Identify by sound faded wherever it is offered, sending nothing, until the key is set in its one
-constant.
+Undo puts back; R16.2's question; R16.7's failures; and, in a build whose AcoustID key is
+emptied, Identify by sound faded wherever it is offered, sending nothing; with MusiKata's key in its
+one constant, offered with no other change.
 
 The services are played back over the index as the tour plays them (tour.Services: AcoustID
 recognises the files HEARD names as songs of an album the index has, on its first edition, and
 nothing else; A7.8), and so are the fingerprints (tour.fingerprints): never fpcalc or the network.
-The key is the tests' own, given, or set in acoustid.APPLICATION_KEY by a test.
+The key is the tests' own, given, or acoustid.APPLICATION_KEY's, MusiKata's own or emptied by a
+test.
 
 Why: this writes what a fingerprint says a file is into a file the user can't name; a guess, a
 doubtful match checked, a save that isn't one entry Undo can put back, or anything sent while
@@ -294,21 +295,19 @@ def test_a_file_that_cant_be_saved_is_said_and_retry_writes_it_again(root, qtbot
         f.history_.close()
 
 
-def test_without_the_key_it_is_faded_wherever_it_is_offered_and_sends_nothing(root, qtbot, qapp):
-    """A7.3, the user's decision: MusiKata's AcoustID key isn't set yet (acoustid.APPLICATION_KEY):
-    Needs attention's entry and group and the panel's menu show Identify by sound faded, saying it
-    needs the key and comes later; the dialog opens on nothing and nothing is sent."""
-    assert acoustid.APPLICATION_KEY == ""  # set before the release: later #28
+def test_without_the_key_it_is_faded_wherever_it_is_offered_and_sends_nothing(
+    root, qtbot, qapp, monkeypatch
+):
+    """A7.3: in a build whose AcoustID key is emptied (acoustid.APPLICATION_KEY), Needs
+    attention's entry and group and the panel's menu show Identify by sound faded, saying it needs
+    the key; the dialog opens on nothing and nothing is sent."""
+    monkeypatch.setattr(acoustid, "APPLICATION_KEY", "")
     _music, index = root
     e = attention.unnamed(index.read())[0]
     action = entry_row(e)["actions"][0]
     assert (action["name"], action["label"], action["writes"]) == (
         "identify", "Identify by sound", False)  # fmt: skip
-    assert (
-        action["later"]
-        == identify.NO_KEY
-        == ("Identify by sound needs MusiKata's AcoustID key, which comes in a later version")
-    )
+    assert action["later"] == identify.NO_KEY == "Identify by sound needs MusiKata's AcoustID key"
     group = next(g for g in GROUPS if g.key == "unnamed")
     assert group_row(group, [e], False)["actions"][0]["later"] == identify.NO_KEY
     assert identify_later(identify.unavailable(), False, False) == identify.NO_KEY
@@ -326,8 +325,10 @@ def test_without_the_key_it_is_faded_wherever_it_is_offered_and_sends_nothing(ro
 def test_with_the_key_set_in_its_one_constant_everything_works_with_no_other_change(
     root, qtbot, qapp, monkeypatch
 ):
-    """A7.3: once acoustid.APPLICATION_KEY holds MusiKata's key, Identify by sound is offered
-    unfaded and its lookups send that key, with nothing else changed."""
+    """A7.3: acoustid.APPLICATION_KEY holds MusiKata's key, so Identify by sound is offered
+    unfaded and its lookups send that key, with nothing else changed; whatever key the constant
+    holds is the one sent."""
+    assert acoustid.APPLICATION_KEY  # MusiKata's own
     monkeypatch.setattr(acoustid, "APPLICATION_KEY", "musikatas-own-key")
     _music, index = root
     e = attention.unnamed(index.read())[0]
@@ -452,16 +453,17 @@ def test_it_waits_where_it_cant_save_and_opens_as_the_tour_shows_it(root, qtbot,
     f = make(root, online=settings.Online(allowed=True, save_mbids=False), available=lambda: False,
              key=lambda: None)  # fmt: skip
     try:
-        f.go({"view": "attention", "identify": True}, tour.fingerprints, tour.TOUR_KEY)
+        f.go({"view": "attention", "identify": True}, tour.fingerprints)
         done(f, qtbot)
         assert f.property("shownWritable") and f.property("saveLater") == identify_app.NOT_THERE
         assert [c["on"] for c in f.property("checks")] == [True, False]
-        assert all("client=musikata-tour&" in u for u in f.net_.urls if "acoustid" in u)
+        key = f"client={acoustid.APPLICATION_KEY}&"  # MusiKata's own, as the app sends it
+        assert all(key in u for u in f.net_.urls if "acoustid" in u)
         f.save()  # not while the root is gone
         assert f.property("opened") and not f.property("saving")
         f.go({"view": "albums"})
         assert not f.property("opened") and not f.property("shownWritable")
-        f.go({"view": "attention", "identify": True}, tour.fingerprints, tour.TOUR_KEY)
+        f.go({"view": "attention", "identify": True}, tour.fingerprints)
         done(f, qtbot)
         f.open_songs([9999])
         done(f, qtbot)
@@ -512,7 +514,7 @@ def test_the_panels_identify_by_sound_waits_on_the_key_and_on_changes_not_saved(
 
 @pytest.mark.slow
 def test_identify_by_sound_loads_in_the_window_and_waits_on_a_read_only_root(
-    made, tmp_path, qapp, qtbot, qtlog, monkeypatch
+    made, tmp_path, qapp, qtbot, qtlog
 ):
     """R16.6 in the window, opened from the Edit tags panel's ⋯ menu on a selection, the services
     and fingerprints played back: every text in its box, the Match column's pills, no QML
@@ -522,7 +524,6 @@ def test_identify_by_sound_loads_in_the_window_and_waits_on_a_read_only_root(
 
     from musikata import app, layout
 
-    monkeypatch.setattr(acoustid, "APPLICATION_KEY", KEY)
     album, loose = made
     music = tmp_path / "Music"
     (music / "_Incoming").mkdir(parents=True)
@@ -567,7 +568,7 @@ def test_identify_by_sound_loads_in_the_window_and_waits_on_a_read_only_root(
         assert find("saveIdentify")[0].property("later") == "Music root is readonly"
         assert find("previewExtraHeading")[0].property("text") == "Match"
         f.close()
-        f.go({"view": "attention", "identify": True}, tour.fingerprints, KEY)  # the tour's
+        f.go({"view": "attention", "identify": True}, tour.fingerprints)  # the tour's
         done(f, qtbot)
         settled()
         assert layout.faults(s.window) == []

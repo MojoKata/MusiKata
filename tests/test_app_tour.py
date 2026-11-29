@@ -264,7 +264,7 @@ def test_the_tours_acoustid_recognises_the_files_heard_names_and_nothing_else(tm
         heard = fingerprint.parse(ran.out)
         assert tour.heard_of(heard.fingerprint) == "untitled 03.mp3" and heard.length == 200.0
         assert tour.heard_of("AQADtE") == tour.heard_of("TOUR!!") == ""
-        asked = acoustid.lookup_request(heard.fingerprint, heard.length, tour.TOUR_KEY).url
+        asked = acoustid.lookup_request(heard.fingerprint, heard.length).url
         (match,) = acoustid.parse_lookup(played(asked, {}, 1).body)
         (recording,) = match.recordings
         assert match.score == 0.56 and recording.title == "Song 3"
@@ -275,7 +275,7 @@ def test_the_tours_acoustid_recognises_the_files_heard_names_and_nothing_else(tm
         )
         assert fetched.tracks[2].recording_id == recording.id
         other = fingerprint.parse(tour.fingerprints(["/x/track03.mp3"], 5, http.Cancel()).out)
-        nothing = acoustid.lookup_request(other.fingerprint, 200, tour.TOUR_KEY).url
+        nothing = acoustid.lookup_request(other.fingerprint, 200).url
         assert acoustid.parse_lookup(played(nothing, {}, 1).body) == []
         gone = dict(tour.HEARD)
         tour.HEARD["track03.mp3"] = ("Nowhere", 0, 0.9)

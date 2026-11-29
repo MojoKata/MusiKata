@@ -23,7 +23,7 @@ edited hold text in the wrong encoding (R4.10), the menu has Fix encoding… too
 musikata.encodings' dialog over them; and Look up tags…, which opens musikata.tagsonline's dialog
 on their album when they are one album's (R16.5), faded and saying why otherwise; and Identify by
 sound, which opens musikata.identify's dialog on the songs edited, any selection of them (R16.6),
-faded and saying why while this MusiKata has no AcoustID key or changes wait to be saved."""
+faded and saying why in a build with no AcoustID key or while changes wait to be saved."""
 
 from __future__ import annotations
 

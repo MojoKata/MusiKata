@@ -22,7 +22,7 @@ entries, each with the action that fixes it, and Ignore.
   (musikata.coversonline's dialog).
 - **Files whose tags and path say nothing** (R16.6): an entry per file, whose Identify by sound,
   or its group's on every file it lists, opens musikata.identify's dialog; faded, saying why,
-  while this MusiKata has no AcoustID key (identify.unavailable).
+  in a build whose AcoustID key is emptied (identify.unavailable).
 - **The actions** (`Attention`): Edit tags (the Edit tags panel on the album's songs, R4.2), Album
   art (its dialog, R5.2), Review… (musikata.duplicates' dialog, R2.12), Fix encoding…
   (musikata.encodings' dialog, R4.10), Infer from path (musikata.infer's, R3), an album entry's
@@ -196,12 +196,12 @@ def _action(name: str, label: str) -> dict[str, object]:
 
 
 IGNORE = _action("ignore", "Ignore")
-IDENTIFY = "identify"  # R16.6's, an entry's and its group's: faded while there is no AcoustID key
+IDENTIFY = "identify"  # R16.6's, an entry's and its group's: faded in a build with no AcoustID key
 
 
 def live(action: dict[str, object]) -> dict[str, object]:
-    """An action as it can be used now: Identify by sound's faded, saying why, while this MusiKata
-    has no AcoustID key (online.identify.unavailable, A7.3)."""
+    """An action as it can be used now: Identify by sound's faded, saying why, in a build whose
+    AcoustID key is emptied (online.identify.unavailable, A7.3)."""
     if action["name"] != IDENTIFY or action["later"]:
         return action
     return {**action, "later": online_identify.unavailable()}
@@ -1122,7 +1122,7 @@ class Attention(QObject):
         "infer", "find", "lookup", "identify", "folder" or "ignore"; or a group's (its line's row):
         "fix", on its first entry, "online", Find covers online on every album of the Covers group
         (R16.4.1), or "identify", Identify by sound on every file of its group (R16.6). Identify by
-        sound does nothing while it is faded (no AcoustID key: nothing is sent)."""
+        sound does nothing while it is faded (a build with no AcoustID key: nothing is sent)."""
         if action == IDENTIFY and online_identify.unavailable():
             return
         e = self._model.entry_at(row)

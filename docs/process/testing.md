@@ -201,11 +201,12 @@ without one skips the playback tests rather than play tones through the speakers
 `scripts/check-services.py`, run by hand and weekly in CI, talks to the real services.
 
 The recorded answers (`tests/data/online/`) are recorded from the live services, never written by
-hand where a service can be reached; one that can't be yet (AcoustID's lookups that find
-something, which need MusiKata's key) says so. A shape the recordings don't show is varied from one
-of them in its test (`fakes.varied`), so the files stay as the service gave them. No image a
-service drew and no copyrighted lyrics are committed: the tests make their own images, and LRCLIB's
-recordings are of a hymn whose words are in the public domain.
+hand where a service can be reached; one that can't be says so. A shape the recordings don't show
+is varied from one of them in its test (`fakes.varied`), so the files stay as the service gave
+them. No image a service drew, no copyrighted lyrics and no audio are committed: the tests make
+their own images, LRCLIB's recordings are of a hymn whose words are in the public domain, and
+AcoustID's are of a recording dedicated to it (the Open Goldberg Variations, CC0), of which only
+fpcalc's fingerprints are kept.
 
 ## The clock harness
 

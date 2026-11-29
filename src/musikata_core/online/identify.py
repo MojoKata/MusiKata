@@ -22,7 +22,7 @@ fingerprinted, or not reached listed after them with why, and left alone.
 All it sends is R16.1's: each file's fingerprint and length to AcoustID, then the id of the release
 chosen to MusicBrainz (`SENDS`, `SENT`, R16.3). A lookup that fails (no network, a service that
 doesn't answer) stops the run with R16.7's words, what was found before it kept; one with no key
-for AcoustID (acoustid.APPLICATION_KEY, A7.3) sends nothing (`unavailable`)."""
+for AcoustID (acoustid.APPLICATION_KEY emptied, A7.3) sends nothing (`unavailable`)."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ SENDS = ("Identifying by sound sends each file's audio fingerprint and length to
          " then the id of the release it is on to musicbrainz.org; nothing else")  # fmt: skip
 SENT = ("Sent: each file's fingerprint and length to api.acoustid.org; release ids to"
         " musicbrainz.org")  # fmt: skip
-NO_KEY = "Identify by sound needs MusiKata's AcoustID key, which comes in a later version"
+NO_KEY = "Identify by sound needs MusiKata's AcoustID key"  # a build whose constant is emptied
 NOT_RECOGNISED = "Not recognised"  # R16.6: left alone, never guessed
 NOT_LOOKED_UP = "Not looked up"  # cancelled, or a failure stopped the run, before it was reached
 NO_RELEASE = "Recognised, but no release of it could be had"
