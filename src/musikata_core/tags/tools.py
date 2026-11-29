@@ -11,13 +11,13 @@ full date it may have, Genre as a list (R9.2)."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 
 from . import parse
 from .batch import Job
 from .case import tidy_case
-from .fields import Tags
+from .fields import MusicBrainzIds, Tags
 
 # the text fields a tool changes as text, and Genre, changed genre by genre (R9.2)
 TEXT = ("title", "artist", "album", "albumartist", "composer", "comment", "artistsort",
@@ -46,34 +46,36 @@ class Planned:
     each song, the fields written again even where their value stays (`rewritten`: R4.10's text
     held as Latin-1, written as Unicode; none for a tool that changes values only); and what the
     preview notes under a song's file ("" for nothing: Infer from path's "Doesn't fit the
-    pattern", R3.4); and, for each song, what its save writes beside the fields that change,
-    never a change by itself (`riders`: Look up tags' MusicBrainz ids, R16.9)."""
+    pattern", R3.4); and the fields compared and written as the columns are, but shown as a line
+    under a song's file rather than a column of their own (`lines`: Look up tags' MusicBrainz
+    ids, R16.9)."""
 
     columns: tuple[str, ...]
     songs: tuple[Song, ...]
     new: tuple[Tags, ...]
     rewritten: tuple[tuple[str, ...], ...] = ()
     notes: tuple[str, ...] = ()
-    riders: tuple[Mapping[str, object], ...] = ()
+    lines: tuple[str, ...] = ()
 
     def note(self, i: int) -> str:
         """What the preview notes under song `i`'s file ("" for nothing)."""
         return self.notes[i] if i < len(self.notes) else ""
 
     def changed(self, i: int) -> tuple[str, ...]:
-        """The columns whose value song `i` would change, or that it writes again."""
+        """The columns (then the `lines`) whose value song `i` would change, or that it writes
+        again."""
         old, new = self.songs[i].tags, self.new[i]
         again = self.rewritten[i] if i < len(self.rewritten) else ()
-        return tuple(c for c in self.columns if value_of(c, old) != value_of(c, new) or c in again)
+        return tuple(c for c in (*self.columns, *self.lines)
+                     if value_of(c, old) != value_of(c, new) or c in again)  # fmt: skip
 
     def jobs(self, chosen: Collection[int]) -> list[Job]:
         """The save of the songs at `chosen` (their places in `songs`) that would change: a job
-        each, setting the fields that change and its `riders`, as safe.save takes them."""
+        each, setting the fields that change, as safe.save takes them."""
         out = []
         for i, s in enumerate(self.songs):
             if i in chosen and (names := self.changed(i)):
-                rider = self.riders[i] if i < len(self.riders) else {}
-                out.append(Job(s.path, {**changes_of(names, self.new[i]), **rider}))
+                out.append(Job(s.path, changes_of(names, self.new[i])))
         return out
 
 
@@ -95,6 +97,20 @@ def text_of(name: str, tags: Tags) -> str:
         return "Yes" if tags.compilation else "No"
     value = getattr(tags, name)
     return "" if value is None else str(value)
+
+
+def ids_text(ids: MusicBrainzIds) -> str:
+    """MusicBrainz ids as the preview's tooltip lists them (R16.9), a line each: Release:
+    9dce399d-…; "None" when there are none."""
+    labels = (("album", "Release"), ("releasegroup", "Release group"),
+              ("albumartist", "Album artists"), ("artist", "Artists"),
+              ("recording", "Recording"), ("releasetrack", "Track"))  # fmt: skip
+    lines = []
+    for key, label in labels:
+        value = getattr(ids, key)
+        if value:
+            lines.append(f"{label}: {', '.join(value) if isinstance(value, tuple) else value}")
+    return "\n".join(lines) or "None"
 
 
 def changes_of(names: Sequence[str], tags: Tags) -> dict[str, object]:

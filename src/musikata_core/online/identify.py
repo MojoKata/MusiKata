@@ -29,7 +29,7 @@ from __future__ import annotations
 import functools
 import os
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from musikata_core.online import acoustid, covers, fingerprint, http, musicbrainz, tagging
 from musikata_core.settings import Online
@@ -218,15 +218,15 @@ def plan(
 ) -> Identified:
     """R16.6's preview over `songs` of what was `found` (by their places; a song not in it wasn't
     looked up): each file identified with its tags as its release gives them (tagging.mapped and
-    applied, under `options`) and, with Save MusicBrainz ids, its ids beside them; then the rest,
-    unchanged, each noted with why (Not recognised, …). The columns are SHOWN's, and each other
-    field the matches change."""
+    applied, under `options`) and, with Save MusicBrainz ids, its release's ids (tagging.ids_of), a
+    line under its file (Planned.lines), as Look up tags shows them; then the rest, unchanged, each
+    noted with why (Not recognised, …). The columns are SHOWN's, and each other field the matches
+    change."""
     order = [i for i in range(len(songs)) if i in found and found[i].found]
     order += [i for i in range(len(songs)) if i not in order]
     rows: list[ToolSong] = []
     new: list[Tags] = []
     notes: list[str] = []
-    riders: list[Mapping[str, object]] = []
     words: list[str] = []
     details: list[str] = []
     checked: list[bool] = []
@@ -236,14 +236,14 @@ def plan(
         if h is None or not h.found or h.release is None or h.track is None:
             new.append(song.tags)
             notes.append(h.why if h is not None else NOT_LOOKED_UP)
-            riders.append({})
             words.append("")
             details.append("")
             checked.append(False)
             continue
-        new.append(tagging.applied(song.tags, tagging.mapped(h.release, h.track), options))
+        now = tagging.applied(song.tags, tagging.mapped(h.release, h.track), options)
+        ids = tagging.ids_of(h.release, h.track)
+        new.append(replace(now, mbids=ids) if options.save_ids else now)
         notes.append("")
-        riders.append({"mbids": tagging.ids_of(h.release, h.track)} if options.save_ids else {})
         words.append(sureness(h.score))
         details.append(detail(h))
         checked.append(h.score >= LIKELY)
@@ -254,7 +254,8 @@ def plan(
         if value_of(name, old.tags) != value_of(name, now)
     }
     columns = tuple(n for n in tagging.FIELDS if n in SHOWN or n in changed)
-    planned = Planned(columns, tuple(rows), tuple(new), notes=tuple(notes), riders=tuple(riders))
+    lines = ("mbids",) if options.save_ids else ()
+    planned = Planned(columns, tuple(rows), tuple(new), notes=tuple(notes), lines=lines)
     return Identified(planned, tuple(words), tuple(details), tuple(checked))
 
 

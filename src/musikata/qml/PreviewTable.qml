@@ -116,6 +116,7 @@ Rectangle {
             required property string note
             required property string extra
             required property var mark
+            required property var lines
             width: list.width
             height: 50
             Accessible.role: Accessible.Row
@@ -146,6 +147,23 @@ Rectangle {
                         text: row.file
                         color: Theme.text
                         font { family: Theme.sans; pixelSize: 14 }
+                    }
+                    Text {  // a field shown as a line, not a column (T05's MusicBrainz ids)
+                        objectName: "previewLine"
+                        width: parent.width
+                        rightPadding: 12
+                        visible: row.lines.length > 0
+                        elide: Text.ElideRight
+                        text: row.lines.map(l => "+ " + l.label).join("  ")
+                        color: Theme.ok
+                        font { family: Theme.sans; pixelSize: 12; weight: Font.DemiBold }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: text
+                        Accessible.description: row.lines.map(l => l.tip).join("\n\n")
+                        HoverHandler { id: lineHover }
+                        ToolTip.visible: lineHover.hovered && visible
+                        ToolTip.text: Accessible.description
+                        ToolTip.delay: 400
                     }
                     Text {
                         objectName: "previewNote"

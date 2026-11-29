@@ -29,13 +29,13 @@ def release(name="release", change=None):
 
 
 def songs_of(r, **odd):
-    """The release's own songs as an album's, tagged as the release says: `odd` changes song i's
-    tags (`odd[f"t{i}"]`, a dict) or leaves it out (None)."""
+    """The release's own songs as an album's, tagged as the release says, its ids included: `odd`
+    changes song i's tags (`odd[f"t{i}"]`, a dict) or leaves it out (None)."""
     out = []
     for i, t in enumerate(r.tracks):
         tags = Tags(title=t.title, artist=t.artist, album=r.title, albumartist=r.artist,
                     track=t.position, tracktotal=r.on_disc(t.disc), disc=t.disc,
-                    disctotal=r.media, year=r.year)  # fmt: skip
+                    disctotal=r.media, year=r.year, mbids=tagging.ids_of(r, i))  # fmt: skip
         change = odd.get(f"t{i}", {})
         if change is None:
             continue
@@ -140,7 +140,7 @@ def test_the_preview_changes_what_differs_lists_the_songs_it_hasnt_apart_and_wri
     assert p.new[3].year == 1996 and p.new[3].date == "1996-03-12"
     jobs = p.jobs(range(len(songs)))
     assert [j.path for j in jobs] == ["/music/00.flac", "/music/03.flac", "/music/04.flac"]
-    assert jobs[0].changes == {"artist": "Nirvana", "mbids": tagging.ids_of(r, 0)}
+    assert jobs[0].changes == {"artist": "Nirvana"}  # its ids are the release's already
     assert looked.lengths[0] == "5:01 · 5:01" and looked.lengths[-1] == "2:23 · —"
 
 
@@ -164,6 +164,28 @@ def test_a_release_of_one_disc_numbers_the_disc_only_of_a_song_numbered_already(
     p = tagging.plan(songs, r, tagging.Options()).planned
     assert p.changed(0) == () and (p.new[0].disc, p.new[0].disctotal) == (None, None)
     assert "disc" in p.changed(1) and (p.new[1].disc, p.new[1].disctotal) == (1, 1)
+
+
+def test_ids_missing_or_others_are_a_change_of_their_own_and_none_with_save_ids_off():
+    """R16.9: with Save MusicBrainz ids, a song whose ids are missing or another release's is
+    changed by them alone, so an album tagged right already can be given them; off, ids never
+    count and are never written."""
+    r = release()
+    other = MusicBrainzIds(album="00000000-0000-4000-8000-000000000001")
+    songs = songs_of(r, t0={"mbids": MusicBrainzIds()}, t1={"mbids": other},
+                     t2={"mbids": MusicBrainzIds(), "artist": "nirvana"})  # fmt: skip
+    p = tagging.plan(songs, r, tagging.Options()).planned
+    assert p.lines == ("mbids",) and p.columns == ("track", "title", "artist", "year")
+    assert [p.changed(i) for i in range(4)] == [("mbids",), ("mbids",), ("artist", "mbids"), ()]
+    assert p.new[0].mbids == tagging.ids_of(r, 0) and p.new[1].mbids.album == NEVERMIND
+    jobs = p.jobs(range(len(songs)))
+    assert [j.changes for j in jobs] == [
+        {"mbids": tagging.ids_of(r, 0)}, {"mbids": tagging.ids_of(r, 1)},
+        {"artist": "Nirvana", "mbids": tagging.ids_of(r, 2)},
+    ]  # fmt: skip
+    off = tagging.plan(songs, r, tagging.Options(save_ids=False)).planned
+    assert off.lines == () and [off.changed(i) for i in range(4)] == [(), (), ("artist",), ()]
+    assert off.new[1].mbids == other and off.jobs(range(4))[0].changes == {"artist": "Nirvana"}
 
 
 def test_save_ids_off_writes_none_and_a_year_the_song_has_keeps_its_form():

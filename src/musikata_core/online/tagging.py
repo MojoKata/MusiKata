@@ -18,8 +18,8 @@ online…'s steps (covers.releases: A7.4's search and match), so the two agree o
   the comment, the rating and the cover (R16.4's).
 - `ids_of`: the MusicBrainz ids saving writes with Save MusicBrainz ids (R16.9).
 - `plan`: the preview of R16.5.1 as tags.tools.Planned: a song a row, its old and new values; Only
-  fill empty tags or Correct tags that differ (R3.5); Keep my genres; the ids written beside the
-  fields that change, never a change by themselves.
+  fill empty tags or Correct tags that differ (R3.5); Keep my genres; Save MusicBrainz ids, a song
+  whose ids are missing or others changed by them, a line under its file.
 - `release_line`, `lengths_text`: what the dialog says of a release and of a song's length beside
   its track's."""
 
@@ -195,16 +195,18 @@ def lengths_text(song: float | None, track: float | None) -> str:
 
 def plan(songs: Sequence[Song], release: musicbrainz.Release, options: Options) -> Looked:
     """R16.5.1's preview of `release` over the album's `songs` (in its order): the songs it holds
-    first, in that order, each with its new tags (`applied`) and, with Save MusicBrainz ids, its
-    ids written beside them; then those it doesn't, unchanged and noted (NOT_ON). The columns are
-    SHOWN's, and each other field the release changes on a song."""
+    first, in that order, each with its new tags (`applied`) and, with Save MusicBrainz ids, the
+    release's ids (`ids_of`): a song whose ids are missing or others is changed by them, shown as
+    a line under its file (Planned.lines), so an album tagged right already can be given them
+    (R16.9); then the songs it doesn't hold, unchanged and noted (NOT_ON). The columns are
+    SHOWN's, and each other field the release changes on a song. With Save MusicBrainz ids off,
+    a song's ids are never compared or written."""
     found = paired(songs, release)
     order = [i for i, j in enumerate(found) if j is not None]
     order += [i for i, j in enumerate(found) if j is None]
     rows: list[ToolSong] = []
     new: list[Tags] = []
     notes: list[str] = []
-    riders: list[Mapping[str, object]] = []
     lengths: list[str] = []
     tracks: list[int | None] = []
     for i in order:
@@ -214,12 +216,11 @@ def plan(songs: Sequence[Song], release: musicbrainz.Release, options: Options) 
         if j is None:
             new.append(song.tags)
             notes.append(NOT_ON)
-            riders.append({})
             lengths.append(lengths_text(song.length, None))
             continue
-        new.append(applied(song.tags, mapped(release, j), options))
+        now = applied(song.tags, mapped(release, j), options)
+        new.append(replace(now, mbids=ids_of(release, j)) if options.save_ids else now)
         notes.append("")
-        riders.append({"mbids": ids_of(release, j)} if options.save_ids else {})
         lengths.append(lengths_text(song.length, release.tracks[j].length))
     changed = {
         name
@@ -228,7 +229,8 @@ def plan(songs: Sequence[Song], release: musicbrainz.Release, options: Options) 
         if value_of(name, old.tags) != value_of(name, now)
     }
     columns = tuple(n for n in FIELDS if n in SHOWN or n in changed)
-    planned = Planned(columns, tuple(rows), tuple(new), notes=tuple(notes), riders=tuple(riders))
+    lines = ("mbids",) if options.save_ids else ()
+    planned = Planned(columns, tuple(rows), tuple(new), notes=tuple(notes), lines=lines)
     return Looked(planned, tuple(lengths), tuple(tracks))
 
 

@@ -24,7 +24,7 @@ from datetime import UTC, datetime
 import pytest
 from fakes import FakeClock, FakeSleep, recorded
 
-from musikata import tagsonline, tour
+from musikata import preview, tagsonline, tour
 from musikata.albumart import Lookups, album_titled
 from musikata.edittags import Song as EditSong
 from musikata.edittags import lookup_later
@@ -32,6 +32,7 @@ from musikata.history import ChangeHistory
 from musikata.tagsonline import LookUpTags
 from musikata_core import attention, db, history, scanner, settings, tags
 from musikata_core.online import covers, http, match, musicbrainz, tagging
+from musikata_core.tags import tools
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
@@ -152,8 +153,14 @@ def rows(f):
 
 
 def changed(f):
-    return [(r["file"], [(c["old"], c["new"]) for c in r["cells"] if c["changed"]])
-            for r in rows(f) if r["changed"]]  # fmt: skip
+    """The rows whose cells change, each with its cells' old and new values."""
+    return [(r["file"], cells) for r in rows(f)
+            if (cells := [(c["old"], c["new"]) for c in r["cells"] if c["changed"]])]  # fmt: skip
+
+
+def with_ids(f):
+    """The rows changed by their MusicBrainz ids (a line under the file)."""
+    return [r["file"] for r in rows(f) if [x["label"] for x in r["lines"]] == ["MusicBrainz ids"]]
 
 
 def test_an_albums_releases_are_listed_best_first_and_the_best_is_previewed(root, look, qtbot):
@@ -178,21 +185,29 @@ def test_an_albums_releases_are_listed_best_first_and_the_best_is_previewed(root
     assert (releases[0]["tone"], releases[3]["tone"]) == ("ok", "accent")
     assert changed(look) == [("03 - Slack Water.flac", [("(empty)", "2022")]),
                              ("04 - Moonpull.flac", [("lumen drift", "Lumen Drift")])]  # fmt: skip
+    # none of the songs holds the release's ids yet (R16.9): each is changed, checked, by them
     first = rows(look)[0]
-    assert not first["changed"] and not first["checked"] and first["extra"] == "0:00 · 0:00"
+    assert first["changed"] and first["checked"] and first["extra"] == "0:00 · 0:00"
+    assert with_ids(look) == [r["file"] for r in rows(look)] and len(rows(look)) == 4
+    tip = first["lines"][0]["tip"]
+    assert tip.startswith("Written:\nRelease: ") and tip.endswith("Now:\nNone")
     p = look.property("preview")
     assert [c["label"] for c in p.property("columns")] == ["#", "Title", "Artist", "Year"]
     assert p.property("extraHeading") == "Length · on release"
+    assert look.property("footer") == "4 files · 6 changes · Undo puts them back"
+    assert look.property("sent") == tagging.SENT and look.property("saveLabel") == "Save 4 files"
+    look.toggle("save_ids")  # off: ids never count, the songs tagged right unchanged, unchecked
+    assert with_ids(look) == [] and not rows(look)[0]["changed"]
     assert look.property("footer") == "2 files · 2 changes · Undo puts them back"
-    assert look.property("sent") == tagging.SENT and look.property("saveLabel") == "Save 2 files"
     assert look.property("saveLater") == ""
     assert sum("query=" in u for u in look.net_.urls) == 1  # the search, then each release
 
 
 def test_choosing_another_release_and_each_option_changes_the_preview(root, look, qtbot):
     """R16.5, R16.5.1: the deluxe edition of a year later changes every song's year; Only fill
-    empty tags keeps the artist the song has; Save MusicBrainz ids off leaves them out of the
-    save; Keep my genres off has nothing to write when the release has no genres."""
+    empty tags keeps the artist the song has, while ids a song lacks are still written; Save
+    MusicBrainz ids off leaves them out of the save; Keep my genres off has nothing to write when
+    the release has no genres."""
     _music, index = root
     look.openAlbum(tide(index))
     looked(look, qtbot)
@@ -204,6 +219,7 @@ def test_choosing_another_release_and_each_option_changes_the_preview(root, look
     look.setOption("mode", "fill")
     assert [m["chosen"] for m in look.property("modes")] == [True, False]
     assert changed(look) == [("03 - Slack Water.flac", [("(empty)", "2022")])]
+    assert len(with_ids(look)) == 4  # none had any: filled
     look.setOption("mode", "correct")
     look.toggle("keep_genres")
     assert look.property("checks") == [
@@ -212,9 +228,10 @@ def test_choosing_another_release_and_each_option_changes_the_preview(root, look
     ]
     assert len(changed(look)) == 2  # the tour's releases have no genres
     jobs = look.property("preview").jobs()
-    assert "mbids" in jobs[0].changes and jobs[0].changes["mbids"].album
+    assert len(jobs) == 4 and all(j.changes["mbids"].album for j in jobs)
     look.toggle("save_ids")
-    assert all("mbids" not in j.changes for j in look.property("preview").jobs())
+    jobs = look.property("preview").jobs()
+    assert len(jobs) == 2 and all("mbids" not in j.changes for j in jobs)
     look.toggle("nothing")  # not a checkbox: nothing
     with pytest.raises(ValueError, match="no such option"):
         look.setOption("tidy_case", True)
@@ -225,8 +242,8 @@ def test_save_writes_the_songs_checked_with_their_ids_as_one_change_that_undo_pu
     root, look, qtbot
 ):
     """R16.5.1, R3.8, R16.9, R4.9: the songs checked written through the batch, the release's and
-    each recording's ids beside their fields, in one entry of the change history; Undo puts the
-    old values and no ids back."""
+    each recording's ids with their fields, in one entry of the change history; looked up again,
+    a song with the release's ids is unchanged; Undo puts the old values and no ids back."""
     music, index = root
     look.openAlbum(tide(index))
     looked(look, qtbot)
@@ -239,14 +256,19 @@ def test_save_writes_the_songs_checked_with_their_ids_as_one_change_that_undo_pu
     moon, _ = tags.read(os.path.join(folder, "04 - Moonpull.flac"))
     neap, _ = tags.read(os.path.join(folder, "01 - Neap Tide.flac"))
     assert slack.year == 2022 and moon.artist == "Lumen Drift"
-    assert slack.mbids.album == release_id and neap.mbids == tags.MusicBrainzIds()  # unchecked
-    assert len(look.saved_) == 2
+    assert slack.mbids.album == release_id and neap.mbids.album == release_id
+    assert neap.mbids.recording and neap.title == "Neap Tide"  # the tour's recordings' made-up ids
+    assert len(look.saved_) == 4
     message = look.history_.property("message")
     entry = history.read(history.folder_of(music), message["undo"])
     assert (entry.action, entry.description) == (
-        "look-up-tags",
-        "Look up tags: Artist and Year on 2 songs and their MusicBrainz ids",
-    )
+        "look-up-tags", "Look up tags: Artist, Year and MusicBrainz ids on 4 songs")  # fmt: skip
+    # looked up again: the song that holds the release's ids now is unchanged, unchecked (R16.9)
+    look.openAlbum(tide(index))
+    looked(look, qtbot)
+    first = rows(look)[0]
+    assert first["file"] == "01 - Neap Tide.flac" and not first["changed"] and not first["lines"]
+    look.close()
     with qtbot.waitSignal(look.history_.messageChanged, timeout=WAIT):
         look.history_.undoMessage()
     qtbot.waitUntil(lambda: look.history_.property("message").get("text", "").startswith(
@@ -391,8 +413,15 @@ def test_what_look_up_tags_says():
     row = tagsonline.release_row(covers.Scored(release, match.Score(2, 1, 1)), False)
     assert row == {"title": "(no title)", "line": "A · 2020 · CD · 1 track", "word": "Doubtful",
                    "tip": "1 of 2 songs · 1 track", "tone": "warn", "chosen": False}  # fmt: skip
-    assert tagsonline.description_of(["artist"], 1, False) == "Look up tags: Artist on 1 song"
+    assert tagsonline.description_of(["artist"], 1) == "Look up tags: Artist on 1 song"
     assert tagsonline.counts_text(0, 0) == "Nothing will change"
+    assert preview.line_of("year", tags.Tags(), tags.Tags(year=2022)) == {
+        "label": "Year", "tip": "Written:\n2022\n\nNow:\n(empty)"}  # fmt: skip
+    ids = tags.MusicBrainzIds("r", "g", ("a", "b"), (), "", "t")
+    assert tools.ids_text(ids) == (
+        "Release: r\nRelease group: g\nAlbum artists: a, b\nTrack: t")  # fmt: skip
+    assert tools.ids_text(tags.MusicBrainzIds()) == "None"
+    assert tagsonline.ids_in("/no/such/song.flac") == tags.MusicBrainzIds()  # logged
     assert tagsonline.counts_text(1, 2, False) == (
         "1 file · 2 changes · the change history is off: no Undo"
     )

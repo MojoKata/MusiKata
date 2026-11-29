@@ -267,7 +267,8 @@ def test_the_preview_lists_the_files_identified_first_and_leaves_the_rest_alone(
     assert done.checked == (True, False, False, False)  # a doubtful match unchecked
     assert done.details[0].startswith("AcoustID is 96 % sure: Smells Like Teen Spirit")
     assert p.columns[:3] == ("track", "title", "artist") and "album" in p.columns
-    assert p.riders[0]["mbids"].recording == SPIRIT and p.riders[2] == {}
+    assert p.lines == ("mbids",) and p.new[0].mbids.recording == SPIRIT
+    assert p.new[2].mbids == files[0].tags.mbids  # left alone
     assert p.changed(2) == () and p.changed(3) == ()
     jobs = p.jobs({0, 1, 2, 3})
     assert [j.path for j in jobs] == ["/m/1.flac", "/m/2.flac"]
@@ -279,7 +280,7 @@ def test_the_previews_options_are_look_up_tags():
     found = {0: identify.Heard(0.95, None, release, 0)}
     kept = identify.plan(files, found, tagging.Options(fill_only=True, save_ids=False))
     assert kept.planned.new[0].artist == "nirvana" and kept.planned.new[0].genres == ("Rock",)
-    assert kept.planned.riders == ({},)
+    assert kept.planned.lines == () and "mbids" not in kept.planned.jobs({0})[0].changes
     corrected = identify.plan(files, found, tagging.Options(keep_genres=False))
     assert corrected.planned.new[0].artist == "Nirvana"
     assert corrected.planned.new[0].genres == ("Grunge",)

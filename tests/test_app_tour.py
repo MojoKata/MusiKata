@@ -208,6 +208,43 @@ def test_the_tours_services_find_four_editions_of_an_album_from_its_own_songs(tm
         index.close()
 
 
+@pytest.mark.slow
+def test_the_tours_lyrics_are_lrclibs_shapes_over_the_librarys_own_songs(tmp_path):
+    """N10's and L16's: timed by default, plain, an instrumental, nothing found, and N10's song,
+    which `get` hasn't and `search` finds three versions of; never a song the library hasn't."""
+    from musikata_core import db
+    from musikata_core.online import lrclib
+    from musikata_core.online import lyrics as found
+
+    index = db.Index(str(tmp_path / "musikata.db"))
+    titles = ("Tidewater", "Small Hours", "Harbor Lights (Reprise)", "Parallax", "Undertow")
+    fill(index, [{"path": f"LD/{n}.flac", "title": t, "artist": "Lumen Drift",
+                  "album": "Glass Harbor", "track": n}
+                 for n, t in enumerate(titles, 1)])  # fmt: skip
+    played = tour.Services(index.read)
+
+    def get(title):
+        answer = played(lrclib.get_request("Lumen Drift", title, "Glass Harbor", 1).url, {}, 1)
+        return lrclib.parse_get(answer.body) if answer.status == 200 else answer.status
+
+    def search(title):
+        url = lrclib.search_request("Lumen Drift", title, "Glass Harbor").url
+        return [found.version_of(r).kind for r in lrclib.parse_search(played(url, {}, 1).body)]
+
+    try:
+        timed = found.version_of(get("Tidewater"))
+        assert timed.kind == found.TIMED and len(timed.first) == 2
+        assert timed.found.album == "Glass Harbor" and timed.found.length > 60
+        assert found.version_of(get("Small Hours")).kind == found.PLAIN
+        assert found.version_of(get("Harbor Lights (Reprise)")).kind == found.INSTRUMENTAL
+        assert get("Parallax") == 404 and search("Parallax") == []
+        assert get("Undertow") == 404 and search("Undertow") == ["Timed", "Plain", "Timed"]
+        assert search("Tidewater") == ["Timed"] and get("Not in the library") == 404
+        assert played("https://lrclib.net/api/search", {}, 1).body == b"[]"
+    finally:
+        index.close()
+
+
 def test_the_tours_covers_are_painted_as_t04_draws_them(qapp):
     from musikata_core import art
 

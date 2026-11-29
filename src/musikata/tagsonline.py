@@ -15,7 +15,9 @@ the release changes with the old one struck through above the new, unchanged son
 songs the release doesn't hold listed apart with "Not on this release" and left alone, and the
 song's length beside its track's in a last column (T05). Its options: Only fill empty tags or
 Correct tags that differ (R3.5), Keep my genres (on), Save MusicBrainz ids (as Settings says,
-R16.9), each changing the preview (online.tagging.plan). **Save N files** writes the songs checked
+R16.9: a song whose ids, read from its file, are missing or another release's is changed by them,
+its row saying so in a line under its file, the ids in its tooltip), each changing the preview
+(online.tagging.plan). **Save N files** writes the songs checked
 through the batch, its entry in the change history kept first (R3.8, R4.7, R4.9), with its progress,
 Cancel and Retry. The footer says what was sent and to whom (R16.3). A failure says which in
 R16.7's words, and nothing changes. While the root is read-only (R1.5.2) Save waits, saying why
@@ -39,7 +41,8 @@ from PySide6.QtCore import QObject, Signal, Slot
 from musikata_core import attention, scanner
 from musikata_core.attention import Entry
 from musikata_core.online import covers, http, match, musicbrainz, tagging
-from musikata_core.tags import Batch, Failed, Job, Outcome, Written
+from musikata_core.tags import Batch, Failed, Job, MusicBrainzIds, Outcome, TagReadError, Written
+from musikata_core.tags import read as read_tags
 from musikata_core.tags.tools import Planned
 
 from .albumart import Lookups, album_titled, match_tone, question_view, target_of_songs
@@ -105,11 +108,10 @@ def counts_text(files: int, changes: int, undoable: bool = True) -> str:
     return f"{plural(files, 'file')} · {plural(changes, 'change')} · {then}"
 
 
-def description_of(fields: Sequence[str], songs: int, ids: bool) -> str:
-    """What the save was, for the change history (R4.9): Look up tags: Artist and Year on 3
-    songs, with their MusicBrainz ids when they are saved too."""
-    with_ids = " and their MusicBrainz ids" if ids else ""
-    return f"{TITLE}: {labels_text(fields)} on {plural(songs, 'song')}{with_ids}"
+def description_of(fields: Sequence[str], songs: int) -> str:
+    """What the save was, for the change history (R4.9): Look up tags: Artist, Year and
+    MusicBrainz ids on 3 songs."""
+    return f"{TITLE}: {labels_text(fields)} on {plural(songs, 'song')}"
 
 
 @dataclass(frozen=True)
@@ -123,9 +125,19 @@ class Album:
     why: str = ""
 
 
+def ids_in(path: str) -> MusicBrainzIds:
+    """The MusicBrainz ids the song at `path` holds now (R16.9), which the index doesn't keep;
+    none when it can't be read (logged: its ids are then written as if it had none)."""
+    try:
+        return read_tags(path)[0].mbids
+    except (OSError, TagReadError) as e:
+        log.warning("couldn't read the MusicBrainz ids of %s: %s", path, e)
+        return MusicBrainzIds()
+
+
 def album_of(c: sqlite3.Connection, root: str, album_id: int) -> Album:
     """The album `album_id` as the index has it: its songs in disc and track order, their tags and
-    lengths; why not when it has no songs."""
+    lengths, and the MusicBrainz ids each file holds (`ids_in`); why not when it has no songs."""
     found = c.execute("SELECT title, artist FROM album WHERE id = ?", (album_id,)).fetchone()
     ids = [int(i) for (i,) in c.execute(
         f"SELECT id FROM song WHERE album_id = ? ORDER BY {attention.SONG_ORDER}", (album_id,)
@@ -133,7 +145,11 @@ def album_of(c: sqlite3.Connection, root: str, album_id: int) -> Album:
     songs = read_songs(c, ids)
     if found is None or not songs:
         return Album(why="This album's songs aren't in the library any more")
-    planned = tuple(tagging.Song(scanner.full_path(root, s.path), s.tags, s.length) for s in songs)
+    planned = tuple(
+        tagging.Song(full, replace(s.tags, mbids=ids_in(full)), s.length)
+        for s in songs
+        for full in (scanner.full_path(root, s.path),)
+    )
     heard = tuple(match.Song(s.tags.title or "", s.length) for s in songs)
     asked = covers.Asked(str(found[1] or ""), str(found[0] or ""), heard)
     return Album(asked, planned)
@@ -397,8 +413,7 @@ class LookUpTags(QObject):
             jobs = self._preview.jobs()
             if not jobs:
                 return
-            self._description = description_of(self._preview.fields(), len(jobs),
-                                               self._options.save_ids)  # fmt: skip
+            self._description = description_of(self._preview.fields(), len(jobs))
         record = self._history.recording() if self._history is not None else None
         batch: Batch[Written] = Batch(jobs, self._write, self._progressed.emit, record=record,
                                       action=LOOKUP, description=self._description)  # fmt: skip
