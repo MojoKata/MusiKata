@@ -5,7 +5,10 @@ the image's own number).
 The list gives each image's types ("Front", "Back", …) and its copies at 250, 500 and 1200 pixels
 beside the original, in the shapes the archive writes: the older `small` and `large` beside the
 sizes or alone, an id as a number or as text, `http://` addresses (fetched over HTTPS all the
-same, A7.1), fields missing or `null`. An address that isn't the archive's own is never fetched."""
+same, A7.1), fields missing or `null`, images typed Front beside the one `front` names. An address
+that isn't the archive's own is never fetched. The archive answers through a redirect to
+archive.org's download hosts (`*.us.archive.org`, `*.ca.archive.org`), followed over HTTPS only
+(http._HttpsOnly)."""
 
 from __future__ import annotations
 
@@ -79,7 +82,10 @@ def _image(value: dict[str, object]) -> Image | None:
     given = value.get("types")
     named = tuple(t.strip() for t in given if isinstance(t, str) and t.strip()) if isinstance(
         given, list) else ()  # fmt: skip
-    front = value.get("front") is True or "Front" in named
+    # `front` marks the release's one front cover; other images typed Front are other fronts (a
+    # booklet's page, another edition's sleeve), and only an answer without it is read by type
+    given_front = value.get("front")
+    front = given_front if isinstance(given_front, bool) else "Front" in named
     return Image(http.text(value, "id"), front, named, original, copies)
 
 
