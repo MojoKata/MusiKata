@@ -15,7 +15,8 @@ and says why (R1.5.2, A2.10).
 
 Text size and Reduce motion (R13.8) are kept and shown; their effect is R18's, a later version's.
 Online's switches (R13.10) are the gate every lookup passes (`online.http.Gate`, given each change
-at once); Check for updates weekly waits on R1.9, a later version's, as the group's note says.
+at once); Check for updates weekly is read at the next start (musikata.updates, R1.9), and isn't a
+lookup's: GitHub is asked for MusiKata's latest release whether Allow online lookups is on or off.
 Clear lookup cache shows the cache's size, found off the GUI thread, and empties it there (A7.7)."""
 
 from __future__ import annotations
@@ -61,7 +62,6 @@ NOTES = {
     "tags": "Changes apply to the next save; files already written are not rewritten.",
     "art": "Changes apply to the next save; covers already written are not rewritten.",
     "playlists": "Changes apply to playlists written from now on; the others are left as they are.",
-    "online": "Checking for updates comes in a later version.",
 }
 LATER_TIP = "Kept now; it takes effect in a later version of MusiKata"
 THEMES = (("system", "Match system"), ("dark", "Dark"), ("light", "Light"))  # R6.2, R6.6
@@ -297,7 +297,7 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
         allowed = bool(online["allowed"])
         rows = [
             _row("online.allowed", "Allow online lookups",
-                 "Off, MusiKata never goes online; Find online… and Look up… ask first.",
+                 "Off, nothing is looked up online; Find online… and Look up… ask first.",
                  "switch", SHARED, value=allowed),
             *(_row(f"online.services.{key}", name, what, "switch", SHARED,
                    value=bool(services.get(key, True)), enabled=allowed,

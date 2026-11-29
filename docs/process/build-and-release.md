@@ -59,9 +59,13 @@ scripts/build-macos.sh arm64 && scripts/test-macos.sh arm64      # on a Mac; x86
 ## Signing
 
 - **Linux**: the AppImage is signed with MusiKata's release key (OpenPGP), whose fingerprint is
-  published in the README; a `.sha256` beside it.
+  published in the README; a `.sha256` beside it. The AppImage carries the key's public half
+  (`packaging/musikata-release-key.asc`, beside its packages, once the key is made), and Update
+  checks a new AppImage's signature against it with the system's `gpgv` before it replaces itself
+  (R1.9); a build without the key, or a system without gpgv, installs nothing and says why.
 - **Windows**: Authenticode, once a certificate is in hand; until then the README says so and
-  points to the `.sha256`.
+  points to the `.sha256`, which is all Update checks the new installer by (R1.9), as it checks
+  the `.dmg`s.
 - **macOS**: ad-hoc signatures (A6.5.1), which PyInstaller gives the bundle as it builds it, with a
   `.sha256` beside each `.dmg`; users allow the first start once with **Open Anyway**. A step for a
   Developer ID joins the release's signing once there is one; with it, the bundles are signed,

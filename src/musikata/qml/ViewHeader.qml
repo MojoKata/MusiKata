@@ -11,7 +11,8 @@ import "."
 // the way back stands in the title's place, the count says what a search leaves of the page, and
 // the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
 // Sleep timer is a submenu of its choices (R7.10); then Settings… (R13.1) and Theme, a submenu of
-// Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4).
+// Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4) and
+// Check for updates… (R1.9).
 // Its items that would change the music root's files wait while it is read-only, saying why
 // (Library.writeNote, R1.5.2).
 // What each says is the library's.
@@ -26,6 +27,7 @@ Item {
     property var sleep: null           // ⋮ › Sleep timer (R7.10)
     property var appLog: null          // ⋮ › Show app log (R14.4)
     property var settings: null        // ⋮ › Settings… and Theme (R6.6, R13)
+    property var updates: null         // ⋮ › Check for updates… (R1.9)
     property bool open: false           // the search box opened from its icon on a narrow header
     readonly property real fieldMax: 250
     readonly property real fieldMin: 180
@@ -472,6 +474,13 @@ Item {
             visible: header.appLog !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.appLog.show()
+        }
+        MenuItem {
+            objectName: "checkForUpdates"
+            text: qsTr("Check for updates…")
+            visible: header.updates !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.updates.check()
         }
     }
 }

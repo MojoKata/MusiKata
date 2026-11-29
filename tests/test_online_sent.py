@@ -14,7 +14,7 @@ import urllib.parse
 
 import pytest
 
-from musikata_core import __version__
+from musikata_core import __version__, update
 from musikata_core.online import acoustid, coverart, http, lrclib, musicbrainz
 
 ID = "6f1c2a3e-8b4d-4e5f-9a1b-2c3d4e5f6a7b"
@@ -58,6 +58,14 @@ ALLOWED = {
         lrclib.search_request, (GIVEN["artist"], GIVEN["title"], GIVEN["album"]),
         "https://lrclib.net/api/search?artist_name={artist}&track_name={title}&album_name={album}",
     ),
+    "update.latest_request": (
+        update.latest_request, (),
+        "https://api.github.com/repos/MojoKata/MusiKata/releases/latest",
+    ),
+    "update.asset_request": (  # a file of that release, by the id GitHub's answer gave it
+        update.asset_request, (764092355,),
+        "https://api.github.com/repos/MojoKata/MusiKata/releases/assets/764092355",
+    ),
     "acoustid.lookup_request": (
         acoustid.lookup_request, (GIVEN["fingerprint"], 233.4, GIVEN["key"]),
         "https://api.acoustid.org/v2/lookup?client={key}&meta=recordings releasegroups releases"
@@ -71,13 +79,14 @@ FIELDS = {
     "coverartarchive": {"release"},
     "lrclib": {"artist", "title", "album"},
     "acoustid": {"fingerprint", "key"},
+    "github": set(),  # nothing but the request for MusiKata's latest release (R16.1)
 }
 
 
 def every_request_builder():
     return {
         f"{module.__name__.rpartition('.')[2]}.{name}"
-        for module in (musicbrainz, coverart, lrclib, acoustid)
+        for module in (musicbrainz, coverart, lrclib, acoustid, update)
         for name, fn in inspect.getmembers(module, inspect.isfunction)
         if name.endswith("_request") and fn.__module__ == module.__name__
     }
@@ -130,6 +139,7 @@ def test_nothing_is_requested_at_all_while_lookups_are_off(monkeypatch):
             lrclib.get(c, "Lumen Drift", "Signal Fires", "Tide Tables", 233),
             lrclib.search(c, "Lumen Drift", "Signal Fires", "Tide Tables"),
             acoustid.lookup(c, "AQAD", 233, key="a-key"),
+            update.check(c),  # never a lookup's: the lookups' client refuses GitHub
         ]  # fmt: skip
 
     assert {r.failure.kind for r in ask_everything()} == {http.OFF}

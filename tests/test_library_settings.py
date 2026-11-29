@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import sys
+from datetime import UTC, datetime
 
 import jsonschema
 import pytest
@@ -976,7 +977,8 @@ SHARED_EXAMPLE = {  # A2.10's, the parts Settings shows
                    "analyzer_bands": 96, "analyzer_seconds": 3, "tint": True,
                    "minimize_for_mini": True, "text_size": 100, "reduce_motion": "system"},
     "online": {"allowed": False, "services": {"musicbrainz": True, "coverartarchive": True,
-               "lrclib": True}, "save_mbids": True, "check_updates": False},
+               "lrclib": True}, "save_mbids": True, "check_updates": False,
+               "updates_checked": "2026-11-23T08:15:00Z"},
 }  # fmt: skip
 ROOT_A2_10 = {  # A2.10's root settings.json
     "format": 1,
@@ -1003,7 +1005,8 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
     assert got.problems == () and got.playback.resume
     a = got.appearance
     assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
-    assert got.online == settings.Online()  # A2.10's are the defaults, AcoustID's on too
+    # A2.10's are the defaults, AcoustID's on too, but when GitHub last answered (R1.9)
+    assert got.online == settings.Online(updates_checked="2026-11-23T08:15:00Z")
     assert got.online.services == dict.fromkeys(settings.SERVICES, True)
     off = parse({"format": 1, "playback": {"resume": False}, "appearance": {
         "theme": " Light ", "tint": False, "text_size": "125", "reduce_motion": "ON"},
@@ -1031,6 +1034,10 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
         ({"online": {"services": ["musicbrainz"]}}, "online.services isn't a group"),
         ({"online": {"services": {"lrclib": "off"}}}, "online.services.lrclib isn't true or"),
         ({"online": {"allowed": "true"}}, "online.allowed isn't true or false"),
+        ({"online": {"updates_checked": "2026-11-23T08:15:00"}}, "online.updates_checked isn't a"),
+        ({"online": {"updates_checked": "last week"}}, "online.updates_checked isn't a time"),
+        ({"online": {"updates_checked": 1795600000}}, "online.updates_checked isn't a time"),
+        ({"online": {"updates_checked": False}}, "online.updates_checked isn't a time"),
     ],
 )
 def test_the_new_shared_values_broken_take_their_defaults(doc, problem):
@@ -1061,6 +1068,28 @@ def test_a_shared_change_keeps_the_rest_and_writes_defaults_for_what_couldnt_be_
     assert doc["playback"] == {"replaygain_default": -8.0}  # the broken device taken out
     assert doc["online"] == {"allowed": True, "services": {"lrclib": True, "newservice": True}}
     assert settings.load(str(path), HOME).problems == ()
+
+
+def test_when_github_last_answered_is_kept_utc_and_read_in_any_zone(tmp_path):
+    """R1.9, A2.10: `online.updates_checked`, a time with its zone (UTC, as A2.10 writes times),
+    read in another zone, with fractions of a second, or `null` (never); written as the check
+    gives it, beside the rest of the group; a broken one written out when the file is."""
+    read = parse({"format": 1, "online": {"updates_checked": "2026-11-23T02:15:00.5-06:00"}})
+    assert read.problems == () and read.online.updates_checked == "2026-11-23T08:15:00Z"
+    assert parse({"format": 1, "online": {"updates_checked": None}}).online.updates_checked is None
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "online": {"allowed": True, "check_updates": True,
+                                                        "updates_checked": "soon"}}))  # fmt: skip
+    assert settings.set_shared(str(path), HOME, "PC", "online", save_mbids=False)
+    assert "updates_checked" not in json.loads(path.read_text())["online"]  # the broken one out
+    when = settings.time_text(datetime(2026, 11, 29, 4, 42, 7, 300000, tzinfo=UTC))
+    assert settings.set_shared(str(path), HOME, "PC", "online", updates_checked=when)
+    doc = json.loads(path.read_text())
+    validate(doc, SCHEMA)
+    assert doc["online"] == {"allowed": True, "check_updates": True, "save_mbids": False,
+                             "updates_checked": "2026-11-29T04:42:07Z"}  # fmt: skip
+    assert settings.load(str(path), HOME).online.updates_checked == "2026-11-29T04:42:07Z"
+    assert settings.time_of(" 2026-11-29T04:42:07Z ") == "2026-11-29T04:42:07Z"
 
 
 def test_a_shared_change_is_never_written_into_a_newer_or_unreadable_file(tmp_path):

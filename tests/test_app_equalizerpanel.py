@@ -642,7 +642,9 @@ def test_choose_by_genre_and_its_table_change_what_plays_and_are_kept(make, inde
     assert {"genre": "Synthwave", "preset": "Pop"} in panel.property("genres")
     panel.setGenrePreset("Electronic", "Loudness")
     assert panel.property("name") == "Loudness"  # Signal Fires plays it at once
-    assert heard(engine, qtbot, len(engine.tones)) == presets.tone(presets.find("Loudness", ()))
+    loudness = presets.tone(presets.find("Loudness", ()))
+    # the engine is told off the GUI thread: wait for the tone itself, not a count it already has
+    qtbot.waitUntil(lambda: engine.tones[-1][1] == loudness, timeout=WAIT)
     panel.removeGenre("electronic")
     assert panel.property("name") == "Pop" and panel.property("pill") == ""
     panel.removeGenre("Nothing")

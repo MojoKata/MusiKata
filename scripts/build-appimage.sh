@@ -86,6 +86,12 @@ rm -rf "$L/python$PY_SERIES/idlelib" "$L/python$PY_SERIES/tkinter" "$L/python$PY
 cp -r "$HERE/src/musikata" "$HERE/src/musikata_core" "$APPDIR/usr/lib/musikata/"
 # fpcalc beside the packages, where Identify by sound finds it (musikata_core.online.fingerprint)
 cp "$FPCALC" "$APPDIR/usr/lib/musikata/fpcalc" && chmod 755 "$APPDIR/usr/lib/musikata/fpcalc"
+# MusiKata's public release key beside the packages too, which Update checks a new AppImage's
+# signature against (musikata_core.update, R1.9); a build made before the key is (publish.sh
+# key-new) carries none, and its Update says so and installs nothing
+if [ -f "$HERE/packaging/musikata-release-key.asc" ]; then
+    cp "$HERE/packaging/musikata-release-key.asc" "$APPDIR/usr/lib/musikata/musikata-release-key.asc"
+fi
 find "$APPDIR/usr/lib/musikata" -name __pycache__ -prune -exec rm -rf {} +
 "$PY" -m compileall -q -j 0 "$APPDIR/usr/lib/musikata" "$APPDIR/usr/python/lib/python$PY_SERIES" >/dev/null 2>&1 || true
 

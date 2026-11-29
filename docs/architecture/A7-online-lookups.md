@@ -17,7 +17,10 @@ A7.2. **Politeness.**
 - One limiter per host keeps to each service's pace: musicbrainz.org one request a second, as its
   rules say; api.acoustid.org three a second, as its rules say; coverartarchive.org and lrclib.net
   one request at a time. A `503` or `429` waits as long as `Retry-After` says, or doubles the wait
-  up to a minute, then gives up with R16.7's message.
+  up to a minute, then gives up with R16.7's message. A host that says its limit for this network
+  is used up (`X-RateLimit-Remaining: 0` on a `403` or `429`, as GitHub says it for an hour at a
+  time) is given up on at once, never waited out; GitHub, asked only by the update check (R1.9), is
+  asked one request at a time.
 - Lookups of many albums (R16.4.1) run one album after another, never in parallel, and stop at
   once when cancelled.
 
