@@ -75,6 +75,7 @@ Window {
     required property var equalizer
     required property var appLog
     required property var settings
+    required property var coversOnline
     width: 1280
     height: 800
     minimumWidth: 960
@@ -91,7 +92,7 @@ Window {
                                   || win.removing.question.title !== undefined
                                   || win.lyrics.editing
                                   || win.player.sleepTimer.sheet.title !== undefined
-                                  || win.settings.opened
+                                  || win.settings.opened || win.coversOnline.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Connections {  // Settings › Library › Change… (R2.1)
@@ -326,7 +327,13 @@ Window {
         objectName: "artOverlay"
         anchors.fill: parent
         art: win.art
-        writeNote: win.library.writeNote
+        writeNote: win.art.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+    }
+    FindCoversDialog {  // Needs attention's Find covers online (R16.4.1)
+        objectName: "findCoversOverlay"
+        anchors.fill: parent
+        covers: win.coversOnline
+        writeNote: win.coversOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
     }
     ReviewDialog {
         objectName: "reviewOverlay"

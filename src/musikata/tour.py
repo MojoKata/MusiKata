@@ -11,25 +11,37 @@ faked to show them.
 
 Each step waits for what it needs (the scan to end, the window to take its size, the covers to
 load, a search's rows to come), never a fixed time (docs/process/testing.md, "Principles"): what
-loads off the GUI thread is polled for until nothing on the screen says it is `loading`."""
+loads off the GUI thread is polled for until nothing on the screen says it is `loading`.
+
+The tour never touches the network: the online services are played back (`Services`, A7.8), the
+client's transport over the demo library's own albums, and lookups are allowed for its run."""
 
 from __future__ import annotations
 
+import json
 import os
+import re
+import sqlite3
 import sys
+import threading
 import time
-from collections.abc import Callable
+import urllib.parse
+import uuid
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
-from PySide6.QtCore import QObject, QPoint, QRect, QTimer
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QWindow
+from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QWindow
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 
+from musikata_core.online import http
+
 from . import layout
-from .albumart import AlbumArt
+from .albumart import AlbumArt, encoded
 from .analyzeritem import Analyzer
 from .attention import Attention
 from .bridges import Library, Player
+from .coversonline import FindCovers
 from .dragging import Dragging
 from .duplicates import Duplicates
 from .edittags import EditTags
@@ -81,10 +93,15 @@ SIZES = (SHOT, DESIGN)
 # (Player.go). X03 has no mockup: the Change history panel (R4.9) over Songs, listing the demo
 # library's saves (demo_library.HISTORY). T07 has no mockup either: a bulk tool's preview (R4.5,
 # R3.7), Number tracks over L03's four songs. T02 is the Album art dialog (R5.2) over Glass Harbor's
-# page, as its mockup draws it. G01 is Genres (R9.1) with the banner of the demo library's near
-# duplicates (R9.5) and Electronic's ⋯ menu open, as its mockup draws it. L09 is Needs attention
-# (R2.8) with Same song twice chosen (R2.12), its groups of copies open and the other groups folded
-# after it, as its mockup draws it. L14 has no mockup: Move to trash's question (R2.11) over
+# page, as its mockup draws it. T04 is Find online… (R16.4) in the Album art dialog of Kindling, an
+# album with no cover, opened over L07's Edit tags panel as its mockup draws it, the services played
+# back (`Services`): four releases found, best first, the best chosen and fetched at full size, the
+# footer saying what was sent. L15 has no mockup: Needs attention's Find covers online (R16.4.1)
+# over L09's Covers, on the first three of its albums, a doubtful one unchecked. G01 is Genres
+# (R9.1) with the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open,
+# as its mockup draws it. L09 is Needs attention (R2.8) with Same song twice chosen (R2.12), its
+# groups of copies open and the other groups folded after it, as its mockup draws it. L14 has no
+# mockup: Move to trash's question (R2.11) over
 # Folders, about Mara Okafor's Kindling, drawn after L13's. L13 has no mockup: the Review… dialog
 # of Signal Fires' copies
 # (R2.12) over it, drawn after T01's preview. T06 is Fix encoding… (R4.10) over it, on the demo
@@ -257,8 +274,21 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("M01-mini-7-remote", {**MINI, "mini": "remote"}),
     ("M02-mini-player-menu", {**MINI, "mini": "remote", "miniMenu": True, "sleep": 1420}),
     ("T02-album-art", {"view": "album", "album": "Glass Harbor", "art": True}),
+    (
+        "T04-find-cover-online",
+        {
+            "view": "folders",
+            "folder": "Mara Okafor",
+            "mode": "list",
+            "select": ["Mara Okafor/Kindling", "Mara Okafor/Kindling (acoustic).m4a"],
+            "edit": {"album": "Kindling", "genres": "Soul"},
+            "art": "Kindling",
+            "online": True,
+        },
+    ),
     ("G01-genres", {"view": "genres", "genreMenu": "Electronic"}),
     ("L09-needs-attention", {"view": "attention", "attention": "copies"}),
+    ("L15-find-covers-online", {"view": "attention", "attention": "covers", "findCovers": 3}),
     (
         "L13-same-song-review",
         {"view": "attention", "attention": "copies", "review": "Signal Fires"},
@@ -392,6 +422,7 @@ class Tour(QObject):
         mini: MiniPlayer | None = None,
         equalizer: EqualizerPanel | None = None,
         prefs: Preferences | None = None,
+        covers: FindCovers | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -406,7 +437,7 @@ class Tour(QObject):
         self.encodings, self.infer, self.dragging = encodings, infer, dragging
         self.smart, self.organize, self.removing = smart, organize, removing
         self.now, self.tints, self.lyrics, self.mini = now, tints, lyrics, mini
-        self.equalizer, self.prefs = equalizer, prefs
+        self.equalizer, self.prefs, self.covers = equalizer, prefs, covers
         self.faults: list[str] = []
         self.saved: list[str] = []
         self._i = 0
@@ -448,6 +479,8 @@ class Tour(QObject):
             self.genres.go(step)
         if self.attention is not None and "view" in step:
             self.attention.go(step)
+        if self.covers is not None and self.library is not None and "view" in step:
+            self.covers.go(step, self.library.property("attention"))
         if self.copies is not None and "view" in step:
             self.copies.go(step)
         if self.encodings is not None and "view" in step:
@@ -578,3 +611,144 @@ class Tour(QObject):
             print("layout:", line, flush=True)
         print(f"the tour: {len(self.saved)} screens, {len(self.faults)} texts past their boxes")
         self.done(1 if self.faults else 0)
+
+
+# ---------- the online services, played back (T04, L15) ----------
+
+# the editions each album's search finds (T04's four): a title after the album's, years after its
+# own, a country, a format, its cover's full size and motif, and the bonus tracks it adds
+EDITIONS = (
+    ("", 0, "GB", "CD", 1200, "sun", 0),
+    ("", 0, "US", "Digital Media", 1600, "rings", 0),
+    (" (Deluxe)", 1, "GB", "CD", 1500, "target", 2),
+    ("", 0, "DE", "Vinyl", 1000, "moon", 0),
+)
+# an album whose releases all name three of its songs otherwise: a doubtful match (L15)
+DOUBTFUL = frozenset({"Salt & Ember"})
+UNDATED = 2015  # the year of an album the library has none for (Kindling's, as T04 draws it)
+PALETTES = (("#3b2a8a", "#6a5ae0", "#f6c445"), ("#5b2a86", "#b36ae2", "#e9d5ff"),
+            ("#8a2a12", "#e2702a", "#f9b233"), ("#0f4c3a", "#2f8f6b", "#e8f5e9"))  # fmt: skip
+
+
+def _quoted(query: str, field: str) -> str:
+    found = re.search(field + r':"((?:[^"\\]|\\.)*)"', query)
+    return re.sub(r"\\(.)", r"\1", found.group(1)) if found else ""
+
+
+def cover_art(motif: str, seed: int, side: int) -> bytes:
+    """A made-up cover as T04 draws them, a JPEG `side` pixels square: a sun over a sea's
+    stripes, rings, a target or a moon, in the colours of `seed`."""
+    deep, mid, light = (QColor(c) for c in PALETTES[seed % len(PALETTES)])
+    image = QImage(side, side, QImage.Format.Format_RGB32)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    ramp = QLinearGradient(0, 0, side, side)
+    ramp.setColorAt(0, deep)
+    ramp.setColorAt(1, mid)
+    painter.fillRect(0, 0, side, side, ramp)
+    painter.setPen(Qt.PenStyle.NoPen)
+    if motif in ("sun", "moon"):
+        painter.setBrush(light)
+        r = side * 0.2
+        painter.drawEllipse(QPointF(side / 2, side * 0.45), r, r)
+        painter.setBrush(deep)
+        for i in range(6):
+            y = side * (0.62 + i * 0.06)
+            painter.drawRect(QRectF(0, y, side, side * 0.025))
+    else:
+        for i in range(8, 0, -1):
+            painter.setBrush(light if i % 2 else (deep if motif == "rings" else mid))
+            r = side * 0.06 * i
+            painter.drawEllipse(QPointF(side / 2, side / 2), r, r)
+    painter.end()
+    return encoded(image, "JPEG", 85)
+
+
+class Services:
+    """The online services played back for the tour (A1.6, A7.8): the client's transport, so the
+    tour never touches the network. MusicBrainz's search finds four editions of the album it is
+    asked for (EDITIONS: T04's), their tracks the album's own songs in the index, read by `read`
+    (a deluxe edition with two more; DOUBTFUL's albums with three named otherwise); the Cover Art
+    Archive lists a front cover for each, painted as asked for (`cover_art`)."""
+
+    def __init__(self, read: Callable[[], sqlite3.Connection]) -> None:
+        self._read = read
+        self._lock = threading.Lock()
+        self._releases: dict[str, dict[str, Any]] = {}  # each release found, by id
+        self._covers: dict[str, tuple[str, int, int]] = {}  # each one's motif, seed and side
+
+    def __call__(self, url: str, headers: Mapping[str, str], timeout: float) -> http.Answer:
+        parts = urllib.parse.urlsplit(url)
+        path = parts.path
+        if parts.hostname == "musicbrainz.org" and path == "/ws/2/release/":
+            query = dict(urllib.parse.parse_qsl(parts.query)).get("query", "")
+            return self._search(_quoted(query, "release"), _quoted(query, "artist"))
+        if parts.hostname == "musicbrainz.org" and path.startswith("/ws/2/release/"):
+            with self._lock:
+                found = self._releases.get(path.rpartition("/")[2])
+            return _json(found) if found is not None else http.Answer(404, b"{}")
+        image = re.fullmatch(r"/release/([0-9a-f-]{36})(?:/(\d+)(?:-(\d+))?\.jpg)?", path)
+        if parts.hostname == "coverartarchive.org" and image is not None:
+            with self._lock:
+                cover = self._covers.get(image.group(1))
+            if cover is None:
+                return http.Answer(404, b"Not Found")
+            if image.group(2) is None:
+                return _json(_images(image.group(1)))
+            motif, seed, side = cover
+            return http.Answer(200, cover_art(motif, seed, int(image.group(3) or side)))
+        return http.Answer(404, b"Not Found")
+
+    def _search(self, title: str, artist: str) -> http.Answer:
+        c = self._read()
+        row = c.execute(
+            "SELECT id, artist, title, year FROM album WHERE title = ? AND (artist = ? OR ? = '')"
+            " ORDER BY id LIMIT 1", (title, artist, artist),
+        ).fetchone()  # fmt: skip
+        if row is None:
+            return _json({"count": 0, "offset": 0, "releases": []})
+        album_id, artist, title, year = row
+        songs = c.execute("SELECT title, length FROM song WHERE album_id = ? ORDER BY disc, track,"
+                          " path", (album_id,)).fetchall()  # fmt: skip
+        found = []
+        for n, (suffix, later, country, kind, side, motif, bonus) in enumerate(EDITIONS):
+            rid = str(uuid.uuid5(uuid.NAMESPACE_URL, f"musikata-tour/{artist}/{title}/{n}"))
+            tracks = [(t or "", length) for t, length in songs]
+            if title in DOUBTFUL:
+                tracks = [(f"{t} (Live)" if i >= len(tracks) - 3 else t, length)
+                          for i, (t, length) in enumerate(tracks)]  # fmt: skip
+            tracks += [(f"Bonus {i + 1}", 200.0) for i in range(bonus)]
+            date = str((year or UNDATED) + later)
+            release = _release(rid, f"{title}{suffix}", str(artist), date, country, kind, tracks)
+            with self._lock:
+                self._releases[rid] = release
+                self._covers[rid] = (motif, album_id + n, side)
+            found.append({k: v for k, v in release.items() if k != "media"}
+                         | {"score": 100, "track-count": len(tracks),
+                            "media": [{"format": kind, "track-count": len(tracks)}]})  # fmt: skip
+        return _json({"count": len(found), "offset": 0, "releases": found})
+
+
+def _release(
+    rid: str, title: str, artist: str, date: str, country: str, kind: str,
+    tracks: Sequence[tuple[str, float | None]],
+) -> dict[str, Any]:  # fmt: skip
+    credit = [{"name": artist, "artist": {"name": artist, "sort-name": artist}}]
+    return {
+        "id": rid, "title": title, "date": date, "country": country, "artist-credit": credit,
+        "media": [{"position": 1, "format": kind, "tracks": [
+            {"position": i, "title": t, "length": round(length * 1000) if length else None,
+             "recording": {"title": t}}
+            for i, (t, length) in enumerate(tracks, 1)]}],
+    }  # fmt: skip
+
+
+def _images(rid: str) -> dict[str, Any]:
+    at = f"https://coverartarchive.org/release/{rid}/1"
+    return {"release": f"https://musicbrainz.org/release/{rid}", "images": [
+        {"id": 1, "front": True, "types": ["Front"], "image": f"{at}.jpg",
+         "thumbnails": {str(s): f"{at}-{s}.jpg" for s in (250, 500, 1200)}}]}  # fmt: skip
+
+
+def _json(value: object) -> http.Answer:
+    return http.Answer(200, json.dumps(value).encode())

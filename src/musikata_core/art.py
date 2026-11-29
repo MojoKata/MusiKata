@@ -45,6 +45,7 @@ NOT_FRONT = ("back", "rear", "inlay", "inside", "tray", "booklet", "cd", "disc",
 MIME = {"jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp"}
 KIND_TEXT = {"jpeg": "JPEG", "png": "PNG", "webp": "WebP"}
 CAN_READ = "JPEG, PNG or WebP"
+PREVIEW = 500  # the side of the copy a cover found online is shown from (A7.5)
 
 
 @dataclass(frozen=True)
@@ -290,11 +291,28 @@ class Added:
 
 
 @dataclass(frozen=True)
+class Online:
+    """A cover found online (R16.4): its preview's bytes (the Cover Art Archive's 500-pixel copy,
+    A7.5), its release's title and what the release is (`release`: 2015 · GB · CD), how well the
+    release matches the album in a word and in detail (`word`, `tip`: Exact, 10 of 10 songs ·
+    lengths within 2 s), and its full size once it has been fetched (None until then)."""
+
+    data: bytes
+    title: str
+    release: str = ""
+    word: str = ""
+    tip: str = ""
+    size: tuple[int, int] | None = None
+    problem: str = ""
+
+
+@dataclass(frozen=True)
 class Candidate:
     """A cover the dialog offers: its identity (`key_of` its bytes), the bytes, what they are
     (None: not an image it can read), where it is (`title`), a `note` beside its size, why it
-    can't be chosen (`problem`, "" when it can), and where it came from ("added", "folder" or
-    "embedded")."""
+    can't be chosen (`problem`, "" when it can), and where it came from ("added", "folder",
+    "embedded" or "online"). One found online (R16.4) also says its release (`release`), its
+    match's word and detail (`word`, `tip`), and its full size once known (`size`)."""
 
     key: str
     data: bytes
@@ -303,13 +321,24 @@ class Candidate:
     note: str = ""
     problem: str = ""
     origin: str = "folder"
+    release: str = ""
+    word: str = ""
+    tip: str = ""
+    size: tuple[int, int] | None = None
 
     @property
     def detail(self) -> str:
-        """Its line under the title: 1200 × 1200 · same as embedded."""
+        """Its line under the title: 1200 × 1200 · same as embedded. One found online says its
+        full size once fetched, and until then what its preview says of it: 500 × 500+, as large
+        or larger (the archive's copy is the original when that is smaller, A7.5)."""
         if self.problem:
             return self.problem[0].upper() + self.problem[1:]
         size = f"{self.info.width} × {self.info.height}" if self.info is not None else ""
+        if self.origin == "online" and self.size is not None:
+            size = f"{self.size[0]} × {self.size[1]}"
+        elif self.origin == "online" and self.info is not None:
+            larger = max(self.info.width, self.info.height) >= PREVIEW
+            size += "+" if larger else ""
         return " · ".join(p for p in (size, self.note) if p)
 
 
@@ -401,12 +430,14 @@ def gather(
     images: Sequence[FolderImage],
     added: Sequence[Added] = (),
     folders: Sequence[str] = (),
+    online: Sequence[Online] = (),
 ) -> Album:
     """What the dialog shows for an album (R5.2): the current cover and every candidate, each set
     of bytes once: the images added (dropped, pasted, chosen; the latest first), the images of
-    its folders in R5.1's order, then the pictures embedded in its songs, front covers first,
-    the most used first. Each says where it is and a note ("same as embedded", "named as a back
-    cover", "lower resolution"), or why it can't be used."""
+    its folders in R5.1's order, the pictures embedded in its songs, front covers first, the most
+    used first, then the covers found online in the order given, the best match first (R16.4).
+    Each says where it is and a note ("same as embedded", "named as a back cover", "lower
+    resolution"), or why it can't be used."""
     folders = tuple(folders) or tuple(sorted({i.folder for i in images}))
     current = current_of(songs, images)
     many = len(set(folders)) > 1
@@ -448,6 +479,23 @@ def gather(
             label = _type_text(kind)
             offer(p.data, f"{label[0].upper()}{label[1:]} embedded in {many_songs}", "embedded",
                   f"embedded as the {label}" if kind not in (0, None) else "")  # fmt: skip
+    for o in online:
+        key = key_of(o.data)
+        if key not in found:
+            info = sniff(o.data)
+            found[key] = Candidate(
+                key,
+                o.data,
+                info,
+                o.title,
+                "",
+                o.problem or problem(o.data, info),
+                "online",
+                o.release,
+                o.word,
+                o.tip,
+                o.size,
+            )
     candidates = _noted(list(found.values()), current, songs)
     return Album(tuple(songs), folders, tuple(images), current, tuple(candidates))
 
@@ -458,11 +506,17 @@ def _noted(
     """Each candidate with its note: its own (a back cover's), else "same as embedded" for an
     image other than the embedded ones whose bytes are the cover the songs have, else that a CMYK
     JPEG is made RGB, else "lower resolution" for fewer pixels than the largest found."""
-    largest = max((c.info.pixels for c in candidates if c.info and not c.problem), default=0)
+    largest = max(
+        (c.info.pixels for c in candidates if c.info and not c.problem and c.origin != "online"),
+        default=0,
+    )
     embedded = {key_of(p.data) for s in songs if (p := s.cover) is not None}
     out = []
     for c in candidates:
         note = c.note
+        if c.origin == "online":  # its size isn't its preview's: its words are its release's
+            out.append(c)
+            continue
         if not note and c.origin != "embedded" and c.key in embedded:
             note = "same as embedded"
         elif not note and c.info is not None and c.info.cmyk:

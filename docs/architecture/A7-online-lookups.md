@@ -32,7 +32,9 @@ A7.4. **Matching a release** (R16.5). MusicBrainz's search finds up to ten relea
 artist and title. Each is fetched with its recordings, and scored against the album's songs: the
 same number of tracks, each song's length within 3 seconds of its track's, titles equal once case,
 accents and punctuation are set aside, and in the same order. The score is what the dialog shows
-("10 of 10 songs · lengths within 2 s"). MusicBrainz's fields map to those of R4.1 as Picard maps
+("10 of 10 songs · lengths within 2 s"). A lookup of many albums at once (R16.4.1) stops fetching
+an album's releases at the first that matches exactly, since none after it can score better.
+MusicBrainz's fields map to those of R4.1 as Picard maps
 them, and the ids go in the frames Picard writes (`TXXX:MusicBrainz Album Id`, `UFID` for the
 recording, and their Vorbis and MP4 equivalents), so the two agree.
 

@@ -5,26 +5,27 @@ answers (A7.8), in the shapes the archive writes (testing.md, "Shapes").
 Why: Find online (R16.4) stands on these; an address in the list is fetched only when it is the
 archive's own, over HTTPS, so nothing goes to a host R16.1 doesn't name.
 
-The recorded answers (tests/data/online/coverart/): `none-404.html` is the archive's own, recorded
-on 2026-11-28 with MusiKata's User-Agent (A7.2), its answer (a `404` in HTML) to
-https://coverartarchive.org/release/c90d42c7-a19b-4908-9f8f-ac27e1d62929, a release it has nothing
-for. The archive answers a release it has images of by a redirect to archive.org, which refused
-every connection from where the answers were recorded, so `images.json` and `images-older.json`
-are still written by hand, in the shape of the example answer of the archive's documentation
-(https://musicbrainz.org/doc/Cover_Art_Archive/API: `images` with `approved`, `back`, `comment`,
-`edit`, `front`, `id`, `image`, `thumbnails` and `types`, and `release`): `images.json`, a back
-cover listed before the front, ids as numbers, `http://` and `https://` addresses, thumbnails at
-250, 500 and 1200 beside the older `small` and `large`; `images-older.json`, as the archive
-answered before its 1200 copies (`small` and `large` alone), an id as text, `front` null, types
-null and holding what isn't text, and addresses on another host. A list with no images is made
-from `images.json` (`varied`)."""
+The recorded answers (tests/data/online/coverart/) are the archive's own, recorded on 2026-11-28 and
+29 with MusiKata's User-Agent (A7.2), one request at a time, each through the archive's redirect to
+archive.org's download hosts: `images.json`,
+https://coverartarchive.org/release/9dce399d-3ec7-34a4-97d0-b4bac54e5f08 (Nevermind's 1996 CD: seven
+images, ids as numbers, `http://` addresses, thumbnails at 250, 500 and 1200 beside the older
+`small` and `large`, its front cover first, a back cover typed Back and Spine, and a booklet's page
+typed Front and Booklet beside it, which `front` says isn't the front cover); `images-older.json`,
+the same for fc0a0afa-f96d-400f-8dc7-a802cd177f59 (the Open Goldberg Variations: an image whose id
+is text and whose copies are only the older `small` and `large`); and `none-404.html`, the archive's
+`404` in HTML for c90d42c7-a19b-4908-9f8f-ac27e1d62929, a release it has nothing for. The shapes the
+archive can give but these don't show (`front` null, types null or holding what isn't text,
+addresses on another host, a list of no images) are made from them in the tests (`varied`). An
+image's bytes are the test's own: nothing a service drew is committed, as its licence is its owner's
+(R16.10)."""
 
 from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
 
 from musikata_core.online import coverart, http
 
-FOUND = "6f1c2a3e-8b4d-4e5f-9a1b-2c3d4e5f6a7b"
-OLDER = "9c8b7a6f-5e4d-4c3b-8a2f-1e0d9c8b7a6f"
+FOUND = "9dce399d-3ec7-34a4-97d0-b4bac54e5f08"
+OLDER = "fc0a0afa-f96d-400f-8dc7-a802cd177f59"
 ARCHIVE = f"https://coverartarchive.org/release/{FOUND}"
 
 
@@ -36,31 +37,49 @@ def client(*routes):
 
 def test_a_releases_images_are_listed_front_covers_first_with_their_sizes():
     c, net = client(("", recorded("coverart/images")))
-    front, back = coverart.images(c, FOUND).value
+    found = coverart.images(c, FOUND).value
     assert net.urls == [ARCHIVE]
-    assert (front.id, front.front, front.types) == ("27182818284", True, ("Front", "Booklet"))
-    assert front.at(500) == f"{ARCHIVE}/27182818284-500.jpg"
-    assert front.at(600) == f"{ARCHIVE}/27182818284-1200.jpg"
-    assert front.at(2000) == front.original == f"{ARCHIVE}/27182818284.jpg"
-    assert (back.id, back.front, back.types) == ("31415926535", False, ("Back",))
+    front, back, *rest = found
+    assert (front.id, front.front, front.types) == ("4286473684", True, ("Front",))
+    assert front.at(500) == f"http://coverartarchive.org/release/{FOUND}/4286473684-500.jpg"
+    assert front.at(600).endswith("/4286473684-1200.jpg")
+    assert front.at(2000) == front.original
+    assert front.original == f"http://coverartarchive.org/release/{FOUND}/4286473684.jpg"
+    assert (back.id, back.front, back.types) == ("4286514208", False, ("Back", "Spine"))
     assert sorted(back.copies) == [250, 500, 1200]
-    assert back.copies[500] == f"http://coverartarchive.org/release/{FOUND}/31415926535-500.jpg"
+    # a booklet's page typed Front, which `front` says isn't the front cover
+    booklet = next(i for i in rest if i.id == "4286530109")
+    assert booklet.types == ("Front", "Booklet") and not booklet.front
+    assert [i.front for i in found] == [True] + [False] * 6
 
 
 def test_an_older_answer_and_addresses_elsewhere_read_what_they_can():
     c, _net = client(("", recorded("coverart/images-older")))
-    front, medium = coverart.images(c, OLDER).value
-    assert front.id == "4242424242" and front.front  # front null, but its type says so
+    (front,) = coverart.images(c, OLDER).value
+    assert front.id == "9935180443" and front.front  # an id as text
     assert sorted(front.copies) == [250, 500] and front.at(1200) == front.original
-    assert medium.types == ("Medium",) and not medium.front
-    assert medium.copies == {}  # a copy elsewhere, and one under a name it doesn't know
+
+    def change(answer):
+        image = answer["images"][0]
+        image["front"] = None  # none said: its type says so
+        medium = dict(image, front=None, types=["Medium", 7, None], id=4242)
+        medium["thumbnails"] = {"large": "https://example.org/1-500.jpg", "huge": image["image"]}
+        answer["images"].append(medium)
+        answer["images"].append(dict(image, types=None, image="https://example.org/2.jpg"))
+
+    c, _net = client(("", varied("coverart/images-older", change)))
+    front, medium = coverart.images(c, OLDER).value
+    assert front.front and medium.types == ("Medium",) and not medium.front
+    assert medium.id == "4242" and medium.copies == {}  # a copy elsewhere, a name it doesn't know
 
 
 def test_an_image_is_fetched_over_https_from_the_archive_only():
-    c, net = client(("", http.Answer(200, b"\xff\xd8jpeg")))
-    got = coverart.image(c, f"http://coverartarchive.org/release/{FOUND}/27182818284-500.jpg")
-    assert got.value == b"\xff\xd8jpeg"
-    assert net.urls == [f"{ARCHIVE}/27182818284-500.jpg"] and net.calls[0][1]["Accept"] == "image/*"
+    jpeg = b"\xff\xd8\xff\xe0 a JPEG's bytes, the test's own"
+    c, net = client(("", http.Answer(200, jpeg)))
+    got = coverart.image(c, f"http://coverartarchive.org/release/{OLDER}/9935180443-500.jpg")
+    assert got.value == jpeg and jpeg[:2] == b"\xff\xd8"
+    assert net.urls == [f"https://coverartarchive.org/release/{OLDER}/9935180443-500.jpg"]
+    assert net.calls[0][1]["Accept"] == "image/*"
     for elsewhere in (
         "https://example.org/release/x/1.jpg",
         f"https://coverartarchive.org.example.org/release/{FOUND}/1.jpg",
