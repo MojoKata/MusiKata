@@ -86,7 +86,8 @@ CI signs in two jobs of `.github/workflows/ci.yml`, which run only for a `v*` ta
   will (R1.9); only then does it keep `MusiKata-<version>-x86_64.AppImage.asc`, the `signature`
   artifact. Neither secret is printed or put on a command line. Until the owner has made the key
   (genesis.md, 7), the file isn't there, and the job fails saying so; nothing else in CI needs it.
-- **`release`**, after `sign`, the one job that may write to the repository (`contents: write`):
+- **`release`**, after `sign`, one of the two jobs that may write to the repository
+  (`contents: write`; the other is `dev`, below):
   `scripts/release-draft.sh` checks that it holds exactly the nine files `publish.sh verify`
   checks, each build against its `.sha256`, and makes the tag's draft release with them and the
   notes of `docs/releases/<version>.md`. It refuses when the tag has a release already
@@ -95,6 +96,26 @@ CI signs in two jobs of `.github/workflows/ci.yml`, which run only for a `v*` ta
 Tier 1 runs both scripts with keys made in the test (`tests/test_scripts_sign_appimage.py`,
 `tests/test_scripts_release_draft.py`); what only a real tag shows (the approval, the secrets, the
 draft on GitHub) is checked by `publish.sh release` and `verify` at each release.
+
+## Dev builds
+
+Master's latest builds are under the repository's Releases as one draft pre-release named `dev`,
+replaced on every merge: CI's `dev` job, the other job that may write to the repository
+(`contents: write`), runs on each push to `master` once `ci` has passed. `scripts/release-dev.sh`
+checks that it holds exactly the four builds and their `.sha256`s, each build against its own,
+deletes the `dev` draft the last merge made, and makes it again at the pushed commit, titled
+`Dev build <commit> (unsigned)`, with notes on starting each build. It refuses, changing nothing,
+when a release named `dev` has been published by hand. The builds of older merges are their CI
+runs' Artifacts, which GitHub keeps 90 days.
+
+- **Unsigned:** the AppImage has no `.asc`, and signing stays the release's; each build has its
+  `.sha256` beside it. The AppImage is started with `chmod +x`, the installer through SmartScreen's
+  **More info** › **Run anyway**, and each `.dmg` by **Open Anyway** on its first start.
+- **Never published:** a draft makes no tag and only people with write access see it. It isn't a
+  release: `publish.sh` and `release-draft.sh` go by `v<version>`, and the update check (R1.9)
+  reads only the latest published release, which is never a draft or a pre-release.
+
+Tier 1 runs the script against a stand-in for `gh` (`tests/test_scripts_release_dev.py`).
 
 ## Releasing
 
