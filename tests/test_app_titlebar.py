@@ -2,8 +2,9 @@
 and draws its own buttons, minimize, maximize or restore, and close, each calling its window action
 and reached by the keyboard; its header's empty space moves it once dragged and a double click there
 maximizes or restores it; its edges and corners resize it, within margins of the window's own
-pixels at any text size (R18.3). On macOS the system's buttons are kept, over the sidebar's top,
-which leaves them room.
+pixels at any text size (R18.3), and nothing under an edge stays hovered while the pointer is on
+it. On macOS the system's buttons are kept, over the sidebar's top, which leaves them room, and a
+double click on the header does what the system's setting for its own title bars says.
 
 Why: a frameless window has nothing of the system's to move, resize, minimize or close it; each of
 those is MusiKata's own, and a window that can't be moved or closed is broken for everyone. The
@@ -15,8 +16,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
-from PySide6.QtCore import QCoreApplication, QEvent, QPoint, QPointF, Qt, QUrl
-from PySide6.QtGui import QAccessible, QWindow
+from PySide6.QtCore import QCoreApplication, QEvent, QMargins, QPoint, QPointF, QRect, Qt, QUrl
+from PySide6.QtGui import QAccessible, QEnterEvent, QWindow
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtTest import QTest
 
@@ -86,6 +87,72 @@ def test_the_maximize_button_and_a_double_click_maximize_or_restore(state, actio
     assert titlebar.maximize_action(state) == action
 
 
+@pytest.mark.parametrize(
+    ("setting", "state", "filled", "action"),
+    [
+        ("Fill", "windowed", False, "fill"),  # the screen's free area, not full screen
+        ("Fill", "maximized", False, "fill"),
+        ("Fill", "windowed", True, "unfill"),  # filled: back to where it was
+        ("Fill", "maximized", True, "unfill"),
+        ("Maximize", "windowed", False, "maximize"),  # macOS's zoom
+        ("Maximize", "maximized", False, "restore"),
+        ("Maximize", "windowed", True, "maximize"),
+        ("Minimize", "windowed", False, "minimize"),
+        ("Minimize", "maximized", True, "minimize"),
+        ("None", "windowed", False, ""),
+        ("None", "maximized", True, ""),
+        ("Fill", "fullscreen", True, ""),  # full screen: the system's own
+        ("Maximize", "fullscreen", False, ""),
+        ("Minimize", "fullscreen", False, ""),
+    ],
+)
+def test_on_macos_a_double_click_does_what_the_systems_setting_says(setting, state, filled, action):
+    assert titlebar.double_click_action("darwin", setting, state, filled) == action
+
+
+@pytest.mark.parametrize("platform", ["linux", "win32"])
+@pytest.mark.parametrize("setting", ["Fill", "Maximize", "Minimize", "None"])
+def test_on_linux_and_windows_a_double_click_maximizes_or_restores_whatever_macos_says(
+    platform, setting
+):
+    for state in ("windowed", "maximized", "fullscreen"):
+        expected = titlebar.maximize_action(state)
+        assert titlebar.double_click_action(platform, setting, state, True) == expected
+        assert titlebar.double_click_action(platform, setting, state, False) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "version", "setting"),
+    [
+        ("Fill", "15.1", "Fill"),
+        ("Maximize", "15.1", "Maximize"),
+        ("Minimize", "14.7", "Minimize"),
+        ("None", "26.0", "None"),
+        ("Fill", "14.7", "Fill"),  # as written, whatever the version
+        (None, "15.0", "Fill"),  # missing: the system's own default, Fill from macOS 15
+        (None, "26.1", "Fill"),
+        (None, "14.7.1", "Maximize"),  # and Zoom before it
+        ("Zoom", "14.7", "Maximize"),  # unknown: the default too
+        ("", "15.2", "Fill"),
+        ("fill", "14.0", "Maximize"),  # macOS writes it capitalized; anything else is unknown
+        (None, "", "Fill"),  # no version read: the newest system's
+        (None, "fifteen", "Fill"),
+    ],
+)
+def test_the_macos_setting_read_is_its_value_or_else_the_systems_default(value, version, setting):
+    assert titlebar.macos_double_click(value, version) == setting
+
+
+def test_filling_takes_the_screens_free_area_inside_the_windows_frame():
+    free = QRect(0, 25, 1440, 850)  # under the menu bar, beside the Dock
+    assert titlebar.filled_geometry(free, QMargins(0, 0, 0, 0)) == free
+    assert titlebar.filled_geometry(free, QMargins(1, 28, 1, 1)) == QRect(1, 53, 1438, 821)
+    assert titlebar.fills(QRect(0, 25, 1440, 850), free)
+    assert titlebar.fills(QRect(1, 25, 1439, 851), free)  # a pixel off: the system's rounding
+    assert not titlebar.fills(QRect(0, 25, 1200, 850), free)
+    assert not titlebar.fills(QRect(100, 125, 1440, 850), free)
+
+
 def test_a_press_moves_the_window_only_once_dragged_past_the_platforms_distance():
     assert not titlebar.moved_enough(0, 0, 10)
     assert not titlebar.moved_enough(6, 7, 10)
@@ -128,6 +195,9 @@ class Actions:
     def start_resize(self, edges):
         self.done.append(edges)
 
+    def set_geometry(self, rect):
+        self.done.append(("geometry", rect))
+
 
 QML = b"""
 import QtQuick
@@ -147,6 +217,12 @@ Window {
         property int taps: 0
         TapHandler { onTapped: parent.taps++ }
     }
+    Rectangle {  // at the window's left edge: hovered, then not as the pointer reaches the edge
+        objectName: "hoverable"
+        x: 0; y: 100; width: 100; height: 100
+        property bool hovered: hover.hovered
+        HoverHandler { id: hover }
+    }
     WindowButtons {
         objectName: "buttons"
         anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
@@ -162,7 +238,7 @@ def made(qapp):
     test's."""
     kept = []
 
-    def make(platform="linux"):
+    def make(platform="linux", setting="Maximize"):
         engine = QQmlEngine()
         c = QQmlComponent(engine)
         c.setData(QML, QUrl.fromLocalFile(app.QML))
@@ -172,7 +248,7 @@ def made(qapp):
             actions["it"] = Actions(window)
             return actions["it"]
 
-        bar = titlebar.TitleBar(platform, actions_of)
+        bar = titlebar.TitleBar(platform, actions_of, lambda: setting)
         window = c.createWithInitialProperties({"bar": bar, "input": lastinput.installed()})
         assert window is not None, c.errorString()
         bar.attach(window)
@@ -287,6 +363,69 @@ def test_the_headers_empty_space_moves_the_window_once_dragged_and_a_double_clic
     assert actions.done == ["move", "maximize"] and control.property("taps") == 1
 
 
+@pytest.mark.parametrize(
+    ("setting", "done"),
+    [("Maximize", ["maximize"]), ("Minimize", ["minimize"]), ("None", [])],
+)
+def test_on_macos_a_double_click_on_the_header_follows_the_systems_setting(
+    made, qtbot, setting, done
+):
+    window, _, actions = made("darwin", setting)
+    QTest.mouseDClick(window, LEFT, PLAIN, QPoint(500, 30))
+    assert actions.done == done
+
+
+def test_on_macos_set_to_fill_a_double_click_fills_the_screen_and_another_puts_it_back(made, qtbot):
+    window, _, actions = made("darwin", "Fill")
+    before = window.geometry()
+    free = window.screen().availableGeometry()
+    QTest.mouseDClick(window, LEFT, PLAIN, QPoint(500, 30))
+    filled = titlebar.filled_geometry(free, window.frameMargins())
+    assert actions.done == [("geometry", filled)]
+    windows.set_geometry(window, filled)  # as the system does it
+    qtbot.waitUntil(lambda: titlebar.fills(window.frameGeometry(), free), timeout=WAIT)
+    QTest.mouseDClick(window, LEFT, PLAIN, QPoint(500, 30))
+    assert actions.done == [("geometry", filled), ("geometry", before)]
+    QTest.mouseDClick(window, LEFT, PLAIN, QPoint(500, 30))  # still filled, as it wasn't put back
+    assert actions.done[-1] == "restore"  # nothing kept: the system's own fill undone
+
+
+def test_on_linux_a_double_click_maximizes_or_restores_whatever_macos_would_say(made, qtbot):
+    window, bar, actions = made("linux", "Minimize")
+    QTest.mouseDClick(window, LEFT, PLAIN, QPoint(500, 30))
+    assert actions.done == ["maximize"]
+    windows.show_as(window, QWindow.Visibility.Maximized)  # the system maximized it
+    qtbot.waitUntil(lambda: bar.property("maximized"), timeout=WAIT)
+    QTest.mouseDClick(window, LEFT, PLAIN, QPoint(500, 30))
+    assert actions.done == ["maximize", "restore"]
+
+
+def test_the_edge_tells_what_is_under_it_the_pointer_left_and_past_it_hover_comes_back(made, qtbot):
+    """A press on the edge resizes the window, so nothing under it stays highlighted there."""
+    window, bar, _ = made()
+    item = tree.one(window.contentItem(), "hoverable")
+    QTest.mouseMove(window, QPoint(50, 150))
+    qtbot.waitUntil(lambda: item.property("hovered"), timeout=WAIT)
+    QTest.mouseMove(window, QPoint(titlebar.EDGE - 2, 150))
+    qtbot.waitUntil(lambda: not item.property("hovered"), timeout=WAIT)
+    assert bar.edge_shown and window.cursor().shape() == Qt.CursorShape.SizeHorCursor
+    QTest.mouseMove(window, QPoint(1, 160))  # along the edge: still nothing hovered
+    assert not item.property("hovered")
+    assert bar.edge_shown
+    QTest.mouseMove(window, QPoint(50, 150))
+    qtbot.waitUntil(lambda: item.property("hovered"), timeout=WAIT)
+    assert not bar.edge_shown
+    # the pointer leaves the window, then comes in at its edge: what is under it isn't hovered
+    QCoreApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+    qtbot.waitUntil(lambda: not item.property("hovered"), timeout=WAIT)
+    at = QPointF(2, 150)
+    QCoreApplication.sendEvent(window, QEnterEvent(at, at, window.mapToGlobal(at)))
+    assert not item.property("hovered")
+    assert bar.edge_shown
+    QTest.mouseMove(window, QPoint(60, 150))
+    qtbot.waitUntil(lambda: item.property("hovered"), timeout=WAIT)
+
+
 @pytest.mark.parametrize("text_size", [100, 150])
 def test_its_edges_resize_it_in_the_windows_pixels_and_the_buttons_scale(made, qtbot, text_size):
     """At 150 % the content and its buttons are half as large again; the edges stay 6 of the
@@ -337,6 +476,7 @@ def test_with_no_window_the_buttons_do_nothing(qapp):
     bar = titlebar.TitleBar("linux", Actions)
     bar.minimize()
     bar.toggleMaximized()
+    bar.doubleClick()
     bar.close()
     bar.move()
     assert not bar.property("maximized")
@@ -357,6 +497,8 @@ def test_the_real_actions_ask_the_window(qapp, qtbot):
     qtbot.waitUntil(lambda: titlebar.state_of(window) == "maximized", timeout=WAIT)
     acts.restore()
     qtbot.waitUntil(lambda: titlebar.state_of(window) == "windowed", timeout=WAIT)
+    acts.set_geometry(QRect(20, 30, 300, 200))
+    qtbot.waitUntil(lambda: window.geometry() == QRect(20, 30, 300, 200), timeout=WAIT)
     acts.close()
     qtbot.waitUntil(lambda: not window.isVisible(), timeout=WAIT)
 

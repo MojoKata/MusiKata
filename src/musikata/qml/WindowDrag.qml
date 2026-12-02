@@ -4,8 +4,9 @@ import "."
 // The window's title bar where nothing else takes the pointer (R6.4): the header's empty space,
 // the sidebar's top, Now Playing's top row, the first start's top. Put under the controls there,
 // it moves the window once a press is dragged past the platform's distance (the system moves it,
-// and snaps it), and a double click maximizes or restores it; a click alone does nothing. What
-// each does is the title bar's (musikata.titlebar).
+// and snaps it), and a double click maximizes or restores it (on macOS, does what the system's
+// setting for a title bar's says); a click alone does nothing. What each does is the title bar's
+// (musikata.titlebar).
 MouseArea {
     id: drag
     property var bar: null  // musikata.titlebar.TitleBar
@@ -20,5 +21,5 @@ MouseArea {
             drag.bar.move()
         }
     }
-    onDoubleClicked: drag.bar.toggleMaximized()
+    onDoubleClicked: drag.bar.doubleClick()
 }
