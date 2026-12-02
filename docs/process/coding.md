@@ -128,6 +128,19 @@ and mutation testing finds them only slowly.
   which they share the work with, is there: made at its first use, it is made on the GUI thread as
   the window loads (`covers.start_image_threads`), never first by a cover's thread, whose making
   of it would take the connection locks. A wait there is the app's stutter, not a freeze.
+- QML's image thread never wants the GIL while it holds Qt's lock. It asks a provider its image type
+  holding the lock the GUI thread takes to ask for an image (the pixmap reader's), and for a
+  provider made in Python, PySide looks for Python's `imageType` there, taking the GIL, the first
+  time it is asked; it remembers after. The GUI thread asking for an image with the GIL held then
+  waits on the lock while the image thread waits on the GIL, and the app freezes: a component made
+  from Python (`QQmlComponent.create`), the tour's `grabWindow`, and a test's `QTest` click or key
+  each have Qt make what they cause (a dialog's images, a view's rows) under a Python frame, and a
+  test's click froze so, 7 runs in 200. So a provider is added through `covers.serve`, which asks it
+  at once for one image (`covers.READY`, which it answers with a pixel) on the GUI thread: the image
+  thread then never takes the GIL under its lock, and asks for each image itself after letting go
+  of it. Nothing sets a callable on a provider after (`provider.x = f`), which has PySide look
+  again (PYSIDE-803). `tests/test_app_covers.py` has a component made from Python load a provider's
+  first 30 images.
 - Off the GUI thread, nothing connects inside Qt while PySide holds the GIL. The GUI thread holds
   a connection lock while it waits on the GIL whenever Qt calls a Python-made object's
   `disconnectNotify` under it: as QML's garbage collector disconnects, and as a single-shot

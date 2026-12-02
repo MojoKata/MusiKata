@@ -35,9 +35,11 @@ import sqlite3
 import tempfile
 from collections.abc import Callable, Collection
 
-from PySide6.QtCore import QByteArray, QDataStream, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QByteArray, QDataStream, QRect, QRectF, QSize, Qt, QUrl
 from PySide6.QtGui import QBrush, QImage, QImageReader, QPainter
+from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickImageProvider
+from shiboken6 import Shiboken
 
 from musikata_core import art, folders, tags
 
@@ -48,6 +50,7 @@ MOSAIC = "mosaic/"  # a mosaic's address under the provider, before its pieces' 
 ROUND = (
     "round="  # a cover's corners rounded (R15.2): after the name and a "?", their radius's share
 )
+READY = "ready"  # the image `serve` asks a provider for first, on the GUI thread: `pixel()`
 # a cached thumbnail's or mosaic's file: its name (art.thumb_id, mosaic_name), its side, its kind;
 # or its colour (R6.2.2, tints.py)
 CACHED = re.compile(r"(m?[0-9a-f]{32})-(?:[0-9]+\.(?:jpg|png)|colour)")
@@ -237,6 +240,41 @@ def start_image_threads() -> None:
     image.convertToFormat(QImage.Format.Format_RGB32)
 
 
+def pixel() -> QImage:
+    """A provider's answer to READY: one transparent pixel."""
+    image = QImage(1, 1, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    return image
+
+
+def serve(engine: QQmlEngine, name: str, provider: QQuickImageProvider) -> None:
+    """`provider` served to QML as `image://<name>/`, its first image (READY) asked for here, on
+    the GUI thread, before QML's image thread asks for one (A1.3). That thread asks a provider its
+    image type holding the lock the GUI thread takes to ask for an image; for a provider made in
+    Python, PySide looks for an `imageType` of Python's there, taking the GIL, the first time it is
+    asked, and remembers after. The GUI thread asking for a second image with the GIL held (as a
+    component made from Python loads, as the tour's grabWindow draws, as a test's QTest click is
+    handled) then waits on the lock while the image thread waits on the GIL, and the app freezes.
+    Asked here first, by an image loaded at once, the image thread never wants the GIL under its
+    lock: it asks for the image itself after letting go of it. Setting a callable on the provider
+    after this (`provider.x = f`) has PySide look again (PYSIDE-803), so none is
+    (docs/process/coding.md, "Threads and processes")."""
+    engine.addImageProvider(name, provider)
+    component = QQmlComponent(engine)
+    component.setData(
+        b"import QtQuick\nImage { property bool ready: status === Image.Ready; cache: false;"
+        + f' source: "image://{name}/{READY}" }}'.encode(),
+        QUrl(),
+    )
+    image = component.create()  # loaded at once: Image's `asynchronous` is false
+    ready = image is not None and image.property("ready") is True
+    if image is not None:
+        Shiboken.delete(image)
+    Shiboken.delete(component)
+    if not ready:
+        raise RuntimeError(f"image://{name}/ didn't answer {READY} on the GUI thread")
+
+
 class Covers(QQuickImageProvider):
     """`image://covers/<name>`: an album's cover's thumbnail, from the cache or made and kept
     there. `read` is this thread's connection to the index (db.Index.read), `pictures` reads a
@@ -254,6 +292,8 @@ class Covers(QQuickImageProvider):
         self._root, self._read, self._cache, self._pictures = root, read, cache, pictures
 
     def requestImage(self, id: str, size: QSize, requestedSize: QSize) -> QImage:  # noqa: A002, N803
+        if id == READY:
+            return pixel()
         name, _, shape = id.partition("?")
         image = self.image(name, side_for(requestedSize))
         share = share_of(shape)

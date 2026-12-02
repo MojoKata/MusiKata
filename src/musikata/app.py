@@ -75,7 +75,7 @@ from .about import About, facts_of
 from .albumart import AlbumArt, ArtImages, Lookups
 from .attention import Attention, NameMerge
 from .bridges import Library, Player, shown_path
-from .covers import Covers, trim_cache
+from .covers import Covers, serve, trim_cache
 from .coversonline import FindCovers
 from .dragging import Dragging
 from .duplicates import Duplicates, plays_back, remover
@@ -565,7 +565,7 @@ def load(
     rating = rate_songs(library, player, root, index, writing, changes, clock, missing)
     engine = QQmlApplicationEngine()
     covers = Covers(root, index.read, cache)
-    engine.addImageProvider("covers", covers)
+    serve(engine, "covers", covers)  # its first image asked for here, on the GUI thread (A1.3)
     # the covers' colours (R6.2.2), picked off the GUI thread and kept beside their thumbnails
     tints = Tints(covers.image, cache)
     tints.set_on(shared.appearance.tint)  # Tint views with the cover's colour (R13.8)
@@ -613,7 +613,7 @@ def load(
     # ⋮ › Show app log (R14.4)
     app_log = applog.AppLog(applog.file_of(env))
     thumbs = ArtImages()
-    engine.addImageProvider("albumart", thumbs)
+    serve(engine, "albumart", thumbs)
     album_art = AlbumArt(
         root, index.read, writing, changes, saved=library.saved, images=thumbs,
         available=lambda: bool(library.property("available")), cover=lambda: live.root.art,
@@ -621,7 +621,7 @@ def load(
     )  # fmt: skip
     # Needs attention's Find covers online (R16.4.1), its covers found served to QML
     found_covers = ArtImages()
-    engine.addImageProvider("foundcovers", found_covers)
+    serve(engine, "foundcovers", found_covers)
     covers_online = FindCovers(
         root, index.read, writing, changes, lookups=looking, saved=library.saved,
         images=found_covers, available=lambda: bool(library.property("available")),
