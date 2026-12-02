@@ -213,61 +213,53 @@ Item {
 
     // ---------- the columns' headers ----------
 
-    // [x, width] of each column of a table `w` wide, from fixed widths and shares of what is left.
-    // While a column of text would be narrower than `least`, the columns of `drop` are left out
-    // in turn (width 0), so a narrow table (a large text size, R18.3) keeps what says most
-    function columnsOf(w, fixed, share, gap, drop) {
-        const least = 64
-        const on = fixed.map(() => true)
-        let free = 0, shares = 1
-        for (let k = 0; ; k++) {
-            const shown = on.filter((o) => o).length
-            free = Math.max(0, w - 24 - fixed.reduce((a, f, i) => a + (on[i] ? f : 0), 0) - gap * (shown - 1))
-            shares = share.reduce((a, f, i) => a + (on[i] ? f : 0), 0) || 1
-            const thin = share.some((f, i) => on[i] && f > 0 && f / shares * free < least)
-            if (!thin || k >= drop.length)
-                break
-            on[drop[k]] = false
-        }
-        let x = 12, out = []
-        for (let i = 0; i < fixed.length; i++) {
-            if (!on[i]) {
-                out.push([x, 0])
-                continue
-            }
-            const cw = fixed[i] + share[i] / shares * free
-            out.push([x, cw])
-            x += cw + gap
-        }
-        return out
-    }
-    // List: check, name, artist, album, year, rating, time
-    readonly property var listColumns: columnsOf(rows.width, [22, 0, 0, 0, 44, 70, 52], [0, 0.46, 0.27, 0.27, 0, 0, 0], 16, [3, 2, 4, 5])
+    // [x, width] of each column of the three tables, as musikata.narrow lays them out: narrow,
+    // their rows scroll across, the checkbox and name (List) or the file and its title pinned
+    // (R18.3). List: check, name, artist, album, year, rating, time
+    readonly property var listLayout: view.library.narrow.columns("folderList", rows.width)
     // the files in the image modes: file, title, album (or where), rating, time, from path
-    readonly property var fileColumns: columnsOf(rows.width, [0, 0, 0, 70, 44, 170], [0.42, 0.30, 0.28, 0, 0, 0], 16, [2, 1, 3])
+    readonly property var fileLayout: view.library.narrow.columns("folderFiles", rows.width)
     // a folder of songs: file, title, artist, genre, year, from path
-    readonly property var songColumns: columnsOf(rows.width, [0, 0, 0, 0, 44, 170], [0.32, 0.28, 0.22, 0.18, 0, 0], 16, [3, 2, 4, 0])
+    readonly property var songLayout: view.library.narrow.columns("folderSongs", rows.width)
+    readonly property var listColumns: listLayout.columns
+    readonly property var fileColumns: fileLayout.columns
+    readonly property var songColumns: songLayout.columns
+    // the table the rows show, and whether there are rows of it: the image modes' files come
+    // after the folders, when there are any
+    readonly property var tableLayout: view.listMode ? listLayout : view.songsMode ? songLayout : fileLayout
+    readonly property bool tabled: !view.gridMode || rows.count > view.folders.folderRows
 
+    component Head: Text {  // a column's heading, at its column of `columns`
+        required property var modelData    // [label, column, at right, indent]
+        required property var columns
+        readonly property var column: columns[modelData[1]] || [0, 0]
+        x: column[0] + (modelData[3] || 0)
+        width: column[1] - (modelData[3] || 0)
+        height: 32
+        verticalAlignment: Text.AlignVCenter
+        horizontalAlignment: modelData[2] ? Text.AlignRight : Text.AlignLeft
+        elide: Text.ElideRight
+        text: modelData[0]
+        color: Theme.faint
+        font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+    }
     component Heads: Item {
         id: heads
-        property var columns: []
+        property var layout: ({ columns: [], width: 0, pinned: 0, scrolls: false })  // narrow's
         property var labels: []             // [label, column, at right, indent]
+        readonly property int pinned: 2     // the columns that stay as the rest scroll across
         height: 33
         Repeater {
-            model: heads.labels
-            Text {
-                required property var modelData
-                readonly property var column: heads.columns[modelData[1]] || [0, 0]
-                x: column[0] + (modelData[3] || 0)
-                width: column[1] - (modelData[3] || 0)
-                visible: column[1] > 0  // a column left out of a narrow table
-                height: 32
-                verticalAlignment: Text.AlignVCenter
-                horizontalAlignment: modelData[2] ? Text.AlignRight : Text.AlignLeft
-                elide: Text.ElideRight
-                text: modelData[0]
-                color: Theme.faint
-                font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+            model: heads.labels.filter((l) => l[1] < heads.pinned)
+            Head { columns: heads.layout.columns }
+        }
+        Across {
+            layout: heads.layout
+            shift: across.shift
+            height: 32
+            Repeater {
+                model: heads.labels.filter((l) => l[1] >= heads.pinned)
+                Head { columns: heads.layout.columns }
             }
         }
         Rectangle { y: 32; width: heads.width; height: 1; color: Theme.border }
@@ -290,7 +282,7 @@ Item {
         }
         Heads {
             width: parent.width
-            columns: view.listMode ? view.listColumns : view.songColumns
+            layout: view.listMode ? view.listLayout : view.songLayout
             labels: view.listMode
                 ? [[qsTr("NAME"), 1], [qsTr("ARTIST"), 2], [view.folders.thirdLabel === "FOLDER" ? qsTr("FOLDER") : qsTr("ALBUM"), 3],
                    [qsTr("YEAR"), 4], [qsTr("RATING"), 5], [qsTr("TIME"), 6, true]]
@@ -327,6 +319,11 @@ Item {
         ScrollBar.vertical: ScrollBar { }
         WheelHandler {
             onWheel: (event) => {
+                // Shift+wheel, and a touchpad's sideways, scroll a table's columns across
+                if (across.visible && ((event.modifiers & Qt.ShiftModifier) || event.angleDelta.y === 0)) {
+                    across.by(event.angleDelta.y || event.angleDelta.x)
+                    return
+                }
                 const most = Math.max(rows.originY - rows.topMargin, rows.contentHeight + rows.originY + rows.bottomMargin - rows.height)
                 rows.contentY = Math.max(rows.originY - rows.topMargin, Math.min(most, rows.contentY - event.angleDelta.y))
             }
@@ -380,7 +377,7 @@ Item {
                 Heads {
                     y: 56
                     width: parent.width
-                    columns: view.fileColumns
+                    layout: view.fileLayout
                     labels: [[qsTr("FILE"), 0, false, 26], [qsTr("TITLE"), 1],
                              [view.folders.thirdLabel === "FOLDER" ? qsTr("FOLDER") : qsTr("ALBUM"), 2],
                              [qsTr("RATING"), 3], [qsTr("TIME"), 4, true], [qsTr("FROM PATH"), 5]]
@@ -432,6 +429,8 @@ Item {
                 FolderListRow {
                     objectName: "folderListRow"
                     columns: view.listColumns
+                    layout: view.listLayout
+                    shift: across.shift
                     isFolder: cell.isFolder
                     pathChip: cell.pathChip
                     name: cell.name
@@ -457,6 +456,8 @@ Item {
                 id: fileRow
                 FileRow {
                     columns: view.songsMode ? view.songColumns : view.fileColumns
+                    layout: view.songsMode ? view.songLayout : view.fileLayout
+                    shift: across.shift
                     songs: view.songsMode
                     name: cell.name
                     title: cell.title
@@ -493,6 +494,15 @@ Item {
             }
             onCentroidChanged: if (active) view.rowsModel.selectRows(view.covered(), (centroid.modifiers & Qt.ControlModifier) !== 0)
         }
+    }
+    AcrossBar {  // a table's columns scrolled across: List's, a folder of songs', the files'
+        id: across
+        layout: view.tableLayout
+        span: rows.width
+        visible: view.tableLayout.scrolls && view.tabled
+        x: rows.x + view.tableLayout.pinned
+        width: rows.width - view.tableLayout.pinned - 10
+        anchors.bottom: rows.bottom
     }
     Rectangle {  // the drag box itself
         visible: band.active

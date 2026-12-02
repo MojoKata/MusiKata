@@ -9,8 +9,10 @@ control that has one, else the window. A text is wrong when it:
   part isn't judged; one above the box doesn't, so a card scrolled out of view is still judged
   against its own text;
 - is cut off: part of it is hidden by something that clips it (its card, a cell, itself) other
-  than a list or a scrolled area (a Flickable), whose rows are meant to scroll out of sight; a text
-  that doesn't fit is elided, never cut;
+  than a list or a scrolled area (a Flickable), whose rows are meant to scroll out of sight, or a
+  table's columns that scroll across (an item that says `scrollsAcross`, Across.qml), which hide
+  what is scrolled out of view at their left and right; a text that doesn't fit is elided, never
+  cut;
 - overlaps another text in the same box: two labels drawn over each other, as a layout too narrow
   for its words puts them. The same text at the same place twice (a list's row made again before
   the old one goes) draws the same pixels, and isn't an overlap.
@@ -108,6 +110,13 @@ def _cut(
                     past[side] = 0
                 for side in ("top", "bottom") if down else ():
                     past[side] = 0
+            elif p.property("scrollsAcross") is True:  # a table's columns scrolled across
+                past["left"] = past["right"] = 0
+                # what it hides across isn't judged by what clips above it either
+                left, right = max(rect.left(), box.left()), min(rect.right(), box.right())
+                if right <= left:
+                    return None  # wholly scrolled out of view: hidden, as a list's rows are
+                rect = QRectF(left, rect.top(), right - left, rect.height())
             if any(v > slack for v in past.values()):
                 return p, past
         if p.inherits("QQuickFlickable"):

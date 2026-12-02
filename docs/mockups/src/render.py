@@ -50,6 +50,7 @@ C = {
     "scrim": "#05060a", "primaryA": "#6d28d9", "primaryB": "#7c3aed",
 }
 SIDE_W, BAR_H, PANEL_W, HEAD_H = 232, 88, 344, 64
+ICONS_W = 64  # the sidebar narrowed to its icons (R6.3)
 
 # ------------------------------------------------------------------ made-up library
 ALBUMS = [
@@ -272,6 +273,8 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawPolyline(QPolygonF([P(5.5, 8), P(10, 12.5), P(14.5, 8)]))
     elif name == "chev_right":
         p.drawPolyline(QPolygonF([P(8, 5.5), P(12.5, 10), P(8, 14.5)]))
+    elif name == "chev_left":
+        p.drawPolyline(QPolygonF([P(12, 5.5), P(7.5, 10), P(12, 14.5)]))
     elif name == "more":
         p.setBrush(col(color)); p.setPen(Qt.NoPen)
         for yy in (4.5, 10, 15.5):
@@ -446,7 +449,14 @@ def window_buttons(p, x_right=W):
         icon(p, nm, x_right - 22 - i * 34, 22, 14, "muted", 1.5)
 
 
-def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False):
+def fold_button(p, x, narrowed=False):
+    """The sidebar's (<) on the split line at `x`, level with the MusiKata title; (>) once it is
+    narrowed to its icons (R6.3)."""
+    rect(p, x - 11, 20, 22, 22, 11, "side", "borderStrong")
+    icon(p, "chev_right" if narrowed else "chev_left", x, 31, 14, "muted")
+
+
+def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False, fold=False):
     rect(p, 0, 0, SIDE_W, H - BAR_H, 0, "side")
     line(p, SIDE_W - 0.5, 0, SIDE_W - 0.5, H - BAR_H, "border")
     # logo: a soft gradient tile with a waveform glyph
@@ -499,6 +509,55 @@ def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False
     text(p, 24, y0 + 34, "Not available" if root_missing else "1,412 songs · 128 albums · 9.8 GB", 11,
          "err" if root_missing else "muted", 600 if root_missing else 400, w=SIDE_W - 48)
     rect(p, SIDE_W - 40, y0 + 15, 8, 8, 4, "err" if root_missing else "ok")
+    if fold:
+        fold_button(p, SIDE_W)
+
+
+def sidebar_icons(p, active="Albums", hovered=None):
+    """The sidebar narrowed to its icons (R6.3): the app's icon, each view's (Needs attention's
+    count a small badge on it), each playlist's, + and New smart playlist…, and the root's card as
+    its folder with its dot; `hovered` names the one under the pointer, its tooltip shown."""
+    rect(p, 0, 0, ICONS_W, H - BAR_H, 0, "side")
+    line(p, ICONS_W - 0.5, 0, ICONS_W - 0.5, H - BAR_H, "border")
+    cx = ICONS_W / 2
+    rect(p, cx - 15, 16, 30, 30, 9, grad(cx - 15, 16, cx + 15, 46, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    for i, hh in enumerate((6, 12, 17, 10, 14, 7)):
+        rect(p, cx - 9.5 + i * 3.6, 31 - hh / 2, 2, hh, 1, "#ffffff")
+    tips = []
+
+    def item(label, ic, y, is_active=False, badge=None, tip=None):
+        if is_active:
+            rect(p, 10, y, ICONS_W - 20, 32, 8, "accentSoft")
+            rect(p, 10, y + 8, 3, 16, 1.5, "accent")
+        icon(p, ic, cx, y + 16, 17, "accentHi" if is_active else "muted")
+        if badge:
+            bw = tw(badge, 9, 700) + 8
+            rect(p, cx + 4, y, bw, 14, 7, "warnSoft")
+            text(p, cx + 4, y, badge, 9, "warn", 700, w=bw, h=14, align="center")
+        if label == hovered:
+            tips.append((y, tip or label))
+
+    y = 90
+    for label, ic in (("Albums", "album"), ("Artists", "artist"), ("Songs", "song"), ("Genres", "genre"),
+                      ("Folders", "folder")):
+        item(label, ic, y, is_active=(label == active)); y += 36
+    item("Needs attention", "attention", y, badge="23", tip="Needs attention · 23"); y += 36 + 14
+    line(p, 16, y, ICONS_W - 16, y, "border"); y += 14
+    for label, n in (("Road Trip", "42"), ("Evening Focus", "18"), ("Sunday Morning", "27"), ("Workout Mix", "35"),
+                     ("Rainy Day", "21"), ("Four stars and up", "212")):
+        item(label, "playlist", y, tip=f"{label} · {n}"); y += 36
+    icon(p, "plus", cx, y + 16, 17, "muted"); y += 36
+    icon(p, "wand", cx, y + 16, 17, "muted")
+    # the music root: its folder and dot
+    y0 = H - BAR_H - 54
+    rect(p, 12, y0, 40, 40, 10, "surface", "border")
+    icon(p, "folder", cx, y0 + 20, 16, "accentHi")
+    rect(p, 12 + 40 - 12, y0 + 4, 8, 8, 4, "ok")
+    fold_button(p, ICONS_W, narrowed=True)
+    for ty, tip in tips:  # the hovered one's name and count (R6.3)
+        tw_ = tw(tip, 12) + 24
+        rect(p, ICONS_W + 8, ty + 1, tw_, 30, 8, "raised", "borderStrong")
+        text(p, ICONS_W + 20, ty + 1, tip, 12, "text", h=30, w=tw_ - 20)
 
 
 def nowbar(p, playing=True, pos=0.38, title="Signal Fires", artist="Lumen Drift — Glass Harbor", seed=11,
@@ -710,7 +769,7 @@ def x01_first_run(p):
 
 def l01_albums(p, missing=False):
     window(p)
-    sidebar(p, "Albums", root_missing=missing)
+    sidebar(p, "Albums", root_missing=missing, fold=not missing)
     header(p, "Albums", "128 albums")
     window_buttons(p)
     x0, y0 = SIDE_W + 28, 76
@@ -764,6 +823,43 @@ def l01_albums(p, missing=False):
 
 def x02_root_unavailable(p):
     l01_albums(p, missing=True)
+
+
+def l17_sidebar_icons(p):
+    """The sidebar narrowed to its icons (R6.3), by its (<) or by itself in a narrow window: Albums
+    with its grid in the room given back, Needs attention under the pointer naming itself."""
+    window(p)
+    header(p, "Albums", "128 albums", x0=ICONS_W)
+    window_buttons(p)
+    x0, y0 = ICONS_W + 28, 76
+    cx = x0
+    for i, g in enumerate(("All", "Electronic", "Indie Rock", "Jazz", "Soul", "Folk", "Ambient", "Synthwave",
+                           "Post-Rock", "Classical", "More…")):
+        on = i == 0
+        cx += chip(p, cx, y0, g, "text" if on else "muted", "accentSoft" if on else "surface", 28,
+                   border=None if on else "border", size=12, weight=600 if on else 500) + 8
+    cols, card, gap = 7, 148, 16  # a seventh column in the room the icons give back
+    y = y0 + 48
+    for i, (artist, album, year, genre, seed, n) in enumerate(ALBUMS[:14]):
+        r, c = divmod(i, cols)
+        x = x0 + c * (card + gap)
+        yy = y + r * (card + 74)
+        if album == "Kindling":
+            no_art(p, x, yy, card)
+        else:
+            art(p, x, yy, card, seed)
+        if i == 0:
+            rect(p, x - 3, yy - 3, card + 6, card + 6, 12, None, "accent", 2)
+        text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
+        text(p, x, yy + card + 28, f"{artist} · {year}" if year else artist, 12, "muted", w=card)
+    for c in range(cols):
+        x = x0 + c * (card + gap)
+        a = ALBUMS[(c + 5) % len(ALBUMS)]
+        yy = y + 2 * (card + 74)
+        if yy < H - BAR_H:
+            p.save(); p.setClipRect(QRectF(ICONS_W, 0, W, H - BAR_H)); art(p, x, yy, card, a[4] + 300); p.restore()
+    sidebar_icons(p, "Albums", hovered="Needs attention")
+    nowbar(p)
 
 
 GLASS_PLAYS = [31, 44, 18, 52, 27, 15, 9, 22, 13, 11]
@@ -2677,6 +2773,7 @@ SCREENS = {
     "L08-folder-songs": l08_folder_songs,
     "L09-needs-attention": l09_needs_attention,
     "L11-artist": l11_artist,
+    "L17-sidebar-icons": l17_sidebar_icons,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,

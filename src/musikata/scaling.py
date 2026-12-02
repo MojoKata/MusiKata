@@ -9,6 +9,8 @@ logical pixels and are drawn at the screen's own. On X11 that factor is the desk
 system's text size comes with it. What Qt doesn't follow is the text size on its own on Windows
 (Settings › Accessibility › Text size, kept as `TextScaleFactor`) and on a Wayland desktop
 (GNOME's `text-scaling-factor`, read through the desktop portal): `system_text_of` takes those.
+GNOME's is followed as it changes too, from the portal's SettingChanged (`watch_system`,
+`Zoom.follow`); Windows' is read as MusiKata starts.
 
 MusiKata's QML is laid out in fixed logical pixels (R6.2's look, as the mockups draw it), so the
 interface is scaled where the window draws it: `Zoom` scales each window's content item, the root
@@ -109,6 +111,15 @@ def system_text() -> float:  # pragma: no cover - the platform's own, shown in t
     return 1.0
 
 
+def watch_system(zoom: Zoom) -> None:  # pragma: no cover - the platform's own, shown in tier 3
+    """On Wayland, GNOME's text size followed as it changes, through the desktop portal
+    (`portal.Watch`, `Zoom.follow`); elsewhere Qt follows it, or it is read at start (Windows)."""
+    if QGuiApplication.platformName() == "wayland":
+        from . import portal  # QtDBus, carried on Linux alone
+
+        zoom.follow(portal.Watch("org.gnome.desktop.interface", "text-scaling-factor", parent=zoom))
+
+
 def content_size(width: float, height: float, scale: float) -> tuple[float, float]:
     """The logical size a window of `width` by `height` lays its content out in, at `scale`."""
     return width / scale, height / scale
@@ -138,6 +149,7 @@ class Zoom(QObject):
         self._scale = factor(text_size, system)
         self._windows: list[QQuickWindow] = []
         self._overlays: list[QQuickItem] = []
+        self._watches: list[QObject] = []
 
     def attach(self, window: QQuickWindow) -> None:
         """Scales `window`'s content now and after each change of its size, or of its content's
@@ -161,7 +173,9 @@ class Zoom(QObject):
         for overlay in self._overlays:
             overlay.xChanged.disconnect(self._fit_all)
             overlay.yChanged.disconnect(self._fit_all)
-        self._windows, self._overlays = [], []
+        for watch in self._watches:
+            watch.changed.disconnect(self._gnome_said)  # type: ignore[attr-defined]
+        self._windows, self._overlays, self._watches = [], [], []
 
     def set_text_size(self, text_size: int) -> None:
         """Settings' Text size changed: every window takes the new scale at once."""
@@ -172,6 +186,16 @@ class Zoom(QObject):
         """The system's text size changed."""
         self._system = system
         self._rescale()
+
+    def follow(self, watch: QObject) -> None:
+        """GNOME's text size followed as it changes (R18.3): each value `watch` gives (its
+        `changed`: the portal's, `portal.Watch`) taken as `system_text_of` takes it on Wayland,
+        and every window rescaled at once."""
+        self._watches.append(watch)
+        watch.changed.connect(self._gnome_said)  # type: ignore[attr-defined]
+
+    def _gnome_said(self, value: object) -> None:
+        self.set_system(system_text_of("wayland", gnome=value))
 
     def _rescale(self) -> None:
         scale = factor(self._text_size, self._system)

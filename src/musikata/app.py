@@ -299,6 +299,7 @@ class Shell:
             self.zoom.detach()
         if self.title_bar is not None:
             self.title_bar.detach()
+        self.library.narrowing.unwatch()
         windows.close(self.window)  # the GIL let go: Qt waits on the render thread (A1.3)
         Shiboken.delete(self.engine)
         close_bridges(
@@ -738,6 +739,8 @@ def load(
     window = objects[0]
     title_bar.attach(window)  # its flags before it shows; its edges seen before lastinput's filter
     zoom.attach(window)
+    scaling.watch_system(zoom)  # GNOME's text size followed on Wayland (R18.3)
+    library.narrowing.watch(window)  # the sidebar narrowed to its icons when narrow (R6.3)
     lastinput.installed().watch(window)  # the keys or the pointer in use (R18.2)
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
     if mini_window is not None:
@@ -1293,6 +1296,7 @@ def first_start(env: Mapping[str, str]) -> FirstStart:
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     title_bar.attach(objects[0])
     zoom.attach(objects[0])
+    scaling.watch_system(zoom)
     lastinput.installed().watch(objects[0])
     return FirstStart(engine, objects[0], first, zoom, title_bar)
 

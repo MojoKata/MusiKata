@@ -152,13 +152,15 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # rows are shown as a root that can be written shows them, the demo library being mounted
 # read-only). X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
 # (`Services`, `release_of`): the next minor version after this one is out, its notes shown with
-# Release page, Later and Update.
+# Release page, Later and Update. L17 is Albums with the sidebar narrowed to its icons (R6.3), as
+# its (<) narrows it.
 MINI = {"view": "album", "album": "Glass Harbor", "queue": "Glass Harbor", "at": 3,
         "added": ["Neap Tide", "Moonpull"]}  # fmt: skip
 STEPS: list[tuple[str, dict[str, Any]]] = [
     ("L01-albums", {"view": "albums", "queue": "Glass Harbor"}),
     ("L02-album", {"view": "album", "album": "Glass Harbor", "search": "rating:>=4"}),
     ("L10-artists", {"view": "artists"}),
+    ("L17-sidebar-icons", {"view": "albums", "queue": "Glass Harbor", "sidebar": "icons"}),
     ("L11-artist", {"view": "artist", "artist": "Lumen Drift", "search": "ebb"}),
     (
         "L03-songs",
@@ -580,6 +582,8 @@ class Tour(QObject):
             self.prefs.go(step)
         if self.updates is not None and "view" in step:
             self.updates.go(step)
+        if self.library is not None and "view" in step:
+            self.library.narrowing.go(step)  # the sidebar narrowed to its icons, or not (L17)
         if "view" in step:
             for window in self._windows():
                 for analyzer in analyzers(window.contentItem()):

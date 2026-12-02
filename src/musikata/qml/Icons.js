@@ -86,6 +86,10 @@ const STROKE = {
     // the mini player's Stay on top (R15.2) and the sleep timer's moon (R7.10)
     pin: "M7 2.5H13L12 8L15 11.5H5L8 8Z M10 11.5V17.5",
     moon: "M8.52 3.16A7 7 0 1 0 16.84 11.48A6 6 0 0 1 8.52 3.16Z",
+    // the mini player's Move and Size, by the keys (R15.2, R18.2)
+    move: "M10 2.5V17.5M2.5 10H17.5M7.5 5L10 2.5L12.5 5M7.5 15L10 17.5L12.5 15"
+        + "M5 7.5L2.5 10L5 12.5M15 7.5L17.5 10L15 12.5",
+    resize: "M4.5 15.5L15.5 4.5M10 4.5H15.5V10M4.5 10V15.5H10",
 }
 const FILL = {
     song: ellipse(5.8, 14.8, 2.4, 2) + ellipse(12.8, 12.8, 2.4, 2),

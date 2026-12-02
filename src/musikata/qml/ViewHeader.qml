@@ -15,7 +15,8 @@ import "."
 // Check for updates… (R1.9).
 // Its items that would change the music root's files wait while it is read-only, saying why
 // (Library.writeNote, R1.5.2).
-// What each says is the library's.
+// What each says is the library's. When the title and the count don't both fit, the count goes
+// first, into the title's tooltip, and only then is the title elided (musikata.narrow.header).
 // It is the window's title bar (R6.4): its empty space moves the window and a double click there
 // maximizes or restores it (WindowDrag); where the window draws its own buttons at its right end,
 // its tools leave them their corner (`endRoom`).
@@ -36,15 +37,24 @@ Item {
     property bool open: false           // the search box opened from its icon on a narrow header
     readonly property real fieldMax: 250
     readonly property real fieldMin: 180
-    // the room left for the search box between the count and the tools
-    readonly property real room: tools.x - 8 - (count.x + count.implicitWidth + 24)
-                                 // as if the title weren't elided: it is only once the search is its icon
-                                 - (header.crumbList.length === 0 && !back.visible ? title.implicitWidth - title.width : 0)
+    // what stands first: a view's title, a page's way back, or Folders' crumbs; where it starts and
+    // its whole width
+    readonly property bool crumbed: header.crumbList.length > 0
+    readonly property real leadX: header.library.onPage ? 24 : 28
+    readonly property real crumbsWhole: crumbWidths.reduce((a, w) => a + w, 0) + crumbGap * Math.max(0, crumbWidths.length - 1)
+    readonly property real leadWhole: header.crumbed ? crumbsWhole
+                                      : header.library.onPage ? backLabel.x + backLabel.implicitWidth + 4 - 24 : title.implicitWidth
+    readonly property string leadText: header.crumbed ? header.crumbList.map((c) => c.name).join(" › ")
+                                       : header.library.onPage ? header.library.backText : header.library.title
+    // the room left for the search box between the title and count, whole (the crumbs as they
+    // fold), and the tools
+    readonly property real room: tools.x - 8 - 24 - (header.leadX + (header.crumbed ? crumbs.width : header.leadWhole) + 14 + count.implicitWidth)
     readonly property bool narrow: room < fieldMin
     readonly property bool overTitle: narrow && (open || field.activeFocus || header.library.search !== "")
-    // the room the title and the count share before the search's icon and the tools, at most: on a
-    // narrow view (a large text size, R18.3, or a panel open) the title is elided, then the count
-    readonly property real titleRoom: tools.x - 8 - 34 - 8 - 28
+    // the room the title and the count share before the search's icon and the tools: on a narrow
+    // view (a large text size, R18.3, or a panel open) the count goes, then the title is elided
+    readonly property real titleRoom: tools.x - 8 - 34 - 8 - header.leadX
+    readonly property var fit: header.library.narrow.header(header.leadWhole, count.implicitWidth, header.titleRoom)
     // the tour waits on what is `loading`: here, the rows of a search or a long list still to come
     readonly property bool loading: header.library.searching
     height: 64
@@ -61,13 +71,26 @@ Item {
         field.selectAll()
     }
 
+    Item {  // over the title, the way back or the crumbs: the tooltip of what they don't show
+        objectName: "titleTip"
+        x: header.leadX
+        y: 14
+        width: Math.max(0, Math.min(header.leadWhole, header.titleRoom))
+        height: 36
+        visible: !header.overTitle
+        HoverHandler { id: titleHover }
+        ToolTip.visible: titleHover.hovered && header.fit.tip
+        ToolTip.text: header.fit.count ? header.leadText : header.leadText + " · " + header.library.viewCount
+        ToolTip.delay: 400
+    }
     Text {
         id: title
+        objectName: "viewTitle"
         x: 28
         y: 14
-        width: Math.min(implicitWidth, Math.max(header.titleRoom * 0.6, header.titleRoom - count.implicitWidth - 14))
+        width: header.fit.title
         height: 36
-        visible: !header.overTitle && header.crumbList.length === 0 && !back.visible && width >= 40
+        visible: !header.overTitle && !header.crumbed && !header.library.onPage && header.fit.shown
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         text: header.library.title
@@ -85,7 +108,8 @@ Item {
         return out
     }
     // the room the crumbs may take: what is left with the search as its icon, beside the count
-    readonly property real crumbRoom: tools.x - 8 - 34 - 24 - count.implicitWidth - 14 - 28
+    // while it shows
+    readonly property real crumbRoom: header.titleRoom - (header.fit.count ? count.implicitWidth + 14 : 0)
     readonly property int folded: crumbList.length && measure.count === crumbList.length
         ? header.library.folders.foldCrumbs(crumbWidths, crumbRoom, ellipsisMeasure.implicitWidth, crumbGap) : 0
     readonly property var shownCrumbs: {
@@ -205,9 +229,8 @@ Item {
         anchors.left: crumbs.visible ? crumbs.right : back.visible ? backLabel.right : title.right
         anchors.leftMargin: 14
         anchors.baseline: back.visible ? backLabel.baseline : title.baseline
-        // what is left of the room for it; none when too little for a word
-        width: Math.min(implicitWidth, Math.max(0, tools.x - 8 - 34 - 8 - x))
-        visible: !header.overTitle && width >= 40
+        // whole, or gone into the title's tooltip when the title and it don't both fit
+        visible: !header.overTitle && header.fit.count
         elide: Text.ElideRight
         text: header.library.viewCount
         color: Theme.muted

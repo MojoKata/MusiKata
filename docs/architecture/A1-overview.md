@@ -195,7 +195,8 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.tour` | app | The tour (A1.6), the online services played back to it (A7.8) |
 | `musikata.lastinput` | app | Whether the keyboard is the input in use, from one filter on the app's windows, for the focus rings of MusiKata's own items; which keys press a button, open a right-click menu or set a rating (R18.2, R6.9) |
 | `musikata.layout` | app | The tour's layout check: each text against the box it is drawn in, what clips it short and the texts it is drawn over (A1.6, R18.3) |
-| `musikata.portal` | app | The desktop portal's settings on Linux, one read over the session bus: GNOME's text size on Wayland (R18.3) |
-| `musikata.scaling` | app | The interface's size (R18.3): Text size (R13.8) times the system's text size where Qt doesn't follow it, each window's content scaled in one place, fractional display scaling passed through |
+| `musikata.portal` | app | The desktop portal's settings on Linux, one read over the session bus and followed as it changes (SettingChanged): GNOME's text size on Wayland (R18.3) |
+| `musikata.scaling` | app | The interface's size (R18.3): Text size (R13.8) times the system's text size where Qt doesn't follow it (GNOME's followed as it changes), each window's content scaled in one place, fractional display scaling passed through |
+| `musikata.narrow` | app | What a narrow or short window shows (R6.3, R6.4, R18.3): the sidebar narrowed to its icons by the width or its button, the root's card on one line, the tables' columns kept and scrolled across with the leading ones pinned, the header's count going before its title is elided |
 | `musikata.titlebar` | app | The window's own header (R6.4): on Linux and Windows the main and first start's windows frameless, their buttons' actions, the header's drag and double click, the edges and corners that resize them, by the system so its snapping stays; on macOS the system's buttons over the sidebar's top, the room they take |
 | `musikata/qml/` | qml | The views and the mini player |

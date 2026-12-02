@@ -6,7 +6,8 @@ import "."
 // the album, on an artist's page), its rating, its plays (R7.9) and length. A click on the play button or a double
 // click plays it; a right click opens its menu (SongMenu). A click selects it (Ctrl/⌘ and Shift as
 // everywhere, R2.6); selected, it is highlighted, and the current row is outlined while the list has
-// the focus (R6.9).
+// the focus (R6.9). Its columns after the title scroll across with the page's table (Across,
+// R18.3).
 Rectangle {
     id: row
     signal tapped(int modifiers)
@@ -14,6 +15,8 @@ Rectangle {
     signal menu()
     signal rated(int star)  // a star of its rating clicked (R10.2)
     required property var columns       // [x, width] of each column: #, title, extra, rating, plays, time
+    property var layout: ({ width: width, pinned: width, scrolls: false })  // narrow.columns's
+    property real shift: 0              // how far the table is scrolled across
     property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
     required property string path
     required property bool playing
@@ -83,17 +86,21 @@ Rectangle {
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: row.activated() }
     }
     Cell { column: 1; text: row.title; color: row.playing ? Theme.accentHi : Theme.text }
-    Cell { column: 2; visible: row.showAlbum; text: row.album; color: Theme.muted }
-    Stars {
-        x: row.columns[3][0]
-        anchors.verticalCenter: parent.verticalCenter
-        rating: row.rating
-        size: 12
-        reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
-        settable: true
-        later: row.rateLater
-        onClicked: (star) => row.rated(star)
+    Across {
+        layout: row.layout
+        shift: row.shift
+        Cell { column: 2; visible: row.showAlbum; text: row.album; color: Theme.muted }
+        Stars {
+            x: row.columns[3][0]
+            anchors.verticalCenter: parent.verticalCenter
+            rating: row.rating
+            size: 12
+            reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
+            settable: true
+            later: row.rateLater
+            onClicked: (star) => row.rated(star)
+        }
+        Cell { column: 4; text: row.plays; horizontalAlignment: Text.AlignRight }
+        Cell { column: 5; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
     }
-    Cell { column: 4; text: row.plays; horizontalAlignment: Text.AlignRight }
-    Cell { column: 5; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
 }

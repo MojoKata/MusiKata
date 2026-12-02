@@ -59,14 +59,11 @@ Item {
             list.positionViewAtIndex(row, ListView.Contain)
     }
 
-    // [x, width] of the columns: handle, #, title (with its cover), album, genre, rating, time
-    readonly property var columns: {
-        const w = list.width
-        const free = Math.max(0, w - 12 - 16 - 8 - 24 - 16 - 16 - 16 - 16 - 90 - 16 - 48 - 12)
-        const t = free * 0.42, a = free * 0.33, g = free * 0.25
-        return [[12, 16], [36, 24], [76, t], [76 + t + 16, a], [76 + t + 16 + a + 16, g],
-                [w - 12 - 48 - 16 - 90, 90], [w - 12 - 48, 48]]
-    }
+    // [x, width] of the columns: handle, #, title (with its cover), album, genre, rating, time, as
+    // musikata.narrow lays them out ("playlist"): narrow, the rows scroll across, the handle, #
+    // and the title pinned (R18.3)
+    readonly property var layout: page.library.narrow.columns("playlist", list.width)
+    readonly property var columns: layout.columns
 
     ListView {
         id: list
@@ -178,20 +175,33 @@ Item {
                     onClicked: page.smart.openEdit(page.playlist.id)
                 }
             }
-            Repeater {
-                model: [["#", 1], [qsTr("TITLE"), 2], [qsTr("ALBUM"), 3], [qsTr("GENRE"), 4], [qsTr("RATING"), 5], [qsTr("TIME"), 6]]
-                Text {
-                    required property var modelData
-                    x: page.columns[modelData[1]][0] + (modelData[1] === 2 ? 44 : 0)
-                    y: head.height - 30
-                    width: page.columns[modelData[1]][1] - (modelData[1] === 2 ? 44 : 0)
-                    height: 22
-                    verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: modelData[1] === 1 || modelData[1] === 6 ? Text.AlignRight : Text.AlignLeft
-                    elide: Text.ElideRight
-                    text: modelData[0]
-                    color: Theme.faint
-                    font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+            component Heading: Text {
+                required property var modelData
+                x: page.columns[modelData[1]][0] + (modelData[1] === 2 ? 44 : 0)
+                width: page.columns[modelData[1]][1] - (modelData[1] === 2 ? 44 : 0)
+                height: 22
+                verticalAlignment: Text.AlignVCenter
+                horizontalAlignment: modelData[1] === 1 || modelData[1] === 6 ? Text.AlignRight : Text.AlignLeft
+                elide: Text.ElideRight
+                text: modelData[0]
+                color: Theme.faint
+                font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+            }
+            Item {  // the column heads: those after the title scroll across with the rows
+                y: head.height - 30
+                width: head.width
+                height: 22
+                Repeater {
+                    model: [["#", 1], [qsTr("TITLE"), 2]]
+                    Heading { }
+                }
+                Across {
+                    layout: page.layout
+                    shift: across.shift
+                    Repeater {
+                        model: [[qsTr("ALBUM"), 3], [qsTr("GENRE"), 4], [qsTr("RATING"), 5], [qsTr("TIME"), 6]]
+                        Heading { }
+                    }
                 }
             }
             Rectangle { y: head.height - 6; width: head.width; height: 1; color: Theme.border }
@@ -200,6 +210,8 @@ Item {
             required property int index
             width: list.width
             columns: page.columns
+            layout: page.layout
+            shift: across.shift
             focused: page.activeFocus
             smart: page.playlist.smart
             onTapped: (modifiers) => page.tapped(index, modifiers)
@@ -214,6 +226,17 @@ Item {
             }
         }
         ScrollBar.vertical: ScrollBar { }
+        bottomMargin: across.visible ? across.height : 0  // the last row clear of the bar across
+        WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+        WheelHandler { target: null; orientation: Qt.Horizontal; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+    }
+    AcrossBar {
+        id: across
+        layout: page.layout
+        span: list.width
+        x: list.x + page.layout.pinned
+        width: list.width - page.layout.pinned - 10
+        anchors.bottom: list.bottom
     }
     DropArea {  // its own songs dragged within it (R8.5), and a file manager's files
         id: drop

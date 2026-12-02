@@ -8,7 +8,7 @@ import "."
 // names, and has Find (but on a smart playlist, whose rule keeps it current). A click selects it
 // (Ctrl/⌘ and Shift as everywhere, R2.6), selected it is highlighted, the current row outlined
 // while the list has the focus (R6.9); a double click plays it, a right click opens its menu
-// (SongMenu).
+// (SongMenu). Its columns after the title scroll across with the page's table (Across, R18.3).
 Rectangle {
     id: row
     signal tapped(int modifiers)
@@ -17,6 +17,8 @@ Rectangle {
     signal rated(int star)
     signal find()
     required property var columns      // [x, width] of each column: handle, #, title, album, genre, rating, time
+    property var layout: ({ width: width, pinned: width, scrolls: false })  // narrow.columns's
+    property real shift: 0             // how far the table is scrolled across
     property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
     required property string number
     required property string title
@@ -116,28 +118,32 @@ Rectangle {
             font { family: Theme.sans; pixelSize: 12 }
         }
     }
-    Cell { column: 3; text: row.album; visible: !row.missing }
-    Cell { column: 4; text: row.genre; visible: !row.missing }
-    Stars {
-        x: row.columns[5][0]
-        anchors.verticalCenter: parent.verticalCenter
-        visible: !row.missing
-        rating: row.rating
-        size: 12
-        reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
-        settable: true
-        later: row.rateLater
-        onClicked: (star) => row.rated(star)
+    Across {
+        layout: row.layout
+        shift: row.shift
+        Cell { column: 3; text: row.album; visible: !row.missing }
+        Cell { column: 4; text: row.genre; visible: !row.missing }
+        Stars {
+            x: row.columns[5][0]
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !row.missing
+            rating: row.rating
+            size: 12
+            reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
+            settable: true
+            later: row.rateLater
+            onClicked: (star) => row.rated(star)
+        }
+        Btn {  // Find (R8.7): the file looked for under the root by its name and its tags
+            objectName: "findMissing"
+            x: row.columns[3][0]
+            anchors.verticalCenter: parent.verticalCenter
+            height: 30
+            visible: row.missing && !row.smart
+            label: qsTr("Find…")
+            icon: "search"
+            onClicked: row.find()
+        }
+        Cell { column: 6; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
     }
-    Btn {  // Find (R8.7): the file looked for under the root by its name and its tags
-        objectName: "findMissing"
-        x: row.columns[3][0]
-        anchors.verticalCenter: parent.verticalCenter
-        height: 30
-        visible: row.missing && !row.smart
-        label: qsTr("Find…")
-        icon: "search"
-        onClicked: row.find()
-    }
-    Cell { column: 6; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
 }

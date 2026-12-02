@@ -12,6 +12,12 @@ import "."
 // read-only, its playlists folder under it; `playlists.editNote`), + , New smart playlist… and the
 // menu's items wait, saying why. Its top, the logo's row, is the window's title bar (R6.4,
 // WindowDrag); on macOS it leaves room above it for the system's buttons (`topRoom`).
+// It narrows to its icons (R6.3) by itself when the window is narrow, or by its (<) button on the
+// split line (Main.qml), as musikata.narrow decides: the app's icon, each view's icon (Needs
+// attention's count a small badge on it), each playlist's, + and New smart playlist…, and the
+// root's card as its folder with its dot, every name and count in a tooltip. While a playlist's
+// name is edited it stays open. When it is short, the root's card takes one line, its second in
+// its tooltip.
 Rectangle {
     id: side
     required property var library
@@ -20,8 +26,12 @@ Rectangle {
     property var smart: null          // New smart playlist… (musikata.smart, R8.9)
     property var bar: null            // the window's title bar (musikata.titlebar, R6.4)
     property real topRoom: 0          // the room the system's buttons take above it (macOS)
-    width: 232
+    readonly property bool collapsed: side.library.narrow.collapsed  // narrowed to its icons
+    readonly property real logoMiddle: logo.y + logo.height / 2  // the (<) button's level
+    width: side.library.narrow.sideWidth
     color: Theme.side
+    // a playlist's name edited holds it open (R8.3)
+    Binding { target: side.library.narrow; property: "holdOpen"; value: side.playlists !== null && side.playlists.editing >= 0 }
 
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
 
@@ -34,7 +44,8 @@ Rectangle {
 
     Rectangle {
         id: logo
-        x: 18
+        objectName: "sideLogo"
+        x: side.collapsed ? (side.width - width) / 2 : 18
         y: 16 + side.topRoom
         width: 30
         height: 30
@@ -63,6 +74,7 @@ Rectangle {
         x: 58
         y: logo.y
         height: logo.height
+        visible: !side.collapsed
         verticalAlignment: Text.AlignVCenter
         text: "MusiKata"
         color: Theme.text
@@ -75,7 +87,7 @@ Rectangle {
         y: 56 + side.topRoom
         width: side.width
         height: Math.max(0, card.y - 10 - y)
-        contentHeight: playlistsList.y + playlistsList.height
+        contentHeight: side.collapsed ? newSmart.y + newSmart.height + 4 : playlistsList.y + playlistsList.height
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
         clip: true
@@ -84,6 +96,7 @@ Rectangle {
         Text {
             x: 22
             y: 10
+            visible: !side.collapsed
             text: "LIBRARY"
             color: Theme.faint
             font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
@@ -100,16 +113,26 @@ Rectangle {
                 width: side.width
                 label: modelData[1]
                 icon: modelData[2]
+                collapsed: side.collapsed
                 active: side.library.section === modelData[0]
                 badge: modelData[0] === "attention" ? side.library.attentionCount : ""
                 onClicked: side.library.show(modelData[0])
             }
         }
 
+        Rectangle {  // narrowed: a line where the Playlists heading is
+            x: 16
+            width: side.width - 32
+            anchors.verticalCenter: playlistsTitle.verticalCenter
+            height: 1
+            visible: side.collapsed
+            color: Theme.border
+        }
         Text {
             id: playlistsTitle
             x: 22
             y: 34 + 6 * 36 + 18
+            visible: !side.collapsed
             text: qsTr("PLAYLISTS")
             color: Theme.faint
             font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
@@ -117,10 +140,11 @@ Rectangle {
         Item {  // + (R8.3): New playlist, its name selected for editing
             id: newPlaylist
             objectName: "newPlaylist"
-            x: side.width - 22 - width + 6
-            anchors.verticalCenter: playlistsTitle.verticalCenter
-            width: 24
-            height: 24
+            // beside the heading; narrowed, under the playlists, before New smart playlist…
+            x: side.collapsed ? (side.width - width) / 2 : side.width - 22 - width + 6
+            y: side.collapsed ? playlistsList.y + playlistsList.height + 8 : playlistsTitle.y + (playlistsTitle.height - height) / 2
+            width: side.collapsed ? 32 : 24
+            height: side.collapsed ? 32 : 24
             readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("New playlist")
@@ -130,18 +154,18 @@ Rectangle {
             TapHandler { enabled: newPlaylist.later === ""; onTapped: if (side.playlists) side.playlists.create() }
             Ring { reachable: newPlaylist.later === ""; onActivated: if (side.playlists) side.playlists.create() }
             Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: plusHover.hovered && newPlaylist.later === "" }
-            Icon { anchors.centerIn: parent; name: "plus"; size: 15; color: Theme.muted }
-            ToolTip.visible: plusHover.hovered && later !== ""
-            ToolTip.text: later
+            Icon { anchors.centerIn: parent; name: "plus"; size: side.collapsed ? 17 : 15; color: Theme.muted }
+            ToolTip.visible: plusHover.hovered && (later !== "" || side.collapsed)
+            ToolTip.text: later || qsTr("New playlist")
             ToolTip.delay: 400
         }
         Item {  // New smart playlist… (R8.9): its dialog, the rule chosen there
             id: newSmart
             objectName: "newSmartPlaylist"
-            x: side.width - 22 - width + 6 - 28
-            anchors.verticalCenter: playlistsTitle.verticalCenter
-            width: 24
-            height: 24
+            x: side.collapsed ? (side.width - width) / 2 : side.width - 22 - width + 6 - 28
+            y: side.collapsed ? newPlaylist.y + newPlaylist.height + 4 : playlistsTitle.y + (playlistsTitle.height - height) / 2
+            width: side.collapsed ? 32 : 24
+            height: side.collapsed ? 32 : 24
             readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("New smart playlist…")
@@ -151,7 +175,7 @@ Rectangle {
             TapHandler { enabled: newSmart.later === ""; onTapped: if (side.smart) side.smart.openNew() }
             Ring { reachable: newSmart.later === ""; onActivated: if (side.smart) side.smart.openNew() }
             Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: smartHover.hovered && newSmart.later === "" }
-            Icon { anchors.centerIn: parent; name: "wand"; size: 15; color: Theme.muted }
+            Icon { anchors.centerIn: parent; name: "wand"; size: side.collapsed ? 17 : 15; color: Theme.muted }
             ToolTip.visible: smartHover.hovered
             ToolTip.text: newSmart.later || qsTr("New smart playlist…")
             ToolTip.delay: 400
@@ -170,6 +194,7 @@ Rectangle {
                 required property int playlistId
                 objectName: "side-playlist"
                 width: playlistsList.width
+                collapsed: side.collapsed
                 z: entry.targeted ? 2 : 0  // its card and label over the playlists after it
                 active: side.library.view === "playlist" && side.library.playlistPage.id === playlistId
                 editing: side.playlists !== null && side.playlists.editing === playlistId
@@ -226,9 +251,11 @@ Rectangle {
         id: card
         objectName: "rootCard"
         readonly property bool missing: side.library.dot === "missing"
+        // one line, its second in its tooltip, while the sidebar is short (musikata.narrow)
+        readonly property bool oneLine: side.collapsed || side.library.narrow.cardLines(side.height) === 1
         x: 12
         width: side.width - 24
-        height: 62
+        height: side.collapsed ? width : card.oneLine ? 40 : 62
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 14
         radius: 10
@@ -237,13 +264,26 @@ Rectangle {
         Accessible.role: Accessible.StaticText
         Accessible.name: side.library.root + ", " + side.library.line
         Accessible.description: side.library.dotTip
+        HoverHandler { id: cardHover }
+        ToolTip.visible: cardHover.hovered && !dotHover.hovered && card.oneLine
+        ToolTip.text: side.collapsed ? side.library.root + "\n" + side.library.line : side.library.line
+        ToolTip.delay: 400
 
-        Icon { x: 12; y: 12; size: 16; name: "folder"; color: card.missing ? Theme.err : Theme.accentHi }
+        Icon {
+            objectName: "rootFolder"
+            x: side.collapsed ? (card.width - size) / 2 : 12
+            y: side.collapsed ? (card.height - size) / 2 : 12
+            size: 16
+            name: "folder"
+            color: card.missing ? Theme.err : Theme.accentHi
+        }
         Text {
+            objectName: "rootPath"
             x: 36
             y: 8
             width: card.width - 36 - 28
             height: 24
+            visible: !side.collapsed
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideMiddle
             text: side.library.root
@@ -255,8 +295,8 @@ Rectangle {
         Item {
             id: dot
             objectName: "rootDot"
-            x: card.width - 24
-            y: 12
+            x: side.collapsed ? card.width - 16 : card.width - 24
+            y: side.collapsed ? 0 : 12
             width: 16
             height: 16
             Rectangle {
@@ -293,10 +333,12 @@ Rectangle {
             ToolTip.delay: 300
         }
         Text {
+            objectName: "rootLine"
             x: 12
             y: 34
             width: card.width - 24
             height: 18
+            visible: !card.oneLine
             verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight
             text: side.library.line

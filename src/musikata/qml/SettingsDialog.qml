@@ -693,6 +693,7 @@ Item {
                         font { family: Theme.sans; pixelSize: 14 }
                         Accessible.name: qsTr("Genre list")
                         background: Rectangle { radius: 8; color: Theme.input; border.color: genreText.activeFocus ? Theme.accent : Theme.border }
+                        TabOut { target: genreText }  // Tab goes on to the next control, never typed (R18.2)
                     }
                 }
                 Text {  // the genres said to be the same (R9.5), offered for a merge
@@ -723,6 +724,7 @@ Item {
                         font { family: Theme.sans; pixelSize: 13 }
                         Accessible.name: qsTr("Genres that are the same")
                         background: Rectangle { radius: 8; color: Theme.input; border.color: sameText.activeFocus ? Theme.accent : Theme.border }
+                        TabOut { target: sameText }  // Tab goes on to the next control, never typed (R18.2)
                     }
                 }
                 Row {

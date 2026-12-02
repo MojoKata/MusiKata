@@ -1,16 +1,23 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // A line of the sidebar (R6.3): its icon and label, highlighted while its view is open, and its
-// count when it has one (Needs attention's, R2.8, L09-needs-attention); a click opens it.
+// count when it has one (Needs attention's, R2.8, L09-needs-attention); a click opens it. In the
+// sidebar narrowed to its icons, the icon alone, the count a small badge on it, and the label and
+// count in its tooltip.
 Item {
     id: item
     signal clicked()
     property string label
     property string icon
     property bool active
+    property bool collapsed: false      // the sidebar narrowed to its icons
     property string badge: ""          // a count beside the label; "" for none
     height: 32
+    ToolTip.visible: item.collapsed && hover.hovered
+    ToolTip.text: item.badge !== "" ? item.label + " · " + item.badge : item.label
+    ToolTip.delay: 400
     Accessible.role: Accessible.Button
     Accessible.name: item.label
 
@@ -36,7 +43,8 @@ Item {
         Rectangle { y: 8; width: 3; height: 16; radius: 1.5; color: Theme.accent }
     }
     Icon {
-        x: 32 - size / 2
+        id: glyph
+        x: item.collapsed ? (item.width - size) / 2 : 32 - size / 2
         anchors.verticalCenter: parent.verticalCenter
         name: item.icon
         size: 17
@@ -45,24 +53,25 @@ Item {
     Rectangle {
         id: badge
         objectName: "sideBadge"
-        anchors.right: parent.right
-        anchors.rightMargin: 20
-        anchors.verticalCenter: parent.verticalCenter
+        // beside the label; narrowed, small on the icon's top right corner
+        x: item.collapsed ? glyph.x + glyph.width - 6 : item.width - 20 - width
+        y: item.collapsed ? 0 : (item.height - height) / 2
         visible: item.badge !== ""
-        width: Math.max(height, count.implicitWidth + 14)
-        height: 20
-        radius: 10
+        width: Math.max(height, count.implicitWidth + (item.collapsed ? 8 : 14))
+        height: item.collapsed ? 14 : 20
+        radius: height / 2
         color: Theme.warnSoft
         Text {
             id: count
             anchors.centerIn: parent
             text: item.badge
             color: Theme.warn
-            font { family: Theme.sans; pixelSize: 11; weight: Font.Bold }
+            font { family: Theme.sans; pixelSize: item.collapsed ? 9 : 11; weight: Font.Bold }
         }
     }
     Text {
         x: 50
+        visible: !item.collapsed
         width: (badge.visible ? badge.x - 6 : item.width - 20) - x
         height: item.height
         verticalAlignment: Text.AlignVCenter

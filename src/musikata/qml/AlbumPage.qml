@@ -249,29 +249,25 @@ Item {
         width: page.width - 36
         height: page.height - y
 
-        // [x, width] of each column: #, title, (unused), rating, plays, time
-        readonly property real gap: 16
-        readonly property var columns: [
-            [12, 28],
-            [56, Math.max(0, width - 56 - 16 - 90 - 16 - 56 - 16 - 56 - 12)],
-            [0, 0],
-            [width - 12 - 56 - 16 - 56 - 16 - 90, 90],
-            [width - 12 - 56 - 16 - 56, 56],
-            [width - 12 - 56, 56],
-        ]
+        // [x, width] of each column: #, title, (unused), rating, plays, time, as musikata.narrow
+        // lays them out ("album"): narrow, the rows scroll across, # and the title pinned (R18.3)
+        readonly property var layout: page.library.narrow.columns("album", width)
+        readonly property var columns: layout.columns
 
-        Repeater {
-            model: [["#", 0], [qsTr("TITLE"), 1], [qsTr("RATING"), 3], [qsTr("PLAYS"), 4], [qsTr("TIME"), 5]]
-            Text {
-                required property var modelData
-                x: table.columns[modelData[1]][0]
-                width: table.columns[modelData[1]][1]
-                height: 32
-                verticalAlignment: Text.AlignVCenter
-                horizontalAlignment: modelData[1] === 0 || modelData[1] >= 4 ? Text.AlignRight : Text.AlignLeft
-                text: modelData[0]
-                color: Theme.faint
-                font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+        Item {
+            width: table.width
+            height: 32
+            Repeater {
+                model: [["#", 0], [qsTr("TITLE"), 1]]
+                HeadText { columns: table.columns }
+            }
+            Across {
+                layout: table.layout
+                shift: across.shift
+                Repeater {
+                    model: [[qsTr("RATING"), 3], [qsTr("PLAYS"), 4], [qsTr("TIME"), 5]]
+                    HeadText { columns: table.columns }
+                }
             }
         }
         Rectangle { y: 32; width: table.width; height: 1; color: Theme.border }
@@ -291,6 +287,8 @@ Item {
                 required property int index
                 width: songs.width
                 columns: table.columns
+                layout: table.layout
+                shift: across.shift
                 focused: page.activeFocus
                 rateLater: page.ratings !== null ? page.ratings.rateNote : ""
                 onTapped: (modifiers) => page.tapped(index, modifiers)
@@ -300,6 +298,17 @@ Item {
                 DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.tracks, index) }
             }
             ScrollBar.vertical: ScrollBar { }
+            bottomMargin: across.visible ? across.height : 0  // the last row clear of the bar across
+            WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+            WheelHandler { target: null; orientation: Qt.Horizontal; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+        }
+        AcrossBar {
+            id: across
+            layout: table.layout
+            span: songs.width
+            x: songs.x + table.layout.pinned
+            width: songs.width - table.layout.pinned - 10
+            anchors.bottom: songs.bottom
         }
         Text {  // a search that found none of its songs (R2.7)
             objectName: "empty"

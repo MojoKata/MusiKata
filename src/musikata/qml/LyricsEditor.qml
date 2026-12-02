@@ -103,6 +103,7 @@ Item {
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Lyrics")
                     Keys.onEscapePressed: dialog.lyrics.cancel()
+                    TabOut { target: area }  // Tab goes on to Cancel and Save, never typed (R18.2)
                 }
             }
         }
