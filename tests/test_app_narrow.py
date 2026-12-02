@@ -17,7 +17,7 @@ import pytest
 import tree
 from fakes import FakeClock
 from PySide6.QtCore import QPoint, QPointF, Qt
-from PySide6.QtGui import QGuiApplication, QWheelEvent
+from PySide6.QtGui import QAccessible, QGuiApplication, QWheelEvent
 from PySide6.QtMultimedia import QAudioDevice
 from PySide6.QtTest import QTest
 
@@ -393,9 +393,10 @@ def test_the_root_card_takes_one_line_in_a_short_sidebar_and_a_name_edited_holds
     settle(shell, qtbot)
     assert one(shell, "rootPath").isVisible() and not one(shell, "rootLine").isVisible()
     assert card.height() == 40 and layout.faults(shell.window) == []
+    # its line in its tooltip (a Popup: its text read from the card, its binding from the QML)
+    assert card.property("tip") == shell.library.property("line")
     source = tree.qml_item(tree.qml("Sidebar.qml"), "rootCard")
-    assert "ToolTip.text: side.collapsed ? side.library.root" in source
-    assert "side.library.line" in source and "card.oneLine" in source
+    assert "ToolTip.text: card.tip" in source and 'card.tip !== ""' in source
     shell.library.narrowing.press()
     qtbot.waitUntil(lambda: side.width() == narrow.ICONS, timeout=WAIT)
     shell.playlists.create()  # + : "New playlist", its name edited in the sidebar
@@ -404,3 +405,64 @@ def test_the_root_card_takes_one_line_in_a_short_sidebar_and_a_name_edited_holds
     qtbot.waitUntil(lambda: field.hasActiveFocus(), timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: side.width() == narrow.ICONS, timeout=WAIT)
+
+
+@pytest.mark.slow
+def test_a_scans_bar_shows_under_the_cards_text_in_each_size_with_its_value_and_tooltip(
+    shell, qtbot, qtlog
+):
+    """R2.3, R18.3: a first scan's bar, thin under the card's line (two lines), under its path
+    (one line) and under its folder (narrowed to its icons), a ProgressBar to a screen reader with
+    its value and the tooltip's text as its description; a moving stripe, busy to a screen reader,
+    while the walk counts; gone when the scan ends."""
+    side, card = one(shell, "sideScroll").parentItem(), one(shell, "rootCard")
+    shell.library.go({"view": "albums", "scan": {"done": 4_800, "of": 12_000, "rate": 120.0}})
+    settle(shell, qtbot)
+    bar = one(shell, "rootProgress")
+    tip = "Scanning… 4,800 of 12,000\n120 songs a second · about 1 minute left"
+
+    def under(item):
+        """The bar's top is under `item`'s foot, inside the card."""
+        top = bar.mapToItem(card, QPointF(0, 0)).y()
+        foot = item.mapToItem(card, QPointF(0, item.height())).y()
+        return foot <= top and top + bar.height() <= card.height()
+
+    def told():
+        face = QAccessible.queryAccessibleInterface(bar)
+        value = face.valueInterface()
+        return (face.role(), face.text(QAccessible.Text.Name),
+                face.text(QAccessible.Text.Description), value.currentValue(),
+                value.maximumValue())  # fmt: skip
+
+    # two lines: under the line, across the card
+    assert bar.isVisible() and card.height() == 62 and under(one(shell, "rootLine"))
+    assert bar.width() == card.width() - 24 and bar.height() == 3
+    assert bar.property("value") == pytest.approx(0.4) and not bar.property("indeterminate")
+    assert card.property("tip") == tip  # the rate and time left, the card having no room
+    assert told() == (QAccessible.Role.ProgressBar, "Scanning… 4,800 of 12,000", tip, 0.4, 1.0)
+    assert layout.faults(shell.window) == []
+    # narrowed to its icons (150 %): under its folder, the tooltip naming the root first
+    at_text_size(shell, qtbot, 150)
+    qtbot.waitUntil(lambda: side.width() == narrow.ICONS, timeout=WAIT)
+    settle(shell, qtbot)
+    assert bar.isVisible() and under(one(shell, "rootFolder")) and bar.width() == 20
+    assert card.property("tip") == shell.library.property("root") + "\n" + tip
+    assert told()[2] == card.property("tip")
+    # one line: under its path
+    shell.library.narrowing.press()
+    qtbot.waitUntil(lambda: side.width() == narrow.SIDEBAR, timeout=WAIT)
+    settle(shell, qtbot)
+    assert card.height() == 40 and bar.isVisible() and under(one(shell, "rootPath"))
+    assert card.property("tip") == tip and layout.faults(shell.window) == []
+    shell.library.narrowing.press()
+    at_text_size(shell, qtbot, 100)
+    # the walk counting: a stripe, busy (no end) to a screen reader, never a bar at 0
+    shell.library.go({"view": "albums"})
+    assert not bar.isVisible()
+    shell.library.progress.start(first=True)
+    qtbot.waitUntil(lambda: bar.isVisible(), timeout=WAIT)
+    assert bar.property("indeterminate") and told()[4] == 0.0
+    assert card.property("tip") == ""  # the card shows all there is: "Scanning…"
+    shell.library.progress.end()
+    qtbot.waitUntil(lambda: not bar.isVisible(), timeout=WAIT)
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []

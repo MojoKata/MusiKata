@@ -153,7 +153,10 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # read-only). X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
 # (`Services`, `release_of`): the next minor version after this one is out, its notes shown with
 # Release page, Later and Update. L17 is Albums with the sidebar narrowed to its icons (R6.3), as
-# its (<) narrows it.
+# its (<) narrows it. L18 is a first scan under way (R2.3), as its mockup draws it: the root's card
+# held at 4,800 of 12,000 files read at 120 a second, its bar under its line, the sidebar open at
+# 100 % and narrowed to its icons at 150 %, the bar then under the card's folder (Library.go: the
+# card is held, no scan runs, and the views show the demo library whole).
 MINI = {"view": "album", "album": "Glass Harbor", "queue": "Glass Harbor", "at": 3,
         "added": ["Neap Tide", "Moonpull"]}  # fmt: skip
 STEPS: list[tuple[str, dict[str, Any]]] = [
@@ -161,6 +164,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("L02-album", {"view": "album", "album": "Glass Harbor", "search": "rating:>=4"}),
     ("L10-artists", {"view": "artists"}),
     ("L17-sidebar-icons", {"view": "albums", "queue": "Glass Harbor", "sidebar": "icons"}),
+    ("L18-first-scan", {"view": "albums", "scan": {"done": 4_800, "of": 12_000, "rate": 120.0}}),
     ("L11-artist", {"view": "artist", "artist": "Lumen Drift", "search": "ebb"}),
     (
         "L03-songs",

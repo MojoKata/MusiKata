@@ -84,6 +84,7 @@ from .nowplaying import (
 from .player import Engine, PlaybackThread, gain_of
 from .playlists import PlaylistList, PlaylistPage
 from .plays import PlayCounts
+from .scanprogress import ScanProgress, card_tip, scanning_text
 from .sleeptimer import SleepTimer
 
 log = logging.getLogger(__name__)
@@ -110,11 +111,6 @@ def summary(songs: int, albums: int, size: int) -> str:
     if not songs:
         return "No songs yet"
     return " · ".join((plural(songs, "song"), plural(albums, "album"), size_text(size)))
-
-
-def scanning_text(done: int, of: int) -> str:
-    """The root card's line while a scan runs (R2.3)."""
-    return f"Scanning… {done:,} of {of:,}" if of else "Scanning…"
 
 
 APP = "MusiKata"
@@ -546,6 +542,7 @@ class Library(QObject):
     each save's batch is given: ChangeHistory.recording), whatever the history's setting."""
 
     changed = Signal()  # the card's line, the counts, the genre chips, the empty texts
+    lineChanged = Signal()  # the card's line: with `changed`, and as the scan's progress shows
     writableChanged = Signal()  # the root became read-only, or writable again (R1.5.2)
     scanningChanged = Signal()
     viewChanged = Signal()  # the view, and its header's title, modes and sorts
@@ -632,7 +629,10 @@ class Library(QObject):
         self._scanning = False  # a scan of the root runs, or waits on a partial one to end
         self._busy = False  # a scan runs, of the root or partial
         self._closed = False
-        self._done = self._of = 0
+        # the card's bar, and the files read it says, at most a few times a second (R2.3)
+        self._card = ScanProgress(self._clock, self)
+        self.changed.connect(self.lineChanged)
+        self._card.shownChanged.connect(self.lineChanged)
         self._thread: threading.Thread | None = None
         self.last: scanner.Result | BaseException | None = None  # the last scan's outcome
         self._progress.connect(self._on_progress)
@@ -836,14 +836,20 @@ class Library(QObject):
         self.viewChanged.emit()
         self.changed.emit()
 
-    def go(self, step: dict[str, str]) -> None:
+    def go(self, step: dict[str, Any]) -> None:
         """A tour's step (A1.6): {"view": "albums"}, a view with a search typed into it:
         {"view": "songs", "search": "electronic"}, or a page by its name, with a search too:
         {"view": "album", "album": "Glass Harbor", "search": "rating:>=4"}, {"view": "artist",
         "artist": "Lumen Drift"}, {"view": "genre", "genre": "Electronic"}; or Folders at a
         folder, in a mode, with rows selected: {"view": "folders", "folder": "Lumen Drift",
         "mode": "large", "select": ["Lumen Drift/Remixes"]}; or Songs with songs selected, by
-        their titles: {"view": "songs", "select": ["Neap Tide", "Moonpull"]}, or none ([])."""
+        their titles: {"view": "songs", "select": ["Neap Tide", "Moonpull"]}, or none ([]). With
+        "scan": {"done": 4800, "of": 12000, "rate": 120.0}, the card shows a first scan that far
+        on, held for the step (ScanProgress.go)."""
+        held = self._card.on
+        self._card.go(step.get("scan"))
+        if self._card.on != held:
+            self.changed.emit()  # the dot
         view = step["view"]
         c = self._index.read()
         if view == "folders":
@@ -915,7 +921,7 @@ class Library(QObject):
         if self._scanning:
             return
         self._scanning = True
-        self._done = self._of = 0
+        self._card.start(first=not self._counts[0])
         self.scanningChanged.emit()
         self.changed.emit()
         if not self._busy:
@@ -986,8 +992,9 @@ class Library(QObject):
 
     @Slot(int, int)
     def _on_progress(self, done: int, of: int) -> None:
-        """A batch of a scan of the root written: the views fill as it goes (R2.3)."""
-        self._done, self._of = done, of
+        """A batch of a scan of the root written: the views fill as it goes, and the card shows it
+        at its pace (R2.3)."""
+        self._card.report(done, of)
         self.reload()
 
     @Slot(object)
@@ -1013,6 +1020,7 @@ class Library(QObject):
                     self.songsMoved.emit()
         if whole:
             self._scanning = False
+            self._card.end()
         self.reload()
         if whole:
             self.scanningChanged.emit()
@@ -1345,6 +1353,7 @@ class Library(QObject):
         """Stops watching, waits for the threads and ends the worker processes: for closing. No
         scan starts after."""
         self._closed = True
+        self._card.end()
         self._jobs = []  # what waited its turn never runs, and its callbacks are let go (A1.3)
         self._presence.close()
         if self._watcher is not None:
@@ -1398,13 +1407,20 @@ class Library(QObject):
     def _get_line(self) -> str:
         if self._missing:
             return "Not available"
-        return scanning_text(self._done, self._of) if self._scanning else summary(*self._counts)
+        return scanning_text(*self._card.shown) if self._card.on else summary(*self._counts)
+
+    @Slot(bool, bool, str, str, result=str)
+    def cardTip(self, collapsed: bool, one_line: bool, line: str, more: str) -> str:  # noqa: N802
+        """The card's tooltip and its bar's description (`card_tip`): the card's shape, its
+        `line` and the scan's rate and time left (`more`), each given so the binding follows
+        them."""
+        return card_tip(self._get_root(), line, more, collapsed, one_line)
 
     def _get_available(self) -> bool:
         return not self._missing
 
     def _get_dot(self) -> str:
-        return dot(self._missing, self._scanning, self._unreadable[0], len(self._links))
+        return dot(self._missing, self._card.on, self._unreadable[0], len(self._links))
 
     def _get_dot_tip(self) -> str:
         links = [self._shown(f) for f in sorted(self._links)]
@@ -1616,7 +1632,8 @@ class Library(QObject):
 
     attentionCount = QtProperty(str, _get_attention_count, notify=changed)
     scanning = QtProperty(bool, _get_scanning, notify=scanningChanged)
-    line = QtProperty(str, _get_line, notify=changed)
+    line = QtProperty(str, _get_line, notify=lineChanged)
+    progress = QtProperty(QObject, lambda self: self._card, constant=True)  # the card's bar (R2.3)
     countText = QtProperty(str, _get_count_text, notify=changed)  # 1,412 songs; 12 of 1,412 songs
     albumCountText = QtProperty(str, _get_album_count_text, notify=changed)
     artistCountText = QtProperty(str, _get_artist_count_text, notify=changed)

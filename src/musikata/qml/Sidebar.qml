@@ -17,7 +17,8 @@ import "."
 // attention's count a small badge on it), each playlist's, + and New smart playlist…, and the
 // root's card as its folder with its dot, every name and count in a tooltip. While a playlist's
 // name is edited it stays open. When it is short, the root's card takes one line, its second in
-// its tooltip.
+// its tooltip. While a scan reads files (R2.3) the card has a thin bar under its text, or under
+// its folder when narrowed, and its tooltip says the rate and the time left (musikata.scanprogress).
 Rectangle {
     id: side
     required property var library
@@ -264,9 +265,13 @@ Rectangle {
         Accessible.role: Accessible.StaticText
         Accessible.name: side.library.root + ", " + side.library.line
         Accessible.description: side.library.dotTip
+        // what it has no room for: its path and line narrowed, its line on one line, and a scan's
+        // rate and time left at any size (scanprogress.card_tip)
+        readonly property string tip: side.library.cardTip(side.collapsed, card.oneLine, side.library.line,
+                                                           side.library.progress.detail)
         HoverHandler { id: cardHover }
-        ToolTip.visible: cardHover.hovered && !dotHover.hovered && card.oneLine
-        ToolTip.text: side.collapsed ? side.library.root + "\n" + side.library.line : side.library.line
+        ToolTip.visible: cardHover.hovered && !dotHover.hovered && card.tip !== ""
+        ToolTip.text: card.tip
         ToolTip.delay: 400
 
         Icon {
@@ -344,6 +349,49 @@ Rectangle {
             text: side.library.line
             color: card.missing ? Theme.err : Theme.muted
             font { family: Theme.sans; pixelSize: 11; weight: card.missing ? Font.DemiBold : Font.Normal }
+        }
+        // the scan's progress (R2.3): under the card's text, or under its folder when narrowed; a
+        // stripe moving along it while the walk still counts the files, then filling as they're read
+        ProgressBar {
+            id: scanBar
+            objectName: "rootProgress"
+            readonly property bool counting: side.library.progress.bar === "counting"
+            x: side.collapsed ? (card.width - width) / 2 : 12
+            y: side.collapsed ? (card.height + 16) / 2 + 4 : card.height - 8
+            width: side.collapsed ? 20 : card.width - 24
+            height: 3
+            visible: side.library.progress.bar !== ""
+            from: 0
+            to: scanBar.counting ? 0 : 1  // no end while counting: busy, as screen readers take it
+            value: side.library.progress.value
+            indeterminate: scanBar.counting
+            Accessible.name: side.library.line
+            Accessible.description: card.tip
+            background: Rectangle { radius: 1.5; color: Theme.border }
+            contentItem: Item {
+                clip: true
+                Rectangle {
+                    width: scanBar.counting ? 0 : parent.width * scanBar.value
+                    height: parent.height
+                    radius: 1.5
+                    color: Theme.accent
+                }
+                Rectangle {
+                    id: stripe
+                    width: parent.width * 0.4
+                    height: parent.height
+                    radius: 1.5
+                    color: Theme.accent
+                    visible: scanBar.counting
+                    XAnimator on x {
+                        running: scanBar.visible && scanBar.counting
+                        from: -stripe.width
+                        to: scanBar.width
+                        duration: 1200
+                        loops: Animation.Infinite
+                    }
+                }
+            }
         }
     }
 }
