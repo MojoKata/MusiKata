@@ -124,7 +124,7 @@ with its test.
 | Tier | When | What it's for |
 |---|---|---|
 | 1 | every change | ruff, mypy and the whole pytest suite with its coverage floors, in one container on the release's Python and PySide6, offscreen: the gate for every commit, run by CI on every pull request and push to `master` |
-| 2 | before pushing | the tour and its layout check at 100 % and 150 % text (R18.3), the size and speed targets of R1.11 on the demo library built at 50,000 songs, the AppImage built and started, the Windows suite in its VM |
+| 2 | before pushing | the tour and its layout check at 100 % and 150 % text (R18.3), the size and speed targets of R1.11 on the demo library built at 50,000 songs (their measure waits on #123), the AppImage built and started, the Windows suite in its VM |
 | 3 | before a release | each platform's build installed and used by hand: playback through real speakers, media keys, drag and drop with the platform's file manager, the mini player moved, resized and kept on top, the platform's screen reader through every view (R18.1), the music root's drive unplugged and plugged back (R2.10), an update from the previous release (R1.9); the field test's checklist is `scripts/field_test.py`, run per environment before a release ([`release.md`](release.md), 4) |
 
 ### What each run may skip
@@ -194,7 +194,11 @@ entry for the list.
   its items' order and bindings from its QML file (`tree.qml`), and acts through the slot an item
   calls. Tests walk the item tree with `tests/tree.py`, which passes by the window's
   `QQuickOverlay`, where popups live: slice 9.5's own `find()` walked into it, and a later test
-  crashed once.
+  crashed once. No item it meets is an inline component named as a type PySide converts
+  ([`coding.md`](coding.md), "QML"): SelectionBar's `Action` segfaulted the walk. The layout
+  check (`layout.faults`) does walk into it, as the tour must: a tour of screens with a menu open
+  runs in a process of its own (`tests/test_app_tour.py`); run in pytest's, the next test crashed
+  about half the time on a host's venv.
 
 Tests never need the network or a sound card: playback tests play into a null output and check
 positions and signals, and online lookups use recorded answers (A7.8). Qt has no null output of its
@@ -242,7 +246,7 @@ the tour, with its screenshots kept as the run's artifact; the four builds (`app
 `scripts/check-services.py` against the real services (A7.8), failing the run when one has changed
 (the `services` workflow, `.github/workflows/services.yml`, also started by hand; never on a push
 or a pull request).
-A `v*` tag builds without caches and, once approved, signs the builds and drafts a release
+A `v*` tag builds without caches and, once approved, signs the AppImage and drafts a release
 ([`build-and-release.md`](build-and-release.md)). Beside tier 1, CI measures coverage by area and
 publishes the Pages site, and a failed step posts why ([`ci.md`](ci.md)).
 

@@ -13,7 +13,7 @@ free software under the GPL, version 3 or later ([`LICENSE`](LICENSE)).
 | Requirements R1 to R19, architecture A1 to A7, process | Written; no open questions |
 | Mockups of every screen of the first release | Drawn ([`docs/mockups/`](docs/mockups/README.md)) |
 | Tooling, from AppKata: the documents and private-names checks, areas, skip lists, the clock harness, coverage floors, the Pages site, mutation testing, releases | Written; runs once `packaging/versions.env` and the first code exist |
-| Code and its tests, builds | Slices 1 to 9, tooling, the skeleton, the library, playback, editing, tidying, files, Now Playing and sound and settings, done; slice 10, online, underway ([#27](https://github.com/MojoKata/MusiKata/issues/27)) |
+| Code and its tests, builds | Slices 1 to 11, tooling, the skeleton, the library, playback, editing, tidying, files, Now Playing, sound and settings, online and the release, done ([#28](https://github.com/MojoKata/MusiKata/issues/28)); the first release's field test next |
 
 ## The build order
 
@@ -36,7 +36,7 @@ its screens are in the tour, and each of its modules reaches the coverage of `te
 | [8](https://github.com/MojoKata/MusiKata/issues/25) | Now Playing | the waveform, the analyzer, lyrics, the mini player (R11, R17, R15) |
 | [9](https://github.com/MojoKata/MusiKata/issues/26) | Sound and settings | the equalizer, the sleep timer, the app log, the Settings dialog (R19, R7.10, R14, R13) |
 | [10](https://github.com/MojoKata/MusiKata/issues/27) | Online | looking up covers, tags and lyrics (R16, R17.4) |
-| [11](https://github.com/MojoKata/MusiKata/issues/28) | Release | updates (R1.9), accessibility (R18), the window's own header and buttons (R6.4), the size and speed targets (R1.11), signing, the first field test |
+| [11](https://github.com/MojoKata/MusiKata/issues/28) | Release | updates (R1.9), app scaling and the keyboard (R18.3, R6.9), the window's own header and buttons (R6.4), About and Quit (R6.6), signing; the rest of accessibility (R18) and the size and speed targets (R1.11) moved to [#123](https://github.com/MojoKata/MusiKata/issues/123) |
 
 ## The first release
 
@@ -46,7 +46,7 @@ commits to `docs/requirements/`; this list changes with them.
 | | |
 |---|---|
 | **Platforms** | Linux (AppImage), Windows 10 22H2 and 11 x64 (installer), macOS 14 and newer as two apps, Apple silicon and Intel, ad-hoc signed, from MusiKata's Homebrew tap and as `.dmg`s (R1) |
-| **In** | R1 to R15, R18 and R19 whole: gapless playback through MusiKata's own audio pipeline, the parametric and graphic equalizer with presets, presets by genre and Equalizer APO import, duplicates, **Fix encoding…**, updates when asked, a root per run |
+| **In** | R1 to R15, R18 and R19 whole but what [#123](https://github.com/MojoKata/MusiKata/issues/123) holds (below): gapless playback through MusiKata's own audio pipeline, the parametric and graphic equalizer with presets, presets by genre and Equalizer APO import, duplicates, **Fix encoding…**, updates when asked, a root per run |
 | **In** | R16 Online lookups: covers and tags, off until turned on |
 | **In** | R17 Lyrics: from `.lrc` files and tags, found online, edited as text |
 
@@ -61,6 +61,7 @@ commits to `docs/requirements/`; this list changes with them.
 | [#6](https://github.com/MojoKata/MusiKata/issues/6) | Identify by sound (R16.6) |
 | [#7](https://github.com/MojoKata/MusiKata/issues/7) | Timing plain lyrics by tapping along (R17.5's **Set time**) |
 | [#8](https://github.com/MojoKata/MusiKata/issues/8) | The light theme |
+| [#123](https://github.com/MojoKata/MusiKata/issues/123) | Screen readers (R18.1), the keyboard beyond R6.9 (R18.2), contrast and colour (R18.4), Reduce motion's effect (R18.5, R13.8, R7.10: Settings keeps the choice, with its Later pill) and tier 2's size and speed targets (R1.11); the first release keeps app scaling and text size (R18.3) and R6.9's keyboard |
 | | Translations other than English (R1.10) |
 
 Signing and notarizing the Mac apps, and moving them to Homebrew's own casks, follow a Developer ID

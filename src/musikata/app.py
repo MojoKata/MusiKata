@@ -71,6 +71,7 @@ from . import (
     waveitem,
     windows,
 )
+from .about import About, facts_of
 from .albumart import AlbumArt, ArtImages, Lookups
 from .attention import Attention, NameMerge
 from .bridges import Library, Player, shown_path
@@ -287,6 +288,7 @@ class Shell:
     updates: Updates | None = None
     zoom: Zoom | None = None
     title_bar: TitleBar | None = None
+    about: About | None = None  # deleted with the engine, its parent
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -677,6 +679,8 @@ def load(
     # ⋮ › Check for updates… and the weekly check (R1.9), when GitHub answered kept as Settings'
     # changes are (A2.10)
     updates = updates_of(index, env, clock, player, services, then)
+    # ⋮ › About MusiKata and Quit MusiKata (R6.6): what this build carries, read once
+    about = About(facts_of(), parent=engine)
     title_bar = TitleBar()
     engine.setInitialProperties(
         {
@@ -711,6 +715,7 @@ def load(
             "findLyrics": find_lyrics,
             "albumLyrics": album_lyrics,
             "updates": updates,
+            "about": about,
             # whether the keyboard is the input in use: the app's one filter (R18.2)
             "input": lastinput.installed(),
             "titleBar": title_bar,  # the window's own header and buttons (R6.4)
@@ -756,7 +761,7 @@ def load(
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
-        zoom, title_bar,
+        zoom, title_bar, about,
     )  # fmt: skip
 
 
@@ -1549,6 +1554,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         find_lyrics = session.shell.find_lyrics if session.shell is not None else None
         album_lyrics = session.shell.album_lyrics if session.shell is not None else None
         updates = session.shell.updates if session.shell is not None else None
+        about = session.shell.about if session.shell is not None else None
         zoom = session.shell.zoom if session.shell is not None else None
         if session.first is not None:  # the first start's window has its own (R18.3)
             zoom = session.first.zoom
@@ -1560,6 +1566,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
             identify=by_sound,
             find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
+            about=about,
         ).start()  # fmt: skip
     else:
         session.window.show()

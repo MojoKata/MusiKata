@@ -179,6 +179,10 @@ and mutation testing finds them only slowly.
 - Colours, sizes, radii and fonts come from the design tokens of R6.2, never literals.
 - Every string the user sees goes through `qsTr` (R1.10).
 - Every control has an accessible name and role (R18.1); a test checks them.
+- An inline component (`component BarAction: Rectangle`) is named as nothing PySide converts:
+  its class is that bare name, and PySide gives an item of it to Python (a tree walk, the layout
+  check, the tour) as whatever type the name converts to. `Action`, the enum QInputMethod.Action's
+  name too, crashed tier 1's walks; a test checks every name (`tests/test_tooling_tree.py`).
 
 ## Dependencies
 

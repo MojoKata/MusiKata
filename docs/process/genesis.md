@@ -129,8 +129,8 @@ machine (not a shared one):
    `gnupg` and `revocation.asc` readable by you alone.
 3. `scripts/publish.sh key-export DIR` writes `packaging/musikata-release-key.asc` and offers to
    send the key to keys.openpgp.org (answer `y`). Commit the file in a pull request, with the
-   fingerprint in `README.md`. CI doesn't need it, but `publish.sh verify` checks every release
-   against it.
+   fingerprint in `README.md`. CI's `sign` job checks the signature it makes against it, and fails
+   without it (nothing else in CI needs it); `publish.sh verify` checks every release against it.
    ```sh
    scripts/publish.sh key-export "$DIR"
    gpg --show-keys packaging/musikata-release-key.asc          # the same key as key-new showed

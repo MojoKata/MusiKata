@@ -21,7 +21,9 @@
   renamed over the old one atomically, and started once MusiKata has closed; the Windows installer
   runs and the `.dmg` opens, both once MusiKata has closed. What starts a process is the app's thin
   edge (`start_detached`), given in, so the tests start none.
-- **The weekly check** (`due`): at start, at most once a week since GitHub last answered."""
+- **The weekly check** (`due`): at start, at most once a week since GitHub last answered.
+- **The release key's fingerprint** (`fingerprint`), from the public key the build carries, as gpg
+  shows it, for About MusiKata (R6.6)."""
 
 from __future__ import annotations
 
@@ -341,6 +343,51 @@ def _crc24(data: bytes) -> int:
             if crc & 0x1000000:
                 crc ^= 0x1864CFB
     return crc & 0xFFFFFF
+
+
+def _first_packet(packets: bytes) -> tuple[int, bytes]:
+    """The first OpenPGP packet of `packets` (RFC 9580, 4.2): its tag and its body, in either
+    header format; ValueError when it is cut short or of a length it can't give."""
+    if not packets or not packets[0] & 0x80:
+        raise ValueError("not an OpenPGP packet")
+    head = packets[0]
+    if head & 0x40:  # the new format: the tag in 6 bits, a length of 1, 2 or 5 octets
+        tag, first = head & 0x3F, packets[1] if len(packets) > 1 else -1
+        if 0 <= first < 192:
+            start, size = 2, first
+        elif 192 <= first < 224 and len(packets) > 2:
+            start, size = 3, ((first - 192) << 8) + packets[2] + 192
+        elif first == 255 and len(packets) > 5:
+            start, size = 6, int.from_bytes(packets[2:6], "big")
+        else:
+            raise ValueError("a packet whose length can't be read")
+    else:  # the old format: the tag in 4 bits, a length of 1, 2 or 4 octets
+        tag, width = (head >> 2) & 0x0F, (1, 2, 4, 0)[head & 0x03]
+        if not width or len(packets) < 1 + width:
+            raise ValueError("a packet whose length can't be read")
+        start, size = 1 + width, int.from_bytes(packets[1 : 1 + width], "big")
+    body = packets[start : start + size]
+    if len(body) < size:
+        raise ValueError("a packet cut short")
+    return tag, body
+
+
+def fingerprint(armored: str) -> str:
+    """The fingerprint of an armored OpenPGP public key's main key, as gpg shows it: 40 hex digits
+    in groups of four (a v4 key's, RFC 9580 5.5.4.2), or 64 for a v6 key's. ValueError when it isn't
+    a public key."""
+    tag, body = _first_packet(dearmored(armored))
+    if tag != 6 or not body:
+        raise ValueError("not a public key")
+    if body[0] == 4:
+        digest = hashlib.sha1(b"\x99" + len(body).to_bytes(2, "big") + body).hexdigest()
+    elif body[0] == 6:
+        digest = hashlib.sha256(b"\x9b" + len(body).to_bytes(4, "big") + body).hexdigest()
+    else:
+        raise ValueError(f"a version {body[0]} key")
+    groups = [digest[i : i + 4].upper() for i in range(0, len(digest), 4)]
+    half = len(groups) // 2
+    return " ".join(groups[:half]) + "  " + " ".join(groups[half:])
 
 
 Run = Callable[[Sequence[str]], subprocess.CompletedProcess[bytes]]

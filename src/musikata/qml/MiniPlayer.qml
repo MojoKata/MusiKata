@@ -28,6 +28,7 @@ Window {
     property var ratings: null         // the Card's and Details' stars (R10.2)
     property var dragging: null        // songs dropped on it (R7.2)
     property var now: null             // the analyzer's bands and speed (R11.3.1)
+    property var about: null           // Quit MusiKata's Ctrl+Q (R6.6): the whole app quits
     readonly property var words: mini.words
     readonly property var sleep: player.sleepTimer  // R7.10
     readonly property bool hasSong: mini.hasSong
@@ -139,7 +140,7 @@ Window {
 
     // resized from its edges within its layout's limits (R15.2): a grip straddling each edge and
     // corner, where the layout can change that way
-    component Edge: MouseArea {
+    component ResizeEdge: MouseArea {
         property int edges
         property bool across: (edges & (Qt.LeftEdge | Qt.RightEdge)) !== 0
         property bool down: (edges & (Qt.TopEdge | Qt.BottomEdge)) !== 0
@@ -149,14 +150,14 @@ Window {
                      : across ? Qt.SizeHorCursor : Qt.SizeVerCursor
         onPressed: miniWin.startSystemResize(edges)
     }
-    Edge { edges: Qt.LeftEdge; x: miniWin.m - 5; y: miniWin.m + 10; width: 8; height: card.height - 20 }
-    Edge { edges: Qt.RightEdge; x: miniWin.contentItem.width - miniWin.m - 3; y: miniWin.m + 10; width: 8; height: card.height - 20 }
-    Edge { edges: Qt.TopEdge; x: miniWin.m + 10; y: miniWin.m - 5; width: card.width - 20; height: 8 }
-    Edge { edges: Qt.BottomEdge; x: miniWin.m + 10; y: miniWin.contentItem.height - miniWin.m - 3; width: card.width - 20; height: 8 }
-    Edge { edges: Qt.LeftEdge | Qt.TopEdge; x: miniWin.m - 5; y: miniWin.m - 5; width: 14; height: 14 }
-    Edge { edges: Qt.RightEdge | Qt.TopEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.m - 5; width: 14; height: 14 }
-    Edge { edges: Qt.LeftEdge | Qt.BottomEdge; x: miniWin.m - 5; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
-    Edge { edges: Qt.RightEdge | Qt.BottomEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
+    ResizeEdge { edges: Qt.LeftEdge; x: miniWin.m - 5; y: miniWin.m + 10; width: 8; height: card.height - 20 }
+    ResizeEdge { edges: Qt.RightEdge; x: miniWin.contentItem.width - miniWin.m - 3; y: miniWin.m + 10; width: 8; height: card.height - 20 }
+    ResizeEdge { edges: Qt.TopEdge; x: miniWin.m + 10; y: miniWin.m - 5; width: card.width - 20; height: 8 }
+    ResizeEdge { edges: Qt.BottomEdge; x: miniWin.m + 10; y: miniWin.contentItem.height - miniWin.m - 3; width: card.width - 20; height: 8 }
+    ResizeEdge { edges: Qt.LeftEdge | Qt.TopEdge; x: miniWin.m - 5; y: miniWin.m - 5; width: 14; height: 14 }
+    ResizeEdge { edges: Qt.RightEdge | Qt.TopEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.m - 5; width: 14; height: 14 }
+    ResizeEdge { edges: Qt.LeftEdge | Qt.BottomEdge; x: miniWin.m - 5; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
+    ResizeEdge { edges: Qt.RightEdge | Qt.BottomEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
 
     // ---------- the parts ----------
 
@@ -1069,6 +1070,7 @@ Window {
     Shortcut { sequence: "Left"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekBack() }
     Shortcut { sequence: "Right"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekAhead() }
     Shortcut { sequence: "Ctrl+Shift+M"; onActivated: miniWin.mini.close() }
+    Shortcut { objectName: "miniQuitKey"; sequence: "Ctrl+Q"; enabled: miniWin.about !== null; onActivated: miniWin.about.quit() }
     // the Menu key or Shift+F10: its right-click menu, as from the grip (R15.4, R18.2)
     Shortcut { sequences: Theme.keys !== null ? Theme.keys.menuSequences : []; onActivated: miniWin.mini.menuRequested() }
     Repeater {

@@ -17,6 +17,11 @@ control that has one, else the window. A text is wrong when it:
   for its words puts them. The same text at the same place twice (a list's row made again before
   the old one goes) draws the same pixels, and isn't an overlap.
 
+An open popup (a menu, a tooltip, a dialog as a Popup) is drawn in the window's QQuickOverlay, a
+child of its content item, and is judged as the rest is: the tour runs this on screens with their
+menus open (N09, G01). A popup with a window of its own (the mini player's menu, M02) is judged as
+that window.
+
 From AppKata's, where it caught texts running out of their chips and dialogs that no test looked
 at."""
 

@@ -50,8 +50,12 @@ def test_a_window_is_hidden_closed_and_shown_as_asked(qtbot):
 # updatePaintNode waited for the GIL. Here a node of a Python item holds the render thread inside
 # a frame, then wants the GIL; the call is made from a slot as the thread waits, and the window's
 # hide or close, quitting's too, waits for the frame. Made directly (app.quit(), window.close(),
-# window.hide(), window.setVisibility(Hidden), window.setGeometry(...)), each waits forever; through
-# `windows`, each ends.
+# window.hide(), window.setVisibility(Hidden)), each waits forever; through `windows`, each ends.
+# Offscreen, a window's setGeometry doesn't wait for its frame at the new size, as a desktop's
+# does, so its case shows only that `windows.set_geometry` returns. The script itself ends without
+# a wait of its own: quitting from the event loop (`quit_later`; an app.quit() from the slot, the
+# window still shown after set_geometry, waited on the render thread now and then under load), a
+# frame asked for once `arm` is connected, and no teardown of Python's to delete the window.
 RENDER = """
 import os, sys
 os.environ["QSG_RENDER_LOOP"] = "threaded"
@@ -114,7 +118,7 @@ def call():  # a slot, the GIL held, as the Player's signal's was
     asked.set()
     CALLS[sys.argv[1]]()
     if sys.argv[1] != "quit_later":
-        app.quit()
+        windows.quit_later()  # app.quit() here would wait on the render thread, the GIL held
 
 
 def arm():  # after the first frame, which the GUI thread waits through as the window shows
@@ -125,8 +129,10 @@ def arm():  # after the first frame, which the GUI thread waits through as the w
 
 
 window.frameSwapped.connect(arm, Qt.ConnectionType.QueuedConnection)
+item.update()  # a frame after the connection: the first may have been swapped before it
 app.exec()
-print("ended" if drawn == [True] else f"not drawn on a render thread: {drawn}")
+print("ended" if drawn == [True] else f"not drawn on a render thread: {drawn}", flush=True)
+os._exit(0)  # not Python's own teardown, which deletes the window with the GIL held: not the claim
 """
 
 
@@ -135,6 +141,6 @@ print("ended" if drawn == [True] else f"not drawn on a render thread: {drawn}")
 def test_quitting_or_closing_from_a_slot_never_waits_on_a_render_thread_wanting_the_gil(call):
     import locks
 
-    done = locks.run(RENDER, call, timeout=20)
+    done = locks.run(RENDER, call)
     assert done is not None, f"{call} waited on the render thread while it waited on the GIL"
     assert done.returncode == 0 and done.stdout.strip() == "ended", done.stderr

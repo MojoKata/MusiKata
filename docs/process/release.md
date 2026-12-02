@@ -157,6 +157,12 @@ pull request too.
   gh run rerun <run> --failed --repo MojoKata/MusiKata     # the run's number, from its "run …" line
   scripts/publish.sh resume
   ```
+- **The run's `sign` job failed:** its annotation says why: no
+  `packaging/musikata-release-key.asc` (the key isn't made yet: [`genesis.md`](genesis.md), 7), the
+  environment's secrets empty (7.4), a wrong passphrase or an expired subkey (10), or a subkey that
+  isn't the release key's. The secrets can be set again (`publish.sh key-github`), then the failed
+  jobs run again and `resume`d, as above; the key file is the tag's, so without it the release
+  needs a new version once the key's pull request is merged.
 - **The run's `release` job failed** (its last job, after the signing): it can leave a draft that
   holds only some of the files, since `gh release create --draft` keeps a draft whose upload failed,
   and a later run of the job doesn't replace it. See whether it did, and delete that draft by hand
@@ -183,8 +189,9 @@ commands, `setup`, `check` and the `key-` ones, are in [`genesis.md`](genesis.md
 | `cask TAP [VERSION]` | In `TAP`, a clone of the tap, sets `Casks/musikata.rb`'s version and its two SHA-256s from the published release, and commits it on the branch `musikata-<version>` after asking, for the agent's pull request on the tap. |
 
 `.github/workflows/ci.yml` runs tier 1 and the four builds on every pull request and every push to
-`master`. On a `v*` tag it also signs the builds (after your approval, in the `release` environment)
-and makes a draft release with the nine files and the record's notes. Its build jobs are named
+`master`. On a `v*` tag it also signs the AppImage (its `sign` job, after your approval, in the
+`release` environment) and makes a draft release with the nine files and the record's notes (its
+`release` job); [`build-and-release.md`](build-and-release.md), "Signing", says how. Its build jobs are named
 `appimage`, `windows`, `macos-arm64` and `macos-x86_64`, and each posts the SHA-256 of what it built
 as a notice titled `sha256`, which `release` shows before the signing. What it downloads is pinned
 in `packaging/versions.env`, and its actions by commit SHA ([`genesis.md`](genesis.md), 5).

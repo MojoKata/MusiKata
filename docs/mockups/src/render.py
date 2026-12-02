@@ -456,7 +456,7 @@ def fold_button(p, x, narrowed=False):
     icon(p, "chev_right" if narrowed else "chev_left", x, 31, 14, "muted")
 
 
-def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False, fold=False):
+def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False, fold=False, scanning=None):
     rect(p, 0, 0, SIDE_W, H - BAR_H, 0, "side")
     line(p, SIDE_W - 0.5, 0, SIDE_W - 0.5, H - BAR_H, "border")
     # logo: a soft gradient tile with a waveform glyph
@@ -506,9 +506,18 @@ def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False
     rect(p, 12, y0, SIDE_W - 24, 62, 10, "errSoft" if root_missing else "surface", col("err", 0.5) if root_missing else "border")
     icon(p, "folder", 32, y0 + 20, 16, "err" if root_missing else "accentHi")
     text(p, 48, y0 + 10, "~/Music", 13, "text", 600)
-    text(p, 24, y0 + 34, "Not available" if root_missing else "1,412 songs · 128 albums · 9.8 GB", 11,
+    said = "1,412 songs · 128 albums · 9.8 GB"
+    if scanning:  # a first scan under way (R2.3): files read, of those to read
+        said = f"Scanning… {scanning[0]:,} of {scanning[1]:,}"
+    text(p, 24, y0 + 34, "Not available" if root_missing else said, 11,
          "err" if root_missing else "muted", 600 if root_missing else 400, w=SIDE_W - 48)
-    rect(p, SIDE_W - 40, y0 + 15, 8, 8, 4, "err" if root_missing else "ok")
+    if scanning:  # the dot turning, a ring with a gap, and the bar under the line
+        p.setPen(QPen(col("accent"), 2)); p.setBrush(Qt.NoBrush)
+        p.drawArc(QRectF(SIDE_W - 41, y0 + 14, 10, 10), 30 * 16, 290 * 16)
+        rect(p, 24, y0 + 54, SIDE_W - 48, 3, 1.5, "border")
+        rect(p, 24, y0 + 54, (SIDE_W - 48) * scanning[0] / scanning[1], 3, 1.5, "accent")
+    else:
+        rect(p, SIDE_W - 40, y0 + 15, 8, 8, 4, "err" if root_missing else "ok")
     if fold:
         fold_button(p, SIDE_W)
 
@@ -823,6 +832,76 @@ def l01_albums(p, missing=False):
 
 def x02_root_unavailable(p):
     l01_albums(p, missing=True)
+
+
+def l18_first_scan(p):
+    """A first scan under way (R2.3): the root's card says the files read of those to read, its
+    dot turning and a thin bar filling under its line; under the pointer, its tooltip adds the
+    rate and the time left. Albums fills as the scan goes, the albums read so far in their order."""
+    window(p)
+    sidebar(p, "Albums", scanning=(4800, 12000), fold=True)
+    header(p, "Albums", "9 albums")
+    window_buttons(p)
+    x0, y0 = SIDE_W + 28, 76
+    cx = x0
+    for i, g in enumerate(("All", "Electronic", "Indie Rock", "Soul", "Jazz", "More…")):
+        on = i == 0
+        cx += chip(p, cx, y0, g, "text" if on else "muted", "accentSoft" if on else "surface", 28,
+                   border=None if on else "border", size=12, weight=600 if on else 500) + 8
+    cols, card, gap = 6, 152, 20
+    y = y0 + 48
+    for i, (artist, album, year, genre, seed, n) in enumerate(ALBUMS[:9]):
+        r, c = divmod(i, cols)
+        x = x0 + c * (card + gap)
+        yy = y + r * (card + 74)
+        art(p, x, yy, card, seed)
+        text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
+        text(p, x, yy + card + 28, f"{artist} · {year}", 12, "muted", w=card)
+    # the card's tooltip, the pointer over the card
+    y0 = H - BAR_H - 76
+    tips = ("Scanning… 4,800 of 12,000", "120 songs a second · about 1 minute left")
+    tw_ = max(tw(t, 12) for t in tips) + 24
+    rect(p, 40, y0 - 58, tw_, 50, 8, "raised", "borderStrong")
+    for i, t in enumerate(tips):
+        text(p, 52, y0 - 54 + i * 20, t, 12, "text", h=22, w=tw_ - 20)
+    nowbar(p, playing=False)
+
+
+def x05_about(p):
+    """About MusiKata (R6.6), from the ⋮ menu over Albums: the app's icon, name and version, what it
+    is, its licence, the project's page as a link, the release key's fingerprint (once the key is
+    made; no row before), Third-party notices (opened in the system's viewer) and Close."""
+    l01_albums(p)
+    rect(p, 0, 0, W, H, 0, col("scrim", 0.62))
+    w, h = 560, 380
+    x, y = (W - w) / 2, (H - h) / 2
+    shadow(p, x, y, w, h, 16, 28)
+    rect(p, x, y, w, h, 16, "surface", "borderStrong")
+    icon(p, "close", x + w - 36, y + 38, 15, "muted")
+    lx, ly = x + 28, y + 28
+    rect(p, lx, ly, 64, 64, 18, grad(lx, ly, lx, ly + 64, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    for i, hh in enumerate((13, 26, 37, 20, 30, 15)):
+        rect(p, lx + 9 + i * 8, ly + 32 - hh / 2, 4, hh, 2, "#ffffff")
+    text(p, lx + 82, ly + 4, "MusiKata", 24, "text", 700)
+    text(p, lx + 82, ly + 38, "Version 0.1.0", 14, "muted")
+    by = ly + 86
+    text(p, lx, by, "Plays, tags and organizes your music. Free software: you may", 14, "text", w=w - 56)
+    text(p, lx, by + 20, "share and change it under its licence.", 14, "text", w=w - 56)
+    # the fingerprint, on two lines where it doesn't fit on one
+    rows = (("Licence", ["GNU General Public License, version 3 or later"], "text", False),
+            ("Project", ["github.com/MojoKata/MusiKata"], "accentHi", False),
+            ("Release key", ["ABCD 1234 ABCD 1234 ABCD", "1234 ABCD 1234 ABCD 1234"], "text", True))
+    ry = by + 56
+    for label, values, fg, mono in rows:
+        text(p, lx, ry, label, 13, "muted", w=110)
+        for n, value in enumerate(values):
+            text(p, lx + 120, ry + n * 20, value, 13, fg, w=w - 176, mono=mono)
+        ry += 30 + 20 * (len(values) - 1)
+    fy = y + h - 74
+    line(p, x, fy, x + w, fy, "border")
+    cw = button(p, x + w - 28 - 110, fy + 17, "Close", "primary", w=110, h=40)
+    nw = tw("Third-party notices", 13, 600) + 54
+    button(p, x + w - 28 - cw - 12 - nw, fy + 17, "Third-party notices", "ghost", "file", w=nw, h=40)
 
 
 def l17_sidebar_icons(p):
@@ -2763,6 +2842,7 @@ def t03_organize(p):
 SCREENS = {
     "X01-first-run": x01_first_run,
     "X02-root-unavailable": x02_root_unavailable,
+    "X05-about": x05_about,
     "L01-albums": l01_albums,
     "L02-album": l02_album,
     "L03-songs-bulk-edit": l03_songs_bulk,
@@ -2774,6 +2854,7 @@ SCREENS = {
     "L09-needs-attention": l09_needs_attention,
     "L11-artist": l11_artist,
     "L17-sidebar-icons": l17_sidebar_icons,
+    "L18-first-scan": l18_first_scan,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,

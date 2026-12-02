@@ -402,6 +402,53 @@ def test_an_armored_key_is_read_as_its_packets_and_a_broken_one_isnt(keys):
             update.dearmored(broken)
 
 
+def test_a_keys_fingerprint_is_the_one_gpg_shows_for_it(keys):
+    """About MusiKata's release key fingerprint (R6.6), read from the key the build carries."""
+    for armored, _sign in keys.values():
+        shown = subprocess.run(["gpg", "--batch", "--with-colons", "--import-options", "show-only",
+                                "--import"], input=armored.encode(), capture_output=True,
+                               check=True).stdout.decode()  # fmt: skip
+        fpr = next(r.split(":")[9] for r in shown.splitlines() if r.startswith("fpr:"))
+        got = update.fingerprint(armored)
+        assert got.replace(" ", "") == fpr and len(got.split()) == 10 and "  " in got
+
+
+def _armored(packets):
+    body = base64.b64encode(packets).decode()
+    return f"-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n{body}\n-----END PGP PUBLIC KEY BLOCK-----\n"
+
+
+def test_a_fingerprint_is_read_from_either_header_and_a_v6_key_and_nothing_else():
+    v4 = bytes([4]) + b"key material" * 30  # 361 octets: a two-octet length in the new format
+    want = hashlib.sha1(b"\x99" + len(v4).to_bytes(2, "big") + v4).hexdigest().upper()
+    for head in (bytes([0xC6, 192 + ((len(v4) - 192) >> 8), (len(v4) - 192) & 0xFF]),
+                 bytes([0xC6, 255]) + len(v4).to_bytes(4, "big"),
+                 bytes([0x99]) + len(v4).to_bytes(2, "big"),  # the old format, two octets
+                 bytes([0x9A]) + len(v4).to_bytes(4, "big")):  # fmt: skip
+        assert update.fingerprint(_armored(head + v4)).replace(" ", "") == want
+    small = bytes([4]) + b"short"
+    assert update.fingerprint(_armored(bytes([0x98, len(small)]) + small)).replace(" ", "") == (
+        hashlib.sha1(b"\x99" + len(small).to_bytes(2, "big") + small).hexdigest().upper()
+    )
+    v6 = bytes([6]) + b"key"
+    got = update.fingerprint(_armored(bytes([0xC6, len(v6)]) + v6))
+    assert (
+        got.replace(" ", "")
+        == hashlib.sha256(b"\x9b" + (4).to_bytes(4, "big") + v6).hexdigest().upper()
+    )
+    assert len(got.split()) == 16
+    for broken in (bytes([0xC6, len(small)]) + bytes([5]) + small[1:],  # a version 5 key
+                   bytes([0xC2, 3]) + b"sig",  # a signature, not a key
+                   bytes([0xC6, 10]) + b"cut",  # cut short
+                   bytes([0xC6, 230]) + b"x",  # a partial length
+                   bytes([0x9B]) + b"x",  # the old format's indeterminate length
+                   bytes([0x9A, 0]),  # its length cut short
+                   bytes([0xC6, 0]),  # an empty key
+                   b"\x00 not a packet"):  # fmt: skip
+        with pytest.raises(ValueError):
+            update.fingerprint(_armored(broken))
+
+
 def test_gpgv_takes_the_release_keys_signature_and_nothing_else(keys, tmp_path):
     """build-and-release.md's Signing: the AppImage's .asc checked by the system's gpgv against
     the key the build carries, alone in a keyring of its own."""

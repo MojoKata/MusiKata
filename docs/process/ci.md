@@ -91,6 +91,17 @@ python3 scripts/coverage_site.py build          # build/site/index.html
 `MUSIKATA_SITE` reads the history from another address (a local server, say), and `MUSIKATA_REPO`
 names another repository's issues.
 
+## A tag's signing and draft
+
+A `v*` tag runs the same jobs, then `version` (the tag is `__version__`), and once `ci` and
+`version` have passed, the two jobs of the release: `sign`, in the `release` environment, which
+waits for the owner's approval and signs the AppImage with the release key's subkey
+(`scripts/sign-appimage.sh`), and `release`, which makes the tag's draft release with the nine
+files and the record's notes (`scripts/release-draft.sh`). Neither runs on a pull request or a push
+to `master`, and `ci` doesn't wait on them. Both are described in
+[`build-and-release.md`](build-and-release.md), "Signing"; the owner's side, in
+[`release.md`](release.md), 3.
+
 ## When a step fails
 
 Each script step tees its output to `build/ci-<job>.log`, and when it fails, `scripts/ci-tail.sh`

@@ -105,8 +105,9 @@ def _shown_well(tok: str, tests: set[str]) -> bool:
 
 def owed_by_done_slices(develop: str) -> set[int]:
     """The issues of the slices a `later:` can no longer name (DEVELOP.md): the one its status
-    row says is underway, and each before it. A sentence a slice leaves for a later one names
-    that slice's issue, so the slice that finishes it can't be built past it unnoticed."""
+    row says is underway, and each before it, or every slice once its row says all are done. A
+    sentence a slice leaves for a later one names that slice's issue, so the slice that finishes it
+    can't be built past it unnoticed."""
     issues = {
         int(n): int(i)
         for n, i in re.findall(
@@ -115,6 +116,8 @@ def owed_by_done_slices(develop: str) -> set[int]:
     }
     status = re.search(
         r"^\| Code and its tests, builds \|.*?slice (\d+)[^|]*underway", develop, re.M
+    ) or re.search(  # every slice built: none underway, and none a later: can name
+        r"^\| Code and its tests, builds \| Slices 1 to (\d+)\b[^|]*done", develop, re.M
     )
     if status is None:
         return set()
@@ -182,6 +185,10 @@ def test_the_slices_a_later_mark_cant_name_are_the_one_underway_and_those_before
     )
     assert owed_by_done_slices(develop) == {18, 19}
     assert owed_by_done_slices(develop.replace("underway", "next")) == set()
+    done = develop.replace(
+        "Slice 1, tooling, done; slice 2, the skeleton, underway", "Slices 1 to 3, all three, done"
+    )
+    assert owed_by_done_slices(done) == {18, 19, 20}
 
 
 def test_a_section_splits_into_its_sentences_and_table_rows():
