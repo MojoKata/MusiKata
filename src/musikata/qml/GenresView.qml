@@ -70,6 +70,8 @@ Item {
             required property int tone
             width: grid.cellWidth
             height: grid.cellHeight
+            function open() { view.library.openGenre(cell.name) }
+            function menu() { genreMenu.openFor(cell.name, tile, 24, tile.height - 24) }
             GenreTile {
                 id: tile
                 width: grid.cellWidth - 16
@@ -85,9 +87,12 @@ Item {
                 onAskedChanged: if (asked) genreMenu.openFor(cell.name, tile, tile.width - 30, 36)
                 Component.onCompleted: if (asked) genreMenu.openFor(cell.name, tile, tile.width - 30, 36)
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carryGenre(cell.name) }
+                Ring { reachable: false; presses: false; shown: cell.GridView.isCurrentItem && grid.activeFocus }
             }
         }
         ScrollBar.vertical: ScrollBar { }
+        // R6.9, R18.2: Enter opens the current genre, the Menu key its ⋯ menu
+        ListKeys { view: grid; onActivated: grid.currentItem.open(); onMenu: grid.currentItem.menu() }
     }
 
     GenreMenu {

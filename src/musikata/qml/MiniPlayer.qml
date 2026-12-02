@@ -68,8 +68,8 @@ Window {
         objectName: "miniCard"
         x: miniWin.m
         y: miniWin.m
-        width: miniWin.width - 2 * miniWin.m
-        height: miniWin.height - 2 * miniWin.m
+        width: miniWin.contentItem.width - 2 * miniWin.m
+        height: miniWin.contentItem.height - 2 * miniWin.m
         radius: mini.layout === "cover" ? width * 0.0533 : mini.radius
         color: ({ card: Theme.surface, details: Theme.surface, analyzer: Theme.bg, cover: Theme.surface })[mini.layout] || Theme.side
         border.color: miniWin.dragging !== null && miniWin.dragging.target === "queue:1" ? Theme.accent : Theme.borderStrong
@@ -144,13 +144,13 @@ Window {
         onPressed: miniWin.startSystemResize(edges)
     }
     Edge { edges: Qt.LeftEdge; x: miniWin.m - 5; y: miniWin.m + 10; width: 8; height: card.height - 20 }
-    Edge { edges: Qt.RightEdge; x: miniWin.width - miniWin.m - 3; y: miniWin.m + 10; width: 8; height: card.height - 20 }
+    Edge { edges: Qt.RightEdge; x: miniWin.contentItem.width - miniWin.m - 3; y: miniWin.m + 10; width: 8; height: card.height - 20 }
     Edge { edges: Qt.TopEdge; x: miniWin.m + 10; y: miniWin.m - 5; width: card.width - 20; height: 8 }
-    Edge { edges: Qt.BottomEdge; x: miniWin.m + 10; y: miniWin.height - miniWin.m - 3; width: card.width - 20; height: 8 }
+    Edge { edges: Qt.BottomEdge; x: miniWin.m + 10; y: miniWin.contentItem.height - miniWin.m - 3; width: card.width - 20; height: 8 }
     Edge { edges: Qt.LeftEdge | Qt.TopEdge; x: miniWin.m - 5; y: miniWin.m - 5; width: 14; height: 14 }
-    Edge { edges: Qt.RightEdge | Qt.TopEdge; x: miniWin.width - miniWin.m - 9; y: miniWin.m - 5; width: 14; height: 14 }
-    Edge { edges: Qt.LeftEdge | Qt.BottomEdge; x: miniWin.m - 5; y: miniWin.height - miniWin.m - 9; width: 14; height: 14 }
-    Edge { edges: Qt.RightEdge | Qt.BottomEdge; x: miniWin.width - miniWin.m - 9; y: miniWin.height - miniWin.m - 9; width: 14; height: 14 }
+    Edge { edges: Qt.RightEdge | Qt.TopEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.m - 5; width: 14; height: 14 }
+    Edge { edges: Qt.LeftEdge | Qt.BottomEdge; x: miniWin.m - 5; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
+    Edge { edges: Qt.RightEdge | Qt.BottomEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
 
     // ---------- the parts ----------
 
@@ -173,6 +173,7 @@ Window {
         Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? Theme.accentHi : button.tint }
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
+        Ring { reachable: button.active; onActivated: button.clicked() }
     }
     // play/pause: the light round button (M01)
     component PlayButton: Rectangle {
@@ -195,6 +196,7 @@ Window {
         }
         HoverHandler { cursorShape: miniWin.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
+        Ring { reachable: miniWin.hasSong; onActivated: miniWin.mini.playPause() }
     }
     // previous, play/pause and next, centred on `centre`
     component Transport: Item {
@@ -280,6 +282,7 @@ Window {
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: miniWin.mini.close() }
+        Ring { onActivated: miniWin.mini.close() }
     }
     // the progress as a line along the card's foot, inside its rounded corners
     component Progress: Item {
@@ -1013,6 +1016,8 @@ Window {
     Shortcut { sequence: "Left"; onActivated: miniWin.player.seekBack() }
     Shortcut { sequence: "Right"; onActivated: miniWin.player.seekAhead() }
     Shortcut { sequence: "Ctrl+Shift+M"; onActivated: miniWin.mini.close() }
+    // the Menu key or Shift+F10: its right-click menu, as from the grip (R15.4, R18.2)
+    Shortcut { sequences: Theme.keys !== null ? Theme.keys.menuSequences : []; onActivated: miniWin.mini.menuRequested() }
     Repeater {
         model: 7
         Item {

@@ -37,6 +37,13 @@ QtObject {
     readonly property color input: dark ? "#0f1217" : "#ffffff"
     readonly property color bar: dark ? "#0b0d11" : "#e9ebf0"         // the now-playing bar (R6.5), under the window
     readonly property color scrim: dark ? "#8c000000" : "#59000000"     // over the window, behind a dialog (T01)
+    // whether the keyboard is the input in use (musikata.lastinput, bound in Main.qml and
+    // FirstRun.qml): MusiKata's own focusable items ring their focus only then (R18.2, Ring.qml)
+    property bool keyboard: false
+    property var keys: null  // that LastInput: which keys press, open a menu, set a rating
+    function activates(event) { return keys !== null && keys.activates(event.key, event.modifiers) }
+    function menuKey(event) { return keys !== null && keys.menuKey(event.key, event.modifiers) }
+    function starFor(rating, key) { return keys !== null ? keys.starFor(rating, key) : 0 }
     readonly property string sans: "Noto Sans"
     readonly property string mono: "Noto Sans Mono"  // paths and patterns as T03 shows them
 }

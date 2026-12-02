@@ -136,6 +136,7 @@ Item {
                             Accessible.name: qsTr("Remove %1").arg(chip.modelData)
                             Icon { anchors.centerIn: parent; name: "close"; size: 10; color: Theme.muted }
                             TapHandler { onTapped: f.edit.removeGenre(chip.modelData) }
+                            Ring { onActivated: f.edit.removeGenre(chip.modelData) }
                         }
                     }
                 }
@@ -167,6 +168,7 @@ Item {
             Icon { anchors.centerIn: parent; name: "chevDown"; size: 14; color: Theme.muted }
             HoverHandler { id: valuesHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: inUse.popup(values, 0, values.height) }
+            Ring { onActivated: inUse.popup(values, 0, values.height) }
         }
     }
     Menu {

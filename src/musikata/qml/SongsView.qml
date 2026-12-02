@@ -28,6 +28,19 @@ Item {
     property var dragging: null  // a row dragged: the selection when it is in it (R6.10)
     readonly property var songs: library.songs
     focus: true
+    activeFocusOnTab: true  // Tab reaches the list, whose keys move and select its rows (R6.9)
+
+    // a column head pressed by the keys: sorted, and the focus kept on its head, made again with
+    // the headers (R18.2)
+    function sortByKey(sort) {
+        view.library.sortSongs(sort)
+        Qt.callLater(() => {
+            for (let i = 0; i < heads.count; i++) {
+                if (heads.itemAt(i) && heads.itemAt(i).objectName === "head-" + sort)
+                    heads.itemAt(i).forceActiveFocus(Qt.TabFocusReason)
+            }
+        })
+    }
 
     function tapped(index, modifiers) {
         view.forceActiveFocus()
@@ -37,6 +50,14 @@ Item {
     Keys.onEnterPressed: view.player.playSelection(view.songs)
     Keys.onDeletePressed: if (view.removing !== null && view.library.writeNote === "") view.removing.askSelection(view.songs)
     Keys.onPressed: (event) => {
+        if (Theme.menuKey(event)) {  // the Menu key or Shift+F10: the current row's menu (R18.2)
+            const at = view.songs.currentRow()
+            if (at >= 0) {
+                songMenu.openFor(view.songs, at, list.itemAtIndex(at))
+                event.accepted = true
+                return
+            }
+        }
         const row = view.songs.press(event.key, event.modifiers, Math.max(1, Math.floor(list.height / 36)))
         event.accepted = row !== -2
         if (row >= 0)
@@ -52,18 +73,22 @@ Item {
 
         // [x, width] of each column after the checkbox: #, title, artist, album, genre, year,
         // rating, plays, time; the four of text share what the fixed ones leave. Narrowed (the
-        // Edit tags panel open, L03-songs-bulk-edit), plays and time are left out (width 0)
+        // Edit tags panel open, L03-songs-bulk-edit), plays and time are left out (width 0); tight
+        // (a large text size beside the panel, R18.3), only the number, the title and the rating
         readonly property real gap: 16
         readonly property real lead: 12 + 20 + 8  // the checkbox's
         readonly property bool narrow: width < 860
-        readonly property var fixed: narrow ? [28, 0, 0, 0, 0, 44, 70, 0, 0] : [28, 0, 0, 0, 0, 44, 70, 48, 44]
-        readonly property var share: [0, 0.31, 0.22, 0.27, 0.20, 0, 0, 0, 0]
-        readonly property int shown: narrow ? 7 : 9
+        readonly property bool tight: width < 520
+        readonly property var fixed: tight ? [28, 0, 0, 0, 0, 0, 70, 0, 0]
+                                   : narrow ? [28, 0, 0, 0, 0, 44, 70, 0, 0] : [28, 0, 0, 0, 0, 44, 70, 48, 44]
+        readonly property var share: tight ? [0, 1, 0, 0, 0, 0, 0, 0, 0] : [0, 0.31, 0.22, 0.27, 0.20, 0, 0, 0, 0]
+        readonly property var shownColumns: fixed.map((f, i) => f > 0 || share[i] > 0)
+        readonly property int shown: shownColumns.filter((on) => on).length
         readonly property real free: Math.max(0, width - lead - 12 - fixed.reduce((a, b) => a + b, 0) - gap * (shown - 1))
         readonly property var columns: {
             let x = lead, out = []
             for (let i = 0; i < fixed.length; i++) {
-                if (i >= shown) {
+                if (!shownColumns[i]) {
                     out.push([x, 0])
                     continue
                 }
@@ -75,6 +100,7 @@ Item {
         }
 
         Repeater {  // the columns' headers, each sorting by its column (R2.6)
+            id: heads
             model: view.library.songHeaders
             Item {
                 id: head
@@ -90,6 +116,7 @@ Item {
                 Accessible.name: modelData.label
                 HoverHandler { id: headHover; enabled: head.modelData.sort !== ""; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: head.modelData.sort !== ""; onTapped: view.library.sortSongs(head.modelData.sort) }
+                Ring { reachable: head.modelData.sort !== ""; onActivated: view.sortByKey(head.modelData.sort) }
                 Row {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.right: head.atRight ? parent.right : undefined
@@ -115,6 +142,7 @@ Item {
             }
         }
         Check {  // all or none (R2.6)
+            reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9
             objectName: "selectAllSongs"
             x: 12
             y: 6

@@ -32,6 +32,7 @@ Rectangle {
     color: full ? Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.72) : Theme.surface
     border.color: full ? Theme.border : Theme.borderStrong
     focus: visible
+    activeFocusOnTab: visible  // Tab reaches the list, whose keys move and select its rows (R6.9)
     Keys.onReturnPressed: panel.player.playSelectedOf(panel.model)
     Keys.onEnterPressed: panel.player.playSelectedOf(panel.model)
     Keys.onDeletePressed: panel.player.removeSelectedOf(panel.model)
@@ -109,6 +110,7 @@ Rectangle {
         Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: panel.player.closeUpNext() }
+        Ring { onActivated: panel.player.closeUpNext() }
     }
 
     ListView {
@@ -158,7 +160,7 @@ Rectangle {
                 radius: 10
                 color: row.selected ? Theme.sel : row.kind === "now" ? Theme.accentSoft : (hover.hovered ? Theme.hover : "transparent")
                 border.color: Theme.accent
-                border.width: row.current && panel.activeFocus ? 1.5 : 0
+                border.width: row.current && panel.activeFocus && Theme.keyboard ? 1.5 : 0
                 opacity: row.kind === "played" ? 0.55 : 1
 
                 HoverHandler { id: hover }

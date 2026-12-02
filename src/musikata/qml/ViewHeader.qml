@@ -33,8 +33,13 @@ Item {
     readonly property real fieldMin: 180
     // the room left for the search box between the count and the tools
     readonly property real room: tools.x - 8 - (count.x + count.implicitWidth + 24)
+                                 // as if the title weren't elided: it is only once the search is its icon
+                                 - (header.crumbList.length === 0 && !back.visible ? title.implicitWidth - title.width : 0)
     readonly property bool narrow: room < fieldMin
     readonly property bool overTitle: narrow && (open || field.activeFocus || header.library.search !== "")
+    // the room the title and the count share before the search's icon and the tools, at most: on a
+    // narrow view (a large text size, R18.3, or a panel open) the title is elided, then the count
+    readonly property real titleRoom: tools.x - 8 - 34 - 8 - 28
     // the tour waits on what is `loading`: here, the rows of a search or a long list still to come
     readonly property bool loading: header.library.searching
     height: 64
@@ -49,9 +54,11 @@ Item {
         id: title
         x: 28
         y: 14
+        width: Math.min(implicitWidth, Math.max(header.titleRoom * 0.6, header.titleRoom - count.implicitWidth - 14))
         height: 36
-        visible: !header.overTitle && !crumbs.visible && !back.visible
+        visible: !header.overTitle && header.crumbList.length === 0 && !back.visible && width >= 40
         verticalAlignment: Text.AlignVCenter
+        elide: Text.ElideRight
         text: header.library.title
         color: Theme.text
         font { family: Theme.sans; pixelSize: 22; weight: Font.Bold }
@@ -97,7 +104,7 @@ Item {
         y: 14
         height: 36
         spacing: 8
-        visible: header.crumbList.length > 0 && !header.overTitle
+        visible: header.crumbList.length > 0 && !header.overTitle && header.crumbRoom >= 40
         Repeater {
             model: header.shownCrumbs
             Row {
@@ -160,6 +167,7 @@ Item {
         Accessible.name: qsTr("Back to %1").arg(header.library.backText)
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: header.library.back() }
+        Ring { onActivated: header.library.back() }
     }
     Icon {
         id: backIcon
@@ -186,7 +194,10 @@ Item {
         anchors.left: crumbs.visible ? crumbs.right : back.visible ? backLabel.right : title.right
         anchors.leftMargin: 14
         anchors.baseline: back.visible ? backLabel.baseline : title.baseline
-        visible: !header.overTitle
+        // what is left of the room for it; none when too little for a word
+        width: Math.min(implicitWidth, Math.max(0, tools.x - 8 - 34 - 8 - x))
+        visible: !header.overTitle && width >= 40
+        elide: Text.ElideRight
         text: header.library.viewCount
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 13 }
@@ -273,6 +284,7 @@ Item {
         Accessible.name: qsTr("Search")
         HoverHandler { id: searchHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: header.openSearch() }
+        Ring { onActivated: header.openSearch() }
         Icon { anchors.centerIn: parent; name: "search"; size: 18; color: Theme.muted }
     }
 
@@ -312,6 +324,7 @@ Item {
                         color: header.library.mode === modelData.mode ? Theme.text : Theme.muted
                     }
                     TapHandler { onTapped: header.library.setMode(modelData.mode) }
+                    Ring { onActivated: header.library.setMode(modelData.mode) }
                 }
             }
         }
@@ -320,7 +333,8 @@ Item {
             id: sortButton
             objectName: "sort"
             visible: header.library.sorts.length > 0
-            width: sortRow.width + 28
+            // its label's and chevron's width, worked out: a Row doesn't grow back when its label shows again
+            width: (sortLabel.visible ? sortLabel.implicitWidth + sortRow.spacing : 0) + 14 + 28
             height: 34
             radius: 8
             color: sortHover.hovered ? Theme.hover : Theme.surface
@@ -329,12 +343,15 @@ Item {
             Accessible.name: header.library.sortText
             HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sortMenu.popup(sortButton, 0, sortButton.height + 4) }
+            Ring { onActivated: sortMenu.popup(sortButton, 0, sortButton.height + 4) }
             Row {
                 id: sortRow
                 anchors.centerIn: parent
                 spacing: 6
-                Text {
+                Text {  // the chevron alone on a header too narrow for it (R18.3); its name says it
+                    id: sortLabel
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: header.width >= 560
                     text: header.library.sortText
                     color: Theme.text
                     font { family: Theme.sans; pixelSize: 13 }
@@ -357,6 +374,7 @@ Item {
             Accessible.name: qsTr("More")
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height + 4) }
+            Ring { onActivated: moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height + 4) }
             Icon { anchors.centerIn: parent; name: "more"; size: 18; color: Theme.muted }
         }
     }

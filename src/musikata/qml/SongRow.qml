@@ -20,7 +20,7 @@ Rectangle {
     required property bool selected
     required property bool current
     property bool focused: false        // the list has the keyboard focus: the current row outlined
-    readonly property bool ringed: current && focused
+    readonly property bool ringed: current && focused && Theme.keyboard  // R18.2: the keys in use
     required property string track
     required property string title
     required property string artist
@@ -49,6 +49,7 @@ Rectangle {
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menu() }
 
     Check {
+        reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9
         x: 12
         anchors.verticalCenter: parent.verticalCenter
         mark: row.selected ? "all" : "none"
@@ -78,6 +79,7 @@ Rectangle {
         x: row.columns[6][0]
         anchors.verticalCenter: parent.verticalCenter
         rating: row.rating
+        reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
         settable: true
         later: row.rateLater
         onClicked: (star) => row.rated(star)

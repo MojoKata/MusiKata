@@ -67,6 +67,7 @@ Rectangle {
         Accessible.description: later
         HoverHandler { id: actionHover; cursorShape: action.available ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: action.available; onTapped: action.clicked() }
+        Ring { reachable: action.available; onActivated: action.clicked() }
         ToolTip.visible: actionHover.hovered && !available
         ToolTip.text: later
         ToolTip.delay: 400
@@ -93,6 +94,9 @@ Rectangle {
             id: said
             objectName: "selectionText"
             anchors.verticalCenter: parent.verticalCenter
+            // elided when the bar is narrow (a large text size, R18.3), Play and × kept whole
+            width: Math.min(implicitWidth, Math.max(60, bar.room - playAction.width - clearButton.width - 2 * content.spacing))
+            elide: Text.ElideRight
             rightPadding: 10
             text: bar.text
             color: Theme.text
@@ -139,6 +143,7 @@ Rectangle {
             Accessible.name: qsTr("Clear the selection")
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: bar.clear() }
+            Ring { onActivated: bar.clear() }
             Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
         }
     }

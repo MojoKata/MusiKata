@@ -24,6 +24,7 @@ from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPat
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtQuick import QQuickItem, QSGNode
 
+from .scaling import ratio_of
 from .waveitem import image_node
 
 OVERSHOOT = 1.1  # how far past the span a curve is drawn before it is cut off by the edge
@@ -202,7 +203,7 @@ class Curve(QQuickItem):
             return points(values, w, h, pad_x, pad_y, span)
 
         window = self.window()
-        ratio = window.effectiveDevicePixelRatio() if window is not None else 1.0
+        ratio = ratio_of(window)
         dashed = [(at(self._values["own"]), self._colours["ownColour"]),
                   (at(self._values["compare"]), self._colours["compareColour"])]  # fmt: skip
         self._image = painted(self._size(), ratio, at(self._values["values"]), h / 2, dashed,

@@ -70,6 +70,7 @@ Item {
                     Accessible.checked: way.modelData.chosen
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: dialog.playlists.setExportMode(way.modelData.mode) }
+                    Ring { onActivated: dialog.playlists.setExportMode(way.modelData.mode) }
                     Rectangle {
                         x: 14
                         y: 14

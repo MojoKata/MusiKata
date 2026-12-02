@@ -84,6 +84,7 @@ Item {
             required property bool playing
             width: grid.cellWidth
             height: grid.cellHeight
+            function open() { view.library.openAlbum(cell.albumId) }
             AlbumTile {
                 x: 4
                 y: 4
@@ -96,9 +97,11 @@ Item {
                 onPlay: view.player.playAlbum(cell.albumId)
                 onImageDropped: (urls) => { if (view.art) view.art.dropOnAlbum(cell.albumId, urls) }
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carryAlbum(cell.albumId) }
+                Ring { reachable: false; presses: false; shown: cell.GridView.isCurrentItem && grid.activeFocus }
             }
         }
         ScrollBar.vertical: ScrollBar { }
+        ListKeys { view: grid; onActivated: grid.currentItem.open() }  // R6.9, R18.2
     }
 
     Item {
@@ -152,13 +155,16 @@ Item {
             boundsBehavior: Flickable.StopAtBounds
             model: view.listMode ? view.library.albums : null
             delegate: AlbumRow {
+                id: albumRow
                 width: rows.width
+                Ring { reachable: false; presses: false; inset: 1; shown: albumRow.ListView.isCurrentItem && rows.activeFocus }
                 columns: table.columns
                 onOpen: view.library.openAlbum(albumId)
                 onImageDropped: (urls) => { if (view.art) view.art.dropOnAlbum(albumId, urls) }
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carryAlbum(albumId) }
             }
             ScrollBar.vertical: ScrollBar { }
+            ListKeys { view: rows; onActivated: rows.currentItem.open() }  // R6.9, R18.2
         }
     }
 

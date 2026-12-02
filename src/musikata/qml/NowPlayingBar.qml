@@ -60,6 +60,7 @@ Rectangle {
         }
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
+        Ring { reachable: button.active; onActivated: button.clicked() }
         ToolTip.visible: hover.hovered
         ToolTip.text: button.note || button.name
         ToolTip.delay: 600
@@ -158,6 +159,7 @@ Rectangle {
             }
             HoverHandler { cursorShape: bar.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: bar.hasSong; onTapped: bar.player.toggle() }
+            Ring { reachable: bar.hasSong; onActivated: bar.player.toggle() }
         }
         BarButton {
             objectName: "next"
@@ -292,6 +294,11 @@ Rectangle {
         anchors.rightMargin: 112   // the mini player's and Now Playing's places (R15, R11.4)
         y: 25
         spacing: 8
+        // the room between the transport and the right's end: on a narrow bar (a large text
+        // size, R18.3) the volume shortens, then the moon shows its icon alone (its time in its
+        // tooltip and name)
+        readonly property real room: bar.width - 112 - (transport.x + transport.width + 16)
+        readonly property bool moonShort: moon.visible && room < moonFull.implicitWidth + 32 + 20 + 6 + 24 + 64 + 4 * spacing
         Rectangle {  // the sleep timer's moon and time left (R7.10, N03): a click opens its choices
             id: moon
             objectName: "sleepMoon"
@@ -311,8 +318,10 @@ Rectangle {
                 spacing: 6
                 Icon { anchors.verticalCenter: parent.verticalCenter; name: "moon"; size: 14; color: Theme.accentHi }
                 Text {
+                    id: moonFull
                     objectName: "sleepLeft"
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: !right.moonShort
                     text: bar.sleep.leftText
                     color: Theme.accentHi
                     font { family: Theme.mono; pixelSize: 12; weight: Font.DemiBold; features: { "tnum": 1 } }
@@ -320,6 +329,7 @@ Rectangle {
             }
             HoverHandler { id: moonHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sleepMenu.popup(moon, 0, -sleepMenu.implicitHeight - 6) }
+            Ring { onActivated: sleepMenu.popup(moon, 0, -sleepMenu.implicitHeight - 6) }
             ToolTip.visible: moonHover.hovered
             ToolTip.text: bar.sleep.tip
             ToolTip.delay: 600
@@ -358,7 +368,7 @@ Rectangle {
             id: volume
             objectName: "volume"
             anchors.verticalCenter: parent.verticalCenter
-            width: 96
+            width: Math.max(48, Math.min(96, right.room - (moon.visible ? moon.width + right.spacing : 0) - 32 - 24 - 2 * right.spacing))
             height: 24
             from: 0
             to: 1
@@ -393,6 +403,8 @@ Rectangle {
                 height: 12
                 radius: 6
                 color: Theme.text
+                border.color: Theme.accentHi  // its focus, while the keys are in use (Controls' visualFocus)
+                border.width: volume.visualFocus ? 3 : 0
             }
         }
     }
@@ -442,6 +454,7 @@ Rectangle {
         }
         HoverHandler { id: npHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bar.now.toggle() }
+        Ring { onActivated: bar.now.toggle() }
         ToolTip.visible: npHover.hovered
         ToolTip.text: qsTr("Now Playing")
         ToolTip.delay: 600

@@ -1,0 +1,154 @@
+"""The interface's size (src/musikata/scaling.py; R18.3, R13.8): Settings' Text size times the
+system's text size, held within 90 % to 150 %; what of the system's text size Qt doesn't follow
+(Windows' Text size, GNOME's on Wayland), read and bounded; fractional display scaling passed
+through as it is; and each window's content scaled in one place, laid out for the room it has, its
+overlay of popups kept where its content is, at once on a change and on a resize.
+
+Why: R18.3 asks for the whole interface to grow, not only its text, at once and without a restart;
+a window laid out for its unscaled size would draw past its edges, and popups placed for it would
+open off the window."""
+
+import pytest
+import tree
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlComponent, QQmlEngine
+
+from musikata import portal, scaling
+
+QML = b"""
+import QtQuick
+import QtQuick.Controls.Basic
+Window {
+    width: 600; height: 400
+    Item {
+        objectName: "probe"
+        // the overlay where popups are drawn, made as a popup's would be
+        readonly property point overlayAt: Qt.point(Overlay.overlay.x, Overlay.overlay.y)
+    }
+    Rectangle { objectName: "corner"; anchors.right: parent.right; anchors.bottom: parent.bottom
+                width: 20; height: 20; color: "red" }
+}
+"""
+
+
+def test_the_scale_is_the_text_size_held_within_90_to_150_times_the_systems():
+    assert scaling.factor(100) == 1.0 and scaling.factor(150) == 1.5 and scaling.factor(90) == 0.9
+    assert scaling.factor(200) == 1.5 and scaling.factor(50) == 0.9  # a hand edit, bounded
+    assert scaling.factor(120, 1.25) == 1.5 and scaling.factor(100, 2.25) == 2.25
+
+
+@pytest.mark.parametrize(
+    ("platform", "windows", "gnome", "text"),
+    [
+        ("windows", 125, None, 1.25),  # Settings › Accessibility › Text size
+        ("windows", None, None, 1.0),  # never set
+        ("windows", 400, None, 1.0),  # out of its bounds
+        ("windows", True, None, 1.0),  # not a number
+        ("wayland", None, 1.5, 1.5),  # GNOME's text-scaling-factor
+        ("wayland", None, 1, 1.0),
+        ("wayland", None, 0.1, 1.0),
+        ("wayland", None, "1.5", 1.0),
+        ("xcb", 150, 1.5, 1.0),  # X11: Qt follows it through the font DPI
+        ("cocoa", 150, 1.5, 1.0),  # macOS has no text size of its own
+    ],
+)
+def test_the_systems_text_size_is_read_where_qt_doesnt_follow_it(platform, windows, gnome, text):
+    assert scaling.system_text_of(platform, windows=windows, gnome=gnome) == text
+
+
+def test_gnomes_text_size_is_none_when_no_portal_answers():
+    def no_bus(namespace, key):
+        raise RuntimeError("no session bus")
+
+    assert scaling.gnome_text_scale(no_bus) is None
+    assert scaling.gnome_text_scale(lambda namespace, key: 1.25) == 1.25
+
+
+def test_fractional_display_scaling_is_passed_through_as_it_is():
+    scaling.follow_display_scaling()
+    assert (
+        QGuiApplication.highDpiScaleFactorRoundingPolicy()
+        == Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
+    )
+
+
+def test_a_window_lays_its_content_out_in_its_size_divided_by_the_scale():
+    assert scaling.content_size(1280, 800, 1.5) == (1280 / 1.5, 800 / 1.5)
+    assert scaling.content_size(1280, 800, 1.0) == (1280, 800)
+
+
+@pytest.fixture
+def window(qapp):
+    engine = QQmlEngine()
+    c = QQmlComponent(engine)
+    c.setData(QML, QUrl())
+    w = c.create()
+    assert w is not None, c.errorString()
+    w.show()
+    yield w
+    w.close()
+    engine.deleteLater()
+
+
+def test_a_window_is_scaled_at_once_and_follows_its_resizes(window, qtbot):
+    qtbot.waitExposed(window)
+    zoom = scaling.Zoom(100)
+    zoom.attach(window)
+    root = window.contentItem()
+    assert root.scale() == 1 and (root.width(), root.height()) == (600, 400)
+    with qtbot.waitSignal(zoom.scaleChanged):
+        zoom.set_text_size(150)
+    assert zoom.factor == 1.5 and zoom.property("scale") == 1.5 and zoom.text_size == 150
+    assert root.scale() == 1.5 and (root.width(), root.height()) == (400, 400 / 1.5)
+    corner = tree.one(root, "corner")  # its right edge still at the window's
+    assert corner.mapRectToScene(corner.boundingRect()).right() == pytest.approx(600)
+    window.setWidth(900)
+    qtbot.waitUntil(lambda: root.width() == 600)
+    assert scaling.ratio_of(window) == pytest.approx(window.effectiveDevicePixelRatio() * 1.5)
+    zoom.set_text_size(150)  # no change: nothing redone
+    zoom.set_system(1.0)
+    assert root.scale() == 1.5
+    zoom.detach()
+    zoom.set_text_size(100)  # let go of: the window stays as it was
+    assert root.scale() == 1.5 and scaling.ratio_of(None) == 1.0
+
+
+def test_the_popups_overlay_stays_at_the_contents_corner(window, qtbot):
+    """Qt centres the overlay on the window's size, which a scaled content no longer has: popups
+    would open off the window."""
+    qtbot.waitExposed(window)
+    zoom = scaling.Zoom(150)
+    zoom.attach(window)
+    probe = tree.one(window.contentItem(), "probe")
+    assert probe.property("overlayAt").toTuple() == (0, 0)
+    window.setHeight(500)  # Qt places it again as the window resizes
+    qtbot.waitUntil(lambda: window.contentItem().height() == pytest.approx(500 / 1.5))
+    assert probe.property("overlayAt").toTuple() == (0, 0)
+    zoom.detach()
+
+
+class Bus:
+    """A session bus answering as `answer` says: the value, or an error when it is None."""
+
+    def __init__(self, answer):
+        self.answer, self.asked = answer, []
+
+    def call(self, ask, mode, timeout):
+        self.asked.append((ask.service(), ask.path(), ask.interface(), ask.member(),
+                           ask.arguments(), timeout))  # fmt: skip
+        if self.answer is None:
+            return ask.createErrorReply("org.freedesktop.DBus.Error.ServiceUnknown", "no portal")
+        return ask.createReply(self.answer)
+
+
+def test_the_portal_is_asked_for_one_setting_and_says_nothing_when_it_cant():
+    bus = Bus(1.25)
+    assert portal.read("org.gnome.desktop.interface", "text-scaling-factor", bus) == 1.25
+    assert bus.asked == [(
+        "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings", "ReadOne",
+        ["org.gnome.desktop.interface", "text-scaling-factor"], portal.TIMEOUT,
+    )]  # fmt: skip
+    assert portal.read("org.gnome.desktop.interface", "text-scaling-factor", Bus(None)) is None
+    assert scaling.gnome_text_scale(lambda n, k: portal.read(n, k, Bus(1.5))) == 1.5

@@ -25,6 +25,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
 from musikata import app, layout, preferences, tour
+from musikata.miniplayer import MARGIN
 from musikata.preferences import ROOT, SHARED, Change, Hooks, Preferences, State
 from musikata_core import albums, db, nowplaying, settings
 from musikata_core import folders as index_folders
@@ -110,13 +111,13 @@ def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why
     assert preferences.listed("tags.articles", "add", -1, "Die", s) == "it can't be written"
 
 
-def test_appearances_text_size_and_reduce_motion_are_kept_for_later_and_onlines_rows_work():
-    """R13.8: Text size and Reduce motion are kept and shown, their effect R18's (slice 11);
-    R13.10: Online's switches are kept and nothing of it waits on a later version, so the group
-    has no note and no row a Later pill: checking for updates is built (R1.9). Allow online lookups
-    says what it gates, which isn't the update check."""
+def test_text_size_works_now_reduce_motion_is_kept_for_later_and_onlines_rows_work():
+    """R13.8: Text size takes effect (R18.3: no Later pill), and Reduce motion is kept and shown,
+    its effect R18.5's, later; R13.10: Online's switches are kept and nothing of it waits on a
+    later version, so the group has no note and no row a Later pill: checking for updates is built
+    (R1.9). Allow online lookups says what it gates, which isn't the update check."""
     look = {r["key"]: r for r in preferences.rows_of("appearance", state())}
-    assert look["appearance.text_size"]["later"] and look["appearance.reduce_motion"]["later"]
+    assert not look["appearance.text_size"]["later"] and look["appearance.reduce_motion"]["later"]
     assert not look["appearance.theme"]["later"] and not look["appearance.tint"]["later"]
     online = preferences.rows_of("online", state())
     assert [r["name"] for r in online] == [
@@ -709,6 +710,34 @@ def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
     prefs.open()
     prefs.act("playback.equalizer", "equalizer")  # Equalizer… (R13.7, R19.2)
     assert shell.equalizer.property("opened") and not prefs.property("opened")
+
+
+def shell_env(tmp_path):
+    return {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+
+
+@pytest.mark.slow
+def test_text_size_scales_the_whole_interface_of_both_windows_at_once(shell, qtbot, tmp_path):
+    """R13.8, R18.3: Settings' Text size scales the main window and the mini player's, their
+    sizes and spacing with their text, without a restart; the mini player's window grows with
+    it; the size is kept in the shared settings.json and a new window opens at it."""
+    window, mini = shell.window, shell.mini
+    mini.open()
+    qtbot.waitUntil(lambda: mini.window.isVisible(), timeout=WAIT)
+    small = mini.window.width()
+    shell.prefs.set("appearance.text_size", 130)
+    assert window.contentItem().scale() == 1.3 and mini.window.contentItem().scale() == 1.3
+    assert window.contentItem().width() == pytest.approx(window.width() / 1.3)
+    qtbot.waitUntil(lambda: mini.window.width() > small, timeout=WAIT)
+    assert mini.property("limits")["minimumWidth"] > small - 2 * MARGIN
+    path = settings.shared_path(shell_env(tmp_path))
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 130,
+                    timeout=WAIT)  # fmt: skip
+    mini.close()
+    again = app.load(str(tmp_path / "Music"), shell_env(tmp_path), FakeClock(),
+                     lambda: ThreadPoolExecutor(1), FakeEngine)  # fmt: skip
+    assert again.window.contentItem().scale() == 1.3 and again.zoom.text_size == 130
+    again.close()
 
 
 def test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots(

@@ -16,6 +16,7 @@ Item {
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: item.clicked() }
+    Ring { onActivated: item.clicked() }
     Rectangle {
         x: 10
         width: item.width - 20

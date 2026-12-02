@@ -47,6 +47,7 @@ Item {
     readonly property bool listMode: !songsMode && mode === "list"
     property int current: -1            // the row Enter acts on: the last clicked
     focus: true
+    activeFocusOnTab: true  // Tab reaches the folders and files, whose keys move among them (R6.9)
 
     function tapped(index, modifiers) {
         view.forceActiveFocus()
@@ -65,6 +66,13 @@ Item {
     Shortcut { sequences: view.folders.upKeys; enabled: !view.behindModal; onActivated: view.folders.up() }
     Shortcut { sequence: "Alt+Left"; enabled: !view.behindModal; onActivated: view.folders.back() }
     TapHandler { acceptedButtons: Qt.BackButton; onTapped: view.folders.back() }
+    Keys.onPressed: (event) => {  // the Menu key or Shift+F10: a list row's or a file's menu (R18.2)
+        const item = view.current >= 0 ? rows.itemAtIndex(view.current) : null
+        if (Theme.menuKey(event) && item !== null && (view.listMode || !item.isFolder)) {
+            songMenu.openFor(view.rowsModel, view.current, item)
+            event.accepted = true
+        }
+    }
     Keys.onReturnPressed: if (view.current >= 0) view.folders.activate(view.current)
     Keys.onEnterPressed: if (view.current >= 0) view.folders.activate(view.current)
     Keys.onDeletePressed: if (view.removing !== null && view.library.writeNote === "") view.removing.askSelection(view.rowsModel)
@@ -88,7 +96,7 @@ Item {
         x: 28
         y: 8
         width: view.width - 56
-        height: visible ? 156 + (pathLine.visible ? pathLine.height + 12 : 0) : 0
+        height: visible ? stripInfo.height + 16 + (pathLine.visible ? pathLine.height + 12 : 0) : 0
 
         Cover {
             id: stripArt
@@ -101,9 +109,11 @@ Item {
             emptyIcon: "folder"
         }
         Item {
+            id: stripInfo
             x: stripArt.width + 28
             width: strip.width - x
-            height: stripArt.height
+            // the cover's height, or more when its buttons wrap onto a second line (R18.3)
+            height: Math.max(stripArt.height, stripButtons.y + stripButtons.height)
             Text {
                 id: kicker
                 y: 6
@@ -132,9 +142,11 @@ Item {
                 color: Theme.muted
                 font { family: Theme.sans; pixelSize: 13 }
             }
-            Row {
+            Flow {  // on two lines when they don't fit on one (a large text size, R18.3)
+                id: stripButtons
                 anchors.top: artLine.bottom
                 anchors.topMargin: 14
+                width: parent.width
                 spacing: 10
                 Repeater {
                     model: view.folders.stripButtons
@@ -159,12 +171,17 @@ Item {
                 }
                 Repeater {
                     model: view.folders.chips
-                    Chip {
+                    Item {  // the buttons' height, the chip centred on their line
                         required property var modelData
-                        anchors.verticalCenter: parent.verticalCenter
-                        label: modelData.text
-                        tone: modelData.tone
-                        tip: modelData.tip || ""
+                        width: stripChip.width
+                        height: 36
+                        Chip {
+                            id: stripChip
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: parent.modelData.text
+                            tone: parent.modelData.tone
+                            tip: parent.modelData.tip || ""
+                        }
                     }
                 }
             }
@@ -172,7 +189,7 @@ Item {
         Rectangle {  // how its files differ from their path (R2.9.7, L08)
             id: pathLine
             objectName: "pathLine"
-            y: stripArt.height + 12
+            y: stripInfo.height + 12
             width: strip.width
             height: lineText.implicitHeight + 24
             radius: 10
@@ -196,23 +213,40 @@ Item {
 
     // ---------- the columns' headers ----------
 
-    // [x, width] of each column of a table `w` wide, from fixed widths and shares of what is left
-    function columnsOf(w, fixed, share, gap) {
-        const free = Math.max(0, w - 24 - fixed.reduce((a, b) => a + b, 0) - gap * (fixed.length - 1))
+    // [x, width] of each column of a table `w` wide, from fixed widths and shares of what is left.
+    // While a column of text would be narrower than `least`, the columns of `drop` are left out
+    // in turn (width 0), so a narrow table (a large text size, R18.3) keeps what says most
+    function columnsOf(w, fixed, share, gap, drop) {
+        const least = 64
+        const on = fixed.map(() => true)
+        let free = 0, shares = 1
+        for (let k = 0; ; k++) {
+            const shown = on.filter((o) => o).length
+            free = Math.max(0, w - 24 - fixed.reduce((a, f, i) => a + (on[i] ? f : 0), 0) - gap * (shown - 1))
+            shares = share.reduce((a, f, i) => a + (on[i] ? f : 0), 0) || 1
+            const thin = share.some((f, i) => on[i] && f > 0 && f / shares * free < least)
+            if (!thin || k >= drop.length)
+                break
+            on[drop[k]] = false
+        }
         let x = 12, out = []
         for (let i = 0; i < fixed.length; i++) {
-            const cw = fixed[i] + share[i] * free
+            if (!on[i]) {
+                out.push([x, 0])
+                continue
+            }
+            const cw = fixed[i] + share[i] / shares * free
             out.push([x, cw])
-            x += cw + 16
+            x += cw + gap
         }
         return out
     }
     // List: check, name, artist, album, year, rating, time
-    readonly property var listColumns: columnsOf(rows.width, [22, 0, 0, 0, 44, 70, 52], [0, 0.46, 0.27, 0.27, 0, 0, 0], 16)
+    readonly property var listColumns: columnsOf(rows.width, [22, 0, 0, 0, 44, 70, 52], [0, 0.46, 0.27, 0.27, 0, 0, 0], 16, [3, 2, 4, 5])
     // the files in the image modes: file, title, album (or where), rating, time, from path
-    readonly property var fileColumns: columnsOf(rows.width, [0, 0, 0, 70, 44, 170], [0.42, 0.30, 0.28, 0, 0, 0], 16)
+    readonly property var fileColumns: columnsOf(rows.width, [0, 0, 0, 70, 44, 170], [0.42, 0.30, 0.28, 0, 0, 0], 16, [2, 1, 3])
     // a folder of songs: file, title, artist, genre, year, from path
-    readonly property var songColumns: columnsOf(rows.width, [0, 0, 0, 0, 44, 170], [0.32, 0.28, 0.22, 0.18, 0, 0], 16)
+    readonly property var songColumns: columnsOf(rows.width, [0, 0, 0, 0, 44, 170], [0.32, 0.28, 0.22, 0.18, 0, 0], 16, [3, 2, 4, 0])
 
     component Heads: Item {
         id: heads
@@ -226,6 +260,7 @@ Item {
                 readonly property var column: heads.columns[modelData[1]] || [0, 0]
                 x: column[0] + (modelData[3] || 0)
                 width: column[1] - (modelData[3] || 0)
+                visible: column[1] > 0  // a column left out of a narrow table
                 height: 32
                 verticalAlignment: Text.AlignVCenter
                 horizontalAlignment: modelData[2] ? Text.AlignRight : Text.AlignLeft
@@ -356,6 +391,8 @@ Item {
                 y: cell.inGrid && cell.column > 0 ? -rows.cellHeight : cell.headed
                 width: cell.inGrid ? rows.tile : rows.width
                 sourceComponent: view.listMode ? listRow : (cell.inGrid ? (rows.cards ? card : tile) : fileRow)
+                // the current one's ring while the keys are in use (R18.2)
+                Ring { reachable: false; presses: false; radius: 10; shown: cell.index === view.current && view.activeFocus }
             }
             Component {
                 id: tile
@@ -522,7 +559,8 @@ Item {
     Text {  // the library empty, or a search that found nothing (R2.7)
         objectName: "empty"
         anchors.horizontalCenter: parent.horizontalCenter
-        y: 80
+        // under a folder's strip and the list's headings, never over them
+        y: listHead.visible ? listHead.y + listHead.height + 24 : strip.visible ? strip.y + strip.height + 24 : 80
         width: Math.min(implicitWidth, view.width - 56)
         elide: Text.ElideRight
         visible: text !== ""

@@ -55,6 +55,7 @@ Rectangle {
         Icon { anchors.centerIn: parent; name: "more"; size: 16; color: Theme.muted }
         HoverHandler { id: toolsHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: toolMenu.popup(tools, 0, tools.height) }
+        Ring { onActivated: toolMenu.popup(tools, 0, tools.height) }
         Menu {
             id: toolMenu
             objectName: "toolMenu"
@@ -83,6 +84,7 @@ Rectangle {
         Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: panel.edit.hide() }
+        Ring { onActivated: panel.edit.hide() }
     }
 
     Text {
@@ -139,6 +141,7 @@ Rectangle {
                     onImageDropped: (urls) => panel.art.dropOnSongs(panel.edit.ids, panel.edit.title, urls)
                     HoverHandler { enabled: panel.art !== null; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: panel.art !== null; onTapped: panel.art.openSongs(panel.edit.ids, panel.edit.title) }
+                    Ring { reachable: panel.art !== null; onActivated: panel.art.openSongs(panel.edit.ids, panel.edit.title) }
                 }
                 Text {
                     id: editTitle
@@ -271,6 +274,7 @@ Rectangle {
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: panel.edit.openMore() }
+                Ring { onActivated: panel.edit.openMore() }
             }
             Column {
                 width: parent.width

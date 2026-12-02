@@ -49,6 +49,7 @@ Rectangle {
         x: row.columns[column][0]
         width: row.columns[column][1]
         height: row.height
+        visible: width > 0  // a column left out of a narrow table (FoldersView.columnsOf)
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         color: Theme.cell
@@ -58,6 +59,7 @@ Rectangle {
     Icon {
         x: row.columns[0][0]
         anchors.verticalCenter: parent.verticalCenter
+        visible: row.columns[0][1] > 0
         name: "file"
         size: 15
         color: Theme.muted
@@ -77,28 +79,28 @@ Rectangle {
     }
     Cell {
         column: 3
-        visible: row.songs
+        visible: row.songs && width > 0
         text: row.genre
         color: row.odd.indexOf("genre") >= 0 ? Theme.warn : Theme.cell
     }
     Cell {
         column: 4
-        visible: row.songs
+        visible: row.songs && width > 0
         text: row.year || "—"
         color: row.odd.indexOf("year") >= 0 ? Theme.warn : (row.year ? Theme.cell : Theme.faint)
     }
     Stars {
         x: row.columns[3][0]
         anchors.verticalCenter: parent.verticalCenter
-        visible: !row.songs
+        visible: !row.songs && row.columns[3][1] > 0
         rating: row.rating
     }
-    Cell { column: 4; visible: !row.songs; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
+    Cell { column: 4; visible: !row.songs && width > 0; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
     Chip {
         objectName: "pathChip"
         x: row.columns[row.columns.length - 1][0]
         anchors.verticalCenter: parent.verticalCenter
-        visible: row.pathChip.text !== undefined
+        visible: row.pathChip.text !== undefined && row.columns[row.columns.length - 1][1] > 0
         label: row.pathChip.text || ""
         tone: row.pathChip.tone || "info"
         tip: row.pathChip.tip || ""

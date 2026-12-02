@@ -24,6 +24,7 @@ Item {
     readonly property var genre: library.genrePage
     readonly property var songs: genre.songs
     focus: true
+    activeFocusOnTab: true  // Tab reaches the list, whose keys move and select its rows (R6.9)
 
     function tapped(index, modifiers) {
         page.forceActiveFocus()
@@ -33,6 +34,14 @@ Item {
     Keys.onEnterPressed: page.player.playSelection(page.songs)
     Keys.onDeletePressed: if (page.removing !== null && page.library.writeNote === "") page.removing.askSelection(page.songs)
     Keys.onPressed: (event) => {
+        if (Theme.menuKey(event)) {  // the Menu key or Shift+F10: the current row's menu (R18.2)
+            const at = page.songs.currentRow()
+            if (at >= 0) {
+                songMenu.openFor(page.songs, at, list.itemAtIndex(at))
+                event.accepted = true
+                return
+            }
+        }
         const row = page.songs.press(event.key, event.modifiers, Math.max(1, Math.floor(list.height / 42)))
         event.accepted = row !== -2
         if (row >= 0)
@@ -109,11 +118,12 @@ Item {
                 anchors.verticalCenter: genreDetail.verticalCenter
                 value: page.genre.average
             }
-            Row {
+            Flow {  // on two lines when they don't fit on one (a large text size, R18.3)
                 id: buttons
                 x: kicker.x
                 anchors.top: genreDetail.bottom
                 anchors.topMargin: 16
+                width: head.width - x - 12
                 spacing: 10
                 Btn {
                     objectName: "genrePlay"
@@ -137,7 +147,7 @@ Item {
             Text {
                 id: albumsTitle
                 x: 8
-                y: art.y + art.height + 28
+                y: Math.max(art.y + art.height, buttons.y + buttons.height) + 28
                 visible: albumsRepeater.count > 0
                 text: qsTr("Albums")
                 color: Theme.text

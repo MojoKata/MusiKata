@@ -37,7 +37,7 @@ from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QWindow
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 
-from musikata_core import __version__, update
+from musikata_core import __version__, settings, update
 from musikata_core.online import fingerprint, http
 
 from . import layout
@@ -62,6 +62,7 @@ from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .preferences import Preferences
 from .removing import Removing
+from .scaling import Zoom
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
@@ -72,6 +73,12 @@ from .updates import Updates
 SHOT = (1280, 800)
 DESIGN = (1920, 1040)
 SIZES = (SHOT, DESIGN)
+# Text size's largest (R13.8), at which every view stays usable in the mockups' size (R18.3): each
+# screen is checked at the two sizes at 100 %, then at the mockups' at this, and saved at both
+# texts (DIR/<screen>.png, DIR/150/<screen>.png); the mini player's at its layout's size at each
+LARGE = settings.TEXT_SIZES[1]
+PASSES: tuple[tuple[tuple[int, int], int], ...] = ((SHOT, 100), (DESIGN, 100), (SHOT, LARGE))
+MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 
 # (screen, what the window shows, as Library.go takes it): a screen is named for its mockup
 # (docs/mockups/README.md), L03 by its first word only (L03-songs, the name the README's screenshot
@@ -475,6 +482,7 @@ class Tour(QObject):
         find_lyrics: FindLyrics | None = None,
         album_lyrics: AlbumLyrics | None = None,
         updates: Updates | None = None,
+        zoom: Zoom | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -492,7 +500,8 @@ class Tour(QObject):
         self.equalizer, self.prefs, self.covers = equalizer, prefs, covers
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
-        self.updates = updates
+        self.updates, self.zoom = updates, zoom
+        self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
         self._i = 0
@@ -593,14 +602,21 @@ class Tour(QObject):
             return shown
         return self.win
 
+    def _passes(self) -> tuple[tuple[tuple[int, int] | None, int], ...]:
+        """The sizes and text sizes the current step is checked at: the mini player's at its
+        layout's own size."""
+        return PASSES if self._target() is self.win else MINI_PASSES
+
     def _at_size(self) -> None:
-        """The current step at its next size, once the window has taken it; the mini player at
-        its layout's own."""
-        if self._target() is not self.win:
-            self._size = len(SIZES) - 1
+        """The current step at its next size and text size, once the window has taken it; the
+        mini player at its layout's own."""
+        size, text = self._passes()[self._size]
+        if self.zoom is not None:
+            self.zoom.set_text_size(text)
+        if size is None:
             QTimer.singleShot(0, self._shot)
             return
-        w, h = SIZES[self._size]
+        w, h = size
         if self.win.width() == w and self.win.height() == h:
             QTimer.singleShot(0, self._shot)
             return
@@ -611,7 +627,7 @@ class Tour(QObject):
         self.win.setHeight(h)
 
     def _resized(self) -> None:
-        w, h = SIZES[self._size]
+        w, h = self._passes()[self._size][0] or SHOT
         if self.win.width() == w and self.win.height() == h and self._waiting:
             self._waiting = None
             self.win.widthChanged.disconnect(self._resized)
@@ -642,7 +658,9 @@ class Tour(QObject):
     def _take(self) -> None:
         name = self.steps[self._i][0]
         target = self._target()
-        w, h = SIZES[self._size] if target is self.win else (target.width(), target.height())
+        passes = self._passes()
+        size, text = passes[self._size]
+        w, h = size or (target.width(), target.height())
         shown = [target] if target is self.win else [target, *popups([self.win, target])]
         if target is self.win:
             image = target.grabWindow()
@@ -650,24 +668,28 @@ class Tour(QObject):
             image = desktop(
                 [(QRect(QPoint(s.x(), s.y()), s.size()), s.grabWindow()) for s in shown]
             )
-        if SIZES[self._size] == SHOT or target is not self.win:
-            os.makedirs(self.out, exist_ok=True)
-            path = os.path.join(self.out, f"{name}.png")
+        at = f"{w} x {h}" + (f" at {text} %" if text != 100 else "")
+        if size in (SHOT, None):
+            folder = self.out if text == 100 else os.path.join(self.out, str(text))
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, f"{name}.png")
             image.save(path)
             self.saved.append(path)
         for window in shown:
             for fault in layout.faults(window):
-                self.faults.append(f"{name} at {w} x {h}: {fault['line']}")
+                self.faults.append(f"{name} at {at}: {fault['line']}")
         # each screen and size taken, and when, so a tour that stops says where
-        print(f"the tour: {name} at {w} x {h}, {time.monotonic():.1f}", file=sys.stderr, flush=True)
+        print(f"the tour: {name} at {at}, {time.monotonic():.1f}", file=sys.stderr, flush=True)
         self._size += 1
-        if self._size < len(SIZES):
+        if self._size < len(passes):
             self._at_size()
         else:
             self._i += 1
             QTimer.singleShot(0, self._step)
 
     def _finish(self) -> None:
+        if self.zoom is not None:
+            self.zoom.set_text_size(self._text_size)
         if self.library is not None and isinstance(self.library.last, BaseException):
             self.faults.append(f"the scan failed: {self.library.last!r}")
         os.makedirs(self.out, exist_ok=True)
@@ -675,7 +697,8 @@ class Tour(QObject):
             f.writelines(line + "\n" for line in self.faults)
         for line in self.faults:
             print("layout:", line, flush=True)
-        print(f"the tour: {len(self.saved)} screens, {len(self.faults)} texts past their boxes")
+        # its screens, each saved at 100 % and at 150 % text (R18.3), and what was found wrong
+        print(f"the tour: {len(self.steps)} screens, {len(self.faults)} texts past their boxes")
         self.done(1 if self.faults else 0)
 
 

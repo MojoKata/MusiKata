@@ -84,6 +84,7 @@ Window {
     required property var findLyrics
     required property var albumLyrics
     required property var updates
+    required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     width: 1280
     height: 800
     minimumWidth: 960
@@ -106,6 +107,8 @@ Window {
                                   || win.updates.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
+    Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
+    Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
     Connections {  // Settings › Library › Change… (R2.1)
         target: win.settings
         function onPickRoot() { pick.open() }
@@ -170,7 +173,7 @@ Window {
         enabled: !win.modal  // nothing behind a dialog takes a click
         id: dock
         anchors { right: parent.right; top: parent.top; bottom: bar.top }
-        width: win.history.opened || win.edit.opened ? Math.min(380, Math.max(320, win.width * 0.3)) : 0
+        width: win.history.opened || win.edit.opened ? Math.min(380, Math.max(320, win.contentItem.width * 0.3)) : 0
         EditTagsPanel {
             objectName: "editPanel"
             anchors.fill: parent
@@ -304,7 +307,7 @@ Window {
         enabled: !win.modal  // nothing behind a dialog takes a click
         objectName: "upNext"
         anchors { right: parent.right; bottom: bar.top; rightMargin: 16; bottomMargin: 12 }
-        width: Math.min(420, win.width - sidebar.width - 32)
+        width: Math.min(420, win.contentItem.width - sidebar.width - 32)
         height: Math.max(200, bar.y - 12 - 76)
         visible: win.player.upNextOpen
         player: win.player

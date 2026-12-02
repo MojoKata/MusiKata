@@ -88,5 +88,6 @@ Item {
         Icon { anchors.centerIn: parent; name: "more"; size: 16; color: Theme.text }
         HoverHandler { id: moreHover }
         TapHandler { onTapped: tile.menu(more) }
+        Ring { onActivated: tile.menu(more) }
     }
 }

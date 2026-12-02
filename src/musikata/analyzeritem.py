@@ -57,6 +57,7 @@ from PySide6.QtQuick import (
 from musikata_core.analysis import landscape, spectrum
 from musikata_core.audio.stream import Recent
 
+from .scaling import ratio_of
 from .waveitem import VERTEX, attributes, fill, image_node, premultiplied
 
 FPS = 60  # R11.3.2: at most
@@ -442,7 +443,7 @@ class Analyzer(QQuickItem):
         size = (max(1, math.ceil(self.width())), max(1, math.ceil(self.height())))
         c = self._colours
         image = painted(self._places, self._depths, c["front"], c["back"], c["background"],
-                        size, window.effectiveDevicePixelRatio())  # fmt: skip
+                        size, ratio_of(window))  # fmt: skip
         return image_node(old, window, image, size)
 
 

@@ -38,6 +38,7 @@ Item {
     readonly property var tracks: album.songs
     readonly property bool loading: art.loading
     focus: true
+    activeFocusOnTab: true  // Tab reaches the list, whose keys move and select its rows (R6.9)
 
     function tapped(index, modifiers) {
         page.forceActiveFocus()
@@ -47,6 +48,14 @@ Item {
     Keys.onEnterPressed: page.player.playSelection(page.tracks)
     Keys.onDeletePressed: if (page.removing !== null && page.library.writeNote === "") page.removing.askSelection(page.tracks)
     Keys.onPressed: (event) => {
+        if (Theme.menuKey(event)) {  // the Menu key or Shift+F10: the current row's menu (R18.2)
+            const at = page.tracks.currentRow()
+            if (at >= 0) {
+                songMenu.openFor(page.tracks, at, songs.itemAtIndex(at))
+                event.accepted = true
+                return
+            }
+        }
         const row = page.tracks.press(event.key, event.modifiers, Math.max(1, Math.floor(songs.height / 42)))
         event.accepted = row !== -2
         if (row >= 0)
@@ -73,7 +82,8 @@ Item {
         x: art.x + art.width + 32
         y: art.y
         width: page.width - x - 28
-        height: art.height
+        // the cover's height, or more when its buttons wrap onto a second line (R18.3)
+        height: Math.max(art.height, chipRow.y + chipRow.height)
 
         Text {
             id: kicker
@@ -107,6 +117,7 @@ Item {
             Accessible.name: text
             HoverHandler { id: artistHover; cursorShape: Qt.PointingHandCursor; enabled: page.album.artistId >= 0 }
             TapHandler { enabled: page.album.artistId >= 0; onTapped: page.library.openArtist(page.album.artistId) }
+            Ring { reachable: page.album.artistId >= 0; onActivated: page.library.openArtist(page.album.artistId) }
         }
         Text {
             id: detail
@@ -125,10 +136,11 @@ Item {
             anchors.verticalCenter: detail.verticalCenter
             value: page.album.average
         }
-        Row {
+        Flow {  // its buttons, on two lines when they don't fit on one (a large text size, R18.3)
             id: buttons
             anchors.top: detail.bottom
             anchors.topMargin: 18
+            width: about.width
             spacing: 10
             Btn {
                 objectName: "play"
@@ -212,9 +224,11 @@ Item {
                 }
             }
         }
-        Row {
+        Flow {
+            id: chipRow
             anchors.top: buttons.bottom
             anchors.topMargin: 14
+            width: about.width
             spacing: 8
             Repeater {
                 model: page.album.chips
@@ -231,7 +245,7 @@ Item {
     Item {
         id: table
         x: 20
-        y: art.y + art.height + 24
+        y: about.y + about.height + 24
         width: page.width - 36
         height: page.height - y
 

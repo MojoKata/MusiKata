@@ -12,8 +12,11 @@ Item {
     property bool detailed: false
     signal keep()
     signal toggle()
-    readonly property real tail: copyRow.width - 360   // where the plays, stars and why begin
-    height: copyRow.detailed ? 60 : 52
+    // narrow (a large text size, R18.3): why it is kept goes under the path, out of the line's end
+    readonly property bool narrow: copyRow.width < 820
+    readonly property real tail: copyRow.width - (narrow ? 160 : 360)   // where the plays, stars and why begin
+    readonly property bool whyUnder: narrow && copyRow.copy.why !== "" && !copyRow.detailed
+    height: copyRow.detailed || whyUnder ? 60 : 52
     Accessible.role: Accessible.ListItem
     Accessible.name: copyRow.copy.path
 
@@ -50,6 +53,7 @@ Item {
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: copyRow.keep() }
+        Ring { onActivated: copyRow.keep() }
     }
     Text {
         x: 40
@@ -90,7 +94,7 @@ Item {
     Text {
         id: path
         x: 356
-        y: copyRow.detailed ? 10 : (copyRow.height - height) / 2
+        y: copyRow.detailed || copyRow.whyUnder ? 10 : (copyRow.height - height) / 2
         width: copyRow.tail - 16 - x
         elide: Text.ElideMiddle
         text: copyRow.copy.path
@@ -124,12 +128,13 @@ Item {
         size: 12
     }
     Text {
-        x: copyRow.tail + 156
-        width: copyRow.width - x - 8
-        anchors.verticalCenter: parent.verticalCenter
+        x: copyRow.narrow ? path.x : copyRow.tail + 156
+        y: copyRow.narrow ? 33 : (copyRow.height - height) / 2
+        width: copyRow.narrow ? path.width : copyRow.width - x - 8
+        visible: !copyRow.narrow || copyRow.whyUnder
         elide: Text.ElideRight
         text: copyRow.copy.why
         color: Theme.ok
-        font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
+        font { family: Theme.sans; pixelSize: copyRow.narrow ? 12 : 13; weight: Font.DemiBold }
     }
 }
