@@ -99,7 +99,7 @@ Rectangle {
             x: 70 * np.k
             y: 70 * np.k
             width: parent.width - 2 * x
-            height: parent.height - y - 70 * np.k
+            height: parent.height - y - Math.max(70 * np.k, 54)  // room for the octaves and "now" under it
             player: np.player
             playing: np.player.playing
             bands: np.now.analyzerBands
@@ -134,7 +134,7 @@ Rectangle {
         Text {
             objectName: "analyzerAgo"
             x: analyzer.x + analyzer.width - width
-            y: analyzer.y + analyzer.horizon - 26
+            y: Math.max(analyzer.y + analyzer.horizon - 26, gear.y + gear.height + 8)  // under the gear
             text: np.now.analyzerAgo
             color: Theme.faint
             font { family: Theme.sans; pixelSize: 11 }
@@ -183,6 +183,7 @@ Rectangle {
             Accessible.name: qsTr("Analyzer settings: %1").arg(np.now.analyzerText)
             HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6) }
+            Ring { onActivated: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6) }
             Text {
                 id: gearText
                 x: 12
@@ -307,6 +308,7 @@ Rectangle {
         Accessible.description: top.later
         HoverHandler { id: hover; cursorShape: top.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: top.later === ""; onTapped: top.clicked() }
+        Ring { reachable: top.later === ""; onActivated: top.clicked() }
         ToolTip.visible: hover.hovered && top.later !== ""
         ToolTip.text: top.later
         ToolTip.delay: 400
@@ -348,6 +350,7 @@ Rectangle {
         }
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: np.now.close() }
+        Ring { onActivated: np.now.close() }
     }
 
     Row {
@@ -367,6 +370,7 @@ Rectangle {
             Accessible.name: qsTr("Visualization: %1").arg(np.now.modeName)
             HoverHandler { id: pickerHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pickerMenu.popup(picker, 0, picker.height + 6) }
+            Ring { onActivated: pickerMenu.popup(picker, 0, picker.height + 6) }
             Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: np.now.modeIcon; size: 15; color: Theme.accentHi }
             Text {
                 x: 40
@@ -536,6 +540,7 @@ Rectangle {
             Flow {
                 objectName: "nowChips"
                 width: about.width
+                visible: about.y + y + height + 12 <= wavePanel.y  // left out on a short view (R18.3)
                 spacing: 8
                 Repeater {
                     model: np.song.chips || []
@@ -579,6 +584,8 @@ Rectangle {
                     required property var modelData
                     width: upNext.width
                     height: 40
+                    // only those above the waveform's panel: fewer on a short view (R18.3)
+                    visible: upNext.y + y + height + 12 <= wavePanel.y
                     Accessible.role: Accessible.ListItem
                     Accessible.name: next.modelData.title
                     Cover { width: 40; height: 40; radius: 6; matte: np.matte; source: next.modelData.cover; sourceSide: 128; emptyText: "" }

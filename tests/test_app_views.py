@@ -272,9 +272,11 @@ def test_a_narrow_header_shows_the_search_as_its_icon_which_opens_it_over_the_ti
     key(shell, Qt.Key.Key_Escape)
     assert not visible(field) and visible(icon) and visible(count)
     header.setWidth(1040)
+    shell.window.grabWindow()  # laid out as drawn: the sort's label back (R18.3)
     assert not header.property("narrow") and visible(field) and not visible(icon)
     assert field.width() == 250
     header.setWidth(700)  # less room: the box narrows before it becomes its icon
+    shell.window.grabWindow()
     assert visible(field) and 180 <= field.width() < 250
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
@@ -395,7 +397,11 @@ def test_songs_are_selected_by_clicks_checkboxes_and_keys_and_enter_plays_the_se
     qtbot.waitUntil(lambda: songs.property("selectionCount") == 2, timeout=WAIT)
     assert row("Kindling 1").property("selected") and row("Kindling 2").property("selected")
     assert selected_of(row("Kindling 2")) and not selected_of(row("Glass Harbor 2"))
-    assert row("Kindling 2").property("ringed") and not row("Kindling 1").property("ringed")
+    # the current row's ring shows only once the keys are in use (R18.2): not after a click
+    assert not row("Kindling 2").property("ringed")
+    press(shell, Qt.Key.Key_Shift)
+    qtbot.waitUntil(lambda: row("Kindling 2").property("ringed"), timeout=WAIT)
+    assert not row("Kindling 1").property("ringed")
     bar = one(shell, "songsSelectionBar")
     qtbot.waitUntil(lambda: visible(bar), timeout=WAIT)
     assert one(shell, "selectionText").property("text") == "2 selected"

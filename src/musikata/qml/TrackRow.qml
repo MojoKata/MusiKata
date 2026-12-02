@@ -26,7 +26,7 @@ Rectangle {
     required property bool selected
     required property bool current
     property bool focused: false        // the list has the keyboard focus: the current row outlined
-    readonly property bool ringed: current && focused
+    readonly property bool ringed: current && focused && Theme.keyboard  // R18.2: the keys in use
     property bool showAlbum: false
     height: 40
     radius: 8
@@ -89,6 +89,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         rating: row.rating
         size: 12
+        reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
         settable: true
         later: row.rateLater
         onClicked: (star) => row.rated(star)

@@ -193,5 +193,8 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.plays` | app | Play counts in the running app: the player's plays kept, the other computers' play files watched and read again (R7.9, A2.8) |
 | `musikata.media` | app | The system's media controls (A4.5): `MediaControls` over the Player bridge, `controls` (what the system is told and what its commands do, without Qt), and the backends `mpris`, `smtc` and `nowplaying_mac` |
 | `musikata.tour` | app | The tour (A1.6), the online services played back to it (A7.8) |
-| `musikata.layout` | app | The tour's layout check: each text against the box it is drawn in (A1.6) |
+| `musikata.lastinput` | app | Whether the keyboard is the input in use, from one filter on the app's windows, for the focus rings of MusiKata's own items; which keys press a button, open a right-click menu or set a rating (R18.2, R6.9) |
+| `musikata.layout` | app | The tour's layout check: each text against the box it is drawn in, what clips it short and the texts it is drawn over (A1.6, R18.3) |
+| `musikata.portal` | app | The desktop portal's settings on Linux, one read over the session bus: GNOME's text size on Wayland (R18.3) |
+| `musikata.scaling` | app | The interface's size (R18.3): Text size (R13.8) times the system's text size where Qt doesn't follow it, each window's content scaled in one place, fractional display scaling passed through |
 | `musikata/qml/` | qml | The views and the mini player |

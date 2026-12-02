@@ -34,7 +34,7 @@ Rectangle {
     required property string where
     property bool focused: false
     property bool smart: false         // a smart playlist's (R8.9): no drag handle, no Find
-    readonly property bool ringed: current && focused
+    readonly property bool ringed: current && focused && Theme.keyboard  // R18.2: the keys in use
     height: 44
     radius: 8
     color: row.selected ? Theme.sel : (hover.hovered ? Theme.hover : "transparent")
@@ -124,6 +124,7 @@ Rectangle {
         visible: !row.missing
         rating: row.rating
         size: 12
+        reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
         settable: true
         later: row.rateLater
         onClicked: (star) => row.rated(star)

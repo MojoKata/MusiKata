@@ -663,6 +663,14 @@ class SongsModel(PagedModel):
         ids = self._ids or []
         return ids[row] if 0 <= row < min(self._count, len(ids)) else None
 
+    @Slot(result=int)
+    def currentRow(self) -> int:  # noqa: N802
+        """The current row, the one the arrow keys move and the Menu key opens the right-click
+        menu on (R18.2); -1 for none."""
+        ids = (self._ids or [])[: self._count]
+        current = self._selection.current
+        return ids.index(current) if current in ids else -1
+
     def song_at(self, n: int) -> int | None:
         return self._id_at(n)
 

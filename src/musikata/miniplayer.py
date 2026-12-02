@@ -38,7 +38,7 @@ import math
 import sqlite3
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from PySide6.QtCore import Property as QtProperty
@@ -100,6 +100,20 @@ def layout_named(name: str) -> Layout:
     return layout_named(MINI_LAYOUT)
 
 
+def scaled(layout: Layout, scale: float) -> Layout:
+    """The layout at the interface's scale (R18.3, `scaling.Zoom`): its sizes in the window's
+    pixels, its corners' radius as QML draws it, in its own."""
+    if scale == 1:
+        return layout
+
+    def times(size: tuple[int, int]) -> tuple[int, int]:
+        return round(size[0] * scale), round(size[1] * scale)
+
+    return replace(
+        layout, size=times(layout.size), least=times(layout.least), most=times(layout.most)
+    )
+
+
 def fitted(layout: Layout, width: int, height: int) -> tuple[int, int]:
     """A size held within the layout's limits."""
     return (
@@ -108,16 +122,17 @@ def fitted(layout: Layout, width: int, height: int) -> tuple[int, int]:
     )
 
 
-def window_of(card: Rect) -> Rect:
-    """The window around a card: the card with the shadow's MARGIN on every side."""
+def window_of(card: Rect, margin: int = MARGIN) -> Rect:
+    """The window around a card: the card with the shadow's `margin` (MARGIN, at the interface's
+    scale) on every side."""
     x, y, w, h = card
-    return x - MARGIN, y - MARGIN, w + 2 * MARGIN, h + 2 * MARGIN
+    return x - margin, y - margin, w + 2 * margin, h + 2 * margin
 
 
-def card_of(window: Rect) -> Rect:
+def card_of(window: Rect, margin: int = MARGIN) -> Rect:
     """The card inside a window (`window_of` undone)."""
     x, y, w, h = window
-    return x + MARGIN, y + MARGIN, w - 2 * MARGIN, h - 2 * MARGIN
+    return x + margin, y + margin, w - 2 * margin, h - 2 * margin
 
 
 def overlap(a: Rect, b: Rect) -> tuple[int, int]:
@@ -342,7 +357,7 @@ class MiniPlayer(QObject):
     changed = Signal()  # open, the layout, Stay on top, exposed, the controls shown
     songChanged = Signal()  # the song's words, the next song
     placeKept = Signal()  # the window's place snapped and kept: tests wait on it
-    menuRequested = Signal()  # the tour opens its menu (M02)
+    menuRequested = Signal()  # the tour opens its menu (M02), and the Menu key (R18.2)
 
     def __init__(
         self,
@@ -361,6 +376,7 @@ class MiniPlayer(QObject):
         self._player, self._read, self._keep, self._areas = player, read, keep, areas
         self._minimize, self._platform = minimize, platform
         self._layout = layout_named(kept.layout)
+        self._scale = 1.0  # the interface's (R18.3): its sizes in the window's pixels
         self._on_top = kept.stay_on_top
         self._places: dict[str, Place] = dict(kept.places)
         self._opened = False
@@ -444,12 +460,35 @@ class MiniPlayer(QObject):
             return
         self._placing = True
         try:
-            self._window.setGeometry(QRect(*window_of(card)))
+            self._window.setGeometry(QRect(*window_of(card, self._margin())))
         finally:
             self._placing = False
 
     def _card(self) -> Rect | None:
-        return card_of(_rect(self._window.geometry())) if self._window is not None else None
+        if self._window is None:
+            return None
+        return card_of(_rect(self._window.geometry()), self._margin())
+
+    def _lay(self) -> Layout:
+        """The current layout at the interface's scale."""
+        return scaled(self._layout, self._scale)
+
+    def _margin(self) -> int:
+        return round(MARGIN * self._scale)
+
+    def set_scale(self, scale: float) -> None:
+        """The interface's scale changed (Text size, R18.3): an open window takes the new one at
+        once, as large on the screen against its words as it was."""
+        if scale == self._scale or scale <= 0:
+            return
+        card = self._card() if self._opened else None
+        old, self._scale = self._scale, scale
+        self.changed.emit()
+        if card is not None:
+            ratio = scale / old
+            w, h = fitted(self._lay(), round(card[2] * ratio), round(card[3] * ratio))
+            self._place(inside((card[0], card[1], w, h), area_of(card, self._areas()))
+                        if self._areas() else (card[0], card[1], w, h))  # fmt: skip
 
     # ---------- opening and closing (R15.1) ----------
 
@@ -468,7 +507,7 @@ class MiniPlayer(QObject):
             self._opened = True
             self._song_changed()
             self._queue_changed()
-            self._place(place_for(self._layout, self._places, self._areas()))
+            self._place(place_for(self._lay(), self._places, self._areas()))
             self._window.show()
             if self._minimize and self._main is not None and self._main.isVisible():
                 was = self._main.visibility()
@@ -530,7 +569,8 @@ class MiniPlayer(QObject):
         self._keep_place()
         layout = layout_named(name)
         kept = self._places.get(name)
-        size = fitted(layout, kept[2], kept[3]) if kept is not None else layout.size
+        lay = scaled(layout, self._scale)
+        size = fitted(lay, kept[2], kept[3]) if kept is not None else lay.size
         card = self._card()
         self._layout = layout
         self.changed.emit()
@@ -562,7 +602,7 @@ class MiniPlayer(QObject):
         card = self._card()
         if card is None or not self._opened:
             return
-        w, h = fitted(self._layout, card[2], card[3])
+        w, h = fitted(self._lay(), card[2], card[3])
         snap = snapped((card[0], card[1], w, h), self._areas())
         if snap != card:
             self._place(snap)
@@ -668,7 +708,7 @@ class MiniPlayer(QObject):
             self.changed.emit()
             if self._opened:
                 areas = self._areas()
-                self._place(default_place(self._layout, areas[0]) if areas else (0, 0, 1, 1))
+                self._place(default_place(self._lay(), areas[0]) if areas else (0, 0, 1, 1))
             self.open()
         finally:
             self._keep, self._minimize = keep, minimize
@@ -686,12 +726,12 @@ class MiniPlayer(QObject):
         return menu_layouts(self._layout.name)
 
     def _get_limits(self) -> dict[str, int]:
-        lay = self._layout
+        lay, margin = self._lay(), self._margin()
         return {
-            "minimumWidth": lay.least[0] + 2 * MARGIN,
-            "minimumHeight": lay.least[1] + 2 * MARGIN,
-            "maximumWidth": lay.most[0] + 2 * MARGIN,
-            "maximumHeight": lay.most[1] + 2 * MARGIN,
+            "minimumWidth": lay.least[0] + 2 * margin,
+            "minimumHeight": lay.least[1] + 2 * margin,
+            "maximumWidth": lay.most[0] + 2 * margin,
+            "maximumHeight": lay.most[1] + 2 * margin,
         }
 
     def _get_words(self) -> dict[str, Any]:

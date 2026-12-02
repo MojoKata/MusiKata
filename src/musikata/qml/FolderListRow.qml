@@ -49,6 +49,7 @@ Rectangle {
         x: row.columns[column][0]
         width: row.columns[column][1]
         height: row.height
+        visible: width > 0  // a column left out of a narrow table (FoldersView.columnsOf)
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         color: Theme.cell
@@ -56,6 +57,7 @@ Rectangle {
     }
 
     Check {
+        reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9
         x: row.columns[0][0]
         anchors.verticalCenter: parent.verticalCenter
         mark: row.selected ? "all" : "none"
@@ -123,8 +125,9 @@ Rectangle {
     Stars {
         x: row.columns[5][0]
         anchors.verticalCenter: parent.verticalCenter
-        visible: !row.isFolder
+        visible: !row.isFolder && row.columns[5][1] > 0
         rating: row.rating
+        reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
         settable: !row.isFolder
         later: row.rateLater
         onClicked: (star) => row.rated(star)

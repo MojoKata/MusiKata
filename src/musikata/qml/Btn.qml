@@ -37,6 +37,7 @@ Rectangle {
     }
     HoverHandler { id: hover; cursorShape: btn.available ? Qt.PointingHandCursor : Qt.ArrowCursor }
     TapHandler { enabled: btn.available; onTapped: btn.clicked() }
+    Ring { reachable: btn.available; onActivated: btn.clicked() }
     ToolTip.visible: hover.hovered && !btn.available
     ToolTip.text: btn.later
     ToolTip.delay: 400

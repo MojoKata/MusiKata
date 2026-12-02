@@ -15,6 +15,7 @@ Item {
     Accessible.checked: radio.chosen
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: radio.clicked() }
+    Ring { onActivated: radio.clicked() }
     Row {
         id: radioRow
         anchors.verticalCenter: parent.verticalCenter

@@ -23,6 +23,10 @@ Rectangle {
     readonly property int wide: table.preview.columns.filter(c => !c.narrow).length
     readonly property real wideWidth: (table.width - 72 - table.fileWidth - table.extraWidth - table.narrowWidth * (table.preview.columns.length - table.wide)) / Math.max(1, table.wide)
     function columnWidth(c) { return c.narrow ? table.narrowWidth : Math.max(120, table.wideWidth) }
+    // the rows' whole width: more than the table's when its columns can't all fit (many fields, a
+    // narrow window or a large text size, R18.3), and the rows and their headings then scroll across
+    readonly property real rowWidth: Math.max(table.width, 56 + table.fileWidth + table.extraWidth + 16
+        + table.preview.columns.reduce((a, c) => a + table.columnWidth(c), 0))
     radius: 12
     color: Theme.surface
     border.color: Theme.border
@@ -33,7 +37,7 @@ Rectangle {
     component ExtraHeading: Text {  // the dialog's own column's heading
         objectName: "previewExtraHeading"
         width: table.extraWidth
-        height: head.height
+        height: 44
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         text: table.preview.extraHeading
@@ -65,46 +69,56 @@ Rectangle {
         }
     }
 
-    Row {  // the headings
-        id: head
-        x: 56
-        height: 44
-        Text {
-            width: table.fileWidth
-            height: parent.height
-            verticalAlignment: Text.AlignVCenter
-            text: qsTr("File")
-            color: Theme.muted
-            font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
-        }
-        ExtraHeading { visible: table.extraWidth > 0 && table.extraFirst }
-        Repeater {
-            model: table.preview.columns
-            Text {
-                required property var modelData
-                width: table.columnWidth(modelData)
-                height: head.height
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                text: modelData.label
-                color: Theme.muted
-                font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
-            }
-        }
-        ExtraHeading { visible: table.extraWidth > 0 && !table.extraFirst }
-    }
-    Rectangle { y: head.height; width: parent.width; height: 1; color: Theme.border }
 
     ListView {
         id: list
         objectName: "previewRows"
-        y: head.height + 1
         width: parent.width
-        height: parent.height - y
+        height: parent.height
         clip: true
+        contentWidth: table.rowWidth
+        flickableDirection: Flickable.AutoFlickIfNeeded
         boundsBehavior: Flickable.StopAtBounds
         model: table.preview.rows
         ScrollBar.vertical: ScrollBar { }
+        ScrollBar.horizontal: ScrollBar { }
+        // the headings: kept at the top as the rows scroll down, and scrolled across with them
+        headerPositioning: ListView.OverlayHeader
+        header: Rectangle {
+            z: 2
+            width: table.rowWidth
+            height: 45
+            color: Theme.surface
+            Row {  // the headings, across as the rows are
+                id: head
+                x: 56
+                height: 44
+                Text {
+                    width: table.fileWidth
+                    height: parent.height
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("File")
+                    color: Theme.muted
+                    font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
+                }
+                ExtraHeading { visible: table.extraWidth > 0 && table.extraFirst }
+                Repeater {
+                    model: table.preview.columns
+                    Text {
+                        required property var modelData
+                        width: table.columnWidth(modelData)
+                        height: head.height
+                        verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                        text: modelData.label
+                        color: Theme.muted
+                        font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
+                    }
+                }
+                ExtraHeading { visible: table.extraWidth > 0 && !table.extraFirst }
+            }
+            Rectangle { y: 44; width: parent.width; height: 1; color: Theme.border }
+        }
         delegate: Item {
             id: row
             required property int index
@@ -117,7 +131,7 @@ Rectangle {
             required property string extra
             required property var mark
             required property var lines
-            width: list.width
+            width: table.rowWidth
             height: 50
             Accessible.role: Accessible.Row
             Accessible.name: row.file

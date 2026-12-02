@@ -50,6 +50,8 @@ from shiboken6 import Shiboken
 
 from musikata_core.analysis import peaks as peak_pairs
 
+from .scaling import ratio_of
+
 SEGMENTS = 3  # steps round each quarter of a bar's rounded ends
 VERTEX = np.dtype([("x", "<f4"), ("y", "<f4"), ("rgba", "u1", (4,))])  # ColoredPoint2D's layout
 
@@ -338,7 +340,7 @@ class Waveform(QQuickItem):
         )
         if software:
             size = (max(1, math.ceil(self.width())), max(1, math.ceil(self.height())))
-            image = painted(self._rects, size, window.effectiveDevicePixelRatio())
+            image = painted(self._rects, size, ratio_of(window))
             return image_node(old, window, image, size)
         return self._strip_node(old)
 

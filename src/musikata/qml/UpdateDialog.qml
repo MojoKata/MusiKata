@@ -74,6 +74,7 @@ Item {
             Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dialog.updates.later() }
+            Ring { onActivated: dialog.updates.later() }
         }
         Text {
             id: about

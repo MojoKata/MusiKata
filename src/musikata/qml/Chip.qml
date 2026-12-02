@@ -37,6 +37,7 @@ Rectangle {
 
     HoverHandler { id: hover; enabled: chip.tone === "" || chip.tip !== "" }
     TapHandler { enabled: chip.tone === ""; onTapped: chip.clicked() }
+    Ring { reachable: chip.tone === ""; onActivated: chip.clicked() }
     ToolTip.visible: (hover.hovered || chip.activeFocus) && chip.tip !== ""
     ToolTip.text: chip.tip
     ToolTip.delay: 400

@@ -47,6 +47,7 @@ Rectangle {
         Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: panel.history.hide() }
+        Ring { onActivated: panel.history.hide() }
     }
 
     Rectangle {  // R4.9.1: what undoing would lose, asked first
@@ -270,6 +271,7 @@ Rectangle {
                     Icon { anchors.centerIn: parent; name: "undo"; size: 15; color: undoHover.hovered && fileUndo.later === "" ? Theme.accentHi : Theme.muted }
                     HoverHandler { id: undoHover; cursorShape: fileUndo.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     TapHandler { enabled: !panel.history.busy && fileUndo.later === ""; onTapped: panel.history.undoFile(row.modelData.name, row.modelData.position) }
+                    Ring { reachable: !panel.history.busy && fileUndo.later === ""; onActivated: panel.history.undoFile(row.modelData.name, row.modelData.position) }
                     ToolTip.visible: undoHover.hovered
                     ToolTip.text: fileUndo.later || qsTr("Undo this file only")
                     ToolTip.delay: 400
@@ -289,6 +291,7 @@ Rectangle {
                 Accessible.name: text
                 HoverHandler { enabled: row.kind === "more"; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: row.kind === "more"; onTapped: panel.history.expand(row.modelData.name) }
+                Ring { reachable: row.kind === "more"; onActivated: panel.history.expand(row.modelData.name) }
             }
         }
     }

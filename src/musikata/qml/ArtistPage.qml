@@ -21,6 +21,7 @@ Item {
     readonly property var artist: library.artist
     readonly property var others: artist.others
     focus: true
+    activeFocusOnTab: true  // Tab reaches the list, whose keys move and select its rows (R6.9)
 
     function tapped(index, modifiers) {
         page.forceActiveFocus()
@@ -30,6 +31,14 @@ Item {
     Keys.onEnterPressed: page.player.playSelection(page.others)
     Keys.onDeletePressed: if (page.removing !== null && page.library.writeNote === "") page.removing.askSelection(page.others)
     Keys.onPressed: (event) => {
+        if (Theme.menuKey(event)) {  // the Menu key or Shift+F10: the current row's menu (R18.2)
+            const at = page.others.currentRow()
+            if (at >= 0) {
+                songMenu.openFor(page.others, at, list.itemAtIndex(at))
+                event.accepted = true
+                return
+            }
+        }
         const row = page.others.press(event.key, event.modifiers, Math.max(1, Math.floor(list.height / 42)))
         event.accepted = row !== -2
         if (row >= 0)

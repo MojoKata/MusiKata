@@ -269,8 +269,10 @@ def test_the_list_keeps_every_module_the_code_and_the_views_import_on_every_plat
     py = [os.path.join(d, f) for d, _, fs in os.walk(src) for f in fs if f.endswith(".py")]
     qml_dir = os.path.join(src, "musikata", "qml")
     qml = [os.path.join(qml_dir, f) for f in os.listdir(qml_dir) if f.endswith(".qml")]
-    # a backend of the system's media controls is imported only on its platform (A4.5)
-    only = {os.path.join(src, "musikata", "media", "mpris.py"): "linux"}
+    # a backend of the system's media controls is imported only on its platform (A4.5), and so is
+    # the desktop portal, read only on Wayland (R18.3)
+    only = {os.path.join(src, "musikata", "media", "mpris.py"): "linux",
+            os.path.join(src, "musikata", "portal.py"): "linux"}  # fmt: skip
     views = {m.replace(".", "/") for m in _imports(r"^import (Qt[\w.]+)", qml)}
     for platform in qt_trim.PLATFORMS:
         here = [f for f in py if only.get(f, platform) == platform]

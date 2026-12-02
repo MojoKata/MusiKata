@@ -59,122 +59,138 @@ Rectangle {
         font { family: Theme.sans; pixelSize: 16; weight: Font.Bold }
     }
 
-    Text {
-        x: 22
-        y: 66
-        text: "LIBRARY"
-        color: Theme.faint
-        font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
-    }
-    Repeater {
-        model: [["albums", qsTr("Albums"), "album"], ["artists", qsTr("Artists"), "artist"],
-                ["songs", qsTr("Songs"), "song"], ["genres", qsTr("Genres"), "genre"],
-                ["folders", qsTr("Folders"), "folder"], ["attention", qsTr("Needs attention"), "attention"]]
-        SideItem {
-            required property int index
-            required property var modelData
-            objectName: "side-" + modelData[0]
-            y: 90 + index * 36
-            width: side.width
-            label: modelData[1]
-            icon: modelData[2]
-            active: side.library.section === modelData[0]
-            badge: modelData[0] === "attention" ? side.library.attentionCount : ""
-            onClicked: side.library.show(modelData[0])
-        }
-    }
-
-    Text {
-        id: playlistsTitle
-        x: 22
-        y: 90 + 6 * 36 + 18
-        text: qsTr("PLAYLISTS")
-        color: Theme.faint
-        font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
-    }
-    Item {  // + (R8.3): New playlist, its name selected for editing
-        id: newPlaylist
-        objectName: "newPlaylist"
-        x: side.width - 22 - width + 6
-        anchors.verticalCenter: playlistsTitle.verticalCenter
-        width: 24
-        height: 24
-        readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("New playlist")
-        Accessible.description: later
-        opacity: later === "" ? 1 : 0.45
-        HoverHandler { id: plusHover; cursorShape: newPlaylist.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: newPlaylist.later === ""; onTapped: if (side.playlists) side.playlists.create() }
-        Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: plusHover.hovered && newPlaylist.later === "" }
-        Icon { anchors.centerIn: parent; name: "plus"; size: 15; color: Theme.muted }
-        ToolTip.visible: plusHover.hovered && later !== ""
-        ToolTip.text: later
-        ToolTip.delay: 400
-    }
-    Item {  // New smart playlist… (R8.9): its dialog, the rule chosen there
-        id: newSmart
-        objectName: "newSmartPlaylist"
-        x: side.width - 22 - width + 6 - 28
-        anchors.verticalCenter: playlistsTitle.verticalCenter
-        width: 24
-        height: 24
-        readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("New smart playlist…")
-        Accessible.description: later
-        opacity: later === "" ? 1 : 0.45
-        HoverHandler { id: smartHover; cursorShape: newSmart.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: newSmart.later === ""; onTapped: if (side.smart) side.smart.openNew() }
-        Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: smartHover.hovered && newSmart.later === "" }
-        Icon { anchors.centerIn: parent; name: "wand"; size: 15; color: Theme.muted }
-        ToolTip.visible: smartHover.hovered
-        ToolTip.text: newSmart.later || qsTr("New smart playlist…")
-        ToolTip.delay: 400
-    }
-    ListView {
-        id: playlistsList
-        objectName: "sidePlaylists"
-        y: playlistsTitle.y + playlistsTitle.height + 10
+    Flickable {  // the library and the playlists, scrolled when the window is short (R18.3)
+        id: sideScroll
+        objectName: "sideScroll"
+        y: 56
         width: side.width
         height: Math.max(0, card.y - 10 - y)
-        clip: true
-        spacing: 4
+        contentHeight: playlistsList.y + playlistsList.height
+        interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
-        model: side.library.playlists
-        delegate: PlaylistItem {
-            id: entry
-            required property int playlistId
-            objectName: "side-playlist"
-            width: playlistsList.width
-            z: entry.targeted ? 2 : 0  // its card and label over the playlists after it
-            active: side.library.view === "playlist" && side.library.playlistPage.id === playlistId
-            editing: side.playlists !== null && side.playlists.editing === playlistId
-            targeted: side.dragging !== null && side.dragging.target === "playlist:" + playlistId
-            refused: entry.targeted && side.dragging.refused
-            dropText: entry.targeted ? side.dragging.targetText : ""
-            card: entry.targeted && side.dragging.held ? side.dragging.card : null
-            onClicked: side.library.openPlaylist(playlistId)
-            onMenu: playlistMenu.openFor(playlistId, this)
-            onRenamed: (text) => side.playlists.rename(playlistId, text)
-            onCancelled: side.playlists.cancelRename()
-            DropArea {  // songs dragged onto it are added at its end; a file manager's files too (R8.5)
-                objectName: "playlistDrop"
-                anchors.fill: parent
-                enabled: side.dragging !== null
-                onEntered: (drag) => drag.accepted = side.dragging.enter("playlist", entry.playlistId, drag.getDataAsString(side.dragging.mime), drag.urls)
-                onExited: side.dragging.leave("playlist", entry.playlistId)
-                onDropped: (drop) => { if (side.dragging.drop("playlist", entry.playlistId, drop.getDataAsString(side.dragging.mime), drop.urls)) drop.accept(Qt.CopyAction) }
+        clip: true
+        ScrollBar.vertical: ScrollBar { }
+
+        Text {
+            x: 22
+            y: 10
+            text: "LIBRARY"
+            color: Theme.faint
+            font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+        }
+        Repeater {
+            model: [["albums", qsTr("Albums"), "album"], ["artists", qsTr("Artists"), "artist"],
+                    ["songs", qsTr("Songs"), "song"], ["genres", qsTr("Genres"), "genre"],
+                    ["folders", qsTr("Folders"), "folder"], ["attention", qsTr("Needs attention"), "attention"]]
+            SideItem {
+                required property int index
+                required property var modelData
+                objectName: "side-" + modelData[0]
+                y: 34 + index * 36
+                width: side.width
+                label: modelData[1]
+                icon: modelData[2]
+                active: side.library.section === modelData[0]
+                badge: modelData[0] === "attention" ? side.library.attentionCount : ""
+                onClicked: side.library.show(modelData[0])
             }
         }
-        ScrollBar.vertical: ScrollBar { }
+
+        Text {
+            id: playlistsTitle
+            x: 22
+            y: 34 + 6 * 36 + 18
+            text: qsTr("PLAYLISTS")
+            color: Theme.faint
+            font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+        }
+        Item {  // + (R8.3): New playlist, its name selected for editing
+            id: newPlaylist
+            objectName: "newPlaylist"
+            x: side.width - 22 - width + 6
+            anchors.verticalCenter: playlistsTitle.verticalCenter
+            width: 24
+            height: 24
+            readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("New playlist")
+            Accessible.description: later
+            opacity: later === "" ? 1 : 0.45
+            HoverHandler { id: plusHover; cursorShape: newPlaylist.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: newPlaylist.later === ""; onTapped: if (side.playlists) side.playlists.create() }
+            Ring { reachable: newPlaylist.later === ""; onActivated: if (side.playlists) side.playlists.create() }
+            Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: plusHover.hovered && newPlaylist.later === "" }
+            Icon { anchors.centerIn: parent; name: "plus"; size: 15; color: Theme.muted }
+            ToolTip.visible: plusHover.hovered && later !== ""
+            ToolTip.text: later
+            ToolTip.delay: 400
+        }
+        Item {  // New smart playlist… (R8.9): its dialog, the rule chosen there
+            id: newSmart
+            objectName: "newSmartPlaylist"
+            x: side.width - 22 - width + 6 - 28
+            anchors.verticalCenter: playlistsTitle.verticalCenter
+            width: 24
+            height: 24
+            readonly property string later: side.playlists !== null ? side.playlists.editNote : ""
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("New smart playlist…")
+            Accessible.description: later
+            opacity: later === "" ? 1 : 0.45
+            HoverHandler { id: smartHover; cursorShape: newSmart.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            TapHandler { enabled: newSmart.later === ""; onTapped: if (side.smart) side.smart.openNew() }
+            Ring { reachable: newSmart.later === ""; onActivated: if (side.smart) side.smart.openNew() }
+            Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: smartHover.hovered && newSmart.later === "" }
+            Icon { anchors.centerIn: parent; name: "wand"; size: 15; color: Theme.muted }
+            ToolTip.visible: smartHover.hovered
+            ToolTip.text: newSmart.later || qsTr("New smart playlist…")
+            ToolTip.delay: 400
+        }
+        ListView {
+            id: playlistsList
+            objectName: "sidePlaylists"
+            y: playlistsTitle.y + playlistsTitle.height + 10
+            width: side.width
+            height: contentHeight  // all of them: the sidebar scrolls (sideScroll)
+            interactive: false
+            spacing: 4
+            model: side.library.playlists
+            delegate: PlaylistItem {
+                id: entry
+                required property int playlistId
+                objectName: "side-playlist"
+                width: playlistsList.width
+                z: entry.targeted ? 2 : 0  // its card and label over the playlists after it
+                active: side.library.view === "playlist" && side.library.playlistPage.id === playlistId
+                editing: side.playlists !== null && side.playlists.editing === playlistId
+                targeted: side.dragging !== null && side.dragging.target === "playlist:" + playlistId
+                refused: entry.targeted && side.dragging.refused
+                dropText: entry.targeted ? side.dragging.targetText : ""
+                card: entry.targeted && side.dragging.held ? side.dragging.card : null
+                onClicked: side.library.openPlaylist(playlistId)
+                onMenu: (byKey) => playlistMenu.openFor(playlistId, byKey ? entry : null)
+                onRenamed: (text) => side.playlists.rename(playlistId, text)
+                onCancelled: side.playlists.cancelRename()
+                DropArea {  // songs dragged onto it are added at its end; a file manager's files too (R8.5)
+                    objectName: "playlistDrop"
+                    anchors.fill: parent
+                    enabled: side.dragging !== null
+                    onEntered: (drag) => drag.accepted = side.dragging.enter("playlist", entry.playlistId, drag.getDataAsString(side.dragging.mime), drag.urls)
+                    onExited: side.dragging.leave("playlist", entry.playlistId)
+                    onDropped: (drop) => { if (side.dragging.drop("playlist", entry.playlistId, drop.getDataAsString(side.dragging.mime), drop.urls)) drop.accept(Qt.CopyAction) }
+                }
+            }
+        }
     }
     Menu {  // a playlist's right-click menu (R8.4)
         id: playlistMenu
         property int playlist: -1
-        function openFor(id, parent) {
+        function openFor(id, at) {  // at the pointer, or under the playlist (the keys, R18.2)
             playlistMenu.playlist = id
-            playlistMenu.popup()
+            if (at)
+                playlistMenu.popup(at, 24, at.height)
+            else
+                playlistMenu.popup()
         }
         LaterItem {
             objectName: "renamePlaylist"

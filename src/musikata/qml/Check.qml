@@ -10,6 +10,7 @@ Rectangle {
     property bool round: false
     property bool onImage: false       // drawn over a cover: a dark ring that reads on any picture
     readonly property bool on: mark !== "none"
+    property bool reachable: true      // by Tab: not in a list's rows, whose keys select (R6.9)
     width: 20
     height: 20
     radius: round ? width / 2 : 5
@@ -29,4 +30,5 @@ Rectangle {
         color: Theme.bg
     }
     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: check.toggled() }
+    Ring { reachable: check.reachable; onActivated: check.toggled() }
 }

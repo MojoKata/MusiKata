@@ -30,7 +30,7 @@ Item {
         radius: 11
         opacity: enabled ? 1 : 0.45
         color: sw.on ? Theme.accent : Theme.borderStrong
-        border.color: sw.activeFocus ? Theme.accentHi : "transparent"
+        border.color: (Theme.keyboard && sw.activeFocus) ? Theme.accentHi : "transparent"
         border.width: 2
         activeFocusOnTab: true
         Accessible.role: Accessible.CheckBox
@@ -52,7 +52,7 @@ Item {
         radius: 8
         opacity: enabled ? 1 : 0.45
         color: buttonHover.hovered ? Theme.hover : Theme.surface
-        border.color: button.activeFocus ? Theme.accentHi : Theme.borderStrong
+        border.color: (Theme.keyboard && button.activeFocus) ? Theme.accentHi : Theme.borderStrong
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: button.label
@@ -100,7 +100,7 @@ Item {
         radius: 6
         opacity: enabled ? 1 : 0.35
         color: smallHover.hovered ? Theme.hover : "transparent"
-        border.color: small.activeFocus ? Theme.accentHi : "transparent"
+        border.color: (Theme.keyboard && small.activeFocus) ? Theme.accentHi : "transparent"
         activeFocusOnTab: true
         Accessible.role: Accessible.Button
         Accessible.name: small.name
@@ -160,7 +160,7 @@ Item {
             height: 30
             radius: 15
             color: closeHover.hovered ? Theme.hover : "transparent"
-            border.color: activeFocus ? Theme.accentHi : "transparent"
+            border.color: (Theme.keyboard && activeFocus) ? Theme.accentHi : "transparent"
             activeFocusOnTab: true
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close Settings")
@@ -189,7 +189,7 @@ Item {
                     height: 38
                     radius: 8
                     color: modelData.chosen ? Theme.sel : (groupHover.hovered ? Theme.hover : "transparent")
-                    border.color: activeFocus ? Theme.accentHi : "transparent"
+                    border.color: (Theme.keyboard && activeFocus) ? Theme.accentHi : "transparent"
                     activeFocusOnTab: true
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData.name
@@ -379,7 +379,7 @@ Item {
                                             height: 30
                                             radius: 7
                                             color: chosen ? Theme.raised : (segmentHover.hovered ? Theme.hover : "transparent")
-                                            border.color: activeFocus ? Theme.accentHi : (chosen ? Theme.borderStrong : "transparent")
+                                            border.color: (Theme.keyboard && activeFocus) ? Theme.accentHi : (chosen ? Theme.borderStrong : "transparent")
                                             activeFocusOnTab: true
                                             Accessible.role: Accessible.RadioButton
                                             Accessible.name: modelData.label
@@ -489,7 +489,7 @@ Item {
                                 background: Rectangle {
                                     radius: 10
                                     color: Theme.surface
-                                    border.color: menu.activeFocus ? Theme.accentHi : Theme.borderStrong
+                                    border.color: (Theme.keyboard && menu.activeFocus) ? Theme.accentHi : Theme.borderStrong
                                 }
                             }
                         }

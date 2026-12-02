@@ -63,6 +63,19 @@ def test_the_window_is_the_card_with_its_shadows_margin_around_it():
     assert miniplayer.card_of(miniplayer.window_of((5, 6, 7, 8))) == (5, 6, 7, 8)
 
 
+def test_at_a_larger_text_size_a_layout_and_its_margin_are_larger_in_the_windows_pixels():
+    """R18.3: the window holds its content at the interface's scale (scaling.Zoom), so its
+    sizes, limits and the shadow's margin grow with it; the corners' radius is QML's own."""
+    strip = layout_named("strip")
+    large = miniplayer.scaled(strip, 1.5)
+    assert (large.size, large.least, large.most) == ((744, 114), (600, 114), (1350, 114))
+    assert large.radius == strip.radius and large.name == "strip"
+    assert miniplayer.scaled(strip, 1) is strip
+    margin = round(MARGIN * 1.5)
+    assert miniplayer.window_of((100, 200, 744, 114), margin) == (79, 179, 786, 156)
+    assert miniplayer.card_of((79, 179, 786, 156), margin) == (100, 200, 744, 114)
+
+
 # ---------- where it goes (R15.2) ----------
 
 

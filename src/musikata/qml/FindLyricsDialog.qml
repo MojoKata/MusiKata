@@ -74,6 +74,7 @@ Item {
             Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dialog.find.close() }
+            Ring { onActivated: dialog.find.close() }
         }
         Text {
             id: about
@@ -158,6 +159,7 @@ Item {
                 Accessible.checked: row.modelData.chosen
                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dialog.find.choose(row.index) }
+                Ring { onActivated: dialog.find.choose(row.index) }
                 Chip {  // Timed, Plain or Instrumental, the detail in its tooltip
                     id: pill
                     objectName: "findLyricsKind"

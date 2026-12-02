@@ -60,6 +60,7 @@ Item {
             Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: dialog.lyrics.cancel() }
+            Ring { onActivated: dialog.lyrics.cancel() }
         }
         Text {
             id: about

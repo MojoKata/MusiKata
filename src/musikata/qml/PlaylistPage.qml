@@ -30,6 +30,7 @@ Item {
     readonly property var playlist: library.playlistPage
     readonly property var songs: playlist.songs
     focus: true
+    activeFocusOnTab: true  // Tab reaches the list, whose keys move and select its rows (R6.9)
 
     function tapped(index, modifiers) {
         page.forceActiveFocus()
@@ -39,6 +40,14 @@ Item {
     Keys.onEnterPressed: page.player.playSelection(page.songs)
     Keys.onDeletePressed: if (page.playlists) page.playlists.removeSelected(page.songs)
     Keys.onPressed: (event) => {
+        if (Theme.menuKey(event)) {  // the Menu key or Shift+F10: the current row's menu (R18.2)
+            const at = page.songs.currentRow()
+            if (at >= 0) {
+                songMenu.openFor(page.songs, at, list.itemAtIndex(at))
+                event.accepted = true
+                return
+            }
+        }
         // Ctrl+Shift+↑ / ↓ (⇧⌘ on macOS): the songs selected move (R6.9, R18.2)
         if (page.playlists !== null && page.playlists.pressMove(page.songs, event.key, event.modifiers)) {
             event.accepted = true
@@ -130,11 +139,12 @@ Item {
                 color: Theme.accentHi
                 font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
             }
-            Row {
+            Flow {  // on two lines when they don't fit on one (a large text size, R18.3)
                 id: buttons
                 x: kicker.x
                 anchors.top: rule.visible ? rule.bottom : detail.bottom
                 anchors.topMargin: 14
+                width: head.width - x - 12
                 spacing: 10
                 Btn {
                     objectName: "playlistPlay"

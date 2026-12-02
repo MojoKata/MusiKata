@@ -34,6 +34,7 @@ from PySide6.QtQuick import (
     QSGVertexColorMaterial,
 )
 
+from .scaling import ratio_of
 from .spectrumitem import CoverSpectrum, bar_colours
 from .waveitem import VERTEX, attributes, fill, premultiplied
 
@@ -273,7 +274,7 @@ class Disc(CoverSpectrum):
         node = old if isinstance(old, QSGImageNode) else window.createImageNode()
         side = max(1, math.ceil(self._side()))
         image = painted(self._spectrum.levels, self._progress, side, self._ray_colours(),
-                        self._track, self._done, window.effectiveDevicePixelRatio())  # fmt: skip
+                        self._track, self._done, ratio_of(window))  # fmt: skip
         node.setTexture(window.createTextureFromImage(image))
         node.setOwnsTexture(True)
         node.setRect(QRectF(0, 0, side, side))

@@ -12,7 +12,7 @@ import "."
 Item {
     id: item
     signal clicked()
-    signal menu()
+    signal menu(bool byKey)  // by the right button, or by the Menu key or Shift+F10 (R18.2)
     signal renamed(string name)
     signal cancelled()
     required property string name
@@ -29,7 +29,9 @@ Item {
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { onTapped: item.clicked() }
-    TapHandler { acceptedButtons: Qt.RightButton; onTapped: item.menu() }
+    Ring { inset: 1; onActivated: item.clicked() }
+    Keys.onPressed: (event) => { if (Theme.menuKey(event)) { item.menu(true); event.accepted = true } }
+    TapHandler { acceptedButtons: Qt.RightButton; onTapped: item.menu(false) }
     Rectangle {
         x: 10
         width: item.width - 20

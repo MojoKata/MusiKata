@@ -32,6 +32,7 @@ Item {
             required property var tiles
             width: grid.cellWidth
             height: grid.cellHeight
+            function open() { view.library.openArtist(cell.artistId) }
             ArtistTile {
                 x: 4
                 y: 4
@@ -41,9 +42,11 @@ Item {
                 tiles: cell.tiles
                 onOpen: view.library.openArtist(cell.artistId)
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carryArtist(cell.artistId) }
+                Ring { reachable: false; presses: false; shown: cell.GridView.isCurrentItem && grid.activeFocus }
             }
         }
         ScrollBar.vertical: ScrollBar { }
+        ListKeys { view: grid; onActivated: grid.currentItem.open() }  // R6.9, R18.2
     }
 
     Text {  // the library empty, or a search that found nothing (R2.7)

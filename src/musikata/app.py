@@ -64,7 +64,9 @@ from . import (
     curveitem,
     discitem,
     garbage,
+    lastinput,
     media,
+    scaling,
     spectrumitem,
     waveitem,
     windows,
@@ -96,6 +98,7 @@ from .plays import PlayCounts
 from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, example_of, locked_text
 from .ratings import Ratings, file_writer
 from .removing import Removing
+from .scaling import Zoom
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
@@ -281,6 +284,7 @@ class Shell:
     find_lyrics: FindLyrics | None = None
     album_lyrics: AlbumLyrics | None = None
     updates: Updates | None = None
+    zoom: Zoom | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -289,6 +293,8 @@ class Shell:
         closing("the windows and their QML engine")
         if self.mini is not None:
             self.mini.detach()
+        if self.zoom is not None:
+            self.zoom.detach()
         windows.close(self.window)  # the GIL let go: Qt waits on the render thread (A1.3)
         Shiboken.delete(self.engine)
         close_bridges(
@@ -657,8 +663,10 @@ def load(
     # the Settings dialog (R13), its changes given to what they change (`Live`)
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
                        store, tags_online, identify)  # fmt: skip
+    # Text size (R13.8) and the system's text size scale the whole interface (R18.3)
+    zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
-                           panel, index.read, gate, lookup_cache)  # fmt: skip
+                           panel, index.read, gate, lookup_cache, zoom)  # fmt: skip
     looking.allow = lambda: prefs.set("online.allowed", True)  # R16.2's Allow online lookups
     looking.settings = functools.partial(open_settings, prefs, "online")
     # ⋮ › Check for updates… and the weekly check (R1.9), when GitHub answered kept as Settings'
@@ -697,6 +705,8 @@ def load(
             "findLyrics": find_lyrics,
             "albumLyrics": album_lyrics,
             "updates": updates,
+            # whether the keyboard is the input in use: the app's one filter (R18.2)
+            "input": lastinput.installed(),
         }  # fmt: skip
     )
     waveitem.register()
@@ -720,9 +730,15 @@ def load(
                       album_lyrics=album_lyrics, updates=updates)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
+    zoom.attach(window)
+    lastinput.installed().watch(window)  # the keys or the pointer in use (R18.2)
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
     if mini_window is not None:
         mini.attach(window, mini_window)
+        zoom.attach(mini_window)  # the mini player's window at the same scale, its size with it
+        lastinput.installed().watch(mini_window)
+        mini.set_scale(zoom.factor)
+        zoom.scaled.connect(mini.set_scale)
     # where the root can't be watched, gaining focus rescans it (R2.4)
     window.activeChanged.connect(lambda: library.window_active(window.isActive()))
     return Shell(
@@ -730,6 +746,7 @@ def load(
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
+        zoom,
     )  # fmt: skip
 
 
@@ -887,13 +904,14 @@ def preferences_of(
     read: Callable[[], sqlite3.Connection],
     gate: online_http.Gate,
     lookup_cache: LookupCache,
+    zoom: Zoom | None = None,
 ) -> Preferences:
     """The Settings dialog (R13) over the root's settings and the shared ones as read: a change
     of the root's given to `live` and written to its settings.json, a shared one given to what
     it changes (the player, Now Playing, the tints, the mini player, the library's watching, the
-    online lookups' gate) and kept in the shared settings.json, each file written on the player's
-    keeping thread (A1.3). Match system follows the system's colour scheme (R6.2); Clear lookup
-    cache shows and empties `lookup_cache` (R13.10)."""
+    online lookups' gate, the interface's scale, `zoom`) and kept in the shared settings.json,
+    each file written on the player's keeping thread (A1.3). Match system follows the system's
+    colour scheme (R6.2); Clear lookup cache shows and empties `lookup_cache` (R13.10)."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
     missing = not os.path.isdir(root)
 
@@ -918,6 +936,8 @@ def preferences_of(
             tints.set_on(bool(given["tint"]))
         if group == "appearance" and "minimize_for_mini" in given:
             mini.set_minimize(bool(given["minimize_for_mini"]))
+        if group == "appearance" and "text_size" in given and zoom is not None:
+            zoom.set_text_size(int(given["text_size"]))  # type: ignore[call-overload]
         if group == "library" and "watch" in given:
             library.set_watching(bool(given["watch"]))
         if group == "online":  # the gate every lookup passes, at once (R16.2, R13.10)
@@ -1236,8 +1256,11 @@ class FirstStart:
     engine: QQmlApplicationEngine
     window: QQuickWindow
     first: FirstRun
+    zoom: Zoom | None = None
 
     def close(self) -> None:
+        if self.zoom is not None:
+            self.zoom.detach()
         windows.close(self.window)
         Shiboken.delete(self.engine)
         release(self.first)
@@ -1247,12 +1270,17 @@ def first_start(env: Mapping[str, str]) -> FirstStart:
     """The first start's window, not yet shown: it asks for the root (R2.1)."""
     first = FirstRun(music_folder(home_of(env)), home_of(env))
     engine = QQmlApplicationEngine()
-    engine.setInitialProperties({"first": first})
+    engine.setInitialProperties({"first": first, "input": lastinput.installed()})
     engine.load(QUrl.fromLocalFile(FIRST_QML))
     objects = engine.rootObjects()
     if not objects or not isinstance(objects[0], QQuickWindow):
         raise RuntimeError(f"{FIRST_QML} didn't load")
-    return FirstStart(engine, objects[0], first)
+    # the shared settings' Text size (R13.8, R18.3), as a configured root's window would take it
+    shared = settings.load(settings.shared_path(env), home_of(env))
+    zoom = Zoom(shared.appearance.text_size, scaling.system_text())
+    zoom.attach(objects[0])
+    lastinput.installed().watch(objects[0])
+    return FirstStart(engine, objects[0], first, zoom)
 
 
 def place_like(window: QQuickWindow, old: QQuickWindow) -> None:
@@ -1458,6 +1486,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         # the tour's grabWindow, made with the GIL held, waits for the frame it asks for, whose
         # Qt Quick items in Python want the GIL: so they are drawn on this thread (A1.3, windows)
         os.environ["QSG_RENDER_LOOP"] = "basic"
+    scaling.follow_display_scaling()  # fractional scaling as it is (R18.3), before the app
     app = QGuiApplication(sys.argv[:1])
     collector = garbage.start(app, SystemClock())  # before any thread starts (A1.3)
     app.setApplicationName("MusiKata")
@@ -1502,6 +1531,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         find_lyrics = session.shell.find_lyrics if session.shell is not None else None
         album_lyrics = session.shell.album_lyrics if session.shell is not None else None
         updates = session.shell.updates if session.shell is not None else None
+        zoom = session.shell.zoom if session.shell is not None else None
+        if session.first is not None:  # the first start's window has its own (R18.3)
+            zoom = session.first.zoom
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,
@@ -1509,7 +1541,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             organize=files, removing=removing, now=now, tints=tints, lyrics=words, mini=mini,
             equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
             identify=by_sound,
-            find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates,
+            find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
         ).start()  # fmt: skip
     else:
         session.window.show()

@@ -57,6 +57,7 @@ Rectangle {
             Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
             HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: bar.history.dismiss() }
+            Ring { onActivated: bar.history.dismiss() }
         }
     }
 }

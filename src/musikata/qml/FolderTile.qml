@@ -77,6 +77,7 @@ Item {
         color: "#ffffff"
     }
     Check {
+        reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9
         x: 10
         y: 10
         round: true

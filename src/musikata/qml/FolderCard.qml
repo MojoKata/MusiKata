@@ -85,6 +85,7 @@ Rectangle {
         tip: card.pathChip.tip || ""
     }
     Check {
+        reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: 12

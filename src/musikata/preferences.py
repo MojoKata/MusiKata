@@ -13,7 +13,8 @@ in both (Library), one word with the detail in its tooltip (Chip.qml's `tip`). A
 `.musikata` can't be written, or whose settings a newer MusiKata wrote, shows its rows unchanged
 and says why (R1.5.2, A2.10).
 
-Text size and Reduce motion (R13.8) are kept and shown; their effect is R18's, a later version's.
+Text size (R13.8) scales the whole interface at once (musikata.scaling, R18.3); Reduce motion is
+kept and shown, its effect R18.5's, a later version's.
 Online's switches (R13.10) are the gate every lookup passes (`online.http.Gate`, given each change
 at once); Check for updates weekly is read at the next start (musikata.updates, R1.9), and isn't a
 lookup's: GitHub is asked for MusiKata's latest release whether Allow online lookups is on or off.
@@ -285,7 +286,7 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  value=look["minimize_for_mini"]),
             _row("appearance.text_size", "Text size", "Scales the whole window.", "number",
                  SHARED, value=look["text_size"], least=settings.TEXT_SIZES[0],
-                 most=settings.TEXT_SIZES[1], step=10, unit="%", later=LATER_TIP),
+                 most=settings.TEXT_SIZES[1], step=10, unit="%"),
             _row("appearance.reduce_motion", "Reduce motion",
                  "Views change without sliding or fading, and the moving visualizations stand "
                  "still.", "choice", SHARED, value=look["reduce_motion"],

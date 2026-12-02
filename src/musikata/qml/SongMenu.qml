@@ -33,12 +33,16 @@ Menu {
     property string folder: ""         // the folder the row is in Folders, "" for a file's
     property string writeNote: ""      // why its files can't be changed (Library.writeNote)
 
-    function openFor(songs, row) {
+    // at the pointer, or by the Menu key or Shift+F10 under the row `at` shows (R6.9, R18.2)
+    function openFor(songs, row, at) {
         menu.songs = songs
         menu.row = row
         menu.album = menu.art !== null ? songs.albumAt(row) : -1
         menu.folder = menu.removing !== null ? menu.removing.folderAt(songs, row) : ""
-        menu.popup()
+        if (at)
+            menu.popup(at, 40, at.height)
+        else
+            menu.popup()
     }
 
     MenuItem {

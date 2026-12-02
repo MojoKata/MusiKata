@@ -108,161 +108,173 @@ Item {
         TapHandler { }
         WheelHandler { }
     }
-    FocusScope {
-        id: card
-        objectName: "smartDialog"
-        width: Math.min(parent.width - 96, 620)
-        height: orders.y + orders.height + 24 + foot.height
+    Flickable {  // the card, scrolled when the window is too short for it (a large text size, R18.3)
+        id: cardArea
+        objectName: "smartArea"
+        width: card.width
+        height: Math.min(card.height, parent.height - 16)
         anchors.centerIn: parent
-        Accessible.role: Accessible.Dialog
-        Accessible.name: dialog.smart.title
-        Keys.onEscapePressed: dialog.smart.cancel()
+        contentWidth: card.width
+        contentHeight: card.height
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        ScrollBar.vertical: ScrollBar { }
+        FocusScope {
+            id: card
+            objectName: "smartDialog"
+            width: Math.min(dialog.width - 96, 620)
+            height: orders.y + orders.height + 24 + foot.height
+            Accessible.role: Accessible.Dialog
+            Accessible.name: dialog.smart.title
+            Keys.onEscapePressed: dialog.smart.cancel()
 
-        Rectangle {
-            anchors.fill: parent
-            radius: 16
-            color: Theme.side
-            border.color: Theme.borderStrong
-        }
-        Text {
-            id: title
-            objectName: "smartTitle"
-            x: dialog.pad
-            y: 24
-            width: parent.width - 2 * dialog.pad
-            elide: Text.ElideRight
-            text: dialog.smart.title
-            color: Theme.text
-            font { family: Theme.sans; pixelSize: 22; weight: Font.Bold }
-        }
-        Text {
-            id: lead
-            x: dialog.pad
-            anchors.top: title.bottom
-            anchors.topMargin: 6
-            width: parent.width - 2 * dialog.pad
-            wrapMode: Text.Wrap
-            text: qsTr("Its songs are those that meet every condition ticked, kept current as the library changes.")
-            color: Theme.muted
-            font { family: Theme.sans; pixelSize: 13 }
-        }
-        Column {
-            id: rows
-            x: dialog.pad
-            anchors.top: lead.bottom
-            anchors.topMargin: 14
-            width: parent.width - 2 * dialog.pad
-            spacing: 4
-            Condition { index: 0 }
-            Condition { index: 1 }
-            Condition { index: 2 }
-            Condition { index: 3 }
-            Condition { index: 4 }
-            Condition { index: 5 }
-            Rectangle { width: parent.width; height: 1; color: Theme.border }
-            Item {  // the limit: the first N songs in its order, or every one
-                width: parent.width
-                height: 38
-                Check {
-                    objectName: "smartOn-limit"
-                    anchors.verticalCenter: parent.verticalCenter
-                    mark: dialog.smart.limitOn ? "all" : "none"
-                    Accessible.name: qsTr("Limit to")
-                    onToggled: dialog.smart.setOn("limit", !dialog.smart.limitOn)
+            Rectangle {
+                anchors.fill: parent
+                radius: 16
+                color: Theme.side
+                border.color: Theme.borderStrong
+            }
+            Text {
+                id: title
+                objectName: "smartTitle"
+                x: dialog.pad
+                y: 24
+                width: parent.width - 2 * dialog.pad
+                elide: Text.ElideRight
+                text: dialog.smart.title
+                color: Theme.text
+                font { family: Theme.sans; pixelSize: 22; weight: Font.Bold }
+            }
+            Text {
+                id: lead
+                x: dialog.pad
+                anchors.top: title.bottom
+                anchors.topMargin: 6
+                width: parent.width - 2 * dialog.pad
+                wrapMode: Text.Wrap
+                text: qsTr("Its songs are those that meet every condition ticked, kept current as the library changes.")
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+            Column {
+                id: rows
+                x: dialog.pad
+                anchors.top: lead.bottom
+                anchors.topMargin: 14
+                width: parent.width - 2 * dialog.pad
+                spacing: 4
+                Condition { index: 0 }
+                Condition { index: 1 }
+                Condition { index: 2 }
+                Condition { index: 3 }
+                Condition { index: 4 }
+                Condition { index: 5 }
+                Rectangle { width: parent.width; height: 1; color: Theme.border }
+                Item {  // the limit: the first N songs in its order, or every one
+                    width: parent.width
+                    height: 38
+                    Check {
+                        objectName: "smartOn-limit"
+                        anchors.verticalCenter: parent.verticalCenter
+                        mark: dialog.smart.limitOn ? "all" : "none"
+                        Accessible.name: qsTr("Limit to")
+                        onToggled: dialog.smart.setOn("limit", !dialog.smart.limitOn)
+                    }
+                    Text {
+                        id: limitLabel
+                        x: 32
+                        width: 150
+                        height: parent.height
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Limit to")
+                        color: dialog.smart.limitOn ? Theme.text : Theme.muted
+                        font { family: Theme.sans; pixelSize: 13 }
+                    }
+                    Row {
+                        x: limitLabel.x + limitLabel.width + 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+                        Field {
+                            objectName: "smartValue-limit"
+                            name: "limit"
+                            width: 80
+                            text: dialog.smart.limit
+                            Accessible.name: qsTr("Limit to")
+                        }
+                        Text {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("songs")
+                            color: Theme.muted
+                            font { family: Theme.sans; pixelSize: 13 }
+                        }
+                    }
                 }
+            }
+            Text {
+                id: orderLabel
+                x: dialog.pad
+                anchors.top: rows.bottom
+                anchors.topMargin: 12
+                text: qsTr("Order")
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+            Flow {
+                id: orders
+                x: dialog.pad
+                anchors.top: orderLabel.bottom
+                anchors.topMargin: 8
+                width: parent.width - 2 * dialog.pad
+                spacing: 8
+                Repeater {
+                    model: dialog.smart.orders
+                    Chip {
+                        required property var modelData
+                        objectName: "smartOrder-" + modelData.order
+                        label: modelData.label
+                        chosen: modelData.chosen
+                        onClicked: dialog.smart.setOrder(modelData.order)
+                    }
+                }
+            }
+            Item {
+                id: foot
+                width: parent.width
+                height: 76
+                anchors.bottom: parent.bottom
                 Text {
-                    id: limitLabel
-                    x: 32
-                    width: 150
+                    objectName: "smartMatches"
+                    x: dialog.pad
+                    width: buttons.x - x - 16
                     height: parent.height
                     verticalAlignment: Text.AlignVCenter
-                    text: qsTr("Limit to")
-                    color: dialog.smart.limitOn ? Theme.text : Theme.muted
+                    elide: Text.ElideRight
+                    text: dialog.smart.matchText
+                    color: dialog.smart.saveLater ? Theme.warn : Theme.muted
                     font { family: Theme.sans; pixelSize: 13 }
                 }
                 Row {
-                    x: limitLabel.x + limitLabel.width + 8
+                    id: buttons
+                    x: parent.width - width - dialog.pad
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-                    Field {
-                        objectName: "smartValue-limit"
-                        name: "limit"
-                        width: 80
-                        text: dialog.smart.limit
-                        Accessible.name: qsTr("Limit to")
+                    spacing: 12
+                    Btn {
+                        objectName: "cancelSmart"
+                        minWidth: 110
+                        height: 40
+                        label: qsTr("Cancel")
+                        onClicked: dialog.smart.cancel()
                     }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("songs")
-                        color: Theme.muted
-                        font { family: Theme.sans; pixelSize: 13 }
+                    Btn {
+                        objectName: "saveSmart"
+                        minWidth: 110
+                        height: 40
+                        primary: true
+                        label: qsTr("Save")
+                        later: dialog.smart.saveLater
+                        onClicked: dialog.smart.save()
                     }
-                }
-            }
-        }
-        Text {
-            id: orderLabel
-            x: dialog.pad
-            anchors.top: rows.bottom
-            anchors.topMargin: 12
-            text: qsTr("Order")
-            color: Theme.muted
-            font { family: Theme.sans; pixelSize: 13 }
-        }
-        Flow {
-            id: orders
-            x: dialog.pad
-            anchors.top: orderLabel.bottom
-            anchors.topMargin: 8
-            width: parent.width - 2 * dialog.pad
-            spacing: 8
-            Repeater {
-                model: dialog.smart.orders
-                Chip {
-                    required property var modelData
-                    objectName: "smartOrder-" + modelData.order
-                    label: modelData.label
-                    chosen: modelData.chosen
-                    onClicked: dialog.smart.setOrder(modelData.order)
-                }
-            }
-        }
-        Item {
-            id: foot
-            width: parent.width
-            height: 76
-            anchors.bottom: parent.bottom
-            Text {
-                objectName: "smartMatches"
-                x: dialog.pad
-                width: buttons.x - x - 16
-                height: parent.height
-                verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
-                text: dialog.smart.matchText
-                color: dialog.smart.saveLater ? Theme.warn : Theme.muted
-                font { family: Theme.sans; pixelSize: 13 }
-            }
-            Row {
-                id: buttons
-                x: parent.width - width - dialog.pad
-                anchors.verticalCenter: parent.verticalCenter
-                spacing: 12
-                Btn {
-                    objectName: "cancelSmart"
-                    minWidth: 110
-                    height: 40
-                    label: qsTr("Cancel")
-                    onClicked: dialog.smart.cancel()
-                }
-                Btn {
-                    objectName: "saveSmart"
-                    minWidth: 110
-                    height: 40
-                    primary: true
-                    label: qsTr("Save")
-                    later: dialog.smart.saveLater
-                    onClicked: dialog.smart.save()
                 }
             }
         }

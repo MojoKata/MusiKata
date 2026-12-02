@@ -85,6 +85,7 @@ Item {
                 Accessible.name: row.title
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: view.model.toggle(row.group) }
+                Ring { onActivated: view.model.toggle(row.group) }
                 Icon {
                     id: openChev
                     y: 14
@@ -143,6 +144,7 @@ Item {
                 Accessible.name: row.title + ", " + row.summary
                 HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: view.model.toggle(row.group) }
+                Ring { onActivated: view.model.toggle(row.group) }
                 Icon {
                     id: chev
                     x: 18
@@ -374,13 +376,20 @@ Item {
         border.color: Theme.borderStrong
         Accessible.role: Accessible.ToolBar
         Accessible.name: view.model.barText
+        // what the bar's row may take; its text is elided, and the hint left out, to keep its
+        // button and × whole on a narrow view (a large text size, R18.3)
+        readonly property real room: view.width - 56 - 40
+        readonly property real kept: moveChecked.width + clearChecked.width + 2 * barRow.spacing
         Row {
             id: barRow
             x: 20
             anchors.verticalCenter: parent.verticalCenter
             spacing: 16
             Text {
+                id: barText
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, Math.max(60, trashBar.room - trashBar.kept))
+                elide: Text.ElideRight
                 text: view.model.barText
                 color: Theme.text
                 font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold }
@@ -390,9 +399,10 @@ Item {
                 text: qsTr("plays and rating go to the kept copy")
                 color: Theme.muted
                 font { family: Theme.sans; pixelSize: 13 }
-                visible: trashBar.width < view.width - 56
+                visible: barText.implicitWidth + implicitWidth + barRow.spacing + trashBar.kept <= trashBar.room
             }
             Btn {
+                id: moveChecked
                 objectName: "moveChecked"
                 anchors.verticalCenter: parent.verticalCenter
                 label: view.model.moveLabel
@@ -402,6 +412,7 @@ Item {
                 onClicked: view.copies.moveChecked()
             }
             Item {
+                id: clearChecked
                 objectName: "clearChecked"
                 anchors.verticalCenter: parent.verticalCenter
                 width: 28
@@ -412,6 +423,7 @@ Item {
                 Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
                 HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: view.model.clearChecked() }
+                Ring { onActivated: view.model.clearChecked() }
             }
         }
     }
