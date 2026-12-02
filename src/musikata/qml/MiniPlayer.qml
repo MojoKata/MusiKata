@@ -28,6 +28,7 @@ Window {
     property var ratings: null         // the Card's and Details' stars (R10.2)
     property var dragging: null        // songs dropped on it (R7.2)
     property var now: null             // the analyzer's bands and speed (R11.3.1)
+    property var about: null           // Quit MusiKata's Ctrl+Q (R6.6): the whole app quits
     readonly property var words: mini.words
     readonly property var sleep: player.sleepTimer  // R7.10
     readonly property bool hasSong: mini.hasSong
@@ -1069,6 +1070,7 @@ Window {
     Shortcut { sequence: "Left"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekBack() }
     Shortcut { sequence: "Right"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekAhead() }
     Shortcut { sequence: "Ctrl+Shift+M"; onActivated: miniWin.mini.close() }
+    Shortcut { objectName: "miniQuitKey"; sequence: "Ctrl+Q"; enabled: miniWin.about !== null; onActivated: miniWin.about.quit() }
     // the Menu key or Shift+F10: its right-click menu, as from the grip (R15.4, R18.2)
     Shortcut { sequences: Theme.keys !== null ? Theme.keys.menuSequences : []; onActivated: miniWin.mini.menuRequested() }
     Repeater {

@@ -75,6 +75,27 @@ Signing keys never enter the repository or CI's logs; the signing step runs only
 `v*` tag, in the `release` environment, whose approval is the owner's. The release key, and the
 copy of its signing subkey that CI holds, are made and kept as [`genesis.md`](genesis.md), 7, says.
 
+CI signs in two jobs of `.github/workflows/ci.yml`, which run only for a `v*` tag:
+
+- **`sign`**, once `ci` and `version` have passed, in the `release` environment, so it waits for
+  the owner's approval (`publish.sh release` gives it). `scripts/sign-appimage.sh` takes the
+  AppImage the `appimage` job built, refuses one that doesn't match its `.sha256`, imports the
+  environment's two secrets (`MUSIKATA_SIGNING_KEY`, the subkey alone, and
+  `MUSIKATA_SIGNING_PASSPHRASE`) into a throwaway `GNUPGHOME`, signs (`--detach-sign --armor`),
+  and checks the signature with `gpgv` against `packaging/musikata-release-key.asc`, as Update
+  will (R1.9); only then does it keep `MusiKata-<version>-x86_64.AppImage.asc`, the `signature`
+  artifact. Neither secret is printed or put on a command line. Until the owner has made the key
+  (genesis.md, 7), the file isn't there, and the job fails saying so; nothing else in CI needs it.
+- **`release`**, after `sign`, the one job that may write to the repository (`contents: write`):
+  `scripts/release-draft.sh` checks that it holds exactly the nine files `publish.sh verify`
+  checks, each build against its `.sha256`, and makes the tag's draft release with them and the
+  notes of `docs/releases/<version>.md`. It refuses when the tag has a release already
+  ([`release.md`](release.md), 8).
+
+Tier 1 runs both scripts with keys made in the test (`tests/test_scripts_sign_appimage.py`,
+`tests/test_scripts_release_draft.py`); what only a real tag shows (the approval, the secrets, the
+draft on GitHub) is checked by `publish.sh release` and `verify` at each release.
+
 ## Releasing
 
 A release is walked out by [`release.md`](release.md): the release pull request the agent prepares

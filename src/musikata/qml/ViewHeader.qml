@@ -11,8 +11,8 @@ import "."
 // the way back stands in the title's place, the count says what a search leaves of the page, and
 // the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
 // Sleep timer is a submenu of its choices (R7.10); then Settings… (R13.1) and Theme, a submenu of
-// Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4) and
-// Check for updates… (R1.9).
+// Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4),
+// About MusiKata, Check for updates… (R1.9) and Quit MusiKata (musikata.about).
 // Its items that would change the music root's files wait while it is read-only, saying why
 // (Library.writeNote, R1.5.2).
 // What each says is the library's. When the title and the count don't both fit, the count goes
@@ -32,6 +32,7 @@ Item {
     property var appLog: null          // ⋮ › Show app log (R14.4)
     property var settings: null        // ⋮ › Settings… and Theme (R6.6, R13)
     property var updates: null         // ⋮ › Check for updates… (R1.9)
+    property var about: null           // ⋮ › About MusiKata and Quit MusiKata (R6.6)
     property var bar: null             // the window's title bar (musikata.titlebar, R6.4)
     property real endRoom: 0           // the room the window's own buttons take at its right end
     property bool open: false           // the search box opened from its icon on a narrow header
@@ -528,11 +529,25 @@ Item {
             onTriggered: header.appLog.show()
         }
         MenuItem {
+            objectName: "aboutItem"
+            text: qsTr("About MusiKata")
+            visible: header.about !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.about.open()
+        }
+        MenuItem {
             objectName: "checkForUpdates"
             text: qsTr("Check for updates…")
             visible: header.updates !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.updates.check()
+        }
+        MenuItem {  // Ctrl+Q (⌘Q on macOS) too: Main.qml's and the mini player's shortcut
+            objectName: "quitItem"
+            text: qsTr("Quit MusiKata")
+            visible: header.about !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.about.quit()
         }
     }
 }

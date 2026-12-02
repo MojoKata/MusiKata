@@ -3,8 +3,11 @@ both sizes, then at 150 % text in the mockups' size (R18.3) and saved again unde
 scan ends, and what runs past its box failing it; a run takes the screens of the state it started
 in: the library, the first start (X01) or a root that isn't there (X02)."""
 
+import json
 import os
 import shutil
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -16,6 +19,8 @@ from PySide6.QtQuick import QQuickItem
 
 from musikata import app, tour
 from musikata.miniplayer import MARGIN
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 
 @pytest.fixture
@@ -47,33 +52,74 @@ def both(*names):
     return [p for n in names for p in (f"{n}.png", f"150/{n}.png")]
 
 
-def test_the_tour_saves_each_screen_and_passes_when_nothing_runs_past_its_box(
-    shell, tmp_path, qtbot
-):
-    fill(shell.index, [{"path": "a.flac", "title": "Signal Fires", "artist": "Lumen Drift"}])
-    shell.library.reload()
-    t, code = run(shell, tmp_path / "tour", qtbot)
-    assert code == 0 and t.faults == []
-    assert shots(t) == both(*tour.screens("library"))
-    assert os.path.getsize(t.saved[0]) > 1000
-    # the larger text's pass is of the mockups' size too, and ends back at 100 %
-    assert QImage(t.saved[1]).size().toTuple() == tour.SHOT and shell.zoom.factor == 1
-    assert (tmp_path / "tour" / "layout.txt").read_text() == ""
-    assert (shell.window.width(), shell.window.height()) == tour.SHOT  # the last pass's size
+# A tour whose screens open menus (N09, G01, M02) runs in a process of its own: its layout check
+# walks their items, as the tour's own process does, and a test never reaches a popup's items from
+# Python (testing.md). Run in pytest's process, the next test crashed about half the time on this
+# host, walking its new window's items (tour.analyzers) into a wrapper PySide kept of one gone.
+ALONE = """
+import json, os, sys
+from concurrent.futures import ThreadPoolExecutor
+sys.path.insert(0, os.path.join(sys.argv[2], "tests"))
+from fakes import FakeClock, fill
+from PySide6.QtGui import QGuiApplication
+qt = QGuiApplication([])
+from musikata import app, tour
+
+tmp, only, mini = sys.argv[1], sys.argv[3], sys.argv[4] == "mini"
+os.makedirs(os.path.join(tmp, "Music"))
+s = app.load(os.path.join(tmp, "Music"), {"MUSIKATA_DATA": os.path.join(tmp, "data"), "HOME": tmp},
+             FakeClock(), lambda: ThreadPoolExecutor(1))
+fill(s.index, [{"path": "a.flac", "title": "Signal Fires", "artist": "Lumen Drift"}])
+s.library.reload()
+codes = []
+def done(code):
+    codes.append(code)
+    qt.exit()
+t = tour.Tour(s.window, s.library, os.path.join(tmp, "tour"), only, done, zoom=s.zoom,
+              mini=s.mini if mini else None)
+t.start()
+qt.exec()
+print(json.dumps({
+    "code": codes, "faults": t.faults, "saved": [os.path.relpath(p, t.out) for p in t.saved],
+    "factor": s.zoom.factor, "size": [s.window.width(), s.window.height()],
+    "layout": open(os.path.join(tmp, "tour", "layout.txt")).read(),
+}), flush=True)
+os._exit(0)  # not Python's teardown of the windows: not what is checked
+"""
+
+
+def alone(tmp_path, only="", mini=False):
+    """A tour of the screens `only` names (all of them by default) over a library of one song, in
+    a process of its own: what it said, as a dict."""
+    src = os.pathsep.join(p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p)
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=src)
+    argv = [sys.executable, "-c", ALONE, str(tmp_path), ROOT, only, "mini" if mini else ""]
+    done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr[-3000:]
+    return json.loads(done.stdout.strip().splitlines()[-1])
 
 
 @pytest.mark.slow
-def test_the_mini_players_screens_are_its_own_window_and_its_menu_on_a_desktop(
-    shell, tmp_path, qtbot
-):
+def test_the_tour_saves_each_screen_and_passes_when_nothing_runs_past_its_box(tmp_path):
+    ran = alone(tmp_path)
+    assert ran["code"] == [0] and ran["faults"] == []
+    assert ran["saved"] == both(*tour.screens("library"))
+    saved = [tmp_path / "tour" / p for p in ran["saved"]]
+    assert os.path.getsize(saved[0]) > 1000
+    # the larger text's pass is of the mockups' size too, and ends back at 100 %
+    assert QImage(str(saved[1])).size().toTuple() == tour.SHOT and ran["factor"] == 1
+    assert ran["layout"] == ""
+    assert tuple(ran["size"]) == tour.SHOT  # the last pass's size
+
+
+@pytest.mark.slow
+def test_the_mini_players_screens_are_its_own_window_and_its_menu_on_a_desktop(tmp_path):
     """M01, M02 (R15): taken of the mini player's window at its layout's size, the menu's window
     beside it, and their texts checked against their boxes too."""
-    fill(shell.index, [{"path": "a.flac", "title": "Signal Fires", "artist": "Lumen Drift"}])
-    t, code = run(shell, tmp_path / "tour", qtbot, only="M01-mini-1-strip,M02-mini-player-menu",
-                  mini=shell.mini)  # fmt: skip
-    assert code == 0 and t.faults == []
-    assert shots(t) == both("M01-mini-1-strip", "M02-mini-player-menu")
-    strip, large, menu, _ = (QImage(p) for p in t.saved)
+    ran = alone(tmp_path, only="M01-mini-1-strip,M02-mini-player-menu", mini=True)
+    assert ran["code"] == [0] and ran["faults"] == []
+    assert ran["saved"] == both("M01-mini-1-strip", "M02-mini-player-menu")
+    strip, large, menu, _ = (QImage(str(tmp_path / "tour" / p)) for p in ran["saved"])
     assert large.width() > strip.width()  # the window at 150 %
     room = 2 * tour.ROOM
     assert (strip.width(), strip.height()) == (496 + 2 * MARGIN + room, 76 + 2 * MARGIN + room)
@@ -101,7 +147,7 @@ def test_it_waits_for_the_scan_and_fails_on_a_text_past_its_box(shell, tmp_path,
 
 def test_a_failed_scan_fails_the_tour(shell, tmp_path, qtbot):
     shell.library.last = OSError("no worker processes today")
-    t, code = run(shell, tmp_path / "tour", qtbot)
+    t, code = run(shell, tmp_path / "tour", qtbot, only="L01-albums")
     assert code == 1 and t.faults[-1].startswith("the scan failed")
 
 

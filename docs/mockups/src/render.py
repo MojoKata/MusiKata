@@ -839,7 +839,7 @@ def l18_first_scan(p):
     dot turning and a thin bar filling under its line; under the pointer, its tooltip adds the
     rate and the time left. Albums fills as the scan goes, the albums read so far in their order."""
     window(p)
-    sidebar(p, "Albums", scanning=(4800, 12000))
+    sidebar(p, "Albums", scanning=(4800, 12000), fold=True)
     header(p, "Albums", "9 albums")
     window_buttons(p)
     x0, y0 = SIDE_W + 28, 76
@@ -865,6 +865,43 @@ def l18_first_scan(p):
     for i, t in enumerate(tips):
         text(p, 52, y0 - 54 + i * 20, t, 12, "text", h=22, w=tw_ - 20)
     nowbar(p, playing=False)
+
+
+def x05_about(p):
+    """About MusiKata (R6.6), from the ⋮ menu over Albums: the app's icon, name and version, what it
+    is, its licence, the project's page as a link, the release key's fingerprint (once the key is
+    made; no row before), Third-party notices (opened in the system's viewer) and Close."""
+    l01_albums(p)
+    rect(p, 0, 0, W, H, 0, col("scrim", 0.62))
+    w, h = 560, 380
+    x, y = (W - w) / 2, (H - h) / 2
+    shadow(p, x, y, w, h, 16, 28)
+    rect(p, x, y, w, h, 16, "surface", "borderStrong")
+    icon(p, "close", x + w - 36, y + 38, 15, "muted")
+    lx, ly = x + 28, y + 28
+    rect(p, lx, ly, 64, 64, 18, grad(lx, ly, lx, ly + 64, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    for i, hh in enumerate((13, 26, 37, 20, 30, 15)):
+        rect(p, lx + 9 + i * 8, ly + 32 - hh / 2, 4, hh, 2, "#ffffff")
+    text(p, lx + 82, ly + 4, "MusiKata", 24, "text", 700)
+    text(p, lx + 82, ly + 38, "Version 0.1.0", 14, "muted")
+    by = ly + 86
+    text(p, lx, by, "Plays, tags and organizes your music. Free software: you may", 14, "text", w=w - 56)
+    text(p, lx, by + 20, "share and change it under its licence.", 14, "text", w=w - 56)
+    # the fingerprint, on two lines where it doesn't fit on one
+    rows = (("Licence", ["GNU General Public License, version 3 or later"], "text", False),
+            ("Project", ["github.com/MojoKata/MusiKata"], "accentHi", False),
+            ("Release key", ["ABCD 1234 ABCD 1234 ABCD", "1234 ABCD 1234 ABCD 1234"], "text", True))
+    ry = by + 56
+    for label, values, fg, mono in rows:
+        text(p, lx, ry, label, 13, "muted", w=110)
+        for n, value in enumerate(values):
+            text(p, lx + 120, ry + n * 20, value, 13, fg, w=w - 176, mono=mono)
+        ry += 30 + 20 * (len(values) - 1)
+    fy = y + h - 74
+    line(p, x, fy, x + w, fy, "border")
+    cw = button(p, x + w - 28 - 110, fy + 17, "Close", "primary", w=110, h=40)
+    nw = tw("Third-party notices", 13, 600) + 54
+    button(p, x + w - 28 - cw - 12 - nw, fy + 17, "Third-party notices", "ghost", "file", w=nw, h=40)
 
 
 def l17_sidebar_icons(p):
@@ -2805,6 +2842,7 @@ def t03_organize(p):
 SCREENS = {
     "X01-first-run": x01_first_run,
     "X02-root-unavailable": x02_root_unavailable,
+    "X05-about": x05_about,
     "L01-albums": l01_albums,
     "L02-album": l02_album,
     "L03-songs-bulk-edit": l03_songs_bulk,

@@ -41,6 +41,7 @@ from musikata_core import __version__, settings, update
 from musikata_core.online import fingerprint, http
 
 from . import layout
+from .about import About
 from .albumart import AlbumArt, encoded
 from .analyzeritem import Analyzer
 from .attention import Attention
@@ -152,11 +153,13 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # rows are shown as a root that can be written shows them, the demo library being mounted
 # read-only). X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
 # (`Services`, `release_of`): the next minor version after this one is out, its notes shown with
-# Release page, Later and Update. L17 is Albums with the sidebar narrowed to its icons (R6.3), as
-# its (<) narrows it. L18 is a first scan under way (R2.3), as its mockup draws it: the root's card
-# held at 4,800 of 12,000 files read at 120 a second, its bar under its line, the sidebar open at
-# 100 % and narrowed to its icons at 150 %, the bar then under the card's folder (Library.go: the
-# card is held, no scan runs, and the views show the demo library whole).
+# Release page, Later and Update. X05 is ⋮ › About MusiKata (R6.6) over Albums, as its mockup draws
+# it, with what this run carries (about.facts_of): no release key's fingerprint while there is no
+# key, and the notices' button faded, run from source. L17 is Albums with the sidebar narrowed to
+# its icons (R6.3), as its (<) narrows it. L18 is a first scan under way (R2.3), as its mockup draws
+# it: the root's card held at 4,800 of 12,000 files read at 120 a second, its bar under its line,
+# the sidebar open at 100 % and narrowed to its icons at 150 %, the bar then under the card's folder
+# (Library.go: the card is held, no scan runs, and the views show the demo library whole).
 MINI = {"view": "album", "album": "Glass Harbor", "queue": "Glass Harbor", "at": 3,
         "added": ["Neap Tide", "Moonpull"]}  # fmt: skip
 STEPS: list[tuple[str, dict[str, Any]]] = [
@@ -368,6 +371,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S02-settings-patterns", {"view": "albums", "settings": "patterns"}),
     ("S03-settings-library", {"view": "albums", "settings": "library"}),
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
+    ("X05-about", {"view": "albums", "about": True}),
     ("X01-first-run", {"state": "first-run"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
 ]
@@ -489,6 +493,7 @@ class Tour(QObject):
         album_lyrics: AlbumLyrics | None = None,
         updates: Updates | None = None,
         zoom: Zoom | None = None,
+        about: About | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -506,7 +511,7 @@ class Tour(QObject):
         self.equalizer, self.prefs, self.covers = equalizer, prefs, covers
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
-        self.updates, self.zoom = updates, zoom
+        self.updates, self.zoom, self.about = updates, zoom, about
         self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -586,6 +591,8 @@ class Tour(QObject):
             self.prefs.go(step)
         if self.updates is not None and "view" in step:
             self.updates.go(step)
+        if self.about is not None and "view" in step:
+            self.about.go(step)
         if self.library is not None and "view" in step:
             self.library.narrowing.go(step)  # the sidebar narrowed to its icons, or not (L17)
         if "view" in step:

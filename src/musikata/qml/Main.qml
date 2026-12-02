@@ -90,6 +90,7 @@ Window {
     required property var findLyrics
     required property var albumLyrics
     required property var updates
+    required property var about  // ⋮ › About MusiKata and Quit MusiKata (musikata.about, R6.6)
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
     width: 1280
@@ -111,7 +112,7 @@ Window {
                                   || win.settings.opened || win.coversOnline.opened
                                   || win.tagsOnline.opened || win.identify.opened
                                   || win.findLyrics.opened || win.albumLyrics.opened
-                                  || win.updates.opened
+                                  || win.updates.opened || win.about.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
@@ -177,6 +178,7 @@ Window {
         appLog: win.appLog
         settings: win.settings
         updates: win.updates
+        about: win.about
         bar: win.titleBar
         // the window's buttons' corner, while the header reaches the window's right edge
         endRoom: windowButtons.visible && dock.width === 0
@@ -427,6 +429,11 @@ Window {
         anchors.fill: parent
         updates: win.updates
     }
+    AboutDialog {  // ⋮ › About MusiKata (R6.6)
+        objectName: "aboutOverlay"
+        anchors.fill: parent
+        about: win.about
+    }
     ReviewDialog {
         objectName: "reviewOverlay"
         anchors.fill: parent
@@ -554,12 +561,18 @@ Window {
         enabled: !win.modal
         onActivated: win.player.seekAhead()
     }
+    Shortcut {  // Quit MusiKata (R6.6): ⌘Q on macOS; a dialog open or not
+        objectName: "quitKey"
+        sequence: "Ctrl+Q"
+        onActivated: win.about.quit()
+    }
     Shortcut {  // the mini player (R15.1, R6.9): ⇧⌘M on macOS
         sequence: "Ctrl+Shift+M"
         onActivated: win.mini.toggle()
     }
     MiniPlayer {  // a window of its own (R15, A1.8)
         mini: win.mini
+        about: win.about
         player: win.player
         waveforms: win.waveforms
         tints: win.tints

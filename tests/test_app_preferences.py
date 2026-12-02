@@ -133,6 +133,22 @@ def test_text_size_works_now_reduce_motion_is_kept_for_later_and_onlines_rows_wo
     )
 
 
+def test_only_rows_whose_effect_isnt_built_carry_the_later_pill():
+    """Every row of every group is built but Reduce motion, whose effect is R18.5's, out of the
+    first release (#123): it alone carries the one-word Later pill, the detail in its tooltip
+    (Chip.qml's tip), and every other row none."""
+    later = {
+        r["key"]: r["later"]
+        for group, _name, _icon in preferences.GROUPS
+        for r in preferences.rows_of(group, state())
+        if r["later"]
+    }
+    assert later == {"appearance.reduce_motion": preferences.LATER_TIP}
+    pill = tree.qml_item(tree.qml("SettingsDialog.qml"), "later_")
+    assert 'label: qsTr("Later")' in pill and "tip: row.modelData.later" in pill
+    assert 'visible: row.modelData.later !== ""' in pill
+
+
 def test_the_device_menu_offers_the_default_each_output_and_a_chosen_one_gone():
     """R7.7, R13.7."""
     outputs = (("pa:1", "Speakers"), ("pa:2", "USB DAC"))

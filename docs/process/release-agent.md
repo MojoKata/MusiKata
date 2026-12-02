@@ -18,9 +18,10 @@ The owner says: **"Prepare release `<version>`"**. `<last>` is the version relea
    times of day and time zones, [`testing.md`](testing.md)). CI runs tier 1 again on the pull
    request.
 3. **`tier2`:** tier 2 of [`testing.md`](testing.md) passes: the tour and its layout check at 100 %
-   and 150 % text, the size and speed targets of R1.11 on the demo library built at 50,000 songs,
-   the AppImage built and started, and the suite on Windows in its VM. Look at the tour's screens
-   against the mockups. The record gives each part's result.
+   and 150 % text, the size and speed targets of R1.11 on the demo library built at 50,000 songs
+   (once #123 builds their measure; until then the record says so), the AppImage built and
+   started, and the suite on Windows in its VM. Look at the tour's screens against the mockups.
+   The record gives each part's result.
 4. **`pins`:** `scripts/pins-newest.py` exits 0: no pin is younger than 14 days, the pin cooldown
    ([`build-and-release.md`](build-and-release.md#pinned-inputs)), or the owner allowed it
    (`--allow`, with the commit that pinned it saying why). Its table also shows the pins that could
@@ -57,7 +58,7 @@ The owner says: **"Prepare release `<version>`"**. `<last>` is the version relea
    On <date>, in pull request #<n>, at <commit>.
 
    - [x] **tier1** test-tier1.sh: <n> passed, <n> skipped (its list); test-clock.sh: all passed
-   - [x] **tier2** tour: no text past its box; R1.11 met (<figures>); AppImage ran; Windows ok
+   - [x] **tier2** tour: no text past its box; R1.11 met (<figures>, or: waits on #123); AppImage ran; Windows ok
    - [x] **pins** pins-newest.py: none younger than 14 days; could move: <pin> <from> → <to>
    - [x] **version** `__version__` and DEVELOP.md's Status heading say <version>
    - [x] **state** tests/data/state/<version>/

@@ -3,7 +3,8 @@ in is found, one inside isn't, and a clip above the card doesn't excuse it (a ca
 view is still judged); a text its card, its cell or itself clips is cut off, while a list scrolling
 it out of sight isn't, but one that only scrolls down cuts what runs past its side; two texts drawn
 over each other overlap, unless an opaque card drawn later hides one, or they are one text drawn
-twice, or one is drawn in no colour. The tests walk the tree with tests/tree.py."""
+twice, or one is drawn in no colour; inside an open popup as anywhere else. The tests walk the tree
+with tests/tree.py."""
 
 import pytest
 import tree
@@ -262,3 +263,74 @@ def test_a_tables_columns_scrolled_across_are_hidden_not_cut_but_a_cut_down_stil
         "an album half scrolled out", "Untagged", "cut short down",
     ]  # fmt: skip
     w.close()
+
+
+# A window with its popups open, run in a process of its own: a test never reaches a Popup from
+# Python (testing.md), and this one's walk does, as the tour's does. A popup is drawn in the
+# window's QQuickOverlay, a child of its content item, so the check walks into it: a menu too
+# narrow for its item, a tooltip's text past its box, and a popup's own text cut off by its clip.
+POPUPS = """
+import os
+import sys
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlApplicationEngine
+from musikata import layout
+
+app = QGuiApplication([])
+engine = QQmlApplicationEngine()
+engine.loadData(b'''
+import QtQuick
+import QtQuick.Controls.Basic
+Window {
+    width: 400; height: 400; visible: true
+    Rectangle { anchors.fill: parent; color: "#0e1014" }
+    Menu {
+        id: menu; width: 100
+        MenuItem { text: "An item elided, as Basic's menu items are, however long" }
+        MenuItem { contentItem: Text { text: "A menu item cut off by the menu"; color: "white" } }
+    }
+    ToolTip {
+        id: tip; x: 200; y: 300; width: 60; visible: true
+        contentItem: Text { text: "A tooltip past its box"; color: "white" }
+    }
+    Popup {
+        id: box; x: 200; y: 100; width: 120; height: 60; visible: true
+        background: Rectangle { color: "#171a21" }
+        Item {
+            width: 60; height: 20; clip: true
+            Text { text: "A popup text its clip cuts"; color: "white" }
+        }
+    }
+    // each open once its enter transition has ended (Popup.opened)
+    property bool shown: menu.opened && tip.opened && box.opened
+    Component.onCompleted: menu.popup(10, 10)
+}
+''')
+window = engine.rootObjects()[0]
+
+def check():
+    if not window.property("shown"):
+        QTimer.singleShot(10, check)
+        return
+    for fault in layout.faults(window):
+        print(fault["line"])
+    sys.stdout.flush()
+    os._exit(0)  # not Python's teardown of the windows: not what is checked
+
+QTimer.singleShot(0, check)
+app.exec()
+"""
+
+
+@pytest.mark.slow
+def test_text_cut_off_or_past_its_box_inside_an_open_popup_is_found():
+    import locks
+
+    done = locks.run(POPUPS)
+    assert done is not None and done.returncode == 0, done and done.stderr
+    lines = done.stdout.splitlines()
+    assert any("'A menu item cut off by the menu' is cut off" in x for x in lines), lines
+    assert any("'A tooltip past its box' runs past" in x for x in lines), lines
+    assert any("'A popup text its clip cuts' is cut off" in x for x in lines), lines
+    assert not any("elided" in x for x in lines), lines
