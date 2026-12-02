@@ -197,4 +197,5 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.layout` | app | The tour's layout check: each text against the box it is drawn in, what clips it short and the texts it is drawn over (A1.6, R18.3) |
 | `musikata.portal` | app | The desktop portal's settings on Linux, one read over the session bus: GNOME's text size on Wayland (R18.3) |
 | `musikata.scaling` | app | The interface's size (R18.3): Text size (R13.8) times the system's text size where Qt doesn't follow it, each window's content scaled in one place, fractional display scaling passed through |
+| `musikata.titlebar` | app | The window's own header (R6.4): on Linux and Windows the main and first start's windows frameless, their buttons' actions, the header's drag and double click, the edges and corners that resize them, by the system so its snapping stays; on macOS the system's buttons over the sidebar's top, the room they take |
 | `musikata/qml/` | qml | The views and the mini player |

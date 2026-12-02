@@ -102,6 +102,7 @@ from .scaling import Zoom
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
+from .titlebar import TitleBar
 from .updates import Then, Updates
 from .waveforms import Waveforms
 
@@ -285,6 +286,7 @@ class Shell:
     album_lyrics: AlbumLyrics | None = None
     updates: Updates | None = None
     zoom: Zoom | None = None
+    title_bar: TitleBar | None = None
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -295,6 +297,8 @@ class Shell:
             self.mini.detach()
         if self.zoom is not None:
             self.zoom.detach()
+        if self.title_bar is not None:
+            self.title_bar.detach()
         windows.close(self.window)  # the GIL let go: Qt waits on the render thread (A1.3)
         Shiboken.delete(self.engine)
         close_bridges(
@@ -672,6 +676,7 @@ def load(
     # ⋮ › Check for updates… and the weekly check (R1.9), when GitHub answered kept as Settings'
     # changes are (A2.10)
     updates = updates_of(index, env, clock, player, services, then)
+    title_bar = TitleBar()
     engine.setInitialProperties(
         {
             "library": library,
@@ -707,6 +712,7 @@ def load(
             "updates": updates,
             # whether the keyboard is the input in use: the app's one filter (R18.2)
             "input": lastinput.installed(),
+            "titleBar": title_bar,  # the window's own header and buttons (R6.4)
         }  # fmt: skip
     )
     waveitem.register()
@@ -730,6 +736,7 @@ def load(
                       album_lyrics=album_lyrics, updates=updates)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
+    title_bar.attach(window)  # its flags before it shows; its edges seen before lastinput's filter
     zoom.attach(window)
     lastinput.installed().watch(window)  # the keys or the pointer in use (R18.2)
     mini_window = window.findChild(QQuickWindow, "miniPlayer")
@@ -746,7 +753,7 @@ def load(
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
-        zoom,
+        zoom, title_bar,
     )  # fmt: skip
 
 
@@ -1257,10 +1264,13 @@ class FirstStart:
     window: QQuickWindow
     first: FirstRun
     zoom: Zoom | None = None
+    title_bar: TitleBar | None = None
 
     def close(self) -> None:
         if self.zoom is not None:
             self.zoom.detach()
+        if self.title_bar is not None:
+            self.title_bar.detach()
         windows.close(self.window)
         Shiboken.delete(self.engine)
         release(self.first)
@@ -1270,7 +1280,10 @@ def first_start(env: Mapping[str, str]) -> FirstStart:
     """The first start's window, not yet shown: it asks for the root (R2.1)."""
     first = FirstRun(music_folder(home_of(env)), home_of(env))
     engine = QQmlApplicationEngine()
-    engine.setInitialProperties({"first": first, "input": lastinput.installed()})
+    title_bar = TitleBar()  # its own header and buttons, as the main window's (R6.4)
+    engine.setInitialProperties(
+        {"first": first, "input": lastinput.installed(), "titleBar": title_bar}
+    )
     engine.load(QUrl.fromLocalFile(FIRST_QML))
     objects = engine.rootObjects()
     if not objects or not isinstance(objects[0], QQuickWindow):
@@ -1278,9 +1291,10 @@ def first_start(env: Mapping[str, str]) -> FirstStart:
     # the shared settings' Text size (R13.8, R18.3), as a configured root's window would take it
     shared = settings.load(settings.shared_path(env), home_of(env))
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
+    title_bar.attach(objects[0])
     zoom.attach(objects[0])
     lastinput.installed().watch(objects[0])
-    return FirstStart(engine, objects[0], first, zoom)
+    return FirstStart(engine, objects[0], first, zoom, title_bar)
 
 
 def place_like(window: QQuickWindow, old: QQuickWindow) -> None:
