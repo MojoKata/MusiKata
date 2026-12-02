@@ -9,12 +9,14 @@ import "."
 // "N more files" to list the rest. A save undone is dimmed and says so; an Undo is undone in turn (a
 // redo). R4.9.1's question, when a file has changed since, comes first in amber: what undoing would
 // lose, file by file, and **Undo anyway**, **Undo the other N files** or **Cancel**. Esc or the ×
-// closes it. What it lists and says is the history's (musikata.history).
+// closes it. What it lists and says is the history's (musikata.history). Where the window draws its
+// own buttons (R6.4) they sit above its heading, as above Edit tags' (`topRoom`).
 Rectangle {
     id: panel
     required property var history
     readonly property var question: panel.history.question
     property bool loading: panel.history.loading  // the tour waits while it reads or undoes
+    property real topRoom: 0  // the room the window's own buttons take above its heading (R6.4)
     color: Theme.side
     focus: visible
     Accessible.role: Accessible.Pane
@@ -28,7 +30,7 @@ Rectangle {
         id: heading
         objectName: "historyHeading"
         x: 24
-        y: 26
+        y: 26 + panel.topRoom
         width: parent.width - 80
         elide: Text.ElideRight
         text: qsTr("Change history") + " · " + panel.history.countText
@@ -38,7 +40,7 @@ Rectangle {
     Item {
         objectName: "closeHistory"
         x: parent.width - 48
-        y: 18
+        y: 18 + panel.topRoom
         width: 32
         height: 32
         Accessible.role: Accessible.Button
@@ -54,7 +56,7 @@ Rectangle {
         id: asking
         objectName: "historyQuestion"
         x: 16
-        y: 62
+        y: 62 + panel.topRoom
         width: parent.width - 32
         height: visible ? askColumn.height + 28 : 0
         visible: panel.question.title !== undefined
@@ -142,7 +144,7 @@ Rectangle {
     Text {
         objectName: "historyEmpty"
         anchors { left: parent.left; right: parent.right; leftMargin: 24; rightMargin: 24 }
-        y: 96
+        y: 96 + panel.topRoom
         visible: text !== ""
         wrapMode: Text.WordWrap
         text: panel.history.emptyText
@@ -154,7 +156,7 @@ Rectangle {
         id: rows
         objectName: "historyRows"
         x: 12
-        y: asking.visible ? asking.y + asking.height + 12 : 62
+        y: asking.visible ? asking.y + asking.height + 12 : 62 + panel.topRoom
         width: parent.width - 24
         height: parent.height - y - 12
         clip: true

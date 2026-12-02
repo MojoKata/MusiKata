@@ -7,8 +7,10 @@ import "."
 // Now Playing (R11.4), over everything above the now-playing bar, the sidebar and the header
 // included; the view it was opened from stays underneath. Its top row: ‹ Library on the left, the
 // visualization picker (R11.4.5), the Lyrics switch (R17.3) and the Equalizer button (R19.2), which
-// opens the Equalizer panel over it, in the middle; the window buttons are the system's, as for the
-// rest of the window. Esc or ‹ Library closes it (R11.4.4), as the bar's Now Playing button does. Its background
+// opens the Equalizer panel over it, in the middle; the window's buttons at the top right, as over
+// the rest of the window (R6.4, Main.qml). Its top row's empty space is the window's title bar
+// (WindowDrag); on macOS the way back leaves room for the system's buttons (`bar.systemLeft`).
+// Esc or ‹ Library closes it (R11.4.4), as the bar's Now Playing button does. Its background
 // is tinted with the cover's colour (R6.2.2).
 //
 // With Waveform (R11.4.1, N01-now-playing-waveform): the cover large on the left, then "Now playing ·
@@ -42,6 +44,7 @@ Rectangle {
     property var dragging: null        // songs dropped on the queue play next (R6.10)
     property var lyrics: null          // the song's lyrics and the Lyrics switch (R17)
     property var equalizer: null       // the Equalizer panel its button opens (R19.2)
+    property var bar: null             // the window's title bar (musikata.titlebar, R6.4)
     readonly property bool words: np.lyrics !== null && np.lyrics.on
     readonly property var song: now.details
     readonly property string cover: np.song.cover || np.player.cover
@@ -327,9 +330,16 @@ Rectangle {
         }
     }
 
+    WindowDrag {  // the top row's empty space moves the window (R6.4)
+        objectName: "nowDrag"
+        width: np.width
+        height: 60
+        bar: np.bar
+    }
+
     Item {  // ‹ Library: back to the view it was opened from (R11.4.4)
         objectName: "backToLibrary"
-        x: 20
+        x: 20 + (np.bar !== null ? np.bar.systemLeft : 0)
         y: 16
         width: back.width + 16
         height: 34

@@ -14,13 +14,15 @@ import "."
 // path, R3's own, InferDialog); one that can't be used now is faded and says why in its tooltip.
 // Esc or the × closes it. What it shows and does is the bridge's (musikata.edittags). While the
 // music root is read-only (R1.5.2, `writeNote`: Library.writeNote) its fields are disabled, saying
-// why when hovered, and Save, Retry and the tools wait, saying why.
+// why when hovered, and Save, Retry and the tools wait, saying why. Where the window draws its own
+// buttons (R6.4) they sit above its heading, as L03 draws them (`topRoom`).
 Rectangle {
     id: panel
     required property var edit
     property var art: null  // the Album art dialog (R5.2)
     property string writeNote: ""  // why the root's files can't be changed (Library.writeNote)
     property bool loading: panel.edit.loading  // the tour waits while its songs are read
+    property real topRoom: 0  // the room the window's own buttons take above its heading (R6.4)
     readonly property real pad: 24
     readonly property real inner: width - 2 * pad
     color: Theme.side
@@ -34,7 +36,7 @@ Rectangle {
     Text {
         objectName: "editHeading"
         x: panel.pad
-        y: 26
+        y: 26 + panel.topRoom
         width: tools.x - x - 8
         elide: Text.ElideRight
         text: panel.edit.heading
@@ -45,7 +47,7 @@ Rectangle {
         id: tools
         objectName: "editTools"
         x: close.x - (visible ? width + 4 : 0)
-        y: 18
+        y: 18 + panel.topRoom
         width: 32
         height: 32
         visible: panel.edit.tools.length > 0 && panel.edit.count > 0
@@ -75,7 +77,7 @@ Rectangle {
         id: close
         objectName: "closeEdit"
         x: parent.width - 48
-        y: 18
+        y: 18 + panel.topRoom
         width: 32
         height: 32
         Accessible.role: Accessible.Button
@@ -90,7 +92,7 @@ Rectangle {
     Text {
         objectName: "editEmpty"
         x: panel.pad
-        y: 72
+        y: 72 + panel.topRoom
         width: panel.inner
         visible: text !== ""
         wrapMode: Text.WordWrap
@@ -102,7 +104,7 @@ Rectangle {
     Flickable {
         id: scroll
         objectName: "editFields"
-        y: 80
+        y: 80 + panel.topRoom
         width: parent.width
         height: foot.y - y - 8
         visible: panel.edit.count > 0

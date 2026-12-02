@@ -10,22 +10,32 @@ import "."
 // the music root's card at the bottom (R2.1.1): its path, its line, and its dot, red with the card
 // when the root isn't there (R2.10). While the playlists can't be changed (R1.5.2: the music root
 // read-only, its playlists folder under it; `playlists.editNote`), + , New smart playlist… and the
-// menu's items wait, saying why.
+// menu's items wait, saying why. Its top, the logo's row, is the window's title bar (R6.4,
+// WindowDrag); on macOS it leaves room above it for the system's buttons (`topRoom`).
 Rectangle {
     id: side
     required property var library
     property var playlists: null      // what changes them (musikata.playlists)
     property var dragging: null       // drag and drop (musikata.dragging): songs dropped on one
     property var smart: null          // New smart playlist… (musikata.smart, R8.9)
+    property var bar: null            // the window's title bar (musikata.titlebar, R6.4)
+    property real topRoom: 0          // the room the system's buttons take above it (macOS)
     width: 232
     color: Theme.side
 
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
 
+    WindowDrag {  // the logo's row moves the window (R6.4)
+        objectName: "sideDrag"
+        width: side.width
+        height: sideScroll.y
+        bar: side.bar
+    }
+
     Rectangle {
         id: logo
         x: 18
-        y: 16
+        y: 16 + side.topRoom
         width: 30
         height: 30
         radius: 9
@@ -62,7 +72,7 @@ Rectangle {
     Flickable {  // the library and the playlists, scrolled when the window is short (R18.3)
         id: sideScroll
         objectName: "sideScroll"
-        y: 56
+        y: 56 + side.topRoom
         width: side.width
         height: Math.max(0, card.y - 10 - y)
         contentHeight: playlistsList.y + playlistsList.height

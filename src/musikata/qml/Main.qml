@@ -51,6 +51,11 @@ import "."
 // Settings' (R6.2: `settings.dark`), in this window and the mini player's. ⋮ › Check for updates…
 // (R1.9), and the weekly check at start when it finds a newer release, open the update's dialog
 // over the whole window.
+// On Linux and Windows the window draws its own header (R6.4, musikata.titlebar): frameless, its
+// header's empty space and the sidebar's top move it, and its buttons (minimize, maximize, close)
+// sit at its top right corner, over the docked panel and Now Playing as L03 and N03 draw them, and
+// under a dialog's and the Equalizer panel's scrim as T01 and N05 do; on macOS the system's buttons
+// sit over the sidebar's top, which leaves them room.
 Window {
     id: win
     required property var library
@@ -85,6 +90,7 @@ Window {
     required property var albumLyrics
     required property var updates
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
+    property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
     width: 1280
     height: 800
     minimumWidth: 960
@@ -151,6 +157,8 @@ Window {
         playlists: win.playlists
         dragging: win.dragging
         smart: win.smart
+        bar: win.titleBar
+        topRoom: win.titleBar !== null ? win.titleBar.systemTop : 0
     }
     ViewHeader {
         enabled: !win.modal  // nothing behind a dialog takes a click
@@ -168,6 +176,10 @@ Window {
         appLog: win.appLog
         settings: win.settings
         updates: win.updates
+        bar: win.titleBar
+        // the window's buttons' corner, while the header reaches the window's right edge
+        endRoom: windowButtons.visible && dock.width === 0
+                 ? windowButtons.width + windowButtons.anchors.rightMargin + 14 - 24 : 0
     }
     Item {  // the panel docked on the right: Change history over Edit tags
         enabled: !win.modal  // nothing behind a dialog takes a click
@@ -182,12 +194,14 @@ Window {
             edit: win.edit
             art: win.art
             writeNote: win.library.writeNote
+            topRoom: win.titleBar !== null ? win.titleBar.room : 0
         }
         ChangeHistoryPanel {
             objectName: "historyPanel"
             anchors.fill: parent
             visible: win.history.opened
             history: win.history
+            topRoom: win.titleBar !== null ? win.titleBar.room : 0
         }
     }
     Column {
@@ -295,6 +309,14 @@ Window {
         dragging: win.dragging
         lyrics: win.lyrics
         equalizer: win.equalizer
+        bar: win.titleBar
+    }
+    WindowButtons {  // the window's own (R6.4): over the views and Now Playing, under a dialog
+        id: windowButtons
+        enabled: !win.modal  // nothing behind a dialog takes a click
+        objectName: "windowButtons"
+        anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
+        bar: win.titleBar
     }
     EqualizerPanel {  // over the view above the bar, while the music plays (R19.2)
         enabled: !win.modal  // nothing behind a dialog takes a click

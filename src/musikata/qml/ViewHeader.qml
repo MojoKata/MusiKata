@@ -16,6 +16,9 @@ import "."
 // Its items that would change the music root's files wait while it is read-only, saying why
 // (Library.writeNote, R1.5.2).
 // What each says is the library's.
+// It is the window's title bar (R6.4): its empty space moves the window and a double click there
+// maximizes or restores it (WindowDrag); where the window draws its own buttons at its right end,
+// its tools leave them their corner (`endRoom`).
 Item {
     id: header
     required property var library
@@ -28,6 +31,8 @@ Item {
     property var appLog: null          // ⋮ › Show app log (R14.4)
     property var settings: null        // ⋮ › Settings… and Theme (R6.6, R13)
     property var updates: null         // ⋮ › Check for updates… (R1.9)
+    property var bar: null             // the window's title bar (musikata.titlebar, R6.4)
+    property real endRoom: 0           // the room the window's own buttons take at its right end
     property bool open: false           // the search box opened from its icon on a narrow header
     readonly property real fieldMax: 250
     readonly property real fieldMin: 180
@@ -43,6 +48,12 @@ Item {
     // the tour waits on what is `loading`: here, the rows of a search or a long list still to come
     readonly property bool loading: header.library.searching
     height: 64
+
+    WindowDrag {  // its empty space: under everything else in it
+        objectName: "headerDrag"
+        anchors.fill: parent
+        bar: header.bar
+    }
 
     function openSearch() {
         header.open = true
@@ -291,7 +302,7 @@ Item {
     Row {
         id: tools
         anchors.right: parent.right
-        anchors.rightMargin: 24
+        anchors.rightMargin: 24 + header.endRoom
         anchors.verticalCenter: title.verticalCenter
         spacing: 8
 
