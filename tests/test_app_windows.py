@@ -3,7 +3,7 @@
 on the GIL."""
 
 import pytest
-from PySide6.QtCore import QEvent, QObject
+from PySide6.QtCore import QEvent, QObject, QRect
 from PySide6.QtGui import QWindow
 from PySide6.QtQuick import QQuickWindow
 
@@ -35,6 +35,8 @@ def test_a_window_is_hidden_closed_and_shown_as_asked(qtbot):
     windows.show_as(window, V.Hidden)
     assert not window.isVisible()
     windows.show_as(window, V.Windowed)
+    windows.set_geometry(window, QRect(40, 50, 320, 240))
+    assert window.geometry() == QRect(40, 50, 320, 240)
     closed = Closes()
     window.installEventFilter(closed)
     windows.close(window)
@@ -48,11 +50,12 @@ def test_a_window_is_hidden_closed_and_shown_as_asked(qtbot):
 # updatePaintNode waited for the GIL. Here a node of a Python item holds the render thread inside
 # a frame, then wants the GIL; the call is made from a slot as the thread waits, and the window's
 # hide or close, quitting's too, waits for the frame. Made directly (app.quit(), window.close(),
-# window.hide(), window.setVisibility(Hidden)), each waits forever; through `windows`, each ends.
+# window.hide(), window.setVisibility(Hidden), window.setGeometry(...)), each waits forever; through
+# `windows`, each ends.
 RENDER = """
 import os, sys
 os.environ["QSG_RENDER_LOOP"] = "threaded"
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QRect, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterType
 from PySide6.QtQuick import QQuickItem, QSGNode
@@ -100,6 +103,7 @@ CALLS = {
     "close": lambda: windows.close(window),
     "hide": lambda: windows.hide(window),
     "show_as": lambda: windows.show_as(window, QWindow.Visibility.Hidden),
+    "set_geometry": lambda: windows.set_geometry(window, QRect(10, 10, 300, 200)),
 }
 
 
@@ -127,7 +131,7 @@ print("ended" if drawn == [True] else f"not drawn on a render thread: {drawn}")
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("call", ["quit_later", "close", "hide", "show_as"])
+@pytest.mark.parametrize("call", ["quit_later", "close", "hide", "show_as", "set_geometry"])
 def test_quitting_or_closing_from_a_slot_never_waits_on_a_render_thread_wanting_the_gil(call):
     import locks
 

@@ -154,14 +154,16 @@ and mutation testing finds them only slowly.
   `discitem`, `curveitem`: their `updatePaintNode`), which takes the GIL. Hiding or closing a
   window waits for that thread to end its frame; quitting closes every window, and on macOS runs
   Cocoa's own loop (`terminate`), which delivers a window's update request and waits for that
-  thread to take the frame; `grabWindow` waits for the frame it asks for. PySide keeps the GIL
-  through `QCoreApplication.quit`, `QWindow.close`, `hide`, `setVisible` and `setVisibility`, and
-  `QQuickWindow.grabWindow`: made from a slot, the GUI thread waits on the render thread while the
-  render thread waits on the GIL, and the app freezes (`--play`'s quit, made from the Player's
-  signal, did on macOS, 1 run in 40 in CI). So they go through `musikata.windows`: quitting is
-  queued to the event loop (`quit_later`), whose `exec` holds no GIL, so no Python frame is under
-  it; a window is closed, hidden or shown as a visibility (`close`, `hide`, `show_as`) through
-  `QMetaObject.invokeMethod`, which lets go of the GIL while Qt runs the call. The tour, which
+  thread to take the frame; `grabWindow` waits for the frame it asks for; moving and resizing a
+  window waits for it to be drawn at its new size. PySide keeps the GIL through
+  `QCoreApplication.quit`, `QWindow.close`, `hide`, `setVisible`, `setVisibility` and
+  `setGeometry`, and `QQuickWindow.grabWindow`: made from a slot, the GUI thread waits on the
+  render thread while the render thread waits on the GIL, and the app freezes (`--play`'s quit,
+  made from the Player's signal, did on macOS, 1 run in 40 in CI). So they go through
+  `musikata.windows`: quitting is queued to the event loop (`quit_later`), whose `exec` holds no
+  GIL, so no Python frame is under it; a window is closed, hidden, shown as a visibility, or moved
+  and resized (`close`, `hide`, `show_as`, `set_geometry`) through `QMetaObject.invokeMethod`,
+  which lets go of the GIL while Qt runs the call. The tour, which
   grabs its screens, has the basic loop draw (`app.main`). What lets go of the GIL itself, by
   PySide's typesystem (`allow-thread`), needs none of it: `exec`, `QWindow.show`, `showNormal`,
   `showMinimized`, `showMaximized` and `showFullScreen`, `QDrag.exec`, `invokeMethod`, and

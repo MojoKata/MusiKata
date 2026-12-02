@@ -7,27 +7,36 @@ double click there maximizes or restores it (`WindowDrag.qml`, `moved_enough`, `
 minimize, maximize or restore, and close sit at the window's top right, at the header's right end
 (`WindowButtons.qml`). The window is resized from its edges and corners (`edge_at`), seen by a
 filter on the window's own input before its items see it, so the margins are the window's pixels
-whatever the interface's scale (R18.3: `scaling.Zoom` scales the content, not the window). The
-system does the move and the resize (`startSystemMove`, `startSystemResize`, as for the mini
-player, R15.2), so its snapping to the screen's edges and halves, and Wayland's rule that only the
-compositor moves a window, are kept.
+whatever the interface's scale (R18.3: `scaling.Zoom` scales the content, not the window). As the
+pointer comes onto an edge, the items under it are told it has left them, so nothing stays
+highlighted where a press resizes; past the edge they are hovered again as before. The system does
+the move and the resize (`startSystemMove`, `startSystemResize`, as for the mini player, R15.2), so
+its snapping to the screen's edges and halves, and Wayland's rule that only the compositor moves a
+window, are kept.
 
 On macOS the window keeps its native frame and buttons, with Qt's own flags of Qt 6.9 and later:
 `ExpandedClientAreaHint` (the content under the title bar: AppKit's full-size content view) and
 `NoTitleBarBackgroundHint` (the title bar transparent), so the traffic lights sit over the sidebar's
 top, which leaves room for them (`system_room`, from the window's safe area); the title's text,
 which Qt leaves shown, is hidden (`hide_title`), as it would sit over the header. The flags are
-Qt's public API, in the Qt MusiKata pins, and need nothing joined to what it carries (R1.2.2).
+Qt's public API, in the Qt MusiKata pins, and need nothing joined to what it carries (R1.2.2). A
+double click on the header does what System Settings' "Double-click a window's title bar to" says,
+as on the system's own title bars (`double_click_action`): fill the screen's free area, zoom,
+minimize or nothing. Its value is read from the user's defaults at each double click, so a change
+is followed at once (`read_double_click`); missing, it is the system's own default
+(`macos_double_click`).
 
-What the buttons do goes through `WindowActions`, the edge to the window itself: tests give a
-fake. Closing does what the window's own close does (the close event, and MusiKata quits as its
-last window closes); each goes through `musikata.windows`, with the GIL let go (A1.3).
+What the buttons and the double click do goes through `WindowActions`, the edge to the window
+itself: tests give a fake. Closing does what the window's own close does (the close event, and
+MusiKata quits as its last window closes); each goes through `musikata.windows`, with the GIL let
+go (A1.3).
 
 Everything decided is a plain function of plain data (docs/process/coding.md); the class is the
 glue."""
 
 from __future__ import annotations
 
+import functools
 import logging
 import math
 import sys
@@ -35,8 +44,18 @@ from collections.abc import Callable
 from typing import Protocol
 
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt, Signal, Slot
-from PySide6.QtGui import QCursor, QGuiApplication, QMouseEvent, QWindow
+from PySide6.QtCore import (
+    QCoreApplication,
+    QEvent,
+    QMargins,
+    QObject,
+    QPointF,
+    QRect,
+    Qt,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import QCursor, QEnterEvent, QGuiApplication, QMouseEvent, QWindow
 from PySide6.QtQuick import QQuickWindow
 
 from . import windows
@@ -48,6 +67,10 @@ CORNER = 16  # how far along an edge from a corner it is resized both ways, in t
 BUTTONS_ROOM = 32  # the room the window's own buttons take at the top right, in the content's
 TITLE_BAR = 28  # macOS's title bar, when the window's safe area doesn't say
 TRAFFIC_LIGHTS = 78  # the room macOS's three buttons take from the window's left, in its pixels
+FILL_SLACK = 2  # how far a window's frame may be from the screen's free area and still fill it
+
+# the values of macOS's "Double-click a window's title bar to" (AppleActionOnDoubleClick)
+DOUBLE_CLICKS = ("Fill", "Maximize", "Minimize", "None")
 
 # each edge's (or corner's) Qt edges, and the pointer's shape over it
 EDGES = {
@@ -139,6 +162,54 @@ def maximize_action(state: str) -> str:
     return "restore" if state in ("maximized", "fullscreen") else "maximize"
 
 
+def double_click_action(platform: str, setting: str, state: str, filled: bool) -> str:
+    """What a double click on the header does to a window in `state` (`state_of`): on Linux and
+    Windows `maximize_action`'s. On macOS what its `setting` says (`macos_double_click`): "fill"
+    the screen's free area, or "unfill" a window that `filled` it, back to where it was; maximize
+    or restore (macOS's zoom); "minimize"; or "" for nothing, as in full screen, where the system
+    keeps the title bar."""
+    if draws_own_header(platform):
+        return maximize_action(state)
+    if state == "fullscreen":
+        return ""
+    if setting == "Fill":
+        return "unfill" if filled else "fill"
+    if setting == "Maximize":
+        return maximize_action(state)
+    if setting == "Minimize":
+        return "minimize"
+    return ""
+
+
+def macos_double_click(value: str | None, version: str) -> str:
+    """The setting a double click on macOS follows, one of DOUBLE_CLICKS: the user's `value` of
+    AppleActionOnDoubleClick, or, when it is missing or one this doesn't know, the system's own
+    default on macOS `version` ("15.1"): Fill from macOS 15, when the setting gained it, Maximize
+    (Zoom) before; Fill when the version can't be read, as the newest system's."""
+    if value in DOUBLE_CLICKS:
+        return value
+    major = version.split(".")[0]
+    return "Maximize" if major.isdigit() and int(major) < 15 else "Fill"
+
+
+def filled_geometry(free: QRect, margins: QMargins) -> QRect:
+    """The window's geometry (inside its frame, whose `margins` are given) when its frame fills
+    the screen's `free` area, under the menu bar and beside the Dock."""
+    return free.marginsRemoved(margins)
+
+
+def fills(frame: QRect, free: QRect) -> bool:
+    """Whether a window's `frame` fills the screen's `free` area, within FILL_SLACK of each side
+    for the system's rounding."""
+    sides = (
+        (frame.left(), free.left()),
+        (frame.top(), free.top()),
+        (frame.right(), free.right()),
+        (frame.bottom(), free.bottom()),
+    )
+    return all(abs(a - b) <= FILL_SLACK for a, b in sides)
+
+
 def moved_enough(dx: float, dy: float, distance: float) -> bool:
     """Whether a press dragged `dx`, `dy` from where it began has gone far enough to move the
     window (the platform's drag distance), so that a click or a double click doesn't."""
@@ -171,6 +242,7 @@ class Actions(Protocol):
     def close(self) -> None: ...
     def start_move(self) -> None: ...
     def start_resize(self, edges: Qt.Edge) -> None: ...
+    def set_geometry(self, rect: QRect) -> None: ...
 
 
 class WindowActions:
@@ -200,6 +272,9 @@ class WindowActions:
         if not self._window.startSystemResize(edges):
             log.info("the system didn't resize the window")
 
+    def set_geometry(self, rect: QRect) -> None:
+        windows.set_geometry(self._window, rect)
+
 
 def hide_title(window: QWindow) -> None:  # pragma: no cover - macOS only, shown in tier 3
     """Hides the title's text of `window`'s NSWindow (`titleVisibility`), which Qt leaves shown
@@ -224,10 +299,64 @@ def hide_title(window: QWindow) -> None:  # pragma: no cover - macOS only, shown
         log.info("the window's title couldn't be hidden", exc_info=True)
 
 
+def user_default(key: str) -> str | None:  # pragma: no cover - macOS only, shown in tier 3
+    """The text the user's defaults hold for `key`, the global domain's included (NSUserDefaults'
+    `stringForKey:`), through the Objective-C runtime as `hide_title` goes; None when there is
+    none, it isn't text, or it can't be read (logged)."""
+    import ctypes
+    import ctypes.util
+
+    if sys.platform != "darwin":
+        return None
+    try:
+        objc = ctypes.cdll.LoadLibrary(ctypes.util.find_library("objc") or "libobjc.dylib")
+        ctypes.cdll.LoadLibrary(ctypes.util.find_library("Foundation") or "Foundation")
+        objc.objc_getClass.restype = ctypes.c_void_p
+        objc.objc_getClass.argtypes = [ctypes.c_char_p]
+        objc.sel_registerName.restype = ctypes.c_void_p
+        objc.sel_registerName.argtypes = [ctypes.c_char_p]
+        send = ctypes.cast(objc.objc_msgSend, ctypes.c_void_p).value
+        id_, sel = ctypes.c_void_p, objc.sel_registerName
+        get = ctypes.CFUNCTYPE(id_, id_, id_)(send)
+        get_for = ctypes.CFUNCTYPE(id_, id_, id_, id_)(send)
+        from_text = ctypes.CFUNCTYPE(id_, id_, id_, ctypes.c_char_p)(send)
+        text_of = ctypes.CFUNCTYPE(ctypes.c_char_p, id_, id_)(send)
+        defaults = get(objc.objc_getClass(b"NSUserDefaults"), sel(b"standardUserDefaults"))
+        name = from_text(
+            objc.objc_getClass(b"NSString"), sel(b"stringWithUTF8String:"), key.encode()
+        )
+        if not defaults or not name:
+            log.info("the user's defaults couldn't be read for %s", key)
+            return None
+        value = get_for(defaults, sel(b"stringForKey:"), name)
+        text = text_of(value, sel(b"UTF8String")) if value else None
+    except OSError, AttributeError, ValueError, ctypes.ArgumentError:
+        log.info("the user's defaults couldn't be read for %s", key, exc_info=True)
+        return None
+    return text.decode("utf-8", "replace") if text else None
+
+
+@functools.cache
+def macos_version() -> str:  # pragma: no cover - macOS only, shown in tier 3
+    """macOS's version ("15.1"), read once: "" elsewhere."""
+    import platform
+
+    return platform.mac_ver()[0]
+
+
+def read_double_click() -> str:  # pragma: no cover - macOS only, shown in tier 3
+    """What macOS's "Double-click a window's title bar to" says now (`macos_double_click`)."""
+    value = user_default("AppleActionOnDoubleClick")
+    setting = macos_double_click(value, macos_version())
+    log.debug("a double click on the title bar: %s (AppleActionOnDoubleClick %r)", setting, value)
+    return setting
+
+
 class TitleBar(QObject):
     """The window's own header as QML binds it (`own`, `maximized`, the room the buttons take,
     the actions), for the window given to `attach`; `actions_of` makes its actions (tests give a
-    fake), `platform` is `sys.platform`'s."""
+    fake), `platform` is `sys.platform`'s, and `double_click_setting` says what macOS's setting
+    for a double click on a title bar is (`read_double_click`)."""
 
     changed = Signal()  # maximized, the system's room
 
@@ -235,10 +364,14 @@ class TitleBar(QObject):
         self,
         platform: str = sys.platform,
         actions_of: Callable[[QWindow], Actions] = WindowActions,
+        double_click_setting: Callable[[], str] = read_double_click,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._platform, self._actions_of = platform, actions_of
+        self._double_click_setting = double_click_setting
+        self._unfilled: QRect | None = None  # where the window was before a double click filled it
+        self._clearing = False  # the window told the pointer has left its items
         self._own = draws_own_header(platform)
         self._window: QWindow | None = None
         self._actions: Actions | None = None
@@ -291,8 +424,14 @@ class TitleBar(QObject):
             return False
         kind = event.type()
         if kind == QEvent.Type.Leave:
-            self._show("")
+            if not self._clearing:
+                self._show("")
             return False
+        if kind == QEvent.Type.Enter:  # the pointer coming in at an edge: nothing under it hovered
+            assert isinstance(event, QEnterEvent)
+            edge = self._edge(event.position())
+            self._show(edge)
+            return edge != ""
         if kind not in (QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress):
             return False
         assert isinstance(event, QMouseEvent)
@@ -300,13 +439,27 @@ class TitleBar(QObject):
         if kind == QEvent.Type.MouseMove:
             if event.buttons() != Qt.MouseButton.NoButton:
                 return False
+            if edge and not self._cursor:
+                self._clear_hover()
             self._show(edge)
-            return edge != ""  # the items under it keep their hover; the pointer stays ours
+            return edge != ""  # the items under it see nothing of it; the pointer stays ours
         if edge == "" or event.button() != Qt.MouseButton.LeftButton:
             return False
         assert self._actions is not None
         self._actions.start_resize(EDGES[edge])
         return True
+
+    def _clear_hover(self) -> None:
+        """Tells the window's items the pointer has left them, as it comes onto an edge: the
+        window's own Leave, which Qt Quick answers by ending every item's hover. Moves on the edge
+        go no further, and the first past it hovers what is under it again."""
+        window = self._window
+        assert window is not None
+        self._clearing = True
+        try:
+            QCoreApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+        finally:
+            self._clearing = False
 
     def _edge(self, at: QPointF) -> str:
         window = self._window
@@ -344,6 +497,33 @@ class TitleBar(QObject):
             self._actions.restore()
         else:
             self._actions.maximize()
+
+    @Slot()
+    def doubleClick(self) -> None:  # noqa: N802
+        """A double click on the header (`double_click_action`): on macOS what its setting says,
+        elsewhere maximize or restore."""
+        window, actions = self._window, self._actions
+        if actions is None or window is None:
+            return
+        own = draws_own_header(self._platform)
+        setting = "" if own else self._double_click_setting()  # macOS's alone
+        free = window.screen().availableGeometry()
+        filled = fills(window.frameGeometry(), free)
+        action = double_click_action(self._platform, setting, state_of(window), filled)
+        if action == "fill":
+            self._unfilled = window.geometry()
+            actions.set_geometry(filled_geometry(free, window.frameMargins()))
+        elif action == "unfill" and self._unfilled is not None:
+            actions.set_geometry(self._unfilled)
+            self._unfilled = None
+        elif action == "unfill":  # filled by the system (Window › Fill): its own way back
+            actions.restore()
+        elif action == "minimize":
+            actions.minimize()
+        elif action == "maximize":
+            actions.maximize()
+        elif action == "restore":
+            actions.restore()
 
     @Slot()
     def close(self) -> None:
