@@ -85,8 +85,9 @@ Settings → Actions → General:
   contributors. A pull request from anyone who isn't a member of the organization or the repository
   runs only after an admin clicks "Approve and run".
 - **Workflow permissions:** read repository contents and packages. A job that needs more asks for
-  it by name; only the release job does (`contents: write`). "Allow GitHub Actions to create and
-  approve pull requests" is off.
+  it by name; only two do (`contents: write`): `release`, for a tag's draft release, and `dev`, for
+  master's draft `dev` ([`build-and-release.md`](build-and-release.md), "Dev builds"). "Allow
+  GitHub Actions to create and approve pull requests" is off.
 - **Require actions to be pinned to a full-length commit SHA:** GitHub refuses to run a workflow
   that names an action by a tag or a branch. A tier 1 test checks the same from inside a run
   ([`build-and-release.md`](build-and-release.md), "Pinned inputs"); the setting holds whatever a

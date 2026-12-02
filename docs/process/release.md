@@ -191,10 +191,13 @@ commands, `setup`, `check` and the `key-` ones, are in [`genesis.md`](genesis.md
 `.github/workflows/ci.yml` runs tier 1 and the four builds on every pull request and every push to
 `master`. On a `v*` tag it also signs the AppImage (its `sign` job, after your approval, in the
 `release` environment) and makes a draft release with the nine files and the record's notes (its
-`release` job); [`build-and-release.md`](build-and-release.md), "Signing", says how. Its build jobs are named
-`appimage`, `windows`, `macos-arm64` and `macos-x86_64`, and each posts the SHA-256 of what it built
-as a notice titled `sha256`, which `release` shows before the signing. What it downloads is pinned
-in `packaging/versions.env`, and its actions by commit SHA ([`genesis.md`](genesis.md), 5).
+`release` job); [`build-and-release.md`](build-and-release.md), "Signing", says how. On a push to
+`master` it also keeps master's latest builds as the draft pre-release `dev` (its `dev` job): that
+draft is never a release, and `publish.sh` never reads it, as it goes by `v<version>`. Its build
+jobs are named `appimage`, `windows`, `macos-arm64` and `macos-x86_64`, and each posts the SHA-256
+of what it built as a notice titled `sha256`, which `release` shows before the signing. What it
+downloads is pinned in `packaging/versions.env`, and its actions by commit SHA
+([`genesis.md`](genesis.md), 5).
 
 ## 10. The release key between releases
 

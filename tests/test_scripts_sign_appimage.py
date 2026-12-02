@@ -185,9 +185,10 @@ def _jobs():
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-def test_ci_signs_only_a_tag_in_the_release_environment_and_only_the_draft_writes():
+def test_ci_signs_only_a_tag_in_the_release_environment_and_only_the_drafts_write():
     """build-and-release.md's Signing: the signing step runs only for a v* tag, in the release
-    environment, after every build passed; the draft is made from its .asc and the four builds."""
+    environment, after every build passed; the draft is made from its .asc and the four builds.
+    Only it and master's `dev` draft (test_scripts_release_dev.py) write to the repository."""
     jobs = _jobs()
     sign, release = jobs["sign"], jobs["release"]
     assert "if: github.ref_type == 'tag'" in sign and "needs: [ci, version]" in sign
@@ -199,5 +200,5 @@ def test_ci_signs_only_a_tag_in_the_release_environment_and_only_the_draft_write
     assert sorted(downloaded) == sorted(["appimage", "windows", "macos-arm64", "macos-x86_64",
                                          "signature"])  # fmt: skip
     assert [n for n, job in jobs.items() if "secrets." in job] == ["sign"]
-    assert [n for n, job in jobs.items() if "contents: write" in job] == ["release"]
+    assert [n for n, job in jobs.items() if "contents: write" in job] == ["release", "dev"]
     assert "environment: release" not in "".join(j for n, j in jobs.items() if n != "sign")

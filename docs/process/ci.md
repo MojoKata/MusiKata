@@ -102,6 +102,14 @@ to `master`, and `ci` doesn't wait on them. Both are described in
 [`build-and-release.md`](build-and-release.md), "Signing"; the owner's side, in
 [`release.md`](release.md), 3.
 
+## Master's dev builds
+
+A push to `master`, once `ci` has passed, runs `dev`: the four builds and their `.sha256`s become
+the draft pre-release `dev`, replacing the one the last merge made (`scripts/release-dev.sh`). It
+and `release` are the only jobs that write to the repository. The draft is unsigned, never
+published and not a release; [`build-and-release.md`](build-and-release.md), "Dev builds", says
+where it is and how its builds are started.
+
 ## When a step fails
 
 Each script step tees its output to `build/ci-<job>.log`, and when it fails, `scripts/ci-tail.sh`
