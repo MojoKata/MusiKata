@@ -467,6 +467,8 @@ class ArtImages(QQuickImageProvider):
             self._images = {}
 
     def requestImage(self, id: str, size: QSize, requestedSize: QSize) -> QImage:  # noqa: A002, N803
+        if id == covers.READY:
+            return covers.pixel()
         with self._lock:
             return self._images.get(id.partition("?")[0], QImage())
 

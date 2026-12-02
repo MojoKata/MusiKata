@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 from fakes import FakeClock, fill, wav
@@ -533,3 +534,92 @@ def test_qts_image_threads_are_made_on_the_gui_thread_so_a_covers_scaling_never_
     done = locks.run(POOL.replace("{start}", "yes"))
     assert done is not None, "a cover's smooth scaling deadlocked with a thread holding Qt's lock"
     assert done.returncode == 0 and done.stdout.strip() == "done", done.stderr
+
+
+# QML's image thread asks a provider its image type holding the lock the GUI thread takes to ask
+# for an image, and for a provider made in Python PySide looks for Python's `imageType` there,
+# taking the GIL, the first time. So the window asks each provider for an image first, on the GUI
+# thread (covers.serve); here a component made from Python, the GIL held, asks a provider for 30
+# at once, as a test's QTest click or the tour's grabWindow did, and they load. Added without
+# `serve`, the first such ask never returns.
+SERVED = """
+import os
+import sys
+from PySide6.QtCore import QEventLoop, QTimer, QUrl
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtQml import QQmlComponent, QQmlEngine
+from musikata import albumart, covers
+app = QGuiApplication([])
+engine = QQmlEngine()
+images = albumart.ArtImages()
+for i in range(30):
+    images.put(f"k{i}", covers.pixel())
+if sys.argv[1] == "serve":
+    covers.serve(engine, "art", images)
+else:
+    engine.addImageProvider("art", images)
+component = QQmlComponent(engine)
+component.setData(b'import QtQuick\\nRow { Repeater { model: 30; Image { asynchronous: true;'
+                  b' property bool ready: status === Image.Ready; source: "image://art/k" + index }'
+                  b' } }', QUrl())
+row = component.create()  # the GIL held as its Images ask QML's image thread for theirs
+def loaded():
+    return [i.property("ready") for i in row.childItems()].count(True) == 30
+while not loaded():
+    loop = QEventLoop()
+    QTimer.singleShot(10, loop.quit)
+    loop.exec()
+print("loaded", flush=True)
+os._exit(0)
+"""
+
+
+@pytest.mark.slow
+def test_a_providers_first_images_load_while_the_gui_thread_holds_the_gil():
+    import locks
+
+    done = locks.run(SERVED, "serve")
+    assert done is not None, "a provider's first images deadlocked the GUI and image threads"
+    assert done.returncode == 0 and done.stdout.strip() == "loaded", done.stderr
+
+
+def test_each_provider_answers_its_first_image_and_one_that_doesnt_isnt_served(
+    qapp, tmp_path, index
+):
+    """covers.serve's READY: the covers' provider and the Album art dialog's answer it with a
+    pixel, the cache untouched; a provider that doesn't is refused, so the window never loads
+    with one QML's image thread would first ask holding its lock."""
+    from PySide6.QtQml import QQmlEngine
+    from PySide6.QtQuick import QQuickImageProvider
+
+    from musikata.albumart import ArtImages
+
+    class Mute(QQuickImageProvider):
+        def __init__(self):
+            super().__init__(QQuickImageProvider.ImageType.Image)
+
+        def requestImage(self, id, size, requested):  # noqa: A002
+            return QImage()
+
+    cache = tmp_path / "cache"
+    for p in (provider(tmp_path, index, cache), ArtImages()):
+        image = p.requestImage(covers.READY, QSize(), QSize(256, 256))
+        assert image.size() == QSize(1, 1) and image.pixelColor(0, 0).alpha() == 0
+    assert not cache.exists()
+    engine = QQmlEngine()
+    covers.serve(engine, "covers", provider(tmp_path, index, cache))
+    with pytest.raises(RuntimeError, match="image://mute/ didn't answer ready"):
+        covers.serve(engine, "mute", Mute())
+
+
+def test_every_image_provider_is_added_through_serve():
+    """An image provider added with addImageProvider itself would be asked its type first on
+    QML's image thread, under Qt's lock (covers.serve): only `serve` adds one."""
+    src = os.path.join(ROOT, "src", "musikata")
+    adding = sorted(
+        os.path.relpath(os.path.join(d, f), src)
+        for d, _, files in os.walk(src)
+        for f in files
+        if f.endswith(".py") and "addImageProvider(" in Path(d, f).read_text()
+    )
+    assert adding == ["covers.py"]

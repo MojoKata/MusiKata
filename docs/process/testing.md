@@ -198,7 +198,13 @@ entry for the list.
   ([`coding.md`](coding.md), "QML"): SelectionBar's `Action` segfaulted the walk. The layout
   check (`layout.faults`) does walk into it, as the tour must: a tour of screens with a menu open
   runs in a process of its own (`tests/test_app_tour.py`); run in pytest's, the next test crashed
-  about half the time on a host's venv.
+  about half the time on a host's venv. A test clicks and types with `QTest`, which has Qt handle
+  the event, and make what it causes, before it returns, the GIL held all the while, as a person's
+  click never is. What such a click freezes, the app's own Python on the GUI thread can freeze the
+  same way (a component made from Python, the tour's `grabWindow`), so the fix is the app's, and
+  tests keep clicking with `QTest`: a click that froze 7 runs in 200 waited on QML's image thread,
+  which waited on the GIL, until the app's image providers were asked for an image first
+  ([`coding.md`](coding.md), "Threads and processes").
 
 Tests never need the network or a sound card: playback tests play into a null output and check
 positions and signals, and online lookups use recorded answers (A7.8). Qt has no null output of its
