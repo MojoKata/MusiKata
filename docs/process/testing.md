@@ -194,9 +194,11 @@ entry for the list.
   its items' order and bindings from its QML file (`tree.qml`), and acts through the slot an item
   calls. Tests walk the item tree with `tests/tree.py`, which passes by the window's
   `QQuickOverlay`, where popups live: slice 9.5's own `find()` walked into it, and a later test
-  crashed once. The layout check (`layout.faults`) does walk into it, as the tour must: a tour of
-  screens with a menu open runs in a process of its own (`tests/test_app_tour.py`); run in
-  pytest's, the next test crashed about half the time on a host's venv.
+  crashed once. No item it meets is an inline component named as a type PySide converts
+  ([`coding.md`](coding.md), "QML"): SelectionBar's `Action` segfaulted the walk. The layout
+  check (`layout.faults`) does walk into it, as the tour must: a tour of screens with a menu open
+  runs in a process of its own (`tests/test_app_tour.py`); run in pytest's, the next test crashed
+  about half the time on a host's venv.
 
 Tests never need the network or a sound card: playback tests play into a null output and check
 positions and signals, and online lookups use recorded answers (A7.8). Qt has no null output of its

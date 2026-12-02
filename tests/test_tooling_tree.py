@@ -1,9 +1,16 @@
 """The tests' walk over a window's items (tests/tree.py): it finds the items under the window's
-content, the shown one when several share a name, and never enters the overlay a popup is drawn in.
+content, the shown one when several share a name, and never enters the overlay a popup is drawn in;
+and no item it meets is one PySide takes for another type.
 
 Why: a test that reaches a popup's items from Python makes a later test crash about half the time
 (testing.md, "What tier 1 covers"), and slice 9.5's own walker reached one without meaning to.
-Every test file's walker is tree.walk, so this is where that hazard is kept out."""
+Every test file's walker is tree.walk, so this is where that hazard is kept out. An inline
+component named as a type PySide knows crashed the walk (`test_no_inline_component_...`)."""
+
+import os
+import re
+import subprocess
+import sys
 
 import pytest
 import tree
@@ -76,3 +83,53 @@ def test_a_popups_items_are_read_from_their_qml_source_each_to_the_next_item():
     with pytest.raises(ValueError):
         tree.qml_item(text, "pla")  # a whole name, or the literal start of one built
     assert 'objectName: "moreMenu"' in tree.qml("ViewHeader.qml")
+
+
+# PySide gives a QML item to Python (tree.walk's childItems, layout.faults, the tour's walk) as the
+# type of the first class up its meta-object chain that Shiboken has a converter for, passing by
+# QML's own (`AlbumRow_QMLTYPE_12`, QQmlPrivate's). An inline component's class is its bare name:
+# `component Action: Rectangle` is `Action`. Shiboken's converters are named after every class
+# and enum it has made, an enum also by its bare name, and it makes a module's classes as they
+# are first asked for. Once QtGui had made QInputMethod (the About tests' engine, deleted, sent the
+# window's filter a child's removal), SelectionBar's `Action` was taken for the enum
+# QInputMethod.Action, Shiboken read an object type's data past the end of that enum's type and
+# jumped there: tier 1 segfaulted in Folders' tree walk (CI, slice 11.7, 2 runs of 2). So no inline
+# component is named as anything Shiboken can convert, with every class of every PySide module
+# MusiKata and its tests import made, which is what a long run comes to.
+CONVERTERS = """
+import importlib, sys
+from shiboken6 import Shiboken
+for name in sys.argv[1:]:
+    module = importlib.import_module("PySide6." + name)
+    for attr in dir(module):
+        getattr(module, attr)  # made as it is asked for, its enums with it
+Shiboken.dumpConverters()  # every converter's names, to stderr
+"""
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+
+def _sources(*folders):
+    for folder in folders:
+        for at, _dirs, files in os.walk(os.path.join(ROOT, folder)):
+            yield from (os.path.join(at, f) for f in files if f.endswith((".py", ".qml")))
+
+
+@pytest.mark.slow
+def test_no_inline_component_is_named_as_a_type_pyside_converts():
+    modules, components = set(), {}
+    for path in _sources("src", "tests"):
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        if path.endswith(".py"):
+            modules |= set(re.findall(r"\bPySide6\.(Qt\w+)", text))
+        else:
+            for name in re.findall(r"^\s*component\s+(\w+)\s*:", text, re.MULTILINE):
+                components.setdefault(name, os.path.basename(path))
+    assert {"QtCore", "QtGui", "QtQuick"} <= modules and len(components) > 10
+    done = subprocess.run([sys.executable, "-c", CONVERTERS, *sorted(modules)],
+                          env=dict(os.environ, QT_QPA_PLATFORM="offscreen"),
+                          capture_output=True, text=True, timeout=60)  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    converted = set(re.findall(r'"([^"]+)"', done.stderr))
+    assert "QInputMethod::Action" in converted and "Action" in converted
+    assert {n: f for n, f in components.items() if n in converted} == {}

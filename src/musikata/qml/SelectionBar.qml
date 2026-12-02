@@ -50,7 +50,7 @@ Rectangle {
     Accessible.role: Accessible.ToolBar
     Accessible.name: bar.text
 
-    component Action: Rectangle {
+    component BarAction: Rectangle {
         id: action
         signal clicked()
         property string label
@@ -102,7 +102,7 @@ Rectangle {
             color: Theme.text
             font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
         }
-        Action {
+        BarAction {
             id: playAction
             objectName: bar.playObjectName
             label: bar.playLabel
@@ -113,7 +113,7 @@ Rectangle {
         Repeater {
             id: actions
             model: bar.laterActions
-            Action {
+            BarAction {
                 id: barAction
                 required property var modelData
                 required property int index

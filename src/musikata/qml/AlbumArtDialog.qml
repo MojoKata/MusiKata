@@ -26,7 +26,7 @@ Item {
     visible: dialog.art.opened
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    component Option: Row {  // one of R5.3's checkboxes
+    component ArtOption: Row {  // one of R5.3's checkboxes
         id: option
         required property string name
         required property string label
@@ -601,10 +601,10 @@ Item {
                 columns: 2
                 columnSpacing: 32
                 rowSpacing: 12
-                Option { name: "embed"; label: qsTr("Embed in every song of the album"); on: dialog.art.options.embed === true; width: (card.width - 2 * dialog.pad - 32) / 2 }
-                Option { name: "folder"; label: dialog.art.options.folderLabel || ""; on: dialog.art.options.folder === true }
-                Option { name: "shrink"; label: dialog.art.options.shrinkLabel || ""; on: dialog.art.options.shrink === true; width: (card.width - 2 * dialog.pad - 32) / 2 }
-                Option { name: "removeOthers"; label: qsTr("Remove other embedded images"); on: dialog.art.options.removeOthers === true }
+                ArtOption { name: "embed"; label: qsTr("Embed in every song of the album"); on: dialog.art.options.embed === true; width: (card.width - 2 * dialog.pad - 32) / 2 }
+                ArtOption { name: "folder"; label: dialog.art.options.folderLabel || ""; on: dialog.art.options.folder === true }
+                ArtOption { name: "shrink"; label: dialog.art.options.shrinkLabel || ""; on: dialog.art.options.shrink === true; width: (card.width - 2 * dialog.pad - 32) / 2 }
+                ArtOption { name: "removeOthers"; label: qsTr("Remove other embedded images"); on: dialog.art.options.removeOthers === true }
             }
 
             Rectangle { y: foot.y - 1; width: parent.width; height: 1; color: Theme.border }
