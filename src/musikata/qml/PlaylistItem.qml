@@ -8,7 +8,8 @@ import "."
 // selected: Enter, or a click elsewhere, keeps what was typed; Esc the name it had. While a drag is
 // over it (R8.5, P01-playlist-drag) it is outlined and named under the drag's card ("Add to Evening
 // Focus"), or, a smart playlist refusing it (R8.9), outlined in red and saying why; the tour,
-// holding a drag still, shows the card itself there.
+// holding a drag still, shows the card itself there. In the sidebar narrowed to its icons, its
+// icon alone, its name and count in its tooltip.
 Item {
     id: item
     signal clicked()
@@ -23,7 +24,11 @@ Item {
     property bool refused: false      // a smart playlist refusing the drag over it (R8.9)
     property string dropText: ""      // what dropping does: "Add to Evening Focus"
     property var card: null           // the drag's card, shown under it while the tour holds one
+    property bool collapsed: false     // the sidebar narrowed to its icons
     height: 32
+    ToolTip.visible: item.collapsed && hover.hovered && !item.targeted
+    ToolTip.text: item.name + " · " + item.count
+    ToolTip.delay: 400
     Accessible.role: Accessible.Button
     Accessible.name: qsTr("%1, %2 songs").arg(item.name).arg(item.count)
 
@@ -61,7 +66,7 @@ Item {
         visible: item.targeted
     }
     Icon {
-        x: 32 - size / 2
+        x: item.collapsed ? (item.width - size) / 2 : 32 - size / 2
         anchors.verticalCenter: parent.verticalCenter
         name: "playlist"
         size: 17
@@ -72,7 +77,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: 22
         anchors.verticalCenter: parent.verticalCenter
-        visible: !item.editing
+        visible: !item.editing && !item.collapsed
         text: item.count
         color: Theme.faint
         font { family: Theme.sans; pixelSize: 12; features: { "tnum": 1 } }
@@ -81,7 +86,7 @@ Item {
         x: 50
         width: count.x - 8 - x
         height: item.height
-        visible: !item.editing
+        visible: !item.editing && !item.collapsed
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         text: item.name
@@ -125,7 +130,7 @@ Item {
         height: 30
         radius: 6
         color: Theme.bar
-        visible: item.targeted && item.dropText !== ""
+        visible: item.targeted && item.dropText !== "" && !item.collapsed
         Text {
             id: label
             x: 12

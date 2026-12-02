@@ -9,7 +9,8 @@ import "."
 // card drawn inside a margin that holds its own shadow, in the design tokens of R6.2; the layout
 // chosen (R15.3) is a component loaded into it. It is moved by dragging anywhere that isn't a
 // control (startSystemMove) and resized from its edges (startSystemResize) within its layout's
-// limits; Stay on top is its pin (R15.2). Every layout has play/pause, previous, next, × and the
+// limits; its menu's Move and Size do the same by the arrow keys (R18.2); Stay on top is its pin
+// (R15.2). Its menus, windows of their own, take their sizes at the interface's scale. Every layout has play/pause, previous, next, × and the
 // pin; all but Strip and Remote the MusiKata icon in a corner, which is Show MusiKata; Cover's
 // appear only under the pointer (R15.4). The wheel over it changes the volume; Space, ← / →,
 // Ctrl+→ / Ctrl+← and Ctrl+Shift+M work while it has focus, and 1 to 7 choose a layout, as its
@@ -36,6 +37,9 @@ Window {
     readonly property bool drawing: player.playing && mini.exposed  // R15.5
     readonly property int m: mini.margin
     readonly property bool hovered: cardHover.hovered || mini.showControls
+    // its right-click menus' sizes at the interface's scale: windows of their own, which the
+    // scale of its content doesn't reach (miniplayer.menu_sizes, R18.3)
+    readonly property var sizes: mini.menu
     transientParent: null
     title: qsTr("MusiKata mini player")
     flags: Qt.Window | Qt.FramelessWindowHint | (mini.stayOnTop ? Qt.WindowStaysOnTopHint : 0)
@@ -45,6 +49,7 @@ Window {
     maximumWidth: mini.limits.maximumWidth
     maximumHeight: mini.limits.maximumHeight
     onVisibleChanged: if (!visible) menu.close()
+    onActiveChanged: if (!active) mini.endKeys()  // Move or Size ends as the window is left
 
     // ---------- the shadow, the card, and what every layout shares ----------
 
@@ -72,8 +77,9 @@ Window {
         height: miniWin.contentItem.height - 2 * miniWin.m
         radius: mini.layout === "cover" ? width * 0.0533 : mini.radius
         color: ({ card: Theme.surface, details: Theme.surface, analyzer: Theme.bg, cover: Theme.surface })[mini.layout] || Theme.side
-        border.color: miniWin.dragging !== null && miniWin.dragging.target === "queue:1" ? Theme.accent : Theme.borderStrong
-        border.width: miniWin.dragging !== null && miniWin.dragging.target === "queue:1" ? 2 : 1
+        // a drag over it, or Move or Size on (R15.2): outlined in the accent
+        border.color: miniWin.mini.keying !== "" || (miniWin.dragging !== null && miniWin.dragging.target === "queue:1") ? Theme.accent : Theme.borderStrong
+        border.width: miniWin.mini.keying !== "" || (miniWin.dragging !== null && miniWin.dragging.target === "queue:1") ? 2 : 1
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Mini player")
         HoverHandler { id: cardHover }
@@ -410,6 +416,7 @@ Window {
                 x: -width - 12
                 y: 22
                 text: miniWin.words.tooltip || ""
+                font.pixelSize: miniWin.sizes.tip  // a window of its own: at the interface's scale
             }
         }
     }
@@ -822,10 +829,10 @@ Window {
         id: menu
         objectName: "miniMenu"
         popupType: Popup.Window
-        width: 236
-        topPadding: 8
-        bottomPadding: 8
-        background: Rectangle { radius: 10; color: Theme.raised; border.color: Theme.borderStrong }
+        width: miniWin.sizes.width
+        topPadding: miniWin.sizes.pad
+        bottomPadding: miniWin.sizes.pad
+        background: Rectangle { radius: miniWin.sizes.radius; color: Theme.raised; border.color: Theme.borderStrong }
         component Entry: MenuItem {
             id: entry
             property string label
@@ -835,25 +842,25 @@ Window {
             property color ink: Theme.faint  // the note's colour
             property string later: ""      // a later slice's: faded, saying so in its tooltip
             text: entry.label
-            implicitHeight: 30
-            leftPadding: 14
-            rightPadding: 14
+            implicitHeight: miniWin.sizes.row
+            leftPadding: miniWin.sizes.side
+            rightPadding: miniWin.sizes.side
             enabled: later === ""
             Accessible.role: Accessible.MenuItem
             Accessible.name: entry.label
             Accessible.description: entry.later
             contentItem: Item {
-                implicitHeight: 30
+                implicitHeight: miniWin.sizes.row
                 opacity: entry.later === "" ? 1 : 0.5
-                Icon { anchors.verticalCenter: parent.verticalCenter; x: 1; visible: entry.mark !== ""; name: entry.mark; size: 13; color: Theme.accentHi; lineWidth: entry.mark === "check" ? 2 : 1.7 }
+                Icon { anchors.verticalCenter: parent.verticalCenter; x: 1; visible: entry.mark !== ""; name: entry.mark; size: miniWin.sizes.mark; color: Theme.accentHi; lineWidth: (entry.mark === "check" ? 2 : 1.7) * miniWin.mini.scale }
                 Text {
-                    x: 26
-                    width: parent.width - 26 - noteText.implicitWidth - 8
+                    x: miniWin.sizes.markX
+                    width: parent.width - x - noteText.implicitWidth - miniWin.sizes.pad
                     anchors.verticalCenter: parent.verticalCenter
                     elide: Text.ElideRight
                     text: entry.label
                     color: Theme.text
-                    font { family: Theme.sans; pixelSize: 13 }
+                    font { family: Theme.sans; pixelSize: miniWin.sizes.text }
                 }
                 Text {
                     id: noteText
@@ -861,27 +868,28 @@ Window {
                     anchors.verticalCenter: parent.verticalCenter
                     text: entry.note
                     color: entry.ink
-                    font { family: entry.mono ? Theme.mono : Theme.sans; pixelSize: 11 }
+                    font { family: entry.mono ? Theme.mono : Theme.sans; pixelSize: miniWin.sizes.note }
                 }
             }
-            background: Rectangle { x: 6; width: entry.width - 12; radius: 7; color: entry.highlighted ? Theme.hover : "transparent" }
+            background: Rectangle { x: miniWin.sizes.inset; width: entry.width - 2 * x; radius: miniWin.sizes.rowRadius; color: entry.highlighted ? Theme.hover : "transparent" }
             HoverHandler { id: entryHover; enabled: entry.later !== "" }
             ToolTip {
                 popupType: Popup.Window
                 visible: entryHover.hovered
                 delay: 400
                 text: entry.later
+                font.pixelSize: miniWin.sizes.tip
             }
         }
         MenuItem {
             enabled: false
-            implicitHeight: 22
-            leftPadding: 14
+            implicitHeight: miniWin.sizes.heading
+            leftPadding: miniWin.sizes.side
             contentItem: Text {
                 text: qsTr("Layout")
                 color: Theme.faint
                 verticalAlignment: Text.AlignVCenter
-                font { family: Theme.sans; pixelSize: 10; weight: Font.Bold; letterSpacing: 0.4; capitalization: Font.AllUppercase }
+                font { family: Theme.sans; pixelSize: miniWin.sizes.small; weight: Font.Bold; letterSpacing: 0.4 * miniWin.mini.scale; capitalization: Font.AllUppercase }
             }
             background: Item { }
         }
@@ -963,7 +971,9 @@ Window {
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
         MenuSeparator {
-            contentItem: Rectangle { implicitHeight: 1; color: Theme.borderStrong }
+            topPadding: 2 * miniWin.mini.scale
+            bottomPadding: 2 * miniWin.mini.scale
+            contentItem: Rectangle { implicitHeight: Math.max(1, Math.round(miniWin.mini.scale)); color: Theme.borderStrong }
         }
         Entry {  // R7.10: the time left while one runs, and its choices beside the menu
             objectName: "miniSleep"
@@ -975,6 +985,20 @@ Window {
             Accessible.role: Accessible.ButtonMenu
             Accessible.description: miniWin.sleep.tip
             onTriggered: sleepMenu.popup(card, card.width - sleepMenu.width - 6, -sleepMenu.implicitHeight - 8)
+        }
+        Entry {  // R15.2, R18.2: the arrow keys move it, Enter or Escape ends it
+            objectName: "miniMove"
+            label: qsTr("Move")
+            mark: "move"
+            Accessible.description: qsTr("Move it with the arrow keys, Shift for a pixel at a time; Enter or Escape ends it")
+            onTriggered: miniWin.keysFor("move")
+        }
+        Entry {  // R15.2, R18.2: the arrow keys resize it within its layout's limits
+            objectName: "miniSize"
+            label: qsTr("Size")
+            mark: "resize"
+            Accessible.description: qsTr("Resize it with the arrow keys, Shift for a pixel at a time; Enter or Escape ends it")
+            onTriggered: miniWin.keysFor("size")
         }
         Entry {
             objectName: "miniStayOnTop"
@@ -1000,6 +1024,7 @@ Window {
         id: sleepMenu
         objectName: "miniSleepMenu"
         popupType: Popup.Window
+        sizes: miniWin.sizes
         sleep: miniWin.sleep
         onChosen: (key) => { if (key === "custom") miniWin.mini.showMain() }
     }
@@ -1008,13 +1033,41 @@ Window {
         function onMenuRequested() { menu.popup(card, card.width - menu.width - 6, -menu.implicitHeight - 8) }
     }
 
+    // ---------- Move and Size (R15.2, R18.2) ----------
+
+    // the menu's Move or Size: the arrow keys move or resize it (Shift a pixel at a time) until
+    // Enter or Escape, or the window is left; the window's own keys wait meanwhile
+    function keysFor(mode) {
+        miniWin.mini.startKeys(mode)
+        Qt.callLater(() => keyer.forceActiveFocus())
+    }
+    Item {
+        id: keyer
+        objectName: "miniKeyer"
+        readonly property var names: ({ [Qt.Key_Left]: "left", [Qt.Key_Right]: "right", [Qt.Key_Up]: "up", [Qt.Key_Down]: "down" })
+        Accessible.ignored: true
+        Keys.onShortcutOverride: (event) => event.accepted = miniWin.mini.keying !== ""
+        Keys.onPressed: (event) => {
+            if (miniWin.mini.keying === "")
+                return
+            const name = keyer.names[event.key]
+            if (name !== undefined) {
+                miniWin.mini.key(name, (event.modifiers & Qt.ShiftModifier) !== 0)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Escape) {
+                miniWin.mini.endKeys()
+                event.accepted = true
+            }
+        }
+    }
+
     // ---------- the keys while it has focus (R15.4, R6.9) ----------
 
     Shortcut { sequence: "Space"; onActivated: miniWin.mini.playPause() }
     Shortcut { sequence: "Ctrl+Right"; onActivated: miniWin.player.next() }
     Shortcut { sequence: "Ctrl+Left"; onActivated: miniWin.player.previous() }
-    Shortcut { sequence: "Left"; onActivated: miniWin.player.seekBack() }
-    Shortcut { sequence: "Right"; onActivated: miniWin.player.seekAhead() }
+    Shortcut { sequence: "Left"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekBack() }
+    Shortcut { sequence: "Right"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekAhead() }
     Shortcut { sequence: "Ctrl+Shift+M"; onActivated: miniWin.mini.close() }
     // the Menu key or Shift+F10: its right-click menu, as from the grip (R15.4, R18.2)
     Shortcut { sequences: Theme.keys !== null ? Theme.keys.menuSequences : []; onActivated: miniWin.mini.menuRequested() }

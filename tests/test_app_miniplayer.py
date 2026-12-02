@@ -16,7 +16,17 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine
-from PySide6.QtCore import QBuffer, QEvent, QObject, QPoint, QPointF, Qt, Signal
+from PySide6.QtCore import (
+    Q_ARG,
+    QBuffer,
+    QEvent,
+    QMetaObject,
+    QObject,
+    QPoint,
+    QPointF,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QWheelEvent, QWindow
 from PySide6.QtTest import QTest
 
@@ -181,6 +191,67 @@ def test_the_menu_lists_the_layouts_by_name_and_number_the_current_one_checked()
     assert [i["name"] for i in items if i["checked"]] == ["remote"]
     assert miniplayer.shortcut_text("linux") == "Ctrl+Shift+M"
     assert miniplayer.shortcut_text("darwin") == "⇧⌘M"
+
+
+def test_its_menus_take_their_sizes_at_the_interfaces_scale():
+    """Its menus are windows of their own, which Qt sizes from their items: the scale of the mini
+    player's content (R18.3) doesn't reach them, so they are given their sizes at it."""
+    assert miniplayer.menu_sizes(1) == miniplayer.MENU
+    large = miniplayer.menu_sizes(1.5)
+    assert large["row"] == 45 and large["text"] == 19.5 and large["width"] == 354
+    assert large["side"] == 21 and large["pad"] == 12
+
+    class Bridge(QObject):
+        changed = Signal()
+        queueChanged = Signal()
+
+    mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN])
+    assert mini.property("menu")["row"] == 30 and mini.property("scale") == 1
+    mini.set_scale(1.5)
+    assert mini.property("menu")["row"] == 45 and mini.property("scale") == 1.5
+    # the menus (Popups: read from their QML) bind their sizes to it
+    source = tree.qml("MiniPlayer.qml")
+    assert "readonly property var sizes: mini.menu" in source
+    entry = source[source.index("component Entry: MenuItem") :]
+    assert "implicitHeight: miniWin.sizes.row" in entry[: entry.index("contentItem")]
+    assert "pixelSize: miniWin.sizes.text" in entry
+    assert "sizes: miniWin.sizes" in tree.qml_item(source, "miniSleepMenu")
+    sleep = tree.qml("SleepMenu.qml")
+    assert "implicitHeight: menu.sizes.row" in sleep and "pixelSize: menu.sizes.text" in sleep
+
+
+@pytest.mark.parametrize(
+    ("mode", "key", "fine", "card", "after"),
+    [
+        ("move", "right", False, (400, 400, 300, 76), (410, 400, 300, 76)),
+        ("move", "right", True, (400, 400, 300, 76), (401, 400, 300, 76)),  # Shift: a pixel
+        ("move", "up", False, (400, 400, 300, 76), (400, 390, 300, 76)),
+        ("move", "up", False, (400, 20, 300, 76), (400, 0, 300, 76)),  # onto the top
+        ("move", "left", False, (20, 400, 300, 76), (0, 400, 300, 76)),  # snaps onto the edge
+        ("move", "left", False, (0, 400, 300, 76), (-10, 400, 300, 76)),  # on it: goes past
+        ("move", "right", False, (0, 400, 300, 76), (10, 400, 300, 76)),  # away: no snap back
+        ("move", "down", False, (400, 1040 - 76 - 20, 300, 76), (400, 964, 300, 76)),
+        ("move", "right", False, (1920 - 300 - 15, 5, 300, 76), (1620, 5, 300, 76)),
+        ("size", "right", False, (400, 400, 300, 300), (400, 400, 310, 300)),
+        ("size", "down", True, (400, 400, 300, 300), (400, 400, 300, 301)),
+        ("size", "left", False, (400, 400, 205, 300), (400, 400, 200, 300)),  # its least
+        ("size", "up", False, (400, 400, 300, 640), (400, 400, 300, 630)),
+        ("size", "down", False, (400, 400, 300, 640), (400, 400, 300, 640)),  # its most
+        ("size", "right", False, (1920 - 312, 400, 300, 300), (1608, 400, 312, 300)),  # snaps
+        ("size", "down", False, (400, 1040 - 312, 300, 300), (400, 728, 300, 312)),  # snaps
+        ("other", "right", False, (400, 400, 300, 300), (400, 400, 300, 300)),
+    ],
+)
+def test_the_arrow_keys_move_and_size_it_snapping_to_the_edges_within_its_limits(
+    mode, key, fine, card, after
+):
+    """R15.2, R18.2: Move and Size are dragging's other way: the arrow keys a step at a time, Shift
+    a pixel, an edge snapping onto its screen's as a drag's does, the size within its layout's."""
+    cover = layout_named("cover")
+    assert miniplayer.keyed(card, mode, key, fine, cover, [SCREEN, SECOND]) == after
+    assert miniplayer.keyed((400, 400, 300, 300), "move", "down", False, cover, []) == (
+        400, 410, 300, 300,
+    )  # fmt: skip
 
 
 def test_the_progress_line_runs_along_the_foot_inside_its_rounded_corners():
@@ -489,6 +560,69 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
     QTest.keyClick(window, Qt.Key.Key_7)
     qtbot.waitUntil(lambda: shell.mini.property("layout") == "remote", timeout=WAIT)
+
+
+def keys_for(window, mode):
+    """The menu's Move or Size, as its item calls it (`miniWin.keysFor`): the menu is a Popup."""
+    QMetaObject.invokeMethod(window, "keysFor", Q_ARG("QVariant", mode))
+
+
+@pytest.mark.slow
+def test_move_in_its_menu_has_the_arrow_keys_move_it_until_enter(shell, qtbot):
+    source = tree.qml("MiniPlayer.qml")
+    assert 'onTriggered: miniWin.keysFor("move")' in tree.qml_item(source, "miniMove")
+    assert 'label: qsTr("Move")' in tree.qml_item(source, "miniMove")
+    shell.mini.go({"mini": "remote"})
+    window = mini_window(shell)
+    settle(window, qtbot)
+    shell.mini._place((200, 200, 246, 76))
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    keys_for(window, "move")
+    keyer = find(window, "miniKeyer")
+    qtbot.waitUntil(lambda: keyer.hasActiveFocus(), timeout=WAIT)
+    assert shell.mini.property("keying") == "move"
+    card = lambda: miniplayer.card_of((window.x(), window.y(), window.width(), window.height()))  # noqa: E731
+    QTest.keyClick(window, Qt.Key.Key_Right)
+    assert card() == (210, 200, 246, 76)
+    QTest.keyClick(window, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
+    assert card() == (210, 201, 246, 76)
+    QTest.keyClick(window, Qt.Key.Key_Left)  # never a seek meanwhile
+    assert card() == (200, 201, 246, 76) and shell.player.property("position") == 0
+    QTest.keyClick(window, Qt.Key.Key_Return)
+    assert shell.mini.property("keying") == ""
+    assert shell.mini._places["remote"] == (200, 201, 246, 76)
+    QTest.keyClick(window, Qt.Key.Key_Up)  # ended: the arrows are the window's own again
+    assert card() == (200, 201, 246, 76)
+
+
+@pytest.mark.slow
+def test_size_in_its_menu_has_the_arrow_keys_resize_it_within_its_limits_until_escape(shell, qtbot):
+    source = tree.qml("MiniPlayer.qml")
+    assert 'onTriggered: miniWin.keysFor("size")' in tree.qml_item(source, "miniSize")
+    shell.mini.go({"mini": "cover"})
+    window = mini_window(shell)
+    settle(window, qtbot)
+    shell.mini._place((100, 100, 300, 300))
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    keys_for(window, "size")
+    keyer = find(window, "miniKeyer")
+    qtbot.waitUntil(lambda: keyer.hasActiveFocus(), timeout=WAIT)
+    card = lambda: miniplayer.card_of((window.x(), window.y(), window.width(), window.height()))  # noqa: E731
+    QTest.keyClick(window, Qt.Key.Key_Right)
+    QTest.keyClick(window, Qt.Key.Key_Up, Qt.KeyboardModifier.ShiftModifier)
+    assert card() == (100, 100, 310, 299)
+    for _ in range(12):
+        QTest.keyClick(window, Qt.Key.Key_Left)
+    assert card()[2] == layout_named("cover").least[0]  # held at its least
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    assert shell.mini.property("keying") == ""
+    assert shell.kept[-1]["places"]["cover"] == {"x": 100, "y": 100, "w": 200, "h": 299}
+    shell.mini.startKeys("nonesuch")  # neither: nothing
+    shell.mini.key("left", False)
+    shell.mini.endKeys()
+    assert shell.mini.property("keying") == "" and card()[2] == 200
 
 
 @pytest.mark.slow

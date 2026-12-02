@@ -15,6 +15,8 @@ import "."
 // Infer from path (R3.1), which the menu has too, and Add to playlist (R8), which the menu has too
 // with New playlist from selection (R8.3).
 // A row dragged carries its song, or the selection when it is in it (R6.10, DragSource).
+// It keeps all its columns at any width: narrow, its rows scroll across under a scrollbar, the
+// checkbox, # and the title pinned at the left with the heads over them (musikata.narrow, R18.3).
 Item {
     id: view
     required property var library
@@ -35,9 +37,11 @@ Item {
     function sortByKey(sort) {
         view.library.sortSongs(sort)
         Qt.callLater(() => {
-            for (let i = 0; i < heads.count; i++) {
-                if (heads.itemAt(i) && heads.itemAt(i).objectName === "head-" + sort)
-                    heads.itemAt(i).forceActiveFocus(Qt.TabFocusReason)
+            for (const heads of [pinnedHeads, scrolledHeads]) {
+                for (let i = 0; i < heads.count; i++) {
+                    if (heads.itemAt(i) && heads.itemAt(i).objectName === "head-" + sort)
+                        heads.itemAt(i).forceActiveFocus(Qt.TabFocusReason)
+                }
             }
         })
     }
@@ -71,73 +75,65 @@ Item {
         width: view.width - 36
         height: view.height - y
 
-        // [x, width] of each column after the checkbox: #, title, artist, album, genre, year,
-        // rating, plays, time; the four of text share what the fixed ones leave. Narrowed (the
-        // Edit tags panel open, L03-songs-bulk-edit), plays and time are left out (width 0); tight
-        // (a large text size beside the panel, R18.3), only the number, the title and the rating
-        readonly property real gap: 16
-        readonly property real lead: 12 + 20 + 8  // the checkbox's
-        readonly property bool narrow: width < 860
-        readonly property bool tight: width < 520
-        readonly property var fixed: tight ? [28, 0, 0, 0, 0, 0, 70, 0, 0]
-                                   : narrow ? [28, 0, 0, 0, 0, 44, 70, 0, 0] : [28, 0, 0, 0, 0, 44, 70, 48, 44]
-        readonly property var share: tight ? [0, 1, 0, 0, 0, 0, 0, 0, 0] : [0, 0.31, 0.22, 0.27, 0.20, 0, 0, 0, 0]
-        readonly property var shownColumns: fixed.map((f, i) => f > 0 || share[i] > 0)
-        readonly property int shown: shownColumns.filter((on) => on).length
-        readonly property real free: Math.max(0, width - lead - 12 - fixed.reduce((a, b) => a + b, 0) - gap * (shown - 1))
-        readonly property var columns: {
-            let x = lead, out = []
-            for (let i = 0; i < fixed.length; i++) {
-                if (!shownColumns[i]) {
-                    out.push([x, 0])
-                    continue
-                }
-                const w = fixed[i] + share[i] * free
-                out.push([x, w])
-                x += w + gap
-            }
-            return out
-        }
+        // the columns after the checkbox, as musikata.narrow lays them out ("songs"): #, title,
+        // artist, album, genre, year, rating, plays, time; the four of text share what the fixed
+        // ones leave, each down to its least, then the rows are wider than the table and scroll
+        readonly property var layout: view.library.narrow.columns("songs", width)
+        readonly property var columns: layout.columns
+        readonly property int pinned: 2  // # and the title, with the checkbox before them
 
-        Repeater {  // the columns' headers, each sorting by its column (R2.6)
-            id: heads
-            model: view.library.songHeaders
-            Item {
-                id: head
-                required property int index
-                required property var modelData
-                readonly property bool atRight: index === 0 || index >= 7
-                objectName: "head-" + modelData.sort
-                visible: table.columns[index][1] > 0
-                x: table.columns[index][0]
-                width: table.columns[index][1]
-                height: 32
-                Accessible.role: modelData.sort ? Accessible.ColumnHeader : Accessible.StaticText
-                Accessible.name: modelData.label
-                HoverHandler { id: headHover; enabled: head.modelData.sort !== ""; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: head.modelData.sort !== ""; onTapped: view.library.sortSongs(head.modelData.sort) }
-                Ring { reachable: head.modelData.sort !== ""; onActivated: view.sortByKey(head.modelData.sort) }
-                Row {
+        component Head: Item {
+            id: head
+            required property int column
+            required property var modelData
+            readonly property bool atRight: column === 0 || column >= 7
+            objectName: "head-" + modelData.sort
+            x: table.columns[column][0]
+            width: table.columns[column][1]
+            height: 32
+            Accessible.role: modelData.sort ? Accessible.ColumnHeader : Accessible.StaticText
+            Accessible.name: modelData.label
+            HoverHandler { id: headHover; enabled: head.modelData.sort !== ""; cursorShape: Qt.PointingHandCursor }
+            TapHandler { enabled: head.modelData.sort !== ""; onTapped: view.library.sortSongs(head.modelData.sort) }
+            Ring { reachable: head.modelData.sort !== ""; onActivated: view.sortByKey(head.modelData.sort) }
+            Row {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: head.atRight ? parent.right : undefined
+                spacing: 3
+                layoutDirection: head.atRight ? Qt.RightToLeft : Qt.LeftToRight
+                Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: head.atRight ? parent.right : undefined
-                    spacing: 3
-                    layoutDirection: head.atRight ? Qt.RightToLeft : Qt.LeftToRight
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, head.width - (arrow.visible ? 15 : 0))
-                        elide: Text.ElideRight
-                        text: head.modelData.label
-                        color: head.modelData.order !== "" || headHover.hovered ? Theme.text : Theme.faint
-                        font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
-                    }
-                    Icon {
-                        id: arrow
-                        anchors.verticalCenter: parent.verticalCenter
-                        visible: head.modelData.order !== ""
-                        name: head.modelData.order === "down" ? "chevDown" : "chevUp"
-                        size: 12
-                        color: Theme.text
-                    }
+                    width: Math.min(implicitWidth, head.width - (arrow.visible ? 15 : 0))
+                    elide: Text.ElideRight
+                    text: head.modelData.label
+                    color: head.modelData.order !== "" || headHover.hovered ? Theme.text : Theme.faint
+                    font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+                }
+                Icon {
+                    id: arrow
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: head.modelData.order !== ""
+                    name: head.modelData.order === "down" ? "chevDown" : "chevUp"
+                    size: 12
+                    color: Theme.text
+                }
+            }
+        }
+        Item {  // the columns' headers, each sorting by its column (R2.6)
+            width: table.width
+            height: 32
+            Repeater {
+                id: pinnedHeads
+                model: view.library.songHeaders.slice(0, table.pinned)
+                Head { required property int index; column: index }
+            }
+            Across {
+                layout: table.layout
+                shift: across.shift
+                Repeater {
+                    id: scrolledHeads
+                    model: view.library.songHeaders.slice(table.pinned)
+                    Head { required property int index; column: index + table.pinned }
                 }
             }
         }
@@ -166,6 +162,8 @@ Item {
                 required property int index
                 width: list.width
                 columns: table.columns
+                layout: table.layout
+                shift: across.shift
                 focused: view.activeFocus
                 onTapped: (modifiers) => view.tapped(index, modifiers)
                 onToggled: view.songs.toggle(index)
@@ -176,6 +174,18 @@ Item {
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.songs, index) }
             }
             ScrollBar.vertical: ScrollBar { }
+            bottomMargin: across.visible ? across.height : 0  // the last row clear of the bar across
+            // Shift+wheel, and a touchpad's sideways, scroll the columns across
+            WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+            WheelHandler { target: null; orientation: Qt.Horizontal; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+        }
+        AcrossBar {
+            id: across
+            layout: table.layout
+            span: list.width
+            x: list.x + table.layout.pinned
+            width: list.width - table.layout.pinned - 10
+            anchors.bottom: list.bottom
         }
         SongMenu { id: songMenu; player: view.player; edit: view.edit; infer: view.infer; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
         Connections {

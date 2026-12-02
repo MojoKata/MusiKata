@@ -14,6 +14,8 @@ Rectangle {
     signal toggled()
     signal rated(int star)  // a star of a file's rating clicked (R10.2)
     required property var columns       // [x, width]: check, name, artist, album, year, rating, time
+    property var layout: ({ width: width, pinned: width, scrolls: false })  // narrow.columns's
+    property real shift: 0              // how far the table is scrolled across
     property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
     required property bool isFolder
     required property string name
@@ -49,7 +51,6 @@ Rectangle {
         x: row.columns[column][0]
         width: row.columns[column][1]
         height: row.height
-        visible: width > 0  // a column left out of a narrow table (FoldersView.columnsOf)
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
         color: Theme.cell
@@ -99,7 +100,7 @@ Rectangle {
         id: counts
         x: row.columns[1][0] + 72
         y: 34
-        width: Math.min(implicitWidth, row.columns[1][1] - 72 - (stateChip.visible ? stateChip.width + 8 : 0))
+        width: Math.max(0, Math.min(implicitWidth, row.columns[1][1] - 72 - (stateChip.visible ? stateChip.width + 8 : 0)))
         height: 20
         verticalAlignment: Text.AlignVCenter
         visible: row.isFolder
@@ -114,23 +115,30 @@ Rectangle {
         x: counts.x + counts.width + 8
         y: 31
         height: 22
+        // in the name's column, while it leaves the counts a word's room there (a narrow table
+        // squeezes it)
         visible: row.isFolder && row.pathChip.text !== undefined
+                 && row.columns[1][1] - 72 - width - 8 >= 40
         label: row.pathChip.text || ""
         tone: row.pathChip.tone || "info"
         tip: row.pathChip.tip || ""
     }
-    Cell { column: 2; text: row.artist || "—"; color: row.artist ? Theme.cell : Theme.faint }
-    Cell { column: 3; text: row.album || "—"; color: row.album ? Theme.cell : Theme.faint }
-    Cell { column: 4; text: row.year || "—"; color: row.year ? Theme.cell : Theme.faint }
-    Stars {
-        x: row.columns[5][0]
-        anchors.verticalCenter: parent.verticalCenter
-        visible: !row.isFolder && row.columns[5][1] > 0
-        rating: row.rating
-        reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
-        settable: !row.isFolder
-        later: row.rateLater
-        onClicked: (star) => row.rated(star)
+    Across {  // the columns after the pinned ones scroll across with the table's (R18.3)
+        layout: row.layout
+        shift: row.shift
+        Cell { column: 2; text: row.artist || "—"; color: row.artist ? Theme.cell : Theme.faint }
+        Cell { column: 3; text: row.album || "—"; color: row.album ? Theme.cell : Theme.faint }
+        Cell { column: 4; text: row.year || "—"; color: row.year ? Theme.cell : Theme.faint }
+        Stars {
+            x: row.columns[5][0]
+            anchors.verticalCenter: parent.verticalCenter
+            visible: !row.isFolder
+            rating: row.rating
+            reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
+            settable: !row.isFolder
+            later: row.rateLater
+            onClicked: (star) => row.rated(star)
+        }
+        Cell { column: 6; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
     }
-    Cell { column: 6; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
 }

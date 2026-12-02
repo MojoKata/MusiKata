@@ -203,3 +203,62 @@ Window {
     second.setY(10)  # laid over it, not at its place: an overlap
     assert [f["line"] for f in layout.faults(w)] == ["'Wednesday' overlaps 'Tuesday'"]
     w.close()
+
+
+ACROSS = """
+import QtQuick
+Window {
+    width: 400; height: 200
+    Rectangle {  // a table's row whose columns after the pinned one scroll across (Across.qml),
+        // in what clips the row (a list) and the columns laid out past it
+        width: 300; height: 30; color: "#171a21"; clip: true
+        Text { width: 100; text: "pinned title"; font.pixelSize: 13 }
+        Item {
+            objectName: "across"; x: 110; width: 190; height: 30; clip: true
+            readonly property bool scrollsAcross: %(across)s
+            Item {
+                x: -140; width: 600; height: 30
+                Text { x: 120; width: 120; text: "an album half scrolled out"; font.pixelSize: 13 }
+                Text { x: 450; width: 120; text: "out of view at the right"; font.pixelSize: 13 }
+                Rectangle {  // a chip wholly out of view, its own background its box
+                    x: 480; y: 4; width: 90; height: 22; color: "#1e222b"
+                    Text { text: "Untagged"; font.pixelSize: 13 }
+                }
+            }
+        }
+    }
+    Rectangle {
+        y: 60; width: 300; height: 30; color: "#171a21"
+        Item {  // a cell clipped short down, which scrolling across doesn't excuse
+            x: 110; width: 190; height: 8; clip: true
+            readonly property bool scrollsAcross: true
+            Text { x: 20; text: "cut short down"; font.pixelSize: 13 }
+        }
+    }
+}
+"""
+
+
+def test_a_tables_columns_scrolled_across_are_hidden_not_cut_but_a_cut_down_still_is(engine, qtbot):
+    """R18.3: a narrow table's columns scroll across, those out of view at its left and right
+    hidden as a list hides its rows; what scrolling across clips short down is still cut off."""
+    c = QQmlComponent(engine)
+    HELD.append(c)
+    c.setData((ACROSS % {"across": "true"}).encode(), QUrl())
+    w = c.create()
+    w.show()
+    qtbot.waitExposed(w)
+    assert [f["text"] for f in layout.faults(w)] == ["cut short down"]
+    w.close()
+    c = QQmlComponent(engine)
+    HELD.append(c)
+    c.setData((ACROSS % {"across": "false"}).encode(), QUrl())
+    w = c.create()
+    w.show()
+    qtbot.waitExposed(w)
+    # without it, the half shown is cut off, and the chip its clip hides wholly too (its own
+    # background its box); a text wholly hidden by what it is drawn in is never judged
+    assert [f["text"] for f in layout.faults(w)] == [
+        "an album half scrolled out", "Untagged", "cut short down",
+    ]  # fmt: skip
+    w.close()

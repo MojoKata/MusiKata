@@ -538,6 +538,30 @@ def test_every_group_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
 
 
 @pytest.mark.slow
+def test_tab_leaves_the_genre_lists_boxes_for_the_next_control_and_types_no_tab(shell, qtbot):
+    """R18.2, R6.9: the keyboard leaves a box of several lines as it came in."""
+    prefs = shell.prefs
+    prefs.open()
+    prefs.editGenres()
+    settle(shell, qtbot)
+    genres, same = find(shell, "genreText"), find(shell, "sameText")
+    qtbot.waitUntil(lambda: genres.hasActiveFocus(), timeout=WAIT)
+    before = genres.property("text"), same.property("text")
+    QTest.keyClick(shell.window, Qt.Key.Key_Tab)
+    qtbot.waitUntil(lambda: same.hasActiveFocus(), timeout=WAIT)
+    QTest.keyClick(shell.window, Qt.Key.Key_Tab)
+    built_in = find(shell, "genresBuiltIn")
+    qtbot.waitUntil(lambda: built_in.hasActiveFocus(), timeout=WAIT)
+    QTest.keyClick(shell.window, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    qtbot.waitUntil(lambda: same.hasActiveFocus(), timeout=WAIT)
+    QTest.keyClick(shell.window, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    qtbot.waitUntil(lambda: genres.hasActiveFocus(), timeout=WAIT)
+    assert (genres.property("text"), same.property("text")) == before
+    assert "\t" not in genres.property("text") + same.property("text")
+    prefs.closeGenres()
+
+
+@pytest.mark.slow
 def test_ctrl_comma_opens_it_and_esc_the_x_and_a_click_beside_close_it(shell, qtbot):
     """R13.1, R6.9: ⌘, on macOS, Qt's Ctrl."""
     prefs = shell.prefs

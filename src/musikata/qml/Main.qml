@@ -2,7 +2,8 @@ import QtQuick
 import QtQuick.Dialogs
 import "."
 
-// The main window (R6.1): the sidebar, and the open view or page (R2.6), as the library says, either
+// The main window (R6.1): the sidebar, narrowed to its icons by its (<) button on the split line or
+// when the window is narrow (R6.3), and the open view or page (R2.6), as the library says, either
 // under its header (R6.4); `/` opens the header's search (R2.7, R6.9). Over the view, the banner of
 // a root or linked folder that isn't there (R2.10, X02-root-unavailable), with Try again and Choose
 // another folder… (the platform's folder dialog), and the question of songs gone (R2.10.1). The
@@ -180,6 +181,31 @@ Window {
         // the window's buttons' corner, while the header reaches the window's right edge
         endRoom: windowButtons.visible && dock.width === 0
                  ? windowButtons.width + windowButtons.anchors.rightMargin + 14 - 24 : 0
+    }
+    Rectangle {  // the sidebar's (<) on the split line, level with the title; (>) once narrowed (R6.3)
+        id: sideFold
+        objectName: "sideFold"
+        readonly property bool collapsed: win.library.narrow.collapsed
+        enabled: !win.modal  // nothing behind a dialog takes a click
+        x: sidebar.width - width / 2
+        y: sidebar.logoMiddle - height / 2
+        width: 22
+        height: 22
+        radius: 11
+        color: foldHover.hovered ? Theme.raised : Theme.side
+        border.color: Theme.borderStrong
+        Accessible.role: Accessible.Button
+        Accessible.name: sideFold.collapsed ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
+        HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: win.library.narrow.press() }
+        Ring { onActivated: win.library.narrow.press() }
+        Icon {
+            anchors.centerIn: parent
+            name: "chevLeft"
+            rotation: sideFold.collapsed ? 180 : 0
+            size: 14
+            color: foldHover.hovered ? Theme.text : Theme.muted
+        }
     }
     Item {  // the panel docked on the right: Change history over Edit tags
         enabled: !win.modal  // nothing behind a dialog takes a click

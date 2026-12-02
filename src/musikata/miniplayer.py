@@ -16,7 +16,13 @@ stood still for SETTLE_MS it snaps to the edges of the screen it is on (`snapped
 kept, per layout, with its layout and Stay on top, in the shared settings' `mini_player` (A2.10),
 written on the thread that keeps the rest of them (Player.remember_mini). A place that is off every
 screen comes back on (`on_screen`); a layout chosen takes its own kept size where the window is,
-keeping the corner nearest its screen's (`switched`).
+keeping the corner nearest its screen's (`switched`). Its menu's Move and Size move or resize it by
+the arrow keys instead (R15.2, R18.2: what is done by dragging has another way), a step of STEP
+pixels or, with Shift, FINE, snapping to its screen's edges as a drag does and held within its
+layout's limits (`keyed`); Enter or Escape ends it.
+
+Its right-click menus are windows of their own (a `Popup.Window`), which Qt sizes from their items
+and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`).
 
 What it says of the song (R15.3) is decided here: the line under the title, the Card's track line
 and its artist, year and genre, the next song in the queue, the Remote's tooltip; with no song
@@ -60,6 +66,13 @@ SHOWN = 40  # how much of the card a screen must show, each way, for its place t
 SETTLE_MS = 400  # how long the window stands still before it snaps and its place is kept
 NOTCH = 120  # a wheel's notch, in Qt's eighths of a degree
 VOLUME_STEP = 0.05  # the volume a notch changes (R15.4)
+STEP, FINE = 10, 1  # what an arrow key moves or resizes it by, and with Shift (R15.2, R18.2)
+KEYS = ("left", "right", "up", "down")
+# its right-click menus' sizes at 100 % (M02): their width, a row's height, the layouts' heading's,
+# the padding at their ends and sides, the texts' sizes, the marks', the corners' radius
+MENU = {"width": 236, "sleepWidth": 210, "row": 30, "heading": 22, "pad": 8, "side": 14,
+        "text": 13, "note": 11, "small": 10, "tip": 12, "mark": 13, "markX": 26, "radius": 10,
+        "rowRadius": 7, "inset": 6}  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -260,6 +273,56 @@ def progress_path(width: float, height: float, radius: float, thick: float, shar
     return "M" + "L".join(f"{x:.2f} {y:.2f}" for x, y in points) + "Z"
 
 
+def menu_sizes(scale: float) -> dict[str, float]:
+    """The right-click menus' sizes (MENU) at the interface's scale (`scaling.Zoom`, R18.3): they
+    are windows of their own, which the scale of the mini player's content doesn't reach."""
+    return {name: size * scale for name, size in MENU.items()}
+
+
+def keyed(
+    card: Rect,
+    mode: str,
+    key: str,
+    fine: bool,
+    layout: Layout,
+    areas: Sequence[Rect],
+    distance: int = SNAP,
+) -> Rect:
+    """The card after an arrow key (`key`: left, right, up or down) while its menu's Move or Size
+    (`mode`: "move", "size") is on (R15.2, R18.2): moved, or its right or bottom edge moved,
+    STEP pixels (FINE when `fine`, Shift held), held within the `layout`'s limits. An edge moving
+    towards its screen's same edge snaps onto it within `distance`, as a drag's does (`snapped`);
+    one on it already goes past at the next key, onto a screen beside."""
+    x, y, w, h = card
+    step = FINE if fine else STEP
+    dx = {"left": -step, "right": step}.get(key, 0)
+    dy = {"up": -step, "down": step}.get(key, 0)
+    area = area_of(card, areas) if areas else None
+    if mode == "move":
+        nx, ny = x + dx, y + dy
+        if area is not None:
+            ax, ay, aw, ah = area
+            if dx < 0 and x != ax and abs(nx - ax) <= distance:
+                nx = ax
+            elif dx > 0 and x + w != ax + aw and abs(ax + aw - (nx + w)) <= distance:
+                nx = ax + aw - w
+            if dy < 0 and y != ay and abs(ny - ay) <= distance:
+                ny = ay
+            elif dy > 0 and y + h != ay + ah and abs(ay + ah - (ny + h)) <= distance:
+                ny = ay + ah - h
+        return nx, ny, w, h
+    if mode != "size":
+        return card
+    nw, nh = w + dx, h + dy
+    if area is not None:
+        ax, ay, aw, ah = area
+        if dx > 0 and x + w != ax + aw and abs(ax + aw - (x + nw)) <= distance:
+            nw = ax + aw - x
+        if dy > 0 and y + h != ay + ah and abs(ay + ah - (y + nh)) <= distance:
+            nh = ay + ah - y
+    return (x, y, *fitted(layout, nw, nh))
+
+
 def volume_after(volume: float, delta: int) -> float:
     """The volume after the wheel turned `delta` eighths of a degree (Qt's angleDelta): up a
     VOLUME_STEP a notch, away from the user, and down towards them; held from 0 to 1."""
@@ -386,6 +449,7 @@ class MiniPlayer(QObject):
         self._window: QWindow | None = None
         self._main_was: QWindow.Visibility | None = None
         self._placing = False
+        self._keying = ""  # its menu's Move or Size, on: "move", "size" (R15.2, R18.2)
         self._words: dict[str, Any] = {}
         self._last: dict[str, Any] = {}  # the song shown last, for when none is (R15.5)
         self._next: dict[str, str] = {}
@@ -525,6 +589,7 @@ class MiniPlayer(QObject):
         if not self._opened:
             return
         self._timer.stop()
+        self._keying = ""
         self._keep_place()
         self._opened = False
         if self._window is not None:
@@ -622,6 +687,34 @@ class MiniPlayer(QObject):
     def _remember(self, **fields: object) -> None:
         if self._keep is not None:
             self._keep(**fields)
+
+    # ---------- Move and Size, by the keys (R15.2, R18.2) ----------
+
+    @Slot(str)
+    def startKeys(self, mode: str) -> None:  # noqa: N802
+        """Its menu's Move or Size (`mode`): the arrow keys move or resize it from now on."""
+        if mode in ("move", "size") and self._opened:
+            self._keying = mode
+            self.changed.emit()
+
+    @Slot(str, bool)
+    def key(self, name: str, fine: bool) -> None:
+        """An arrow key (left, right, up, down) while Move or Size is on (`keyed`)."""
+        card = self._card()
+        if not self._keying or card is None or name not in KEYS:
+            return
+        moved = keyed(card, self._keying, name, fine, self._lay(), self._areas())
+        if moved != card:
+            self._place(moved)
+
+    @Slot()
+    def endKeys(self) -> None:  # noqa: N802
+        """Enter or Escape, or the window left: Move or Size ends, and its place is kept."""
+        if not self._keying:
+            return
+        self._keying = ""
+        self._keep_place()
+        self.changed.emit()
 
     # ---------- the controls (R15.4) ----------
 
@@ -747,6 +840,9 @@ class MiniPlayer(QObject):
     exposed = QtProperty(bool, lambda self: self._exposed, notify=changed)
     showControls = QtProperty(bool, lambda self: self._controls, notify=changed)
     margin = QtProperty(int, lambda self: MARGIN, constant=True)
+    scale = QtProperty(float, lambda self: self._scale, notify=changed)  # the interface's (R18.3)
+    menu = QtProperty(dict, lambda self: menu_sizes(self._scale), notify=changed)  # its menus'
+    keying = QtProperty(str, lambda self: self._keying, notify=changed)  # "", "move", "size"
     words = QtProperty(dict, _get_words, notify=songChanged)  # title, line, kicker, details, …
     upNext = QtProperty(dict, lambda self: self._next, notify=songChanged)
     hasSong = QtProperty(bool, lambda self: bool(self._words), notify=songChanged)

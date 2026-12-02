@@ -568,6 +568,32 @@ def test_edit_saves_one_history_entry_whose_undo_puts_the_lyrics_back(shell, qtb
 
 
 @pytest.mark.slow
+def test_tab_leaves_the_lyrics_for_cancel_and_types_no_tab(shell, qtbot):
+    """R18.2, R6.9: Tab in the editor's box moves on to Cancel, Shift+Tab back, and never types
+    a tab into the lyrics."""
+    words = shell.lyrics
+    shell.player.go({"queue": "Glass Harbor"})
+    shell.now.go({"nowPlaying": "waveform"})
+    words.toggle()
+    qtbot.waitUntil(lambda: words.property("state") == lyrics.TIMED, timeout=WAIT)
+    settle(shell, qtbot)
+    click(shell, find(shell, "editLyrics"))
+    qtbot.waitUntil(lambda: find(shell, "lyricsEditor").isVisible(), timeout=WAIT)
+    area = find(shell, "lyricsText")
+    area.forceActiveFocus()
+    qtbot.waitUntil(lambda: area.hasActiveFocus(), timeout=WAIT)
+    before = area.property("text")
+    QTest.keyClick(shell.window, Qt.Key.Key_Tab)
+    cancel = find(shell, "cancelLyrics")
+    qtbot.waitUntil(lambda: cancel.hasActiveFocus(), timeout=WAIT)
+    QTest.keyClick(shell.window, Qt.Key.Key_Backtab, Qt.KeyboardModifier.ShiftModifier)
+    qtbot.waitUntil(lambda: area.hasActiveFocus(), timeout=WAIT)
+    assert area.property("text") == before and "\t" not in area.property("text")
+    words.cancel()
+    qtbot.waitUntil(lambda: not words.property("editing"), timeout=WAIT)
+
+
+@pytest.mark.slow
 def test_a_song_without_lyrics_says_so_and_offers_add(shell, qtbot):
     """R17.3.1."""
     words = shell.lyrics

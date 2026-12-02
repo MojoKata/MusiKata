@@ -45,14 +45,10 @@ Item {
             list.positionViewAtIndex(row, ListView.Contain)
     }
 
-    // [x, width] of the song columns: #, title, album, rating, plays, time
-    readonly property var columns: {
-        const w = list.width
-        const free = Math.max(0, w - 12 - 28 - 16 - 16 - 90 - 16 - 56 - 16 - 56 - 12 - 16)
-        return [[12, 28], [56, free * 0.55], [56 + free * 0.55 + 16, free * 0.45],
-                [w - 12 - 56 - 16 - 56 - 16 - 90, 90], [w - 12 - 56 - 16 - 56, 56],
-                [w - 12 - 56, 56]]
-    }
+    // [x, width] of the song columns: #, title, album, rating, plays, time, as musikata.narrow
+    // lays them out ("songsOf"): narrow, the rows scroll across, # and the title pinned (R18.3)
+    readonly property var layout: page.library.narrow.columns("songsOf", list.width)
+    readonly property var columns: layout.columns
 
     ListView {
         id: list
@@ -153,19 +149,22 @@ Item {
                 color: Theme.text
                 font { family: Theme.sans; pixelSize: 17; weight: Font.Bold }
             }
-            Repeater {
-                model: page.artist.othersTitle ? [["#", 0], [qsTr("TITLE"), 1], [qsTr("ALBUM"), 2], [qsTr("RATING"), 3], [qsTr("PLAYS"), 4], [qsTr("TIME"), 5]] : []
-                Text {
-                    required property var modelData
-                    x: page.columns[modelData[1]][0]
-                    y: othersTitle.y + othersTitle.height + 10
-                    width: page.columns[modelData[1]][1]
-                    height: 22
-                    verticalAlignment: Text.AlignVCenter
-                    horizontalAlignment: modelData[1] === 0 || modelData[1] >= 4 ? Text.AlignRight : Text.AlignLeft
-                    text: modelData[0]
-                    color: Theme.faint
-                    font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4 }
+            Item {  // the songs' column heads: those after the title scroll across with the rows
+                y: othersTitle.y + othersTitle.height + 10
+                width: parent.width
+                height: 22
+                visible: page.artist.othersTitle !== ""
+                Repeater {
+                    model: [["#", 0], [qsTr("TITLE"), 1]]
+                    HeadText { columns: page.columns; height: 22 }
+                }
+                Across {
+                    layout: page.layout
+                    shift: across.shift
+                    Repeater {
+                        model: [[qsTr("ALBUM"), 2], [qsTr("RATING"), 3], [qsTr("PLAYS"), 4], [qsTr("TIME"), 5]]
+                        HeadText { columns: page.columns; height: 22 }
+                    }
                 }
             }
         }
@@ -173,6 +172,8 @@ Item {
             required property int index
             width: list.width
             columns: page.columns
+            layout: page.layout
+            shift: across.shift
             showAlbum: true
             focused: page.activeFocus
             onTapped: (modifiers) => page.tapped(index, modifiers)
@@ -183,6 +184,17 @@ Item {
             DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.others, index) }
         }
         ScrollBar.vertical: ScrollBar { }
+        bottomMargin: across.visible ? across.height : 0  // the last row clear of the bar across
+        WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+        WheelHandler { target: null; orientation: Qt.Horizontal; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+    }
+    AcrossBar {
+        id: across
+        layout: page.layout
+        span: list.width
+        x: list.x + page.layout.pinned
+        width: list.width - page.layout.pinned - 10
+        anchors.bottom: list.bottom
     }
     Text {  // a search that found none of their albums or songs (R2.7)
         objectName: "empty"

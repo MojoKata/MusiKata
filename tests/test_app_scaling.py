@@ -10,7 +10,8 @@ open off the window."""
 
 import pytest
 import tree
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import SLOT, Qt, QUrl
+from PySide6.QtDBus import QDBusMessage, QDBusVariant
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 
@@ -152,3 +153,68 @@ def test_the_portal_is_asked_for_one_setting_and_says_nothing_when_it_cant():
     )]  # fmt: skip
     assert portal.read("org.gnome.desktop.interface", "text-scaling-factor", Bus(None)) is None
     assert scaling.gnome_text_scale(lambda n, k: portal.read(n, k, Bus(1.5))) == 1.5
+
+
+class Signals:
+    """A session bus whose signals a test sends: it keeps what connected to the portal's."""
+
+    def __init__(self, takes=True):
+        self.takes, self.connected = takes, []
+
+    def connect(self, service, path, interface, name, receiver, slot):
+        self.connected.append((service, path, interface, name, receiver, slot))
+        return self.takes
+
+    def send(self, *arguments):
+        message = QDBusMessage.createSignal(portal.PATH, portal.INTERFACE, portal.CHANGED)
+        message.setArguments(list(arguments))
+        for *_, receiver, _slot in self.connected:
+            receiver.heard(message)
+
+
+TEXT = ("org.gnome.desktop.interface", "text-scaling-factor")
+
+
+def test_the_portals_setting_changed_is_heard_for_its_one_setting():
+    bus = Signals()
+    watch = portal.Watch(*TEXT, bus=bus)
+    assert watch.listening
+    assert bus.connected == [(
+        "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Settings", "SettingChanged", watch, SLOT("heard(QDBusMessage)"),
+    )]  # fmt: skip
+    heard = []
+    watch.changed.connect(heard.append)
+    bus.send(*TEXT, QDBusVariant(1.25))  # as the portal sends it: the value in a variant
+    bus.send(*TEXT, 1.5)  # not wrapped
+    bus.send("org.gnome.desktop.interface", "cursor-size", QDBusVariant(48))  # another key
+    bus.send("org.gnome.desktop.a11y", "text-scaling-factor", QDBusVariant(2.0))  # namespace
+    bus.send(*TEXT)  # short
+    bus.send(*TEXT, QDBusVariant(1.0), "more")  # long
+    assert heard == [1.25, 1.5]
+    assert not portal.Watch(*TEXT, bus=Signals(takes=False)).listening  # no bus took it
+    assert portal.value_of(["a", "b", QDBusVariant("x")], "a", "b") == (True, "x")
+
+
+@pytest.mark.parametrize(
+    ("said", "scale"),
+    [
+        (QDBusVariant(1.25), 1.25),  # GNOME's Large text
+        (QDBusVariant(2), 2.0),  # a whole number
+        (QDBusVariant(0.1), 1.0),  # under its bounds
+        (QDBusVariant("1.5"), 1.0),  # as text
+        (QDBusVariant(True), 1.0),  # a bool
+    ],
+)
+def test_gnomes_text_size_is_followed_as_it_changes_and_rescales_at_once(qtbot, said, scale):
+    """R18.3: on Wayland GNOME's text-scaling-factor is followed through the portal's
+    SettingChanged, without a restart; its value taken as a read takes it."""
+    bus = Signals()
+    zoom = scaling.Zoom(100, 1.5)
+    zoom.follow(portal.Watch(*TEXT, bus=bus, parent=zoom))
+    with qtbot.waitSignal(zoom.scaleChanged):  # from 150 % (1.5 at start) to the new one
+        bus.send(*TEXT, said)
+    assert zoom.factor == scale
+    zoom.detach()  # let go of: the portal no longer heard
+    bus.send(*TEXT, QDBusVariant(1.75))
+    assert zoom.factor == scale

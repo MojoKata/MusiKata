@@ -69,6 +69,7 @@ from .models import (
     time_text,
     title_of,
 )
+from .narrow import Narrow
 from .nowplaying import (
     REPEAT_NAMES,
     RESTART_AFTER,
@@ -609,6 +610,8 @@ class Library(QObject):
         self._genre_page = GenrePage(index.read, self, self._searcher)
         self._playlist_list = PlaylistList(index.read, self)  # the sidebar's (R6.3)
         self._playlist_page = PlaylistPage(index.read, self, self._searcher)  # R8.2
+        # what a narrow or short window shows: the sidebar, the tables, the header (R18.3)
+        self._narrow = Narrow(parent=self)
         self._pages: dict[str, AlbumPage | ArtistPage | GenrePage | PlaylistPage] = {
             "album": self._album,
             "artist": self._artist,
@@ -1603,6 +1606,14 @@ class Library(QObject):
     playlistPage = QtProperty(QObject, lambda self: self._playlist_page, constant=True)  # R8.2
     folders = QtProperty(QObject, _get_folders, constant=True)  # Folders' open folder (R2.9)
     attention = QtProperty(QObject, _get_attention, constant=True)  # Needs attention's (R2.8)
+    narrow = QtProperty(QObject, lambda self: self._narrow, constant=True)  # R6.3, R18.3
+
+    @property
+    def narrowing(self) -> Narrow:
+        """What a narrow or short window shows (`narrow`, for Python: app.load watches the
+        window's width with it)."""
+        return self._narrow
+
     attentionCount = QtProperty(str, _get_attention_count, notify=changed)
     scanning = QtProperty(bool, _get_scanning, notify=scanningChanged)
     line = QtProperty(str, _get_line, notify=changed)
