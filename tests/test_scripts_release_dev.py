@@ -149,14 +149,17 @@ def test_it_names_the_repository_and_the_commit_and_says_how_it_is_used(tmp_path
 
 
 def test_ci_makes_the_dev_draft_only_on_a_push_to_master_once_everything_passed():
-    """ci.yml's `dev` job: master's pushes alone, after `ci`, writing contents and nothing more,
-    from the four builds' artifacts."""
+    """ci.yml's `dev` job: master's pushes alone, never a fork's, after `ci`, writing contents and
+    nothing more, from the four builds' artifacts."""
     with open(os.path.join(ROOT, ".github", "workflows", "ci.yml"), encoding="utf-8") as f:
         text = f.read()
     jobs = text[text.index("\njobs:\n") :]
     parts = re.split(r"^  ([a-z0-9_-]+):\n", jobs, flags=re.M)
     dev = dict(zip(parts[1::2], parts[2::2], strict=True))["dev"]
-    assert "if: github.event_name == 'push' && github.ref == 'refs/heads/master'\n" in dev
+    assert (
+        "if: github.event_name == 'push' && github.ref == 'refs/heads/master'"
+        " && !github.event.repository.fork\n" in dev
+    )
     assert "needs: [ci]\n" in dev and re.search(r"timeout-minutes: \d+\n", dev)
     assert "permissions:\n      contents: write\n    steps:" in dev
     assert "secrets." not in dev and "environment:" not in dev

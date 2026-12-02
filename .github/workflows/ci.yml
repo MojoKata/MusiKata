@@ -438,10 +438,11 @@ jobs:
   # a push to master only, once `ci` passed: master's four builds and their .sha256s as the draft
   # pre-release `dev`, the one before deleted (scripts/release-dev.sh; build-and-release.md, "Dev
   # builds"). Unsigned, never published, so it makes no tag and the update check never sees it; it
-  # refuses a `dev` someone published. Master's runs never cancel each other, so one replaces the
-  # draft at a time. With `release`, the only jobs that write to the repository (genesis.md, 5)
+  # refuses a `dev` someone published. Master's runs go one at a time (the concurrency group), so one
+  # replaces the draft at a time; a fork's push makes none. With `release`, the only jobs that write
+  # to the repository (genesis.md, 5)
   dev:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && !github.event.repository.fork
     needs: [ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
