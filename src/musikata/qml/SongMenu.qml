@@ -14,7 +14,8 @@ import "."
 // Move to trash (R2.11), the same way, when the view gives it `removing`, asked first; and on a
 // folder's row in Folders, Ignore this folder (R2.11.1). While the music root is read-only
 // (R1.5.2, `writeNote`), what would change its files waits, saying why; and the playlists' changes
-// while its playlists folder is under it (`playlists.editNote`).
+// while its playlists folder is under it (`playlists.editNote`). Edit tags, Remove from playlist and
+// Move to trash show their keys at the right (R6.6: F2, Delete), the platform's.
 RaisedMenu {
     id: menu
     required property var player
@@ -75,6 +76,7 @@ RaisedMenu {
     RaisedItem {
         objectName: "removeFromPlaylist"
         text: qsTr("Remove from playlist")
+        note: Theme.menuKeys.remove || ""
         visible: menu.playlists !== null && menu.inPlaylist
         height: visible ? implicitHeight : 0
         later: menu.playlists !== null ? menu.playlists.editNote : ""
@@ -83,6 +85,7 @@ RaisedMenu {
     RaisedItem {
         objectName: "editTags"
         text: qsTr("Edit tags")
+        note: Theme.menuKeys.edit || ""
         visible: menu.edit !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote
@@ -130,6 +133,7 @@ RaisedMenu {
     RaisedItem {
         objectName: "trashRow"
         text: qsTr("Move to trash")
+        note: menu.inPlaylist ? "" : Theme.menuKeys.remove || ""  // in a playlist, Delete removes
         visible: menu.removing !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote

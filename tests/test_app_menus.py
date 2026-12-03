@@ -36,10 +36,13 @@ def test_every_menu_is_a_raised_menu():
 
 def test_the_more_menus_entries_show_their_keys():
     """X07: Rescan library F5, Mini-player mode F6, Settings… Ctrl+, Keyboard shortcuts F1, Quit
-    MusiKata Ctrl+Q; Cmd on macOS. Read from the source: a menu's items aren't touched."""
+    MusiKata Ctrl+Q; Cmd on macOS; and a list's menu's Edit tags and Delete's entries. Read from
+    the source: a menu's items aren't touched."""
     assert shortcuts.menu_keys(False) == {
-        "rescan": "F5", "mini": "F6", "settings": "Ctrl+,", "shortcuts": "F1", "quit": "Ctrl+Q"
+        "rescan": "F5", "mini": "F6", "settings": "Ctrl+,", "shortcuts": "F1", "quit": "Ctrl+Q",
+        "edit": "F2", "remove": "Delete",
     }  # fmt: skip
+    assert shortcuts.menu_keys(True)["remove"] == "Fn+Delete"
     assert shortcuts.menu_keys(True)["settings"] == "Cmd+," == "Cmd+" + ","
     assert shortcuts.menu_keys(True)["quit"] == "Cmd+Q"
     header = tree.qml("ViewHeader.qml")
@@ -50,6 +53,13 @@ def test_the_more_menus_entries_show_their_keys():
         assert f'note: header.keyOf("{key}")' in tree.qml_item(menu, item), item
     for item in ("changeHistory", "equalizerItem", "showAppLog", "aboutItem", "checkForUpdates"):
         assert "note:" not in tree.qml_item(menu, item), item
+    # a list's right-click menu: Edit tags F2, Remove from playlist Delete, Move to trash Delete
+    # but in a playlist, where Delete removes
+    songs = tree.qml("SongMenu.qml")
+    assert "note: Theme.menuKeys.edit" in tree.qml_item(songs, "editTags")
+    assert "note: Theme.menuKeys.remove" in tree.qml_item(songs, "removeFromPlaylist")
+    assert 'note: menu.inPlaylist ? "" : Theme.menuKeys.remove' in tree.qml_item(songs, "trashRow")
+    assert "value: win.shortcuts.menuKeys" in tree.qml("Main.qml")
 
 
 def test_the_more_menu_is_in_x07s_order():

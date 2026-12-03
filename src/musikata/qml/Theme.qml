@@ -41,6 +41,7 @@ QtObject {
     // FirstRun.qml): MusiKata's own focusable items ring their focus only then (R18.2, Ring.qml)
     property bool keyboard: false
     property real zoom: 1  // the interface's scale (scaling.Zoom, R18.3): the window binds it
+    property var menuKeys: ({})  // a menu entry's keys, in words (shortcuts.Sheet.menuKeys, R6.6)
     property var keys: null  // that LastInput: which keys press, open a menu, set a rating
     function activates(event) { return keys !== null && keys.activates(event.key, event.modifiers) }
     function menuKey(event) { return keys !== null && keys.menuKey(event.key, event.modifiers) }

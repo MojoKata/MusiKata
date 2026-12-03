@@ -55,7 +55,9 @@ R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change histo
 system, Dark, Light), **Keyboard shortcuts** (R6.9), **Show app log** (R14), **About MusiKata**,
 **Check for updates…** (R1.9), **Quit MusiKata** (Ctrl+Q / ⌘Q). Each entry that has a key shows it at its right
 end, the platform's, in words (`X07-more-menu`): Rescan library F5, Mini-player mode F6, Settings…
-Ctrl+, (Cmd+, on macOS), Keyboard shortcuts F1, Quit MusiKata Ctrl+Q (Cmd+Q). Every menu of MusiKata
+Ctrl+, (Cmd+, on macOS), Keyboard shortcuts F1, Quit MusiKata Ctrl+Q (Cmd+Q); so do a list's
+right-click menu's Edit tags (F2) and Remove from playlist and Move to trash (Delete, outside a
+playlist for the trash). Every menu of MusiKata
 (this one and its submenus, the right-click and ⋯ menus, the sort, the crumbs' and the mini player's)
 is drawn as the mini player's (`M02-mini-player-menu`): the raised surface with its strong border
 and round corners, a column for a check or an icon, keys at the right, lines between groups, and a

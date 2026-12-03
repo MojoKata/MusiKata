@@ -189,13 +189,16 @@ def table(group: Group) -> str:
     return "\n".join(lines)
 
 
-# the ⋮ menu's entries that show their keys at their right end (R6.6, X07), by the row they are
+# the menu entries that show their keys at their right end (R6.6, X07), by the row they are: the
+# ⋮ menu's, and a list's right-click menu's Edit tags, Remove from playlist and Move to trash
 MENU_ROWS = {
     "rescan": "Rescan library",
     "mini": "Mini-player mode or full size",
     "settings": "Settings",
     "shortcuts": "Keyboard shortcuts",
     "quit": "Quit MusiKata",
+    "edit": "Edit tags",
+    "remove": "Remove from a playlist; in the library, move to the trash after asking",
 }
 
 
