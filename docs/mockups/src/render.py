@@ -2804,6 +2804,28 @@ def s01_settings(p):
     text(p, cx, yy + 4, "Changes apply to the next save; files already written are not rewritten.", 12, "faint", w=cw)
 
 
+
+def s04_settings_first_start(p):
+    """Settings over the first start's window (R13.1): Library chosen, which, as the root's own
+    groups do, waits for a music folder; Playback, Appearance and Online have their rows."""
+    x01_first_run(p)
+    w, h = 900, 620
+    x, y = dialog(p, w, h, "Settings")
+    nx = x + 16
+    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
+                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
+                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
+        yy = y + 70 + i * 38
+        if i == 0:
+            rect(p, nx, yy, 180, 34, 8, "accentSoft")
+        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 0 else "muted")
+        text(p, nx + 38, yy, lab, 13, "text" if i == 0 else "#c9cdd8", 600 if i == 0 else 400, h=34)
+    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    cx = x + 236
+    text(p, cx, y + 70, "Library", 17, "text", 700)
+    text(p, cx, y + 110, "Choose your music folder first", 14, "muted", w=w - 236 - 28)
+
+
 def t03_organize(p):
     l04_folders(p)
     w, h = 1000, 560
@@ -2871,6 +2893,7 @@ SCREENS = {
     "N06-equalizer-graphic": n06_equalizer_graphic,
     "N07-now-playing-not-in-library": n07_now_not_in_library,
     "S01-settings-tags": s01_settings,
+    "S04-settings-first-start": s04_settings_first_start,
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
 }

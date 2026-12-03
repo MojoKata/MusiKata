@@ -10,8 +10,9 @@ import "."
 // list with Add, ↑, ↓ and × (Folders to skip, the articles, the user's path patterns). A change
 // takes effect at once; there is no Save button. A row whose effect comes later carries a Later
 // pill saying so. Genre list › Edit list… opens a sheet over it of the list, one genre a line
-// (R9.6). Esc, the × or a click beside it closes it. What it shows and does is the bridge's
-// (musikata.preferences).
+// (R9.6). Esc, the × or a click beside it closes it. On the first start's window (FirstRun.qml), a
+// group of the music folder's says it waits for one in place of its rows (R13.1). What it shows and
+// does is the bridge's (musikata.preferences).
 Item {
     id: dialog
     required property var settings
@@ -271,6 +272,16 @@ Item {
                     text: dialog.settings.locked
                     color: Theme.warn
                     font { family: Theme.sans; pixelSize: 14 }
+                }
+                Text {  // a group of the music folder's, on the first start's window (R13.1)
+                    objectName: "settingsWaiting"
+                    width: rows.width
+                    visible: dialog.settings.waiting !== ""
+                    wrapMode: Text.WordWrap
+                    topPadding: 13
+                    text: dialog.settings.waiting
+                    color: Theme.muted
+                    font { family: Theme.sans; pixelSize: 15 }
                 }
                 Repeater {
                     model: dialog.settings.rows

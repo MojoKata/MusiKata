@@ -2,7 +2,12 @@
 
 R13.1. **The Settings dialog** (Ctrl+, / ⌘,, or ⋮ › Settings…) has its groups down the left and
 the chosen group's rows on the right (`S01-settings-tags`). Each row has a name, one line saying
-what it does, and its control. Changes take effect at once; there is no Save button.
+what it does, and its control. Changes take effect at once; there is no Save button. On the first
+start (R2.1), before a music folder is chosen, Ctrl+, / ⌘, opens it too (`S04-settings-first-start`),
+with Playback, Appearance and Online working and kept in the shared settings, so the window that
+opens once a folder is chosen has them. The music folder's groups (Library, Tags, Path patterns,
+Album art, Playlists, Lyrics) say "Choose your music folder first" in place of their rows, and
+Playback's Equalizer… waits for it too.
 
 R13.2. **Library**: the music root (R2.1), with **Change…** and **Rescan**; **Watch for changes**
 (R2.4, on); the folders to skip (R2.3.1, R2.11.1).

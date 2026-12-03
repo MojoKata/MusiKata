@@ -11,7 +11,10 @@ shared settings.json, each file written on the thread that keeps the shared sett
 says which file it is in: a pill beside the group's title, or on each row of a group whose rows are
 in both (Library), one word with the detail in its tooltip (Chip.qml's `tip`). A root whose
 `.musikata` can't be written, or whose settings a newer MusiKata wrote, shows its rows unchanged
-and says why (R1.5.2, A2.10).
+and says why (R1.5.2, A2.10). On the first start's window (R2.1, X01-first-run), before a music
+folder is chosen, Ctrl+, opens it too over a State with no folder (`State.folder`): the shared
+groups work as in the main window, and the folder's own (`FOLDER_GROUPS`) say "Choose your music
+folder first" in place of their rows.
 
 Text size (R13.8) scales the whole interface at once (musikata.scaling, R18.3); Reduce motion is
 kept and shown, its effect R18.5's, a later version's.
@@ -78,6 +81,12 @@ SERVICES = (
     ("acoustid", "AcoustID", "Naming a file by its sound"),
     ("lrclib", "LRCLIB", "Lyrics"),
 )  # R16.1's
+# the groups that wait for a music folder at the first start (R13.1): the root's own settings, and
+# Library, whose rows are the folder's (its path, Change…, Rescan, what to skip under it)
+FOLDER_GROUPS = ("library", "tags", "patterns", "art", "playlists", "lyrics")
+FOLDER_FIRST = "Choose your music folder first"
+# the Equalizer panel is over what plays (R19.2): there is nothing to play before a folder is chosen
+NO_EQUALIZER = "Bands and presets, and a preset for each genre, once your music folder is chosen."
 DEFAULT_DEVICE = "System default"
 EMPTY_CACHE = "The lookup cache is empty: there is nothing to clear"
 HISTORY_DAYS = (1, 3650)
@@ -91,8 +100,9 @@ class State:
     (`shared`, settings.shared_values); the music root and the home it is shown under; why the
     root's settings can't be changed ("" when they can, R1.5.2); the sound outputs (id, name),
     the folders a .musikataignore keeps out (R2.11.1), the Organize layout's example from the
-    library (R13.4), text typed into a field that isn't a value yet, by row, and the bytes the
-    lookup cache holds (R13.10)."""
+    library (R13.4), text typed into a field that isn't a value yet, by row, the bytes the
+    lookup cache holds (R13.10), and whether a music folder is open (`folder`: not on the first
+    start's window, R13.1, where the folder's groups wait for one)."""
 
     root: settings.Root = field(default_factory=settings.Root)
     shared: Mapping[str, Mapping[str, object]] = field(
@@ -106,6 +116,7 @@ class State:
     example: str = ""
     typed: Mapping[str, str] = field(default_factory=dict)
     cache: int = 0
+    folder: bool = True
 
 
 def dark_of(theme: str, system: str) -> bool:
@@ -150,7 +161,10 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
     it does (`about`), its control (`kind`: choice, switch, number, text, list, buttons, menu)
     and that control's value and choices, the file it is in (ROOT or SHARED), what is wrong with
     what was typed (`error`), whether it can be changed (`enabled`), and `later` when its effect
-    is a later version's."""
+    is a later version's. With no music folder (`State.folder`), the folder's groups have none
+    (`waiting_of`)."""
+    if not state.folder and group in FOLDER_GROUPS:
+        return []
     t, a, p = state.root.tags, state.root.art, state.root.playlists
     sh = state.shared
     look, play, online = sh["appearance"], sh["playback"], sh["online"]
@@ -254,8 +268,9 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  SHARED, value=play["device"] or "", options=device_options(
                      state.devices, play["device"])),
             _row("playback.equalizer", "Equalizer",
-                 "Bands and presets, and a preset for each genre.", "buttons", SHARED,
-                 actions=_options([("equalizer", "Equalizer…")])),
+                 "Bands and presets, and a preset for each genre." if state.folder
+                 else NO_EQUALIZER, "buttons", SHARED,
+                 actions=_options([("equalizer", "Equalizer…")]), enabled=state.folder),
             _row("playback.replaygain", "ReplayGain",
                  "Plays songs at an even loudness, by album or by song.", "choice", SHARED,
                  value=play["replaygain"], options=_options(REPLAYGAIN)),
@@ -324,6 +339,12 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
         if row["file"] == ROOT and state.locked:
             row["enabled"] = False
     return rows
+
+
+def waiting_of(group: str, state: State) -> str:
+    """What `group` shows in place of its rows: "Choose your music folder first" for the folder's
+    groups on the first start's window (R13.1), else ""."""
+    return FOLDER_FIRST if not state.folder and group in FOLDER_GROUPS else ""
 
 
 def file_of(group: str, state: State) -> str:
@@ -425,9 +446,13 @@ def _number(value: object, least: float, most: float, whole: bool) -> float | in
 
 def change(key: str, value: object, state: State) -> Change | str:
     """What setting row `key` to `value` writes (`Change`), or why it can't be (the text the row
-    shows); a row of the root's settings can't be changed while they are locked (R1.5.2)."""
+    shows); a row of the root's settings can't be changed while they are locked (R1.5.2), nor one
+    of the folder's groups before a folder is chosen (R13.1)."""
     row = next((r for g, _, _ in GROUPS for r in rows_of(g, state) if r["key"] == key), None)
     if row is None:
+        opened = replace(state, folder=True)
+        if any(r["key"] == key for g in FOLDER_GROUPS for r in rows_of(g, opened)):
+            return FOLDER_FIRST
         return f"no such setting: {key}"
     if not row["enabled"] and not key.startswith("online.services."):
         return state.locked or "This can't be changed now"
@@ -473,6 +498,8 @@ def listed(key: str, action: str, index: int, text: str, state: State) -> Change
     """What a list row's `action` writes (R13.2, R13.3, R13.4): "add" `text`, "remove", "up" or
     "down" the item at `index`; or why it can't be. Removing a folder a .musikataignore keeps out
     is the app's (`Hooks.unignore`), never a settings change."""
+    if not state.folder:
+        return FOLDER_FIRST
     if state.locked:
         return state.locked
     if key == "tags.articles":
@@ -595,7 +622,9 @@ class Preferences(QObject):
     """The Settings dialog's bridge (R13): open or not, the group chosen, its rows (`rows_of`),
     the pill saying which file (R13.9) and the group's note, the Genre list's sheet (R9.6), and
     the theme shown (`dark`, R6.2) with ⋮'s theme items (R6.6). `system` says the system's
-    colour scheme ("dark", "light" or "": unknown), read again when `systemChanged` is called."""
+    colour scheme ("dark", "light" or "": unknown), read again when `systemChanged` is called.
+    With no music folder (the first start's, R13.1) it opens at Appearance, and a folder's group
+    says it waits for one (`waiting`)."""
 
     changed = Signal()  # open or not, the group, its rows, the sheet
     darkChanged = Signal()
@@ -611,7 +640,9 @@ class Preferences(QObject):
         super().__init__(parent)
         self.state, self.hooks, self._system = state, hooks or Hooks(), system
         self._open = False
-        self._group = GROUPS[1][0]  # Tags, as S01 draws it, until one is chosen
+        # Tags, as S01 draws it, until one is chosen; Appearance, whose rows the first start's
+        # window shows at once, while there is no music folder (R13.1)
+        self._group = GROUPS[1][0] if state.folder else "appearance"
         self._sheet = False
         self._message = ""
         self._dark = self._work_out_dark()
@@ -730,7 +761,11 @@ class Preferences(QObject):
 
     @Slot(str, str, int, str)
     def act(self, key: str, action: str, index: int = -1, text: str = "") -> None:
-        """A row's button or a list's Add, ↑, ↓ or ×."""
+        """A row's button or a list's Add, ↑, ↓ or ×; with no music folder (R13.1), only Clear
+        lookup cache's, the one shown that can act."""
+        if not self.state.folder and key != "online.cache":
+            self._do(FOLDER_FIRST)
+            return
         if key == "library.root":
             if action == "change":
                 self.close()
@@ -782,7 +817,8 @@ class Preferences(QObject):
         """The sheet's Save: the list kept as typed, one genre a line (the built-in one when it
         is that list), and the genres said to be the same (R9.5), a group a line."""
         fields = {"genres": genres_of(text), "same_genres": same_of(same)}
-        if self._do(Change(ROOT, "tags", fields) if not self.state.locked else self.state.locked):
+        refused = FOLDER_FIRST if not self.state.folder else self.state.locked
+        if self._do(refused or Change(ROOT, "tags", fields)):
             self._sheet = False
             self.changed.emit()
 
@@ -848,7 +884,9 @@ class Preferences(QObject):
     rows = QtProperty(list, _get_rows, notify=changed)
     pill = QtProperty(dict, _get_pill, notify=changed)
     rowPills = QtProperty(dict, _get_row_pills, notify=changed)
-    note = QtProperty(str, lambda self: NOTES.get(self._group, ""), notify=changed)
+    note = QtProperty(str, lambda self: "" if waiting_of(self._group, self.state)
+                      else NOTES.get(self._group, ""), notify=changed)  # fmt: skip
+    waiting = QtProperty(str, lambda self: waiting_of(self._group, self.state), notify=changed)
     locked = QtProperty(str, lambda self: self.state.locked, notify=changed)
     message = QtProperty(str, lambda self: self._message, notify=changed)
     genreSheet = QtProperty(bool, lambda self: self._sheet, notify=changed)
