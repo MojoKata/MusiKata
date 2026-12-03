@@ -1,0 +1,11 @@
+Fix Mac won't open
+
+MusiKata isn't notarized by Apple yet, so macOS blocks its first start.
+
+To allow it, drag MusiKata to Applications, then run this once in Terminal:
+
+    xattr -dr com.apple.quarantine /Applications/MusiKata.app
+
+Or open MusiKata, then System Settings › Privacy & Security › Open Anyway.
+
+Each new version needs this once again.

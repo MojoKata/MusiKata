@@ -1,6 +1,6 @@
 """Ratings in the running app (R10.2, R10.3): a star clicked in a list of songs or the now-playing
 bar sets that song's rating, the current star clearing it; Ctrl+1 to Ctrl+5 (⌘ on macOS) rate the
-open view's selection and Ctrl+0 clears it. However many songs, it is one save: a batch
+open view's selection and Ctrl+Backspace (⌘⌫) clears it. However many songs, it is one save: a batch
 (tags.Batch) on a thread of its own, whose writer (ratings.Writing) puts each rating where its
 song's are kept, in its file or the root's ratings.json; kept in the change history as one entry
 and followed by its message with Undo (R4.9, R6.7). The lists and the bar show the new rating at
@@ -211,8 +211,8 @@ class Ratings(QObject):
 
     @Slot(QObject, int)
     def rateSelection(self, library: QObject, stars: int) -> None:  # noqa: N802
-        """Ctrl+1 to Ctrl+5 (⌘ on macOS), and Ctrl+0 (R10.2, R6.9): the open view's selection
-        rated, or its rating cleared."""
+        """Ctrl+1 to Ctrl+5 (⌘ on macOS), and Ctrl+Backspace (⌘⌫) (R10.2, R6.9): the open view's
+        selection rated, or its rating cleared."""
         view = library.property("view")
         model = {
             "songs": library.property("songs"),

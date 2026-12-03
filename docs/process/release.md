@@ -30,7 +30,7 @@ Each command checks that the step before it is done, and refuses otherwise, sayi
 |---|---|
 | `publish.sh release` | you're on `master`, up to date, with nothing changed; `v<version>` isn't tagged yet; the release pull request is merged: `docs/releases/<version>.md` has its notes and every step ticked, the state snapshot is there, and `DEVELOP.md`'s Status heading names the version; CI has passed on `master` at that commit |
 | `publish.sh publish` | the draft is there, and verifies; the release's field-test issues are there, and every one is closed |
-| `publish.sh cask` | the release is published, and the tap's clone has no changes of its own |
+| `publish.sh cask` | the release is published, the tap's clone has no changes of its own, and its cask isn't at the release already |
 
 If anything stops, see [8](#8-when-a-step-stops).
 
@@ -130,19 +130,22 @@ publishes it as the latest release and verifies it once more. What to check:
 ## 6. Ask the agent to wrap up
 
 Tell the agent: **"Wrap up release 0.2.0"**. It checks the published release from its own clone,
-updates the Homebrew cask in a pull request on the tap, and adds what was released to the record
-(the run, the SHA-256s, the field test and anything deferred, the tap's pull request) in a pull
-request here ([`release-agent.md`](release-agent.md), 3).
+writes the Homebrew cask at the release in a pull request on the tap (the first release's adds it),
+and adds what was released to the record (the run, the SHA-256s, the field test and anything
+deferred, the tap's pull request) in a pull request here ([`release-agent.md`](release-agent.md),
+3).
 
 ## 7. Merge the cask and the record
 
 The tap's cask names both `.dmg`s with their SHA-256 (A6.5.2), so it can point only at a published
-release; `publish.sh cask` sets its `version` and its `arm:` and `intel:` SHA-256s from the
-published release's `.dmg.sha256` files and changes nothing else. Check the pull request's SHA-256s
-against those `release` showed in step 3, and merge it. Then, on a Mac, `brew update && brew upgrade
---cask musikata`, or `brew install --cask mojokata/musikata/musikata`, installs the new version: the
-Intel Mac's environment in [`testing.md`](testing.md) is installed from the tap. Merge the record's
-pull request too.
+release; `publish.sh cask` writes it from this repository's `packaging/homebrew/musikata.rb`, with
+its `version` and its `arm:` and `intel:` SHA-256s set from the published release's `.dmg.sha256`
+files and nothing else changed (the first release's makes the tap's `Casks/`). Check the pull
+request's SHA-256s against those `release` showed in step 3, and merge it. Then, on a Mac,
+`brew update && brew upgrade --cask musikata`, or `brew install --cask mojokata/musikata/musikata`,
+installs the new version and prints how to allow its first start, which macOS blocks while the
+builds aren't notarized: the Intel Mac's environment in [`testing.md`](testing.md) is installed
+from the tap. Merge the record's pull request too.
 
 ## 8. When a step stops
 
@@ -186,7 +189,7 @@ commands, `setup`, `check` and the `key-` ones, are in [`genesis.md`](genesis.md
 | `verify [VERSION]` | Downloads the release, or its draft, into `build/publish/v<version>/` and checks it: exactly nine files (the four builds, a `.sha256` for each, the AppImage's `.asc`), each build against its `.sha256`, and the AppImage's signature by the release key (`packaging/musikata-release-key.asc`, matched by fingerprint). |
 | `field-test [VERSION]` | Opens the release's field-test issue and, under it, one for each environment with its checklist (`scripts/field_test.py`). `release` does this itself; on its own it's for when you answered `n` there. |
 | `publish [VERSION]` | Checks that every field-test issue is closed, verifies the draft again, asks, publishes it as the latest release, and verifies the published one. |
-| `cask TAP [VERSION]` | In `TAP`, a clone of the tap, sets `Casks/musikata.rb`'s version and its two SHA-256s from the published release, and commits it on the branch `musikata-<version>` after asking, for the agent's pull request on the tap. |
+| `cask TAP [VERSION]` | In `TAP`, a clone of the tap, writes `Casks/musikata.rb` from `packaging/homebrew/musikata.rb` with the published release's version and two SHA-256s (making `Casks/` on the first release), shows how it differs from the tap's, and commits it on the branch `musikata-<version>` after asking, for the agent's pull request on the tap. |
 
 `.github/workflows/ci.yml` runs tier 1 and the four builds on every pull request and every push to
 `master`. On a `v*` tag it also signs the AppImage (its `sign` job, after your approval, in the

@@ -40,6 +40,51 @@ def test_the_scale_is_the_text_size_held_within_90_to_150_times_the_systems():
 
 
 @pytest.mark.parametrize(
+    ("size", "step", "to"),
+    [
+        (100, 1, 110),
+        (140, 1, 150),
+        (150, 1, 150),  # held at its most
+        (100, -1, 90),
+        (90, -1, 90),  # held at its least
+        (130, 0, 100),  # Ctrl+0
+        (90, 0, 100),
+        (115, 1, 120),  # a hand edit between steps: to the step beside it
+        (115, -1, 110),
+        (200, -1, 140),  # a hand edit past the range: from where it is held
+        (40, 1, 100),
+    ],
+)
+def test_a_zoom_key_steps_the_text_size_ten_per_cent_within_its_range_and_ctrl_0_resets_it(
+    size, step, to
+):
+    """R13.8, R18.3: Ctrl++ and Ctrl+− step Text size 10 % up and down, held within 90 to 150;
+    Ctrl+0 sets it back to 100."""
+    assert scaling.stepped(size, step) == to
+
+
+def test_a_zoom_key_keeps_the_size_it_chose_and_says_it_and_at_a_limit_only_says_it(qapp):
+    """R13.8, R18.3: the size a zoom key chooses is kept as Settings keeps it (`keep`, the app's)
+    and said ("Text size 120 %"); at a limit, or Ctrl+0 at 100, nothing is kept, the size only
+    said again. Alone, a Zoom only sets it."""
+    alone = scaling.Zoom(100)
+    alone.step(1)
+    assert alone.text_size == 110 and alone.factor == 1.1
+    zoom, kept, said = scaling.Zoom(140), [], []
+    zoom.keep = lambda size: (kept.append(size), zoom.set_text_size(size))
+    zoom.say = said.append
+    zoom.step(1)
+    zoom.step(1)
+    zoom.step(0)
+    zoom.step(0)
+    zoom.step(-1)
+    assert kept == [150, 100, 90] and zoom.factor == 0.9
+    assert said == ["Text size 150 %", "Text size 150 %", "Text size 100 %", "Text size 100 %",
+                    "Text size 90 %"]  # fmt: skip
+    assert scaling.size_text(120) == "Text size 120 %"
+
+
+@pytest.mark.parametrize(
     ("platform", "windows", "gnome", "text"),
     [
         ("windows", 125, None, 1.25),  # Settings › Accessibility › Text size

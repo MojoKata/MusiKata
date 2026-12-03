@@ -10,7 +10,7 @@ python-build-standalone build, by version and SHA-256 per platform), PySide6 (Es
 one version), Mutagen, NumPy, PyAV, the platform modules of A4.5, `truststore`, Chromaprint's
 `fpcalc` (by version and SHA-256 per platform), pytest and its dependencies, ruff, mypy,
 coverage.py, mutmut, Hypothesis and jsonschema ([`coding.md`](coding.md)), PyInstaller and its
-dependencies, appimagetool and its runtime, and each container image by digest (the Ubuntu images,
+dependencies, `dmgbuild` and its dependencies, appimagetool and its runtime, and each container image by digest (the Ubuntu images,
 the Wine image PyInstaller runs in, Inno Setup's, and the Debian one that compiles the `icuuc.dll`
 stand-in Qt needs under Wine).
 
@@ -42,6 +42,18 @@ beside its packages (A7.3) and fails when it can't be found or run. Each writes 
 with a `.sha256` beside the build; CI's jobs `appimage`, `windows`, `macos-arm64` and
 `macos-x86_64` build, start and keep each, and `ci` needs them.
 
+Each `.dmg` opens to its own window (R1.4.1, A6.5.3): `MusiKata.app`, an arrow and the link to
+Applications on a background picture, with `Fix Mac won't open.txt` and the license files along the
+bottom, each with an icon of its own, and the mounted disk with MusiKata's. `scripts/dmg_window.py`
+draws the pictures with Qt offscreen in the build's Python, before Qt is trimmed (`art`), stages the
+files and gives the text files their icons with AppKit (`stage`), and has `dmgbuild` make the image
+(`dmg`), with three tries as `hdiutil` had, each failure's words shown. `scripts/test-macos.sh`
+mounts the `.dmg` and runs `dmg_window.py check`, which fails naming each thing missing or wrong:
+the app, the Applications link, the three text files and the help file's words, each text file's
+custom-icon flag and resource fork, the disk's icon and its flag, the background, and the layout in
+`.DS_Store` (each icon's place, the icon size, the background, no toolbar or sidebar). How the window
+looks is tier 3's, on a real Mac.
+
 | Build | Started by | Where, and on what sound device |
 |---|---|---|
 | AppImage | `scripts/test-appimage.sh` | an Ubuntu 24.04 container with only what A6.3 takes from the system, on X11 (Xvfb), into PulseAudio's null sink |
@@ -67,7 +79,8 @@ scripts/build-macos.sh arm64 && scripts/test-macos.sh arm64      # on a Mac; x86
   points to the `.sha256`, which is all Update checks the new installer by (R1.9), as it checks
   the `.dmg`s.
 - **macOS**: ad-hoc signatures (A6.5.1), which PyInstaller gives the bundle as it builds it, with a
-  `.sha256` beside each `.dmg`; users allow the first start once with **Open Anyway**. A step for a
+  `.sha256` beside each `.dmg`; users allow the first start once with **Open Anyway**, or with
+  the command in the `.dmg`'s `Fix Mac won't open.txt` (R1.4.1). A step for a
   Developer ID joins the release's signing once there is one; with it, the bundles are signed,
   notarized by Apple and stapled.
 
@@ -122,4 +135,5 @@ Tier 1 runs the script against a stand-in for `gh` (`tests/test_scripts_release_
 A release is walked out by [`release.md`](release.md): the release pull request the agent prepares
 ([`release-agent.md`](release-agent.md)), then `scripts/publish.sh release` (the tag, CI's builds,
 the approved signing and the draft), the field test in each environment, `publish.sh publish`, and
-`publish.sh cask` for the Homebrew tap (A6.5.2).
+`publish.sh cask` for the Homebrew tap (A6.5.2), which writes the tap's cask from
+`packaging/homebrew/musikata.rb` at the release.

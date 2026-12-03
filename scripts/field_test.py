@@ -57,6 +57,14 @@ PLATFORM = {
 # (id, check, the platforms it is asked on: all when None)
 CHECKS = [
     ("install", "{install}", None),
+    (
+        "dmg-window",
+        "The `.dmg` opens to its window as `docs/mockups/X06-dmg-window.png` shows it, nothing cut "
+        "off, the icons' names readable in light and in dark mode, the mounted disk with "
+        "MusiKata's icon; `Fix Mac won't open.txt` opens in TextEdit, and its command, copied "
+        "into Terminal, lets MusiKata start (R1.4.1).",
+        ("macos",),
+    ),
     ("sessions", "MusiKata runs in an X11 session and in a Wayland session.", ("linux",)),
     (
         "scan",

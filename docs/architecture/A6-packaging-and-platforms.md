@@ -41,8 +41,28 @@ same bundles are signed with it, notarized and stapled, and MusiKata's cask move
 to Homebrew's.
 
 A6.5.2. **Homebrew.** MusiKata's own tap (`MojoKata/homebrew-musikata`) has one cask, `musikata`,
-naming both `.dmg`s with their SHA-256 and choosing by the Mac's chip. A release updates it
-(`build-and-release.md`).
+naming both `.dmg`s with their SHA-256 and choosing by the Mac's chip. Its text is in this
+repository, `packaging/homebrew/musikata.rb`, and a release writes it into the tap with the
+release's version and SHA-256s (`build-and-release.md`), so the tap's never drifts from it. Homebrew
+quarantines what it downloads, so while the builds aren't notarized macOS blocks the first start:
+the cask's caveats say how to allow it, with the `xattr -dr com.apple.quarantine` command for the
+user to run on the installed app, or **Open Anyway**, and the cask never clears the flag itself.
+
+A6.5.3. **The `.dmg`'s window** (R1.4.1). Each `.dmg` opens to a window of its own, 600 × 400
+points with no toolbar, sidebar, path or status bar: `MusiKata.app` and the link to Applications at
+128 points, on a background picture drawn from the design tokens of R6.2 at 1× and 2×, which says
+what to do and points to `Fix Mac won't open.txt`; that file and the license files of A6.6 along the
+bottom; the mounted disk with MusiKata's icon (`docs/mockups`, `X06-dmg-window`). `dmgbuild`
+(pinned in `versions.env`) writes the layout into Finder's `.DS_Store`, the background and the
+disk's icon directly, without driving Finder by AppleScript as `create-dmg` does, which is unreliable
+on CI's Macs without a screen. `scripts/dmg_window.py` holds the layout and draws the pictures with
+Qt, offscreen, in the build's own Python, as `scripts/app_icon.py` draws the app's icon, so nothing
+generated is kept in the repository. Finder shows every icon of a window at one size, so the bottom
+row's icons are their own: a small page at the foot of a clear square, the help file's with a bold
+red "!", set with AppKit as Finder's Get Info sets one (the file's resource fork and its custom-icon
+flag) before `dmgbuild` copies the files onto the image. The help file's words are
+`packaging/macos/fix-mac-wont-open.txt`, saying why macOS blocks the first start and how to allow
+it, with the same `xattr` command as the cask's caveats (A6.5.2), which a test holds together.
 
 A6.6. **Licenses.** Each build carries `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`: the licenses of
 Python, Qt and PySide6 (LGPL-3.0), PyAV (BSD) and its FFmpeg (LGPL-3.0-or-later, as PyAV's wheels

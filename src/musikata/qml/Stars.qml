@@ -7,8 +7,8 @@ import "."
 // clicked; what that does (sets it, or clears it when it is the rating shown) is the bridge's.
 // While it can't be set (`later`, the bridge's note: R1.5.2, the music root read-only), the stars
 // are faded and say why when hovered, and a click does nothing. Settable, it is reached by Tab
-// (unless `reachable` is off: a list's rows, which Ctrl+0 to Ctrl+5 rate) and ← → (↑ ↓) set the
-// rating a star at a time (R18.2), through the same clicks (Theme.starFor).
+// (unless `reachable` is off: a list's rows, which Ctrl+1 to Ctrl+5 and Ctrl+Backspace rate) and
+// ← → (↑ ↓) set the rating a star at a time (R18.2), through the same clicks (Theme.starFor).
 Item {
     id: stars
     property int rating

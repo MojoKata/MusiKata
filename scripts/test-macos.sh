@@ -1,9 +1,11 @@
 #!/bin/sh
 # Starts a macOS build once (build-and-release.md, "The builds"), on the Mac that built it: the
-# .dmg is mounted and MusiKata.app copied out of it, its Info.plist checked for the file kinds of R1.7
-# at the Alternate rank (offered in Open With, never the default; A6.5) and the .dmg for the license
-# files (A6.6); then the app fingerprints a tone with the fpcalc it carries (--fingerprint, A7.3), and
-# plays a demo file to its end and quits, the x86_64 one under Rosetta.
+# .dmg is mounted and checked for its window (A6.5.3, scripts/dmg_window.py check: the app, the
+# Applications link, the help file and the license files of A6.6, the text files' own icons, the
+# disk's icon, the background and Finder's layout in .DS_Store), MusiKata.app copied out of it, and
+# its Info.plist checked for the file kinds of R1.7 at the Alternate rank (offered in Open With,
+# never the default; A6.5); then the app fingerprints a tone with the fpcalc it carries
+# (--fingerprint, A7.3), and plays a demo file to its end and quits, the x86_64 one under Rosetta.
 # So a part of Qt trimmed by mistake (A6.2), a module PyInstaller left out, a library of the wrong
 # chip or a decoder PyAV's FFmpeg lacks fails it. GitHub's macOS runners have sound devices, so the
 # file is played, not only decoded: a Mac with none fails it.
@@ -24,7 +26,8 @@ T=$(mktemp -d)
 trap 'hdiutil detach -quiet "$T/mnt" 2>/dev/null || true; rm -rf "$T"' EXIT
 echo "== $(basename "$DMG") ($(du -h "$DMG" | cut -f1)), started on macOS $(sw_vers -productVersion) ($(uname -m))"
 hdiutil attach -quiet -nobrowse -readonly -mountpoint "$T/mnt" "$DMG"
-test -f "$T/mnt/LICENSE.txt" && test -f "$T/mnt/THIRD-PARTY-NOTICES.txt" && test -L "$T/mnt/Applications"
+arch "-$ARCH" "$PY" "$HERE/scripts/dmg_window.py" check "$T/mnt" ||
+    { echo "test-macos.sh: the .dmg's window isn't as A6.5.3 has it (above); it holds:" >&2; ls -la "$T/mnt" >&2; exit 1; }
 grep -q "^Chromaprint fpcalc " "$T/mnt/THIRD-PARTY-NOTICES.txt"
 ditto "$T/mnt/MusiKata.app" "$T/MusiKata.app"
 hdiutil detach -quiet "$T/mnt"
@@ -34,7 +37,7 @@ for i in 0 1; do
         { echo "test-macos.sh: the bundle's document type $i isn't at the Alternate rank" >&2; exit 1; }
 done
 plutil -extract CFBundleDocumentTypes.0.LSItemContentTypes json -o - "$PLIST" | grep -q public.mp3
-echo "the .dmg holds the license files, and the bundle offers the file kinds at the Alternate rank"
+echo "the .dmg opens to its window with its files and icons, and the bundle offers the file kinds at the Alternate rank"
 echo "sound devices: $(system_profiler SPAudioDataType 2>/dev/null | grep -c 'Output Channels' || true) with outputs"
 
 mkdir -p "$T/Music" "$T/home"

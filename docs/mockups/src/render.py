@@ -36,6 +36,8 @@ from PySide6.QtGui import (  # noqa: E402
 )
 
 OUT = Path(__file__).resolve().parents[1]
+# the .dmg's window (X06) is drawn by the build's own script, so the mockup shows what is built
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 W, H, SCALE = 1280, 800, 2
 SANS, MONO = "Noto Sans", "Noto Sans Mono"
 
@@ -47,6 +49,7 @@ C = {
     "cyan": "#22d3ee", "pink": "#f472b6", "ok": "#34d399", "okSoft": "#123629", "warn": "#fbbf24",
     "warnSoft": "#3a2e12", "err": "#fb7185", "errSoft": "#3d1a22", "star": "#fbbf24", "input": "#0f1217",
     "progress": "#4ade80",
+    "alarm": "#e5383b",  # the bold red "!" of the .dmg's help file (X06)
     "scrim": "#05060a", "primaryA": "#6d28d9", "primaryB": "#7c3aed",
 }
 SIDE_W, BAR_H, PANEL_W, HEAD_H = 232, 88, 344, 64
@@ -2804,6 +2807,28 @@ def s01_settings(p):
     text(p, cx, yy + 4, "Changes apply to the next save; files already written are not rewritten.", 12, "faint", w=cw)
 
 
+
+def s04_settings_first_start(p):
+    """Settings over the first start's window (R13.1): Library chosen, which, as the root's own
+    groups do, waits for a music folder; Playback, Appearance and Online have their rows."""
+    x01_first_run(p)
+    w, h = 900, 620
+    x, y = dialog(p, w, h, "Settings")
+    nx = x + 16
+    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
+                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
+                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
+        yy = y + 70 + i * 38
+        if i == 0:
+            rect(p, nx, yy, 180, 34, 8, "accentSoft")
+        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 0 else "muted")
+        text(p, nx + 38, yy, lab, 13, "text" if i == 0 else "#c9cdd8", 600 if i == 0 else 400, h=34)
+    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    cx = x + 236
+    text(p, cx, y + 70, "Library", 17, "text", 700)
+    text(p, cx, y + 110, "Choose your music folder first", 14, "muted", w=w - 236 - 28)
+
+
 def t03_organize(p):
     l04_folders(p)
     w, h = 1000, 560
@@ -2839,10 +2864,81 @@ def t03_organize(p):
     button(p, x + w - 28 - 280, fy, "Cancel", "ghost", w=100)
 
 
+# ------------------------------------------------------------------ the macOS .dmg's window (X06)
+def dmg_app_icon(p, x, y, s):
+    """MusiKata's icon at size s, as X05-about draws it at 64."""
+    k = s / 64
+    rect(p, x, y, s, s, 18 * k, grad(x, y, x, y + s, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    for i, hh in enumerate((13, 26, 37, 20, 30, 15)):
+        rect(p, x + (9 + i * 8) * k, y + (32 - hh / 2) * k, 4 * k, hh * k, 2 * k, "#ffffff")
+
+
+def dmg_folder(p, x, y, s):
+    """The Applications link: Finder shows the Applications folder's own icon there."""
+    w, h = s, s * 0.78
+    top = y + (s - h) / 2
+    rect(p, x + s * 0.04, top - s * 0.06, s * 0.4, s * 0.14, s * 0.05, "#3d8be0")
+    rect(p, x, top, w, h, s * 0.07, grad(x, top, x, top + h, [(0, "#6cb4f5"), (1, "#3d8be0")]))
+    rect(p, x, top + s * 0.08, w, h - s * 0.08, s * 0.07, grad(x, top, x, top + h, [(0, "#8cc8fb"), (1, "#4d9ae8")]))
+    cx, cy, g = x + w / 2, top + h * 0.58, s * 0.2
+    p.setPen(QPen(col("#2a6fc0"), s * 0.035, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+    p.drawLine(QPointF(cx - g, cy + g), QPointF(cx, cy - g))
+    p.drawLine(QPointF(cx + g, cy + g), QPointF(cx, cy - g))
+    p.drawLine(QPointF(cx - g * 0.75, cy + g * 0.35), QPointF(cx + g * 0.75, cy + g * 0.35))
+
+
+def x06_dmg_window(p):
+    """The macOS .dmg opened (R1.4.1, A6.5.3): Finder's window with the background picture
+    scripts/dmg_window.py draws for the build, the icons where its layout puts them, each at Finder's
+    one size for the window, the bottom row's pages small in their squares; the mounted disk on the
+    desktop with MusiKata's icon."""
+    import dmg_window as d
+
+    # the desktop, the menu bar, and the mounted disk with MusiKata's icon
+    rect(p, 0, 0, W, H, 0, grad(0, 0, W, H, [(0, "#1b1f3a"), (0.5, "#2a2450"), (1, "#123a4a")]))
+    rect(p, 0, 0, W, 26, 0, col("#0b0d11", 0.72))
+    mx = 20 + text(p, 20, 3, "Finder", 13, "text", 700) + 20
+    for m in ("File", "Edit", "View", "Go", "Window", "Help"):
+        mx += text(p, mx, 3, m, 13, "text") + 20
+    dmg_app_icon(p, W - 92, 50, 56)
+    text(p, W - 120, 112, d.VOLUME, 12, "text", 600, w=112, align="center")
+    # the window: the title bar, then the content at Finder's size, with nothing but icons
+    (w, h), tb = d.WINDOW, 28
+    x, y = (W - w) / 2, (H - h - tb) / 2 + 10
+    shadow(p, x, y, w, h + tb, 10, 30)
+    rect(p, x, y, w, h + tb, 10, "#23262e", "#3a3f4b")
+    for i, c in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(col(c)))
+        p.drawEllipse(QRectF(x + 12 + i * 20, y + 8, 12, 12))
+    text(p, x, y + 4, d.VOLUME, 13, "muted", 600, w=w, align="center")
+    cy = y + tb
+    p.save()
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(x + 1, y + 1, w - 2, h + tb - 2), 9, 9)
+    p.setClipPath(clip)
+    p.setClipRect(QRectF(x, cy, w, h), Qt.IntersectClip)
+    p.translate(x, cy)
+    d.paint(p)
+    half = d.ICON / 2
+    for name, (ix, iy) in d.PLACES.items():
+        if name == d.APP:
+            dmg_app_icon(p, ix - half, iy - half, d.ICON)
+        elif name == d.APPLICATIONS:
+            dmg_folder(p, ix - half, iy - half, d.ICON)
+        else:
+            d.paint_page(p, ix - half, iy - half, d.ICON, name == d.HELP)
+        label = name.removesuffix(".app")
+        text(p, ix - 90, iy + half + 2, label, d.TEXT, "text", w=180, align="center")
+    p.restore()
+
+
 SCREENS = {
     "X01-first-run": x01_first_run,
     "X02-root-unavailable": x02_root_unavailable,
     "X05-about": x05_about,
+    "X06-dmg-window": x06_dmg_window,
     "L01-albums": l01_albums,
     "L02-album": l02_album,
     "L03-songs-bulk-edit": l03_songs_bulk,
@@ -2871,6 +2967,7 @@ SCREENS = {
     "N06-equalizer-graphic": n06_equalizer_graphic,
     "N07-now-playing-not-in-library": n07_now_not_in_library,
     "S01-settings-tags": s01_settings,
+    "S04-settings-first-start": s04_settings_first_start,
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
 }
