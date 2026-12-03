@@ -36,6 +36,8 @@ from PySide6.QtGui import (  # noqa: E402
 )
 
 OUT = Path(__file__).resolve().parents[1]
+# the .dmg's window (X06) is drawn by the build's own script, so the mockup shows what is built
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 W, H, SCALE = 1280, 800, 2
 SANS, MONO = "Noto Sans", "Noto Sans Mono"
 
@@ -3276,149 +3278,101 @@ def dmg_folder(p, x, y, s):
     p.drawLine(QPointF(cx - g * 0.75, cy + g * 0.35), QPointF(cx + g * 0.75, cy + g * 0.35))
 
 
-def dmg_page(p, x, y, s, alarm):
-    """A bottom-row file's icon in its s-point square: a small page at the square's foot, the rest
-    clear; the help file's has a bold red "!" in place of the lines of text."""
-    h = s * 0.4
-    w, fold = h * 0.78, h * 0.28
-    left, top = x + (s - w) / 2, y + s - h
-    page = QPainterPath()
-    page.moveTo(left, top)
-    page.lineTo(left + w - fold, top)
-    page.lineTo(left + w, top + fold)
-    page.lineTo(left + w, top + h)
-    page.lineTo(left, top + h)
-    page.closeSubpath()
-    p.setPen(QPen(col("#c9cdd8"), max(1.0, h / 42)))
-    p.setBrush(QBrush(col("#f4f5f8")))
-    p.drawPath(page)
-    cx = left + w / 2
-    if alarm:
-        rect(p, cx - h * 0.08, top + h * 0.3, h * 0.16, h * 0.42, h * 0.06, "alarm")
-        p.setPen(Qt.NoPen)
-        p.drawEllipse(QRectF(cx - h * 0.09, top + h * 0.77, h * 0.18, h * 0.18))
-        return
-    for i in range(5):
-        at = top + h * (0.4 + i * 0.11)
-        line(p, left + w * 0.15, at, left + w * 0.82, at, "#b8bdc9", max(1.0, h / 35))
-
-
-# The proposal (#146), in Finder's points as the owner's screenshot of a1991e6's .dmg measures them:
-# the title bar 30 high; the path bar 28 and the status bar 28 with their rules, which Finder shows
-# when the user's own View settings have them, whatever the .dmg asks. The window is 600 x 450 (its
-# bounds, title bar in): 420 under the title bar, 364 with the two bars, and every item and its name
-# fits either way. One grey behind everything: Finder's black names read on it at 5.0:1, white ones
-# at 4.2:1.
-DMG_W, DMG_H, DMG_TITLE, DMG_BARS = 600, 450, 30, 56
-DMG_GREY = "#777c85"
-DMG_ICON, DMG_TEXT = 128, 12
-DMG_TOP, DMG_ROW = 96, 226  # the main icons' centre line, and the bottom row's
-DMG_ITEMS = (  # Finder shows the extensions on the owner's Mac, so MusiKata.app
-    ("MusiKata.app", 160, DMG_TOP), ("Applications", 440, DMG_TOP),
-    ("Fix Mac won't open.txt", 150, DMG_ROW), ("LICENSE.txt", 300, DMG_ROW),
-    ("THIRD-PARTY-NOTICES.txt", 450, DMG_ROW),
-)
-DMG_ARROW = (244, 356)  # from x, to its tip, on the main icons' centre line
-# Finder's names: a line 15 high starting 10 under the icon's square (the screenshot puts the names'
-# capitals 13 under it); a name wider than the icon wraps onto a second line
-DMG_NAME_GAP, DMG_NAME_LINE = 10, 15
+# Finder's window around the .dmg's layout and background (scripts/dmg_window.py), as the owner's
+# Mac draws it in Dark mode: the title bar, and the path bar and status bar, 28 points each, which
+# Finder shows when the user's own View settings have them, whatever the .dmg asks
 DMG_CHROME = {"title": "#1d1d1d", "path": "#2b2c2d", "status": "#1d1d1e", "rule": "#333334",
               "edge": "#010101", "words": "#9d9d9d", "slider": "#4f7bf8", "track": "#323233"}
 
 
-def dmg_window(p, x, y, s, bars, drag="accent"):
-    """Finder's window of the .dmg, DMG_W x DMG_H points drawn at scale s from (x, y): the title bar
-    with the disk's name, the grey with the items and their black names, the arrow and "Drag" above
-    it in `drag`, and with `bars` Finder's path bar and status bar at the foot."""
-    k = DMG_CHROME
+def dmg_window(p, x, y, s, bars):
+    """Finder's window of the .dmg, its bounds dmg_window.WINDOW drawn at scale s from (x, y): the
+    title bar with the disk's name; the background dmg_window.py paints, with the items where its
+    layout puts them, each at Finder's one size for the window (the app's and the folder's art
+    inset in their squares as macOS draws them, the bottom row's pages small in theirs), and their
+    names in black as Finder draws them over a picture even in Dark mode, with their extensions as
+    the owner's Mac shows them; and with `bars` Finder's path bar and status bar at the foot."""
+    import dmg_window as d
+
+    (w, h), k = d.WINDOW, DMG_CHROME
     p.save()
     p.translate(x, y)
     p.scale(s, s)
-    shadow(p, 0, 0, DMG_W, DMG_H, 10, 30)
-    rect(p, 0, 0, DMG_W, DMG_H, 10, k["title"], "#3a3a3c")
+    shadow(p, 0, 0, w, h, 10, 30)
+    rect(p, 0, 0, w, h, 10, k["title"], "#3a3a3c")
     for i, c in enumerate(("#ff5f57", "#febc2e", "#28c840")):
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(col(c)))
         p.drawEllipse(QRectF(9 + i * 20, 7, 13, 13))
     dmg_app_icon(p, 82, 5, 16)
-    text(p, 104, 4, "MusiKata", 13, k["words"], 700, h=20)
-    p.save()
+    text(p, 104, 4, d.VOLUME, 13, k["words"], 700, h=20)
     clip = QPainterPath()
-    clip.addRoundedRect(QRectF(1, 1, DMG_W - 2, DMG_H - 2), 9, 9)
+    clip.addRoundedRect(QRectF(1, 1, w - 2, h - 2), 9, 9)
+    p.save()
     p.setClipPath(clip)
-    p.translate(0, DMG_TITLE)
-    rect(p, 0, 0, DMG_W, DMG_H - DMG_TITLE, 0, DMG_GREY)
-    # the arrow, and "Drag" above it in its colour
-    start, tip = DMG_ARROW
-    p.setPen(QPen(col(drag), 5, Qt.SolidLine, Qt.RoundCap))
-    p.drawLine(QPointF(start, DMG_TOP), QPointF(tip - 14, DMG_TOP))
-    p.setPen(Qt.NoPen)
-    p.setBrush(QBrush(col(drag)))
-    p.drawPolygon(QPolygonF([QPointF(tip, DMG_TOP), QPointF(tip - 22, DMG_TOP - 14),
-                             QPointF(tip - 22, DMG_TOP + 14)]))
-    text(p, start, DMG_TOP - 46, "Drag", 20, drag, 700, w=tip - start, h=30, align="center")
-    half = DMG_ICON / 2
-    for name, ix, iy in DMG_ITEMS:
-        if name.endswith(".app"):
-            dmg_app_icon(p, ix - half + 14, iy - half + 14, DMG_ICON - 28)
-        elif name == "Applications":
-            dmg_folder(p, ix - half + 10, iy - half + 10, DMG_ICON - 20)
+    p.translate(0, d.TITLE_BAR)
+    d.paint(p)
+    half = d.ICON / 2
+    for name, (ix, iy) in d.PLACES.items():
+        if name == d.APP:
+            dmg_app_icon(p, ix - half + 14, iy - half + 14, d.ICON - 28)
+        elif name == d.APPLICATIONS:
+            dmg_folder(p, ix - half + 10, iy - half + 10, d.ICON - 20)
         else:
-            dmg_page(p, ix - half, iy - half, DMG_ICON, name.startswith("Fix"))
-        p.setFont(font(DMG_TEXT))
+            d.paint_page(p, ix - half, iy - half, d.ICON, name == d.HELP)
+        p.setFont(font(d.TEXT))
         p.setPen(col("#000000"))
-        box = QRectF(ix - half, iy + half + DMG_NAME_GAP, DMG_ICON, 2 * DMG_NAME_LINE)
+        box = QRectF(ix - half, iy + half + d.NAME_GAP, d.ICON, 2 * d.NAME_LINE)
         p.drawText(box, Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, name)
     p.restore()
     if bars:
-        top = DMG_H - DMG_BARS
+        top = h - d.BARS
         p.save()
-        clip = QPainterPath()
-        clip.addRoundedRect(QRectF(1, 1, DMG_W - 2, DMG_H - 2), 9, 9)
         p.setClipPath(clip)
-        rect(p, 0, top, DMG_W, 28, 0, k["path"])
-        line(p, 0, top, DMG_W, top, k["rule"])
+        rect(p, 0, top, w, 28, 0, k["path"])
+        line(p, 0, top, w, top, k["rule"])
         dmg_app_icon(p, 12, top + 6, 16)
-        text(p, 33, top + 5, "MusiKata", 11, k["words"], h=18)
-        rect(p, 0, top + 28, DMG_W, 28, 0, k["status"])
-        line(p, 0, top + 28, DMG_W, top + 28, k["edge"])
-        text(p, 0, top + 33, "5 items", 11, k["words"], w=DMG_W, h=18, align="center")
+        text(p, 33, top + 5, d.VOLUME, 11, k["words"], h=18)
+        rect(p, 0, top + 28, w, 28, 0, k["status"])
+        line(p, 0, top + 28, w, top + 28, k["edge"])
+        text(p, 0, top + 33, f"{len(d.PLACES)} items", 11, k["words"], w=w, h=18, align="center")
         p.setPen(QPen(col(k["words"]), 1.4, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(10, top + 37), QPointF(18, top + 45))
         p.drawLine(QPointF(18, top + 37), QPointF(10, top + 45))
-        rect(p, 505, top + 40, 80, 4, 2, k["track"])
-        rect(p, 505, top + 40, 40, 4, 2, k["slider"])
+        rect(p, w - 95, top + 40, 80, 4, 2, k["track"])
+        rect(p, w - 95, top + 40, 40, 4, 2, k["slider"])
         p.setPen(Qt.NoPen)
         p.setBrush(QBrush(col("#ffffff")))
-        p.drawEllipse(QRectF(537, top + 35, 15, 15))
+        p.drawEllipse(QRectF(w - 63, top + 35, 15, 15))
         p.restore()
-    rect(p, 0, 0, DMG_W, DMG_H, 10, None, "#3a3a3c")
+    rect(p, 0, 0, w, h, 10, None, "#3a3a3c")
     p.restore()
 
 
 def x06_dmg_window(p):
-    """The macOS .dmg opened (R1.4.1, A6.5.3), redone as proposed (#146, not built yet): Finder's
-    window as the owner's Mac shows it, its path bar and status bar in, on one grey with no picture
-    on it but the arrow and "Drag" above it; beside it, the same window without the bars, and Drag
-    in the nearest purple that reaches 3:1 on the grey; the mounted disk on the desktop."""
+    """The macOS .dmg opened (R1.4.1, A6.5.3), as scripts/dmg_window.py builds it: Finder's window
+    on its one grey, with nothing on it but the arrow and "Drag" above it in the Applications
+    folder's blue, darkened; beside it, smaller, the same window with Finder's path and status bars
+    on, everything still in view; the mounted disk on the desktop."""
+    import dmg_window as d
+
     rect(p, 0, 0, W, H, 0, grad(0, 0, W, H, [(0, "#1b1f3a"), (0.5, "#2a2450"), (1, "#123a4a")]))
     rect(p, 0, 0, W, 26, 0, col("#0b0d11", 0.72))
     mx = 20 + text(p, 20, 3, "Finder", 13, "text", 700) + 20
     for m in ("File", "Edit", "View", "Go", "Window", "Help"):
         mx += text(p, mx, 3, m, 13, "text") + 20
     dmg_app_icon(p, W - 92, 50, 56)
-    text(p, W - 120, 112, "MusiKata", 12, "text", 600, w=112, align="center")
-    a, b, small = 56, 720, 0.56
-    mini_label(p, a, 160, 1, "As proposed",
-               f"{DMG_W} × {DMG_H}, Finder's path and status bars in, as on the owner's Mac", 620)
-    dmg_window(p, a, 188, 1, True)
-    text(p, a, 188 + DMG_H + 16,
-         f"One grey, {DMG_GREY}: black names 5.0:1, white 4.2:1. Drag in the accent, 1.5:1 on it.",
-         12, "muted", w=620)
-    mini_label(p, b, 96, 2, "Without the bars", "the grey runs to the foot", 400)
-    dmg_window(p, b, 124, small, False)
-    mini_label(p, b, 432, 3, "Drag at 3:1", "#ddd5ff, the accent's nearest purple that reaches it", 420)
-    dmg_window(p, b, 460, small, True, "#ddd5ff")
+    text(p, W - 120, 112, d.VOLUME, 12, "text", 600, w=112, align="center")
+    (w, h), a, b, small = d.WINDOW, 56, 720, 0.56
+    mini_label(p, a, 160, 1, "The window", f"{w} × {h} with its title bar, as the .dmg asks", 620)
+    dmg_window(p, a, 188, 1, False)
+    text(p, a, 188 + h + 16, f"One grey, {d.GREY}: Finder's black names 5.0:1 on it, white 4.2:1.",
+         12, "muted", w=640)
+    text(p, a, 188 + h + 36, f"Drag and the arrow {d.BLUE}, the Applications folder's blue "
+         f"({d.FOLDER_BLUE}) darkened: 3.2:1.", 12, "muted", w=640)
+    mini_label(p, b, 160, 2, "With Finder's bars", "on in the user's View settings: all in view",
+               420)
+    dmg_window(p, b, 188, small, True)
 
 
 SCREENS = {
