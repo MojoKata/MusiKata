@@ -98,6 +98,15 @@ def local_folder(folder: str) -> str | None:
     return path if path and os.path.isdir(path) else None
 
 
+def playing_shown_where(held: Sequence[bool], on_album: bool) -> str:
+    """Where Ctrl+L shows the song playing (R6.9): "here", in the list open, when one of its
+    lists of songs holds it (`held`, one each); else "album", its album's page, when it is on one;
+    else "none"."""
+    if any(held):
+        return "here"
+    return "album" if on_album else "none"
+
+
 def shown_path(path: str, home: str) -> str:
     """A path as MusiKata shows it: under the home folder as ~/…, with the system's separator."""
     home = home.rstrip("/\\")
@@ -735,6 +744,35 @@ class Library(QObject):
         if self._album.load(album_id, ""):
             self._history.append(current)
             self._go("album", "")
+
+    @Slot()
+    def showPlaying(self) -> None:  # noqa: N802
+        """Ctrl+L (R6.9): the song playing selected and shown in the list open, when one of its
+        lists holds it (`playing_shown_where`); else on its album's page; nothing while none
+        plays or it isn't in the library."""
+        r = (
+            self._index.read()
+            .execute("SELECT id, album_id FROM song WHERE path = ?", (self._playing,))
+            .fetchone()
+            if self._playing
+            else None
+        )
+        if r is None:
+            return
+        song, album = r
+        lists = self._song_lists_here()
+        where = playing_shown_where([m.holds(song) for m in lists], album is not None)
+        if where == "here":
+            next(m for m in lists if m.holds(song)).select_song(song)
+        elif where == "album":
+            self.openAlbum(album)
+            self._album.property("songs").select_song(song)
+
+    def _song_lists_here(self) -> list[SongsModel]:
+        """The lists of songs the view or page open shows."""
+        page = self._pages.get(self._view)
+        models = [m for m, _ in page.lists()] if page else [self._lists[self._view]]
+        return [m for m in models if isinstance(m, SongsModel)]
 
     @Slot(int)
     def openArtist(self, artist_id: int) -> None:  # noqa: N802

@@ -61,6 +61,10 @@ Item {
         if (row >= 0)
             songs.positionViewAtIndex(row, ListView.Contain)
     }
+    Connections {  // a song selected from outside (Ctrl+L, the tour): its row shown, once it has come
+        target: page.tracks
+        function onRevealRow(row) { if (row >= 0) Qt.callLater(() => songs.positionViewAtIndex(row, ListView.Center)) }
+    }
 
     Cover {
         id: art

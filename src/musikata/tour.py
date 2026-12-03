@@ -64,6 +64,7 @@ from .organize import OrganizeFiles
 from .preferences import Preferences
 from .removing import Removing
 from .scaling import Zoom
+from .shortcuts import Sheet
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
@@ -393,6 +394,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S03-settings-library", {"view": "albums", "settings": "library"}),
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X05-about", {"view": "albums", "about": True}),
+    ("X08-keyboard-shortcuts", {"view": "albums", "shortcuts": True}),
     ("X01-first-run", {"state": "first-run"}),
     ("S04-settings-first-start", {"state": "first-run", "settings": "library"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
@@ -516,6 +518,7 @@ class Tour(QObject):
         updates: Updates | None = None,
         zoom: Zoom | None = None,
         about: About | None = None,
+        shortcuts: Sheet | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -534,6 +537,7 @@ class Tour(QObject):
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.updates, self.zoom, self.about = updates, zoom, about
+        self.shortcuts = shortcuts
         self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -615,6 +619,8 @@ class Tour(QObject):
             self.updates.go(step)
         if self.about is not None and "view" in step:
             self.about.go(step)
+        if self.shortcuts is not None and "view" in step:
+            self.shortcuts.go(step)
         if self.library is not None and "view" in step:
             self.library.narrowing.go(step)  # the sidebar narrowed to its icons, or not (L17)
         if "view" in step:

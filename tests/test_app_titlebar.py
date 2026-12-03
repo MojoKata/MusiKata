@@ -186,6 +186,9 @@ class Actions:
     def restore(self):
         self.done.append("restore")
 
+    def full_screen(self):
+        self.done.append("full screen")
+
     def close(self):
         self.done.append("close")
 

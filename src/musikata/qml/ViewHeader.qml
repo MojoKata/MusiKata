@@ -33,6 +33,7 @@ Item {
     property var settings: null        // ⋮ › Settings… and Theme (R6.6, R13)
     property var updates: null         // ⋮ › Check for updates… (R1.9)
     property var about: null           // ⋮ › About MusiKata and Quit MusiKata (R6.6)
+    property var shortcuts: null       // ⋮ › Keyboard shortcuts (R6.6, R6.9)
     property var bar: null             // the window's title bar (musikata.titlebar, R6.4)
     property real endRoom: 0           // the room the window's own buttons take at its right end
     property bool open: false           // the search box opened from its icon on a narrow header
@@ -535,6 +536,13 @@ Item {
                     onTriggered: header.settings.setTheme(modelData.key)
                 }
             }
+        }
+        MenuItem {  // F1 too: Main.qml's shortcut
+            objectName: "shortcutsItem"
+            text: qsTr("Keyboard shortcuts")
+            visible: header.shortcuts !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.shortcuts.open()
         }
         MenuItem {
             objectName: "showAppLog"

@@ -52,6 +52,11 @@ import "."
 // window's flags, limits and place for each mode, its flags through `takeFlags`.
 // Ctrl++ (Ctrl+=), Ctrl+− and Ctrl+0 (⌘ on macOS) step Settings' Text size and set it back to
 // 100 % (R13.8, R18.3, ZoomKeys), saying the size in the message at the view's foot.
+// F1 opens the Keyboard shortcuts sheet over the whole window (R6.9, X08), as ⋮ › Keyboard shortcuts
+// does; F3 and Ctrl+F search as `/` does, F2 opens Edit tags as Ctrl+E does, F5 rescans the library,
+// Ctrl+L shows the song playing in its list (Library.showPlaying), Ctrl+N makes a new playlist, F11
+// (Ctrl+Cmd+F on macOS) fills the screen and Ctrl+M minimizes the window (musikata.titlebar); none
+// of the library's keys acts behind a dialog (`modal`).
 // Settings (R13.1) opens over the whole window from Ctrl+, (⌘, on macOS) and ⋮ › Settings…; its
 // Library › Change… opens the folder dialog Choose another folder… opens. The theme shown is
 // Settings' (R6.2: `settings.dark`), in both of the window's modes. ⋮ › Check for updates…
@@ -96,6 +101,7 @@ Window {
     required property var albumLyrics
     required property var updates
     required property var about  // ⋮ › About MusiKata and Quit MusiKata (musikata.about, R6.6)
+    required property var shortcuts  // the Keyboard shortcuts sheet (musikata.shortcuts, R6.9)
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
     property var zoom: null  // the interface's scale and the zoom keys' (musikata.scaling, R18.3)
@@ -120,6 +126,7 @@ Window {
                                   || win.tagsOnline.opened || win.identify.opened
                                   || win.findLyrics.opened || win.albumLyrics.opened
                                   || win.updates.opened || win.about.opened
+                                  || win.shortcuts.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
@@ -192,6 +199,7 @@ Window {
             settings: win.settings
             updates: win.updates
             about: win.about
+            shortcuts: win.shortcuts
             bar: win.titleBar
             // the window's buttons' corner, while the header reaches the window's right edge
             endRoom: windowButtons.visible && dock.width === 0
@@ -303,8 +311,9 @@ Window {
             title: qsTr("Choose your music folder")
             onAccepted: win.library.chooseRoot(selectedFolder.toString())
         }
-        Shortcut {
-            sequence: "/"
+        Shortcut {  // search (R2.7, R6.9): /, F3 and Ctrl+F (⌘F on macOS)
+            objectName: "searchKey"
+            sequences: ["/", "F3", "Ctrl+F"]
             enabled: win.library.searchable && !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
             onActivated: header.openSearch()
         }
@@ -447,6 +456,11 @@ Window {
             anchors.fill: parent
             about: win.about
         }
+        ShortcutsSheet {  // F1 and ⋮ › Keyboard shortcuts (R6.9, X08)
+            objectName: "shortcutsOverlay"
+            anchors.fill: parent
+            sheet: win.shortcuts
+        }
         ReviewDialog {
             objectName: "reviewOverlay"
             anchors.fill: parent
@@ -528,8 +542,10 @@ Window {
         enabled: !win.modal
         onActivated: win.settings.open()
     }
-    Shortcut {  // Edit tags (R6.9), while the root's files can be changed (R1.5.2)
-        sequence: "Ctrl+E"
+    Shortcut {  // Edit tags (R6.9): Ctrl+E (⌘E on macOS) and F2, while the root's files can be
+        // changed (R1.5.2)
+        objectName: "editKey"
+        sequences: ["Ctrl+E", "F2"]
         enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened && win.library.writeNote === ""
         onActivated: win.edit.editCurrent(win.library)
     }
@@ -554,6 +570,42 @@ Window {
         onActivated: win.ratings.rateSelection(win.library, 0)
     }
     ZoomKeys { zoom: win.zoom }  // Text size (R13.8, R18.3): Ctrl++, Ctrl+− and Ctrl+0
+    Shortcut {  // the Keyboard shortcuts sheet (R6.9): F1 opens it, and closes it again
+        objectName: "shortcutsKey"
+        sequence: "F1"
+        enabled: !win.modal || win.shortcuts.opened
+        onActivated: win.shortcuts.toggle()
+    }
+    Shortcut {  // Rescan library (R2.3, R6.9)
+        objectName: "rescanKey"
+        sequence: "F5"
+        enabled: !win.modal && !win.library.scanning
+        onActivated: win.library.rescan()
+    }
+    Shortcut {  // the playing song shown in its list (R6.9): ⌘L on macOS
+        objectName: "playingKey"
+        sequence: "Ctrl+L"
+        enabled: !win.modal
+        onActivated: win.library.showPlaying()
+    }
+    Shortcut {  // New playlist (R8.3, R6.9): ⌘N on macOS
+        objectName: "newPlaylistKey"
+        sequence: "Ctrl+N"
+        enabled: !win.modal
+        onActivated: win.playlists.create()
+    }
+    Shortcut {  // full screen and back (R6.9): F11, Ctrl+Cmd+F on macOS; full size only
+        objectName: "fullScreenKey"
+        sequence: win.titleBar !== null ? win.titleBar.fullScreenKey : ""
+        enabled: win.titleBar !== null && !win.mini.opened
+        onActivated: win.titleBar.toggleFullScreen()
+    }
+    Shortcut {  // minimize (R6.9): ⌘M on macOS, in either mode
+        objectName: "minimizeKey"
+        sequence: "Ctrl+M"
+        enabled: win.titleBar !== null
+        onActivated: win.titleBar.minimize()
+    }
     Shortcut {
         sequences: [StandardKey.Undo]
         enabled: !win.modal

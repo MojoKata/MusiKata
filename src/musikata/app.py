@@ -100,6 +100,7 @@ from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, exam
 from .ratings import Ratings, file_writer
 from .removing import Removing
 from .scaling import Zoom
+from .shortcuts import Sheet
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
@@ -289,6 +290,7 @@ class Shell:
     zoom: Zoom | None = None
     title_bar: TitleBar | None = None
     about: About | None = None  # deleted with the engine, its parent
+    shortcuts: Sheet | None = None  # the Keyboard shortcuts sheet (R6.9), the engine's too
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -686,6 +688,7 @@ def load(
     updates = updates_of(index, env, clock, player, services, then)
     # ⋮ › About MusiKata and Quit MusiKata (R6.6): what this build carries, read once
     about = About(facts_of(), parent=engine)
+    shortcuts = Sheet(parent=engine)  # F1 and ⋮ › Keyboard shortcuts (R6.9)
     title_bar = TitleBar()
     engine.setInitialProperties(
         {
@@ -721,6 +724,7 @@ def load(
             "albumLyrics": album_lyrics,
             "updates": updates,
             "about": about,
+            "shortcuts": shortcuts,
             # whether the keyboard is the input in use: the app's one filter (R18.2)
             "input": lastinput.installed(),
             "titleBar": title_bar,  # the window's own header and buttons (R6.4)
@@ -766,7 +770,7 @@ def load(
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
-        zoom, title_bar, about,
+        zoom, title_bar, about, shortcuts,
     )  # fmt: skip
 
 
@@ -1644,6 +1648,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         album_lyrics = session.shell.album_lyrics if session.shell is not None else None
         updates = session.shell.updates if session.shell is not None else None
         about = session.shell.about if session.shell is not None else None
+        sheet = session.shell.shortcuts if session.shell is not None else None
         zoom = session.shell.zoom if session.shell is not None else None
         if session.first is not None:  # the first start's window has its own (R13.1, R18.3)
             zoom, prefs = session.first.zoom, session.first.prefs
@@ -1655,7 +1660,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
             identify=by_sound,
             find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
-            about=about,
+            about=about, shortcuts=sheet,
         ).start()  # fmt: skip
     else:
         session.show()

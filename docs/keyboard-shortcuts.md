@@ -22,19 +22,23 @@ Keys marked **(#143)** are decided and being built.
 
 | Action | Linux and Windows | macOS |
 |---|---|---|
-| Search the library | / | / |
-| Move in a list or grid | Arrow keys, Page Up, Page Down, Home, End | Arrow keys, Page Up, Page Down, Home, End |
+| Search the library | / or F3 or Ctrl+F | / or F3 or Cmd+F |
+| Show the playing song in its list | Ctrl+L | Cmd+L |
+| Move in a list or grid | Arrow keys, Home, End | Arrow keys, Home, End |
+| Move a page up / down | Page Up / Page Down | Page Up / Page Down |
 | Add to the selection as you move | Shift+arrow keys | Shift+arrow keys |
 | Select every row | Ctrl+A | Cmd+A |
 | Clear the selection, or close what is open | Esc | Esc |
 | Open the selected album, artist, genre or folder | Enter or Space | Return or Space |
 | Open a row's menu | Menu key or Shift+F10 | Shift+F10 |
 | Go up a folder (Folders) | Alt+Up or Backspace | Cmd+Up or Delete |
-| Edit tags | Ctrl+E | Cmd+E |
+| Edit tags | F2 or Ctrl+E | F2 or Cmd+E |
 | Rate the selection 1 to 5 stars | Ctrl+1 to Ctrl+5 | Cmd+1 to Cmd+5 |
 | Clear the selection's rating | Ctrl+Backspace | Cmd+Delete |
+| New playlist | Ctrl+N | Cmd+N |
 | Move the selected songs up / down in a playlist | Ctrl+Shift+Up / Ctrl+Shift+Down | Cmd+Shift+Up / Cmd+Shift+Down |
 | Remove from a playlist; in the library, move to the trash after asking | Delete | Fn+Delete |
+| Rescan library | F5 | F5 |
 | Undo | Ctrl+Z | Cmd+Z |
 
 ### The window
@@ -42,12 +46,14 @@ Keys marked **(#143)** are decided and being built.
 | Action | Linux and Windows | macOS |
 |---|---|---|
 | Settings | Ctrl+, | Cmd+, |
+| Keyboard shortcuts | F1 | F1 |
 | Quit MusiKata | Ctrl+Q | Cmd+Q |
 | Close Now Playing | Esc | Esc |
 | Mini-player mode or full size | F6 or Ctrl+Shift+M | F6 or Shift+Cmd+M |
 | Step through full size and the seven mini-player layouts | Ctrl+F6 | Cmd+F6 |
-| Larger text and interface | Ctrl++ or Ctrl+= | Cmd++ or Cmd+= |
-| Smaller text and interface | Ctrl+- | Cmd+- |
+| Full screen | F11 | Ctrl+Cmd+F |
+| Minimize | Ctrl+M | Cmd+M |
+| Larger / smaller text and interface | Ctrl++ / Ctrl+- | Cmd++ / Cmd+- |
 | Text size back to 100 % | Ctrl+0 | Cmd+0 |
 | Move between controls | Tab / Shift+Tab | Tab / Shift+Tab |
 
@@ -67,8 +73,8 @@ do F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q, and the scroll wheel over it changes th
 |---|---|---|
 | Choose a layout | 1 to 7 | 1 to 7 |
 | Open its menu (as its ⋮ button and a right-click do) | Menu key or Shift+F10 | Shift+F10 |
-| Move or Size, from its menu: move or resize it | Arrow keys, with Shift a pixel at a time; Enter or Esc ends it | The same |
-| Back to full size | F6 or Ctrl+Shift+M, or the menu's Full-size mode | F6 or Shift+Cmd+M, or the menu's Full-size mode |
+| After its menu's Move or Size: move or resize it | Arrow keys or Shift+arrow keys | Arrow keys or Shift+arrow keys |
+| End moving or resizing | Enter or Esc | Return or Esc |
 
 Its menu lists the layouts, Sleep timer, Move, Size, Stay on top and Full-size mode. On Disc, a
 click on the progress ring jumps there; Right / Left still seek 5 seconds.
@@ -84,7 +90,7 @@ With a band's handle focused:
 | Its gain up / down, half a dB | Up / Down | Up / Down |
 | Wider / narrower (its Q) | Page Down / Page Up | Page Down / Page Up |
 | Its gain back to 0 dB | Home | Home |
-| Add a band in the widest gap | Insert | Insert (where the keyboard has one) |
+| Add a band in the widest gap | Insert | Insert |
 | Remove the band | Delete or Backspace | Delete or Fn+Delete |
 
 ## Keys Mac users expect

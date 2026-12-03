@@ -674,6 +674,14 @@ class SongsModel(PagedModel):
     def song_at(self, n: int) -> int | None:
         return self._id_at(n)
 
+    def holds(self, song: int) -> bool:
+        """Whether `song` is one of the rows listed now (a search leaves out the rest)."""
+        return song in (self._ids or [])[: self._count]
+
+    def select_song(self, song: int) -> None:
+        """`song` alone selected and its row shown (Ctrl+L, R6.9): once its rows have come."""
+        self.select_songs([song])
+
     def select(self, where: str, params: tuple[Any, ...]) -> None:
         """Lists the songs `where` picks instead, and reads them."""
         self._where, self._params = where, params
