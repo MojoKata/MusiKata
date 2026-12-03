@@ -18,7 +18,7 @@ from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QPointF,
 from PySide6.QtGui import QMouseEvent, QNativeGestureEvent, QPointingDevice
 from PySide6.QtTest import QTest
 
-from musikata import app, bridges, navigation
+from musikata import app, bridges, navigation, shortcuts
 from musikata.navigation import MOST, History, Kept, Navigation, Place
 from musikata.selection import Selection
 
@@ -118,6 +118,20 @@ def test_back_and_forward_are_alt_left_and_right_and_on_macos_cmd_brackets_too()
     assert navigation.button_step(int(Qt.MouseButton.ForwardButton.value)) == 1
     assert navigation.button_step(int(Qt.MouseButton.LeftButton.value)) == 0
     assert [navigation.swipe_step(a) for a in (180.0, 0.0, 90.0, 270.0)] == [-1, 1, 0, 0]
+
+
+def test_the_sheet_and_the_page_list_back_and_forward_with_the_platforms_keys():
+    """R6.9's sheet and docs/keyboard-shortcuts.md, from shortcuts.GROUPS: the keys the window's
+    shortcuts answer (`keys`), in words (Qt's Ctrl+[ is Cmd+[ on macOS)."""
+    rows = {r.sheet: r for g in shortcuts.GROUPS for r in g.rows}
+    row = rows["Back / forward"]
+    assert row.action == "Go back / forward, as in a browser"
+    assert row.keys == "Alt+Left / Alt+Right"
+    assert navigation.keys(False) == (["Alt+Left"], ["Alt+Right"])
+    assert row.on_mac == "Cmd+[ / Cmd+] or Alt+Left / Alt+Right"
+    assert [c["text"] for c in shortcuts.caps(row.on_mac) if c["key"]] == [
+        "Cmd+[", "Cmd+]", "Alt+Left", "Alt+Right"
+    ]  # fmt: skip
 
 
 def test_a_selection_saved_comes_back_with_only_the_rows_still_listed():
