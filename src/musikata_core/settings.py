@@ -137,13 +137,14 @@ Place = tuple[int, int, int, int]  # a mini player layout's place and size: x, y
 
 @dataclass(frozen=True)
 class MiniPlayer:
-    """The mini player as kept (R15.2, R15.3): its layout, one of MINI_LAYOUTS; its own Stay on
-    top, on by default (full size has its own, `Window`); and each layout's place and size, by
-    layout, as it was last left (`Place`)."""
+    """The mini player as kept (R15.2, R15.3): its layout, one of MINI_LAYOUTS; its own pin, Stay
+    on top and All spaces, both on by default (full size has its own, `Window`); and each layout's
+    place and size, by layout, as it was last left (`Place`)."""
 
     layout: str = MINI_LAYOUT
     stay_on_top: bool = True
     places: Mapping[str, Place] = field(default_factory=dict)
+    all_spaces: bool = True
 
 
 MODES = ("full", "mini")  # the window's (R15.1): full size, the default, or the mini player
@@ -153,13 +154,14 @@ MODES = ("full", "mini")  # the window's (R15.1): full size, the default, or the
 class Window:
     """MusiKata's one window as kept (R15.1, R15.2): the mode it closed in, one of MODES, which it
     opens in again; and the full-size window's place and size as it was last left unmaximized
-    (`Place`, None until it has one), whether it was maximized, and full size's own Stay on top,
-    off by default (the mini player's is `MiniPlayer`'s, R15.2)."""
+    (`Place`, None until it has one), whether it was maximized, and full size's own pin, Stay on
+    top and All spaces, both off by default (the mini player's is `MiniPlayer`'s, R15.2)."""
 
     mode: str = "full"
     place: Place | None = None
     maximized: bool = False
     stay_on_top: bool = False
+    all_spaces: bool = False
 
 
 @dataclass(frozen=True)
@@ -407,6 +409,9 @@ def _mini_player(value: object, problems: list[str]) -> MiniPlayer:
     if not isinstance(on_top, bool):
         problems.append(f"mini_player.stay_on_top isn't true or false: {on_top!r}; on")
         on_top = default.stay_on_top
+    # All spaces (R15.2): an older file has none, and its mini player that was on top is on all
+    # spaces too, as a new one starts; one that wasn't stays off
+    spaces = _flag(value, "all_spaces", on_top, problems, "mini_player")
     found = value.get("places", {})
     if not isinstance(found, dict):
         problems.append(f"mini_player.places isn't a group: {found!r}")
@@ -421,13 +426,13 @@ def _mini_player(value: object, problems: list[str]) -> MiniPlayer:
             problems.append(f"mini_player.places.{name} isn't a place and size: {place!r}")
         else:
             places[key] = read
-    return MiniPlayer(layout, on_top, places)
+    return MiniPlayer(layout, on_top, places, spaces)
 
 
 def _window(value: object, problems: list[str]) -> Window:
     """window: what of it can be used, the rest its defaults (R13.9): the mode in any case, the
     full-size place as a mini player layout's is read (`_place`); Stay on top off when an older
-    file, which kept one for both modes in `mini_player`, has none."""
+    file, which kept one for both modes in `mini_player`, has none, and All spaces off."""
     if not isinstance(value, dict):
         problems.append(f"window isn't a group: {value!r}")
         return Window()
@@ -441,7 +446,8 @@ def _window(value: object, problems: list[str]) -> Window:
             problems.append(f"window isn't a place and size: {found!r}; MusiKata's own")
     maximized = _flag(value, "maximized", default.maximized, problems, "window")
     on_top = _flag(value, "stay_on_top", default.stay_on_top, problems, "window")
-    return Window(mode, place, maximized, on_top)
+    spaces = _flag(value, "all_spaces", default.all_spaces, problems, "window")
+    return Window(mode, place, maximized, on_top, spaces)
 
 
 def _switch(group: Mapping[str, object], key: str, default: bool, problems: list[str]) -> bool:
@@ -672,10 +678,10 @@ def with_mini_player(
     fields: Mapping[str, object],
     new_id: Callable[[], str] = _new_id,
 ) -> dict[str, object]:
-    """The file's content with `fields` set in its `mini_player` group (the layout, Stay on top,
-    R15.2; `places`, layouts' places and sizes, set beside the others kept, R15.3): the rest as it
-    was read, fields it doesn't know included (A2.10), and this computer's id made when it has
-    none (A2.8)."""
+    """The file's content with `fields` set in its `mini_player` group (the layout, Stay on top and
+    All spaces, R15.2; `places`, layouts' places and sizes, set beside the others kept, R15.3): the
+    rest as it was read, fields it doesn't know included (A2.10), and this computer's id made when
+    it has none (A2.8)."""
     group = shared.data.get("mini_player")
     places = group.get("places") if isinstance(group, dict) else None
     given = fields.get("places")
@@ -691,9 +697,9 @@ def with_window(
     new_id: Callable[[], str] = _new_id,
 ) -> dict[str, object]:
     """The file's content with `fields` set in its `window` group (the mode, R15.1; the full-size
-    place, `x`, `y`, `w`, `h`, `maximized` and full size's `stay_on_top`, R15.2): the rest as it
-    was read, fields it doesn't know included (A2.10), and this computer's id made when it has
-    none (A2.8)."""
+    place, `x`, `y`, `w`, `h`, `maximized`, and full size's `stay_on_top` and `all_spaces`,
+    R15.2): the rest as it was read, fields it doesn't know included (A2.10), and this computer's
+    id made when it has none (A2.8)."""
     return _with_group(shared, computer_name, "window", fields, new_id)
 
 
@@ -762,8 +768,10 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
             "check_updates": o.check_updates, "updates_checked": o.updates_checked,
         },
         "equalizer": {"on": e.on, "preset": e.preset, "by_genre": e.by_genre},
-        "mini_player": {"layout": m.layout, "stay_on_top": m.stay_on_top},
-        "window": {"mode": w.mode, "maximized": w.maximized, "stay_on_top": w.stay_on_top},
+        "mini_player": {"layout": m.layout, "stay_on_top": m.stay_on_top,
+                        "all_spaces": m.all_spaces},
+        "window": {"mode": w.mode, "maximized": w.maximized, "stay_on_top": w.stay_on_top,
+                   "all_spaces": w.all_spaces},
     }  # fmt: skip
 
 
@@ -882,18 +890,18 @@ def set_appearance(path: str, home: str, computer_name: str, **fields: object) -
 
 
 def set_mini_player(path: str, home: str, computer_name: str, **fields: object) -> bool:
-    """Keeps `fields` (the layout, Stay on top, `places`: R15.2, R15.3) in the mini_player group
-    of the shared settings at `path`, the rest as it was; False, logged, when they can't be
-    written (`_writable`)."""
+    """Keeps `fields` (the layout, Stay on top, All spaces, `places`: R15.2, R15.3) in the
+    mini_player group of the shared settings at `path`, the rest as it was; False, logged, when
+    they can't be written (`_writable`)."""
     what = "the mini player's " + ", ".join(fields)
     shared = _writable(path, home, what)
     return shared is not None and save(path, with_mini_player(shared, computer_name, fields), what)
 
 
 def set_window(path: str, home: str, computer_name: str, **fields: object) -> bool:
-    """Keeps `fields` (the mode, the full-size place, `maximized` and full size's Stay on top:
-    R15.1, R15.2) in the window group of the shared settings at `path`, the rest as it was; False,
-    logged, when they can't be written (`_writable`)."""
+    """Keeps `fields` (the mode, the full-size place, `maximized` and full size's Stay on top and
+    All spaces: R15.1, R15.2) in the window group of the shared settings at `path`, the rest as it
+    was; False, logged, when they can't be written (`_writable`)."""
     what = "the window's " + ", ".join(fields)
     shared = _writable(path, home, what)
     return shared is not None and save(path, with_window(shared, computer_name, fields), what)

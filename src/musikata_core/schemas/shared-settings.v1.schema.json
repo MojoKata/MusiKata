@@ -354,9 +354,13 @@
         "stay_on_top": {
           "type": "boolean",
           "description": "Stay on top at full size (R15.2): full size's own, off by default; the mini player's is mini_player.stay_on_top"
+        },
+        "all_spaces": {
+          "type": "boolean",
+          "description": "All spaces at full size (R15.2): the window on every space (macOS) or desktop (Linux on X11), full size's own, off by default; the mini player's is mini_player.all_spaces"
         }
       },
-      "description": "The full-size window's place and size as last left unmaximized, whether it was maximized, and its own Stay on top (R15.2)"
+      "description": "The full-size window's place and size as last left unmaximized, whether it was maximized, and its own pin, Stay on top and All spaces (R15.2)"
     },
     "mini_player": {
       "type": "object",
@@ -375,6 +379,10 @@
         "stay_on_top": {
           "type": "boolean",
           "description": "Stay on top, the pin (R15.2): the mini player's own, on by default; full size's is window.stay_on_top"
+        },
+        "all_spaces": {
+          "type": "boolean",
+          "description": "All spaces, the pin (R15.2): the mini player on every space (macOS) or desktop (Linux on X11), its own; when missing, as stay_on_top (on by default); full size's is window.all_spaces"
         },
         "places": {
           "type": "object",

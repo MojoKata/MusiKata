@@ -198,9 +198,28 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawPolyline(QPolygonF([P(9, 4), P(4, 4), P(4, 16), P(16, 16), P(16, 11)]))
         p.drawLine(P(10, 10), P(16.5, 3.5))
         p.drawPolyline(QPolygonF([P(11.5, 3.5), P(16.5, 3.5), P(16.5, 8.5)]))
-    elif name == "pin":
-        poly([(7, 2.5), (13, 2.5), (12, 8), (15, 11.5), (5, 11.5), (8, 8)])
+    elif name.startswith("pin"):   # Stay on top and all Spaces (R15.2, #146): `pin_<state>`, PIN_STATES
+        top, spaces = name in ("pin_top", "pin_top_spaces"), name in ("pin_spaces", "pin_top_spaces")
+        if spaces:   # the pin up and to the left, the stack badge at its foot on the right
+            p.translate(-2.5, -1)
+        poly([(7, 2.5), (13, 2.5), (12, 8), (15, 11.5), (5, 11.5), (8, 8)], fill=top)
         p.drawLine(P(10, 11.5), P(10, 17.5))
+        if spaces:   # two Spaces stacked, the one behind up and to the right, a gap between them
+            p.translate(2.5, 1)
+            p.setPen(Qt.NoPen)
+            p.setBrush(col(color))
+            p.drawRoundedRect(QRectF(13.4, 10.6, 5.6, 3.4), 0.9, 0.9)
+            p.drawRoundedRect(QRectF(11.4, 15.2, 5.6, 3.4), 0.9, 0.9)
+            p.setBrush(Qt.NoBrush)
+    elif name == "move4":   # the mini player's Move, by the keys (R15.2, R18.2)
+        p.drawLine(P(10, 2.5), P(10, 17.5)); p.drawLine(P(2.5, 10), P(17.5, 10))
+        for a in ((7.5, 5, 10, 2.5, 12.5, 5), (7.5, 15, 10, 17.5, 12.5, 15),
+                  (5, 7.5, 2.5, 10, 5, 12.5), (15, 7.5, 17.5, 10, 15, 12.5)):
+            p.drawPolyline(QPolygonF([P(a[0], a[1]), P(a[2], a[3]), P(a[4], a[5])]))
+    elif name == "resize":   # and its Size
+        p.drawLine(P(4.5, 15.5), P(15.5, 4.5))
+        p.drawPolyline(QPolygonF([P(10, 4.5), P(15.5, 4.5), P(15.5, 10)]))
+        p.drawPolyline(QPolygonF([P(4.5, 10), P(4.5, 15.5), P(10, 15.5)]))
     elif name == "nowave":
         for i, hh in enumerate((4, 9, 13, 7, 11, 5)):
             xx = 3 + i * 2.8
@@ -911,7 +930,7 @@ def x05_about(p):
 
 MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts begins the items about MusiKata
     ("Rescan library", "F5"), ("Change history", None), ("Mini-player mode", "F6"),
-    ("Stay on top", None),  # full size's own (R15.2), checkable: unchecked, as it starts
+    ("PIN", None),  # full size's own pin (R15.2, #146): On top and All desktops, both off as it starts
     ("Equalizer…", None),
     ("Sleep timer", ">"), ("Settings…", "Ctrl+,"), ("Theme", ">"), ("Keyboard shortcuts", "F1"),
     ("Show app log", None), ("About MusiKata", None), ("Check for updates…", None), ("Quit MusiKata", "Ctrl+Q"),
@@ -919,27 +938,22 @@ MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts be
 
 
 def x07_more_menu(p):
-    """The ⋮ menu open over Albums (R6.6): Mini player is Mini-player mode with F6, followed by
-    full size's own Stay on top (R15.2), unchecked as it starts, and Keyboard shortcuts (F1) is
-    new, under the pointer (#143)."""
+    """The ⋮ menu open over Albums (R6.6), drawn as every ⋮ menu is (M02): Mini player is
+    Mini-player mode with F6, followed by full size's own pin (R15.2) as two checkboxes between
+    separators, On top and All desktops (Linux's word), both off as it starts (#146), and Keyboard
+    shortcuts (F1) is new, under the pointer (#143)."""
     l01_albums(p)
     mx0 = W - 124 - 14   # the header's ⋮
     rect(p, mx0 - 16, 16, 32, 32, 8, "hover")
     icon(p, "more", mx0, 32, 18, "text")
-    mw, ih = 264, 32
-    mh = 12 + len(MORE_MENU) * ih
-    mx, my = mx0 + 16 - mw, 54
-    shadow(p, mx, my, mw, mh, 10, 14)
-    rect(p, mx, my, mw, mh, 10, "raised", "borderStrong")
-    for i, (lab, key) in enumerate(MORE_MENU):
-        yy = my + 6 + i * ih
-        if lab == "Keyboard shortcuts":
-            rect(p, mx + 6, yy, mw - 12, ih, 7, "hover")
-        text(p, mx + 16, yy, lab, 13, "text", h=ih)
-        if key == ">":
-            icon(p, "chev_right", mx + mw - 22, yy + ih / 2, 12, "faint")
-        elif key:
-            text(p, mx + mw - 120, yy, key, 11.5, "faint", h=ih, w=104, align="right")
+    items = []
+    for lab, key in MORE_MENU:
+        if lab == "PIN":
+            items += [("-",)] + pin_items("off", "desktops") + [("-",)]  # drawn as on Linux
+        else:
+            items.append((lab, {"sub": True} if key == ">" else {"key": key} if key else {}))
+    mw = 264
+    menu(p, mx0 + 16 - mw, 54, mw, items, hover="Keyboard shortcuts")
 
 
 KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" marks a word between keys
@@ -2200,21 +2214,39 @@ def theme_colour(f):
                            a.blueF() + (b.blueF() - a.blueF()) * t)
 
 
+# The pin's four states (R15.2, #146), in the order a click steps through them: the state, its
+# name, its tooltip, and what it does; macOS's words ("spaces"), Linux's say "desktops". Where all
+# spaces can't be set (Windows, Linux on Wayland) only the first two.
+PIN_STATES = (
+    ("off", "Off", "Pin: off", "like any other window"),
+    ("top", "On top", "Pin: on top", "above other windows"),
+    ("top_spaces", "On top, all spaces", "Pin: on top, all spaces", "above other windows, on every space"),
+    ("spaces", "All spaces", "Pin: all spaces", "on every space, not above other windows"),
+)
+PIN_MINI = "top_spaces"  # the mini player's as it starts; full size's is off
+
+
+def pin(p, state, cx, cy, size=13, color=None):
+    """The pin in `state`: muted while off, the accent otherwise; `color` (white over a picture)
+    for all four, the fill and the badge telling them apart."""
+    icon(p, f"pin_{state}", cx, cy, size, color or ("muted" if state == "off" else "accentHi"))
+
+
 def mini_window(p, x, y, w, h, r, fill="side"):
     shadow(p, x, y, w, h, r, 26)
     rect(p, x, y, w, h, r, fill, "borderStrong")
 
 
-def mini_chrome(p, x, y, w, color="muted"):
-    """Stay on top and close at the top right (R15.4), in the strip that moves the window (#143)."""
-    icon(p, "pin", x + w - 46, y + 19, 14, color)
+def mini_chrome(p, x, y, w, color="muted", pin_state=PIN_MINI):
+    """The pin and close at the top right (R15.4), in the strip that moves the window (#143)."""
+    pin(p, pin_state, x + w - 46, y + 19, 14)
     icon(p, "close", x + w - 20, y + 19, 12, color)
 
 
-def mini_chrome_over(p, x, y, w):
+def mini_chrome_over(p, x, y, w, pin_state=PIN_MINI):
     """The pin and × over a picture (Cover, Card): white on a dark pill."""
     rect(p, x + w - 66, y + 8, 58, 24, 12, col("#000000", 0.45))
-    icon(p, "pin", x + w - 50, y + 20, 13, "#ffffff")
+    pin(p, pin_state, x + w - 50, y + 20, 13, "#ffffff")
     icon(p, "close", x + w - 24, y + 20, 11, "#ffffff")
 
 
@@ -2250,7 +2282,7 @@ def pointer(p, x, y):
 STRIP_W, REMOTE_CUT = 576, 230  # the Remote is the Strip from its spectrum on
 
 
-def strip_row(p, x, y, w, h, dx):
+def strip_row(p, x, y, w, h, dx, pin_state=PIN_MINI, pin_hover=False):
     """The Strip's row from its spectrum on, `dx` left of where the Strip draws it: the Remote is it."""
     for i, v in enumerate(spectrum_values(10)):
         bh = max(4, v * 24)
@@ -2258,7 +2290,9 @@ def strip_row(p, x, y, w, h, dx):
     text(p, x + 246 - dx, y + 44, "1:38", 10.5, "muted", mono=True, h=16)
     mini_controls(p, y + 38, [x + c - dx for c in (330, 368, 408, 448, 486, 522)])
     icon(p, "close", x + w - 20, y + 20, 12, "muted")
-    icon(p, "pin", x + w - 20, y + 54, 13, "accentHi")
+    if pin_hover:   # the button's round hover, as every icon button's (MiniPlayer.qml)
+        rect(p, x + w - 32, y + 42, 24, 24, 12, col("hover", 0.8))
+    pin(p, pin_state, x + w - 20, y + 54, 13)
     p.save()
     clip_round(p, x, y, w, h, 14)
     rect(p, x, y + h - 3, w, 3, 0, col("#000000", 0.4))
@@ -2275,16 +2309,16 @@ def mini_strip(p, x, y, w=STRIP_W, h=76):
     strip_row(p, x, y, w, h, 0)
 
 
-def mini_remote(p, x, y, w=STRIP_W - REMOTE_CUT, h=76, menu=False):
+def mini_remote(p, x, y, w=STRIP_W - REMOTE_CUT, h=76, menu=False, pin_state=PIN_MINI, pin_hover=False):
     """7 · Remote: the right half of the Strip, only the spectrum, time and controls; `menu`, its ⋮
     pressed, its menu open."""
     mini_window(p, x, y, w, h, 14)
     if menu:
         rect(p, x + 522 - REMOTE_CUT - 16, y + 22, 32, 32, 16, "hover")
-    strip_row(p, x, y, w, h, REMOTE_CUT)
+    strip_row(p, x, y, w, h, REMOTE_CUT, pin_state, pin_hover)
 
 
-def mini_cover(p, x, y, s=300, hover=True):
+def mini_cover(p, x, y, s=300, hover=True, pin_state=PIN_MINI):
     """2 · Cover: the art edge to edge, with the spectrum and the progress; `hover`, shown after a
     mouse move or a key press (hidden 2 seconds after the mouse stops): the song, its controls, ×
     and the pin over a dark gradient (#143)."""
@@ -2308,7 +2342,7 @@ def mini_cover(p, x, y, s=300, hover=True):
     rect(p, x, y, s, s, 16, None, col("#ffffff", 0.08))
     if not hover:
         return
-    mini_chrome_over(p, x, y, s)
+    mini_chrome_over(p, x, y, s, pin_state)
     text(p, x + 18, y + s - 120, "Signal Fires", 18, "#ffffff", 700, w=s - 36)
     text(p, x + 18, y + s - 94, "Lumen Drift · Glass Harbor", 12, col("#ffffff", 0.72), w=s - 36)
     mini_controls(p, y + s - 42, [x + c for c in (30, 76, 122, 168, 214)] + [x + s - 24], light=True)
@@ -2444,7 +2478,7 @@ def mini_analyzer(p, x, y, w=496, h=170, hover=True):
     art(p, x + 17, y + 17, 36, 11, 6)
     text(p, x + 62, y + 15, "Signal Fires", 13, "text", 600, w=176, h=20)
     text(p, x + 62, y + 34, "Lumen Drift · Glass Harbor", 11, "muted", w=176, h=18)
-    icon(p, "pin", x + w - 46, y + 20, 13, "muted")
+    pin(p, PIN_MINI, x + w - 46, y + 20, 13)
     icon(p, "close", x + w - 20, y + 20, 11, "muted")
     px, pw = x + w - 12 - 212, 212   # the pill runs to the window's edge, ⋮ at its end
     rect(p, px, y + h - 52, pw, 40, 20, col("#0b0d11", 0.72), "border")
@@ -2570,6 +2604,13 @@ def menu(p, mx, my, mw, items, hover=None):
     return mh
 
 
+def pin_items(state, word="spaces"):
+    """The pin in the menus (#146): two checkboxes, On top and All spaces (All desktops on Linux),
+    in a section of their own, checked as `state` has them."""
+    return [("On top", {"check": state in ("top", "top_spaces")}),
+            (f"All {word}", {"check": state in ("spaces", "top_spaces")})]
+
+
 def m02_mini_player_menu(p):
     desktop(p)
     # someone else's windows, plain shapes, under the mini player
@@ -2586,16 +2627,71 @@ def m02_mini_player_menu(p):
     rw = STRIP_W - REMOTE_CUT
     rx, ry = W - 24 - rw, H - 24 - 76
     mini_remote(p, rx, ry, menu=True)
-    mw = 236
+    mw = 264
     items = [("^LAYOUT",)] + [(n, {"check": n == "Remote", "num": str(i + 1)}) for i, n in enumerate(MINI_LAYOUTS)] + \
-        [("-",), ("Sleep timer", {"icon": "moon", "value": "23:40", "sub": True}), ("Stay on top", {"check": True}),
-         ("-",), ("Full-size mode", {"key": "F6"})]
+        [("-",), ("Sleep timer", {"icon": "moon", "value": "23:40", "sub": True}),
+         ("Move", {"icon": "move4"}), ("Size", {"icon": "resize"}), ("-",)] + pin_items(PIN_MINI) + \
+        [("-",), ("Full-size mode", {"key": "F6"})]
     mx = rx + rw - mw - 6
     menu(p, mx, ry - menu_h(items) - 8, mw, items, hover="Full-size mode")
     # the tooltip that names the song, since the Remote doesn't
     tx, ty = rx - 236, ry + 22
     rect(p, tx, ty, 222, 34, 8, "raised", "borderStrong")
     text(p, tx + 12, ty, "Signal Fires — Lumen Drift", 12, "text", h=34, w=200)
+
+
+def tooltip(p, x, y, words):
+    """A tooltip as the mini player's are drawn (M02), its left edge at x; returns its width."""
+    w = tw(words, 12) + 24
+    rect(p, x, y, w, 30, 8, "raised", "borderStrong")
+    text(p, x + 12, y, words, 12, "text", h=30, w=w - 20)
+    return w
+
+
+def zoomed(p, x, y, region, draw, k=2):
+    """`region` (x, y, w, h) of what `draw(p)` paints, drawn k times as large with its top left at
+    (x, y): the interface at 200 %."""
+    rx, ry, rw, rh = region
+    p.save()
+    p.translate(x, y)
+    p.scale(k, k)
+    p.translate(-rx, -ry)
+    p.setClipRect(QRectF(rx, ry, rw, rh))
+    draw(p)
+    p.restore()
+    rect(p, x, y, rw * k, rh * k, 0, None, col("#ffffff", 0.12))
+
+
+def m04_pin_states(p):
+    """The pin's four states (R15.2, #146), one to a row in the order a click steps through them:
+    the state and what it does; the Remote at 100 % with the pointer on its pin and the tooltip
+    naming the state; the Remote's right end at 200 %; the pin over a cover (Cover, Card) at 200 %."""
+    desktop(p)
+    a, b, c, d = 64, 330, 724, 1000
+    rw = STRIP_W - REMOTE_CUT
+    for x, head in ((a, "STATE · A CLICK STEPS DOWN"), (b, "THE REMOTE, 100 %, THE POINTER ON THE PIN"),
+                    (c, "THE STRIP'S END, 200 %"), (d, "OVER A COVER, 200 %")):
+        text(p, x, 18, head, 10.5, "faint", 700, h=20, w=380)
+    for i, (key, words, tip, what) in enumerate(PIN_STATES):
+        y0 = 56 + i * 176
+        nxt = PIN_STATES[(i + 1) % len(PIN_STATES)][1]
+        text(p, a, y0 + 22, f"{i + 1}  {words}", 14, "text", 700, w=250, h=22)
+        text(p, a, y0 + 46, what[0].upper() + what[1:], 12, "muted", w=250, h=20)
+        text(p, a, y0 + 66, f"A click: {nxt.lower() if nxt == 'Off' else nxt}", 12, "muted", w=250, h=20)
+        starts = {"top_spaces": "The mini player starts here", "off": "Full size starts here"}.get(key)
+        if starts:
+            text(p, a, y0 + 90, starts, 12, "accentHi", 600, w=250, h=20)
+        mini_remote(p, b, y0 + 20, pin_state=key, pin_hover=True)
+        px, py = b + rw - 20, y0 + 20 + 54
+        tw_ = tw(tip, 12) + 24
+        tooltip(p, px + 16 - tw_, py + 24, tip)
+        pointer(p, px + 7, py + 7)   # on the button, clear of the pin it hovers
+        zoomed(p, c, y0 + 8, (rw - 120, 0, 120, 76), lambda q, key=key: mini_remote(q, 0, 0, pin_state=key))
+        zoomed(p, d, y0 + 30, (300 - 110, 0, 110, 44), lambda q, key=key: mini_cover(q, 0, 0, pin_state=key))
+    text(p, a, 752, "macOS's words. On Linux the pin says desktops: \"Pin: on top, all desktops\", "
+         "\"Pin: all desktops\".", 12, "muted", w=1150, h=20)
+    text(p, a, 772, "Windows and Linux on Wayland can't put a window on all spaces: there the pin has only 1 "
+         "and 2, a click switches between them, and the menus show On top alone.", 12, "muted", w=1150, h=20)
 
 
 def drag_mark(p, x0, y0, x1, y1, label, side="above"):
@@ -3446,6 +3542,7 @@ SCREENS = {
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
     "M03-mini-player-states": m03_mini_player_states,
+    "M04-pin-states": m04_pin_states,
 }
 
 

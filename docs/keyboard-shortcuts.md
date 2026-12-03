@@ -96,7 +96,8 @@ size.
 | After its menu's Move or Size: move or resize it | Arrow keys or Shift+arrow keys | Arrow keys or Shift+arrow keys |
 | End moving or resizing | Enter or Esc | Return or Esc |
 
-Its menu lists the layouts, Sleep timer, Move, Size, Stay on top and Full-size mode. After Move or
+Its menu lists the layouts, Sleep timer, Move, Size, the pin's On top and All spaces (All desktops
+on Linux; On top alone on Windows and Wayland) and Full-size mode. After Move or
 Size, an arrow key moves or resizes it 10 pixels, and with Shift a pixel. On Disc, a click on the
 progress ring jumps there; Right / Left still seek 5 seconds.
 

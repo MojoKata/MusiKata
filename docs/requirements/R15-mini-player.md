@@ -18,10 +18,16 @@ R15.2. **The window.** As the mini player it has no title bar of its own: rounde
 shadow, and the same design tokens as full size (R6.2). It is moved by dragging the strip where ×
 and the pin sit: along the top in most layouts, around them at the right end of Strip's and Remote's
 one row; nothing marks it, and everywhere else a press is the control's or the picture's own. It is
-resized from its edges within the limits of its layout, and snaps to the screen's edges. **Stay on
-top** keeps the window above other windows, each mode its own setting, kept: the mini player's is
-the pin and its menu's (R15.4), on by default, and full size's is ⋮ › **Stay on top** (R6.6), off
-by default; on Wayland the compositor decides whether it is honoured. Each mode keeps its own place: the mini player its
+resized from its edges within the limits of its layout, and snaps to the screen's edges. Each mode
+has its own pin, kept, of two halves, **On top** keeping the window above other windows and **All
+spaces** putting it on every space on macOS, or on every desktop on Linux under X11, where it is
+called **All desktops**. The mini player's is its pin and its menu's (R15.4), both halves on by
+default, and full size's is two items of ⋮ (R6.6), both off by default. A click on the pin steps
+it through four states, each with its own look (`M04-pin-states`), off, on top, on top and on all
+spaces, all spaces, then off again, and its tooltip names the state, as "Pin: on top, all spaces"
+("all desktops" on Linux). Windows and Wayland give an app no way to put a window on every space,
+so there the pin is off or on top and the menus show On top alone; on Wayland the compositor
+decides whether On top is honoured. Each mode keeps its own place: the mini player its
 position, and a size per layout; full size its own position and size, or maximized.
 
 R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
@@ -49,7 +55,7 @@ pointer leaves the window or another app or window becomes the active one. They 
 (R18.5). The scroll wheel over it changes the volume; Space, ← / → and Ctrl+→ / Ctrl+← work as in
 full size (R6.9) while it has focus. Its right-click menu (`M02-mini-player-menu`) lists the seven
 layouts by name and number, the current one checked, then **Sleep timer** (R7.10), **Move** and
-**Size** (R18.2), **Stay on top**, and **Full-size mode** with its key, F6. Dropping songs onto it
+**Size** (R18.2), the pin's **On top** and **All spaces** (R15.2), and **Full-size mode** with its key, F6. Dropping songs onto it
 adds them to the queue (R7.2).
 
 R15.5. **Visuals.** Its spectrum and analyzer come from the same audio as Now Playing's (A5.2),

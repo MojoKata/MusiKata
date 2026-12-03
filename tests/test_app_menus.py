@@ -66,9 +66,12 @@ def test_the_more_menus_entries_show_their_keys():
 def test_the_more_menu_is_in_x07s_order():
     header = tree.qml("ViewHeader.qml")
     menu = header[header.index('objectName: "moreMenu"') :]
-    order = ["rescan", "changeHistory", "miniPlayerItem", "fullStayOnTop", "equalizerItem",
-             "sleepItem", "settingsItem", "themeItem", "shortcutsItem", "showAppLog", "aboutItem",
-             "checkForUpdates", "quitItem"]  # fmt: skip
+    order = ["rescan", "changeHistory", "miniPlayerItem", "fullStayOnTop", "fullAllSpaces",
+             "equalizerItem", "sleepItem", "settingsItem", "themeItem", "shortcutsItem",
+             "showAppLog", "aboutItem", "checkForUpdates", "quitItem"]  # fmt: skip
     found = [menu.index(f'objectName: "{n}"') for n in order]
     assert found == sorted(found)
-    assert "RaisedSeparator" not in menu[found[0] : found[-1]]  # X07 draws none
+    # X07 draws a line only before On top and after All spaces, the pin's own section (#146)
+    lines = [i for i in range(found[0], found[-1]) if menu.startswith("RaisedSeparator", i)]
+    assert len(lines) == 2
+    assert found[2] < lines[0] < found[3] and found[4] < lines[1] < found[5]
