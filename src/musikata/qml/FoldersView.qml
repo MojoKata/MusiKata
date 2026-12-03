@@ -644,7 +644,8 @@ Item {
         }
         RaisedItem {
             objectName: "revealFolder"
-            text: qsTr("Show in file manager")
+            text: qsTr("Show in folder")
+            tip: qsTr("Show the first song selected, else this folder, in the file manager")
             detail: view.folders.strip.note
             enabled: view.attention !== null
             onChosen: view.attention.showRow(view.folders.strip, -1)

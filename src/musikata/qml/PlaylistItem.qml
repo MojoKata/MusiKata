@@ -4,7 +4,7 @@ import "."
 
 // A playlist in the sidebar (R6.3, P01-playlist-drag): its icon, name and count, highlighted while
 // its page is open; a click opens it, a right click its menu (`menu`). While its name is edited
-// (+, New playlist from selection, Rename; R8.3, R8.4) the name is a text box with the name
+// (+, a song menu's New playlist, Rename; R8.3, R8.4) the name is a text box with the name
 // selected: Enter, or a click elsewhere, keeps what was typed; Esc the name it had. While a drag is
 // over it (R8.5, P01-playlist-drag) it is outlined and named under the drag's card ("Add to Evening
 // Focus"), or, a smart playlist refusing it (R8.9), outlined in red and saying why; the tour,

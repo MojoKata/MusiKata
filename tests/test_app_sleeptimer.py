@@ -94,7 +94,7 @@ def last_volume(engine):
 def test_the_menu_offers_r7_10s_choices_in_order_the_one_running_checked():
     assert [(c["key"], c["text"]) for c in sleeptimer.menu(None)] == [
         ("15", "15 minutes"), ("30", "30 minutes"), ("45", "45 minutes"), ("60", "60 minutes"),
-        ("custom", "Custom…"), ("song", "End of this song"), ("album", "End of this album"),
+        ("custom", "Custom…"), ("song", "End of song"), ("album", "End of album"),
         ("off", "Off"),
     ]  # fmt: skip
     assert [c["key"] for c in sleeptimer.menu(None) if c["checked"]] == ["off"]

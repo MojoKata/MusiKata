@@ -619,7 +619,7 @@ def test_a_folder_of_songs_strip_has_play_and_a_plain_more_acting_on_the_selecti
     """R2.9.7, #143 (L08, L19): the strip's Play plays the folder, or the songs selected, saying
     "Play 2 selected" in its tooltip; its menu (a long press, a right click or the Menu key) has
     Play now, Play next and Add to queue; a plain ⋮ after it, no border, opens Infer from path,
-    Edit tags, Album art, then Add to playlist ›, Organize files… and Show in file manager, each
+    Edit tags, Album art, then Add to playlist ›, Organize files… and Show in folder, each
     on what the strip acts on, saying "(2 selected)". Infer from path, Edit tags and Album art
     are no longer buttons of their own. Both menus are RaisedMenus, the mini player's look."""
     lib = shell.library

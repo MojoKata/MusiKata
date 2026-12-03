@@ -14,7 +14,7 @@ what it decides:
 - **A number of minutes** runs on the clock whatever playback does: a pause, a seek, a skip, the
   queue playing out change nothing. A pause while it fades leaves it fading on the clock, heard
   again on play; at its end, a song playing pauses, and one paused or none stays as it is.
-- **End of this song or this album** runs to a place in what plays, which follows the song
+- **End of song or album** runs to a place in what plays, which follows the song
   playing: a skip, a song chosen in Up next or a seek moves the end with it, and a pause holds the
   time left and the fade where they are. The album's end is that of the run of the songs in the
   queue, from the one playing, on its album (`sleep.album_run`), so a shuffled queue's album may
@@ -57,8 +57,8 @@ CUSTOM_FIRST = 90  # what Custom… offers before any minutes were typed into it
 CHOICES: list[tuple[str, str]] = [
     *((str(m), f"{m} minutes") for m in sleep.MINUTES),
     (CUSTOM, "Custom…"),
-    (sleep.SONG, "End of this song"),
-    (sleep.ALBUM, "End of this album"),
+    (sleep.SONG, "End of song"),
+    (sleep.ALBUM, "End of album"),
     (OFF, "Off"),
 ]
 RANGE = f"Whole minutes, from {sleep.LEAST} to {sleep.MOST}"  # Custom…'s problem

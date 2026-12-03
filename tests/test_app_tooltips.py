@@ -1,20 +1,48 @@
-"""A tooltip on every control a click acts on (R6.12, #148 item 5): what a click does, with its
-key in words where it has one ("Next (Ctrl+Right)", Cmd on macOS), unless the control's own words
-already say it all. Read from the QML source, as the menus' look is (test_app_menus.py): an item's
-tooltip is a popup, which a test doesn't reach (tests/tree.py).
+"""Brief labels, and tooltips that carry the rest (R6.12, #148 items 1 and 5): an icon alone says
+in its tooltip what a click does, with its key in words where it has one ("Next (Ctrl+Right)", Cmd
+on macOS); a button's or a menu entry's label is a word or two, three at most, and what more is
+worth knowing (what it acts on, its scope, its key) is in its tooltip; a labelled control whose
+words say it all has none. Read from the QML source, as the menus' look is (test_app_menus.py): an
+item's tooltip is a popup, which a test doesn't reach (tests/tree.py).
 
 Why: full size's four-button view-mode switch had none, and an icon alone doesn't say what a click
-does; a control added without one slips in unnoticed unless a test walks them all."""
+does; labels of four and five words ("Move 2 to the trash", "Show in file manager") crowded the
+bars and menus; a control or label added otherwise slips in unnoticed unless a test walks them
+all."""
 
 import glob
+import inspect
+import itertools
 import os
 import re
+from types import SimpleNamespace
 
 import tree
 from PySide6.QtCore import QUrl
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 
-from musikata import shortcuts
+from musikata import (
+    attention,
+    bridges,
+    bulktools,
+    coversonline,
+    duplicates,
+    edittags,
+    equalizer,
+    folders,
+    history,
+    lyricsonline,
+    miniplayer,
+    models,
+    nowplayingview,
+    organize,
+    playlists,
+    preferences,
+    preview,
+    shortcuts,
+    sleeptimer,
+)
+from musikata_core import art
 
 # what makes an object a control a click acts on: a TapHandler, a MouseArea or a Ring (the keys'
 # press) among its children, with something to do (not a right click alone: its menu; nor a
@@ -29,8 +57,8 @@ ACTS = re.compile(
 # name its objectName, else its id, else the component it is the root of, else its type after
 # its nearest named parent's
 NO_TIP = {
-    # a backdrop: the window dimmed behind a dialog or sheet, a click there closing it, or a
-    # list's empty space, a click there clearing the selection; not a control
+    # a backdrop, exempt: the window dimmed behind a dialog or sheet, a click there closing it, or
+    # a list's empty space, a click there clearing the selection; not a control
     "backdrop": {
         "AboutDialog.qml:dialog/Rectangle",
         "EqualizerPanel.qml:equalizerScrim",
@@ -38,9 +66,9 @@ NO_TIP = {
         "SettingsDialog.qml:dialog/Rectangle",
         "ShortcutsSheet.qml:dialog/Rectangle",
     },
-    # a row, a tile or a card of a list, its words naming what it holds: a click selects it, a
-    # double click or Enter opens or plays it, as in every list (R2.6), and a tooltip over every
-    # row would cover the rows under it
+    # a row, a tile or a card of a list, exempt, its words naming what it holds: a click selects
+    # it, a double click or Enter opens or plays it, as in every list (R2.6), and a tooltip over
+    # every row would cover the rows under it
     "row": {
         "AlbumRow.qml:row",
         "AlbumTile.qml:tile",
@@ -58,8 +86,8 @@ NO_TIP = {
         "TrackRow.qml:row",
         "UpNext.qml:body",
     },
-    # a choice drawn with its words beside it or in it: a checkbox, a radio button, a switch, a
-    # tab, a segment; a click chooses it. A row's checkbox (Check) selects its row.
+    # a choice drawn with its words beside it or in it, exempt: a checkbox, a radio button, a
+    # switch, a tab, a segment; a click chooses it. A row's checkbox (Check) selects its row.
     "choice": {
         "AlbumArtDialog.qml:option/Text",
         "AlbumArtDialog.qml:artCard",
@@ -82,7 +110,7 @@ NO_TIP = {
         "SettingsDialog.qml:choice_",
         "SmartRuleDialog.qml:label",
     },
-    # a slider or a handle, dragged; its value shown beside it or said by a screen reader
+    # a slider or a handle, exempt, dragged; its value shown beside it or said by a screen reader
     "slider": {
         "EqualizerPanel.qml:track",
         "EqualizerPanel.qml:handle",
@@ -98,15 +126,14 @@ NO_TIP = {
         "MiniPlayer.qml:miniPlayer",
         "MiniPlayer.qml:miniCard",
     },
-    # a button or link whose words say what a click does ("Stop", "Choose file…", "More fields",
-    # "and 12 more files"), with no key of its own
+    # a labelled button or link whose word or two say all a click does ("Stop", "Choose file…",
+    # "More fields", "12 more files"), with no key of its own
     "words": {
         "AlbumArtDialog.qml:stopFinding",
         "AlbumArtDialog.qml:chooseFile",
         "ChangeHistoryPanel.qml:moreFiles",
         "EditTagsPanel.qml:moreFields",
         "EqualizerPanel.qml:button",
-        "SettingsDialog.qml:button",
     },
 }
 
@@ -221,6 +248,151 @@ def test_full_sizes_view_mode_switch_says_each_mode():
     mode = tree.qml_item(header, "modes")
     assert "ToolTip.visible: modeHover.hovered" in mode
     assert "ToolTip.text: modelData.label" in mode
+
+
+# ---------- labels: a word or two, three at most (R6.12, #148 item 1) ----------
+
+MOST_WORDS = 3
+# what draws a button's or a menu entry's label, by the binding that holds it; a choice drawn with
+# its words (Chip, Radio, Check, ArtOption, a switch) is exempt, as R6.12 says, and so is a link
+# or a text a click acts on only when it isn't one of these (a crumb, a row's name)
+LABELLED = {
+    "Btn": "label",
+    "Button": "label",  # a file's own button (EqualizerPanel's, SettingsDialog's)
+    "BarAction": "label",  # the selection bar's
+    "TopButton": "label",
+    "RaisedItem": "text",
+    "RaisedMenu": "title",  # a submenu, drawn as a row of its menu
+    "MenuItem": "text",
+}
+# labels kept longer than MOST_WORDS, each with why: none since #148's sweep
+LONG: dict[str, str] = {}
+
+
+def words(label):
+    """Its words: what a space parts that holds a letter or a digit ("Check for updates…" is
+    three, "Normal · 3 s" three, "Save 1,234 files" three)."""
+    return [w for w in label.split() if re.search(r"[^\W_]", w)]
+
+
+def binding(own, name):
+    """The text of each binding of `name` in an object's own text: to the next ; outside a
+    string, or to the line's end, with the lines after it a ? or a : goes on with."""
+    out = []
+    for m in re.finditer(rf"(?:^|[;{{])\s*{re.escape(name)}\s*:", own, re.M):
+        i, quote, text = m.end(), "", []
+        while i < len(own):
+            c = own[i]
+            if quote:
+                quote = "" if c == quote else quote
+            elif c in "\"'":
+                quote = c
+            elif c == ";" or (c == "\n" and not re.match(r"\s*[?:]", own[i + 1 :])):
+                break  # its end: a ; or a line that doesn't go on
+            text.append(c)
+            i += 1
+        out.append("".join(text))
+    return out
+
+
+def qml_labels():
+    """(`File.qml:line`, label) of each label written in the QML of a button or a menu entry."""
+    for file, found in files():
+        for obj in found:
+            name = LABELLED.get(obj.type)
+            if name is None or obj.component:
+                continue
+            for text in binding(obj.own, name):
+                for label in re.findall(r'qsTr\("([^"]*)"\)', text):
+                    yield f"{file}:{obj.line}", label
+
+
+def python_labels():
+    """(where, label) of each label made in Python for a button or a menu entry: those its
+    modules write as a button's `label` or a question's answers, an entry's actions, and what
+    each label's function makes of the largest count it says."""
+    source = {m.__name__: inspect.getsource(m) for m in (
+        attention, bridges, bulktools, duplicates, edittags, equalizer, folders, history,
+        miniplayer, models, playlists, preferences, sleeptimer)}  # fmt: skip
+    for module, text in source.items():
+        for key, label in re.findall(r'"(label|yes|keep|remove|first)":\s*"([^"]*)"', text):
+            yield f"{module} {key}", label
+    for label in re.findall(r'_action\((?:\w+|"\w+"), "([^"]*)"\)', source["musikata.attention"]):
+        yield "musikata.attention _action", label
+    for pairs in re.findall(r"actions=_options\(\[(.*?)\]\)", source["musikata.preferences"]):
+        for label in re.findall(r'\("\w+", "([^"]*)"\)', pairs):
+            yield "musikata.preferences actions", label
+    many = 1_234_567
+    made = {
+        "edittags.save_label": edittags.save_label(many),
+        "preview.save_text": preview.save_text(many),
+        "coversonline.save_label": coversonline.save_label(many),
+        "lyricsonline.save_label": lyricsonline.save_label(many),
+        "art.save_label": art.save_label(SimpleNamespace(jobs=range(many))),
+        "duplicates.MOVE": duplicates.MOVE,
+        "history.SKIP": history.SKIP,
+        "bulktools.ENCODING_LABEL": bulktools.ENCODING_LABEL,
+        "bulktools.LOOKUP_LABEL": bulktools.LOOKUP_LABEL,
+        "bulktools.IDENTIFY_LABEL": bulktools.IDENTIFY_LABEL,
+    }
+    yield from made.items()
+    for adding, way in itertools.product((False, True), (organize.COPY, organize.MOVE)):
+        yield "organize.action_label", organize.action_label(many, adding, way)
+    for flags in itertools.product((False, True), repeat=2):
+        yield from (("equalizer.actions", a["label"]) for a in equalizer.actions(*flags))
+    yield from (("bulktools.TOOLS", label) for _, label, _ in bulktools.TOOLS)
+    yield from (("sleeptimer.CHOICES", label) for _, label in sleeptimer.CHOICES)
+    yield from (("miniplayer.LAYOUTS", lay.title) for lay in miniplayer.LAYOUTS)
+    yield from (("nowplayingview.MODES", name) for name, _ in nowplayingview.MODES.values())
+    yield from (("preferences.THEMES", label) for _, label in preferences.THEMES)
+
+
+def test_no_button_or_menu_label_runs_past_three_words():
+    """R6.12: a button's or a menu entry's label says a word or two, three at most, written in
+    the QML or made in Python; what more there is to know is its tooltip's."""
+    found = [*qml_labels(), *python_labels()]
+    assert len(found) > 200  # the reading finds them
+    long = [f"{at}: {label}" for at, label in found if len(words(label)) > MOST_WORDS]
+    assert [x for x in long if x.split(": ", 1)[1] not in LONG] == []
+    assert set(LONG) <= {label for _, label in found}  # a label kept long that's gone
+
+
+def test_reading_a_binding_stops_at_its_end():
+    own = (
+        'label: qsTr("Use built-in"); tip: qsTr("Save the built-in genre list")\n'
+        'text: busy ? qsTr("Cancel")\n     : qsTr("Close")\nheight: 3\n'
+        'title: "a; b"\n'
+    )
+    assert binding(own, "label") == [' qsTr("Use built-in")']
+    assert binding(own, "text") == [' busy ? qsTr("Cancel")\n     : qsTr("Close")']
+    assert binding(own, "title") == [' "a; b"']
+    assert words("Check for updates…") == ["Check", "for", "updates…"]
+    assert len(words("Normal · 3 s")) == 3 and len(words("Save 1,234 files")) == 3
+
+
+# the labels #148's sweep cut, each with where its tooltip is given and what it says
+CUT = {
+    ("SongMenu.qml", "newFromSelection"): ("New playlist", "Make a playlist of the songs selected"),
+    ("SongMenu.qml", "showInFileManager"): ("Show in folder", "Show it in the file manager"),
+    ("FoldersView.qml", "revealFolder"): ("Show in folder", "the first song selected"),
+    ("AlbumPage.qml", "saveCoverToFolder"): ("Save cover", "beside the album's songs"),
+    ("SettingsDialog.qml", "genresBuiltIn"): ("Use built-in", "the built-in genre list"),
+}
+
+
+def test_a_cut_labels_detail_is_in_its_tooltip():
+    """R6.12: a label cut to a word or two keeps what it said in its tooltip: the menus' and the
+    buttons' written in the QML, and those made in Python (Move to trash, Undo the rest)."""
+    for (file, name), (label, tip) in CUT.items():
+        item = tree.qml_item(tree.qml(file), name)
+        assert f'qsTr("{label}")' in item, (file, name)
+        assert re.search(rf'tip: qsTr\("[^"]*{re.escape(tip)}', item), (file, name)
+    raised = tree.qml("RaisedItem.qml")
+    assert "ToolTip.text: item.later || item.tip" in raised  # why it waits, else its tooltip
+    assert "tip: view.model.moveTip" in tree.qml("AttentionView.qml")
+    assert "tip: dialog.copies.moveTip" in tree.qml("ReviewDialog.qml")
+    assert "tip: panel.question.skipTip" in tree.qml("ChangeHistoryPanel.qml")
+    assert duplicates.move_tip(3) == "Move the 3 copies checked to the trash"
 
 
 def test_the_tooltips_keys_are_the_sheets_in_the_platforms_words():

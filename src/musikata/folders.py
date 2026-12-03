@@ -60,7 +60,7 @@ DEFAULT_MODE = "small"
 # from path (R3.1) and Album art (R5.2), by their `action`, Album art only when the songs are one
 # album (`selection_actions`), and Organize… (R12.2); the right-click menu holds Play next, Add to
 # queue (R7.2), Add to playlist, Edit tags, Infer from path, Album art (when the row's songs are one
-# album), Organize files… and Show in file manager, and dragging (R6.10) comes whole with its own
+# album), Organize files… and Show in folder, and dragging (R6.10) comes whole with its own
 # (`writes`: it changes the root's files, disabled while the root is read-only, R1.5.2)
 EDIT: dict[str, object] = {
     "label": "Edit tags",
@@ -722,7 +722,7 @@ class StripSongs(QObject):
     song in the folder, in the list's order. It is shaped as a list's selection is
     (`selected_songs`, `songs_at`, `path_at`, `selectionChanged`), so the slots that take a list's
     selection (Play next, Add to queue, Edit tags, Infer from path, Add to playlist, Organize
-    files, Show in file manager) take it too; `tip` and `note` say which (`strip_says`)."""
+    files, Show in folder) take it too; `tip` and `note` say which (`strip_says`)."""
 
     selectionChanged = Signal()
 
@@ -743,7 +743,7 @@ class StripSongs(QObject):
         return self.selected_songs()
 
     def path_at(self, row: int) -> str:
-        """Show in file manager's: the first song selected, else the folder itself."""
+        """Show in folder's: the first song selected, else the folder itself."""
         files = self._model.selected()[1]
         return files[0] if files else self._model.folder()
 

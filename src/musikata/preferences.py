@@ -232,7 +232,7 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
         name = state.typed.get("album_art.file_name", a.file_name)
         rows = [
             _row("album_art.file_name", "Cover file name",
-                 "Written beside an album's songs by Album art and Save cover to folder.", "text",
+                 "Written beside an album's songs by Album art and Save cover.", "text",
                  ROOT, value=name, placeholder=settings.COVER_NAME,
                  error=settings.cover_name_problem(name)),
             _row("album_art.embed_max", "Largest size to embed",
@@ -821,7 +821,7 @@ class Preferences(QObject):
 
     @Slot(str)
     def resetGenres(self, same: str) -> None:  # noqa: N802
-        """The sheet's Use the built-in list, the groups as typed."""
+        """The sheet's Use built-in: the built-in list saved, the groups as typed."""
         self.saveGenres("\n".join(BUILT_IN_GENRES), same)
 
     # ---------- the theme (R6.2, R6.6) ----------

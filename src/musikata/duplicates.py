@@ -13,7 +13,7 @@ trash.
   row per copy with its details (format, bit rate and sample rate, length, folder and file, album,
   plays and rating), the copy kept and those to the trash changeable, and the footer with what
   goes and Move the others to the trash.
-- **Move the others to the trash** (`Duplicates.move`, or the selection bar's Move N to the trash,
+- **Move the others to the trash** (`Duplicates.move`, or the selection bar's Move to trash,
   `move_checked`) asks first, naming what goes (R2.11, R6.8: "Move 2 songs to the trash?"); then,
   on a thread of its own: each copy checked moved to the system's trash (art.to_trash, `trash`),
   this computer's plays of those moved given to the copy kept (rootfiles.take_plays, through the
@@ -161,9 +161,13 @@ def bar_text(n: int) -> str:
     return f"{plural(n, 'copy', 'copies')} to the trash"
 
 
-def move_label(n: int) -> str:
-    """The bar's and the dialog's button: Move 1 to the trash."""
-    return f"Move {n:,} to the trash"
+MOVE = "Move to trash"  # the bar's and the dialog's button, its count in its tooltip (R6.12)
+
+
+def move_tip(n: int) -> str:
+    """Move to trash's tooltip: what it moves, Move the 2 copies checked to the trash ("" for
+    none, when the button says why it waits)."""
+    return f"Move the {plural(n, 'copy', 'copies')} checked to the trash" if n else ""
 
 
 def names_text(names: Sequence[str]) -> str:
@@ -533,7 +537,7 @@ class Duplicates(QObject):
 
     @Slot()
     def moveChecked(self) -> None:  # noqa: N802
-        """The selection bar's Move N to the trash: every group's copies checked, asked first."""
+        """The selection bar's Move to trash: every group's copies checked, asked first."""
         self._ask([about for about, _ in self._model.checked_plans()])
 
     def _ask(self, groups: list[str]) -> None:
@@ -677,7 +681,8 @@ class Duplicates(QObject):
                           notify=changed)  # fmt: skip
     likely = QtProperty(bool, lambda self: bool((e := self.entry()) and e.likely), notify=changed)
     footer = QtProperty(str, _get_footer, notify=changed)
-    moveLabel = QtProperty(str, lambda self: move_label(self._count()), notify=changed)
+    moveLabel = QtProperty(str, lambda self: MOVE, constant=True)
+    moveTip = QtProperty(str, lambda self: move_tip(self._count()), notify=changed)
     moveLater = QtProperty(str, _get_move_later, notify=changed)
     question = QtProperty(dict, _get_question, notify=changed)  # {} when none
     moving = QtProperty(bool, lambda self: self._moving, notify=changed)

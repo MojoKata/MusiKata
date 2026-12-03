@@ -47,6 +47,7 @@ Item {
     component Button: Rectangle {  // a row's button (S01's Edit list…)
         id: button
         property string label
+        property string tip: ""        // what its word or two leave out (R6.12); "" for none
         signal clicked()
         width: Math.max(92, buttonText.implicitWidth + 32)
         height: 34
@@ -59,8 +60,12 @@ Item {
         Accessible.name: button.label
         Keys.onSpacePressed: button.clicked()
         Keys.onReturnPressed: button.clicked()
+        Accessible.description: button.tip
         HoverHandler { id: buttonHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: button.clicked() }
+        ToolTip.visible: buttonHover.hovered && button.tip !== ""
+        ToolTip.text: button.tip
+        ToolTip.delay: 400
         Text {
             id: buttonText
             anchors.centerIn: parent
@@ -748,7 +753,7 @@ Item {
                     id: sheetButtons
                     anchors { right: parent.right; rightMargin: 28; bottom: parent.bottom; bottomMargin: 22 }
                     spacing: 10
-                    Button { objectName: "genresBuiltIn"; label: qsTr("Use the built-in list"); onClicked: dialog.settings.resetGenres(sameText.text) }
+                    Button { objectName: "genresBuiltIn"; label: qsTr("Use built-in"); tip: qsTr("Save the built-in genre list in place of this one"); onClicked: dialog.settings.resetGenres(sameText.text) }
                     Button { objectName: "genresCancel"; label: qsTr("Cancel"); onClicked: dialog.settings.closeGenres() }
                     Button { objectName: "genresSave"; label: qsTr("Save"); onClicked: dialog.settings.saveGenres(genreText.text, sameText.text) }
                 }
