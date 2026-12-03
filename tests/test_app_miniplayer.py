@@ -13,7 +13,9 @@ way. One that opens off every screen, loses its place or layout, stops the music
 into the full-size window, comes back at the wrong size, or draws its spectrum to nobody would each
 be noticed every day."""
 
+import json
 import os
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -44,6 +46,7 @@ from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
 
 WAIT = 5_000
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SCREEN = (0, 0, 1920, 1040)  # a screen's area, its panel left out
 SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right
 
@@ -557,6 +560,134 @@ def test_its_menus_take_their_sizes_at_the_interfaces_scale():
     assert "sizes: miniWin.sizes" in tree.qml_item(source, "miniMenu")
     assert "sizes: miniWin.sizes" in tree.qml_item(source, "miniSleepMenu")
     assert "RaisedMenu {" in tree.qml("SleepMenu.qml")
+
+
+def test_a_menu_opens_by_what_opened_it_on_the_windows_screen_flipped_to_fit():
+    """R15.4, #148: its menus are windows of their own, which Qt holds on the screen under their
+    top left corner, the primary one when none is: above a ⋮ near a screen's top, that was off every
+    screen, and the menu went to the primary one. So the place is worked out here, on the screen
+    the window is on."""
+    place = miniplayer.menu_place
+    more = (-1500, 500, 25, 25)  # a ⋮ on the left screen
+    assert place(more, (236, 400), LEFT, 6) == (-1711, 500 - 6 - 400)  # above: right ends met
+    assert place((-1500, 30, 25, 25), (236, 400), LEFT, 6) == (-1711, 30 + 25 + 6)  # no room: below
+    assert place((-1910, 500, 25, 25), (236, 400), LEFT, 6) == (-1910, 94)  # flipped: left ends
+    # too tall for either side: held on the screen
+    assert place((-1500, 500, 25, 25), (236, 900), LEFT, 6) == (-1711, 0)
+    # a right-click: below and right of the pointer, flipped at the screen's right and foot
+    assert place((100, 100, 0, 0), (236, 400), SCREEN, 0, above=False, right=False) == (100, 100)
+    assert place((1900, 1000, 0, 0), (236, 400), SCREEN, 0, above=False, right=False) == (
+        1900 - 236, 1000 - 400
+    )  # fmt: skip
+    # the window's screen: the one showing most of its card
+    mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN, LEFT, RIGHT])
+    window = QWindow()
+    mini.attach(window)
+    mini._opened = True
+    mini._place((-1500, 0, 576, 76))
+    at = mini.menuAt(-1000, 20, 25, 25, 236, 400, 6, True, True)
+    assert at == {"x": -1000 + 25 - 236, "y": 20 + 25 + 6}
+    mini.detach()
+
+
+SCREENS = {  # the owner's Mac's (#148): a screen left of the main one, and one right of it
+    "synchronousWindowSystemEvents": False,
+    "windowFrameMargins": False,
+    "screens": [  # the first by name is the primary one
+        {"name": "a-main", "x": 0, "y": 0, "width": 1920, "height": 1080,
+         "availableGeometry": {"x": 0, "y": 25, "width": 1920, "height": 1055}},
+        {"name": "b-left", "x": -1920, "y": 0, "width": 1920, "height": 1080},
+        {"name": "c-right", "x": 1920, "y": 0, "width": 2560, "height": 1440},
+    ],
+}  # fmt: skip
+MENUS = """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+from concurrent.futures import ThreadPoolExecutor
+from PySide6.QtCore import Q_ARG, QCoreApplication, QEventLoop, QMetaObject, QObject, QPoint, Qt
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
+qt = QGuiApplication([])
+import tree
+from fakes import FakeClock, FakeEngine
+from musikata import app
+root, data, cases = sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+s = app.load(root, {"MUSIKATA_DATA": data, "HOME": data}, FakeClock(),
+             lambda: ThreadPoolExecutor(1), FakeEngine)
+s.window.show()
+s.mini._keep = s.mini._keep_window = None
+def wait(done):
+    for _ in range(1000):
+        if done():
+            return
+        QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
+    raise SystemExit("timed out")
+player = tree.one(s.window.contentItem(), "miniPlayer")
+menu = s.window.findChild(QObject, "miniMenu")
+out = []
+for layout, card, how in cases:
+    s.mini.go({"mini": layout})
+    s.mini._place(tuple(card))
+    wait(lambda: s.mini._card() == tuple(card))
+    content = s.window.contentItem()  # laid out at the window's new size
+    wait(lambda: abs(content.width() * content.scale() - s.window.width()) < 1)
+    s.window.grabWindow()
+    more = tree.named(s.window.contentItem(), "miniMore", visible=True)
+    if how == "more":
+        at = more[0].mapToGlobal(0, 0)
+        box = [at.x(), at.y(), round(more[0].width()), round(more[0].height())]
+        QMetaObject.invokeMethod(player, "openMenu", Q_ARG("QVariant", more[0]))
+    else:  # a right-click 30 pixels in from the card's top left
+        m, box = s.mini.property("margin"), []
+        QTest.mouseClick(s.window, Qt.MouseButton.RightButton, Qt.KeyboardModifier(0),
+                         QPoint(m + 30, m + 30))
+    wait(lambda: menu.property("opened"))
+    shown = [w for w in qt.topLevelWindows() if w.isVisible() and w is not s.window]
+    wait(lambda: shown[0].geometry().height() > 1)
+    g = shown[0].geometry()
+    out.append({"menu": [g.x(), g.y(), g.width(), g.height()], "more": box})
+    QMetaObject.invokeMethod(menu, "close")
+    wait(lambda: not menu.property("visible"))
+print(json.dumps(out))
+s.close()
+"""
+
+
+@pytest.mark.slow
+def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_path):
+    """#148: the ⋮ menu opened on another screen than the window's (the primary one, at its
+    edge) when the window was on the screen left of it near its top. With three screens of Qt's
+    own (the offscreen platform's), in a process of its own: its screens are set as it starts."""
+    config = tmp_path / "screens.json"
+    config.write_text(json.dumps(SCREENS))
+    root, data = tmp_path / "Music", tmp_path / "data"
+    root.mkdir()
+    left, main, right = (-1920, 0, 1920, 1080), (0, 25, 1920, 1055), (1920, 0, 2560, 1440)
+    cases = [
+        ("strip", (-1500, 0, 576, 76), "more", left),  # near the left screen's top: below it
+        ("strip", (-1500, 500, 576, 76), "more", left),  # above it
+        ("card", (-1920, 300, 300, 572), "more", left),  # at its left edge
+        ("remote", (100, 25, 346, 76), "more", main),  # under the main screen's menu bar
+        ("strip", (1920 + 2560 - 576, 1440 - 76, 576, 76), "more", right),  # at the right's corner
+        ("cover", (-300, 1080 - 300, 300, 300), "click", left),  # a right-click near the foot
+    ]
+    src = os.pathsep.join(p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p)
+    env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={config}", PYTHONPATH=src)
+    args = [os.path.join(ROOT, "tests"), str(root), str(data), json.dumps([c[:3] for c in cases])]
+    done = subprocess.run([sys.executable, "-c", MENUS, *args], env=env, capture_output=True,
+                          text=True, timeout=120)  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout.strip().splitlines()[-1])
+    for (name, card, how, area), seen in zip(cases, found, strict=True):
+        mx, my, mw, mh = seen["menu"]
+        assert miniplayer.inside((mx, my, mw, mh), area) == (mx, my, mw, mh), (name, card, seen)
+        if how == "more":  # next to ⋮: an end at its end, above or below it (to a pixel)
+            bx, by, bw, bh = seen["more"]
+            assert abs(mx + mw - bx - bw) <= 1 or abs(mx - bx) <= 1, (name, card, seen)
+            assert abs(my + mh - by + 6) <= 1 or abs(my - by - bh - 6) <= 1, (name, card, seen)
+        else:  # at the pointer, flipped to fit
+            px, py = card[0] + 30, card[1] + 30
+            assert mx in (px, px - mw) and my in (py, py - mh), (name, card, seen)
     row = tree.qml("RaisedItem.qml")
     assert (
         "item.menu.sizes" in row

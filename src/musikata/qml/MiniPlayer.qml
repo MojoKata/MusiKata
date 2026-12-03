@@ -85,10 +85,11 @@ Item {
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Mini player")
         MouseArea {  // anywhere not a control: the menu, the volume (R15.4)
+            id: grip
             objectName: "miniGrip"
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
-            onPressed: menu.popup()
+            onPressed: (mouse) => miniWin.popupBy(menu, grip, mouse.x, mouse.y, 0, 0, 0, false, false)
             onWheel: (wheel) => miniWin.mini.wheel(wheel.angleDelta.y)
         }
         MouseArea {  // the strip where × and the pin sit: moved by dragging it (R15.2, M03), once
@@ -1040,7 +1041,7 @@ Item {
             ink: miniWin.sleep.running ? Theme.accentHi : Theme.faint
             Accessible.role: Accessible.ButtonMenu
             Accessible.description: miniWin.sleep.tip
-            onTriggered: sleepMenu.popup(card, card.width - sleepMenu.width - 6, -sleepMenu.implicitHeight - 8)
+            onTriggered: miniWin.popupBy(sleepMenu, card, card.width - 6, 0, 0, 0, 8, true, true)
         }
         RaisedItem {  // R15.2, R18.2: the arrow keys move it, Enter or Escape ends it
             objectName: "miniMove"
@@ -1095,11 +1096,23 @@ Item {
     }
     Connections {  // the tour's M02, and the Menu key: above the card's right end
         target: miniWin.mini
-        function onMenuRequested() { menu.popup(card, card.width - menu.width - 6, -menu.implicitHeight - 8) }
+        function onMenuRequested() { miniWin.popupBy(menu, card, card.width - 6, 0, 0, 0, 8, true, true) }
     }
     // ⋮: the same menu, above the button, its right end at the button's (M02)
     function openMenu(button) {
-        menu.popup(button, button.width - menu.width, -menu.implicitHeight - 6)
+        miniWin.popupBy(menu, button, 0, 0, button.width, button.height, 6, true, true)
+    }
+    // a menu `m` by the box x, y, w × h of `item` (a right-click's a box of no size), `gap` from
+    // it: above it or below, its right end at the box's or its left, flipped to fit the screen the
+    // window is on (miniplayer.menu_place): Qt holds a menu that is a window of its own on the
+    // screen under its top left corner, the primary one when none is (#148)
+    function popupBy(m, item, x, y, w, h, gap, above, right) {
+        const from = item.mapToGlobal(x, y)
+        const to = item.mapToGlobal(x + w, y + h)
+        const at = miniWin.mini.menuAt(from.x, from.y, to.x - from.x, to.y - from.y, m.width,
+                                       m.implicitHeight, gap * miniWin.mini.scale, above, right)
+        const place = item.mapFromGlobal(at.x, at.y)
+        m.popup(item, place.x, place.y)
     }
 
     // ---------- Move and Size (R15.2, R18.2) ----------

@@ -37,7 +37,9 @@ with Shift, FINE, snapping to its screen's edges as a drag does and held within 
 (`keyed`); Enter or Escape ends it.
 
 Its right-click menus are windows of their own (a `Popup.Window`), which Qt sizes from their items
-and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`).
+and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`). Qt
+holds such a window on the screen under its top left corner, the primary one when none is, so each
+menu's place is worked out here, on the screen the window is on (`menu_place`).
 
 Cover's and Analyzer's song and controls (R15.4) rest as Now Playing's 3D analyzer's do
 (musikata.resting): shown on a mouse move over the window or a key press while the window is the
@@ -418,6 +420,36 @@ def menu_sizes(scale: float) -> dict[str, float]:
     """The right-click menus' sizes (MENU) at the interface's scale (`scaling.Zoom`, R18.3): they
     are windows of their own, which the scale of the mini player's content doesn't reach."""
     return {name: size * scale for name, size in MENU.items()}
+
+
+def menu_place(
+    anchor: Rect,
+    size: tuple[int, int],
+    area: Rect,
+    gap: int,
+    above: bool = True,
+    right: bool = True,
+) -> tuple[int, int]:
+    """Where a menu of `size` opens by `anchor` (what opened it: ⋮, or the pointer as a box of no
+    size), both in the screens' pixels, wholly on `area`, the screen the window is on (R15.4):
+    `gap` above it (below, when not `above`), its right end at the anchor's (its left at the
+    anchor's left, when not `right`); at the other side or end where that doesn't fit and the
+    other does, and held on the area where neither does. Qt places a menu that is a window of its
+    own on the screen under its top left corner, the primary one when none is, so its place is
+    given whole."""
+    ax, ay, aw, ah = anchor
+    w, h = size
+    left, top, width, height = area
+
+    def fits(start: int, length: int, lo: int, room: int) -> bool:
+        return lo <= start and start + length <= lo + room
+
+    ends = (ax + aw - w, ax) if right else (ax, ax + aw - w)
+    x = next((e for e in ends if fits(e, w, left, width)), ends[0])
+    sides = (ay - gap - h, ay + ah + gap) if above else (ay + ah + gap, ay - gap - h)
+    y = next((t for t in sides if fits(t, h, top, height)), sides[0])
+    x, y, _, _ = inside((x, y, w, h), area)
+    return x, y
 
 
 def keyed(
@@ -1062,6 +1094,21 @@ class MiniPlayer(QObject):
         """The current layout's drag strip in a card `width` × `height` (`drag_strip`)."""
         x, y, w, h = drag_strip(self._layout.name, width, height)
         return {"x": x, "y": y, "width": w, "height": h}
+
+    @Slot(float, float, float, float, float, float, float, bool, bool, result="QVariantMap")
+    def menuAt(  # noqa: N802
+        self, x: float, y: float, width: float, height: float, menu_width: float,
+        menu_height: float, gap: float, above: bool, right: bool,
+    ) -> dict[str, int]:  # fmt: skip
+        """Where a menu `menu_width` × `menu_height` opens by the box `x`, `y`, `width` ×
+        `height` (all in the screens' pixels), on the screen the window is on (`menu_place`)."""
+        anchor = (round(x), round(y), round(width), round(height))
+        areas = self._areas()
+        card = self._card()
+        area = area_of(card if card is not None else anchor, areas) if areas else anchor
+        size = (math.ceil(menu_width), math.ceil(menu_height))
+        at = menu_place(anchor, size, area, round(gap), above, right)
+        return {"x": at[0], "y": at[1]}
 
     @Slot(float, float, result=bool)
     def moves(self, dx: float, dy: float) -> bool:
