@@ -10,8 +10,8 @@ import "."
 // A group of copies (R2.12, L09's Same song twice) is drawn whole: its cover, title, artist and
 // lengths, Exact copies or Likely, Review… and Ignore, and a row per copy with Keep (a radio
 // button), Trash (a checkbox), its format, path, plays and rating, and why the copy proposed is
-// kept; the selection bar below counts the copies checked, with Move N to the trash, which asks
-// first (musikata.duplicates), and ✕, which unchecks them.
+// kept; the selection bar below counts the copies checked, with Move to trash, which asks first
+// (musikata.duplicates), and ✕, which unchecks them.
 // What each says and does is musikata.attention's; `loading` is what the tour waits on: the
 // entries still being found. While the music root is read-only (R1.5.2, Library.writeNote), the
 // actions that would change its files (`writes`) and the move to the trash wait, saying why.
@@ -363,7 +363,7 @@ Item {
         ScrollBar.vertical: ScrollBar { }
     }
 
-    Rectangle {  // L09's selection bar: the copies checked for the trash, Move N to the trash, ✕
+    Rectangle {  // L09's selection bar: the copies checked for the trash, Move to trash, ✕
         id: trashBar
         objectName: "trashBar"
         anchors.horizontalCenter: parent.horizontalCenter
@@ -407,6 +407,7 @@ Item {
                 objectName: "moveChecked"
                 anchors.verticalCenter: parent.verticalCenter
                 label: view.model.moveLabel
+                tip: view.model.moveTip
                 quiet: true
                 height: 34
                 later: view.library.writeNote  // the root read-only (R1.5.2)
@@ -423,6 +424,9 @@ Item {
                 Rectangle { anchors.fill: parent; radius: 14; color: clearHover.hovered ? Theme.hover : "transparent" }
                 Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
                 HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: clearHover.hovered
+                ToolTip.text: qsTr("Uncheck the copies")
+                ToolTip.delay: 400
                 TapHandler { onTapped: view.model.clearChecked() }
                 Ring { onActivated: view.model.clearChecked() }
             }

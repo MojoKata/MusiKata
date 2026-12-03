@@ -156,8 +156,8 @@ Rectangle {
             Ring { reachable: newPlaylist.later === ""; onActivated: if (side.playlists) side.playlists.create() }
             Rectangle { anchors.fill: parent; radius: 6; color: Theme.hover; visible: plusHover.hovered && newPlaylist.later === "" }
             Icon { anchors.centerIn: parent; name: "plus"; size: side.collapsed ? 17 : 15; color: Theme.muted }
-            ToolTip.visible: plusHover.hovered && (later !== "" || side.collapsed)
-            ToolTip.text: later || qsTr("New playlist")
+            ToolTip.visible: plusHover.hovered
+            ToolTip.text: later || Theme.keyed(qsTr("New playlist"), "newPlaylist")
             ToolTip.delay: 400
         }
         Item {  // New smart playlist… (R8.9): its dialog, the rule chosen there

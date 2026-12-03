@@ -121,3 +121,14 @@ text box are its own (on macOS they move the cursor by a word), and the keyboard
 Forward keys, which some Linux setups send for the mouse's side buttons and which act in a text box
 too. None of them acts while a dialog is
 open over the window, nor in the mini player, and no button on screen stands for them.
+
+R6.12. **Tooltips.** Labels stay brief, and tooltips carry the rest. Every control that is an
+icon alone, in the window and the mini player, has a tooltip that says what a click does, with its
+key after it in words where it has one, the platform's, as Next (Ctrl+Right), Cmd+Right on macOS;
+each button of the view-mode switch (R6.4) says its mode. A labelled button or menu entry says what
+it does in a word or two, three at most, as Move to trash. When there is more worth knowing (what
+exactly it acts on, its scope, its key), its tooltip says it rather than a longer label, as Move
+the 2 copies checked to the trash; a menu entry's key is at its right end (R6.6). A labelled
+control whose word or two says it all has none. Rows, tiles and cards of a list (a click selects
+one, a double click opens it), sliders, choices drawn with their words (a checkbox, a radio button,
+a switch, a tab) and the window dimmed behind a dialog are exempt.

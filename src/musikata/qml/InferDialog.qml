@@ -78,6 +78,9 @@ Item {
                 Rectangle { anchors.fill: parent; radius: 16; color: closeHover.hovered ? Theme.hover : "transparent" }
                 Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: closeHover.hovered
+                ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+                ToolTip.delay: 400
                 TapHandler { onTapped: dialog.infer.close() }
                 Ring { onActivated: dialog.infer.close() }
             }
@@ -181,6 +184,9 @@ Item {
                         }
                         Icon { x: parent.width - 32; anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 14; color: Theme.muted }
                         HoverHandler { id: pickerHover; cursorShape: Qt.PointingHandCursor }
+                        ToolTip.visible: pickerHover.hovered
+                        ToolTip.text: qsTr("Choose a pattern")
+                        ToolTip.delay: 400
                         TapHandler { onTapped: patternMenu.popup(picker, 0, picker.height) }
                         Ring { onActivated: patternMenu.popup(picker, 0, picker.height) }
                         RaisedMenu {

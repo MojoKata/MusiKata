@@ -81,6 +81,13 @@ black or white at about 75 % opacity, whichever reads better on the cover's bott
 with a faint 1 px halo in the other. Paused, each bar drops to a 2 px stub and stays still, and the
 line stays where it stopped. With Reduce motion on (R18.5) there are no bars, only the line.
 
+R2.6.2. **Grids** (#148). Every grid of tiles (Albums, Artists, an artist's and a genre's albums,
+Genres, and Folders' image modes, R2.9.4) is laid out as a file manager lays out its icons. Each
+view mode has one tile size, which the Text size scales with the rest of the interface (R13.8). The
+rows wrap to fit the window, as many tiles to a row as fit, and the room left over stays at the
+row's end rather than stretching the tiles. The arrow keys step across the columns the grid has
+(R6.9).
+
 R2.7. **Search.** The header's search box (`/` to focus it) filters the current view as the user
 types, matching title, artist, album, album artist, genre, year and file name, ignoring case and
 accents. `artist:`, `album:`, `genre:`, `year:` and `rating:` (`rating:>=4`) narrow a term to one
@@ -138,14 +145,23 @@ R2.9.4. **View modes,** chosen in the header's view switch, the same for every f
 
 | Mode | Folders | Mockup |
 |---|---|---|
-| **Large images** | Covers about 220 px wide, name and count under each | `L05-folders-large` |
-| **Small images** (default) | Covers the size of Albums' (R2.6), name and count under each | `L04-folders` |
-| **Cards** | Wide cards like the Genres view's (R9.1): tinted by the cover's colour, the cover at the left, the name, "2 folders · 21 songs", and the folder's state | `L06-folders-cards` |
+| **Large images** | Covers 220 px wide, name and count under each | `L05-folders-large` |
+| **Small images** (default) | Covers the size of Albums' (R2.6), 150 px, name and count under each | `L04-folders` |
+| **Cards** | Wide cards like the Genres view's (R9.1), 300 px: tinted by the cover's colour, the cover at the left, the name, "2 folders · 21 songs", and the folder's state | `L06-folders-cards` |
 | **List** | One table with Songs' columns (R2.6); a folder's row is two rows tall, its cover the row's full height, the name on the first line and "2 folders · 43 songs" on the second; its other columns show the value its songs share (artist, album, year) or stay empty, and its time is their total | `L07-folders-list` |
 
-In the three image modes the folder's own files follow the folders as a song list under "4 songs in
-this folder" (`L05-folders-large`), with the file name, title, album, rating, time and path-match
-chip; in List they are one-row entries of the same table, after the folders.
+The mode governs the folder's own songs as it does its folders (#148, `L26-songs-folder-e-songs`,
+`L27-songs-folder-e-mixed`). In the three image modes the songs follow the folders in the same grid,
+each the size of a folder's tile or card, told apart by its style alone. A song's tile is a flat,
+untinted panel with its embedded cover set in it (its album's when the album's cover is embedded),
+else a note, and a note badge in its lower left corner; its name is in the regular weight, and its
+time is under it. In Cards a song's card is plain: untinted, its picture with the note badge, its
+name and its time. A song whose tags differ from its path (R3.9) has an amber warning mark on its
+tile or card, its tooltip saying how. In List the songs are one-row entries of the same table,
+after the folders, whose columns are the name, artist, album, genre, year, rating, time and FROM
+PATH: a song's path-match chip, a folder's state chip, the values that differ from the rest of the
+folder marked (R2.9.7). A song's tile, card or row is selected, played, dragged and given its menu
+as a folder's is (R2.9.6). Each mode's tiles keep their one size (R2.6.2).
 
 R2.9.5. **State.** Each folder carries the worst path-match state of the files beneath it
 (R3.9): a dot on its cover in the image modes, and a chip ("Fixable", "Untagged", its tooltip
@@ -165,25 +181,25 @@ beneath it. The selection bar counts both ("2 folders · 21 songs selected") and
 - **Album art** (R5.2), when the songs are one album;
 - **Organize files** (R12.2).
 
-The same actions are in the right-click menu of a folder or file, with **Show in file manager**.
+The same actions are in the right-click menu of a folder or file, with **Show in folder**.
 Folders and files are dragged as R6.10 says.
 
-R2.9.7. **A folder of songs.** When the open folder holds audio files and no subfolders (an
-album's folder, most often), a strip like an album's page (R2.6) heads them: its cover, its name,
-its files' count, size and where its art comes from; chips for its state, a word each with the
-detail in its tooltip (art, as "Embedded"; tags match path, as "Match", "Fixable" or "Untagged",
-with "Tags match path for 7 of 9 files");
-**Play**, then a plain **⋮**; and, when files differ from their path, one
+R2.9.7. **A folder that holds songs.** When the open folder holds audio files of its own, with
+subfolders or none (an album's folder, most often), and no search lists what is beneath it, a strip
+like an album's page (R2.6) heads it (`L08-folder-songs`, `L27-songs-folder-e-mixed`): its cover,
+or the mosaic of those beneath it when it has none of its own; its name; its counts ("Folder · 9
+songs · 312 MB · FLAC", or "Folder · 3 folders · 31 songs · 3 here") and where its art comes from;
+chips for its state, a word each with the detail in its tooltip (art, as "Embedded" or "Mosaic";
+tags match path, as "Match", "Fixable" or "Untagged", with "Tags match path for 7 of 9 files");
+**Play**, then a plain **⋮**; and, when its own files differ from their path, one
 line saying how ("The path says the album is from 2022, but 1 file has no year"). A click on Play
-plays the folder; a long press (about half a second), a right click or the Menu key opens **Play
+plays every song beneath the folder; a long press (about half a second), a right click or the Menu key opens **Play
 now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer from path**, **Edit tags**,
-**Album art**, then **Add to playlist**, **Organize files…** and **Show in file manager**. Play
+**Album art**, then **Add to playlist**, **Organize files…** and **Show in folder**. Play
 and every ⋮ action take the songs selected if any, otherwise the whole folder, and say which
 ("Play 3 selected" in Play's tooltip, "Edit tags (3 selected)" in the menu, `L19-folder-menus`).
-Its files follow
-as a table: file name, track and title from the tags, artist, genre and year, values that differ
-from the rest of the folder marked, and a chip for each file's path-match state (R3.9)
-(`L08-folder-songs`). The view switch stays, and applies again on leaving the folder.
+Its folders and songs follow in the mode chosen (R2.9.4); in List, a song's artist, genre or year
+that differs from the rest of the folder is marked.
 
 R2.10. **When the music root isn't there.** If the root can't be reached when MusiKata starts,
 or goes away while it runs (an unplugged drive, a sleeping NAS, a share not mounted), MusiKata
@@ -224,9 +240,9 @@ folder, plays and rating.
 - MusiKata proposes the copy to keep: lossless over lossy, then the higher bit rate, then the one
   whose path matches its tags (R3.9). Exact copies come checked for removal; likely ones are
   marked "Likely" and come unchecked.
-- **Move the others to the trash** asks first (R2.11). The kept copy takes the removed ones'
-  plays and their highest rating, and playlists naming a removed copy are pointed at it (R8),
-  all in one undoable change for what can be undone (R4.9).
+- **Move to trash** moves the copies checked, asking first (R2.11). The kept copy takes the
+  removed ones' plays and their highest rating, and playlists naming a removed copy are pointed
+  at it (R8), all in one undoable change for what can be undone (R4.9).
 
 R2.13. **Sort names.** Artists, album artists and albums are shown as tagged and sorted by their
 sort names, so "The Beatles" is listed under B:

@@ -13,7 +13,7 @@ import "."
 // opens the menu, Play next and Add to queue, for the selection when the row is in it (R7.2); the
 // selection bar counts it and offers Play next and Edit tags, which the menu and Ctrl+E open too (R4.2),
 // Infer from path (R3.1), which the menu has too, and Add to playlist (R8), which the menu has too
-// with New playlist from selection (R8.3).
+// with New playlist (R8.3).
 // A row dragged carries its song, or the selection when it is in it (R6.10, DragSource).
 // It keeps all its columns at any width: narrow, its rows scroll across under a scrollbar, the
 // checkbox, # and the title pinned at the left with the heads over them (musikata.narrow, R18.3).
@@ -22,7 +22,7 @@ Item {
     required property var library
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
-    property var playlists: null  // Add to playlist and New playlist from selection (R8)
+    property var playlists: null  // Add to playlist and New playlist (R8)
     property var edit: null
     property var infer: null    // Infer from path's dialog (R3)
     property var organize: null  // Organize files' dialog (R12.2)
@@ -95,6 +95,9 @@ Item {
             Accessible.role: modelData.sort ? Accessible.ColumnHeader : Accessible.StaticText
             Accessible.name: modelData.label
             HoverHandler { id: headHover; enabled: head.modelData.sort !== ""; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: headHover.hovered
+            ToolTip.text: head.modelData.tip
+            ToolTip.delay: 400
             TapHandler { enabled: head.modelData.sort !== ""; onTapped: view.library.sortSongs(head.modelData.sort) }
             Ring { reachable: head.modelData.sort !== ""; onActivated: view.sortByKey(head.modelData.sort) }
             Row {

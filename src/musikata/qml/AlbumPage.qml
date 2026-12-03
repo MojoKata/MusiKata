@@ -7,7 +7,7 @@ import "."
 // the artist (a click opens their page), songs, length and format; Play and Shuffle, Edit tags (the
 // panel for its songs, R4.2), Album art (its dialog, R5.2) and ⋯, whose Infer from path opens its
 // dialog on the album's songs (R3.1), Look up tags… opens its dialog on the album (R16.5), Save
-// cover to folder writes the embedded cover as cover.jpg (R5.5) and Find lyrics looks up the
+// cover writes the embedded cover as cover.jpg (R5.5) and Find lyrics looks up the
 // lyrics of its songs that have none (R17.4); an image dropped on the cover opens Album art
 // with it
 // (R5.4); the album's state chips; and its songs. Play plays the album from its first song, Shuffle from one at random, the
@@ -23,7 +23,7 @@ Item {
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
-    property var playlists: null  // Add to playlist and New playlist from selection (R8)
+    property var playlists: null  // Add to playlist and New playlist (R8)
     property var edit: null
     property var ratings: null  // a star clicked in a row rates its song (R10.2)
     property var art: null  // the Album art dialog (R5.2)
@@ -123,6 +123,9 @@ Item {
             Accessible.role: Accessible.Link
             Accessible.name: text
             HoverHandler { id: artistHover; cursorShape: Qt.PointingHandCursor; enabled: page.album.artistId >= 0 }
+            ToolTip.visible: artistHover.hovered
+            ToolTip.text: qsTr("Open the artist's page")
+            ToolTip.delay: 400
             TapHandler { enabled: page.album.artistId >= 0; onTapped: page.library.openArtist(page.album.artistId) }
             Ring { reachable: page.album.artistId >= 0; onActivated: page.library.openArtist(page.album.artistId) }
         }
@@ -210,7 +213,8 @@ Item {
                     }
                     RaisedItem {
                         objectName: "saveCoverToFolder"
-                        text: qsTr("Save cover to folder")
+                        text: qsTr("Save cover")
+                        tip: qsTr("Save the embedded cover as an image beside the album's songs")
                         enabled: page.library.playNote === ""
                         later: page.library.writeNote
                         onChosen: page.art.saveToFolder(page.album.id)

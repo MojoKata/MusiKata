@@ -4,13 +4,14 @@ import "."
 
 // ⋮ › Change history (R4.9): a panel docked on the right, drawn as L03's Edit tags panel is (no
 // mockup of its own): its heading and count, then the saves newest first under a heading per day,
-// each with what it was, its time, the computer that saved it and how many files, and **Undo**; under
-// each, the files it touched with the fields it changed, each with its own Undo, the first few and
-// "N more files" to list the rest. A save undone is dimmed and says so; an Undo is undone in turn (a
-// redo). R4.9.1's question, when a file has changed since, comes first in amber: what undoing would
-// lose, file by file, and **Undo anyway**, **Undo the other N files** or **Cancel**. Esc or the ×
-// closes it. What it lists and says is the history's (musikata.history). Where the window draws its
-// own buttons (R6.4) they sit above its heading, as above Edit tags' (`topRoom`).
+// each with what it was, its time, the computer that saved it and how many files, and **Undo**;
+// under each, the files it touched with the fields it changed, each with its own Undo, the first
+// few and "N more files" to list the rest. A save undone is dimmed and says so; an Undo is undone
+// in turn (a redo). R4.9.1's question, when a file has changed since, comes first in amber: what
+// undoing would lose, file by file, and **Undo anyway**, **Undo the rest** (the other files) or
+// **Cancel**. Esc or the × closes it. What it lists and says is the history's (musikata.history).
+// Where the window draws its own buttons (R6.4) they sit above its heading, as above Edit tags'
+// (`topRoom`).
 Rectangle {
     id: panel
     required property var history
@@ -48,6 +49,9 @@ Rectangle {
         Rectangle { anchors.fill: parent; radius: 16; color: closeHover.hovered ? Theme.hover : "transparent" }
         Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: closeHover.hovered
+        ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+        ToolTip.delay: 400
         TapHandler { onTapped: panel.history.hide() }
         Ring { onActivated: panel.history.hide() }
     }
@@ -127,6 +131,7 @@ Rectangle {
                     objectName: "undoOthers"
                     visible: panel.question.skip === true
                     label: panel.question.skipText || ""
+                    tip: panel.question.skipTip || ""
                     height: 32
                     onClicked: panel.history.answer("skip")
                 }

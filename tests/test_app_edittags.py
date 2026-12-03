@@ -93,10 +93,10 @@ def test_what_is_edited_is_the_album_most_songs_are_on_its_artist_and_how_many()
 
 
 def test_what_will_change_is_said_and_saved_in_words():
-    """R4.4: "3 fields will change on 4 songs", Save to 4 files; the history's description."""
+    """R4.4: "3 fields will change on 4 songs", Save 4 files; the history's description."""
     assert change_line(3, 4) == "3 fields will change on 4 songs"
     assert change_line(1, 1) == "1 field will change on 1 song" and change_line(0, 4) == ""
-    assert save_label(4) == "Save to 4 files" and save_label(1) == "Save to 1 file"
+    assert save_label(4) == "Save 4 files" and save_label(1) == "Save 1 file"
     assert save_label(0) == "Save"
     assert labels_text(["artist"]) == "Artist" and labels_text([]) == ""
     assert description_of(["artist", "genres", "year"], 4) == "Artist, Genre and Year on 4 songs"
@@ -319,7 +319,7 @@ def test_four_songs_show_what_they_share_and_whats_mixed(root, panel, qtbot):
 
 
 def test_typing_marks_what_will_change_and_revert_clears_it(root, panel, qtbot):
-    """R4.4: changed fields outlined, "3 fields will change on 4 songs", Revert, Save to N."""
+    """R4.4: changed fields outlined, "3 fields will change on 4 songs", Revert, Save N files."""
     music, index, ids, paths = root
     opened(panel, qtbot, ids)
     panel.setText("artist", "Lumen Drift")
@@ -328,7 +328,7 @@ def test_typing_marks_what_will_change_and_revert_clears_it(root, panel, qtbot):
     assert [n for n, f in panel.property("fields").items() if f["changed"]] == [
         "artist", "genres", "year"]  # fmt: skip
     assert panel.property("changeLine") == "3 fields will change on 4 songs"
-    assert panel.property("saveLabel") == "Save to 4 files" and panel.property("canSave")
+    assert panel.property("saveLabel") == "Save 4 files" and panel.property("canSave")
     panel.setText("year", "20x2")
     assert panel.property("changeLine") == "Year: “20x2” isn't a year"
     assert not panel.property("canSave") and field(panel, "year")["problem"]

@@ -2,7 +2,8 @@
 (the open folder's subfolders, then its own audio files; or, while a search filters it, the
 folders and files beneath it that match, R2.9.2), with the selection (R2.9.6); and `FolderView`,
 the open folder: where it is (the crumbs, the title, the count, R2.9.1), going up (back is the
-window's history's, musikata.navigation), the view mode (R2.9.4), a folder of songs' strip
+window's history's, musikata.navigation), the view mode (R2.9.4), the strip heading a folder that
+holds songs
 (R2.9.7), and Play. The mode is the QML delegate, not another model, so switching modes keeps
 the selection and the place (A2.7).
 
@@ -30,7 +31,7 @@ from musikata_core import folders as index_folders
 from musikata_core import patterns
 from musikata_core.tags.tools import text_of
 
-from .covers import mosaic_id
+from .covers import mosaic_id, song_cover
 from .history import LABELS
 from .models import (
     COVERS,
@@ -60,7 +61,7 @@ DEFAULT_MODE = "small"
 # from path (R3.1) and Album art (R5.2), by their `action`, Album art only when the songs are one
 # album (`selection_actions`), and Organize… (R12.2); the right-click menu holds Play next, Add to
 # queue (R7.2), Add to playlist, Edit tags, Infer from path, Album art (when the row's songs are one
-# album), Organize files… and Show in file manager, and dragging (R6.10) comes whole with its own
+# album), Organize files… and Show in folder, and dragging (R6.10) comes whole with its own
 # (`writes`: it changes the root's files, disabled while the root is read-only, R1.5.2)
 EDIT: dict[str, object] = {
     "label": "Edit tags",
@@ -148,8 +149,42 @@ def selection_actions(one_album: bool) -> list[dict[str, object]]:
     return [*LATER[:-1], ART, LATER[-1]]
 
 
+def strip_shown(songs_here: int, searching: bool) -> bool:
+    """Whether a strip heads the open folder (R2.9.7, #148): it holds songs of its own, with
+    subfolders or none, and no search lists what is beneath it instead."""
+    return songs_here > 0 and not searching
+
+
+def kicker_text(folders: int, beneath: int, here: int, size: str, kind: str) -> str:
+    """The line over the strip's name (R2.9.7, L08, L27): Folder · 9 songs · 312 MB · FLAC for a
+    folder of songs; Folder · 3 folders · 31 songs · 3 here for one of folders and songs."""
+    if folders:
+        parts = ["Folder", plural(folders, "folder"), plural(beneath, "song"), f"{here:,} here"]
+    else:
+        parts = ["Folder", plural(here, "song"), size, kind]
+    return " · ".join(p for p in parts if p)
+
+
+def song_problem(state: int | None, diffs: Sequence[patterns.Difference]) -> str:
+    """What the amber mark on a song's tile or card says in its tooltip (R2.9.4, R3.9, #148): how
+    its tags differ from its path, a line for each; Untagged first for one with no tags; "" when
+    they match or no pattern fits it."""
+    lines = [difference_tip(d) for d in diffs]
+    if state == patterns.BARE:
+        return "\n".join(["Untagged: no tags at all", *lines])
+    if state == patterns.FIX:
+        return "\n".join(lines)
+    return ""
+
+
+def song_line(time: str, where: str) -> str:
+    """A song's line under its name on a tile or card (R2.9.4, #148): its time; while a search
+    lists it, where it is first (Remixes › Glass · 4:12)."""
+    return f"{where} · {time}" if where else time
+
+
 def strip_says(selected: int) -> dict[str, str]:
-    """What a folder of songs' Play and ⋮ say of what they act on (R2.9.7, #143, L19): with songs
+    """What the strip's Play and ⋮ say of what they act on (R2.9.7, #143, L19): with songs
     selected, Play's tooltip "Play 3 selected" and each ⋮ entry's "(3 selected)"; nothing when
     they act on the whole folder."""
     if not selected:
@@ -200,8 +235,14 @@ def odd_ones(values: Sequence[object]) -> list[bool]:
     return [v not in (None, "") and v != common for v in values]
 
 
-def art_line(image: str | None, embedded: int, songs: int) -> str:
-    """Where a folder of songs' art comes from (R2.9.7): Cover from folder.jpg, not embedded."""
+MOSAIC_LINE = "A mosaic of the covers beneath it"
+
+
+def art_line(image: str | None, embedded: int, songs: int, mosaic: bool = False) -> str:
+    """Where the art of a folder that holds songs comes from (R2.9.7): Cover from folder.jpg, not
+    embedded; a folder of folders whose picture is the mosaic of those beneath it says so."""
+    if mosaic:
+        return MOSAIC_LINE
     name = image.rpartition("/")[2] if image else ""
     if name and not embedded:
         return f"Cover from {name}, not embedded"
@@ -212,9 +253,16 @@ def art_line(image: str | None, embedded: int, songs: int) -> str:
     return "No cover"
 
 
-def art_chip(image: str | None, embedded: int, songs: int) -> dict[str, str]:
-    """A folder of songs' art chip (R2.9.7), its word, tone and tooltip: Embedded in every file,
-    Partial, Folder (an image in the folder alone) or Missing."""
+def art_chip(image: str | None, embedded: int, songs: int, mosaic: bool = False) -> dict[str, str]:
+    """The art chip of a folder that holds songs (R2.9.7), its word, tone and tooltip: Embedded in
+    every file, Partial, Folder (an image in the folder alone) or Missing; Mosaic for a folder of
+    folders whose picture is the mosaic of those beneath it (L27)."""
+    if mosaic:
+        return {
+            "text": "Mosaic",
+            "tone": "info",
+            "tip": f"No cover of its own: {MOSAIC_LINE.lower()}",
+        }
     if embedded:
         tip = f"Art embedded in {embedded:,} of {_files(songs)}"
         if embedded == songs:
@@ -364,13 +412,17 @@ def and_text(parts: Sequence[str]) -> str:
 FOLDER_COLUMNS = (
     "0 AS kind, id AS rid, id * 2 AS k, name_key AS nk, path, name, folders,"
     " songs_beneath AS songs, length, artist, album, year, thumb, mosaic, NULL AS title,"
-    " NULL AS track, NULL AS rating, NULL AS genre, path_state AS state, path_fix AS fix"
+    " NULL AS track, NULL AS rating, NULL AS genre, path_state AS state, path_fix AS fix,"
+    " NULL AS has_cover, NULL AS size, NULL AS mtime_ns"
 )
+# a file's thumb is its album's cover when that is embedded, which its own embedded cover shows as
+# (covers.song_cover)
 FILE_COLUMNS = (
-    "1, id, id * 2 + 1, name_key, path, NULL, NULL, NULL, length, artist, album, year, NULL,"
+    "1, id, id * 2 + 1, name_key, path, NULL, NULL, NULL, length, artist, album, year,"
+    " (SELECT thumb FROM album WHERE album.id = song.album_id AND cover_kind = 'embedded'),"
     " NULL, title, track, rating,"
     " (SELECT group_concat(genre, '; ' ORDER BY position) FROM song_genre WHERE song_id = song.id),"
-    " path_state, path_diff"
+    " path_state, path_diff, has_cover, size, mtime_ns"
 )
 ORDER = "kind, nk, path"  # folders, then files, each by name (R2.9.2)
 
@@ -384,7 +436,7 @@ class FolderModel(PagedModel):
     roles = (
         "key", "kind", "path", "name", "line", "cover", "title", "numbered", "artist", "album",
         "genre", "year", "rating", "time", "third", "where", "odd", "playing", "selected",
-        "dot", "pathChip",
+        "dot", "pathChip", "problem",
     )  # fmt: skip
     key = "k"
     selectionChanged = Signal()
@@ -441,8 +493,8 @@ class FolderModel(PagedModel):
         return [rows.get(k) for k in ids]  # None for a row gone since the search
 
     def _row(self, r: tuple[Any, ...]) -> dict[str, Any]:
-        kind, _rid, k, _nk, path, name, folders, songs, length, artist, album, year = r[:12]
-        thumb, mosaic, title, track, rating, genre, state, more = r[12:]
+        kind, rid, k, _nk, path, name, folders, songs, length, artist, album, year = r[:12]
+        thumb, mosaic, title, track, rating, genre, state, more, has_cover, size, mtime_ns = r[12:]
         where = where_text(path, self._folder) if self._query_of_search else ""
         if kind == 0:
             line = folder_line(folders, songs)
@@ -454,19 +506,23 @@ class FolderModel(PagedModel):
                 "year": str(year) if year else "", "rating": 0, "time": time_text(length),
                 "third": where if self._query_of_search else album or "", "where": where,
                 "odd": [], "dot": TONES.get(state, ""), "pathChip": folder_chip(state, more or 0),
+                "problem": "",
             }  # fmt: skip
         shown = title_of(title, path)
         values = {"artist": artist, "genre": genre, "year": year}
+        diffs = index_folders.diffs_of(more)
         return {
             "key": k, "kind": "file", "path": path, "name": index_folders.name_of(path),
-            "line": where, "cover": "", "title": shown,
+            "line": song_line(time_text(length), where),
+            "cover": song_cover(rid, path, size or 0, mtime_ns or 0, bool(has_cover), thumb),
+            "title": shown,
             "numbered": f"{track} · {shown}" if track else shown, "artist": artist or "",
             "album": album or "", "genre": genre or "", "year": str(year) if year else "",
             "rating": rating or 0, "time": time_text(length),
             "third": where if self._query_of_search else album or "", "where": where,
             "odd": [] if self._query_of_search
             else [f for f, v in values.items() if v in self._common.get(f, [])],
-            "dot": "", "pathChip": file_chip(state, index_folders.diffs_of(more)),
+            "dot": "", "pathChip": file_chip(state, diffs), "problem": song_problem(state, diffs),
         }  # fmt: skip
 
     def _value(self, row: dict[str, Any], name: str) -> Any:
@@ -550,6 +606,11 @@ class FolderModel(PagedModel):
         files = self.file_songs()
         song = int(row_["key"]) // 2
         return files[files.index(song) :] if song in files else [song], self.source()
+
+    def beneath(self) -> list[int]:
+        """Every song beneath the open folder, as Folders lists them (R7.1): what the strip's Play
+        plays (R2.9.7)."""
+        return index_folders.songs_beneath(self._read(), self._folder)
 
     def file_songs(self) -> list[int]:
         """The songs of its files, in the list's order: a folder of songs' every song."""
@@ -714,15 +775,15 @@ class FolderModel(PagedModel):
         return "all" if len(self._selected) >= self.rowCount() else "some"
 
 
-# ---------- a folder of songs' strip ----------
+# ---------- the strip of a folder that holds songs ----------
 
 
 class StripSongs(QObject):
-    """What a folder of songs' Play and ⋮ act on (R2.9.7, #143): the songs selected, else every
-    song in the folder, in the list's order. It is shaped as a list's selection is
+    """What the strip's Play and ⋮ act on (R2.9.7, #143, #148): the songs selected, else every song
+    beneath the folder, in the order Folders lists them. It is shaped as a list's selection is
     (`selected_songs`, `songs_at`, `path_at`, `selectionChanged`), so the slots that take a list's
     selection (Play next, Add to queue, Edit tags, Infer from path, Add to playlist, Organize
-    files, Show in file manager) take it too; `tip` and `note` say which (`strip_says`)."""
+    files, Show in folder) take it too; `tip` and `note` say which (`strip_says`)."""
 
     selectionChanged = Signal()
 
@@ -735,15 +796,15 @@ class StripSongs(QObject):
         return len(self._model.selected_songs()) if self._model._selected else 0
 
     def selected_songs(self) -> list[int]:
-        """The songs selected, else every song in the folder."""
-        return self._model.selected_songs() or self._model.file_songs()
+        """The songs selected, else every song beneath the folder: its folders', then its own."""
+        return self._model.selected_songs() or self._model.beneath()
 
     def songs_at(self, row: int) -> list[int]:
         """The same songs whatever the row (Play next and Add to queue ask by row)."""
         return self.selected_songs()
 
     def path_at(self, row: int) -> str:
-        """Show in file manager's: the first song selected, else the folder itself."""
+        """Show in folder's: the first song selected, else the folder itself."""
         files = self._model.selected()[1]
         return files[0] if files else self._model.folder()
 
@@ -767,8 +828,8 @@ def _value(name: str, default: Any = "") -> Callable[[FolderView], Any]:
 
 
 class FolderView(QObject):
-    """The open folder (R2.9): where it is, its count, the mode, going up, a folder of songs'
-    strip, the selection's count, and Play. `play` asks for songs to be played, by their
+    """The open folder (R2.9): where it is, its count, the mode, going up, the strip of a folder
+    that holds songs, the selection's count, and Play. `play` asks for songs to be played, by their
     ids, with the name of where they're from (R7.1)."""
 
     changed = Signal()  # the folder, its counts and strip
@@ -814,7 +875,7 @@ class FolderView(QObject):
         return ""
 
     def _load(self) -> None:
-        """Reads the open folder's row and, for a folder of songs, its strip."""
+        """Reads the open folder's row and, for a folder that holds songs, its strip."""
         c = self._read()
         path = self._model.folder()
         r = c.execute(
@@ -828,7 +889,7 @@ class FolderView(QObject):
             "songs": songs,
             "cover": picture_url(thumb, mosaic),
         }
-        if songs and not folders:
+        if songs:  # the strip heads a folder with songs of its own (R2.9.7, #148)
             size, embedded = c.execute(
                 "SELECT coalesce(SUM(size), 0), coalesce(SUM(has_cover), 0) FROM song"
                 " WHERE folder = ?",
@@ -839,15 +900,16 @@ class FolderView(QObject):
                 " WHERE folder = ? GROUP BY kind, sample_rate",
                 (path,),
             ).fetchall()
-            values["kicker"] = " · ".join(
-                p
-                for p in ("Folder", plural(songs, "song"), size_text(size), format_text(groups))
-                if p
+            values["kicker"] = kicker_text(
+                folders, beneath, songs, size_text(size), format_text(groups)
             )
-            values["artLine"] = art_line(image, embedded, songs)
+            # a folder of folders with no cover of its own shows the mosaic of those beneath it
+            mosaic_only = bool(folders) and not thumb and bool(mosaic)
+            values["artLine"] = art_line(image, embedded, songs, mosaic_only)
             states = c.execute("SELECT path_state FROM song WHERE folder = ?", (path,)).fetchall()
             matched = match_chip([r[0] for r in states])
-            values["chips"] = [art_chip(image, embedded, songs)] + ([matched] if matched else [])
+            art = art_chip(image, embedded, songs, mosaic_only)
+            values["chips"] = [art] + ([matched] if matched else [])
             values["pathLine"] = path_line(self._differing(c, path))
         self._values = values
         self.changed.emit()
@@ -938,8 +1000,8 @@ class FolderView(QObject):
 
     @Slot()
     def playStrip(self) -> None:  # noqa: N802
-        """A folder of songs' Play, and its menu's Play now (R2.9.7, #143): the songs selected,
-        else the folder's, from the first (R7.1)."""
+        """The strip's Play, and its menu's Play now (R2.9.7, #143): the songs selected, else every
+        song beneath the folder, from the first (R7.1)."""
         self._play(self._strip.selected_songs(), self._model.source())
 
     def _play(self, songs: list[int], source: str) -> None:
@@ -961,7 +1023,7 @@ class FolderView(QObject):
         return fold_crumbs([float(w) for w in widths], room, ellipsis, gap)
 
     def show_menu(self, which: str) -> None:
-        """The tour's (A1.6, L19-folder-menus): a folder of songs' menu drawn open, "play" or
+        """The tour's (A1.6, L19-folder-menus): the strip's menu drawn open, "play" or
         "more"; "" none."""
         if which != self._menu_shown:
             self._menu_shown = which
@@ -1007,23 +1069,8 @@ class FolderView(QObject):
             return found_line(rows, m.rowCount() - rows)
         return str(self._values.get("count", ""))
 
-    def _get_songs_mode(self) -> bool:
-        """A folder of songs (R2.9.7): audio files and no subfolders, and no search."""
-        return (
-            bool(self._values.get("songs"))
-            and not self._values.get("folders")
-            and not (self._model.searching())
-        )
-
-    def _get_files_title(self) -> str:
-        """The heading over the files in the image modes (R2.9.4): 4 songs in this folder."""
-        m = self._model
-        files = m.rowCount() - m.folder_rows()
-        if not files:
-            return ""
-        if m.filtered():
-            return plural(files, "song")
-        return f"{plural(files, 'song')} in this folder"
+    def _get_strip_shown(self) -> bool:
+        return strip_shown(int(self._values.get("songs") or 0), self._model.searching())
 
     def _get_third_label(self) -> str:
         return "FOLDER" if self._model.searching() else "ALBUM"
@@ -1057,8 +1104,7 @@ class FolderView(QObject):
     crumbs = QtProperty(list, _get_crumbs, notify=changed)
     rootTitle = QtProperty(str, lambda self: ROOT_TITLE, constant=True)  # the / crumb's name
     count = QtProperty(str, _get_count, notify=changed)  # 3 folders · 34 songs
-    songsMode = QtProperty(bool, _get_songs_mode, notify=changed)
-    filesTitle = QtProperty(str, _get_files_title, notify=changed)
+    stripShown = QtProperty(bool, _get_strip_shown, notify=changed)  # R2.9.7: songs of its own
     thirdLabel = QtProperty(str, _get_third_label, notify=changed)
     folderRows = QtProperty(int, _get_folder_rows, notify=changed)
     cover = QtProperty(str, _value("cover"), notify=changed)

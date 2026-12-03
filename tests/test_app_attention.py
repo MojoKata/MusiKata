@@ -378,7 +378,7 @@ def row_of(model, kind):
 
 
 def test_show_in_file_manager_on_a_folders_row_shows_its_folder_or_file(root, index, qtbot):
-    """R2.9.6: the right-click menu of a folder or file in Folders, with Show in file manager."""
+    """R2.9.6: the right-click menu of a folder or file in Folders, with Show in folder."""
     from PySide6.QtCore import QObject
 
     class Rows(QObject):

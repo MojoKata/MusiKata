@@ -250,8 +250,8 @@ def change_line(fields: int, songs: int) -> str:
 
 
 def save_label(files: int) -> str:
-    """R4.4's button: Save to 4 files; Save when nothing will change."""
-    return f"Save to {plural(files, 'file')}" if files else "Save"
+    """R4.4's button: Save 4 files, as R3.8's; Save when nothing will change."""
+    return f"Save {plural(files, 'file')}" if files else "Save"
 
 
 def labels_text(names: Sequence[str]) -> str:
@@ -505,21 +505,17 @@ class EditTags(QObject):
 
     @Slot(QObject)
     def editFolder(self, folders: QObject) -> None:  # noqa: N802
-        """A folder of songs' Edit tags (R2.9.7): every song in it, in its list's order (by name);
-        then the selection in it."""
+        """The Edit tags of a folder that holds songs (R2.9.7, #148): every song beneath it, as
+        its strip's ⋮ takes them, in the order Folders lists them; then the selection in it."""
         model = folders.property("model")
-        c = self._read()
-        path = str(folders.property("path"))
-        ids = [r[0] for r in c.execute(
-            "SELECT id FROM song WHERE folder = ? ORDER BY name_key, path", (path,)
-        )]  # fmt: skip
+        ids = model.beneath()
         self.edit_songs(ids, songs_text(len(ids)), model)
 
     @Slot(QObject)
     def editCurrent(self, library: QObject) -> None:  # noqa: N802
         """Ctrl+E / ⌘E (R4.2, R6.9): the open view's selection; on an album's page with nothing
-        selected the album, and in a folder of songs the folder (R2.9.7). A view with no songs
-        listed opens the panel saying to select some."""
+        selected the album, and in a folder that holds songs the folder (R2.9.7). A view with no
+        songs listed opens the panel saying to select some."""
         view = library.property("view")
         if view == "album":
             page = library.property("album")
@@ -530,7 +526,7 @@ class EditTags(QObject):
         elif view == "folders":
             folders = library.property("folders")
             model = folders.property("model")
-            if not folders.property("selectionCount") and folders.property("songsMode"):
+            if not folders.property("selectionCount") and folders.property("stripShown"):
                 self.editFolder(folders)
                 return
         else:
@@ -795,7 +791,7 @@ class EditTags(QObject):
 
     @Slot()
     def save(self) -> None:
-        """Save to N files (R4.4, R4.7): the changes written, file by file, as one entry in the
+        """Save N files (R4.4, R4.7): the changes written, file by file, as one entry in the
         change history."""
         if self._batch is not None or not self._plan.jobs or self._problems:
             return

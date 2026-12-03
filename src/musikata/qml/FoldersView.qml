@@ -2,30 +2,35 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// Folders (R2.9, L04-folders to L08-folder-songs): the open folder's subfolders, then its files,
-// from the one FolderModel every mode binds to (A2.7), in the mode the header's switch chose
-// (R2.9.4): Large and Small images (covers, names and counts under them, the files after as a list
-// under "4 songs in this folder"), Cards, and List (one table, a folder's row two rows tall). A
-// folder of songs heads its files with a strip like an album's page (R2.9.7). One list draws every
-// mode: in the image modes a folder's row is a cell of the grid, the first of each line holding the
-// line's height and the rest drawn beside it.
+// Folders (R2.9, L04-folders to L08-folder-songs, L26, L27): the open folder's subfolders, then its
+// files, from the one FolderModel every mode binds to (A2.7), in the mode the header's switch chose
+// (R2.9.4), which governs songs as it does folders (#148): Large and Small images (covers, names and
+// counts under them, a song a tile of a folder's size after the folders, told apart by its style),
+// Cards (a song a plain card), and List (one table, a folder's row two rows tall). A folder that
+// holds songs of its own is headed by a strip like an album's page (R2.9.7). One list draws every
+// mode: in the image modes each row is a cell of the grid, the mode's one size with the room left at
+// the row's end (musikata.narrow.grid, R2.6.2), the first of each line holding the line's height and
+// the rest drawn beside it.
 //
 // A click selects (Ctrl/⌘-click adds, Shift-click takes the range), as does a cover's checkbox and
 // List's, and a drag box in the image modes (R2.9.6); a double click or Enter opens a folder or
-// plays a file and the files after it (R7.1); a right click on a row of files or of List opens its
-// menu, Play next, Add to queue (R7.2), Edit tags, Album art, Organize files… (R12.2) and Show in
-// file manager (R2.9.6); Alt+↑ (⌘↑ on macOS) or Backspace
+// plays a file and the files after it (R7.1); the arrows step across the grid's columns (R6.9); a
+// right click on a tile, a card or a row of List opens its menu, Play next, Add to queue (R7.2),
+// Edit tags, Album art, Organize files… (R12.2) and Show in folder (R2.9.6); Alt+↑ (⌘↑ on
+// macOS) or Backspace
 // goes up; each folder opened is a step of the window's history, which Back and Forward go through
 // (R6.11, Main.qml). Edit tags, on the selection bar and in the menu,
 // opens the panel on the songs selected or beneath the folders (R2.9.6, R4.2); Infer from path, in
 // the same places, its dialog on the same songs (R3.1); Album art opens its dialog (R5.2) on their
-// album, offered on the bar and in the menu when they are one album. A folder of songs' strip has
+// album, offered on the bar and in the menu when they are one album. The strip has
 // Play and a ⋮ (#143, L08, L19): a click on Play plays, a long press, a right click or the Menu key
 // opens Play now, Play next and Add to queue; ⋮ opens Infer from path, Edit tags, Album art (on
-// the album most of the songs are on), Add to playlist, Organize files… and Show in file manager;
-// each on the songs selected, else the folder's, saying which (FolderView.strip). Each folder shows the worst
+// the album most of the songs are on), Add to playlist, Organize files… and Show in folder;
+// each on the songs selected, else every song beneath the folder, saying which (FolderView.strip).
+// Each folder shows the worst
 // path-match state beneath it (R2.9.5: a dot on its cover, a chip on its card and its List row),
-// each file its path-match chip (R3.9), and a folder of songs whose files differ from their path
+// a song whose tags differ from its path its amber mark, how in its tooltip, and in List its
+// path-match chip (R3.9); a folder that holds songs whose files differ from their path
 // says how in a line under its strip (R2.9.7).
 // A folder or file dragged, in every mode, carries its songs, or the selection's when it is in
 // it, and gives a file manager the folders and files themselves (R2.9.6, R6.10).
@@ -48,9 +53,9 @@ Item {
     readonly property var folders: library.folders
     readonly property var rowsModel: folders.model
     readonly property string mode: folders.mode
-    readonly property bool songsMode: folders.songsMode
-    readonly property bool gridMode: !songsMode && mode !== "list"
-    readonly property bool listMode: !songsMode && mode === "list"
+    readonly property bool stripShown: folders.stripShown  // R2.9.7: it holds songs of its own
+    readonly property bool gridMode: mode !== "list"
+    readonly property bool listMode: mode === "list"
     property int current: -1            // the row Enter acts on: the last clicked
     focus: true
     activeFocusOnTab: true  // Tab reaches the folders and files, whose keys move among them (R6.9)
@@ -60,8 +65,10 @@ Item {
         view.current = index
         view.rowsModel.click(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0)
     }
-    function step(by) {
-        const n = Math.max(0, Math.min(rows.count - 1, (view.current < 0 ? 0 : view.current + by)))
+    function step(key) {  // an arrow key (R6.9): across the grid's real columns, or List's rows
+        const n = view.library.narrow.gridStep(view.current, key, view.gridMode ? rows.columns : 1, rows.count)
+        if (n < 0)
+            return
         view.current = n
         view.rowsModel.click(n, false, false)
         rows.positionViewAtIndex(n, ListView.Contain)
@@ -72,7 +79,7 @@ Item {
     Shortcut { sequences: view.folders.upKeys; enabled: !view.behindModal; onActivated: view.folders.up() }
     Keys.onPressed: (event) => {  // the Menu key or Shift+F10: a list row's or a file's menu (R18.2)
         const item = view.current >= 0 ? rows.itemAtIndex(view.current) : null
-        if (Theme.menuKey(event) && item !== null && (view.listMode || !item.isFolder)) {
+        if (Theme.menuKey(event) && item !== null) {
             songMenu.openFor(view.rowsModel, view.current, item)
             event.accepted = true
         }
@@ -82,21 +89,21 @@ Item {
     Keys.onDeletePressed: if (view.removing !== null && view.library.writeNote === "") view.removing.askSelection(view.rowsModel)
     // ← and → move the selection here, rather than seek (R6.9); Alt+← and Alt+→ stay Back and Forward
     Keys.onShortcutOverride: (event) => event.accepted = (event.key === Qt.Key_Left || event.key === Qt.Key_Right) && !(event.modifiers & Qt.AltModifier)
-    Keys.onLeftPressed: view.step(-1)
-    Keys.onRightPressed: view.step(1)
-    Keys.onUpPressed: view.step(view.gridMode && view.current < view.folders.folderRows ? -rows.columns : -1)
-    Keys.onDownPressed: view.step(view.gridMode && view.current + rows.columns < view.folders.folderRows ? rows.columns : 1)
+    Keys.onLeftPressed: view.step("left")
+    Keys.onRightPressed: view.step("right")
+    Keys.onUpPressed: view.step("up")
+    Keys.onDownPressed: view.step("down")
     Connections {
         target: view.folders
         function onOpened() { view.current = -1 }
     }
 
-    // ---------- a folder of songs' strip (R2.9.7, L08) ----------
+    // ---------- the strip of a folder that holds songs (R2.9.7, L08, L27) ----------
 
     Item {
         id: strip
         objectName: "strip"
-        visible: view.songsMode
+        visible: view.stripShown
         x: 28
         y: 8
         width: view.width - 56
@@ -175,6 +182,9 @@ Item {
                     Accessible.name: qsTr("More for this folder")
                     function open() { stripMenu.popup(folderMore, 0, folderMore.height + 4) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: moreHover.hovered
+                    ToolTip.text: qsTr("More for this folder")
+                    ToolTip.delay: 400
                     TapHandler { onTapped: folderMore.open() }
                     Ring { onActivated: folderMore.open() }
                     Icon { anchors.centerIn: parent; name: "more"; size: 18; color: Theme.cell }
@@ -223,21 +233,11 @@ Item {
 
     // ---------- the columns' headers ----------
 
-    // [x, width] of each column of the three tables, as musikata.narrow lays them out: narrow,
-    // their rows scroll across, the checkbox and name (List) or the file and its title pinned
-    // (R18.3). List: check, name, artist, album, year, rating, time
+    // [x, width] of each column of List's table, as musikata.narrow lays them out: narrow, its rows
+    // scroll across, the checkbox and name pinned (R18.3). Check, name, artist, album (or folder),
+    // genre, year, rating, time, from path
     readonly property var listLayout: view.library.narrow.columns("folderList", rows.width)
-    // the files in the image modes: file, title, album (or where), rating, time, from path
-    readonly property var fileLayout: view.library.narrow.columns("folderFiles", rows.width)
-    // a folder of songs: file, title, artist, genre, year, from path
-    readonly property var songLayout: view.library.narrow.columns("folderSongs", rows.width)
     readonly property var listColumns: listLayout.columns
-    readonly property var fileColumns: fileLayout.columns
-    readonly property var songColumns: songLayout.columns
-    // the table the rows show, and whether there are rows of it: the image modes' files come
-    // after the folders, when there are any
-    readonly property var tableLayout: view.listMode ? listLayout : view.songsMode ? songLayout : fileLayout
-    readonly property bool tabled: !view.gridMode || rows.count > view.folders.folderRows
 
     component Head: Text {  // a column's heading, at its column of `columns`
         required property var modelData    // [label, column, at right, indent]
@@ -277,14 +277,13 @@ Item {
 
     Item {  // List's header, with the checkbox that selects every row or none
         id: listHead
-        visible: view.listMode || view.songsMode
+        visible: view.listMode
         x: rows.x
-        y: view.songsMode ? strip.y + strip.height + 8 : 0
+        y: view.stripShown ? strip.y + strip.height + 8 : 0
         width: rows.width
         height: visible ? 34 : 0
         Check {
             objectName: "selectAll"
-            visible: view.listMode
             x: view.listColumns[0][0]
             y: 6
             mark: view.folders.selectionState
@@ -292,12 +291,9 @@ Item {
         }
         Heads {
             width: parent.width
-            layout: view.listMode ? view.listLayout : view.songLayout
-            labels: view.listMode
-                ? [[qsTr("NAME"), 1], [qsTr("ARTIST"), 2], [view.folders.thirdLabel === "FOLDER" ? qsTr("FOLDER") : qsTr("ALBUM"), 3],
-                   [qsTr("YEAR"), 4], [qsTr("RATING"), 5], [qsTr("TIME"), 6, true]]
-                : [[qsTr("FILE"), 0, false, 26], [qsTr("TITLE"), 1], [qsTr("ARTIST"), 2], [qsTr("GENRE"), 3], [qsTr("YEAR"), 4],
-                   [qsTr("FROM PATH"), 5]]
+            layout: view.listLayout
+            labels: [[qsTr("NAME"), 1], [qsTr("ARTIST"), 2], [view.folders.thirdLabel === "FOLDER" ? qsTr("FOLDER") : qsTr("ALBUM"), 3],
+                     [qsTr("GENRE"), 4], [qsTr("YEAR"), 5], [qsTr("RATING"), 6], [qsTr("TIME"), 7, true], [qsTr("FROM PATH"), 8]]
         }
     }
 
@@ -308,17 +304,17 @@ Item {
         objectName: "folderRows"
         readonly property bool large: view.mode === "large"
         readonly property bool cards: view.mode === "cards"
-        // the grid of the image modes: columns, each cell's size, and the tile in it
-        readonly property int columns: cards ? Math.max(1, Math.floor((width + 16) / (300 + 16)))
-                                     : large ? Math.max(1, Math.floor((width + 24) / (220 + 24)))
-                                     : Math.max(2, Math.floor((width + 18) / (150 + 18)))
-        readonly property real cellWidth: cards ? (width + 16) / columns : Math.floor((width - 14) / columns)
-        readonly property real tile: cards ? cellWidth - 16 : cellWidth - (large ? 24 : 18)
-        readonly property real cellHeight: cards ? 96 + 16 : tile + (large ? 60 : 56) + 22
+        // the grid of the image modes: the mode's one tile size, as many to a row as fit, the room
+        // left at the row's end (musikata.narrow.grid, #148); columns, each cell's size, the tile
+        readonly property var layout: view.library.narrow.grid(cards ? "cards" : large ? "large" : "small", width)
+        readonly property int columns: layout.columns
+        readonly property real cellWidth: layout.cellWidth
+        readonly property real tile: layout.tileWidth
+        readonly property real cellHeight: layout.cellHeight
         readonly property real gridTop: 8
         x: view.gridMode ? 28 : 20
-        y: view.songsMode || view.listMode ? listHead.y + listHead.height : 0
-        width: view.width - x - (rows.cards && view.gridMode ? 24 : view.gridMode ? 10 : 16)
+        y: view.listMode ? listHead.y + listHead.height : (view.stripShown ? strip.y + strip.height + 8 : 0)
+        width: view.width - x - (view.gridMode ? 10 : 16)
         height: view.height - y
         clip: true
         interactive: false          // a drag draws the selection box; the wheel and the bar scroll
@@ -352,8 +348,6 @@ Item {
             required property string name
             required property string line
             required property string cover
-            required property string title
-            required property string numbered
             required property string artist
             required property string album
             required property string genre
@@ -366,43 +360,19 @@ Item {
             required property bool selected
             required property string dot
             required property var pathChip
+            required property string problem
             readonly property bool isFolder: kind === "folder"
-            readonly property bool inGrid: view.gridMode && isFolder
+            readonly property bool inGrid: view.gridMode  // folders, then songs, in one grid (#148)
             readonly property int column: inGrid ? index % rows.columns : 0
-            // the first file in the image modes carries the heading over the files
-            readonly property real headed: view.gridMode && !isFolder && index === view.folders.folderRows ? 96 : 0
             width: rows.width
-            height: inGrid ? (column === 0 ? rows.cellHeight : 0)
-                  : headed + (view.listMode && isFolder ? 66 : (view.songsMode ? 42 : 38))
+            height: inGrid ? (column === 0 ? rows.cellHeight : 0) : (isFolder ? 66 : 38)
             z: inGrid ? 1 : 0
 
-            Item {
-                visible: cell.headed > 0
-                width: rows.width
-                height: cell.headed
-                Text {
-                    objectName: "filesTitle"
-                    y: 18
-                    width: parent.width
-                    elide: Text.ElideRight
-                    text: view.folders.filesTitle
-                    color: Theme.text
-                    font { family: Theme.sans; pixelSize: 17; weight: Font.Bold }
-                }
-                Heads {
-                    y: 56
-                    width: parent.width
-                    layout: view.fileLayout
-                    labels: [[qsTr("FILE"), 0, false, 26], [qsTr("TITLE"), 1],
-                             [view.folders.thirdLabel === "FOLDER" ? qsTr("FOLDER") : qsTr("ALBUM"), 2],
-                             [qsTr("RATING"), 3], [qsTr("TIME"), 4, true], [qsTr("FROM PATH"), 5]]
-                }
-            }
             Loader {
                 x: cell.inGrid ? cell.column * rows.cellWidth + (rows.cards ? 0 : 4) : 0
-                y: cell.inGrid && cell.column > 0 ? -rows.cellHeight : cell.headed
+                y: cell.inGrid && cell.column > 0 ? -rows.cellHeight : 0
                 width: cell.inGrid ? rows.tile : rows.width
-                sourceComponent: view.listMode ? listRow : (cell.inGrid ? (rows.cards ? card : tile) : fileRow)
+                sourceComponent: view.listMode ? listRow : (rows.cards ? card : tile)
                 // the current one's ring while the keys are in use (R18.2)
                 Ring { reachable: false; presses: false; radius: 10; shown: cell.index === view.current && view.activeFocus }
             }
@@ -410,6 +380,8 @@ Item {
                 id: tile
                 FolderTile {
                     large: rows.large
+                    song: !cell.isFolder
+                    problem: cell.problem
                     coverBars: view.coverBars
                     dot: cell.dot
                     name: cell.name
@@ -421,12 +393,15 @@ Item {
                     onActivated: view.folders.activate(cell.index)
                     onToggled: view.rowsModel.toggle(cell.index)
                     onPlay: view.folders.playRow(cell.index)
+                    onMenu: songMenu.openFor(view.rowsModel, cell.index)
                     DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
                 }
             }
             Component {
                 id: card
                 FolderCard {
+                    song: !cell.isFolder
+                    problem: cell.problem
                     tints: view.tints
                     coverBars: view.coverBars
                     pathChip: cell.pathChip
@@ -438,6 +413,7 @@ Item {
                     onTapped: (modifiers) => view.tapped(cell.index, modifiers)
                     onActivated: view.folders.activate(cell.index)
                     onToggled: view.rowsModel.toggle(cell.index)
+                    onMenu: songMenu.openFor(view.rowsModel, cell.index)
                     DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
                 }
             }
@@ -456,6 +432,8 @@ Item {
                     cover: cell.cover
                     artist: cell.artist
                     album: view.folders.thirdLabel === "FOLDER" ? cell.third : cell.album
+                    genre: cell.genre
+                    odd: cell.odd
                     year: cell.year
                     rating: cell.rating
                     time: cell.time
@@ -467,32 +445,6 @@ Item {
                     onMenu: songMenu.openFor(view.rowsModel, cell.index)
                     rateLater: view.ratings !== null ? view.ratings.rateNote : ""
                     onRated: (star) => { if (view.ratings) view.ratings.rateRow(view.rowsModel, cell.index, star) }
-                    DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
-                }
-            }
-            Component {
-                id: fileRow
-                FileRow {
-                    columns: view.songsMode ? view.songColumns : view.fileColumns
-                    layout: view.songsMode ? view.songLayout : view.fileLayout
-                    shift: across.shift
-                    songs: view.songsMode
-                    name: cell.name
-                    title: cell.title
-                    numbered: cell.numbered
-                    artist: cell.artist
-                    genre: cell.genre
-                    year: cell.year
-                    third: cell.third
-                    rating: cell.rating
-                    time: cell.time
-                    odd: cell.odd
-                    pathChip: cell.pathChip
-                    playing: cell.playing
-                    selected: cell.selected
-                    onTapped: (modifiers) => view.tapped(cell.index, modifiers)
-                    onActivated: view.folders.activate(cell.index)
-                    onMenu: songMenu.openFor(view.rowsModel, cell.index)
                     DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
                 }
             }
@@ -513,13 +465,13 @@ Item {
             onCentroidChanged: if (active) view.rowsModel.selectRows(view.covered(), (centroid.modifiers & Qt.ControlModifier) !== 0)
         }
     }
-    AcrossBar {  // a table's columns scrolled across: List's, a folder of songs', the files'
+    AcrossBar {  // List's columns scrolled across
         id: across
-        layout: view.tableLayout
+        layout: view.listLayout
         span: rows.width
-        visible: view.tableLayout.scrolls && view.tabled
-        x: rows.x + view.tableLayout.pinned
-        width: rows.width - view.tableLayout.pinned - 10
+        visible: view.listLayout.scrolls && view.listMode
+        x: rows.x + view.listLayout.pinned
+        width: rows.width - view.listLayout.pinned - 10
         anchors.bottom: rows.bottom
     }
     Rectangle {  // the drag box itself
@@ -539,23 +491,17 @@ Item {
         const right = Math.max(band.centroid.pressPosition.x, band.centroid.position.x)
         const y = band.centroid.position.y + rows.contentY
         const top = Math.min(band.startY, y), bottom = Math.max(band.startY, y)
-        const out = [], n = view.folders.folderRows
-        for (let i = 0; i < n; i++) {
+        const out = []  // the folders, then the songs, in one grid (#148)
+        for (let i = 0; i < rows.count; i++) {
             const cx = (i % rows.columns) * rows.cellWidth, cy = Math.floor(i / rows.columns) * rows.cellHeight
             if (cx < right && cx + rows.tile > left && cy < bottom && cy + rows.cellHeight - 22 > top)
                 out.push(i)
         }
-        const filesTop = Math.ceil(n / rows.columns) * rows.cellHeight + (rows.count > n ? 96 : 0)
-        for (let j = n; j < rows.count; j++) {
-            const fy = filesTop + (j - n) * 38
-            if (fy < bottom && fy + 38 > top)
-                out.push(j)
-        }
         return out
     }
 
-    // a folder of songs' menus (#143, L19), on what its strip acts on: the songs selected, else
-    // the folder's (FolderView.strip), each entry saying so ("(3 selected)")
+    // the strip's menus (#143, L19), on what it acts on: the songs selected, else every song
+    // beneath the folder (FolderView.strip), each entry saying so ("(3 selected)")
     // the tour's (A1.6): the menu L19-folder-menus draws open, once the strip is laid out
     readonly property string askedMenu: view.folders.menuShown
     onAskedMenuChanged: Qt.callLater(view.showAsked)
@@ -641,7 +587,8 @@ Item {
         }
         RaisedItem {
             objectName: "revealFolder"
-            text: qsTr("Show in file manager")
+            text: qsTr("Show in folder")
+            tip: qsTr("Show the first song selected, else this folder, in the file manager")
             detail: view.folders.strip.note
             enabled: view.attention !== null
             onChosen: view.attention.showRow(view.folders.strip, -1)

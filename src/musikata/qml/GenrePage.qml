@@ -16,7 +16,7 @@ Item {
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
-    property var playlists: null  // Add to playlist and New playlist from selection (R8)
+    property var playlists: null  // Add to playlist and New playlist (R8)
     property var edit: null
     property var ratings: null  // a star clicked in a row rates its song (R10.2)
     property var art: null  // Album art (R5.4): an image dropped on an album's cover

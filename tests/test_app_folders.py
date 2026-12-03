@@ -14,7 +14,7 @@ import pytest
 from fakes import fill
 
 from musikata import app, bridges, folders
-from musikata_core import db
+from musikata_core import art, db, patterns
 from musikata_core import folders as index_folders
 
 LIBRARY = [
@@ -143,9 +143,7 @@ def test_a_folder_lists_its_folders_then_its_files_with_their_crumbs_and_count(v
     ]  # fmt: skip
     assert view.property("count") == "3 folders · 8 songs"
     assert view.property("folderRows") == 3
-    assert view.property("filesTitle") == "2 songs in this folder"
     assert rows(view, "title", "rating")[-1] == ("Harbor Lights", 4)
-    assert not view.property("songsMode")
     view.open("Lumen Drift/Remixes/Glass")
     assert [c["name"] for c in view.property("crumbs")] == ["Lumen Drift", "Remixes", "Glass"]
     assert view.property("crumbs")[1]["path"] == "Lumen Drift/Remixes"
@@ -235,7 +233,7 @@ def test_the_open_folder_and_the_mode_are_remembered_for_next_time(index, qapp):
 
 def test_a_folder_of_songs_has_its_strip_and_marks_the_values_that_differ(view):
     view.open("Lumen Drift/Tide Tables")
-    assert view.property("songsMode")
+    assert view.property("stripShown")
     assert view.property("kicker") == "Folder · 3 songs · 4.0 MB · FLAC 44.1 kHz"
     assert view.property("artLine") == "No cover"
     assert view.property("chips") == [  # R3.9: no album or album artist where the path has them
@@ -248,10 +246,97 @@ def test_a_folder_of_songs_has_its_strip_and_marks_the_values_that_differ(view):
     strip = view.property("strip")  # Play and ⋮ act on the whole folder: nothing selected
     assert strip.selected_songs() == strip.songs() == view.property("model").file_songs()
     assert len(strip.songs()) == 3 and strip.property("tip") == strip.property("note") == ""
-    view.setMode("cards")  # the switch stays, and applies again on leaving the folder
-    assert view.property("songsMode") and view.property("mode") == "cards"
-    view.up()
-    assert not view.property("songsMode") and view.property("mode") == "cards"
+    view.setMode("cards")  # the mode governs its songs too (#148), and stays on leaving it
+    assert view.property("stripShown") and view.property("mode") == "cards"
+    view.open("Mara Okafor")  # folders alone: no strip
+    assert not view.property("stripShown") and view.property("mode") == "cards"
+
+
+def test_a_folder_of_folders_and_songs_has_the_strip_too_its_play_all_beneath_it(view, qtbot):
+    """R2.9.7, #148 (L27): a folder with songs of its own and subfolders is headed by the strip,
+    its kicker counting both, its art the mosaic of what is beneath it when it has none of its own;
+    Play and ⋮ act on every song beneath it, its folders' then its own, as Folders lists them; a
+    search lists what is beneath it instead, with no strip."""
+    view.open("Lumen Drift")
+    m, strip = view.property("model"), view.property("strip")
+    assert view.property("stripShown")
+    assert view.property("kicker") == "Folder · 3 folders · 8 songs · 2 here"
+    beneath = index_folders.songs_beneath(m._read(), "Lumen Drift")
+    assert len(beneath) == 8 and strip.selected_songs() == m.beneath() == beneath
+    assert beneath[-2:] == m.file_songs()  # its own songs after its folders'
+    played = []
+    view.play.connect(lambda songs, source: played.append((songs, source)))
+    view.playStrip()
+    assert played == [(beneath, "Lumen Drift")]
+    m.click(4, False, False)  # a song of its own selected: that alone
+    assert (
+        strip.selected_songs() == [m.file_songs()[1]] and strip.property("note") == "(1 selected)"
+    )
+    with qtbot.waitSignal(m.countChanged):
+        m.set_search("glass")
+    assert not view.property("stripShown")
+
+
+def test_a_folders_art_says_mosaic_when_it_has_no_cover_of_its_own():
+    """L27: the strip of a folder of folders whose picture is the mosaic of those beneath it."""
+    assert folders.art_line(None, 1, 3, mosaic=True) == "A mosaic of the covers beneath it"
+    assert folders.art_chip(None, 1, 3, mosaic=True) == {
+        "text": "Mosaic", "tone": "info",
+        "tip": "No cover of its own: a mosaic of the covers beneath it"}  # fmt: skip
+    assert folders.art_line("A/folder.jpg", 0, 3, mosaic=False) == (
+        "Cover from folder.jpg, not embedded"
+    )  # fmt: skip
+
+
+def test_the_strip_heads_a_folder_with_songs_of_its_own_unless_a_search_lists_beneath_it():
+    """R2.9.7, #148: the strip's rule."""
+    assert folders.strip_shown(3, searching=False)
+    assert not folders.strip_shown(0, searching=False)  # folders alone
+    assert not folders.strip_shown(3, searching=True)
+
+
+def test_the_kicker_counts_a_folder_of_songs_and_a_folder_of_folders_and_songs():
+    assert folders.kicker_text(0, 9, 9, "312 MB", "FLAC") == "Folder · 9 songs · 312 MB · FLAC"
+    assert folders.kicker_text(3, 31, 3, "20 MB", "MP3") == (
+        "Folder · 3 folders · 31 songs · 3 here"
+    )  # fmt: skip
+    assert folders.kicker_text(1, 1_200, 1, "", "") == "Folder · 1 folder · 1,200 songs · 1 here"
+
+
+def test_a_songs_tile_has_its_time_its_embedded_cover_and_its_tag_problem(view, index, qtbot):
+    """R2.9.4, #148 (L26, L27): a song's line is its time, where it is first while a search lists
+    it; its cover its embedded one (its album's when that is embedded, else its own, by its id
+    and thumbnail's name); its amber mark's words how its tags differ from its path."""
+    view.open("Lumen Drift/Tide Tables")
+    assert rows(view, "line")[0] == ("1:00",)  # fill's length
+    assert rows(view, "cover") == [("",)] * 3  # none embedded
+    index.write(lambda c: c.execute(
+        "UPDATE song SET has_cover = 1, size = 5, mtime_ns = 7 WHERE path LIKE '%Neap Tide.flac'"
+    )).result()  # fmt: skip
+    view.reload()
+    song = view.property("model").song_at(0)
+    path = "Lumen Drift/Tide Tables/01 - Neap Tide.flac"
+    assert rows(view, "cover")[0] == (f"image://covers/song/{song}/{art.thumb_id(path, 5, 7)}",)
+    m = view.property("model")
+    view.open("Lumen Drift")
+    with qtbot.waitSignal(m.countChanged):
+        m.set_search("neap")
+    assert rows(view, "kind", "line") == [("file", "Tide Tables · 1:00")]
+
+
+def test_a_songs_tag_problem_says_how_its_tags_differ_from_its_path():
+    """R3.9, #148: the amber mark's tooltip on a song's tile or card."""
+    diffs = [patterns.Difference("year", "missing", "2022"),
+             patterns.Difference("artist", "case", "Lumen Drift", "lumen drift")]  # fmt: skip
+    fix, bare, match = patterns.FIX, patterns.BARE, patterns.MATCH
+    assert folders.song_problem(fix, diffs) == (
+        "Year missing: the path says 2022\n"
+        "Artist case differs: the path says Lumen Drift, the tags lumen drift"
+    )
+    assert folders.song_problem(bare, []) == "Untagged: no tags at all"
+    assert folders.song_problem(match, []) == folders.song_problem(None, []) == ""
+    assert folders.song_line("4:12", "") == "4:12"
+    assert folders.song_line("4:12", "Remixes › Glass") == "Remixes › Glass · 4:12"
 
 
 def test_the_strip_says_play_3_selected_and_3_selected_and_nothing_for_the_folder():
@@ -264,7 +349,7 @@ def test_the_strip_says_play_3_selected_and_3_selected_and_nothing_for_the_folde
 
 def test_the_strip_acts_on_the_songs_selected_else_on_the_whole_folder(view, qtbot):
     """R2.9.7, #143: Play, Play now, Play next, Add to queue and every ⋮ entry take the songs
-    selected if any, else every song in the folder, in the list's order; Show in file manager
+    selected if any, else every song in the folder, in the list's order; Show in folder
     shows the first selected, else the folder; Play plays them, from the folder (R7.1)."""
     view.open("Lumen Drift/Tide Tables")
     m, strip = view.property("model"), view.property("strip")
@@ -313,8 +398,8 @@ def test_a_search_lists_the_folders_and_files_beneath_that_match_with_where_they
     ]
     assert rows(view, "line")[1] == ("Remixes · 1 song",)
     assert view.property("count") == "2 folders · 3 songs found"
-    assert view.property("filesTitle") == "3 songs" and view.property("thirdLabel") == "FOLDER"
-    assert view.property("folderRows") == 2 and not view.property("songsMode")
+    assert view.property("thirdLabel") == "FOLDER"
+    assert view.property("folderRows") == 2 and not view.property("stripShown")
     with qtbot.waitSignal(m.countChanged):
         m.set_search("rating:>=4")  # asks about songs: no folder's name matches it
     assert rows(view) == [("file", "Lumen Drift - Harbor Lights.flac")]
@@ -418,7 +503,7 @@ def test_a_rows_songs_are_what_its_menu_queues_and_the_roots_name_is_its_title(v
     assert [paths[i] for i in m.songs_at(3)] == ["Lumen Drift/ebb & flow.mp3"]
     assert paths[m.song_at(3)] == "Lumen Drift/ebb & flow.mp3" and m.song_at(2) is None  # R10.2
     assert m.songs_at(99) == []
-    # Show in file manager's (R2.9.6): a row's folder or file, by its path under the root
+    # Show in folder's (R2.9.6): a row's folder or file, by its path under the root
     assert (
         m.path_at(2) == "Lumen Drift/Tide Tables" and m.path_at(3) == "Lumen Drift/ebb & flow.mp3"
     )

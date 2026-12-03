@@ -9,7 +9,7 @@ import "."
 // Compilation), closed until opened and open from then on. For one song, its file and the tags kept
 // without showing (R4.8), read only. At its foot: R4.2's question when the selection changes, or it
 // closes, with changes not saved; a save's progress with Cancel (R4.7); the files that failed with
-// why, Retry and Dismiss; "3 fields will change on 4 songs", **Revert** and **Save to 4 files**.
+// why, Retry and Dismiss; "3 fields will change on 4 songs", **Revert** and **Save 4 files**.
 // The ⋯ menu holds the bulk tools of R4.5 (`tools`), each opening its dialog (ToolDialog; Infer from
 // path, R3's own, InferDialog); one that can't be used now is faded and says why in its tooltip.
 // Esc or the × closes it. What it shows and does is the bridge's (musikata.edittags). While the
@@ -56,6 +56,9 @@ Rectangle {
         Rectangle { anchors.fill: parent; radius: 16; color: toolsHover.hovered ? Theme.hover : "transparent" }
         Icon { anchors.centerIn: parent; name: "more"; size: 16; color: Theme.muted }
         HoverHandler { id: toolsHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: toolsHover.hovered
+        ToolTip.text: qsTr("More tools")
+        ToolTip.delay: 400
         TapHandler { onTapped: toolMenu.popup(tools, 0, tools.height) }
         Ring { onActivated: toolMenu.popup(tools, 0, tools.height) }
         RaisedMenu {
@@ -85,6 +88,9 @@ Rectangle {
         Rectangle { anchors.fill: parent; radius: 16; color: closeHover.hovered ? Theme.hover : "transparent" }
         Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: closeHover.hovered
+        ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+        ToolTip.delay: 400
         TapHandler { onTapped: panel.edit.hide() }
         Ring { onActivated: panel.edit.hide() }
     }
@@ -141,8 +147,11 @@ Rectangle {
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Album art")
                     onImageDropped: (urls) => panel.art.dropOnSongs(panel.edit.ids, panel.edit.title, urls)
-                    HoverHandler { enabled: panel.art !== null; cursorShape: Qt.PointingHandCursor }
+                    HoverHandler { id: artHover; enabled: panel.art !== null; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: panel.art !== null; onTapped: panel.art.openSongs(panel.edit.ids, panel.edit.title) }
+                    ToolTip.visible: artHover.hovered
+                    ToolTip.text: qsTr("Change the album art")
+                    ToolTip.delay: 400
                     Ring { reachable: panel.art !== null; onActivated: panel.art.openSongs(panel.edit.ids, panel.edit.title) }
                 }
                 Text {

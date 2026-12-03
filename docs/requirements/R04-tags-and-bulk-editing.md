@@ -35,7 +35,7 @@ one sets it on all.
 
 R4.4. **What will change.** A field changed from what the files hold is outlined in the accent
 colour with a dot at its end, and a line above the buttons says "3 fields will change on 4
-songs". **Revert** clears the changes; **Save to N files** writes them (R4.7).
+songs". **Revert** clears the changes; **Save N files** writes them (R4.7).
 
 R4.5. **Bulk tools,** in the panel's ⋯ menu, each shown in a preview like R3.7 before saving:
 

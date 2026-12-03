@@ -196,6 +196,9 @@ and mutation testing finds them only slowly.
   its class is that bare name, and PySide gives an item of it to Python (a tree walk, the layout
   check, the tour) as whatever type the name converts to. `Action`, the enum QInputMethod.Action's
   name too, crashed tier 1's walks; a test checks every name (`tests/test_tooling_tree.py`).
+- No property is named `on` and a capital (`onTint`), the form of a signal handler's name: where
+  the item has a property of the rest's name (`tint`), QML drops the declaration's value without a
+  word, and the mini player's pin drew black (#148); the same test checks every one.
 
 ## Dependencies
 

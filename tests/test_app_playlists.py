@@ -1,6 +1,6 @@
 """Playlists in the running app (src/musikata/playlists.py; R8.1 to R8.4, R8.6 to R8.8, R6.3,
 P01-playlist-drag): the sidebar's list, a playlist's page and its entries, Play and Shuffle,
-+ and New playlist from selection, Add to playlist from the selection bars and menus, renaming,
++ and a song menu's New playlist, Add to playlist from the selection bars and menus, renaming,
 duplicating and deleting (asked first), removing entries (not asked), a missing entry's Find from
 the page and Needs attention, and Export….
 
@@ -114,7 +114,7 @@ def test_the_message_after_export_says_what_was_written_and_what_failed_or_was_l
 def test_the_selection_bars_and_menus_offer_add_to_playlist():
     """R2.9.6, L03, L06, L07: Add to playlist on Songs' and Folders' selection bars, no longer
     faded; a playlist's own bar has Remove from playlist first (R8.6); the right-click menus have
-    Add to playlist and New playlist from selection (SongMenu.qml), and a playlist's Remove from
+    Add to playlist and New playlist (SongMenu.qml), and a playlist's Remove from
     playlist."""
     from musikata import folders, models
 
@@ -316,7 +316,7 @@ def test_plus_makes_new_playlist_opens_it_and_selects_its_name_for_editing(lists
 def test_new_playlist_from_selection_holds_the_selection_and_add_to_playlist_adds_it(
     lists, root, qtbot
 ):
-    """R8.3's New playlist from selection, and Add to playlist (R2.9.6, L03): the songs of the
+    """R8.3's New playlist of the selection, and Add to playlist (R2.9.6, L03): the songs of the
     selection, or of the row right-clicked, in the list's order."""
     music, index, library = root
     songs = library.property("songs")

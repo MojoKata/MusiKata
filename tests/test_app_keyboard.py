@@ -406,7 +406,7 @@ def test_in_folders_the_current_row_is_ringed_and_the_menu_key_opens_a_files_men
     folders = lib.property("folders")
     folders.open("Mara Okafor/Kindling")
     shell.window.grabWindow()
-    qtbot.waitUntil(lambda: folders.property("songsMode"), timeout=WAIT)
+    qtbot.waitUntil(lambda: folders.property("stripShown"), timeout=WAIT)
     tab_to(shell, lambda item: item is view_item(shell))
     press(shell.window, K.Key_Down)  # the first file, current and selected
     rows = tree.one(shell.window.contentItem(), "folderRows")

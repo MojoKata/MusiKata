@@ -10,16 +10,17 @@ window's × closes MusiKata in either mode, and MusiKata opens again in the mode
 closed in (`show`), each kept in the shared settings' `window` and `mini_player` (A2.10).
 
 Each mode has its own place (R15.2). Full size keeps its size and place as last left unmaximized,
-and whether it was maximized (`full_place`); the mini mode a place per layout. The window's flags
-(`mode_flags`) and its size limits change with the mode: frameless in the mini mode, with the
-full-size window's own otherwise (titlebar.flags_for). Each mode has its own pin (#146): Stay on
-top (`on_top_in`), which keeps the window above other windows, and All spaces, which puts it on
-every space (macOS) or desktop (Linux on X11) through musikata.allspaces, where the platform Qt runs
-on can (`spaces_can`); both on in the mini player and off at full size until switched. The pin
-steps through its four states on a click (`pin_after`, `pin_state`), only off and on top where all
-spaces can't be set, and its tooltip names the state (`pin_tip`); the menus have each half as a
-checkbox (the mini player's menu, ⋮ at full size). Each change to the window is made with the GIL
-let go (musikata.windows, A1.3).
+and whether it was maximized (`full_place`); the mini mode a place per layout, of which only the
+layout last shown gives its position: Ctrl+F6 opens the next one where that one was, at its own
+size (`opening_place`, #148). The window's flags (`mode_flags`) and its size limits change with
+the mode: frameless in the mini mode, with the full-size window's own otherwise
+(titlebar.flags_for). Each mode has its own pin (#146): Stay on top (`on_top_in`), which keeps the
+window above other windows, and All spaces, which puts it on every space (macOS) or desktop (Linux
+on X11) through musikata.allspaces, where the platform Qt runs on can (`spaces_can`); both on in
+the mini player and off at full size until switched. The pin steps through its four states on a
+click (`pin_after`, `pin_state`), only off and on top where all spaces can't be set, and its tooltip
+names the state (`pin_tip`); the menus have each half as a checkbox (the mini player's menu, ⋮ at
+full size). Each change to the window is made with the GIL let go (musikata.windows, A1.3).
 
 In the mini mode the window is its rounded card with a margin around it that holds the card's
 shadow; a place is the card's, in the screen's pixels (`window_of`, `card_of`). It is moved by the
@@ -36,7 +37,10 @@ with Shift, FINE, snapping to its screen's edges as a drag does and held within 
 (`keyed`); Enter or Escape ends it.
 
 Its right-click menus are windows of their own (a `Popup.Window`), which Qt sizes from their items
-and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`).
+and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`). Qt
+holds such a window on the screen under its top left corner, the primary one when none is, so each
+menu's place is worked out here, on the screen the window is on (`menu_place`), and each
+tooltip's, which are windows of their own too (`menu_place`, `beside_place`).
 
 Cover's and Analyzer's song and controls (R15.4) rest as Now Playing's 3D analyzer's do
 (musikata.resting): shown on a mouse move over the window or a key press while the window is the
@@ -123,10 +127,10 @@ class Layout:
 LAYOUTS = (
     Layout("strip", "Strip", 1, (576, 76), (480, 76), (1000, 76)),
     Layout("cover", "Cover", 2, (300, 300), (200, 200), (640, 640), fades=True, radius=16),
-    Layout("card", "Card", 3, (300, 572), (260, 520), (420, 720), radius=18),
+    Layout("card", "Card", 3, (300, 572), (300, 520), (420, 720), radius=18),
     Layout("analyzer", "Analyzer", 4, (496, 170), (360, 140), (1000, 420), fades=True),
     Layout("disc", "Disc", 5, (264, 320), (264, 320), (420, 510), radius=22),
-    Layout("details", "Details", 6, (300, 240), (280, 240), (520, 280), radius=18),
+    Layout("details", "Details", 6, (300, 240), (300, 240), (520, 280), radius=18),
     Layout("remote", "Remote", 7, (346, 76), (346, 76), (500, 76)),
 )
 assert tuple(lay.name for lay in LAYOUTS) == MINI_LAYOUTS  # the settings' names, in R15.3's order
@@ -277,6 +281,21 @@ def place_for(layout: Layout, kept: Mapping[str, Place], areas: Sequence[Rect]) 
     return default_place(layout, areas[0]) if areas else (0, 0, *layout.size)
 
 
+def opening_place(
+    layout: Layout, last: str, kept: Mapping[str, Place], areas: Sequence[Rect]
+) -> Rect:
+    """Where the mini player opens at `layout` when `last` is the layout it last showed (R15.2:
+    it keeps one position, and a size per layout): the last one's place, back on a screen when it
+    is off every one, taking the layout's own kept size, or its default, as a layout chosen does
+    (`switched`); `place_for` when it is the same layout or the last one has no place kept."""
+    if last == layout.name or last not in kept:
+        return place_for(layout, kept, areas)
+    x, y, w, h = kept[last]
+    own = kept.get(layout.name)
+    size = fitted(layout, own[2], own[3]) if own is not None else layout.size
+    return switched(on_screen((x, y, w, h), areas), size, areas)
+
+
 def mode_flags(mini: bool, platform: str, on_top: bool) -> Qt.WindowType:
     """The window's flags in a mode (R15.2): frameless in the mini mode, the full-size window's own
     otherwise (`titlebar.flags_for`); kept above other windows while `on_top`, that mode's own Stay
@@ -402,6 +421,49 @@ def menu_sizes(scale: float) -> dict[str, float]:
     """The right-click menus' sizes (MENU) at the interface's scale (`scaling.Zoom`, R18.3): they
     are windows of their own, which the scale of the mini player's content doesn't reach."""
     return {name: size * scale for name, size in MENU.items()}
+
+
+def menu_place(
+    anchor: Rect,
+    size: tuple[int, int],
+    area: Rect,
+    gap: int,
+    above: bool = True,
+    right: bool = True,
+) -> tuple[int, int]:
+    """Where a menu of `size` opens by `anchor` (what opened it: ⋮, or the pointer as a box of no
+    size), both in the screens' pixels, wholly on `area`, the screen the window is on (R15.4):
+    `gap` above it (below, when not `above`), its right end at the anchor's (its left at the
+    anchor's left, when not `right`); at the other side or end where that doesn't fit and the
+    other does, and held on the area where neither does. Qt places a menu that is a window of its
+    own on the screen under its top left corner, the primary one when none is, so its place is
+    given whole."""
+    ax, ay, aw, ah = anchor
+    w, h = size
+    left, top, width, height = area
+
+    def fits(start: int, length: int, lo: int, room: int) -> bool:
+        return lo <= start and start + length <= lo + room
+
+    ends = (ax + aw - w, ax) if right else (ax, ax + aw - w)
+    x = next((e for e in ends if fits(e, w, left, width)), ends[0])
+    sides = (ay - gap - h, ay + ah + gap) if above else (ay + ah + gap, ay - gap - h)
+    y = next((t for t in sides if fits(t, h, top, height)), sides[0])
+    x, y, _, _ = inside((x, y, w, h), area)
+    return x, y
+
+
+def beside_place(anchor: Rect, size: tuple[int, int], area: Rect, gap: int) -> tuple[int, int]:
+    """Where a tooltip of `size` shows beside `anchor` (the Remote's, naming its song: M02), both
+    in the screens' pixels, wholly on `area`, the screen the window is on: `gap` left of it, its
+    top at the anchor's; right of it where there is no room at the left and there is at the right;
+    held on the area where neither fits."""
+    ax, ay, aw, _ = anchor
+    w, h = size
+    left = ax - gap - w
+    x = left if left >= area[0] or ax + aw + gap + w > area[0] + area[2] else ax + aw + gap
+    x, y, _, _ = inside((x, ay, w, h), area)
+    return x, y
 
 
 def keyed(
@@ -740,6 +802,11 @@ class MiniPlayer(QObject):
         """Mini-player mode (R15.1): the window turned into the current layout at its place, the
         full-size place and whether it was maximized kept for the way back; raised when it is the
         mini player already."""
+        self._open(self._layout.name)
+
+    def _open(self, last: str) -> None:
+        """`open`, `last` the layout the mini player last showed: Ctrl+F6 opens the next one where
+        that one was (`opening_place`)."""
         window = self._window
         if window is None:
             return
@@ -757,7 +824,7 @@ class MiniPlayer(QObject):
             self._song_changed()
             self._queue_changed()
             self.changed.emit()
-            card = place_for(self._lay(), self._places, self._areas())
+            card = opening_place(self._lay(), last, self._places, self._areas())
             self._frame(window_of(card, self._margin()))
             self._update_exposed()
             self._remember_window(mode="mini", **self._full_fields())
@@ -803,9 +870,9 @@ class MiniPlayer(QObject):
         elif self._opened:
             self.setLayout(name)
         else:
-            self._layout = layout_named(name)
+            last, self._layout = self._layout.name, layout_named(name)
             self._remember(layout=name)
-            self.open()
+            self._open(last)
 
     @Slot()
     def quit(self) -> None:
@@ -1041,6 +1108,41 @@ class MiniPlayer(QObject):
         """The current layout's drag strip in a card `width` × `height` (`drag_strip`)."""
         x, y, w, h = drag_strip(self._layout.name, width, height)
         return {"x": x, "y": y, "width": w, "height": h}
+
+    @Slot(float, float, float, float, float, float, float, bool, bool, result="QVariantMap")
+    def menuAt(  # noqa: N802
+        self, x: float, y: float, width: float, height: float, menu_width: float,
+        menu_height: float, gap: float, above: bool, right: bool,
+    ) -> dict[str, int]:  # fmt: skip
+        """Where a menu `menu_width` × `menu_height` opens by the box `x`, `y`, `width` ×
+        `height` (all in the screens' pixels), on the screen the window is on (`menu_place`)."""
+        anchor = (round(x), round(y), round(width), round(height))
+        size = (math.ceil(menu_width), math.ceil(menu_height))
+        at = menu_place(anchor, size, self._area_for(anchor), round(gap), above, right)
+        return {"x": at[0], "y": at[1]}
+
+    @Slot(float, float, float, float, float, float, float, bool, result="QVariantMap")
+    def tipAt(  # noqa: N802
+        self, x: float, y: float, width: float, height: float, tip_width: float,
+        tip_height: float, gap: float, beside: bool,
+    ) -> dict[str, int]:  # fmt: skip
+        """Where a tooltip `tip_width` × `tip_height` shows by the box `x`, `y`, `width` ×
+        `height` (all in the screens' pixels), on the screen the window is on: below it, right
+        ends met, or above it (`menu_place`); `beside` it, left or right (`beside_place`)."""
+        anchor = (round(x), round(y), round(width), round(height))
+        size = (math.ceil(tip_width), math.ceil(tip_height))
+        area = self._area_for(anchor)
+        if beside:
+            at = beside_place(anchor, size, area, round(gap))
+        else:
+            at = menu_place(anchor, size, area, round(gap), above=False)
+        return {"x": at[0], "y": at[1]}
+
+    def _area_for(self, anchor: Rect) -> Rect:
+        """The screen the window is on (`area_of` its card), else the one `anchor` is on."""
+        areas = self._areas()
+        card = self._card()
+        return area_of(card if card is not None else anchor, areas) if areas else anchor
 
     @Slot(float, float, result=bool)
     def moves(self, dx: float, dy: float) -> bool:

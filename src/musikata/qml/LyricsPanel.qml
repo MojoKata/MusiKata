@@ -153,6 +153,9 @@ Rectangle {
                     font { family: Theme.sans; pixelSize: 12; weight: Font.DemiBold; features: { "tnum": 1 } }
                 }
                 HoverHandler { id: lineHover; enabled: !row.modelData.gap; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: lineHover.hovered
+                ToolTip.text: qsTr("Play from this line")
+                ToolTip.delay: 400
                 TapHandler { enabled: !row.modelData.gap; onTapped: panel.lyrics.seekLine(row.index) }
             }
         }

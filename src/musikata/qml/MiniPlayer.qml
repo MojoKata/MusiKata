@@ -85,10 +85,11 @@ Item {
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Mini player")
         MouseArea {  // anywhere not a control: the menu, the volume (R15.4)
+            id: grip
             objectName: "miniGrip"
             anchors.fill: parent
             acceptedButtons: Qt.RightButton
-            onPressed: menu.popup()
+            onPressed: (mouse) => miniWin.popupBy(menu, grip, mouse.x, mouse.y, 0, 0, 0, false, false)
             onWheel: (wheel) => miniWin.mini.wheel(wheel.angleDelta.y)
         }
         MouseArea {  // the strip where × and the pin sit: moved by dragging it (R15.2, M03), once
@@ -176,6 +177,33 @@ Item {
 
     // ---------- the parts ----------
 
+    // a tooltip, a window of its own at the interface's scale (miniplayer.menu_sizes), placed on the
+    // screen the window is on (miniplayer.MiniPlayer.tipAt): Qt holds such a window on the screen
+    // under its top left corner, the primary one when none is (#148). Below what it tells of, `gap`
+    // from it and their right ends met (above it where there's no room below); `beside` it, `top`
+    // down it, left of it (right of it where there's no room at the left)
+    component Tip: ToolTip {
+        id: tip
+        property bool beside: false
+        property real top: 0
+        property real gap: 4
+        popupType: Popup.Window
+        delay: 600
+        font.pixelSize: miniWin.sizes.tip
+        onAboutToShow: miniWin.placeTip(tip)
+        onWidthChanged: if (visible) miniWin.placeTip(tip)
+        onHeightChanged: if (visible) miniWin.placeTip(tip)
+    }
+    function placeTip(t) {
+        const by = t.parent
+        const from = by.mapToGlobal(0, t.beside ? t.top : 0)
+        const to = by.mapToGlobal(by.width, t.beside ? t.top : by.height)
+        const at = miniWin.mini.tipAt(from.x, from.y, to.x - from.x, to.y - from.y, t.width,
+                                      t.height, t.gap * miniWin.mini.scale, t.beside)
+        const local = by.mapFromGlobal(at.x, at.y)
+        t.x = local.x
+        t.y = local.y
+    }
     // an icon button: × and the pin, previous and next, shuffle and repeat
     component Button: Item {
         id: button
@@ -184,7 +212,7 @@ Item {
         property string name
         property real size: 15
         property color tint: Theme.text
-        property color onTint: Theme.accentHi  // its colour while on
+        property color tintOn: Theme.accentHi  // its colour while on
         property bool on: false
         property bool active: true
         property string tip: ""  // its tooltip (the pin's, naming its state: M04)
@@ -194,18 +222,13 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: button.name
         Rectangle { anchors.fill: parent; radius: width / 2; color: hover.hovered && button.active ? Theme.hover : "transparent"; opacity: 0.8 }
-        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? button.onTint : button.tint }
+        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? button.tintOn : button.tint }
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
         Ring { reachable: button.active; onActivated: button.clicked() }
-        ToolTip {  // a window of its own, as the Remote's (it reaches past the card)
-            popupType: Popup.Window
+        Tip {  // below it, right ends met, as the Remote's a window of its own (it reaches past the card)
             visible: hover.hovered && button.tip !== ""
-            delay: 600
-            x: button.width - width
-            y: button.height + 4
             text: button.tip
-            font.pixelSize: miniWin.sizes.tip  // at the interface's scale
         }
         onHoveredTipChanged: miniWin.buttonTip = hoveredTip
         readonly property bool hoveredTip: hover.hovered && button.tip !== ""
@@ -219,11 +242,12 @@ Item {
     component PlayButton: Rectangle {
         id: play
         property real size: 34
+        property bool overPicture: false  // over a cover: white in either theme (M01)
         objectName: "miniPlayPause"
         width: size
         height: size
         radius: size / 2
-        color: Theme.text
+        color: overPicture ? Theme.picture : Theme.text
         opacity: miniWin.hasSong ? 1 : 0.4
         Accessible.role: Accessible.Button
         Accessible.name: miniWin.player.playing ? qsTr("Pause") : qsTr("Play")
@@ -232,11 +256,17 @@ Item {
             anchors.horizontalCenterOffset: miniWin.player.playing ? 0 : 1
             name: miniWin.player.playing ? "pause" : "play"
             size: play.size * 0.44
-            color: Theme.bar
+            color: play.overPicture ? Theme.pictureInk : Theme.bar
         }
         HoverHandler { id: playHover; cursorShape: miniWin.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
         Ring { reachable: miniWin.hasSong; onActivated: miniWin.mini.playPause() }
+        Tip {  // as a Button's
+            visible: playHover.hovered
+            text: Theme.keyed(miniWin.player.playing ? qsTr("Pause") : qsTr("Play"), "play")
+        }
+        onHoveredTipChanged: miniWin.buttonTip = hoveredTip  // the Remote's tooltip waits, as over a Button
+        readonly property bool hoveredTip: playHover.hovered
         readonly property bool holding: playHover.hovered
                                         || (play.activeFocus && Theme.keyboard && Theme.tabbed === play)
         onHoldingChanged: miniWin.mini.hold(holding)
@@ -261,7 +291,10 @@ Item {
         property real play: 34
         property real iconSize: 15
         property real sideSize: 15     // shuffle's, repeat's and ⋮'s
-        property color tint: Theme.text
+        property bool overPicture: false  // over a cover (Cover's): white in either theme (M01)
+        property color tint: overPicture ? Theme.picture : Theme.text
+        property color dim: overPicture ? Theme.pictureDim : Theme.muted  // shuffle, repeat and ⋮
+        property color accent: overPicture ? Theme.pictureAccent : Theme.accentHi  // shuffle, repeat on
         height: play
         Button {
             objectName: "miniShuffle"
@@ -269,8 +302,10 @@ Item {
             x: controls.xs[0] - width / 2
             icon: "shuffle"
             name: miniWin.player.shuffleName
+            tip: miniWin.player.shuffleName
             size: controls.sideSize
-            tint: Theme.muted
+            tint: controls.dim
+            tintOn: controls.accent
             on: miniWin.player.shuffle
             onClicked: miniWin.player.toggleShuffle()
         }
@@ -280,18 +315,25 @@ Item {
             x: controls.xs[1] - width / 2
             icon: "prev"
             name: qsTr("Previous")
+            tip: Theme.keyed(qsTr("Previous"), "previous")
             size: controls.iconSize
             tint: controls.tint
             active: miniWin.hasSong
             onClicked: miniWin.player.previous()
         }
-        PlayButton { size: controls.play; x: controls.xs[2] - width / 2; anchors.verticalCenter: parent.verticalCenter }
+        PlayButton {
+            size: controls.play
+            x: controls.xs[2] - width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            overPicture: controls.overPicture
+        }
         Button {
             objectName: "miniNext"
             anchors.verticalCenter: parent.verticalCenter
             x: controls.xs[3] - width / 2
             icon: "next"
             name: qsTr("Next")
+            tip: miniWin.player.nextNote || Theme.keyed(qsTr("Next"), "next")  // as the bar's (R2.10)
             size: controls.iconSize
             tint: controls.tint
             active: miniWin.player.path !== "" && miniWin.player.nextNote === ""
@@ -304,8 +346,10 @@ Item {
             x: controls.xs[4] - width / 2
             icon: "repeat"
             name: miniWin.player.repeatName
+            tip: miniWin.player.repeatName
             size: controls.sideSize
-            tint: Theme.muted
+            tint: controls.dim
+            tintOn: controls.accent
             on: miniWin.player.repeat !== "off"
             onClicked: miniWin.player.cycleRepeat()
             Rectangle {  // repeat One's mark, as the bar's (R6.5)
@@ -331,8 +375,9 @@ Item {
             x: controls.xs[5] - width / 2
             icon: "more"
             name: qsTr("More")
+            tip: qsTr("More")
             size: controls.sideSize + 1
-            tint: Theme.muted
+            tint: controls.dim
             Accessible.role: Accessible.ButtonMenu
             onClicked: miniWin.openMenu(more)
         }
@@ -352,6 +397,7 @@ Item {
         objectName: "miniClose"
         icon: "close"
         name: qsTr("Close MusiKata")
+        tip: Theme.keyed(qsTr("Close MusiKata"), "quit")
         size: 11
         tint: Theme.muted
         onClicked: miniWin.mini.quit()
@@ -452,8 +498,8 @@ Item {
         Pin { x: parent.width - 46 - width / 2; y: 19 - height / 2 }
         Close { x: parent.width - 20 - width / 2; y: 19 - height / 2 }
     }
-    // the same over a picture (Cover, Card): light on a dark pill, the pin's states told apart by
-    // their looks alone (M04)
+    // the same over a picture (Cover, Card): white on a dark pill in either theme, the pin's states
+    // told apart by their looks alone (M04)
     component ChromeOver: Rectangle {
         x: parent.width - 66
         y: 8
@@ -461,8 +507,8 @@ Item {
         height: 24
         radius: 12
         color: Qt.rgba(0, 0, 0, 0.45)
-        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text; onTint: Theme.text }
-        Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.text }
+        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.picture; tintOn: Theme.picture }
+        Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.picture }
     }
 
     // ---------- the right half of the Strip, and the Remote (R15.3: 1, 7) ----------
@@ -494,15 +540,13 @@ Item {
             RightHalf { x: parent.width - width }
             Progress { }
             HoverHandler { id: remoteHover }
-            ToolTip {  // the song it doesn't name (M02)
+            Tip {  // the song it doesn't name (M02): left of it, 22 down
                 objectName: "miniTooltip"
-                popupType: Popup.Window
                 visible: remoteHover.hovered && text !== "" && !miniWin.buttonTip  // not over the pin's
-                delay: 600
-                x: -width - 12
-                y: 22
+                beside: true
+                top: 22
+                gap: 12
                 text: miniWin.words.tooltip || ""
-                font.pixelSize: miniWin.sizes.tip  // a window of its own: at the interface's scale
             }
         }
     }
@@ -552,7 +596,7 @@ Item {
                     width: parent.width - 36
                     elide: Text.ElideRight
                     text: miniWin.words.title || ""
-                    color: Theme.text
+                    color: Theme.picture  // over the dark gradient, in either theme
                     font { family: Theme.sans; pixelSize: 18; weight: Font.Bold }
                 }
                 Text {
@@ -562,10 +606,10 @@ Item {
                     width: parent.width - 36
                     elide: Text.ElideRight
                     text: miniWin.words.line || ""
-                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.72)
+                    color: Theme.pictureDim
                     font { family: Theme.sans; pixelSize: 12 }
                 }
-                Controls { y: parent.height - 42 - height / 2; xs: [30, 76, 122, 168, 214, parent.width - 24]; play: 34 }
+                Controls { y: parent.height - 42 - height / 2; xs: [30, 76, 122, 168, 214, parent.width - 24]; play: 34; overPicture: true }
             }
         }
     }
@@ -697,11 +741,13 @@ Item {
             color: Theme.muted
             font { family: Theme.mono; pixelSize: 11; features: { "tnum": 1 } }
         }
-        Controls {  // play/pause centred, ⋮ at the right end (M01)
+        Controls {  // play/pause centred, ⋮ right after repeat, a step apart (M01, R15.4): a
+            // step whose room between the buttons is the other layouts', the reason the layout is
+            // no narrower than 300 (miniplayer.LAYOUTS)
             y: upright.wordsTop + 152 - height / 2
             width: parent.width
             readonly property real c: width / 2
-            xs: [c - 92, c - 46, c, c + 46, c + 92, width - 24]
+            xs: [c - 84, c - 42, c, c + 42, c + 84, c + 126]
             play: 40
             iconSize: 17
             sideSize: 16
@@ -946,6 +992,9 @@ Item {
     RaisedMenu {  // M02's look, which every menu takes; a window of its own, its sizes at the scale
         id: menu
         objectName: "miniMenu"
+        property var placedBy: null  // where it was asked to open (miniWin.place)
+        onImplicitHeightChanged: if (visible && placedBy !== null) miniWin.place(menu)
+        onWidthChanged: if (visible && placedBy !== null) miniWin.place(menu)
         // Cover's and Analyzer's controls stay while it is open, from before its window shows: the
         // pointer going into it is no leaving the window (resting.Rest.menu)
         onAboutToShow: miniWin.mini.menuHold(true)
@@ -1040,7 +1089,7 @@ Item {
             ink: miniWin.sleep.running ? Theme.accentHi : Theme.faint
             Accessible.role: Accessible.ButtonMenu
             Accessible.description: miniWin.sleep.tip
-            onTriggered: sleepMenu.popup(card, card.width - sleepMenu.width - 6, -sleepMenu.implicitHeight - 8)
+            onTriggered: miniWin.popupAtCard(sleepMenu)
         }
         RaisedItem {  // R15.2, R18.2: the arrow keys move it, Enter or Escape ends it
             objectName: "miniMove"
@@ -1086,6 +1135,9 @@ Item {
     SleepMenu {  // Sleep timer's choices (R7.10); Custom… asks over the full-size window, turned back
         id: sleepMenu
         objectName: "miniSleepMenu"
+        property var placedBy: null  // where it was asked to open (miniWin.place)
+        onImplicitHeightChanged: if (visible && placedBy !== null) miniWin.place(sleepMenu)
+        onWidthChanged: if (visible && placedBy !== null) miniWin.place(sleepMenu)
         popupType: Popup.Window
         sizes: miniWin.sizes
         sleep: miniWin.sleep
@@ -1095,11 +1147,44 @@ Item {
     }
     Connections {  // the tour's M02, and the Menu key: above the card's right end
         target: miniWin.mini
-        function onMenuRequested() { menu.popup(card, card.width - menu.width - 6, -menu.implicitHeight - 8) }
+        function onMenuRequested() { miniWin.popupAtCard(menu) }
     }
     // ⋮: the same menu, above the button, its right end at the button's (M02)
     function openMenu(button) {
-        menu.popup(button, button.width - menu.width, -menu.implicitHeight - 6)
+        miniWin.popupBy(menu, button, 0, 0, button.width, button.height, 6, true, true)
+    }
+    // a menu `m` by the box x, y, w × h of `item` (a right-click's a box of no size), `gap` from
+    // it: above it or below, its right end at the box's or its left, flipped to fit the screen the
+    // window is on (miniplayer.menu_place): Qt holds a menu that is a window of its own on the
+    // screen under its top left corner, the primary one when none is (#148)
+    function popupBy(m, item, x, y, w, h, gap, above, right) {
+        const from = item.mapToGlobal(x, y)
+        const to = item.mapToGlobal(x + w, y + h)
+        m.placedBy = { box: [from.x, from.y, to.x - from.x, to.y - from.y], gap: gap, above: above, right: right }
+        miniWin.place(m)
+    }
+    // above the card's right end, from the window's own place and size, which a layout just
+    // chosen has before its content is laid out at it (the tour's M02 opens it at once)
+    function popupAtCard(m) {
+        const k = miniWin.mini.scale
+        const inset = Math.round(miniWin.m * k)
+        const w = miniWin.host
+        m.placedBy = { box: [w.x + w.width - inset - 6 * k, w.y + inset, 0, 0], gap: 8, above: true, right: true }
+        miniWin.place(m)
+    }
+    // the menu placed by its box, opened there, or moved there as its rows settle while it is open
+    // (a row shown or hidden changes its height after it is asked to open)
+    function place(m) {
+        const by = m.placedBy
+        const at = miniWin.mini.menuAt(by.box[0], by.box[1], by.box[2], by.box[3], m.width,
+                                       m.implicitHeight, by.gap * miniWin.mini.scale, by.above, by.right)
+        const local = miniWin.mapFromGlobal(at.x, at.y)
+        if (m.visible) {
+            m.x = local.x
+            m.y = local.y
+        } else {
+            m.popup(miniWin, local.x, local.y)
+        }
     }
 
     // ---------- Move and Size (R15.2, R18.2) ----------

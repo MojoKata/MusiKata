@@ -14,13 +14,15 @@ Item {
     GridView {
         id: grid
         objectName: "artists"
-        readonly property int columns: Math.max(2, Math.floor((width + 18) / (150 + 18)))
+        // its tiles of one size, as many to a row as fit, the room left at the row's end (#148)
+        readonly property var layout: view.library.narrow.grid("small", width)
+        readonly property int columns: layout.columns
         x: 28
         y: 8
         width: view.width - 28 - 10
         height: view.height - y
-        cellWidth: Math.floor((width - 14) / columns)
-        cellHeight: (cellWidth - 18) + 56 + 22
+        cellWidth: layout.cellWidth
+        cellHeight: layout.cellHeight
         clip: true
         reuseItems: true
         boundsBehavior: Flickable.StopAtBounds
@@ -37,7 +39,7 @@ Item {
             ArtistTile {
                 x: 4
                 y: 4
-                width: grid.cellWidth - 18
+                width: grid.layout.tileWidth
                 name: cell.name
                 line: cell.line
                 tiles: cell.tiles

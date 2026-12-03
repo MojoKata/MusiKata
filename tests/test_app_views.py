@@ -20,7 +20,7 @@ from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
 
 from musikata import app, layout, player, tour
-from musikata_core import art, scanner
+from musikata_core import art, patterns, scanner
 from musikata_core.tags import AudioInfo, Tags
 
 WAIT = 10_000
@@ -619,7 +619,7 @@ def test_a_folder_of_songs_strip_has_play_and_a_plain_more_acting_on_the_selecti
     """R2.9.7, #143 (L08, L19): the strip's Play plays the folder, or the songs selected, saying
     "Play 2 selected" in its tooltip; its menu (a long press, a right click or the Menu key) has
     Play now, Play next and Add to queue; a plain ⋮ after it, no border, opens Infer from path,
-    Edit tags, Album art, then Add to playlist ›, Organize files… and Show in file manager, each
+    Edit tags, Album art, then Add to playlist ›, Organize files… and Show in folder, each
     on what the strip acts on, saying "(2 selected)". Infer from path, Edit tags and Album art
     are no longer buttons of their own. Both menus are RaisedMenus, the mini player's look."""
     lib = shell.library
@@ -819,3 +819,118 @@ def test_a_grids_last_line_half_in_view_draws_every_tile(crowded, qtbot, mode, s
         red = seen.red() > 150 and seen.green() < 100 and seen.blue() < 100  # its cover
         assert red, f"column {column}: {seen.name()} at {x:.0f}, {y:.0f}"
     assert layout.faults(shell.window) == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("step", "name"),
+    [
+        ({"view": "albums"}, "albums"),
+        ({"view": "artists"}, "artists"),
+        ({"view": "folders", "folder": "", "mode": "small"}, "folderRows"),
+        ({"view": "folders", "folder": "", "mode": "large"}, "folderRows"),
+        ({"view": "folders", "folder": "", "mode": "cards"}, "folderRows"),
+    ],
+)
+def test_every_grid_keeps_its_tiles_one_size_and_leaves_the_rest_at_the_rows_end(
+    crowded, qtbot, step, name
+):
+    """R2.6.2, #148: a grid's cells keep their one size as the window widens, more of them to a
+    row, the room they don't fill at the row's end; ↓ steps by the columns it has (R6.9)."""
+    shell = crowded
+    shell.library.go(step)
+    settle(shell, qtbot)
+    grid = one(shell, name)
+    cells, columns = [], []
+    for width in (1280, 1700):
+        shell.window.setWidth(width)
+        qtbot.waitUntil(lambda w=width: shell.window.contentItem().width() == w, timeout=WAIT)
+        settle(shell, qtbot)
+        cell = grid.property("cellWidth")
+        assert grid.property("columns") == int(grid.width() // cell)  # as many as fit
+        cells.append(cell)
+        columns.append(grid.property("columns"))
+    assert cells[0] == cells[1] and columns[1] > columns[0]
+    grid.forceActiveFocus()
+    qtbot.waitUntil(lambda: grid.hasActiveFocus() or grid.property("activeFocus"), timeout=WAIT)
+    if name == "folderRows":
+        folders = shell.library.property("folders")
+        key(shell, Qt.Key.Key_Right)  # the first current, then the second
+        key(shell, Qt.Key.Key_Left)
+        key(shell, Qt.Key.Key_Down)
+        qtbot.waitUntil(lambda: folders.property("model").is_selected(columns[1]), timeout=WAIT)
+    else:
+        grid.setProperty("currentIndex", 0)
+        key(shell, Qt.Key.Key_Down)
+        qtbot.waitUntil(lambda: grid.property("currentIndex") == columns[1], timeout=WAIT)
+
+
+def cards(shell):
+    found = [i for i in tree.walk(shell.window.contentItem())
+             if i.metaObject().className().startswith("FolderCard_QMLTYPE")]  # fmt: skip
+    return sorted(found, key=lambda i: (i.mapToScene(QPointF(0, 0)).y(),
+                                        i.mapToScene(QPointF(0, 0)).x()))  # fmt: skip
+
+
+@pytest.mark.slow
+def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apart_by_style(
+    shell, qtbot, qtlog
+):
+    """R2.9.4, R2.9.7, #148 (L26, L27): in a folder of folders and songs the strip heads it, and
+    the mode governs its songs: in the image modes each song is a tile of the folders' size after
+    them in the one grid, untinted, its name in the regular weight, its time under it, an amber
+    mark saying how its tags differ from its path; in Cards a plain card; in List a row of the one
+    table, its path-match chip under FROM PATH. A song's tile is selected by a click, played by a
+    double click, outlined with the cover's bars while it plays, and has the menu a folder's has."""
+    lib = shell.library
+    f = lib.property("folders")
+    m = f.property("model")
+    song = [scanner.Read(scanner.Seen("Lumen Drift/Harbor Lights.flac", 10, 1),
+                         Tags(title="Harbor Lights", artist="Lumen Drift"),
+                         AudioInfo("flac", 238.0, 900, 44100, 2), "harbor")]  # fmt: skip
+    shell.index.write(lambda c: scanner.write_batch(c, song, {})).result()
+    shell.index.write(lambda c: c.execute(
+        "UPDATE song SET path_state = ? WHERE path = 'Lumen Drift/Harbor Lights.flac'",
+        (patterns.BARE,))).result()  # fmt: skip
+    lib.reload()
+    played = []
+    shell.player.nowPlaying.connect(played.append)
+    lib.go({"view": "folders", "folder": "Lumen Drift", "mode": "small"})
+    settle(shell, qtbot)
+    assert visible(one(shell, "strip")) and f.property("stripShown")
+    glass, tide, harbor = tiles(shell)
+    assert [t.property("song") for t in (glass, tide, harbor)] == [False, False, True]
+    assert harbor.width() == glass.width() and harbor.height() == glass.height()
+    assert harbor.mapToScene(QPointF(0, 0)).y() == glass.mapToScene(QPointF(0, 0)).y()  # one row
+    assert harbor.property("line") == "3:58"
+    mark = [i for i in tree.walk(harbor) if i.objectName() == "problemMark"][0]
+    assert visible(mark)
+    assert harbor.property("problem") == "Untagged: no tags at all"
+    assert not [i for i in tree.walk(glass) if i.objectName() == "problemMark" and visible(i)]
+    assert layout.faults(shell.window) == []
+    click(shell, harbor, 40, 40)
+    qtbot.waitUntil(lambda: f.property("selectionText") == "1 song selected", timeout=WAIT)
+    at = harbor.mapToScene(QPointF(40, 40)).toPoint()
+    QTest.mouseDClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
+    qtbot.waitUntil(lambda: bool(played), timeout=WAIT)
+    assert played == ["Lumen Drift/Harbor Lights.flac"]
+    m.set_playing("Lumen Drift/Harbor Lights.flac")
+    qtbot.waitUntil(lambda: harbor.property("playing"), timeout=WAIT)
+    bars = [i for i in tree.walk(harbor) if i.objectName() == "playingCover" and visible(i)]
+    assert len(bars) == 1  # the cover's bars and line, on its panel (#146)
+    view = tree.qml("FoldersView.qml")  # the right click's menu: the one a folder's has
+    assert view.count("onMenu: songMenu.openFor(view.rowsModel, cell.index)") == 3
+    lib.setMode("cards")
+    settle(shell, qtbot)
+    glass_card, _, harbor_card = cards(shell)
+    assert harbor_card.width() == glass_card.width() and harbor_card.property("song")
+    assert harbor_card.property("tint") == "" and harbor_card.property("line") == "3:58"
+    assert layout.faults(shell.window) == []
+    lib.setMode("list")
+    settle(shell, qtbot)
+    rows = [r for r in items(shell.window.contentItem(), "folderListRow") if visible(r)]
+    assert [r.property("isFolder") for r in rows] == [True, True, False]
+    chip = [i for i in tree.walk(rows[2]) if i.objectName() == "pathChip"][0]
+    assert visible(chip) and chip.property("label") == "Untagged"
+    assert layout.faults(shell.window) == []
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []

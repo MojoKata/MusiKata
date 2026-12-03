@@ -131,7 +131,8 @@ def test_what_undoing_would_lose_is_said_field_by_field_file_by_file():
     q = question_of(Plan(e, (changed, FileUndo(e.files[1], "LD/b.flac"))))
     assert q["title"] == "1 file has changed since this save" and q["skip"]
     assert q["lines"] == [{"file": "a.flac", "lost": "Title: X → A"}]
-    assert q["skipText"] == "Undo the other 1 file"
+    assert q["skipText"] == "Undo the rest"
+    assert q["skipTip"] == "Undo the other 1 file, leaving these as they are"
     two = question_of(Plan(e, (changed, FileUndo(e.files[1], "LD/b.flac", changed.lost))))
     assert two["title"] == "2 files changed since this save" and not two["skip"]
 

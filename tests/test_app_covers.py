@@ -372,6 +372,49 @@ def test_a_mosaics_piece_from_a_loose_song_on_no_album_is_found_and_drawn(tmp_pa
     assert provider(root, index, cache, pictures).image("nothing", 256).isNull()
 
 
+def test_a_songs_own_embedded_cover_is_served_by_its_id_and_kept_under_its_name(
+    tmp_path, index, qapp
+):
+    """R2.9.4, #148 (L27): a song's tile sets its embedded cover in its panel: its album's when
+    that is embedded, its own (song/<id>/<name>) otherwise, kept in the cache and left by the trim;
+    an address that names no song, or a name that isn't a thumbnail's, is no cover."""
+    root, cache = tmp_path / "Music", tmp_path / "cache"
+    fill(index, [{"path": "P/a.mp3", "has_cover": True}, {"path": "P/b.mp3"},
+                 {"path": "Q/1.flac", "album": "Q", "artist": "X", "has_cover": True}])  # fmt: skip
+    c = index.read()
+    song, size, mtime = c.execute(
+        "SELECT id, size, mtime_ns FROM song WHERE path = 'P/a.mp3'"
+    ).fetchone()
+    name = art.thumb_id("P/a.mp3", size, mtime)
+    address = covers.song_cover(song, "P/a.mp3", size, mtime, True, None)
+    assert address == f"image://covers/song/{song}/{name}"
+    assert covers.song_cover(song, "P/a.mp3", size, mtime, True, "T") == "image://covers/T"
+    assert covers.song_cover(song, "P/a.mp3", size, mtime, False, None) == ""
+    asked = []
+
+    def pictures(path):
+        asked.append(os.path.relpath(path, root))
+        return [Picture(3, "image/png", encoded(300, 300, "PNG", color="#00ff00"))]
+
+    p = provider(root, index, cache, pictures)
+    image = p.requestImage(f"song/{song}/{name}", QSize(), QSize(100, 100))
+    assert image.pixelColor(5, 5).green() > 200 and asked == ["P/a.mp3"]
+    assert os.listdir(cache) == [f"{name}-256.jpg"]
+    p.image(f"song/{song}/{name}", 256)  # from the cache now
+    assert asked == ["P/a.mp3"]
+    for wrong in (f"song/{song}/../x", f"song/x/{name}", f"song/9999/{'b' * 32}", "song/"):
+        assert p.image(wrong, 256).isNull(), wrong
+    assert name in covers.live(c)  # kept by the trim, as a cover a row points at
+    index.write(lambda c: (
+        c.execute("UPDATE album SET cover_kind = 'embedded', cover = 'Q/1.flac', thumb = ?",
+                  ("a" * 32,)),
+        c.execute("UPDATE folder SET thumb = NULL, mosaic = NULL"),  # what the folders show aside
+    )).result()  # fmt: skip
+    q = c.execute("SELECT path, size, mtime_ns FROM song WHERE path = 'Q/1.flac'").fetchone()
+    assert art.thumb_id(*q) not in covers.live(c)  # its album's cover stands for it
+    assert name in covers.live(c)  # a song's own, though no folder shows it
+
+
 def test_a_root_that_isnt_there_shows_its_covers_from_the_cache(qapp, tmp_path, index):
     """R2.10: browsing a library whose drive is unplugged shows the covers already made."""
     root, cache = tmp_path / "Music", tmp_path / "cache"

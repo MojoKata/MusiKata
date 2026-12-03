@@ -13,7 +13,10 @@ way. One that opens off every screen, loses its place or layout, stops the music
 into the full-size window, comes back at the wrong size, or draws its spectrum to nobody would each
 be noticed every day."""
 
+import itertools
+import json
 import os
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -44,6 +47,7 @@ from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
 
 WAIT = 5_000
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SCREEN = (0, 0, 1920, 1040)  # a screen's area, its panel left out
 SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right
 
@@ -401,6 +405,62 @@ def test_ctrl_f6_steps_from_full_size_through_the_seven_layouts_and_back():
     assert miniplayer.cycled(True, "card") == (True, "analyzer")
 
 
+LEFT = (-1920, 0, 1920, 1050)  # a screen left of the primary one: x below 0 (#148)
+RIGHT = (1920, 0, 2560, 1400)
+
+
+def test_a_layout_opened_at_the_mini_players_position_takes_its_own_size_there():
+    """R15.2: the mini player keeps one position and a size per layout, so a layout it opens in
+    other than the one last shown (Ctrl+F6 from full size) goes where that one was, at its own
+    kept size or its default one, as a layout chosen does (`switched`), on that screen."""
+    areas = [SCREEN, LEFT, RIGHT]
+    last = (-1920 + 400, 1050 - 76, 346, 76)  # Remote, snapped to the left screen's foot
+    kept = {"remote": last, "strip": (1200, 900, 600, 76)}  # Strip last on the primary one
+    strip, card = layout_named("strip"), layout_named("card")
+    assert miniplayer.opening_place(strip, "remote", kept, areas) == (-1920 + 400, 1050 - 76,
+                                                                       600, 76)  # fmt: skip
+    assert miniplayer.opening_place(card, "remote", kept, areas) == (-1920 + 400, 1050 - 572,
+                                                                      300, 572)  # fmt: skip
+    # the layout last shown opens at its own place; with none kept for either, the default one
+    assert miniplayer.opening_place(strip, "strip", kept, areas) == (1200, 900, 600, 76)
+    assert miniplayer.opening_place(card, "disc", kept, areas) == miniplayer.place_for(
+        card, kept, areas
+    )  # fmt: skip
+    # the last one's place off every screen: back on the primary one, as it would open
+    gone = {"remote": (-1920 + 400, 1050 - 76, 346, 76)}
+    assert miniplayer.area_of(miniplayer.opening_place(strip, "remote", gone, [SCREEN]),
+                              [SCREEN]) == SCREEN  # fmt: skip
+
+
+def test_f6_and_ctrl_f6_bring_it_back_where_it_was_on_a_screen_left_of_the_primary_one(qapp):
+    """#148: the mini player on the screen left of the primary one, stepped to full size and on
+    to Strip by Ctrl+F6, came back at the primary screen's bottom right; F6 there and back too."""
+    log = {"kept": [], "kept_window": []}
+    mini = miniplayer.MiniPlayer(
+        Bridge(), kept=settings.MiniPlayer(layout="remote"), window_kept=settings.Window(),
+        keep=lambda **f: log["kept"].append(f),
+        keep_window=lambda **f: log["kept_window"].append(f),
+        areas=lambda: [SCREEN, LEFT, RIGHT], qpa="offscreen",
+    )  # fmt: skip
+    window = QWindow()
+    mini.attach(window)
+    mini.open()
+    remote = (-1920 + 400, 1050 - 76, 346, 76)
+    mini._place(remote)  # dragged onto the left screen
+    mini._settled()
+    assert mini._card() == remote
+    mini.toggle()  # F6: full size, and back where it was
+    assert not mini.property("opened")
+    mini.toggle()
+    assert mini._card() == remote
+    mini.cycle()  # Ctrl+F6 from Remote: full size
+    assert not mini.property("opened")
+    mini.cycle()  # and on to Strip, where Remote was
+    assert mini.property("layout") == "strip"
+    assert mini._card() == (-1920 + 400, 1050 - 76, *layout_named("strip").size)
+    mini.detach()
+
+
 # ---------- Cover's and Analyzer's rest, the drag strip (R15.4, R15.2) ----------
 
 
@@ -501,6 +561,188 @@ def test_its_menus_take_their_sizes_at_the_interfaces_scale():
     assert "sizes: miniWin.sizes" in tree.qml_item(source, "miniMenu")
     assert "sizes: miniWin.sizes" in tree.qml_item(source, "miniSleepMenu")
     assert "RaisedMenu {" in tree.qml("SleepMenu.qml")
+
+
+def test_a_menu_opens_by_what_opened_it_on_the_windows_screen_flipped_to_fit(qapp):
+    """R15.4, #148: its menus are windows of their own, which Qt holds on the screen under their
+    top left corner, the primary one when none is: above a ⋮ near a screen's top, that was off every
+    screen, and the menu went to the primary one. So the place is worked out here, on the screen
+    the window is on."""
+    place = miniplayer.menu_place
+    more = (-1500, 500, 25, 25)  # a ⋮ on the left screen
+    assert place(more, (236, 400), LEFT, 6) == (-1711, 500 - 6 - 400)  # above: right ends met
+    assert place((-1500, 30, 25, 25), (236, 400), LEFT, 6) == (-1711, 30 + 25 + 6)  # no room: below
+    assert place((-1910, 500, 25, 25), (236, 400), LEFT, 6) == (-1910, 94)  # flipped: left ends
+    # too tall for either side: held on the screen
+    assert place((-1500, 500, 25, 25), (236, 900), LEFT, 6) == (-1711, 0)
+    # a right-click: below and right of the pointer, flipped at the screen's right and foot
+    assert place((100, 100, 0, 0), (236, 400), SCREEN, 0, above=False, right=False) == (100, 100)
+    assert place((1900, 1000, 0, 0), (236, 400), SCREEN, 0, above=False, right=False) == (
+        1900 - 236, 1000 - 400
+    )  # fmt: skip
+    # the window's screen: the one showing most of its card
+    mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN, LEFT, RIGHT])
+    window = QWindow()
+    mini.attach(window)
+    mini._opened = True
+    mini._place((-1500, 0, 576, 76))
+    at = mini.menuAt(-1000, 20, 25, 25, 236, 400, 6, True, True)
+    assert at == {"x": -1000 + 25 - 236, "y": 20 + 25 + 6}
+    # a tooltip: below what it tells of, right ends met, above it at the screen's foot; the
+    # Remote's beside it, left of it, right of it at the screen's left edge
+    assert mini.tipAt(-1000, 20, 25, 25, 80, 30, 4, False) == {"x": -1055, "y": 49}
+    assert mini.tipAt(-1000, 1040, 25, 10, 80, 30, 4, False) == {"x": -1055, "y": 1006}
+    assert mini.tipAt(-1000, 20, 346, 0, 140, 30, 12, True) == {"x": -1152, "y": 20}
+    mini._place((-1920, 0, 346, 76))
+    assert mini.tipAt(-1920, 22, 346, 0, 140, 30, 12, True) == {"x": -1920 + 346 + 12, "y": 22}
+    mini.detach()
+    beside = miniplayer.beside_place
+    assert beside((500, 50, 346, 0), (140, 30), SCREEN, 12) == (500 - 12 - 140, 50)
+    assert beside((0, 50, 346, 0), (140, 30), SCREEN, 12) == (346 + 12, 50)  # flipped
+    assert beside((0, 1030, 1920, 0), (140, 30), SCREEN, 12) == (0, 1010)  # neither: held on it
+
+
+SCREENS = {  # the owner's Mac's (#148): a screen left of the main one, and one right of it
+    "synchronousWindowSystemEvents": False,
+    "windowFrameMargins": False,
+    "screens": [  # the first by name is the primary one
+        {"name": "a-main", "x": 0, "y": 0, "width": 1920, "height": 1080,
+         "availableGeometry": {"x": 0, "y": 25, "width": 1920, "height": 1055}},
+        {"name": "b-left", "x": -1920, "y": 0, "width": 1920, "height": 1080},
+        {"name": "c-right", "x": 1920, "y": 0, "width": 2560, "height": 1440},
+    ],
+}  # fmt: skip
+MENUS = """
+import json, sys, time
+sys.path.insert(0, sys.argv[1])
+from concurrent.futures import ThreadPoolExecutor
+from PySide6.QtCore import (Q_ARG, QCoreApplication, QEventLoop, QMetaObject, QObject, QPoint,
+                            QPointF, Qt)
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtTest import QTest
+qt = QGuiApplication([])
+import tree
+from fakes import FakeClock, FakeEngine
+from musikata import app
+root, data, cases = sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
+s = app.load(root, {"MUSIKATA_DATA": data, "HOME": data}, FakeClock(),
+             lambda: ThreadPoolExecutor(1), FakeEngine)
+from pathlib import Path
+from test_app_miniplayer import songs
+songs(s.index, Path(root))  # a song, so the Remote has its tooltip
+s.library.reload()
+s.player.go({"queue": "Glass Harbor", "at": 1})
+s.window.show()
+s.mini._keep = s.mini._keep_window = None
+def wait(done, what=""):
+    end = time.monotonic() + 10  # a tooltip's delay is real time
+    while time.monotonic() < end:
+        if done():
+            return
+        QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
+        time.sleep(0.002)
+    raise SystemExit(f"timed out: {what}")
+player = tree.one(s.window.contentItem(), "miniPlayer")
+menu = s.window.findChild(QObject, "miniMenu")
+out = []
+for layout, card, how in cases:
+    s.mini.go({"mini": layout, "spaces": "cocoa" if how == "key" else "offscreen"})
+    s.mini._place(tuple(card))
+    if how == "key":  # at once, as the tour's M02 does: its content not yet laid out at the
+        s.mini.menuRequested.emit()  # layout's size, nor its menu's All spaces row
+    wait(lambda: s.mini._card() == tuple(card))
+    content = s.window.contentItem()  # laid out at the window's new size
+    wait(lambda: abs(content.width() * content.scale() - s.window.width()) < 1)
+    s.window.grabWindow()
+    more = tree.named(s.window.contentItem(), "miniMore", visible=True)
+    box = []
+    if how == "more":
+        at = more[0].mapToGlobal(0, 0)
+        box = [at.x(), at.y(), round(more[0].width()), round(more[0].height())]
+        QMetaObject.invokeMethod(player, "openMenu", Q_ARG("QVariant", more[0]))
+    elif how == "click":  # a right-click 30 pixels in from the card's top left
+        m = s.mini.property("margin")
+        QTest.mouseClick(s.window, Qt.MouseButton.RightButton, Qt.KeyboardModifier(0),
+                         QPoint(m + 30, m + 30))
+    elif how.startswith("tip:"):  # the pointer on it, until its tooltip shows
+        by = tree.named(s.window.contentItem(), how[4:], visible=True)[0]
+        at = by.mapToGlobal(0, 0)
+        box = [at.x(), at.y(), round(by.width()), round(by.height())]
+        point = by.mapToScene(QPointF(by.width() / 2, by.height() / 2) if how == "tip:miniPin"
+                              else QPointF(30, 10))
+        QTest.mouseMove(s.window, point.toPoint() + QPoint(1, 0))
+        QTest.mouseMove(s.window, point.toPoint())
+        tips = lambda: [w for w in qt.topLevelWindows() if w.isVisible() and w is not s.window]
+        wait(lambda: tips() and tips()[0].geometry().height() > 1, how)
+        g = tips()[0].geometry()
+        out.append({"menu": [g.x(), g.y(), g.width(), g.height()], "more": box})
+        QTest.mouseMove(s.window, QPoint(-5, -5))  # off it: the tooltip goes
+        wait(lambda: not tips(), "the tooltip gone")
+        continue
+    wait(lambda: menu.property("opened"))
+    shown = [w for w in qt.topLevelWindows() if w.isVisible() and w is not s.window]
+    wait(lambda: shown[0].geometry().height() > 1)
+    g = shown[0].geometry()
+    out.append({"menu": [g.x(), g.y(), g.width(), g.height()], "more": box})
+    QMetaObject.invokeMethod(menu, "close")
+    wait(lambda: not menu.property("visible"))
+print(json.dumps(out))
+s.close()
+"""
+
+
+@pytest.mark.slow
+def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_path):
+    """#148: the ⋮ menu opened on another screen than the window's (the primary one, at its
+    edge) when the window was on the screen left of it near its top; its tooltips, windows of
+    their own too, did as well (the Remote's at the left screen's edge showed on the main one).
+    With three screens of Qt's own (the offscreen platform's), in a process of its own: its
+    screens are set as it starts."""
+    config = tmp_path / "screens.json"
+    config.write_text(json.dumps(SCREENS))
+    root, data = tmp_path / "Music", tmp_path / "data"
+    root.mkdir()
+    left, main, right = (-1920, 0, 1920, 1080), (0, 25, 1920, 1055), (1920, 0, 2560, 1440)
+    cases = [
+        ("strip", (-1500, 0, 576, 76), "more", left),  # near the left screen's top: below it
+        ("strip", (-1500, 500, 576, 76), "more", left),  # above it
+        ("card", (-1920, 300, 300, 572), "more", left),  # at its left edge
+        ("remote", (100, 25, 346, 76), "more", main),  # under the main screen's menu bar
+        ("strip", (1920 + 2560 - 576, 1440 - 76, 576, 76), "more", right),  # at the right's corner
+        ("cover", (-300, 1080 - 300, 300, 300), "click", left),  # a right-click near the foot
+        ("remote", (-1200, 600, 346, 76), "key", left),  # the Menu key: over the card's right end
+        ("strip", (-1500, 0, 576, 76), "tip:miniPin", left),  # the pin's, at the top: below it
+        ("strip", (-1500, 1080 - 76, 576, 76), "tip:miniPin", left),  # at the foot: above it
+        ("remote", (-1920, 0, 346, 76), "tip:miniRemote", left),  # no room left of it: right
+    ]
+    src = os.pathsep.join(p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p)
+    env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={config}", PYTHONPATH=src)
+    args = [os.path.join(ROOT, "tests"), str(root), str(data), json.dumps([c[:3] for c in cases])]
+    done = subprocess.run([sys.executable, "-c", MENUS, *args], env=env, capture_output=True,
+                          text=True, timeout=120)  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    found = json.loads(done.stdout.strip().splitlines()[-1])
+    for (name, card, how, area), seen in zip(cases, found, strict=True):
+        mx, my, mw, mh = seen["menu"]
+        assert miniplayer.inside((mx, my, mw, mh), area) == (mx, my, mw, mh), (name, card, seen)
+        if how == "more":  # next to ⋮: an end at its end, above or below it (to a pixel)
+            bx, by, bw, bh = seen["more"]
+            assert abs(mx + mw - bx - bw) <= 1 or abs(mx - bx) <= 1, (name, card, seen)
+            assert abs(my + mh - by + 6) <= 1 or abs(my - by - bh - 6) <= 1, (name, card, seen)
+        elif how == "click":  # at the pointer, flipped to fit
+            px, py = card[0] + 30, card[1] + 30
+            assert mx in (px, px - mw) and my in (py, py - mh), (name, card, seen)
+        elif how == "tip:miniPin":  # right ends met, 4 below it or above it
+            bx, by, bw, bh = seen["more"]
+            assert abs(mx + mw - bx - bw) <= 1, (name, card, seen)
+            assert abs(my - by - bh - 4) <= 1 or abs(my + mh - by + 4) <= 1, (name, card, seen)
+        elif how == "tip:miniRemote":  # 12 left of the Remote, or right of it, 22 down
+            bx, by, bw, bh = seen["more"]
+            assert abs(mx + mw - bx + 12) <= 1 or abs(mx - bx - bw - 12) <= 1, (name, card, seen)
+            assert abs(my - by - 22) <= 1, (name, card, seen)
+        else:  # 8 above the card, its right end 6 in from the card's, its All spaces row shown
+            assert (mx + mw, my + mh) == (card[0] + card[2] - 6, card[1] - 8), (name, card, seen)
+            assert mh > found[0]["menu"][3], (name, card, seen)
     row = tree.qml("RaisedItem.qml")
     assert (
         "item.menu.sizes" in row
@@ -841,6 +1083,29 @@ def test_each_layout_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
     assert window.maximumHeight() == lay.most[1] + 2 * MARGIN
     shell.mini.go({})
     assert not shell.mini.property("opened") and shown(window, "fullSize")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["strip", "card", "disc", "details", "remote"])
+def test_after_repeat_its_more_button_is_as_far_from_it_as_the_controls_are_apart(
+    shell, qtbot, name
+):
+    """#148: Card's ⋮ sat too close to repeat. Where the controls end inside the layout, ⋮
+    comes right after repeat (R15.4) with the room between them that the other controls have, at
+    the layout's size and at its least width."""
+    shell.mini.go({"mini": name})
+    window = shell.window
+    lay = layout_named(name)
+    row = ["miniShuffle", "miniPrevious", "miniPlayPause", "miniNext", "miniRepeat", "miniMore"]
+    for width in (lay.size[0], lay.least[0]):
+        x, y, _, h = shell.mini._card()
+        shell.mini._place((x, y, width, h))
+        settle(window, qtbot)
+        boxes = [scene(find(window, n)) for n in row]
+        gaps = [b.left() - a.right() for a, b in itertools.pairwise(boxes)]
+        assert gaps[-1] >= min(gaps[:-1]) - 1, (name, width, gaps)
+        assert gaps[-1] <= max(gaps[:-1]) + 1, (name, width, gaps)  # and right after it
+        assert boxes[-1].right() <= scene(find(window, "miniCard")).right() - 8, (name, width)
 
 
 @pytest.mark.slow
@@ -1328,6 +1593,101 @@ def test_the_pin_shows_its_four_states_and_its_tooltip_where_all_spaces_can_be_s
     assert shell.kept[-4:] == [{"stay_on_top": False}, {"all_spaces": False},
                                {"stay_on_top": True}, {"all_spaces": True}]  # fmt: skip
     assert pin.property("name") == "Pin: on top, all spaces"  # what a screen reader says
+
+
+def inked(image, box):
+    """The colour in `box` of `image` farthest from the colour at its corner: what is drawn
+    there, where it covers a pixel whole."""
+    x0, y0, w, h = (round(v) for v in box)
+    under = image.pixelColor(x0, y0)
+
+    def away(c):
+        return sum(abs(a - b) for a, b in zip(c.getRgb()[:3], under.getRgb()[:3], strict=True))
+
+    return max((image.pixelColor(x, y) for x in range(x0, x0 + w) for y in range(y0, y0 + h)),
+               key=away)  # fmt: skip
+
+
+def near(seen, colour, by=24):
+    want = QColor(colour)
+    return all(abs(a - b) <= by for a, b in zip(seen.getRgb()[:3], want.getRgb()[:3], strict=True))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", [lay.name for lay in LAYOUTS])
+def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, qtbot, name):
+    """#148, M04: the pin drew black in its three states other than off, unseen on the dark
+    layouts; it is the accent (accentHi, M04's) while on and muted while off, and over a cover
+    (Cover, Card) white in all four."""
+    shell.mini._qpa, shell.mini._stick = "cocoa", lambda w, on: None
+    shell.mini.changed.emit()
+    shell.mini.go({"mini": name, "miniHover": True})
+    window = shell.window
+    settle(window, qtbot)
+    pin = tree.named(window.contentItem(), "miniPin", visible=True)[0]
+    over = name in ("cover", "card")
+    colours = {"accentHi": "#c4b5fd", "muted": "#99a0b2", "white": "#ffffff"}  # R6.2's, dark
+    for _ in range(4):
+        state = shell.mini.property("pin")
+        at = pin.mapToScene(QPointF(0, 0))
+        seen = inked(window.grabWindow(), (at.x(), at.y(), pin.width(), pin.height()))
+        want = colours["white" if over else "muted" if state == "off" else "accentHi"]
+        assert near(seen, want), (name, state, seen.name(), want)
+        shell.mini.cyclePin()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["cover", "card"])
+def test_what_is_drawn_over_a_cover_is_white_in_the_light_theme_too(shell, qtbot, name):
+    """#148, M01, M04: over a cover, on its dark pill or gradient, the pin, ×, Cover's title, its
+    line and its controls are white in either theme; the light theme's text colour, near black,
+    was drawn there and couldn't be seen."""
+    shell.prefs.setTheme("light")
+    shell.player.go({"queue": "Glass Harbor", "at": 1})  # its cover, a blue one, under them
+    shell.mini._qpa, shell.mini._stick = "cocoa", lambda w, on: None
+    shell.mini.changed.emit()
+    shell.mini.go({"mini": name, "miniHover": True})
+    window = shell.window
+    settle(window, qtbot)
+    for item_name in ("miniPin", "miniClose"):
+        item = tree.named(window.contentItem(), item_name, visible=True)[0]
+        at = item.mapToScene(QPointF(0, 0))
+        seen = inked(window.grabWindow(), (at.x(), at.y(), item.width(), item.height()))
+        assert near(seen, "#ffffff"), (name, item_name, seen.name())
+    if name == "cover":
+        layout_item = find(window, "miniCoverControls")
+        texts = {i.objectName(): i for i in tree.walk(layout_item)}
+        assert texts["miniTitle"].property("color") == QColor("#ffffff")
+        line = texts["miniLine"].property("color")
+        assert (line.red(), line.green(), line.blue()) == (255, 255, 255) and line.alphaF() < 1
+        assert texts["miniPlayPause"].property("color") == QColor("#ffffff")
+        for item_name in ("miniPrevious", "miniNext"):
+            item = texts[item_name]
+            at = item.mapToScene(QPointF(0, 0))
+            seen = inked(window.grabWindow(), (at.x(), at.y(), item.width(), item.height()))
+            assert near(seen, "#ffffff"), (item_name, seen.name())
+
+
+@pytest.mark.slow
+def test_shuffle_and_repeat_on_over_a_cover_are_the_dark_themes_accent_in_the_light_theme(
+    shell, qtbot
+):
+    """#148: over Cover's dark gradient, shuffle and repeat while on took the light theme's
+    accent, a dark purple, and could hardly be seen; they take the dark theme's (M01's accentHi)
+    in either theme."""
+    shell.prefs.setTheme("light")
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.player.toggleShuffle()
+    shell.player.cycleRepeat()
+    shell.mini.go({"mini": "cover", "miniHover": True})
+    window = shell.window
+    settle(window, qtbot)
+    for name in ("miniShuffle", "miniRepeat"):
+        item = tree.named(window.contentItem(), name, visible=True)[0]
+        assert item.property("on"), name
+        at = item.mapToScene(QPointF(0, 0))
+        seen = inked(window.grabWindow(), (at.x(), at.y(), item.width(), item.height()))
+        assert near(seen, "#c4b5fd"), (name, seen.name())
 
 
 @pytest.mark.slow

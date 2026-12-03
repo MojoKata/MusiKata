@@ -45,7 +45,7 @@ file per computer (R1.5); the count shown adds up the plays of every computer th
 view can sort by it.
 
 R7.10. **Sleep timer.** ⋮ › **Sleep timer** (R6.6) and the mini player's menu (R15.4) offer 15,
-30, 45 and 60 minutes, **Custom…**, **End of this song**, **End of this album** and **Off**.
+30, 45 and 60 minutes, **Custom…**, **End of song**, **End of album** and **Off**.
 
 - While it runs, a moon and the time left show beside the volume in the now-playing bar (R6.5,
   `N03-now-playing-queue`); clicking them opens the same choices, to change or cancel it.

@@ -11,8 +11,9 @@ keys (`mac` on macOS). A group can carry a line of its own under its heading (`a
 handle focused") and a sentence before its rows (`note`, the mini player's).
 
 `Sheet` is the sheet as QML sees it: `open`, `close` and `toggle` (F1), and its two `columns` of
-groups; and the keys the ⋮ menu shows beside its entries (`menuKeys`, X07: F5, F6, Ctrl+, F1,
-Ctrl+Q), from the same rows. Everything else is plain data and plain functions."""
+groups; the keys the ⋮ menu shows beside its entries (`menuKeys`, X07: F5, F6, Ctrl+, F1,
+Ctrl+Q), and the keys a control's tooltip names after what a click does (`tipKeys`, R6.12: "Next
+(Ctrl+Right)"), from the same rows. Everything else is plain data and plain functions."""
 
 from __future__ import annotations
 
@@ -218,6 +219,31 @@ def menu_keys(mac: bool) -> dict[str, str]:
     }
 
 
+# the controls whose tooltips name their key (R6.12), by the row they are and which of its keys:
+# "Next song / previous song" gives next its first, Ctrl+Right, and previous its second
+TIP_ROWS = {
+    "play": ("Play or pause", 0),
+    "next": ("Next song / previous song", 0),
+    "previous": ("Next song / previous song", 1),
+    "search": ("Search the library", 0),
+    "close": ("Clear the selection, or close what is open", 0),
+    "newPlaylist": ("New playlist", 0),
+    "mini": ("Mini-player mode or full size", 0),
+    "quit": ("Quit MusiKata", 0),
+}
+
+
+def tip_keys(mac: bool) -> dict[str, str]:
+    """The key each control of TIP_ROWS names in its tooltip: its row's key at its place among the
+    row's keys, the platform's ("Cmd+Left" for previous on macOS)."""
+    rows = {r.action: r for g in GROUPS for r in g.rows}
+    out = {}
+    for name, (action, at) in TIP_ROWS.items():
+        row = rows[action]
+        out[name] = [c["text"] for c in caps(row.on_mac if mac else row.keys) if c["key"]][at]
+    return out
+
+
 def sheet_columns(mac: bool) -> list[list[dict[str, Any]]]:
     """The sheet's two columns of groups, each {"title", "aside", "note", "rows"}, a row
     {"text", "caps"}, with the platform's keys (`mac`: macOS's)."""
@@ -247,6 +273,7 @@ class Sheet(QObject):
         self._open = False
         mac = sys.platform == "darwin" if mac is None else mac
         self._columns, self._menu_keys = sheet_columns(mac), menu_keys(mac)
+        self._tip_keys = tip_keys(mac)
 
     @Slot()
     def open(self) -> None:
@@ -279,3 +306,5 @@ class Sheet(QObject):
     columns = QtProperty(list, lambda self: self._columns, constant=True)
     # the ⋮ menu's keys (menu_keys)
     menuKeys = QtProperty(dict, lambda self: self._menu_keys, constant=True)  # noqa: N815
+    # the keys the controls' tooltips name (tip_keys)
+    tipKeys = QtProperty(dict, lambda self: self._tip_keys, constant=True)  # noqa: N815
