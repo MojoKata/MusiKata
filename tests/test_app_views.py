@@ -643,3 +643,66 @@ def test_long_paths_fold_their_middle_crumbs_into_a_menu(shell, qtbot):
     shell.library.property("folders").open(shown_in_menu[0]["path"])
     qtbot.waitUntil(lambda: shell.library.property("folders").property("path").count("/") == 1,
                     timeout=WAIT)  # fmt: skip
+
+
+@pytest.fixture
+def crowded(tmp_path, qapp):
+    """A root of 40 folders, each a song and its red cover: more lines of tiles than fit."""
+    root = tmp_path / "Music"
+    root.mkdir()
+    s = app.load(str(root), {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)},
+                 FakeClock(), lambda: ThreadPoolExecutor(1),
+                 lambda: player.Engine(output=QAudioDevice))  # fmt: skip
+    images, batch, red = {}, [], png("#cc3344")
+    for n in range(1, 41):
+        folder = f"Band {n:02d}"
+        os.makedirs(root / folder)
+        (root / folder / "cover.png").write_bytes(red)
+        images[folder] = [art.Image("cover.png", 1, 1)]
+        path = f"{folder}/01.flac"
+        tags = Tags(title=f"Song {n}", artist=folder, album=f"Album {n}", track=1)
+        info = AudioInfo("flac", 200.0, 900, 44100, 2)
+        batch.append(scanner.Read(scanner.Seen(path, 10, 1), tags, info, path))
+    s.index.write(lambda c: scanner.write_batch(c, batch, {}, images)).result()
+    s.library.reload()
+    s.window.resize(1280, 800)
+    s.window.show()
+    yield s
+    s.close()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", [100, 150])
+@pytest.mark.parametrize("mode", ["large", "small", "cards"])
+def test_a_grids_last_line_half_in_view_draws_every_tile(crowded, qtbot, mode, size):
+    """R2.9.4, #143: the image modes lay a line of tiles out as one list's rows, the first holding
+    the line's height and the rest drawn beside it from rows of no height at its foot. With the
+    view's foot across a line, those rows lay past the view, which culled them: the line showed
+    its first tile alone. Every tile of the line half in view is drawn, at 100 % and 150 %."""
+    shell = crowded
+    shell.zoom.set_text_size(size)
+    width = 1280 / (size / 100)
+    qtbot.waitUntil(lambda: shell.window.contentItem().width() == pytest.approx(width),
+                    timeout=WAIT)  # fmt: skip
+    shell.library.go({"view": "folders", "folder": "", "mode": mode})
+    settle(shell, qtbot)
+    rows = one(shell, "folderRows")
+    columns, cell = rows.property("columns"), rows.property("cellHeight")
+    assert columns >= 2 and rows.property("count") == 40
+    line = 3  # the fourth line's top half in view, its foot past the view's: the view's last
+    rows.setProperty("contentY", line * cell + cell / 2 - rows.height())
+    settle(shell, qtbot)
+    first = next(r for r in rows.property("contentItem").childItems()
+                 if r.property("index") == line * columns)  # fmt: skip
+    assert first.y() == pytest.approx(line * cell)
+    image = settle(shell, qtbot)
+    top = first.mapToScene(QPointF(0, 0)).y()
+    assert top < rows.mapToScene(QPointF(0, rows.height())).y()  # in view
+    inset = 30 if mode == "cards" else 20  # inside the cover: a card's sits at its left
+    for column in range(columns):
+        x = rows.mapToScene(QPointF(column * rows.property("cellWidth") + inset, 0)).x()
+        y = top + inset * shell.zoom.factor
+        seen = QColor(image.pixel(int(x), int(y)))
+        red = seen.red() > 150 and seen.green() < 100 and seen.blue() < 100  # its cover
+        assert red, f"column {column}: {seen.name()} at {x:.0f}, {y:.0f}"
+    assert layout.faults(shell.window) == []

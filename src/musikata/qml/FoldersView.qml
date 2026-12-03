@@ -315,6 +315,11 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         topMargin: view.gridMode ? gridTop : 0
         bottomMargin: 80            // room above the selection bar
+        // a line's tiles after its first are rows of no height at its foot: with the view's foot
+        // across the line they lie past it, and a list draws no row past its edge, so the line
+        // showed its first tile alone. The rows a line's height past the foot are drawn too (the
+        // clip hides what of them lies past it).
+        displayMarginEnd: view.gridMode ? rows.cellHeight : 0
         model: view.rowsModel
         ScrollBar.vertical: ScrollBar { }
         WheelHandler {
