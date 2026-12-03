@@ -40,6 +40,9 @@ QtObject {
     // whether the keyboard is the input in use (musikata.lastinput, bound in Main.qml and
     // FirstRun.qml): MusiKata's own focusable items ring their focus only then (R18.2, Ring.qml)
     property bool keyboard: false
+    // the item the focus last reached by Tab or Shift+Tab, null once it moved another way
+    // (musikata.lastinput, bound in Main.qml): the controls that rest stay up only for it (#146)
+    property var tabbed: null
     property real zoom: 1  // the interface's scale (scaling.Zoom, R18.3): the window binds it
     property var menuKeys: ({})  // a menu entry's keys, in words (shortcuts.Sheet.menuKeys, R6.6)
     property var keys: null  // that LastInput: which keys press, open a menu, set a rating
