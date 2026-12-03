@@ -160,7 +160,7 @@ def ratio_of(window: QQuickWindow | None) -> float:
 
 class Zoom(QObject):
     """The interface's scale (`factor`) applied to every window given (`attach`): the main
-    window, the mini player's, the first start's. `scale` is QML's to read; `set_text_size`
+    window, in either of its modes, and the first start's. `scale` is QML's to read; `set_text_size`
     changes it at once (Settings' Text size, R13.8). `step` is the zoom keys' (`stepped`): the
     size they choose is given to `keep`, which sets it and keeps it as Settings would (the app
     gives it; alone, it is only set), and `say` shows its `size_text` (nothing, unless given)."""

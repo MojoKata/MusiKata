@@ -3,9 +3,9 @@ chips and buttons, ring their focus only while it is, so a click never leaves a 
 Tab always shows where it went (Controls' own controls do the same with `visualFocus`; a text
 field's focus is always shown, by its border).
 
-One filter for the whole app (`installed`) watches each of its windows (`watch`: the main window,
-the mini player's, the first start's) and sees their input before their items do: a key pressed
-(or one an item takes before the window's shortcuts, offered as a ShortcutOverride) says the
+One filter for the whole app (`installed`) watches each of its windows (`watch`: the main window, in
+either of its modes, and the first start's) and sees their input before their items do: a key
+pressed (or one an item takes before the window's shortcuts, offered as a ShortcutOverride) says the
 keyboard is in use; a mouse button pressed or a touch begun says it isn't. QML reads `keyboard`
 once, as `Theme.keyboard` (Main.qml, FirstRun.qml), and every ring binds it.
 

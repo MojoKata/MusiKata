@@ -19,7 +19,8 @@ mosaic, drawn when next shown.
 The mini player (R15.2) asks for a cover with its corners rounded, `image://covers/<name>?round=
 <share>`: the thumbnail with what lies outside a rounded square transparent, its corners' radius
 that share of its side (0.5: a disc, the Disc layout's), drawn as it is asked for and never kept,
-since a frameless window's corners have nothing behind them to hide a square cover's in.
+since a frameless window's corners have nothing behind them to hide a square cover's in; `?top=
+<share>` rounds only its top corners (the Card's cover, edge to edge at the card's top).
 
 After each scan the cache is trimmed (A2.7, `trim`): a thumbnail or mosaic that no album or folder
 row points at any more is removed, with the colour kept beside it (R6.2.2, tints.py), on the scan's
@@ -50,6 +51,7 @@ MOSAIC = "mosaic/"  # a mosaic's address under the provider, before its pieces' 
 ROUND = (
     "round="  # a cover's corners rounded (R15.2): after the name and a "?", their radius's share
 )
+TOP = "top="  # only its top corners rounded, as ROUND's
 READY = "ready"  # the image `serve` asks a provider for first, on the GUI thread: `pixel()`
 # a cached thumbnail's or mosaic's file: its name (art.thumb_id, mosaic_name), its side, its kind;
 # or its colour (R6.2.2, tints.py)
@@ -158,10 +160,10 @@ def draw_mosaic(pieces: list[QImage], side: int) -> QImage:
     return image
 
 
-def rounded(image: QImage, share: float) -> QImage:
+def rounded(image: QImage, share: float, top: bool = False) -> QImage:
     """`image` with its corners rounded, their radius `share` of its shorter side (0.5 and over: a
-    disc), what lies outside them transparent; an empty image stays empty. Painting holds the GIL
-    as draw_mosaic's does (coding.md, "Threads and processes")."""
+    disc), or with `top` only its top two, what lies outside them transparent; an empty image stays
+    empty. Painting holds the GIL as draw_mosaic's does (coding.md, "Threads and processes")."""
     if image.isNull():
         return image
     side = min(image.width(), image.height())
@@ -173,17 +175,21 @@ def rounded(image: QImage, share: float) -> QImage:
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(QBrush(image))
     painter.drawRoundedRect(QRectF(0, 0, image.width(), image.height()), radius, radius)
+    if top:  # the bottom half square again
+        half = image.height() / 2
+        painter.drawRect(QRectF(0, half, image.width(), image.height() - half))
     painter.end()
     return out
 
 
 def share_of(shape: str) -> float | None:
-    """The radius's share a cover's address asks for (`?round=0.05`); None when it asks for none,
-    or for what isn't a share."""
-    if not shape.startswith(ROUND):
+    """The radius's share a cover's address asks for (`?round=0.05`, `?top=0.06`); None when it
+    asks for none, or for what isn't a share."""
+    kind = next((k for k in (ROUND, TOP) if shape.startswith(k)), None)
+    if kind is None:
         return None
     try:
-        share = float(shape[len(ROUND) :])
+        share = float(shape[len(kind) :])
     except ValueError:
         return None
     return share if 0 < share < float("inf") else None
@@ -297,7 +303,7 @@ class Covers(QQuickImageProvider):
         name, _, shape = id.partition("?")
         image = self.image(name, side_for(requestedSize))
         share = share_of(shape)
-        return rounded(image, share) if share is not None else image
+        return rounded(image, share, shape.startswith(TOP)) if share is not None else image
 
     def image(self, name: str, side: int) -> QImage:
         """The thumbnail `name` at `side`, or a mosaic's (`mosaic_id`): the cached one, else made

@@ -560,7 +560,7 @@ def test_the_main_windows_buttons_sit_at_its_top_right_beside_the_header_and_ove
     shell.now.open()  # Now Playing: the buttons over it, its top row the title bar
     now = tree.one(content, "nowPlaying")
     qtbot.waitUntil(lambda: now.isVisible(), timeout=WAIT)
-    kids = content.childItems()
+    kids = tree.one(content, "fullSize").childItems()  # the full-size window's (R15.1)
     assert kids.index(buttons) > kids.index(now) and buttons.isVisible()
     # under the Equalizer panel's scrim and a dialog's, as N05 and T01 draw them
     for over in ("equalizer", "toolOverlay", "settingsOverlay"):

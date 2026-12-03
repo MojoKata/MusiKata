@@ -599,11 +599,13 @@ def load(
         setting=lambda: live.root.lyrics, available=lambda: bool(library.property("available")),
         legacy=index_playlists.legacy_encoding(),
     )  # fmt: skip
-    # the mini player (R15): its layout, Stay on top and places as kept, the main window minimized
-    # as it opens as Appearance says (R13.8), what changes kept on the thread that keeps the rest
+    # the mini player (R15), a mode of the one window: its layout, Stay on top and places as kept,
+    # the mode the window closed in and its full-size place, what changes kept on the thread that
+    # keeps the rest
     mini = MiniPlayer(
-        player, index.read, shared.mini_player, look.minimize_for_mini, keep=player.remember_mini
-    )
+        player, index.read, shared.mini_player, shared.window, keep=player.remember_mini,
+        keep_window=functools.partial(keep_window, player, env), motion=look.reduce_motion,
+    )  # fmt: skip
     # the Equalizer panel (R19.2), over the player's equalizer, its genre table offering the
     # library's genres and the genre list (R9.6)
     panel = EqualizerPanel(
@@ -751,13 +753,12 @@ def load(
     scaling.watch_system(zoom)  # GNOME's text size followed on Wayland (R18.3)
     library.narrowing.watch(window)  # the sidebar narrowed to its icons when narrow (R6.3)
     lastinput.installed().watch(window)  # the keys or the pointer in use (R18.2)
-    mini_window = window.findChild(QQuickWindow, "miniPlayer")
-    if mini_window is not None:
-        mini.attach(window, mini_window)
-        zoom.attach(mini_window)  # the mini player's window at the same scale, its size with it
-        lastinput.installed().watch(mini_window)
-        mini.set_scale(zoom.factor)
-        zoom.scaled.connect(mini.set_scale)
+    # the window's mode (R15.1): its flags and limits before it shows; the title bar's edges and
+    # macOS's title only in full size
+    mini.modeChanged.connect(title_bar.set_mini)
+    mini.set_scale(zoom.factor)
+    zoom.scaled.connect(mini.set_scale)
+    mini.attach(window)
     # where the root can't be watched, gaining focus rescans it (R2.4)
     window.activeChanged.connect(lambda: library.window_active(window.isActive()))
     return Shell(
@@ -767,6 +768,13 @@ def load(
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
         zoom, title_bar, about,
     )  # fmt: skip
+
+
+def keep_window(player: Player, env: Mapping[str, str], **fields: object) -> None:
+    """The window's mode and full-size place (R15.1, R15.2): kept in the shared settings on the
+    thread that keeps the rest of them."""
+    path, home, name = settings.shared_path(env), home_of(env), computer_name()
+    player.remember_settings(functools.partial(settings.set_window, path, home, name, **fields))
 
 
 def updates_of(
@@ -953,8 +961,8 @@ def preferences_of(
             return
         if group == "appearance" and "tint" in given:
             tints.set_on(bool(given["tint"]))
-        if group == "appearance" and "minimize_for_mini" in given:
-            mini.set_minimize(bool(given["minimize_for_mini"]))
+        if group == "appearance" and "reduce_motion" in given:
+            mini.set_motion(str(given["reduce_motion"]))  # the mini player's fades (R15.4)
         if group == "appearance" and "text_size" in given and zoom is not None:
             zoom.set_text_size(int(given["text_size"]))  # type: ignore[call-overload]
         if group == "library" and "watch" in given:
@@ -1463,6 +1471,14 @@ class Session(QObject):
             self._cleanup.start()
         return shell
 
+    def show(self) -> None:
+        """Shows the window as MusiKata starts: the root's in the mode it closed in (R15.1), or the
+        first start's."""
+        if self.shell is not None and self.shell.mini is not None:
+            self.shell.mini.show()
+        else:
+            self.window.show()
+
     def choose(self, root: str) -> None:
         """A root chosen (R2.1, R2.10): kept as the configured root, unless the run's was given
         for it only, and opened in the window's place."""
@@ -1477,7 +1493,10 @@ class Session(QObject):
             self.shell.controls.close()
         self.first = None
         shell = self._open(root)
-        place_like(shell.window, old_window)
+        if shell.mini is not None and shell.mini.property("opened"):
+            shell.mini.show()  # it closed as the mini player last time (R15.1)
+        else:
+            place_like(shell.window, old_window)
         if old is not None:
             old.close()
             del old
@@ -1639,7 +1658,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             about=about,
         ).start()  # fmt: skip
     else:
-        session.window.show()
+        session.show()
         if session.shell is not None and not opts.play:  # Check for updates weekly (R1.9, R13.10)
             weekly(session.shell.updates, os.environ)
         if opts.play and session.shell is not None:

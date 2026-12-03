@@ -116,8 +116,8 @@ def test_the_bridge_opens_closes_and_opens_the_page_the_notices_and_quits(qapp):
 
 def test_the_more_menu_offers_about_and_quit_where_r6_6_puts_them_and_ctrl_q_quits():
     """R6.6's order, read from the source, as a menu (a Popup) isn't touched from Python
-    (testing.md): Show app log, About MusiKata, Check for updates…, Quit MusiKata; Ctrl+Q in the
-    window and in the mini player's."""
+    (testing.md): Show app log, About MusiKata, Check for updates…, Quit MusiKata; Ctrl+Q the
+    window's in either of its modes, the mini player having none of its own (R15.1)."""
     header = tree.qml("ViewHeader.qml")
     menu = header[header.index('objectName: "moreMenu"') :]
     order = [
@@ -133,9 +133,7 @@ def test_the_more_menu_offers_about_and_quit_where_r6_6_puts_them_and_ctrl_q_qui
     assert "about: win.about" in main and "|| win.about.opened" in main
     key = tree.qml_item(main, "quitKey")
     assert 'sequence: "Ctrl+Q"' in key and "win.about.quit()" in key
-    mini = tree.qml("MiniPlayer.qml")
-    key = mini[mini.index('objectName: "miniQuitKey"') :].split("\n")[0]
-    assert 'sequence: "Ctrl+Q"' in key and "miniWin.about.quit()" in key
+    assert 'sequence: "Ctrl+Q"' not in tree.qml("MiniPlayer.qml")
 
 
 @pytest.fixture
@@ -228,11 +226,10 @@ def test_ctrl_q_quits_from_the_window_a_dialog_open_and_from_the_mini_player(she
     QTest.keyClick(s.window, Qt.Key.Key_Q, Qt.KeyboardModifier.ControlModifier)
     qtbot.waitUntil(lambda: s.quits == [1, 1], timeout=WAIT)
     s.about.close()
-    s.mini.open()
+    s.mini.open()  # the window as the mini player (R15.1)
     qtbot.waitUntil(lambda: s.mini.property("opened"), timeout=WAIT)
-    window = s.mini.window
-    window.requestActivate()
-    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
-    QTest.keyClick(window, Qt.Key.Key_Q, Qt.KeyboardModifier.ControlModifier)
+    s.window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is s.window, timeout=WAIT)
+    QTest.keyClick(s.window, Qt.Key.Key_Q, Qt.KeyboardModifier.ControlModifier)
     qtbot.waitUntil(lambda: s.quits == [1, 1, 1], timeout=WAIT)
-    s.mini.close()
+    s.mini.full()

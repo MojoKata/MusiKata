@@ -826,8 +826,6 @@ def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
     prefs.close()
     prefs.set("appearance.tint", False)
     assert not shell.tints.on and shell.tints.of("image://covers/x") == ""
-    prefs.set("appearance.minimize_for_mini", False)
-    assert not shell.mini._minimize
     prefs.set("appearance.analyzer_bands", 48)
     prefs.set("appearance.analyzer_seconds", 1.5)
     assert shell.now.property("analyzerBands") == 48
@@ -845,22 +843,25 @@ def shell_env(tmp_path):
 
 @pytest.mark.slow
 def test_text_size_scales_the_whole_interface_of_both_windows_at_once(shell, qtbot, tmp_path):
-    """R13.8, R18.3: Settings' Text size scales the main window and the mini player's, their
-    sizes and spacing with their text, without a restart; the mini player's window grows with
-    it; the size is kept in the shared settings.json and a new window opens at it."""
+    """R13.8, R18.3: Settings' Text size scales the window in both its modes, its sizes and
+    spacing with its text, without a restart; as the mini player the window grows with it; the
+    size is kept in the shared settings.json and a new window opens at it."""
     window, mini = shell.window, shell.mini
-    mini.open()
-    qtbot.waitUntil(lambda: mini.window.isVisible(), timeout=WAIT)
-    small = mini.window.width()
     shell.prefs.set("appearance.text_size", 130)
-    assert window.contentItem().scale() == 1.3 and mini.window.contentItem().scale() == 1.3
+    assert window.contentItem().scale() == 1.3
     assert window.contentItem().width() == pytest.approx(window.width() / 1.3)
-    qtbot.waitUntil(lambda: mini.window.width() > small, timeout=WAIT)
-    assert mini.property("limits")["minimumWidth"] > small - 2 * MARGIN
+    shell.prefs.set("appearance.text_size", 100)
+    mini.open()
+    qtbot.waitUntil(lambda: mini.property("opened"), timeout=WAIT)
+    small = window.width()
+    shell.prefs.set("appearance.text_size", 130)
+    assert window.contentItem().scale() == 1.3
+    qtbot.waitUntil(lambda: window.width() > small, timeout=WAIT)
+    assert window.minimumWidth() == mini.property("limits")["minimumWidth"] > small - 2 * MARGIN
     path = settings.shared_path(shell_env(tmp_path))
     qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 130,
                     timeout=WAIT)  # fmt: skip
-    mini.close()
+    mini.full()
     again = app.load(str(tmp_path / "Music"), shell_env(tmp_path), FakeClock(),
                      lambda: ThreadPoolExecutor(1), FakeEngine)  # fmt: skip
     assert again.window.contentItem().scale() == 1.3 and again.zoom.text_size == 130
@@ -874,7 +875,7 @@ def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
     """R13.8, R18.3, R6.9: in the main window Ctrl+= (Ctrl++'s key without Shift), Ctrl++ and the
     keypad's + step Text size 10 % up, Ctrl+− and the keypad's − 10 % down, held within 90 to
     150, and Ctrl+0 sets it back to 100; each size kept as Settings keeps it (its row, the shared
-    settings.json, the mini player's window too) and said in the message at the view's foot."""
+    settings.json, the window as the mini player too) and said in the message at the view's foot."""
     window, history, prefs = shell.window, shell.changes, shell.prefs
     path = settings.shared_path(shell_env(tmp_path))
     window.requestActivate()
@@ -902,10 +903,10 @@ def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
     press(Qt.Key.Key_Minus, 90)  # held at its least
     qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 90,
                     timeout=WAIT)  # fmt: skip
-    shell.mini.open()  # the mini player's window at the same size
-    qtbot.waitUntil(lambda: shell.mini.window.isVisible(), timeout=WAIT)
-    assert shell.mini.window.contentItem().scale() == 0.9
-    shell.mini.close()
+    shell.mini.open()  # the window as the mini player at the same size
+    qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
+    assert window.contentItem().scale() == 0.9
+    shell.mini.full()
 
 
 def test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots(

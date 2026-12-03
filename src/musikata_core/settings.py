@@ -1,15 +1,16 @@
 """The shared settings (R13.9, A2.10): `settings.json` in the shared settings folder (R1.5), what
 belongs to this computer and this person, the configured root (R2.1) among it.
 
-Where the file is, reading it in whatever shape a person, a sync tool or another version of
-MusiKata left it, and writing it back, every field it doesn't know kept (A2.10): the configured
-root and Watch for changes (R2.1, R13.2); this computer's id (A2.8), made when it has none;
-Playback (R13.7: the output device, ReplayGain and its pre-amp, Resume where I left off) and
-shuffle and repeat (R7.3); Appearance (R13.8: the theme, Now Playing's visualization, R11.4.5, the
-3D analyzer's bands and speed, R11.3.1, the tint, minimizing for the mini player, the text size and
-Reduce motion); Online (R13.10); the mini player's layout, Stay on top and places (R15.2, R15.3);
-and the equalizer's group (R19.5). Settings (R13) writes each group's fields (`set_shared`), the
-player's and the panels' own changes theirs (`set_playback`, …), on the thread that keeps them.
+Where the file is, reading it in whatever shape a person, a sync tool or another version of MusiKata
+left it, and writing it back, every field it doesn't know kept (A2.10): the configured root and
+Watch for changes (R2.1, R13.2); this computer's id (A2.8), made when it has none; Playback (R13.7:
+the output device, ReplayGain and its pre-amp, Resume where I left off) and shuffle and repeat
+(R7.3); Appearance (R13.8: the theme, Now Playing's visualization, R11.4.5, the 3D analyzer's bands
+and speed, R11.3.1, the tint, the text size and Reduce motion); Online (R13.10); the mini player's
+layout, Stay on top and places (R15.2, R15.3); the window's mode and its full-size place (`window`,
+R15.1, R15.2); and the equalizer's group (R19.5). Settings (R13) writes each group's fields
+(`set_shared`), the player's and the panels' own changes theirs (`set_playback`, …), on the thread
+that keeps them.
 
 The root's own `settings.json` (R13.9) is read whole (`parse_root`: Tags, Path patterns and the
 Organize layout, Album art, Playlists, Lyrics and the folders to skip) and written a group at a
@@ -92,14 +93,15 @@ class Appearance:
     """R13.8's Appearance as read, as far as it is built: Now Playing's visualization, one of
     VISUALIZATIONS, chosen in its picker and kept (R11.4.5); and the 3D analyzer's bands, one of
     ANALYZER_BANDS, and the seconds its landscape holds (its speed), set from its gear and kept
-    (R11.3.1); and its Lyrics switch, on or off (R17.3); and whether opening the mini player
-    minimizes the main window (R13.8, R15.1), on by default."""
+    (R11.3.1); and its Lyrics switch, on or off (R17.3). An older version's `minimize_for_mini`
+    (Minimize MusiKata when the mini player opens, gone with the second window, #143) is no longer
+    read, and stays in the file for that version, as any field this one doesn't know does
+    (A2.10)."""
 
     visualization: str = "waveform"
     analyzer_bands: int = 96
     analyzer_seconds: float = 3.0
     lyrics: bool = False
-    minimize_for_mini: bool = True
     theme: str = "system"
     tint: bool = True
     text_size: int = 100
@@ -139,6 +141,20 @@ class MiniPlayer:
     places: Mapping[str, Place] = field(default_factory=dict)
 
 
+MODES = ("full", "mini")  # the window's (R15.1): full size, the default, or the mini player
+
+
+@dataclass(frozen=True)
+class Window:
+    """MusiKata's one window as kept (R15.1, R15.2): the mode it closed in, one of MODES, which it
+    opens in again; and the full-size window's place and size as it was last left unmaximized
+    (`Place`, None until it has one), and whether it was maximized."""
+
+    mode: str = "full"
+    place: Place | None = None
+    maximized: bool = False
+
+
 @dataclass(frozen=True)
 class Equalizer:
     """The equalizer as kept (R19.5): whether it is on (off by default), the preset chosen, by
@@ -159,8 +175,8 @@ class Shared:
     Watch for changes (R13.2), this computer's id and name (A2.8); `data`, the file as read, which
     a rewrite keeps; `newer`, a newer MusiKata's format, never written; and what couldn't be used,
     for the log. `playback` is R13.7's (`Playback`), `appearance` R13.8's (`Appearance`),
-    `mini_player` the mini player's (`MiniPlayer`, R15), `equalizer` the equalizer's (`Equalizer`,
-    R19.5)."""
+    `mini_player` the mini player's (`MiniPlayer`, R15), `window` the window's mode and full-size
+    place (`Window`, R15.1, R15.2), `equalizer` the equalizer's (`Equalizer`, R19.5)."""
 
     root: str | None = None
     watch: bool = True
@@ -174,6 +190,7 @@ class Shared:
     newer: bool = False
     problems: tuple[str, ...] = ()
     online: Online = field(default_factory=Online)
+    window: Window = field(default_factory=Window)
 
 
 def _flag(
@@ -293,10 +310,6 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
     if not isinstance(lyrics, bool):
         problems.append(f"appearance.lyrics isn't true or false: {lyrics!r}; off")
         lyrics = default.lyrics
-    minimize = value.get("minimize_for_mini", default.minimize_for_mini)
-    if not isinstance(minimize, bool):
-        problems.append(f"appearance.minimize_for_mini isn't true or false: {minimize!r}; on")
-        minimize = default.minimize_for_mini
     theme = _choice(value, "theme", THEMES, default.theme, problems, "appearance")
     tint = _flag(value, "tint", default.tint, problems, "appearance")
     size = _whole(value.get("text_size", default.text_size), *TEXT_SIZES)
@@ -309,9 +322,7 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
     motion = _choice(
         value, "reduce_motion", REDUCE_MOTION, default.reduce_motion, problems, "appearance"
     )
-    return Appearance(
-        shown, int(bands), float(seconds), lyrics, minimize, theme, tint, size, motion
-    )
+    return Appearance(shown, int(bands), float(seconds), lyrics, theme, tint, size, motion)
 
 
 def _online(value: object, problems: list[str]) -> Online:
@@ -397,6 +408,24 @@ def _mini_player(value: object, problems: list[str]) -> MiniPlayer:
         else:
             places[key] = read
     return MiniPlayer(layout, on_top, places)
+
+
+def _window(value: object, problems: list[str]) -> Window:
+    """window: what of it can be used, the rest its defaults (R13.9): the mode in any case, the
+    full-size place as a mini player layout's is read (`_place`)."""
+    if not isinstance(value, dict):
+        problems.append(f"window isn't a group: {value!r}")
+        return Window()
+    default = Window()
+    mode = _choice(value, "mode", MODES, default.mode, problems, "window")
+    place: Place | None = None
+    if any(k in value for k in ("x", "y", "w", "h")):
+        place = _place(value)
+        if place is None:
+            found = {k: value.get(k) for k in ("x", "y", "w", "h")}
+            problems.append(f"window isn't a place and size: {found!r}; MusiKata's own")
+    maximized = _flag(value, "maximized", default.maximized, problems, "window")
+    return Window(mode, place, maximized)
 
 
 def _switch(group: Mapping[str, object], key: str, default: bool, problems: list[str]) -> bool:
@@ -546,6 +575,7 @@ def parse(text: str, home: str) -> Shared:
     mini_player = _mini_player(data.get("mini_player", {}), problems)
     equalizer = _equalizer(data.get("equalizer", {}), problems)
     online = _online(data.get("online", {}), problems)
+    window = _window(data.get("window", {}), problems)
     return Shared(
         root=root,
         watch=watch,
@@ -559,6 +589,7 @@ def parse(text: str, home: str) -> Shared:
         newer=newer,
         problems=tuple(problems),
         online=online,
+        window=window,
     )
 
 
@@ -637,6 +668,18 @@ def with_mini_player(
     return _with_group(shared, computer_name, "mini_player", fields, new_id)
 
 
+def with_window(
+    shared: Shared,
+    computer_name: str,
+    fields: Mapping[str, object],
+    new_id: Callable[[], str] = _new_id,
+) -> dict[str, object]:
+    """The file's content with `fields` set in its `window` group (the mode, R15.1; the full-size
+    place, `x`, `y`, `w`, `h`, and `maximized`, R15.2): the rest as it was read, fields it doesn't
+    know included (A2.10), and this computer's id made when it has none (A2.8)."""
+    return _with_group(shared, computer_name, "window", fields, new_id)
+
+
 def with_equalizer(
     shared: Shared,
     computer_name: str,
@@ -677,12 +720,13 @@ def _with_group(
 def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
     """The shared settings' plain values as the file holds them, by group: what Settings shows
     (R13.2, R13.7, R13.8, R13.10), each the default where the file's couldn't be used (R13.9)."""
-    p, a, o, e, m = (
+    p, a, o, e, m, w = (
         shared.playback,
         shared.appearance,
         shared.online,
         shared.equalizer,
         shared.mini_player,
+        shared.window,
     )
     return {
         "library": {"watch": shared.watch},
@@ -694,8 +738,7 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
         "appearance": {
             "theme": a.theme, "visualization": a.visualization, "lyrics": a.lyrics,
             "analyzer_bands": a.analyzer_bands, "analyzer_seconds": a.analyzer_seconds,
-            "tint": a.tint, "minimize_for_mini": a.minimize_for_mini, "text_size": a.text_size,
-            "reduce_motion": a.reduce_motion,
+            "tint": a.tint, "text_size": a.text_size, "reduce_motion": a.reduce_motion,
         },
         "online": {
             "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,
@@ -703,6 +746,7 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
         },
         "equalizer": {"on": e.on, "preset": e.preset, "by_genre": e.by_genre},
         "mini_player": {"layout": m.layout, "stay_on_top": m.stay_on_top},
+        "window": {"mode": w.mode, "maximized": w.maximized},
     }  # fmt: skip
 
 
@@ -827,6 +871,15 @@ def set_mini_player(path: str, home: str, computer_name: str, **fields: object) 
     what = "the mini player's " + ", ".join(fields)
     shared = _writable(path, home, what)
     return shared is not None and save(path, with_mini_player(shared, computer_name, fields), what)
+
+
+def set_window(path: str, home: str, computer_name: str, **fields: object) -> bool:
+    """Keeps `fields` (the mode, the full-size place and `maximized`: R15.1, R15.2) in the window
+    group of the shared settings at `path`, the rest as it was; False, logged, when they can't be
+    written (`_writable`)."""
+    what = "the window's " + ", ".join(fields)
+    shared = _writable(path, home, what)
+    return shared is not None and save(path, with_window(shared, computer_name, fields), what)
 
 
 def set_equalizer(path: str, home: str, computer_name: str, **fields: object) -> bool:

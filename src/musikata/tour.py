@@ -145,10 +145,12 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # its rule in words under its line, Edit rule beside Export… and its rows without drag handles; P03
 # is its Edit rule dialog over it, drawn after Export…'s. M01 is the mini player's seven layouts
 # (R15.3), a screen each (M01-mini-1-strip …), over Glass Harbor cued at Signal Fires as N01 is:
-# Cover's controls shown as under the pointer, as the mockup draws it, and Analyzer's landscape the
-# generated one N02's is; M02 is the Remote with its right-click menu open (R15.4) and a sleep
-# timer running, 23:40 left beside its item, as the mockup draws it. Each is the
-# mini player's own window (and its menu's) on a plain desktop, at its layout's default size.
+# Cover's and Analyzer's song and controls shown, as the mockup draws them, and Analyzer's
+# landscape the generated one N02's is; M02 is the Remote with its right-click menu open (R15.4)
+# and a sleep timer running, 23:40 left beside its item, as the mockup draws it; M03 is Cover and
+# Analyzer at rest, only the art and its spectrum or the analyzer, and the progress. Each is the
+# window as the mini player (and its menu's own window) on a plain desktop, at its layout's
+# default size.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
 # its Path patterns, with the demo library's song as the layout's example, and its Library, whose
 # rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
@@ -345,11 +347,13 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("M01-mini-1-strip", {**MINI, "mini": "strip"}),
     ("M01-mini-2-cover", {**MINI, "mini": "cover", "miniHover": True}),
     ("M01-mini-3-card", {**MINI, "mini": "card"}),
-    ("M01-mini-4-analyzer", {**MINI, "mini": "analyzer", "landscape": True}),
+    ("M01-mini-4-analyzer", {**MINI, "mini": "analyzer", "miniHover": True, "landscape": True}),
     ("M01-mini-5-disc", {**MINI, "mini": "disc"}),
     ("M01-mini-6-details", {**MINI, "mini": "details"}),
     ("M01-mini-7-remote", {**MINI, "mini": "remote"}),
     ("M02-mini-player-menu", {**MINI, "mini": "remote", "miniMenu": True, "sleep": 1420}),
+    ("M03-mini-2-cover-at-rest", {**MINI, "mini": "cover"}),
+    ("M03-mini-4-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
     ("T02-album-art", {"view": "album", "album": "Glass Harbor", "art": True}),
     (
         "T04-find-cover-online",
@@ -621,24 +625,21 @@ class Tour(QObject):
         self._at_size()
 
     def _windows(self) -> list[QQuickWindow]:
-        """The windows the step shows: the main window, and the mini player's when it is open."""
-        found = [self.win]
-        shown = self.mini.window if self.mini is not None else None
-        if isinstance(shown, QQuickWindow) and shown.isVisible():
-            found.append(shown)
-        return found
+        """The windows the step shows: MusiKata's one, the mini player in M01 and M02 (R15)."""
+        return [self.win]
 
     def _target(self) -> QQuickWindow:
-        """The window the current step's screen is of: the mini player's for M01 and M02."""
-        shown = self.mini.window if self.mini is not None else None
-        if "mini" in self.steps[self._i][1] and isinstance(shown, QQuickWindow):
-            return shown
+        """The window the current step's screen is of."""
         return self.win
+
+    def _mini(self) -> bool:
+        """Whether the current step's screen is of the window as the mini player (M01, M02)."""
+        return "mini" in self.steps[self._i][1]
 
     def _passes(self) -> tuple[tuple[tuple[int, int] | None, int], ...]:
         """The sizes and text sizes the current step is checked at: the mini player's at its
         layout's own size."""
-        return PASSES if self._target() is self.win else MINI_PASSES
+        return MINI_PASSES if self._mini() else PASSES
 
     def _at_size(self) -> None:
         """The current step at its next size and text size, once the window has taken it; the
@@ -694,8 +695,8 @@ class Tour(QObject):
         passes = self._passes()
         size, text = passes[self._size]
         w, h = size or (target.width(), target.height())
-        shown = [target] if target is self.win else [target, *popups([self.win, target])]
-        if target is self.win:
+        shown = [target, *popups([target])] if self._mini() else [target]
+        if not self._mini():
             image = target.grabWindow()
         else:
             image = desktop(

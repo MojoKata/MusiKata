@@ -217,12 +217,12 @@ def test_a_playlists_menu_opens_from_the_keyboard(shell, qtbot):
 def test_the_mini_players_buttons_and_menu_take_the_keys(shell, qtbot):
     mini = shell.mini
     mini.open()
-    window = mini.window
+    window = shell.window  # as the mini player (R15.1)
     qtbot.waitUntil(window.isVisible, timeout=WAIT)
     window.requestActivate()
     QTest.qWaitForWindowExposed(window)
     shuffle = shell.player.property("shuffle")
-    for _ in range(30):  # its buttons in the Tab order of its own window
+    for _ in range(30):  # its buttons in the Tab order
         press(window, K.Key_Tab)
         item = window.activeFocusItem()
         if item is not None and item.objectName() == "miniShuffle":
@@ -233,7 +233,7 @@ def test_the_mini_players_buttons_and_menu_take_the_keys(shell, qtbot):
     with qtbot.waitSignal(mini.menuRequested, timeout=WAIT):
         press(window, K.Key_Menu)
     press(window, K.Key_Escape)
-    mini.close()
+    mini.full()
 
 
 def made(shell, qml, **given):
