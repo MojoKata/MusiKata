@@ -10,6 +10,7 @@ Item {
     required property var library
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
+    property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
     property var art: null  // Album art (R5.4): an image dropped on a cover
     property var dragging: null  // an album dragged (R6.10)
     readonly property bool listMode: view.library.albumsMode === "list"
@@ -94,6 +95,7 @@ Item {
                 line: cell.line
                 cover: cell.cover
                 playing: cell.playing
+                coverBars: view.coverBars
                 onOpen: view.library.openAlbum(cell.albumId)
                 onPlay: view.player.playAlbum(cell.albumId)
                 onImageDropped: (urls) => { if (view.art) view.art.dropOnAlbum(cell.albumId, urls) }
@@ -160,6 +162,7 @@ Item {
                 width: rows.width
                 Ring { reachable: false; presses: false; inset: 1; shown: albumRow.ListView.isCurrentItem && rows.activeFocus }
                 columns: table.columns
+                coverBars: view.coverBars
                 onOpen: view.library.openAlbum(albumId)
                 onImageDropped: (urls) => { if (view.art) view.art.dropOnAlbum(albumId, urls) }
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carryAlbum(albumId) }

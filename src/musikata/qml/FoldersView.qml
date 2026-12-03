@@ -34,6 +34,7 @@ Item {
     required property var library
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
+    property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
     property var playlists: null  // Add to playlist and New playlist from selection (R8)
     property var edit: null
     property var art: null      // the Album art dialog's bridge (R5.2)
@@ -409,6 +410,7 @@ Item {
                 id: tile
                 FolderTile {
                     large: rows.large
+                    coverBars: view.coverBars
                     dot: cell.dot
                     name: cell.name
                     line: cell.line
@@ -426,6 +428,7 @@ Item {
                 id: card
                 FolderCard {
                     tints: view.tints
+                    coverBars: view.coverBars
                     pathChip: cell.pathChip
                     name: cell.name
                     line: cell.line
@@ -442,6 +445,7 @@ Item {
                 id: listRow
                 FolderListRow {
                     objectName: "folderListRow"
+                    coverBars: view.coverBars
                     columns: view.listColumns
                     layout: view.listLayout
                     shift: across.shift

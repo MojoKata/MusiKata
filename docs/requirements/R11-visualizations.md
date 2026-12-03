@@ -49,11 +49,14 @@ the picker, Lyrics, Equalizer and the window buttons), the song's card, the gear
 octaves' labels fade out, and the now-playing bar slides down out of view, leaving the analyzer,
 grown into the bar's room. While the bar is away, a thin gradient line along the window's bottom
 edge shows how much of the song has played, as the mini player's does (R15.3). A mouse move over
-the window or a key press shows them again, and the song's change for a moment; they stay while
-the pointer is over a control or the bar, a control has the keyboard's focus, or a menu, the
-Equalizer panel or Up next is open. They fade in over about 0.2 seconds and out over 0.4, the bar
-sliding with them, at once with Reduce motion on (R18.5). With Waveform and No visualization they
-stay shown.
+the window or a key press shows them again, and the song's change for a moment, only while the
+window is the active one, and never a modifier key pressed alone (Cmd, Ctrl, Alt, Shift); they stay
+while the pointer is over a control or the bar, a control was given the focus by Tab or Shift+Tab
+(not by a click), or a menu, the Equalizer panel or Up next is open. They go to rest at once,
+nothing holding them, when the pointer leaves the window (other than into a menu of its own) or
+another app or window becomes the active one; the window becoming active again doesn't show them.
+They fade in over about 0.2 seconds and out over 0.4, the bar sliding with them, at once with
+Reduce motion on (R18.5). With Waveform and No visualization they stay shown.
 
 R11.4.3. With **No visualization** (`N03-now-playing-queue`): the playing song on the left and the
 queue on the right.

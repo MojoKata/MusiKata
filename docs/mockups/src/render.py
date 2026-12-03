@@ -2325,6 +2325,7 @@ def mini_cover(p, x, y, s=300, hover=True, pin_state=PIN_MINI):
     and the pin over a dark gradient (#143)."""
     shadow(p, x, y, s, s, 16, 26)
     art(p, x, y, s, 11, 16)
+    ink = shade_under(p, x, y + s * 0.7, s, s * 0.3)
     p.save()
     clip_round(p, x, y, s, s, 16)
     if hover:
@@ -2335,7 +2336,7 @@ def mini_cover(p, x, y, s=300, hover=True, pin_state=PIN_MINI):
     bw = (s - 28 - 27 * 3) / 28
     for i, v in enumerate(vals):
         bh = max(3, v * s * 0.3)
-        rect(p, x + 14 + i * (bw + 3), y + s - 8 - bh, bw, bh, 1.5, col("#ffffff", 0.16))
+        shaded_bar(p, x + 14 + i * (bw + 3), y + s - 8 - bh, bw, bh, ink)
     rect(p, x, y + s - 3, s, 3, 0, col("#000000", 0.5))
     rect(p, x, y + s - 3, s * 0.38, 3, 0, "progress")
     p.restore()
@@ -2348,30 +2349,56 @@ def mini_cover(p, x, y, s=300, hover=True, pin_state=PIN_MINI):
     mini_controls(p, y + s - 42, [x + c for c in (30, 76, 122, 168, 214)] + [x + s - 24], light=True)
 
 
+def shade_under(p, x, y, w, h):
+    """The shade the spectrum's bars take over what is drawn at x, y, w, h (R2.6.1, tints.shade_of):
+    black where its mean luminance is over 0.179, where black contrasts more than white, else
+    white."""
+    img = p.device()
+    box = p.transform().mapRect(QRectF(x, y, w, h)).toRect().intersected(img.rect())
+    total = n = 0
+    for py in range(box.top(), box.bottom() + 1, 4):
+        for px in range(box.left(), box.right() + 1, 4):
+            c = QColor(img.pixel(px, py))
+            lin = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+                   for v in (c.redF(), c.greenF(), c.blueF())]
+            total += 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+            n += 1
+    return "#000000" if n and total / n > (1.05 * 0.05) ** 0.5 - 0.05 else "#ffffff"
+
+
+def shaded_bar(p, x, y, w, h, ink):
+    """A spectrum's bar in `ink` (black or white) at 75 %, over a faint halo a pixel wide in the
+    other (spectrumitem.shaded)."""
+    other = "#ffffff" if ink == "#000000" else "#000000"
+    rect(p, x - 1, y - 1, w + 2, h + 2, 0, col(other, 0.3))
+    rect(p, x, y, w, h, 0, col(ink, 0.75))
+
+
 def playing_cover(p, x, y, s, r, state="playing", pos=0.38):
-    """The cover of what's playing where songs are listed (#146): the mini player's Cover layout at
-    rest (M03) on it, sized to the cover. Its spectrum along the foot, the levels the mini player's
-    are drawn with, gathered into fewer bars where the cover is too small for 28 to read (each the
-    largest of its group, as the spectrum gathers its bands), in the white that fades from faint
-    at the top to stronger at the foot (spectrumitem.py); the green progress line on its bottom
-    edge, inside its rounded corners. `state` "paused": the bars dropped flat and still, the line
-    where it stopped; "still" (Reduce motion, R18.5): no bars, only the line."""
+    """The cover of what's playing where songs are listed (#146, R2.6.1): the mini player's Cover
+    layout at rest (M03) on it, sized to the cover (playingcovers.shape). Its spectrum along the
+    foot, the levels the mini player's are drawn with, gathered into fewer bars where the cover is
+    too small for 28 to read (each the largest of its group, as the spectrum gathers its bands),
+    none under 56 pixels; black or white at 75 % as reads on the cover's bottom strip, each over a
+    faint halo in the other; the green progress line on its bottom edge, inside its rounded
+    corners. `state` "paused": each bar a 2-pixel stub, still, the line where it stopped; "still"
+    (Reduce motion, R18.5): no bars, only the line."""
     k = s / 300  # the mini player's Cover is 300 wide
     pad, gap = max(3.0, 14 * k), max(1.0, 3 * k)
-    n = max(4, min(28, int((s - 2 * pad + gap) / (3 + gap))))
+    n = max(4, min(28, int((s - 2 * pad + gap) / (3 + gap)))) if s >= 56 else 0
     vals = spectrum_values(28, 9)
     vals = [max(vals[i * 28 // n:(i + 1) * 28 // n]) for i in range(n)]
-    bw = (s - 2 * pad - (n - 1) * gap) / n
+    bw = (s - 2 * pad - (n - 1) * gap) / n if n else 0
     tall = s * 0.3
     foot = y + s - max(2.0, 8 * k)
     thick = max(2.0, 3 * k)
+    ink = shade_under(p, x, y + s - tall, s, tall)
     p.save()
     clip_round(p, x, y, s, s, r)
     if state != "still":
-        g = grad(0, foot - tall, 0, foot, [(0, col("#ffffff", 0.16)), (1, col("#ffffff", 0.42))])
         for i, v in enumerate(vals):
-            bh = max(3, v * tall) if state == "playing" else 2
-            rect(p, x + pad + i * (bw + gap), foot - bh, bw, bh, min(1.5, bw / 2), g)
+            bh = max(2, v * tall) if state == "playing" else 2
+            shaded_bar(p, x + pad + i * (bw + gap), foot - bh, bw, bh, ink)
     rect(p, x, y + s - thick, s, thick, 0, col("#000000", 0.4))
     rect(p, x, y + s - thick, s * pos, thick, 0, "progress")
     p.restore()
@@ -2707,7 +2734,7 @@ def m03_mini_player_states(p):
 
 PLAYING_STATES = (
     ("Playing", "playing", ("The bars move with the music.", "The line is how far the song has played.")),
-    ("Paused", "paused", ("The bars drop flat and stay still.", "The line stays where it stopped.")),
+    ("Paused", "paused", ("The bars drop to stubs and stay still.", "The line stays where it stopped.")),
     ("Reduce motion", "still", ("No bars, playing or paused.", "Only the line, as it plays.")),
 )
 
@@ -2766,8 +2793,10 @@ def l20_playing_covers(p):
         for j, w_ in enumerate(words):
             text(p, px + 20, 592 + j * 20, w_, 12.5, "#c9cdd8" if j == 0 else "muted", w=cw - 40)
     text(p, 40, 666, "Sized to the cover: 28 bars on Albums' tiles (152) and up, as the mini player's 300; on a "
-         "smaller cover, fewer, each the largest of its group: 16 on 72, 12 on 56, 7 on 36.", 12, "muted", w=1200)
-    text(p, 40, 688, "On a Folders tile the bars take the place of its small playing mark.", 12, "muted", w=1200)
+         "smaller cover, fewer, each the largest of its group: 16 on 72, 12 on 56; under 56, only the line.",
+         12, "muted", w=1200)
+    text(p, 40, 688, "Black or white, as reads on the cover's foot, each with a faint halo in the other. "
+         "On a Folders tile the bars take the place of its small playing mark.", 12, "muted", w=1200)
 
 
 # ------------------------------------------------------------------ online lookups (R16) and lyrics (R17)

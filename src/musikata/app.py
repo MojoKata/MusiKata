@@ -95,6 +95,7 @@ from .navigation import Navigation
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .player import FALLBACK_RATE, NO_DEVICE, DecodedSong, Engine, Opener, outputs_of
+from .playingcovers import PlayingCovers
 from .playlists import Playlists
 from .plays import PlayCounts
 from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, example_of, locked_text
@@ -683,8 +684,10 @@ def load(
                        store, tags_online, identify)  # fmt: skip
     # Text size (R13.8) and the system's text size scale the whole interface (R18.3)
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
+    # the cover of what's playing in the lists (R2.6.1): its bars' shape, and Reduce motion's
+    playing_covers = PlayingCovers(look.reduce_motion, parent=engine)
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
-                           panel, index.read, gate, lookup_cache, zoom)  # fmt: skip
+                           panel, index.read, gate, lookup_cache, zoom, playing_covers)  # fmt: skip
     # the zoom keys (R13.8, R18.3): a size set and kept as Settings' Text size row's, and said
     zoom.keep = lambda size: prefs.set("appearance.text_size", size)
     zoom.say = changes.say
@@ -721,6 +724,7 @@ def load(
             "waveforms": waveforms,
             "nowPlaying": now,
             "tints": tints,
+            "playingCovers": playing_covers,
             "lyrics": words,
             "mini": mini,
             "equalizer": panel,
@@ -949,13 +953,15 @@ def preferences_of(
     gate: online_http.Gate,
     lookup_cache: LookupCache,
     zoom: Zoom | None = None,
+    playing_covers: PlayingCovers | None = None,
 ) -> Preferences:
     """The Settings dialog (R13) over the root's settings and the shared ones as read: a change
     of the root's given to `live` and written to its settings.json, a shared one given to what
     it changes (the player, Now Playing, the tints, the mini player, the library's watching, the
-    online lookups' gate, the interface's scale, `zoom`) and kept in the shared settings.json,
-    each file written on the player's keeping thread (A1.3). Match system follows the system's
-    colour scheme (R6.2); Clear lookup cache shows and empties `lookup_cache` (R13.10)."""
+    online lookups' gate, the interface's scale, `zoom`, the covers of what's playing,
+    `playing_covers`) and kept in the shared settings.json, each file written on the player's
+    keeping thread (A1.3). Match system follows the system's colour scheme (R6.2); Clear lookup
+    cache shows and empties `lookup_cache` (R13.10)."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
     missing = not os.path.isdir(root)
 
@@ -981,6 +987,8 @@ def preferences_of(
         if group == "appearance" and "reduce_motion" in given:
             mini.set_motion(str(given["reduce_motion"]))  # the mini player's fades (R15.4)
             now.set_motion(str(given["reduce_motion"]))  # Now Playing's (R11.4.2)
+            if playing_covers is not None:  # the bars over the cover of what's playing (R2.6.1)
+                playing_covers.set_motion(str(given["reduce_motion"]))
         if group == "appearance" and "text_size" in given and zoom is not None:
             zoom.set_text_size(int(given["text_size"]))  # type: ignore[call-overload]
         if group == "library" and "watch" in given:

@@ -284,9 +284,11 @@ def _field(name: str, default: object = "") -> Callable[[AlbumPage | ArtistPage]
 
 class AlbumPage(QObject):
     """An album's page (R2.6, L02-album): its cover, title, artist, the line over the title, the
-    songs, length and format, its state chips, and its songs."""
+    songs, length and format, its state chips, and its songs; and whether it is the album playing,
+    whose cover carries the spectrum and the progress line (R2.6.1)."""
 
     changed = Signal()
+    playingChanged = Signal()
 
     def __init__(
         self,
@@ -297,6 +299,7 @@ class AlbumPage(QObject):
         super().__init__(parent)
         self._read = read
         self._id = -1
+        self._playing = -1  # the id of the album playing
         self._values: dict[str, object] = {}
         self._songs = SongsModel(read, "tracks", self, "album_id = ?", (-1,), searcher)
 
@@ -360,7 +363,15 @@ class AlbumPage(QObject):
         else:
             self._songs.select("album_id = ?", (album_id,))
         self.changed.emit()
+        if not same:
+            self.playingChanged.emit()
         return True
+
+    def set_playing(self, album_id: int) -> None:
+        """Marks the album with that id as playing (-1: none)."""
+        if album_id != self._playing:
+            self._playing = album_id
+            self.playingChanged.emit()
 
     def set_search(self, text: str) -> None:
         """Filters the album's songs by what the user typed (R2.7)."""
@@ -376,6 +387,9 @@ class AlbumPage(QObject):
     def _get_songs(self) -> SongsModel:
         return self._songs
 
+    def _get_playing(self) -> bool:
+        return self._id >= 0 and self._id == self._playing
+
     id = QtProperty(int, _get_id, notify=changed)
     title = QtProperty(str, _field("title"), notify=changed)
     artist = QtProperty(str, _field("artist"), notify=changed)
@@ -386,6 +400,7 @@ class AlbumPage(QObject):
     chips = QtProperty(list, _field("chips", []), notify=changed)
     average = QtProperty(dict, _field("average", {}), notify=changed)  # R10.1; {}: none rated
     songs = QtProperty(QObject, _get_songs, constant=True)
+    playing = QtProperty(bool, _get_playing, notify=playingChanged)  # the album playing (R2.6.1)
 
 
 class ArtistPage(QObject):
@@ -1458,6 +1473,7 @@ class Library(QObject):
         self._genre_page.property("songs").set_playing(self._playing)
         self._playlist_page.property("songs").set_playing(self._playing)
         self._albums.set_playing(album)
+        self._album.set_playing(album)
         self._artist.property("albums").set_playing(album)
         self._genre_page.property("albums").set_playing(album)
 
@@ -2176,14 +2192,17 @@ class Player(QObject):
 
     def go(self, step: dict[str, Any]) -> None:
         """A tour's step (A1.6): {"queue": "Glass Harbor"} cues that album at its first song,
-        paused, nothing playing; with "at": 3, at its fourth, the three before it played; "added":
-        the titles of songs then added with Add to queue; "upNext": True opens Up next, which is
-        closed otherwise."""
+        paused, nothing playing; with "at": 3, at its fourth, the three before it played; with
+        "played": 0.38, that share of it played; "added": the titles of songs then added with Add
+        to queue; "upNext": True opens Up next, which is closed otherwise."""
         if "queue" in step and self._read is not None:
             c = self._read()
             r = c.execute("SELECT id FROM album WHERE title = ?", (step["queue"],)).fetchone()
             songs, source = self._album(r[0] if r else -1)
             self.cue(songs, source, int(step.get("at", 0)))
+            if "played" in step and self._length:  # paused there, as a restart restores it
+                self._position = self._cued_at = float(step["played"]) * self._length
+                self.positionChanged.emit()
             for title in step.get("added", []):
                 found = c.execute("SELECT id FROM song WHERE title = ?", (title,)).fetchone()
                 if found is not None:

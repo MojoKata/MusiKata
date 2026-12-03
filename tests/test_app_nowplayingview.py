@@ -13,8 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine
-from PySide6.QtCore import QBuffer, QObject, QPointF, Qt, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QImage
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QObject, QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QWindow
 from PySide6.QtTest import QTest
 
 from musikata import app, layout, nowplayingview, resting, tints, tour
@@ -249,7 +249,8 @@ def test_it_opens_its_queue_focused_with_the_keyboard_in_use_and_no_warning(shel
     shell.now.setMode("none")
     shell.now.open()
     settle(shell, qtbot)
-    assert shell.now.rest.holds > 0  # the queue has the focus, and holds its controls
+    # the queue has the focus, given as it opened, not by Tab: it holds nothing (#146)
+    assert window.activeFocusItem() is not None and shell.now.rest.holds == 0
     shell.now.close()
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
@@ -269,6 +270,8 @@ def test_the_analyzer_and_the_covers_bars_draw_in_the_window_while_a_song_plays(
     bars = find(shell, "coverSpectrum")
     qtbot.waitUntil(lambda: bars.property("running") and not analyzer.property("running"),
                     timeout=WAIT)  # fmt: skip
+    # under it, a view with no cover of what's playing, whose bars would want the samples too
+    shell.library.go({"view": "artists"})
     shell.now.close()
     qtbot.waitUntil(lambda: not p.analyzer.on, timeout=WAIT)
     p.toggle()
@@ -349,11 +352,69 @@ def shown(item):
 
 
 @pytest.mark.slow
+def test_the_3d_analyzers_controls_rest_at_once_when_left_and_never_for_a_clicks_focus(
+    shell, qtbot
+):
+    # the owner's four (#146): they stayed when held still (the volume, clicked, kept the focus
+    # and any key after held them), when the pointer left the window and when another app was
+    # focused, and came up while MusiKata wasn't the active app
+    now = [1000.0]
+    rest = shell.now.rest
+    rest.clock = lambda: now[0]
+    p, window = shell.player, shell.window
+    p.go({"queue": "Glass Harbor", "at": 1})
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    shell.now.setMode("analyzer")
+    shell.now.open()
+    settle(shell, qtbot)
+    bar, held = find(shell, "nowPlayingBar"), find(shell, "nowPlayingButton")
+    home = held.mapToScene(QPointF(5, 5)).toPoint()  # the bar's button, where it shows
+    volume = find(shell, "volume")
+    click(shell, volume)  # the volume clicked: it takes the focus
+    assert window.activeFocusItem() is volume
+    QTest.mouseMove(window, QPointF(400, 300).toPoint())  # off the bar
+    QTest.keyClick(window, Qt.Key.Key_F13)  # a key: the keyboard in use, but not by Tab
+    assert rest.holds == 0
+    now[0] += resting.HOLD
+    rest.resting_in.timeout.emit()
+    qtbot.waitUntil(lambda: not bar.isVisible(), timeout=WAIT)
+    # the pointer leaving the window over the bar: at rest at once
+    QTest.mouseMove(window, QPointF(401, 300).toPoint())
+    qtbot.waitUntil(lambda: held.mapToScene(QPointF(5, 5)).toPoint() == home, timeout=WAIT)
+    QTest.mouseMove(window, home)
+    qtbot.waitUntil(lambda: rest.holds > 0, timeout=WAIT)
+    QCoreApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+    qtbot.waitUntil(lambda: not bar.isVisible(), timeout=WAIT)
+    assert rest.holds == 0
+    # another app active: at rest at once; a song change while it is shows nothing
+    QTest.mouseMove(window, QPointF(402, 300).toPoint())
+    qtbot.waitUntil(bar.isVisible, timeout=WAIT)
+    other = QWindow()
+    other.resize(100, 100)
+    other.show()
+    other.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is other, timeout=WAIT)
+    qtbot.waitUntil(lambda: not bar.isVisible(), timeout=WAIT)
+    p.next()
+    qtbot.wait(50)
+    assert not shell.now.property("controls")
+    window.requestActivate()  # back: nothing shows them by itself
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    qtbot.wait(50)
+    assert not shell.now.property("controls")
+    other.close()
+    p.go({})
+
+
+@pytest.mark.slow
 def test_the_3d_analyzer_rests_leaving_the_analyzer_and_wakes_on_a_move_or_a_key(shell, qtbot):
     now = [1000.0]
     shell.now.rest.clock = lambda: now[0]
     p, window = shell.player, shell.window
     p.go({"queue": "Glass Harbor", "at": 1})
+    window.requestActivate()  # only an active window's moves and keys stir it (#146)
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
     shell.now.setMode("analyzer")
     shell.now.open()
     settle(shell, qtbot)
@@ -383,9 +444,7 @@ def test_the_3d_analyzer_rests_leaving_the_analyzer_and_wakes_on_a_move_or_a_key
     qtbot.waitUntil(lambda: all(shown(c) for c in controls) and shown(bar), timeout=WAIT)
     assert not line.isVisible() and analyzer.height() == pytest.approx(height)
     at_rest()
-    window.requestActivate()
-    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
-    QTest.keyClick(window, Qt.Key.Key_Shift)  # a key press: shown
+    QTest.keyClick(window, Qt.Key.Key_F13)  # a key press: shown
     qtbot.waitUntil(lambda: shown(bar) and shown(controls[0]), timeout=WAIT)
     # over a control, or the bar: kept, however long the mouse stays still
     for held in (find(shell, "visualizationPicker"), find(shell, "nowPlayingButton")):

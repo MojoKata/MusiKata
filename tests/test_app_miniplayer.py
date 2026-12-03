@@ -261,11 +261,14 @@ class Bridge(QObject):  # the Player bridge's signals, and nothing playing
     queueChanged = Signal()
 
 
-def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_player(qapp):
+def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_player(qapp, qtbot):
     now = [100.0]
     mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN], clock=lambda: now[0])
     window = QWindow()
     mini.attach(window)
+    window.show()
+    window.requestActivate()  # only an active window's moves stir it (#146)
+    qtbot.waitUntil(window.isActive, timeout=WAIT)
     move = QMouseEvent(QEvent.Type.MouseMove, QPointF(5, 5), QPointF(5, 5), Qt.MouseButton.NoButton,
                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)  # fmt: skip
     QCoreApplication.sendEvent(window, move)
@@ -284,6 +287,7 @@ def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_p
     mini.set_motion("on")
     assert mini.property("fade") == [0, 0]
     mini.detach()
+    window.close()
 
 
 # ---------- what it says and does (R15.3, R15.4) ----------
@@ -801,6 +805,8 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
     for name in ("cover", "analyzer"):
         shell.mini.go({"mini": name})  # at rest: nothing since it opened
         settle(window, qtbot)
+        window.requestActivate()  # only an active window's moves and keys stir it (#146)
+        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
         controls = find(window, f"mini{name.title()}Controls")
         assert not shell.mini.property("controls") and not controls.isVisible(), name
         assert find(window, "miniProgress").isVisible()
@@ -813,9 +819,7 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
         now[0] += resting.HOLD  # two seconds after the mouse stops
         shell.mini.rest.resting_in.timeout.emit()
         qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
-        window.requestActivate()
-        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
-        QTest.keyClick(window, Qt.Key.Key_Shift)  # a key press
+        QTest.keyClick(window, Qt.Key.Key_F13)  # a key press
         qtbot.waitUntil(controls.isVisible, timeout=WAIT)
         # over a control: kept, however long the mouse stays still
         play = tree.one(controls, "miniPlayPause")
@@ -837,11 +841,140 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
     assert find(window, "miniPlayPause").isVisible() and find(window, "miniTitle").isVisible()
     # its fades, as the menu and Reduce motion say (read from the source: a Behavior)
     source = tree.qml("MiniPlayer.qml")
-    assert "onOpened: miniWin.mini.hold(true)" in source[source.index('objectName: "miniMenu"') :]
+    assert (
+        "onAboutToShow: miniWin.mini.menuHold(true)"
+        in source[source.index('objectName: "miniMenu"') :]
+    )
     shell.mini.rest._still = False  # the tour's go() takes its screens without fades
     assert shell.mini.property("fade") == [200, 400]
     shell.prefs.set("appearance.reduce_motion", "on")
     assert shell.mini.property("fade") == [0, 0]
+
+
+def other_window(qtbot):
+    """Another window made the active one, as another app is."""
+    other = QWindow()
+    other.resize(100, 100)
+    other.show()
+    other.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is other, timeout=WAIT)
+    return other
+
+
+def move_to(window, at):
+    """The pointer moved to `at`, by way of a pixel beside it: Qt drops a move to where the last
+    one ended."""
+    QTest.mouseMove(window, at + QPoint(1, 0))
+    QTest.mouseMove(window, at)
+
+
+def a_move(window, at):
+    """A mouse move sent to `window`, active or not (QTest's would make it active)."""
+    QCoreApplication.sendEvent(window, QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(at), QPointF(at), Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+    ))  # fmt: skip
+
+
+@pytest.mark.slow
+def test_cover_and_analyzer_rest_at_once_when_left_and_never_come_up_while_another_is_active(
+    shell, qtbot
+):
+    # the owner's four (#146): they stayed when held still, when the pointer left the window and
+    # when another app was focused, and came up while MusiKata wasn't the active app
+    now = [1000.0]
+    shell.mini.rest.clock = lambda: now[0]
+    p, window = shell.player, shell.window
+    p.go({"queue": "Glass Harbor", "at": 1})
+    for name in ("cover", "analyzer"):
+        shell.mini.go({"mini": name})  # the tour's: no fades
+        settle(window, qtbot)
+        window.requestActivate()
+        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+        controls = find(window, f"mini{name.title()}Controls")
+        play = tree.one(controls, "miniPlayPause")
+        # held still: at rest two seconds on, even when the timer fires a moment early
+        move_to(window, card_point(window, 40, 60))
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        now[0] += resting.HOLD - 0.05
+        shell.mini.rest.resting_in.stop()
+        shell.mini.rest.resting_in.timeout.emit()
+        assert shell.mini.rest.resting_in.isActive(), name  # on for what is left
+        now[0] += 0.05
+        shell.mini.rest.resting_in.timeout.emit()
+        qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
+        # a modifier alone (Cmd as Cmd+Tab begins) shows nothing
+        QTest.keyClick(window, Qt.Key.Key_Control)
+        assert not shell.mini.property("controls"), name
+        # the pointer leaving the window through a control: at rest at once, its hold let go
+        move_to(window, card_point(window, 40, 60))
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        move_to(window, play.mapToScene(QPointF(play.width() / 2, 5)).toPoint())
+        qtbot.waitUntil(lambda: shell.mini.rest.holds > 0, timeout=WAIT)
+        QCoreApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+        qtbot.waitUntil(lambda: not shell.mini.property("controls"), timeout=WAIT)
+        assert shell.mini.rest.holds == 0, name
+        # its menu open, the pointer going into it (a window of its own) isn't leaving
+        move_to(window, card_point(window, 40, 60))
+        shell.mini.menuRequested.emit()
+        menu = window.findChild(QObject, "miniMenu")
+        qtbot.waitUntil(lambda m=menu: m.property("opened"), timeout=WAIT)
+        QCoreApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+        qtbot.wait(20)
+        assert shell.mini.property("controls"), name
+        QMetaObject.invokeMethod(menu, "close")
+        qtbot.waitUntil(lambda m=menu: not m.property("visible"), timeout=WAIT)
+        # another app or window active: at rest at once, nothing holding them
+        move_to(window, play.mapToScene(QPointF(play.width() / 2, 5)).toPoint())
+        qtbot.waitUntil(lambda: shell.mini.rest.holds > 0, timeout=WAIT)
+        other = other_window(qtbot)
+        qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
+        assert shell.mini.rest.holds == 0 and not shell.mini.rest.resting_in.isActive(), name
+        # while it isn't active: no move over it, no song change shows them
+        a_move(window, card_point(window, 50, 70))
+        p.next()
+        qtbot.wait(50)
+        assert not shell.mini.property("controls"), name
+        # active again: nothing shows them by itself
+        window.requestActivate()
+        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+        assert not shell.mini.property("controls"), name
+        p.previous()  # active: the song's change shows them for a moment
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        other.close()
+
+
+@pytest.mark.slow
+def test_a_control_holds_them_with_the_focus_tab_gave_it_not_once_another_window_was_active(
+    shell, qtbot
+):
+    now = [1000.0]
+    shell.mini.rest.clock = lambda: now[0]
+    window = shell.window
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.mini.go({"mini": "cover"})
+    settle(window, qtbot)
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    controls = find(window, "miniCoverControls")
+    move_to(window, card_point(window, 40, 60))
+    qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+    move_to(window, QPoint(1, 1))  # off every control, in the shadow's margin
+    for _ in range(12):  # Tab on to a control of theirs
+        QTest.keyClick(window, Qt.Key.Key_Tab)
+        if shell.mini.rest.holds > 0:
+            break
+    assert shell.mini.rest.holds > 0
+    now[0] += 60
+    shell.mini.rest.resting_in.timeout.emit()
+    assert controls.isVisible()  # held, however long
+    other = other_window(qtbot)
+    qtbot.waitUntil(lambda: not controls.isVisible(), timeout=WAIT)
+    window.requestActivate()  # its focus back, not by Tab: no hold, nothing shown
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    qtbot.wait(50)
+    assert shell.mini.rest.holds == 0 and not shell.mini.property("controls")
+    other.close()
 
 
 @pytest.mark.slow
