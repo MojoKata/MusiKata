@@ -609,7 +609,20 @@ Item {
                     color: Theme.pictureDim
                     font { family: Theme.sans; pixelSize: 12 }
                 }
-                Controls { y: parent.height - 42 - height / 2; xs: [30, 76, 122, 168, 214, parent.width - 24]; play: 34; overPicture: true }
+                Controls {  // play/pause at the middle, the five a step apart, ⋮ at the right
+                    // end (M01, R15.4): at M01's 300 wide ⋮ is a step after repeat; narrower,
+                    // the row M01 draws at that width's share of it (#150)
+                    readonly property real k: Math.min(1, parent.width / 300)
+                    readonly property real c: parent.width / 2
+                    readonly property real step: 42 * k
+                    y: parent.height - 42 - height / 2
+                    width: parent.width
+                    xs: [c - 2 * step, c - step, c, c + step, c + 2 * step, parent.width - 24 * k]
+                    play: 34 * k
+                    iconSize: 15 * k
+                    sideSize: 15 * k
+                    overPicture: true
+                }
             }
         }
     }

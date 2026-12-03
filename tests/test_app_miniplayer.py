@@ -41,7 +41,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QWheelEvent, QWindow
 from PySide6.QtTest import QTest
 
-from musikata import app, layout, miniplayer, resting, titlebar, tour, windows
+from musikata import app, layout, miniplayer, resting, scaling, titlebar, tour, windows
 from musikata.miniplayer import LAYOUTS, MARGIN, layout_named
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
@@ -863,8 +863,8 @@ def click(window, item):
 def settle(window, qtbot):
     """The window drawn at its size, its covers loaded: a place given comes to its content as
     an event."""
-    root = window.contentItem()
-    qtbot.waitUntil(lambda: abs(root.width() * root.scale() - window.width()) < 1, timeout=WAIT)
+    root, scale = window.contentItem(), scaling.scale_of(window)  # its children scaled, never it
+    qtbot.waitUntil(lambda: abs(root.width() * scale - window.width()) < 1, timeout=WAIT)
     window.grabWindow()
     qtbot.waitUntil(lambda: not tour.loading(window.contentItem()), timeout=WAIT)
 
@@ -1106,6 +1106,50 @@ def test_after_repeat_its_more_button_is_as_far_from_it_as_the_controls_are_apar
         assert gaps[-1] >= min(gaps[:-1]) - 1, (name, width, gaps)
         assert gaps[-1] <= max(gaps[:-1]) + 1, (name, width, gaps)  # and right after it
         assert boxes[-1].right() <= scene(find(window, "miniCard")).right() - 8, (name, width)
+
+
+def on_card(window, name):
+    """The item `name`'s box in the card's own units, whatever the interface's scale."""
+    item, card = find(window, name), find(window, "miniCard")
+    at = item.mapToItem(card, QPointF(0, 0))
+    return QRectF(at.x(), at.y(), item.width(), item.height())
+
+
+def sized(shell, qtbot, width, height):
+    """The mini player's card at `width` × `height`, in the window's pixels, drawn."""
+    x, y, _, _ = shell.mini._card()
+    shell.mini._place((x, y, width, height))
+    settle(shell.window, qtbot)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", [100, 150])
+def test_covers_controls_are_centred_on_the_card_at_each_of_its_sizes(shell, qtbot, size):
+    """#150: Cover's controls sat at the left. Their places were M01's at 300 wide, fixed from
+    the card's left, so play/pause was left of the middle there, further left the wider the card,
+    and at its least width, 200, repeat lay past the card's edge. Play/pause is at the card's
+    middle, the five a step apart around it and ⋮ at the right end (R15.4), at the layout's
+    default, least and most sizes, at 100 % and 150 %."""
+    shell.zoom.set_text_size(size)
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.mini.go({"mini": "cover", "miniHover": True})
+    window = shell.window
+    lay = miniplayer.scaled(layout_named("cover"), size / 100)
+    row = ["miniShuffle", "miniPrevious", "miniPlayPause", "miniNext", "miniRepeat", "miniMore"]
+    for width, height in (lay.size, lay.least, lay.most):
+        sized(shell, qtbot, width, height)
+        card = find(window, "miniCard")
+        middle = card.width() / 2
+        boxes = [on_card(window, n) for n in row]
+        centres = [b.center().x() for b in boxes]
+        assert centres[2] == pytest.approx(middle, abs=0.5), (size, width, centres)
+        assert (centres[0] + centres[4]) / 2 == pytest.approx(middle, abs=0.5), (size, width)
+        steps = [b - a for a, b in itertools.pairwise(centres[:5])]
+        assert max(steps) - min(steps) < 0.5, (size, width, steps)  # a step apart
+        assert all(b.left() >= a.right() - 0.5 for a, b in itertools.pairwise(boxes)), (
+            size, width, [(b.left(), b.right()) for b in boxes])  # fmt: skip
+        assert boxes[0].left() >= 4 and boxes[-1].right() <= card.width() - 4, (size, width)
+        assert card.width() - boxes[-1].right() < 24  # ⋮ at the right end (R15.4)
 
 
 @pytest.mark.slow
