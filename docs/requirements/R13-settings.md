@@ -2,7 +2,12 @@
 
 R13.1. **The Settings dialog** (Ctrl+, / ⌘,, or ⋮ › Settings…) has its groups down the left and
 the chosen group's rows on the right (`S01-settings-tags`). Each row has a name, one line saying
-what it does, and its control. Changes take effect at once; there is no Save button.
+what it does, and its control. Changes take effect at once; there is no Save button. On the first
+start (R2.1), before a music folder is chosen, Ctrl+, / ⌘, opens it too (`S04-settings-first-start`),
+with Playback, Appearance and Online working and kept in the shared settings, so the window that
+opens once a folder is chosen has them. The music folder's groups (Library, Tags, Path patterns,
+Album art, Playlists, Lyrics) say "Choose your music folder first" in place of their rows, and
+Playback's Equalizer… waits for it too.
 
 R13.2. **Library**: the music root (R2.1), with **Change…** and **Rescan**; **Watch for changes**
 (R2.4, on); the folders to skip (R2.3.1, R2.11.1).
@@ -33,7 +38,8 @@ R13.7. **Playback**: the output device (R7.7); **Equalizer…** (R19); ReplayGai
 R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); the visualization's bands and
 speed (R11.3.1); **Tint views with the cover's colour** (on) (R6.2.2); **Minimize MusiKata when the
 mini player opens** (on) (R15.1); **Text size**, 90 % to 150 % (R18.3); **Reduce motion**: Match
-system (the default), On or Off (R18.5).
+system (the default), On or Off (R18.5). Ctrl++ and Ctrl+− (⌘ on macOS) step the Text size 10 % up
+and down and Ctrl+0 sets it back to 100 %, kept as a change made here is.
 
 R13.9. Settings are kept as `settings.json` in two places (R1.5), and Settings shows which a row
 is in. Both files are readable and hand-editable; an unknown or broken value is reported in the log

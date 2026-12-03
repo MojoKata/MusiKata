@@ -1,6 +1,7 @@
 """The first start (src/musikata/firstrun.py, qml/FirstRun.qml; R2.1, X01-first-run): a folder
 dropped onto the window, chosen in the folder dialog, or the platform's music folder becomes the
-root; what isn't a folder is refused with a word why; the window loads with its text in its boxes.
+root; what isn't a folder is refused with a word why; the window loads with its text in its boxes;
+Ctrl+, opens Settings over it, its shared groups working and the music folder's waiting (R13.1).
 
 Why: the first start is the one screen every user sees, and the one no later run shows again; a
 drop of a file, or a music folder that isn't there yet, must not leave the user without a root."""
@@ -8,9 +9,12 @@ drop of a file, or a music folder that isn't there yet, must not leave the user 
 import os
 
 import pytest
-from PySide6.QtCore import QUrl
+import tree
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtTest import QTest
 
-from musikata import app, firstrun, layout
+from musikata import app, firstrun, layout, preferences
+from musikata_core import settings
 
 
 def url(path):
@@ -91,5 +95,83 @@ def test_the_first_starts_window_loads_with_its_text_in_its_boxes(tmp_path, qtbo
     shell.first.drop([])  # a drop with nothing in it: the error under the box
     shell.window.grabWindow()
     assert layout.faults(shell.window) == []
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+    shell.close()
+
+
+@pytest.mark.slow
+def test_the_first_starts_zoom_keys_set_its_text_size_and_keep_it_for_the_main_window(
+    tmp_path, qtbot
+):
+    """R18.3, R13.8: Ctrl+= (Ctrl++), Ctrl+− and Ctrl+0 step the first start's Text size as the
+    main window's do, held within 90 to 150, and keep it in the shared settings, where the main
+    window opened after a folder is chosen reads it (as a new main window does: R13.8's test)."""
+    env = {"HOME": str(tmp_path)}
+    shell = app.first_start(env)
+    window, path = shell.window, settings.shared_path(env)
+    window.show()
+    window.requestActivate()
+    qtbot.waitUntil(lambda: window.isActive(), timeout=10_000)
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    for key, size in ((Qt.Key.Key_Equal, 110), (Qt.Key.Key_Plus, 120), (Qt.Key.Key_Minus, 110),
+                      (Qt.Key.Key_0, 100), (Qt.Key.Key_Minus, 90), (Qt.Key.Key_Minus, 90),
+                      (Qt.Key.Key_Plus, 100), (Qt.Key.Key_Plus, 110)):  # fmt: skip
+        QTest.keyClick(window, key, ctrl)
+        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert shell.prefs.state.shared["appearance"]["text_size"] == size  # Settings' row's
+        qtbot.waitUntil(  # kept on the first start's keeping thread
+            lambda s=size: settings.load(path, str(tmp_path)).appearance.text_size == s
+        )
+    shell.close()
+
+
+def find(window, name):
+    return tree.one(window.contentItem(), name)
+
+
+@pytest.mark.slow
+def test_ctrl_comma_opens_settings_over_the_first_start_its_folders_groups_waiting(
+    tmp_path, qtbot, qtlog
+):
+    """R13.1, R6.9 (⌘, on macOS, Qt's Ctrl): Settings opens at Appearance, whose Theme and Text
+    size change the window at once (R6.2, R18.3); a group of the music folder's says it waits for
+    one in place of its rows; every group's text is in its boxes, in both themes, at the mockups'
+    size and the design point; and Esc closes it."""
+    env = {"HOME": str(tmp_path)}
+    shell = app.first_start(env)
+    window, prefs = shell.window, shell.prefs
+    window.show()
+    window.requestActivate()
+    qtbot.waitUntil(lambda: window.isActive(), timeout=10_000)
+    QTest.keyClick(window, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: prefs.property("opened"), timeout=10_000)
+    assert prefs.property("group") == "appearance" and find(window, "settingsDialog").isVisible()
+    assert not find(window, "dropArea").isEnabled()  # nothing is dropped behind it
+    waiting = find(window, "settingsWaiting")
+    assert not waiting.isVisible() and find(window, "row_appearance.theme").isVisible()
+    dark = window.color()
+    prefs.setTheme("light")
+    qtbot.waitUntil(lambda: window.color() != dark, timeout=10_000)
+    prefs.set("appearance.text_size", 120)
+    assert window.contentItem().scale() == 1.2
+    prefs.set("appearance.text_size", 100)
+    prefs.choose("library")
+    qtbot.waitUntil(lambda: waiting.isVisible(), timeout=10_000)
+    assert waiting.property("text") == "Choose your music folder first"
+    assert tree.named(window.contentItem(), "row_library.root", visible=True) == []
+    for theme in ("dark", "light"):
+        prefs.setTheme(theme)
+        for w, h in ((1280, 800), (1920, 1040)):
+            window.setWidth(w)
+            window.setHeight(h)
+            item = window.contentItem()
+            qtbot.waitUntil(lambda w=w, h=h, item=item: (item.width(), item.height()) == (w, h))
+            for group, _, _ in preferences.GROUPS:
+                prefs.choose(group)
+                window.grabWindow()
+                assert layout.faults(window) == [], (theme, w, h, group)
+    QTest.keyClick(window, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: not prefs.property("opened"), timeout=10_000)
+    assert find(window, "dropArea").isEnabled()
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     shell.close()

@@ -151,7 +151,9 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # its Path patterns, with the demo library's song as the layout's example, and its Library, whose
 # rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
 # rows are shown as a root that can be written shows them, the demo library being mounted
-# read-only). X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
+# read-only). S04 is Settings on the first start's window (R13.1), as its mockup draws it: over
+# X01, Library chosen, which waits for a music folder, while the shared groups have their rows.
+# X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
 # (`Services`, `release_of`): the next minor version after this one is out, its notes shown with
 # Release page, Later and Update. X05 is ⋮ › About MusiKata (R6.6) over Albums, as its mockup draws
 # it, with what this run carries (about.facts_of): no release key's fingerprint while there is no
@@ -373,6 +375,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X05-about", {"view": "albums", "about": True}),
     ("X01-first-run", {"state": "first-run"}),
+    ("S04-settings-first-start", {"state": "first-run", "settings": "library"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
 ]
 POLL = 20  # ms between looks at whether the covers have loaded
@@ -587,8 +590,8 @@ class Tour(QObject):
             self.equalizer.go(step)
         if self.mini is not None and "view" in step:
             self.mini.go(step)
-        if self.prefs is not None and "view" in step:
-            self.prefs.go(step)
+        if self.prefs is not None and ("view" in step or "settings" in step):
+            self.prefs.go(step)  # S04's on the first start's window, which has no view
         if self.updates is not None and "view" in step:
             self.updates.go(step)
         if self.about is not None and "view" in step:

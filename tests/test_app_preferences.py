@@ -489,6 +489,93 @@ def test_a_locked_root_changes_nothing_and_says_why(bridge, qtbot):
     assert b.property("pill")["label"] == "Read-only"
 
 
+# ---------- the first start's, with no music folder (R13.1) ----------
+
+
+def no_folder():
+    """The first start's State: the shared settings, no music folder."""
+    return State(shared=settings.shared_values(settings.Shared()), home="/home/ana", folder=False)
+
+
+def test_with_no_music_folder_the_folders_groups_wait_and_the_shared_ones_have_their_rows():
+    """R13.1: on the first start's window Playback, Appearance and Online work as in the main
+    window; every group with a row of the root's settings, and Library, whose rows act on the
+    folder (Change…, Rescan), says "Choose your music folder first" in place of its rows."""
+    for group, _, _ in preferences.GROUPS:
+        with_folder = preferences.rows_of(group, state())
+        has_root_row = any(r["file"] == ROOT for r in with_folder)
+        rows = preferences.rows_of(group, no_folder())
+        if group in preferences.FOLDER_GROUPS:
+            assert rows == [] and preferences.file_of(group, no_folder()) == ""
+            assert preferences.waiting_of(group, no_folder()) == "Choose your music folder first"
+        else:
+            assert not has_root_row, group  # a group with a root's row waits for the folder
+            assert [r["key"] for r in rows] == [r["key"] for r in with_folder], group
+            assert {r["file"] for r in rows} == {SHARED}
+            assert preferences.waiting_of(group, no_folder()) == ""
+        assert preferences.waiting_of(group, state()) == ""
+    assert [g for g, _, _ in preferences.GROUPS if g not in preferences.FOLDER_GROUPS] == [
+        "playback", "appearance", "online"]  # fmt: skip
+    # the Equalizer panel is over what plays: shown, faded, saying when it opens
+    eq = row("playback", "playback.equalizer", no_folder())
+    assert not eq["enabled"] and eq["about"] == preferences.NO_EQUALIZER
+    assert row("playback", "playback.equalizer")["enabled"]
+    for key in ("playback.device", "playback.replaygain", "online.allowed", "online.cache",
+                "appearance.text_size", "appearance.theme"):  # fmt: skip
+        assert row(key.partition(".")[0], key, no_folder())["enabled"], key
+
+
+def test_with_no_music_folder_a_folders_setting_says_it_waits_and_a_shared_one_is_written():
+    s = no_folder()
+    for key, value in (("tags.id3_version", "2.3"), ("lyrics.save", "both"),
+                       ("library.watch", False), ("patterns.organize", "{title}")):  # fmt: skip
+        assert preferences.change(key, value, s) == preferences.FOLDER_FIRST, key
+    assert preferences.listed("tags.articles", "add", -1, "Die", s) == preferences.FOLDER_FIRST
+    assert preferences.change("nothing.here", 1, s) == "no such setting: nothing.here"
+    assert preferences.change("appearance.theme", "light", s) == Change(
+        SHARED, "appearance", {"theme": "light"})  # fmt: skip
+    assert preferences.change("appearance.text_size", 120, s) == Change(
+        SHARED, "appearance", {"text_size": 120})  # fmt: skip
+    assert preferences.change("playback.device", "pa:1", replace(s, devices=(("pa:1", "S"),))) \
+        == Change(SHARED, "playback", {"device": "pa:1"})  # fmt: skip
+    assert preferences.change("online.services.lrclib", False, s) == Change(
+        SHARED, "online", {"services": {**s.shared["online"]["services"], "lrclib": False}}
+    )
+
+
+def test_with_no_music_folder_it_opens_at_appearance_and_acts_only_on_the_shared_settings(
+    bridge, qtbot
+):
+    """R13.1, R13.10: the folder's groups wait, their note too; the equalizer and the genre
+    sheet do nothing; Clear lookup cache says there is nothing to clear (no folder, no cache);
+    a shared change is given to the app as in the main window."""
+    b, seen = bridge(no_folder())
+    assert b.property("group") == "appearance" and b.property("waiting") == ""
+    b.open()
+    assert b.property("opened") and b.state.devices == (("pa:1", "Speakers"),)
+    assert [r["key"] for r in b.property("rows")][0] == "appearance.theme"
+    b.choose("tags")
+    assert b.property("waiting") == preferences.FOLDER_FIRST and b.property("rows") == []
+    assert b.property("note") == "" and b.property("pill")["label"] == ""
+    b.saveGenres("Rock", "")
+    assert b.property("message") == preferences.FOLDER_FIRST
+    for key, action in (("playback.equalizer", "equalizer"), ("library.root", "rescan"),
+                        ("library.root", "change"), ("tags.genres", "edit")):  # fmt: skip
+        b.act(key, action)
+    assert seen.calls == [] and not b.property("genreSheet") and b.property("opened")
+    b.act("tags.articles", "add", -1, "Die")
+    assert seen.kept == seen.root == [] and b.property("message") == preferences.FOLDER_FIRST
+    b.choose("online")
+    assert b.property("waiting") == "" and b.property("note") == ""
+    b.act("online.cache", "clear")
+    qtbot.waitUntil(lambda: b.property("message") == preferences.EMPTY_CACHE, timeout=WAIT)
+    b.choose("appearance")
+    b.set("appearance.text_size", 120)
+    b.setTheme("light")
+    assert seen.shared == [("appearance", {"text_size": 120}), ("appearance", {"theme": "light"})]
+    assert not b.property("dark") and b.property("message") == ""
+
+
 def test_a_tours_step_opens_a_group_and_any_other_closes_it(bridge):
     b, _ = bridge(replace(state(), locked="the demo library is mounted read-only"))
     b.go({"view": "albums", "settings": "patterns"})
@@ -778,6 +865,47 @@ def test_text_size_scales_the_whole_interface_of_both_windows_at_once(shell, qtb
                      lambda: ThreadPoolExecutor(1), FakeEngine)  # fmt: skip
     assert again.window.contentItem().scale() == 1.3 and again.zoom.text_size == 130
     again.close()
+
+
+@pytest.mark.slow
+def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
+    shell, qtbot, tmp_path
+):
+    """R13.8, R18.3, R6.9: in the main window Ctrl+= (Ctrl++'s key without Shift), Ctrl++ and the
+    keypad's + step Text size 10 % up, Ctrl+− and the keypad's − 10 % down, held within 90 to
+    150, and Ctrl+0 sets it back to 100; each size kept as Settings keeps it (its row, the shared
+    settings.json, the mini player's window too) and said in the message at the view's foot."""
+    window, history, prefs = shell.window, shell.changes, shell.prefs
+    path = settings.shared_path(shell_env(tmp_path))
+    window.requestActivate()
+    qtbot.waitUntil(lambda: window.isActive(), timeout=WAIT)
+    ctrl, keypad = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.KeypadModifier
+
+    def press(key, size, modifiers=ctrl):
+        QTest.keyClick(window, key, modifiers)
+        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert prefs.state.shared["appearance"]["text_size"] == size  # Settings' row shows it
+        assert history.property("message")["text"] == f"Text size {size} %"
+
+    press(Qt.Key.Key_Equal, 110)
+    press(Qt.Key.Key_Plus, 120)
+    press(Qt.Key.Key_Plus, 130, ctrl | keypad)
+    press(Qt.Key.Key_Plus, 140)
+    press(Qt.Key.Key_Plus, 150)
+    press(Qt.Key.Key_Plus, 150)  # held at its most, the size said again
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 150,
+                    timeout=WAIT)  # fmt: skip
+    press(Qt.Key.Key_Minus, 140)
+    press(Qt.Key.Key_Minus, 130, ctrl | keypad)
+    press(Qt.Key.Key_0, 100)
+    press(Qt.Key.Key_Minus, 90)
+    press(Qt.Key.Key_Minus, 90)  # held at its least
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 90,
+                    timeout=WAIT)  # fmt: skip
+    shell.mini.open()  # the mini player's window at the same size
+    qtbot.waitUntil(lambda: shell.mini.window.isVisible(), timeout=WAIT)
+    assert shell.mini.window.contentItem().scale() == 0.9
+    shell.mini.close()
 
 
 def test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots(

@@ -2,9 +2,9 @@
 
 R2.1. **The music root.** MusiKata's library is one folder and everything under it. On the first
 start (mockup `X01-first-run`) the user drops a folder onto the window, chooses one, or takes the
-platform's music folder (`~/Music`, `%USERPROFILE%\Music`). That folder is the configured root,
-changed in Settings (R13.2); changing it opens the other root's library, with its own `.musikata`
-folder (R1.5), and scans it.
+platform's music folder (`~/Music`, `%USERPROFILE%\Music`). Settings opens there too, its shared
+groups working (R13.1). That folder is the configured root, changed in Settings (R13.2); changing
+it opens the other root's library, with its own `.musikata` folder (R1.5), and scans it.
 
 R2.1.2. **A root for one run.** `musikata --root PATH` makes PATH the music root for that run
 only, and leaves the setting as it is. The window's title then names the root ("MusiKata —

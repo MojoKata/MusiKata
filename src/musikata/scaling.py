@@ -16,12 +16,16 @@ MusiKata's QML is laid out in fixed logical pixels (R6.2's look, as the mockups 
 interface is scaled where the window draws it: `Zoom` scales each window's content item, the root
 of everything the window shows, its overlay with its menus, tooltips and dialogs included, and
 gives it the window's size divided by the scale, so the layout is made for the room it has. A change
-of Text size applies at once (`Zoom.set_text_size`). Qt Quick's shapes and its text are drawn as
+of Text size applies at once (`Zoom.set_text_size`). Ctrl++ (Ctrl+= too, the same key without
+Shift) and Ctrl+− step it 10 % up and down, held within its range, and Ctrl+0 sets it back to
+100 % (⌘ on macOS: Qt's Ctrl), in the main window and the first start's (`Zoom.step`, `stepped`):
+kept as a change made in Settings is, and said in the window's short-lived message where it has
+one ("Text size 120 %", `size_text`). Qt Quick's shapes and its text are drawn as
 vectors, so they stay sharp at any scale; the items drawn in Python as pictures (the waveform, the
 analyzer, the disc, the curve) take the scale into their pictures' resolution (`ratio_of`).
 
-Everything decided is a plain function of plain data (`factor`, `system_text_of`, `content_size`);
-`Zoom` only applies it to the windows."""
+Everything decided is a plain function of plain data (`factor`, `system_text_of`, `content_size`,
+`stepped`, `size_text`); `Zoom` only applies it to the windows."""
 
 from __future__ import annotations
 
@@ -30,7 +34,7 @@ import sys
 from collections.abc import Callable
 
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QObject, QPointF, QSizeF, Qt, Signal
+from PySide6.QtCore import QObject, QPointF, QSizeF, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 
@@ -39,6 +43,8 @@ from musikata_core import settings
 log = logging.getLogger(__name__)
 
 SYSTEM_TEXT = (0.5, 3.0)  # the system's text size MusiKata takes, at least and at most (GNOME's)
+STEP = 10  # the zoom keys' step, in per cent: Settings' Text size row's (R13.8)
+NORMAL = settings.Appearance().text_size  # Ctrl+0's: the Text size MusiKata starts with, 100 %
 
 
 def follow_display_scaling() -> None:
@@ -55,6 +61,23 @@ def factor(text_size: int, system_text: float = 1.0) -> float:
     least, most = settings.TEXT_SIZES
     size = min(max(int(text_size), least), most)
     return round(size / 100 * system_text, 4)
+
+
+def stepped(text_size: int, step: int) -> int:
+    """The Text size a zoom key sets from `text_size`, in per cent: Ctrl++ (`step` 1) the next
+    10 % up, Ctrl+− (-1) the next down, held within 90 to 150 (settings.TEXT_SIZES); Ctrl+0 (0)
+    back to 100. A size between two steps (a hand edit) goes to the step beside it."""
+    least, most = settings.TEXT_SIZES
+    size = min(max(int(text_size), least), most)
+    if step == 0:
+        return NORMAL
+    steps = size // STEP + 1 if step > 0 else -(-size // STEP) - 1  # the step above, or below
+    return min(max(steps * STEP, least), most)
+
+
+def size_text(text_size: int) -> str:
+    """What the window says after a zoom key: "Text size 120 %"."""
+    return f"Text size {text_size} %"
 
 
 def system_text_of(platform: str, windows: object = None, gnome: object = None) -> float:
@@ -138,7 +161,9 @@ def ratio_of(window: QQuickWindow | None) -> float:
 class Zoom(QObject):
     """The interface's scale (`factor`) applied to every window given (`attach`): the main
     window, the mini player's, the first start's. `scale` is QML's to read; `set_text_size`
-    changes it at once (Settings' Text size, R13.8)."""
+    changes it at once (Settings' Text size, R13.8). `step` is the zoom keys' (`stepped`): the
+    size they choose is given to `keep`, which sets it and keeps it as Settings would (the app
+    gives it; alone, it is only set), and `say` shows its `size_text` (nothing, unless given)."""
 
     scaleChanged = Signal()
     scaled = Signal(float)  # the new scale, for Python (the mini player's sizes): no closure kept
@@ -150,6 +175,17 @@ class Zoom(QObject):
         self._windows: list[QQuickWindow] = []
         self._overlays: list[QQuickItem] = []
         self._watches: list[QObject] = []
+        self.keep: Callable[[int], object] = self.set_text_size
+        self.say: Callable[[str], object] = lambda _text: None
+
+    @Slot(int)
+    def step(self, step: int) -> None:
+        """A zoom key (R13.8, R18.3): Ctrl++ (`step` 1), Ctrl+− (-1) or Ctrl+0 (0). At a limit the
+        size is only said again, nothing kept."""
+        size = stepped(self._text_size, step)
+        if size != self._text_size:
+            self.keep(size)
+        self.say(size_text(size))
 
     def attach(self, window: QQuickWindow) -> None:
         """Scales `window`'s content now and after each change of its size, or of its content's

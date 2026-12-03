@@ -8,12 +8,20 @@ import "."
 // or the platform's music folder; under it, the three things MusiKata does and the kinds it reads
 // (R2.2). What it settles on, and what went wrong, are the FirstRun bridge's (firstrun.py). On Linux
 // and Windows it draws its own header, as the main window does (R6.4, musikata.titlebar): its top
-// moves it, and its buttons sit at its top right corner, as X01 draws them.
+// moves it, and its buttons sit at its top right corner, as X01 draws them. Ctrl++ (Ctrl+=), Ctrl+−
+// and Ctrl+0 (⌘ on macOS) step the Text size as in the main window (R13.8, R18.3, ZoomKeys).
+// Ctrl+, (⌘, on macOS) opens Settings over the whole window (R13.1, S04-settings-first-start), as in
+// the main window: the shared groups work, the music folder's say it comes first
+// (musikata.preferences, `State.folder`); the theme shown is Settings' (R6.2). The window has no ⋮
+// menu, so the key is the way in.
 Window {
     id: win
     required property var first
+    required property var settings  // its Settings, with no music folder yet (R13.1)
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
+    property var zoom: null  // the interface's scale and the zoom keys' (musikata.scaling, R18.3)
+    Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
     Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
     width: 1280
@@ -45,6 +53,7 @@ Window {
         id: drop
         objectName: "dropArea"
         anchors.fill: parent
+        enabled: !win.settings.opened  // Settings over it: nothing is dropped behind it
         keys: ["text/uri-list"]
         property bool folder: false
         onEntered: (drag) => { drop.folder = win.first.accepts(drag.urls); drag.accepted = drop.folder }
@@ -52,6 +61,7 @@ Window {
         onDropped: (dropped) => { drop.folder = false; win.first.drop(dropped.urls) }
     }
 
+    ZoomKeys { zoom: win.zoom }
     WindowDrag {  // its top moves the window (R6.4), where the welcome takes no click
         objectName: "firstDrag"
         width: win.contentItem.width
@@ -264,9 +274,22 @@ Window {
         onAccepted: win.first.choose(selectedFolder.toString())
     }
 
-    WindowButtons {  // the window's own (R6.4)
+    WindowButtons {  // the window's own (R6.4), under Settings' scrim
         objectName: "windowButtons"
+        enabled: !win.settings.opened  // nothing behind a dialog takes a click
         anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
         bar: win.titleBar
+    }
+
+    SettingsDialog {  // Settings (R13.1), over the window's buttons as the main window's dialogs are
+        objectName: "settingsOverlay"
+        anchors.fill: parent
+        settings: win.settings
+    }
+    Shortcut {  // Settings (R13.1, R6.9): ⌘, on macOS
+        objectName: "settingsKey"
+        sequence: "Ctrl+,"
+        enabled: !win.settings.opened
+        onActivated: win.settings.open()
     }
 }

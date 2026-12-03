@@ -22,7 +22,7 @@ import sqlite3
 import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Executor
+from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal, qVersion
@@ -674,6 +674,9 @@ def load(
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom)  # fmt: skip
+    # the zoom keys (R13.8, R18.3): a size set and kept as Settings' Text size row's, and said
+    zoom.keep = lambda size: prefs.set("appearance.text_size", size)
+    zoom.say = changes.say
     looking.allow = lambda: prefs.set("online.allowed", True)  # R16.2's Allow online lookups
     looking.settings = functools.partial(open_settings, prefs, "online")
     # ⋮ › Check for updates… and the weekly check (R1.9), when GitHub answered kept as Settings'
@@ -719,6 +722,7 @@ def load(
             # whether the keyboard is the input in use: the app's one filter (R18.2)
             "input": lastinput.installed(),
             "titleBar": title_bar,  # the window's own header and buttons (R6.4)
+            "zoom": zoom,  # the interface's scale and the zoom keys' (R18.3)
         }  # fmt: skip
     )
     waveitem.register()
@@ -978,15 +982,43 @@ def preferences_of(
         rescan=library.rescan, equalizer=panel.open, cache_size=lookup_cache.size,
         clear_cache=lookup_cache.clear,
     )  # fmt: skip
-    hints = QGuiApplication.styleHints()
-
-    def system() -> str:
-        scheme = hints.colorScheme()
-        return {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}.get(scheme, "")
-
-    prefs = Preferences(state, hooks, system)
+    prefs = Preferences(state, hooks, system_scheme)
     library.writableChanged.connect(lambda: prefs.set_locked(locked()))  # a refused save (R4.9)
-    hints.colorSchemeChanged.connect(prefs.systemChanged)
+    QGuiApplication.styleHints().colorSchemeChanged.connect(prefs.systemChanged)
+    return prefs
+
+
+def system_scheme() -> str:
+    """The system's colour scheme, as Match system follows it (R6.2): "dark", "light" or ""."""
+    scheme = QGuiApplication.styleHints().colorScheme()
+    return {Qt.ColorScheme.Dark: "dark", Qt.ColorScheme.Light: "light"}.get(scheme, "")
+
+
+def first_preferences(
+    env: Mapping[str, str],
+    shared: settings.Shared,
+    zoom: Zoom,
+    keep: Callable[[Callable[[], object]], object],
+) -> Preferences:
+    """The Settings dialog of the first start's window (R13.1), before a music folder is chosen:
+    a State with no folder, so the folder's groups wait for one, and the shared groups over the
+    shared settings as read. A change is kept in the shared settings.json by `keep`, on its
+    thread, where the main window opened after a folder is chosen reads it; Text size scales this
+    window at once (`zoom`, R18.3), and the theme shown is Settings' (R6.2). With nothing playing
+    and no library, nothing else takes a change now: the output device, ReplayGain, the analyzer,
+    the tints and Online's switches are read by the main window as it opens."""
+    path, home, name = settings.shared_path(env), home_of(env), computer_name()
+
+    def shared_changed(group: str, fields: Mapping[str, object]) -> None:
+        given = dict(fields)
+        if group == "appearance" and "text_size" in given:
+            zoom.set_text_size(int(given["text_size"]))  # type: ignore[call-overload]
+        keep(lambda: settings.set_shared(path, home, name, group, **given))
+
+    state = State(shared=settings.shared_values(shared), home=home, folder=False)
+    prefs = Preferences(state, Hooks(shared_changed=shared_changed, devices=outputs_of),
+                        system_scheme)  # fmt: skip
+    QGuiApplication.styleHints().colorSchemeChanged.connect(prefs.systemChanged)
     return prefs
 
 
@@ -1266,13 +1298,22 @@ def rate_songs(
 
 @dataclass
 class FirstStart:
-    """The first start's window (X01-first-run) and what it binds to."""
+    """The first start's window (X01-first-run) and what it binds to: its Settings (`prefs`,
+    R13.1), whose changes `keeping` writes to the shared settings, one at a time."""
 
     engine: QQmlApplicationEngine
     window: QQuickWindow
     first: FirstRun
     zoom: Zoom | None = None
     title_bar: TitleBar | None = None
+    prefs: Preferences | None = None
+    keeping: ThreadPoolExecutor | None = None
+
+    def settle(self) -> None:
+        """Waits for the changes made in its Settings to be written, so the shared settings the
+        main window reads, and the root chosen is written into, have them."""
+        if self.keeping is not None:
+            self.keeping.shutdown(wait=True)
 
     def close(self) -> None:
         if self.zoom is not None:
@@ -1281,29 +1322,56 @@ class FirstStart:
             self.title_bar.detach()
         windows.close(self.window)
         Shiboken.delete(self.engine)
-        release(self.first)
+        if self.prefs is not None:
+            self.prefs.shut()
+        self.settle()
+        release(self.first, self.prefs)
+
+
+def kept(write: Callable[[], object]) -> None:
+    """A setting written on the first start's keeping thread: a write that breaks is logged."""
+    try:
+        write()
+    except Exception:
+        log.exception("keeping a setting changed on the first start's window failed")
 
 
 def first_start(env: Mapping[str, str]) -> FirstStart:
-    """The first start's window, not yet shown: it asks for the root (R2.1)."""
+    """The first start's window, not yet shown: it asks for the root (R2.1). Its Settings (Ctrl+,,
+    R13.1) has the shared groups (`first_preferences`), kept in the shared settings on a thread of
+    their own for the main window that follows (A1.3), and the zoom keys (R13.8, R18.3) set its
+    Text size as Settings' row does; it has no message to say the size in."""
     first = FirstRun(music_folder(home_of(env)), home_of(env))
     engine = QQmlApplicationEngine()
     title_bar = TitleBar()  # its own header and buttons, as the main window's (R6.4)
+    # the shared settings (R13.9), as a configured root's window would take them
+    shared = settings.load(settings.shared_path(env), home_of(env))
+    zoom = Zoom(shared.appearance.text_size, scaling.system_text())
+    keeping = ThreadPoolExecutor(1, thread_name_prefix="first start settings")
+    prefs = first_preferences(env, shared, zoom, lambda write: keeping.submit(kept, write))
+    zoom.keep = lambda size: prefs.set("appearance.text_size", size)
     engine.setInitialProperties(
-        {"first": first, "input": lastinput.installed(), "titleBar": title_bar}
+        {
+            "first": first,
+            "input": lastinput.installed(),
+            "titleBar": title_bar,
+            "zoom": zoom,
+            "settings": prefs,  # its Settings, with no music folder yet (R13.1)
+        }
     )
     engine.load(QUrl.fromLocalFile(FIRST_QML))
     objects = engine.rootObjects()
     if not objects or not isinstance(objects[0], QQuickWindow):
+        Shiboken.delete(engine)
+        prefs.shut()
+        keeping.shutdown(wait=True)
+        release(first, prefs)
         raise RuntimeError(f"{FIRST_QML} didn't load")
-    # the shared settings' Text size (R13.8, R18.3), as a configured root's window would take it
-    shared = settings.load(settings.shared_path(env), home_of(env))
-    zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     title_bar.attach(objects[0])
     zoom.attach(objects[0])
     scaling.watch_system(zoom)
     lastinput.installed().watch(objects[0])
-    return FirstStart(engine, objects[0], first, zoom, title_bar)
+    return FirstStart(engine, objects[0], first, zoom, title_bar, prefs, keeping)
 
 
 def place_like(window: QQuickWindow, old: QQuickWindow) -> None:
@@ -1398,6 +1466,8 @@ class Session(QObject):
     def choose(self, root: str) -> None:
         """A root chosen (R2.1, R2.10): kept as the configured root, unless the run's was given
         for it only, and opened in the window's place."""
+        if self.first is not None:  # what its Settings changed, written first (R13.1)
+            self.first.settle()
         if not self.given:
             path, home = settings.shared_path(self._env), home_of(self._env)
             settings.choose_root(path, home, root, computer_name())
@@ -1556,8 +1626,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         updates = session.shell.updates if session.shell is not None else None
         about = session.shell.about if session.shell is not None else None
         zoom = session.shell.zoom if session.shell is not None else None
-        if session.first is not None:  # the first start's window has its own (R18.3)
-            zoom = session.first.zoom
+        if session.first is not None:  # the first start's window has its own (R13.1, R18.3)
+            zoom, prefs = session.first.zoom, session.first.prefs
         Tour(
             session.window, session.library, opts.tour, opts.tour_only, player=player,
             history=changes, edit=edit, art=album_art, genres=genre_tools, attention=needs,

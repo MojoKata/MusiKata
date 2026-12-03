@@ -63,11 +63,13 @@ a preview, ask first, naming what they do: "Remove 3 songs from Road Trip?" asks
 files stay), "Move 2 files to the trash?" does.
 
 R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (⌘ on macOS) next and previous; ← / →
-seek 5 seconds; `/` search; Ctrl+E Edit tags; Ctrl+0 to Ctrl+5 rate the selection; Ctrl+Z undo;
-Ctrl+, Settings; Enter plays the selection (in Folders, opens a folder); Alt+↑ / ⌘↑ and Backspace go
-up a folder (R2.9.1); Ctrl+Shift+M / ⇧⌘M the mini player (R15.1); Delete removes from a playlist,
-and in the library views moves to the trash after asking (R2.11); Ctrl+Shift+↑ / ↓ moves the
-selected songs in a playlist, the keyboard's way to reorder (R18.2). Every action is reachable by
+seek 5 seconds; `/` search; Ctrl+E Edit tags; Ctrl+1 to Ctrl+5 rate the selection and Ctrl+Backspace
+clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
+to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
+folder); Alt+↑ / ⌘↑ and Backspace go up a folder (R2.9.1); Ctrl+Shift+M / ⇧⌘M the mini player
+(R15.1); Delete removes from a playlist, and in the library views moves to the trash after asking
+(R2.11); Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder
+(R18.2). Every action is reachable by
 keyboard, and focus is always visible.
 
 R6.10. **Drag and drop.** Songs, albums, artists, genres and folders can be dragged from any

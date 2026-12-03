@@ -27,8 +27,8 @@ import "."
 // window too, as Infer from path (R3) does from Folders, an album's page, the selection bars, the
 // right-click menus, the panel's ⋯ menu and Needs attention, and Look up tags (R16.5) from an
 // album's page, the panel's ⋯ menu and Needs attention's album entries. A star clicked
-// in a list's row or the bar sets that song's rating, and Ctrl+0 to Ctrl+5 (⌘ on macOS) the
-// selection's (R10.2). A playlist of the sidebar opens its page (R8.2, P01-playlist-drag); Delete
+// in a list's row or the bar sets that song's rating, Ctrl+1 to Ctrl+5 (⌘ on macOS) the
+// selection's, and Ctrl+Backspace (⌘⌫) clears it, unless a text box has the focus (R10.2). A playlist of the sidebar opens its page (R8.2, P01-playlist-drag); Delete
 // playlist asks first, over the window (R8.4, R6.8); Find (R8.7) and Export… (R8.8) open their
 // dialogs over the whole window, as New smart playlist… and Edit rule (R8.9) do. Songs, albums,
 // artists, genres, folders and a playlist's entries are dragged from every view (R6.10) onto a
@@ -47,6 +47,8 @@ import "."
 // (`/`, Ctrl+E) don't act on it, and Esc closes it (R11.4.4). An album's page and Folders' Cards are
 // tinted with their covers' colours (R6.2.2, `tints`). The mini player (R15) is a window of its
 // own (MiniPlayer.qml), opened from the bar's pop-out button, ⋮ › Mini player and Ctrl+Shift+M.
+// Ctrl++ (Ctrl+=), Ctrl+− and Ctrl+0 (⌘ on macOS) step Settings' Text size and set it back to
+// 100 % (R13.8, R18.3, ZoomKeys), saying the size in the message at the view's foot.
 // Settings (R13.1) opens over the whole window from Ctrl+, (⌘, on macOS) and ⋮ › Settings…; its
 // Library › Change… opens the folder dialog Choose another folder… opens. The theme shown is
 // Settings' (R6.2: `settings.dark`), in this window and the mini player's. ⋮ › Check for updates…
@@ -93,6 +95,7 @@ Window {
     required property var about  // ⋮ › About MusiKata and Quit MusiKata (musikata.about, R6.6)
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
+    property var zoom: null  // the interface's scale and the zoom keys' (musikata.scaling, R18.3)
     width: 1280
     height: 800
     minimumWidth: 960
@@ -519,18 +522,27 @@ Window {
         enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened && win.library.writeNote === ""
         onActivated: win.edit.editCurrent(win.library)
     }
-    Repeater {  // Ctrl+0 to Ctrl+5 (⌘ on macOS) rate the selection, Ctrl+0 clearing it (R10.2)
-        model: 6
+    Repeater {  // Ctrl+1 to Ctrl+5 (⌘ on macOS) rate the selection (R10.2)
+        model: 5
         Item {
             id: rateKey
             required property int index
             Shortcut {
-                sequence: "Ctrl+" + rateKey.index
+                sequence: "Ctrl+" + (rateKey.index + 1)
                 enabled: !win.modal
-                onActivated: win.ratings.rateSelection(win.library, rateKey.index)
+                onActivated: win.ratings.rateSelection(win.library, rateKey.index + 1)
             }
         }
     }
+    Shortcut {  // Ctrl+Backspace (⌘⌫) clears the selection's rating (R10.2); in a text box it is
+        // the box's own (deleting before the cursor), which the box doesn't claim from the
+        // window's shortcuts itself (musikata.lastinput's `edits`)
+        objectName: "clearRatingKey"
+        sequence: "Ctrl+Backspace"
+        enabled: !win.modal && !win.input.edits(win.activeFocusItem)
+        onActivated: win.ratings.rateSelection(win.library, 0)
+    }
+    ZoomKeys { zoom: win.zoom }  // Text size (R13.8, R18.3): Ctrl++, Ctrl+− and Ctrl+0
     Shortcut {
         sequences: [StandardKey.Undo]
         enabled: !win.modal
