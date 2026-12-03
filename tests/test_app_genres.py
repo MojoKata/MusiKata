@@ -705,7 +705,7 @@ def test_the_genres_view_loads_with_its_banner_tiles_and_menu_and_no_qml_warning
     assert at == sorted(at)
     assert "onTriggered: menu.player.playGenre(menu.genre)" in tree.qml_item(menu, "genrePlayAll")
     merge = tree.qml_item(menu, "genreMerge")
-    assert 'onTriggered: if (later === "") menu.genres.mergeInto(menu.genre)' in merge
+    assert "onChosen: menu.genres.mergeInto(menu.genre)" in merge  # RaisedItem: when not `later`
     assert "onMenu: (button) => genreMenu.openFor(cell.name" in tree.qml("GenresView.qml")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []

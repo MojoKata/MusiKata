@@ -921,10 +921,19 @@ def test_edit_tags_opens_from_an_album_a_songs_menu_the_selection_bar_and_folder
     qtbot.waitUntil(lambda: e.property("count") == 4, timeout=WAIT)
     e.hide()
     folders.open("Lumen Drift/Tide Tables")  # a folder of songs (R2.9.7)
-    qtbot.waitUntil(lambda: bool(find(shell, "editFolder")), timeout=WAIT)
-    click(shell, find(shell, "editFolder")[0])
+    # its ⋮ menu's Edit tags (a Popup's item: read from FoldersView.qml, never touched)
+    entry = tree.qml_item(tree.qml("FoldersView.qml"), "editFolder")
+    assert "onChosen: view.edit.editSelection(view.folders.strip)" in entry
+    strip = folders.property("strip")
+    e.editSelection(strip)  # nothing selected: the folder's songs
     qtbot.waitUntil(lambda: e.property("count") == 4 and not e.property("loading"), timeout=WAIT)
     e.hide()
+    folders.property("model").click(0, False, False)
+    e.editSelection(strip)  # a song selected: that song, "(1 selected)" on the entry
+    qtbot.waitUntil(lambda: e.property("count") == 1 and not e.property("loading"), timeout=WAIT)
+    assert strip.property("note") == "(1 selected)"
+    e.hide()
+    folders.property("model").clearSelection()
     e.editCurrent(lib)  # Ctrl+E there, nothing selected: the folder
     qtbot.waitUntil(lambda: e.property("count") == 4, timeout=WAIT)
     e.hide()

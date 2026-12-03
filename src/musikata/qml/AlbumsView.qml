@@ -48,11 +48,11 @@ Item {
             }
         }
     }
-    Menu {
+    RaisedMenu {
         id: moreMenu
         Repeater {
             model: view.library.moreGenres
-            MenuItem {
+            RaisedItem {
                 required property string modelData
                 text: modelData
                 onTriggered: view.library.setGenre(modelData)

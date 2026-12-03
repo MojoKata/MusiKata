@@ -63,7 +63,8 @@ from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .preferences import Preferences
 from .removing import Removing
-from .scaling import Zoom
+from .scaling import Zoom, least_size
+from .shortcuts import Sheet
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
@@ -74,12 +75,26 @@ from .updates import Updates
 SHOT = (1280, 800)
 DESIGN = (1920, 1040)
 SIZES = (SHOT, DESIGN)
-# Text size's largest (R13.8), at which every view stays usable in the mockups' size (R18.3): each
-# screen is checked at the two sizes at 100 %, then at the mockups' at this, and saved at both
-# texts (DIR/<screen>.png, DIR/150/<screen>.png); the mini player's at its layout's size at each
-LARGE = settings.TEXT_SIZES[1]
-PASSES: tuple[tuple[tuple[int, int], int], ...] = ((SHOT, 100), (DESIGN, 100), (SHOT, LARGE))
-MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
+# the large Text sizes (R13.8), at which every view stays usable in the mockups' size (R18.3):
+# 150 %, and the largest, 200 %, in the mockups' size grown as the window's smallest grows above
+# 150 % (`shot_at`, scaling.least_size: 1280 x 800 is 1707 x 1067 at 200 %), so its views have the
+# room they have at 150 %. Each screen is checked at the two sizes at 100 %, then at the mockups'
+# at each, and saved at each text (DIR/<screen>.png, DIR/150/<screen>.png, DIR/200/<screen>.png);
+# the mini player's at its layout's size at each
+LARGE = 150
+LARGEST_TEXT = settings.TEXT_SIZES[1]
+
+
+def shot_at(text: int) -> tuple[int, int]:
+    """The mockups' size at Text size `text`: grown above 150 % as the full-size window's
+    smallest is (scaling.least_size)."""
+    return least_size(SHOT, text / 100)
+
+
+PASSES: tuple[tuple[tuple[int, int], int], ...] = (
+    (SHOT, 100), (DESIGN, 100), (shot_at(LARGE), LARGE), (shot_at(LARGEST_TEXT), LARGEST_TEXT)
+)  # fmt: skip
+MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, LARGEST_TEXT))
 
 # (screen, what the window shows, as Library.go takes it): a screen is named for its mockup
 # (docs/mockups/README.md), L03 by its first word only (L03-songs, the name the README's screenshot
@@ -106,7 +121,9 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # left in the bar, as its mockup draws it; N09 has no mockup: N03 with the moon's menu of choices
 # open, 30 minutes checked (Player.go: the timer is held at its time, never counting down, and none
 # runs on a screen that doesn't name one).
-# T01 is Infer tags from path (R3) over L08's folder of songs, as its mockup draws it; T03 is
+# L19 is L08 with three of its songs selected and the strip's ⋮ menu open, each entry saying
+# "(3 selected)", as the mockup's third part draws it (#143). T01 is Infer tags from path (R3) over
+# L08's folder of songs, as its mockup draws it; T03 is
 # Organize files (R12) over Your music folders, on the whole library, as its mockup draws it. The
 # first queues Glass Harbor, paused at its first song, so every screen after it shows the
 # now-playing bar (R6.5) and the playing album and song marked, with no sound to wait on
@@ -216,6 +233,19 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     ("L08-folder-songs", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small"}),
+    (
+        "L19-folder-menus",
+        {
+            "view": "folders",
+            "folder": "Lumen Drift/Tide Tables",
+            "mode": "small",
+            "select": [
+                f"Lumen Drift/Tide Tables/{n}.flac"
+                for n in ("02 - Spring Tide", "03 - Slack Water", "04 - Moonpull")
+            ],
+            "stripMenu": "more",
+        },
+    ),
     (
         "T01-infer-from-path",
         {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small", "infer": True},
@@ -393,6 +423,8 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S03-settings-library", {"view": "albums", "settings": "library"}),
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X05-about", {"view": "albums", "about": True}),
+    ("X07-more-menu", {"view": "albums", "queue": "Glass Harbor", "moreMenu": True}),
+    ("X08-keyboard-shortcuts", {"view": "albums", "shortcuts": True}),
     ("X01-first-run", {"state": "first-run"}),
     ("S04-settings-first-start", {"state": "first-run", "settings": "library"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
@@ -516,6 +548,7 @@ class Tour(QObject):
         updates: Updates | None = None,
         zoom: Zoom | None = None,
         about: About | None = None,
+        shortcuts: Sheet | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -534,6 +567,7 @@ class Tour(QObject):
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.updates, self.zoom, self.about = updates, zoom, about
+        self.shortcuts = shortcuts
         self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -615,6 +649,8 @@ class Tour(QObject):
             self.updates.go(step)
         if self.about is not None and "view" in step:
             self.about.go(step)
+        if self.shortcuts is not None and "view" in step:
+            self.shortcuts.go(step)
         if self.library is not None and "view" in step:
             self.library.narrowing.go(step)  # the sidebar narrowed to its icons, or not (L17)
         if "view" in step:
@@ -703,7 +739,7 @@ class Tour(QObject):
                 [(QRect(QPoint(s.x(), s.y()), s.size()), s.grabWindow()) for s in shown]
             )
         at = f"{w} x {h}" + (f" at {text} %" if text != 100 else "")
-        if size in (SHOT, None):
+        if size is None or size == shot_at(text):
             folder = self.out if text == 100 else os.path.join(self.out, str(text))
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, f"{name}.png")
@@ -731,7 +767,7 @@ class Tour(QObject):
             f.writelines(line + "\n" for line in self.faults)
         for line in self.faults:
             print("layout:", line, flush=True)
-        # its screens, each saved at 100 % and at 150 % text (R18.3), and what was found wrong
+        # its screens, each saved at 100 %, 150 % and 200 % text (R18.3), and what was found wrong
         print(f"the tour: {len(self.steps)} screens, {len(self.faults)} texts past their boxes")
         self.done(1 if self.faults else 0)
 

@@ -586,6 +586,119 @@ def test_clicks_select_open_and_play_folders_and_the_crumbs_and_keys_go_up_and_b
 
 
 @pytest.mark.slow
+def test_the_roots_slash_stands_before_the_crumbs_and_opens_the_root(shell, qtbot):
+    """R2.9.1, #143: inside a folder a / stands for the root before the first crumb, as the ›
+    between them, named for a screen reader as the root's title is; a click on it opens the root,
+    where it goes with the crumbs."""
+    lib = shell.library
+    f = lib.property("folders")
+    lib.go({"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small"})
+    settle(shell, qtbot)
+    slash = one(shell, "rootCrumb")
+    shown = [c for c in items(shell.window.contentItem(), "crumb") if visible(c)]
+    assert visible(slash) and slash.property("text") == "/"
+    assert [c.property("text") for c in shown] == ["Lumen Drift", "Tide Tables"]
+    at = slash.mapToScene(QPointF(0, 0)).x()
+    assert at + slash.width() <= shown[0].mapToScene(QPointF(0, 0)).x()  # before the first
+    face = QAccessible.queryAccessibleInterface(slash)
+    assert face.role() == QAccessible.Role.Link
+    assert face.text(QAccessible.Text.Name) == "Your music folders"
+    assert one(shell, "header").property("leadText") == "/ Lumen Drift › Tide Tables"
+    assert layout.faults(shell.window) == []
+    click(shell, slash)
+    qtbot.waitUntil(lambda: f.property("path") == "", timeout=WAIT)
+    settle(shell, qtbot)
+    assert not visible(one(shell, "rootCrumb"))
+    assert lib.property("title") == "Your music folders"
+
+
+@pytest.mark.slow
+def test_a_folder_of_songs_strip_has_play_and_a_plain_more_acting_on_the_selection_or_all(
+    shell, qtbot, qtlog
+):
+    """R2.9.7, #143 (L08, L19): the strip's Play plays the folder, or the songs selected, saying
+    "Play 2 selected" in its tooltip; its menu (a long press, a right click or the Menu key) has
+    Play now, Play next and Add to queue; a plain ⋮ after it, no border, opens Infer from path,
+    Edit tags, Album art, then Add to playlist ›, Organize files… and Show in file manager, each
+    on what the strip acts on, saying "(2 selected)". Infer from path, Edit tags and Album art
+    are no longer buttons of their own. Both menus are RaisedMenus, the mini player's look."""
+    lib = shell.library
+    f = lib.property("folders")
+    played = []
+    shell.player.nowPlaying.connect(played.append)
+    lib.go({"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small"})
+    settle(shell, qtbot)
+    play, more = one(shell, "playFolder"), one(shell, "folderMore")
+    strip = f.property("strip")
+    assert play.property("label") == "Play" and play.property("primary")
+    assert play.property("menus") and play.property("tip") == ""
+    assert play.mapToScene(QPointF(0, 0)).x() < more.mapToScene(QPointF(0, 0)).x()
+    assert more.property("color").alpha() == 0  # plain: no box until the pointer is over it
+    face = QAccessible.queryAccessibleInterface(more)
+    assert face.role() == QAccessible.Role.ButtonMenu and face.text(QAccessible.Text.Name)
+    gone = ("inferFolder", "editFolder", "folderArt")
+    assert not [n for n in gone if items(shell.window.contentItem(), n)]
+    assert layout.faults(shell.window) == []
+    click(shell, play)
+    qtbot.waitUntil(lambda: bool(played), timeout=WAIT)
+    assert played[-1] == "Lumen Drift/Tide Tables/01.flac"  # the folder, from its first
+    m = f.property("model")
+    m.click(1, False, False)
+    qtbot.waitUntil(lambda: play.property("tip") == "Play 1 selected", timeout=WAIT)
+    assert strip.property("note") == "(1 selected)"
+    click(shell, play)
+    qtbot.waitUntil(lambda: played[-1] == "Lumen Drift/Tide Tables/02.flac", timeout=WAIT)
+    # the menus (Popups: read from FoldersView.qml, never touched), each entry the strip's
+    view = tree.qml("FoldersView.qml")
+    assert "onMenu: playMenu.popup(playFolder, 0, playFolder.height + 4)" in view
+    assert "TapHandler { onTapped: folderMore.open() }" in view
+    plays = view[view.index("id: playMenu") : view.index("id: stripMenu")]
+    order = ["playNow", "playNextFolder", "addToQueueFolder"]
+    assert [plays.index(f'objectName: "{n}"') for n in order] == sorted(
+        plays.index(f'objectName: "{n}"') for n in order
+    )
+    assert (
+        "RaisedMenu {\n        id: playMenu" in view
+        and "RaisedMenu {\n        id: stripMenu" in view
+    )
+    for name, call in [
+        ("playNow", "view.folders.playStrip()"),
+        ("playNextFolder", "view.player.playNext(view.folders.strip, -1)"),
+        ("addToQueueFolder", "view.player.addToQueue(view.folders.strip, -1)"),
+        ("inferFolder", "view.infer.openSelection(view.folders.strip)"),
+        ("editFolder", "view.edit.editSelection(view.folders.strip)"),
+        ("folderArt", "view.art.openSongs(view.folders.strip.songs(), view.folders.title)"),
+        ("organizeFolder", "view.organize.openSelection(view.folders.strip)"),
+        ("revealFolder", "view.attention.showRow(view.folders.strip, -1)"),
+    ]:
+        entry = tree.qml_item(view, name)
+        assert f"onChosen: {call}" in entry, name
+        assert "detail: view.folders.strip.note" in entry, name
+    menu = view[view.index("id: stripMenu") :]
+    order = ["inferFolder", "editFolder", "folderArt", "stripPlaylists", "organizeFolder",
+             "revealFolder"]  # fmt: skip
+    found = [menu.index(f'objectName: "{n}"') for n in order]
+    assert found == sorted(found)
+    between = menu[found[2] : found[3]]
+    assert "RaisedSeparator { }" in between  # Album art, a line, then Add to playlist
+    # Add to playlist: the one menu of the playlists (AddToPlaylistMenu), adding the strip's
+    adding = tree.qml_item(view, "stripPlaylists")
+    assert "AddToPlaylistMenu {" in menu[found[2] : found[3]]
+    for binding in ("songs: view.folders.strip", "row: -1", "detail: view.folders.strip.note"):
+        assert binding in adding, binding
+    playlists = tree.qml("AddToPlaylistMenu.qml")
+    assert 'title: qsTr("Add to playlist")' in playlists
+    assert "onChosen: menu.playlists.addTo(playlistId, menu.songs, menu.row)" in playlists
+    assert "onChosen: menu.playlists.createFrom(menu.songs, menu.row)" in playlists
+    # Play next and Add to queue: the song selected
+    shell.player.addToQueue(strip, -1)
+    m.clearSelection()
+    qtbot.waitUntil(lambda: strip.property("note") == "", timeout=WAIT)
+    assert len(strip.songs()) == 2
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
 def test_a_drag_box_and_lists_checkboxes_select_and_the_selection_stays_across_modes(shell, qtbot):
     lib = shell.library
     f = lib.property("folders")
@@ -643,3 +756,66 @@ def test_long_paths_fold_their_middle_crumbs_into_a_menu(shell, qtbot):
     shell.library.property("folders").open(shown_in_menu[0]["path"])
     qtbot.waitUntil(lambda: shell.library.property("folders").property("path").count("/") == 1,
                     timeout=WAIT)  # fmt: skip
+
+
+@pytest.fixture
+def crowded(tmp_path, qapp):
+    """A root of 40 folders, each a song and its red cover: more lines of tiles than fit."""
+    root = tmp_path / "Music"
+    root.mkdir()
+    s = app.load(str(root), {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)},
+                 FakeClock(), lambda: ThreadPoolExecutor(1),
+                 lambda: player.Engine(output=QAudioDevice))  # fmt: skip
+    images, batch, red = {}, [], png("#cc3344")
+    for n in range(1, 41):
+        folder = f"Band {n:02d}"
+        os.makedirs(root / folder)
+        (root / folder / "cover.png").write_bytes(red)
+        images[folder] = [art.Image("cover.png", 1, 1)]
+        path = f"{folder}/01.flac"
+        tags = Tags(title=f"Song {n}", artist=folder, album=f"Album {n}", track=1)
+        info = AudioInfo("flac", 200.0, 900, 44100, 2)
+        batch.append(scanner.Read(scanner.Seen(path, 10, 1), tags, info, path))
+    s.index.write(lambda c: scanner.write_batch(c, batch, {}, images)).result()
+    s.library.reload()
+    s.window.resize(1280, 800)
+    s.window.show()
+    yield s
+    s.close()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", [100, 150])
+@pytest.mark.parametrize("mode", ["large", "small", "cards"])
+def test_a_grids_last_line_half_in_view_draws_every_tile(crowded, qtbot, mode, size):
+    """R2.9.4, #143: the image modes lay a line of tiles out as one list's rows, the first holding
+    the line's height and the rest drawn beside it from rows of no height at its foot. With the
+    view's foot across a line, those rows lay past the view, which culled them: the line showed
+    its first tile alone. Every tile of the line half in view is drawn, at 100 % and 150 %."""
+    shell = crowded
+    shell.zoom.set_text_size(size)
+    width = 1280 / (size / 100)
+    qtbot.waitUntil(lambda: shell.window.contentItem().width() == pytest.approx(width),
+                    timeout=WAIT)  # fmt: skip
+    shell.library.go({"view": "folders", "folder": "", "mode": mode})
+    settle(shell, qtbot)
+    rows = one(shell, "folderRows")
+    columns, cell = rows.property("columns"), rows.property("cellHeight")
+    assert columns >= 2 and rows.property("count") == 40
+    line = 3  # the fourth line's top half in view, its foot past the view's: the view's last
+    rows.setProperty("contentY", line * cell + cell / 2 - rows.height())
+    settle(shell, qtbot)
+    first = next(r for r in rows.property("contentItem").childItems()
+                 if r.property("index") == line * columns)  # fmt: skip
+    assert first.y() == pytest.approx(line * cell)
+    image = settle(shell, qtbot)
+    top = first.mapToScene(QPointF(0, 0)).y()
+    assert top < rows.mapToScene(QPointF(0, rows.height())).y()  # in view
+    inset = 30 if mode == "cards" else 20  # inside the cover: a card's sits at its left
+    for column in range(columns):
+        x = rows.mapToScene(QPointF(column * rows.property("cellWidth") + inset, 0)).x()
+        y = top + inset * shell.zoom.factor
+        seen = QColor(image.pixel(int(x), int(y)))
+        red = seen.red() > 150 and seen.green() < 100 and seen.blue() < 100  # its cover
+        assert red, f"column {column}: {seen.name()} at {x:.0f}, {y:.0f}"
+    assert layout.faults(shell.window) == []

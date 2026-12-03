@@ -3178,8 +3178,9 @@ def dmg_folder(p, x, y, s):
 def x06_dmg_window(p):
     """The macOS .dmg opened (R1.4.1, A6.5.3): Finder's window with the background picture
     scripts/dmg_window.py draws for the build, the icons where its layout puts them, each at Finder's
-    one size for the window, the bottom row's pages small in their squares; the mounted disk on the
-    desktop with MusiKata's icon."""
+    one size for the window, the bottom row's pages small in their squares, and the names in black
+    as Finder draws them over a picture even in Dark mode, on the picture's grey bands, a name wider
+    than its icon on two lines; the mounted disk on the desktop with MusiKata's icon."""
     import dmg_window as d
 
     # the desktop, the menu bar, and the mounted disk with MusiKata's icon
@@ -3190,8 +3191,8 @@ def x06_dmg_window(p):
         mx += text(p, mx, 3, m, 13, "text") + 20
     dmg_app_icon(p, W - 92, 50, 56)
     text(p, W - 120, 112, d.VOLUME, 12, "text", 600, w=112, align="center")
-    # the window: the title bar, then the content at Finder's size, with nothing but icons
-    (w, h), tb = d.WINDOW, 28
+    # the window, its bounds d.WINDOW: the title bar, then the content, with nothing but icons
+    (w, h), tb = d.CONTENT, d.TITLE_BAR
     x, y = (W - w) / 2, (H - h - tb) / 2 + 10
     shadow(p, x, y, w, h + tb, 10, 30)
     rect(p, x, y, w, h + tb, 10, "#23262e", "#3a3f4b")
@@ -3216,8 +3217,12 @@ def x06_dmg_window(p):
             dmg_folder(p, ix - half, iy - half, d.ICON)
         else:
             d.paint_page(p, ix - half, iy - half, d.ICON, name == d.HELP)
-        label = name.removesuffix(".app")
-        text(p, ix - 90, iy + half + 2, label, d.TEXT, "text", w=180, align="center")
+        p.setFont(font(d.TEXT))
+        p.setPen(col("#000000"))
+        lines = d.name_lines(name)
+        box = QRectF(ix - half, iy + half + d.NAME_GAP, d.ICON, lines * d.NAME_LINE)
+        wrap = Qt.TextWordWrap if lines > 1 else Qt.AlignTop
+        p.drawText(box, Qt.AlignHCenter | Qt.AlignTop | wrap, d.shown(name))
     p.restore()
 
 

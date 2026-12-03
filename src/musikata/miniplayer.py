@@ -74,6 +74,7 @@ from . import titlebar, windows
 from .models import artist_text, time_text
 from .nowplaying import SongInfo, read_songs
 from .resting import Rest
+from .scaling import least_size
 
 Rect = tuple[int, int, int, int]  # x, y, width, height
 MARGIN = 14  # the window's room around its card for the card's shadow (R15.2)
@@ -589,7 +590,7 @@ class MiniPlayer(QObject):
             least = limits["minimumWidth"], limits["minimumHeight"]
             most = limits["maximumWidth"], limits["maximumHeight"]
         else:
-            least, most = FULL_LEAST, (LARGEST, LARGEST)
+            least, most = least_size(FULL_LEAST, self._scale), (LARGEST, LARGEST)
         self._placing = True
         try:
             windows.set_limits(window, (0, 0), (LARGEST, LARGEST))
@@ -631,7 +632,9 @@ class MiniPlayer(QObject):
         card = self._card() if self._opened else None
         old, self._scale = self._scale, scale
         self.changed.emit()
-        if card is not None:
+        if card is None:  # full size: its smallest size grows above 150 % (R18.3)
+            self._frame(None)
+        else:
             ratio = scale / old
             w, h = fitted(self._lay(), round(card[2] * ratio), round(card[3] * ratio))
             areas = self._areas()

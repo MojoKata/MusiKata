@@ -58,12 +58,12 @@ Rectangle {
         HoverHandler { id: toolsHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: toolMenu.popup(tools, 0, tools.height) }
         Ring { onActivated: toolMenu.popup(tools, 0, tools.height) }
-        Menu {
+        RaisedMenu {
             id: toolMenu
             objectName: "toolMenu"
             Repeater {
                 model: panel.edit.tools
-                LaterItem {
+                RaisedItem {
                     required property var modelData
                     objectName: "tool-" + modelData.name
                     text: modelData.label

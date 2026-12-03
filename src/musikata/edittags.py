@@ -70,7 +70,7 @@ from .bulktools import (
     menu_of,
 )
 from .encodings import FixEncoding
-from .folders import FolderModel
+from .folders import FolderModel, StripSongs
 from .history import LABELS, ChangeHistory
 from .infer import InferFromPath
 from .models import KINDS, Searcher, SongsModel, cover_url, plural, size_text, time_text, title_of
@@ -1086,11 +1086,11 @@ def sorted_fields(jobs: Sequence[Job]) -> list[str]:
 
 def target_of(model: QObject) -> tuple[list[int], str]:
     """What a list's selection stands for: its songs, and what they are ("4 songs"; Folders'
-    "1 folder, 1 file", R2.9.6)."""
+    "1 folder, 1 file", R2.9.6); for a folder of songs' strip, the songs it acts on."""
     if isinstance(model, FolderModel):
         folders, files = model.selected()
         return model.selected_songs(), what_text(len(folders), len(files))
-    if isinstance(model, SongsModel):
+    if isinstance(model, (SongsModel, StripSongs)):  # a folder of songs' strip: its songs (#143)
         ids = model.selected_songs()
         return ids, songs_text(len(ids))
     return [], ""

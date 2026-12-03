@@ -50,9 +50,13 @@ files and gives the text files their icons with AppKit (`stage`), and has `dmgbu
 (`dmg`), with three tries as `hdiutil` had, each failure's words shown. `scripts/test-macos.sh`
 mounts the `.dmg` and runs `dmg_window.py check`, which fails naming each thing missing or wrong:
 the app, the Applications link, the three text files and the help file's words, each text file's
-custom-icon flag and resource fork, the disk's icon and its flag, the background, and the layout in
-`.DS_Store` (each icon's place, the icon size, the background, no toolbar or sidebar). How the window
-looks is tier 3's, on a real Mac.
+custom-icon flag and resource fork, the disk's icon and its flag, `.metadata_never_index`, the
+background, and the layout in `.DS_Store` (each icon's place, the icon size, the background, the
+window's bounds, no toolbar or sidebar). Then it mounts the `.dmg` again where Finder sees it, has
+Finder open its window and close it (`osascript`), and ejects it with `diskutil`, failing with the
+process that held it when the eject is refused; when Finder can't open a window (no one logged in at
+the Mac's screen), it says so and checks the plain eject. How the window looks is tier 3's, on a
+real Mac.
 
 | Build | Started by | Where, and on what sound device |
 |---|---|---|

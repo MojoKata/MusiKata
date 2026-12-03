@@ -58,6 +58,10 @@ Item {
         if (row >= 0)
             list.positionViewAtIndex(row, ListView.Contain)
     }
+    Connections {  // a song selected from outside (Ctrl+L, the tour): its row shown, once it has come
+        target: page.songs
+        function onRevealRow(row) { if (row >= 0) Qt.callLater(() => list.positionViewAtIndex(row, ListView.Center)) }
+    }
 
     // [x, width] of the columns: handle, #, title (with its cover), album, genre, rating, time, as
     // musikata.narrow lays them out ("playlist"): narrow, the rows scroll across, the handle, #

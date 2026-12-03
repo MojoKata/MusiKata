@@ -183,11 +183,11 @@ Item {
                         HoverHandler { id: pickerHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: patternMenu.popup(picker, 0, picker.height) }
                         Ring { onActivated: patternMenu.popup(picker, 0, picker.height) }
-                        Menu {
+                        RaisedMenu {
                             id: patternMenu
                             Repeater {
                                 model: dialog.infer.choices
-                                MenuItem {
+                                RaisedItem {
                                     required property var modelData
                                     required property int index
                                     text: modelData.text + "  ·  " + modelData.label

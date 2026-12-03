@@ -17,6 +17,14 @@ control that has one, else the window. A text is wrong when it:
   for its words puts them. The same text at the same place twice (a list's row made again before
   the old one goes) draws the same pixels, and isn't an overlap.
 
+A picture drawn as a Shape (an icon, a star, a cover's corners) is judged against what clips it, as
+the renderer draws it: Qt Quick's software renderer (offscreen, the tour's, and where there is no
+GPU) doesn't clip a Shape; a layer (an item drawn into a texture of its own size, as Icon.qml's
+are there) cuts one to its size and is clipped above it as a picture is. A Shape that shows where
+its clip would hide it is wrong: drawn past a scrolled area, it lands over the card beside it or
+under the view next to it (the sidebar's playlists over the root's card and under the now-playing
+bar at 150 %, before the icons had their layer).
+
 An open popup (a menu, a tooltip, a dialog as a Popup) is drawn in the window's QQuickOverlay, a
 child of its content item, and is judged as the rest is: the tour runs this on screens with their
 menus open (N09, G01). A popup with a window of its own (the mini player's menu, M02) is judged as
@@ -31,7 +39,11 @@ from collections.abc import Callable, Iterator
 from typing import Any, TypeGuard
 
 from PySide6.QtCore import QRectF
-from PySide6.QtQuick import QQuickItem, QQuickWindow
+from PySide6.QtGui import QRegion
+from PySide6.QtQml import QQmlProperty
+from PySide6.QtQuick import QQuickItem, QQuickWindow, QSGRendererInterface
+
+from .scaling import scale_of
 
 SLACK = 2.0  # px: antialiasing and fonts' line heights
 TEXTS = ("QQuickText", "QQuickTextEdit", "QQuickTextInput")
@@ -207,28 +219,77 @@ def _is_text(item: QQuickItem) -> bool:
     return color is None or color.alpha() > 0  # one drawn in no colour shows nothing (T01's)
 
 
+def _is_shape(item: QQuickItem) -> bool:
+    return item.inherits("QQuickShape") and item.width() > 0 and item.height() > 0
+
+
 def _painted(item: QQuickItem) -> Iterator[QQuickItem]:
-    """The visible texts and opaque cards at or under `item`, in the order they are drawn."""
+    """The visible texts, Shapes and opaque cards at or under `item`, in the order they are
+    drawn."""
     if not item.isVisible() or item.opacity() <= 0:
         return
-    if _is_text(item) or (_filled(item) and _opaque(item)):
+    if _is_text(item) or _is_shape(item) or (_filled(item) and _opaque(item)):
         yield item
     for child in sorted(item.childItems(), key=lambda c: c.z()):  # as they are drawn
         yield from _painted(child)
 
 
-def faults(window: QQuickWindow) -> list[dict[str, str]]:
+def software(window: QQuickWindow) -> bool:
+    """Whether Qt Quick's software renderer draws `window`: offscreen, and where there is no
+    GPU."""
+    face = window.rendererInterface()
+    return face is not None and face.graphicsApi() == QSGRendererInterface.GraphicsApi.Software
+
+
+def _layered(item: QQuickItem) -> bool:
+    return QQmlProperty.read(item, "layer.enabled") is True
+
+
+def _escaped(item: QQuickItem, rect: QRectF, slack: float) -> tuple[QRectF, QQuickItem | None]:
+    """Where the software renderer paints a Shape's `rect`, and the nearest clipping ancestor
+    that should have cut it shorter (None when none does). It clips no Shape, but a layer (an
+    item drawn into a texture of its own size: the Shape's own, or one above it) cuts what is
+    drawn in it to its size, and is clipped above it as a picture is."""
+    painted, under = QRectF(rect), []
+    p: QQuickItem | None = item
+    while p is not None:
+        if _layered(p):
+            painted = painted.intersected(_clip_rect(p))
+            break
+        under.append(p)
+        p = p.parentItem()
+    if painted.isEmpty():
+        return painted, None
+    inner = painted.adjusted(slack, slack, -slack, -slack)  # what may not show past the clip
+    clipper = next((q for q in under[1:] if q.clip() and not _clip_rect(q).contains(inner)), None)
+    return painted, clipper
+
+
+def _picture(item: QQuickItem) -> str:
+    """What a Shape draws, as a fault names it: its icon's name (Icon.qml), else its name."""
+    above = item.parentItem()
+    name = above.property("name") if above is not None else None
+    return f"the {name} icon" if isinstance(name, str) and name else _name(item)
+
+
+def faults(window: QQuickWindow, soft: bool | None = None) -> list[dict[str, str]]:
     """Each visible text drawn wrongly: {"text": the text, "line": what is wrong}. Past its box,
     cut off, then the pairs that overlap and show: not where one is under the opaque card the
     other is drawn on (a dialog over the view, a bar over a list), as the texts are drawn in
-    order."""
+    order. Then each Shape the renderer draws past what clips it (`soft`: the software
+    renderer's, which clips none; the window's renderer by default), over the cards beside it or
+    under those drawn after it."""
     screen = QRectF(0, 0, window.width(), window.height())
     root = window.contentItem()
-    slack = SLACK * (root.scale() if root.scale() > 0 else 1.0)  # in the window's pixels
+    slack = SLACK * scale_of(window)  # in the window's pixels
     out = []
     texts: list[tuple[QRectF, QQuickItem, int]] = []
     cards: list[tuple[QRectF, QQuickItem, int]] = []  # what hides what is drawn before it
+    shapes: list[tuple[QQuickItem, int]] = []
     for at, t in enumerate(_painted(root)):
+        if _is_shape(t):
+            shapes.append((t, at))
+            continue
         if not _is_text(t):
             cards.append((_shown(t, _drawn(t), None), t, at))
             continue
@@ -283,4 +344,71 @@ def faults(window: QQuickWindow) -> list[dict[str, str]]:
     for i, j in overlapping([r for r, _, _ in texts], slack, apart):
         a, b = _text_of(texts[i][1]), _text_of(texts[j][1])
         out.append({"text": a, "line": f"{a[:70]!r} overlaps {b[:70]!r}"})
+    if soft if soft is not None else software(window):
+        out.extend(_shapes_past_their_clip(shapes, cards, screen, slack))
     return out
+
+
+def _shapes_past_their_clip(
+    shapes: list[tuple[QQuickItem, int]],
+    cards: list[tuple[QRectF, QQuickItem, int]],
+    screen: QRectF,
+    slack: float,
+) -> list[dict[str, str]]:
+    """Each Shape the software renderer draws, where it shows, past the clip that should hide
+    it: over the cards drawn before it there, or cut off by those drawn after it (another view
+    over it). What lands past the window's edge, or wholly under a card drawn after it, shows
+    nowhere and isn't judged."""
+    out = []
+    for s, at in shapes:
+        if _culled(s):
+            continue
+        painted, clipper = _escaped(s, _drawn(s), slack)
+        if clipper is None:
+            continue
+        box = _clip_rect(clipper)
+        met = [  # the cards it meets past the clip: not those it is drawn in
+            (rect, card, when)
+            for rect, card, when in cards
+            if not _above(card, s) and not _above(card, clipper) and _meets(rect, painted, box)
+        ]
+        shows = QRegion(painted.intersected(screen).toAlignedRect()) - QRegion(box.toRect())
+        for rect, _, when in met:
+            if when > at:
+                shows -= QRegion(rect.toAlignedRect())
+        seen = shows.boundingRect()
+        if seen.width() <= slack or seen.height() <= slack:
+            continue
+        past = {
+            "left": box.left() - painted.left(),
+            "right": painted.right() - box.right(),
+            "top": box.top() - painted.top(),
+            "bottom": painted.bottom() - box.bottom(),
+        }
+        sides = [f"{n} by {v:.0f} px" for n, v in past.items() if v > slack]
+        over = dict.fromkeys(_name(c) for _, c, when in met if when < at)
+        under = dict.fromkeys(_name(c) for _, c, when in met if when > at)
+        where = "".join(
+            [f", over {', '.join(over)}" if over else "",
+             f", cut off by {', '.join(under)}" if under else ""]
+        )  # fmt: skip
+        name = _picture(s)
+        out.append({"text": name, "line": f"{name} is drawn past {_name(clipper)}'s clip: "
+                                          f"{', '.join(sides)}{where}"})  # fmt: skip
+    return out
+
+
+def _culled(item: QQuickItem) -> bool:
+    """Whether `item` is in a list's or grid's row laid out wholly past the view, which the view
+    keeps ready but culls: no renderer draws it."""
+    row = _row_of(item)
+    if row is None:
+        return False
+    view = row.parentItem().parentItem()
+    return not _clip_rect(view).intersects(_clip_rect(row))
+
+
+def _meets(card: QRectF, painted: QRectF, box: QRectF) -> bool:
+    """Whether `card` meets the part of `painted` outside the clip `box`."""
+    both = card.intersected(painted)
+    return not both.isEmpty() and not box.contains(both)

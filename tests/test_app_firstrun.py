@@ -13,7 +13,7 @@ import tree
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtTest import QTest
 
-from musikata import app, firstrun, layout, preferences
+from musikata import app, firstrun, layout, preferences, scaling
 from musikata_core import settings
 
 
@@ -104,8 +104,9 @@ def test_the_first_starts_zoom_keys_set_its_text_size_and_keep_it_for_the_main_w
     tmp_path, qtbot
 ):
     """R18.3, R13.8: Ctrl+= (Ctrl++), Ctrl+− and Ctrl+0 step the first start's Text size as the
-    main window's do, held within 90 to 150, and keep it in the shared settings, where the main
-    window opened after a folder is chosen reads it (as a new main window does: R13.8's test)."""
+    main window's do, through 80, 90, 100, 110, 125, 150, 175 and 200, and keep it in the shared
+    settings, where the main window opened after a folder is chosen reads it (as a new main
+    window does: R13.8's test)."""
     env = {"HOME": str(tmp_path)}
     shell = app.first_start(env)
     window, path = shell.window, settings.shared_path(env)
@@ -113,11 +114,11 @@ def test_the_first_starts_zoom_keys_set_its_text_size_and_keep_it_for_the_main_w
     window.requestActivate()
     qtbot.waitUntil(lambda: window.isActive(), timeout=10_000)
     ctrl = Qt.KeyboardModifier.ControlModifier
-    for key, size in ((Qt.Key.Key_Equal, 110), (Qt.Key.Key_Plus, 120), (Qt.Key.Key_Minus, 110),
-                      (Qt.Key.Key_0, 100), (Qt.Key.Key_Minus, 90), (Qt.Key.Key_Minus, 90),
-                      (Qt.Key.Key_Plus, 100), (Qt.Key.Key_Plus, 110)):  # fmt: skip
+    for key, size in ((Qt.Key.Key_Equal, 110), (Qt.Key.Key_Plus, 125), (Qt.Key.Key_Minus, 110),
+                      (Qt.Key.Key_0, 100), (Qt.Key.Key_Minus, 90), (Qt.Key.Key_Minus, 80),
+                      (Qt.Key.Key_Minus, 80), (Qt.Key.Key_Plus, 90)):  # fmt: skip
         QTest.keyClick(window, key, ctrl)
-        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert scaling.scale_of(window) == size / 100 and shell.zoom.text_size == size
         assert shell.prefs.state.shared["appearance"]["text_size"] == size  # Settings' row's
         qtbot.waitUntil(  # kept on the first start's keeping thread
             lambda s=size: settings.load(path, str(tmp_path)).appearance.text_size == s
@@ -152,8 +153,8 @@ def test_ctrl_comma_opens_settings_over_the_first_start_its_folders_groups_waiti
     dark = window.color()
     prefs.setTheme("light")
     qtbot.waitUntil(lambda: window.color() != dark, timeout=10_000)
-    prefs.set("appearance.text_size", 120)
-    assert window.contentItem().scale() == 1.2
+    prefs.set("appearance.text_size", 125)
+    assert scaling.scale_of(window) == 1.25
     prefs.set("appearance.text_size", 100)
     prefs.choose("library")
     qtbot.waitUntil(lambda: waiting.isVisible(), timeout=10_000)

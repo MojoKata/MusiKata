@@ -53,8 +53,16 @@ open, and closes it again. While Now Playing's 3D analyzer rests, the bar slides
 
 R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change history** (R4.9),
 **Mini-player mode** (R15.1), **Equalizer…** (R19), **Sleep timer** (R7.10), **Settings…** (R13), the theme (Match
-system, Dark, Light), **Show app log** (R14), **About MusiKata**, **Check for updates…** (R1.9),
-**Quit MusiKata** (Ctrl+Q / ⌘Q).
+system, Dark, Light), **Keyboard shortcuts** (R6.9), **Show app log** (R14), **About MusiKata**,
+**Check for updates…** (R1.9), **Quit MusiKata** (Ctrl+Q / ⌘Q). Each entry that has a key shows it at its right
+end, the platform's, in words (`X07-more-menu`): Rescan library F5, Mini-player mode F6, Settings…
+Ctrl+, (Cmd+, on macOS), Keyboard shortcuts F1, Quit MusiKata Ctrl+Q (Cmd+Q); so do a list's
+right-click menu's Edit tags (F2) and Remove from playlist and Move to trash (Delete, outside a
+playlist for the trash). Every menu of MusiKata
+(this one and its submenus, the right-click and ⋯ menus, the sort, the crumbs' and the mini player's)
+is drawn as the mini player's (`M02-mini-player-menu`): the raised surface with its strong border
+and round corners, a column for a check or an icon, keys at the right, lines between groups, and a
+rounded band under the pointer.
 
 R6.7. **Messages.** Finished actions and errors are shown in a short-lived message at the bottom of
 the view, above the now-playing bar; a message about a save carries **Undo** (R4.9).
@@ -64,15 +72,21 @@ a preview, ask first, naming what they do: "Remove 3 songs from Road Trip?" asks
 files stay), "Move 2 files to the trash?" does.
 
 R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (⌘ on macOS) next and previous; ← / →
-seek 5 seconds; `/` search; Ctrl+E Edit tags; Ctrl+1 to Ctrl+5 rate the selection and Ctrl+Backspace
-clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
+seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+1 to Ctrl+5 rate the
+selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
 to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
 folder); Alt+↑ / ⌘↑ and Backspace go up a folder (R2.9.1); F6 and Ctrl+Shift+M / Shift+Cmd+M
 switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its
 layouts (R15.1); Delete removes from a playlist, and in the library views moves to the trash
 after asking (R2.11); Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder
-(R18.2). Every action is reachable by
-keyboard, and focus is always visible.
+(R18.2). F1 opens and closes the **Keyboard shortcuts** sheet (`X08-keyboard-shortcuts`): every key
+MusiKata answers, grouped as [`../keyboard-shortcuts.md`](../keyboard-shortcuts.md) groups them,
+with the platform's keys, both made from one list so they agree. F5 rescans the library (R2.3);
+Ctrl+L shows the song playing, selected, in the list open when it lists it, else on its album's
+page; Ctrl+N makes a new playlist (R8.3); F11 (Ctrl+Cmd+F on macOS) fills the screen with the
+window in full size and takes it back as it was; Ctrl+M minimizes the window. None of these keys
+is one a text box uses, and none but F11 and Ctrl+M acts while a dialog is open over the window.
+Every action is reachable by keyboard, and focus is always visible.
 
 R6.10. **Drag and drop.** Songs, albums, artists, genres and folders can be dragged from any
 view:

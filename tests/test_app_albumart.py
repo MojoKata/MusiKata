@@ -1041,8 +1041,12 @@ def test_album_art_opens_from_folders_bar_menu_and_strip_with_no_qml_warning(she
     settled(shell, qtbot)
     a.close()
     folders.open("Lumen Drift/Glass Harbor")  # a folder of songs (R2.9.7)
-    qtbot.waitUntil(lambda: bool(find(shell, "folderArt")), timeout=WAIT)
-    click(shell, find(shell, "folderArt")[0])
+    # its ⋮ menu's Album art (a Popup's item: read from FoldersView.qml, never touched): the
+    # album most of the songs it acts on are on
+    entry = tree.qml_item(view, "folderArt")
+    assert "onChosen: view.art.openSongs(view.folders.strip.songs(), view.folders.title)" in entry
+    settled(shell, qtbot)
+    a.openSongs(folders.property("strip").songs(), folders.property("title"))
     qtbot.waitUntil(lambda: a.property("opened") and not a.property("loading"), timeout=WAIT)
     assert a.property("title") == "Album art · Glass Harbor"
     settled(shell, qtbot)

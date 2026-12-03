@@ -99,13 +99,13 @@ works like Albums: covers first, names under them, the same header.
 
 R2.9.1. **Where you are.** The header is the one Albums has (R6.4): search, view mode, sort and
 ⋮. In place of the view's title it shows the open folder's path under the root, one crumb per
-folder (`Lumen Drift › Remixes`), the last in the title's weight and the rest muted; each crumb
-opens its folder. The root's own name, and any stand-in for it ("Music", a home icon), is never
-shown: at the root the title is **Your music folders**. Beside the title is the open folder's
-count, "3 folders · 34 songs".
+folder after a `/` for the root (`/ Lumen Drift › Remixes`), the last in the title's weight and the
+rest muted; each crumb opens its folder, and the `/` the root. The root's own name, and any other
+stand-in for it ("Music", a home icon), is never shown: at the root the title is **Your music
+folders**. Beside the title is the open folder's count, "3 folders · 34 songs".
 
-- **Going up**: a crumb, Alt+↑ (⌘↑ on macOS), or Backspace; Alt+← / the mouse's back button go
-  back to the folder opened before. Clicking **Folders** in the sidebar returns to the root.
+- **Going up**: a crumb or the `/`, Alt+Up (Cmd+Up on macOS), or Backspace; Alt+← / the mouse's back
+  button go back to the folder opened before. Clicking **Folders** in the sidebar returns to the root.
 - **Long paths**: when the crumbs don't fit, the middle ones become **…**, which opens a menu of
   them.
 - MusiKata remembers the open folder and the view mode, and opens Folders there next time.
@@ -160,8 +160,14 @@ album's folder, most often), a strip like an album's page (R2.6) heads them: its
 its files' count, size and where its art comes from; chips for its state, a word each with the
 detail in its tooltip (art, as "Embedded"; tags match path, as "Match", "Fixable" or "Untagged",
 with "Tags match path for 7 of 9 files");
-**Edit tags**, **Album art** and **Infer from path**; and, when files differ from their path, one
-line saying how ("The path says the album is from 2022, but 1 file has no year"). Its files follow
+**Play**, then a plain **⋮**; and, when files differ from their path, one
+line saying how ("The path says the album is from 2022, but 1 file has no year"). A click on Play
+plays the folder; a long press (about half a second), a right click or the Menu key opens **Play
+now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer from path**, **Edit tags**,
+**Album art**, then **Add to playlist**, **Organize files…** and **Show in file manager**. Play
+and every ⋮ action take the songs selected if any, otherwise the whole folder, and say which
+("Play 3 selected" in Play's tooltip, "Edit tags (3 selected)" in the menu, `L19-folder-menus`).
+Its files follow
 as a table: file name, track and title from the tags, artist, genre and year, values that differ
 from the rest of the folder marked, and a chip for each file's path-match state (R3.9)
 (`L08-folder-songs`). The view switch stays, and applies again on leaving the folder.

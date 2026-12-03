@@ -4,6 +4,10 @@ import "."
 import "Icons.js" as Icons
 
 // One of the mockups' icons (Icons.js), drawn at `size` px in `color`.
+// Qt Quick's software renderer (offscreen, the tour's, and where there is no GPU) doesn't clip a
+// Shape: an icon in a list or a panel scrolled past its edge was drawn over what lies beside it
+// (the sidebar's playlists over its root's card at 150 %). There the icon is drawn into a layer
+// of its own size, which the clips above it cut as they cut a picture (musikata.layout checks it).
 Item {
     id: icon
     property string name
@@ -12,6 +16,13 @@ Item {
     property real lineWidth: 1.7
     width: size
     height: size
+    // at the pixels the interface's scale (scaling.Zoom's, Theme.zoom) gives it; not in
+    // a popup's own window (the mini player's menu), whose layers crashed Qt as it closed, and
+    // which scrolls nothing past an edge
+    readonly property real pixels: Theme.zoom * Screen.devicePixelRatio
+    readonly property bool inPopup: Window.window !== null && (Window.window.flags & Qt.Popup) === Qt.Popup
+    layer.enabled: GraphicsInfo.api === GraphicsInfo.Software && !icon.inPopup
+    layer.textureSize: Qt.size(Math.ceil(icon.size * icon.pixels), Math.ceil(icon.size * icon.pixels))
 
     Shape {
         width: 20
