@@ -36,8 +36,9 @@ and the interface's scale doesn't reach, so their sizes are given at the scale (
 
 Cover's and Analyzer's song and controls (R15.4) rest as Now Playing's 3D analyzer's do
 (musikata.resting): shown on a mouse move over the window or a key press while the window is the
-mini player, and for a moment when the song changes; at rest 2 seconds after, unless a control or
-a menu holds them; faded, at once with Reduce motion on.
+mini player, and for a moment when the song changes, only while it is active; at rest 2 seconds
+after, unless a control or a menu holds them, and at once as the pointer leaves it or another
+window becomes active; faded, at once with Reduce motion on.
 
 What it says of the song (R15.3) is decided here: the line under the title, the Card's track line
 and its artist, year and genre, the next song in the queue, the Remote's tooltip; with no song
@@ -910,9 +911,14 @@ class MiniPlayer(QObject):
 
     @Slot(bool)
     def hold(self, on: bool) -> None:
-        """A control under the pointer or with the keyboard's focus, or a menu open (`on`), or no
-        longer: Cover's and Analyzer's song and controls stay (`Rest.hold`)."""
+        """A control under the pointer or given the focus by Tab (`on`), or no longer: Cover's and
+        Analyzer's song and controls stay (`Rest.hold`)."""
         self.rest.hold(on)
+
+    @Slot(bool)
+    def menuHold(self, on: bool) -> None:  # noqa: N802
+        """A menu of its own open (`on`), or closed: they stay (`Rest.menu`)."""
+        self.rest.menu(on)
 
     def set_motion(self, motion: str) -> None:
         """Reduce motion changed in Settings (R13.8, R18.5): their fades at once or not."""

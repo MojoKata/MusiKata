@@ -195,8 +195,10 @@ Item {
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
         Ring { reachable: button.active; onActivated: button.clicked() }
-        // under the pointer or focused from the keyboard: Cover's and Analyzer's stay (R15.4)
-        readonly property bool holding: hover.hovered || (button.activeFocus && Theme.keyboard)
+        // under the pointer, or given the focus by Tab (not by a click): Cover's and Analyzer's
+        // stay (R15.4)
+        readonly property bool holding: hover.hovered
+                                        || (button.activeFocus && Theme.keyboard && Theme.tabbed === button)
         onHoldingChanged: miniWin.mini.hold(holding)
     }
     // play/pause: the light round button (M01)
@@ -221,7 +223,8 @@ Item {
         HoverHandler { id: playHover; cursorShape: miniWin.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
         Ring { reachable: miniWin.hasSong; onActivated: miniWin.mini.playPause() }
-        readonly property bool holding: playHover.hovered || (play.activeFocus && Theme.keyboard)
+        readonly property bool holding: playHover.hovered
+                                        || (play.activeFocus && Theme.keyboard && Theme.tabbed === play)
         onHoldingChanged: miniWin.mini.hold(holding)
     }
     // Cover's and Analyzer's song and controls (R15.4): faded in as they show, out at rest, at
@@ -924,8 +927,10 @@ Item {
     RaisedMenu {  // M02's look, which every menu takes; a window of its own, its sizes at the scale
         id: menu
         objectName: "miniMenu"
-        onOpened: miniWin.mini.hold(true)  // Cover's and Analyzer's controls stay while it is open
-        onClosed: miniWin.mini.hold(false)
+        // Cover's and Analyzer's controls stay while it is open, from before its window shows: the
+        // pointer going into it is no leaving the window (resting.Rest.menu)
+        onAboutToShow: miniWin.mini.menuHold(true)
+        onClosed: miniWin.mini.menuHold(false)
         popupType: Popup.Window
         sizes: miniWin.sizes
         RaisedItem { heading: true; text: qsTr("Layout") }
@@ -1054,8 +1059,8 @@ Item {
         popupType: Popup.Window
         sizes: miniWin.sizes
         sleep: miniWin.sleep
-        onOpened: miniWin.mini.hold(true)
-        onClosed: miniWin.mini.hold(false)
+        onAboutToShow: miniWin.mini.menuHold(true)
+        onClosed: miniWin.mini.menuHold(false)
         onChosen: (key) => { if (key === "custom") miniWin.mini.full() }
     }
     Connections {  // the tour's M02, and the Menu key: above the card's right end

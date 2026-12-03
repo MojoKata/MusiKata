@@ -31,7 +31,7 @@ import "."
 // octaves fade out (`reveal`, as nowplayingview's `controls` and `fade` say) and Main.qml slides
 // the now-playing bar away, the view's foot following it, so the analyzer grows into its room
 // while the rest keeps its place (`slid`: `k` is the view's scale with the bar there). A control
-// under the pointer or with the keyboard's focus, or an open menu, holds them (`holding`). What
+// under the pointer or given the focus by Tab, or an open menu, holds them (`holding`). What
 // every text says is the bridges' (nowplayingview.py, bridges.py).
 //
 // The Lyrics switch on (R17.3, N04-now-playing-lyrics) shows the song's lyrics (LyricsPanel,
@@ -61,13 +61,16 @@ Rectangle {
     Behavior on reveal {
         NumberAnimation { duration: np.reveal === 0 ? np.now.fade[0] : np.now.fade[1] }
     }
-    // a control under the pointer or with the keyboard's focus, or a menu open: they stay shown
+    // a control under the pointer or given the focus by Tab (not by a click), or a menu open:
+    // they stay shown
     readonly property var focused: Window.activeFocusItem
     readonly property bool holding: backHover.hovered || pickerHover.hovered || lyricsSwitch.hovered
                                     || equalizerButton.hovered || gearHover.hovered
-                                    || pickerMenu.visible || gearMenu.visible
-                                    || (Theme.keyboard && np.focused !== np && np.within(np.focused))
+                                    || (Theme.keyboard && np.focused === Theme.tabbed && np.focused !== np
+                                        && np.within(np.focused))
     onHoldingChanged: np.now.hold(holding)
+    readonly property bool menuOpen: pickerMenu.visible || gearMenu.visible
+    onMenuOpenChanged: np.now.menuHold(menuOpen)
     function within(item) {
         for (let at = item; at !== null && at !== undefined; at = at.parent)
             if (at === np)
