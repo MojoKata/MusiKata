@@ -206,6 +206,74 @@ Window {
     w.close()
 
 
+SHAPES = """
+import QtQuick
+import QtQuick.Shapes
+Window {
+    width: 200; height: 300; color: "black"
+    Rectangle {  // the sidebar: its playlists scroll above the root's card, the bar under both
+        width: 100; height: 240; color: "#111318"
+        Rectangle { objectName: "shelf"; y: 234; width: 100; height: 6; color: "#252a35" }
+        Flickable {
+            objectName: "sideScroll"; y: 10; width: 100; height: 150; clip: true
+            contentHeight: 300
+            layer.enabled: %(layer)s
+            Repeater {
+                model: 7
+                Item {  // an icon (Icon.qml): a Shape, named by its Item
+                    required property int index
+                    property string name: "playlist"
+                    x: 40; y: 10 + index * 40; width: 20; height: 20
+                    Shape {
+                        width: 20; height: 20
+                        ShapePath { strokeColor: "white"; PathLine { x: 20; y: 20 } }
+                    }
+                }
+            }
+        }
+        Rectangle { objectName: "rootCard"; x: 10; y: 170; width: 80; height: 60; color: "#1e222b" }
+    }
+    Rectangle { objectName: "nowPlayingBar"; y: 240; width: 200; height: 60; color: "#171a21" }
+}
+"""
+
+
+def shapes_window(engine, layer):
+    c = QQmlComponent(engine)
+    HELD.append(c)
+    c.setData((SHAPES % {"layer": "true" if layer else "false"}).encode(), QUrl())
+    w = c.create()
+    assert w is not None, c.errorString()
+    w.show()
+    return w
+
+
+def test_icons_the_software_renderer_draws_past_their_clip_are_found_unless_a_layer_cuts_them(
+    engine, qtbot
+):
+    """R18.3, #143: Qt Quick's software renderer (the tour's) clips no Shape, so the sidebar's
+    playlist icons scrolled past its foot were drawn under the root's card and the now-playing
+    bar at 150 %, the last showing between them, and no text check saw it. An icon that shows
+    past its clip is found, saying what it is drawn over and what cuts it off; one wholly under a
+    card drawn after it shows nowhere; a layer, which cuts what is drawn in it to its size, leaves
+    none; another renderer clips them itself."""
+    w = shapes_window(engine, layer=False)
+    qtbot.waitExposed(w)
+    w.grabWindow()
+    assert layout.software(w)  # offscreen
+    lines = [f["line"] for f in layout.faults(w)]
+    assert lines == [
+        "the playlist icon is drawn past sideScroll's clip: bottom by 80 px, over shelf, "
+        "cut off by rootCard",
+    ]
+    assert layout.faults(w, soft=False) == []
+    w.close()
+    w = shapes_window(engine, layer=True)
+    qtbot.waitExposed(w)
+    assert layout.faults(w) == []
+    w.close()
+
+
 ACROSS = """
 import QtQuick
 Window {

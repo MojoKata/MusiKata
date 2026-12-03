@@ -88,9 +88,6 @@ LATER: list[dict[str, object]] = [
     INFER,
     {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize", "writes": True},
 ]
-# a folder of songs' buttons (R2.9.7, L08): Infer from path (R3.1, the first), Edit tags (R4.2)
-# and Album art (R5.2)
-STRIP = [{**INFER, "primary": True}, EDIT, ART]
 # R3.9's states as Folders shows them: a folder's dot on its cover (R2.9.5) and a chip's tone
 TONES = {patterns.FIX: "warn", patterns.BARE: "err"}
 # and a chip's one word (R3.9, R2.9.5, R2.9.7), its tooltip saying the rest
@@ -148,6 +145,15 @@ def selection_actions(one_album: bool) -> list[dict[str, object]]:
     if not one_album:
         return LATER
     return [*LATER[:-1], ART, LATER[-1]]
+
+
+def strip_says(selected: int) -> dict[str, str]:
+    """What a folder of songs' Play and ⋮ say of what they act on (R2.9.7, #143, L19): with songs
+    selected, Play's tooltip "Play 3 selected" and each ⋮ entry's "(3 selected)"; nothing when
+    they act on the whole folder."""
+    if not selected:
+        return {"tip": "", "note": ""}
+    return {"tip": f"Play {selected} selected", "note": f"({selected} selected)"}
 
 
 def where_text(path: str, folder: str) -> str:
@@ -538,9 +544,13 @@ class FolderModel(PagedModel):
             return [], ""
         if row_["kind"] == "folder":
             return index_folders.songs_beneath(self._read(), row_["path"]), row_["name"]
-        files = [k // 2 for k in (self._ids or []) if k % 2]
+        files = self.file_songs()
         song = int(row_["key"]) // 2
         return files[files.index(song) :] if song in files else [song], self.source()
+
+    def file_songs(self) -> list[int]:
+        """The songs of its files, in the list's order: a folder of songs' every song."""
+        return [k // 2 for k in (self._ids or []) if k % 2]
 
     def songs_at(self, row: int) -> list[int]:
         """The songs row `row` stands for (R7.2): a file's own, or those beneath a folder."""
@@ -675,6 +685,50 @@ class FolderModel(PagedModel):
         return "all" if len(self._selected) >= self.rowCount() else "some"
 
 
+# ---------- a folder of songs' strip ----------
+
+
+class StripSongs(QObject):
+    """What a folder of songs' Play and ⋮ act on (R2.9.7, #143): the songs selected, else every
+    song in the folder, in the list's order. It is shaped as a list's selection is
+    (`selected_songs`, `songs_at`, `path_at`, `selectionChanged`), so the slots that take a list's
+    selection (Play next, Add to queue, Edit tags, Infer from path, Add to playlist, Organize
+    files, Show in file manager) take it too; `tip` and `note` say which (`strip_says`)."""
+
+    selectionChanged = Signal()
+
+    def __init__(self, model: FolderModel, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._model = model
+        model.selectionChanged.connect(self.selectionChanged)
+
+    def _selected(self) -> int:
+        return len(self._model.selected_songs()) if self._model._selected else 0
+
+    def selected_songs(self) -> list[int]:
+        """The songs selected, else every song in the folder."""
+        return self._model.selected_songs() or self._model.file_songs()
+
+    def songs_at(self, row: int) -> list[int]:
+        """The same songs whatever the row (Play next and Add to queue ask by row)."""
+        return self.selected_songs()
+
+    def path_at(self, row: int) -> str:
+        """Show in file manager's: the first song selected, else the folder itself."""
+        files = self._model.selected()[1]
+        return files[0] if files else self._model.folder()
+
+    @Slot(result=list)
+    def songs(self) -> list[int]:
+        """`selected_songs`, for QML (Album art's openSongs)."""
+        return self.selected_songs()
+
+    tip = QtProperty(str, lambda self: strip_says(self._selected())["tip"], notify=selectionChanged)
+    note = QtProperty(
+        str, lambda self: strip_says(self._selected())["note"], notify=selectionChanged
+    )
+
+
 # ---------- the open folder ----------
 
 
@@ -692,6 +746,7 @@ class FolderView(QObject):
     modeChanged = Signal()
     selectionChanged = Signal()
     opened = Signal()  # another folder opened: its search is gone
+    menuShownChanged = Signal()
     play = Signal(object, str)  # songs to play, by id, the first first, and where they're from
 
     def __init__(
@@ -706,10 +761,12 @@ class FolderView(QObject):
         self._read = read
         self._remembered = remembered if remembered is not None else Remembered()
         self._model = FolderModel(read, self, searcher)
+        self._strip = StripSongs(self._model, self)
         self._model.countChanged.connect(self.changed)
         self._model.selectionChanged.connect(self.selectionChanged)
         self._platform = platform
         self._history: list[str] = []
+        self._menu_shown = ""
         self._values: dict[str, Any] = {}
         self._mode = (
             self._remembered.mode
@@ -851,6 +908,12 @@ class FolderView(QObject):
         (R2.9.6, R7.1)."""
         self._play(self._model.selected_songs(), self._model.source())
 
+    @Slot()
+    def playStrip(self) -> None:  # noqa: N802
+        """A folder of songs' Play, and its menu's Play now (R2.9.7, #143): the songs selected,
+        else the folder's, from the first (R7.1)."""
+        self._play(self._strip.selected_songs(), self._model.source())
+
     def _play(self, songs: list[int], source: str) -> None:
         if songs:
             self.play.emit(songs, source)
@@ -868,6 +931,18 @@ class FolderView(QObject):
     @Slot(list, float, float, float, result=int)
     def foldCrumbs(self, widths: list[float], room: float, ellipsis: float, gap: float) -> int:  # noqa: N802
         return fold_crumbs([float(w) for w in widths], room, ellipsis, gap)
+
+    def show_menu(self, which: str) -> None:
+        """The tour's (A1.6, L19-folder-menus): a folder of songs' menu drawn open, "play" or
+        "more"; "" none."""
+        if which != self._menu_shown:
+            self._menu_shown = which
+            self.menuShownChanged.emit()
+
+    @Slot()
+    def menuClosed(self) -> None:  # noqa: N802
+        """The menu the tour opened was closed."""
+        self.show_menu("")
 
     def select_paths(self, paths: Sequence[str]) -> None:
         """Selects the rows at these paths (the tour's steps)."""
@@ -955,6 +1030,7 @@ class FolderView(QObject):
     path = QtProperty(str, _get_path, notify=changed)
     title = QtProperty(str, _get_title, notify=changed)
     crumbs = QtProperty(list, _get_crumbs, notify=changed)
+    rootTitle = QtProperty(str, lambda self: ROOT_TITLE, constant=True)  # the / crumb's name
     count = QtProperty(str, _get_count, notify=changed)  # 3 folders · 34 songs
     songsMode = QtProperty(bool, _get_songs_mode, notify=changed)
     filesTitle = QtProperty(str, _get_files_title, notify=changed)
@@ -965,7 +1041,8 @@ class FolderView(QObject):
     artLine = QtProperty(str, _value("artLine"), notify=changed)
     chips = QtProperty(list, _value("chips", []), notify=changed)
     pathLine = QtProperty(str, _value("pathLine"), notify=changed)  # R2.9.7: how files differ
-    stripButtons = QtProperty(list, lambda self: STRIP, constant=True)
+    strip = QtProperty(QObject, lambda self: self._strip, constant=True)  # what Play and ⋮ act on
+    menuShown = QtProperty(str, lambda self: self._menu_shown, notify=menuShownChanged)
     laterActions = QtProperty(
         list,
         lambda self: selection_actions(self._model.selected_album() >= 0),

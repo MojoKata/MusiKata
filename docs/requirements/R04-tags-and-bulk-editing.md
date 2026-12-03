@@ -20,7 +20,7 @@ R4.1.1. Fields the panel doesn't show (lyrics, which R17 handles; MusicBrainz id
 R16.5 writes; encoder settings; private frames) are kept untouched when a file is written.
 
 R4.2. **The Edit tags panel.** **Edit tags** (on an album, a song or a selection, or Ctrl+E /
-⌘E; on folders, R2.9.6, it edits every song beneath them) opens a panel docked on the right
+Cmd+E; on folders, R2.9.6, it edits every song beneath them) opens a panel docked on the right
 (`L03-songs-bulk-edit`). It shows the cover and what is being edited ("Tide Tables · Lumen Drift ·
 4 songs"), then a field for each tag. Composer, Comment and the sort names are under **More
 fields**, closed until opened, and stay open once opened; an empty sort name means R2.13's
@@ -71,7 +71,7 @@ rate, sample rate, size and the tags MusiKata keeps without showing (R4.1.1), re
 
 R4.9. **The change history and Undo.** Every save (from the panel, R3, R5, R9, R10, R12) is one
 entry in the change history, holding each file's old values. The entry is kept before the files
-are changed, and a change whose entry can't be kept isn't made. Ctrl+Z / ⌘Z, or **Undo** in the
+are changed, and a change whose entry can't be kept isn't made. Ctrl+Z / Cmd+Z, or **Undo** in the
 message that follows a save, puts back the most recent entry; ⋮ › **Change history** lists the
 entries by day, each with the files it touched and the computer that saved it, and undoes any of
 them file by file. The history is kept in the root's `.musikata/history/` (R1.5), so a save made on

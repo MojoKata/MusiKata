@@ -24,7 +24,7 @@ from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
-from musikata import app, layout, preferences, tour
+from musikata import app, layout, preferences, scaling, tour
 from musikata.miniplayer import MARGIN
 from musikata.preferences import ROOT, SHARED, Change, Hooks, Preferences, State
 from musikata_core import albums, db, nowplaying, settings
@@ -97,6 +97,17 @@ def test_every_group_says_which_file_its_rows_are_in_and_library_says_it_row_by_
     assert preferences.pill_of(ROOT, "it can't be written") == {
         "label": "Read-only", "tip": "it can't be written", "tone": "warn"}  # fmt: skip
     assert all(len(p[0].split()) == 1 for p in preferences.PILLS.values())  # one word (Chip.qml)
+
+
+def test_text_sizes_row_offers_its_steps():
+    """R13.8: 80, 90, 100, 110, 125, 150, 175 and 200 %, a choice; no size between them is taken."""
+    row = {r["key"]: r for r in preferences.rows_of("appearance", state())}["appearance.text_size"]
+    assert row["kind"] == "choice" and row["value"] == 100
+    assert [o["label"] for o in row["options"]] == [
+        "80 %", "90 %", "100 %", "110 %", "125 %", "150 %", "175 %", "200 %"
+    ]  # fmt: skip
+    assert isinstance(preferences.change("appearance.text_size", 120, state()), str)  # why not
+    assert not isinstance(preferences.change("appearance.text_size", 175, state()), str)
 
 
 def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why():
@@ -534,8 +545,8 @@ def test_with_no_music_folder_a_folders_setting_says_it_waits_and_a_shared_one_i
     assert preferences.change("nothing.here", 1, s) == "no such setting: nothing.here"
     assert preferences.change("appearance.theme", "light", s) == Change(
         SHARED, "appearance", {"theme": "light"})  # fmt: skip
-    assert preferences.change("appearance.text_size", 120, s) == Change(
-        SHARED, "appearance", {"text_size": 120})  # fmt: skip
+    assert preferences.change("appearance.text_size", 125, s) == Change(
+        SHARED, "appearance", {"text_size": 125})  # fmt: skip
     assert preferences.change("playback.device", "pa:1", replace(s, devices=(("pa:1", "S"),))) \
         == Change(SHARED, "playback", {"device": "pa:1"})  # fmt: skip
     assert preferences.change("online.services.lrclib", False, s) == Change(
@@ -570,9 +581,9 @@ def test_with_no_music_folder_it_opens_at_appearance_and_acts_only_on_the_shared
     b.act("online.cache", "clear")
     qtbot.waitUntil(lambda: b.property("message") == preferences.EMPTY_CACHE, timeout=WAIT)
     b.choose("appearance")
-    b.set("appearance.text_size", 120)
+    b.set("appearance.text_size", 125)
     b.setTheme("light")
-    assert seen.shared == [("appearance", {"text_size": 120}), ("appearance", {"theme": "light"})]
+    assert seen.shared == [("appearance", {"text_size": 125}), ("appearance", {"theme": "light"})]
     assert not b.property("dark") and b.property("message") == ""
 
 
@@ -826,8 +837,6 @@ def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
     prefs.close()
     prefs.set("appearance.tint", False)
     assert not shell.tints.on and shell.tints.of("image://covers/x") == ""
-    prefs.set("appearance.minimize_for_mini", False)
-    assert not shell.mini._minimize
     prefs.set("appearance.analyzer_bands", 48)
     prefs.set("appearance.analyzer_seconds", 1.5)
     assert shell.now.property("analyzerBands") == 48
@@ -845,25 +854,28 @@ def shell_env(tmp_path):
 
 @pytest.mark.slow
 def test_text_size_scales_the_whole_interface_of_both_windows_at_once(shell, qtbot, tmp_path):
-    """R13.8, R18.3: Settings' Text size scales the main window and the mini player's, their
-    sizes and spacing with their text, without a restart; the mini player's window grows with
-    it; the size is kept in the shared settings.json and a new window opens at it."""
+    """R13.8, R18.3: Settings' Text size scales the window in both its modes, its sizes and
+    spacing with its text, without a restart; as the mini player the window grows with it; the
+    size is kept in the shared settings.json and a new window opens at it."""
     window, mini = shell.window, shell.mini
+    shell.prefs.set("appearance.text_size", 125)
+    assert scaling.scale_of(window) == 1.25
+    assert window.contentItem().width() == pytest.approx(window.width() / 1.25)
+    shell.prefs.set("appearance.text_size", 100)
     mini.open()
-    qtbot.waitUntil(lambda: mini.window.isVisible(), timeout=WAIT)
-    small = mini.window.width()
-    shell.prefs.set("appearance.text_size", 130)
-    assert window.contentItem().scale() == 1.3 and mini.window.contentItem().scale() == 1.3
-    assert window.contentItem().width() == pytest.approx(window.width() / 1.3)
-    qtbot.waitUntil(lambda: mini.window.width() > small, timeout=WAIT)
-    assert mini.property("limits")["minimumWidth"] > small - 2 * MARGIN
+    qtbot.waitUntil(lambda: mini.property("opened"), timeout=WAIT)
+    small = window.width()
+    shell.prefs.set("appearance.text_size", 125)
+    assert scaling.scale_of(window) == 1.25
+    qtbot.waitUntil(lambda: window.width() > small, timeout=WAIT)
+    assert window.minimumWidth() == mini.property("limits")["minimumWidth"] > small - 2 * MARGIN
     path = settings.shared_path(shell_env(tmp_path))
-    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 130,
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 125,
                     timeout=WAIT)  # fmt: skip
-    mini.close()
+    mini.full()
     again = app.load(str(tmp_path / "Music"), shell_env(tmp_path), FakeClock(),
                      lambda: ThreadPoolExecutor(1), FakeEngine)  # fmt: skip
-    assert again.window.contentItem().scale() == 1.3 and again.zoom.text_size == 130
+    assert scaling.scale_of(again.window) == 1.25 and again.zoom.text_size == 125
     again.close()
 
 
@@ -872,9 +884,10 @@ def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
     shell, qtbot, tmp_path
 ):
     """R13.8, R18.3, R6.9: in the main window Ctrl+= (Ctrl++'s key without Shift), Ctrl++ and the
-    keypad's + step Text size 10 % up, Ctrl+− and the keypad's − 10 % down, held within 90 to
-    150, and Ctrl+0 sets it back to 100; each size kept as Settings keeps it (its row, the shared
-    settings.json, the mini player's window too) and said in the message at the view's foot."""
+    keypad's + step Text size a step up (80, 90, 100, 110, 125, 150, 175, 200), Ctrl+− and the
+    keypad's − a step down, held at 80 and 200, and Ctrl+0 sets it back to 100; each size kept as
+    Settings keeps it (its row, the shared settings.json, the window as the mini player too) and
+    said in the message at the view's foot."""
     window, history, prefs = shell.window, shell.changes, shell.prefs
     path = settings.shared_path(shell_env(tmp_path))
     window.requestActivate()
@@ -883,29 +896,30 @@ def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
 
     def press(key, size, modifiers=ctrl):
         QTest.keyClick(window, key, modifiers)
-        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert scaling.scale_of(window) == size / 100 and shell.zoom.text_size == size
         assert prefs.state.shared["appearance"]["text_size"] == size  # Settings' row shows it
         assert history.property("message")["text"] == f"Text size {size} %"
 
     press(Qt.Key.Key_Equal, 110)
-    press(Qt.Key.Key_Plus, 120)
-    press(Qt.Key.Key_Plus, 130, ctrl | keypad)
-    press(Qt.Key.Key_Plus, 140)
-    press(Qt.Key.Key_Plus, 150)
-    press(Qt.Key.Key_Plus, 150)  # held at its most, the size said again
-    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 150,
+    press(Qt.Key.Key_Plus, 125)
+    press(Qt.Key.Key_Plus, 150, ctrl | keypad)
+    press(Qt.Key.Key_Plus, 175)
+    press(Qt.Key.Key_Plus, 200)
+    press(Qt.Key.Key_Plus, 200)  # held at its most, the size said again
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 200,
                     timeout=WAIT)  # fmt: skip
-    press(Qt.Key.Key_Minus, 140)
-    press(Qt.Key.Key_Minus, 130, ctrl | keypad)
+    press(Qt.Key.Key_Minus, 175)
+    press(Qt.Key.Key_Minus, 150, ctrl | keypad)
     press(Qt.Key.Key_0, 100)
     press(Qt.Key.Key_Minus, 90)
-    press(Qt.Key.Key_Minus, 90)  # held at its least
-    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 90,
+    press(Qt.Key.Key_Minus, 80)
+    press(Qt.Key.Key_Minus, 80)  # held at its least
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 80,
                     timeout=WAIT)  # fmt: skip
-    shell.mini.open()  # the mini player's window at the same size
-    qtbot.waitUntil(lambda: shell.mini.window.isVisible(), timeout=WAIT)
-    assert shell.mini.window.contentItem().scale() == 0.9
-    shell.mini.close()
+    shell.mini.open()  # the window as the mini player at the same size
+    qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
+    assert scaling.scale_of(window) == 0.8
+    shell.mini.full()
 
 
 def test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots(

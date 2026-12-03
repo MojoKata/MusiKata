@@ -15,22 +15,32 @@ The choice of visualization is kept in the shared settings' `appearance` (A2.10)
 this computer and this person, as Appearance does (R13.9), not to the root; so are the 3D
 analyzer's bands and speed, set from its gear (R11.3.1), and what its gear and its labels say is
 decided here too. The Lyrics switch (R17.3) is lyrics.py's; the Equalizer button (R19.2) opens
-equalizer.py's panel."""
+equalizer.py's panel.
+
+With 3D analyzer (R11.4.2), its controls rest as a video player's do (musikata.resting, as the mini
+player's Cover and Analyzer): the top row, the song's card, the gear and the octaves' labels fade
+out, and the now-playing bar slides away, 2 seconds after the mouse stops, leaving the analyzer;
+a mouse move over the window or a key press shows them again, and the song's change for a moment;
+a control under the pointer or with the keyboard's focus, or an open menu, keeps them. Waveform
+and No visualization keep them shown (`rests`)."""
 
 from __future__ import annotations
 
 import sqlite3
+import time
 from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtGui import QWindow
 
 from musikata_core.analysis.landscape import SECONDS
 from musikata_core.settings import ANALYZER_BANDS, ANALYZER_SPEEDS, VISUALIZATIONS
 
 from .models import KINDS, LOSSLESS, artist_text, cover_url, time_text
 from .nowplaying import read_songs
+from .resting import Rest
 
 # each choice of the picker (R11.4.5): its setting, its name and its icon (Icons.js)
 MODES = {"waveform": ("Waveform", "wave"), "analyzer": ("3D analyzer", "cube"),
@@ -117,10 +127,10 @@ def analyzer_text(bands: int, seconds: float) -> str:
     return f"Bands: {bands} · Speed: {speed_text(seconds)}"
 
 
-def ago_text(seconds: float) -> str:
-    """What the back of the landscape is labelled (N02): ← 3 seconds ago."""
-    unit = "second" if seconds == 1 else "seconds"
-    return f"← {seconds:g} {unit} ago"
+def rests(opened: bool, mode: str) -> bool:
+    """Whether Now Playing's controls rest (R11.4.2): open, with 3D analyzer; with Waveform and No
+    visualization they stay shown."""
+    return opened and mode == "analyzer"
 
 
 def minute_marks(length: float) -> list[dict[str, Any]]:
@@ -181,9 +191,15 @@ class NowPlayingView(QObject):
     song `player` (the Player bridge) shows, read through `read` with ReplayGain's `replaygain`
     mode (R7.5). `visualization` is the one kept (settings.Appearance), with the analyzer's `bands`
     and `seconds` (R11.3.1); `keep` keeps a new one, given as the appearance group's fields
-    (Player.remember_appearance: on its thread)."""
+    (Player.remember_appearance: on its thread). `controls` is whether its controls show, `fade`
+    their fade in and out, at Reduce motion's `motion` (R18.5); `rest` is what rests them, on
+    `clock`."""
 
     changed = Signal()  # open, the visualization
+    # its controls shown or at rest, and their fade: apart from `changed`, so that a control
+    # taking the focus as it opens (No visualization's queue) doesn't say `opened` changed in the
+    # middle of QML's binding on it (a binding loop)
+    restChanged = Signal()
     songChanged = Signal()  # the song's words, its chips, Up next, the minute marks
     analyzerChanged = Signal()  # the analyzer's bands or speed
 
@@ -196,6 +212,8 @@ class NowPlayingView(QObject):
         keep: Callable[..., object] | None = None,
         bands: int = 96,
         seconds: float = SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+        motion: str = "system",
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -209,6 +227,8 @@ class NowPlayingView(QObject):
         self._up_next: list[dict[str, str]] = []
         self._marks: list[dict[str, Any]] = []
         self._length = 0.0
+        self.rest = Rest(clock, motion, listening=self._rests, parent=self)
+        self.rest.changed.connect(self.restChanged)
         player.changed.connect(self._song_changed)  # type: ignore[attr-defined]
         player.queueChanged.connect(self._queue_changed)  # type: ignore[attr-defined]
 
@@ -220,7 +240,9 @@ class NowPlayingView(QObject):
             self._opened = True
             self._song_changed()
             self._queue_changed()
+            self._stir_as_it_rests()
             self.changed.emit()
+            self.restChanged.emit()  # whether they rest at all
 
     @Slot()
     def close(self) -> None:
@@ -229,6 +251,7 @@ class NowPlayingView(QObject):
         if self._opened:
             self._opened = False
             self.changed.emit()
+            self.restChanged.emit()
 
     @Slot()
     def toggle(self) -> None:
@@ -245,7 +268,9 @@ class NowPlayingView(QObject):
         """A choice of the picker: shown, and kept (R11.4.5)."""
         if mode in VISUALIZATIONS and mode != self._mode:
             self._mode = mode
+            self._stir_as_it_rests()
             self.changed.emit()
+            self.restChanged.emit()
             if self._keep is not None:
                 self._keep(visualization=mode)
 
@@ -269,15 +294,45 @@ class NowPlayingView(QObject):
             if self._keep is not None:
                 self._keep(analyzer_seconds=seconds)
 
+    # ---------- its rest (R11.4.2) ----------
+
+    def _rests(self) -> bool:
+        return rests(self._opened, self._mode)
+
+    def _stir_as_it_rests(self) -> None:
+        """Its controls shown as they begin to rest, then at rest 2 seconds on."""
+        if self._rests():
+            self.rest.stir()
+
+    def watch(self, window: QWindow) -> None:
+        """MusiKata's window, whose mouse moves and key presses show its controls."""
+        self.rest.watch(window)
+
+    def unwatch(self) -> None:
+        """The window going: let go of."""
+        self.rest.unwatch()
+
+    @Slot(bool)
+    def hold(self, on: bool) -> None:
+        """A control under the pointer or with the keyboard's focus, or a menu open (`on`), or no
+        longer: its controls stay (`Rest.hold`)."""
+        self.rest.hold(on)
+
+    def set_motion(self, motion: str) -> None:
+        """Reduce motion changed in Settings (R13.8, R18.5): its fades at once or not."""
+        self.rest.set_motion(motion)
+
     def go(self, step: dict[str, Any]) -> None:
         """A tour's step (A1.6): {"nowPlaying": "none"} opens Now Playing with that visualization
-        (not kept: the tour keeps nothing); closed otherwise."""
+        (not kept: the tour keeps nothing), its controls shown, or with "nowRest" at rest, and
+        still; closed otherwise."""
         mode = step.get("nowPlaying")
         if mode in VISUALIZATIONS:
             keep, self._keep = self._keep, None
             self.setMode(mode)
             self._keep = keep
             self.open()
+            self.rest.still(not step.get("nowRest"))
         else:
             self.close()
 
@@ -300,6 +355,8 @@ class NowPlayingView(QObject):
             details = details_of(self._read(), song, self._replaygain)
         if length != self._length:
             self._marks = minute_marks(length)
+        if song != self._song and self._song is not None:
+            self.rest.stir()  # the new song's card shown for a moment (R11.4.2)
         self._song, self._details, self._length = song, details, length
         self.songChanged.emit()
 
@@ -365,11 +422,14 @@ class NowPlayingView(QObject):
     upNext = QtProperty(list, _get_up_next, notify=songChanged)
     marks = QtProperty(list, _get_marks, notify=songChanged)  # [{at: 0.23, text: "1:00"}]
     emptyText = QtProperty(str, _get_empty_text, notify=songChanged)
+    controls = QtProperty(  # its controls shown, or at rest (R11.4.2)
+        bool, lambda self: not self._rests() or self.rest.shown, notify=restChanged
+    )
+    fade = QtProperty(list, lambda self: self.rest.fade, notify=restChanged)  # in, out
     analyzerBands = QtProperty(int, lambda self: self._bands, notify=analyzerChanged)
     analyzerSeconds = QtProperty(float, lambda self: self._seconds, notify=analyzerChanged)
     analyzerText = QtProperty(
         str, lambda self: analyzer_text(self._bands, self._seconds), notify=analyzerChanged
     )  # Bands: 96 · Speed: 1×
-    analyzerAgo = QtProperty(str, lambda self: ago_text(self._seconds), notify=analyzerChanged)
     bandChoices = QtProperty(list, _get_band_choices, notify=analyzerChanged)  # the gear's menu
     speedChoices = QtProperty(list, _get_speed_choices, notify=analyzerChanged)

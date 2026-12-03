@@ -15,7 +15,7 @@ from fakes import FakeClock
 from PySide6.QtCore import QObject, QUrl
 from shiboken6 import Shiboken
 
-from musikata import app, media, tour
+from musikata import app, media, scaling, tour
 from musikata_core import __version__, roots, settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -295,7 +295,7 @@ def test_settings_changed_on_the_first_start_are_the_main_windows_once_a_folder_
     s.start(None)
     prefs = s.first.prefs
     prefs.open()
-    for key, value in (("appearance.theme", "light"), ("appearance.text_size", 120),
+    for key, value in (("appearance.theme", "light"), ("appearance.text_size", 125),
                        ("playback.replaygain", "track"), ("online.allowed", True),
                        ("appearance.tint", False)):  # fmt: skip
         prefs.set(key, value)
@@ -309,8 +309,8 @@ def test_settings_changed_on_the_first_start_are_the_main_windows_once_a_folder_
     with qtbot.waitSignal(s.opened):
         s.first.first.choose(str(music))
     shell = s.shell
-    assert not shell.prefs.property("dark") and shell.zoom.text_size == 120
-    assert shell.window.contentItem().scale() == 1.2
+    assert not shell.prefs.property("dark") and shell.zoom.text_size == 125
+    assert scaling.scale_of(shell.window) == 1.25
     kept = settings.load(path, str(tmp_path))
     assert kept.root == str(music) and kept.appearance.theme == "light"
     assert kept.playback.replaygain == "track" and kept.online.allowed

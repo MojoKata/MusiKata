@@ -1,6 +1,7 @@
 """The tour (src/musikata/tour.py; A1.6): every screen saved at the mockups' size and checked at
-both sizes, then at 150 % text in the mockups' size (R18.3) and saved again under 150/, after the
-scan ends, and what runs past its box failing it; a run takes the screens of the state it started
+both sizes, then at 150 % text in the mockups' size (R18.3) and saved again under 150/, and at
+200 % in it grown as the window's smallest grows (1707 x 1067), saved under 200/, after the scan
+ends, and what runs past its box failing it; a run takes the screens of the state it started
 in: the library, the first start (X01) or a root that isn't there (X02)."""
 
 import json
@@ -24,7 +25,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 
 @pytest.fixture
-def shell(tmp_path):
+def shell(tmp_path, qapp):
     root = tmp_path / "Music"
     root.mkdir()
     s = app.load(str(root), {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)},
@@ -48,8 +49,17 @@ def shots(t):
 
 
 def both(*names):
-    """Each screen's two pictures: at 100 % and at 150 % text."""
-    return [p for n in names for p in (f"{n}.png", f"150/{n}.png")]
+    """Each screen's pictures: at 100 %, 150 % and 200 % text."""
+    return [p for n in names for p in (f"{n}.png", f"150/{n}.png", f"200/{n}.png")]
+
+
+def test_the_tours_200_pass_is_in_the_mockups_size_grown_as_the_windows_smallest():
+    """R18.3: above 150 % the window's smallest grows with the scale (scaling.least_size); the
+    200 % pass is in the mockups' size grown so, its views given the room they have at 150 %."""
+    assert tour.shot_at(100) == tour.shot_at(150) == tour.SHOT
+    assert tour.shot_at(200) == (1707, 1067)
+    assert [text for _, text in tour.PASSES] == [100, 100, 150, 200]
+    assert tour.PASSES[-1][0] == tour.shot_at(200)
 
 
 # A tour whose screens open menus (N09, G01, M02) runs in a process of its own: its layout check
@@ -106,23 +116,24 @@ def test_the_tour_saves_each_screen_and_passes_when_nothing_runs_past_its_box(tm
     assert ran["saved"] == both(*tour.screens("library"))
     saved = [tmp_path / "tour" / p for p in ran["saved"]]
     assert os.path.getsize(saved[0]) > 1000
-    # the larger text's pass is of the mockups' size too, and ends back at 100 %
+    # the 150 % pass is of the mockups' size too, the 200 % one of it grown, and it ends at 100 %
     assert QImage(str(saved[1])).size().toTuple() == tour.SHOT and ran["factor"] == 1
+    assert QImage(str(saved[2])).size().toTuple() == tour.shot_at(200)
     assert ran["layout"] == ""
-    assert tuple(ran["size"]) == tour.SHOT  # the last pass's size
+    assert tuple(ran["size"]) == tour.shot_at(200)  # the last pass's size
 
 
 @pytest.mark.slow
 def test_the_mini_players_screens_are_its_own_window_and_its_menu_on_a_desktop(tmp_path):
-    """M01, M02 (R15): taken of the mini player's window at its layout's size, the menu's window
-    beside it, and their texts checked against their boxes too."""
+    """M01, M02 (R15): taken of the window as the mini player at its layout's size, the menu's
+    window beside it, and their texts checked against their boxes too."""
     ran = alone(tmp_path, only="M01-mini-1-strip,M02-mini-player-menu", mini=True)
     assert ran["code"] == [0] and ran["faults"] == []
     assert ran["saved"] == both("M01-mini-1-strip", "M02-mini-player-menu")
-    strip, large, menu, _ = (QImage(str(tmp_path / "tour" / p)) for p in ran["saved"])
-    assert large.width() > strip.width()  # the window at 150 %
+    strip, large, largest, menu, _, _ = (QImage(str(tmp_path / "tour" / p)) for p in ran["saved"])
+    assert largest.width() > large.width() > strip.width()  # the window at 150 % and 200 %
     room = 2 * tour.ROOM
-    assert (strip.width(), strip.height()) == (496 + 2 * MARGIN + room, 76 + 2 * MARGIN + room)
+    assert (strip.width(), strip.height()) == (576 + 2 * MARGIN + room, 76 + 2 * MARGIN + room)
     assert strip.pixelColor(2, 2) == tour.DESKTOP
     assert menu.height() > 246 + room  # the Remote, with its menu over it
     assert tour.desktop([]).isNull()
@@ -162,7 +173,7 @@ def test_a_screen_whose_covers_never_load_is_taken_anyway_and_fails(
     monkeypatch.setattr(tour, "loading", lambda item: True)
     monkeypatch.setattr(tour, "PATIENCE", 60)
     t, code = run(shell, tmp_path / "tour", qtbot, only="L01-albums")
-    assert code == 1 and t.faults == ["L01-albums: covers still loading after 0 s"] * 3
+    assert code == 1 and t.faults == ["L01-albums: covers still loading after 0 s"] * 4
     assert shots(t) == both("L01-albums")
 
 

@@ -6,13 +6,16 @@ import "."
 // the search box (R2.7; `/` focuses it, Esc clears it), the view-mode switch where the view has more
 // than one mode, the sort, and the ⋮ menu. When the header is too narrow for everything, the search
 // box becomes its icon, which opens it over the title. In Folders the title is the open folder's
-// path, a crumb per folder, each opening its folder; when they don't fit, the middle ones become …,
-// a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
+// path, a crumb per folder after the root's /, each opening its folder (the / the root); when they
+// don't fit, the middle ones become …, a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
 // the way back stands in the title's place, the count says what a search leaves of the page, and
 // the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
+// Stay on top, after Mini-player mode, is full size's own and checked while on (R15.2);
 // Sleep timer is a submenu of its choices (R7.10); then Settings… (R13.1) and Theme, a submenu of
 // Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4),
-// About MusiKata, Check for updates… (R1.9) and Quit MusiKata (musikata.about).
+// Keyboard shortcuts (R6.9), About MusiKata, Check for updates… (R1.9) and Quit MusiKata
+// (musikata.about); the entries with a key show it at their right end (X07, `keyOf`). Its menus,
+// as every menu, are RaisedMenus, the mini player's look (M02).
 // Its items that would change the music root's files wait while it is read-only, saying why
 // (Library.writeNote, R1.5.2).
 // What each says is the library's. When the title and the count don't both fit, the count goes
@@ -26,13 +29,14 @@ Item {
     property var history: null
     property var organize: null        // Organize files (R12.2), in Folders and on an album's page
     property var removing: null        // in Folders: Ignore this folder and Move to trash (R2.11)
-    property var mini: null            // ⋮ › Mini player (R15.1)
+    property var mini: null            // ⋮ › Mini-player mode (R15.1) and Stay on top (R15.2)
     property var equalizer: null       // ⋮ › Equalizer… (R19.2)
     property var sleep: null           // ⋮ › Sleep timer (R7.10)
     property var appLog: null          // ⋮ › Show app log (R14.4)
     property var settings: null        // ⋮ › Settings… and Theme (R6.6, R13)
     property var updates: null         // ⋮ › Check for updates… (R1.9)
     property var about: null           // ⋮ › About MusiKata and Quit MusiKata (R6.6)
+    property var shortcuts: null       // ⋮ › Keyboard shortcuts (R6.6, R6.9)
     property var bar: null             // the window's title bar (musikata.titlebar, R6.4)
     property real endRoom: 0           // the room the window's own buttons take at its right end
     property bool open: false           // the search box opened from its icon on a narrow header
@@ -42,10 +46,10 @@ Item {
     // its whole width
     readonly property bool crumbed: header.crumbList.length > 0
     readonly property real leadX: header.library.onPage ? 24 : 28
-    readonly property real crumbsWhole: crumbWidths.reduce((a, w) => a + w, 0) + crumbGap * Math.max(0, crumbWidths.length - 1)
+    readonly property real crumbsWhole: header.rootWidth + crumbWidths.reduce((a, w) => a + w, 0) + crumbGap * Math.max(0, crumbWidths.length - 1)
     readonly property real leadWhole: header.crumbed ? crumbsWhole
                                       : header.library.onPage ? backLabel.x + backLabel.implicitWidth + 4 - 24 : title.implicitWidth
-    readonly property string leadText: header.crumbed ? header.crumbList.map((c) => c.name).join(" › ")
+    readonly property string leadText: header.crumbed ? "/ " + header.crumbList.map((c) => c.name).join(" › ")
                                        : header.library.onPage ? header.library.backText : header.library.title
     // the room left for the search box between the title and count, whole (the crumbs as they
     // fold), and the tools
@@ -65,6 +69,9 @@ Item {
         anchors.fill: parent
         bar: header.bar
     }
+
+    // a ⋮ entry's keys, at its right end (R6.6, X07): the sheet's own, the platform's (musikata.shortcuts)
+    function keyOf(name) { return header.shortcuts !== null ? header.shortcuts.menuKeys[name] || "" : "" }
 
     function openSearch() {
         header.open = true
@@ -112,7 +119,7 @@ Item {
     // while it shows
     readonly property real crumbRoom: header.titleRoom - (header.fit.count ? count.implicitWidth + 14 : 0)
     readonly property int folded: crumbList.length && measure.count === crumbList.length
-        ? header.library.folders.foldCrumbs(crumbWidths, crumbRoom, ellipsisMeasure.implicitWidth, crumbGap) : 0
+        ? header.library.folders.foldCrumbs(crumbWidths, crumbRoom - rootWidth, ellipsisMeasure.implicitWidth, crumbGap) : 0
     readonly property var shownCrumbs: {
         if (!folded)
             return crumbList.map((c, i) => ({ name: c.name, path: c.path, index: i }))
@@ -132,6 +139,8 @@ Item {
         }
     }
     Text { id: ellipsisMeasure; visible: false; text: "…"; font { family: Theme.sans; pixelSize: 22 } }
+    // the root's / before the first crumb (#143), and the room it and its gap take
+    readonly property real rootWidth: header.crumbed ? rootCrumb.implicitWidth + crumbs.spacing : 0
 
     Row {
         id: crumbs
@@ -141,6 +150,19 @@ Item {
         height: 36
         spacing: 8
         visible: header.crumbList.length > 0 && !header.overTitle && header.crumbRoom >= 40
+        Text {  // the root (R2.9.1): its own name is never shown, so a / stands for it
+            id: rootCrumb
+            objectName: "rootCrumb"
+            anchors.verticalCenter: parent.verticalCenter
+            rightPadding: 4
+            text: "/"
+            color: rootHover.hovered ? Theme.cell : Theme.muted
+            font { family: Theme.sans; pixelSize: 22 }
+            Accessible.role: Accessible.Link
+            Accessible.name: header.library.folders.rootTitle
+            HoverHandler { id: rootHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: header.library.folders.open("") }
+        }
         Repeater {
             model: header.shownCrumbs
             Row {
@@ -179,11 +201,11 @@ Item {
             }
         }
     }
-    Menu {
+    RaisedMenu {
         id: foldedMenu
         Repeater {
             model: header.crumbList.slice(1, 1 + header.folded)
-            MenuItem {
+            RaisedItem {
                 required property var modelData
                 text: modelData.name
                 onTriggered: header.library.folders.open(modelData.path)
@@ -395,8 +417,8 @@ Item {
             }
         }
 
-        Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, Mini player, R15.1,
-            // Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
+        Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, Mini-player mode, R15.1,
+            // Stay on top, R15.2, Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
             // Folders and on an album's page; in a folder of Folders, Ignore this folder and Move
             // to trash, R2.11.1, R2.11)
             id: moreButton
@@ -414,11 +436,11 @@ Item {
         }
     }
 
-    Menu {
+    RaisedMenu {
         id: sortMenu
         Repeater {
             model: header.library.sorts
-            MenuItem {
+            RaisedItem {
                 required property var modelData
                 text: modelData.label
                 checkable: true
@@ -427,10 +449,21 @@ Item {
             }
         }
     }
-    Menu {
+    // the tour's X07: the ⋮ menu drawn open, once the header is laid out
+    readonly property bool askedMore: header.library.moreShown
+    onAskedMoreChanged: Qt.callLater(header.showAsked)
+    Component.onCompleted: if (header.askedMore) Qt.callLater(header.showAsked)
+    function showAsked() {
+        if (header.askedMore)
+            moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height + 4)
+        else
+            moreMenu.close()
+    }
+    RaisedMenu {
         id: moreMenu
         objectName: "moreMenu"
-        LaterItem {
+        onClosed: if (header.askedMore) header.library.showMore(false)
+        RaisedItem {
             objectName: "organizeView"
             text: qsTr("Organize files…")
             visible: header.organize !== null && header.library.canOrganize
@@ -438,7 +471,7 @@ Item {
             later: header.library.writeNote
             onChosen: header.organize.openView(header.library)
         }
-        LaterItem {
+        RaisedItem {
             objectName: "ignoreFolder"
             text: qsTr("Ignore this folder")
             visible: header.removing !== null && header.library.view === "folders"
@@ -447,7 +480,7 @@ Item {
             later: header.library.writeNote
             onChosen: header.removing.ignoreFolder(header.library.folders.path)
         }
-        LaterItem {
+        RaisedItem {
             objectName: "trashFolder"
             text: qsTr("Move to trash")
             visible: header.removing !== null && header.library.view === "folders"
@@ -456,39 +489,51 @@ Item {
             later: header.library.writeNote
             onChosen: header.removing.askFolder(header.library.folders.path)
         }
-        MenuItem {
+        RaisedItem {
             objectName: "rescan"
             text: qsTr("Rescan library")
+            note: header.keyOf("rescan")
             enabled: !header.library.scanning
             onTriggered: header.library.rescan()
         }
-        MenuItem {
+        RaisedItem {
             objectName: "changeHistory"
             text: qsTr("Change history")
             enabled: header.history !== null
             onTriggered: header.history.show()
         }
-        MenuItem {
+        RaisedItem {
             objectName: "miniPlayerItem"
-            text: qsTr("Mini player")
+            text: qsTr("Mini-player mode")
+            note: header.keyOf("mini")
             visible: header.mini !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.mini.open()
         }
-        MenuItem {
+        RaisedItem {  // R15.2: full size's own Stay on top, apart from the mini player's
+            objectName: "fullStayOnTop"
+            text: qsTr("Stay on top")
+            mark: header.mini !== null && header.mini.fullStayOnTop ? "check" : ""
+            visible: header.mini !== null
+            height: visible ? implicitHeight : 0
+            Accessible.checkable: true
+            Accessible.checked: header.mini !== null && header.mini.fullStayOnTop
+            onTriggered: header.mini.toggleFullStayOnTop()
+        }
+        RaisedItem {
             objectName: "equalizerItem"
             text: qsTr("Equalizer…")
             visible: header.equalizer !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.equalizer.open()
         }
-        Menu {  // R7.10: its choices, the one running checked, as the moon's (SleepMenu.qml)
+        RaisedMenu {  // R7.10: its choices, the one running checked, as the moon's (SleepMenu.qml)
             id: sleepMenu
             objectName: "sleepItem"
             title: qsTr("Sleep timer")
             Repeater {
                 model: header.sleep !== null ? header.sleep.choices : []
-                MenuItem {
+                RaisedItem {
                     required property var modelData
                     objectName: "headerSleep_" + modelData.key
                     text: modelData.text
@@ -498,20 +543,21 @@ Item {
                 }
             }
         }
-        MenuItem {
+        RaisedItem {
             objectName: "settingsItem"
             text: qsTr("Settings…")
+            note: header.keyOf("settings")
             visible: header.settings !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.settings.open()
         }
-        Menu {  // R6.2, R6.6: the theme, the one chosen checked, as Settings' Appearance has it
+        RaisedMenu {  // R6.2, R6.6: the theme, the one chosen checked, as Settings' Appearance has it
             id: themeMenu
             objectName: "themeItem"
             title: qsTr("Theme")
             Repeater {
                 model: header.settings !== null ? header.settings.themes : []
-                MenuItem {
+                RaisedItem {
                     required property var modelData
                     objectName: "theme_" + modelData.key
                     text: modelData.text
@@ -521,30 +567,39 @@ Item {
                 }
             }
         }
-        MenuItem {
+        RaisedItem {  // F1 too: Main.qml's shortcut
+            objectName: "shortcutsItem"
+            text: qsTr("Keyboard shortcuts")
+            note: header.keyOf("shortcuts")
+            visible: header.shortcuts !== null
+            height: visible ? implicitHeight : 0
+            onTriggered: header.shortcuts.open()
+        }
+        RaisedItem {
             objectName: "showAppLog"
             text: qsTr("Show app log")
             visible: header.appLog !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.appLog.show()
         }
-        MenuItem {
+        RaisedItem {
             objectName: "aboutItem"
             text: qsTr("About MusiKata")
             visible: header.about !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.about.open()
         }
-        MenuItem {
+        RaisedItem {
             objectName: "checkForUpdates"
             text: qsTr("Check for updates…")
             visible: header.updates !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.updates.check()
         }
-        MenuItem {  // Ctrl+Q (⌘Q on macOS) too: Main.qml's and the mini player's shortcut
+        RaisedItem {  // Ctrl+Q (⌘Q on macOS) too: Main.qml's and the mini player's shortcut
             objectName: "quitItem"
             text: qsTr("Quit MusiKata")
+            note: header.keyOf("quit")
             visible: header.about !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.about.quit()

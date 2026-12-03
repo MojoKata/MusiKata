@@ -1,9 +1,9 @@
 # R13. Settings
 
-R13.1. **The Settings dialog** (Ctrl+, / ⌘,, or ⋮ › Settings…) has its groups down the left and
+R13.1. **The Settings dialog** (Ctrl+, / Cmd+,, or ⋮ › Settings…) has its groups down the left and
 the chosen group's rows on the right (`S01-settings-tags`). Each row has a name, one line saying
 what it does, and its control. Changes take effect at once; there is no Save button. On the first
-start (R2.1), before a music folder is chosen, Ctrl+, / ⌘, opens it too (`S04-settings-first-start`),
+start (R2.1), before a music folder is chosen, Ctrl+, / Cmd+, opens it too (`S04-settings-first-start`),
 with Playback, Appearance and Online working and kept in the shared settings, so the window that
 opens once a folder is chosen has them. The music folder's groups (Library, Tags, Path patterns,
 Album art, Playlists, Lyrics) say "Choose your music folder first" in place of their rows, and
@@ -36,10 +36,12 @@ R13.7. **Playback**: the output device (R7.7); **Equalizer…** (R19); ReplayGai
 (R7.5), and the pre-amp for songs without it; **Resume where I left off** (on) (R1.8).
 
 R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); the visualization's bands and
-speed (R11.3.1); **Tint views with the cover's colour** (on) (R6.2.2); **Minimize MusiKata when the
-mini player opens** (on) (R15.1); **Text size**, 90 % to 150 % (R18.3); **Reduce motion**: Match
-system (the default), On or Off (R18.5). Ctrl++ and Ctrl+− (⌘ on macOS) step the Text size 10 % up
-and down and Ctrl+0 sets it back to 100 %, kept as a change made here is.
+speed (R11.3.1); **Tint views with the cover's colour** (on) (R6.2.2); **Text size**, 80 % to
+200 % in a browser's steps, 80, 90, 100, 110, 125, 150, 175 and 200 % (R18.3); **Reduce motion**:
+Match system (the default), On or Off (R18.5). Ctrl++ and Ctrl+- (Cmd on macOS) step the Text size
+to the next step up and down and Ctrl+0 sets it back to 100 %, kept as a change made here is. A
+size kept between two steps, as an older MusiKata's 90 % to 150 % in 10 % steps, is read as the
+nearest step (120 % as 125 %).
 
 R13.9. Settings are kept as `settings.json` in two places (R1.5), and Settings shows which a row
 is in. Both files are readable and hand-editable; an unknown or broken value is reported in the log
@@ -51,7 +53,8 @@ and its default used.
   Playlists (R13.6), Lyrics (R13.11), and the folders to skip (R13.2).
 - **Shared,** in the shared settings folder: what belongs to this computer and this person: the
   configured root and **Watch for changes** (R13.2), Playback and the equalizer (R13.7, R19),
-  Appearance (R13.8), Online (R13.10), and the mini player's layouts and places (R15).
+  Appearance (R13.8), Online (R13.10), the mini player's layouts and places, and the mode the
+  window closed in and its full-size place (R15).
 
 R13.9.1. A root opened for the first time, without a `settings.json` of its own, starts with a
 copy of the configured root's own settings, so a second root (a USB drive, say) is tagged and named

@@ -24,11 +24,15 @@ import "."
 // rating and format; and the queue at full size on the right (UpNext, `full`).
 //
 // With 3D analyzer (R11.4.2, N02-now-playing-3d-analyzer): the analyzer fills the view (Analyzer,
-// analyzeritem.py), its octaves along the front, "now" under it and how long ago its back is at the
-// horizon; the song's card in the top-left corner, and the gear in the top-right that sets its bands
-// and speed (R11.3.1). Its background is N02's, not the cover's colour: each slice's fill must be the
-// colour behind it to hide the slices behind. What every text says is the bridges'
-// (nowplayingview.py, bridges.py).
+// analyzeritem.py), its octaves along the front; the song's card in the top-left corner, and the
+// gear in the top-right that sets its bands and speed (R11.3.1). Its background is N02's, not the
+// cover's colour: each slice's fill must be the colour behind it to hide the slices behind. Its
+// controls rest (N11-now-playing-3d-analyzer-at-rest): the top row, the card, the gear and the
+// octaves fade out (`reveal`, as nowplayingview's `controls` and `fade` say) and Main.qml slides
+// the now-playing bar away, the view's foot following it, so the analyzer grows into its room
+// while the rest keeps its place (`slid`: `k` is the view's scale with the bar there). A control
+// under the pointer or with the keyboard's focus, or an open menu, holds them (`holding`). What
+// every text says is the bridges' (nowplayingview.py, bridges.py).
 //
 // The Lyrics switch on (R17.3, N04-now-playing-lyrics) shows the song's lyrics (LyricsPanel,
 // lyrics.py) in place of Up next with Waveform and of the queue with No visualization; with 3D
@@ -45,12 +49,31 @@ Rectangle {
     property var lyrics: null          // the song's lyrics and the Lyrics switch (R17)
     property var equalizer: null       // the Equalizer panel its button opens (R19.2)
     property var bar: null             // the window's title bar (musikata.titlebar, R6.4)
+    property real slid: 0              // how far the now-playing bar under it has slid away
     readonly property bool words: np.lyrics !== null && np.lyrics.on
     readonly property var song: now.details
     readonly property string cover: np.song.cover || np.player.cover
     readonly property string tintName: np.tints !== null ? (np.tints.revision, np.tints.of(np.cover)) : ""
     readonly property color tint: np.tintName !== "" ? np.tintName : Theme.bg
-    readonly property real k: Math.max(0.6, Math.min(width / 1280, height / 712))  // the mockups' scale
+    readonly property real k: Math.max(0.6, Math.min(width / 1280, (height - slid) / 712))  // the mockups' scale
+    // its controls shown (1) or at rest (0, R11.4.2), faded in and out as nowplayingview says
+    property real reveal: np.now.controls ? 1 : 0
+    Behavior on reveal {
+        NumberAnimation { duration: np.reveal === 0 ? np.now.fade[0] : np.now.fade[1] }
+    }
+    // a control under the pointer or with the keyboard's focus, or a menu open: they stay shown
+    readonly property var focused: Window.activeFocusItem
+    readonly property bool holding: backHover.hovered || pickerHover.hovered || lyricsSwitch.hovered
+                                    || equalizerButton.hovered || gearHover.hovered
+                                    || pickerMenu.visible || gearMenu.visible
+                                    || (Theme.keyboard && np.focused !== np && np.within(np.focused))
+    onHoldingChanged: np.now.hold(holding)
+    function within(item) {
+        for (let at = item; at !== null && at !== undefined; at = at.parent)
+            if (at === np)
+                return true
+        return false
+    }
     readonly property bool loading: np.now.mode === "waveform" && np.waveforms !== null && np.waveforms.loading
     color: Theme.bg
     focus: visible
@@ -102,7 +125,7 @@ Rectangle {
             x: 70 * np.k
             y: 70 * np.k
             width: parent.width - 2 * x
-            height: parent.height - y - Math.max(70 * np.k, 54)  // room for the octaves and "now" under it
+            height: parent.height - y - Math.max(70 * np.k, 54)  // room for the octaves under it
             player: np.player
             playing: np.player.playing
             bands: np.now.analyzerBands
@@ -113,34 +136,24 @@ Rectangle {
             Accessible.role: Accessible.Animation
             Accessible.name: qsTr("3D analyzer")
         }
-        Repeater {  // the octaves along the front (R11.3.1)
-            model: analyzer.labels
-            Text {
-                required property var modelData
-                x: analyzer.x + modelData.at * analyzer.width - width / 2
-                y: analyzer.y + analyzer.height + 10
-                width: 60
-                horizontalAlignment: Text.AlignHCenter
-                text: modelData.text
-                color: Theme.faint
-                font { family: Theme.sans; pixelSize: 11 }
+        Item {  // the octaves along the front (R11.3.1), at rest faded out
+            objectName: "analyzerLabels"
+            anchors.fill: parent
+            opacity: np.reveal
+            visible: opacity > 0
+            Repeater {
+                model: analyzer.labels
+                Text {
+                    required property var modelData
+                    x: analyzer.x + modelData.at * analyzer.width - width / 2
+                    y: analyzer.y + analyzer.height + 10
+                    width: 60
+                    horizontalAlignment: Text.AlignHCenter
+                    text: modelData.text
+                    color: Theme.faint
+                    font { family: Theme.sans; pixelSize: 11 }
+                }
             }
-        }
-        Text {
-            objectName: "analyzerNow"
-            x: analyzer.x
-            y: analyzer.y + analyzer.height + 34
-            text: qsTr("now")
-            color: Theme.faint
-            font { family: Theme.sans; pixelSize: 11 }
-        }
-        Text {
-            objectName: "analyzerAgo"
-            x: analyzer.x + analyzer.width - width
-            y: Math.max(analyzer.y + analyzer.horizon - 26, gear.y + gear.height + 8)  // under the gear
-            text: np.now.analyzerAgo
-            color: Theme.faint
-            font { family: Theme.sans; pixelSize: 11 }
         }
         Rectangle {  // the song's card, top left
             objectName: "analyzerCard"
@@ -149,7 +162,8 @@ Rectangle {
             width: 300
             height: 70
             radius: 12
-            visible: np.player.path !== ""
+            opacity: np.reveal
+            visible: np.player.path !== "" && opacity > 0
             color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.75)
             border.color: Theme.border
             Cover { x: 12; y: 12; width: 46; height: 46; radius: 6; matte: parent.color; source: np.cover; sourceSide: 128; emptyText: "" }
@@ -180,6 +194,8 @@ Rectangle {
             width: Math.max(200, gearText.implicitWidth + 64)
             height: 34
             radius: 10
+            opacity: np.reveal
+            visible: opacity > 0
             color: gearMenu.visible ? Theme.accentSoft : (gearHover.hovered ? Theme.hover : Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.75))
             border.color: gearMenu.visible ? Theme.accent : Theme.border
             Accessible.role: Accessible.ButtonMenu
@@ -300,6 +316,7 @@ Rectangle {
         property string name: label
         property string later: ""     // a later slice's: faded, saying so in its tooltip
         property bool open: false
+        readonly property bool hovered: hover.hovered
         height: 34
         width: row.width + 36
         radius: 10
@@ -341,6 +358,8 @@ Rectangle {
         objectName: "backToLibrary"
         x: 20 + (np.bar !== null ? np.bar.systemLeft : 0)
         y: 16
+        opacity: np.reveal
+        visible: opacity > 0
         width: back.width + 16
         height: 34
         Accessible.role: Accessible.Button
@@ -365,9 +384,12 @@ Rectangle {
 
     Row {
         id: topRow
+        objectName: "nowTopRow"
         anchors.horizontalCenter: parent.horizontalCenter
         y: 16
         spacing: 10
+        opacity: np.reveal
+        visible: opacity > 0
         Rectangle {  // the visualization picker (R11.4.5): its choice and icon, its menu below
             id: picker
             objectName: "visualizationPicker"
@@ -394,6 +416,7 @@ Rectangle {
             Icon { x: parent.width - 27; anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 14; color: Theme.muted }
         }
         TopButton {  // the Lyrics switch (R17.3), kept
+            id: lyricsSwitch
             objectName: "lyricsSwitch"
             icon: "lyrics"
             label: qsTr("Lyrics")
@@ -406,6 +429,7 @@ Rectangle {
             onClicked: np.lyrics.toggle()
         }
         TopButton {  // the Equalizer panel (R19.2), shown open while it is
+            id: equalizerButton
             objectName: "equalizerButton"
             icon: "eq"
             label: ""

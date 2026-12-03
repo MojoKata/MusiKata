@@ -61,6 +61,10 @@ Item {
         if (row >= 0)
             songs.positionViewAtIndex(row, ListView.Contain)
     }
+    Connections {  // a song selected from outside (Ctrl+L, the tour): its row shown, once it has come
+        target: page.tracks
+        function onRevealRow(row) { if (row >= 0) Qt.callLater(() => songs.positionViewAtIndex(row, ListView.Center)) }
+    }
 
     Cover {
         id: art
@@ -179,42 +183,42 @@ Item {
                 icon: "more"
                 Accessible.name: qsTr("More for this album")
                 onClicked: albumMenu.popup(albumMore, 0, albumMore.height)
-                Menu {
+                RaisedMenu {
                     id: albumMenu
-                    LaterItem {
+                    RaisedItem {
                         objectName: "inferAlbum"
                         text: qsTr("Infer from path")
                         enabled: page.infer !== null
                         later: page.library.writeNote
                         onChosen: page.infer.openAlbum(page.album.id)
                     }
-                    LaterItem {  // R16.5: looking up writes nothing, so a read-only root leaves it be
+                    RaisedItem {  // R16.5: looking up writes nothing, so a read-only root leaves it be
                         objectName: "lookUpAlbum"
                         text: qsTr("Look up tags…")
                         enabled: page.lookup !== null
                         onChosen: page.lookup.openAlbum(page.album.id)
                     }
-                    LaterItem {
+                    RaisedItem {
                         objectName: "organizeAlbum"
                         text: qsTr("Organize files…")
                         enabled: page.organize !== null
                         later: page.library.writeNote
                         onChosen: page.organize.openAlbum(page.album.id)
                     }
-                    LaterItem {
+                    RaisedItem {
                         objectName: "saveCoverToFolder"
                         text: qsTr("Save cover to folder")
                         enabled: page.library.playNote === ""
                         later: page.library.writeNote
                         onChosen: page.art.saveToFolder(page.album.id)
                     }
-                    LaterItem {  // finding runs on a read-only root too; its Save waits (R1.5.2)
+                    RaisedItem {  // finding runs on a read-only root too; its Save waits (R1.5.2)
                         objectName: "findAlbumLyrics"
                         text: qsTr("Find lyrics")
                         enabled: page.lyrics !== null && page.library.playNote === ""
                         onChosen: page.lyrics.openAlbum(page.album.id)
                     }
-                    LaterItem {
+                    RaisedItem {
                         objectName: "trashAlbum"
                         text: qsTr("Move to trash")
                         enabled: page.removing !== null && page.library.playNote === ""

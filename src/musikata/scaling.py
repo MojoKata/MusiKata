@@ -1,5 +1,6 @@
-"""The interface's size (R18.3): Settings' **Text size** (R13.8), 90 % to 150 %, and the system's
-text size scale the whole interface, its sizes, spacing and icons as well as its text, in one place.
+"""The interface's size (R18.3): Settings' **Text size** (R13.8), 80 % to 200 % in a browser's
+steps (80, 90, 100, 110, 125, 150, 175, 200: settings.TEXT_STEPS), and the system's text size
+scale the whole interface, its sizes, spacing and icons as well as its text, in one place.
 
 Qt follows the system's display scaling itself: each screen's scale factor becomes its windows'
 device pixel ratio, fractional ones (125 %, 150 %, 175 %) included as long as the rounding policy is
@@ -13,19 +14,29 @@ GNOME's is followed as it changes too, from the portal's SettingChanged (`watch_
 `Zoom.follow`); Windows' is read as MusiKata starts.
 
 MusiKata's QML is laid out in fixed logical pixels (R6.2's look, as the mockups draw it), so the
-interface is scaled where the window draws it: `Zoom` scales each window's content item, the root
-of everything the window shows, its overlay with its menus, tooltips and dialogs included, and
-gives it the window's size divided by the scale, so the layout is made for the room it has. A change
-of Text size applies at once (`Zoom.set_text_size`). Ctrl++ (Ctrl+= too, the same key without
-Shift) and Ctrl+− step it 10 % up and down, held within its range, and Ctrl+0 sets it back to
-100 % (⌘ on macOS: Qt's Ctrl), in the main window and the first start's (`Zoom.step`, `stepped`):
+interface is scaled where the window draws it: `Zoom` gives each window's content item, the root of
+everything the window shows, the window's size divided by the scale, so the layout is made for the
+room it has, and scales each item the root holds, from the root's corner: the window's own items
+and its overlay with its menus, tooltips and dialogs (each fills the root, from its corner). Not
+the root itself: Qt Quick finds what the pointer hovers without the root's own scale, and at 150 %
+what was hovered, its highlight, its tooltip and the cursor's shape, lay below and to the right
+of the pointer, though clicks went where they were aimed (#143); a scale on the items under the
+root is taken into both. QML reads the scale as `Theme.zoom`, Python as `scale_of`. A change of
+Text size applies at once (`Zoom.set_text_size`). Ctrl++ (Ctrl+= too, the same key without
+Shift) and Ctrl+- step it to the next step up and down, held within its range, and Ctrl+0 sets it
+back to 100 % (Cmd on macOS: Qt's Ctrl), in the main window and the first start's (`Zoom.step`,
+`stepped`):
 kept as a change made in Settings is, and said in the window's short-lived message where it has
 one ("Text size 120 %", `size_text`). Qt Quick's shapes and its text are drawn as
 vectors, so they stay sharp at any scale; the items drawn in Python as pictures (the waveform, the
 analyzer, the disc, the curve) take the scale into their pictures' resolution (`ratio_of`).
 
+Above 150 % the full-size window's smallest size grows with the scale, so that its content is never
+laid out in less room than at 150 % in its smallest window (`least_size`; musikata.miniplayer sets
+it for the mode).
+
 Everything decided is a plain function of plain data (`factor`, `system_text_of`, `content_size`,
-`stepped`, `size_text`); `Zoom` only applies it to the windows."""
+`stepped`, `size_text`, `least_size`); `Zoom` only applies it to the windows."""
 
 from __future__ import annotations
 
@@ -43,7 +54,8 @@ from musikata_core import settings
 log = logging.getLogger(__name__)
 
 SYSTEM_TEXT = (0.5, 3.0)  # the system's text size MusiKata takes, at least and at most (GNOME's)
-STEP = 10  # the zoom keys' step, in per cent: Settings' Text size row's (R13.8)
+GROWS_ABOVE = 1.5  # the scale above which the full-size window's smallest size grows with it
+SCALE = "musikataScale"  # the scale a Zoom draws a window's content at, kept on its content item
 NORMAL = settings.Appearance().text_size  # Ctrl+0's: the Text size MusiKata starts with, 100 %
 
 
@@ -56,7 +68,7 @@ def follow_display_scaling() -> None:
 
 
 def factor(text_size: int, system_text: float = 1.0) -> float:
-    """The interface's scale: Settings' Text size, in per cent and held within 90 to 150
+    """The interface's scale: Settings' Text size, in per cent and held within 80 to 200
     (settings.TEXT_SIZES), times the system's text size (1.0 when it says nothing)."""
     least, most = settings.TEXT_SIZES
     size = min(max(int(text_size), least), most)
@@ -65,14 +77,16 @@ def factor(text_size: int, system_text: float = 1.0) -> float:
 
 def stepped(text_size: int, step: int) -> int:
     """The Text size a zoom key sets from `text_size`, in per cent: Ctrl++ (`step` 1) the next
-    10 % up, Ctrl+− (-1) the next down, held within 90 to 150 (settings.TEXT_SIZES); Ctrl+0 (0)
-    back to 100. A size between two steps (a hand edit) goes to the step beside it."""
-    least, most = settings.TEXT_SIZES
-    size = min(max(int(text_size), least), most)
+    step up (settings.TEXT_STEPS), Ctrl+- (-1) the next down, held at 80 and 200; Ctrl+0 (0) back
+    to 100. A size between two steps (a hand edit) goes to the step beside it."""
     if step == 0:
         return NORMAL
-    steps = size // STEP + 1 if step > 0 else -(-size // STEP) - 1  # the step above, or below
-    return min(max(steps * STEP, least), most)
+    steps = settings.TEXT_STEPS
+    least, most = settings.TEXT_SIZES
+    text_size = min(max(int(text_size), least), most)  # a hand edit past the range: from its edge
+    if step > 0:
+        return next((s for s in steps if s > text_size), steps[-1])
+    return next((s for s in reversed(steps) if s < text_size), steps[0])
 
 
 def size_text(text_size: int) -> str:
@@ -143,9 +157,25 @@ def watch_system(zoom: Zoom) -> None:  # pragma: no cover - the platform's own, 
         zoom.follow(portal.Watch("org.gnome.desktop.interface", "text-scaling-factor", parent=zoom))
 
 
+def least_size(least: tuple[int, int], scale: float) -> tuple[int, int]:
+    """The full-size window's smallest size at `scale`, in the window's pixels: `least` up to
+    150 %, and above it grown with the scale, so its content is never laid out in less room than
+    at 150 % (960 x 600 at 200 % is 1280 x 800)."""
+    grown = max(1.0, scale / GROWS_ABOVE)
+    return round(least[0] * grown), round(least[1] * grown)
+
+
 def content_size(width: float, height: float, scale: float) -> tuple[float, float]:
     """The logical size a window of `width` by `height` lays its content out in, at `scale`."""
     return width / scale, height / scale
+
+
+def scale_of(window: QQuickWindow | None) -> float:
+    """The interface's scale `window`'s content is drawn at (a Zoom's, SCALE on its content item);
+    1 for a window no Zoom scales."""
+    root = window.contentItem() if window is not None else None
+    scale = root.property(SCALE) if root is not None else None
+    return float(scale) if isinstance(scale, (int, float)) and scale > 0 else 1.0
 
 
 def ratio_of(window: QQuickWindow | None) -> float:
@@ -153,14 +183,12 @@ def ratio_of(window: QQuickWindow | None) -> float:
     interface's scale, for what is drawn as a picture to stay sharp."""
     if window is None:
         return 1.0
-    root = window.contentItem()
-    scale = root.scale() if root is not None else 1.0
-    return window.effectiveDevicePixelRatio() * (scale if scale > 0 else 1.0)
+    return window.effectiveDevicePixelRatio() * scale_of(window)
 
 
 class Zoom(QObject):
     """The interface's scale (`factor`) applied to every window given (`attach`): the main
-    window, the mini player's, the first start's. `scale` is QML's to read; `set_text_size`
+    window, in either of its modes, and the first start's. `scale` is QML's to read; `set_text_size`
     changes it at once (Settings' Text size, R13.8). `step` is the zoom keys' (`stepped`): the
     size they choose is given to `keep`, which sets it and keeps it as Settings would (the app
     gives it; alone, it is only set), and `say` shows its `size_text` (nothing, unless given)."""
@@ -193,7 +221,6 @@ class Zoom(QObject):
         overlay comes with the first popup)."""
         root = window.contentItem()
         self._windows.append(window)
-        root.setTransformOrigin(QQuickItem.TransformOrigin.TopLeft)
         for changed in (window.widthChanged, window.heightChanged, root.widthChanged,
                         root.heightChanged, root.childrenChanged):  # fmt: skip
             changed.connect(self._fit_all)
@@ -207,8 +234,9 @@ class Zoom(QObject):
                             root.heightChanged, root.childrenChanged):  # fmt: skip
                 changed.disconnect(self._fit_all)
         for overlay in self._overlays:
-            overlay.xChanged.disconnect(self._fit_all)
-            overlay.yChanged.disconnect(self._fit_all)
+            for changed in (overlay.xChanged, overlay.yChanged, overlay.widthChanged,
+                            overlay.heightChanged):  # fmt: skip
+                changed.disconnect(self._fit_all)
         for watch in self._watches:
             watch.changed.disconnect(self._gnome_said)  # type: ignore[attr-defined]
         self._windows, self._overlays, self._watches = [], [], []
@@ -241,7 +269,7 @@ class Zoom(QObject):
         log.info("the interface at %s %%", round(scale * 100))
         self._fit_all()
         self.scaleChanged.emit()
-        self.scaled.emit(scale)
+        self.scaled.emit(scale)  # the title bar's room, the mini player's sizes
 
     def _fit_all(self, *_: object) -> None:
         for window in self._windows:
@@ -249,22 +277,30 @@ class Zoom(QObject):
 
     def _fit(self, window: QQuickWindow) -> None:
         root = window.contentItem()
-        if root.scale() != self._scale:
-            root.setScale(self._scale)
+        root.setProperty(SCALE, self._scale)
         width, height = content_size(window.width(), window.height(), self._scale)
         if (root.width(), root.height()) != (width, height):
             root.setSize(QSizeF(width, height))
         for child in root.childItems():
-            # the overlay (popups' layer) centres itself on the window's size, which no longer
-            # is its content's: it is kept at the content's corner, where the content is
+            # each scaled from the root's corner, where each lies; never the root itself, whose
+            # own scale Qt Quick leaves out of what the pointer hovers (#143)
+            if child.transformOrigin() != QQuickItem.TransformOrigin.TopLeft:
+                child.setTransformOrigin(QQuickItem.TransformOrigin.TopLeft)
+            if child.scale() != self._scale:
+                child.setScale(self._scale)
             if not child.inherits("QQuickOverlay"):
                 continue
+            # the overlay (popups' layer) takes the window's size and centres itself on it, which
+            # no longer is its content's: it is kept at the content's corner, at its size
             if all(child is not o for o in self._overlays):
                 self._overlays.append(child)
-                child.xChanged.connect(self._fit_all)
-                child.yChanged.connect(self._fit_all)
+                for changed in (child.xChanged, child.yChanged, child.widthChanged,
+                                child.heightChanged):  # fmt: skip
+                    changed.connect(self._fit_all)
             if child.position() != QPointF(0, 0):
                 child.setPosition(QPointF(0, 0))
+            if (child.width(), child.height()) != (width, height):
+                child.setSize(QSizeF(width, height))
 
     @property
     def text_size(self) -> int:

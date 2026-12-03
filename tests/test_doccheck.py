@@ -131,3 +131,28 @@ def test_a_split_sections_items_are_padded_among_themselves(tmp_path, monkeypatc
 def test_a_padded_name_is_not_a_citation():
     assert [m.group(1) for m in doccheck.CITED.finditer("R01-platform.md, R03.04-x, A01")] == []
     assert [m.group(1) for m in doccheck.CITED.finditer("R1 and R3.4")] == ["R1", "R3.4"]
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Ctrl+Q / Cmd+Q, Alt+↑ / Cmd+↑, Ctrl+Backspace (Cmd+Delete)", []),  # words and arrows
+        ("Ctrl+Q / ⌘Q", ["a.md:1: ⌘"]),
+        ("fine\nShift+Cmd+M (⇧⌘M) and ⌘⌫, ⌘⌫ again", ["a.md:2: ⇧⌘⌫"]),
+        ("⌥ ⌃ ⌦ ⏎ ↩ ⎋ ⇥", ["a.md:1: ⌥⌃⌦⏎↩⎋⇥"]),
+    ],
+)
+def test_a_key_written_as_apples_symbol_is_caught_by_file_and_line(text, found):
+    """Keys are written in words in every document (docs/process/README.md, "Keys in words")."""
+    got = doccheck.glyph_problems("a.md", text)
+    assert [p.split(": write")[0] for p in got] == found
+
+
+def test_every_markdown_file_is_checked_for_symbols_not_only_the_documents():
+    if not os.path.isdir(os.path.join(ROOT, ".git")) and not os.path.isfile(
+        os.path.join(ROOT, ".git")
+    ):
+        pytest.skip("not a git work tree")
+    found = doccheck.markdown_files()
+    for rel in ("README.md", "docs/requirements/trace.md", ".github/pull_request_template.md"):
+        assert rel in found

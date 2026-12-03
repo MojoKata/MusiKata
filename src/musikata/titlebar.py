@@ -59,6 +59,7 @@ from PySide6.QtGui import QCursor, QEnterEvent, QGuiApplication, QMouseEvent, QW
 from PySide6.QtQuick import QQuickWindow
 
 from . import windows
+from .scaling import scale_of
 
 log = logging.getLogger(__name__)
 
@@ -228,6 +229,21 @@ def system_room(platform: str, safe_top: float, scale: float) -> tuple[float, fl
     return top / scale, TRAFFIC_LIGHTS / scale
 
 
+def full_screen_key(platform: str) -> str:
+    """Full screen's key (R6.9) as Qt names it: F11, and on macOS Ctrl+Cmd+F, the system's own
+    (Qt's Ctrl is Cmd there, and its Meta the Control key)."""
+    return "Ctrl+Meta+F" if platform == "darwin" else "F11"
+
+
+def full_screen_action(state: str, before: str) -> str:
+    """What full screen's key does to a window in `state` (`state_of`): fills the screen
+    ("full"), or from full screen goes back to how it was before (`before`: "maximized", else
+    "restore")."""
+    if state != "fullscreen":
+        return "full"
+    return "maximize" if before == "maximized" else "restore"
+
+
 def state_of(window: QWindow) -> str:
     """The window's state as `edge_at` and `maximize_action` take it."""
     return STATES.get(window.visibility(), "windowed")
@@ -239,6 +255,7 @@ class Actions(Protocol):
     def minimize(self) -> None: ...
     def maximize(self) -> None: ...
     def restore(self) -> None: ...
+    def full_screen(self) -> None: ...
     def close(self) -> None: ...
     def start_move(self) -> None: ...
     def start_resize(self, edges: Qt.Edge) -> None: ...
@@ -260,6 +277,9 @@ class WindowActions:
 
     def restore(self) -> None:
         windows.show_as(self._window, QWindow.Visibility.Windowed)
+
+    def full_screen(self) -> None:
+        windows.show_as(self._window, QWindow.Visibility.FullScreen)
 
     def close(self) -> None:
         windows.close(self._window)  # as its ×: the close event, the quit as the last one closes
@@ -371,6 +391,7 @@ class TitleBar(QObject):
         self._platform, self._actions_of = platform, actions_of
         self._double_click_setting = double_click_setting
         self._unfilled: QRect | None = None  # where the window was before a double click filled it
+        self._before_full = "windowed"  # the window's state before full screen's key
         self._clearing = False  # the window told the pointer has left its items
         self._own = draws_own_header(platform)
         self._window: QWindow | None = None
@@ -378,6 +399,7 @@ class TitleBar(QObject):
         self._state = "windowed"
         self._room = (0.0, 0.0)
         self._cursor = False  # the pointer's shape set for an edge
+        self._mini = False  # the window is the mini player, which has edges of its own (R15.2)
 
     def attach(self, window: QWindow) -> None:
         """Gives `window` its flags (before it is shown), follows its state, and watches its input
@@ -386,8 +408,6 @@ class TitleBar(QObject):
         window.setFlags(flags_for(self._platform))
         window.visibilityChanged.connect(self._follow)
         window.safeAreaMarginsChanged.connect(self._follow)
-        if isinstance(window, QQuickWindow):  # the content's scale (R18.3)
-            window.contentItem().scaleChanged.connect(self._follow)
         if self._own:
             window.installEventFilter(self)
         elif self._platform == "darwin":  # pragma: no cover - macOS only
@@ -401,16 +421,29 @@ class TitleBar(QObject):
             return
         window.visibilityChanged.disconnect(self._follow)
         window.safeAreaMarginsChanged.disconnect(self._follow)
-        if isinstance(window, QQuickWindow):
-            window.contentItem().scaleChanged.disconnect(self._follow)
         if self._own:
             window.removeEventFilter(self)
+
+    def rescaled(self, _scale: float = 0.0) -> None:
+        """The interface's scale changed (scaling.Zoom's `scaled`): the room the system's
+        buttons take, in the content's pixels, with it."""
+        self._follow()
+
+    def set_mini(self, mini: bool) -> None:
+        """The window turned into the mini player (R15.1), which is resized from its own card's
+        edges, or back to full size: its edges are this one's again, and on macOS the title, which
+        a change of the window's flags shows again, is hidden."""
+        self._mini = mini
+        if mini and self._window is not None and self._cursor:
+            self._show("")
+        if not mini and self._window is not None and self._platform == "darwin":
+            hide_title(self._window)  # pragma: no cover - macOS only
 
     def _follow(self, *_: object) -> None:
         window = self._window
         if window is None:
             return
-        scale = window.contentItem().scale() if isinstance(window, QQuickWindow) else 1.0
+        scale = scale_of(window) if isinstance(window, QQuickWindow) else 1.0
         room = system_room(self._platform, window.safeAreaMargins().top(), scale)
         state = state_of(window)
         if (state, room) != (self._state, self._room):
@@ -420,7 +453,7 @@ class TitleBar(QObject):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         """A press on an edge resizes the window, and the pointer shows it over one; the rest goes
         on to the window's items as it came."""
-        if watched is not self._window or self._window is None:
+        if watched is not self._window or self._window is None or self._mini:
             return False
         kind = event.type()
         if kind == QEvent.Type.Leave:
@@ -487,6 +520,23 @@ class TitleBar(QObject):
     def minimize(self) -> None:
         if self._actions is not None:
             self._actions.minimize()
+
+    @Slot()
+    def toggleFullScreen(self) -> None:  # noqa: N802
+        """Full screen's key (R6.9, `full_screen_action`), in full size only: the mini player
+        (R15) is never full screen."""
+        window, actions = self._window, self._actions
+        if actions is None or window is None or self._mini:
+            return
+        state = state_of(window)
+        action = full_screen_action(state, self._before_full)
+        if action == "full":
+            self._before_full = state
+            actions.full_screen()
+        elif action == "maximize":
+            actions.maximize()
+        else:
+            actions.restore()
 
     @Slot()
     def toggleMaximized(self) -> None:  # noqa: N802
@@ -557,6 +607,9 @@ class TitleBar(QObject):
         return self._room[1]
 
     own = QtProperty(bool, _get_own, constant=True)
+    fullScreenKey = QtProperty(  # noqa: N815  (QML's name)
+        str, lambda self: full_screen_key(self._platform), constant=True
+    )
     maximized = QtProperty(bool, _get_maximized, notify=changed)
     room = QtProperty(int, _get_room, constant=True)  # BUTTONS_ROOM where it draws its own
     systemTop = QtProperty(float, _get_system_top, notify=changed)  # macOS's title bar

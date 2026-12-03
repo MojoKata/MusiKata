@@ -17,8 +17,8 @@ Item {
     clip: true
     // Qt Quick's software renderer (offscreen, no GPU) doesn't clip a Shape (the stars, the icons):
     // there the columns are drawn into a layer of their own size, which cuts them as the clip does,
-    // at the pixels the interface's scale (scaling.Zoom, the window's content's) gives them
-    readonly property real pixels: (Window.window !== null ? Window.window.contentItem.scale : 1) * Screen.devicePixelRatio
+    // at the pixels the interface's scale (scaling.Zoom's, Theme.zoom) gives them
+    readonly property real pixels: Theme.zoom * Screen.devicePixelRatio
     layer.enabled: GraphicsInfo.api === GraphicsInfo.Software && across.layout.scrolls
     layer.textureSize: Qt.size(Math.ceil(across.width * across.pixels), Math.ceil(across.height * across.pixels))
     Item {

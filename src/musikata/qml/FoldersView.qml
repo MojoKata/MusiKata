@@ -15,11 +15,14 @@ import "."
 // plays a file and the files after it (R7.1); a right click on a row of files or of List opens its
 // menu, Play next, Add to queue (R7.2), Edit tags, Album art, Organize files… (R12.2) and Show in
 // file manager (R2.9.6); Alt+↑ (⌘↑ on macOS) or Backspace
-// goes up, Alt+← or the mouse's back button back. Edit tags, on the selection bar, in the menu and on
-// a folder of songs' strip, opens the panel on the songs selected or beneath the folders (R2.9.6,
-// R4.2); Infer from path, in the same places, its dialog on the same songs (R3.1); Album art opens
-// its dialog (R5.2) on their album, offered on the bar and in the menu when they are one album, and
-// on the strip on the album most of the folder's songs are on. Each folder shows the worst
+// goes up, Alt+← or the mouse's back button back. Edit tags, on the selection bar and in the menu,
+// opens the panel on the songs selected or beneath the folders (R2.9.6, R4.2); Infer from path, in
+// the same places, its dialog on the same songs (R3.1); Album art opens its dialog (R5.2) on their
+// album, offered on the bar and in the menu when they are one album. A folder of songs' strip has
+// Play and a ⋮ (#143, L08, L19): a click on Play plays, a long press, a right click or the Menu key
+// opens Play now, Play next and Add to queue; ⋮ opens Infer from path, Edit tags, Album art (on
+// the album most of the songs are on), Add to playlist, Organize files… and Show in file manager;
+// each on the songs selected, else the folder's, saying which (FolderView.strip). Each folder shows the worst
 // path-match state beneath it (R2.9.5: a dot on its cover, a chip on its card and its List row),
 // each file its path-match chip (R3.9), and a folder of songs whose files differ from their path
 // says how in a line under its strip (R2.9.7).
@@ -148,26 +151,32 @@ Item {
                 anchors.topMargin: 14
                 width: parent.width
                 spacing: 10
-                Repeater {
-                    model: view.folders.stripButtons
-                    Btn {
-                        required property var modelData
-                        objectName: modelData.action === "edit" ? "editFolder"
-                                    : modelData.action === "art" ? "folderArt"
-                                    : modelData.action === "infer" ? "inferFolder" : ""
-                        label: modelData.label
-                        icon: modelData.icon
-                        later: (modelData.writes ? view.library.writeNote : "") || modelData.later
-                        primary: modelData.primary === true
-                        onClicked: {
-                            if (modelData.action === "edit")
-                                view.edit.editFolder(view.folders)
-                            else if (modelData.action === "art")
-                                view.art.openFolder(view.folders.path, view.folders.title)
-                            else if (modelData.action === "infer" && view.infer !== null)
-                                view.infer.openFolder(view.folders.path)
-                        }
-                    }
+                Btn {  // Play (#143, L19): a click plays; a long press, a right click or the Menu key its menu
+                    id: playFolder
+                    objectName: "playFolder"
+                    label: qsTr("Play")
+                    icon: "play"
+                    primary: true
+                    menus: true
+                    later: view.library.playNote  // R2.10
+                    tip: view.folders.strip.tip
+                    onClicked: view.folders.playStrip()
+                    onMenu: playMenu.popup(playFolder, 0, playFolder.height + 4)
+                }
+                Rectangle {  // ⋮ (#143, L19): plain, a box only under the pointer
+                    id: folderMore
+                    objectName: "folderMore"
+                    width: 36
+                    height: 36
+                    radius: 8
+                    color: moreHover.hovered || stripMenu.opened ? Theme.hover : "transparent"
+                    Accessible.role: Accessible.ButtonMenu
+                    Accessible.name: qsTr("More for this folder")
+                    function open() { stripMenu.popup(folderMore, 0, folderMore.height + 4) }
+                    HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: folderMore.open() }
+                    Ring { onActivated: folderMore.open() }
+                    Icon { anchors.centerIn: parent; name: "more"; size: 18; color: Theme.cell }
                 }
                 Repeater {
                     model: view.folders.chips
@@ -315,6 +324,11 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         topMargin: view.gridMode ? gridTop : 0
         bottomMargin: 80            // room above the selection bar
+        // a line's tiles after its first are rows of no height at its foot: with the view's foot
+        // across the line they lie past it, and a list draws no row past its edge, so the line
+        // showed its first tile alone. The rows a line's height past the foot are drawn too (the
+        // clip hides what of them lies past it).
+        displayMarginEnd: view.gridMode ? rows.cellHeight : 0
         model: view.rowsModel
         ScrollBar.vertical: ScrollBar { }
         WheelHandler {
@@ -534,6 +548,100 @@ Item {
                 out.push(j)
         }
         return out
+    }
+
+    // a folder of songs' menus (#143, L19), on what its strip acts on: the songs selected, else
+    // the folder's (FolderView.strip), each entry saying so ("(3 selected)")
+    // the tour's (A1.6): the menu L19-folder-menus draws open, once the strip is laid out
+    readonly property string askedMenu: view.folders.menuShown
+    onAskedMenuChanged: Qt.callLater(view.showAsked)
+    Component.onCompleted: if (view.askedMenu !== "") Qt.callLater(view.showAsked)
+    function showAsked() {
+        if (view.askedMenu === "play")
+            playMenu.popup(playFolder, 0, playFolder.height + 4)
+        else if (view.askedMenu === "more")
+            folderMore.open()
+        else {
+            playMenu.close()
+            stripMenu.close()
+        }
+    }
+    RaisedMenu {
+        id: playMenu
+        objectName: "playMenu"
+        onClosed: view.folders.menuClosed()
+        RaisedItem {
+            objectName: "playNow"
+            text: qsTr("Play now")
+            detail: view.folders.strip.note
+            later: view.library.playNote
+            onChosen: view.folders.playStrip()
+        }
+        RaisedItem {
+            objectName: "playNextFolder"
+            text: qsTr("Play next")
+            detail: view.folders.strip.note
+            onChosen: view.player.playNext(view.folders.strip, -1)
+        }
+        RaisedItem {
+            objectName: "addToQueueFolder"
+            text: qsTr("Add to queue")
+            detail: view.folders.strip.note
+            onChosen: view.player.addToQueue(view.folders.strip, -1)
+        }
+    }
+    RaisedMenu {
+        id: stripMenu
+        objectName: "stripMenu"
+        onClosed: view.folders.menuClosed()
+        RaisedItem {
+            objectName: "inferFolder"
+            text: qsTr("Infer from path")
+            detail: view.folders.strip.note
+            later: view.library.writeNote  // R1.5.2
+            enabled: view.infer !== null
+            onChosen: view.infer.openSelection(view.folders.strip)
+        }
+        RaisedItem {
+            objectName: "editFolder"
+            text: qsTr("Edit tags")
+            detail: view.folders.strip.note
+            later: view.library.writeNote
+            onChosen: view.edit.editSelection(view.folders.strip)
+        }
+        RaisedItem {
+            objectName: "folderArt"
+            text: qsTr("Album art")
+            detail: view.folders.strip.note
+            later: view.library.writeNote
+            // the album most of the songs are on, else the songs themselves (R5.2)
+            onChosen: view.art.openSongs(view.folders.strip.songs(), view.folders.title)
+        }
+        RaisedSeparator { }
+        AddToPlaylistMenu {  // Add to playlist (R8.5): its playlists, then New playlist…
+            objectName: "stripPlaylists"
+            detail: view.folders.strip.note
+            enabled: view.playlists !== null
+            playlists: view.playlists
+            list: view.library.playlists
+            songs: view.folders.strip
+            row: -1
+        }
+        RaisedItem {
+            objectName: "organizeFolder"
+            text: qsTr("Organize files…")
+            detail: view.folders.strip.note
+            later: view.library.writeNote
+            enabled: view.organize !== null
+            onChosen: view.organize.openSelection(view.folders.strip)
+        }
+        RaisedItem {
+            objectName: "revealFolder"
+            text: qsTr("Show in file manager")
+            detail: view.folders.strip.note
+            enabled: view.attention !== null
+            onChosen: view.attention.showRow(view.folders.strip, -1)
+        }
     }
 
     SongMenu { id: songMenu; player: view.player; edit: view.edit; art: view.art; infer: view.infer; organize: view.organize; reveal: view.attention; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }

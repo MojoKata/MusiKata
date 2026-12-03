@@ -688,25 +688,91 @@ def test_the_roots_lyrics_setting_is_read_from_its_settings_json(tmp_path, caplo
     assert settings.root_lyrics(str(root)) == "lrc"
 
 
-# ---------- the mini player (R15.2, R15.3) and Minimize MusiKata when it opens (R13.8) ----------
+# ---------- the mini player (R15.2, R15.3) and the window's modes (R15.1) ----------
+
+
+def test_an_older_versions_minimize_for_the_mini_player_isnt_read_and_stays_in_the_file(tmp_path):
+    """R13.8's Minimize MusiKata when the mini player opens went with the second window (#143):
+    an older version's file still loads, the field neither read nor reported, and kept when the
+    file is written, for the older version that reads it (A2.10)."""
+    for value in (False, "false", None):
+        got = parse({"format": 1, "appearance": {"minimize_for_mini": value, "tint": False}})
+        assert got.problems == () and not got.appearance.tint
+        assert not hasattr(got.appearance, "minimize_for_mini")
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"minimize_for_mini": False}}))
+    assert settings.set_appearance(str(path), HOME, "PC", lyrics=True)
+    doc = json.loads(path.read_text())
+    assert doc["appearance"] == {"minimize_for_mini": False, "lyrics": True}
+    validate(doc, SCHEMA)
+
+
+def test_the_window_opens_full_size_until_it_closes_as_the_mini_player():
+    assert parse({"format": 1}).window == settings.Window("full", None, False)
+    got = parse({"format": 1, "window": {"mode": " Mini ", "x": -8, "y": "40", "w": 1100.0,
+                                         "h": 700, "maximized": True, "later": 1}})  # fmt: skip
+    assert got.window == settings.Window("mini", (-8, 40, 1100, 700), True)
+    assert got.problems == ()
+    on_top = parse({"format": 1, "window": {"stay_on_top": True}})
+    assert on_top.window == settings.Window(stay_on_top=True) and on_top.problems == ()
+
+
+def test_each_mode_has_its_own_stay_on_top_and_an_older_files_one_is_the_mini_players():
+    """R15.2: on in the mini player and off at full size until switched. An older MusiKata kept
+    one Stay on top for both modes, in mini_player: it is the mini player's, full size's off."""
+    got = parse({"format": 1})
+    assert got.mini_player.stay_on_top and not got.window.stay_on_top
+    for value in (False, True):
+        older = parse({"format": 1, "mini_player": {"layout": "card", "stay_on_top": value},
+                       "window": {"mode": "full", "maximized": False}})  # fmt: skip
+        assert older.mini_player.stay_on_top is value and not older.window.stay_on_top
+        assert older.problems == ()
 
 
 @pytest.mark.parametrize(
-    "appearance, on, problem",
+    "group, window, problem",
     [
-        ({}, True, ""),
-        ({"minimize_for_mini": False}, False, ""),
-        ({"minimize_for_mini": "false"}, True, "appearance.minimize_for_mini isn't true or false"),
-        ({"minimize_for_mini": 0}, True, "appearance.minimize_for_mini isn't true or false"),
-        ({"minimize_for_mini": None}, True, "appearance.minimize_for_mini isn't true or false"),
+        ({"mode": "tiny"}, settings.Window(), "window.mode isn't full or mini"),
+        ({"mode": None}, settings.Window(), "window.mode isn't full or mini"),
+        ({"mode": "mini", "maximized": "yes"}, settings.Window("mini"),
+         "window.maximized isn't true or false"),
+        ({"stay_on_top": "yes"}, settings.Window(), "window.stay_on_top isn't true or false"),
+        ({"stay_on_top": 1}, settings.Window(), "window.stay_on_top isn't true or false"),
+        ({"mode": "mini", "stay_on_top": None}, settings.Window("mini"),
+         "window.stay_on_top isn't true or false"),
+        ({"x": 10, "y": 10}, settings.Window(), "window isn't a place and size"),
+        ({"x": 10, "y": 10, "w": 0, "h": 700}, settings.Window(), "window isn't a place and size"),
+        ({"x": 10, "y": 10, "w": "wide", "h": 700}, settings.Window(),
+         "window isn't a place and size"),
+        ({"x": 1.5, "y": 10, "w": 900, "h": 700}, settings.Window(),
+         "window isn't a place and size"),
+        ([], settings.Window(), "window isn't a group"),
     ],
-)
-def test_minimizing_for_the_mini_player_is_read_from_appearance_on_by_default(
-    appearance, on, problem
-):
-    got = parse({"format": 1, "appearance": appearance})
-    assert got.appearance.minimize_for_mini is on
-    assert (problem in got.problems[0]) if problem else got.problems == ()
+)  # fmt: skip
+def test_the_window_broken_in_another_case_type_or_shape(group, window, problem):
+    got = parse({"format": 1, "window": group})
+    assert got.window == window
+    assert problem in got.problems[0]
+
+
+def test_the_window_set_keeps_its_other_fields_and_the_file_valid_under_its_schema(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "window": {"later": 1}}))
+    assert settings.set_window(str(path), HOME, "PC", mode="mini", x=30, y=20, w=1100, h=700,
+                               maximized=False)  # fmt: skip
+    assert settings.set_window(str(path), HOME, "PC", maximized=True)
+    assert settings.set_window(str(path), HOME, "PC", stay_on_top=True)
+    doc = json.loads(path.read_text())
+    assert doc["window"] == {"later": 1, "mode": "mini", "x": 30, "y": 20, "w": 1100, "h": 700,
+                             "maximized": True, "stay_on_top": True}  # fmt: skip
+    validate(doc, SCHEMA)
+    assert settings.load(str(path), HOME).window == settings.Window(
+        "mini", (30, 20, 1100, 700), True, True
+    )
+    assert settings.load(str(path), HOME).mini_player.stay_on_top  # the mini player's, its own
+    newer = tmp_path / "newer.json"
+    newer.write_text(json.dumps({"format": 2}))
+    assert not settings.set_window(str(newer), HOME, "PC", mode="full")
 
 
 def test_the_mini_player_is_read_from_its_group_card_and_on_top_by_default():
@@ -975,7 +1041,7 @@ SHARED_EXAMPLE = {  # A2.10's, the parts Settings shows
                  "shuffle": False, "repeat": "off"},
     "appearance": {"theme": "system", "visualization": "waveform", "lyrics": False,
                    "analyzer_bands": 96, "analyzer_seconds": 3, "tint": True,
-                   "minimize_for_mini": True, "text_size": 100, "reduce_motion": "system"},
+                   "text_size": 100, "reduce_motion": "system"},
     "online": {"allowed": False, "services": {"musicbrainz": True, "coverartarchive": True,
                "lrclib": True}, "save_mbids": True, "check_updates": False,
                "updates_checked": "2026-11-23T08:15:00Z"},
@@ -1026,9 +1092,10 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
         ({"appearance": {"theme": "dusk"}}, "appearance.theme isn't system or dark or light"),
         ({"appearance": {"theme": None}}, "appearance.theme isn't"),
         ({"appearance": {"tint": 1}}, "appearance.tint isn't true or false"),
-        ({"appearance": {"text_size": 80}}, "appearance.text_size isn't 90 to 150 per cent"),
-        ({"appearance": {"text_size": 112.5}}, "appearance.text_size isn't 90 to 150"),
-        ({"appearance": {"text_size": True}}, "appearance.text_size isn't 90 to 150"),
+        ({"appearance": {"text_size": 70}}, "appearance.text_size isn't 80 to 200 per cent"),
+        ({"appearance": {"text_size": 210}}, "appearance.text_size isn't 80 to 200 per cent"),
+        ({"appearance": {"text_size": 112.5}}, "appearance.text_size isn't 80 to 200"),
+        ({"appearance": {"text_size": True}}, "appearance.text_size isn't 80 to 200"),
         ({"appearance": {"reduce_motion": "sometimes"}}, "appearance.reduce_motion isn't"),
         ({"online": []}, "online isn't a group"),
         ({"online": {"services": ["musicbrainz"]}}, "online.services isn't a group"),
@@ -1046,6 +1113,23 @@ def test_the_new_shared_values_broken_take_their_defaults(doc, problem):
     assert got.playback.resume and got.online == settings.Online()
     a = got.appearance
     assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
+
+
+@pytest.mark.parametrize(
+    ("kept", "read"),
+    [
+        (80, 80), (90, 90), (100, 100), (110, 110), (125, 125), (150, 150), (175, 175), (200, 200),
+        (120, 125), (130, 125), (140, 150),  # an older MusiKata's 10 % steps: the nearest
+        (115, 110), (105, 100), (160, 150), (190, 200), ("130", 125), (137.0, 125),
+    ],
+)  # fmt: skip
+def test_a_text_size_between_steps_is_read_as_the_nearest(kept, read):
+    """R13.8, R18.3: 80, 90, 100, 110, 125, 150, 175 and 200 are its steps; an older MusiKata's
+    90 to 150 in 10 % steps still loads, each at the step nearest it (of two as near, the
+    smaller), and so does a hand edit; nothing is said of it."""
+    got = parse({"format": 1, "appearance": {"text_size": kept}})
+    assert got.appearance.text_size == read and not got.problems
+    assert settings.nearest_text_step(read) == read
 
 
 def test_a_shared_change_keeps_the_rest_and_writes_defaults_for_what_couldnt_be_used(tmp_path):

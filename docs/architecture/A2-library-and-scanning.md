@@ -212,8 +212,14 @@ them as `from_bands` until a slider changes (R19.6). `appearance` keeps Now Play
 (R11.4.5), its Lyrics switch (`lyrics`, R17.3) and the 3D analyzer's bands and the seconds its
 landscape holds, set from its gear (R11.3.1): the gear offers 6, 3 and 1.5 seconds as speeds 0.5×,
 1× and 2×, and a hand-edited file may give any from 1 to 12. `mini_player` keeps the mini
-player's layout, Stay on top, and each layout's place and size as last left, in the screen's
-pixels, its rounded card without its shadow (R15.2, R15.3). `online.updates_checked` is when GitHub
+player's layout, its own Stay on top (on by default), and each layout's place and size as last
+left, in the screen's pixels, its rounded card without its shadow (R15.2, R15.3). `window` keeps
+the mode MusiKata closed in, `full` or `mini`, which it opens in again, the full-size window's
+place and size as last left unmaximized, whether it was maximized, and full size's own Stay on top
+(`stay_on_top`, off by default) (R15.1, R15.2). An older version kept one Stay on top for both
+modes, in `mini_player`: it is read as the mini player's, unchanged, and full size's starts off. An
+older version's `appearance.minimize_for_mini` (Minimize MusiKata when the mini player opens,
+gone with the second window) is a field this version doesn't know: it is no longer read, and kept. `online.updates_checked` is when GitHub
 last answered a check for updates, asked or weekly, which Check for updates weekly goes by (R1.9,
 R13.10):
 
@@ -237,12 +243,14 @@ R13.10):
   },
   "appearance": {"theme": "system", "visualization": "waveform", "lyrics": false,
                  "analyzer_bands": 96, "analyzer_seconds": 3, "tint": true,
-                 "minimize_for_mini": true, "text_size": 100, "reduce_motion": "system"},
+                 "text_size": 100, "reduce_motion": "system"},
   "online": {"allowed": false, "services": {"musicbrainz": true, "coverartarchive": true,
              "lrclib": true}, "save_mbids": true, "check_updates": false,
              "updates_checked": "2026-11-23T08:15:00Z"},
   "mini_player": {"layout": "card", "stay_on_top": true,
-                  "places": {"card": {"x": 1600, "y": 80, "w": 300, "h": 582}}}
+                  "places": {"card": {"x": 1600, "y": 80, "w": 300, "h": 582}}},
+  "window": {"mode": "full", "x": 120, "y": 80, "w": 1280, "h": 800, "maximized": false,
+             "stay_on_top": false}
 }
 ```
 

@@ -222,11 +222,11 @@ Item {
                         HoverHandler { id: sourceHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: sources.popup(source, 0, source.height) }
                         Ring { onActivated: sources.popup(source, 0, source.height) }
-                        Menu {
+                        RaisedMenu {
                             id: sources
                             Repeater {
                                 model: dialog.options.sources || []
-                                MenuItem {
+                                RaisedItem {
                                     required property var modelData
                                     required property int index
                                     text: modelData

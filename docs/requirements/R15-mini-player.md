@@ -1,42 +1,54 @@
 # R15. Mini player
 
-A small window of its own that plays on while MusiKata's main window is out of the way. It has
-seven layouts, each a different balance of art, visuals and detail; the user picks one, and can
-switch at any time. Mockups: `M01-mini-players`, `M02-mini-player-menu`.
+A mode of MusiKata's one window: the window turned into a small player that plays on while the
+rest of MusiKata is out of the way. It has seven layouts, each a different balance of art, visuals
+and detail; the user picks one, and can switch at any time. Mockups: `M01-mini-players`,
+`M02-mini-player-menu`, `M03-mini-player-states`.
 
-R15.1. **Opening and closing.** The mini player opens from the pop-out button in the now-playing
-bar, just left of the Now Playing button (R6.5), from ⋮ › **Mini player** (R6.6), or with
-Ctrl+Shift+M (⇧⌘M on macOS). Opening it minimizes the main window (a setting, R13, on by default).
-**Show MusiKata** (its menu, its MusiKata icon, or Ctrl+Shift+M again) closes it and brings the
-main window back; closing it with its **×** does the same. Playback never stops on opening or
-closing it.
+R15.1. **Two modes.** MusiKata has one window. **Mini-player mode** turns it into the mini player,
+in the layout last used: from the pop-out button in the now-playing bar, just left of the Now
+Playing button (R6.5), from ⋮ › **Mini-player mode** (R6.6), or with F6 or Ctrl+Shift+M (Shift+Cmd+M
+on macOS). **Full-size mode** turns it back: from its menu (R15.4), or F6 or Ctrl+Shift+M again.
+Ctrl+F6 (Cmd+F6 on macOS) steps through full size and the seven layouts in turn, from full size to
+Strip and from Remote back to full size. Playback never stops on a switch. Its **×** closes
+MusiKata, as the full-size window's does (R1.8), and MusiKata opens again in the mode, and the
+layout, it closed in.
 
-R15.2. **The window.** It has no title bar of its own: rounded corners, its own shadow, and the
-same design tokens as the main window (R6.2). It is moved by dragging anywhere that isn't a
-control, resized from its edges within the limits of its layout, and snaps to the screen's edges.
-**Stay on top** (the pin) keeps it above other windows, on by default; on Wayland the compositor
-decides whether it is honoured. Its position, size, layout and Stay on top are kept, per layout
-for size.
+R15.2. **The window.** As the mini player it has no title bar of its own: rounded corners, its own
+shadow, and the same design tokens as full size (R6.2). It is moved by dragging the strip where ×
+and the pin sit: along the top in most layouts, around them at the right end of Strip's and Remote's
+one row; nothing marks it, and everywhere else a press is the control's or the picture's own. It is
+resized from its edges within the limits of its layout, and snaps to the screen's edges. **Stay on
+top** keeps the window above other windows, each mode its own setting, kept: the mini player's is
+the pin and its menu's (R15.4), on by default, and full size's is ⋮ › **Stay on top** (R6.6), off
+by default; on Wayland the compositor decides whether it is honoured. Each mode keeps its own place: the mini player its
+position, and a size per layout; full size its own position and size, or maximized.
 
 R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
 
 | # | Layout | What it shows | Default size |
 |---|---|---|---|
-| 1 | **Strip** | One row: the cover, title, artist and album, a ten-bar spectrum (R11.3's bands gathered into ten) with the time under it, previous, play/pause and next, and the progress as a gradient line along the bottom | 496 × 76 |
-| 2 | **Cover** | The cover edge to edge, with translucent spectrum bars over its lower part and the green progress line at its foot (as R11.4.3); under the pointer, the title, artist and album, previous, play/pause and next appear over a dark gradient | 300 × 300 |
-| 3 | **Card** | Upright and complete: the cover, "Track 4 of 10 · Glass Harbor", title, rating (settable, R10.2), artist, year and genre, the song's waveform as a seek bar (R11.2) with the times, shuffle, previous, play/pause, next and repeat, and the next song in the queue | 300 × 582 |
-| 4 | **Analyzer** | A small 3D analyzer (R11.3) filling the window, the song's cover, title and artist in a card at the top left, the controls in a pill at the bottom right, the progress along the bottom | 496 × 170 |
-| 5 | **Disc** | The cover as a round disc, a progress ring around it in the `progress` colour, the spectrum as short rays around the ring, then title, artist and album, previous, play/pause and next | 240 × 320 |
-| 6 | **Details** | The Card without the cover or the next song: track, title, rating, artist, year and genre, the waveform seek bar with the times, and the full controls | 300 × 240 |
-| 7 | **Remote** | The right half of the Strip: the ten-bar spectrum and the time, previous, play/pause and next, × and the pin, and the progress line; the song's title and artist are its tooltip | 246 × 76 |
+| 1 | **Strip** | One row: the cover, title, artist and album, a ten-bar spectrum (R11.3's bands gathered into ten) with the time under it, the controls (R15.4), × and the pin, and the progress as a gradient line along the bottom | 576 × 76 |
+| 2 | **Cover** | The cover edge to edge, with translucent spectrum bars over its lower part and the green progress line at its foot (as R11.4.3); the title, artist and album, the controls, × and the pin show over a dark gradient, and rest as R15.4 says | 300 × 300 |
+| 3 | **Card** | Upright and complete: the cover edge to edge at its top with × and the pin over it, "Track 4 of 10 · Glass Harbor", title, rating (settable, R10.2), artist, year and genre, the song's waveform as a seek bar (R11.2) with the times, the controls, and the next song in the queue | 300 × 572 |
+| 4 | **Analyzer** | A small 3D analyzer (R11.3) filling the window and the progress along the bottom; the song's cover, title and artist in a card at the top left, × and the pin, and the controls in a pill at the bottom right show over it, and rest as R15.4 says | 496 × 170 |
+| 5 | **Disc** | The cover as a round disc, a progress ring around it in the `progress` colour that seeks as the waveform seek bar does (R11.2: a click jumps there, a drag scrubs round it, the time under the pointer in a tip, the ring a little thicker under it), the spectrum as short rays around the ring, then title, artist and album, and the controls | 264 × 320 |
+| 6 | **Details** | The Card without the cover or the next song: track, title, rating, artist, year and genre, the waveform seek bar with the times, and the controls | 300 × 240 |
+| 7 | **Remote** | The right half of the Strip: the ten-bar spectrum and the time, the controls, × and the pin, and the progress line; the song's title and artist are its tooltip | 346 × 76 |
 
-R15.4. **Controls.** Every layout has play/pause, previous and next, **×** and the pin; all but
-Strip and Remote also have the MusiKata icon (Show MusiKata) in a corner. In **Cover** they appear
-only under the pointer. The scroll wheel over it changes the volume; Space, ← / → and Ctrl+→ /
-Ctrl+← work as in the main window (R6.9) while it has focus. Its right-click menu
-(`M02-mini-player-menu`) lists the seven layouts by name and number, the current one checked, then
-**Sleep timer** (R7.10), **Stay on top**, **Show MusiKata** and **Close mini player**. Dropping
-songs onto it adds them to the queue (R7.2).
+R15.4. **Controls.** Every layout has shuffle, previous, play/pause, next and repeat, then **⋮**,
+which opens the same menu as a right-click; and **×** and the pin. Where the controls end inside the
+layout, ⋮ comes right after repeat; where they run to the window's edge (Cover, Analyzer's pill), it
+sits at their right end. In **Cover** and **Analyzer** the song, the controls, × and the pin show on
+a mouse move over the window or a key press, and go to rest 2 seconds after the mouse stops, leaving
+the picture, its spectrum or the analyzer, and the progress; they stay while the pointer is over a
+control, a control has the keyboard's focus, or a menu is open, and show for a moment when the song
+changes. They fade in over about 0.2 seconds and out over 0.4, at once with Reduce motion on
+(R18.5). The scroll wheel over it changes the volume; Space, ← / → and Ctrl+→ / Ctrl+← work as in
+full size (R6.9) while it has focus. Its right-click menu (`M02-mini-player-menu`) lists the seven
+layouts by name and number, the current one checked, then **Sleep timer** (R7.10), **Move** and
+**Size** (R18.2), **Stay on top**, and **Full-size mode** with its key, F6. Dropping songs onto it
+adds them to the queue (R7.2).
 
 R15.5. **Visuals.** Its spectrum and analyzer come from the same audio as Now Playing's (A5.2),
 and stop drawing when it is hidden, covered by a full-screen window, or playback is paused (as

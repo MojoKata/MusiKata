@@ -18,7 +18,7 @@ and where it is ("Embedded in 10 of 10"), and beside it every candidate found (R
 a thumbnail, where it is, its size and a note ("same as embedded", "lower resolution", "named as
 a back cover"). One is chosen with its radio button.
 
-R5.2.1. An image can also be dropped onto the dialog, pasted (Ctrl+V / ⌘V), chosen with
+R5.2.1. An image can also be dropped onto the dialog, pasted (Ctrl+V / Cmd+V), chosen with
 **Choose file…**, or found with **Find online…** (R16.4).
 
 R5.3. **What saving does,** each a checkbox:

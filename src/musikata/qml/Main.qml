@@ -44,14 +44,27 @@ import "."
 // Delete asks first over the window (R6.8).
 // Now Playing (R11.4) opens from the bar's Now Playing button or its cover over everything above the
 // bar, the sidebar and the header included; while it is open, the shortcuts of the view under it
-// (`/`, Ctrl+E) don't act on it, and Esc closes it (R11.4.4). An album's page and Folders' Cards are
-// tinted with their covers' colours (R6.2.2, `tints`). The mini player (R15) is a window of its
-// own (MiniPlayer.qml), opened from the bar's pop-out button, ⋮ › Mini player and Ctrl+Shift+M.
+// (`/`, Ctrl+E) don't act on it, and Esc closes it (R11.4.4). With its 3D analyzer, its controls
+// rest (R11.4.2, N11): the now-playing bar slides down out of the window and back as they fade
+// (NowPlayingView's `reveal`), Now Playing's foot following it, the window's buttons fade with
+// them, and the song's progress shows as a thin gradient line along the window's foot while the
+// bar is away; the window's buttons under the pointer, the Equalizer panel and Up next keep them
+// shown, as the bar does (NowPlayingBar's `holding`). An album's page and Folders' Cards are
+// tinted with their covers' colours (R6.2.2, `tints`). The mini player (R15) is a mode of this one
+// window (A1.8): its content (MiniPlayer.qml) is shown in place of the full-size content, from the
+// bar's pop-out button, ⋮ › Mini-player mode, F6 and Ctrl+Shift+M, and back from its menu and the
+// same keys; Ctrl+F6 steps through full size and its layouts (musikata.miniplayer). Python sets the
+// window's flags, limits and place for each mode, its flags through `takeFlags`.
 // Ctrl++ (Ctrl+=), Ctrl+− and Ctrl+0 (⌘ on macOS) step Settings' Text size and set it back to
 // 100 % (R13.8, R18.3, ZoomKeys), saying the size in the message at the view's foot.
+// F1 opens the Keyboard shortcuts sheet over the whole window (R6.9, X08), as ⋮ › Keyboard shortcuts
+// does; F3 and Ctrl+F search as `/` does, F2 opens Edit tags as Ctrl+E does, F5 rescans the library,
+// Ctrl+L shows the song playing in its list (Library.showPlaying), Ctrl+N makes a new playlist, F11
+// (Ctrl+Cmd+F on macOS) fills the screen and Ctrl+M minimizes the window (musikata.titlebar); none
+// of the library's keys acts behind a dialog (`modal`).
 // Settings (R13.1) opens over the whole window from Ctrl+, (⌘, on macOS) and ⋮ › Settings…; its
 // Library › Change… opens the folder dialog Choose another folder… opens. The theme shown is
-// Settings' (R6.2: `settings.dark`), in this window and the mini player's. ⋮ › Check for updates…
+// Settings' (R6.2: `settings.dark`), in both of the window's modes. ⋮ › Check for updates…
 // (R1.9), and the weekly check at start when it finds a newer release, open the update's dialog
 // over the whole window.
 // On Linux and Windows the window draws its own header (R6.4, musikata.titlebar): frameless, its
@@ -93,17 +106,19 @@ Window {
     required property var albumLyrics
     required property var updates
     required property var about  // ⋮ › About MusiKata and Quit MusiKata (musikata.about, R6.6)
+    required property var shortcuts  // the Keyboard shortcuts sheet (musikata.shortcuts, R6.9)
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
     property var zoom: null  // the interface's scale and the zoom keys' (musikata.scaling, R18.3)
     width: 1280
     height: 800
-    minimumWidth: 960
-    minimumHeight: 600
     title: win.library.windowTitle
-    color: Theme.bg
-    // a modal dialog is open over the window: its shortcuts are the dialog's, not the window's
-    readonly property bool modal: win.edit.tool.opened || win.art.opened || win.genres.opened
+    // see-through where the mini player's card leaves its margin for its shadow (R15.2); full
+    // size, its content's ground fills it
+    color: "transparent"
+    // a modal dialog is open over the window, or the window is the mini player: its shortcuts are
+    // the dialog's or the mini player's, not the views'
+    readonly property bool modal: win.mini.opened || win.edit.tool.opened || win.art.opened || win.genres.opened
                                   || win.names.opened || win.copies.opened
                                   || win.copies.question.title !== undefined
                                   || win.encodings.opened || win.infer.opened
@@ -116,400 +131,446 @@ Window {
                                   || win.tagsOnline.opened || win.identify.opened
                                   || win.findLyrics.opened || win.albumLyrics.opened
                                   || win.updates.opened || win.about.opened
+                                  || win.shortcuts.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
     Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
+    Binding { target: Theme; property: "zoom"; value: win.zoom !== null ? win.zoom.scale : 1 }  // R18.3
+    Binding { target: Theme; property: "menuKeys"; value: win.shortcuts.menuKeys }  // R6.6
     Connections {  // Settings › Library › Change… (R2.1)
         target: win.settings
         function onPickRoot() { pick.open() }
     }
-    DropArea {  // files from another app dropped anywhere else (R6.10): into the library (R12.5)
-        objectName: "windowDrop"
+    Rectangle {  // the full-size window's content: hidden while the window is the mini player (R15.1)
+        id: fullSize
+        objectName: "fullSize"
         anchors.fill: parent
-        enabled: !win.modal
-        onEntered: (drag) => drag.accepted = win.dragging.enter("window", -1, drag.getDataAsString(win.dragging.mime), drag.urls)
-        onExited: win.dragging.leave("window", -1)
-        onDropped: (drop) => { if (win.dragging.drop("window", -1, drop.getDataAsString(win.dragging.mime), drop.urls)) drop.accept(Qt.CopyAction) }
-    }
-    DragCard {  // the drag's picture (musikata.dragging grabs it), off the window
-        id: dragCard
-        objectName: "dragCard"
-        x: -width - 40
-        Accessible.ignored: true  // a picture for the platform's drag, never seen in the window
-        card: win.dragging.card
-        Component.onCompleted: win.dragging.setCard(dragCard)
-    }
-    Rectangle {  // an album's page tinted with its cover's colour, behind its header (R6.2.2, L02)
-        id: albumTint
-        objectName: "albumTint"
-        readonly property string tint: win.library.view === "album"
-                                       ? (win.tints.revision, win.tints.of(win.library.album.cover)) : ""
-        readonly property color shade: tint !== "" ? tint : Theme.bg
-        anchors { left: sidebar.right; right: dock.left; top: parent.top }
-        height: 380
-        visible: tint !== ""
-        gradient: Gradient {
-            GradientStop { position: 0; color: Qt.rgba(albumTint.shade.r, albumTint.shade.g, albumTint.shade.b, 0.75) }
-            GradientStop { position: 1; color: "transparent" }
-        }
-    }
-    Sidebar {
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        id: sidebar
-        anchors { left: parent.left; top: parent.top; bottom: bar.top }
-        library: win.library
-        playlists: win.playlists
-        dragging: win.dragging
-        smart: win.smart
-        bar: win.titleBar
-        topRoom: win.titleBar !== null ? win.titleBar.systemTop : 0
-    }
-    ViewHeader {
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        id: header
-        objectName: "header"
-        anchors { left: sidebar.right; right: dock.left; top: parent.top }
-        visible: win.library.searchable
-        library: win.library
-        history: win.history
-        organize: win.organize
-        removing: win.removing
-        mini: win.mini
-        equalizer: win.equalizer
-        sleep: win.player.sleepTimer
-        appLog: win.appLog
-        settings: win.settings
-        updates: win.updates
-        about: win.about
-        bar: win.titleBar
-        // the window's buttons' corner, while the header reaches the window's right edge
-        endRoom: windowButtons.visible && dock.width === 0
-                 ? windowButtons.width + windowButtons.anchors.rightMargin + 14 - 24 : 0
-    }
-    Rectangle {  // the sidebar's (<) on the split line, level with the title; (>) once narrowed (R6.3)
-        id: sideFold
-        objectName: "sideFold"
-        readonly property bool collapsed: win.library.narrow.collapsed
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        x: sidebar.width - width / 2
-        y: sidebar.logoMiddle - height / 2
-        width: 22
-        height: 22
-        radius: 11
-        color: foldHover.hovered ? Theme.raised : Theme.side
-        border.color: Theme.borderStrong
-        Accessible.role: Accessible.Button
-        Accessible.name: sideFold.collapsed ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
-        HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: win.library.narrow.press() }
-        Ring { onActivated: win.library.narrow.press() }
-        Icon {
-            anchors.centerIn: parent
-            name: "chevLeft"
-            rotation: sideFold.collapsed ? 180 : 0
-            size: 14
-            color: foldHover.hovered ? Theme.text : Theme.muted
-        }
-    }
-    Item {  // the panel docked on the right: Change history over Edit tags
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        id: dock
-        anchors { right: parent.right; top: parent.top; bottom: bar.top }
-        width: win.history.opened || win.edit.opened ? Math.min(380, Math.max(320, win.contentItem.width * 0.3)) : 0
-        EditTagsPanel {
-            objectName: "editPanel"
+        color: Theme.bg
+        visible: !win.mini.opened
+        DropArea {  // files from another app dropped anywhere else (R6.10): into the library (R12.5)
+            objectName: "windowDrop"
             anchors.fill: parent
-            visible: win.edit.opened && !win.history.opened
-            focus: visible
-            edit: win.edit
-            art: win.art
-            writeNote: win.library.writeNote
-            topRoom: win.titleBar !== null ? win.titleBar.room : 0
+            enabled: !win.modal
+            onEntered: (drag) => drag.accepted = win.dragging.enter("window", -1, drag.getDataAsString(win.dragging.mime), drag.urls)
+            onExited: win.dragging.leave("window", -1)
+            onDropped: (drop) => { if (win.dragging.drop("window", -1, drop.getDataAsString(win.dragging.mime), drop.urls)) drop.accept(Qt.CopyAction) }
         }
-        ChangeHistoryPanel {
-            objectName: "historyPanel"
-            anchors.fill: parent
-            visible: win.history.opened
+        DragCard {  // the drag's picture (musikata.dragging grabs it), off the window
+            id: dragCard
+            objectName: "dragCard"
+            x: -width - 40
+            Accessible.ignored: true  // a picture for the platform's drag, never seen in the window
+            card: win.dragging.card
+            Component.onCompleted: win.dragging.setCard(dragCard)
+        }
+        Rectangle {  // an album's page tinted with its cover's colour, behind its header (R6.2.2, L02)
+            id: albumTint
+            objectName: "albumTint"
+            readonly property string tint: win.library.view === "album"
+                                           ? (win.tints.revision, win.tints.of(win.library.album.cover)) : ""
+            readonly property color shade: tint !== "" ? tint : Theme.bg
+            anchors { left: sidebar.right; right: dock.left; top: parent.top }
+            height: 380
+            visible: tint !== ""
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(albumTint.shade.r, albumTint.shade.g, albumTint.shade.b, 0.75) }
+                GradientStop { position: 1; color: "transparent" }
+            }
+        }
+        Sidebar {
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            id: sidebar
+            anchors { left: parent.left; top: parent.top; bottom: bar.top }
+            library: win.library
+            playlists: win.playlists
+            dragging: win.dragging
+            smart: win.smart
+            bar: win.titleBar
+            topRoom: win.titleBar !== null ? win.titleBar.systemTop : 0
+        }
+        ViewHeader {
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            id: header
+            objectName: "header"
+            anchors { left: sidebar.right; right: dock.left; top: parent.top }
+            visible: win.library.searchable
+            library: win.library
             history: win.history
-            topRoom: win.titleBar !== null ? win.titleBar.room : 0
+            organize: win.organize
+            removing: win.removing
+            mini: win.mini
+            equalizer: win.equalizer
+            sleep: win.player.sleepTimer
+            appLog: win.appLog
+            settings: win.settings
+            updates: win.updates
+            about: win.about
+            shortcuts: win.shortcuts
+            bar: win.titleBar
+            // the window's buttons' corner, while the header reaches the window's right edge
+            endRoom: windowButtons.visible && dock.width === 0
+                     ? windowButtons.width + windowButtons.anchors.rightMargin + 14 - 24 : 0
         }
-    }
-    Column {
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        id: banners
-        anchors {
-            left: sidebar.right; right: dock.left; leftMargin: 28; rightMargin: 28
-            top: win.library.searchable ? header.bottom : parent.top
-            topMargin: banners.height > 0 ? 8 : 0
-        }
-        spacing: 8
-        Banner {
-            objectName: "rootBanner"
-            width: banners.width
-            visible: win.library.banner.title !== undefined
-            tone: "err"
-            title: win.library.banner.title || ""
-            detail: win.library.banner.detail || ""
-            Btn {
-                objectName: "tryAgain"
-                label: qsTr("Try again")
-                icon: "refresh"
-                height: 34
-                onClicked: win.library.retry()
-            }
-            Btn {
-                objectName: "chooseAnother"
-                label: qsTr("Choose another folder…")
-                icon: "folder"
-                quiet: true
-                height: 34
-                visible: win.library.banner.choose === true
-                onClicked: pick.open()
-            }
-        }
-        Banner {
-            objectName: "question"
-            width: banners.width
-            visible: win.library.question.text !== undefined
-            tone: "warn"
-            title: win.library.question.text || ""
-            Btn {
-                objectName: "keepMissing"
-                label: win.library.question.keep || ""
-                height: 34
-                onClicked: win.library.keepMissing()
-            }
-            Btn {
-                objectName: "removeMissing"
-                label: win.library.question.remove || ""
-                height: 34
-                onClicked: win.library.removeMissing()
+        Rectangle {  // the sidebar's (<) on the split line, level with the title; (>) once narrowed (R6.3)
+            id: sideFold
+            objectName: "sideFold"
+            readonly property bool collapsed: win.library.narrow.collapsed
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            x: sidebar.width - width / 2
+            y: sidebar.logoMiddle - height / 2
+            width: 22
+            height: 22
+            radius: 11
+            color: foldHover.hovered ? Theme.raised : Theme.side
+            border.color: Theme.borderStrong
+            Accessible.role: Accessible.Button
+            Accessible.name: sideFold.collapsed ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
+            HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: win.library.narrow.press() }
+            Ring { onActivated: win.library.narrow.press() }
+            Icon {
+                anchors.centerIn: parent
+                name: "chevLeft"
+                rotation: sideFold.collapsed ? 180 : 0
+                size: 14
+                color: foldHover.hovered ? Theme.text : Theme.muted
             }
         }
-    }
-    FolderDialog {
-        id: pick
-        title: qsTr("Choose your music folder")
-        onAccepted: win.library.chooseRoot(selectedFolder.toString())
-    }
-    Shortcut {
-        sequence: "/"
-        enabled: win.library.searchable && !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
-        onActivated: header.openSearch()
-    }
-    Loader {
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        id: view
-        objectName: "view"
-        anchors {
-            left: sidebar.right; right: dock.left; bottom: bar.top
-            top: banners.bottom
-            topMargin: banners.height > 0 ? 12 : 0
+        Item {  // the panel docked on the right: Change history over Edit tags
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            id: dock
+            anchors { right: parent.right; top: parent.top; bottom: bar.top }
+            width: win.history.opened || win.edit.opened ? Math.min(380, Math.max(320, win.contentItem.width * 0.3)) : 0
+            EditTagsPanel {
+                objectName: "editPanel"
+                anchors.fill: parent
+                visible: win.edit.opened && !win.history.opened
+                focus: visible
+                edit: win.edit
+                art: win.art
+                writeNote: win.library.writeNote
+                topRoom: win.titleBar !== null ? win.titleBar.room : 0
+            }
+            ChangeHistoryPanel {
+                objectName: "historyPanel"
+                anchors.fill: parent
+                visible: win.history.opened
+                history: win.history
+                topRoom: win.titleBar !== null ? win.titleBar.room : 0
+            }
         }
-        sourceComponent: ({
-            albums: albums, album: album, artists: artists, artist: artist, songs: songs,
-            genres: genreList, genre: genre, folders: folders, attention: needs,
-            playlist: playlist
-        })[win.library.view]
-    }
-    Component { id: albums; AlbumsView { library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
-    Component { id: album; AlbumPage { tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
-    Component { id: artists; ArtistsView { library: win.library; dragging: win.dragging } }
-    Component { id: artist; ArtistPage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
-    Component { id: genreList; GenresView { library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
-    Component { id: genre; GenrePage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
-    Component { id: songs; SongsView { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
-    Component { id: needs; AttentionView { library: win.library; attention: win.attention; copies: win.copies } }
-    Component { id: folders; FoldersView { objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
-    Component { id: playlist; PlaylistPage { objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
+        Column {
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            id: banners
+            anchors {
+                left: sidebar.right; right: dock.left; leftMargin: 28; rightMargin: 28
+                top: win.library.searchable ? header.bottom : parent.top
+                topMargin: banners.height > 0 ? 8 : 0
+            }
+            spacing: 8
+            Banner {
+                objectName: "rootBanner"
+                width: banners.width
+                visible: win.library.banner.title !== undefined
+                tone: "err"
+                title: win.library.banner.title || ""
+                detail: win.library.banner.detail || ""
+                Btn {
+                    objectName: "tryAgain"
+                    label: qsTr("Try again")
+                    icon: "refresh"
+                    height: 34
+                    onClicked: win.library.retry()
+                }
+                Btn {
+                    objectName: "chooseAnother"
+                    label: qsTr("Choose another folder…")
+                    icon: "folder"
+                    quiet: true
+                    height: 34
+                    visible: win.library.banner.choose === true
+                    onClicked: pick.open()
+                }
+            }
+            Banner {
+                objectName: "question"
+                width: banners.width
+                visible: win.library.question.text !== undefined
+                tone: "warn"
+                title: win.library.question.text || ""
+                Btn {
+                    objectName: "keepMissing"
+                    label: win.library.question.keep || ""
+                    height: 34
+                    onClicked: win.library.keepMissing()
+                }
+                Btn {
+                    objectName: "removeMissing"
+                    label: win.library.question.remove || ""
+                    height: 34
+                    onClicked: win.library.removeMissing()
+                }
+            }
+        }
+        FolderDialog {
+            id: pick
+            title: qsTr("Choose your music folder")
+            onAccepted: win.library.chooseRoot(selectedFolder.toString())
+        }
+        Shortcut {  // search (R2.7, R6.9): /, F3 and Ctrl+F (⌘F on macOS)
+            objectName: "searchKey"
+            sequences: ["/", "F3", "Ctrl+F"]
+            enabled: win.library.searchable && !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
+            onActivated: header.openSearch()
+        }
+        Loader {
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            id: view
+            objectName: "view"
+            anchors {
+                left: sidebar.right; right: dock.left; bottom: bar.top
+                top: banners.bottom
+                topMargin: banners.height > 0 ? 12 : 0
+            }
+            sourceComponent: ({
+                albums: albums, album: album, artists: artists, artist: artist, songs: songs,
+                genres: genreList, genre: genre, folders: folders, attention: needs,
+                playlist: playlist
+            })[win.library.view]
+        }
+        Component { id: albums; AlbumsView { library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
+        Component { id: album; AlbumPage { tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
+        Component { id: artists; ArtistsView { library: win.library; dragging: win.dragging } }
+        Component { id: artist; ArtistPage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: genreList; GenresView { library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
+        Component { id: genre; GenrePage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: songs; SongsView { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
+        Component { id: needs; AttentionView { library: win.library; attention: win.attention; copies: win.copies } }
+        Component { id: folders; FoldersView { objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
+        Component { id: playlist; PlaylistPage { objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
 
-    NowPlayingView {  // over everything above the bar (R11.4)
-        id: nowView
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        objectName: "nowPlaying"
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bar.top }
-        visible: win.nowPlaying.opened
-        onVisibleChanged: if (visible) forceActiveFocus()
-        now: win.nowPlaying
-        player: win.player
-        tints: win.tints
-        waveforms: win.waveforms
-        ratings: win.ratings
-        playlists: win.playlists
-        dragging: win.dragging
-        lyrics: win.lyrics
-        equalizer: win.equalizer
-        bar: win.titleBar
-    }
-    WindowButtons {  // the window's own (R6.4): over the views and Now Playing, under a dialog
-        id: windowButtons
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        objectName: "windowButtons"
-        anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
-        bar: win.titleBar
-    }
-    EqualizerPanel {  // over the view above the bar, while the music plays (R19.2)
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        objectName: "equalizer"
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bar.top }
-        eq: win.equalizer
-        onClosed: if (win.nowPlaying.opened) nowView.forceActiveFocus()
-    }
-    UpNext {
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        objectName: "upNext"
-        anchors { right: parent.right; bottom: bar.top; rightMargin: 16; bottomMargin: 12 }
-        width: Math.min(420, win.contentItem.width - sidebar.width - 32)
-        height: Math.max(200, bar.y - 12 - 76)
-        visible: win.player.upNextOpen
-        player: win.player
-        dragging: win.dragging
-    }
-    MessageBar {
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        objectName: "message"
-        anchors { horizontalCenter: view.horizontalCenter; bottom: bar.top; bottomMargin: 16 }
-        maxWidth: view.width - 48
-        history: win.history
-    }
-    NowPlayingBar {
-        enabled: !win.modal  // nothing behind a dialog takes a click
-        id: bar
-        objectName: "nowPlayingBar"
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        player: win.player
-        ratings: win.ratings
-        dragging: win.dragging
-        waveforms: win.waveforms
-        now: win.nowPlaying
-        mini: win.mini
-    }
-    ToolDialog {
-        objectName: "toolOverlay"
-        anchors.fill: parent
-        tool: win.genres.opened ? win.genres : win.names.opened ? win.names : win.edit.tool  // never two: each is modal
-        writeNote: win.library.writeNote
-    }
-    AlbumArtDialog {
-        objectName: "artOverlay"
-        anchors.fill: parent
-        art: win.art
-        writeNote: win.art.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
-    }
-    FindCoversDialog {  // Needs attention's Find covers online (R16.4.1)
-        objectName: "findCoversOverlay"
-        anchors.fill: parent
-        covers: win.coversOnline
-        writeNote: win.coversOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
-    }
-    LookUpTagsDialog {  // Look up tags (R16.5), from an album's page, the panel, Needs attention
-        objectName: "lookUpOverlay"
-        anchors.fill: parent
-        look: win.tagsOnline
-        writeNote: win.tagsOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
-    }
-    IdentifyDialog {  // Identify by sound (R16.6), from Needs attention and the panel
-        objectName: "identifyOverlay"
-        anchors.fill: parent
-        ident: win.identify
-        writeNote: win.identify.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
-    }
-    FindLyricsDialog {  // Find online… of Now Playing's lyrics (R17.4)
-        objectName: "findLyricsOverlay"
-        anchors.fill: parent
-        find: win.findLyrics
-        writeNote: win.findLyrics.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
-    }
-    AlbumLyricsDialog {  // an album's Find lyrics (R17.4)
-        objectName: "albumLyricsOverlay"
-        anchors.fill: parent
-        find: win.albumLyrics
-        writeNote: win.albumLyrics.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
-    }
-    UpdateDialog {  // ⋮ › Check for updates… and the weekly check's newer release (R1.9)
-        objectName: "updateOverlay"
-        anchors.fill: parent
-        updates: win.updates
-    }
-    AboutDialog {  // ⋮ › About MusiKata (R6.6)
-        objectName: "aboutOverlay"
-        anchors.fill: parent
-        about: win.about
-    }
-    ReviewDialog {
-        objectName: "reviewOverlay"
-        anchors.fill: parent
-        copies: win.copies
-        writeNote: win.library.writeNote
-    }
-    CopiesQuestion {
-        objectName: "questionOverlay"
-        anchors.fill: parent
-        copies: win.copies
-    }
-    FixEncodingDialog {
-        objectName: "fixOverlay"
-        anchors.fill: parent
-        fix: win.encodings
-        writeNote: win.library.writeNote
-    }
-    InferDialog {
-        objectName: "inferOverlay"
-        anchors.fill: parent
-        infer: win.infer
-        writeNote: win.library.writeNote
-    }
-    OrganizeDialog {
-        objectName: "organizeOverlay"
-        anchors.fill: parent
-        organize: win.organize
-        writeNote: win.library.writeNote
-    }
-    FindDialog {
-        objectName: "findOverlay"
-        anchors.fill: parent
-        playlists: win.playlists
-    }
-    ExportDialog {
-        objectName: "exportOverlay"
-        anchors.fill: parent
-        playlists: win.playlists
-    }
-    SmartRuleDialog {  // New smart playlist… and Edit rule (R8.9)
-        objectName: "smartOverlay"
-        anchors.fill: parent
-        smart: win.smart
-    }
-    CopiesQuestion {  // Delete playlist's question (R8.4, R6.8)
-        objectName: "playlistQuestion"
-        anchors.fill: parent
-        copies: win.playlists
-    }
-    CopiesQuestion {  // the Equalizer panel's Delete (R19.3, R6.8)
-        objectName: "equalizerQuestion"
-        anchors.fill: parent
-        copies: win.equalizer
-    }
-    CopiesQuestion {  // Move to trash's question (R2.11, R6.8)
-        objectName: "removingQuestion"
-        anchors.fill: parent
-        copies: win.removing
-    }
-    SleepSheet {  // the sleep timer's Custom… (R7.10, R6.8)
-        objectName: "sleepOverlay"
-        anchors.fill: parent
-        sleep: win.player.sleepTimer
-    }
-    LyricsEditor {  // Edit… and Add… of Now Playing's lyrics (R17.5)
-        objectName: "lyricsOverlay"
-        anchors.fill: parent
-        lyrics: win.lyrics
-    }
-    SettingsDialog {  // Settings (R13.1, S01-settings-tags)
-        objectName: "settingsOverlay"
-        anchors.fill: parent
-        settings: win.settings
+        NowPlayingView {  // over everything above the bar (R11.4)
+            id: nowView
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            objectName: "nowPlaying"
+            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bar.top }
+            visible: win.nowPlaying.opened
+            onVisibleChanged: if (visible) forceActiveFocus()
+            now: win.nowPlaying
+            slid: -bar.anchors.bottomMargin
+            player: win.player
+            tints: win.tints
+            waveforms: win.waveforms
+            ratings: win.ratings
+            playlists: win.playlists
+            dragging: win.dragging
+            lyrics: win.lyrics
+            equalizer: win.equalizer
+            bar: win.titleBar
+        }
+        WindowButtons {  // the window's own (R6.4): over the views and Now Playing, under a dialog
+            id: windowButtons
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            objectName: "windowButtons"
+            anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
+            bar: win.titleBar
+            opacity: nowView.reveal  // at rest with Now Playing's 3D analyzer (R11.4.2)
+            visible: windowButtons.bar !== null && windowButtons.bar.own && opacity > 0
+            HoverHandler { id: buttonsHover }
+        }
+        // what else keeps Now Playing's controls shown (R11.4.2): the window's buttons under the
+        // pointer, and the Equalizer panel or Up next open over it
+        readonly property bool nowHeld: buttonsHover.hovered || win.equalizer.opened || win.player.upNextOpen
+        onNowHeldChanged: win.nowPlaying.hold(nowHeld)
+        EqualizerPanel {  // over the view above the bar, while the music plays (R19.2)
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            objectName: "equalizer"
+            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: bar.top }
+            eq: win.equalizer
+            onClosed: if (win.nowPlaying.opened) nowView.forceActiveFocus()
+        }
+        UpNext {
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            objectName: "upNext"
+            anchors { right: parent.right; bottom: bar.top; rightMargin: 16; bottomMargin: 12 }
+            width: Math.min(420, win.contentItem.width - sidebar.width - 32)
+            height: Math.max(200, bar.y - 12 - 76)
+            visible: win.player.upNextOpen
+            player: win.player
+            dragging: win.dragging
+        }
+        MessageBar {
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            objectName: "message"
+            anchors { horizontalCenter: view.horizontalCenter; bottom: bar.top; bottomMargin: 16 }
+            maxWidth: view.width - 48
+            history: win.history
+        }
+        NowPlayingBar {
+            enabled: !win.modal  // nothing behind a dialog takes a click
+            id: bar
+            objectName: "nowPlayingBar"
+            // slid down out of the window while Now Playing's controls rest (R11.4.2)
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: -height * (1 - nowView.reveal) }
+            visible: nowView.reveal > 0
+            player: win.player
+            ratings: win.ratings
+            dragging: win.dragging
+            waveforms: win.waveforms
+            now: win.nowPlaying
+            mini: win.mini
+        }
+        Item {  // the song's progress along the window's foot while the bar is away (R11.4.2, N11)
+            objectName: "restProgress"
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: 3
+            opacity: 1 - nowView.reveal
+            visible: opacity > 0
+            Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.4) }
+            Rectangle {  // played, as the mini player's gradient line
+                objectName: "restProgressDone"
+                width: parent.width * win.player.progress
+                height: parent.height
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Theme.cyan }
+                    GradientStop { position: 0.6; color: Theme.accent }
+                    GradientStop { position: 1; color: Theme.pink }
+                }
+            }
+        }
+        ToolDialog {
+            objectName: "toolOverlay"
+            anchors.fill: parent
+            tool: win.genres.opened ? win.genres : win.names.opened ? win.names : win.edit.tool  // never two: each is modal
+            writeNote: win.library.writeNote
+        }
+        AlbumArtDialog {
+            objectName: "artOverlay"
+            anchors.fill: parent
+            art: win.art
+            writeNote: win.art.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+        }
+        FindCoversDialog {  // Needs attention's Find covers online (R16.4.1)
+            objectName: "findCoversOverlay"
+            anchors.fill: parent
+            covers: win.coversOnline
+            writeNote: win.coversOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+        }
+        LookUpTagsDialog {  // Look up tags (R16.5), from an album's page, the panel, Needs attention
+            objectName: "lookUpOverlay"
+            anchors.fill: parent
+            look: win.tagsOnline
+            writeNote: win.tagsOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+        }
+        IdentifyDialog {  // Identify by sound (R16.6), from Needs attention and the panel
+            objectName: "identifyOverlay"
+            anchors.fill: parent
+            ident: win.identify
+            writeNote: win.identify.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+        }
+        FindLyricsDialog {  // Find online… of Now Playing's lyrics (R17.4)
+            objectName: "findLyricsOverlay"
+            anchors.fill: parent
+            find: win.findLyrics
+            writeNote: win.findLyrics.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+        }
+        AlbumLyricsDialog {  // an album's Find lyrics (R17.4)
+            objectName: "albumLyricsOverlay"
+            anchors.fill: parent
+            find: win.albumLyrics
+            writeNote: win.albumLyrics.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
+        }
+        UpdateDialog {  // ⋮ › Check for updates… and the weekly check's newer release (R1.9)
+            objectName: "updateOverlay"
+            anchors.fill: parent
+            updates: win.updates
+        }
+        AboutDialog {  // ⋮ › About MusiKata (R6.6)
+            objectName: "aboutOverlay"
+            anchors.fill: parent
+            about: win.about
+        }
+        ShortcutsSheet {  // F1 and ⋮ › Keyboard shortcuts (R6.9, X08)
+            objectName: "shortcutsOverlay"
+            anchors.fill: parent
+            sheet: win.shortcuts
+        }
+        ReviewDialog {
+            objectName: "reviewOverlay"
+            anchors.fill: parent
+            copies: win.copies
+            writeNote: win.library.writeNote
+        }
+        CopiesQuestion {
+            objectName: "questionOverlay"
+            anchors.fill: parent
+            copies: win.copies
+        }
+        FixEncodingDialog {
+            objectName: "fixOverlay"
+            anchors.fill: parent
+            fix: win.encodings
+            writeNote: win.library.writeNote
+        }
+        InferDialog {
+            objectName: "inferOverlay"
+            anchors.fill: parent
+            infer: win.infer
+            writeNote: win.library.writeNote
+        }
+        OrganizeDialog {
+            objectName: "organizeOverlay"
+            anchors.fill: parent
+            organize: win.organize
+            writeNote: win.library.writeNote
+        }
+        FindDialog {
+            objectName: "findOverlay"
+            anchors.fill: parent
+            playlists: win.playlists
+        }
+        ExportDialog {
+            objectName: "exportOverlay"
+            anchors.fill: parent
+            playlists: win.playlists
+        }
+        SmartRuleDialog {  // New smart playlist… and Edit rule (R8.9)
+            objectName: "smartOverlay"
+            anchors.fill: parent
+            smart: win.smart
+        }
+        CopiesQuestion {  // Delete playlist's question (R8.4, R6.8)
+            objectName: "playlistQuestion"
+            anchors.fill: parent
+            copies: win.playlists
+        }
+        CopiesQuestion {  // the Equalizer panel's Delete (R19.3, R6.8)
+            objectName: "equalizerQuestion"
+            anchors.fill: parent
+            copies: win.equalizer
+        }
+        CopiesQuestion {  // Move to trash's question (R2.11, R6.8)
+            objectName: "removingQuestion"
+            anchors.fill: parent
+            copies: win.removing
+        }
+        SleepSheet {  // the sleep timer's Custom… (R7.10, R6.8)
+            objectName: "sleepOverlay"
+            anchors.fill: parent
+            sleep: win.player.sleepTimer
+        }
+        LyricsEditor {  // Edit… and Add… of Now Playing's lyrics (R17.5)
+            objectName: "lyricsOverlay"
+            anchors.fill: parent
+            lyrics: win.lyrics
+        }
+        SettingsDialog {  // Settings (R13.1, S01-settings-tags)
+            objectName: "settingsOverlay"
+            anchors.fill: parent
+            settings: win.settings
+        }
     }
     Shortcut {  // Settings (R13.1, R6.9): ⌘, on macOS
         objectName: "settingsKey"
@@ -517,8 +578,10 @@ Window {
         enabled: !win.modal
         onActivated: win.settings.open()
     }
-    Shortcut {  // Edit tags (R6.9), while the root's files can be changed (R1.5.2)
-        sequence: "Ctrl+E"
+    Shortcut {  // Edit tags (R6.9): Ctrl+E (⌘E on macOS) and F2, while the root's files can be
+        // changed (R1.5.2)
+        objectName: "editKey"
+        sequences: ["Ctrl+E", "F2"]
         enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened && win.library.writeNote === ""
         onActivated: win.edit.editCurrent(win.library)
     }
@@ -543,6 +606,42 @@ Window {
         onActivated: win.ratings.rateSelection(win.library, 0)
     }
     ZoomKeys { zoom: win.zoom }  // Text size (R13.8, R18.3): Ctrl++, Ctrl+− and Ctrl+0
+    Shortcut {  // the Keyboard shortcuts sheet (R6.9): F1 opens it, and closes it again
+        objectName: "shortcutsKey"
+        sequence: "F1"
+        enabled: !win.modal || win.shortcuts.opened
+        onActivated: win.shortcuts.toggle()
+    }
+    Shortcut {  // Rescan library (R2.3, R6.9)
+        objectName: "rescanKey"
+        sequence: "F5"
+        enabled: !win.modal && !win.library.scanning
+        onActivated: win.library.rescan()
+    }
+    Shortcut {  // the playing song shown in its list (R6.9): ⌘L on macOS
+        objectName: "playingKey"
+        sequence: "Ctrl+L"
+        enabled: !win.modal
+        onActivated: win.library.showPlaying()
+    }
+    Shortcut {  // New playlist (R8.3, R6.9): ⌘N on macOS
+        objectName: "newPlaylistKey"
+        sequence: "Ctrl+N"
+        enabled: !win.modal
+        onActivated: win.playlists.create()
+    }
+    Shortcut {  // full screen and back (R6.9): F11, Ctrl+Cmd+F on macOS; full size only
+        objectName: "fullScreenKey"
+        sequence: win.titleBar !== null ? win.titleBar.fullScreenKey : ""
+        enabled: win.titleBar !== null && !win.mini.opened
+        onActivated: win.titleBar.toggleFullScreen()
+    }
+    Shortcut {  // minimize (R6.9): ⌘M on macOS, in either mode
+        objectName: "minimizeKey"
+        sequence: "Ctrl+M"
+        enabled: win.titleBar !== null
+        onActivated: win.titleBar.minimize()
+    }
     Shortcut {
         sequences: [StandardKey.Undo]
         enabled: !win.modal
@@ -578,13 +677,23 @@ Window {
         sequence: "Ctrl+Q"
         onActivated: win.about.quit()
     }
-    Shortcut {  // the mini player (R15.1, R6.9): ⇧⌘M on macOS
-        sequence: "Ctrl+Shift+M"
+    Shortcut {  // mini-player mode and full size (R15.1, R6.9): F6, and Ctrl+Shift+M (⇧⌘M on macOS)
+        objectName: "modeKey"
+        sequences: ["F6", "Ctrl+Shift+M"]
         onActivated: win.mini.toggle()
     }
-    MiniPlayer {  // a window of its own (R15, A1.8)
+    Shortcut {  // full size and the seven layouts in turn (R15.1, R6.9): ⌘F6 on macOS
+        objectName: "cycleKey"
+        sequence: "Ctrl+F6"
+        onActivated: win.mini.cycle()
+    }
+    // the window's flags for its mode (miniplayer.mode_flags), as Python asks with the GIL let go
+    // (musikata.windows.set_flags): a change of them can have Qt draw the window anew
+    function takeFlags(flags) { win.flags = flags }
+    MiniPlayer {  // the window as the mini player (R15, A1.8)
+        anchors.fill: parent
+        visible: win.mini.opened
         mini: win.mini
-        about: win.about
         player: win.player
         waveforms: win.waveforms
         tints: win.tints

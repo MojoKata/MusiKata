@@ -418,6 +418,15 @@ class EntriesModel(SongsModel):
     def _songs_of(self, entries: Sequence[int]) -> list[int]:
         return [self._songs[e] for e in entries if e in self._songs]
 
+    def holds(self, song: int) -> bool:
+        """Whether an entry listed now stands for `song`."""
+        return any(self._songs.get(e) == song for e in (self._ids or [])[: self._count])
+
+    def select_song(self, song: int) -> None:
+        """The first entry listed of `song` selected and shown (Ctrl+L, R6.9)."""
+        ids = (self._ids or [])[: self._count]
+        self.select_songs([e for e in ids if self._songs.get(e) == song][:1])
+
     def selected_entries(self) -> list[int]:
         """The entries selected, by id, in the playlist's order."""
         return self._selection.chosen(self._ids or [])

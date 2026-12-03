@@ -14,8 +14,9 @@ import "."
 // Move to trash (R2.11), the same way, when the view gives it `removing`, asked first; and on a
 // folder's row in Folders, Ignore this folder (R2.11.1). While the music root is read-only
 // (R1.5.2, `writeNote`), what would change its files waits, saying why; and the playlists' changes
-// while its playlists folder is under it (`playlists.editNote`).
-Menu {
+// while its playlists folder is under it (`playlists.editNote`). Edit tags, Remove from playlist and
+// Move to trash show their keys at the right (R6.6: F2, Delete), the platform's.
+RaisedMenu {
     id: menu
     required property var player
     property var edit: null           // the Edit tags panel's bridge
@@ -45,12 +46,12 @@ Menu {
             menu.popup()
     }
 
-    MenuItem {
+    RaisedItem {
         objectName: "playNext"
         text: qsTr("Play next")
         onTriggered: menu.player.playNext(menu.songs, menu.row)
     }
-    MenuItem {
+    RaisedItem {
         objectName: "addToQueue"
         text: qsTr("Add to queue")
         onTriggered: menu.player.addToQueue(menu.songs, menu.row)
@@ -64,7 +65,7 @@ Menu {
         songs: menu.songs
         row: menu.row
     }
-    LaterItem {
+    RaisedItem {
         objectName: "newFromSelection"
         text: qsTr("New playlist from selection")
         visible: menu.playlists !== null
@@ -72,23 +73,25 @@ Menu {
         later: menu.playlists !== null ? menu.playlists.editNote : ""
         onChosen: menu.playlists.createFrom(menu.songs, menu.row)
     }
-    LaterItem {
+    RaisedItem {
         objectName: "removeFromPlaylist"
         text: qsTr("Remove from playlist")
+        note: Theme.menuKeys.remove || ""
         visible: menu.playlists !== null && menu.inPlaylist
         height: visible ? implicitHeight : 0
         later: menu.playlists !== null ? menu.playlists.editNote : ""
         onChosen: menu.playlists.removeRow(menu.songs, menu.row)
     }
-    LaterItem {
+    RaisedItem {
         objectName: "editTags"
         text: qsTr("Edit tags")
+        note: Theme.menuKeys.edit || ""
         visible: menu.edit !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote
         onChosen: menu.edit.editRow(menu.songs, menu.row)
     }
-    LaterItem {
+    RaisedItem {
         objectName: "inferRow"
         text: qsTr("Infer from path")
         visible: menu.infer !== null
@@ -96,7 +99,7 @@ Menu {
         later: menu.writeNote
         onChosen: menu.infer.openRow(menu.songs, menu.row)
     }
-    LaterItem {
+    RaisedItem {
         objectName: "organizeRow"
         text: qsTr("Organize files…")
         visible: menu.organize !== null
@@ -104,14 +107,14 @@ Menu {
         later: menu.writeNote
         onChosen: menu.organize.openRow(menu.songs, menu.row)
     }
-    MenuItem {
+    RaisedItem {
         objectName: "showInFileManager"
         text: qsTr("Show in file manager")
         visible: menu.reveal !== null
         height: visible ? implicitHeight : 0
         onTriggered: menu.reveal.showRow(menu.songs, menu.row)
     }
-    LaterItem {
+    RaisedItem {
         objectName: "albumArtRow"
         text: qsTr("Album art")
         visible: menu.album >= 0
@@ -119,7 +122,7 @@ Menu {
         later: menu.writeNote
         onChosen: menu.art.openAlbum(menu.album)
     }
-    LaterItem {
+    RaisedItem {
         objectName: "ignoreFolderRow"
         text: qsTr("Ignore this folder")
         visible: menu.folder !== ""
@@ -127,9 +130,10 @@ Menu {
         later: menu.writeNote
         onChosen: menu.removing.ignoreFolder(menu.folder)
     }
-    LaterItem {
+    RaisedItem {
         objectName: "trashRow"
         text: qsTr("Move to trash")
+        note: menu.inPlaylist ? "" : Theme.menuKeys.remove || ""  // in a playlist, Delete removes
         visible: menu.removing !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote

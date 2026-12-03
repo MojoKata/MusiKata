@@ -2,7 +2,9 @@
 """The macOS .dmg's window (R1.4.1, A6.5.3): what Finder shows when the .dmg is opened. MusiKata's
 icon, an arrow and Applications at 128 points, on a background picture in MusiKata's colours that
 says what to do; under them, "Fix Mac won't open.txt" and the license files in a row along the
-bottom, each with an icon of its own; the mounted disk with MusiKata's icon.
+bottom, each with an icon of its own; a light grey band behind each row of names, since Finder
+draws them black over a background picture even in Dark mode; the mounted disk with MusiKata's
+icon, never indexed by Spotlight, whose hold on it kept a closed window's disk from ejecting.
 
     scripts/dmg_window.py art DIR                     the background, 1x and 2x, and the icons
     scripts/dmg_window.py stage APP LICENSES ART DIR  what the .dmg holds, the files' icons set
@@ -37,10 +39,15 @@ LICENSES = ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt")
 APPLICATIONS = "Applications"
 VOLUME = "MusiKata"
 
-# the window, in points: its size, the icons' size and their names' text size
-WINDOW = (600, 400)
-ICON, TEXT = 128, 12
-TOP, ROW = 140, 296  # the main icons' centre line, and the bottom row's
+# the window, in points: what shows under Finder's title bar, which the layout fits in; and its
+# bounds as Finder keeps them (dmgbuild's window_rect, .DS_Store's WindowBounds), which take in the
+# title bar, about 28 points since macOS 11 (22 before). The background is drawn at the bounds' full
+# height, so it reaches the window's foot whatever the title bar takes.
+CONTENT = (600, 400)
+TITLE_BAR = 28
+WINDOW = (CONTENT[0], CONTENT[1] + TITLE_BAR)
+ICON, TEXT = 128, 12  # the icons' size and their names' text size
+TOP, ROW = 140, 280  # the main icons' centre line, and the bottom row's
 # where Finder puts each icon's centre; the bottom row in order, the help file first
 PLACES = {
     APP: (160, TOP),
@@ -51,9 +58,15 @@ PLACES = {
 }
 PAGE = 0.4  # a bottom-row page's height, as a part of its icon's square
 TITLE = "Drag MusiKata to Applications to install"
-HINT = "Won't open the first time? See “Fix Mac won't open”"
 ARROW = (244, 356)  # from x, to its tip, on the main icons' centre line
-SEPARATOR = 278  # the line above the bottom row
+SEPARATOR = 260  # the line above the bottom row
+MARGIN = 40  # the rule's and the bands' distance from the window's sides
+# Finder's names under the icons: NAME_GAP below the icon's square, in lines NAME_LINE high; a name
+# wider than its icon (at about 0.6 of TEXT a letter) wraps onto a second line
+NAME_GAP, NAME_LINE = 4, TEXT * 1.25
+# the band behind a row of names: as far beyond them, above and below, and its grey, which black
+# names (Finder's, even in Dark mode) and white ones both read on
+BAND_PAD, BAND = 4, "#8d929c"
 # the design tokens of R6.2, dark (src/musikata/qml/Theme.qml), and the help file's red
 TOKENS = {
     "bg": "#0e1014",
@@ -61,7 +74,6 @@ TOKENS = {
     "border": "#232731",
     "text": "#eceef4",
     "accent": "#a78bfa",
-    "warn": "#fbbf24",
 }
 ALARM = "#e5383b"
 FONTS = ["Helvetica Neue", "Noto Sans"]  # the Mac's, then the tests' and the mockups'
@@ -69,6 +81,38 @@ FONTS = ["Helvetica Neue", "Noto Sans"]  # the Mac's, then the tests' and the mo
 CUSTOM_ICON = 0x0400
 # what TextEdit reads a file's text as: UTF-8, so the › and ’ show as written
 TEXT_ENCODING = "UTF-8;134217984"
+# an empty file at the disk's top that keeps Spotlight from indexing it: on the owner's Mac its mds
+# held the disk, so it wouldn't eject once its window was closed
+NEVER_INDEX = ".metadata_never_index"
+
+
+# --- the layout
+# ---------------------------------------------------------------------------------
+
+
+def shown(name: str) -> str:
+    """The name Finder shows under an item: the app's without its .app."""
+    return name.removesuffix(".app")
+
+
+def name_lines(name: str) -> int:
+    """How many lines Finder takes for the name of the item `name`: two when it is wider than its
+    icon."""
+    return 1 if len(shown(name)) * TEXT * 0.6 <= ICON else 2
+
+
+def name_bands() -> list[tuple[float, float, float, float]]:
+    """The band behind each row of names, top row first, as (left, top, right, bottom): from just
+    above the names, NAME_GAP under the icons' squares, to just below their last line, between the
+    margins. Drawn from the layout's own numbers, so a change to it moves the bands."""
+    bands = []
+    for y in sorted({y for _, y in PLACES.values()}):
+        lines = max(name_lines(n) for n, (_, at) in PLACES.items() if at == y)
+        top = y + ICON / 2 + NAME_GAP
+        bands.append(
+            (MARGIN, top - BAND_PAD, CONTENT[0] - MARGIN, top + lines * NAME_LINE + BAND_PAD)
+        )
+    return bands
 
 
 # --- the pictures
@@ -77,8 +121,8 @@ TEXT_ENCODING = "UTF-8;134217984"
 
 def paint(p) -> None:
     """The background, WINDOW points wide and high, onto the QPainter `p`: MusiKata's colours, a
-    soft glow behind each main icon, the line saying what to do, the arrow between the icons, the
-    line pointing at the help file, and a rule above the bottom row. Finder draws the icons and
+    soft glow behind each main icon, the line saying what to do, the arrow between the icons, a
+    rule above the bottom row, and the band behind each row of names. Finder draws the icons and
     their names over it."""
     from PySide6.QtCore import QPointF, QRectF, Qt
     from PySide6.QtGui import QColor, QFont, QLinearGradient, QPen, QPolygonF, QRadialGradient
@@ -108,9 +152,12 @@ def paint(p) -> None:
         p.drawText(QRectF(0, y, w, size * 1.5), Qt.AlignmentFlag.AlignCenter, words)
 
     line(TITLE, 28, 16, TOKENS["text"])
-    line(HINT, 236, 13, TOKENS["warn"])
     p.setPen(QPen(QColor(TOKENS["border"]), 1))
-    p.drawLine(QPointF(40, SEPARATOR), QPointF(w - 40, SEPARATOR))
+    p.drawLine(QPointF(MARGIN, SEPARATOR), QPointF(w - MARGIN, SEPARATOR))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(BAND))
+    for left, top, right, bottom in name_bands():
+        p.drawRoundedRect(QRectF(left, top, right - left, bottom - top), 6, 6)
     start, tip = ARROW
     accent = QColor(TOKENS["accent"])
     pen = QPen(accent, 5)
@@ -228,11 +275,12 @@ def stage(
     set_attr: Callable[[str, str, str], None],
 ) -> None:
     """Puts into `out` what the .dmg holds: the app (copied by `copy_app`, which keeps its
-    signature), the help file from packaging/macos and the license files from `licenses`; then
-    gives each text file its icon from `art_dir` (`set_icon`), and the help file the text encoding
-    TextEdit reads it in (`set_attr`)."""
+    signature), the help file from packaging/macos, the license files from `licenses` and the empty
+    NEVER_INDEX; then gives each text file its icon from `art_dir` (`set_icon`), and the help file
+    the text encoding TextEdit reads it in (`set_attr`)."""
     os.makedirs(out, exist_ok=True)
     copy_app(app, os.path.join(out, APP))
+    open(os.path.join(out, NEVER_INDEX), "wb").close()
     shutil.copyfile(HELP_SOURCE, os.path.join(out, HELP))
     for name in LICENSES:
         shutil.copyfile(os.path.join(licenses, name), os.path.join(out, name))
@@ -243,12 +291,12 @@ def stage(
 
 def settings(staged: str, art_dir: str, volume_icon: str) -> dict:
     """dmgbuild's settings for the .dmg of the folder `staged` (made by `stage`): its files, the
-    link to Applications, the disk's icon, the background, and the window, with no toolbar, sidebar,
-    path or status bar, its icons where PLACES puts them."""
+    link to Applications, the disk's icon, the background, and the window, WINDOW with its title
+    bar, with no toolbar, sidebar, path or status bar, its icons where PLACES puts them."""
     return {
         "format": "UDZO",
         "filesystem": "HFS+",
-        "files": [os.path.join(staged, name) for name in (APP, HELP, *LICENSES)],
+        "files": [os.path.join(staged, name) for name in (APP, HELP, *LICENSES, NEVER_INDEX)],
         "symlinks": {APPLICATIONS: "/Applications"},
         "icon": volume_icon,
         "background": os.path.join(art_dir, "background.png"),
@@ -310,6 +358,8 @@ def problems(
                 found.append(f"{HELP} isn't packaging/macos/fix-mac-wont-open.txt")
     if not (os.path.isfile(at(".VolumeIcon.icns")) and flags(mount) & CUSTOM_ICON):
         found.append("the disk has no icon of its own (.VolumeIcon.icns and its flag)")
+    if not os.path.isfile(at(NEVER_INDEX)):
+        found.append(f"no {NEVER_INDEX}: Spotlight would index the disk, and can hold it")
     if not any(n.startswith(".background.") for n in os.listdir(mount)):
         found.append("no background picture (.background.*)")
     if not os.path.isfile(at(".DS_Store")):
@@ -323,11 +373,14 @@ def problems(
     if icvp.get("backgroundType") != 2 or icvp.get("iconSize") != ICON:
         found.append(f"the icon view isn't the background picture at {ICON} points: {icvp}")
     bwsp = records.get((".", "bwsp")) or {}
-    shown = [
+    bars = [
         k for k in ("ShowToolbar", "ShowSidebar", "ShowStatusBar", "ShowPathbar") if bwsp.get(k)
     ]
-    if shown or f"{{{WINDOW[0]}, {WINDOW[1]}}}" not in bwsp.get("WindowBounds", ""):
-        found.append(f"the window isn't {WINDOW[0]} x {WINDOW[1]} with nothing but icons: {bwsp}")
+    if bars or f"{{{WINDOW[0]}, {WINDOW[1]}}}" not in bwsp.get("WindowBounds", ""):
+        found.append(
+            f"the window isn't {WINDOW[0]} x {WINDOW[1]} (title bar in) with nothing but icons: "
+            f"{bwsp}"
+        )
     return found
 
 

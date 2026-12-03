@@ -6,10 +6,16 @@ import "."
 // (R6.2), a quiet one only its label in the accent (X02-root-unavailable's Choose another
 // folder…). One that can't act now (`later`: its action comes with a later slice, or it waits on
 // the root, R2.10) is drawn faded and says why in its
-// tooltip, and does nothing.
+// tooltip, and does nothing. Otherwise its tooltip is `tip`, when it has one ("Play 3 selected").
+// One with a menu (`menus`: a folder of songs' Play, #143) opens it (`menu`) by a long press,
+// about half a second, a right click, or the Menu key or Shift+F10 while it has the focus; a click
+// is its action.
 Rectangle {
     id: btn
     signal clicked()
+    signal menu()
+    property bool menus: false
+    property string tip: ""
     property string label
     property string icon
     property bool primary: false
@@ -27,7 +33,7 @@ Rectangle {
     opacity: btn.available ? 1 : 0.45
     Accessible.role: Accessible.Button
     Accessible.name: btn.label
-    Accessible.description: btn.later
+    Accessible.description: btn.later || btn.tip
 
     Gradient {
         id: primaryGradient
@@ -36,10 +42,22 @@ Rectangle {
         GradientStop { position: 1; color: Theme.primaryB }
     }
     HoverHandler { id: hover; cursorShape: btn.available ? Qt.PointingHandCursor : Qt.ArrowCursor }
-    TapHandler { enabled: btn.available; onTapped: btn.clicked() }
+    TapHandler {
+        enabled: btn.available
+        longPressThreshold: btn.menus ? 0.5 : Application.styleHints.mousePressAndHoldInterval / 1000
+        onTapped: btn.clicked()
+        onLongPressed: btn.menu()
+    }
+    TapHandler { enabled: btn.available && btn.menus; acceptedButtons: Qt.RightButton; onTapped: btn.menu() }
+    Keys.onPressed: (event) => {
+        if (btn.menus && btn.available && Theme.menuKey(event)) {
+            btn.menu()
+            event.accepted = true
+        }
+    }
     Ring { reachable: btn.available; onActivated: btn.clicked() }
-    ToolTip.visible: hover.hovered && !btn.available
-    ToolTip.text: btn.later
+    ToolTip.visible: hover.hovered && (!btn.available || btn.tip !== "")
+    ToolTip.text: btn.available ? btn.tip : btn.later
     ToolTip.delay: 400
 
     Row {

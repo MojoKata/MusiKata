@@ -49,10 +49,17 @@ the cask's caveats say how to allow it, with the `xattr -dr com.apple.quarantine
 user to run on the installed app, or **Open Anyway**, and the cask never clears the flag itself.
 
 A6.5.3. **The `.dmg`'s window** (R1.4.1). Each `.dmg` opens to a window of its own, 600 × 400
-points with no toolbar, sidebar, path or status bar: `MusiKata.app` and the link to Applications at
-128 points, on a background picture drawn from the design tokens of R6.2 at 1× and 2×, which says
-what to do and points to `Fix Mac won't open.txt`; that file and the license files of A6.6 along the
-bottom; the mounted disk with MusiKata's icon (`docs/mockups`, `X06-dmg-window`). `dmgbuild`
+points under its title bar with no toolbar, sidebar, path or status bar: `MusiKata.app` and the link
+to Applications at 128 points, on a background picture drawn from the design tokens of R6.2 at 1×
+and 2×, which says what to do; `Fix Mac won't open.txt` and the license files of A6.6 along the
+bottom; the mounted disk with MusiKata's icon (`docs/mockups`, `X06-dmg-window`). Finder keeps a
+window's bounds with its title bar in them (about 28 points since macOS 11), so the bounds `dmgbuild`
+writes are 600 × 428, and the picture is drawn that high so it reaches the foot under any title bar.
+Finder draws the icons' names black over a background picture, even in Dark mode, so the picture has
+a grey band behind each row of names, placed from the layout's numbers (icon size, text size, name
+below the icon), on which black reaches 4.5:1 and white 3:1. An empty `.metadata_never_index` at the
+image's top keeps Spotlight from indexing the disk: its `mds` held it on a Mac, and Finder wouldn't
+eject it after its window was closed. `dmgbuild`
 (pinned in `versions.env`) writes the layout into Finder's `.DS_Store`, the background and the
 disk's icon directly, without driving Finder by AppleScript as `create-dmg` does, which is unreliable
 on CI's Macs without a screen. `scripts/dmg_window.py` holds the layout and draws the pictures with

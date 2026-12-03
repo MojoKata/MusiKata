@@ -23,7 +23,7 @@ from PySide6.QtTest import QTest
 
 from musikata import app, layout, narrow, player, tour
 from musikata.narrow import TABLES, Choice
-from musikata_core import scanner
+from musikata_core import playlists, scanner
 from musikata_core.tags import AudioInfo, Tags
 
 WAIT = 10_000
@@ -405,6 +405,30 @@ def test_the_root_card_takes_one_line_in_a_short_sidebar_and_a_name_edited_holds
     qtbot.waitUntil(lambda: field.hasActiveFocus(), timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_Escape)
     qtbot.waitUntil(lambda: side.width() == narrow.ICONS, timeout=WAIT)
+
+
+@pytest.mark.slow
+def test_at_150_the_sidebars_playlists_scroll_under_its_foot_not_over_the_root_card(
+    shell, qtbot, tmp_path
+):
+    """R6.3, R18.3, #143: at 150 % the narrowed sidebar is too short for its views and six
+    playlists, which scroll above the root's card. Qt Quick's software renderer (the tour's)
+    clipped none of their icons: those past the foot were drawn under the card, and the next
+    between it and the now-playing bar (the tour's 150/L01-albums). The layout check finds such
+    an icon; none is left."""
+    store = playlists.Store(str(tmp_path / "Music"), shell.index)
+    for name in ("Road Trip", "Evening Focus", "Sunday Morning", "Workout Mix", "Rainy Day",
+                 "Four stars and up"):  # fmt: skip
+        store.create(name=name)
+    shell.library.reload()
+    qtbot.waitUntil(lambda: one(shell, "sidePlaylists").property("count") == 6, timeout=WAIT)
+    side, scroll = one(shell, "sideScroll").parentItem(), one(shell, "sideScroll")
+    at_text_size(shell, qtbot, 150)
+    qtbot.waitUntil(lambda: side.width() == narrow.ICONS, timeout=WAIT)
+    settle(shell, qtbot)
+    assert layout.software(shell.window)  # offscreen, as the tour
+    assert scroll.property("contentHeight") > scroll.height()  # they scroll: some past its foot
+    assert layout.faults(shell.window) == []
 
 
 @pytest.mark.slow

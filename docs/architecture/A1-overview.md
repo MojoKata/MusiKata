@@ -72,7 +72,8 @@ filtering are SQL, not proxy models.
 A1.6. **The tour.** `--tour DIR` drives the real app through every screen of the mockups on a demo
 library and saves `DIR/<screen>.png`, offscreen, as AppKata's does. It is how the screenshots are
 made and how layout regressions are caught: each screen's visible text is checked against the box
-it is drawn in.
+it is drawn in, and each icon against what clips it, as Qt Quick's software renderer draws it
+(offscreen, it clips no Shape: an icon is drawn into a layer of its own there, which is clipped).
 
 A1.7. **Decisions.**
 
@@ -97,13 +98,23 @@ playback, the equalizer, the analyzer's audio without a second tap, and the grou
 ([#4](https://github.com/MojoKata/MusiKata/issues/4)) and computing loudness
 ([#2](https://github.com/MojoKata/MusiKata/issues/2)).
 
-A1.8. **Two windows.** The mini player (R15) is a second top-level `Window` created from the same
-QML engine, so it binds to the same `Player` and models as the main window and nothing is copied
-between them; each layout is a QML component loaded into it. It is frameless
-(`Qt.FramelessWindowHint`), moved and resized with `startSystemMove()` and `startSystemResize()`,
-which work on Wayland as well as X11, Windows and macOS, and kept on top with
-`Qt.WindowStaysOnTopHint`, which Wayland compositors may ignore (R15.2). Its visuals reuse the
-items of A5.3 at a smaller size.
+A1.8. **One window, two modes.** MusiKata has one top-level `Window` (R15.1). The mini player is
+a mode of it: Main.qml holds the full-size content and the mini player's (MiniPlayer.qml) side by
+side, one shown at a time, so the mini player binds to the same `Player` and models as full size
+and nothing is copied between them; each layout is a QML component loaded into it. A switch
+changes what the window is rather than opening another: its flags (frameless,
+`Qt.FramelessWindowHint`, as the mini player; the full-size window's own of R6.4 otherwise, with
+`Qt.WindowStaysOnTopHint` while that mode's own Stay on top is on, the mini player's on by default
+and full size's off, which Wayland compositors may ignore, R15.2), its size limits and its place, each mode keeping its own (`musikata.miniplayer`). A second
+window would have shown two windows to the system (the taskbar, the window switcher, the media
+controls' Raise) and needed the main one hidden and brought back; one window keeps MusiKata one
+thing to close, find and raise. The window is see-through where nothing is drawn, so the mini
+player's rounded card can carry its own shadow; full size, its content's ground fills it. Every
+change of the window's flags, limits and place is made with the GIL let go (`musikata.windows`,
+A1.3): a change of flags can have the system draw the window anew, which waits on Qt Quick's render
+thread. As the mini player it is moved and resized with `startSystemMove()` and
+`startSystemResize()`, which work on Wayland as well as X11, Windows and macOS. Its visuals reuse
+the items of A5.3 at a smaller size.
 
 A1.9. **Modules.** Each module of the two packages, its subject and its area (`scripts/areas.py`),
 by which coverage is floored, mutation runs are planned and a review is cut into steps
@@ -150,8 +161,8 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.models` | app | The list models (A1.5) |
 | `musikata.garbage` | app | Garbage collected on the GUI thread only: when to collect what, from the counts and the time, and the timer that asks (A1.3) |
 | `musikata.updates` | app | Updates in the running app (R1.9, R13.10, R6.6): ⋮ › Check for updates… and the weekly check at start, the dialog (up to date, or the newer version with its notes made safe rich text), Update's download with its progress and Cancel, its failures in plain words with the release's page, when GitHub answered kept in the shared settings, and what starts once MusiKata has closed (`Then`) |
-| `musikata.about` | app | ⋮ › About MusiKata and Quit MusiKata (R6.6): the dialog's facts (the version, the licence, the project's page, the release key's fingerprint from the key the build carries, the third-party notices' file each build carries, opened in the system's viewer), and quitting from the event loop, Ctrl+Q / ⌘Q in both windows |
-| `musikata.windows` | app | MusiKata quit, and a window hidden, closed, shown, or moved and resized, from Python without the GIL held while Qt waits on Qt Quick's render thread: quitting queued to the event loop, the rest through `QMetaObject.invokeMethod` (A1.3) |
+| `musikata.about` | app | ⋮ › About MusiKata and Quit MusiKata (R6.6): the dialog's facts (the version, the licence, the project's page, the release key's fingerprint from the key the build carries, the third-party notices' file each build carries, opened in the system's viewer), and quitting from the event loop, Ctrl+Q / Cmd+Q in both windows |
+| `musikata.windows` | app | MusiKata quit, and a window hidden, closed, shown, moved and resized, given its size limits or its flags, from Python without the GIL held while Qt waits on Qt Quick's render thread: quitting queued to the event loop, the rest through `QMetaObject.invokeMethod`, the flags through the QML window's own function (A1.3) |
 | `musikata.preferences` | app | The Settings dialog (R13): opened from Ctrl+, and ⋮ › Settings…, its groups and their rows, which settings file each is in (R13.9), each change in effect at once and kept in the root's or the shared settings.json on the keeping thread; ⋮ › Theme and the theme shown (R6.2, R6.6); on the first start's window its shared groups, the music folder's waiting for one (R13.1) |
 | `musikata.selection` | app | A song list's selection, by song id, with its anchor and current row: clicks and keys as the lists take them, without Qt (R2.6, R7.1) |
 | `musikata.firstrun` | app | The first start: the root dropped, chosen or the platform's music folder (R2.1, X01-first-run) |
@@ -163,9 +174,10 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.waveitem` | app | The waveform's Qt Quick item: its bars as scene-graph geometry, the played part in the gradient, painted into an image where Qt Quick renders in software (R11.1, A5.3) |
 | `musikata.analyzeritem` | app | The 3D analyzer's Qt Quick item: the landscape of the last seconds' spectra from the analyzer's ring as one scene-graph geometry node (one painted image node where Qt Quick renders in software), its frame rate (up to 60, 30 when frames come late), and when it draws and wants samples (R11.3 to R11.3.2, A5.3, A5.5) |
 | `musikata.spectrumitem` | app | The cover's spectrum's Qt Quick item: 32 translucent bars over Now Playing's cover (and the mini player's ten, in the gradient, R15.3) from the analyzer's ring, 30 frames a second on the GUI thread, as scene-graph geometry (rectangle nodes where Qt Quick renders in software), and when it draws and wants samples (R11.4.3, A5.2, A5.5, A5.6) |
-| `musikata.nowplayingview` | app | Now Playing over the window: opened and closed, its visualization picked and kept, and what it says of the song playing, its chips, Up next and the waveform's minute marks (R11.4) |
-| `musikata.miniplayer` | app | The mini player's window (R15, A1.8): opened and closed, the main window minimized and brought back, its layouts and their places and limits, snapping to a screen's edges and coming back onto one, Stay on top, all kept; what it says of the song and the next one, the wheel's volume, its menu, and whether its window is exposed (R15.1 to R15.5) |
-| `musikata.discitem` | app | The mini player's Disc: the progress ring and the spectrum's rays round the cover as one scene-graph geometry node (one painted image node where Qt Quick renders in software), their geometry plain functions (R15.3, A5.3) |
+| `musikata.nowplayingview` | app | Now Playing over the window: opened and closed, its visualization picked and kept, what it says of the song playing, its chips, Up next and the waveform's minute marks, and when the 3D analyzer's controls rest (R11.4, R11.4.2) |
+| `musikata.resting` | app | Controls that rest, as a video player's: shown on a mouse move over the window or a key press and for a moment when the song changes, at rest 2 seconds after the mouse stops unless a control or a menu holds them, and their fades; the mini player's Cover and Analyzer and Now Playing's 3D analyzer each have one (R15.4, R11.4.2) |
+| `musikata.miniplayer` | app | The window's two modes and the mini player (R15, A1.8): the switch to the mini player and back, Ctrl+F6's steps, the window's flags, limits and place in each mode, the full-size place and maximized, the mini player's layouts and their places and limits, the strip that moves it, snapping to a screen's edges and coming back onto one, each mode's own Stay on top, all kept, and the mode MusiKata opens in; what stirs Cover's and Analyzer's rest (musikata.resting); what it says of the song and the next one, the wheel's volume, its menu, and whether it is exposed (R15.1 to R15.5) |
+| `musikata.discitem` | app | The mini player's Disc: the progress ring and the spectrum's rays round the cover as one scene-graph geometry node (one painted image node where Qt Quick renders in software), their geometry plain functions, and where on the ring a press seeks (R15.3, A5.3) |
 | `musikata.lyrics` | app | Lyrics in the running app: Now Playing's Lyrics switch, kept; the lyrics of the song shown read off the GUI thread, the line sung followed and a line clicked seeking there; Edit… and Add… saved where the root's setting says through the batch and the change history, and Find online… opening its dialog (R17.1 to R17.5) |
 | `musikata.lyricsonline` | app | Lyrics found online in the running app: Find online… on the song shown, LRCLIB's versions listed timed first and the chosen one saved as Edit… saves; an album's Find lyrics, its songs without lyrics looked up one after another on a thread of its own, a row each with what was found and a checkbox, progress and Cancel, the checked ones saved as one entry in the change history; R16.2's question first while lookups are off (R17.4) |
 | `musikata.sleeptimer` | app | The sleep timer in the running app: its choices in ⋮, the mini player's menu and the bar's moon, the one running checked, the moon's time left, Custom…'s sheet and its minutes, the fade told to the Player as a gain after the volume, the song or album's end found in the queue, and the pause at the end; never kept (R7.10) |
@@ -195,10 +207,11 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.media` | app | The system's media controls (A4.5): `MediaControls` over the Player bridge, `controls` (what the system is told and what its commands do, without Qt), and the backends `mpris`, `smtc` and `nowplaying_mac` |
 | `musikata.tour` | app | The tour (A1.6), the online services played back to it (A7.8) |
 | `musikata.lastinput` | app | Whether the keyboard is the input in use, from one filter on the app's windows, for the focus rings of MusiKata's own items; which keys press a button, open a right-click menu or set a rating, and whether what has the focus is a text box that edits (R18.2, R6.9) |
-| `musikata.layout` | app | The tour's layout check: each text against the box it is drawn in, what clips it short and the texts it is drawn over (A1.6, R18.3) |
+| `musikata.shortcuts` | app | Every key MusiKata answers, as one list (R6.9): the Keyboard shortcuts sheet's rows (F1, X08) with the platform's keys, and the tables of `docs/keyboard-shortcuts.md`, checked against it |
+| `musikata.layout` | app | The tour's layout check: each text against the box it is drawn in, what clips it short and the texts it is drawn over; each icon the software renderer draws past what clips it (A1.6, R18.3) |
 | `musikata.portal` | app | The desktop portal's settings on Linux, one read over the session bus and followed as it changes (SettingChanged): GNOME's text size on Wayland (R18.3) |
 | `musikata.scaling` | app | The interface's size (R18.3): Text size (R13.8) times the system's text size where Qt doesn't follow it (GNOME's followed as it changes), each window's content scaled in one place, fractional display scaling passed through; the zoom keys' Text size (Ctrl++, Ctrl+−, Ctrl+0) |
 | `musikata.narrow` | app | What a narrow or short window shows (R6.3, R6.4, R18.3): the sidebar narrowed to its icons by the width or its button, the root's card on one line, the tables' columns kept and scrolled across with the leading ones pinned, the header's count going before its title is elided |
 | `musikata.scanprogress` | app | The scan's progress in the root's card (R2.3): when its bar shows and whether it is still counting, the rate and time left estimated from the scan's reports and said in its tooltip, and the pace that updates the card at most four times a second |
-| `musikata.titlebar` | app | The window's own header (R6.4): on Linux and Windows the main and first start's windows frameless, their buttons' actions, the header's drag and double click, the edges and corners that resize them, by the system so its snapping stays; on macOS the system's buttons over the sidebar's top, the room they take |
+| `musikata.titlebar` | app | The window's own header (R6.4): on Linux and Windows the main and first start's windows frameless, their buttons' actions, the header's drag and double click, the edges and corners that resize them (full size only: the mini player has its own, R15.2), by the system so its snapping stays; on macOS the system's buttons over the sidebar's top, the room they take |
 | `musikata/qml/` | qml | The views and the mini player |

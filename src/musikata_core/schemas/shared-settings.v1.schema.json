@@ -279,12 +279,14 @@
           "type": "boolean"
         },
         "minimize_for_mini": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "An older version's Minimize MusiKata when the mini player opens: no longer read since the mini player became a mode of the one window (R15.1), kept for that version (A2.10)"
         },
         "text_size": {
           "type": "integer",
-          "minimum": 90,
-          "maximum": 150
+          "minimum": 80,
+          "maximum": 200,
+          "description": "Text size in per cent (R13.8): its steps are 80, 90, 100, 110, 125, 150, 175 and 200; one between them (an older version's 120) is read as the nearest"
         },
         "reduce_motion": {
           "enum": [
@@ -322,6 +324,40 @@
       },
       "description": "R13.10"
     },
+    "window": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "enum": [
+            "full",
+            "mini"
+          ],
+          "description": "The mode the window closed in, which it opens in again (R15.1)"
+        },
+        "x": {
+          "type": "integer"
+        },
+        "y": {
+          "type": "integer"
+        },
+        "w": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "h": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "maximized": {
+          "type": "boolean"
+        },
+        "stay_on_top": {
+          "type": "boolean",
+          "description": "Stay on top at full size (R15.2): full size's own, off by default; the mini player's is mini_player.stay_on_top"
+        }
+      },
+      "description": "The full-size window's place and size as last left unmaximized, whether it was maximized, and its own Stay on top (R15.2)"
+    },
     "mini_player": {
       "type": "object",
       "properties": {
@@ -338,7 +374,7 @@
         },
         "stay_on_top": {
           "type": "boolean",
-          "description": "Stay on top, the pin (R15.2)"
+          "description": "Stay on top, the pin (R15.2): the mini player's own, on by default; full size's is window.stay_on_top"
         },
         "places": {
           "type": "object",

@@ -1,7 +1,7 @@
 """Every action by the keyboard (R6.9, R18.2), through key events in the window: Tab reaches the
 sidebar, the views' lists and grids, MusiKata's own buttons, checkboxes, radio buttons, chips and
 stars; Enter and Space press what has the focus; the arrows move a grid's current tile and set a
-rating; the Menu key and Shift+F10 open a list's, a playlist's and the mini player's right-click
+rating; the Menu key and Shift+F10 open a list's, a playlist's, the mini player's and a button's
 menus; Escape closes a dialog; and MusiKata's own focus rings show only while the keyboard is the
 input in use (musikata.lastinput, Ring.qml, ListKeys.qml).
 
@@ -16,6 +16,7 @@ import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPointF, Qt, QUrl
+from PySide6.QtGui import QAccessible
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
 
@@ -216,12 +217,12 @@ def test_a_playlists_menu_opens_from_the_keyboard(shell, qtbot):
 def test_the_mini_players_buttons_and_menu_take_the_keys(shell, qtbot):
     mini = shell.mini
     mini.open()
-    window = mini.window
+    window = shell.window  # as the mini player (R15.1)
     qtbot.waitUntil(window.isVisible, timeout=WAIT)
     window.requestActivate()
     QTest.qWaitForWindowExposed(window)
     shuffle = shell.player.property("shuffle")
-    for _ in range(30):  # its buttons in the Tab order of its own window
+    for _ in range(30):  # its buttons in the Tab order
         press(window, K.Key_Tab)
         item = window.activeFocusItem()
         if item is not None and item.objectName() == "miniShuffle":
@@ -232,7 +233,7 @@ def test_the_mini_players_buttons_and_menu_take_the_keys(shell, qtbot):
     with qtbot.waitSignal(mini.menuRequested, timeout=WAIT):
         press(window, K.Key_Menu)
     press(window, K.Key_Escape)
-    mini.close()
+    mini.full()
 
 
 def made(shell, qml, **given):
@@ -287,6 +288,55 @@ Column {
     assert seen == ["b", "c", "r", "chip"]
     assert [root.property(p) for p in ("pressed", "toggled", "chosen", "filtered")] == [1, 1, 1, 1]
     assert not shell.player.property("playing")  # Space pressed the box, not play
+
+
+@pytest.mark.slow
+def test_a_button_with_a_menu_opens_it_by_a_long_press_a_right_click_or_the_menu_key(shell, qtbot):
+    """Btn.qml with `menus` (a folder of songs' Play, #143, L19): a click is its action; a long
+    press, about half a second, a right click, the Menu key and Shift+F10 open its menu; its tip
+    shows as its tooltip and is its description to a screen reader; one without a menu takes no
+    long press as a menu."""
+    root = made(
+        shell,
+        """
+import QtQuick
+import "."
+Column {
+    property int played: 0
+    property int menus: 0
+    Btn { objectName: "play"; label: "Play"; menus: true; tip: "Play 3 selected"
+          onClicked: parent.played++; onMenu: parent.menus++ }
+    Btn { objectName: "plain"; label: "Plain"; onMenu: parent.menus += 100 }
+}
+""",
+    )
+    play, plain = tree.one(root, "play"), tree.one(root, "plain")
+    qtbot.waitUntil(lambda: play.width() > 0, timeout=WAIT)
+    at = play.mapToScene(QPointF(play.width() / 2, play.height() / 2)).toPoint()
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, PLAIN, at)
+    qtbot.waitUntil(lambda: root.property("played") == 1, timeout=WAIT)
+    assert root.property("menus") == 0
+    QTest.mousePress(shell.window, Qt.MouseButton.LeftButton, PLAIN, at)
+    qtbot.waitUntil(lambda: root.property("menus") == 1, timeout=WAIT)  # held: its menu
+    QTest.mouseRelease(shell.window, Qt.MouseButton.LeftButton, PLAIN, at)
+    assert root.property("played") == 1  # and no click after it
+    QTest.mouseClick(shell.window, Qt.MouseButton.RightButton, PLAIN, at)
+    qtbot.waitUntil(lambda: root.property("menus") == 2, timeout=WAIT)
+    play.forceActiveFocus()
+    press(shell.window, K.Key_Menu)
+    press(shell.window, K.Key_F10, SHIFT)
+    qtbot.waitUntil(lambda: root.property("menus") == 4, timeout=WAIT)
+    assert root.property("played") == 1
+    face = QAccessible.queryAccessibleInterface(play)
+    assert face.text(QAccessible.Text.Description) == "Play 3 selected"
+    source = tree.qml("Btn.qml")
+    assert 'ToolTip.visible: hover.hovered && (!btn.available || btn.tip !== "")' in source
+    assert "ToolTip.text: btn.available ? btn.tip : btn.later" in source
+    there = plain.mapToScene(QPointF(plain.width() / 2, plain.height() / 2)).toPoint()
+    QTest.mouseClick(shell.window, Qt.MouseButton.RightButton, PLAIN, there)
+    plain.forceActiveFocus()
+    press(shell.window, K.Key_Menu)
+    assert root.property("menus") == 4  # no menu: neither opens one
 
 
 @pytest.mark.slow

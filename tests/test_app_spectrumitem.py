@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QColor
+from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
 
 from musikata import spectrumitem
@@ -161,6 +162,33 @@ def test_hidden_it_neither_draws_nor_wants_samples(view, qtbot):
     item.setProperty("player", None)
     assert not other.analyzer.on and item.property("running")  # silence: it settles
     item.setProperty("player", None)
+
+
+def test_in_a_window_qml_made_it_draws_while_shown_and_stops_as_the_window_hides(qapp, qtbot):
+    # as the analyzer's (#143): the window PySide hands windowChanged for a window QML made is a
+    # wrapper gone once the call returns, so Now Playing's cover never drew its bars
+    spectrumitem.register()
+    player = Playing()
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("thePlayer", player)
+    engine.loadData(
+        b"import QtQuick\nimport MusiKata\nWindow { id: w; width: 360; height: 160; visible: true\n"
+        b"  property bool on: false\n"
+        b"  CoverSpectrum { objectName: 's'; width: 340; height: 140; player: thePlayer;"
+        b" playing: w.on } }"
+    )
+    window = engine.rootObjects()[0]
+    qtbot.waitExposed(window)
+    item = window.findChild(spectrumitem.CoverSpectrum, "s")
+    window.setProperty("on", True)
+    assert item.property("running") and player.analyzer.on
+    window.hide()  # its window's state still followed
+    assert not player.analyzer.on
+    window.show()
+    assert item.property("running") and player.analyzer.on
+    window.setProperty("on", False)
+    window.close()
+    del engine
 
 
 def test_the_spectrums_vertices_are_copied_into_its_geometry_node_as_the_scene_graph_reads_them(

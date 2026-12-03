@@ -7,6 +7,10 @@ The spectrum is the cover's (spectrumitem.CoverSpectrum, which this item is): th
 gathered into RAYS, drawn at 30 frames a second on the GUI thread while shown, its window not
 minimized, and playing; paused, the rays settle to their stubs and drawing stops (R15.5, A5.5).
 
+The ring seeks as the waveform seek bar does (R11.2, R15.3): a press on it (`on_ring`, from the
+cover's edge out to the rays' stubs) jumps to the time at that angle, clockwise from the top
+(`share_at`), and a drag scrubs round it; under the pointer it is HOT times as thick (`hot`).
+
 Its geometry is plain functions of its size, the levels and the progress (`rays`, `ring`, `arc`,
 `thick_lines`, `band`), drawn for the scene graph as one geometry node of triangles coloured per
 vertex (A5.3); Qt Quick's software renderer draws no custom geometry, so there the same rays and
@@ -20,7 +24,7 @@ import math
 import numpy as np
 from numpy.typing import NDArray
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal, Slot
 from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from PySide6.QtQml import qmlRegisterType
 from PySide6.QtQuick import (
@@ -48,6 +52,8 @@ RAY_STUB = 3.0  # a ray's length with nothing heard
 RAY_REACH = 16.0  # what a full band adds to it
 RAY_WIDTH = 2.2
 STEPS = 96  # the steps round a whole circle of the ring
+HOT = 1.8  # the ring's width under the pointer, against its own (M03's 5.5 against 3)
+GRAB = (COVER, RAY_FROM + RAY_STUB + 2.0)  # how far from the centre a press takes the ring
 
 
 def scale(side: float) -> float:
@@ -104,17 +110,33 @@ def band(
     return quads.reshape(-1, 2).astype(np.float32)
 
 
-def ring(side: float) -> NDArray[np.float32]:
-    """The whole ring's band, the track the progress runs along."""
+def ring(side: float, thick: float = 1.0) -> NDArray[np.float32]:
+    """The whole ring's band, the track the progress runs along, `thick` times its width."""
     k = scale(side)
-    return band(side / 2, RING * k, RING_WIDTH * k, -math.pi / 2, 2 * math.pi)
+    return band(side / 2, RING * k, RING_WIDTH * k * thick, -math.pi / 2, 2 * math.pi)
 
 
-def arc(side: float, progress: float) -> NDArray[np.float32]:
+def arc(side: float, progress: float, thick: float = 1.0) -> NDArray[np.float32]:
     """The ring's arc from the top clockwise, `progress` (0 to 1) of the way round."""
     k = scale(side)
     sweep = 2 * math.pi * max(0.0, min(1.0, progress))
-    return band(side / 2, RING * k, RING_WIDTH * k, -math.pi / 2, sweep)
+    return band(side / 2, RING * k, RING_WIDTH * k * thick, -math.pi / 2, sweep)
+
+
+def share_at(x: float, y: float, side: float) -> float:
+    """The share of the way round the ring (0 to 1, clockwise from the top) at the point (`x`,
+    `y`) of an item `side` pixels square: the song's time a press there seeks to."""
+    centre = side / 2
+    angle = math.atan2(x - centre, centre - y)  # 0 at the top, growing clockwise
+    return (angle / (2 * math.pi)) % 1.0
+
+
+def on_ring(x: float, y: float, side: float) -> bool:
+    """Whether the point (`x`, `y`) is on the ring as a press takes it (GRAB): out from the
+    cover's edge to the rays' stubs."""
+    k = scale(side)
+    distance = math.hypot(x - side / 2, y - side / 2)
+    return GRAB[0] * k < distance <= GRAB[1] * k
 
 
 def disc_vertices(
@@ -124,14 +146,15 @@ def disc_vertices(
     ray_colours: NDArray[np.uint8],
     track: QColor,
     done: QColor,
+    thick: float = 1.0,
 ) -> NDArray[np.void]:
     """Everything the item draws as triangles (VERTEX rows, premultiplied): the ring's track in
-    `track`, the arc played in `done` over it, and the rays, each in its own of `ray_colours`."""
+    `track`, `thick` times its width, the arc played in `done` over it, and the rays, each in its
+    own of `ray_colours`."""
     k = scale(side)
-    parts = [
-        (ring(side), np.array([[track.red(), track.green(), track.blue(), track.alpha()]])),
-        (arc(side, progress), np.array([[done.red(), done.green(), done.blue(), done.alpha()]])),
-    ]
+    track_rgba = np.array([[track.red(), track.green(), track.blue(), track.alpha()]])
+    done_rgba = np.array([[done.red(), done.green(), done.blue(), done.alpha()]])
+    parts = [(ring(side, thick), track_rgba), (arc(side, progress, thick), done_rgba)]
     lines = rays(levels, side)
     ray_points = thick_lines(lines, RAY_WIDTH * k)
     shown = np.hypot(lines[:, 2] - lines[:, 0], lines[:, 3] - lines[:, 1]) > 0
@@ -158,6 +181,7 @@ def painted(
     track: QColor,
     done: QColor,
     ratio: float,
+    thick: float = 1.0,
 ) -> QImage:
     """The same, painted into an image `size` pixels square at the display's pixel `ratio`, for
     Qt Quick's software renderer: the ring, its arc and the rays with round ends, as M01 draws
@@ -172,10 +196,10 @@ def painted(
     painter.setBrush(Qt.BrushStyle.NoBrush)
     radius = RING * k
     box = QRectF(centre - radius, centre - radius, 2 * radius, 2 * radius)
-    painter.setPen(QPen(track, RING_WIDTH * k))
+    painter.setPen(QPen(track, RING_WIDTH * k * thick))
     painter.drawEllipse(box)
     if progress > 0:
-        pen = QPen(done, RING_WIDTH * k)
+        pen = QPen(done, RING_WIDTH * k * thick)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.drawArc(box, 90 * 16, -round(max(0.0, min(1.0, progress)) * 360 * 16))
@@ -192,7 +216,7 @@ class Disc(CoverSpectrum):
     """The Disc's ring and rays as QML places them (`Disc` of `import MusiKata`), a square item
     centred on the cover: the spectrum of what `player` plays while `playing` and shown (as
     CoverSpectrum's), RAYS rays coloured along `colours`, and the ring's `track` with the
-    `progress` (0 to 1) played in `done`."""
+    `progress` (0 to 1) played in `done`, HOT times as thick while `hot` (under the pointer)."""
 
     progressChanged = Signal()
     lookChanged = Signal()
@@ -203,6 +227,7 @@ class Disc(CoverSpectrum):
         super().__init__(parent)
         self._progress = 0.0
         self._track, self._done = QColor("#323744"), QColor("#4ade80")
+        self._hot = False
         self._disc = np.zeros(0, VERTEX)
 
     def _set_progress(self, progress: float) -> None:
@@ -223,7 +248,25 @@ class Disc(CoverSpectrum):
             self.lookChanged.emit()
             self._reshape()
 
+    def _set_hot(self, hot: bool) -> None:
+        if hot != self._hot:
+            self._hot = hot
+            self.lookChanged.emit()
+            self._reshape()
+
+    @Slot(float, float, result=float)
+    def shareAt(self, x: float, y: float) -> float:  # noqa: N802
+        """The share of the song a press at (`x`, `y`) seeks to; -1 off the ring (`on_ring`)."""
+        side = self._side()
+        return share_at(x, y, side) if on_ring(x, y, side) else -1.0
+
+    @Slot(float, float, result=float)
+    def angleAt(self, x: float, y: float) -> float:  # noqa: N802
+        """The share of the song at (`x`, `y`)'s angle, on the ring or not: a drag's."""
+        return share_at(x, y, self._side())
+
     progress = QtProperty(float, lambda self: self._progress, _set_progress, notify=progressChanged)
+    hot = QtProperty(bool, lambda self: self._hot, _set_hot, notify=lookChanged)
     track = QtProperty(QColor, lambda self: self._track, _set_track, notify=lookChanged)
     done = QtProperty(QColor, lambda self: self._done, _set_done, notify=lookChanged)
 
@@ -242,7 +285,7 @@ class Disc(CoverSpectrum):
             return
         self._disc = disc_vertices(
             self._spectrum.levels, self._progress, self._side(), self._ray_colours(),
-            self._track, self._done,
+            self._track, self._done, HOT if self._hot else 1.0,
         )  # fmt: skip
         self.update()
 
@@ -274,7 +317,8 @@ class Disc(CoverSpectrum):
         node = old if isinstance(old, QSGImageNode) else window.createImageNode()
         side = max(1, math.ceil(self._side()))
         image = painted(self._spectrum.levels, self._progress, side, self._ray_colours(),
-                        self._track, self._done, ratio_of(window))  # fmt: skip
+                        self._track, self._done, ratio_of(window),
+                        HOT if self._hot else 1.0)  # fmt: skip
         node.setTexture(window.createTextureFromImage(image))
         node.setOwnsTexture(True)
         node.setRect(QRectF(0, 0, side, side))

@@ -13,11 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine
-from PySide6.QtCore import QBuffer, QPointF, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtCore import QBuffer, QObject, QPointF, Qt, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QImage
 from PySide6.QtTest import QTest
 
-from musikata import app, layout, nowplayingview, tints, tour
+from musikata import app, layout, nowplayingview, resting, tints, tour
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
 
@@ -60,14 +60,11 @@ def test_replaygains_chip_is_the_gain_its_mode_plays_at():
     assert shown("track", -6.2, -7.0) == -6.2 and shown("off", -6.2, -7.0) is None
 
 
-def test_the_analyzers_gear_says_its_bands_and_speed_and_its_back_how_long_ago():
+def test_the_analyzers_gear_says_its_bands_and_speed():
     assert nowplayingview.analyzer_text(96, 3.0) == "Bands: 96 · Speed: 1×"  # N02's
     assert nowplayingview.analyzer_text(128, 1.5) == "Bands: 128 · Speed: 2×"
     assert nowplayingview.speed_text(6.0) == "0.5×" and nowplayingview.speed_text(4) == "0.75×"
     assert nowplayingview.speed_text(7) == "0.43×"  # a hand-edited file's
-    assert nowplayingview.ago_text(3.0) == "← 3 seconds ago"
-    assert nowplayingview.ago_text(1.5) == "← 1.5 seconds ago"
-    assert nowplayingview.ago_text(1) == "← 1 second ago"
 
 
 def test_the_minute_marks_fall_every_minute_or_every_few_on_a_long_song():
@@ -240,6 +237,180 @@ def test_each_mode_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot,
 
 
 @pytest.mark.slow
+def test_it_opens_its_queue_focused_with_the_keyboard_in_use_and_no_warning(shell, qtbot, qtlog):
+    # With No visualization the queue takes the focus as it opens; with the keyboard in use that
+    # holds its controls (R11.4.2), whose change once told QML `opened` changed too, in the middle
+    # of its own `visible` binding: a binding loop (#143).
+    window = shell.window
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    QTest.keyClick(window, Qt.Key.Key_Shift)  # the keyboard in use (R18.2)
+    shell.now.setMode("none")
+    shell.now.open()
+    settle(shell, qtbot)
+    assert shell.now.rest.holds > 0  # the queue has the focus, and holds its controls
+    shell.now.close()
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
+def test_the_analyzer_and_the_covers_bars_draw_in_the_window_while_a_song_plays(shell, qtbot):
+    # both are made as Main.qml loads; they never drew there while the mini player's did (#143)
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 1})
+    p.toggle()
+    qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
+    shell.now.go({"nowPlaying": "analyzer"})
+    analyzer = find(shell, "analyzer")
+    qtbot.waitUntil(lambda: analyzer.property("running"), timeout=WAIT)
+    assert p.analyzer.on
+    shell.now.setMode("none")
+    bars = find(shell, "coverSpectrum")
+    qtbot.waitUntil(lambda: bars.property("running") and not analyzer.property("running"),
+                    timeout=WAIT)  # fmt: skip
+    shell.now.close()
+    qtbot.waitUntil(lambda: not p.analyzer.on, timeout=WAIT)
+    p.toggle()
+
+
+def test_only_the_3d_analyzers_controls_rest_and_only_while_now_playing_is_open():
+    assert nowplayingview.rests(True, "analyzer")
+    assert not nowplayingview.rests(True, "waveform") and not nowplayingview.rests(True, "none")
+    assert not nowplayingview.rests(False, "analyzer")
+
+
+class Bridge(QObject):  # the Player bridge as Now Playing sees it: its song, by id
+    changed = Signal()
+    queueChanged = Signal()
+    song = None
+
+    def song_id(self):
+        return self.song
+
+
+def test_its_controls_rest_as_the_analyzer_is_chosen_and_the_song_change_shows_them(qapp):
+    now = [100.0]
+    player = Bridge()
+    view = nowplayingview.NowPlayingView(player, None, visualization="analyzer")
+    view.rest.clock = lambda: now[0]
+    assert view.property("controls")  # closed: nothing rests
+    view.open()
+    assert view.property("controls") and view.rest.resting_in.isActive()  # shown, then at rest
+    now[0] += resting.HOLD
+    view.rest.resting_in.timeout.emit()
+    assert not view.property("controls")
+    view.setMode("waveform")  # Waveform keeps them shown
+    assert view.property("controls")
+    view.setMode("analyzer")  # chosen: shown for a moment
+    assert view.property("controls")
+    now[0] += resting.HOLD
+    view.rest.update()
+    assert not view.property("controls")
+    player.song = 7  # the song changes: shown for a moment
+    player.changed.emit()
+    player.song = 8
+    player.changed.emit()
+    assert view.property("controls")
+    view.hold(True)
+    assert view.rest.holds == 1
+    view.hold(False)
+    assert view.property("fade") == [200, 400]
+    view.set_motion("on")
+    assert view.property("fade") == [0, 0]
+    view.go({"nowPlaying": "analyzer", "nowRest": True})  # the tour's N11: at rest, still
+    assert not view.property("controls")
+    view.go({"nowPlaying": "analyzer"})  # N02: shown
+    assert view.property("controls")
+
+
+def test_what_holds_or_stirs_its_controls_never_says_opened_changed(qapp):
+    # QML binds `visible` to `opened`, and a control taking the focus as it opens holds the
+    # controls: said with `changed` too, that re-read `opened` in its own binding (a loop, #143)
+    view = nowplayingview.NowPlayingView(Bridge(), None, visualization="analyzer")
+    view.rest.clock = lambda: 100.0
+    view.open()
+    said, rested = [], []
+    view.changed.connect(lambda: said.append(1))
+    view.restChanged.connect(lambda: rested.append(view.property("controls")))
+    view.hold(True)
+    view.rest.resting_in.timeout.emit()
+    view.hold(False)
+    view.rest.clock = lambda: 100.0 + resting.HOLD
+    view.rest.resting_in.timeout.emit()
+    view.rest.stir()
+    assert said == [] and rested == [False, True]
+    view.close()  # closed: its controls no longer rest, so they say so too
+    assert said == [1] and rested[-1] is True
+
+
+def shown(item):
+    return item.isVisible() and item.opacity() == 1
+
+
+@pytest.mark.slow
+def test_the_3d_analyzer_rests_leaving_the_analyzer_and_wakes_on_a_move_or_a_key(shell, qtbot):
+    now = [1000.0]
+    shell.now.rest.clock = lambda: now[0]
+    p, window = shell.player, shell.window
+    p.go({"queue": "Glass Harbor", "at": 1})
+    shell.now.setMode("analyzer")
+    shell.now.open()
+    settle(shell, qtbot)
+    controls = [find(shell, n) for n in ("nowTopRow", "backToLibrary", "analyzerCard",
+                                         "analyzerGear", "analyzerLabels")]  # fmt: skip
+    bar, line, analyzer = (find(shell, n) for n in ("nowPlayingBar", "restProgress", "analyzer"))
+    buttons = find(shell, "windowButtons")
+    if shell.title_bar.property("own"):  # Linux's and Windows' own buttons fade with them
+        controls.append(buttons)
+    assert all(shown(c) for c in controls) and shown(bar) and not line.isVisible()
+    top, height = analyzer.mapToScene(QPointF(0, 0)).y(), analyzer.height()
+
+    def at_rest():
+        now[0] += resting.HOLD  # two seconds after the mouse stops
+        shell.now.rest.resting_in.timeout.emit()
+        qtbot.waitUntil(lambda: not bar.isVisible() and shown(line), timeout=WAIT)
+
+    at_rest()
+    assert not any(c.isVisible() for c in controls)
+    assert bar.mapToScene(QPointF(0, 0)).y() >= window.contentItem().height()  # slid away
+    assert analyzer.isVisible() and analyzer.mapToScene(QPointF(0, 0)).y() == top  # its top kept
+    assert analyzer.height() == pytest.approx(height + bar.height())  # grown into the bar's room
+    assert line.width() == window.contentItem().width() and line.height() == 3
+    done = find(shell, "restProgressDone")
+    assert done.width() == pytest.approx(line.width() * p.property("progress"))
+    QTest.mouseMove(window, QPointF(400, 300).toPoint())  # a mouse move: shown
+    qtbot.waitUntil(lambda: all(shown(c) for c in controls) and shown(bar), timeout=WAIT)
+    assert not line.isVisible() and analyzer.height() == pytest.approx(height)
+    at_rest()
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    QTest.keyClick(window, Qt.Key.Key_Shift)  # a key press: shown
+    qtbot.waitUntil(lambda: shown(bar) and shown(controls[0]), timeout=WAIT)
+    # over a control, or the bar: kept, however long the mouse stays still
+    for held in (find(shell, "visualizationPicker"), find(shell, "nowPlayingButton")):
+        QTest.mouseMove(window, held.mapToScene(QPointF(5, 5)).toPoint())
+        qtbot.waitUntil(lambda: shell.now.rest.holds > 0, timeout=WAIT)
+        now[0] += 60
+        shell.now.rest.resting_in.timeout.emit()
+        assert shown(bar) and shown(controls[0])
+        QTest.mouseMove(window, QPointF(400, 300 + now[0] % 7).toPoint())  # off it
+        qtbot.waitUntil(lambda: shell.now.rest.holds == 0, timeout=WAIT)
+    at_rest()
+    p.next()  # the song changes: shown for a moment
+    qtbot.waitUntil(lambda: shown(bar), timeout=WAIT)
+    at_rest()
+    shell.now.setMode("waveform")  # Waveform keeps them shown
+    qtbot.waitUntil(lambda: shown(bar) and shown(controls[0]), timeout=WAIT)
+    now[0] += 60
+    shell.now.rest.resting_in.timeout.emit()
+    assert shown(bar) and not line.isVisible()
+    shell.prefs.set("appearance.reduce_motion", "on")  # at once (R18.5)
+    assert shell.now.property("fade") == [0, 0]
+    p.go({})
+
+
+@pytest.mark.slow
 def test_the_bars_button_and_cover_open_it_and_the_button_esc_and_library_close_it(shell, qtbot):
     now = shell.now
     shell.player.go({"queue": "Glass Harbor", "at": 1})
@@ -323,17 +494,16 @@ def test_the_gear_lists_the_bands_and_speeds_the_current_ones_checked_and_kept(s
     view.setSeconds(4.0)  # not the gear's
     assert kept == [{"analyzer_bands": 128}, {"analyzer_seconds": 1.5}]
     assert view.property("analyzerText") == "Bands: 128 · Speed: 2×"
-    assert view.property("analyzerAgo") == "← 1.5 seconds ago"
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     now.go({"nowPlaying": "analyzer"})
     settle(shell, qtbot)
     analyzer = find(shell, "analyzer")
     assert find(shell, "analyzerCard").isVisible()  # the song's card, top left (R11.4.2)
-    assert find(shell, "analyzerAgo").property("text") == "← 3 seconds ago"
     assert find(shell, "analyzerGear").isVisible()
     # the gear's menu (a Popup: read from NowPlayingView.qml) lists the bridge's choices, each
     # setting its value
     source = tree.qml("NowPlayingView.qml")
+    assert "analyzerAgo" not in source and 'qsTr("now")' not in source  # no time words (#143)
     assert "onTapped: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6)" in source
     for n, name in enumerate(("bands48", "bands96", "bands128")):
         item = tree.qml_item(source, name)
