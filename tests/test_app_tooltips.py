@@ -47,7 +47,6 @@ NO_TIP = {
         "ArtistTile.qml:tile",
         "AttentionView.qml:row/Item",  # a group's heading: a click folds it, its chevron says so
         "AttentionView.qml:row/Rectangle",  # and unfolds it; its buttons are under it
-        "FileRow.qml:row",
         "FolderCard.qml:card",
         "FolderListRow.qml:row",
         "FolderTile.qml:tile",

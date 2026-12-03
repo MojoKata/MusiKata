@@ -183,47 +183,23 @@ TABLES = {
         pinned=3,
         squeezed=44 + 48,
     ),
-    # Folders' List (L07): its checkbox, name, artist, album (or folder), year, rating, time
+    # Folders' List (L07, L26, L27): its checkbox, name, artist, album (or folder), genre, year,
+    # rating, time, from path (a song's path-match chip, a folder's state chip; #148)
     "folderList": Table(
         (
             Column(22),
-            Column(share=0.46, least=TITLE),
-            Column(share=0.27, least=TEXT),
-            Column(share=0.27, least=TEXT),
+            Column(share=0.36, least=TITLE),
+            Column(share=0.22, least=TEXT),
+            Column(share=0.24, least=TEXT),
+            Column(share=0.18, least=SHORT),
             Column(44),
             Column(70),
             Column(52),
+            Column(160),
         ),
         lead=12,
         end=12,
         squeezed=72 + 48,
-    ),
-    # the files under the folders of the image modes (L05): file, title, album, rating, time, from
-    # path
-    "folderFiles": Table(
-        (
-            Column(share=0.42, least=TITLE - 20),
-            Column(share=0.30, least=TEXT + 20),
-            Column(share=0.28, least=TEXT),
-            Column(70),
-            Column(44),
-            Column(170),
-        ),
-        lead=12,
-        end=12,
-    ),
-    # a folder of songs (L08): file, title, artist, genre, year, from path
-    "folderSongs": Table(
-        (
-            Column(share=0.32, least=TITLE - 20),
-            Column(share=0.28, least=TEXT + 20),
-            Column(share=0.22, least=TEXT),
-            Column(share=0.18, least=SHORT),
-            Column(44),
-            Column(170),
-        ),
-        lead=12,
-        end=12,
     ),
 }
 

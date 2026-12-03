@@ -1,12 +1,15 @@
 import QtQuick
 import "."
 
-// A row of Folders' List mode (R2.9.4, L07-folders-list): its checkbox; a folder two rows tall,
-// its cover the row's full height, its name over its counts, then the artist, album and year its
-// songs share and their total time; a file one row tall with its icon, its name, artist, album,
-// year, rating and time. Selected, it is highlighted. A folder's state chip (R2.9.5: "Fixable" or
-// "Untagged", how many files in its tooltip) follows its counts. The folder holding the song
-// playing has its cover carry the spectrum's bars and the progress line (PlayingCover, R2.6.1).
+// A row of Folders' List mode (R2.9.4, L07-folders-list, L26, L27), the one table of a folder's
+// folders and songs: its checkbox; a folder two rows tall, its cover the row's full height, its
+// name over its counts, then the artist, album and year its songs share and their total time; a
+// song one row tall with its icon (its embedded cover when it has one), its name, artist, album,
+// genre, year, rating and time, a value that differs from the rest of the folder marked (R2.9.7).
+// FROM PATH ends the row: a song's path-match chip (R3.9: Match, Fixable or Untagged, how in its
+// tooltip), a folder's state chip (R2.9.5: "Fixable" or "Untagged", how many files in its
+// tooltip). Selected, it is highlighted. The folder holding the song playing has its cover carry
+// the spectrum's bars and the progress line (PlayingCover, R2.6.1).
 Rectangle {
     id: row
     signal tapped(int modifiers)
@@ -14,7 +17,7 @@ Rectangle {
     signal menu()  // a right click: its songs' menu (SongMenu)
     signal toggled()
     signal rated(int star)  // a star of a file's rating clicked (R10.2)
-    required property var columns       // [x, width]: check, name, artist, album, year, rating, time
+    required property var columns       // [x, width]: check, name, artist, album, genre, year, rating, time, from path
     property var layout: ({ width: width, pinned: width, scrolls: false })  // narrow.columns's
     property real shift: 0              // how far the table is scrolled across
     property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
@@ -24,13 +27,15 @@ Rectangle {
     required property string cover
     required property string artist
     required property string album
+    property string genre: ""
     required property string year
     required property int rating
     required property string time
     required property bool playing
     required property bool selected
     property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
-    property var pathChip: ({})        // R2.9.5: a folder's chip's text, tone and tip, {} for none
+    property var pathChip: ({})        // a folder's state chip (R2.9.5), a song's path-match chip (R3.9)
+    property var odd: []                // a song's fields whose values differ from the folder's
     property alias loading: art.loading
     height: isFolder ? 64 : 36
     radius: 8
@@ -83,10 +88,22 @@ Rectangle {
     Icon {
         x: row.columns[1][0] + 4
         anchors.verticalCenter: parent.verticalCenter
-        visible: !row.isFolder
+        visible: !row.isFolder && row.cover === ""
         name: "file"
         size: 15
         color: Theme.muted
+    }
+    Cover {  // a song's embedded cover, small, in its icon's place (L27)
+        x: row.columns[1][0]
+        anchors.verticalCenter: parent.verticalCenter
+        width: 20
+        height: 20
+        radius: 3
+        visible: !row.isFolder && row.cover !== ""
+        matte: row.color.a > 0 ? row.color : Theme.bg
+        source: row.isFolder ? "" : row.cover
+        emptyText: ""
+        emptyIcon: "song"
     }
     Text {
         x: row.columns[1][0] + (row.isFolder ? 72 : 30)
@@ -103,7 +120,7 @@ Rectangle {
         id: counts
         x: row.columns[1][0] + 72
         y: 34
-        width: Math.max(0, Math.min(implicitWidth, row.columns[1][1] - 72 - (stateChip.visible ? stateChip.width + 8 : 0)))
+        width: Math.max(0, Math.min(implicitWidth, row.columns[1][1] - 72))
         height: 20
         verticalAlignment: Text.AlignVCenter
         visible: row.isFolder
@@ -112,28 +129,27 @@ Rectangle {
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 12 }
     }
-    Chip {
-        id: stateChip
-        objectName: "stateChip"
-        x: counts.x + counts.width + 8
-        y: 31
-        height: 22
-        // in the name's column, while it leaves the counts a word's room there (a narrow table
-        // squeezes it)
-        visible: row.isFolder && row.pathChip.text !== undefined
-                 && row.columns[1][1] - 72 - width - 8 >= 40
-        label: row.pathChip.text || ""
-        tone: row.pathChip.tone || "info"
-        tip: row.pathChip.tip || ""
-    }
     Across {  // the columns after the pinned ones scroll across with the table's (R18.3)
         layout: row.layout
         shift: row.shift
-        Cell { column: 2; text: row.artist || "—"; color: row.artist ? Theme.cell : Theme.faint }
+        Cell {
+            column: 2
+            text: row.artist || "—"
+            color: row.odd.indexOf("artist") >= 0 ? Theme.err : (row.artist ? Theme.cell : Theme.faint)
+        }
         Cell { column: 3; text: row.album || "—"; color: row.album ? Theme.cell : Theme.faint }
-        Cell { column: 4; text: row.year || "—"; color: row.year ? Theme.cell : Theme.faint }
+        Cell {
+            column: 4
+            text: row.genre || "—"
+            color: row.odd.indexOf("genre") >= 0 ? Theme.warn : (row.genre ? Theme.cell : Theme.faint)
+        }
+        Cell {
+            column: 5
+            text: row.year || "—"
+            color: row.odd.indexOf("year") >= 0 ? Theme.warn : (row.year ? Theme.cell : Theme.faint)
+        }
         Stars {
-            x: row.columns[5][0]
+            x: row.columns[6][0]
             anchors.verticalCenter: parent.verticalCenter
             visible: !row.isFolder
             rating: row.rating
@@ -142,6 +158,15 @@ Rectangle {
             later: row.rateLater
             onClicked: (star) => row.rated(star)
         }
-        Cell { column: 6; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
+        Cell { column: 7; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
+        Chip {  // FROM PATH: a song's path-match chip, a folder's state chip
+            objectName: row.isFolder ? "stateChip" : "pathChip"
+            x: row.columns[8][0]
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.pathChip.text !== undefined
+            label: row.pathChip.text || ""
+            tone: row.pathChip.tone || "info"
+            tip: row.pathChip.tip || ""
+        }
     }
 }
