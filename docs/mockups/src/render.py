@@ -907,6 +907,141 @@ def x05_about(p):
     button(p, x + w - 28 - cw - 12 - nw, fy + 17, "Third-party notices", "ghost", "file", w=nw, h=40)
 
 
+MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts begins the items about MusiKata
+    ("Rescan library", "F5"), ("Change history", None), ("Mini-player mode", "F6"), ("Equalizer…", None),
+    ("Sleep timer", ">"), ("Settings…", "Ctrl+,"), ("Theme", ">"), ("Keyboard shortcuts", "F1"),
+    ("Show app log", None), ("About MusiKata", None), ("Check for updates…", None), ("Quit MusiKata", "Ctrl+Q"),
+)
+
+
+def x07_more_menu(p):
+    """The ⋮ menu open over Albums (R6.6): Mini player is Mini-player mode with F6, and Keyboard
+    shortcuts (F1) is new, under the pointer (#143)."""
+    l01_albums(p)
+    mx0 = W - 124 - 14   # the header's ⋮
+    rect(p, mx0 - 16, 16, 32, 32, 8, "hover")
+    icon(p, "more", mx0, 32, 18, "text")
+    mw, ih = 264, 32
+    mh = 12 + len(MORE_MENU) * ih
+    mx, my = mx0 + 16 - mw, 54
+    shadow(p, mx, my, mw, mh, 10, 14)
+    rect(p, mx, my, mw, mh, 10, "raised", "borderStrong")
+    for i, (lab, key) in enumerate(MORE_MENU):
+        yy = my + 6 + i * ih
+        if lab == "Keyboard shortcuts":
+            rect(p, mx + 6, yy, mw - 12, ih, 7, "hover")
+        text(p, mx + 16, yy, lab, 13, "text", h=ih)
+        if key == ">":
+            icon(p, "chev_right", mx + mw - 22, yy + ih / 2, 12, "faint")
+        elif key:
+            text(p, mx + mw - 120, yy, key, 11.5, "faint", h=ih, w=104, align="right")
+
+
+KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" marks a word between keys
+    ("PLAYING", None, (
+        ("Play or pause", ("Space",)),
+        ("Next song / previous song", ("Ctrl+Right", "~/", "Ctrl+Left")),
+        ("Seek 5 seconds forward / back", ("Right", "~/", "Left")),
+        ("Play the selection", ("Enter",)),
+    )),
+    ("LIBRARY AND LISTS", None, (
+        ("Search the library", ("/", "~or", "F3", "~or", "Ctrl+F")),
+        ("Show the playing song in its list", ("Ctrl+L",)),
+        ("Move in a list or grid", ("Arrow keys", "~,", "Home", "~,", "End")),
+        ("Move a page up / down", ("Page Up", "~/", "Page Down")),
+        ("Add to the selection as you move", ("Shift+arrow keys",)),
+        ("Select every row", ("Ctrl+A",)),
+        ("Clear the selection, or close what is open", ("Esc",)),
+        ("Open the selected album, artist, genre or folder", ("Enter", "~or", "Space")),
+        ("Open a row's menu", ("Menu key", "~or", "Shift+F10")),
+        ("Go up a folder (Folders)", ("Alt+Up", "~or", "Backspace")),
+        ("Edit tags", ("F2", "~or", "Ctrl+E")),
+        ("Rate the selection 1 to 5 stars", ("Ctrl+1", "~to", "Ctrl+5")),
+        ("Clear the selection's rating", ("Ctrl+Backspace",)),
+        ("New playlist", ("Ctrl+N",)),
+        ("Move songs up / down in a playlist", ("Ctrl+Shift+Up", "~/", "Ctrl+Shift+Down")),
+        ("Remove from a playlist, or move to the trash", ("Delete",)),
+        ("Rescan library", ("F5",)),
+        ("Undo", ("Ctrl+Z",)),
+    )),
+    ("THE WINDOW", None, (
+        ("Settings", ("Ctrl+,",)),
+        ("Keyboard shortcuts", ("F1",)),
+        ("Quit MusiKata", ("Ctrl+Q",)),
+        ("Close Now Playing", ("Esc",)),
+        ("Mini-player mode or full size", ("F6", "~or", "Ctrl+Shift+M")),
+        ("Step through full size and the seven layouts", ("Ctrl+F6",)),
+        ("Full screen", ("F11",)),
+        ("Minimize", ("Ctrl+M",)),
+        ("Larger / smaller text and interface", ("Ctrl++", "~/", "Ctrl+-")),
+        ("Text size back to 100 %", ("Ctrl+0",)),
+        ("Move between controls", ("Tab", "~/", "Shift+Tab")),
+    )),
+    ("IN THE MINI PLAYER", ("Space, Right / Left and Ctrl+Right / Ctrl+Left work as in the window,",
+                            "and the scroll wheel over it changes the volume."), ()),
+    ("IN THE EQUALIZER'S CURVE", "a band's handle focused", (
+        ("Move between bands", ("Tab",)),
+        ("Its frequency down / up, a twelfth of an octave", ("Left", "~/", "Right")),
+        ("Its gain up / down, half a dB", ("Up", "~/", "Down")),
+        ("Wider / narrower (its Q)", ("Page Down", "~/", "Page Up")),
+        ("Its gain back to 0 dB", ("Home",)),
+        ("Add a band in the widest gap", ("Insert",)),
+        ("Remove the band", ("Delete", "~or", "Backspace")),
+    )),
+)
+
+
+def keycap(p, x, y, k, h=18):
+    """A key as the sheet shows it, in words (never the Mac's glyphs); returns its width."""
+    w = tw(k, 11.5, 600) + 14
+    rect(p, x, y, w, h, 5, "raised", "borderStrong")
+    rect(p, x + 1, y + h - 2, w - 2, 1.5, 1, col("#000000", 0.35))
+    text(p, x, y, k, 11.5, "text", 600, w=w, h=h - 1, align="center")
+    return w
+
+
+def keys_w(keys):
+    return sum(tw(k[1:], 11.5) + 10 if k.startswith("~") else tw(k, 11.5, 600) + 14 for k in keys) + 4 * (len(keys) - 1)
+
+
+def x08_keyboard_shortcuts(p):
+    """The Keyboard shortcuts sheet (#143), from F1 and ⋮ › Keyboard shortcuts, over Albums: the keys
+    of docs/keyboard-shortcuts.md grouped as it groups them, in words, as on Linux; × and Close,
+    and Esc closes it."""
+    l01_albums(p)
+    w, h = 1000, 696
+    x, y = dialog(p, w, h, "Keyboard shortcuts", "Every key MusiKata answers.")
+    cols = ((x + 28, KEYS[:2]), (x + 520, KEYS[2:]))
+    cw, rh = 452, 20
+    for cx, groups in cols:
+        yy = y + 84
+        for head, note, rows in groups:
+            hx = cx + text(p, cx, yy, head, 10.5, "faint", 700, h=22)
+            if isinstance(note, str):
+                text(p, hx + 8, yy, note, 11.5, "faint", h=22)
+            yy += 24
+            if isinstance(note, tuple):
+                for ln in note:
+                    text(p, cx, yy, ln, 12.5, "#c9cdd8", w=cw, h=rh); yy += rh
+            for action, keys in rows:
+                kw = keys_w(keys)
+                text(p, cx, yy, action, 12.5, "#c9cdd8", w=cw - kw - 16, h=rh)
+                kx = cx + cw - kw
+                for k in keys:
+                    if k.startswith("~"):
+                        kx += text(p, kx + 5, yy, k[1:], 11.5, "faint", h=rh) + 10 + 4
+                    else:
+                        kx += keycap(p, kx, yy + 1, k) + 4
+                yy += rh + 1
+            yy += 12
+    line(p, x + 504, y + 84, x + 504, y + h - 90, "border")
+    fy = y + h - 74
+    line(p, x, fy, x + w, fy, "border")
+    ex = x + 28 + keycap(p, x + 28, fy + 28, "Esc")
+    text(p, ex + 8, fy + 17, "closes this sheet", 12, "faint", h=40)
+    button(p, x + w - 28 - 110, fy + 17, "Close", "primary", w=110, h=40)
+
+
 def l17_sidebar_icons(p):
     """The sidebar narrowed to its icons (R6.3), by its (<) or by itself in a narrow window: Albums
     with its grid in the room given back, Needs attention under the pointer naming itself."""
@@ -1984,22 +2119,37 @@ def theme_colour(f):
                            a.blueF() + (b.blueF() - a.blueF()) * t)
 
 
-def logo_tile(p, x, y, s=18):
-    rect(p, x, y, s, s, s * 0.3, grad(x, y, x + s, y + s, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
-    for i, hh in enumerate((0.35, 0.65, 0.45)):
-        rect(p, x + s * (0.25 + i * 0.2), y + s * (0.5 - hh / 2), s * 0.1, s * hh, 1, "#ffffff")
-
-
 def mini_window(p, x, y, w, h, r, fill="side"):
     shadow(p, x, y, w, h, r, 26)
     rect(p, x, y, w, h, r, fill, "borderStrong")
 
 
 def mini_chrome(p, x, y, w, color="muted"):
-    """Back to MusiKata on the left; stay on top and close on the right (R15.4)."""
-    logo_tile(p, x + 12, y + 10, 18)
+    """Stay on top and close at the top right (R15.4), in the strip that moves the window (#143)."""
     icon(p, "pin", x + w - 46, y + 19, 14, color)
     icon(p, "close", x + w - 20, y + 19, 12, color)
+
+
+def mini_chrome_over(p, x, y, w):
+    """The pin and × over a picture (Cover, Card): white on a dark pill."""
+    rect(p, x + w - 66, y + 8, 58, 24, 12, col("#000000", 0.45))
+    icon(p, "pin", x + w - 50, y + 20, 13, "#ffffff")
+    icon(p, "close", x + w - 24, y + 20, 11, "#ffffff")
+
+
+def mini_controls(p, cy, xs, size=15, r=17, light=False, side=None):
+    """Every layout's controls (#143): shuffle (on), previous, play/pause, next, repeat (off), then
+    ⋮, its menu, at the x-centres `xs`."""
+    side = side or size
+    fg, dim = ("#ffffff", col("#ffffff", 0.72)) if light else ("text", "muted")
+    sh, pv, pl, nx, rp, mo = xs
+    icon(p, "shuffle", sh, cy, side, "accentHi")
+    icon(p, "prev", pv, cy, size, fg)
+    rect(p, pl - r, cy - r, 2 * r, 2 * r, r, "#ffffff" if light else "text")
+    icon(p, "pause", pl, cy, size if r >= 17 else size - 1, "#111111" if light else "#0b0d11")
+    icon(p, "next", nx, cy, size, fg)
+    icon(p, "repeat", rp, cy, side, dim)
+    icon(p, "more", mo, cy, side + 1, dim)
 
 
 def clip_round(p, x, y, w, h, r):
@@ -2008,20 +2158,24 @@ def clip_round(p, x, y, w, h, r):
     p.setClipPath(c, Qt.IntersectClip if p.hasClipping() else Qt.ReplaceClip)
 
 
-def mini_strip(p, x, y, w=496, h=76):
-    """1 · Strip: the smallest, a single row."""
-    mini_window(p, x, y, w, h, 14)
-    art(p, x + 10, y + 10, 56, 11, 9)
-    text(p, x + 78, y + 15, "Signal Fires", 14, "text", 600, w=168)
-    text(p, x + 78, y + 37, "Lumen Drift · Glass Harbor", 12, "muted", w=168)
+def pointer(p, x, y):
+    """The mouse pointer, its tip at (x, y)."""
+    pts = ((0, 0), (0, 17), (4.2, 13), (7, 19.4), (9.7, 18.2), (6.9, 12), (12.2, 12))
+    p.setPen(QPen(col("#000000"), 1.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(col("#ffffff"))
+    p.drawPolygon(QPolygonF([QPointF(x + a, y + b) for a, b in pts]))
+
+
+STRIP_W, REMOTE_CUT = 576, 230  # the Remote is the Strip from its spectrum on
+
+
+def strip_row(p, x, y, w, h, dx):
+    """The Strip's row from its spectrum on, `dx` left of where the Strip draws it: the Remote is it."""
     for i, v in enumerate(spectrum_values(10)):
         bh = max(4, v * 24)
-        rect(p, x + 262 + i * 5, y + 40 - bh, 3, bh, 1.5, theme_colour(i / 9))
-    text(p, x + 262, y + 44, "1:38", 10.5, "muted", mono=True, h=16)
-    icon(p, "prev", x + 352, y + 38, 15, "text")
-    rect(p, x + 375, y + 21, 34, 34, 17, "text")
-    icon(p, "pause", x + 392, y + 38, 15, "#0b0d11")
-    icon(p, "next", x + 432, y + 38, 15, "text")
+        rect(p, x + 246 - dx + i * 5, y + 40 - bh, 3, bh, 1.5, theme_colour(i / 9))
+    text(p, x + 246 - dx, y + 44, "1:38", 10.5, "muted", mono=True, h=16)
+    mini_controls(p, y + 38, [x + c - dx for c in (330, 368, 408, 448, 486, 522)])
     icon(p, "close", x + w - 20, y + 20, 12, "muted")
     icon(p, "pin", x + w - 20, y + 54, 13, "accentHi")
     p.save()
@@ -2031,14 +2185,35 @@ def mini_strip(p, x, y, w=496, h=76):
     p.restore()
 
 
-def mini_cover(p, x, y, s=300):
-    """2 · Cover: the art edge to edge, shown here under the pointer with its controls."""
+def mini_strip(p, x, y, w=STRIP_W, h=76):
+    """1 · Strip: the smallest, a single row."""
+    mini_window(p, x, y, w, h, 14)
+    art(p, x + 10, y + 10, 56, 11, 9)
+    text(p, x + 78, y + 15, "Signal Fires", 14, "text", 600, w=152)
+    text(p, x + 78, y + 37, "Lumen Drift · Glass Harbor", 12, "muted", w=152)
+    strip_row(p, x, y, w, h, 0)
+
+
+def mini_remote(p, x, y, w=STRIP_W - REMOTE_CUT, h=76, menu=False):
+    """7 · Remote: the right half of the Strip, only the spectrum, time and controls; `menu`, its ⋮
+    pressed, its menu open."""
+    mini_window(p, x, y, w, h, 14)
+    if menu:
+        rect(p, x + 522 - REMOTE_CUT - 16, y + 22, 32, 32, 16, "hover")
+    strip_row(p, x, y, w, h, REMOTE_CUT)
+
+
+def mini_cover(p, x, y, s=300, hover=True):
+    """2 · Cover: the art edge to edge, with the spectrum and the progress; under the pointer, the
+    song, its controls, × and the pin over a dark gradient (#143)."""
     shadow(p, x, y, s, s, 16, 26)
     art(p, x, y, s, 11, 16)
     p.save()
     clip_round(p, x, y, s, s, 16)
-    rect(p, x, y + s * 0.4, s, s * 0.6, 0, grad(0, y + s * 0.4, 0, y + s, [(0, col("#000000", 0.0)),
-                                                                           (1, col("#000000", 0.82))]))
+    if hover:
+        rect(p, x, y + s * 0.3, s, s * 0.7, 0, grad(0, y + s * 0.3, 0, y + s, [(0, col("#000000", 0.0)),
+                                                                              (0.4, col("#000000", 0.55)),
+                                                                              (1, col("#000000", 0.88))]))
     vals = spectrum_values(28, 9)
     bw = (s - 28 - 27 * 3) / 28
     for i, v in enumerate(vals):
@@ -2048,32 +2223,32 @@ def mini_cover(p, x, y, s=300):
     rect(p, x, y + s - 3, s * 0.38, 3, 0, "progress")
     p.restore()
     rect(p, x, y, s, s, 16, None, col("#ffffff", 0.08))
-    rect(p, x + s - 66, y + 8, 58, 24, 12, col("#000000", 0.45))
-    icon(p, "pin", x + s - 50, y + 20, 13, "#ffffff")
-    icon(p, "close", x + s - 24, y + 20, 11, "#ffffff")
-    logo_tile(p, x + 10, y + 10, 20)
-    text(p, x + 18, y + s - 84, "Signal Fires", 18, "#ffffff", 700, w=s - 140)
-    text(p, x + 18, y + s - 58, "Lumen Drift · Glass Harbor", 12, col("#ffffff", 0.72), w=s - 140)
-    icon(p, "prev", x + s - 100, y + s - 42, 15, "#ffffff")
-    rect(p, x + s - 80, y + s - 60, 36, 36, 18, "#ffffff")
-    icon(p, "pause", x + s - 62, y + s - 42, 15, "#111111")
-    icon(p, "next", x + s - 24, y + s - 42, 15, "#ffffff")
+    if not hover:
+        return
+    mini_chrome_over(p, x, y, s)
+    text(p, x + 18, y + s - 120, "Signal Fires", 18, "#ffffff", 700, w=s - 36)
+    text(p, x + 18, y + s - 94, "Lumen Drift · Glass Harbor", 12, col("#ffffff", 0.72), w=s - 36)
+    mini_controls(p, y + s - 42, [x + c for c in (30, 76, 122, 168, 214)] + [x + s - 24], light=True)
 
 
 def mini_card(p, x, y, w=300, cover=True, up_next=True):
-    """3 · Card: everything about the song, upright. 6 · Details: the same without the cover or up next."""
+    """3 · Card: everything about the song, upright, the cover edge to edge at its top with × and the
+    pin over it (#143). 6 · Details: the same without the cover or up next."""
     cs = w - 32
-    top = y + 44 + (cs + 14 if cover else 0)
+    top = y + (w + 16 if cover else 44)
     h = top - y + 196 + (60 if up_next else 0)
     mini_window(p, x, y, w, h, 18, "surface")
     p.save()
     clip_round(p, x, y, w, h, 18)
     rect(p, x, y, w, h * 0.7, 0, grad(0, y, 0, y + h * 0.7, [(0, col(art_colour(11), 0.32)), (1, col("surface", 0.0))]))
-    p.restore()
-    mini_chrome(p, x, y, w)
     if cover:
-        shadow(p, x + 16, y + 44, cs, cs, 12, 14)
-        art(p, x + 16, y + 44, cs, 11, 12)
+        art(p, x, y, w, 11, 0, border=False)
+        rect(p, x, y + w - 1, w, 1, 0, col("#000000", 0.4))
+    p.restore()
+    if cover:
+        mini_chrome_over(p, x, y, w)
+    else:
+        mini_chrome(p, x, y, w)
     yy = top
     text(p, x + 16, yy, "TRACK 4 OF 10 · GLASS HARBOR", 10.5, "#b9e6f2", 700, w=cs)
     text(p, x + 16, yy + 18, "Signal Fires", 21, "text", 800, w=cs - 80)
@@ -2084,12 +2259,7 @@ def mini_card(p, x, y, w=300, cover=True, up_next=True):
     text(p, x + 16, yy + 112, "1:38", 10.5, "muted", mono=True, h=14)
     text(p, x + w - 66, yy + 112, "4:18", 10.5, "muted", mono=True, h=14, w=50, align="right")
     cy, cx = yy + 152, x + w / 2
-    icon(p, "shuffle", cx - 92, cy, 16, "accentHi")
-    icon(p, "prev", cx - 46, cy, 17, "text")
-    rect(p, cx - 20, cy - 20, 40, 40, 20, "text")
-    icon(p, "pause", cx, cy, 17, "#0b0d11")
-    icon(p, "next", cx + 46, cy, 17, "text")
-    icon(p, "repeat", cx + 92, cy, 16, "muted")
+    mini_controls(p, cy, (cx - 92, cx - 46, cx, cx + 46, cx + 92, x + w - 24), size=17, r=20, side=16)
     if up_next:
         uy = y + h - 44
         line(p, x + 16, uy - 10, x + w - 16, uy - 10, "border")
@@ -2100,28 +2270,9 @@ def mini_card(p, x, y, w=300, cover=True, up_next=True):
     return h
 
 
-def mini_remote(p, x, y, w=246, h=76):
-    """7 · Remote: the right half of the Strip, only the spectrum, time and controls."""
-    mini_window(p, x, y, w, h, 14)
-    for i, v in enumerate(spectrum_values(10)):
-        bh = max(4, v * 24)
-        rect(p, x + 16 + i * 5, y + 40 - bh, 3, bh, 1.5, theme_colour(i / 9))
-    text(p, x + 16, y + 44, "1:38", 10.5, "muted", mono=True, h=16)
-    icon(p, "prev", x + 102, y + 38, 15, "text")
-    rect(p, x + 125, y + 21, 34, 34, 17, "text")
-    icon(p, "pause", x + 142, y + 38, 15, "#0b0d11")
-    icon(p, "next", x + 182, y + 38, 15, "text")
-    icon(p, "close", x + w - 20, y + 20, 12, "muted")
-    icon(p, "pin", x + w - 20, y + 54, 13, "accentHi")
-    p.save()
-    clip_round(p, x, y, w, h, 14)
-    rect(p, x, y + h - 3, w, 3, 0, col("#000000", 0.4))
-    rect(p, x, y + h - 3, w * 0.38, 3, 0, grad(x, 0, x + w * 0.38, 0, [(0, "cyan"), (0.6, "accent"), (1, "pink")]))
-    p.restore()
-
-
-def mini_analyzer(p, x, y, w=496, h=170):
-    """4 · Analyzer: a small 3D analyzer (R11.3), the song over it."""
+def mini_analyzer(p, x, y, w=496, h=170, hover=True):
+    """4 · Analyzer: a small 3D analyzer (R11.3) and the progress; under the pointer, the song over
+    it, its controls, × and the pin (#143)."""
     mini_window(p, x, y, w, h, 14, "#0c0b14")
     p.save()
     clip_round(p, x, y, w, h, 14)
@@ -2149,34 +2300,37 @@ def mini_analyzer(p, x, y, w=496, h=170):
         p.setPen(QPen(c, 1.4 if r == 0 else 1.0)); p.setBrush(Qt.NoBrush); p.drawPolyline(QPolygonF(pts))
     rect(p, x, y + h - 2, w * 0.38, 2, 0, grad(x, 0, x + w * 0.38, 0, [(0, "cyan"), (0.6, "accent"), (1, "pink")]))
     p.restore()
+    if not hover:
+        return
     rect(p, x + 10, y + 10, 236, 50, 12, col("#0b0d11", 0.72), "border")
     art(p, x + 17, y + 17, 36, 11, 6)
     text(p, x + 62, y + 15, "Signal Fires", 13, "text", 600, w=176, h=20)
     text(p, x + 62, y + 34, "Lumen Drift · Glass Harbor", 11, "muted", w=176, h=18)
     icon(p, "pin", x + w - 46, y + 20, 13, "muted")
     icon(p, "close", x + w - 20, y + 20, 11, "muted")
-    rect(p, x + w - 128, y + h - 52, 116, 40, 20, col("#0b0d11", 0.72), "border")
-    icon(p, "prev", x + w - 104, y + h - 32, 14, "text")
-    rect(p, x + w - 86, y + h - 47, 30, 30, 15, "text")
-    icon(p, "pause", x + w - 71, y + h - 32, 13, "#0b0d11")
-    icon(p, "next", x + w - 36, y + h - 32, 14, "text")
+    px, pw = x + w - 12 - 212, 212   # the pill runs to the window's edge, ⋮ at its end
+    rect(p, px, y + h - 52, pw, 40, 20, col("#0b0d11", 0.72), "border")
+    mini_controls(p, y + h - 32, [px + c for c in (24, 58, 92, 126, 160, 192)], size=14, r=15)
 
 
-def mini_disc(p, x, y, w=240, h=320):
-    """5 · Disc: the cover as a disc, the spectrum around it, a progress ring."""
+def mini_disc(p, x, y, w=264, h=320, hover_at=None):
+    """5 · Disc: the cover as a disc, the spectrum around it, the green progress ring, which seeks
+    (#143); `hover_at`, the pointer on the ring at that part of the song: the ring thicker, its time
+    in a tip."""
     mini_window(p, x, y, w, h, 22, "side")
     cx, cy, R = x + w / 2, y + 116, 74
     vals = spectrum_values(72, 12)
-    for i, v in enumerate(vals + vals[::-1][:0]):
+    for i, v in enumerate(vals):
         a = -math.pi / 2 + i / len(vals) * 2 * math.pi
         r0, r1 = R + 13, R + 13 + 3 + v * 16
         p.setPen(QPen(theme_colour(i / (len(vals) - 1)), 2.2, Qt.SolidLine, Qt.RoundCap))
         p.drawLine(QPointF(cx + r0 * math.cos(a), cy + r0 * math.sin(a)),
                    QPointF(cx + r1 * math.cos(a), cy + r1 * math.sin(a)))
+    ring = 5.5 if hover_at is not None else 3
     p.setBrush(Qt.NoBrush)
-    p.setPen(QPen(col("borderStrong"), 3))
+    p.setPen(QPen(col("borderStrong"), ring))
     p.drawEllipse(QPointF(cx, cy), R + 6, R + 6)
-    p.setPen(QPen(col("progress"), 3, Qt.SolidLine, Qt.RoundCap))
+    p.setPen(QPen(col("progress"), ring, Qt.SolidLine, Qt.RoundCap))
     p.drawArc(QRectF(cx - R - 6, cy - R - 6, 2 * R + 12, 2 * R + 12), 90 * 16, int(-0.38 * 360 * 16))
     p.save()
     disc = QPainterPath()
@@ -2189,15 +2343,19 @@ def mini_disc(p, x, y, w=240, h=320):
     p.restore()
     rect(p, cx - 15, cy - 15, 30, 30, 15, col("#000000", 0.35))
     rect(p, cx - 6, cy - 6, 12, 12, 6, "side")
-    icon(p, "pin", x + w - 46, y + 20, 13, "muted")
-    icon(p, "close", x + w - 20, y + 20, 11, "muted")
-    logo_tile(p, x + 12, y + 11, 18)
+    mini_chrome(p, x, y, w)
     text(p, x, y + 220, "Signal Fires", 16, "text", 700, w=w, align="center")
     text(p, x, y + 244, "Lumen Drift · Glass Harbor", 12, "muted", w=w, align="center")
-    icon(p, "prev", cx - 46, y + 288, 15, "text")
-    rect(p, cx - 18, y + 270, 36, 36, 18, "text")
-    icon(p, "pause", cx, y + 288, 15, "#0b0d11")
-    icon(p, "next", cx + 46, y + 288, 15, "text")
+    mini_controls(p, y + 288, (cx - 76, cx - 40, cx, cx + 40, cx + 76, cx + 110), r=18)
+    if hover_at is not None:   # the time under the pointer, as the waveform seek bar's (R11.2)
+        a = -math.pi / 2 + hover_at * 2 * math.pi
+        hx, hy = cx + (R + 6) * math.cos(a), cy + (R + 6) * math.sin(a)
+        s = round(hover_at * 258)
+        tip = f"{s // 60}:{s % 60:02d}"
+        tw_ = tw(tip, 12, 600, mono=True) + 20
+        rect(p, hx - tw_ - 6, hy - 38, tw_, 28, 8, "raised", "borderStrong")
+        text(p, hx - tw_ - 6, hy - 38, tip, 12, "text", 600, w=tw_, h=28, align="center", mono=True)
+        pointer(p, hx, hy)
 
 
 def desktop(p):
@@ -2211,27 +2369,28 @@ def desktop(p):
 MINI_LAYOUTS = ("Strip", "Cover", "Card", "Analyzer", "Disc", "Details", "Remote")
 
 
+def mini_label(p, x, y, n, name, what, w):
+    tx = x + text(p, x, y, f"{n}  {name}" if n else name, 13, "text", 700)
+    text(p, tx + 10, y + 1, what, 11.5, "muted", w=w - (tx - x) - 10)
+
+
 def m01_mini_players(p):
     desktop(p)
-
-    def label(x, y, n, name, what, w):
-        tx = x + text(p, x, y, f"{n}  {name}", 13, "text", 700)
-        text(p, tx + 10, y + 1, what, 11.5, "muted", w=w - (tx - x) - 10)
-
-    label(56, 34, 3, "Card", "track, rating, waveform, up next", 300)
-    mini_card(p, 56, 62)
-    label(392, 34, 2, "Cover", "the art edge to edge, the spectrum over it", 310)
-    mini_cover(p, 392, 62)
-    label(392, 392, 6, "Details", "the Card without art or up next", 310)
-    mini_card(p, 392, 420, cover=False, up_next=False)
-    label(728, 34, 4, "Analyzer", "a small 3D analyzer, the song over it", 496)
-    mini_analyzer(p, 728, 62)
-    label(728, 270, 1, "Strip", "the smallest: one row, a tiny spectrum, the progress under it", 496)
-    mini_strip(p, 728, 298)
-    label(728, 412, 7, "Remote", "the Strip's right half", 246)
-    mini_remote(p, 728, 440)
-    label(984, 412, 5, "Disc", "progress ring, spectrum rays", 240)
-    mini_disc(p, 984, 440)
+    a, b, c = 64, 388, 712
+    mini_label(p, a, 28, 3, "Card", "the cover edge to edge, up next", 300)
+    mini_card(p, a, 56)
+    mini_label(p, b, 28, 2, "Cover", "under the pointer: the song and its controls", 300)
+    mini_cover(p, b, 56)
+    mini_label(p, b, 384, 6, "Details", "the Card without art or up next", 300)
+    mini_card(p, b, 412, cover=False, up_next=False)
+    mini_label(p, c, 28, 4, "Analyzer", "under the pointer: the song over it, its controls", 496)
+    mini_analyzer(p, c, 56)
+    mini_label(p, c + (496 - 264) / 2, 254, 5, "Disc", "progress ring, spectrum rays", 264)
+    mini_disc(p, c + (496 - 264) / 2, 282)
+    mini_label(p, a, 676, 1, "Strip", "the smallest: one row, a tiny spectrum, the progress under it", STRIP_W)
+    mini_strip(p, a, 704)
+    mini_label(p, a + STRIP_W + 24, 676, 7, "Remote", "the Strip's right half", STRIP_W - REMOTE_CUT)
+    mini_remote(p, a + STRIP_W + 24, 704)
 
 
 def m02_mini_player_menu(p):
@@ -2246,14 +2405,15 @@ def m02_mini_player_menu(p):
             rect(p, wx + 14 + k * 18, wy + 12, 10, 10, 5, "#3a3f4b")
         for k in range(7):
             rect(p, wx + 28, wy + 62 + k * 34, (ww - 56) * (0.9 - 0.08 * (k % 4)), 10, 5, "#272b34")
-    # the Remote in the screen's corner, its right-click menu open above it
-    rx, ry = W - 24 - 246, H - 24 - 76
-    mini_remote(p, rx, ry)
+    # the Remote in the screen's corner, its ⋮ pressed and its menu open above it
+    rw = STRIP_W - REMOTE_CUT
+    rx, ry = W - 24 - rw, H - 24 - 76
+    mini_remote(p, rx, ry, menu=True)
     mw = 236
     items = [("LAYOUT", None)] + [(n, n == "Remote") for n in MINI_LAYOUTS] + \
-        [("-", None), ("Sleep timer", None), ("Stay on top", True), ("Show MusiKata", None), ("Close mini player", None)]
+        [("-", None), ("Sleep timer", None), ("Stay on top", True), ("-", None), ("Full-size mode", None)]
     mh = 16 + sum(22 if a == "LAYOUT" else 9 if a == "-" else 30 for a, _ in items)
-    mx, my = rx + 246 - mw - 6, ry - mh - 8
+    mx, my = rx + rw - mw - 6, ry - mh - 8
     shadow(p, mx, my, mw, mh, 10, 14)
     rect(p, mx, my, mw, mh, 10, "raised", "borderStrong")
     yy = my + 8
@@ -2262,7 +2422,7 @@ def m02_mini_player_menu(p):
             text(p, mx + 14, yy, lab, 10, "faint", 700, h=22); yy += 22; continue
         if lab == "-":
             line(p, mx + 8, yy + 4.5, mx + mw - 8, yy + 4.5, "borderStrong"); yy += 9; continue
-        if lab == "Details":
+        if lab == "Full-size mode":
             rect(p, mx + 6, yy, mw - 12, 30, 7, "hover")
         if on:
             icon(p, "check", mx + 22, yy + 15, 13, "accentHi", 2)
@@ -2270,8 +2430,8 @@ def m02_mini_player_menu(p):
         n = MINI_LAYOUTS.index(lab) + 1 if lab in MINI_LAYOUTS else None
         if n:
             text(p, mx + mw - 40, yy, str(n), 11, "faint", h=30, w=26, align="right", mono=True)
-        if lab == "Show MusiKata":
-            text(p, mx + mw - 110, yy, "Ctrl+Shift+M", 11, "faint", h=30, w=98, align="right")
+        if lab == "Full-size mode":
+            text(p, mx + mw - 110, yy, "F6", 11, "faint", h=30, w=98, align="right")
         if lab == "Sleep timer":   # R7.10: its time left, and its choices in a submenu
             icon(p, "moon", mx + 22, yy + 15, 13, "accentHi")
             text(p, mx + mw - 96, yy, "23:40", 11, "accentHi", 600, h=30, w=60, align="right", mono=True)
@@ -2281,6 +2441,43 @@ def m02_mini_player_menu(p):
     tx, ty = rx - 236, ry + 22
     rect(p, tx, ty, 222, 34, 8, "raised", "borderStrong")
     text(p, tx + 12, ty, "Signal Fires — Lumen Drift", 12, "text", h=34, w=200)
+
+
+def drag_mark(p, x0, y0, x1, y1, label, side="above"):
+    """The mockup's own note of where a window is moved from: a bracket outside the window, not
+    part of MusiKata (#143 draws no hint of its own)."""
+    pen = QPen(col("warn"), 1.4)
+    pen.setDashPattern([3, 3])
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    p.drawRect(QRectF(x0, y0, x1 - x0, y1 - y0))
+    if side == "above":
+        text(p, x0, y0 - 24, label, 11.5, "warn", 600, w=400, h=20)
+    else:
+        text(p, x1 + 10, (y0 + y1) / 2 - 10, label, 11.5, "warn", 600, w=300, h=20)
+
+
+def m03_mini_player_states(p):
+    """What M01 can't show (#143): Cover and Analyzer at rest, Disc with the pointer on its ring,
+    and the strips the window is moved by."""
+    desktop(p)
+    mini_label(p, 64, 28, 2, "Cover", "at rest: the art, the spectrum, the progress", 300)
+    mini_cover(p, 64, 56, hover=False)
+    mini_label(p, 388, 28, 4, "Analyzer", "at rest: the analyzer and the progress", 496)
+    mini_analyzer(p, 388, 56, hover=False)
+    mini_label(p, 940, 28, 5, "Disc", "the pointer on its ring", 290)
+    mini_disc(p, 940, 56, hover_at=170 / 258)
+    # the drag strips: along the top, and at the right end of Strip's and Remote's one row
+    mini_label(p, 64, 404, None, "Moving the window",
+               "only by the strip where × and the pin sit. MusiKata draws no hint of it: the dashed lines "
+               "are this mockup's", 1150)
+    mini_strip(p, 64, 470)
+    drag_mark(p, 64 + STRIP_W - 40, 470, 64 + STRIP_W, 546, "drag strip")
+    rw = STRIP_W - REMOTE_CUT
+    mini_remote(p, 64, 620)
+    drag_mark(p, 64 + rw - 40, 620, 64 + rw, 696, "drag strip")
+    mini_card(p, 720, 470, cover=False, up_next=False)
+    drag_mark(p, 720, 470, 1020, 508, "drag strip", side="right")
 
 
 # ------------------------------------------------------------------ online lookups (R16) and lyrics (R17)
@@ -2939,6 +3136,8 @@ SCREENS = {
     "X02-root-unavailable": x02_root_unavailable,
     "X05-about": x05_about,
     "X06-dmg-window": x06_dmg_window,
+    "X07-more-menu": x07_more_menu,
+    "X08-keyboard-shortcuts": x08_keyboard_shortcuts,
     "L01-albums": l01_albums,
     "L02-album": l02_album,
     "L03-songs-bulk-edit": l03_songs_bulk,
@@ -2970,6 +3169,7 @@ SCREENS = {
     "S04-settings-first-start": s04_settings_first_start,
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
+    "M03-mini-player-states": m03_mini_player_states,
 }
 
 
