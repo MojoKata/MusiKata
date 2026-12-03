@@ -152,7 +152,10 @@ def acts(obj):
 
 
 def tipped(obj):
-    return obj.bound("ToolTip.text") or any(c.type == "ToolTip" for c in obj.children)
+    # Tip: the mini player's ToolTip, placed on the window's screen (MiniPlayer.qml, #148)
+    return obj.bound("ToolTip.text") or any(
+        c.type in ("ToolTip", "Tip") and not c.component for c in obj.children
+    )
 
 
 def files():

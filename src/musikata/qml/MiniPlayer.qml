@@ -177,6 +177,33 @@ Item {
 
     // ---------- the parts ----------
 
+    // a tooltip, a window of its own at the interface's scale (miniplayer.menu_sizes), placed on the
+    // screen the window is on (miniplayer.MiniPlayer.tipAt): Qt holds such a window on the screen
+    // under its top left corner, the primary one when none is (#148). Below what it tells of, `gap`
+    // from it and their right ends met (above it where there's no room below); `beside` it, `top`
+    // down it, left of it (right of it where there's no room at the left)
+    component Tip: ToolTip {
+        id: tip
+        property bool beside: false
+        property real top: 0
+        property real gap: 4
+        popupType: Popup.Window
+        delay: 600
+        font.pixelSize: miniWin.sizes.tip
+        onAboutToShow: miniWin.placeTip(tip)
+        onWidthChanged: if (visible) miniWin.placeTip(tip)
+        onHeightChanged: if (visible) miniWin.placeTip(tip)
+    }
+    function placeTip(t) {
+        const by = t.parent
+        const from = by.mapToGlobal(0, t.beside ? t.top : 0)
+        const to = by.mapToGlobal(by.width, t.beside ? t.top : by.height)
+        const at = miniWin.mini.tipAt(from.x, from.y, to.x - from.x, to.y - from.y, t.width,
+                                      t.height, t.gap * miniWin.mini.scale, t.beside)
+        const local = by.mapFromGlobal(at.x, at.y)
+        t.x = local.x
+        t.y = local.y
+    }
     // an icon button: × and the pin, previous and next, shuffle and repeat
     component Button: Item {
         id: button
@@ -199,14 +226,9 @@ Item {
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
         Ring { reachable: button.active; onActivated: button.clicked() }
-        ToolTip {  // a window of its own, as the Remote's (it reaches past the card)
-            popupType: Popup.Window
+        Tip {  // below it, right ends met, as the Remote's a window of its own (it reaches past the card)
             visible: hover.hovered && button.tip !== ""
-            delay: 600
-            x: button.width - width
-            y: button.height + 4
             text: button.tip
-            font.pixelSize: miniWin.sizes.tip  // at the interface's scale
         }
         onHoveredTipChanged: miniWin.buttonTip = hoveredTip
         readonly property bool hoveredTip: hover.hovered && button.tip !== ""
@@ -239,14 +261,9 @@ Item {
         HoverHandler { id: playHover; cursorShape: miniWin.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
         Ring { reachable: miniWin.hasSong; onActivated: miniWin.mini.playPause() }
-        ToolTip {  // a window of its own, as a Button's
-            popupType: Popup.Window
+        Tip {  // as a Button's
             visible: playHover.hovered
-            delay: 600
-            x: play.width - width
-            y: play.height + 4
             text: Theme.keyed(miniWin.player.playing ? qsTr("Pause") : qsTr("Play"), "play")
-            font.pixelSize: miniWin.sizes.tip  // at the interface's scale
         }
         onHoveredTipChanged: miniWin.buttonTip = hoveredTip  // the Remote's tooltip waits, as over a Button
         readonly property bool hoveredTip: playHover.hovered
@@ -520,15 +537,13 @@ Item {
             RightHalf { x: parent.width - width }
             Progress { }
             HoverHandler { id: remoteHover }
-            ToolTip {  // the song it doesn't name (M02)
+            Tip {  // the song it doesn't name (M02): left of it, 22 down
                 objectName: "miniTooltip"
-                popupType: Popup.Window
                 visible: remoteHover.hovered && text !== "" && !miniWin.buttonTip  // not over the pin's
-                delay: 600
-                x: -width - 12
-                y: 22
+                beside: true
+                top: 22
+                gap: 12
                 text: miniWin.words.tooltip || ""
-                font.pixelSize: miniWin.sizes.tip  // a window of its own: at the interface's scale
             }
         }
     }

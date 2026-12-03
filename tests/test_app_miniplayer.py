@@ -563,7 +563,7 @@ def test_its_menus_take_their_sizes_at_the_interfaces_scale():
     assert "RaisedMenu {" in tree.qml("SleepMenu.qml")
 
 
-def test_a_menu_opens_by_what_opened_it_on_the_windows_screen_flipped_to_fit():
+def test_a_menu_opens_by_what_opened_it_on_the_windows_screen_flipped_to_fit(qapp):
     """R15.4, #148: its menus are windows of their own, which Qt holds on the screen under their
     top left corner, the primary one when none is: above a ⋮ near a screen's top, that was off every
     screen, and the menu went to the primary one. So the place is worked out here, on the screen
@@ -588,7 +588,18 @@ def test_a_menu_opens_by_what_opened_it_on_the_windows_screen_flipped_to_fit():
     mini._place((-1500, 0, 576, 76))
     at = mini.menuAt(-1000, 20, 25, 25, 236, 400, 6, True, True)
     assert at == {"x": -1000 + 25 - 236, "y": 20 + 25 + 6}
+    # a tooltip: below what it tells of, right ends met, above it at the screen's foot; the
+    # Remote's beside it, left of it, right of it at the screen's left edge
+    assert mini.tipAt(-1000, 20, 25, 25, 80, 30, 4, False) == {"x": -1055, "y": 49}
+    assert mini.tipAt(-1000, 1040, 25, 10, 80, 30, 4, False) == {"x": -1055, "y": 1006}
+    assert mini.tipAt(-1000, 20, 346, 0, 140, 30, 12, True) == {"x": -1152, "y": 20}
+    mini._place((-1920, 0, 346, 76))
+    assert mini.tipAt(-1920, 22, 346, 0, 140, 30, 12, True) == {"x": -1920 + 346 + 12, "y": 22}
     mini.detach()
+    beside = miniplayer.beside_place
+    assert beside((500, 50, 346, 0), (140, 30), SCREEN, 12) == (500 - 12 - 140, 50)
+    assert beside((0, 50, 346, 0), (140, 30), SCREEN, 12) == (346 + 12, 50)  # flipped
+    assert beside((0, 1030, 1920, 0), (140, 30), SCREEN, 12) == (0, 1010)  # neither: held on it
 
 
 SCREENS = {  # the owner's Mac's (#148): a screen left of the main one, and one right of it
@@ -602,10 +613,11 @@ SCREENS = {  # the owner's Mac's (#148): a screen left of the main one, and one 
     ],
 }  # fmt: skip
 MENUS = """
-import json, sys
+import json, sys, time
 sys.path.insert(0, sys.argv[1])
 from concurrent.futures import ThreadPoolExecutor
-from PySide6.QtCore import Q_ARG, QCoreApplication, QEventLoop, QMetaObject, QObject, QPoint, Qt
+from PySide6.QtCore import (Q_ARG, QCoreApplication, QEventLoop, QMetaObject, QObject, QPoint,
+                            QPointF, Qt)
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 qt = QGuiApplication([])
@@ -615,14 +627,21 @@ from musikata import app
 root, data, cases = sys.argv[2], sys.argv[3], json.loads(sys.argv[4])
 s = app.load(root, {"MUSIKATA_DATA": data, "HOME": data}, FakeClock(),
              lambda: ThreadPoolExecutor(1), FakeEngine)
+from pathlib import Path
+from test_app_miniplayer import songs
+songs(s.index, Path(root))  # a song, so the Remote has its tooltip
+s.library.reload()
+s.player.go({"queue": "Glass Harbor", "at": 1})
 s.window.show()
 s.mini._keep = s.mini._keep_window = None
-def wait(done):
-    for _ in range(1000):
+def wait(done, what=""):
+    end = time.monotonic() + 10  # a tooltip's delay is real time
+    while time.monotonic() < end:
         if done():
             return
         QCoreApplication.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 5)
-    raise SystemExit("timed out")
+        time.sleep(0.002)
+    raise SystemExit(f"timed out: {what}")
 player = tree.one(s.window.contentItem(), "miniPlayer")
 menu = s.window.findChild(QObject, "miniMenu")
 out = []
@@ -645,6 +664,21 @@ for layout, card, how in cases:
         m = s.mini.property("margin")
         QTest.mouseClick(s.window, Qt.MouseButton.RightButton, Qt.KeyboardModifier(0),
                          QPoint(m + 30, m + 30))
+    elif how.startswith("tip:"):  # the pointer on it, until its tooltip shows
+        by = tree.named(s.window.contentItem(), how[4:], visible=True)[0]
+        at = by.mapToGlobal(0, 0)
+        box = [at.x(), at.y(), round(by.width()), round(by.height())]
+        point = by.mapToScene(QPointF(by.width() / 2, by.height() / 2) if how == "tip:miniPin"
+                              else QPointF(30, 10))
+        QTest.mouseMove(s.window, point.toPoint() + QPoint(1, 0))
+        QTest.mouseMove(s.window, point.toPoint())
+        tips = lambda: [w for w in qt.topLevelWindows() if w.isVisible() and w is not s.window]
+        wait(lambda: tips() and tips()[0].geometry().height() > 1, how)
+        g = tips()[0].geometry()
+        out.append({"menu": [g.x(), g.y(), g.width(), g.height()], "more": box})
+        QTest.mouseMove(s.window, QPoint(-5, -5))  # off it: the tooltip goes
+        wait(lambda: not tips(), "the tooltip gone")
+        continue
     wait(lambda: menu.property("opened"))
     shown = [w for w in qt.topLevelWindows() if w.isVisible() and w is not s.window]
     wait(lambda: shown[0].geometry().height() > 1)
@@ -660,8 +694,10 @@ s.close()
 @pytest.mark.slow
 def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_path):
     """#148: the ⋮ menu opened on another screen than the window's (the primary one, at its
-    edge) when the window was on the screen left of it near its top. With three screens of Qt's
-    own (the offscreen platform's), in a process of its own: its screens are set as it starts."""
+    edge) when the window was on the screen left of it near its top; its tooltips, windows of
+    their own too, did as well (the Remote's at the left screen's edge showed on the main one).
+    With three screens of Qt's own (the offscreen platform's), in a process of its own: its
+    screens are set as it starts."""
     config = tmp_path / "screens.json"
     config.write_text(json.dumps(SCREENS))
     root, data = tmp_path / "Music", tmp_path / "data"
@@ -675,6 +711,9 @@ def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_pa
         ("strip", (1920 + 2560 - 576, 1440 - 76, 576, 76), "more", right),  # at the right's corner
         ("cover", (-300, 1080 - 300, 300, 300), "click", left),  # a right-click near the foot
         ("remote", (-1200, 600, 346, 76), "key", left),  # the Menu key: over the card's right end
+        ("strip", (-1500, 0, 576, 76), "tip:miniPin", left),  # the pin's, at the top: below it
+        ("strip", (-1500, 1080 - 76, 576, 76), "tip:miniPin", left),  # at the foot: above it
+        ("remote", (-1920, 0, 346, 76), "tip:miniRemote", left),  # no room left of it: right
     ]
     src = os.pathsep.join(p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p)
     env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={config}", PYTHONPATH=src)
@@ -693,6 +732,14 @@ def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_pa
         elif how == "click":  # at the pointer, flipped to fit
             px, py = card[0] + 30, card[1] + 30
             assert mx in (px, px - mw) and my in (py, py - mh), (name, card, seen)
+        elif how == "tip:miniPin":  # right ends met, 4 below it or above it
+            bx, by, bw, bh = seen["more"]
+            assert abs(mx + mw - bx - bw) <= 1, (name, card, seen)
+            assert abs(my - by - bh - 4) <= 1 or abs(my + mh - by + 4) <= 1, (name, card, seen)
+        elif how == "tip:miniRemote":  # 12 left of the Remote, or right of it, 22 down
+            bx, by, bw, bh = seen["more"]
+            assert abs(mx + mw - bx + 12) <= 1 or abs(mx - bx - bw - 12) <= 1, (name, card, seen)
+            assert abs(my - by - 22) <= 1, (name, card, seen)
         else:  # 8 above the card, its right end 6 in from the card's, its All spaces row shown
             assert (mx + mw, my + mh) == (card[0] + card[2] - 6, card[1] - 8), (name, card, seen)
             assert mh > found[0]["menu"][3], (name, card, seen)

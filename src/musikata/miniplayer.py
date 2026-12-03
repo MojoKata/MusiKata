@@ -39,7 +39,8 @@ with Shift, FINE, snapping to its screen's edges as a drag does and held within 
 Its right-click menus are windows of their own (a `Popup.Window`), which Qt sizes from their items
 and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`). Qt
 holds such a window on the screen under its top left corner, the primary one when none is, so each
-menu's place is worked out here, on the screen the window is on (`menu_place`).
+menu's place is worked out here, on the screen the window is on (`menu_place`), and each
+tooltip's, which are windows of their own too (`menu_place`, `beside_place`).
 
 Cover's and Analyzer's song and controls (R15.4) rest as Now Playing's 3D analyzer's do
 (musikata.resting): shown on a mouse move over the window or a key press while the window is the
@@ -449,6 +450,19 @@ def menu_place(
     sides = (ay - gap - h, ay + ah + gap) if above else (ay + ah + gap, ay - gap - h)
     y = next((t for t in sides if fits(t, h, top, height)), sides[0])
     x, y, _, _ = inside((x, y, w, h), area)
+    return x, y
+
+
+def beside_place(anchor: Rect, size: tuple[int, int], area: Rect, gap: int) -> tuple[int, int]:
+    """Where a tooltip of `size` shows beside `anchor` (the Remote's, naming its song: M02), both
+    in the screens' pixels, wholly on `area`, the screen the window is on: `gap` left of it, its
+    top at the anchor's; right of it where there is no room at the left and there is at the right;
+    held on the area where neither fits."""
+    ax, ay, aw, _ = anchor
+    w, h = size
+    left = ax - gap - w
+    x = left if left >= area[0] or ax + aw + gap + w > area[0] + area[2] else ax + aw + gap
+    x, y, _, _ = inside((x, ay, w, h), area)
     return x, y
 
 
@@ -1103,12 +1117,32 @@ class MiniPlayer(QObject):
         """Where a menu `menu_width` × `menu_height` opens by the box `x`, `y`, `width` ×
         `height` (all in the screens' pixels), on the screen the window is on (`menu_place`)."""
         anchor = (round(x), round(y), round(width), round(height))
+        size = (math.ceil(menu_width), math.ceil(menu_height))
+        at = menu_place(anchor, size, self._area_for(anchor), round(gap), above, right)
+        return {"x": at[0], "y": at[1]}
+
+    @Slot(float, float, float, float, float, float, float, bool, result="QVariantMap")
+    def tipAt(  # noqa: N802
+        self, x: float, y: float, width: float, height: float, tip_width: float,
+        tip_height: float, gap: float, beside: bool,
+    ) -> dict[str, int]:  # fmt: skip
+        """Where a tooltip `tip_width` × `tip_height` shows by the box `x`, `y`, `width` ×
+        `height` (all in the screens' pixels), on the screen the window is on: below it, right
+        ends met, or above it (`menu_place`); `beside` it, left or right (`beside_place`)."""
+        anchor = (round(x), round(y), round(width), round(height))
+        size = (math.ceil(tip_width), math.ceil(tip_height))
+        area = self._area_for(anchor)
+        if beside:
+            at = beside_place(anchor, size, area, round(gap))
+        else:
+            at = menu_place(anchor, size, area, round(gap), above=False)
+        return {"x": at[0], "y": at[1]}
+
+    def _area_for(self, anchor: Rect) -> Rect:
+        """The screen the window is on (`area_of` its card), else the one `anchor` is on."""
         areas = self._areas()
         card = self._card()
-        area = area_of(card if card is not None else anchor, areas) if areas else anchor
-        size = (math.ceil(menu_width), math.ceil(menu_height))
-        at = menu_place(anchor, size, area, round(gap), above, right)
-        return {"x": at[0], "y": at[1]}
+        return area_of(card if card is not None else anchor, areas) if areas else anchor
 
     @Slot(float, float, result=bool)
     def moves(self, dx: float, dy: float) -> bool:
