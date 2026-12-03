@@ -676,7 +676,7 @@ def description_of(title: str, p: Plan) -> str:
 
 
 def extract(album: Album) -> Candidate | None:
-    """R5.5's Save cover to folder: the embedded cover (the one most of the album's songs have);
+    """R5.5's Save cover: the embedded cover (the one most of the album's songs have);
     None when no song has one."""
     covers = [s.cover for s in album.songs if s.cover is not None]
     if not covers:

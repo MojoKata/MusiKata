@@ -14,7 +14,7 @@ page, and what changes them.
   asking (R8.6). A smart playlist's page (R8.9) says so over its name and shows its rule in words
   (musikata.smart); its entries aren't moved or removed by hand, saying why, and Remove from
   playlist isn't offered.
-- **What changes them** (`Playlists`): + and New playlist from selection (R8.3), Add to playlist
+- **What changes them** (`Playlists`): + and a song menu's New playlist (R8.3), Add to playlist
   in the selection bars and menus and songs dropped on one (R8.5), its message saying those there
   already and offering Undo, which takes them back out (`offer`: the playlist's own undo, its
   change being no save of the change history, R4.9); a file manager's files dropped on one (those
@@ -756,7 +756,7 @@ class Playlists(QObject):
 
     @Slot(QObject, int)
     def createFrom(self, model: QObject, row: int = -1) -> None:  # noqa: N802
-        """New playlist from selection (R8.3), and Add to playlist's New playlist…: one holding
+        """A song menu's New playlist (R8.3), and Add to playlist's New playlist…: one holding
         the songs the selection (row -1), or the row right-clicked, stands for; its name selected
         for editing."""
         songs = songs_of(model, row)

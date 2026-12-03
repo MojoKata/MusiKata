@@ -7,15 +7,16 @@ import "."
 // row is in it (the model's songs_at decides); Edit tags (R4.2, R2.9.6), the same way, when the
 // view gives it the panel; Infer from path (R3.1, R2.9.6), the same way, when the view gives it the
 // dialog; and in Folders, Album art (R5.2, R2.9.6) when those songs are one album (the model's
-// albumAt says which). With `playlists` (R8): Add to playlist, its submenu of the playlists, and New
-// playlist from selection (R8.3), the same way; on a playlist's page (`inPlaylist`), Remove from
-// playlist (R8.6). Organize files… (R12.2, R2.9.6), the same way, when the view gives it the
-// dialog; and in Folders, Show in file manager (R2.9.6), the row's folder or file shown there.
-// Move to trash (R2.11), the same way, when the view gives it `removing`, asked first; and on a
-// folder's row in Folders, Ignore this folder (R2.11.1). While the music root is read-only
-// (R1.5.2, `writeNote`), what would change its files waits, saying why; and the playlists' changes
-// while its playlists folder is under it (`playlists.editNote`). Edit tags, Remove from playlist and
-// Move to trash show their keys at the right (R6.6: F2, Delete), the platform's.
+// albumAt says which). With `playlists` (R8): Add to playlist, its submenu of the playlists, and
+// New playlist (R8.3), a playlist of those songs, the same way; on a playlist's page
+// (`inPlaylist`), Remove from playlist (R8.6). Organize files… (R12.2, R2.9.6), the same way, when
+// the view gives it the dialog; and in Folders, Show in folder (R2.9.6), the row's folder or file
+// shown in the file manager. Move to trash (R2.11), the same way, when the view gives it
+// `removing`, asked first; and on a folder's row in Folders, Ignore this folder (R2.11.1). While
+// the music root is read-only (R1.5.2, `writeNote`), what would change its files waits, saying why;
+// and the playlists' changes while its playlists folder is under it (`playlists.editNote`). Edit
+// tags, Remove from playlist and Move to trash show their keys at the right (R6.6: F2, Delete), the
+// platform's. A label is a word or two, its tooltip saying the rest (R6.12).
 RaisedMenu {
     id: menu
     required property var player
@@ -23,7 +24,7 @@ RaisedMenu {
     property var infer: null          // Infer from path's dialog
     property var art: null            // the Album art dialog's bridge, in Folders
     property var organize: null       // Organize files' dialog (R12.2)
-    property var reveal: null         // Show in file manager (R2.9.6): Needs attention's bridge
+    property var reveal: null         // Show in folder (R2.9.6): Needs attention's bridge
     property var removing: null       // Move to trash and Ignore this folder (R2.11, R2.11.1)
     property var playlists: null      // the playlists' bridge (musikata.playlists)
     property var playlistList: null   // the playlists Add to playlist lists (library.playlists)
@@ -67,7 +68,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "newFromSelection"
-        text: qsTr("New playlist from selection")
+        text: qsTr("New playlist")
+        tip: qsTr("Make a playlist of the songs selected")
         visible: menu.playlists !== null
         height: visible ? implicitHeight : 0
         later: menu.playlists !== null ? menu.playlists.editNote : ""
@@ -109,7 +111,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "showInFileManager"
-        text: qsTr("Show in file manager")
+        text: qsTr("Show in folder")
+        tip: qsTr("Show it in the file manager")
         visible: menu.reveal !== null
         height: visible ? implicitHeight : 0
         onTriggered: menu.reveal.showRow(menu.songs, menu.row)

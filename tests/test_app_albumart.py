@@ -4,7 +4,7 @@ or a PNG, a large image shrunk to 1200 × 1200 as a JPEG at quality 90, cover.jp
 transparency laid on white); the dialog over an album's real files, its candidates, the choice and
 the options, saving through the batch and the change history, with progress, Cancel, the files
 that failed and Retry, and Undo; images dropped, chosen and pasted, and why one can't be used;
-Save cover to folder; and the dialog in the window, opened from an album's page.
+Save cover; and the dialog in the window, opened from an album's page.
 
 Why: saving rewrites every song of the album and its cover.jpg at once; an image converted badly
 is embedded broken in all of them, an image from outside that crashes the dialog loses the user's
@@ -1057,7 +1057,7 @@ def test_album_art_opens_from_folders_bar_menu_and_strip_with_no_qml_warning(she
 
 @pytest.mark.slow
 def test_save_cover_to_folder_is_on_the_album_pages_menu(shell, qtbot, qtlog):
-    """R5.5: the album page's ⋯ shows its menu, whose Save cover to folder (AlbumPage.qml, read
+    """R5.5: the album page's ⋯ shows its menu, whose Save cover (AlbumPage.qml, read
     from its source: a Popup is never touched) saves the page's album's cover as cover.jpg."""
     lib = shell.library
     (album_id,) = shell.index.read().execute("SELECT id FROM album").fetchone()
@@ -1066,7 +1066,8 @@ def test_save_cover_to_folder_is_on_the_album_pages_menu(shell, qtbot, qtlog):
     page = tree.qml("AlbumPage.qml")
     assert "onClicked: albumMenu.popup(albumMore, 0, albumMore.height)" in page
     item = tree.qml_item(page, "saveCoverToFolder")
-    assert 'text: qsTr("Save cover to folder")' in item and "later: page.library.writeNote" in item
+    assert 'text: qsTr("Save cover")' in item and "later: page.library.writeNote" in item
+    assert "tip: " in item  # where it saves, in its tooltip (R6.12)
     assert "onChosen: page.art.saveToFolder(page.album.id)" in item
     assert lib.property("writeNote") == ""
     with qtbot.waitSignal(shell.changes.messageChanged, timeout=WAIT):

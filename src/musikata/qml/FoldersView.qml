@@ -16,7 +16,7 @@ import "."
 // List's, and a drag box in the image modes (R2.9.6); a double click or Enter opens a folder or
 // plays a file and the files after it (R7.1); the arrows step across the grid's columns (R6.9); a
 // right click on a tile, a card or a row of List opens its menu, Play next, Add to queue (R7.2),
-// Edit tags, Album art, Organize files… (R12.2) and Show in file manager (R2.9.6); Alt+↑ (⌘↑ on
+// Edit tags, Album art, Organize files… (R12.2) and Show in folder (R2.9.6); Alt+↑ (⌘↑ on
 // macOS) or Backspace
 // goes up; each folder opened is a step of the window's history, which Back and Forward go through
 // (R6.11, Main.qml). Edit tags, on the selection bar and in the menu,
@@ -25,7 +25,7 @@ import "."
 // album, offered on the bar and in the menu when they are one album. The strip has
 // Play and a ⋮ (#143, L08, L19): a click on Play plays, a long press, a right click or the Menu key
 // opens Play now, Play next and Add to queue; ⋮ opens Infer from path, Edit tags, Album art (on
-// the album most of the songs are on), Add to playlist, Organize files… and Show in file manager;
+// the album most of the songs are on), Add to playlist, Organize files… and Show in folder;
 // each on the songs selected, else every song beneath the folder, saying which (FolderView.strip).
 // Each folder shows the worst
 // path-match state beneath it (R2.9.5: a dot on its cover, a chip on its card and its List row),
@@ -587,7 +587,8 @@ Item {
         }
         RaisedItem {
             objectName: "revealFolder"
-            text: qsTr("Show in file manager")
+            text: qsTr("Show in folder")
+            tip: qsTr("Show the first song selected, else this folder, in the file manager")
             detail: view.folders.strip.note
             enabled: view.attention !== null
             onChosen: view.attention.showRow(view.folders.strip, -1)

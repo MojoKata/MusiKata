@@ -280,7 +280,7 @@ def test_the_mini_players_cover_takes_the_same_shade_and_stubs(shell, qtbot):
 def test_a_playlists_playing_song_row_has_the_line_along_its_covers_foot(shell, qtbot):
     songs = shell.library.property("songs")
     songs.selectAll()
-    shell.playlists.createFrom(songs, -1)  # New playlist from selection (R8.3)
+    shell.playlists.createFrom(songs, -1)  # a song menu's New playlist (R8.3)
     made = shell.library.property("playlists")
     qtbot.waitUntil(lambda: len(made.items()) == 1, timeout=WAIT)
     shell.library.go({"view": "playlist", "playlist": "New playlist"})

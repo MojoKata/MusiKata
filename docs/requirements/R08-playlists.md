@@ -21,7 +21,7 @@ file, and **Play**, **Shuffle** and **Export…**; then its songs with a drag ha
 cover, title and artist, album, genre, rating and length.
 
 R8.3. **Making one.** **+** beside Playlists in the sidebar makes "New playlist" and selects its
-name for editing; **New playlist from selection** in a song list's context menu makes one holding
+name for editing; **New playlist** in a song list's context menu makes one holding
 the selection.
 
 R8.4. **Renaming and removing.** Renaming a playlist renames its file. **Delete playlist** moves

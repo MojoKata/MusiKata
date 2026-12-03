@@ -6,8 +6,10 @@ import "."
 // check by itself on a `checkable` row that is `checked`) at the left, its text, a muted `detail`
 // after it ("(3 selected)"), and at the right its `note` (a number, its keys, in words) or, for a
 // submenu's row, a ›. One that can't act now (`later`: R1.5.2's read-only root, a bridge's note)
-// is faded, never hidden, and says why in its tooltip; chosen only when `later` is "". A
-// `heading` is a group's small grey title (M02's LAYOUT), never chosen. Its sizes are its menu's.
+// is faded, never hidden, and says why in its tooltip; chosen only when `later` is "". Its label
+// is a word or two, and its `tip` says what more is worth knowing (what it acts on, its scope),
+// as a tooltip (R6.12). A `heading` is a group's small grey title (M02's LAYOUT), never chosen.
+// Its sizes are its menu's.
 MenuItem {
     id: item
     signal chosen()
@@ -19,6 +21,7 @@ MenuItem {
     property color ink: Theme.faint     // the note's colour
     property color markInk: Theme.accentHi  // the mark's: an icon that only stands for its action is muted
     property string later: ""
+    property string tip: ""             // what its word or two leave out (R6.12); "" for none
     readonly property var sizes: item.menu !== null && item.menu.sizes !== undefined ? item.menu.sizes
         : ({ row: 30, heading: 22, side: 14, text: 13, note: 11, small: 10, tip: 12, mark: 13, markX: 26, rowRadius: 7, inset: 6, pad: 8 })
     readonly property real k: item.sizes.row / 30
@@ -36,7 +39,7 @@ MenuItem {
     Accessible.checkable: item.checkable
     Accessible.checked: item.checked
     Accessible.name: item.detail !== "" ? item.text + " " + item.detail : item.text
-    Accessible.description: item.later
+    Accessible.description: item.later || item.tip
     onTriggered: if (item.later === "") item.chosen()
 
     contentItem: Item {
@@ -95,8 +98,8 @@ MenuItem {
         radius: item.sizes.rowRadius
         color: item.highlighted && !item.heading ? Theme.hover : "transparent"
     }
-    HoverHandler { id: laterHover; enabled: item.later !== "" }
-    ToolTip.visible: laterHover.hovered
-    ToolTip.text: item.later
+    HoverHandler { id: tipHover; enabled: item.later !== "" || item.tip !== "" }
+    ToolTip.visible: tipHover.hovered
+    ToolTip.text: item.later || item.tip
     ToolTip.delay: 400
 }

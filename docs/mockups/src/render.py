@@ -1301,7 +1301,7 @@ def l03_songs_bulk(p):
     rect(p, px, y, pw, 30, 8, "accentSoft")
     text(p, px + 12, y, "3 fields will change on 4 songs", 12, "accentHi", 600, h=30, w=pw - 24)
     button(p, px, y + 42, "Revert", "ghost", "undo", w=pw * 0.42)
-    button(p, px + pw * 0.46, y + 42, "Save to 4 files", "primary", "check", w=pw * 0.54)
+    button(p, px + pw * 0.46, y + 42, "Save 4 files", "primary", "check", w=pw * 0.54)
     window_buttons(p)   # above the panel
     nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.62)
 
@@ -1589,7 +1589,7 @@ E_FOLDERS = {
         "crumbs": ["Mara Okafor"], "sub": "3 folders · 31 songs", "pics": [151, 37], "name": "Mara Okafor",
         "over": "FOLDER · 3 FOLDERS · 31 SONGS · 3 HERE", "art": "A mosaic of the covers beneath it",
         "chips": [("Mosaic", "muted", "raised", "image"), ("Tags match path: 1 of 3", "warn", "warnSoft", "attention")],
-        "line": "Of the 3 songs here, 1 has no album and 1 no tags; Kindling's 10 songs differ from their path.",
+        "line": "The tags differ from the path: 1 file has no album and 1 has no artist.",   # its own songs
         "folders": [("Kindling", "10 songs", [], ("warn", "10 to fix"), "Mara Okafor", "Kindling", "2015", "41:20"),
                     ("Live at the Lantern", "8 songs", [151], None, "Mara Okafor", "Live at the Lantern", "2016",
                      "52:08"),
@@ -1768,9 +1768,10 @@ def e_view(p, which, mode, tip=False, selected=(), hover=None, playing=None, x1=
 
 
 def e_list(p, f, x0, cw, selected=()):
-    """List: one table for the folders and songs, as L07's, with GENRE and the tag-checking column
-    (FROM PATH), a folder's state chip in it, and the marks on values that differ from the rest of
-    the folder. Narrower than its columns, the table scrolls across, the checkbox and name pinned
+    """List: one table for the folders and songs, as L07's, with GENRE (a folder's "—": folders carry
+    none) and the tag-checking column (FROM PATH), a folder's state chip in it, and the marks on
+    values that differ from the rest of the folder; the line under the strip says how its own songs
+    differ from their path. Narrower than its columns, the table scrolls across, the checkbox and name pinned
     (R18.3): its columns are cut at the view's edge, the bar across at its foot."""
     has_folders = bool(f["folders"])
     cols = [("", x0 + 6, 16, "left"), ("NAME", x0 + 30, 200, "left"), ("ARTIST", x0 + 290, 110, "left"),
@@ -1789,7 +1790,7 @@ def e_list(p, f, x0, cw, selected=()):
         mosaic(p, x0 + 30, y + 4, 56, pics, 7)
         text(p, x0 + 96, y + 9, name, 13.5, "text", 600, w=186, h=24)
         text(p, x0 + 96, y + 33, sub, 12, "muted", h=22)
-        for v, cx, w_ in ((artist, 290, 110), (album, 410, 120), (f["common"], 540, 90), (year, 640, 40)):
+        for v, cx, w_ in ((artist, 290, 110), (album, 410, 120), ("", 540, 90), (year, 640, 40)):   # no genre
             text(p, x0 + cx, y, v or "—", 12.5, "#c9cdd8" if v else "faint", w=w_ - 4, h=64)
         text(p, x0 + 770, y, length, 12.5, "muted", w=40, h=64, align="right", mono=True)
         if st:
@@ -1869,7 +1870,7 @@ def l07_folders_list(p):
     rect(p, px, y, pw, 30, 8, "accentSoft")
     text(p, px + 12, y, "2 fields will change on 11 songs", 12, "accentHi", 600, h=30, w=pw - 24)
     button(p, px, y + 42, "Revert", "ghost", "undo", w=pw * 0.42)
-    button(p, px + pw * 0.46, y + 42, "Save to 11 files", "primary", "check", w=pw * 0.54)
+    button(p, px + pw * 0.46, y + 42, "Save 11 files", "primary", "check", w=pw * 0.54)
     window_buttons(p)   # above the panel
     nowbar(p, seed=37, title="Lanternlight", artist="Mara Okafor — Salt & Ember", pos=0.55)
 
@@ -1895,7 +1896,7 @@ def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
     if open_menu == "more":
         menu(p, mx, py + 40, 300, [("Infer from path", note), ("Edit tags", note), ("Album art", note), ("-",),
                                    ("Add to playlist", {**note, "sub": True}), ("Organize files", note),
-                                   ("Show in file manager", note)], hover="Edit tags")
+                                   ("Show in folder", note)], hover="Edit tags")
     if tip:
         t = f"Play {n} selected" if n else "Play the folder"
         rect(p, tx + 30, py + 42, tw(t, 12) + 24, 30, 8, "raised", "borderStrong")
@@ -1930,13 +1931,15 @@ def l26_songs_folder_e_songs(p):
 
 def l27_songs_folder_e_mixed(p):
     option_sheet(p, "A folder of folders and songs in each view mode", SONGS_SUB, [
-        "The folder holds songs, so the strip heads it too; Play plays all 31 songs beneath it.",
+        "The folder holds songs, so the strip heads it too; Play plays all 31 songs beneath it. Its line "
+        "says how its own songs differ from their path; a folder's dot tells of those beneath it.",
         "The folders first, then the songs, in one grid, every tile the same size.",
         E_DIFFERENCE,
         E_FIXED,
         "Kindling (acoustic) has an embedded cover: set in its panel, where a folder's fills its tile.",
         "A folder's state stays the dot on its cover (R2.9.5); a song's is the amber glyph.",
-        "List: L07's table with GENRE and FROM PATH, a folder's state chip in it.",
+        "List: L07's table with GENRE (a folder's \u2014: folders carry none) and FROM PATH, a folder's state "
+        "chip in it.",
     ], 1032, 224)
     four_modes_e(p, "mara")
 
@@ -3492,7 +3495,7 @@ def l09_needs_attention(p):
         y += 58
     by = H - BAR_H - 58
     selection_bar(p, x0 + wt / 2, by, "1 copy to the trash", "plays and rating go to the kept copy",
-                  [("Move 1 to the trash", "trash")])
+                  [("Move to trash", "trash")])
     nowbar(p)
 
 

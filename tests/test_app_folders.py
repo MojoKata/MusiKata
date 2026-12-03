@@ -349,7 +349,7 @@ def test_the_strip_says_play_3_selected_and_3_selected_and_nothing_for_the_folde
 
 def test_the_strip_acts_on_the_songs_selected_else_on_the_whole_folder(view, qtbot):
     """R2.9.7, #143: Play, Play now, Play next, Add to queue and every ⋮ entry take the songs
-    selected if any, else every song in the folder, in the list's order; Show in file manager
+    selected if any, else every song in the folder, in the list's order; Show in folder
     shows the first selected, else the folder; Play plays them, from the folder (R7.1)."""
     view.open("Lumen Drift/Tide Tables")
     m, strip = view.property("model"), view.property("strip")
@@ -503,7 +503,7 @@ def test_a_rows_songs_are_what_its_menu_queues_and_the_roots_name_is_its_title(v
     assert [paths[i] for i in m.songs_at(3)] == ["Lumen Drift/ebb & flow.mp3"]
     assert paths[m.song_at(3)] == "Lumen Drift/ebb & flow.mp3" and m.song_at(2) is None  # R10.2
     assert m.songs_at(99) == []
-    # Show in file manager's (R2.9.6): a row's folder or file, by its path under the root
+    # Show in folder's (R2.9.6): a row's folder or file, by its path under the root
     assert (
         m.path_at(2) == "Lumen Drift/Tide Tables" and m.path_at(3) == "Lumen Drift/ebb & flow.mp3"
     )

@@ -7,7 +7,7 @@ footer saying what saving will change, or "No change". Saving is a batch
 (tags.Batch, R4.7) on a thread of its own, the songs' covers and cover.jpg in one entry of the
 change history (R4.9), with progress for more than a few files, Cancel, the files that failed
 listed with why and Retry; then the message that follows a save, with Undo (R6.7). The album
-page's ⋯ › Save cover to folder (R5.5) writes the embedded cover as cover.jpg the same way,
+page's ⋯ › Save cover (R5.5) writes the embedded cover as cover.jpg the same way,
 without the dialog.
 
 What an image from outside is (`sniff`, `problem`) and what saving writes (`plan`) are the core's,
@@ -996,7 +996,7 @@ class AlbumArt(QObject):
 
     @Slot(int)
     def saveToFolder(self, album_id: int) -> None:  # noqa: N802
-        """R5.5: ⋯ › Save cover to folder on an album's page: its embedded cover written as
+        """R5.5: ⋯ › Save cover on an album's page: its embedded cover written as
         cover.jpg in its folders, without the dialog; the message says what was done, or why
         not."""
         if not self._available():
@@ -1029,7 +1029,7 @@ class AlbumArt(QObject):
         def then(found: tuple[Target, art.Plan] | str | None) -> None:
             if isinstance(found, tuple) and self._batch is None and not self._closed:
                 target, planned = found
-                self._start(list(planned.jobs), f"Save cover to folder: {target.title}", False)
+                self._start(list(planned.jobs), f"Save cover: {target.title}", False)
             elif isinstance(found, str):
                 self._tell(found)
 
@@ -1039,7 +1039,7 @@ class AlbumArt(QObject):
         if self._history is not None:
             self._history.say(text)
         else:  # the message may name the album, a tag the App log never holds (R14.2)
-            log.info("Save cover to folder: nothing saved, and no message bar to say why")
+            log.info("Save cover: nothing saved, and no message bar to say why")
 
     @Slot()
     def retry(self) -> None:
