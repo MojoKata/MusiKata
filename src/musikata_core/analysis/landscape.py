@@ -24,7 +24,7 @@ from numpy.typing import NDArray
 from .spectrum import HIGH, LOW
 
 SLICE = 1 / 12  # seconds between the slices kept: N02's 34 over its 3 seconds, a few more
-SECONDS = 3.0  # the seconds the landscape holds by default: N02's "3 seconds ago", speed 1×
+SECONDS = 3.0  # the seconds the landscape holds by default: N02's, speed 1×
 BACK_SCALE = 0.38  # the back slice's width and height, as a share of the front's
 RISE = 0.85  # how a slice's foot climbs to the horizon with depth: depth ** RISE of the way
 AMPLITUDE = 0.367  # a full band's height at the front, as a share of the landscape's height

@@ -33,11 +33,10 @@ Shift, FINE, snapping to its screen's edges as a drag does and held within its l
 Its right-click menus are windows of their own (a `Popup.Window`), which Qt sizes from their items
 and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`).
 
-Cover's and Analyzer's song and controls (R15.4) show on a mouse move over the window or a key
-press, seen by a filter on the window's input, and for a moment when the song changes; they go to
-rest HOLD seconds after, unless a control under the pointer or with the keyboard's focus, or an
-open menu, holds them (`controls_shown`); they fade as `fade_ms` says, at once with Reduce motion
-on (R18.5).
+Cover's and Analyzer's song and controls (R15.4) rest as Now Playing's 3D analyzer's do
+(musikata.resting): shown on a mouse move over the window or a key press while the window is the
+mini player, and for a moment when the song changes; at rest 2 seconds after, unless a control or
+a menu holds them; faded, at once with Reduce motion on.
 
 What it says of the song (R15.3) is decided here: the line under the title, the Card's track line
 and its artist, year and genre, the next song in the queue, the Remote's tooltip; with no song
@@ -74,6 +73,7 @@ from musikata_core.settings import Window as KeptWindow
 from . import titlebar, windows
 from .models import artist_text, time_text
 from .nowplaying import SongInfo, read_songs
+from .resting import Rest
 
 Rect = tuple[int, int, int, int]  # x, y, width, height
 MARGIN = 14  # the window's room around its card for the card's shadow (R15.2)
@@ -85,8 +85,6 @@ NOTCH = 120  # a wheel's notch, in Qt's eighths of a degree
 VOLUME_STEP = 0.05  # the volume a notch changes (R15.4)
 STEP, FINE = 10, 1  # what an arrow key moves or resizes it by, and with Shift (R15.2, R18.2)
 KEYS = ("left", "right", "up", "down")
-HOLD = 2.0  # seconds Cover's and Analyzer's song and controls stay after the mouse stops (R15.4)
-FADE = (200, 400)  # their fade in and out, in milliseconds (R15.4)
 STRIP = 38  # the strip along the top that moves the window, in the card's pixels (R15.2, M03)
 STRIP_END = 40  # its width at the right end of Strip's and Remote's one row
 FULL_SIZE = (1280, 800)  # the full-size window's size until it has one of its own (Main.qml's)
@@ -307,20 +305,6 @@ def cycled(mini: bool, layout: str) -> tuple[bool, str]:
     return True, LAYOUTS[number].name
 
 
-def controls_shown(now: float, stirred: float | None, held: bool) -> bool:
-    """Whether Cover's and Analyzer's song and controls show (R15.4): while `held` (the pointer
-    over a control, a menu open, a control with the keyboard's focus), and for HOLD seconds after
-    the last mouse move or key press over the window, or the song's change, at `stirred` (None:
-    none yet); at rest otherwise."""
-    return held or (stirred is not None and 0 <= now - stirred < HOLD)
-
-
-def fade_ms(motion: str) -> tuple[int, int]:
-    """Their fade in and out (R15.4): FADE, or at once with Reduce motion on (R18.5). Match
-    system, the default, fades: the system's own setting isn't read yet (#123)."""
-    return (0, 0) if motion == "on" else FADE
-
-
 def drag_strip(layout: str, width: float, height: float) -> Rect:
     """Where a press and drag moves the window, in the card's pixels (R15.2, M03): the strip
     where × and the pin sit, along the top, or at the right end of Strip's and Remote's one row.
@@ -527,15 +511,9 @@ class MiniPlayer(QObject):
         self._full: Place | None = window_kept.place  # full size's place, unmaximized
         self._maximized = window_kept.maximized  # full size maximized
         self._exposed = False
-        self._controls = False  # the tour shows Cover's and Analyzer's controls
-        self._clock, self._motion = clock, motion
-        self._still = False  # the tour's: no fade, so each screen is taken as it rests
-        self._stirred: float | None = None  # the last mouse move, key press or song change
-        self._holds = 0  # the controls under the pointer, focused or with a menu open
-        self._shown = False  # Cover's and Analyzer's song and controls show (`controls_shown`)
-        self._rest = QTimer(self)  # when they go to rest
-        self._rest.setSingleShot(True)
-        self._rest.timeout.connect(self._update_controls)
+        # Cover's and Analyzer's song and controls (R15.4), stirred only in the mini mode
+        self.rest = Rest(clock, motion, listening=lambda: self._opened, parent=self)
+        self.rest.changed.connect(self.changed)
         self.start_move: Callable[[], object] | None = None  # the drag strip's (tests give one)
         self._window: QWindow | None = None
         self._placing = False
@@ -561,12 +539,14 @@ class MiniPlayer(QObject):
             signal.connect(self._moved)
         window.visibilityChanged.connect(self._visibility)
         window.installEventFilter(self)
+        self.rest.watch(window)
         self._frame(None)
 
     def detach(self) -> None:
         """The window going (a root opened in its place, MusiKata quitting): let go of, nothing
         changed in it."""
         self._timer.stop()
+        self.rest.unwatch()
         window, self._window = self._window, None
         if window is not None:
             window.removeEventFilter(self)
@@ -582,8 +562,6 @@ class MiniPlayer(QObject):
         if kind in (QEvent.Type.Expose, QEvent.Type.Show, QEvent.Type.Hide,
                     QEvent.Type.WindowStateChange):  # fmt: skip
             self._update_exposed()
-        elif kind in (QEvent.Type.MouseMove, QEvent.Type.KeyPress) and self._opened:
-            self.stir()
         return False
 
     def _update_exposed(self) -> None:
@@ -696,7 +674,7 @@ class MiniPlayer(QObject):
             elif was in (QWindow.Visibility.Maximized, QWindow.Visibility.FullScreen):
                 self._maximized = True
             self._timer.stop()
-            self._holds = 0
+            self.rest.release()
             self._opened = True  # from here its moves and states are the mini player's
             if was != QWindow.Visibility.Windowed:
                 windows.show_as(window, QWindow.Visibility.Windowed)
@@ -796,7 +774,7 @@ class MiniPlayer(QObject):
         size = fitted(lay, kept[2], kept[3]) if kept is not None else lay.size
         card = self._card()
         self._layout = layout
-        self._holds = 0  # what was under the pointer is the other layout's
+        self.rest.release()  # what was under the pointer is the other layout's
         self.changed.emit()
         if self._opened and card is not None:
             self._frame(window_of(switched(card, size, self._areas()), self._margin()))
@@ -896,35 +874,15 @@ class MiniPlayer(QObject):
 
     # ---------- the controls (R15.4) ----------
 
-    def stir(self) -> None:
-        """A mouse move or key press over the window, or the song's change: Cover's and
-        Analyzer's song and controls show, and go to rest HOLD seconds on (`controls_shown`)."""
-        self._stirred = self._clock()
-        self._rest.start(round(HOLD * 1000))
-        self._update_controls()
-
     @Slot(bool)
     def hold(self, on: bool) -> None:
         """A control under the pointer or with the keyboard's focus, or a menu open (`on`), or no
-        longer: they keep the song and controls shown."""
-        was = self._holds
-        self._holds = max(0, self._holds + (1 if on else -1))
-        if was == 1 and self._holds == 0:  # the rest's two seconds from here
-            self._stirred = self._clock()
-            self._rest.start(round(HOLD * 1000))
-        self._update_controls()
-
-    def _update_controls(self) -> None:
-        shown = self._controls or controls_shown(self._clock(), self._stirred, self._holds > 0)
-        if shown != self._shown:
-            self._shown = shown
-            self.changed.emit()
+        longer: Cover's and Analyzer's song and controls stay (`Rest.hold`)."""
+        self.rest.hold(on)
 
     def set_motion(self, motion: str) -> None:
         """Reduce motion changed in Settings (R13.8, R18.5): their fades at once or not."""
-        if motion != self._motion:
-            self._motion = motion
-            self.changed.emit()
+        self.rest.set_motion(motion)
 
     @Slot(float, float, result="QVariantMap")
     def dragStrip(self, width: float, height: float) -> dict[str, int]:  # noqa: N802
@@ -996,7 +954,7 @@ class MiniPlayer(QObject):
             self._last = words
         if words != self._words:
             if words.get("song") != self._words.get("song") and self._words:
-                self.stir()  # the new song's words shown for a moment (R15.4)
+                self.rest.stir()  # the new song's words shown for a moment (R15.4)
             self._words = words
             self.songChanged.emit()
 
@@ -1027,10 +985,7 @@ class MiniPlayer(QObject):
         try:
             self._layout = layout_named(str(name))
             self._places.pop(self._layout.name, None)
-            self._controls = bool(step.get("miniHover"))
-            self._still = True
-            self._stirred = None
-            self._update_controls()
+            self.rest.still(bool(step.get("miniHover")))
             self.changed.emit()
             if self._opened:
                 areas = self._areas()
@@ -1071,10 +1026,8 @@ class MiniPlayer(QObject):
     radius = QtProperty(int, lambda self: self._layout.radius, notify=changed)
     stayOnTop = QtProperty(bool, lambda self: self._on_top, notify=changed)
     exposed = QtProperty(bool, lambda self: self._exposed, notify=changed)
-    controls = QtProperty(bool, lambda self: self._shown, notify=changed)  # Cover's, Analyzer's
-    fade = QtProperty(  # in, out
-        list, lambda self: [0, 0] if self._still else list(fade_ms(self._motion)), notify=changed
-    )
+    controls = QtProperty(bool, lambda self: self.rest.shown, notify=changed)  # Cover's, Analyzer's
+    fade = QtProperty(list, lambda self: self.rest.fade, notify=changed)  # in, out
     margin = QtProperty(int, lambda self: MARGIN, constant=True)
     scale = QtProperty(float, lambda self: self._scale, notify=changed)  # the interface's (R18.3)
     menu = QtProperty(dict, lambda self: menu_sizes(self._scale), notify=changed)  # its menus'

@@ -44,7 +44,7 @@ Item {
     readonly property bool drawing: player.playing && mini.exposed  // R15.5
     readonly property int m: mini.margin
     // Cover's and Analyzer's song and controls: shown on a mouse move or key press, at rest two
-    // seconds after the mouse stops (miniplayer.controls_shown, R15.4)
+    // seconds after the mouse stops (resting.controls_shown, R15.4)
     readonly property bool showing: mini.controls
     // its right-click menus' sizes at the interface's scale: windows of their own, which the
     // scale of its content doesn't reach (miniplayer.menu_sizes, R18.3)
@@ -225,7 +225,7 @@ Item {
         onHoldingChanged: miniWin.mini.hold(holding)
     }
     // Cover's and Analyzer's song and controls (R15.4): faded in as they show, out at rest, at
-    // once with Reduce motion on (miniplayer.fade_ms); gone at rest, so nothing hidden takes a
+    // once with Reduce motion on (resting.fade_ms); gone at rest, so nothing hidden takes a
     // click or the focus
     component Fading: Item {
         id: fading

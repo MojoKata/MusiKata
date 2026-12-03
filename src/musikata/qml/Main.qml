@@ -44,7 +44,12 @@ import "."
 // Delete asks first over the window (R6.8).
 // Now Playing (R11.4) opens from the bar's Now Playing button or its cover over everything above the
 // bar, the sidebar and the header included; while it is open, the shortcuts of the view under it
-// (`/`, Ctrl+E) don't act on it, and Esc closes it (R11.4.4). An album's page and Folders' Cards are
+// (`/`, Ctrl+E) don't act on it, and Esc closes it (R11.4.4). With its 3D analyzer, its controls
+// rest (R11.4.2, N11): the now-playing bar slides down out of the window and back as they fade
+// (NowPlayingView's `reveal`), Now Playing's foot following it, the window's buttons fade with
+// them, and the song's progress shows as a thin gradient line along the window's foot while the
+// bar is away; the window's buttons under the pointer, the Equalizer panel and Up next keep them
+// shown, as the bar does (NowPlayingBar's `holding`). An album's page and Folders' Cards are
 // tinted with their covers' colours (R6.2.2, `tints`). The mini player (R15) is a mode of this one
 // window (A1.8): its content (MiniPlayer.qml) is shown in place of the full-size content, from the
 // bar's pop-out button, ⋮ › Mini-player mode, F6 and Ctrl+Shift+M, and back from its menu and the
@@ -342,6 +347,7 @@ Window {
             visible: win.nowPlaying.opened
             onVisibleChanged: if (visible) forceActiveFocus()
             now: win.nowPlaying
+            slid: -bar.anchors.bottomMargin
             player: win.player
             tints: win.tints
             waveforms: win.waveforms
@@ -358,7 +364,14 @@ Window {
             objectName: "windowButtons"
             anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
             bar: win.titleBar
+            opacity: nowView.reveal  // at rest with Now Playing's 3D analyzer (R11.4.2)
+            visible: windowButtons.bar !== null && windowButtons.bar.own && opacity > 0
+            HoverHandler { id: buttonsHover }
         }
+        // what else keeps Now Playing's controls shown (R11.4.2): the window's buttons under the
+        // pointer, and the Equalizer panel or Up next open over it
+        readonly property bool nowHeld: buttonsHover.hovered || win.equalizer.opened || win.player.upNextOpen
+        onNowHeldChanged: win.nowPlaying.hold(nowHeld)
         EqualizerPanel {  // over the view above the bar, while the music plays (R19.2)
             enabled: !win.modal  // nothing behind a dialog takes a click
             objectName: "equalizer"
@@ -387,13 +400,34 @@ Window {
             enabled: !win.modal  // nothing behind a dialog takes a click
             id: bar
             objectName: "nowPlayingBar"
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            // slid down out of the window while Now Playing's controls rest (R11.4.2)
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; bottomMargin: -height * (1 - nowView.reveal) }
+            visible: nowView.reveal > 0
             player: win.player
             ratings: win.ratings
             dragging: win.dragging
             waveforms: win.waveforms
             now: win.nowPlaying
             mini: win.mini
+        }
+        Item {  // the song's progress along the window's foot while the bar is away (R11.4.2, N11)
+            objectName: "restProgress"
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            height: 3
+            opacity: 1 - nowView.reveal
+            visible: opacity > 0
+            Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.4) }
+            Rectangle {  // played, as the mini player's gradient line
+                objectName: "restProgressDone"
+                width: parent.width * win.player.progress
+                height: parent.height
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Theme.cyan }
+                    GradientStop { position: 0.6; color: Theme.accent }
+                    GradientStop { position: 1; color: Theme.pink }
+                }
+            }
         }
         ToolDialog {
             objectName: "toolOverlay"

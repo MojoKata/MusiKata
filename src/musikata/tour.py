@@ -92,7 +92,9 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # Harbor's page, cued at Signal Fires with two songs added, with Waveform (R11.4.1), 3D analyzer
 # (R11.4.2) and No visualization (R11.4.3): paused, as every screen is, so the cover's spectrum has
 # settled to nothing, and the analyzer shows a still landscape of generated spectra, as the mockup
-# draws one (analyzeritem.generated: with nothing heard it would be flat). N04 is N03 with the
+# draws one (analyzeritem.generated: with nothing heard it would be flat), its controls shown; N11
+# is N02 at rest (R11.4.2): only the analyzer, grown into the room of the bar slid away, and the
+# progress line along the window's foot, still, as every screen is. N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
 # 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
@@ -269,6 +271,19 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "at": 3,
             "added": ["Neap Tide", "Moonpull"],
             "nowPlaying": "analyzer",
+            "landscape": True,
+        },
+    ),
+    (
+        "N11-now-playing-3d-analyzer-at-rest",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "analyzer",
+            "nowRest": True,
             "landscape": True,
         },
     ),

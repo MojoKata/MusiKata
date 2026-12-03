@@ -14,7 +14,8 @@ import "."
 // left of it, the pop-out button turns the window into the mini player (R15.1). While a sleep timer
 // runs, its moon and the time left show left of the queue button (R7.10, N03), and a click opens
 // its choices, to change or cancel it; the seek bar narrows when there isn't room for them beside its length. What
-// each says is the player's, and the sleep timer's (sleeptimer.py).
+// each says is the player's, and the sleep timer's (sleeptimer.py). Under the pointer, focused or
+// with its menu open, it keeps Now Playing's controls from resting (`holding`, R11.4.2).
 Rectangle {
     id: bar
     required property var player
@@ -27,6 +28,19 @@ Rectangle {
     readonly property var sleep: player.sleepTimer  // R7.10
     height: 88
     color: Theme.bar
+    // under the pointer, a control of it with the keyboard's focus, or its menu open: Now
+    // Playing's 3D analyzer keeps its controls, the bar among them, shown (R11.4.2)
+    readonly property var focused: Window.activeFocusItem
+    readonly property bool holding: barHover.hovered || sleepMenu.visible
+                                    || (Theme.keyboard && bar.within(bar.focused))
+    onHoldingChanged: if (bar.now !== null) bar.now.hold(holding)
+    function within(item) {
+        for (let at = item; at !== null && at !== undefined; at = at.parent)
+            if (at === bar)
+                return true
+        return false
+    }
+    HoverHandler { id: barHover }
 
     Rectangle { width: parent.width; height: 1; color: Theme.border }
 

@@ -23,6 +23,7 @@ from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import (
     Q_ARG,
     QBuffer,
+    QCoreApplication,
     QEvent,
     QMetaObject,
     QObject,
@@ -33,10 +34,10 @@ from PySide6.QtCore import (
     Qt,
     Signal,
 )
-from PySide6.QtGui import QColor, QGuiApplication, QImage, QWheelEvent, QWindow
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QWheelEvent, QWindow
 from PySide6.QtTest import QTest
 
-from musikata import app, layout, miniplayer, titlebar, tour, windows
+from musikata import app, layout, miniplayer, resting, titlebar, tour, windows
 from musikata.miniplayer import LAYOUTS, MARGIN, layout_named
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
@@ -204,17 +205,6 @@ def test_ctrl_f6_steps_from_full_size_through_the_seven_layouts_and_back():
 # ---------- Cover's and Analyzer's rest, the drag strip (R15.4, R15.2) ----------
 
 
-def test_the_song_and_controls_show_on_a_stir_and_rest_two_seconds_after_unless_held():
-    shown, hold = miniplayer.controls_shown, miniplayer.HOLD
-    assert not shown(10.0, None, False)  # nothing yet: at rest
-    assert shown(10.0, 9.0, False) and shown(10.0, 10.0 - hold + 0.01, False)
-    assert not shown(10.0, 10.0 - hold, False)  # two seconds on: at rest
-    assert shown(100.0, 1.0, True)  # over a control, a menu open: kept
-    assert not shown(5.0, 9.0, False)  # a clock gone back: none since
-    assert miniplayer.fade_ms("off") == miniplayer.fade_ms("system") == (200, 400)
-    assert miniplayer.fade_ms("on") == (0, 0)  # Reduce motion: at once
-
-
 def test_the_window_is_moved_by_the_strip_where_x_and_the_pin_sit_in_each_layout():
     for lay in LAYOUTS:
         w, h = lay.size
@@ -230,34 +220,25 @@ class Bridge(QObject):  # the Player bridge's signals, and nothing playing
     queueChanged = Signal()
 
 
-def test_a_stir_shows_them_the_rest_hides_them_and_a_hold_keeps_them(qapp):
+def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_player(qapp):
     now = [100.0]
     mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN], clock=lambda: now[0])
-    assert not mini.property("controls")
-    mini.stir()
-    assert mini.property("controls") and mini._rest.isActive()
-    now[0] += miniplayer.HOLD
-    mini._rest.timeout.emit()
-    assert not mini.property("controls")
-    mini.hold(True)  # the pointer onto a control
-    mini.hold(True)  # and a menu opened from it
-    now[0] += 60
-    mini._update_controls()
-    assert mini.property("controls")
+    window = QWindow()
+    mini.attach(window)
+    move = QMouseEvent(QEvent.Type.MouseMove, QPointF(5, 5), QPointF(5, 5), Qt.MouseButton.NoButton,
+                       Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)  # fmt: skip
+    QCoreApplication.sendEvent(window, move)
+    assert not mini.property("controls")  # full size: Now Playing's rest, not this one
+    mini._opened = True
+    QCoreApplication.sendEvent(window, move)
+    assert mini.property("controls") and mini.rest.resting_in.isActive()
+    mini.hold(True)
+    assert mini.rest.holds == 1
     mini.hold(False)
-    assert mini.property("controls")  # the menu still open
-    mini.hold(False)  # its rest's two seconds from here
-    now[0] += 1
-    mini._rest.timeout.emit()
-    assert mini.property("controls")
-    now[0] += miniplayer.HOLD
-    mini._rest.timeout.emit()
-    assert not mini.property("controls")
-    mini.hold(False)  # one too many: held by nothing all the same
-    assert mini._holds == 0
     assert mini.property("fade") == [200, 400]
     mini.set_motion("on")
     assert mini.property("fade") == [0, 0]
+    mini.detach()
 
 
 # ---------- what it says and does (R15.3, R15.4) ----------
@@ -760,7 +741,7 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
     shell, qtbot
 ):
     now = [1000.0]
-    shell.mini._clock = lambda: now[0]
+    shell.mini.rest.clock = lambda: now[0]
     p = shell.player
     p.go({"queue": "Glass Harbor", "at": 1})
     window = shell.window
@@ -776,8 +757,8 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
             assert find(window, "miniAnalyzer").isVisible()
         QTest.mouseMove(window, card_point(window, 40, 60))  # a mouse move over it
         qtbot.waitUntil(controls.isVisible, timeout=WAIT)
-        now[0] += miniplayer.HOLD  # two seconds after the mouse stops
-        shell.mini._rest.timeout.emit()
+        now[0] += resting.HOLD  # two seconds after the mouse stops
+        shell.mini.rest.resting_in.timeout.emit()
         qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
         window.requestActivate()
         qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
@@ -786,14 +767,14 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
         # over a control: kept, however long the mouse stays still
         play = tree.one(controls, "miniPlayPause")
         QTest.mouseMove(window, play.mapToScene(QPointF(play.width() / 2, 5)).toPoint())
-        qtbot.waitUntil(lambda: shell.mini._holds > 0, timeout=WAIT)
+        qtbot.waitUntil(lambda: shell.mini.rest.holds > 0, timeout=WAIT)
         now[0] += 60
-        shell.mini._rest.timeout.emit()
+        shell.mini.rest.resting_in.timeout.emit()
         assert controls.isVisible(), name
         QTest.mouseMove(window, card_point(window, 40, 60))  # off it: two seconds more
-        qtbot.waitUntil(lambda: shell.mini._holds == 0, timeout=WAIT)
-        now[0] += miniplayer.HOLD
-        shell.mini._rest.timeout.emit()
+        qtbot.waitUntil(lambda: shell.mini.rest.holds == 0, timeout=WAIT)
+        now[0] += resting.HOLD
+        shell.mini.rest.resting_in.timeout.emit()
         qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
         p.next()  # the song changes: shown for a moment
         qtbot.waitUntil(controls.isVisible, timeout=WAIT)
@@ -804,7 +785,7 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
     # its fades, as the menu and Reduce motion say (read from the source: a Behavior)
     source = tree.qml("MiniPlayer.qml")
     assert "onOpened: miniWin.mini.hold(true)" in source[source.index('objectName: "miniMenu"') :]
-    shell.mini._still = False  # the tour's go() takes its screens without fades
+    shell.mini.rest._still = False  # the tour's go() takes its screens without fades
     assert shell.mini.property("fade") == [200, 400]
     shell.prefs.set("appearance.reduce_motion", "on")
     assert shell.mini.property("fade") == [0, 0]

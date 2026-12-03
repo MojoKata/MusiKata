@@ -43,7 +43,17 @@ format, bit depth and sample rate, bit rate and ReplayGain; **Up next** on the r
 the bottom the song's waveform, large, with the play head, its time, and minute marks.
 
 R11.4.2. With **3D analyzer**: the analyzer fills the view, with a small card of the cover, title
-and artist in the top-left corner.
+and artist in the top-left corner. Its controls rest, as a video player's do
+(`N11-now-playing-3d-analyzer-at-rest`): 2 seconds after the mouse stops, the top row (‹ Library,
+the picker, Lyrics, Equalizer and the window buttons), the song's card, the gear's box and the
+octaves' labels fade out, and the now-playing bar slides down out of view, leaving the analyzer,
+grown into the bar's room. While the bar is away, a thin gradient line along the window's bottom
+edge shows how much of the song has played, as the mini player's does (R15.3). A mouse move over
+the window or a key press shows them again, and the song's change for a moment; they stay while
+the pointer is over a control or the bar, a control has the keyboard's focus, or a menu, the
+Equalizer panel or Up next is open. They fade in over about 0.2 seconds and out over 0.4, the bar
+sliding with them, at once with Reduce motion on (R18.5). With Waveform and No visualization they
+stay shown.
 
 R11.4.3. With **No visualization** (`N03-now-playing-queue`): the playing song on the left and the
 queue on the right.

@@ -297,6 +297,8 @@ class Shell:
         closing("the windows and their QML engine")
         if self.mini is not None:
             self.mini.detach()
+        if self.now is not None:
+            self.now.unwatch()
         if self.zoom is not None:
             self.zoom.detach()
         if self.title_bar is not None:
@@ -575,6 +577,7 @@ def load(
     now = NowPlayingView(
         player, index.read, shared.playback.replaygain, look.visualization,
         keep=player.remember_appearance, bands=look.analyzer_bands, seconds=look.analyzer_seconds,
+        motion=look.reduce_motion,
     )  # fmt: skip
     # the lyrics of the song shown (R17), the switch kept as the visualization is, saved where the
     # root's settings say (R13.11) through the batch and the change history
@@ -759,6 +762,7 @@ def load(
     mini.set_scale(zoom.factor)
     zoom.scaled.connect(mini.set_scale)
     mini.attach(window)
+    now.watch(window)  # its 3D analyzer's controls shown on a mouse move or key press (R11.4.2)
     # where the root can't be watched, gaining focus rescans it (R2.4)
     window.activeChanged.connect(lambda: library.window_active(window.isActive()))
     return Shell(
@@ -963,6 +967,7 @@ def preferences_of(
             tints.set_on(bool(given["tint"]))
         if group == "appearance" and "reduce_motion" in given:
             mini.set_motion(str(given["reduce_motion"]))  # the mini player's fades (R15.4)
+            now.set_motion(str(given["reduce_motion"]))  # Now Playing's (R11.4.2)
         if group == "appearance" and "text_size" in given and zoom is not None:
             zoom.set_text_size(int(given["text_size"]))  # type: ignore[call-overload]
         if group == "library" and "watch" in given:
