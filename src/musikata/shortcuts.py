@@ -83,6 +83,12 @@ GROUPS: tuple[Group, ...] = (
                 "Return or Space",
             ),
             Row("Open a row's menu", "Menu key or Shift+F10", "Shift+F10"),
+            Row(
+                "Go back / forward, as in a browser",
+                "Alt+Left / Alt+Right or Back / Forward",
+                "Cmd+[ / Cmd+] or Alt+Left / Alt+Right",
+                "Back / forward",
+            ),
             Row("Go up a folder (Folders)", "Alt+Up or Backspace", "Cmd+Up or Delete"),
             Row("Edit tags", "F2 or Ctrl+E", "F2 or Cmd+E"),
             Row("Rate the selection 1 to 5 stars", "Ctrl+1 to Ctrl+5", "Cmd+1 to Cmd+5"),

@@ -139,6 +139,19 @@ class Selection[K: Hashable]:
             self.current = None
         return changed
 
+    def saved(self) -> tuple[frozenset[K], K | None, K | None]:
+        """What is selected, the anchor and the current row, as they are now: how a list was left,
+        for Back and Forward to give back (`restore`, R6.11)."""
+        return frozenset(self._chosen), self.anchor, self.current
+
+    def restore(self, keys: Sequence[K], saved: tuple[frozenset[K], K | None, K | None]) -> None:
+        """The selection, anchor and current row `saved` gave, of those still in the list `keys`."""
+        chosen, anchor, current = saved
+        there = set(keys)
+        self._chosen = set(chosen) & there
+        self.anchor = anchor if anchor in there else None
+        self.current = current if current in there else None
+
     def chosen(self, keys: Sequence[K]) -> list[K]:
         """The keys selected, in the list's order."""
         return [k for k in keys if k in self._chosen] if self._chosen else []

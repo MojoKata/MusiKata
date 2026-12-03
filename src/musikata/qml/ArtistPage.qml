@@ -11,6 +11,7 @@ import "."
 Item {
     id: page
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var playlists: null  // Add to playlist and New playlist from selection (R8)
     property var edit: null
@@ -212,4 +213,10 @@ Item {
         font { family: Theme.sans; pixelSize: 14 }
     }
     SongMenu { id: songMenu; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
+    KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
+        id: keep
+        navigation: page.navigation
+        flick: list
+        waiting: page.library.searching
+    }
 }

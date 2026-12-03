@@ -585,6 +585,10 @@ class PagedModel(QAbstractListModel):
         """Whether a search filters the list, or will once its rows come."""
         return bool(self._query_of_search)
 
+    def search_text(self) -> str:
+        """The search the list is filtered by, as typed ("" for none)."""
+        return self._search
+
     def filtered(self) -> bool:
         """Whether the rows the list shows are a search's."""
         return bool(self._shown)
@@ -636,6 +640,8 @@ class SongsModel(PagedModel):
         self._playing = ""  # the path of the song playing
         self._selection: Selection[int] = Selection()
         self._wanted: list[int] | None = None  # songs to select once the rows come (select_songs)
+        # a selection to give back once the rows come (restore_selection)
+        self._restoring: tuple[frozenset[int], int | None, int | None] | None = None
         self.source = ""  # the list's name, where the queue says it plays from (R7.2)
 
     def _query(self) -> tuple[str, str, str, tuple[Any, ...], str]:
@@ -734,14 +740,32 @@ class SongsModel(PagedModel):
         """Exactly those of `songs` in the list selected, as the tour shows a selection: once
         its rows have come, when a search's are still to come."""
         if self._pending:
-            self._wanted = list(songs)
+            self._wanted, self._restoring = list(songs), None
             return
         self._selection.select(self._ids or [], songs)
         self._selection_changed()
         self.revealRow.emit(self._selection.first(self._ids or []))
 
+    def kept_selection(self) -> tuple[frozenset[int], int | None, int | None]:
+        """The selection, its anchor and current row as they are: how the list was left, for Back
+        and Forward (R6.11)."""
+        return self._selection.saved()
+
+    def restore_selection(self, kept: tuple[frozenset[int], int | None, int | None]) -> None:
+        """The selection `kept_selection` gave, given back: once its rows have come, when they are
+        still to come. Its rows aren't brought into view: the view's scroll comes back too."""
+        if self._pending:
+            self._restoring, self._wanted = kept, None
+            return
+        self._selection.restore(self._ids or [], kept)
+        self._selection_changed()
+
     def _rows_found(self) -> None:
-        if self._wanted is not None:
+        if self._restoring is not None:
+            self._selection.restore(self._ids or [], self._restoring)
+            self._restoring = None
+            self.selectionChanged.emit()
+        elif self._wanted is not None:
             self._selection.select(self._ids or [], self._wanted)
             self._wanted = None
             self.selectionChanged.emit()

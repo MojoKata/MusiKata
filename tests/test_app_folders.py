@@ -161,18 +161,25 @@ def test_a_folders_list_row_shows_what_its_songs_share_and_their_total_time(view
 
 
 def test_going_up_and_back(view):
+    """Up opens the folder above, nothing at the root; each folder opened says first that the one
+    open is being left, for the window's history (R6.11), which goes back to a folder without
+    saying so (`go_to`), and opens nothing when it is the one open."""
+    left, opened = [], []
+    view.leaving.connect(lambda: left.append(view.property("path")))
+    view.opened.connect(lambda: opened.append(view.property("path")))
     view.open("Lumen Drift")
     view.open("Lumen Drift/Remixes")
     view.up()
     assert view.property("path") == "Lumen Drift"
-    view.back()
-    assert view.property("path") == "Lumen Drift/Remixes"
-    view.back()
-    view.back()
-    assert view.property("path") == "" and not view.property("canBack")
+    assert left == ["", "Lumen Drift", "Lumen Drift/Remixes"]
+    view.up()
     view.up()  # at the root: nothing
-    view.back()
-    assert view.property("path") == ""
+    assert view.property("path") == "" and len(opened) == 4
+    view.go_to("Lumen Drift/Remixes")
+    assert view.property("path") == "Lumen Drift/Remixes" and len(left) == 4
+    view.go_to("Lumen Drift/Remixes")  # the one open: nothing read again
+    view.go_to("Lumen Drift/Nope")  # gone since: the nearest above it
+    assert view.property("path") == "Lumen Drift" and len(opened) == 6
 
 
 def test_a_folder_that_isnt_there_opens_the_nearest_above_it(view, index):

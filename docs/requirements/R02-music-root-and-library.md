@@ -104,8 +104,9 @@ rest muted; each crumb opens its folder, and the `/` the root. The root's own na
 stand-in for it ("Music", a home icon), is never shown: at the root the title is **Your music
 folders**. Beside the title is the open folder's count, "3 folders · 34 songs".
 
-- **Going up**: a crumb or the `/`, Alt+Up (Cmd+Up on macOS), or Backspace; Alt+← / the mouse's back
-  button go back to the folder opened before. Clicking **Folders** in the sidebar returns to the root.
+- **Going up**: a crumb or the `/`, Alt+Up (Cmd+Up on macOS), or Backspace. Each folder opened is a
+  step of the window's history, so Back and Forward (R6.11) go through the folders opened. Clicking
+  **Folders** in the sidebar returns to the root.
 - **Long paths**: when the crumbs don't fit, the middle ones become **…**, which opens a menu of
   them.
 - MusiKata remembers the open folder and the view mode, and opens Folders there next time.
