@@ -8,7 +8,9 @@ import "."
 // names, and has Find (but on a smart playlist, whose rule keeps it current). A click selects it
 // (Ctrl/⌘ and Shift as everywhere, R2.6), selected it is highlighted, the current row outlined
 // while the list has the focus (R6.9); a double click plays it, a right click opens its menu
-// (SongMenu). Its columns after the title scroll across with the page's table (Across, R18.3).
+// (SongMenu). Its columns after the title scroll across with the page's table (Across, R18.3). The
+// song playing has the progress line along its cover's foot (PlayingCover, R2.6.1: too small for
+// the bars).
 Rectangle {
     id: row
     signal tapped(int modifiers)
@@ -36,6 +38,7 @@ Rectangle {
     required property string where
     property bool focused: false
     property bool smart: false         // a smart playlist's (R8.9): no drag handle, no Find
+    property var coverBars: null       // the window's bars for the cover of what's playing (R2.6.1)
     readonly property bool ringed: current && focused && Theme.keyboard  // R18.2: the keys in use
     height: 44
     radius: 8
@@ -86,6 +89,7 @@ Rectangle {
         emptyText: ""
         source: row.cover
         visible: !row.missing
+        PlayingCover { coverBars: row.coverBars; playing: row.playing; source: row.cover; radius: 5 }
     }
     Rectangle {  // a missing entry's place for its cover
         x: row.columns[2][0]

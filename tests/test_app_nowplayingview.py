@@ -269,6 +269,8 @@ def test_the_analyzer_and_the_covers_bars_draw_in_the_window_while_a_song_plays(
     bars = find(shell, "coverSpectrum")
     qtbot.waitUntil(lambda: bars.property("running") and not analyzer.property("running"),
                     timeout=WAIT)  # fmt: skip
+    # under it, a view with no cover of what's playing, whose bars would want the samples too
+    shell.library.go({"view": "artists"})
     shell.now.close()
     qtbot.waitUntil(lambda: not p.analyzer.on, timeout=WAIT)
     p.toggle()

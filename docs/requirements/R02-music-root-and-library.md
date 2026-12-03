@@ -69,6 +69,18 @@ R2.6. **The library views,** chosen in the sidebar (R6.3):
   they match their path (R3). It is the view for working on files as files: R2.9.
 - **Needs attention**: R2.8.
 
+R2.6.1. **The cover of what's playing** (`L20-playing-covers`). Wherever songs are listed or
+presented, the cover of what's playing takes the mini player's Cover look (R15.3), sized to the
+cover: the spectrum's bars along its foot, and the green progress line (`progress`, R6.2) on its
+bottom edge. That is an album's tile in Albums and on an artist's or a genre's page, the album
+page's cover, Folders' tiles, cards and list rows (R2.9.4), Albums' list rows, and a playlist's song
+rows (R8.2); not the mini player or Now Playing, which have their own. The outline of what's
+playing stays, and on a Folders tile the bars take the place of its small playing mark. A cover
+56 px or larger has as many bars as fit, up to 28; a smaller one has only the line. The bars are
+black or white at about 75 % opacity, whichever reads better on the cover's bottom strip, each
+with a faint 1 px halo in the other. Paused, each bar drops to a 2 px stub and stays still, and the
+line stays where it stopped. With Reduce motion on (R18.5) there are no bars, only the line.
+
 R2.7. **Search.** The header's search box (`/` to focus it) filters the current view as the user
 types, matching title, artist, album, album artist, genre, year and file name, ignoring case and
 accents. `artist:`, `album:`, `genre:`, `year:` and `rating:` (`rating:>=4`) narrow a term to one

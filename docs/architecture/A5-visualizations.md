@@ -52,3 +52,14 @@ A5.6. **The cover's spectrum** (R11.4.3) is the spectrum of A5.2 gathered into 3
 one translucent geometry node over the cover image and updated at 30 frames a second, which is
 plenty for bars that size; the progress line is a plain rectangle moved with the position. It
 costs about as much as the now-playing bar's waveform, so it needs no setting to turn it off.
+
+The cover of what's playing in the library's lists (R2.6.1) is drawn by the same item, one for
+the full-size window, lent to the playing cover shown (CoverBars.qml): a QML item of a Python type
+is never let go while its window lives, since PySide keeps its wrapper, so one made in each
+playing tile or row would be kept, about 45 KB each, every time a list made that row again or a
+page was opened. Lent to no cover, or with Now Playing over the lists, it is hidden, so it draws
+nothing and asks the ring for nothing (A5.5). Its bars there are black or white, the shade picked
+from the cover's thumbnail with its colour (R6.2.2), off the GUI thread and kept beside it, each
+bar over a halo a pixel wide in the other shade; where Qt Quick renders in software they are
+rectangle nodes made at its first draw, enough for every bar and its halo, since a node added
+later is placed without the item's place.
