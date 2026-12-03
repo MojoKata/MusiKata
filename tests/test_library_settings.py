@@ -729,6 +729,40 @@ def test_each_mode_has_its_own_stay_on_top_and_an_older_files_one_is_the_mini_pl
         assert older.problems == ()
 
 
+def test_all_spaces_is_each_modes_own_and_an_older_mini_player_on_top_takes_it_on():
+    """R15.2, #146: the pin's All spaces, on for a new mini player and off at full size. An older
+    MusiKata had none: its mini player that was on top is on all spaces too, one that wasn't stays
+    off, and full size's is off."""
+    got = parse({"format": 1})
+    assert got.mini_player.all_spaces and not got.window.all_spaces
+    for value in (False, True):
+        older = parse({"format": 1, "mini_player": {"layout": "card", "stay_on_top": value},
+                       "window": {"mode": "full", "stay_on_top": True}})  # fmt: skip
+        assert older.mini_player.all_spaces is value and not older.window.all_spaces
+        assert older.problems == ()
+    kept = parse({"format": 1, "mini_player": {"stay_on_top": True, "all_spaces": False},
+                  "window": {"all_spaces": True}})  # fmt: skip
+    assert not kept.mini_player.all_spaces and kept.mini_player.stay_on_top
+    assert kept.window == settings.Window(all_spaces=True) and kept.problems == ()
+
+
+@pytest.mark.parametrize(
+    "group, all_spaces, problem",
+    [
+        ({"all_spaces": "yes"}, True, "mini_player.all_spaces isn't true or false: 'yes'; on"),
+        ({"all_spaces": 1}, True, "mini_player.all_spaces isn't true or false"),
+        ({"all_spaces": None, "stay_on_top": False}, False,
+         "mini_player.all_spaces isn't true or false: None; off"),
+        # its Stay on top broken too: both on, as a new one starts
+        ({"all_spaces": "no", "stay_on_top": "no"}, True, "mini_player.all_spaces"),
+    ],
+)  # fmt: skip
+def test_the_mini_players_all_spaces_broken_is_as_its_stay_on_top(group, all_spaces, problem):
+    got = parse({"format": 1, "mini_player": group})
+    assert got.mini_player.all_spaces is all_spaces
+    assert any(problem in p for p in got.problems)
+
+
 @pytest.mark.parametrize(
     "group, window, problem",
     [
@@ -740,6 +774,10 @@ def test_each_mode_has_its_own_stay_on_top_and_an_older_files_one_is_the_mini_pl
         ({"stay_on_top": 1}, settings.Window(), "window.stay_on_top isn't true or false"),
         ({"mode": "mini", "stay_on_top": None}, settings.Window("mini"),
          "window.stay_on_top isn't true or false"),
+        ({"all_spaces": "yes"}, settings.Window(),
+         "window.all_spaces isn't true or false: 'yes'; off"),
+        ({"all_spaces": 0, "stay_on_top": True}, settings.Window(stay_on_top=True),
+         "window.all_spaces isn't true or false"),
         ({"x": 10, "y": 10}, settings.Window(), "window isn't a place and size"),
         ({"x": 10, "y": 10, "w": 0, "h": 700}, settings.Window(), "window isn't a place and size"),
         ({"x": 10, "y": 10, "w": "wide", "h": 700}, settings.Window(),
@@ -762,12 +800,14 @@ def test_the_window_set_keeps_its_other_fields_and_the_file_valid_under_its_sche
                                maximized=False)  # fmt: skip
     assert settings.set_window(str(path), HOME, "PC", maximized=True)
     assert settings.set_window(str(path), HOME, "PC", stay_on_top=True)
+    assert settings.set_window(str(path), HOME, "PC", all_spaces=True)
     doc = json.loads(path.read_text())
     assert doc["window"] == {"later": 1, "mode": "mini", "x": 30, "y": 20, "w": 1100, "h": 700,
-                             "maximized": True, "stay_on_top": True}  # fmt: skip
+                             "maximized": True, "stay_on_top": True,
+                             "all_spaces": True}  # fmt: skip
     validate(doc, SCHEMA)
     assert settings.load(str(path), HOME).window == settings.Window(
-        "mini", (30, 20, 1100, 700), True, True
+        "mini", (30, 20, 1100, 700), True, True, True
     )
     assert settings.load(str(path), HOME).mini_player.stay_on_top  # the mini player's, its own
     newer = tmp_path / "newer.json"
@@ -784,9 +824,9 @@ def test_the_mini_player_is_read_from_its_group_card_and_on_top_by_default():
     })  # fmt: skip
     assert got.problems == ()
     assert got.mini_player == settings.MiniPlayer(
-        "remote", False, {"remote": (1650, 980, 246, 76), "card": (-40, 80, 300, 582)}
+        "remote", False, {"remote": (1650, 980, 246, 76), "card": (-40, 80, 300, 582)}, False
     )
-    assert parse({"format": 1}).mini_player == settings.MiniPlayer("card", True, {})
+    assert parse({"format": 1}).mini_player == settings.MiniPlayer("card", True, {}, True)
 
 
 @pytest.mark.parametrize(
@@ -872,12 +912,13 @@ def test_the_mini_player_set_keeps_its_other_places_and_the_file_valid_under_its
     }))  # fmt: skip
     assert settings.set_mini_player(str(path), HOME, "PC", layout="remote")
     assert settings.set_mini_player(str(path), HOME, "PC", stay_on_top=False)
+    assert settings.set_mini_player(str(path), HOME, "PC", all_spaces=True)
     assert settings.set_mini_player(
         str(path), HOME, "PC", places={"remote": {"x": 1650, "y": 980, "w": 246, "h": 76}}
     )
     doc = json.loads(path.read_text())
     assert doc["mini_player"] == {
-        "layout": "remote", "later": 1, "stay_on_top": False,
+        "layout": "remote", "later": 1, "stay_on_top": False, "all_spaces": True,
         "places": {"card": {"x": 1600, "y": 80, "w": 300, "h": 582},
                    "wall": {"x": 0, "y": 0, "w": 9, "h": 9},
                    "remote": {"x": 1650, "y": 980, "w": 246, "h": 76}},
@@ -886,6 +927,7 @@ def test_the_mini_player_set_keeps_its_other_places_and_the_file_valid_under_its
         jsonschema.validate(doc, json.load(f))
     kept = settings.load(str(path), HOME).mini_player
     assert kept.layout == "remote" and not kept.stay_on_top and kept.places["card"][0] == 1600
+    assert kept.all_spaces  # kept as set, not as its Stay on top
     broken = tmp_path / "broken.json"
     broken.write_text(json.dumps({"format": 1, "mini_player": {"places": "none"}}))
     assert settings.set_mini_player(str(broken), HOME, "PC", places={"card": {"x": 1}})
