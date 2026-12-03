@@ -91,6 +91,7 @@ from .infer import InferFromPath
 from .lyrics import Lyrics
 from .lyricsonline import AlbumLyrics, FindLyrics
 from .miniplayer import MiniPlayer
+from .navigation import Navigation
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .player import FALLBACK_RATE, NO_DEVICE, DecodedSong, Engine, Opener, outputs_of
@@ -291,6 +292,7 @@ class Shell:
     title_bar: TitleBar | None = None
     about: About | None = None  # deleted with the engine, its parent
     shortcuts: Sheet | None = None  # the Keyboard shortcuts sheet (R6.9), the engine's too
+    navigation: Navigation | None = None  # Back and Forward (R6.11), the engine's too
 
     def close(self) -> None:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
@@ -301,6 +303,8 @@ class Shell:
             self.mini.detach()
         if self.now is not None:
             self.now.unwatch()
+        if self.navigation is not None:
+            self.navigation.unwatch()
         if self.zoom is not None:
             self.zoom.detach()
         if self.title_bar is not None:
@@ -692,6 +696,8 @@ def load(
     # ⋮ › About MusiKata and Quit MusiKata (R6.6): what this build carries, read once
     about = About(facts_of(), parent=engine)
     shortcuts = Sheet(parent=engine)  # F1 and ⋮ › Keyboard shortcuts (R6.9)
+    # Back and Forward (R6.11): the window's one history of the places opened in it
+    navigation = Navigation(library, now, parent=engine)
     title_bar = TitleBar()
     engine.setInitialProperties(
         {
@@ -728,6 +734,7 @@ def load(
             "updates": updates,
             "about": about,
             "shortcuts": shortcuts,
+            "navigation": navigation,
             # whether the keyboard is the input in use: the app's one filter (R18.2)
             "input": lastinput.installed(),
             "titleBar": title_bar,  # the window's own header and buttons (R6.4)
@@ -768,6 +775,7 @@ def load(
     zoom.scaled.connect(mini.set_scale)
     mini.attach(window)
     now.watch(window)  # its 3D analyzer's controls shown on a mouse move or key press (R11.4.2)
+    navigation.watch(window)  # the mouse's Back and Forward buttons and the swipe (R6.11)
     # where the root can't be watched, gaining focus rescans it (R2.4)
     window.activeChanged.connect(lambda: library.window_active(window.isActive()))
     return Shell(
@@ -775,7 +783,7 @@ def load(
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
-        zoom, title_bar, about, shortcuts,
+        zoom, title_bar, about, shortcuts, navigation,
     )  # fmt: skip
 
 

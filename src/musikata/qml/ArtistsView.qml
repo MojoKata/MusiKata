@@ -8,6 +8,7 @@ import "."
 Item {
     id: view
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     property var dragging: null  // an artist dragged: their songs (R6.10)
 
     GridView {
@@ -59,5 +60,13 @@ Item {
         text: view.library.emptyText
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
+    }
+    KeepPlace {  // its scroll and current row, for Back and Forward (R6.11)
+        id: keep
+        navigation: view.navigation
+        flick: grid
+        waiting: view.library.searching
+        current: grid.currentIndex
+        onRestoreCurrent: (index) => grid.currentIndex = index
     }
 }

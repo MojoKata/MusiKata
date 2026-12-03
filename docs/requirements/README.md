@@ -68,7 +68,7 @@ These hold everywhere, and a section that seems to break one is wrong.
 | **R3** | [Tags from paths](R03-tags-from-paths.md) | Patterns and their tokens, detecting the pattern, the preview, fill or correct, tidying |
 | **R4** | [Tags and bulk editing](R04-tags-and-bulk-editing.md) | The tag fields, the Edit tags panel for one song or many, mixed values, saving, the change history and Undo |
 | **R5** | [Album art](R05-album-art.md) | Where art is found, the Album art dialog, embedding and `cover.jpg`, what Needs attention reports, folder covers and mosaics |
-| **R6** | [Main window and look](R06-main-window.md) | The layout, the sidebar, the header, the now-playing bar, the design tokens, menus, keyboard, drag and drop |
+| **R6** | [Main window and look](R06-main-window.md) | The layout, the sidebar, the header, the now-playing bar, the design tokens, menus, keyboard, drag and drop, Back and Forward |
 | **R7** | [Playback](R07-playback.md) | The queue, shuffle and repeat, ReplayGain, seeking, media keys and the system's now-playing |
 | **R8** | [Playlists](R08-playlists.md) | M3U8 files, making and changing playlists, drag and drop, missing songs, smart playlists, export |
 | **R9** | [Genres](R09-genres.md) | The Genres view, several genres per song, renaming and merging, near duplicates |

@@ -164,6 +164,7 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.about` | app | ⋮ › About MusiKata and Quit MusiKata (R6.6): the dialog's facts (the version, the licence, the project's page, the release key's fingerprint from the key the build carries, the third-party notices' file each build carries, opened in the system's viewer), and quitting from the event loop, Ctrl+Q / Cmd+Q in both windows |
 | `musikata.windows` | app | MusiKata quit, and a window hidden, closed, shown, moved and resized, given its size limits or its flags, from Python without the GIL held while Qt waits on Qt Quick's render thread: quitting queued to the event loop, the rest through `QMetaObject.invokeMethod`, the flags through the QML window's own function (A1.3) |
 | `musikata.preferences` | app | The Settings dialog (R13): opened from Ctrl+, and ⋮ › Settings…, its groups and their rows, which settings file each is in (R13.9), each change in effect at once and kept in the root's or the shared settings.json on the keeping thread; ⋮ › Theme and the theme shown (R6.2, R6.6); on the first start's window its shared groups, the music folder's waiting for one (R13.1) |
+| `musikata.navigation` | app | Back and Forward (R6.11, A1.10): the window's one history of the places opened in it, a search one step, Now Playing one over the place under it, the last 50 kept; how each place was left (its scroll, current row and selections) and given back; the mouse's Back and Forward buttons and the trackpad's swipe from a filter on the window, and the keys' names on each platform |
 | `musikata.selection` | app | A song list's selection, by song id, with its anchor and current row: clicks and keys as the lists take them, without Qt (R2.6, R7.1) |
 | `musikata.firstrun` | app | The first start: the root dropped, chosen or the platform's music folder (R2.1, X01-first-run) |
 | `musikata.folders` | app | The Folders view: its model, the open folder, the selection (R2.9, A2.7) |
@@ -215,3 +216,19 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.scanprogress` | app | The scan's progress in the root's card (R2.3): when its bar shows and whether it is still counting, the rate and time left estimated from the scan's reports and said in its tooltip, and the pace that updates the card at most four times a second |
 | `musikata.titlebar` | app | The window's own header (R6.4): on Linux and Windows the main and first start's windows frameless, their buttons' actions, the header's drag and double click, the edges and corners that resize them (full size only: the mini player has its own, R15.2), by the system so its snapping stays; on macOS the system's buttons over the sidebar's top, the room they take |
 | `musikata/qml/` | qml | The views and the mini player |
+
+A1.10. **One history, the window's.** Back and Forward (R6.11) go through one history of the places
+opened in the window, kept in Python (`musikata.navigation`), never in a view: a place is plain data
+(the view, its page, its search, Folders' folder, whether Now Playing is open over it, its page's
+way back), so the history's rules (a step added, the steps after it dropped, a search typed as one
+step, Now Playing's close a step back, the cap) are plain functions tested without a window. The
+Library says as the place shown is about to change (`leaving`), before a model reads its new rows:
+the view open then tells how it was left (its scroll and current row, from QML's KeepPlace) and its
+lists' models their selections, which a view can't be asked once the Loader has let it go or a
+model has been reset. Going back or forward shows the place again through the Library
+(`go_to`), which records no step of its own; the selections are given back to the models, waiting
+for their rows when a search's are still to come, and the view takes its scroll once its rows are
+there. Folders' own history went into this one: each folder opened is a step like any place. The
+mouse's Back and Forward buttons and the trackpad's swipe are taken by a filter on the window, as
+the keyboard's use is seen (`musikata.lastinput`), so they reach Back and Forward over any item;
+the keys are Main.qml's shortcuts, which a text box keeps for itself.

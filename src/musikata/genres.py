@@ -279,6 +279,10 @@ class GenresModel(QAbstractListModel):
     def searching(self) -> bool:
         return bool(self._query)
 
+    def search_text(self) -> str:
+        """The search the list is filtered by, as typed ("" for none)."""
+        return self._search
+
     def filtered(self) -> bool:
         return bool(self._shown)
 
