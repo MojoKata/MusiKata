@@ -5,7 +5,13 @@ MusiKata's Ctrl keys are Cmd keys: Ctrl+Q is Cmd+Q, Ctrl+1 is Cmd+1. The require
 each key comes from (R6.9 lists the main window's; R15 the mini player's). A Mac keyboard's
 Delete key is what Linux and Windows call Backspace, and Fn+Delete is their Delete.
 
-Keys marked **(#143)** are decided and being built.
+F1 (or ⋮ › Keyboard shortcuts) opens the same keys in MusiKata, on its **Keyboard shortcuts**
+sheet, with the keys of the computer it runs on. The sheet and the tables of "MusiKata's keys"
+below come from one list (`src/musikata/shortcuts.py`), and a test fails when they differ, so a
+key changed in one is changed in both. The sheet words a few rows shorter to fit.
+
+On a Mac keyboard, the function keys (F1, F2, F3, F5, F6) need the Fn key held unless System
+Settings › Keyboard uses F1, F2 and so on as standard function keys.
 
 ## MusiKata's keys
 
@@ -19,6 +25,9 @@ Keys marked **(#143)** are decided and being built.
 | Play the selection | Enter | Return |
 
 ### Library and lists
+
+Ctrl+L selects the song playing in the list open when the list holds it, and otherwise opens its
+album's page with it selected. F2 is Ctrl+E's other key, and F3 and Ctrl+F are /'s.
 
 | Action | Linux and Windows | macOS |
 |---|---|---|
@@ -57,17 +66,20 @@ Keys marked **(#143)** are decided and being built.
 | Text size back to 100 % | Ctrl+0 | Cmd+0 |
 | Move between controls | Tab / Shift+Tab | Tab / Shift+Tab |
 
-Text size runs from 90 % to 150 % in 10 % steps today; **(#143)** widens it to 80 % to 200 %.
+Text size steps through 80, 90, 100, 110, 125, 150, 175 and 200 %. Ctrl+= is Ctrl++ (the same key
+without Shift), and the keypad's + and - work too.
 
 F6 switches between full size and the mini-player layout last used. Ctrl+F6 steps through full
-size, Strip, Cover, Card, Analyzer, Disc, Details and Remote, then back to full size. On a Mac
-keyboard, F6 needs the Fn key held unless System Settings › Keyboard uses F1, F2 and so on as
-standard function keys.
+size, Strip, Cover, Card, Analyzer, Disc, Details and Remote, then back to full size. F11 (Ctrl+Cmd+F
+on a Mac) fills the screen with the full-size window, and takes it back as it was, maximized or
+not; the mini player is never full screen. Ctrl+M minimizes the window in either mode.
 
 ### In the mini player
 
 Space, Right / Left and Ctrl+Right / Ctrl+Left (Cmd on a Mac) work as in the full-size window, as
-do F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q, and the scroll wheel over it changes the volume.
+do F6, Ctrl+Shift+M, Ctrl+F6, Ctrl+M and Ctrl+Q, and the scroll wheel over it changes the volume.
+F6 or Ctrl+Shift+M (Shift+Cmd+M), or the menu's Full-size mode, bring the window back to full
+size.
 
 | Action | Linux and Windows | macOS |
 |---|---|---|
@@ -76,8 +88,9 @@ do F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q, and the scroll wheel over it changes th
 | After its menu's Move or Size: move or resize it | Arrow keys or Shift+arrow keys | Arrow keys or Shift+arrow keys |
 | End moving or resizing | Enter or Esc | Return or Esc |
 
-Its menu lists the layouts, Sleep timer, Move, Size, Stay on top and Full-size mode. On Disc, a
-click on the progress ring jumps there; Right / Left still seek 5 seconds.
+Its menu lists the layouts, Sleep timer, Move, Size, Stay on top and Full-size mode. After Move or
+Size, an arrow key moves or resizes it 10 pixels, and with Shift a pixel. On Disc, a click on the
+progress ring jumps there; Right / Left still seek 5 seconds.
 
 ### In the equalizer's curve
 
@@ -93,6 +106,28 @@ With a band's handle focused:
 | Add a band in the widest gap | Insert | Insert |
 | Remove the band | Delete or Backspace | Delete or Fn+Delete |
 
+Most Mac keyboards have no Insert key: there a double click on the curve adds a band where it is.
+
+## The system's media keys
+
+MusiKata takes play, pause, next, previous and seek from the system (R7.8), so a keyboard's media
+keys and the system's own controls work while another app has the focus, and show the song and its
+cover.
+
+| Key | What it does |
+|---|---|
+| Play/Pause | Play or pause |
+| Next track | The next song |
+| Previous track | The song before |
+| Stop | Stop |
+
+- **Linux:** through MPRIS on the session bus, so the desktop's media keys, its sound menu and
+  other MPRIS controllers (`playerctl`) work; they seek too.
+- **Windows:** through the System Media Transport Controls, so the media keys and the volume
+  overlay's buttons work; the overlay seeks where the system offers it.
+- **macOS:** through Now Playing, so the media keys (F7, F8 and F9 on a Mac keyboard), Control
+  Centre's Now Playing work, seeking included.
+
 ## Keys Mac users expect
 
 ### Every Mac app
@@ -104,10 +139,10 @@ With a band's handle focused:
 | Cmd+Z / Shift+Cmd+Z | Undo / redo | Undo only |
 | Cmd+A, Cmd+C, Cmd+X, Cmd+V | Select all, copy, cut, paste | Select all in lists; paste in Album art; text fields' own |
 | Cmd+W | Close the window | Nothing |
-| Cmd+M | Minimize | Nothing |
+| Cmd+M | Minimize | The same |
 | Cmd+H | Hide the app | Qt's application menu gives it; to check on a Mac |
-| Ctrl+Cmd+F | Full screen | To check on a Mac |
-| Cmd+F | Find | Nothing (search is /) |
+| Ctrl+Cmd+F | Full screen | The same, in full size |
+| Cmd+F | Find | Search the library, as / and F3 do |
 | Cmd+Delete | Delete the selected item (Finder: move to the trash) | Clears the selection's rating |
 
 ### Apple Music
@@ -119,14 +154,13 @@ With a band's handle focused:
 | Cmd+Up / Cmd+Down | Volume up / down | Nothing (Cmd+Up goes up a folder in Folders) |
 | Shift+Cmd+M or Alt+Cmd+M | Switch to the MiniPlayer | Shift+Cmd+M; F6 |
 | Shift+Cmd+F | Full-screen player | Nothing (Now Playing is in the window) |
-| Cmd+L | Show the playing song in the list | Nothing |
+| Cmd+L | Show the playing song in the list | The same: in the list open, else on its album's page |
 | Alt+Cmd+U | Show what plays next (the queue) | Nothing |
 | Cmd+I | Song info | Cmd+E Edit tags |
-| Cmd+N | New playlist | Nothing |
-| Cmd+F | Search | / |
+| Cmd+N | New playlist | The same |
+| Cmd+F | Search | The same; / and F3 too |
 
 ## To discuss
 
-- Function keys for common actions, beside F6 (#143).
-- Which of the Mac's and Apple Music's keys above that MusiKata lacks it should add, and on
-  Linux and Windows with Ctrl.
+- Which of the Mac's and Apple Music's keys above that MusiKata still lacks it should add (Cmd+W,
+  Cmd+Up / Cmd+Down for the volume, Alt+Cmd+U for the queue), and on Linux and Windows with Ctrl.
