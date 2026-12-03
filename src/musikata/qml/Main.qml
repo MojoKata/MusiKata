@@ -62,6 +62,11 @@ import "."
 // Ctrl+L shows the song playing in its list (Library.showPlaying), Ctrl+N makes a new playlist, F11
 // (Ctrl+Cmd+F on macOS) fills the screen and Ctrl+M minimizes the window (musikata.titlebar); none
 // of the library's keys acts behind a dialog (`modal`).
+// Back and Forward (R6.11, musikata.navigation) go through the window's one history of the places
+// opened in it: Alt+Left and Alt+Right (and Cmd+[ and Cmd+] on macOS) unless a text box has the
+// focus, the keyboard's own Back and Forward keys, the mouse's buttons and the trackpad's swipe (Python's filter on the window), none of
+// them behind a dialog or in the mini player; each view keeps its scroll and current row for it
+// (KeepPlace).
 // Settings (R13.1) opens over the whole window from Ctrl+, (⌘, on macOS) and ⋮ › Settings…; its
 // Library › Change… opens the folder dialog Choose another folder… opens. The theme shown is
 // Settings' (R6.2: `settings.dark`), in both of the window's modes. ⋮ › Check for updates…
@@ -94,6 +99,7 @@ Window {
     required property var waveforms
     required property var nowPlaying
     required property var tints
+    required property var playingCovers  // the cover of what's playing in the lists (R2.6.1)
     required property var lyrics
     required property var mini
     required property var equalizer
@@ -107,6 +113,7 @@ Window {
     required property var updates
     required property var about  // ⋮ › About MusiKata and Quit MusiKata (musikata.about, R6.6)
     required property var shortcuts  // the Keyboard shortcuts sheet (musikata.shortcuts, R6.9)
+    required property var navigation  // Back and Forward, the window's history (musikata.navigation, R6.11)
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
     property var zoom: null  // the interface's scale and the zoom keys' (musikata.scaling, R18.3)
@@ -136,6 +143,7 @@ Window {
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
     Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
+    Binding { target: Theme; property: "tabbed"; value: win.input.tabbed }  // R11.4.2, R15.4
     Binding { target: Theme; property: "zoom"; value: win.zoom !== null ? win.zoom.scale : 1 }  // R18.3
     Binding { target: Theme; property: "menuKeys"; value: win.shortcuts.menuKeys }  // R6.6
     Connections {  // Settings › Library › Change… (R2.1)
@@ -148,6 +156,13 @@ Window {
         anchors.fill: parent
         color: Theme.bg
         visible: !win.mini.opened
+        CoverBars {  // the spectrum's bars over the cover of what's playing in the lists (R2.6.1)
+            id: lentBars
+            player: win.player
+            tints: win.tints
+            look: win.playingCovers
+            covered: win.nowPlaying.opened  // Now Playing over the lists: drawn by none
+        }
         DropArea {  // files from another app dropped anywhere else (R6.10): into the library (R12.5)
             objectName: "windowDrop"
             anchors.fill: parent
@@ -339,16 +354,16 @@ Window {
                 playlist: playlist
             })[win.library.view]
         }
-        Component { id: albums; AlbumsView { library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
-        Component { id: album; AlbumPage { tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
-        Component { id: artists; ArtistsView { library: win.library; dragging: win.dragging } }
-        Component { id: artist; ArtistPage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
-        Component { id: genreList; GenresView { library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
-        Component { id: genre; GenrePage { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
-        Component { id: songs; SongsView { library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
-        Component { id: needs; AttentionView { library: win.library; attention: win.attention; copies: win.copies } }
-        Component { id: folders; FoldersView { objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
-        Component { id: playlist; PlaylistPage { objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
+        Component { id: albums; AlbumsView { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
+        Component { id: album; AlbumPage { coverBars: lentBars; navigation: win.navigation; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
+        Component { id: artists; ArtistsView { navigation: win.navigation; library: win.library; dragging: win.dragging } }
+        Component { id: artist; ArtistPage { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: genreList; GenresView { navigation: win.navigation; library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
+        Component { id: genre; GenrePage { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: songs; SongsView { navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
+        Component { id: needs; AttentionView { navigation: win.navigation; library: win.library; attention: win.attention; copies: win.copies } }
+        Component { id: folders; FoldersView { coverBars: lentBars; navigation: win.navigation; objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
+        Component { id: playlist; PlaylistPage { coverBars: lentBars; navigation: win.navigation; objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
 
         NowPlayingView {  // over everything above the bar (R11.4)
             id: nowView
@@ -611,6 +626,32 @@ Window {
         sequence: "F1"
         enabled: !win.modal || win.shortcuts.opened
         onActivated: win.shortcuts.toggle()
+    }
+    Shortcut {  // Back (R6.11): Alt+Left, and Cmd+[ on macOS; in a text box Alt+Left is the box's
+        // own (a word back, on macOS), which it doesn't claim from the window's shortcuts itself
+        objectName: "backKey"
+        sequences: win.navigation.backKeys
+        enabled: !win.modal && !win.input.edits(win.activeFocusItem)
+        onActivated: win.navigation.back()
+    }
+    Shortcut {  // Forward (R6.11): Alt+Right, and Cmd+] on macOS; a text box's own as Back's
+        objectName: "forwardKey"
+        sequences: win.navigation.forwardKeys
+        enabled: !win.modal && !win.input.edits(win.activeFocusItem)
+        onActivated: win.navigation.forward()
+    }
+    Shortcut {  // the keyboard's own Back and Forward keys (R6.11), which some Linux setups send for
+        // the mouse's side buttons: a text box has no use for them, so they act in one too
+        objectName: "ownBackKey"
+        sequence: win.navigation.backKey
+        enabled: !win.modal
+        onActivated: win.navigation.back()
+    }
+    Shortcut {
+        objectName: "ownForwardKey"
+        sequence: win.navigation.forwardKey
+        enabled: !win.modal
+        onActivated: win.navigation.forward()
     }
     Shortcut {  // Rescan library (R2.3, R6.9)
         objectName: "rescanKey"

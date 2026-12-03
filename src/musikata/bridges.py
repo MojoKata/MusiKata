@@ -70,6 +70,7 @@ from .models import (
     title_of,
 )
 from .narrow import Narrow
+from .navigation import Place
 from .nowplaying import (
     REPEAT_NAMES,
     RESTART_AFTER,
@@ -283,9 +284,11 @@ def _field(name: str, default: object = "") -> Callable[[AlbumPage | ArtistPage]
 
 class AlbumPage(QObject):
     """An album's page (R2.6, L02-album): its cover, title, artist, the line over the title, the
-    songs, length and format, its state chips, and its songs."""
+    songs, length and format, its state chips, and its songs; and whether it is the album playing,
+    whose cover carries the spectrum and the progress line (R2.6.1)."""
 
     changed = Signal()
+    playingChanged = Signal()
 
     def __init__(
         self,
@@ -296,6 +299,7 @@ class AlbumPage(QObject):
         super().__init__(parent)
         self._read = read
         self._id = -1
+        self._playing = -1  # the id of the album playing
         self._values: dict[str, object] = {}
         self._songs = SongsModel(read, "tracks", self, "album_id = ?", (-1,), searcher)
 
@@ -359,7 +363,15 @@ class AlbumPage(QObject):
         else:
             self._songs.select("album_id = ?", (album_id,))
         self.changed.emit()
+        if not same:
+            self.playingChanged.emit()
         return True
+
+    def set_playing(self, album_id: int) -> None:
+        """Marks the album with that id as playing (-1: none)."""
+        if album_id != self._playing:
+            self._playing = album_id
+            self.playingChanged.emit()
 
     def set_search(self, text: str) -> None:
         """Filters the album's songs by what the user typed (R2.7)."""
@@ -375,6 +387,9 @@ class AlbumPage(QObject):
     def _get_songs(self) -> SongsModel:
         return self._songs
 
+    def _get_playing(self) -> bool:
+        return self._id >= 0 and self._id == self._playing
+
     id = QtProperty(int, _get_id, notify=changed)
     title = QtProperty(str, _field("title"), notify=changed)
     artist = QtProperty(str, _field("artist"), notify=changed)
@@ -385,6 +400,7 @@ class AlbumPage(QObject):
     chips = QtProperty(list, _field("chips", []), notify=changed)
     average = QtProperty(dict, _field("average", {}), notify=changed)  # R10.1; {}: none rated
     songs = QtProperty(QObject, _get_songs, constant=True)
+    playing = QtProperty(bool, _get_playing, notify=playingChanged)  # the album playing (R2.6.1)
 
 
 class ArtistPage(QObject):
@@ -480,6 +496,8 @@ class ArtistPage(QObject):
 
 
 VIEWS = ("albums", "artists", "songs", "genres", "folders", "attention")  # the sidebar's views
+# the view a page belongs to, opened in its place when it is no longer there (Library.back)
+BELONGS = {"album": "albums", "artist": "artists", "genre": "genres", "playlist": "albums"}
 TITLES = {"albums": "Albums", "artists": "Artists", "songs": "Songs", "genres": "Genres",
           "folders": "Folders", "attention": "Needs attention"}  # fmt: skip
 NOUNS = {"albums": "album", "artists": "artist", "songs": "song", "genres": "genre"}  # counted
@@ -530,7 +548,10 @@ class Library(QObject):
     way back from a page (R6.3), Albums and its genre chips, Artists, Songs, and the pages; and
     its scans. With `watching`, a scan of the root starts watching it (A2.4): a change the watcher
     reports is rescanned, its folders only, and the views read again where they are. `remembered`:
-    where Folders was left, which it opens at (R2.9.1; folders.Remembered).
+    where Folders was left, which it opens at (R2.9.1; folders.Remembered). Where the window is,
+    as a step of its history (`place`), says it is about to change (`leaving`) and is shown again
+    by Back and Forward (`go_to`), with the selections it was left with (R6.11,
+    musikata.navigation).
 
     The root's card (R2.1.1) and a root that isn't there (R2.10): `missing` when it isn't, at
     start or found gone by a scan or a look; then the library stays as it was, the banner says so,
@@ -557,6 +578,7 @@ class Library(QObject):
     viewChanged = Signal()  # the view, and its header's title, modes and sorts
     moreShownChanged = Signal()  # the tour's ⋮ menu drawn open (X07), or closed
     searchChanged = Signal()
+    leaving = Signal()  # the place shown is about to change: the window's history keeps how (R6.11)
     rootChosen = Signal(str)  # Choose another folder… (R2.10): the folder chosen, a whole path
     reachChanged = Signal()  # the root, or a linked folder, went or came back (R2.10)
     songsMoved = Signal()  # a scan found songs moved: their plays name them anew (A2.8)
@@ -603,6 +625,7 @@ class Library(QObject):
         self._genres = GenresModel(index.read, self, self._searcher)
         self._folders = FolderView(index.read, remembered, self, self._searcher)
         self._folders.opened.connect(self._on_folder_opened)
+        self._folders.leaving.connect(self.leaving)
         self._folders.modeChanged.connect(self.viewChanged)
         self._attention = AttentionModel(index.read, self, self._searcher)  # R2.8
         self._more_shown = False  # the tour's X07: the header's ⋮ menu drawn open
@@ -717,6 +740,7 @@ class Library(QObject):
         while it shows, it returns to the root (R2.9.1)."""
         if view not in VIEWS:
             raise ValueError(f"no such view: {view}")
+        self.leaving.emit()
         again = view == self._view == "folders"
         self._history.clear()
         for model in self._lists.values():
@@ -742,6 +766,7 @@ class Library(QObject):
     @Slot(int)
     def openAlbum(self, album_id: int) -> None:  # noqa: N802
         """Opens an album's page (L02-album) from the view open now."""
+        self.leaving.emit()
         current = self._here()
         if self._album.load(album_id, ""):
             self._history.append(current)
@@ -786,6 +811,7 @@ class Library(QObject):
     @Slot(int)
     def openArtist(self, artist_id: int) -> None:  # noqa: N802
         """Opens an artist's page from the view open now."""
+        self.leaving.emit()
         current = self._here()
         if artist_id >= 0 and self._artist.load(artist_id, ""):
             self._history.append(current)
@@ -795,6 +821,7 @@ class Library(QObject):
     def openPlaylist(self, playlist: int) -> None:  # noqa: N802
         """Opens a playlist's page (R8.2, P01-playlist-drag) from the sidebar, as a view of its
         own: the pages opened on the way and every search forgotten."""
+        self.leaving.emit()
         if not self._playlist_page.load(playlist, ""):
             return
         self._history.clear()
@@ -809,6 +836,7 @@ class Library(QObject):
         current = self._here()
         if current[:2] == ("genre", name):
             return
+        self.leaving.emit()
         if self._genre_page.load(name, ""):
             self._history.append(current)
             self._go("genre", "")
@@ -826,7 +854,8 @@ class Library(QObject):
     @Slot()
     def back(self) -> None:
         """Back to the view or page this one was opened from (Albums when none), filtered by the
-        search it had, as a list is (R2.7)."""
+        search it had, as a list is (R2.7). A step of the window's history of its own (R6.11)."""
+        self.leaving.emit()
         view, page, text = self._history.pop() if self._history else ("albums", -1, "")
         if view == "album" and not self._album.load(int(page), text):
             view, text = "albums", ""
@@ -835,6 +864,59 @@ class Library(QObject):
         if view == "genre" and not self._genre_page.load(str(page), text):
             view, text = "genres", ""
         self._go(view, text)
+
+    # ---------- Back and Forward (R6.11, musikata.navigation) ----------
+
+    def place(self) -> Place:
+        """Where the window is, as a step of its history: the view, its page's id, the search,
+        Folders' open folder, and the way back of its page."""
+        page = self._pages.get(self._view)
+        folder = str(self._folders.property("path")) if self._view == "folders" else ""
+        page_id = page.property("id") if page is not None else -1
+        return Place(self._view, page_id, self._search, folder, trail=tuple(self._history))
+
+    def go_to(self, place: Place) -> None:
+        """Shows a step of the window's history gone back or forward to, as it was: its view or
+        page, its folder and its search, and its page's way back. A page no longer there opens the
+        view it belongs to instead, as its way back does (`back`)."""
+        view, search = place.view, place.search
+        if view == "folders":
+            self._folders.go_to(place.folder)
+        if view not in self._lists and not self._load(view, place.page, search):
+            view, search = BELONGS.get(view, "albums"), ""
+        if view in self._lists:
+            model = self._lists[view]
+            if model.search_text() != search:
+                model.set_search(search)
+        self._history = list(place.trail) if view == place.view else []
+        self._go(view, search)
+
+    def _load(self, view: str, page: int | str, search: str) -> bool:
+        """The page `view` showing `page` (an id, a genre's name) filtered by `search`."""
+        if view == "genre":
+            return self._genre_page.load(str(page), search)
+        if view == "playlist":
+            return self._playlist_page.load(int(page), "")
+        if view == "album":
+            return self._album.load(int(page), search)
+        return view == "artist" and self._artist.load(int(page), search)
+
+    def kept_selection(self) -> tuple[Any, ...]:
+        """The selections of the lists the place shows, as their models keep them: how it was
+        left, for Back and Forward."""
+        if self._view == "folders":
+            return (self._folders.property("model").kept_selection(),)
+        return tuple(m.kept_selection() for m in self._song_lists_here())
+
+    def restore_selection(self, kept: Sequence[Any]) -> None:
+        """The selections `kept_selection` gave, given back to the lists the place shows."""
+        if self._view == "folders":
+            lists: list[Any] = [self._folders.property("model")]
+        else:
+            lists = list(self._song_lists_here())
+        if len(kept) == len(lists):
+            for model, selection in zip(lists, kept, strict=True):
+                model.restore_selection(selection)
 
     def _go(self, view: str, search: str) -> None:
         self._view = view
@@ -852,6 +934,7 @@ class Library(QObject):
         rows come from the search thread, with their model's countChanged."""
         if text == self._search:
             return
+        self.leaving.emit()
         self._search = text
         page = self._pages.get(self._view)
         if page is not None:
@@ -1390,6 +1473,7 @@ class Library(QObject):
         self._genre_page.property("songs").set_playing(self._playing)
         self._playlist_page.property("songs").set_playing(self._playing)
         self._albums.set_playing(album)
+        self._album.set_playing(album)
         self._artist.property("albums").set_playing(album)
         self._genre_page.property("albums").set_playing(album)
 
@@ -2108,14 +2192,17 @@ class Player(QObject):
 
     def go(self, step: dict[str, Any]) -> None:
         """A tour's step (A1.6): {"queue": "Glass Harbor"} cues that album at its first song,
-        paused, nothing playing; with "at": 3, at its fourth, the three before it played; "added":
-        the titles of songs then added with Add to queue; "upNext": True opens Up next, which is
-        closed otherwise."""
+        paused, nothing playing; with "at": 3, at its fourth, the three before it played; with
+        "played": 0.38, that share of it played; "added": the titles of songs then added with Add
+        to queue; "upNext": True opens Up next, which is closed otherwise."""
         if "queue" in step and self._read is not None:
             c = self._read()
             r = c.execute("SELECT id FROM album WHERE title = ?", (step["queue"],)).fetchone()
             songs, source = self._album(r[0] if r else -1)
             self.cue(songs, source, int(step.get("at", 0)))
+            if "played" in step and self._length:  # paused there, as a restart restores it
+                self._position = self._cued_at = float(step["played"]) * self._length
+                self.positionChanged.emit()
             for title in step.get("added", []):
                 found = c.execute("SELECT id FROM song WHERE title = ?", (title,)).fetchone()
                 if found is not None:

@@ -18,6 +18,7 @@ import "."
 Item {
     id: view
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var attention
     required property var copies
     readonly property var model: view.library.attention
@@ -438,5 +439,11 @@ Item {
         text: view.library.emptyText
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
+    }
+    KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
+        id: keep
+        navigation: view.navigation
+        flick: list
+        waiting: view.library.searching
     }
 }

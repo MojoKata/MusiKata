@@ -135,7 +135,8 @@ def test_playing_it_draws_the_tone_heard_and_paused_it_settles_then_stops(view, 
     qtbot.waitUntil(risen, timeout=WAIT)
     assert max(item.property("levels")[: loud - 4]) < 0.3  # far below it, low
     image = view.grabWindow()
-    assert len(item._software) == 32  # a rectangle a bar, those of no height empty
+    # a rectangle a bar, those of no height empty, and room for a bar and its halo each
+    assert len(item._software) == spectrumitem.SOFTWARE_NODES == 2 * 32
     tallest = max(item._rects, key=lambda r: r.height())
     x = int(10 + tallest.x() + 1)
     assert image.pixelColor(x, 150 - 2) != QColor("#204060")  # a bar over the cover, translucent
@@ -198,7 +199,9 @@ def test_the_spectrums_vertices_are_copied_into_its_geometry_node_as_the_scene_g
     item._spectrum._levels = np.linspace(0.1, 1.0, 32).astype(np.float32)
     item._reshape()
     view.grabWindow()
-    assert len(item._software) == 32  # offscreen: the software renderer's rectangles
+    # offscreen: the software renderer's rectangles, a bar's each and the rest empty
+    assert len(item._software) == spectrumitem.SOFTWARE_NODES
+    assert sum(not node.rect().isEmpty() for node in item._software) == 32
     node = item._geometry_node(None)  # the GPU's: one node, built directly
     assert isinstance(node, QSGGeometryNode)
     geometry = node.geometry()
@@ -253,8 +256,77 @@ def test_the_ten_bars_shaped_in_qml_are_drawn_in_their_colours(view, qtbot):
     assert (item.property("pad"), item.property("gap"), item.property("least")) == (0, 2, 4)
     assert [c.name() for c in item.property("colours")] == ["#22d3ee", "#a78bfa", "#f472b6"]
     image = view.grabWindow()
-    assert len(item._software) == 10
+    assert len(item._software) == spectrumitem.SOFTWARE_NODES  # the ten and empty ones
     assert image.pixelColor(10 + 1, 8 + 22).name() == "#22d3ee"  # the first dot, cyan
     assert image.pixelColor(10 + 45 + 1, 8 + 22).name() == "#f472b6"  # the last, pink
     item.setProperty("bars", 10)  # the same: nothing
     item.setProperty("colours", ["#22d3ee", "#a78bfa", "#f472b6"])
+
+
+# ---------- over the cover of what's playing and the mini player's Cover (R2.6.1, R15.3) ----------
+
+
+def test_shaded_bars_are_their_shade_each_over_a_halo_a_pixel_wide_in_the_other():
+    rects = spectrumitem.bar_rects(np.array([0.0, 0.5], np.float32), 40, 20, pad=2, gap=2)
+    quads, colours = spectrumitem.shaded(rects, "white")
+    assert quads.shape == (4, 4) and colours.shape == (4, 4)
+    assert quads[0].tolist() == [0, 0, 0, 0]  # the quiet bar, of no height, has no halo
+    halo, bar = quads[2].tolist(), quads[3].tolist()
+    assert bar == rects[1].tolist()
+    assert halo == [bar[0] - 1, bar[1] - 1, bar[2] + 2, bar[3] + 2]  # a pixel round it
+    ink, other = round(spectrumitem.INK_ALPHA * 255), round(spectrumitem.HALO_ALPHA * 255)
+    assert colours[1::2].tolist() == [[255, 255, 255, ink]] * 2  # white at about 75 %
+    assert colours[0::2].tolist() == [[0, 0, 0, other]] * 2  # a faint black halo
+    _, dark = spectrumitem.shaded(rects, "black")
+    assert dark[1].tolist() == [0, 0, 0, ink] and dark[0].tolist() == [255, 255, 255, other]
+    v = spectrumitem.bar_vertices(quads, 20, colours)
+    assert len(v) == 2 * 6  # the halo and the bar of the bar standing; none of the quiet one
+
+
+def test_the_tours_generated_levels_rise_low_and_fall_high_the_same_each_time():
+    levels = spectrumitem.generated(28)
+    assert levels.shape == (28,) and levels.dtype == np.float32
+    assert levels.min() > 0 and levels.max() <= 1
+    assert int(np.argmax(levels)) < 7 and levels[-1] < levels[:7].max() / 2
+    assert spectrumitem.generated(28).tolist() == levels.tolist()
+    assert spectrumitem.generated(0).shape == (0,)
+
+
+def test_shaded_bars_with_a_least_height_settle_into_stubs_and_draw_in_their_shade(view, qtbot):
+    player = Playing()
+    view.engine().rootContext().setContextProperty("thePlayer", player)
+    qml = (
+        "import QtQuick\nimport MusiKata\nRectangle { width: 180; height: 80; color: '#e8e4d0'\n"
+        "  property bool on: true\n"
+        "  CoverSpectrum { objectName: 's'; x: 10; y: 10; width: 152; height: 46; bars: 28;"
+        " pad: 7; gap: 1.5; least: 2; shade: 'black'; player: thePlayer; playing: parent.on } }"
+    )
+    view.setSource(QUrl("data:text/plain," + qml))
+    view.show()
+    qtbot.waitExposed(view)
+    item = view.rootObject().findChild(spectrumitem.CoverSpectrum, "s")
+    assert item.property("bars") == 28 and item.property("shade") == "black"
+    player.sound()
+    qtbot.waitUntil(lambda: max(item.property("levels")) > 0.5, timeout=WAIT)
+    view.rootObject().setProperty("on", False)  # paused
+    qtbot.waitUntil(lambda: not item.property("running"), timeout=WAIT)
+    image = view.grabWindow()
+    bars = item._rects[1::2]
+    assert [r.height() for r in bars] == [2.0] * 28  # a stub each, still
+    first = bars[0]
+    x, y = int(10 + first.x() + 1), int(10 + first.y() + 1)
+    assert image.pixelColor(x, y).lightness() < 100  # black at 75 % over the light cover
+    item.setProperty("shade", "")  # unshaded again: Now Playing's translucent white
+    assert len(item._rects) == 28
+
+
+def test_the_tours_step_holds_generated_levels_still_and_the_next_step_lets_go(view, qtbot):
+    player = Playing()
+    item = shown(view, qtbot, player)
+    view.rootObject().setProperty("on", True)
+    item.go({"view": "albums", "spectrum": True})
+    assert item.property("levels") == pytest.approx(spectrumitem.generated(32).tolist())
+    assert not item.property("running") and not player.analyzer.on  # still: nothing heard
+    item.go({"view": "albums"})
+    assert item.property("running") and player.analyzer.on
+    assert not any(item.property("levels"))

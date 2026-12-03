@@ -1,9 +1,10 @@
 """The Folders view (R2.9, A2.7), as QML sees it: `FolderModel`, the one list every mode binds to
 (the open folder's subfolders, then its own audio files; or, while a search filters it, the
 folders and files beneath it that match, R2.9.2), with the selection (R2.9.6); and `FolderView`,
-the open folder: where it is (the crumbs, the title, the count, R2.9.1), going up and back, the view
-mode (R2.9.4), a folder of songs' strip (R2.9.7), and Play. The mode is the QML delegate, not
-another model, so switching modes keeps the selection and the place (A2.7).
+the open folder: where it is (the crumbs, the title, the count, R2.9.1), going up (back is the
+window's history's, musikata.navigation), the view mode (R2.9.4), a folder of songs' strip
+(R2.9.7), and Play. The mode is the QML delegate, not another model, so switching modes keeps
+the selection and the place (A2.7).
 
 Where Folders was left (the open folder and the mode) is a `Remembered`, which the app keeps in the
 root's index between runs (app.remembered_in).
@@ -399,6 +400,7 @@ class FolderModel(PagedModel):
         self._playing = ""
         self._selected: set[int] = set()
         self._anchor = -1
+        self._restoring: tuple[frozenset[int], int] | None = None  # once the rows come
         self._common: dict[str, list[object]] = {}
 
     def _query(self) -> tuple[str, str, str, tuple[Any, ...], str]:
@@ -484,6 +486,7 @@ class FolderModel(PagedModel):
         self._folder = folder
         self._selected.clear()
         self._anchor = -1
+        self._restoring = None
         self._find_odd()
         if self.searching():
             self.set_search("")
@@ -644,6 +647,32 @@ class FolderModel(PagedModel):
         self._changed("selected")
         self.selectionChanged.emit()
 
+    def kept_selection(self) -> tuple[frozenset[int], int]:
+        """The rows selected, by key, and the row a Shift-click extends from: how the folder was
+        left, for Back and Forward (R6.11)."""
+        return frozenset(self._selected), self._anchor
+
+    def restore_selection(self, kept: tuple[frozenset[int], int]) -> None:
+        """The selection `kept_selection` gave, of the rows still listed, given back: once the
+        rows have come, when they are still to come."""
+        if self._pending:
+            self._restoring = kept
+            return
+        self._restore(kept)
+        self._selection_changed()
+
+    def _restore(self, kept: tuple[frozenset[int], int]) -> None:
+        selected, anchor = kept
+        ids = self._ids or []
+        self._selected = set(selected) & set(ids)
+        self._anchor = anchor if anchor < len(ids) else -1
+
+    def _rows_found(self) -> None:
+        if self._restoring is not None:
+            self._restore(self._restoring)
+            self._restoring = None
+            self.selectionChanged.emit()
+
     @Slot(int, result=int)
     def albumAt(self, n: int) -> int:  # noqa: N802
         """The album the songs row `n` stands for are on, as its right-click menu's Album art opens
@@ -738,14 +767,15 @@ def _value(name: str, default: Any = "") -> Callable[[FolderView], Any]:
 
 
 class FolderView(QObject):
-    """The open folder (R2.9): where it is, its count, the mode, going up and back, a folder of
-    songs' strip, the selection's count, and Play. `play` asks for songs to be played, by their
+    """The open folder (R2.9): where it is, its count, the mode, going up, a folder of songs'
+    strip, the selection's count, and Play. `play` asks for songs to be played, by their
     ids, with the name of where they're from (R7.1)."""
 
     changed = Signal()  # the folder, its counts and strip
     modeChanged = Signal()
     selectionChanged = Signal()
     opened = Signal()  # another folder opened: its search is gone
+    leaving = Signal()  # another folder is about to open: the window's history keeps how (R6.11)
     menuShownChanged = Signal()
     play = Signal(object, str)  # songs to play, by id, the first first, and where they're from
 
@@ -765,7 +795,6 @@ class FolderView(QObject):
         self._model.countChanged.connect(self.changed)
         self._model.selectionChanged.connect(self.selectionChanged)
         self._platform = platform
-        self._history: list[str] = []
         self._menu_shown = ""
         self._values: dict[str, Any] = {}
         self._mode = (
@@ -844,12 +873,17 @@ class FolderView(QObject):
 
     @Slot(str)
     def open(self, path: str) -> None:
-        """Opens a folder (a path under the root, "" for the root), remembering the one it came
-        from for back."""
+        """Opens a folder (a path under the root, "" for the root): a step of the window's history
+        (R6.11), which Back returns from (`go_to`)."""
+        self.leaving.emit()
+        self._show(self._there(path))
+
+    def go_to(self, path: str) -> None:
+        """The folder of a step of the window's history gone back or forward to, or the nearest
+        above it still there; read again only when it isn't the one open."""
         path = self._there(path)
         if path != self._model.folder():
-            self._history.append(self._model.folder())
-        self._show(path)
+            self._show(path)
 
     def _show(self, path: str) -> None:
         self._model.open(path)
@@ -865,12 +899,6 @@ class FolderView(QObject):
         above = index_folders.parent_of(self._model.folder())
         if above is not None:
             self.open(above)
-
-    @Slot()
-    def back(self) -> None:
-        """The folder opened before this one; nothing when there was none."""
-        if self._history:
-            self._show(self._there(self._history.pop()))
 
     def reload(self) -> None:
         """After a scan: the rows read again where they are; a folder gone shows the nearest one
@@ -1020,9 +1048,6 @@ class FolderView(QObject):
         """Going up (R2.9.1): Alt+↑, ⌘↑ on macOS (Qt's Ctrl), and Backspace."""
         return ["Ctrl+Up" if self._platform == "darwin" else "Alt+Up", "Backspace"]
 
-    def _get_can_back(self) -> bool:
-        return bool(self._history)
-
     def _get_folder_rows(self) -> int:
         return self._model.folder_rows()
 
@@ -1056,4 +1081,3 @@ class FolderView(QObject):
     selectionState = QtProperty(str, _get_selection_state, notify=selectionChanged)
     mode = QtProperty(str, _get_mode, notify=modeChanged)
     upKeys = QtProperty(list, _get_up_keys, constant=True)
-    canBack = QtProperty(bool, _get_can_back, notify=changed)

@@ -33,6 +33,7 @@ Item {
     property var ratings: null         // the Card's and Details' stars (R10.2)
     property var dragging: null        // songs dropped on it (R7.2)
     property var now: null             // the analyzer's bands and speed (R11.3.1)
+    property bool buttonTip: false     // a button's tooltip shown (the pin's): the Remote's waits
     readonly property var host: Window.window  // the window it is the content of, as it is moved
     readonly property bool active: Window.active
     readonly property var words: mini.words
@@ -183,20 +184,35 @@ Item {
         property string name
         property real size: 15
         property color tint: Theme.text
+        property color onTint: Theme.accentHi  // its colour while on
         property bool on: false
         property bool active: true
+        property string tip: ""  // its tooltip (the pin's, naming its state: M04)
         width: Math.max(24, size + 10)
         height: width
         opacity: active ? 1 : 0.4
         Accessible.role: Accessible.Button
         Accessible.name: button.name
         Rectangle { anchors.fill: parent; radius: width / 2; color: hover.hovered && button.active ? Theme.hover : "transparent"; opacity: 0.8 }
-        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? Theme.accentHi : button.tint }
+        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? button.onTint : button.tint }
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
         Ring { reachable: button.active; onActivated: button.clicked() }
-        // under the pointer or focused from the keyboard: Cover's and Analyzer's stay (R15.4)
-        readonly property bool holding: hover.hovered || (button.activeFocus && Theme.keyboard)
+        ToolTip {  // a window of its own, as the Remote's (it reaches past the card)
+            popupType: Popup.Window
+            visible: hover.hovered && button.tip !== ""
+            delay: 600
+            x: button.width - width
+            y: button.height + 4
+            text: button.tip
+            font.pixelSize: miniWin.sizes.tip  // at the interface's scale
+        }
+        onHoveredTipChanged: miniWin.buttonTip = hoveredTip
+        readonly property bool hoveredTip: hover.hovered && button.tip !== ""
+        // under the pointer, or given the focus by Tab (not by a click): Cover's and Analyzer's
+        // stay (R15.4)
+        readonly property bool holding: hover.hovered
+                                        || (button.activeFocus && Theme.keyboard && Theme.tabbed === button)
         onHoldingChanged: miniWin.mini.hold(holding)
     }
     // play/pause: the light round button (M01)
@@ -221,7 +237,8 @@ Item {
         HoverHandler { id: playHover; cursorShape: miniWin.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
         Ring { reachable: miniWin.hasSong; onActivated: miniWin.mini.playPause() }
-        readonly property bool holding: playHover.hovered || (play.activeFocus && Theme.keyboard)
+        readonly property bool holding: playHover.hovered
+                                        || (play.activeFocus && Theme.keyboard && Theme.tabbed === play)
         onHoldingChanged: miniWin.mini.hold(holding)
     }
     // Cover's and Analyzer's song and controls (R15.4): faded in as they show, out at rest, at
@@ -320,16 +337,16 @@ Item {
             onClicked: miniWin.openMenu(more)
         }
     }
+    // the pin (R15.2, M04): its four states' looks, its tooltip naming the state, a click the next
     component Pin: Button {
         objectName: "miniPin"
-        icon: "pin"
-        name: qsTr("Stay on top")
+        icon: miniWin.mini.pinIcon
+        name: miniWin.mini.pinTip
+        tip: miniWin.mini.pinTip
         size: 13
         tint: Theme.muted
-        on: miniWin.mini.stayOnTop
-        Accessible.checkable: true
-        Accessible.checked: miniWin.mini.stayOnTop
-        onClicked: miniWin.mini.toggleStayOnTop()
+        on: miniWin.mini.pin !== "off"
+        onClicked: miniWin.mini.cyclePin()
     }
     component Close: Button {  // MusiKata closes, as in full size (R15.1)
         objectName: "miniClose"
@@ -435,7 +452,8 @@ Item {
         Pin { x: parent.width - 46 - width / 2; y: 19 - height / 2 }
         Close { x: parent.width - 20 - width / 2; y: 19 - height / 2 }
     }
-    // the same over a picture (Cover, Card): light on a dark pill
+    // the same over a picture (Cover, Card): light on a dark pill, the pin's states told apart by
+    // their looks alone (M04)
     component ChromeOver: Rectangle {
         x: parent.width - 66
         y: 8
@@ -443,7 +461,7 @@ Item {
         height: 24
         radius: 12
         color: Qt.rgba(0, 0, 0, 0.45)
-        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text }
+        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text; onTint: Theme.text }
         Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.text }
     }
 
@@ -479,7 +497,7 @@ Item {
             ToolTip {  // the song it doesn't name (M02)
                 objectName: "miniTooltip"
                 popupType: Popup.Window
-                visible: remoteHover.hovered && text !== ""
+                visible: remoteHover.hovered && text !== "" && !miniWin.buttonTip  // not over the pin's
                 delay: 600
                 x: -width - 12
                 y: 22
@@ -510,11 +528,15 @@ Item {
                     GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.88) }
                 }
             }
-            CoverSpectrum {  // translucent bars over its lower part (as R11.4.3)
+            CoverSpectrum {  // bars over its lower part (as R11.4.3), as the playing covers' (R2.6.1)
                 objectName: "miniCoverSpectrum"
                 width: parent.width
                 height: parent.height * 0.3
                 y: parent.height - 8 - height
+                // black or white as reads on the cover, each over a halo in the other (tints.shade)
+                shade: miniWin.tints !== null && miniWin.cover !== ""
+                       ? (miniWin.tints.revision, miniWin.tints.shade(miniWin.cover)) || "white" : "white"
+                least: miniWin.hasSong ? 2 : 0  // paused, a stub each, still
                 player: miniWin.player
                 playing: miniWin.drawing
             }
@@ -924,8 +946,10 @@ Item {
     RaisedMenu {  // M02's look, which every menu takes; a window of its own, its sizes at the scale
         id: menu
         objectName: "miniMenu"
-        onOpened: miniWin.mini.hold(true)  // Cover's and Analyzer's controls stay while it is open
-        onClosed: miniWin.mini.hold(false)
+        // Cover's and Analyzer's controls stay while it is open, from before its window shows: the
+        // pointer going into it is no leaving the window (resting.Rest.menu)
+        onAboutToShow: miniWin.mini.menuHold(true)
+        onClosed: miniWin.mini.menuHold(false)
         popupType: Popup.Window
         sizes: miniWin.sizes
         RaisedItem { heading: true; text: qsTr("Layout") }
@@ -1032,13 +1056,24 @@ Item {
             Accessible.description: qsTr("Resize it with the arrow keys, Shift for a pixel at a time; Enter or Escape ends it")
             onTriggered: miniWin.keysFor("size")
         }
-        RaisedItem {
+        RaisedSeparator { k: miniWin.mini.scale }
+        RaisedItem {  // R15.2: the pin's halves, each a checkbox (M02)
             objectName: "miniStayOnTop"
-            text: qsTr("Stay on top")
+            text: qsTr("On top")
             mark: miniWin.mini.stayOnTop ? "check" : ""
             Accessible.checkable: true
             Accessible.checked: miniWin.mini.stayOnTop
             onTriggered: miniWin.mini.toggleStayOnTop()
+        }
+        RaisedItem {  // where the platform can (macOS, Linux on X11): All desktops on Linux
+            objectName: "miniAllSpaces"
+            text: miniWin.mini.allSpacesText
+            visible: miniWin.mini.canAllSpaces
+            height: visible ? implicitHeight : 0
+            mark: miniWin.mini.allSpaces ? "check" : ""
+            Accessible.checkable: true
+            Accessible.checked: miniWin.mini.allSpaces
+            onTriggered: miniWin.mini.toggleAllSpaces()
         }
         RaisedSeparator { k: miniWin.mini.scale }
         RaisedItem {  // the window back to full size (R15.1, R15.4)
@@ -1054,8 +1089,8 @@ Item {
         popupType: Popup.Window
         sizes: miniWin.sizes
         sleep: miniWin.sleep
-        onOpened: miniWin.mini.hold(true)
-        onClosed: miniWin.mini.hold(false)
+        onAboutToShow: miniWin.mini.menuHold(true)
+        onClosed: miniWin.mini.menuHold(false)
         onChosen: (key) => { if (key === "custom") miniWin.mini.full() }
     }
     Connections {  // the tour's M02, and the Menu key: above the card's right end

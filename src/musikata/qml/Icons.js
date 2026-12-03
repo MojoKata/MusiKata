@@ -22,6 +22,16 @@ function spokes(cx, cy, r0, r1, n) {
     }
     return d
 }
+function rounded(x, y, w, h, r) {
+    return `M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}`
+        + `Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}`
+        + `V${y + r}Q${x} ${y} ${x + r} ${y}Z`
+}
+const PIN_HEAD = "M7 2.5H13L12 8L15 11.5H5L8 8Z"
+const PIN = PIN_HEAD + " M10 11.5V17.5"
+const PIN_HEAD_MOVED = "M4.5 1.5H10.5L9.5 7L12.5 10.5H2.5L5.5 7Z"
+const PIN_MOVED = PIN_HEAD_MOVED + " M7.5 10.5V16.5"
+const SPACES = rounded(13.4, 10.6, 5.6, 3.4, 0.9) + rounded(11.4, 15.2, 5.6, 3.4, 0.9)
 const STROKE = {
     song: "M8 14.5V3.5L15 2.5V12.5",
     album: ellipse(10, 10, 7, 7) + ellipse(10, 10, 2, 2),
@@ -84,7 +94,12 @@ const STROKE = {
     sun: ellipse(10, 10, 3.2, 3.2) + spokes(10, 10, 5, 7.5, 8),
     globe: ellipse(10, 10, 7, 7) + ellipse(10, 10, 3, 7) + "M3 10H17",
     // the mini player's Stay on top (R15.2) and the sleep timer's moon (R7.10)
-    pin: "M7 2.5H13L12 8L15 11.5H5L8 8Z M10 11.5V17.5",
+    // the mini player's pin (R15.2, M04): off outlined, on top filled; all spaces moves it up and to
+    // the left for a badge of two stacked spaces at its foot (FILL's)
+    pin: PIN,
+    pinTop: PIN,
+    pinSpaces: PIN_MOVED,
+    pinTopSpaces: PIN_MOVED,
     moon: "M8.52 3.16A7 7 0 1 0 16.84 11.48A6 6 0 0 1 8.52 3.16Z",
     // the mini player's Move and Size, by the keys (R15.2, R18.2)
     move: "M10 2.5V17.5M2.5 10H17.5M7.5 5L10 2.5L12.5 5M7.5 15L10 17.5L12.5 15"
@@ -92,6 +107,9 @@ const STROKE = {
     resize: "M4.5 15.5L15.5 4.5M10 4.5H15.5V10M4.5 10V15.5H10",
 }
 const FILL = {
+    pinTop: PIN_HEAD,
+    pinSpaces: SPACES,
+    pinTopSpaces: PIN_HEAD_MOVED + SPACES,
     song: ellipse(5.8, 14.8, 2.4, 2) + ellipse(12.8, 12.8, 2.4, 2),
     playlist: ellipse(13, 16, 1.8, 1.5),
     more: ellipse(10, 4.5, 1.6, 1.6) + ellipse(10, 10, 1.6, 1.6) + ellipse(10, 15.5, 1.6, 1.6),

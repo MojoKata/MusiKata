@@ -29,6 +29,13 @@ Settings › Keyboard uses F1, F2 and so on as standard function keys.
 Ctrl+L selects the song playing in the list open when the list holds it, and otherwise opens its
 album's page with it selected. F2 is Ctrl+E's other key, and F3 and Ctrl+F are /'s.
 
+Back and forward go through the places opened in the window, as a browser's do: each view, page,
+folder and search, and Now Playing, each brought back scrolled and selected as it was left. The
+mouse's Back and Forward buttons do the same, and on a Mac the trackpad's swipe to the left or
+right. In a text box Alt+Left and Alt+Right are the box's own (on a Mac they move the cursor by a
+word). Back and Forward are the keyboard's own Back and Forward keys, which some keyboards have and
+some Linux setups send for the mouse's side buttons; they act in a text box too.
+
 | Action | Linux and Windows | macOS |
 |---|---|---|
 | Search the library | / or F3 or Ctrl+F | / or F3 or Cmd+F |
@@ -40,6 +47,7 @@ album's page with it selected. F2 is Ctrl+E's other key, and F3 and Ctrl+F are /
 | Clear the selection, or close what is open | Esc | Esc |
 | Open the selected album, artist, genre or folder | Enter or Space | Return or Space |
 | Open a row's menu | Menu key or Shift+F10 | Shift+F10 |
+| Go back / forward, as in a browser | Alt+Left / Alt+Right or Back / Forward | Cmd+[ / Cmd+] or Alt+Left / Alt+Right |
 | Go up a folder (Folders) | Alt+Up or Backspace | Cmd+Up or Delete |
 | Edit tags | F2 or Ctrl+E | F2 or Cmd+E |
 | Rate the selection 1 to 5 stars | Ctrl+1 to Ctrl+5 | Cmd+1 to Cmd+5 |
@@ -88,7 +96,8 @@ size.
 | After its menu's Move or Size: move or resize it | Arrow keys or Shift+arrow keys | Arrow keys or Shift+arrow keys |
 | End moving or resizing | Enter or Esc | Return or Esc |
 
-Its menu lists the layouts, Sleep timer, Move, Size, Stay on top and Full-size mode. After Move or
+Its menu lists the layouts, Sleep timer, Move, Size, the pin's On top and All spaces (All desktops
+on Linux; On top alone on Windows and Wayland) and Full-size mode. After Move or
 Size, an arrow key moves or resizes it 10 pixels, and with Shift a pixel. On Disc, a click on the
 progress ring jumps there; Right / Left still seek 5 seconds.
 
@@ -143,6 +152,7 @@ cover.
 | Cmd+H | Hide the app | Qt's application menu gives it; to check on a Mac |
 | Ctrl+Cmd+F | Full screen | The same, in full size |
 | Cmd+F | Find | Search the library, as / and F3 do |
+| Cmd+[ / Cmd+] | Back / forward (Finder, Safari) | The same, through the places opened in the window |
 | Cmd+Delete | Delete the selected item (Finder: move to the trash) | Clears the selection's rating |
 
 ### Apple Music

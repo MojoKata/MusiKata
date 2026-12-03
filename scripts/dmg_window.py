@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """The macOS .dmg's window (R1.4.1, A6.5.3): what Finder shows when the .dmg is opened. MusiKata's
-icon, an arrow and Applications at 128 points, on a background picture in MusiKata's colours that
-says what to do; under them, "Fix Mac won't open.txt" and the license files in a row along the
-bottom, each with an icon of its own; a light grey band behind each row of names, since Finder
-draws them black over a background picture even in Dark mode; the mounted disk with MusiKata's
-icon, never indexed by Spotlight, whose hold on it kept a closed window's disk from ejecting.
+icon, an arrow with "Drag" above it and Applications at 128 points; under them, "Fix Mac won't
+open.txt" and the license files in a row along the bottom, each with an icon of its own; all on a
+background picture of one grey that Finder's names, black over a picture even in Dark mode, read
+on; the mounted disk with MusiKata's icon, never indexed by Spotlight, whose hold on it kept a
+closed window's disk from ejecting.
 
     scripts/dmg_window.py art DIR                     the background, 1x and 2x, and the icons
     scripts/dmg_window.py stage APP LICENSES ART DIR  what the .dmg holds, the files' icons set
@@ -16,7 +16,8 @@ trimmed, since it draws with Qt offscreen); scripts/test-macos.sh runs `check`. 
 window's layout (Finder's .DS_Store), the background and the disk's icon itself, without driving
 Finder, so it works on CI's Macs without a screen. Finder shows every icon of a window at one size,
 so the bottom row's icons are their 128-point squares with a small page at the foot of each and
-the rest left clear: they look small, as the design has them (docs/mockups, X06-dmg-window).
+the rest left clear: they look small, as the design has them. docs/mockups/src/render.py draws
+X06-dmg-window through this file, so the mockup shows what is built.
 """
 
 from __future__ import annotations
@@ -39,15 +40,19 @@ LICENSES = ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt")
 APPLICATIONS = "Applications"
 VOLUME = "MusiKata"
 
-# the window, in points: what shows under Finder's title bar, which the layout fits in; and its
-# bounds as Finder keeps them (dmgbuild's window_rect, .DS_Store's WindowBounds), which take in the
-# title bar, about 28 points since macOS 11 (22 before). The background is drawn at the bounds' full
-# height, so it reaches the window's foot whatever the title bar takes.
-CONTENT = (600, 400)
-TITLE_BAR = 28
-WINDOW = (CONTENT[0], CONTENT[1] + TITLE_BAR)
+# the window, in points: its bounds as Finder keeps them (dmgbuild's window_rect, .DS_Store's
+# WindowBounds), which take in the title bar, 30 points on the owner's Mac; and what shows under it.
+# The background is drawn at the bounds' full height, so it reaches the window's foot whatever the
+# title bar takes.
+WINDOW = (600, 450)
+TITLE_BAR = 30
+CONTENT = (WINDOW[0], WINDOW[1] - TITLE_BAR)
+# Finder's path bar and status bar, 28 points each with their rules: Finder shows them at the
+# window's foot when the user's own View settings have them, whatever the .dmg asks, so every item
+# and its name fits above them too
+BARS = 56
 ICON, TEXT = 128, 12  # the icons' size and their names' text size
-TOP, ROW = 140, 280  # the main icons' centre line, and the bottom row's
+TOP, ROW = 96, 226  # the main icons' centre line, and the bottom row's
 # where Finder puts each icon's centre; the bottom row in order, the help file first
 PLACES = {
     APP: (160, TOP),
@@ -57,24 +62,20 @@ PLACES = {
     LICENSES[1]: (450, ROW),
 }
 PAGE = 0.4  # a bottom-row page's height, as a part of its icon's square
-TITLE = "Drag MusiKata to Applications to install"
 ARROW = (244, 356)  # from x, to its tip, on the main icons' centre line
-SEPARATOR = 260  # the line above the bottom row
-MARGIN = 40  # the rule's and the bands' distance from the window's sides
-# Finder's names under the icons: NAME_GAP below the icon's square, in lines NAME_LINE high; a name
-# wider than its icon (at about 0.6 of TEXT a letter) wraps onto a second line
-NAME_GAP, NAME_LINE = 4, TEXT * 1.25
-# the band behind a row of names: as far beyond them, above and below, and its grey, which black
-# names (Finder's, even in Dark mode) and white ones both read on
-BAND_PAD, BAND = 4, "#8d929c"
-# the design tokens of R6.2, dark (src/musikata/qml/Theme.qml), and the help file's red
-TOKENS = {
-    "bg": "#0e1014",
-    "surface": "#171a21",
-    "border": "#232731",
-    "text": "#eceef4",
-    "accent": "#a78bfa",
-}
+# the word above the arrow: its text size, and its line's foot, clear of the arrow's head
+WORD, WORD_SIZE, WORD_GAP = "Drag", 20, 16
+# Finder's names under the icons, as the owner's Mac draws them: NAME_GAP below the icon's square,
+# in lines NAME_LINE high; a name wider than its icon (at about 0.6 of TEXT a letter) wraps onto a
+# second line. The names show their extensions when the user's Finder settings have them.
+NAME_GAP, NAME_LINE = 10, 15
+# the one grey behind everything: Finder's black names read on it at 5.0:1, white ones at 4.2:1
+GREY = "#777c85"
+# the Applications folder's blue as Finder drew it on the owner's Mac (its icon's most common
+# colour), and the word and the arrow in it: its hue and saturation, darkened to 3.2:1 on GREY
+FOLDER_BLUE = "#89c5ee"
+BLUE = "#0b314c"
+# the help file's red
 ALARM = "#e5383b"
 FONTS = ["Helvetica Neue", "Noto Sans"]  # the Mac's, then the tests' and the mockups'
 # the "has a custom icon" flag of a file's or folder's Finder info (its 16 bits at byte 8)
@@ -90,29 +91,23 @@ NEVER_INDEX = ".metadata_never_index"
 # ---------------------------------------------------------------------------------
 
 
-def shown(name: str) -> str:
-    """The name Finder shows under an item: the app's without its .app."""
-    return name.removesuffix(".app")
-
-
 def name_lines(name: str) -> int:
-    """How many lines Finder takes for the name of the item `name`: two when it is wider than its
-    icon."""
-    return 1 if len(shown(name)) * TEXT * 0.6 <= ICON else 2
+    """How many lines Finder takes for the name of the item `name`, its extension shown: two when
+    it is wider than its icon."""
+    return 1 if len(name) * TEXT * 0.6 <= ICON else 2
 
 
-def name_bands() -> list[tuple[float, float, float, float]]:
-    """The band behind each row of names, top row first, as (left, top, right, bottom): from just
-    above the names, NAME_GAP under the icons' squares, to just below their last line, between the
-    margins. Drawn from the layout's own numbers, so a change to it moves the bands."""
-    bands = []
-    for y in sorted({y for _, y in PLACES.values()}):
-        lines = max(name_lines(n) for n, (_, at) in PLACES.items() if at == y)
-        top = y + ICON / 2 + NAME_GAP
-        bands.append(
-            (MARGIN, top - BAND_PAD, CONTENT[0] - MARGIN, top + lines * NAME_LINE + BAND_PAD)
-        )
-    return bands
+def name_foot(name: str) -> float:
+    """How far down the window, under its title bar, the name of the item `name` ends."""
+    return PLACES[name][1] + ICON / 2 + NAME_GAP + name_lines(name) * NAME_LINE
+
+
+def word_box() -> tuple[float, float, float, float]:
+    """Where WORD goes, as (left, top, right, bottom): over the arrow's length, its line's foot
+    WORD_GAP above the arrow, its line half again as high as its text."""
+    start, tip = ARROW
+    foot = TOP - WORD_GAP
+    return (start, foot - WORD_SIZE * 1.5, tip, foot)
 
 
 # --- the pictures
@@ -120,55 +115,33 @@ def name_bands() -> list[tuple[float, float, float, float]]:
 
 
 def paint(p) -> None:
-    """The background, WINDOW points wide and high, onto the QPainter `p`: MusiKata's colours, a
-    soft glow behind each main icon, the line saying what to do, the arrow between the icons, a
-    rule above the bottom row, and the band behind each row of names. Finder draws the icons and
-    their names over it."""
+    """The background, WINDOW points wide and high, onto the QPainter `p`: GREY, with the arrow
+    between the main icons and WORD above it, in BLUE. Finder draws the icons and their names over
+    it."""
     from PySide6.QtCore import QPointF, QRectF, Qt
-    from PySide6.QtGui import QColor, QFont, QLinearGradient, QPen, QPolygonF, QRadialGradient
+    from PySide6.QtGui import QColor, QFont, QPen, QPolygonF
 
     w, h = WINDOW
-    fill = QLinearGradient(0, 0, 0, h)
-    fill.setColorAt(0, QColor(TOKENS["surface"]))
-    fill.setColorAt(1, QColor(TOKENS["bg"]))
-    p.fillRect(QRectF(0, 0, w, h), fill)
-    for name in (APP, APPLICATIONS):
-        x, y = PLACES[name]
-        glow = QRadialGradient(x, y, 110)
-        accent = QColor(TOKENS["accent"])
-        accent.setAlphaF(0.16)
-        glow.setColorAt(0, accent)
-        accent.setAlphaF(0.0)
-        glow.setColorAt(1, accent)
-        p.fillRect(QRectF(x - 110, y - 110, 220, 220), glow)
-
-    def line(words: str, y: float, size: int, colour: str) -> None:
-        font = QFont()
-        font.setFamilies(FONTS)
-        font.setPixelSize(size)
-        font.setWeight(QFont.Weight.DemiBold)
-        p.setFont(font)
-        p.setPen(QColor(colour))
-        p.drawText(QRectF(0, y, w, size * 1.5), Qt.AlignmentFlag.AlignCenter, words)
-
-    line(TITLE, 28, 16, TOKENS["text"])
-    p.setPen(QPen(QColor(TOKENS["border"]), 1))
-    p.drawLine(QPointF(MARGIN, SEPARATOR), QPointF(w - MARGIN, SEPARATOR))
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(BAND))
-    for left, top, right, bottom in name_bands():
-        p.drawRoundedRect(QRectF(left, top, right - left, bottom - top), 6, 6)
+    p.fillRect(QRectF(0, 0, w, h), QColor(GREY))
+    blue = QColor(BLUE)
     start, tip = ARROW
-    accent = QColor(TOKENS["accent"])
-    pen = QPen(accent, 5)
+    pen = QPen(blue, 5)
     pen.setCapStyle(Qt.PenCapStyle.RoundCap)
     p.setPen(pen)
     p.drawLine(QPointF(start, TOP), QPointF(tip - 14, TOP))
     p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(accent)
+    p.setBrush(blue)
     p.drawPolygon(
         QPolygonF([QPointF(tip, TOP), QPointF(tip - 22, TOP - 14), QPointF(tip - 22, TOP + 14)])
     )
+    font = QFont()
+    font.setFamilies(FONTS)
+    font.setPixelSize(WORD_SIZE)
+    font.setWeight(QFont.Weight.Bold)
+    p.setFont(font)
+    p.setPen(blue)
+    left, top, right, bottom = word_box()
+    p.drawText(QRectF(left, top, right - left, bottom - top), Qt.AlignmentFlag.AlignCenter, WORD)
 
 
 def paint_page(p, x: float, y: float, size: float, alarm: bool) -> None:
@@ -292,7 +265,9 @@ def stage(
 def settings(staged: str, art_dir: str, volume_icon: str) -> dict:
     """dmgbuild's settings for the .dmg of the folder `staged` (made by `stage`): its files, the
     link to Applications, the disk's icon, the background, and the window, WINDOW with its title
-    bar, with no toolbar, sidebar, path or status bar, its icons where PLACES puts them."""
+    bar, asking for no toolbar, sidebar, path or status bar (Finder still shows the last two when
+    the user's own settings have them, and the layout leaves them BARS), its icons where PLACES
+    puts them."""
     return {
         "format": "UDZO",
         "filesystem": "HFS+",

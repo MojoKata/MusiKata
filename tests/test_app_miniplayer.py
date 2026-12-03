@@ -17,6 +17,7 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine
@@ -220,6 +221,164 @@ def test_each_mode_takes_its_own_stay_on_top_and_each_switch_flips_only_its_own(
     mini.detach()
 
 
+# ---------- the pin: on top and on all spaces (R15.2, #146, M04) ----------
+
+
+def test_all_spaces_can_be_set_on_macos_and_x11_only_in_each_ones_words():
+    assert miniplayer.spaces_can("cocoa") and miniplayer.spaces_can("xcb")
+    for name in ("windows", "wayland", "wayland-egl", "offscreen", "minimal", ""):
+        assert not miniplayer.spaces_can(name)
+    assert miniplayer.spaces_word("xcb") == "desktops"
+    assert miniplayer.spaces_word("cocoa") == miniplayer.spaces_word("windows") == "spaces"
+
+
+def test_a_click_on_the_pin_steps_through_its_four_states_and_back():
+    state, after = miniplayer.pin_state, miniplayer.pin_after
+    on_top, spaces, seen = False, False, []
+    for _ in range(5):
+        seen.append(state(on_top, spaces, True))
+        on_top, spaces = after(on_top, spaces, True)
+    assert seen == ["off", "top", "top_spaces", "spaces", "off"]
+    assert list(miniplayer.PIN_STATES) == seen[:4]
+    assert set(miniplayer.PIN_ICONS) == set(miniplayer.PIN_STATES)
+
+
+def test_where_all_spaces_cant_be_set_the_pin_is_off_or_on_top_and_leaves_it_as_kept():
+    """Windows and Wayland: off and on top in turn. All spaces as the shared settings keep it (a
+    Mac's or an X11 desktop's too) is neither shown nor changed."""
+    state, after = miniplayer.pin_state, miniplayer.pin_after
+    assert state(True, True, False) == "top" and state(False, True, False) == "off"
+    assert after(False, True, False) == (True, True)
+    assert after(True, True, False) == (False, True)
+    assert after(True, False, False) == (False, False)
+
+
+def test_the_pins_tooltip_names_its_state_in_the_platforms_words():
+    tip = miniplayer.pin_tip
+    assert [tip(s, "spaces") for s in miniplayer.PIN_STATES] == [
+        "Pin: off", "Pin: on top", "Pin: on top, all spaces", "Pin: all spaces",
+    ]  # fmt: skip
+    assert tip("top_spaces", "desktops") == "Pin: on top, all desktops"
+    assert tip("spaces", "desktops") == "Pin: all desktops"
+
+
+def pinned(qpa="cocoa", kept=None, window_kept=None):
+    """A mini player on `qpa`, what it keeps and the window's every space asked of a fake."""
+    log = {"kept": [], "kept_window": [], "stuck": []}
+    mini = miniplayer.MiniPlayer(
+        Bridge(), kept=kept or settings.MiniPlayer(), window_kept=window_kept or settings.Window(),
+        keep=lambda **f: log["kept"].append(f),
+        keep_window=lambda **f: log["kept_window"].append(f),
+        areas=lambda: [SCREEN], qpa=qpa, stick=lambda w, on: log["stuck"].append(on),
+    )  # fmt: skip
+    return mini, log
+
+
+def test_the_pin_steps_the_mini_players_own_and_keeps_each_half_that_changed(qapp):
+    mini, log = pinned()
+    window = QWindow()
+    mini.attach(window)
+    mini.open()
+    assert mini.property("pin") == "top_spaces"  # as a new one starts
+    assert mini.property("pinIcon") == "pinTopSpaces"
+    assert mini.property("pinTip") == "Pin: on top, all spaces"
+    assert mini.property("canAllSpaces") and mini.property("allSpacesText") == "All spaces"
+    mini.cyclePin()
+    assert mini.property("pin") == "spaces" and log["kept"] == [{"stay_on_top": False}]
+    assert not window.flags() & Qt.WindowType.WindowStaysOnTopHint
+    mini.cyclePin()
+    assert mini.property("pin") == "off" and log["kept"][-1] == {"all_spaces": False}
+    mini.cyclePin()
+    assert mini.property("pin") == "top" and log["kept"][-1] == {"stay_on_top": True}
+    assert window.flags() & Qt.WindowType.WindowStaysOnTopHint
+    mini.cyclePin()
+    assert mini.property("pin") == "top_spaces" and log["kept"][-1] == {"all_spaces": True}
+    assert not mini.property("fullAllSpaces") and log["kept_window"] == [
+        f for f in log["kept_window"] if "all_spaces" not in f and "stay_on_top" not in f
+    ]  # full size's own untouched
+    mini.detach()
+
+
+def test_each_mode_puts_the_window_on_every_space_while_its_own_all_spaces_is_on(qapp):
+    """The window asked onto every space as each mode's own says, at each switch and each change
+    of its flags (which can make the system's window anew), and taken back once it goes off."""
+    mini, log = pinned("xcb")
+    window = QWindow()
+    mini.attach(window)
+    assert log["stuck"] == []  # full size, off: nothing asked
+    mini.open()
+    assert log["stuck"] and log["stuck"][-1] is True
+    log["stuck"].clear()
+    mini.toggleStayOnTop()  # the flags change: asked again
+    assert log["stuck"] == [True]
+    mini.toggleAllSpaces()  # the menu's All desktops
+    assert log["stuck"][-1] is False and log["kept"][-1] == {"all_spaces": False}
+    assert mini.property("allSpacesText") == "All desktops"
+    assert mini.property("pinTip") == "Pin: off"
+    log["stuck"].clear()
+    mini.full()  # full size's own, off: nothing more to take back
+    assert log["stuck"] == []
+    mini.toggleFullAllSpaces()
+    assert log["stuck"] == [True] and log["kept_window"][-1] == {"all_spaces": True}
+    assert mini.property("fullAllSpaces") and not mini.property("allSpaces")
+    mini.open()  # the mini player's own, off: taken back
+    assert log["stuck"][-1] is False
+    mini.toggleFullAllSpaces()  # full size's, while the mini player: the window stays as it is
+    assert log["stuck"][-1] is False and log["kept_window"][-1] == {"all_spaces": False}
+    window.show()  # shown: asked again while its mode's is on
+    mini.toggleAllSpaces()
+    log["stuck"].clear()
+    window.hide()
+    window.show()
+    assert log["stuck"] == [True]
+    window.hide()
+    mini.detach()
+
+
+def test_where_all_spaces_cant_be_set_nothing_is_asked_and_the_pin_has_two_states(qapp):
+    mini, log = pinned("windows", kept=settings.MiniPlayer(all_spaces=True))
+    window = QWindow()
+    mini.attach(window)
+    mini.open()
+    assert log["stuck"] == [] and not mini.property("canAllSpaces")
+    assert mini.property("pin") == "top" and mini.property("pinTip") == "Pin: on top"
+    mini.cyclePin()
+    assert mini.property("pin") == "off" and log["kept"] == [{"stay_on_top": False}]
+    mini.cyclePin()
+    assert mini.property("pin") == "top" and mini.property("allSpaces")  # as kept, not shown
+    assert log["stuck"] == []
+    mini.detach()
+
+
+def test_all_spaces_is_set_on_the_systems_window_only_where_it_can_be(qapp):
+    from musikata import allspaces
+
+    on = allspaces.CAN_JOIN_ALL_SPACES
+    move = allspaces.MOVE_TO_ACTIVE_SPACE
+    assert allspaces.behaviour_with(0, True) == on
+    assert allspaces.behaviour_with(move | 1 << 7, True) == on | 1 << 7  # the other bits kept
+    assert allspaces.behaviour_with(on | 1 << 7, False) == 1 << 7
+    assert allspaces.behaviour_with(0, False) == 0
+    message = allspaces.client_message(0x2A00005, 300, [1, 301, 0, 1])
+    assert len(message) == 32
+    assert message[:4] == bytes([33, 32, 0, 0])  # a client message of 32-bit data
+    assert int.from_bytes(message[4:8], sys.byteorder) == 0x2A00005
+    assert int.from_bytes(message[8:12], sys.byteorder) == 300
+    words = [int.from_bytes(message[i : i + 4], sys.byteorder) for i in range(12, 32, 4)]
+    assert words == [1, 301, 0, 1, 0]
+    atoms = {"_NET_WM_STATE": 300, "_NET_WM_STATE_STICKY": 301, "_NET_WM_DESKTOP": 302}
+    add, desktop = allspaces.sticky_messages(7, True, atoms, current=2)
+    assert add == allspaces.client_message(7, 300, [1, 301, 0, 1])
+    assert desktop == allspaces.client_message(7, 302, [0xFFFFFFFF, 1])
+    remove, back = allspaces.sticky_messages(7, False, atoms, current=2)
+    assert remove == allspaces.client_message(7, 300, [0, 301, 0, 1])
+    assert back == allspaces.client_message(7, 302, [2, 1])  # back on the desktop shown
+    window = QWindow()
+    window.show()
+    allspaces.apply(window, True)  # Qt's offscreen platform: nothing to set, nothing raised
+    window.hide()
+
+
 def test_full_size_opens_at_its_kept_place_or_in_the_middle_of_the_primary_screen():
     assert miniplayer.full_place((100, 50, 1400, 900), [SCREEN, SECOND]) == (100, 50, 1400, 900)
     assert miniplayer.full_place((2000, 40, 1000, 700), [SCREEN, SECOND]) == (2000, 40, 1000, 700)
@@ -260,11 +419,14 @@ class Bridge(QObject):  # the Player bridge's signals, and nothing playing
     queueChanged = Signal()
 
 
-def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_player(qapp):
+def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_player(qapp, qtbot):
     now = [100.0]
     mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN], clock=lambda: now[0])
     window = QWindow()
     mini.attach(window)
+    window.show()
+    window.requestActivate()  # only an active window's moves stir it (#146)
+    qtbot.waitUntil(window.isActive, timeout=WAIT)
     move = QMouseEvent(QEvent.Type.MouseMove, QPointF(5, 5), QPointF(5, 5), Qt.MouseButton.NoButton,
                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier)  # fmt: skip
     QCoreApplication.sendEvent(window, move)
@@ -283,6 +445,7 @@ def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_p
     mini.set_motion("on")
     assert mini.property("fade") == [0, 0]
     mini.detach()
+    window.close()
 
 
 # ---------- what it says and does (R15.3, R15.4) ----------
@@ -800,6 +963,8 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
     for name in ("cover", "analyzer"):
         shell.mini.go({"mini": name})  # at rest: nothing since it opened
         settle(window, qtbot)
+        window.requestActivate()  # only an active window's moves and keys stir it (#146)
+        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
         controls = find(window, f"mini{name.title()}Controls")
         assert not shell.mini.property("controls") and not controls.isVisible(), name
         assert find(window, "miniProgress").isVisible()
@@ -812,9 +977,7 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
         now[0] += resting.HOLD  # two seconds after the mouse stops
         shell.mini.rest.resting_in.timeout.emit()
         qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
-        window.requestActivate()
-        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
-        QTest.keyClick(window, Qt.Key.Key_Shift)  # a key press
+        QTest.keyClick(window, Qt.Key.Key_F13)  # a key press
         qtbot.waitUntil(controls.isVisible, timeout=WAIT)
         # over a control: kept, however long the mouse stays still
         play = tree.one(controls, "miniPlayPause")
@@ -836,11 +999,140 @@ def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_m
     assert find(window, "miniPlayPause").isVisible() and find(window, "miniTitle").isVisible()
     # its fades, as the menu and Reduce motion say (read from the source: a Behavior)
     source = tree.qml("MiniPlayer.qml")
-    assert "onOpened: miniWin.mini.hold(true)" in source[source.index('objectName: "miniMenu"') :]
+    assert (
+        "onAboutToShow: miniWin.mini.menuHold(true)"
+        in source[source.index('objectName: "miniMenu"') :]
+    )
     shell.mini.rest._still = False  # the tour's go() takes its screens without fades
     assert shell.mini.property("fade") == [200, 400]
     shell.prefs.set("appearance.reduce_motion", "on")
     assert shell.mini.property("fade") == [0, 0]
+
+
+def other_window(qtbot):
+    """Another window made the active one, as another app is."""
+    other = QWindow()
+    other.resize(100, 100)
+    other.show()
+    other.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is other, timeout=WAIT)
+    return other
+
+
+def move_to(window, at):
+    """The pointer moved to `at`, by way of a pixel beside it: Qt drops a move to where the last
+    one ended."""
+    QTest.mouseMove(window, at + QPoint(1, 0))
+    QTest.mouseMove(window, at)
+
+
+def a_move(window, at):
+    """A mouse move sent to `window`, active or not (QTest's would make it active)."""
+    QCoreApplication.sendEvent(window, QMouseEvent(
+        QEvent.Type.MouseMove, QPointF(at), QPointF(at), Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+    ))  # fmt: skip
+
+
+@pytest.mark.slow
+def test_cover_and_analyzer_rest_at_once_when_left_and_never_come_up_while_another_is_active(
+    shell, qtbot
+):
+    # the owner's four (#146): they stayed when held still, when the pointer left the window and
+    # when another app was focused, and came up while MusiKata wasn't the active app
+    now = [1000.0]
+    shell.mini.rest.clock = lambda: now[0]
+    p, window = shell.player, shell.window
+    p.go({"queue": "Glass Harbor", "at": 1})
+    for name in ("cover", "analyzer"):
+        shell.mini.go({"mini": name})  # the tour's: no fades
+        settle(window, qtbot)
+        window.requestActivate()
+        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+        controls = find(window, f"mini{name.title()}Controls")
+        play = tree.one(controls, "miniPlayPause")
+        # held still: at rest two seconds on, even when the timer fires a moment early
+        move_to(window, card_point(window, 40, 60))
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        now[0] += resting.HOLD - 0.05
+        shell.mini.rest.resting_in.stop()
+        shell.mini.rest.resting_in.timeout.emit()
+        assert shell.mini.rest.resting_in.isActive(), name  # on for what is left
+        now[0] += 0.05
+        shell.mini.rest.resting_in.timeout.emit()
+        qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
+        # a modifier alone (Cmd as Cmd+Tab begins) shows nothing
+        QTest.keyClick(window, Qt.Key.Key_Control)
+        assert not shell.mini.property("controls"), name
+        # the pointer leaving the window through a control: at rest at once, its hold let go
+        move_to(window, card_point(window, 40, 60))
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        move_to(window, play.mapToScene(QPointF(play.width() / 2, 5)).toPoint())
+        qtbot.waitUntil(lambda: shell.mini.rest.holds > 0, timeout=WAIT)
+        QCoreApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+        qtbot.waitUntil(lambda: not shell.mini.property("controls"), timeout=WAIT)
+        assert shell.mini.rest.holds == 0, name
+        # its menu open, the pointer going into it (a window of its own) isn't leaving
+        move_to(window, card_point(window, 40, 60))
+        shell.mini.menuRequested.emit()
+        menu = window.findChild(QObject, "miniMenu")
+        qtbot.waitUntil(lambda m=menu: m.property("opened"), timeout=WAIT)
+        QCoreApplication.sendEvent(window, QEvent(QEvent.Type.Leave))
+        qtbot.wait(20)
+        assert shell.mini.property("controls"), name
+        QMetaObject.invokeMethod(menu, "close")
+        qtbot.waitUntil(lambda m=menu: not m.property("visible"), timeout=WAIT)
+        # another app or window active: at rest at once, nothing holding them
+        move_to(window, play.mapToScene(QPointF(play.width() / 2, 5)).toPoint())
+        qtbot.waitUntil(lambda: shell.mini.rest.holds > 0, timeout=WAIT)
+        other = other_window(qtbot)
+        qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
+        assert shell.mini.rest.holds == 0 and not shell.mini.rest.resting_in.isActive(), name
+        # while it isn't active: no move over it, no song change shows them
+        a_move(window, card_point(window, 50, 70))
+        p.next()
+        qtbot.wait(50)
+        assert not shell.mini.property("controls"), name
+        # active again: nothing shows them by itself
+        window.requestActivate()
+        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+        assert not shell.mini.property("controls"), name
+        p.previous()  # active: the song's change shows them for a moment
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        other.close()
+
+
+@pytest.mark.slow
+def test_a_control_holds_them_with_the_focus_tab_gave_it_not_once_another_window_was_active(
+    shell, qtbot
+):
+    now = [1000.0]
+    shell.mini.rest.clock = lambda: now[0]
+    window = shell.window
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.mini.go({"mini": "cover"})
+    settle(window, qtbot)
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    controls = find(window, "miniCoverControls")
+    move_to(window, card_point(window, 40, 60))
+    qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+    move_to(window, QPoint(1, 1))  # off every control, in the shadow's margin
+    for _ in range(12):  # Tab on to a control of theirs
+        QTest.keyClick(window, Qt.Key.Key_Tab)
+        if shell.mini.rest.holds > 0:
+            break
+    assert shell.mini.rest.holds > 0
+    now[0] += 60
+    shell.mini.rest.resting_in.timeout.emit()
+    assert controls.isVisible()  # held, however long
+    other = other_window(qtbot)
+    qtbot.waitUntil(lambda: not controls.isVisible(), timeout=WAIT)
+    window.requestActivate()  # its focus back, not by Tab: no hold, nothing shown
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    qtbot.wait(50)
+    assert shell.mini.rest.holds == 0 and not shell.mini.property("controls")
+    other.close()
 
 
 @pytest.mark.slow
@@ -984,15 +1276,58 @@ def test_stay_on_top_is_the_pin_and_the_menus_on_by_default_and_kept(shell, qtbo
     assert shell.mini.property("stayOnTop")
     assert window.flags() & Qt.WindowType.WindowStaysOnTopHint
     assert window.flags() & Qt.WindowType.FramelessWindowHint
-    click(window, find(window, "miniPin"))
+    pin = find(window, "miniPin")
+    # Qt's offscreen platform can't set all spaces: on top, and a click turns it off
+    assert pin.property("icon") == "pinTop" and pin.property("tip") == "Pin: on top"
+    click(window, pin)
     qtbot.waitUntil(lambda: not shell.mini.property("stayOnTop"), timeout=WAIT)
     assert not window.flags() & Qt.WindowType.WindowStaysOnTopHint
     assert shell.kept[-1] == {"stay_on_top": False}
-    entry = tree.qml_item(tree.qml("MiniPlayer.qml"), "miniStayOnTop")  # the menu's (a Popup)
+    assert pin.property("icon") == "pin" and pin.property("tip") == "Pin: off"
+    # the menu's (a Popup: read from its QML): On top, then All spaces where it can be set,
+    # between lines after Size (M02)
+    source = tree.qml("MiniPlayer.qml")
+    entry = tree.qml_item(source, "miniStayOnTop")
+    assert 'text: qsTr("On top")' in entry
     assert 'mark: miniWin.mini.stayOnTop ? "check" : ""' in entry
     assert "onTriggered: miniWin.mini.toggleStayOnTop()" in entry
+    spaces = tree.qml_item(source, "miniAllSpaces")
+    assert "text: miniWin.mini.allSpacesText" in spaces
+    assert "visible: miniWin.mini.canAllSpaces" in spaces
+    assert 'mark: miniWin.mini.allSpaces ? "check" : ""' in spaces
+    assert "onTriggered: miniWin.mini.toggleAllSpaces()" in spaces
+    menu = source[
+        source.index('objectName: "miniSize"') : source.index('objectName: "miniFullSize"')
+    ]
+    assert menu.count("RaisedSeparator") == 2
+    assert menu.index("RaisedSeparator") < menu.index('"miniStayOnTop"') < menu.index(
+        '"miniAllSpaces"'
+    ) < menu.rindex("RaisedSeparator")  # fmt: skip
     shell.mini.toggleStayOnTop()
     assert shell.mini.property("stayOnTop") and shell.kept[-1] == {"stay_on_top": True}
+
+
+@pytest.mark.slow
+def test_the_pin_shows_its_four_states_and_its_tooltip_where_all_spaces_can_be_set(shell, qtbot):
+    stuck = []
+    shell.mini._qpa, shell.mini._stick = "cocoa", lambda w, on: stuck.append(on)
+    shell.mini.changed.emit()
+    shell.mini.go({"mini": "remote"})
+    window = shell.window
+    settle(window, qtbot)
+    pin = find(window, "miniPin")
+    seen = []
+    for _ in range(4):
+        seen.append((pin.property("icon"), pin.property("tip"), pin.property("on")))
+        click(window, pin)
+    assert seen == [
+        ("pinTopSpaces", "Pin: on top, all spaces", True), ("pinSpaces", "Pin: all spaces", True),
+        ("pin", "Pin: off", False), ("pinTop", "Pin: on top", True),
+    ]  # fmt: skip
+    assert pin.property("icon") == "pinTopSpaces" and stuck[-1] is True
+    assert shell.kept[-4:] == [{"stay_on_top": False}, {"all_spaces": False},
+                               {"stay_on_top": True}, {"all_spaces": True}]  # fmt: skip
+    assert pin.property("name") == "Pin: on top, all spaces"  # what a screen reader says
 
 
 @pytest.mark.slow
@@ -1007,9 +1342,16 @@ def test_the_more_menus_stay_on_top_is_full_sizes_own_and_each_mode_takes_its_ow
         '"equalizerItem"'
     )  # fmt: skip
     entry = tree.qml_item(menu, "fullStayOnTop")
-    assert 'text: qsTr("Stay on top")' in entry
+    assert 'text: qsTr("On top")' in entry
     assert 'header.mini.fullStayOnTop ? "check" : ""' in entry
     assert "onTriggered: header.mini.toggleFullStayOnTop()" in entry
+    spaces = tree.qml_item(menu, "fullAllSpaces")
+    assert "header.mini.allSpacesText" in spaces and "header.mini.canAllSpaces" in spaces
+    assert 'header.mini.fullAllSpaces ? "check" : ""' in spaces
+    assert "onTriggered: header.mini.toggleFullAllSpaces()" in spaces
+    assert menu.index('"fullStayOnTop"') < menu.index('"fullAllSpaces"') < menu.index(
+        '"equalizerItem"'
+    )  # fmt: skip
     assert find(window, "header").property("mini") is shell.mini
 
     def on_top():
@@ -1165,6 +1507,66 @@ def test_its_visuals_draw_only_while_it_is_exposed_and_playing(shell, qtbot):
     qtbot.waitUntil(lambda: not bars.property("running"), timeout=WAIT)
     assert not shell.mini.property("exposed")
     assert p.property("playing")
+
+
+def heard(recent, seconds=0.1):
+    """`seconds` more of a loud 1 kHz tone heard, as the device's copies reach the analyzer's
+    ring while a view wants them: the fake engine plays nothing."""
+    start = recent._end
+    t = (start + np.arange(round(seconds * 48_000))) / 48_000
+    wave = (0.5 * np.sin(2 * np.pi * 1_000 * t)).astype(np.float32)
+    recent.add(np.stack([wave, wave], axis=1), start)
+    recent.hear(start + len(t))
+
+
+@pytest.mark.slow
+def test_opened_again_as_the_mini_player_the_layout_it_opens_in_draws_what_is_heard(
+    tmp_path, qapp, qtbot
+):
+    # the owner's report (Dec 3, on a build before #144, the mini player a window of its own):
+    # the spectrum of the layout it first opened in stayed still all session, while those chosen
+    # later moved. That item, made as the window loaded, was handed a window wrapper PySide made
+    # for that call alone and followed the window through a weak reference to it, which #144's
+    # fix of the analyzer (spectrumitem, analyzeritem: `window()` asked each time) ended. Here,
+    # the path it took: opened again in the mini player, its first layout and those after draw
+    root = tmp_path / "Music"
+    root.mkdir()
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    path = settings.shared_path(env)
+    settings.set_mini_player(path, str(tmp_path), "PC", layout="cover")
+    settings.set_window(path, str(tmp_path), "PC", mode="mini")
+    s = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine, keep=True)
+    try:
+        songs(s.index, root)
+        s.library.reload()
+        s.mini.show()
+        window, p = s.window, s.player
+        settle(window, qtbot)
+        p.go({"queue": "Glass Harbor", "at": 1})
+        p.toggle()
+        qtbot.waitUntil(lambda: s.mini.property("exposed") and p.property("playing"),
+                        timeout=WAIT)  # fmt: skip
+        recent = p.analyzer
+        recent.start(48_000, 2)
+        for layout, name in (("cover", "miniCoverSpectrum"), ("disc", "miniDisc"),
+                             ("strip", "miniSpectrum"), ("analyzer", "miniAnalyzer"),
+                             ("cover", "miniCoverSpectrum")):  # fmt: skip
+            s.mini.setLayout(layout)
+            item = find(window, name)
+            qtbot.waitUntil(lambda item=item: item.property("running"), timeout=WAIT)
+            assert recent.on  # its samples wanted
+            with qtbot.waitSignal(item.framed, timeout=WAIT):
+                heard(recent)
+            if name == "miniAnalyzer":  # a landscape, not levels
+                continue
+
+            def risen(item=item):
+                heard(recent)
+                return max(item.property("levels")) > 0.8
+
+            qtbot.waitUntil(risen, timeout=WAIT)
+    finally:
+        s.close()
 
 
 def test_an_expose_event_is_followed_and_others_pass_through(qapp):

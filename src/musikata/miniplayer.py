@@ -12,10 +12,14 @@ closed in (`show`), each kept in the shared settings' `window` and `mini_player`
 Each mode has its own place (R15.2). Full size keeps its size and place as last left unmaximized,
 and whether it was maximized (`full_place`); the mini mode a place per layout. The window's flags
 (`mode_flags`) and its size limits change with the mode: frameless in the mini mode, with the
-full-size window's own otherwise (titlebar.flags_for). Each mode has its own Stay on top
-(`on_top_in`), the mini player's on and full size's off until switched (the mini player's menu and
-pin, ⋮ › Stay on top), which keeps the window above other windows while that mode's is on. Each
-change to the window is made with the GIL let go (musikata.windows, A1.3).
+full-size window's own otherwise (titlebar.flags_for). Each mode has its own pin (#146): Stay on
+top (`on_top_in`), which keeps the window above other windows, and All spaces, which puts it on
+every space (macOS) or desktop (Linux on X11) through musikata.allspaces, where the platform Qt runs
+on can (`spaces_can`); both on in the mini player and off at full size until switched. The pin
+steps through its four states on a click (`pin_after`, `pin_state`), only off and on top where all
+spaces can't be set, and its tooltip names the state (`pin_tip`); the menus have each half as a
+checkbox (the mini player's menu, ⋮ at full size). Each change to the window is made with the GIL
+let go (musikata.windows, A1.3).
 
 In the mini mode the window is its rounded card with a margin around it that holds the card's
 shadow; a place is the card's, in the screen's pixels (`window_of`, `card_of`). It is moved by the
@@ -23,7 +27,7 @@ strip where × and the pin sit (`drag_strip`), once a press there is dragged pas
 distance, and resized from its edges, both by the system (`startSystemMove`, `startSystemResize`)
 within its layout's limits (`Layout.least`, `Layout.most`); once it has stood still for SETTLE_MS it
 snaps to the edges of the screen it is on (`snapped`), and its place is kept, per layout, with its
-layout and its own Stay on top, in the shared settings' `mini_player` (A2.10), written on the
+layout and its own pin, in the shared settings' `mini_player` (A2.10), written on the
 thread that keeps the rest of them (Player.remember_mini). A place that is off every screen comes
 back on (`on_screen`); a layout chosen takes its own kept size where the window is, keeping the
 corner nearest its screen's (`switched`). Its menu's Move and Size move or resize it by the arrow
@@ -36,8 +40,9 @@ and the interface's scale doesn't reach, so their sizes are given at the scale (
 
 Cover's and Analyzer's song and controls (R15.4) rest as Now Playing's 3D analyzer's do
 (musikata.resting): shown on a mouse move over the window or a key press while the window is the
-mini player, and for a moment when the song changes; at rest 2 seconds after, unless a control or
-a menu holds them; faded, at once with Reduce motion on.
+mini player, and for a moment when the song changes, only while it is active; at rest 2 seconds
+after, unless a control or a menu holds them, and at once as the pointer leaves it or another
+window becomes active; faded, at once with Reduce motion on.
 
 What it says of the song (R15.3) is decided here: the line under the title, the Card's track line
 and its artist, year and genre, the next song in the queue, the Remote's tooltip; with no song
@@ -71,7 +76,7 @@ from musikata_core.settings import MINI_LAYOUT, MINI_LAYOUTS, Place
 from musikata_core.settings import MiniPlayer as Kept
 from musikata_core.settings import Window as KeptWindow
 
-from . import titlebar, windows
+from . import allspaces, titlebar, windows
 from .models import artist_text, time_text
 from .nowplaying import SongInfo, read_songs
 from .resting import Rest
@@ -286,8 +291,55 @@ def mode_flags(mini: bool, platform: str, on_top: bool) -> Qt.WindowType:
 
 def on_top_in(mini: bool, mini_on_top: bool, full_on_top: bool) -> bool:
     """The Stay on top a mode takes (R15.2): each mode keeps its own, the mini player's and full
-    size's."""
+    size's. All spaces is taken the same way."""
     return mini_on_top if mini else full_on_top
+
+
+def spaces_can(platform_name: str) -> bool:
+    """Whether a window can be put on every space or desktop (R15.2) on the platform Qt names
+    (QGuiApplication.platformName): macOS ("cocoa") and Linux on X11 ("xcb"); not Windows, Linux
+    on Wayland, whose compositors give an app no way, or Qt's offscreen platform."""
+    return platform_name in ("cocoa", "xcb")
+
+
+def spaces_word(platform_name: str) -> str:
+    """What the platform calls the screens a window can be on all of (R15.2): Linux's desktops,
+    macOS's spaces (the word used where neither can)."""
+    return "desktops" if platform_name == "xcb" else "spaces"
+
+
+PIN_STATES = ("off", "top", "top_spaces", "spaces")  # the pin's, in the order a click steps (M04)
+PIN_ICONS = {"off": "pin", "top": "pinTop", "top_spaces": "pinTopSpaces", "spaces": "pinSpaces"}
+
+
+def pin_state(on_top: bool, all_spaces: bool, can: bool) -> str:
+    """The pin's state (R15.2, M04), one of PIN_STATES, from a mode's Stay on top and All spaces;
+    All spaces counted only where it `can` be set (`spaces_can`)."""
+    spaces = all_spaces and can
+    if on_top:
+        return "top_spaces" if spaces else "top"
+    return "spaces" if spaces else "off"
+
+
+def pin_after(on_top: bool, all_spaces: bool, can: bool) -> tuple[bool, bool]:
+    """Stay on top and All spaces after a click on the pin (R15.2): off, on top, on top and all
+    spaces, all spaces, off again; where all spaces can't be set, off and on top in turn, All
+    spaces left as it is (the shared settings may be another computer's too)."""
+    if not can:
+        return not on_top, all_spaces
+    following = PIN_STATES[(PIN_STATES.index(pin_state(on_top, all_spaces, can)) + 1) % 4]
+    return following in ("top", "top_spaces"), following in ("top_spaces", "spaces")
+
+
+def pin_tip(state: str, word: str) -> str:
+    """The pin's tooltip, naming its `state` (R15.2, M04) in the platform's `word`
+    (`spaces_word`): "Pin: on top, all spaces"."""
+    return {
+        "off": "Pin: off",
+        "top": "Pin: on top",
+        "top_spaces": f"Pin: on top, all {word}",
+        "spaces": f"Pin: all {word}",
+    }[state]
 
 
 def full_place(kept: Place | None, areas: Sequence[Rect]) -> Rect:
@@ -479,15 +531,16 @@ def _rect(r: QRect) -> Rect:
 
 class MiniPlayer(QObject):
     """MusiKata's one window's mode, and the mini player as QML binds it (A1.8): whether the window
-    is the mini player (`opened`), its layout and Stay on top as `kept` (settings.MiniPlayer), kept
-    again by `keep` (Player.remember_mini: on its thread); the mode it opens in, the full-size
-    place and full size's own Stay on top as `window_kept` (settings.Window), kept again by
-    `keep_window`; and what it says of the song `player` (the Player bridge) shows, read through
-    `read`. `attach` gives it the window; `areas` gives the screens' areas (`screen_areas`),
-    `settle` the milliseconds the window stands still before its place is kept (and, in the mini
-    mode, snapped)."""
+    is the mini player (`opened`), its layout and pin as `kept` (settings.MiniPlayer), kept again by
+    `keep` (Player.remember_mini: on its thread); the mode it opens in, the full-size place and
+    full size's own pin as `window_kept` (settings.Window), kept again by `keep_window`; and what it
+    says of the song `player` (the Player bridge) shows, read through `read`. `attach` gives it the
+    window; `areas` gives the screens' areas (`screen_areas`), `settle` the milliseconds the window
+    stands still before its place is kept (and, in the mini mode, snapped). `qpa` is the platform
+    Qt runs on (QGuiApplication.platformName's), which says whether All spaces can be set and in
+    what words; `stick` puts a window on every space or not (allspaces.apply; tests give a fake)."""
 
-    changed = Signal()  # the mode, the layout, either Stay on top, exposed
+    changed = Signal()  # the mode, the layout, either pin, exposed
     restChanged = Signal()  # Cover's and Analyzer's controls shown or at rest, and their fade:
     # apart from `changed`, whose `opened` Main.qml binds, so a hover or the focus never re-reads it
     songChanged = Signal()  # the song's words, the next song
@@ -508,6 +561,8 @@ class MiniPlayer(QObject):
         platform: str = sys.platform,
         clock: Callable[[], float] = time.monotonic,
         motion: str = "system",
+        qpa: str | None = None,
+        stick: Callable[[QWindow, bool], object] = allspaces.apply,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
@@ -519,6 +574,11 @@ class MiniPlayer(QObject):
         self._scale = 1.0  # the interface's (R18.3): its sizes in the window's pixels
         self._on_top = kept.stay_on_top  # the mini player's Stay on top (R15.2)
         self._full_on_top = window_kept.stay_on_top  # full size's own
+        self._spaces = kept.all_spaces  # the mini player's All spaces (R15.2)
+        self._full_spaces = window_kept.all_spaces  # full size's own
+        self._qpa = qpa if qpa is not None else QGuiApplication.platformName()
+        self._stick = stick
+        self._stuck = False  # the window put on every space, as last asked
         self._places: dict[str, Place] = dict(kept.places)
         self._opened = window_kept.mode == "mini"  # the window is the mini player
         self._full: Place | None = window_kept.place  # full size's place, unmaximized
@@ -608,6 +668,7 @@ class MiniPlayer(QObject):
             windows.set_limits(window, (0, 0), (LARGEST, LARGEST))
             if window.flags() != flags:
                 windows.set_flags(window, flags)
+            self._apply_spaces()  # a change of flags can make the system's window anew
             if rect is not None:
                 windows.set_geometry(window, QRect(*rect))
             windows.set_limits(window, least, most)
@@ -761,7 +822,11 @@ class MiniPlayer(QObject):
         return fields
 
     def _visibility(self, visibility: QWindow.Visibility) -> None:
-        """The full-size window maximized or brought back by the user: kept (R15.2)."""
+        """The window shown: on every space again where its mode's All spaces is on (the system's
+        window is made, or mapped, as it shows). The full-size window maximized or brought back by
+        the user: kept (R15.2)."""
+        if visibility != QWindow.Visibility.Hidden:
+            self._apply_spaces()
         if self._opened or self._placing:
             return
         if visibility == QWindow.Visibility.Windowed:
@@ -804,8 +869,19 @@ class MiniPlayer(QObject):
             self.setLayout(LAYOUTS[number - 1].name)
 
     @Slot()
+    def cyclePin(self) -> None:  # noqa: N802
+        """A click on the pin (R15.2, M04): the mini player's Stay on top and All spaces to the
+        pin's next state (`pin_after`), the window with them while it is the mini player, and each
+        that changed kept."""
+        on_top, spaces = pin_after(self._on_top, self._spaces, self.can_spaces)
+        if on_top != self._on_top:
+            self.toggleStayOnTop()
+        if spaces != self._spaces:
+            self.toggleAllSpaces()
+
+    @Slot()
     def toggleStayOnTop(self) -> None:  # noqa: N802
-        """The pin, and the mini player's menu's Stay on top (R15.2): the mini player's flipped,
+        """The mini player's menu's On top (R15.2), and the pin's half: the mini player's flipped,
         the window's flags with it while it is the mini player, and kept."""
         self._on_top = not self._on_top
         self.changed.emit()
@@ -814,14 +890,39 @@ class MiniPlayer(QObject):
         self._remember(stay_on_top=self._on_top)
 
     @Slot()
+    def toggleAllSpaces(self) -> None:  # noqa: N802
+        """The mini player's menu's All spaces (R15.2), and the pin's other half: the mini
+        player's flipped, the window with it while it is the mini player, and kept."""
+        self._spaces = not self._spaces
+        self.changed.emit()
+        if self._opened:
+            self._apply_spaces()
+        self._remember(all_spaces=self._spaces)
+
+    @Slot()
     def toggleFullStayOnTop(self) -> None:  # noqa: N802
-        """⋮ › Stay on top (R6.6, R15.2): full size's own flipped, the window's flags with it
-        while it is full size, and kept in the shared settings' `window`."""
+        """⋮ › On top (R6.6, R15.2): full size's own flipped, the window's flags with it while it
+        is full size, and kept in the shared settings' `window`."""
         self._full_on_top = not self._full_on_top
         self.changed.emit()
         if not self._opened:
             self._set_flags()
         self._remember_window(stay_on_top=self._full_on_top)
+
+    @Slot()
+    def toggleFullAllSpaces(self) -> None:  # noqa: N802
+        """⋮ › All spaces (R6.6, R15.2): full size's own flipped, the window with it while it is
+        full size, and kept in the shared settings' `window`."""
+        self._full_spaces = not self._full_spaces
+        self.changed.emit()
+        if not self._opened:
+            self._apply_spaces()
+        self._remember_window(all_spaces=self._full_spaces)
+
+    @property
+    def can_spaces(self) -> bool:
+        """Whether All spaces can be set where MusiKata runs (`spaces_can`)."""
+        return spaces_can(self._qpa)
 
     def _flags(self) -> Qt.WindowType:
         """The window's flags in its mode, with that mode's own Stay on top."""
@@ -831,6 +932,18 @@ class MiniPlayer(QObject):
     def _set_flags(self) -> None:
         if self._window is not None:
             windows.set_flags(self._window, self._flags())
+            self._apply_spaces()
+
+    def _apply_spaces(self) -> None:
+        """The window on every space while its mode's All spaces is on, where it can be: asked
+        again each time (the system's window may have been made anew), and taken back once when
+        it goes off."""
+        if self._window is None or not self.can_spaces:
+            return
+        on = on_top_in(self._opened, self._spaces, self._full_spaces)
+        if on or self._stuck:
+            self._stick(self._window, on)
+            self._stuck = on
 
     def _moved(self) -> None:
         if not self._placing:
@@ -910,9 +1023,14 @@ class MiniPlayer(QObject):
 
     @Slot(bool)
     def hold(self, on: bool) -> None:
-        """A control under the pointer or with the keyboard's focus, or a menu open (`on`), or no
-        longer: Cover's and Analyzer's song and controls stay (`Rest.hold`)."""
+        """A control under the pointer or given the focus by Tab (`on`), or no longer: Cover's and
+        Analyzer's song and controls stay (`Rest.hold`)."""
         self.rest.hold(on)
+
+    @Slot(bool)
+    def menuHold(self, on: bool) -> None:  # noqa: N802
+        """A menu of its own open (`on`), or closed: they stay (`Rest.menu`)."""
+        self.rest.menu(on)
 
     def set_motion(self, motion: str) -> None:
         """Reduce motion changed in Settings (R13.8, R18.5): their fades at once or not."""
@@ -1010,7 +1128,13 @@ class MiniPlayer(QObject):
     def go(self, step: Mapping[str, Any]) -> None:
         """A tour's step (A1.6): {"mini": "strip"} turns the window into the mini player at that
         layout, its place the default one, nothing kept; "miniHover" shows Cover's controls as under
-        the pointer, "miniMenu" opens its right-click menu (M02). It is full size otherwise."""
+        the pointer, "miniMenu" opens its right-click menu (M02). It is full size otherwise.
+        "spaces" names the platform its pin and menus are drawn as (QGuiApplication.platformName's:
+        the mockups draw macOS's, X07 Linux's under X11), Qt's offscreen one having no all spaces;
+        the window itself isn't asked onto every space by it."""
+        if "spaces" in step:
+            self._qpa = str(step["spaces"])
+            self.changed.emit()
         name = step.get("mini")
         if name not in MINI_LAYOUTS:
             self.full()
@@ -1050,6 +1174,9 @@ class MiniPlayer(QObject):
             "maximumHeight": lay.most[1] + 2 * margin,
         }
 
+    def _get_pin(self) -> str:
+        return pin_state(self._on_top, self._spaces, self.can_spaces)
+
     def _get_words(self) -> dict[str, Any]:
         return {k: v for k, v in self._words.items() if k not in ("song", "album")}
 
@@ -1060,6 +1187,17 @@ class MiniPlayer(QObject):
     radius = QtProperty(int, lambda self: self._layout.radius, notify=changed)
     stayOnTop = QtProperty(bool, lambda self: self._on_top, notify=changed)  # the mini player's
     fullStayOnTop = QtProperty(bool, lambda self: self._full_on_top, notify=changed)  # full size's
+    allSpaces = QtProperty(bool, lambda self: self._spaces, notify=changed)  # the mini player's
+    fullAllSpaces = QtProperty(bool, lambda self: self._full_spaces, notify=changed)  # full size's
+    canAllSpaces = QtProperty(bool, lambda self: self.can_spaces, notify=changed)  # the menus' row
+    allSpacesText = QtProperty(  # the menus' row: All spaces, All desktops on Linux
+        str, lambda self: f"All {spaces_word(self._qpa)}", notify=changed
+    )
+    # the mini player's pin's state (PIN_STATES), its icon and its tooltip (M04)
+    pin = QtProperty(str, lambda self: self._get_pin(), notify=changed)
+    pinIcon = QtProperty(str, lambda self: PIN_ICONS[self._get_pin()], notify=changed)
+    pinTip = QtProperty(str, lambda self: pin_tip(self._get_pin(), spaces_word(self._qpa)),
+                        notify=changed)  # fmt: skip
     exposed = QtProperty(bool, lambda self: self._exposed, notify=changed)
     # Cover's and Analyzer's
     controls = QtProperty(bool, lambda self: self.rest.shown, notify=restChanged)

@@ -15,7 +15,8 @@ import "."
 // plays a file and the files after it (R7.1); a right click on a row of files or of List opens its
 // menu, Play next, Add to queue (R7.2), Edit tags, Album art, Organize files… (R12.2) and Show in
 // file manager (R2.9.6); Alt+↑ (⌘↑ on macOS) or Backspace
-// goes up, Alt+← or the mouse's back button back. Edit tags, on the selection bar and in the menu,
+// goes up; each folder opened is a step of the window's history, which Back and Forward go through
+// (R6.11, Main.qml). Edit tags, on the selection bar and in the menu,
 // opens the panel on the songs selected or beneath the folders (R2.9.6, R4.2); Infer from path, in
 // the same places, its dialog on the same songs (R3.1); Album art opens its dialog (R5.2) on their
 // album, offered on the bar and in the menu when they are one album. A folder of songs' strip has
@@ -31,7 +32,9 @@ import "."
 Item {
     id: view
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
+    property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
     property var playlists: null  // Add to playlist and New playlist from selection (R8)
     property var edit: null
     property var art: null      // the Album art dialog's bridge (R5.2)
@@ -67,8 +70,6 @@ Item {
     // not behind a modal dialog (Main's `modal`)
     readonly property bool behindModal: view.Window.window !== null && view.Window.window.modal === true
     Shortcut { sequences: view.folders.upKeys; enabled: !view.behindModal; onActivated: view.folders.up() }
-    Shortcut { sequence: "Alt+Left"; enabled: !view.behindModal; onActivated: view.folders.back() }
-    TapHandler { acceptedButtons: Qt.BackButton; onTapped: view.folders.back() }
     Keys.onPressed: (event) => {  // the Menu key or Shift+F10: a list row's or a file's menu (R18.2)
         const item = view.current >= 0 ? rows.itemAtIndex(view.current) : null
         if (Theme.menuKey(event) && item !== null && (view.listMode || !item.isFolder)) {
@@ -79,7 +80,7 @@ Item {
     Keys.onReturnPressed: if (view.current >= 0) view.folders.activate(view.current)
     Keys.onEnterPressed: if (view.current >= 0) view.folders.activate(view.current)
     Keys.onDeletePressed: if (view.removing !== null && view.library.writeNote === "") view.removing.askSelection(view.rowsModel)
-    // ← and → move the selection here, rather than seek (R6.9); Alt+← stays Back
+    // ← and → move the selection here, rather than seek (R6.9); Alt+← and Alt+→ stay Back and Forward
     Keys.onShortcutOverride: (event) => event.accepted = (event.key === Qt.Key_Left || event.key === Qt.Key_Right) && !(event.modifiers & Qt.AltModifier)
     Keys.onLeftPressed: view.step(-1)
     Keys.onRightPressed: view.step(1)
@@ -409,6 +410,7 @@ Item {
                 id: tile
                 FolderTile {
                     large: rows.large
+                    coverBars: view.coverBars
                     dot: cell.dot
                     name: cell.name
                     line: cell.line
@@ -426,6 +428,7 @@ Item {
                 id: card
                 FolderCard {
                     tints: view.tints
+                    coverBars: view.coverBars
                     pathChip: cell.pathChip
                     name: cell.name
                     line: cell.line
@@ -442,6 +445,7 @@ Item {
                 id: listRow
                 FolderListRow {
                     objectName: "folderListRow"
+                    coverBars: view.coverBars
                     columns: view.listColumns
                     layout: view.listLayout
                     shift: across.shift
@@ -685,5 +689,13 @@ Item {
         text: view.library.emptyText
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
+    }
+    KeepPlace {  // its scroll and current row, for Back and Forward (R6.11)
+        id: keep
+        navigation: view.navigation
+        flick: rows
+        waiting: view.library.searching
+        current: view.current
+        onRestoreCurrent: (index) => view.current = index
     }
 }

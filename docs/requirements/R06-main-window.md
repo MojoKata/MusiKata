@@ -52,7 +52,7 @@ open, and closes it again. While Now Playing's 3D analyzer rests, the bar slides
 (R11.4.2).
 
 R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change history** (R4.9),
-**Mini-player mode** (R15.1), **Stay on top** (full size's own, R15.2, checked while on),
+**Mini-player mode** (R15.1), **On top** and **All spaces** (full size's own pin, R15.2, each checked while on),
 **Equalizer…** (R19), **Sleep timer** (R7.10), **Settings…** (R13), the theme (Match
 system, Dark, Light), **Keyboard shortcuts** (R6.9), **Show app log** (R14), **About MusiKata**,
 **Check for updates…** (R1.9), **Quit MusiKata** (Ctrl+Q / Cmd+Q). Each entry that has a key shows it at its right
@@ -76,8 +76,8 @@ R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (Cmd on macOS) n
 seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+1 to Ctrl+5 rate the
 selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
 to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
-folder); Alt+↑ / Cmd+↑ and Backspace go up a folder (R2.9.1); F6 and Ctrl+Shift+M / Shift+Cmd+M
-switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its
+folder); Alt+↑ / Cmd+↑ and Backspace go up a folder (R2.9.1); Alt+← / Alt+→, and Cmd+[ / Cmd+]
+on macOS, go back and forward (R6.11); F6 and Ctrl+Shift+M / Shift+Cmd+M switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its
 layouts (R15.1); Delete removes from a playlist, and in the library views moves to the trash
 after asking (R2.11); Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder
 (R18.2). F1 opens and closes the **Keyboard shortcuts** sheet (`X08-keyboard-shortcuts`): every key
@@ -86,7 +86,8 @@ with the platform's keys, both made from one list so they agree. F5 rescans the 
 Ctrl+L shows the song playing, selected, in the list open when it lists it, else on its album's
 page; Ctrl+N makes a new playlist (R8.3); F11 (Ctrl+Cmd+F on macOS) fills the screen with the
 window in full size and takes it back as it was; Ctrl+M minimizes the window. None of these keys
-is one a text box uses, and none but F11 and Ctrl+M acts while a dialog is open over the window.
+but Alt+← / Alt+→ is one a text box uses, and a text box keeps those for itself; none but F11 and
+Ctrl+M acts while a dialog is open over the window.
 Every action is reachable by keyboard, and focus is always visible.
 
 R6.10. **Drag and drop.** Songs, albums, artists, genres and folders can be dragged from any
@@ -101,3 +102,22 @@ Files and folders dropped onto MusiKata from outside are added to the library (R
 image dropped onto a cover sets it (R5.4). While dragging, the drag shows the cover and "3 songs",
 the target is highlighted and named ("Add to Evening Focus"), and an insertion line shows where a
 reorder lands (`P01-playlist-drag`).
+
+R6.11. **Back and Forward.** As in a browser, the window keeps one history of the places opened in
+it, while MusiKata runs (nothing of it is kept between runs), its last 50 steps. A step is each
+place opened: a view of the sidebar (Albums, Artists, Songs, Genres, Folders, Needs attention, a
+playlist), an album's, artist's or genre's page, each folder opened in Folders (R2.9.1), a search,
+and Now Playing (R11.4). A search is one step however many letters it takes: the step is added as
+its first letter is typed and changes with the rest while the search box keeps the focus; typed
+back to the search before it (emptied, as a rule), it is gone, and a search typed after the box was
+left is another step. Selecting, sorting, scrolling, a dialog, a panel (Edit tags, Change history,
+the Equalizer, Up next) and the switch to the mini player are not steps. **Back** goes to the step
+before and **Forward** to the one after, each place as it was left: its search, its scroll
+position and its selection. A place opened after going back drops the steps after it, as a browser
+does. Closing Now Playing goes back a step, to the place it was opened over (R11.4.4). Back and
+Forward are the mouse's Back and Forward buttons anywhere in the full-size window, the trackpad's
+swipe to the left or right on macOS, Alt+← / Alt+→ (Cmd+[ / Cmd+] too on macOS), which in a
+text box are its own (on macOS they move the cursor by a word), and the keyboard's own Back and
+Forward keys, which some Linux setups send for the mouse's side buttons and which act in a text box
+too. None of them acts while a dialog is
+open over the window, nor in the mini player, and no button on screen stands for them.

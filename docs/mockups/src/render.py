@@ -198,9 +198,28 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawPolyline(QPolygonF([P(9, 4), P(4, 4), P(4, 16), P(16, 16), P(16, 11)]))
         p.drawLine(P(10, 10), P(16.5, 3.5))
         p.drawPolyline(QPolygonF([P(11.5, 3.5), P(16.5, 3.5), P(16.5, 8.5)]))
-    elif name == "pin":
-        poly([(7, 2.5), (13, 2.5), (12, 8), (15, 11.5), (5, 11.5), (8, 8)])
+    elif name.startswith("pin"):   # Stay on top and all Spaces (R15.2, #146): `pin_<state>`, PIN_STATES
+        top, spaces = name in ("pin_top", "pin_top_spaces"), name in ("pin_spaces", "pin_top_spaces")
+        if spaces:   # the pin up and to the left, the stack badge at its foot on the right
+            p.translate(-2.5, -1)
+        poly([(7, 2.5), (13, 2.5), (12, 8), (15, 11.5), (5, 11.5), (8, 8)], fill=top)
         p.drawLine(P(10, 11.5), P(10, 17.5))
+        if spaces:   # two Spaces stacked, the one behind up and to the right, a gap between them
+            p.translate(2.5, 1)
+            p.setPen(Qt.NoPen)
+            p.setBrush(col(color))
+            p.drawRoundedRect(QRectF(13.4, 10.6, 5.6, 3.4), 0.9, 0.9)
+            p.drawRoundedRect(QRectF(11.4, 15.2, 5.6, 3.4), 0.9, 0.9)
+            p.setBrush(Qt.NoBrush)
+    elif name == "move4":   # the mini player's Move, by the keys (R15.2, R18.2)
+        p.drawLine(P(10, 2.5), P(10, 17.5)); p.drawLine(P(2.5, 10), P(17.5, 10))
+        for a in ((7.5, 5, 10, 2.5, 12.5, 5), (7.5, 15, 10, 17.5, 12.5, 15),
+                  (5, 7.5, 2.5, 10, 5, 12.5), (15, 7.5, 17.5, 10, 15, 12.5)):
+            p.drawPolyline(QPolygonF([P(a[0], a[1]), P(a[2], a[3]), P(a[4], a[5])]))
+    elif name == "resize":   # and its Size
+        p.drawLine(P(4.5, 15.5), P(15.5, 4.5))
+        p.drawPolyline(QPolygonF([P(10, 4.5), P(15.5, 4.5), P(15.5, 10)]))
+        p.drawPolyline(QPolygonF([P(4.5, 10), P(4.5, 15.5), P(10, 15.5)]))
     elif name == "nowave":
         for i, hh in enumerate((4, 9, 13, 7, 11, 5)):
             xx = 3 + i * 2.8
@@ -816,6 +835,7 @@ def l01_albums(p, missing=False):
         else:
             art(p, x, yy, card, seed)
         if i == 0 and not missing:
+            playing_cover(p, x, yy, card, 10)
             rect(p, x, yy, card, card, 10, col("#000000", 0.35))
             rect(p, x + card / 2 - 22, yy + card / 2 - 22, 44, 44, 22, "#ffffff")
             icon(p, "pause", x + card / 2, yy + card / 2, 18, "#111111")
@@ -910,7 +930,7 @@ def x05_about(p):
 
 MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts begins the items about MusiKata
     ("Rescan library", "F5"), ("Change history", None), ("Mini-player mode", "F6"),
-    ("Stay on top", None),  # full size's own (R15.2), checkable: unchecked, as it starts
+    ("PIN", None),  # full size's own pin (R15.2, #146): On top and All desktops, both off as it starts
     ("Equalizer…", None),
     ("Sleep timer", ">"), ("Settings…", "Ctrl+,"), ("Theme", ">"), ("Keyboard shortcuts", "F1"),
     ("Show app log", None), ("About MusiKata", None), ("Check for updates…", None), ("Quit MusiKata", "Ctrl+Q"),
@@ -918,27 +938,22 @@ MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts be
 
 
 def x07_more_menu(p):
-    """The ⋮ menu open over Albums (R6.6): Mini player is Mini-player mode with F6, followed by
-    full size's own Stay on top (R15.2), unchecked as it starts, and Keyboard shortcuts (F1) is
-    new, under the pointer (#143)."""
+    """The ⋮ menu open over Albums (R6.6), drawn as every ⋮ menu is (M02): Mini player is
+    Mini-player mode with F6, followed by full size's own pin (R15.2) as two checkboxes between
+    separators, On top and All desktops (Linux's word), both off as it starts (#146), and Keyboard
+    shortcuts (F1) is new, under the pointer (#143)."""
     l01_albums(p)
     mx0 = W - 124 - 14   # the header's ⋮
     rect(p, mx0 - 16, 16, 32, 32, 8, "hover")
     icon(p, "more", mx0, 32, 18, "text")
-    mw, ih = 264, 32
-    mh = 12 + len(MORE_MENU) * ih
-    mx, my = mx0 + 16 - mw, 54
-    shadow(p, mx, my, mw, mh, 10, 14)
-    rect(p, mx, my, mw, mh, 10, "raised", "borderStrong")
-    for i, (lab, key) in enumerate(MORE_MENU):
-        yy = my + 6 + i * ih
-        if lab == "Keyboard shortcuts":
-            rect(p, mx + 6, yy, mw - 12, ih, 7, "hover")
-        text(p, mx + 16, yy, lab, 13, "text", h=ih)
-        if key == ">":
-            icon(p, "chev_right", mx + mw - 22, yy + ih / 2, 12, "faint")
-        elif key:
-            text(p, mx + mw - 120, yy, key, 11.5, "faint", h=ih, w=104, align="right")
+    items = []
+    for lab, key in MORE_MENU:
+        if lab == "PIN":
+            items += [("-",)] + pin_items("off", "desktops") + [("-",)]  # drawn as on Linux
+        else:
+            items.append((lab, {"sub": True} if key == ">" else {"key": key} if key else {}))
+    mw = 264
+    menu(p, mx0 + 16 - mw, 54, mw, items, hover="Keyboard shortcuts")
 
 
 KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" marks a word between keys
@@ -1070,6 +1085,7 @@ def l17_sidebar_icons(p):
         else:
             art(p, x, yy, card, seed)
         if i == 0:
+            playing_cover(p, x, yy, card, 10)
             rect(p, x - 3, yy - 3, card + 6, card + 6, 12, None, "accent", 2)
         text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
         text(p, x, yy + card + 28, f"{artist} · {year}" if year else artist, 12, "muted", w=card)
@@ -1099,6 +1115,7 @@ def l02_album(p):
     window_buttons(p)
     shadow(p, x0, 72, 220, 220, 12, 22)
     art(p, x0, 72, 220, 11, 12)
+    playing_cover(p, x0, 72, 220, 12)
     tx = x0 + 248
     text(p, tx, 86, "ALBUM · 2019 · ELECTRONIC", 11, "#b9e6f2", 700)
     text(p, tx, 108, "Glass Harbor", 40, "text", 800)
@@ -1352,10 +1369,9 @@ def folder_grid(p, folders, x0, y0, card, gap, cols, hover=None, playing=None, b
         if y > H - BAR_H:
             break
         mosaic(p, x, y, card, pics, 12 if big else 10)
-        if name == playing:
+        if name == playing:  # its cover as the mini player's, in place of the playing mark (#146)
+            playing_cover(p, x, y, card, 12 if big else 10)
             rect(p, x - 3, y - 3, card + 6, card + 6, 14 if big else 12, None, "accent", 2)
-            for k, hh in enumerate((9, 15, 7)):
-                rect(p, x + 12 + k * 5, y + card - 12 - hh, 3, hh, 1, "#ffffff")
         if name == hover:  # the pointer is on it: its checkbox and play button
             rect(p, x, y, card, card, 12 if big else 10, col("#000000", 0.30))
             round_check(p, x + 10, y + 10, False)
@@ -1452,6 +1468,8 @@ def l06_folders_cards(p):
         rect(p, x, y, cw, ch, 14, grad(x, y, x + cw, y + ch, [(0, col(tint, 0.26)), (1, col(tint, 0.05))]),
              "accent" if on else col(tint, 0.32), 1.8 if on else 1.0)
         mosaic(p, x + 12, y + 12, ch - 24, pics, 8)
+        if name == "Lumen Drift":  # holding the song playing (#146)
+            playing_cover(p, x + 12, y + 12, ch - 24, 8)
         tx = x + ch + 2
         text(p, tx, y + 14, name, 15, "text", 700, w=cw - (tx - x) - 40)
         text(p, tx, y + 38, sub, 12, "muted", w=cw - (tx - x) - 16)
@@ -1499,6 +1517,8 @@ def l07_folders_list(p):
         checkbox(p, x0 + 6, y + rh / 2 - 8, on)
         if kind == "folder":  # two rows tall, the cover the row's full height (R2.9.4)
             mosaic(p, x0 + 30, y + 4, rh - 8, pics, 7)
+            if name == "Salt & Ember":  # holding Lanternlight, playing (#146)
+                playing_cover(p, x0 + 30, y + 4, rh - 8, 7, pos=0.55)
             text(p, x0 + 96, y + 9, name, 13.5, "text", 600, w=196, h=24)
             sx = x0 + 96 + text(p, x0 + 96, y + 33, sub, 12, "muted", h=22) + 10
             if st:
@@ -2194,21 +2214,39 @@ def theme_colour(f):
                            a.blueF() + (b.blueF() - a.blueF()) * t)
 
 
+# The pin's four states (R15.2, #146), in the order a click steps through them: the state, its
+# name, its tooltip, and what it does; macOS's words ("spaces"), Linux's say "desktops". Where all
+# spaces can't be set (Windows, Linux on Wayland) only the first two.
+PIN_STATES = (
+    ("off", "Off", "Pin: off", "like any other window"),
+    ("top", "On top", "Pin: on top", "above other windows"),
+    ("top_spaces", "On top, all spaces", "Pin: on top, all spaces", "above other windows, on every space"),
+    ("spaces", "All spaces", "Pin: all spaces", "on every space, not above other windows"),
+)
+PIN_MINI = "top_spaces"  # the mini player's as it starts; full size's is off
+
+
+def pin(p, state, cx, cy, size=13, color=None):
+    """The pin in `state`: muted while off, the accent otherwise; `color` (white over a picture)
+    for all four, the fill and the badge telling them apart."""
+    icon(p, f"pin_{state}", cx, cy, size, color or ("muted" if state == "off" else "accentHi"))
+
+
 def mini_window(p, x, y, w, h, r, fill="side"):
     shadow(p, x, y, w, h, r, 26)
     rect(p, x, y, w, h, r, fill, "borderStrong")
 
 
-def mini_chrome(p, x, y, w, color="muted"):
-    """Stay on top and close at the top right (R15.4), in the strip that moves the window (#143)."""
-    icon(p, "pin", x + w - 46, y + 19, 14, color)
+def mini_chrome(p, x, y, w, color="muted", pin_state=PIN_MINI):
+    """The pin and close at the top right (R15.4), in the strip that moves the window (#143)."""
+    pin(p, pin_state, x + w - 46, y + 19, 14)
     icon(p, "close", x + w - 20, y + 19, 12, color)
 
 
-def mini_chrome_over(p, x, y, w):
+def mini_chrome_over(p, x, y, w, pin_state=PIN_MINI):
     """The pin and × over a picture (Cover, Card): white on a dark pill."""
     rect(p, x + w - 66, y + 8, 58, 24, 12, col("#000000", 0.45))
-    icon(p, "pin", x + w - 50, y + 20, 13, "#ffffff")
+    pin(p, pin_state, x + w - 50, y + 20, 13, "#ffffff")
     icon(p, "close", x + w - 24, y + 20, 11, "#ffffff")
 
 
@@ -2244,7 +2282,7 @@ def pointer(p, x, y):
 STRIP_W, REMOTE_CUT = 576, 230  # the Remote is the Strip from its spectrum on
 
 
-def strip_row(p, x, y, w, h, dx):
+def strip_row(p, x, y, w, h, dx, pin_state=PIN_MINI, pin_hover=False):
     """The Strip's row from its spectrum on, `dx` left of where the Strip draws it: the Remote is it."""
     for i, v in enumerate(spectrum_values(10)):
         bh = max(4, v * 24)
@@ -2252,7 +2290,9 @@ def strip_row(p, x, y, w, h, dx):
     text(p, x + 246 - dx, y + 44, "1:38", 10.5, "muted", mono=True, h=16)
     mini_controls(p, y + 38, [x + c - dx for c in (330, 368, 408, 448, 486, 522)])
     icon(p, "close", x + w - 20, y + 20, 12, "muted")
-    icon(p, "pin", x + w - 20, y + 54, 13, "accentHi")
+    if pin_hover:   # the button's round hover, as every icon button's (MiniPlayer.qml)
+        rect(p, x + w - 32, y + 42, 24, 24, 12, col("hover", 0.8))
+    pin(p, pin_state, x + w - 20, y + 54, 13)
     p.save()
     clip_round(p, x, y, w, h, 14)
     rect(p, x, y + h - 3, w, 3, 0, col("#000000", 0.4))
@@ -2269,21 +2309,22 @@ def mini_strip(p, x, y, w=STRIP_W, h=76):
     strip_row(p, x, y, w, h, 0)
 
 
-def mini_remote(p, x, y, w=STRIP_W - REMOTE_CUT, h=76, menu=False):
+def mini_remote(p, x, y, w=STRIP_W - REMOTE_CUT, h=76, menu=False, pin_state=PIN_MINI, pin_hover=False):
     """7 · Remote: the right half of the Strip, only the spectrum, time and controls; `menu`, its ⋮
     pressed, its menu open."""
     mini_window(p, x, y, w, h, 14)
     if menu:
         rect(p, x + 522 - REMOTE_CUT - 16, y + 22, 32, 32, 16, "hover")
-    strip_row(p, x, y, w, h, REMOTE_CUT)
+    strip_row(p, x, y, w, h, REMOTE_CUT, pin_state, pin_hover)
 
 
-def mini_cover(p, x, y, s=300, hover=True):
+def mini_cover(p, x, y, s=300, hover=True, pin_state=PIN_MINI):
     """2 · Cover: the art edge to edge, with the spectrum and the progress; `hover`, shown after a
     mouse move or a key press (hidden 2 seconds after the mouse stops): the song, its controls, ×
     and the pin over a dark gradient (#143)."""
     shadow(p, x, y, s, s, 16, 26)
     art(p, x, y, s, 11, 16)
+    ink = shade_under(p, x, y + s * 0.7, s, s * 0.3)
     p.save()
     clip_round(p, x, y, s, s, 16)
     if hover:
@@ -2294,17 +2335,72 @@ def mini_cover(p, x, y, s=300, hover=True):
     bw = (s - 28 - 27 * 3) / 28
     for i, v in enumerate(vals):
         bh = max(3, v * s * 0.3)
-        rect(p, x + 14 + i * (bw + 3), y + s - 8 - bh, bw, bh, 1.5, col("#ffffff", 0.16))
+        shaded_bar(p, x + 14 + i * (bw + 3), y + s - 8 - bh, bw, bh, ink)
     rect(p, x, y + s - 3, s, 3, 0, col("#000000", 0.5))
     rect(p, x, y + s - 3, s * 0.38, 3, 0, "progress")
     p.restore()
     rect(p, x, y, s, s, 16, None, col("#ffffff", 0.08))
     if not hover:
         return
-    mini_chrome_over(p, x, y, s)
+    mini_chrome_over(p, x, y, s, pin_state)
     text(p, x + 18, y + s - 120, "Signal Fires", 18, "#ffffff", 700, w=s - 36)
     text(p, x + 18, y + s - 94, "Lumen Drift · Glass Harbor", 12, col("#ffffff", 0.72), w=s - 36)
     mini_controls(p, y + s - 42, [x + c for c in (30, 76, 122, 168, 214)] + [x + s - 24], light=True)
+
+
+def shade_under(p, x, y, w, h):
+    """The shade the spectrum's bars take over what is drawn at x, y, w, h (R2.6.1, tints.shade_of):
+    black where its mean luminance is over 0.179, where black contrasts more than white, else
+    white."""
+    img = p.device()
+    box = p.transform().mapRect(QRectF(x, y, w, h)).toRect().intersected(img.rect())
+    total = n = 0
+    for py in range(box.top(), box.bottom() + 1, 4):
+        for px in range(box.left(), box.right() + 1, 4):
+            c = QColor(img.pixel(px, py))
+            lin = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+                   for v in (c.redF(), c.greenF(), c.blueF())]
+            total += 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+            n += 1
+    return "#000000" if n and total / n > (1.05 * 0.05) ** 0.5 - 0.05 else "#ffffff"
+
+
+def shaded_bar(p, x, y, w, h, ink):
+    """A spectrum's bar in `ink` (black or white) at 75 %, over a faint halo a pixel wide in the
+    other (spectrumitem.shaded)."""
+    other = "#ffffff" if ink == "#000000" else "#000000"
+    rect(p, x - 1, y - 1, w + 2, h + 2, 0, col(other, 0.3))
+    rect(p, x, y, w, h, 0, col(ink, 0.75))
+
+
+def playing_cover(p, x, y, s, r, state="playing", pos=0.38):
+    """The cover of what's playing where songs are listed (#146, R2.6.1): the mini player's Cover
+    layout at rest (M03) on it, sized to the cover (playingcovers.shape). Its spectrum along the
+    foot, the levels the mini player's are drawn with, gathered into fewer bars where the cover is
+    too small for 28 to read (each the largest of its group, as the spectrum gathers its bands),
+    none under 56 pixels; black or white at 75 % as reads on the cover's bottom strip, each over a
+    faint halo in the other; the green progress line on its bottom edge, inside its rounded
+    corners. `state` "paused": each bar a 2-pixel stub, still, the line where it stopped; "still"
+    (Reduce motion, R18.5): no bars, only the line."""
+    k = s / 300  # the mini player's Cover is 300 wide
+    pad, gap = max(3.0, 14 * k), max(1.0, 3 * k)
+    n = max(4, min(28, int((s - 2 * pad + gap) / (3 + gap)))) if s >= 56 else 0
+    vals = spectrum_values(28, 9)
+    vals = [max(vals[i * 28 // n:(i + 1) * 28 // n]) for i in range(n)]
+    bw = (s - 2 * pad - (n - 1) * gap) / n if n else 0
+    tall = s * 0.3
+    foot = y + s - max(2.0, 8 * k)
+    thick = max(2.0, 3 * k)
+    ink = shade_under(p, x, y + s - tall, s, tall)
+    p.save()
+    clip_round(p, x, y, s, s, r)
+    if state != "still":
+        for i, v in enumerate(vals):
+            bh = max(2, v * tall) if state == "playing" else 2
+            shaded_bar(p, x + pad + i * (bw + gap), foot - bh, bw, bh, ink)
+    rect(p, x, y + s - thick, s, thick, 0, col("#000000", 0.4))
+    rect(p, x, y + s - thick, s * pos, thick, 0, "progress")
+    p.restore()
 
 
 def mini_card(p, x, y, w=300, cover=True, up_next=True):
@@ -2382,7 +2478,7 @@ def mini_analyzer(p, x, y, w=496, h=170, hover=True):
     art(p, x + 17, y + 17, 36, 11, 6)
     text(p, x + 62, y + 15, "Signal Fires", 13, "text", 600, w=176, h=20)
     text(p, x + 62, y + 34, "Lumen Drift · Glass Harbor", 11, "muted", w=176, h=18)
-    icon(p, "pin", x + w - 46, y + 20, 13, "muted")
+    pin(p, PIN_MINI, x + w - 46, y + 20, 13)
     icon(p, "close", x + w - 20, y + 20, 11, "muted")
     px, pw = x + w - 12 - 212, 212   # the pill runs to the window's edge, ⋮ at its end
     rect(p, px, y + h - 52, pw, 40, 20, col("#0b0d11", 0.72), "border")
@@ -2508,6 +2604,13 @@ def menu(p, mx, my, mw, items, hover=None):
     return mh
 
 
+def pin_items(state, word="spaces"):
+    """The pin in the menus (#146): two checkboxes, On top and All spaces (All desktops on Linux),
+    in a section of their own, checked as `state` has them."""
+    return [("On top", {"check": state in ("top", "top_spaces")}),
+            (f"All {word}", {"check": state in ("spaces", "top_spaces")})]
+
+
 def m02_mini_player_menu(p):
     desktop(p)
     # someone else's windows, plain shapes, under the mini player
@@ -2524,16 +2627,71 @@ def m02_mini_player_menu(p):
     rw = STRIP_W - REMOTE_CUT
     rx, ry = W - 24 - rw, H - 24 - 76
     mini_remote(p, rx, ry, menu=True)
-    mw = 236
+    mw = 264
     items = [("^LAYOUT",)] + [(n, {"check": n == "Remote", "num": str(i + 1)}) for i, n in enumerate(MINI_LAYOUTS)] + \
-        [("-",), ("Sleep timer", {"icon": "moon", "value": "23:40", "sub": True}), ("Stay on top", {"check": True}),
-         ("-",), ("Full-size mode", {"key": "F6"})]
+        [("-",), ("Sleep timer", {"icon": "moon", "value": "23:40", "sub": True}),
+         ("Move", {"icon": "move4"}), ("Size", {"icon": "resize"}), ("-",)] + pin_items(PIN_MINI) + \
+        [("-",), ("Full-size mode", {"key": "F6"})]
     mx = rx + rw - mw - 6
     menu(p, mx, ry - menu_h(items) - 8, mw, items, hover="Full-size mode")
     # the tooltip that names the song, since the Remote doesn't
     tx, ty = rx - 236, ry + 22
     rect(p, tx, ty, 222, 34, 8, "raised", "borderStrong")
     text(p, tx + 12, ty, "Signal Fires — Lumen Drift", 12, "text", h=34, w=200)
+
+
+def tooltip(p, x, y, words):
+    """A tooltip as the mini player's are drawn (M02), its left edge at x; returns its width."""
+    w = tw(words, 12) + 24
+    rect(p, x, y, w, 30, 8, "raised", "borderStrong")
+    text(p, x + 12, y, words, 12, "text", h=30, w=w - 20)
+    return w
+
+
+def zoomed(p, x, y, region, draw, k=2):
+    """`region` (x, y, w, h) of what `draw(p)` paints, drawn k times as large with its top left at
+    (x, y): the interface at 200 %."""
+    rx, ry, rw, rh = region
+    p.save()
+    p.translate(x, y)
+    p.scale(k, k)
+    p.translate(-rx, -ry)
+    p.setClipRect(QRectF(rx, ry, rw, rh))
+    draw(p)
+    p.restore()
+    rect(p, x, y, rw * k, rh * k, 0, None, col("#ffffff", 0.12))
+
+
+def m04_pin_states(p):
+    """The pin's four states (R15.2, #146), one to a row in the order a click steps through them:
+    the state and what it does; the Remote at 100 % with the pointer on its pin and the tooltip
+    naming the state; the Remote's right end at 200 %; the pin over a cover (Cover, Card) at 200 %."""
+    desktop(p)
+    a, b, c, d = 64, 330, 724, 1000
+    rw = STRIP_W - REMOTE_CUT
+    for x, head in ((a, "STATE · A CLICK STEPS DOWN"), (b, "THE REMOTE, 100 %, THE POINTER ON THE PIN"),
+                    (c, "THE STRIP'S END, 200 %"), (d, "OVER A COVER, 200 %")):
+        text(p, x, 18, head, 10.5, "faint", 700, h=20, w=380)
+    for i, (key, words, tip, what) in enumerate(PIN_STATES):
+        y0 = 56 + i * 176
+        nxt = PIN_STATES[(i + 1) % len(PIN_STATES)][1]
+        text(p, a, y0 + 22, f"{i + 1}  {words}", 14, "text", 700, w=250, h=22)
+        text(p, a, y0 + 46, what[0].upper() + what[1:], 12, "muted", w=250, h=20)
+        text(p, a, y0 + 66, f"A click: {nxt.lower() if nxt == 'Off' else nxt}", 12, "muted", w=250, h=20)
+        starts = {"top_spaces": "The mini player starts here", "off": "Full size starts here"}.get(key)
+        if starts:
+            text(p, a, y0 + 90, starts, 12, "accentHi", 600, w=250, h=20)
+        mini_remote(p, b, y0 + 20, pin_state=key, pin_hover=True)
+        px, py = b + rw - 20, y0 + 20 + 54
+        tw_ = tw(tip, 12) + 24
+        tooltip(p, px + 16 - tw_, py + 24, tip)
+        pointer(p, px + 7, py + 7)   # on the button, clear of the pin it hovers
+        zoomed(p, c, y0 + 8, (rw - 120, 0, 120, 76), lambda q, key=key: mini_remote(q, 0, 0, pin_state=key))
+        zoomed(p, d, y0 + 30, (300 - 110, 0, 110, 44), lambda q, key=key: mini_cover(q, 0, 0, pin_state=key))
+    text(p, a, 752, "macOS's words. On Linux the pin says desktops: \"Pin: on top, all desktops\", "
+         "\"Pin: all desktops\".", 12, "muted", w=1150, h=20)
+    text(p, a, 772, "Windows and Linux on Wayland can't put a window on all spaces: there the pin has only 1 "
+         "and 2, a click switches between them, and the menus show On top alone.", 12, "muted", w=1150, h=20)
 
 
 def drag_mark(p, x0, y0, x1, y1, label, side="above"):
@@ -2571,6 +2729,73 @@ def m03_mini_player_states(p):
     drag_mark(p, 64 + rw - 40, 620, 64 + rw, 696, "drag strip")
     mini_card(p, 720, 470, cover=False, up_next=False)
     drag_mark(p, 720, 470, 1020, 508, "drag strip", side="right")
+
+
+PLAYING_STATES = (
+    ("Playing", "playing", ("The bars move with the music.", "The line is how far the song has played.")),
+    ("Paused", "paused", ("The bars drop to stubs and stay still.", "The line stays where it stopped.")),
+    ("Reduce motion", "still", ("No bars, playing or paused.", "Only the line, as it plays.")),
+)
+
+
+def l20_playing_covers(p):
+    """The cover of what's playing where songs are listed (#146), in its three states side by side:
+    an album tile (Albums, an artist's or a genre's page), a Folders tile, the album page's cover,
+    and the small covers of a Folders card, a Folders list row and an Albums list row."""
+    window(p)
+    text(p, 40, 22, "The cover of what's playing", 20, "text", 700)
+    text(p, 40, 52, "Wherever songs are listed or presented, the mini player's Cover on it, sized to the cover. "
+         "Not the mini player or Now Playing, which have their own; the outline stays.", 12.5, "muted", w=1200)
+    gap = 16
+    cw = (W - 80 - 2 * gap) / 3
+    for i, (head, state, words) in enumerate(PLAYING_STATES):
+        px = 40 + i * (cw + gap)
+        rect(p, px, 90, cw, 556, 14, "surface", "border")
+        text(p, px + 20, 104, head, 15, "text", 700)
+        # Albums' tile and Folders' (Small images), at their size
+        ax = px + (cw - 324) / 2
+        fx = ax + 172
+        text(p, ax, 134, "ALBUMS", 10.5, "faint", 700)
+        text(p, fx, 134, "FOLDERS", 10.5, "faint", 700)
+        art(p, ax, 156, 152, 11)
+        playing_cover(p, ax, 156, 152, 10, state)
+        rect(p, ax - 3, 153, 158, 158, 12, None, "accent", 2)
+        text(p, ax, 316, "Glass Harbor", 13.5, "text", 600, w=152)
+        text(p, ax, 336, "Lumen Drift · 2019", 12, "muted", w=152)
+        mosaic(p, fx, 156, 152, [11, 301, 131], 10)
+        playing_cover(p, fx, 156, 152, 10, state)
+        rect(p, fx - 3, 153, 158, 158, 12, None, "accent", 2)
+        state_dot(p, fx + 152 - 13, 169, ("warn", "2 to fix"))
+        text(p, fx, 316, "Lumen Drift", 13.5, "text", 600, w=152)
+        text(p, fx, 336, "3 folders · 37 songs", 12, "muted", w=152)
+        # the album page's cover, 220 there, at 80 %
+        text(p, ax, 376, "ALBUM PAGE, AT 80 %", 10.5, "faint", 700)
+        p.save()
+        p.translate(ax, 398)
+        p.scale(0.8, 0.8)
+        shadow(p, 0, 0, 220, 220, 12, 22)
+        art(p, 0, 0, 220, 11, 12)
+        playing_cover(p, 0, 0, 220, 12, state)
+        p.restore()
+        # the small covers: a Folders card's, a Folders list row's, an Albums list row's
+        sx = ax + 176 + 28
+        text(p, sx, 376, "SMALL COVERS", 10.5, "faint", 700)
+        mosaic(p, sx, 398, 72, [11, 301, 131], 8)
+        playing_cover(p, sx, 398, 72, 8, state)
+        text(p, sx, 472, "Folders card · 72", 10.5, "muted", w=130)
+        art(p, sx, 500, 56, 11, 7)
+        playing_cover(p, sx, 500, 56, 7, state)
+        art(p, sx + 72, 520, 36, 11, 5)
+        playing_cover(p, sx + 72, 520, 36, 5, state)
+        text(p, sx, 558, "List row · 56", 10.5, "muted", w=66)
+        text(p, sx + 72, 558, "Row · 36", 10.5, "muted", w=60)
+        for j, w_ in enumerate(words):
+            text(p, px + 20, 592 + j * 20, w_, 12.5, "#c9cdd8" if j == 0 else "muted", w=cw - 40)
+    text(p, 40, 666, "Sized to the cover: 28 bars on Albums' tiles (152) and up, as the mini player's 300; on a "
+         "smaller cover, fewer, each the largest of its group: 16 on 72, 12 on 56; under 56, only the line.",
+         12, "muted", w=1200)
+    text(p, 40, 688, "Black or white, as reads on the cover's foot, each with a faint halo in the other. "
+         "On a Folders tile the bars take the place of its small playing mark.", 12, "muted", w=1200)
 
 
 # ------------------------------------------------------------------ online lookups (R16) and lyrics (R17)
@@ -3178,15 +3403,84 @@ def dmg_folder(p, x, y, s):
     p.drawLine(QPointF(cx - g * 0.75, cy + g * 0.35), QPointF(cx + g * 0.75, cy + g * 0.35))
 
 
-def x06_dmg_window(p):
-    """The macOS .dmg opened (R1.4.1, A6.5.3): Finder's window with the background picture
-    scripts/dmg_window.py draws for the build, the icons where its layout puts them, each at Finder's
-    one size for the window, the bottom row's pages small in their squares, and the names in black
-    as Finder draws them over a picture even in Dark mode, on the picture's grey bands, a name wider
-    than its icon on two lines; the mounted disk on the desktop with MusiKata's icon."""
+# Finder's window around the .dmg's layout and background (scripts/dmg_window.py), as the owner's
+# Mac draws it in Dark mode: the title bar, and the path bar and status bar, 28 points each, which
+# Finder shows when the user's own View settings have them, whatever the .dmg asks
+DMG_CHROME = {"title": "#1d1d1d", "path": "#2b2c2d", "status": "#1d1d1e", "rule": "#333334",
+              "edge": "#010101", "words": "#9d9d9d", "slider": "#4f7bf8", "track": "#323233"}
+
+
+def dmg_window(p, x, y, s, bars):
+    """Finder's window of the .dmg, its bounds dmg_window.WINDOW drawn at scale s from (x, y): the
+    title bar with the disk's name; the background dmg_window.py paints, with the items where its
+    layout puts them, each at Finder's one size for the window (the app's and the folder's art
+    inset in their squares as macOS draws them, the bottom row's pages small in theirs), and their
+    names in black as Finder draws them over a picture even in Dark mode, with their extensions as
+    the owner's Mac shows them; and with `bars` Finder's path bar and status bar at the foot."""
     import dmg_window as d
 
-    # the desktop, the menu bar, and the mounted disk with MusiKata's icon
+    (w, h), k = d.WINDOW, DMG_CHROME
+    p.save()
+    p.translate(x, y)
+    p.scale(s, s)
+    shadow(p, 0, 0, w, h, 10, 30)
+    rect(p, 0, 0, w, h, 10, k["title"], "#3a3a3c")
+    for i, c in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(col(c)))
+        p.drawEllipse(QRectF(9 + i * 20, 7, 13, 13))
+    dmg_app_icon(p, 82, 5, 16)
+    text(p, 104, 4, d.VOLUME, 13, k["words"], 700, h=20)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(1, 1, w - 2, h - 2), 9, 9)
+    p.save()
+    p.setClipPath(clip)
+    p.translate(0, d.TITLE_BAR)
+    d.paint(p)
+    half = d.ICON / 2
+    for name, (ix, iy) in d.PLACES.items():
+        if name == d.APP:
+            dmg_app_icon(p, ix - half + 14, iy - half + 14, d.ICON - 28)
+        elif name == d.APPLICATIONS:
+            dmg_folder(p, ix - half + 10, iy - half + 10, d.ICON - 20)
+        else:
+            d.paint_page(p, ix - half, iy - half, d.ICON, name == d.HELP)
+        p.setFont(font(d.TEXT))
+        p.setPen(col("#000000"))
+        box = QRectF(ix - half, iy + half + d.NAME_GAP, d.ICON, 2 * d.NAME_LINE)
+        p.drawText(box, Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, name)
+    p.restore()
+    if bars:
+        top = h - d.BARS
+        p.save()
+        p.setClipPath(clip)
+        rect(p, 0, top, w, 28, 0, k["path"])
+        line(p, 0, top, w, top, k["rule"])
+        dmg_app_icon(p, 12, top + 6, 16)
+        text(p, 33, top + 5, d.VOLUME, 11, k["words"], h=18)
+        rect(p, 0, top + 28, w, 28, 0, k["status"])
+        line(p, 0, top + 28, w, top + 28, k["edge"])
+        text(p, 0, top + 33, f"{len(d.PLACES)} items", 11, k["words"], w=w, h=18, align="center")
+        p.setPen(QPen(col(k["words"]), 1.4, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(10, top + 37), QPointF(18, top + 45))
+        p.drawLine(QPointF(18, top + 37), QPointF(10, top + 45))
+        rect(p, w - 95, top + 40, 80, 4, 2, k["track"])
+        rect(p, w - 95, top + 40, 40, 4, 2, k["slider"])
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(col("#ffffff")))
+        p.drawEllipse(QRectF(w - 63, top + 35, 15, 15))
+        p.restore()
+    rect(p, 0, 0, w, h, 10, None, "#3a3a3c")
+    p.restore()
+
+
+def x06_dmg_window(p):
+    """The macOS .dmg opened (R1.4.1, A6.5.3), as scripts/dmg_window.py builds it: Finder's window
+    on its one grey, with nothing on it but the arrow and "Drag" above it in the Applications
+    folder's blue, darkened; beside it, smaller, the same window with Finder's path and status bars
+    on, everything still in view; the mounted disk on the desktop."""
+    import dmg_window as d
+
     rect(p, 0, 0, W, H, 0, grad(0, 0, W, H, [(0, "#1b1f3a"), (0.5, "#2a2450"), (1, "#123a4a")]))
     rect(p, 0, 0, W, 26, 0, col("#0b0d11", 0.72))
     mx = 20 + text(p, 20, 3, "Finder", 13, "text", 700) + 20
@@ -3194,39 +3488,16 @@ def x06_dmg_window(p):
         mx += text(p, mx, 3, m, 13, "text") + 20
     dmg_app_icon(p, W - 92, 50, 56)
     text(p, W - 120, 112, d.VOLUME, 12, "text", 600, w=112, align="center")
-    # the window, its bounds d.WINDOW: the title bar, then the content, with nothing but icons
-    (w, h), tb = d.CONTENT, d.TITLE_BAR
-    x, y = (W - w) / 2, (H - h - tb) / 2 + 10
-    shadow(p, x, y, w, h + tb, 10, 30)
-    rect(p, x, y, w, h + tb, 10, "#23262e", "#3a3f4b")
-    for i, c in enumerate(("#ff5f57", "#febc2e", "#28c840")):
-        p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(col(c)))
-        p.drawEllipse(QRectF(x + 12 + i * 20, y + 8, 12, 12))
-    text(p, x, y + 4, d.VOLUME, 13, "muted", 600, w=w, align="center")
-    cy = y + tb
-    p.save()
-    clip = QPainterPath()
-    clip.addRoundedRect(QRectF(x + 1, y + 1, w - 2, h + tb - 2), 9, 9)
-    p.setClipPath(clip)
-    p.setClipRect(QRectF(x, cy, w, h), Qt.IntersectClip)
-    p.translate(x, cy)
-    d.paint(p)
-    half = d.ICON / 2
-    for name, (ix, iy) in d.PLACES.items():
-        if name == d.APP:
-            dmg_app_icon(p, ix - half, iy - half, d.ICON)
-        elif name == d.APPLICATIONS:
-            dmg_folder(p, ix - half, iy - half, d.ICON)
-        else:
-            d.paint_page(p, ix - half, iy - half, d.ICON, name == d.HELP)
-        p.setFont(font(d.TEXT))
-        p.setPen(col("#000000"))
-        lines = d.name_lines(name)
-        box = QRectF(ix - half, iy + half + d.NAME_GAP, d.ICON, lines * d.NAME_LINE)
-        wrap = Qt.TextWordWrap if lines > 1 else Qt.AlignTop
-        p.drawText(box, Qt.AlignHCenter | Qt.AlignTop | wrap, d.shown(name))
-    p.restore()
+    (w, h), a, b, small = d.WINDOW, 56, 720, 0.56
+    mini_label(p, a, 160, 1, "The window", f"{w} × {h} with its title bar, as the .dmg asks", 620)
+    dmg_window(p, a, 188, 1, False)
+    text(p, a, 188 + h + 16, f"One grey, {d.GREY}: Finder's black names 5.0:1 on it, white 4.2:1.",
+         12, "muted", w=640)
+    text(p, a, 188 + h + 36, f"Drag and the arrow {d.BLUE}, the Applications folder's blue "
+         f"({d.FOLDER_BLUE}) darkened: 3.2:1.", 12, "muted", w=640)
+    mini_label(p, b, 160, 2, "With Finder's bars", "on in the user's View settings: all in view",
+               420)
+    dmg_window(p, b, 188, small, True)
 
 
 SCREENS = {
@@ -3249,6 +3520,7 @@ SCREENS = {
     "L17-sidebar-icons": l17_sidebar_icons,
     "L18-first-scan": l18_first_scan,
     "L19-folder-menus": l19_folder_menus,
+    "L20-playing-covers": l20_playing_covers,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
@@ -3270,6 +3542,7 @@ SCREENS = {
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
     "M03-mini-player-states": m03_mini_player_states,
+    "M04-pin-states": m04_pin_states,
 }
 
 

@@ -18,10 +18,16 @@ R15.2. **The window.** As the mini player it has no title bar of its own: rounde
 shadow, and the same design tokens as full size (R6.2). It is moved by dragging the strip where ×
 and the pin sit: along the top in most layouts, around them at the right end of Strip's and Remote's
 one row; nothing marks it, and everywhere else a press is the control's or the picture's own. It is
-resized from its edges within the limits of its layout, and snaps to the screen's edges. **Stay on
-top** keeps the window above other windows, each mode its own setting, kept: the mini player's is
-the pin and its menu's (R15.4), on by default, and full size's is ⋮ › **Stay on top** (R6.6), off
-by default; on Wayland the compositor decides whether it is honoured. Each mode keeps its own place: the mini player its
+resized from its edges within the limits of its layout, and snaps to the screen's edges. Each mode
+has its own pin, kept, of two halves, **On top** keeping the window above other windows and **All
+spaces** putting it on every space on macOS, or on every desktop on Linux under X11, where it is
+called **All desktops**. The mini player's is its pin and its menu's (R15.4), both halves on by
+default, and full size's is two items of ⋮ (R6.6), both off by default. A click on the pin steps
+it through four states, each with its own look (`M04-pin-states`), off, on top, on top and on all
+spaces, all spaces, then off again, and its tooltip names the state, as "Pin: on top, all spaces"
+("all desktops" on Linux). Windows and Wayland give an app no way to put a window on every space,
+so there the pin is off or on top and the menus show On top alone; on Wayland the compositor
+decides whether On top is honoured. Each mode keeps its own place: the mini player its
 position, and a size per layout; full size its own position and size, or maximized.
 
 R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
@@ -29,7 +35,7 @@ R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
 | # | Layout | What it shows | Default size |
 |---|---|---|---|
 | 1 | **Strip** | One row: the cover, title, artist and album, a ten-bar spectrum (R11.3's bands gathered into ten) with the time under it, the controls (R15.4), × and the pin, and the progress as a gradient line along the bottom | 576 × 76 |
-| 2 | **Cover** | The cover edge to edge, with translucent spectrum bars over its lower part and the green progress line at its foot (as R11.4.3); the title, artist and album, the controls, × and the pin show over a dark gradient, and rest as R15.4 says | 300 × 300 |
+| 2 | **Cover** | The cover edge to edge, with spectrum bars over its lower part, black or white as reads on the cover and a stub each while paused (as R2.6.1), and the green progress line at its foot (as R11.4.3); the title, artist and album, the controls, × and the pin show over a dark gradient, and rest as R15.4 says | 300 × 300 |
 | 3 | **Card** | Upright and complete: the cover edge to edge at its top with × and the pin over it, "Track 4 of 10 · Glass Harbor", title, rating (settable, R10.2), artist, year and genre, the song's waveform as a seek bar (R11.2) with the times, the controls, and the next song in the queue | 300 × 572 |
 | 4 | **Analyzer** | A small 3D analyzer (R11.3) filling the window and the progress along the bottom; the song's cover, title and artist in a card at the top left, × and the pin, and the controls in a pill at the bottom right show over it, and rest as R15.4 says | 496 × 170 |
 | 5 | **Disc** | The cover as a round disc, a progress ring around it in the `progress` colour that seeks as the waveform seek bar does (R11.2: a click jumps there, a drag scrubs round it, the time under the pointer in a tip, the ring a little thicker under it), the spectrum as short rays around the ring, then title, artist and album, and the controls | 264 × 320 |
@@ -42,12 +48,14 @@ layout, ⋮ comes right after repeat; where they run to the window's edge (Cover
 sits at their right end. In **Cover** and **Analyzer** the song, the controls, × and the pin show on
 a mouse move over the window or a key press, and go to rest 2 seconds after the mouse stops, leaving
 the picture, its spectrum or the analyzer, and the progress; they stay while the pointer is over a
-control, a control has the keyboard's focus, or a menu is open, and show for a moment when the song
-changes. They fade in over about 0.2 seconds and out over 0.4, at once with Reduce motion on
+control, a control was given the focus by Tab or Shift+Tab (not by a click), or a menu is open, and
+show for a moment when the song changes. As Now Playing's do (R11.4.2), they show only while the
+window is the active one, never for a modifier key pressed alone, and go to rest at once when the
+pointer leaves the window or another app or window becomes the active one. They fade in over about 0.2 seconds and out over 0.4, at once with Reduce motion on
 (R18.5). The scroll wheel over it changes the volume; Space, ← / → and Ctrl+→ / Ctrl+← work as in
 full size (R6.9) while it has focus. Its right-click menu (`M02-mini-player-menu`) lists the seven
 layouts by name and number, the current one checked, then **Sleep timer** (R7.10), **Move** and
-**Size** (R18.2), **Stay on top**, and **Full-size mode** with its key, F6. Dropping songs onto it
+**Size** (R18.2), the pin's **On top** and **All spaces** (R15.2), and **Full-size mode** with its key, F6. Dropping songs onto it
 adds them to the queue (R7.2).
 
 R15.5. **Visuals.** Its spectrum and analyzer come from the same audio as Now Playing's (A5.2),

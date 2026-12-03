@@ -3,7 +3,8 @@ import "."
 
 // A folder in Folders' image modes (R2.9.4, L04-folders, L05-folders-large): its cover or mosaic
 // (R5.8), or the dashed No art tile; its name and counts under it. The folder holding the song
-// playing is outlined with the playing mark on its cover; a selected one is outlined in the accent
+// playing is outlined, its cover carrying the spectrum's bars and the progress line (PlayingCover,
+// R2.6.1); a selected one is outlined in the accent
 // with its checkbox ticked. Under the pointer the checkbox and a play button sit on the cover. A dot
 // at its cover's corner says the worst path-match state beneath it (R2.9.5): amber, files can be
 // fixed; red, files have no tags; none when they all match.
@@ -18,6 +19,7 @@ Item {
     required property string cover
     required property bool playing
     required property bool selected
+    property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
     property bool large: false
     property string dot: ""             // R2.9.5: "warn", "err", or "" for none
     property alias loading: art.loading
@@ -53,6 +55,7 @@ Item {
         source: tile.cover
         emptyText: qsTr("No art")
         emptyIcon: "folder"
+        PlayingCover { coverBars: tile.coverBars; playing: tile.playing; source: tile.cover; radius: art.radius }
     }
     Rectangle {  // the worst path-match state beneath it (R2.9.5)
         objectName: "stateDot"
@@ -67,14 +70,6 @@ Item {
         border.width: 2
         Accessible.role: Accessible.StaticText
         Accessible.name: tile.dot === "err" ? qsTr("Files with no tags") : qsTr("Files to fix")
-    }
-    Icon {  // the playing mark
-        x: 12
-        y: tile.width - 12 - size
-        visible: tile.playing
-        name: "wave"
-        size: 18
-        color: "#ffffff"
     }
     Check {
         reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9

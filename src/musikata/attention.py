@@ -628,6 +628,10 @@ class AttentionModel(QAbstractListModel):
     def searching(self) -> bool:
         return bool(words_of(self._search))
 
+    def search_text(self) -> str:
+        """The search the list is filtered by, as typed ("" for none)."""
+        return self._search
+
     def filtered(self) -> bool:
         return bool(self._shown)
 

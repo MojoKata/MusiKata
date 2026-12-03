@@ -1,3 +1,4 @@
 # The modules of src/ held to no coverage minimum (scripts/coverage_report.py, MODULE_MIN; docs/process/
 # testing.md, "Coverage"), each with why. A line per module, "<path>  # why". Tier 1 runs on Linux,
 # so a module that only runs on another platform is measured there and listed here.
+src/musikata/allspaces.py  # its calls into macOS (the Objective-C runtime) and X11 (xcb) run only there, seen in tier 3; what it decides is tested in tier 1

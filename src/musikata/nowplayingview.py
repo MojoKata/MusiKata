@@ -20,8 +20,9 @@ equalizer.py's panel.
 With 3D analyzer (R11.4.2), its controls rest as a video player's do (musikata.resting, as the mini
 player's Cover and Analyzer): the top row, the song's card, the gear and the octaves' labels fade
 out, and the now-playing bar slides away, 2 seconds after the mouse stops, leaving the analyzer;
-a mouse move over the window or a key press shows them again, and the song's change for a moment;
-a control under the pointer or with the keyboard's focus, or an open menu, keeps them. Waveform
+a mouse move over the window or a key press shows them again, and the song's change for a moment,
+while the window is active; a control under the pointer or tabbed to, or an open menu, keeps them;
+the pointer leaving the window or another window becoming active rests them at once. Waveform
 and No visualization keep them shown (`rests`)."""
 
 from __future__ import annotations
@@ -314,9 +315,14 @@ class NowPlayingView(QObject):
 
     @Slot(bool)
     def hold(self, on: bool) -> None:
-        """A control under the pointer or with the keyboard's focus, or a menu open (`on`), or no
-        longer: its controls stay (`Rest.hold`)."""
+        """A control under the pointer or given the focus by Tab, or a panel open over it (`on`),
+        or no longer: its controls stay (`Rest.hold`)."""
         self.rest.hold(on)
+
+    @Slot(bool)
+    def menuHold(self, on: bool) -> None:  # noqa: N802
+        """A menu of its own open (`on`), or closed: its controls stay (`Rest.menu`)."""
+        self.rest.menu(on)
 
     def set_motion(self, motion: str) -> None:
         """Reduce motion changed in Settings (R13.8, R18.5): its fades at once or not."""

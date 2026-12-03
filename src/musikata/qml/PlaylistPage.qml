@@ -19,7 +19,9 @@ import "."
 Item {
     id: page
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
+    property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
     property var edit: null
     property var ratings: null
     property var infer: null
@@ -218,6 +220,7 @@ Item {
             shift: across.shift
             focused: page.activeFocus
             smart: page.playlist.smart
+            coverBars: page.coverBars
             onTapped: (modifiers) => page.tapped(index, modifiers)
             onActivated: page.player.playFrom(page.songs, index)
             onMenu: songMenu.openFor(page.songs, index)
@@ -335,5 +338,11 @@ Item {
         anchors.bottomMargin: 20
         onPlay: page.player.playNextSelection(page.songs)
         onClear: page.songs.clearSelection()
+    }
+    KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
+        id: keep
+        navigation: page.navigation
+        flick: list
+        waiting: page.library.searching
     }
 }

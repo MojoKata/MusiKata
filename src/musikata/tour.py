@@ -66,6 +66,7 @@ from .removing import Removing
 from .scaling import Zoom, least_size
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
+from .spectrumitem import CoverSpectrum
 from .tagsonline import LookUpTags
 from .tints import Tints
 from .updates import Updates
@@ -167,7 +168,9 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # and a sleep timer running, 23:40 left beside its item, as the mockup draws it; M03 is Cover and
 # Analyzer at rest, only the art and its spectrum or the analyzer, and the progress. Each is the
 # window as the mini player (and its menu's own window) on a plain desktop, at its layout's
-# default size.
+# default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen, Qt has no
+# all spaces), so the pin is on top and on all spaces and the menu has All spaces, as M01 and M02
+# draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
 # its Path patterns, with the demo library's song as the layout's example, and its Library, whose
 # rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
@@ -182,9 +185,13 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # its icons (R6.3), as its (<) narrows it. L18 is a first scan under way (R2.3), as its mockup draws
 # it: the root's card held at 4,800 of 12,000 files read at 120 a second, its bar under its line,
 # the sidebar open at 100 % and narrowed to its icons at 150 %, the bar then under the card's folder
-# (Library.go: the card is held, no scan runs, and the views show the demo library whole).
+# (Library.go: the card is held, no scan runs, and the views show the demo library whole). L20 is
+# the first of its mockup's three states, Playing, on Albums: Glass Harbor cued with 38 % of its
+# first song played (Player.go) and its tile's spectrum standing still at generated levels, as the
+# mockup draws them (CoverSpectrum.go: nothing is heard); every other screen is paused, so a
+# playing cover there shows its bars as stubs (R2.6.1).
 MINI = {"view": "album", "album": "Glass Harbor", "queue": "Glass Harbor", "at": 3,
-        "added": ["Neap Tide", "Moonpull"]}  # fmt: skip
+        "added": ["Neap Tide", "Moonpull"], "spaces": "cocoa"}  # fmt: skip
 STEPS: list[tuple[str, dict[str, Any]]] = [
     ("L01-albums", {"view": "albums", "queue": "Glass Harbor"}),
     ("L02-album", {"view": "album", "album": "Glass Harbor", "search": "rating:>=4"}),
@@ -423,7 +430,14 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S03-settings-library", {"view": "albums", "settings": "library"}),
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X05-about", {"view": "albums", "about": True}),
-    ("X07-more-menu", {"view": "albums", "queue": "Glass Harbor", "moreMenu": True}),
+    (
+        "L20-playing-covers",
+        {"view": "albums", "queue": "Glass Harbor", "played": 0.38, "spectrum": True},
+    ),
+    (
+        "X07-more-menu",
+        {"view": "albums", "queue": "Glass Harbor", "moreMenu": True, "spaces": "xcb"},
+    ),
     ("X08-keyboard-shortcuts", {"view": "albums", "shortcuts": True}),
     ("X01-first-run", {"state": "first-run"}),
     ("S04-settings-first-start", {"state": "first-run", "settings": "library"}),
@@ -462,6 +476,14 @@ def analyzers(item: QQuickItem) -> list[Analyzer]:
     found = [item] if isinstance(item, Analyzer) else []
     for child in item.childItems():
         found.extend(analyzers(child))
+    return found
+
+
+def spectrums(item: QQuickItem) -> list[CoverSpectrum]:
+    """The covers' spectrums under `item`, shown or not."""
+    found = [item] if isinstance(item, CoverSpectrum) else []
+    for child in item.childItems():
+        found.extend(spectrums(child))
     return found
 
 
@@ -657,6 +679,8 @@ class Tour(QObject):
             for window in self._windows():
                 for analyzer in analyzers(window.contentItem()):
                     analyzer.go(step)
+                for spectrum in spectrums(window.contentItem()):
+                    spectrum.go(step)
         self._size = 0
         self._at_size()
 

@@ -48,6 +48,41 @@ def test_the_pixels_are_read_as_rows_of_red_green_and_blue_every_few_each_way():
     assert tints.pixels_of(QImage()).shape == (0, 3)
 
 
+def test_the_bottom_strip_alone_is_read_for_the_shade():
+    cover = image(("#ffffff", 44), ("#101010", 20))  # light above, dark along its foot
+    strip = tints.pixels_of(cover, step=1, foot=tints.STRIP)
+    assert strip.shape == (20 * 64, 3) and set(map(tuple, strip.tolist())) == {(16, 16, 16)}
+    assert tints.pixels_of(cover, step=1, foot=0.0).shape == (64, 3)  # a row at least
+
+
+@pytest.mark.parametrize(
+    "colour, shade",
+    [
+        ("#000000", "white"),
+        ("#2255cc", "white"),
+        ("#757575", "white"),  # luminance 0.178: just under the split (0.179)
+        ("#767676", "black"),  # 0.181: just over it
+        ("#ffffff", "black"),
+        ("#e8e4d0", "black"),
+        ("#ffd400", "black"),  # a bright yellow: black reads on it, white wouldn't
+    ],
+)
+def test_the_bars_are_black_over_a_light_strip_and_white_over_a_dark_one(colour, shade):
+    pixels = tints.pixels_of(image((colour, 64)))
+    assert tints.shade_of(pixels) == shade
+    assert tints.shade_of(np.zeros((0, 3), np.uint8)) == "white"  # none: as before
+
+
+@given(st.tuples(*[st.integers(0, 255)] * 3))
+@settings(max_examples=50, derandomize=True)
+def test_the_shade_picked_contrasts_more_with_the_strip_than_the_other(rgb):
+    # R2.6.1's "readable on any cover": the shade that contrasts more, by WCAG's ratio
+    shade = tints.shade_of(np.array([rgb], np.uint8))
+    strip = tuple(c / 255 for c in rgb)
+    black, white = contrast(strip, (0, 0, 0)), contrast(strip, (1, 1, 1))
+    assert (shade == "black") == (black > white) or black == pytest.approx(white, rel=1e-3)
+
+
 def test_the_dominant_colour_is_the_hue_holding_most_colour_not_most_pixels():
     blue_most = tints.pixels_of(image(("#2255cc", 40), ("#cc2222", 24)))
     assert tints.dominant(blue_most) == pytest.approx((0x22, 0x55, 0xCC), abs=1)
@@ -160,7 +195,51 @@ def test_greys_are_kept_as_none_and_a_cover_not_shown_or_broken_as_nothing(made,
     assert not (cache / (NONE + "-colour")).exists()  # no cover yet: picked when one is found
     assert "couldn't pick the colour" in caplog.text
     assert sorted(name for name, _ in pictures.asked) == sorted([GREY, NONE, BROKEN])
-    assert t.property("revision") == 0  # nothing to tint: no binding read again
+    # nothing to tint; the grey's shade came, read again once, and none for no cover or a broken one
+    assert t.property("revision") == 1
+    assert [t.shade(url(n)) for n in (GREY, NONE, BROKEN)] == ["black", "", ""]
+
+
+def test_a_covers_shade_is_picked_with_its_colour_kept_beside_it_and_shown_with_tinting_off(
+    made, qtbot
+):
+    make, pictures, cache = made
+    t = make()
+    t.set_on(False)  # Tint views with the cover's colour off (R13.8): the shade still comes
+    assert t.shade(url(BLUE)) == "" and t.of(url(BLUE)) == ""
+    with qtbot.waitSignal(t.changed, timeout=5_000):
+        pass
+    assert t.shade(url(BLUE)) == "white" and t.of(url(BLUE)) == ""
+    assert (cache / (BLUE + "-shade")).read_text().strip() == "white"
+    assert covers.cached_name(BLUE + "-shade") == BLUE  # the cache's trim takes it with its cover
+    again = make()
+    again.shade(url(BLUE))
+    again.wait()
+    qtbot.waitUntil(lambda: again.shade(url(BLUE)) == "white", timeout=5_000)
+    assert pictures.asked == [(BLUE, tints.SIDE)]  # kept: not picked again
+
+
+def test_a_colour_kept_before_shades_were_has_its_shade_picked_and_its_colour_read(made, qtbot):
+    make, pictures, cache = made
+    os.makedirs(cache)
+    (cache / (BLUE + "-colour")).write_text("#123456\n")  # an older MusiKata's cache
+    t = make()
+    t.of(url(BLUE))
+    with qtbot.waitSignal(t.changed, timeout=5_000):
+        pass
+    assert t.of(url(BLUE)) == "#123456" and t.shade(url(BLUE)) == "white"
+    assert (cache / (BLUE + "-colour")).read_text().strip() == "#123456"  # kept as it was
+
+
+def test_a_kept_shade_that_isnt_one_or_cant_be_read_is_picked_again(tmp_path, caplog):
+    path = tmp_path / "x-shade"
+    path.write_text("grey\n")
+    assert tints._read_shade(str(path)) is None and "isn't a shade" in caplog.text
+    path.write_bytes(b"\xff\xfe")
+    assert tints._read_shade(str(path)) is None and "couldn't be read" in caplog.text
+    path.write_text("black\n")
+    assert tints._read_shade(str(path)) == "black"
+    assert tints._read_shade(str(tmp_path / "none-shade")) is None
 
 
 def test_a_kept_colour_that_isnt_one_is_picked_again(made, qtbot, caplog):
