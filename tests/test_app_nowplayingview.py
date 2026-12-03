@@ -240,6 +240,26 @@ def test_each_mode_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot,
 
 
 @pytest.mark.slow
+def test_the_analyzer_and_the_covers_bars_draw_in_the_window_while_a_song_plays(shell, qtbot):
+    # both are made as Main.qml loads; they never drew there while the mini player's did (#143)
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 1})
+    p.toggle()
+    qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
+    shell.now.go({"nowPlaying": "analyzer"})
+    analyzer = find(shell, "analyzer")
+    qtbot.waitUntil(lambda: analyzer.property("running"), timeout=WAIT)
+    assert p.analyzer.on
+    shell.now.setMode("none")
+    bars = find(shell, "coverSpectrum")
+    qtbot.waitUntil(lambda: bars.property("running") and not analyzer.property("running"),
+                    timeout=WAIT)  # fmt: skip
+    shell.now.close()
+    qtbot.waitUntil(lambda: not p.analyzer.on, timeout=WAIT)
+    p.toggle()
+
+
+@pytest.mark.slow
 def test_the_bars_button_and_cover_open_it_and_the_button_esc_and_library_close_it(shell, qtbot):
     now = shell.now
     shell.player.go({"queue": "Glass Harbor", "at": 1})

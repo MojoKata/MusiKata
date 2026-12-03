@@ -165,7 +165,7 @@ class CoverSpectrum(QQuickItem):
         self._rects = [QRectF() for _ in range(self.BARS)]
         self._bar_colours: list[QColor] = []
         self._software: list[QSGRectangleNode] = []
-        self._window_ref: Callable[[], QQuickWindow | None] = _none
+        self._watched = 0  # the window whose state is followed, by its C++ address
         self._timer = QTimer(self)
         self._timer.setInterval(round(FRAME * 1000))
         self._timer.timeout.connect(self._frame)
@@ -254,15 +254,18 @@ class CoverSpectrum(QQuickItem):
     @Slot(QQuickWindow)
     def _on_window(self, window: QQuickWindow | None) -> None:
         """The item's window: watched for being minimized. Qt lets go of the connection when
-        either goes (an item never moves to another window of MusiKata's)."""
-        if window is not None and window is not self._window_ref():
+        either goes (an item never moves to another window of MusiKata's). The window is asked of
+        the item each time (`window()`), never kept: for a window QML made (Main.qml's), the one
+        PySide hands this slot can be a wrapper made for the call alone, gone once it returns,
+        and a weak reference to it with it, so an item made as the window loaded never drew."""
+        if window is not None and Shiboken.getCppPointer(window)[0] != self._watched:
             window.visibilityChanged.connect(self._update)
-        self._window_ref = weakref.ref(window) if window is not None else _none
+            self._watched = Shiboken.getCppPointer(window)[0]
         self._update()
 
     def _state(self) -> tuple[bool, bool]:
         """Whether it is shown, and whether its window is minimized."""
-        window = self._window_ref()
+        window = self.window()
         shown = self.isVisible() and window is not None and window.isVisible()
         minimized = window is not None and window.visibility() == QWindow.Visibility.Minimized
         return shown, minimized

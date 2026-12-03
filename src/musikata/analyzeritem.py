@@ -53,6 +53,7 @@ from PySide6.QtQuick import (
     QSGRendererInterface,
     QSGVertexColorMaterial,
 )
+from shiboken6 import Shiboken
 
 from musikata_core.analysis import landscape, spectrum
 from musikata_core.audio.stream import Recent
@@ -249,7 +250,7 @@ class Analyzer(QQuickItem):
         self._depths = np.zeros(0, np.float32)
         self._vertices = np.zeros(0, VERTEX)
         self._pace = Pace()
-        self._window_ref: Callable[[], QQuickWindow | None] = _none
+        self._watched = 0  # the window whose state is followed, by its C++ address
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.setInterval(round(1000 / FPS))
@@ -332,15 +333,18 @@ class Analyzer(QQuickItem):
     @Slot(QQuickWindow)
     def _on_window(self, window: QQuickWindow | None) -> None:
         """The item's window: watched for being minimized. Qt lets go of the connection when
-        either goes (an item never moves to another window of MusiKata's)."""
-        if window is not None and window is not self._window_ref():
+        either goes (an item never moves to another window of MusiKata's). The window is asked of
+        the item each time (`window()`), never kept: for a window QML made (Main.qml's), the one
+        PySide hands this slot can be a wrapper made for the call alone, gone once it returns,
+        and a weak reference to it with it, so an item made as the window loaded never drew."""
+        if window is not None and Shiboken.getCppPointer(window)[0] != self._watched:
             window.visibilityChanged.connect(self._update)
-        self._window_ref = weakref.ref(window) if window is not None else _none
+            self._watched = Shiboken.getCppPointer(window)[0]
         self._update()
 
     def _state(self) -> tuple[bool, bool]:
         """Whether it is shown, and whether its window is minimized."""
-        window = self._window_ref()
+        window = self.window()
         shown = self.isVisible() and window is not None and window.isVisible()
         minimized = window is not None and window.visibility() == QWindow.Visibility.Minimized
         return shown, minimized
@@ -354,7 +358,7 @@ class Analyzer(QQuickItem):
         if running != self._running:
             self._running = running
             if running:
-                window = self._window_ref()
+                window = self.window()
                 screen = window.screen() if window is not None else None
                 self._pace = Pace(frame_rate(screen.refreshRate() if screen is not None else 0))
                 self._timer.setInterval(round(1000 / self._pace.fps))

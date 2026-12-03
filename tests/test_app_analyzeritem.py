@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QColor
+from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
 
 from musikata import analyzeritem
@@ -248,6 +249,34 @@ def test_hidden_it_neither_draws_nor_wants_samples_and_a_new_player_is_wanted_in
         pass
     assert not item._landscape.front.any()
     item.setVisible(False)
+
+
+def test_in_a_window_qml_made_it_draws_while_shown_and_stops_as_the_window_hides(qapp, qtbot):
+    # Main.qml's Window is made by QML as it loads, so the window PySide hands the item's
+    # windowChanged is a wrapper made for that call alone, gone once it returns: Now Playing's
+    # analyzer, made with it, never drew while the mini player's, made later, did (#143)
+    analyzeritem.register()
+    player = Playing()
+    engine = QQmlApplicationEngine()
+    engine.rootContext().setContextProperty("thePlayer", player)
+    engine.loadData(
+        b"import QtQuick\nimport MusiKata\nWindow { id: w; width: 420; height: 240; visible: true\n"
+        b"  property bool on: false\n"
+        b"  Analyzer { objectName: 'a'; width: 400; height: 200; player: thePlayer;"
+        b" playing: w.on } }"
+    )
+    window = engine.rootObjects()[0]
+    qtbot.waitExposed(window)
+    item = window.findChild(analyzeritem.Analyzer, "a")
+    window.setProperty("on", True)
+    assert item.property("running") and player.analyzer.on
+    window.hide()  # its window's state still followed
+    assert not item.property("running") and not player.analyzer.on
+    window.show()
+    assert item.property("running")
+    window.setProperty("on", False)
+    window.close()
+    del engine
 
 
 def test_bands_and_seconds_make_a_new_landscape_and_its_vertices_reach_the_geometry_node(
