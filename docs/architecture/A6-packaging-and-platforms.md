@@ -41,8 +41,12 @@ same bundles are signed with it, notarized and stapled, and MusiKata's cask move
 to Homebrew's.
 
 A6.5.2. **Homebrew.** MusiKata's own tap (`MojoKata/homebrew-musikata`) has one cask, `musikata`,
-naming both `.dmg`s with their SHA-256 and choosing by the Mac's chip. A release updates it
-(`build-and-release.md`).
+naming both `.dmg`s with their SHA-256 and choosing by the Mac's chip. Its text is in this
+repository, `packaging/homebrew/musikata.rb`, and a release writes it into the tap with the
+release's version and SHA-256s (`build-and-release.md`), so the tap's never drifts from it. Homebrew
+quarantines what it downloads, so while the builds aren't notarized macOS blocks the first start:
+the cask's caveats say how to allow it, with the `xattr -dr com.apple.quarantine` command for the
+user to run on the installed app, or **Open Anyway**, and the cask never clears the flag itself.
 
 A6.6. **Licenses.** Each build carries `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`: the licenses of
 Python, Qt and PySide6 (LGPL-3.0), PyAV (BSD) and its FFmpeg (LGPL-3.0-or-later, as PyAV's wheels

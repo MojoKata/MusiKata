@@ -35,8 +35,8 @@
 #                                 environment with its checklist (scripts/field_test.py); release
 #                                 does this itself
 #     cask TAP [VERSION]          in TAP, a clone of the Homebrew tap (MojoKata/homebrew-musikata),
-#                                 point Casks/musikata.rb at the published release's two .dmgs and
-#                                 commit it, for you to push
+#                                 write Casks/musikata.rb from packaging/homebrew/musikata.rb at
+#                                 the published release's two .dmgs, and commit it, for you to push
 #
 # Options: --repo OWNER/NAME (the default is MUSIKATA_REPO's in src/musikata_core/__init__.py, else
 # MojoKata/MusiKata: another repository, a fork, to try these); --key FILE (the public key verify
@@ -527,8 +527,9 @@ field_test() {      # [VERSION]: the release's field-test issue, and a sub-issue
 cask() {            # TAP [VERSION]: Casks/musikata.rb in a clone of the tap, at the published release
     TAP=$1 V=${2:-$VERSION}
     [ -n "$V" ] || need_version
-    rb=$TAP/Casks/musikata.rb
-    [ -f "$rb" ] || die "no $rb: TAP is a clone of MojoKata/homebrew-musikata"
+    top=$(git -C "$TAP" rev-parse --show-toplevel 2>/dev/null) &&
+        [ "$top" = "$(cd "$TAP" && pwd -P)" ] ||
+        die "$TAP isn't a clone of MojoKata/homebrew-musikata"
     [ -z "$(git -C "$TAP" status --porcelain)" ] || die "$TAP has changes: git -C $TAP status"
     [ "$(gh release view "v$V" --repo "$REPO" --json isDraft --jq .isDraft)" = false ] ||
         die "v$V isn't published: the cask points at a published release's files"
@@ -537,18 +538,25 @@ cask() {            # TAP [VERSION]: Casks/musikata.rb in a clone of the tap, at
     arm=$(awk '{ print $1 }' "$D/MusiKata-$V-arm64.dmg.sha256")
     intel=$(awk '{ print $1 }' "$D/MusiKata-$V-x86_64.dmg.sha256")
     [ "${#arm}" = 64 ] && [ "${#intel}" = 64 ] || die "v$V's .dmg.sha256 files hold no SHA-256"
-    # the cask's own lines: version "…", and sha256 arm: "…", intel: "…" (one line each, or split
-    # after the comma); nothing else in it changes
+    # the repository's cask with its own lines set: version "…", and sha256 arm: "…", intel: "…"
+    # (one line each, or split after the comma); nothing else in it changes, so the tap's is always
+    # the repository's
+    src=$HERE/packaging/homebrew/musikata.rb rb=$TAP/Casks/musikata.rb
     sed -e "s/^\( *version \)\"[^\"]*\"/\1\"$V\"/" \
         -e "s/\(arm: *\)\"[0-9a-f]\{64\}\"/\1\"$arm\"/" \
-        -e "s/\(intel: *\)\"[0-9a-f]\{64\}\"/\1\"$intel\"/" "$rb" > "$D/musikata.rb"
+        -e "s/\(intel: *\)\"[0-9a-f]\{64\}\"/\1\"$intel\"/" "$src" > "$D/musikata.rb"
     grep -q "^ *version \"$V\"" "$D/musikata.rb" && grep -q "arm: *\"$arm\"" "$D/musikata.rb" &&
-        grep -q "intel: *\"$intel\"" "$D/musikata.rb" || die "$rb has no version line or no arm:/intel: sha256 to set"
+        grep -q "intel: *\"$intel\"" "$D/musikata.rb" ||
+        die "$src has no version line or no arm:/intel: sha256 to set"
+    old=$rb; [ -f "$rb" ] || old=/dev/null     # the first release's makes Casks/
+    ! cmp -s "$old" "$D/musikata.rb" || die "$rb is at $V already, as the repository has it"
+    diff -u "$old" "$D/musikata.rb" >&2 || true
+    ask "Write this cask at $V in $TAP and commit it, on the branch musikata-$V?"
+    mkdir -p "$TAP/Casks"
     cp "$D/musikata.rb" "$rb"
-    git -C "$TAP" diff --stat >&2
-    ask "Commit the cask at $V in $TAP, on the branch musikata-$V?"
     git -C "$TAP" switch -q -c "musikata-$V"
-    git -C "$TAP" commit -q -am "musikata $V"
+    git -C "$TAP" add Casks/musikata.rb
+    git -C "$TAP" commit -q -m "musikata $V"
     say "Committed in $TAP on musikata-$V: push it and open its pull request (docs/process/release-agent.md, 3)."
 }
 

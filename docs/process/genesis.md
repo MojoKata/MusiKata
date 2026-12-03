@@ -41,8 +41,10 @@ cd MusiKata
   branch.
 - `MUSIKATA_REPO` in `src/musikata_core/__init__.py` names it. MusiKata's update check asks this
   repository's releases (R1.9), so **publishing a release offers it to every MusiKata that checks**.
-- **MojoKata/homebrew-musikata** is the Homebrew tap (A6.5.2): public, holding one cask,
-  `Casks/musikata.rb`, which each release points at its two `.dmg`s through a pull request
+- **MojoKata/homebrew-musikata** is the Homebrew tap (A6.5.2): public, with `main` as its
+  default branch. It starts with its README alone; the first release's `publish.sh cask` adds its
+  one cask, `Casks/musikata.rb`, written from this repository's `packaging/homebrew/musikata.rb`,
+  and each release after it points the cask at its two `.dmg`s, through a pull request
   ([`release.md`](release.md), 7).
 
 Check: `gh api repos/MojoKata/MusiKata --jq '"\(.visibility) \(.default_branch)"'` prints

@@ -568,7 +568,8 @@ else:
     sys.exit(1)
 """
 
-CASK = """cask "musikata" do
+# the tap's cask before a later release: an older one, its desc since changed in the repository's
+OLD_CASK = """cask "musikata" do
   arch arm: "arm64", intel: "x86_64"
 
   version "0.9.8"
@@ -577,22 +578,38 @@ CASK = """cask "musikata" do
 
   url "https://github.com/MojoKata/MusiKata/releases/download/v#{{version}}/MusiKata-#{{version}}-#{{arch}}.dmg"
   name "MusiKata"
+  desc "An old description"
   app "MusiKata.app"
 end
-"""
+""".format(old="0" * 64)
 
 
-@needs_git
-@pytest.mark.parametrize("draft", ["false", "true"])
-def test_cask_points_the_tap_at_the_published_releases_dmgs(tmp_path, draft):
-    """cask sets the cask's version and its two SHA-256s from the published release's .dmg.sha256
-    files, changes nothing else, and commits on the branch musikata-<version> for a pull request
-    on the tap; a draft is refused, since the cask's URLs are a published release's."""
+def _repo_cask():
+    return _read("packaging", "homebrew", "musikata.rb")
+
+
+def _cask_at(version, arm, intel):
+    """The repository's cask with its version and its two SHA-256s set, and nothing else changed."""
+    text, n = re.subn(r'^(\s*version )"[^"]*"', rf'\1"{version}"', _repo_cask(), flags=re.M)
+    text, a = re.subn(r'(arm: *)"[0-9a-f]{64}"', rf'\1"{arm}"', text)
+    text, i = re.subn(r'(intel: *)"[0-9a-f]{64}"', rf'\1"{intel}"', text)
+    assert (n, a, i) == (1, 1, 1), (
+        "the repository's cask has one version and one arm:/intel: sha256"
+    )
+    return text
+
+
+def _cask(tmp_path, draft="false", tap_cask=None):
+    """publish.sh cask 0.9.9 in a clone of the tap holding its README and, after the first release,
+    `tap_cask`; what it said, the tap's cask after it (None when there is none), its log and its
+    branch."""
     tap, bin_ = tmp_path / "tap", tmp_path / "bin"
-    (tap / "Casks").mkdir(parents=True)
+    tap.mkdir()
     bin_.mkdir()
-    before = CASK.format(old="0" * 64)
-    (tap / "Casks" / "musikata.rb").write_text(before)
+    (tap / "README.md").write_text("# MusiKata's Homebrew tap\n")
+    if tap_cask is not None:
+        (tap / "Casks").mkdir()
+        (tap / "Casks" / "musikata.rb").write_text(tap_cask)
     (bin_ / "gh").write_text(CASK_GH)
     (bin_ / "gh").chmod(0o755)
     _git("init", "-q", "-b", "main", cwd=tap)
@@ -603,7 +620,7 @@ def test_cask_points_the_tap_at_the_published_releases_dmgs(tmp_path, draft):
     ):
         _git("config", k, v, cwd=tap)
     _git("add", "-A", cwd=tap)
-    _git("commit", "-q", "-m", "0.9.8", cwd=tap)
+    _git("commit", "-q", "-m", "before", cwd=tap)
     r = subprocess.run(
         ["sh", SCRIPT, "--repo", "owner/name", "--yes", "cask", str(tap), "0.9.9"],
         capture_output=True,
@@ -616,23 +633,102 @@ def test_cask_points_the_tap_at_the_published_releases_dmgs(tmp_path, draft):
             PATH=f"{bin_}{os.pathsep}{os.environ['PATH']}",
         ),
     )
-    after = (tap / "Casks" / "musikata.rb").read_text()
-    log = subprocess.run(
-        ["git", "log", "--format=%s"], cwd=tap, capture_output=True, text=True
-    ).stdout.split("\n")
-    if draft == "true":
-        assert r.returncode == 1 and "v0.9.9 isn't published" in r.stderr, r.stderr
-        assert after == before and log[0] == "0.9.8"
-        return
+    rb = tap / "Casks" / "musikata.rb"
+    after = rb.read_text() if rb.exists() else None
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=tap, capture_output=True, text=True).stdout
+
+    return (
+        r,
+        after,
+        git("log", "--format=%s").split("\n")[0],
+        git("branch", "--show-current").strip(),
+    )
+
+
+@needs_git
+@pytest.mark.parametrize("tap_cask", [None, OLD_CASK], ids=["first", "later"])
+def test_cask_writes_the_repositorys_cask_at_the_published_releases_dmgs(tmp_path, tap_cask):
+    """cask writes the tap's Casks/musikata.rb from the repository's packaging/homebrew/musikata.rb
+    with the release's version and the two SHA-256s from its .dmg.sha256 files: on the first release
+    the tap holds only its README and Casks/ is made; on a later one the tap's cask is replaced and
+    nothing in it differs from the repository's but those. It commits on the branch
+    musikata-<version>, for a pull request on the tap."""
+    r, after, log, branch = _cask(tmp_path, tap_cask=tap_cask)
     assert r.returncode == 0, r.stderr
-    assert after == before.replace('version "0.9.8"', 'version "0.9.9"').replace(
-        f'arm:   "{"0" * 64}"', f'arm:   "{"e" * 64}"'
-    ).replace(f'intel: "{"0" * 64}"', f'intel: "{"f" * 64}"')
-    assert log[0] == "musikata 0.9.9"
-    branch = subprocess.run(
-        ["git", "branch", "--show-current"], cwd=tap, capture_output=True, text=True
-    ).stdout.strip()
-    assert branch == "musikata-0.9.9"
+    assert after == _cask_at("0.9.9", "e" * 64, "f" * 64)
+    assert (log, branch) == ("musikata 0.9.9", "musikata-0.9.9")
+
+
+@needs_git
+@pytest.mark.parametrize("tap_cask", [None, OLD_CASK], ids=["first", "later"])
+def test_cask_refuses_a_draft_and_changes_nothing(tmp_path, tap_cask):
+    """A draft is refused, since the cask's URLs are a published release's."""
+    r, after, log, branch = _cask(tmp_path, draft="true", tap_cask=tap_cask)
+    assert r.returncode == 1 and "v0.9.9 isn't published" in r.stderr, r.stderr
+    assert (after, log, branch) == (tap_cask, "before", "main")
+
+
+@needs_git
+def test_cask_refuses_a_tap_whose_cask_is_at_the_release_already(tmp_path):
+    r, after, log, branch = _cask(tmp_path, tap_cask=_cask_at("0.9.9", "e" * 64, "f" * 64))
+    assert r.returncode == 1 and "at 0.9.9 already" in r.stderr, r.stderr
+    assert (log, branch) == ("before", "main")
+
+
+@needs_git
+def test_the_cask_says_how_to_allow_the_first_start_and_never_clears_the_flag_itself(tmp_path):
+    """The builds aren't notarized (A6.5.1) and Homebrew quarantines what it downloads, so macOS
+    blocks the first start: the written cask's caveats give the xattr command for the user to run,
+    on the app where Homebrew put it, and nothing in the cask runs it or skips the quarantine."""
+    r, after, _, _ = _cask(tmp_path)
+    assert r.returncode == 0, r.stderr
+    caveats = re.search(r"^  caveats <<~EOS\n(.*?)^  EOS\n", after, re.M | re.S)
+    assert caveats, after
+    assert 'xattr -dr com.apple.quarantine "#{appdir}/MusiKata.app"' in caveats.group(1)
+    assert "Open Anyway" in caveats.group(1)
+    outside = after.replace(caveats.group(0), "")
+    for never in ("xattr", "postflight", "preflight", "quarantine"):
+        assert never not in outside, never
+
+
+def test_the_casks_url_names_the_dmgs_a_release_publishes():
+    """The cask's url, at each chip's arch, is the .dmg publish.sh releases for it, in MusiKata's
+    own repository."""
+    cask = _repo_cask()
+    arch = dict(
+        re.findall(r'(arm|intel): "([a-z0-9_]+)"', re.search(r"^  arch (.*)$", cask, re.M)[1])
+    )
+    url = re.search(r'^  url "([^"]+)"$', cask, re.M)[1]
+    repo = re.search(
+        r'^MUSIKATA_REPO = "([^"]+)"', _read("src", "musikata_core", "__init__.py"), re.M
+    )
+    dmgs = re.search(r'"MusiKata-\$1-(\w+)\.dmg" "MusiKata-\$1-(\w+)\.dmg"', _script())
+    assert sorted(arch.values()) == sorted(dmgs.groups())
+    for a in arch.values():
+        got = url.replace("#{version}", "0.9.9").replace("#{arch}", a)
+        assert got == f"{repo[1]}/releases/download/v0.9.9/MusiKata-0.9.9-{a}.dmg"
+
+
+def test_the_casks_zap_is_every_folder_musikata_writes_on_macos():
+    """brew uninstall --zap trashes the folders MusiKata keeps on macOS (R1.5), and only those."""
+    from musikata_core import roots, settings
+
+    env = {"HOME": "~"}
+    folders = {
+        p.replace(os.sep, "/")
+        for p in (
+            settings.shared_dir(env, "darwin"),
+            roots.roots_dir(env, "darwin"),
+            roots.caches_dir(env, "darwin"),
+            roots.logs_dir(env, "darwin"),
+        )
+    }
+    zap = re.search(r"^  zap trash: \[\n(.*?)^  \]$", _repo_cask(), re.M | re.S)
+    trashed = set(re.findall(r'^    "([^"]+)",$', zap[1], re.M))
+    assert all(any(f == t or f.startswith(t + "/") for t in trashed) for f in folders)
+    assert trashed <= folders
 
 
 def test_the_steps_release_requires_are_the_ones_the_agent_is_told_to_take():

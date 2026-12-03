@@ -122,4 +122,5 @@ Tier 1 runs the script against a stand-in for `gh` (`tests/test_scripts_release_
 A release is walked out by [`release.md`](release.md): the release pull request the agent prepares
 ([`release-agent.md`](release-agent.md)), then `scripts/publish.sh release` (the tag, CI's builds,
 the approved signing and the draft), the field test in each environment, `publish.sh publish`, and
-`publish.sh cask` for the Homebrew tap (A6.5.2).
+`publish.sh cask` for the Homebrew tap (A6.5.2), which writes the tap's cask from
+`packaging/homebrew/musikata.rb` at the release.

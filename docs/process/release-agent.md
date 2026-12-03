@@ -105,7 +105,8 @@ The owner says: **"Wrap up release `<version>`"**, after `publish.sh publish`.
    gh pr create --repo MojoKata/homebrew-musikata --head musikata-<version> \
        --title "musikata <version>" --body "The cask at MusiKata <version>'s published .dmgs."
    ```
-   `cask` sets the version and the two `.dmg`s' SHA-256s and commits them on the branch
+   `cask` writes the tap's cask from `packaging/homebrew/musikata.rb` with the version and the two
+   `.dmg`s' SHA-256s (the first release's adds it to the tap) and commits it on the branch
    `musikata-<version>`. Check that the SHA-256s are those `verify` printed; the owner reviews and
    merges the pull request.
 3. **Add a "Released" section to the record**, `docs/releases/<version>.md`:
