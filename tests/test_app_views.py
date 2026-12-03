@@ -586,6 +586,33 @@ def test_clicks_select_open_and_play_folders_and_the_crumbs_and_keys_go_up_and_b
 
 
 @pytest.mark.slow
+def test_the_roots_slash_stands_before_the_crumbs_and_opens_the_root(shell, qtbot):
+    """R2.9.1, #143: inside a folder a / stands for the root before the first crumb, as the ›
+    between them, named for a screen reader as the root's title is; a click on it opens the root,
+    where it goes with the crumbs."""
+    lib = shell.library
+    f = lib.property("folders")
+    lib.go({"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small"})
+    settle(shell, qtbot)
+    slash = one(shell, "rootCrumb")
+    shown = [c for c in items(shell.window.contentItem(), "crumb") if visible(c)]
+    assert visible(slash) and slash.property("text") == "/"
+    assert [c.property("text") for c in shown] == ["Lumen Drift", "Tide Tables"]
+    at = slash.mapToScene(QPointF(0, 0)).x()
+    assert at + slash.width() <= shown[0].mapToScene(QPointF(0, 0)).x()  # before the first
+    face = QAccessible.queryAccessibleInterface(slash)
+    assert face.role() == QAccessible.Role.Link
+    assert face.text(QAccessible.Text.Name) == "Your music folders"
+    assert one(shell, "header").property("leadText") == "/ Lumen Drift › Tide Tables"
+    assert layout.faults(shell.window) == []
+    click(shell, slash)
+    qtbot.waitUntil(lambda: f.property("path") == "", timeout=WAIT)
+    settle(shell, qtbot)
+    assert not visible(one(shell, "rootCrumb"))
+    assert lib.property("title") == "Your music folders"
+
+
+@pytest.mark.slow
 def test_a_drag_box_and_lists_checkboxes_select_and_the_selection_stays_across_modes(shell, qtbot):
     lib = shell.library
     f = lib.property("folders")

@@ -6,8 +6,8 @@ import "."
 // the search box (R2.7; `/` focuses it, Esc clears it), the view-mode switch where the view has more
 // than one mode, the sort, and the ⋮ menu. When the header is too narrow for everything, the search
 // box becomes its icon, which opens it over the title. In Folders the title is the open folder's
-// path, a crumb per folder, each opening its folder; when they don't fit, the middle ones become …,
-// a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
+// path, a crumb per folder after the root's /, each opening its folder (the / the root); when they
+// don't fit, the middle ones become …, a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
 // the way back stands in the title's place, the count says what a search leaves of the page, and
 // the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
 // Sleep timer is a submenu of its choices (R7.10); then Settings… (R13.1) and Theme, a submenu of
@@ -42,10 +42,10 @@ Item {
     // its whole width
     readonly property bool crumbed: header.crumbList.length > 0
     readonly property real leadX: header.library.onPage ? 24 : 28
-    readonly property real crumbsWhole: crumbWidths.reduce((a, w) => a + w, 0) + crumbGap * Math.max(0, crumbWidths.length - 1)
+    readonly property real crumbsWhole: header.rootWidth + crumbWidths.reduce((a, w) => a + w, 0) + crumbGap * Math.max(0, crumbWidths.length - 1)
     readonly property real leadWhole: header.crumbed ? crumbsWhole
                                       : header.library.onPage ? backLabel.x + backLabel.implicitWidth + 4 - 24 : title.implicitWidth
-    readonly property string leadText: header.crumbed ? header.crumbList.map((c) => c.name).join(" › ")
+    readonly property string leadText: header.crumbed ? "/ " + header.crumbList.map((c) => c.name).join(" › ")
                                        : header.library.onPage ? header.library.backText : header.library.title
     // the room left for the search box between the title and count, whole (the crumbs as they
     // fold), and the tools
@@ -112,7 +112,7 @@ Item {
     // while it shows
     readonly property real crumbRoom: header.titleRoom - (header.fit.count ? count.implicitWidth + 14 : 0)
     readonly property int folded: crumbList.length && measure.count === crumbList.length
-        ? header.library.folders.foldCrumbs(crumbWidths, crumbRoom, ellipsisMeasure.implicitWidth, crumbGap) : 0
+        ? header.library.folders.foldCrumbs(crumbWidths, crumbRoom - rootWidth, ellipsisMeasure.implicitWidth, crumbGap) : 0
     readonly property var shownCrumbs: {
         if (!folded)
             return crumbList.map((c, i) => ({ name: c.name, path: c.path, index: i }))
@@ -132,6 +132,8 @@ Item {
         }
     }
     Text { id: ellipsisMeasure; visible: false; text: "…"; font { family: Theme.sans; pixelSize: 22 } }
+    // the root's / before the first crumb (#143), and the room it and its gap take
+    readonly property real rootWidth: header.crumbed ? rootCrumb.implicitWidth + crumbs.spacing : 0
 
     Row {
         id: crumbs
@@ -141,6 +143,19 @@ Item {
         height: 36
         spacing: 8
         visible: header.crumbList.length > 0 && !header.overTitle && header.crumbRoom >= 40
+        Text {  // the root (R2.9.1): its own name is never shown, so a / stands for it
+            id: rootCrumb
+            objectName: "rootCrumb"
+            anchors.verticalCenter: parent.verticalCenter
+            rightPadding: 4
+            text: "/"
+            color: rootHover.hovered ? Theme.cell : Theme.muted
+            font { family: Theme.sans; pixelSize: 22 }
+            Accessible.role: Accessible.Link
+            Accessible.name: header.library.folders.rootTitle
+            HoverHandler { id: rootHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: header.library.folders.open("") }
+        }
         Repeater {
             model: header.shownCrumbs
             Row {

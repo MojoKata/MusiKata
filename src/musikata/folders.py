@@ -955,6 +955,7 @@ class FolderView(QObject):
     path = QtProperty(str, _get_path, notify=changed)
     title = QtProperty(str, _get_title, notify=changed)
     crumbs = QtProperty(list, _get_crumbs, notify=changed)
+    rootTitle = QtProperty(str, lambda self: ROOT_TITLE, constant=True)  # the / crumb's name
     count = QtProperty(str, _get_count, notify=changed)  # 3 folders · 34 songs
     songsMode = QtProperty(bool, _get_songs_mode, notify=changed)
     filesTitle = QtProperty(str, _get_files_title, notify=changed)
