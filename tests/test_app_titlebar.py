@@ -540,7 +540,7 @@ def test_the_main_windows_buttons_sit_at_its_top_right_beside_the_header_and_ove
     assert window.flags() & W.FramelessWindowHint
     shell.zoom.set_text_size(text_size)
     scale = text_size / 100
-    qtbot.waitUntil(lambda: content.scale() == scale, timeout=WAIT)
+    qtbot.waitUntil(lambda: scaling.scale_of(shell.window) == scale, timeout=WAIT)
     window.grabWindow()
     buttons = tree.one(content, "windowButtons")
     at = scene_rect(buttons)

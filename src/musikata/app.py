@@ -754,6 +754,7 @@ def load(
     window = objects[0]
     title_bar.attach(window)  # its flags before it shows; its edges seen before lastinput's filter
     zoom.attach(window)
+    zoom.scaled.connect(title_bar.rescaled)  # macOS's buttons' room in the content's pixels
     scaling.watch_system(zoom)  # GNOME's text size followed on Wayland (R18.3)
     library.narrowing.watch(window)  # the sidebar narrowed to its icons when narrow (R6.3)
     lastinput.installed().watch(window)  # the keys or the pointer in use (R18.2)
@@ -1381,6 +1382,7 @@ def first_start(env: Mapping[str, str]) -> FirstStart:
         raise RuntimeError(f"{FIRST_QML} didn't load")
     title_bar.attach(objects[0])
     zoom.attach(objects[0])
+    zoom.scaled.connect(title_bar.rescaled)
     scaling.watch_system(zoom)
     lastinput.installed().watch(objects[0])
     return FirstStart(engine, objects[0], first, zoom, title_bar, prefs, keeping)

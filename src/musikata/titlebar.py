@@ -59,6 +59,7 @@ from PySide6.QtGui import QCursor, QEnterEvent, QGuiApplication, QMouseEvent, QW
 from PySide6.QtQuick import QQuickWindow
 
 from . import windows
+from .scaling import scale_of
 
 log = logging.getLogger(__name__)
 
@@ -407,8 +408,6 @@ class TitleBar(QObject):
         window.setFlags(flags_for(self._platform))
         window.visibilityChanged.connect(self._follow)
         window.safeAreaMarginsChanged.connect(self._follow)
-        if isinstance(window, QQuickWindow):  # the content's scale (R18.3)
-            window.contentItem().scaleChanged.connect(self._follow)
         if self._own:
             window.installEventFilter(self)
         elif self._platform == "darwin":  # pragma: no cover - macOS only
@@ -422,10 +421,13 @@ class TitleBar(QObject):
             return
         window.visibilityChanged.disconnect(self._follow)
         window.safeAreaMarginsChanged.disconnect(self._follow)
-        if isinstance(window, QQuickWindow):
-            window.contentItem().scaleChanged.disconnect(self._follow)
         if self._own:
             window.removeEventFilter(self)
+
+    def rescaled(self, _scale: float = 0.0) -> None:
+        """The interface's scale changed (scaling.Zoom's `scaled`): the room the system's
+        buttons take, in the content's pixels, with it."""
+        self._follow()
 
     def set_mini(self, mini: bool) -> None:
         """The window turned into the mini player (R15.1), which is resized from its own card's
@@ -441,7 +443,7 @@ class TitleBar(QObject):
         window = self._window
         if window is None:
             return
-        scale = window.contentItem().scale() if isinstance(window, QQuickWindow) else 1.0
+        scale = scale_of(window) if isinstance(window, QQuickWindow) else 1.0
         room = system_room(self._platform, window.safeAreaMargins().top(), scale)
         state = state_of(window)
         if (state, room) != (self._state, self._room):

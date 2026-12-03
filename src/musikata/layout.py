@@ -43,6 +43,8 @@ from PySide6.QtGui import QRegion
 from PySide6.QtQml import QQmlProperty
 from PySide6.QtQuick import QQuickItem, QQuickWindow, QSGRendererInterface
 
+from .scaling import scale_of
+
 SLACK = 2.0  # px: antialiasing and fonts' line heights
 TEXTS = ("QQuickText", "QQuickTextEdit", "QQuickTextInput")
 
@@ -279,7 +281,7 @@ def faults(window: QQuickWindow, soft: bool | None = None) -> list[dict[str, str
     under those drawn after it."""
     screen = QRectF(0, 0, window.width(), window.height())
     root = window.contentItem()
-    slack = SLACK * (root.scale() if root.scale() > 0 else 1.0)  # in the window's pixels
+    slack = SLACK * scale_of(window)  # in the window's pixels
     out = []
     texts: list[tuple[QRectF, QQuickItem, int]] = []
     cards: list[tuple[QRectF, QQuickItem, int]] = []  # what hides what is drawn before it

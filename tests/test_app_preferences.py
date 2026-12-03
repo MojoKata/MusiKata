@@ -24,7 +24,7 @@ from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
-from musikata import app, layout, preferences, tour
+from musikata import app, layout, preferences, scaling, tour
 from musikata.miniplayer import MARGIN
 from musikata.preferences import ROOT, SHARED, Change, Hooks, Preferences, State
 from musikata_core import albums, db, nowplaying, settings
@@ -859,14 +859,14 @@ def test_text_size_scales_the_whole_interface_of_both_windows_at_once(shell, qtb
     size is kept in the shared settings.json and a new window opens at it."""
     window, mini = shell.window, shell.mini
     shell.prefs.set("appearance.text_size", 125)
-    assert window.contentItem().scale() == 1.25
+    assert scaling.scale_of(window) == 1.25
     assert window.contentItem().width() == pytest.approx(window.width() / 1.25)
     shell.prefs.set("appearance.text_size", 100)
     mini.open()
     qtbot.waitUntil(lambda: mini.property("opened"), timeout=WAIT)
     small = window.width()
     shell.prefs.set("appearance.text_size", 125)
-    assert window.contentItem().scale() == 1.25
+    assert scaling.scale_of(window) == 1.25
     qtbot.waitUntil(lambda: window.width() > small, timeout=WAIT)
     assert window.minimumWidth() == mini.property("limits")["minimumWidth"] > small - 2 * MARGIN
     path = settings.shared_path(shell_env(tmp_path))
@@ -875,7 +875,7 @@ def test_text_size_scales_the_whole_interface_of_both_windows_at_once(shell, qtb
     mini.full()
     again = app.load(str(tmp_path / "Music"), shell_env(tmp_path), FakeClock(),
                      lambda: ThreadPoolExecutor(1), FakeEngine)  # fmt: skip
-    assert again.window.contentItem().scale() == 1.25 and again.zoom.text_size == 125
+    assert scaling.scale_of(again.window) == 1.25 and again.zoom.text_size == 125
     again.close()
 
 
@@ -896,7 +896,7 @@ def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
 
     def press(key, size, modifiers=ctrl):
         QTest.keyClick(window, key, modifiers)
-        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert scaling.scale_of(window) == size / 100 and shell.zoom.text_size == size
         assert prefs.state.shared["appearance"]["text_size"] == size  # Settings' row shows it
         assert history.property("message")["text"] == f"Text size {size} %"
 
@@ -918,7 +918,7 @@ def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
                     timeout=WAIT)  # fmt: skip
     shell.mini.open()  # the window as the mini player at the same size
     qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
-    assert window.contentItem().scale() == 0.8
+    assert scaling.scale_of(window) == 0.8
     shell.mini.full()
 
 

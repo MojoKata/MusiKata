@@ -9,10 +9,10 @@ Shape {
     id: corners
     property real radius: 10
     property color matte: Theme.bg
-    // at the pixels the interface's scale (scaling.Zoom, the window's content's) gives it; not in
+    // at the pixels the interface's scale (scaling.Zoom's, Theme.zoom) gives it; not in
     // a popup's own window (the mini player's menu), whose layers crashed Qt as it closed, and
     // which scrolls nothing past an edge
-    readonly property real pixels: (Window.window !== null ? Window.window.contentItem.scale : 1) * Screen.devicePixelRatio
+    readonly property real pixels: Theme.zoom * Screen.devicePixelRatio
     readonly property bool inPopup: Window.window !== null && (Window.window.flags & Qt.Popup) === Qt.Popup
     layer.enabled: GraphicsInfo.api === GraphicsInfo.Software && !corners.inPopup
     layer.textureSize: Qt.size(Math.ceil(corners.width * corners.pixels), Math.ceil(corners.height * corners.pixels))

@@ -14,10 +14,15 @@ GNOME's is followed as it changes too, from the portal's SettingChanged (`watch_
 `Zoom.follow`); Windows' is read as MusiKata starts.
 
 MusiKata's QML is laid out in fixed logical pixels (R6.2's look, as the mockups draw it), so the
-interface is scaled where the window draws it: `Zoom` scales each window's content item, the root
-of everything the window shows, its overlay with its menus, tooltips and dialogs included, and
-gives it the window's size divided by the scale, so the layout is made for the room it has. A change
-of Text size applies at once (`Zoom.set_text_size`). Ctrl++ (Ctrl+= too, the same key without
+interface is scaled where the window draws it: `Zoom` gives each window's content item, the root of
+everything the window shows, the window's size divided by the scale, so the layout is made for the
+room it has, and scales each item the root holds, from the root's corner: the window's own items
+and its overlay with its menus, tooltips and dialogs (each fills the root, from its corner). Not
+the root itself: Qt Quick finds what the pointer hovers without the root's own scale, and at 150 %
+what was hovered, its highlight, its tooltip and the cursor's shape, lay below and to the right
+of the pointer, though clicks went where they were aimed (#143); a scale on the items under the
+root is taken into both. QML reads the scale as `Theme.zoom`, Python as `scale_of`. A change of
+Text size applies at once (`Zoom.set_text_size`). Ctrl++ (Ctrl+= too, the same key without
 Shift) and Ctrl+- step it to the next step up and down, held within its range, and Ctrl+0 sets it
 back to 100 % (Cmd on macOS: Qt's Ctrl), in the main window and the first start's (`Zoom.step`,
 `stepped`):
@@ -50,6 +55,7 @@ log = logging.getLogger(__name__)
 
 SYSTEM_TEXT = (0.5, 3.0)  # the system's text size MusiKata takes, at least and at most (GNOME's)
 GROWS_ABOVE = 1.5  # the scale above which the full-size window's smallest size grows with it
+SCALE = "musikataScale"  # the scale a Zoom draws a window's content at, kept on its content item
 NORMAL = settings.Appearance().text_size  # Ctrl+0's: the Text size MusiKata starts with, 100 %
 
 
@@ -164,14 +170,20 @@ def content_size(width: float, height: float, scale: float) -> tuple[float, floa
     return width / scale, height / scale
 
 
+def scale_of(window: QQuickWindow | None) -> float:
+    """The interface's scale `window`'s content is drawn at (a Zoom's, SCALE on its content item);
+    1 for a window no Zoom scales."""
+    root = window.contentItem() if window is not None else None
+    scale = root.property(SCALE) if root is not None else None
+    return float(scale) if isinstance(scale, (int, float)) and scale > 0 else 1.0
+
+
 def ratio_of(window: QQuickWindow | None) -> float:
     """The pixels a logical pixel of `window`'s content takes: its screen's ratio times the
     interface's scale, for what is drawn as a picture to stay sharp."""
     if window is None:
         return 1.0
-    root = window.contentItem()
-    scale = root.scale() if root is not None else 1.0
-    return window.effectiveDevicePixelRatio() * (scale if scale > 0 else 1.0)
+    return window.effectiveDevicePixelRatio() * scale_of(window)
 
 
 class Zoom(QObject):
@@ -209,7 +221,6 @@ class Zoom(QObject):
         overlay comes with the first popup)."""
         root = window.contentItem()
         self._windows.append(window)
-        root.setTransformOrigin(QQuickItem.TransformOrigin.TopLeft)
         for changed in (window.widthChanged, window.heightChanged, root.widthChanged,
                         root.heightChanged, root.childrenChanged):  # fmt: skip
             changed.connect(self._fit_all)
@@ -223,8 +234,9 @@ class Zoom(QObject):
                             root.heightChanged, root.childrenChanged):  # fmt: skip
                 changed.disconnect(self._fit_all)
         for overlay in self._overlays:
-            overlay.xChanged.disconnect(self._fit_all)
-            overlay.yChanged.disconnect(self._fit_all)
+            for changed in (overlay.xChanged, overlay.yChanged, overlay.widthChanged,
+                            overlay.heightChanged):  # fmt: skip
+                changed.disconnect(self._fit_all)
         for watch in self._watches:
             watch.changed.disconnect(self._gnome_said)  # type: ignore[attr-defined]
         self._windows, self._overlays, self._watches = [], [], []
@@ -257,7 +269,7 @@ class Zoom(QObject):
         log.info("the interface at %s %%", round(scale * 100))
         self._fit_all()
         self.scaleChanged.emit()
-        self.scaled.emit(scale)
+        self.scaled.emit(scale)  # the title bar's room, the mini player's sizes
 
     def _fit_all(self, *_: object) -> None:
         for window in self._windows:
@@ -265,22 +277,30 @@ class Zoom(QObject):
 
     def _fit(self, window: QQuickWindow) -> None:
         root = window.contentItem()
-        if root.scale() != self._scale:
-            root.setScale(self._scale)
+        root.setProperty(SCALE, self._scale)
         width, height = content_size(window.width(), window.height(), self._scale)
         if (root.width(), root.height()) != (width, height):
             root.setSize(QSizeF(width, height))
         for child in root.childItems():
-            # the overlay (popups' layer) centres itself on the window's size, which no longer
-            # is its content's: it is kept at the content's corner, where the content is
+            # each scaled from the root's corner, where each lies; never the root itself, whose
+            # own scale Qt Quick leaves out of what the pointer hovers (#143)
+            if child.transformOrigin() != QQuickItem.TransformOrigin.TopLeft:
+                child.setTransformOrigin(QQuickItem.TransformOrigin.TopLeft)
+            if child.scale() != self._scale:
+                child.setScale(self._scale)
             if not child.inherits("QQuickOverlay"):
                 continue
+            # the overlay (popups' layer) takes the window's size and centres itself on it, which
+            # no longer is its content's: it is kept at the content's corner, at its size
             if all(child is not o for o in self._overlays):
                 self._overlays.append(child)
-                child.xChanged.connect(self._fit_all)
-                child.yChanged.connect(self._fit_all)
+                for changed in (child.xChanged, child.yChanged, child.widthChanged,
+                                child.heightChanged):  # fmt: skip
+                    changed.connect(self._fit_all)
             if child.position() != QPointF(0, 0):
                 child.setPosition(QPointF(0, 0))
+            if (child.width(), child.height()) != (width, height):
+                child.setSize(QSizeF(width, height))
 
     @property
     def text_size(self) -> int:

@@ -13,7 +13,7 @@ import tree
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtTest import QTest
 
-from musikata import app, firstrun, layout, preferences
+from musikata import app, firstrun, layout, preferences, scaling
 from musikata_core import settings
 
 
@@ -118,7 +118,7 @@ def test_the_first_starts_zoom_keys_set_its_text_size_and_keep_it_for_the_main_w
                       (Qt.Key.Key_0, 100), (Qt.Key.Key_Minus, 90), (Qt.Key.Key_Minus, 80),
                       (Qt.Key.Key_Minus, 80), (Qt.Key.Key_Plus, 90)):  # fmt: skip
         QTest.keyClick(window, key, ctrl)
-        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert scaling.scale_of(window) == size / 100 and shell.zoom.text_size == size
         assert shell.prefs.state.shared["appearance"]["text_size"] == size  # Settings' row's
         qtbot.waitUntil(  # kept on the first start's keeping thread
             lambda s=size: settings.load(path, str(tmp_path)).appearance.text_size == s
@@ -154,7 +154,7 @@ def test_ctrl_comma_opens_settings_over_the_first_start_its_folders_groups_waiti
     prefs.setTheme("light")
     qtbot.waitUntil(lambda: window.color() != dark, timeout=10_000)
     prefs.set("appearance.text_size", 125)
-    assert window.contentItem().scale() == 1.25
+    assert scaling.scale_of(window) == 1.25
     prefs.set("appearance.text_size", 100)
     prefs.choose("library")
     qtbot.waitUntil(lambda: waiting.isVisible(), timeout=10_000)

@@ -24,7 +24,7 @@ with text elided, never cut off or overlapping (the tour checks each size). Abov
 window's smallest size in full size grows with the scale, so its content never has less room than
 at 150 % (960 × 600 at 150 %, 1280 × 800 at 200 %). Ctrl++ and Ctrl+- (Cmd on macOS) step it to
 the next of R13.8's steps up and down, and Ctrl+0 sets it back to 100 %, in the main window and
-the first start's.
+the first start's. At every Text size, what the pointer hovers and clicks is what is drawn under it.
 
 R18.4. **Contrast and colour.** Text is at least 4.5:1 against what it is drawn on, and large
 text, icons and the lines that bound controls at least 3:1 (WCAG 2.2 AA), in both themes; a test
