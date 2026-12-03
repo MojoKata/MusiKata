@@ -99,21 +99,20 @@ def test_the_tours_screens_are_still_shown_or_at_rest_as_each_says(qapp):
     assert rest.fade == [0, 0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#146: the rest's timer, a coarse one, can fire up to 5% early (seen: 7 times in 10, "
-    "1.990 to 1.999 s for HOLD's 2 s); `update` then finds them still within HOLD and nothing "
-    "starts the timer again, so they stay shown until the next stir or hold",
-)
 def test_they_rest_even_when_the_timer_fires_a_moment_before_hold_is_up(qapp):
+    # a coarse timer fires up to 5% early (seen: 7 times in 10, at 1.990 to 1.999 s); nothing
+    # starting it again left them shown until the next stir or hold (#146)
+    assert resting.left_s(10.0, None) == 0 and resting.left_s(10.0, 10.0 - resting.HOLD) == 0
+    assert resting.left_s(10.0, 9.5) == pytest.approx(resting.HOLD - 0.5)
+    assert resting.left_s(5.0, 9.0) == 0  # a clock gone back: none since
     now = [100.0]
     rest = resting.Rest(clock=lambda: now[0])
     rest.stir()
-    now[0] += resting.HOLD - 0.01  # a coarse timer's early fire: single-shot, it stops as it fires
+    now[0] += resting.HOLD - 0.25  # a coarse timer's early fire: single-shot, it stops as it fires
     rest.resting_in.stop()
     rest.resting_in.timeout.emit()
     assert rest.shown  # not yet two seconds
-    assert rest.resting_in.isActive()  # so the rest still comes, for the moment left
-    now[0] += 0.01
+    assert rest.resting_in.isActive() and rest.resting_in.interval() == 250  # the moment left
+    now[0] += 0.25
     rest.resting_in.timeout.emit()
     assert not rest.shown

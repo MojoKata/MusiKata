@@ -11,6 +11,7 @@ one for each place that rests, given its clock, Reduce motion, and whether its r
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 
@@ -27,6 +28,15 @@ def controls_shown(now: float, stirred: float | None, held: bool) -> bool:
     press over the window, or the song's change, at `stirred` (None: none yet); at rest
     otherwise."""
     return held or (stirred is not None and 0 <= now - stirred < HOLD)
+
+
+def left_s(now: float, stirred: float | None) -> float:
+    """The seconds left before the last stir's HOLD is up, at `now`: 0 when it is (or there was
+    none). The rest's timer is a coarse one, which may fire a moment before its time (up to 5% of
+    it, as Qt allows); what is left then is waited out, not taken as at rest never coming."""
+    if stirred is None or not 0 <= now - stirred < HOLD:
+        return 0.0
+    return HOLD - (now - stirred)
 
 
 def fade_ms(motion: str) -> tuple[int, int]:
@@ -63,7 +73,7 @@ class Rest(QObject):
         self._shown = False
         self._timer = QTimer(self)  # when they go to rest
         self._timer.setSingleShot(True)
-        self._timer.timeout.connect(self.update)
+        self._timer.timeout.connect(self._rested)
         self._window: QWindow | None = None
 
     # ---------- the window's input ----------
@@ -114,6 +124,15 @@ class Rest(QObject):
     def release(self) -> None:
         """What held it is gone (another layout, the window's other mode): held by nothing."""
         self._holds = 0
+
+    @Slot()
+    def _rested(self) -> None:
+        """The timer's time is up: at rest, or, fired a moment early (`left_s`), on for the rest of
+        HOLD."""
+        left = left_s(self.clock(), self._stirred)
+        if left > 0:
+            self._timer.start(max(1, math.ceil(left * 1000)))
+        self.update()
 
     @Slot()
     def update(self) -> None:
