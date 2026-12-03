@@ -17,6 +17,7 @@ import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
+import numpy as np
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine
@@ -1165,6 +1166,66 @@ def test_its_visuals_draw_only_while_it_is_exposed_and_playing(shell, qtbot):
     qtbot.waitUntil(lambda: not bars.property("running"), timeout=WAIT)
     assert not shell.mini.property("exposed")
     assert p.property("playing")
+
+
+def heard(recent, seconds=0.1):
+    """`seconds` more of a loud 1 kHz tone heard, as the device's copies reach the analyzer's
+    ring while a view wants them: the fake engine plays nothing."""
+    start = recent._end
+    t = (start + np.arange(round(seconds * 48_000))) / 48_000
+    wave = (0.5 * np.sin(2 * np.pi * 1_000 * t)).astype(np.float32)
+    recent.add(np.stack([wave, wave], axis=1), start)
+    recent.hear(start + len(t))
+
+
+@pytest.mark.slow
+def test_opened_again_as_the_mini_player_the_layout_it_opens_in_draws_what_is_heard(
+    tmp_path, qapp, qtbot
+):
+    # the owner's report (Dec 3, on a build before #144, the mini player a window of its own):
+    # the spectrum of the layout it first opened in stayed still all session, while those chosen
+    # later moved. That item, made as the window loaded, was handed a window wrapper PySide made
+    # for that call alone and followed the window through a weak reference to it, which #144's
+    # fix of the analyzer (spectrumitem, analyzeritem: `window()` asked each time) ended. Here,
+    # the path it took: opened again in the mini player, its first layout and those after draw
+    root = tmp_path / "Music"
+    root.mkdir()
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    path = settings.shared_path(env)
+    settings.set_mini_player(path, str(tmp_path), "PC", layout="cover")
+    settings.set_window(path, str(tmp_path), "PC", mode="mini")
+    s = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine, keep=True)
+    try:
+        songs(s.index, root)
+        s.library.reload()
+        s.mini.show()
+        window, p = s.window, s.player
+        settle(window, qtbot)
+        p.go({"queue": "Glass Harbor", "at": 1})
+        p.toggle()
+        qtbot.waitUntil(lambda: s.mini.property("exposed") and p.property("playing"),
+                        timeout=WAIT)  # fmt: skip
+        recent = p.analyzer
+        recent.start(48_000, 2)
+        for layout, name in (("cover", "miniCoverSpectrum"), ("disc", "miniDisc"),
+                             ("strip", "miniSpectrum"), ("analyzer", "miniAnalyzer"),
+                             ("cover", "miniCoverSpectrum")):  # fmt: skip
+            s.mini.setLayout(layout)
+            item = find(window, name)
+            qtbot.waitUntil(lambda item=item: item.property("running"), timeout=WAIT)
+            assert recent.on  # its samples wanted
+            with qtbot.waitSignal(item.framed, timeout=WAIT):
+                heard(recent)
+            if name == "miniAnalyzer":  # a landscape, not levels
+                continue
+
+            def risen(item=item):
+                heard(recent)
+                return max(item.property("levels")) > 0.8
+
+            qtbot.waitUntil(risen, timeout=WAIT)
+    finally:
+        s.close()
 
 
 def test_an_expose_event_is_followed_and_others_pass_through(qapp):
