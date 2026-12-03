@@ -816,6 +816,7 @@ def l01_albums(p, missing=False):
         else:
             art(p, x, yy, card, seed)
         if i == 0 and not missing:
+            playing_cover(p, x, yy, card, 10)
             rect(p, x, yy, card, card, 10, col("#000000", 0.35))
             rect(p, x + card / 2 - 22, yy + card / 2 - 22, 44, 44, 22, "#ffffff")
             icon(p, "pause", x + card / 2, yy + card / 2, 18, "#111111")
@@ -1070,6 +1071,7 @@ def l17_sidebar_icons(p):
         else:
             art(p, x, yy, card, seed)
         if i == 0:
+            playing_cover(p, x, yy, card, 10)
             rect(p, x - 3, yy - 3, card + 6, card + 6, 12, None, "accent", 2)
         text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
         text(p, x, yy + card + 28, f"{artist} · {year}" if year else artist, 12, "muted", w=card)
@@ -1099,6 +1101,7 @@ def l02_album(p):
     window_buttons(p)
     shadow(p, x0, 72, 220, 220, 12, 22)
     art(p, x0, 72, 220, 11, 12)
+    playing_cover(p, x0, 72, 220, 12)
     tx = x0 + 248
     text(p, tx, 86, "ALBUM · 2019 · ELECTRONIC", 11, "#b9e6f2", 700)
     text(p, tx, 108, "Glass Harbor", 40, "text", 800)
@@ -1352,10 +1355,9 @@ def folder_grid(p, folders, x0, y0, card, gap, cols, hover=None, playing=None, b
         if y > H - BAR_H:
             break
         mosaic(p, x, y, card, pics, 12 if big else 10)
-        if name == playing:
+        if name == playing:  # its cover as the mini player's, in place of the playing mark (#146)
+            playing_cover(p, x, y, card, 12 if big else 10)
             rect(p, x - 3, y - 3, card + 6, card + 6, 14 if big else 12, None, "accent", 2)
-            for k, hh in enumerate((9, 15, 7)):
-                rect(p, x + 12 + k * 5, y + card - 12 - hh, 3, hh, 1, "#ffffff")
         if name == hover:  # the pointer is on it: its checkbox and play button
             rect(p, x, y, card, card, 12 if big else 10, col("#000000", 0.30))
             round_check(p, x + 10, y + 10, False)
@@ -1452,6 +1454,8 @@ def l06_folders_cards(p):
         rect(p, x, y, cw, ch, 14, grad(x, y, x + cw, y + ch, [(0, col(tint, 0.26)), (1, col(tint, 0.05))]),
              "accent" if on else col(tint, 0.32), 1.8 if on else 1.0)
         mosaic(p, x + 12, y + 12, ch - 24, pics, 8)
+        if name == "Lumen Drift":  # holding the song playing (#146)
+            playing_cover(p, x + 12, y + 12, ch - 24, 8)
         tx = x + ch + 2
         text(p, tx, y + 14, name, 15, "text", 700, w=cw - (tx - x) - 40)
         text(p, tx, y + 38, sub, 12, "muted", w=cw - (tx - x) - 16)
@@ -1499,6 +1503,8 @@ def l07_folders_list(p):
         checkbox(p, x0 + 6, y + rh / 2 - 8, on)
         if kind == "folder":  # two rows tall, the cover the row's full height (R2.9.4)
             mosaic(p, x0 + 30, y + 4, rh - 8, pics, 7)
+            if name == "Salt & Ember":  # holding Lanternlight, playing (#146)
+                playing_cover(p, x0 + 30, y + 4, rh - 8, 7, pos=0.55)
             text(p, x0 + 96, y + 9, name, 13.5, "text", 600, w=196, h=24)
             sx = x0 + 96 + text(p, x0 + 96, y + 33, sub, 12, "muted", h=22) + 10
             if st:
@@ -2307,6 +2313,35 @@ def mini_cover(p, x, y, s=300, hover=True):
     mini_controls(p, y + s - 42, [x + c for c in (30, 76, 122, 168, 214)] + [x + s - 24], light=True)
 
 
+def playing_cover(p, x, y, s, r, state="playing", pos=0.38):
+    """The cover of what's playing where songs are listed (#146): the mini player's Cover layout at
+    rest (M03) on it, sized to the cover. Its spectrum along the foot, the levels the mini player's
+    are drawn with, gathered into fewer bars where the cover is too small for 28 to read (each the
+    largest of its group, as the spectrum gathers its bands), in the white that fades from faint
+    at the top to stronger at the foot (spectrumitem.py); the green progress line on its bottom
+    edge, inside its rounded corners. `state` "paused": the bars dropped flat and still, the line
+    where it stopped; "still" (Reduce motion, R18.5): no bars, only the line."""
+    k = s / 300  # the mini player's Cover is 300 wide
+    pad, gap = max(3.0, 14 * k), max(1.0, 3 * k)
+    n = max(4, min(28, int((s - 2 * pad + gap) / (3 + gap))))
+    vals = spectrum_values(28, 9)
+    vals = [max(vals[i * 28 // n:(i + 1) * 28 // n]) for i in range(n)]
+    bw = (s - 2 * pad - (n - 1) * gap) / n
+    tall = s * 0.3
+    foot = y + s - max(2.0, 8 * k)
+    thick = max(2.0, 3 * k)
+    p.save()
+    clip_round(p, x, y, s, s, r)
+    if state != "still":
+        g = grad(0, foot - tall, 0, foot, [(0, col("#ffffff", 0.16)), (1, col("#ffffff", 0.42))])
+        for i, v in enumerate(vals):
+            bh = max(3, v * tall) if state == "playing" else 2
+            rect(p, x + pad + i * (bw + gap), foot - bh, bw, bh, min(1.5, bw / 2), g)
+    rect(p, x, y + s - thick, s, thick, 0, col("#000000", 0.4))
+    rect(p, x, y + s - thick, s * pos, thick, 0, "progress")
+    p.restore()
+
+
 def mini_card(p, x, y, w=300, cover=True, up_next=True):
     """3 · Card: everything about the song, upright, the cover edge to edge at its top with × and the
     pin over it (#143). 6 · Details: the same without the cover or up next."""
@@ -2571,6 +2606,71 @@ def m03_mini_player_states(p):
     drag_mark(p, 64 + rw - 40, 620, 64 + rw, 696, "drag strip")
     mini_card(p, 720, 470, cover=False, up_next=False)
     drag_mark(p, 720, 470, 1020, 508, "drag strip", side="right")
+
+
+PLAYING_STATES = (
+    ("Playing", "playing", ("The bars move with the music.", "The line is how far the song has played.")),
+    ("Paused", "paused", ("The bars drop flat and stay still.", "The line stays where it stopped.")),
+    ("Reduce motion", "still", ("No bars, playing or paused.", "Only the line, as it plays.")),
+)
+
+
+def l20_playing_covers(p):
+    """The cover of what's playing where songs are listed (#146), in its three states side by side:
+    an album tile (Albums, an artist's or a genre's page), a Folders tile, the album page's cover,
+    and the small covers of a Folders card, a Folders list row and an Albums list row."""
+    window(p)
+    text(p, 40, 22, "The cover of what's playing", 20, "text", 700)
+    text(p, 40, 52, "Wherever songs are listed or presented, the mini player's Cover on it, sized to the cover. "
+         "Not the mini player or Now Playing, which have their own; the outline stays.", 12.5, "muted", w=1200)
+    gap = 16
+    cw = (W - 80 - 2 * gap) / 3
+    for i, (head, state, words) in enumerate(PLAYING_STATES):
+        px = 40 + i * (cw + gap)
+        rect(p, px, 90, cw, 556, 14, "surface", "border")
+        text(p, px + 20, 104, head, 15, "text", 700)
+        # Albums' tile and Folders' (Small images), at their size
+        ax = px + (cw - 324) / 2
+        fx = ax + 172
+        text(p, ax, 134, "ALBUMS", 10.5, "faint", 700)
+        text(p, fx, 134, "FOLDERS", 10.5, "faint", 700)
+        art(p, ax, 156, 152, 11)
+        playing_cover(p, ax, 156, 152, 10, state)
+        rect(p, ax - 3, 153, 158, 158, 12, None, "accent", 2)
+        text(p, ax, 316, "Glass Harbor", 13.5, "text", 600, w=152)
+        text(p, ax, 336, "Lumen Drift · 2019", 12, "muted", w=152)
+        mosaic(p, fx, 156, 152, [11, 301, 131], 10)
+        playing_cover(p, fx, 156, 152, 10, state)
+        rect(p, fx - 3, 153, 158, 158, 12, None, "accent", 2)
+        state_dot(p, fx + 152 - 13, 169, ("warn", "2 to fix"))
+        text(p, fx, 316, "Lumen Drift", 13.5, "text", 600, w=152)
+        text(p, fx, 336, "3 folders · 37 songs", 12, "muted", w=152)
+        # the album page's cover, 220 there, at 80 %
+        text(p, ax, 376, "ALBUM PAGE, AT 80 %", 10.5, "faint", 700)
+        p.save()
+        p.translate(ax, 398)
+        p.scale(0.8, 0.8)
+        shadow(p, 0, 0, 220, 220, 12, 22)
+        art(p, 0, 0, 220, 11, 12)
+        playing_cover(p, 0, 0, 220, 12, state)
+        p.restore()
+        # the small covers: a Folders card's, a Folders list row's, an Albums list row's
+        sx = ax + 176 + 28
+        text(p, sx, 376, "SMALL COVERS", 10.5, "faint", 700)
+        mosaic(p, sx, 398, 72, [11, 301, 131], 8)
+        playing_cover(p, sx, 398, 72, 8, state)
+        text(p, sx, 472, "Folders card · 72", 10.5, "muted", w=130)
+        art(p, sx, 500, 56, 11, 7)
+        playing_cover(p, sx, 500, 56, 7, state)
+        art(p, sx + 72, 520, 36, 11, 5)
+        playing_cover(p, sx + 72, 520, 36, 5, state)
+        text(p, sx, 558, "List row · 56", 10.5, "muted", w=66)
+        text(p, sx + 72, 558, "Row · 36", 10.5, "muted", w=60)
+        for j, w_ in enumerate(words):
+            text(p, px + 20, 592 + j * 20, w_, 12.5, "#c9cdd8" if j == 0 else "muted", w=cw - 40)
+    text(p, 40, 666, "Sized to the cover: 28 bars on Albums' tiles (152) and up, as the mini player's 300; on a "
+         "smaller cover, fewer, each the largest of its group: 16 on 72, 12 on 56, 7 on 36.", 12, "muted", w=1200)
+    text(p, 40, 688, "On a Folders tile the bars take the place of its small playing mark.", 12, "muted", w=1200)
 
 
 # ------------------------------------------------------------------ online lookups (R16) and lyrics (R17)
@@ -3249,6 +3349,7 @@ SCREENS = {
     "L17-sidebar-icons": l17_sidebar_icons,
     "L18-first-scan": l18_first_scan,
     "L19-folder-menus": l19_folder_menus,
+    "L20-playing-covers": l20_playing_covers,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
