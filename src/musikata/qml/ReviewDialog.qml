@@ -6,8 +6,8 @@ import "."
 // in a dialog over the window, drawn after T01-infer-from-path's: its title, Exact copies or
 // Likely and what that means; a row per copy with the copy kept (a radio button) and those checked
 // for the trash, each with its format, path, details, plays and rating (CopyRow); the footer saying
-// what goes and that Undo can't take files out of the trash (R2.11), Cancel, and Move N to the
-// trash, which asks first (CopiesQuestion). Esc, the × or Cancel closes it, moving nothing. What it
+// what goes and that Undo can't take files out of the trash (R2.11), Cancel, and Move to trash,
+// its tooltip saying how many (R6.12), which asks first (CopiesQuestion). Esc, the × or Cancel closes it, moving nothing. What it
 // shows and does is musikata.duplicates'.
 Item {
     id: dialog
@@ -152,7 +152,7 @@ Item {
         }
 
         Rectangle { y: foot.y - 1; width: parent.width; height: 1; color: Theme.border }
-        Item {  // what goes, Cancel and Move N to the trash
+        Item {  // what goes, Cancel and Move to trash
             id: foot
             x: dialog.pad
             y: parent.height - height
@@ -184,6 +184,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 minWidth: 180
                 label: dialog.copies.moveLabel
+                tip: dialog.copies.moveTip
                 primary: true
                 height: 40
                 later: dialog.writeNote || dialog.copies.moveLater

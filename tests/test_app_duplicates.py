@@ -36,7 +36,7 @@ from musikata.duplicates import (
     format_text,
     heading_text,
     lengths_text,
-    move_label,
+    move_tip,
     moved_text,
     names_text,
     question_of,
@@ -131,7 +131,8 @@ def test_the_bar_the_question_and_the_message_name_what_goes():
     """L09's bar, R2.11's question (R6.8) and message: what goes, what the kept copy takes, and
     that Undo can't take files out of the trash."""
     assert bar_text(1) == "1 copy to the trash" and bar_text(3) == "3 copies to the trash"
-    assert move_label(2) == "Move 2 to the trash"
+    assert move_tip(2) == "Move the 2 copies checked to the trash"
+    assert move_tip(1) == "Move the 1 copy checked to the trash" and move_tip(0) == ""
     one = duplicates.Plan(FLAC, (RIP,), None, 55)
     q = question_of([one])
     assert q["title"] == "Move 1 song to the trash?" and q["yes"] == "Move to trash"
@@ -228,11 +229,11 @@ def test_a_groups_choice_is_kept_changed_by_its_rows_and_cleared(qapp):
     assert model.property("checkedCount") == 1 and model.property("barText") == (
         "1 copy to the trash"
     )
+    assert model.property("moveTip") == "Move the 1 copy checked to the trash"
     row = next(i for i in range(model.rowCount()) if model.entry_at(i) is not None)
     model.toggleCopy(row, 2)
-    assert model.property("checkedCount") == 0 and model.property("moveLabel") == (
-        "Move 0 to the trash"
-    )
+    assert model.property("checkedCount") == 0 and model.property("moveLabel") == "Move to trash"
+    assert model.property("moveTip") == ""
     model.keepCopy(row, 2)  # its exact copy kept: the one kept before checked
     assert model.choice_of(exact) == (2, frozenset({1}))
     assert model.row(row)["copies"][0]["song"] == 2
@@ -494,7 +495,8 @@ def test_review_asks_first_moves_and_undo_gives_back_the_plays_and_rating(root, 
         d.move()  # nothing checked: nothing asked
         assert d.property("question") == {}
         d.toggle(ids[rel["radio"]])
-        assert d.property("moveLabel") == "Move 1 to the trash" and d.property("moveLater") == ""
+        assert d.property("moveLabel") == "Move to trash" and d.property("moveLater") == ""
+        assert d.property("moveTip") == "Move the 1 copy checked to the trash"
         assert d.property("footer") == (
             "1 copy to the trash · the kept copy will have 7 plays and 4 stars · Undo can't take"
             " files out of the trash"

@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// The sleep timer's choices (R7.10): 15, 30, 45 and 60 minutes, Custom…, End of this song, End of
-// this album and Off, the one running checked (Off when none runs), in the mini player's menu look
+// The sleep timer's choices (R7.10): 15, 30, 45 and 60 minutes, Custom…, End of song, End of
+// album and Off, the one running checked (Off when none runs), in the mini player's menu look
 // (M02) every menu takes. It is the bar's moon's menu (R6.5) and the mini player's Sleep timer
 // (R15.4); ⋮ › Sleep timer's submenu (R6.6, ViewHeader.qml) lists the same. Custom… asks for its
 // minutes in a sheet over the main window (SleepSheet.qml). What each says is

@@ -55,7 +55,7 @@ LABELS = {
     "path": "Place", "lyrics": "Lyrics", "mbids": "MusicBrainz ids",
 }  # fmt: skip
 RATE = "rate"  # a save of ratings (R10.2)
-ART = "album-art"  # a save of the Album art dialog, or Save cover to folder (R5.3, R5.5)
+ART = "album-art"  # a save of the Album art dialog, or Save cover (R5.3, R5.5)
 GENRE = "genres"  # a genre renamed or merged (R9.4, R9.5)
 NAMES = "names"  # an artist's or an album's names merged, from Needs attention (R2.8)
 COPIES = "copies"  # a song's other copies moved to the trash (R2.12)
@@ -182,6 +182,9 @@ def lost_text(lost: Lost) -> str:
     return f"{label}: {value_text(lost.field, lost.now)} → {value_text(lost.field, lost.back)}"
 
 
+SKIP = "Undo the rest"  # R4.9.1's button for the files not changed since; how many: its tooltip
+
+
 def question_of(plan: Plan) -> dict[str, object]:
     """R4.9.1's question, for the files changed since the entry: its heading, a line per file
     with what undoing it would lose, and whether skipping them leaves files to undo; and the files
@@ -211,7 +214,10 @@ def question_of(plan: Plan) -> dict[str, object]:
         "lines": lines,
         "anyway": bool(n),
         "skip": bool(rest),
-        "skipText": f"Undo the other {files_text(len(rest))}" if rest else "",
+        "skipText": SKIP if rest else "",
+        "skipTip": (
+            f"Undo the other {files_text(len(rest))}, leaving these as they are" if rest else ""
+        ),
     }
 
 

@@ -165,7 +165,7 @@ beneath it. The selection bar counts both ("2 folders · 21 songs selected") and
 - **Album art** (R5.2), when the songs are one album;
 - **Organize files** (R12.2).
 
-The same actions are in the right-click menu of a folder or file, with **Show in file manager**.
+The same actions are in the right-click menu of a folder or file, with **Show in folder**.
 Folders and files are dragged as R6.10 says.
 
 R2.9.7. **A folder of songs.** When the open folder holds audio files and no subfolders (an
@@ -177,7 +177,7 @@ with "Tags match path for 7 of 9 files");
 line saying how ("The path says the album is from 2022, but 1 file has no year"). A click on Play
 plays the folder; a long press (about half a second), a right click or the Menu key opens **Play
 now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer from path**, **Edit tags**,
-**Album art**, then **Add to playlist**, **Organize files…** and **Show in file manager**. Play
+**Album art**, then **Add to playlist**, **Organize files…** and **Show in folder**. Play
 and every ⋮ action take the songs selected if any, otherwise the whole folder, and say which
 ("Play 3 selected" in Play's tooltip, "Edit tags (3 selected)" in the menu, `L19-folder-menus`).
 Its files follow
@@ -224,9 +224,9 @@ folder, plays and rating.
 - MusiKata proposes the copy to keep: lossless over lossy, then the higher bit rate, then the one
   whose path matches its tags (R3.9). Exact copies come checked for removal; likely ones are
   marked "Likely" and come unchecked.
-- **Move the others to the trash** asks first (R2.11). The kept copy takes the removed ones'
-  plays and their highest rating, and playlists naming a removed copy are pointed at it (R8),
-  all in one undoable change for what can be undone (R4.9).
+- **Move to trash** moves the copies checked, asking first (R2.11). The kept copy takes the
+  removed ones' plays and their highest rating, and playlists naming a removed copy are pointed
+  at it (R8), all in one undoable change for what can be undone (R4.9).
 
 R2.13. **Sort names.** Artists, album artists and albums are shown as tagged and sorted by their
 sort names, so "The Beatles" is listed under B:

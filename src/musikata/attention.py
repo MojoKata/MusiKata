@@ -12,7 +12,7 @@ entries, each with the action that fixes it, and Ignore.
 - **The same song more than once** (R2.12): a group of copies is an entry drawn as L09 draws it,
   a row per copy with the copy kept and those checked for the trash (`AttentionModel`'s choice of
   each group, duplicates.initial at first, changed by its radio buttons and checkboxes), and the
-  selection bar's Move N to the trash over every group's; Review… opens the group in its dialog
+  selection bar's Move to trash over every group's; Review… opens the group in its dialog
   (musikata.duplicates).
 - **Tags in the wrong text encoding** (R4.10): an entry per song, named as the likely encoding
   reads it, whose Fix encoding…, or its group's, opens musikata.encodings' dialog.
@@ -75,13 +75,14 @@ from musikata_core.tags import Batch, Failed, Job, Outcome, Written
 from musikata_core.tags.tools import Planned, Song
 
 from .duplicates import (
+    MOVE,
     Duplicates,
     badge_text,
     badge_tip,
     bar_text,
     copy_rows,
     heading_text,
-    move_label,
+    move_tip,
 )
 from .encodings import FixEncoding
 from .history import LABELS, NAMES, ChangeHistory
@@ -610,7 +611,7 @@ class AttentionModel(QAbstractListModel):
 
     def checked_plans(self) -> list[tuple[str, Plan]]:
         """The plans of the groups the search keeps with copies checked (duplicates.plan), by
-        what each is about: what the selection bar's Move N to the trash moves."""
+        what each is about: what the selection bar's Move to trash moves."""
         out = []
         for e in self._entries:
             if e.kind != attention.COPIES:
@@ -743,7 +744,8 @@ class AttentionModel(QAbstractListModel):
                          notify=countChanged)  # fmt: skip
     checkedCount = QtProperty(int, checked, notify=choicesChanged)  # L09's selection bar
     barText = QtProperty(str, lambda self: bar_text(self.checked()), notify=choicesChanged)
-    moveLabel = QtProperty(str, lambda self: move_label(self.checked()), notify=choicesChanged)
+    moveLabel = QtProperty(str, lambda self: MOVE, constant=True)
+    moveTip = QtProperty(str, lambda self: move_tip(self.checked()), notify=choicesChanged)
 
 
 # ---------- Merge for an artist's or an album's names ----------
@@ -1182,7 +1184,7 @@ class Attention(QObject):
 
     @Slot(QObject, int)
     def showRow(self, model: QObject, row: int) -> None:  # noqa: N802
-        """Show in file manager on a row of Folders (R2.9.6): its folder or file shown there, as
+        """Show in folder on a row of Folders (R2.9.6): its folder or file shown there, as
         Show in folder shows an entry's."""
         path = model.path_at(row)  # type: ignore[attr-defined]
         if path is not None:

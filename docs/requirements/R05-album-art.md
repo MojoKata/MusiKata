@@ -37,7 +37,7 @@ change" when the chosen cover is already everywhere. Saving is undoable (R4.9).
 R5.4. **Dropping art anywhere.** An image dropped on an album's cover in any view opens the Album
 art dialog with that image chosen.
 
-R5.5. **Extracting.** On an album's page, ⋯ › **Save cover to folder** writes the embedded cover
+R5.5. **Extracting.** On an album's page, ⋯ › **Save cover** writes the embedded cover
 as `cover.jpg` without opening the dialog.
 
 R5.6. **Needs attention** (R2.8) lists albums with no cover, with a cover under 500 × 500, and
