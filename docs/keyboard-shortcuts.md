@@ -44,8 +44,8 @@ Keys marked **(#143)** are decided and being built.
 | Settings | Ctrl+, | Cmd+, |
 | Quit MusiKata | Ctrl+Q | Cmd+Q |
 | Close Now Playing | Esc | Esc |
-| Mini-player mode or full size | Ctrl+Shift+M, and F6 **(#143)** | Shift+Cmd+M, and F6 **(#143)** |
-| Step through full size and the seven mini-player layouts **(#143)** | Ctrl+F6 | Cmd+F6 |
+| Mini-player mode or full size | F6 or Ctrl+Shift+M | F6 or Shift+Cmd+M |
+| Step through full size and the seven mini-player layouts | Ctrl+F6 | Cmd+F6 |
 | Larger text and interface | Ctrl++ or Ctrl+= | Cmd++ or Cmd+= |
 | Smaller text and interface | Ctrl+- | Cmd+- |
 | Text size back to 100 % | Ctrl+0 | Cmd+0 |
@@ -60,10 +60,18 @@ standard function keys.
 
 ### In the mini player
 
-Space, Right / Left and Ctrl+Right / Ctrl+Left (Cmd on a Mac) work as in the full-size window, and
-the scroll wheel over it changes the volume. Its right-click menu lists the layouts, Sleep timer,
-Stay on top, Show MusiKata and Close mini player; **(#143)** gives every layout a ⋮ button opening
-that menu, with Full-size mode in it.
+Space, Right / Left and Ctrl+Right / Ctrl+Left (Cmd on a Mac) work as in the full-size window, as
+do F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q, and the scroll wheel over it changes the volume.
+
+| Action | Linux and Windows | macOS |
+|---|---|---|
+| Choose a layout | 1 to 7 | 1 to 7 |
+| Open its menu (as its ⋮ button and a right-click do) | Menu key or Shift+F10 | Shift+F10 |
+| Move or Size, from its menu: move or resize it | Arrow keys, with Shift a pixel at a time; Enter or Esc ends it | The same |
+| Back to full size | F6 or Ctrl+Shift+M, or the menu's Full-size mode | F6 or Shift+Cmd+M, or the menu's Full-size mode |
+
+Its menu lists the layouts, Sleep timer, Move, Size, Stay on top and Full-size mode. On Disc, a
+click on the progress ring jumps there; Right / Left still seek 5 seconds.
 
 ### In the equalizer's curve
 
@@ -103,7 +111,7 @@ With a band's handle focused:
 | Space | Play or pause | The same |
 | Cmd+Right / Cmd+Left | Next / previous song | The same |
 | Cmd+Up / Cmd+Down | Volume up / down | Nothing (Cmd+Up goes up a folder in Folders) |
-| Shift+Cmd+M or Alt+Cmd+M | Switch to the MiniPlayer | Shift+Cmd+M; F6 **(#143)** |
+| Shift+Cmd+M or Alt+Cmd+M | Switch to the MiniPlayer | Shift+Cmd+M; F6 |
 | Shift+Cmd+F | Full-screen player | Nothing (Now Playing is in the window) |
 | Cmd+L | Show the playing song in the list | Nothing |
 | Alt+Cmd+U | Show what plays next (the queue) | Nothing |
