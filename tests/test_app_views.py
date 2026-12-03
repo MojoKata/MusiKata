@@ -613,6 +613,87 @@ def test_the_roots_slash_stands_before_the_crumbs_and_opens_the_root(shell, qtbo
 
 
 @pytest.mark.slow
+def test_a_folder_of_songs_strip_has_play_and_a_plain_more_acting_on_the_selection_or_all(
+    shell, qtbot, qtlog
+):
+    """R2.9.7, #143 (L08, L19): the strip's Play plays the folder, or the songs selected, saying
+    "Play 2 selected" in its tooltip; its menu (a long press, a right click or the Menu key) has
+    Play now, Play next and Add to queue; a plain ⋮ after it, no border, opens Infer from path,
+    Edit tags, Album art, then Add to playlist ›, Organize files… and Show in file manager, each
+    on what the strip acts on, saying "(2 selected)". Infer from path, Edit tags and Album art
+    are no longer buttons of their own. Both menus are RaisedMenus, the mini player's look."""
+    lib = shell.library
+    f = lib.property("folders")
+    played = []
+    shell.player.nowPlaying.connect(played.append)
+    lib.go({"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small"})
+    settle(shell, qtbot)
+    play, more = one(shell, "playFolder"), one(shell, "folderMore")
+    strip = f.property("strip")
+    assert play.property("label") == "Play" and play.property("primary")
+    assert play.property("menus") and play.property("tip") == ""
+    assert play.mapToScene(QPointF(0, 0)).x() < more.mapToScene(QPointF(0, 0)).x()
+    assert more.property("color").alpha() == 0  # plain: no box until the pointer is over it
+    face = QAccessible.queryAccessibleInterface(more)
+    assert face.role() == QAccessible.Role.ButtonMenu and face.text(QAccessible.Text.Name)
+    gone = ("inferFolder", "editFolder", "folderArt")
+    assert not [n for n in gone if items(shell.window.contentItem(), n)]
+    assert layout.faults(shell.window) == []
+    click(shell, play)
+    qtbot.waitUntil(lambda: bool(played), timeout=WAIT)
+    assert played[-1] == "Lumen Drift/Tide Tables/01.flac"  # the folder, from its first
+    m = f.property("model")
+    m.click(1, False, False)
+    qtbot.waitUntil(lambda: play.property("tip") == "Play 1 selected", timeout=WAIT)
+    assert strip.property("note") == "(1 selected)"
+    click(shell, play)
+    qtbot.waitUntil(lambda: played[-1] == "Lumen Drift/Tide Tables/02.flac", timeout=WAIT)
+    # the menus (Popups: read from FoldersView.qml, never touched), each entry the strip's
+    view = tree.qml("FoldersView.qml")
+    assert "onMenu: playMenu.popup(playFolder, 0, playFolder.height + 4)" in view
+    assert "TapHandler { onTapped: folderMore.open() }" in view
+    plays = view[view.index("id: playMenu") : view.index("id: stripMenu")]
+    order = ["playNow", "playNextFolder", "addToQueueFolder"]
+    assert [plays.index(f'objectName: "{n}"') for n in order] == sorted(
+        plays.index(f'objectName: "{n}"') for n in order
+    )
+    assert (
+        "RaisedMenu {\n        id: playMenu" in view
+        and "RaisedMenu {\n        id: stripMenu" in view
+    )
+    for name, call in [
+        ("playNow", "view.folders.playStrip()"),
+        ("playNextFolder", "view.player.playNext(view.folders.strip, -1)"),
+        ("addToQueueFolder", "view.player.addToQueue(view.folders.strip, -1)"),
+        ("inferFolder", "view.infer.openSelection(view.folders.strip)"),
+        ("editFolder", "view.edit.editSelection(view.folders.strip)"),
+        ("folderArt", "view.art.openSongs(view.folders.strip.songs(), view.folders.title)"),
+        ("stripAddTo-", "view.playlists.addTo(playlistId, view.folders.strip, -1)"),
+        ("stripAddToNew", "view.playlists.createFrom(view.folders.strip, -1)"),
+        ("organizeFolder", "view.organize.openSelection(view.folders.strip)"),
+        ("revealFolder", "view.attention.showRow(view.folders.strip, -1)"),
+    ]:
+        entry = tree.qml_item(view, name)
+        assert f"onChosen: {call}" in entry, name
+        if name not in ("stripAddTo-", "stripAddToNew"):
+            assert "detail: view.folders.strip.note" in entry, name
+    menu = view[view.index("id: stripMenu") :]
+    order = ["inferFolder", "editFolder", "folderArt", "stripPlaylists", "organizeFolder",
+             "revealFolder"]  # fmt: skip
+    found = [menu.index(f'objectName: "{n}"') for n in order]
+    assert found == sorted(found)
+    between = menu[found[2] : found[3]]
+    assert "RaisedSeparator { }" in between  # Album art, a line, then Add to playlist
+    assert 'title: qsTr("Add to playlist")' in tree.qml_item(view, "stripPlaylists")
+    # Play next and Add to queue: the song selected
+    shell.player.addToQueue(strip, -1)
+    m.clearSelection()
+    qtbot.waitUntil(lambda: strip.property("note") == "", timeout=WAIT)
+    assert len(strip.songs()) == 2
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
 def test_a_drag_box_and_lists_checkboxes_select_and_the_selection_stays_across_modes(shell, qtbot):
     lib = shell.library
     f = lib.property("folders")

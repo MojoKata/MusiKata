@@ -160,8 +160,14 @@ album's folder, most often), a strip like an album's page (R2.6) heads them: its
 its files' count, size and where its art comes from; chips for its state, a word each with the
 detail in its tooltip (art, as "Embedded"; tags match path, as "Match", "Fixable" or "Untagged",
 with "Tags match path for 7 of 9 files");
-**Edit tags**, **Album art** and **Infer from path**; and, when files differ from their path, one
-line saying how ("The path says the album is from 2022, but 1 file has no year"). Its files follow
+**Play**, then a plain **⋮**; and, when files differ from their path, one
+line saying how ("The path says the album is from 2022, but 1 file has no year"). A click on Play
+plays the folder; a long press (about half a second), a right click or the Menu key opens **Play
+now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer from path**, **Edit tags**,
+**Album art**, then **Add to playlist**, **Organize files…** and **Show in file manager**. Play
+and every ⋮ action take the songs selected if any, otherwise the whole folder, and say which
+("Play 3 selected" in Play's tooltip, "Edit tags (3 selected)" in the menu, `L19-folder-menus`).
+Its files follow
 as a table: file name, track and title from the tags, artist, genre and year, values that differ
 from the rest of the folder marked, and a chip for each file's path-match state (R3.9)
 (`L08-folder-songs`). The view switch stays, and applies again on leaving the folder.

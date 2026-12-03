@@ -238,11 +238,55 @@ def test_a_folder_of_songs_has_its_strip_and_marks_the_values_that_differ(view):
     assert rows(view, "numbered", "odd") == [
         ("1 · Neap Tide", []), ("2 · Spring Tide", ["genre"]), ("3 · Slack Water", ["artist"])
     ]  # fmt: skip
-    assert len(view.property("stripButtons")) == 3
+    strip = view.property("strip")  # Play and ⋮ act on the whole folder: nothing selected
+    assert strip.selected_songs() == strip.songs() == view.property("model").file_songs()
+    assert len(strip.songs()) == 3 and strip.property("tip") == strip.property("note") == ""
     view.setMode("cards")  # the switch stays, and applies again on leaving the folder
     assert view.property("songsMode") and view.property("mode") == "cards"
     view.up()
     assert not view.property("songsMode") and view.property("mode") == "cards"
+
+
+def test_the_strip_says_play_3_selected_and_3_selected_and_nothing_for_the_folder():
+    """#143, L19: what a folder of songs' Play and ⋮ act on, said in Play's tooltip and after
+    each ⋮ entry; nothing when they act on the whole folder."""
+    assert folders.strip_says(0) == {"tip": "", "note": ""}
+    assert folders.strip_says(3) == {"tip": "Play 3 selected", "note": "(3 selected)"}
+    assert folders.strip_says(1) == {"tip": "Play 1 selected", "note": "(1 selected)"}
+
+
+def test_the_strip_acts_on_the_songs_selected_else_on_the_whole_folder(view, qtbot):
+    """R2.9.7, #143: Play, Play now, Play next, Add to queue and every ⋮ entry take the songs
+    selected if any, else every song in the folder, in the list's order; Show in file manager
+    shows the first selected, else the folder; Play plays them, from the folder (R7.1)."""
+    view.open("Lumen Drift/Tide Tables")
+    m, strip = view.property("model"), view.property("strip")
+    every = m.file_songs()
+    assert len(every) == 3 and strip.selected_songs() == strip.songs_at(-1) == every
+    assert strip.path_at(-1) == "Lumen Drift/Tide Tables"
+    played = []
+    view.play.connect(lambda songs, source: played.append((songs, source)))
+    view.playStrip()
+    assert played == [(every, "Tide Tables")]
+    with qtbot.waitSignal(strip.selectionChanged, timeout=1000):
+        m.click(2, False, False)
+    m.click(1, True, False)
+    assert strip.selected_songs() == strip.songs() == every[1:]
+    assert strip.property("tip") == "Play 2 selected" and strip.property("note") == "(2 selected)"
+    assert strip.path_at(-1) == m.row(1)["path"]
+    view.playStrip()
+    assert played[-1] == (every[1:], "Tide Tables")
+    m.clearSelection()
+    assert strip.property("tip") == "" and strip.selected_songs() == every
+
+
+def test_the_tour_opens_a_strips_menu_until_the_next_step(view):
+    """L19 (A1.6): "stripMenu" draws a folder of songs' menu open; closed, it is told so."""
+    assert view.property("menuShown") == ""
+    view.show_menu("more")
+    assert view.property("menuShown") == "more"
+    view.menuClosed()
+    assert view.property("menuShown") == ""
 
 
 # ---------- searching beneath the open folder (R2.9.2) ----------
@@ -400,7 +444,6 @@ def test_album_art_is_offered_for_a_selection_or_a_row_whose_songs_are_one_album
     assert m.albumAt(99) == -1
     view.open("Lumen Drift/2019 - Glass Harbor")
     assert m.albumAt(0) == album  # a file's own
-    assert folders.ART in view.property("stripButtons")
 
 
 def test_the_folder_holding_the_song_playing_is_marked(view):
@@ -639,7 +682,6 @@ def test_folders_and_files_carry_their_path_match_and_the_strip_its_chip_and_lin
         assert v.property("pathLine") == (
             "The path says the album artist is Lumen Drift, but 1 file spells it in lower case."
         )
-        assert v.property("stripButtons")[0]["action"] == "infer"
         assert folders.INFER in folders.selection_actions(False)
         assert folders.INFER["later"] == ""
     finally:

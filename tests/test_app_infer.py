@@ -438,7 +438,10 @@ def test_infer_from_path_opens_from_a_folders_strip_with_no_qml_warning_and_its_
     settled(shell, qtbot)
     assert folders.property("pathLine").startswith("The path says")
     assert find(shell, "pathLine") and find(shell, "pathChip")
-    click(shell, find(shell, "inferFolder")[0])
+    # the ⋮ menu's Infer from path (a Popup's item: read from FoldersView.qml, never touched)
+    entry = tree.qml_item(tree.qml("FoldersView.qml"), "inferFolder")
+    assert "onChosen: view.infer.openSelection(view.folders.strip)" in entry
+    shell.infer.openSelection(folders.property("strip"))
     infer = shell.infer
     qtbot.waitUntil(lambda: infer.property("opened") and not infer.property("loading"),
                     timeout=WAIT)  # fmt: skip
@@ -464,5 +467,10 @@ def test_the_selection_bars_offer_infer_from_path():
 
     assert {"label": "Infer from path", "icon": "wand", "later": "",
             "action": "infer", "writes": True} in models.SONG_LATER  # fmt: skip
-    assert folders.INFER in folders.LATER and folders.STRIP[0]["action"] == "infer"
-    assert folders.STRIP[0]["primary"] is True
+    assert folders.INFER in folders.LATER
+    view = tree.qml("FoldersView.qml")  # the strip's ⋮ menu: Infer from path first (#143)
+    menu = view[view.index('objectName: "stripMenu"') :]
+    assert menu.index('objectName: "inferFolder"') < menu.index('objectName: "editFolder"')
+    assert 'objectName: "' not in menu[: menu.index('objectName: "inferFolder"')].replace(
+        'objectName: "stripMenu"', ""
+    )

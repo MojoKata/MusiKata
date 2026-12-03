@@ -845,7 +845,9 @@ class Library(QObject):
         "mode": "large", "select": ["Lumen Drift/Remixes"]}; or Songs with songs selected, by
         their titles: {"view": "songs", "select": ["Neap Tide", "Moonpull"]}, or none ([]). With
         "scan": {"done": 4800, "of": 12000, "rate": 120.0}, the card shows a first scan that far
-        on, held for the step (ScanProgress.go)."""
+        on, held for the step (ScanProgress.go); with "stripMenu": "play" or "more", a folder of
+        songs' menu is drawn open (L19), and closed at the next step."""
+        self._folders.show_menu(str(step.get("stripMenu", "")))
         held = self._card.on
         self._card.go(step.get("scan"))
         if self._card.on != held:

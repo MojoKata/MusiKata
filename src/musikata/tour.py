@@ -104,7 +104,9 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # left in the bar, as its mockup draws it; N09 has no mockup: N03 with the moon's menu of choices
 # open, 30 minutes checked (Player.go: the timer is held at its time, never counting down, and none
 # runs on a screen that doesn't name one).
-# T01 is Infer tags from path (R3) over L08's folder of songs, as its mockup draws it; T03 is
+# L19 is L08 with three of its songs selected and the strip's ⋮ menu open, each entry saying
+# "(3 selected)", as the mockup's third part draws it (#143). T01 is Infer tags from path (R3) over
+# L08's folder of songs, as its mockup draws it; T03 is
 # Organize files (R12) over Your music folders, on the whole library, as its mockup draws it. The
 # first queues Glass Harbor, paused at its first song, so every screen after it shows the
 # now-playing bar (R6.5) and the playing album and song marked, with no sound to wait on
@@ -212,6 +214,19 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     ("L08-folder-songs", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small"}),
+    (
+        "L19-folder-menus",
+        {
+            "view": "folders",
+            "folder": "Lumen Drift/Tide Tables",
+            "mode": "small",
+            "select": [
+                f"Lumen Drift/Tide Tables/{n}.flac"
+                for n in ("02 - Spring Tide", "03 - Slack Water", "04 - Moonpull")
+            ],
+            "stripMenu": "more",
+        },
+    ),
     (
         "T01-infer-from-path",
         {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small", "infer": True},
