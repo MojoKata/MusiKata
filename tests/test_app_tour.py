@@ -24,7 +24,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 
 @pytest.fixture
-def shell(tmp_path):
+def shell(tmp_path, qapp):
     root = tmp_path / "Music"
     root.mkdir()
     s = app.load(str(root), {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)},
