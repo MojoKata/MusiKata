@@ -13,6 +13,7 @@ way. One that opens off every screen, loses its place or layout, stops the music
 into the full-size window, comes back at the wrong size, or draws its spectrum to nobody would each
 be noticed every day."""
 
+import itertools
 import json
 import os
 import subprocess
@@ -1028,6 +1029,29 @@ def test_each_layout_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
     assert window.maximumHeight() == lay.most[1] + 2 * MARGIN
     shell.mini.go({})
     assert not shell.mini.property("opened") and shown(window, "fullSize")
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["strip", "card", "disc", "details", "remote"])
+def test_after_repeat_its_more_button_is_as_far_from_it_as_the_controls_are_apart(
+    shell, qtbot, name
+):
+    """#148: Card's ⋮ sat too close to repeat. Where the controls end inside the layout, ⋮
+    comes right after repeat (R15.4) with the room between them that the other controls have, at
+    the layout's size and at its least width."""
+    shell.mini.go({"mini": name})
+    window = shell.window
+    lay = layout_named(name)
+    row = ["miniShuffle", "miniPrevious", "miniPlayPause", "miniNext", "miniRepeat", "miniMore"]
+    for width in (lay.size[0], lay.least[0]):
+        x, y, _, h = shell.mini._card()
+        shell.mini._place((x, y, width, h))
+        settle(window, qtbot)
+        boxes = [scene(find(window, n)) for n in row]
+        gaps = [b.left() - a.right() for a, b in itertools.pairwise(boxes)]
+        assert gaps[-1] >= min(gaps[:-1]) - 1, (name, width, gaps)
+        assert gaps[-1] <= max(gaps[:-1]) + 1, (name, width, gaps)  # and right after it
+        assert boxes[-1].right() <= scene(find(window, "miniCard")).right() - 8, (name, width)
 
 
 @pytest.mark.slow

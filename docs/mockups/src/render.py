@@ -2431,7 +2431,7 @@ def mini_card(p, x, y, w=300, cover=True, up_next=True):
     text(p, x + 16, yy + 112, "1:38", 10.5, "muted", mono=True, h=14)
     text(p, x + w - 66, yy + 112, "4:18", 10.5, "muted", mono=True, h=14, w=50, align="right")
     cy, cx = yy + 152, x + w / 2
-    mini_controls(p, cy, (cx - 92, cx - 46, cx, cx + 46, cx + 92, x + w - 24), size=17, r=20, side=16)
+    mini_controls(p, cy, (cx - 84, cx - 42, cx, cx + 42, cx + 84, cx + 126), size=17, r=20, side=16)
     if up_next:
         uy = y + h - 44
         line(p, x + 16, uy - 10, x + w - 16, uy - 10, "border")

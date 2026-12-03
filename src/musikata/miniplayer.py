@@ -126,10 +126,10 @@ class Layout:
 LAYOUTS = (
     Layout("strip", "Strip", 1, (576, 76), (480, 76), (1000, 76)),
     Layout("cover", "Cover", 2, (300, 300), (200, 200), (640, 640), fades=True, radius=16),
-    Layout("card", "Card", 3, (300, 572), (260, 520), (420, 720), radius=18),
+    Layout("card", "Card", 3, (300, 572), (300, 520), (420, 720), radius=18),
     Layout("analyzer", "Analyzer", 4, (496, 170), (360, 140), (1000, 420), fades=True),
     Layout("disc", "Disc", 5, (264, 320), (264, 320), (420, 510), radius=22),
-    Layout("details", "Details", 6, (300, 240), (280, 240), (520, 280), radius=18),
+    Layout("details", "Details", 6, (300, 240), (300, 240), (520, 280), radius=18),
     Layout("remote", "Remote", 7, (346, 76), (346, 76), (500, 76)),
 )
 assert tuple(lay.name for lay in LAYOUTS) == MINI_LAYOUTS  # the settings' names, in R15.3's order

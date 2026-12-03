@@ -698,11 +698,13 @@ Item {
             color: Theme.muted
             font { family: Theme.mono; pixelSize: 11; features: { "tnum": 1 } }
         }
-        Controls {  // play/pause centred, ⋮ at the right end (M01)
+        Controls {  // play/pause centred, ⋮ right after repeat, a step apart (M01, R15.4): a
+            // step whose room between the buttons is the other layouts', the reason the layout is
+            // no narrower than 300 (miniplayer.LAYOUTS)
             y: upright.wordsTop + 152 - height / 2
             width: parent.width
             readonly property real c: width / 2
-            xs: [c - 92, c - 46, c, c + 46, c + 92, width - 24]
+            xs: [c - 84, c - 42, c, c + 42, c + 84, c + 126]
             play: 40
             iconSize: 17
             sideSize: 16
