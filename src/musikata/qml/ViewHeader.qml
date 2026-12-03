@@ -10,7 +10,8 @@ import "."
 // don't fit, the middle ones become …, a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
 // the way back stands in the title's place, the count says what a search leaves of the page, and
 // the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
-// Stay on top, after Mini-player mode, is full size's own and checked while on (R15.2);
+// On top and All spaces (All desktops on Linux), after Mini-player mode and between lines, are
+// full size's own pin, each checked while on, All spaces only where the platform can (R15.2);
 // Sleep timer is a submenu of its choices (R7.10); then Settings… (R13.1) and Theme, a submenu of
 // Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4),
 // Keyboard shortcuts (R6.9), About MusiKata, Check for updates… (R1.9) and Quit MusiKata
@@ -418,7 +419,7 @@ Item {
         }
 
         Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, Mini-player mode, R15.1,
-            // Stay on top, R15.2, Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
+            // On top and All spaces, R15.2, Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
             // Folders and on an album's page; in a folder of Folders, Ignore this folder and Move
             // to trash, R2.11.1, R2.11)
             id: moreButton
@@ -510,15 +511,33 @@ Item {
             height: visible ? implicitHeight : 0
             onTriggered: header.mini.open()
         }
-        RaisedItem {  // R15.2: full size's own Stay on top, apart from the mini player's
+        RaisedSeparator {
+            visible: header.mini !== null
+            height: visible ? implicitHeight : 0
+        }
+        RaisedItem {  // R15.2: full size's own pin, apart from the mini player's (X07)
             objectName: "fullStayOnTop"
-            text: qsTr("Stay on top")
+            text: qsTr("On top")
             mark: header.mini !== null && header.mini.fullStayOnTop ? "check" : ""
             visible: header.mini !== null
             height: visible ? implicitHeight : 0
             Accessible.checkable: true
             Accessible.checked: header.mini !== null && header.mini.fullStayOnTop
             onTriggered: header.mini.toggleFullStayOnTop()
+        }
+        RaisedItem {
+            objectName: "fullAllSpaces"
+            text: header.mini !== null ? header.mini.allSpacesText : ""
+            mark: header.mini !== null && header.mini.fullAllSpaces ? "check" : ""
+            visible: header.mini !== null && header.mini.canAllSpaces
+            height: visible ? implicitHeight : 0
+            Accessible.checkable: true
+            Accessible.checked: header.mini !== null && header.mini.fullAllSpaces
+            onTriggered: header.mini.toggleFullAllSpaces()
+        }
+        RaisedSeparator {
+            visible: header.mini !== null
+            height: visible ? implicitHeight : 0
         }
         RaisedItem {
             objectName: "equalizerItem"

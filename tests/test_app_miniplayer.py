@@ -221,6 +221,164 @@ def test_each_mode_takes_its_own_stay_on_top_and_each_switch_flips_only_its_own(
     mini.detach()
 
 
+# ---------- the pin: on top and on all spaces (R15.2, #146, M04) ----------
+
+
+def test_all_spaces_can_be_set_on_macos_and_x11_only_in_each_ones_words():
+    assert miniplayer.spaces_can("cocoa") and miniplayer.spaces_can("xcb")
+    for name in ("windows", "wayland", "wayland-egl", "offscreen", "minimal", ""):
+        assert not miniplayer.spaces_can(name)
+    assert miniplayer.spaces_word("xcb") == "desktops"
+    assert miniplayer.spaces_word("cocoa") == miniplayer.spaces_word("windows") == "spaces"
+
+
+def test_a_click_on_the_pin_steps_through_its_four_states_and_back():
+    state, after = miniplayer.pin_state, miniplayer.pin_after
+    on_top, spaces, seen = False, False, []
+    for _ in range(5):
+        seen.append(state(on_top, spaces, True))
+        on_top, spaces = after(on_top, spaces, True)
+    assert seen == ["off", "top", "top_spaces", "spaces", "off"]
+    assert list(miniplayer.PIN_STATES) == seen[:4]
+    assert set(miniplayer.PIN_ICONS) == set(miniplayer.PIN_STATES)
+
+
+def test_where_all_spaces_cant_be_set_the_pin_is_off_or_on_top_and_leaves_it_as_kept():
+    """Windows and Wayland: off and on top in turn. All spaces as the shared settings keep it (a
+    Mac's or an X11 desktop's too) is neither shown nor changed."""
+    state, after = miniplayer.pin_state, miniplayer.pin_after
+    assert state(True, True, False) == "top" and state(False, True, False) == "off"
+    assert after(False, True, False) == (True, True)
+    assert after(True, True, False) == (False, True)
+    assert after(True, False, False) == (False, False)
+
+
+def test_the_pins_tooltip_names_its_state_in_the_platforms_words():
+    tip = miniplayer.pin_tip
+    assert [tip(s, "spaces") for s in miniplayer.PIN_STATES] == [
+        "Pin: off", "Pin: on top", "Pin: on top, all spaces", "Pin: all spaces",
+    ]  # fmt: skip
+    assert tip("top_spaces", "desktops") == "Pin: on top, all desktops"
+    assert tip("spaces", "desktops") == "Pin: all desktops"
+
+
+def pinned(qpa="cocoa", kept=None, window_kept=None):
+    """A mini player on `qpa`, what it keeps and the window's every space asked of a fake."""
+    log = {"kept": [], "kept_window": [], "stuck": []}
+    mini = miniplayer.MiniPlayer(
+        Bridge(), kept=kept or settings.MiniPlayer(), window_kept=window_kept or settings.Window(),
+        keep=lambda **f: log["kept"].append(f),
+        keep_window=lambda **f: log["kept_window"].append(f),
+        areas=lambda: [SCREEN], qpa=qpa, stick=lambda w, on: log["stuck"].append(on),
+    )  # fmt: skip
+    return mini, log
+
+
+def test_the_pin_steps_the_mini_players_own_and_keeps_each_half_that_changed(qapp):
+    mini, log = pinned()
+    window = QWindow()
+    mini.attach(window)
+    mini.open()
+    assert mini.property("pin") == "top_spaces"  # as a new one starts
+    assert mini.property("pinIcon") == "pinTopSpaces"
+    assert mini.property("pinTip") == "Pin: on top, all spaces"
+    assert mini.property("canAllSpaces") and mini.property("allSpacesText") == "All spaces"
+    mini.cyclePin()
+    assert mini.property("pin") == "spaces" and log["kept"] == [{"stay_on_top": False}]
+    assert not window.flags() & Qt.WindowType.WindowStaysOnTopHint
+    mini.cyclePin()
+    assert mini.property("pin") == "off" and log["kept"][-1] == {"all_spaces": False}
+    mini.cyclePin()
+    assert mini.property("pin") == "top" and log["kept"][-1] == {"stay_on_top": True}
+    assert window.flags() & Qt.WindowType.WindowStaysOnTopHint
+    mini.cyclePin()
+    assert mini.property("pin") == "top_spaces" and log["kept"][-1] == {"all_spaces": True}
+    assert not mini.property("fullAllSpaces") and log["kept_window"] == [
+        f for f in log["kept_window"] if "all_spaces" not in f and "stay_on_top" not in f
+    ]  # full size's own untouched
+    mini.detach()
+
+
+def test_each_mode_puts_the_window_on_every_space_while_its_own_all_spaces_is_on(qapp):
+    """The window asked onto every space as each mode's own says, at each switch and each change
+    of its flags (which can make the system's window anew), and taken back once it goes off."""
+    mini, log = pinned("xcb")
+    window = QWindow()
+    mini.attach(window)
+    assert log["stuck"] == []  # full size, off: nothing asked
+    mini.open()
+    assert log["stuck"] and log["stuck"][-1] is True
+    log["stuck"].clear()
+    mini.toggleStayOnTop()  # the flags change: asked again
+    assert log["stuck"] == [True]
+    mini.toggleAllSpaces()  # the menu's All desktops
+    assert log["stuck"][-1] is False and log["kept"][-1] == {"all_spaces": False}
+    assert mini.property("allSpacesText") == "All desktops"
+    assert mini.property("pinTip") == "Pin: off"
+    log["stuck"].clear()
+    mini.full()  # full size's own, off: nothing more to take back
+    assert log["stuck"] == []
+    mini.toggleFullAllSpaces()
+    assert log["stuck"] == [True] and log["kept_window"][-1] == {"all_spaces": True}
+    assert mini.property("fullAllSpaces") and not mini.property("allSpaces")
+    mini.open()  # the mini player's own, off: taken back
+    assert log["stuck"][-1] is False
+    mini.toggleFullAllSpaces()  # full size's, while the mini player: the window stays as it is
+    assert log["stuck"][-1] is False and log["kept_window"][-1] == {"all_spaces": False}
+    window.show()  # shown: asked again while its mode's is on
+    mini.toggleAllSpaces()
+    log["stuck"].clear()
+    window.hide()
+    window.show()
+    assert log["stuck"] == [True]
+    window.hide()
+    mini.detach()
+
+
+def test_where_all_spaces_cant_be_set_nothing_is_asked_and_the_pin_has_two_states(qapp):
+    mini, log = pinned("windows", kept=settings.MiniPlayer(all_spaces=True))
+    window = QWindow()
+    mini.attach(window)
+    mini.open()
+    assert log["stuck"] == [] and not mini.property("canAllSpaces")
+    assert mini.property("pin") == "top" and mini.property("pinTip") == "Pin: on top"
+    mini.cyclePin()
+    assert mini.property("pin") == "off" and log["kept"] == [{"stay_on_top": False}]
+    mini.cyclePin()
+    assert mini.property("pin") == "top" and mini.property("allSpaces")  # as kept, not shown
+    assert log["stuck"] == []
+    mini.detach()
+
+
+def test_all_spaces_is_set_on_the_systems_window_only_where_it_can_be(qapp):
+    from musikata import allspaces
+
+    on = allspaces.CAN_JOIN_ALL_SPACES
+    move = allspaces.MOVE_TO_ACTIVE_SPACE
+    assert allspaces.behaviour_with(0, True) == on
+    assert allspaces.behaviour_with(move | 1 << 7, True) == on | 1 << 7  # the other bits kept
+    assert allspaces.behaviour_with(on | 1 << 7, False) == 1 << 7
+    assert allspaces.behaviour_with(0, False) == 0
+    message = allspaces.client_message(0x2A00005, 300, [1, 301, 0, 1])
+    assert len(message) == 32
+    assert message[:4] == bytes([33, 32, 0, 0])  # a client message of 32-bit data
+    assert int.from_bytes(message[4:8], sys.byteorder) == 0x2A00005
+    assert int.from_bytes(message[8:12], sys.byteorder) == 300
+    words = [int.from_bytes(message[i : i + 4], sys.byteorder) for i in range(12, 32, 4)]
+    assert words == [1, 301, 0, 1, 0]
+    atoms = {"_NET_WM_STATE": 300, "_NET_WM_STATE_STICKY": 301, "_NET_WM_DESKTOP": 302}
+    add, desktop = allspaces.sticky_messages(7, True, atoms, current=2)
+    assert add == allspaces.client_message(7, 300, [1, 301, 0, 1])
+    assert desktop == allspaces.client_message(7, 302, [0xFFFFFFFF, 1])
+    remove, back = allspaces.sticky_messages(7, False, atoms, current=2)
+    assert remove == allspaces.client_message(7, 300, [0, 301, 0, 1])
+    assert back == allspaces.client_message(7, 302, [2, 1])  # back on the desktop shown
+    window = QWindow()
+    window.show()
+    allspaces.apply(window, True)  # Qt's offscreen platform: nothing to set, nothing raised
+    window.hide()
+
+
 def test_full_size_opens_at_its_kept_place_or_in_the_middle_of_the_primary_screen():
     assert miniplayer.full_place((100, 50, 1400, 900), [SCREEN, SECOND]) == (100, 50, 1400, 900)
     assert miniplayer.full_place((2000, 40, 1000, 700), [SCREEN, SECOND]) == (2000, 40, 1000, 700)
@@ -1118,15 +1276,58 @@ def test_stay_on_top_is_the_pin_and_the_menus_on_by_default_and_kept(shell, qtbo
     assert shell.mini.property("stayOnTop")
     assert window.flags() & Qt.WindowType.WindowStaysOnTopHint
     assert window.flags() & Qt.WindowType.FramelessWindowHint
-    click(window, find(window, "miniPin"))
+    pin = find(window, "miniPin")
+    # Qt's offscreen platform can't set all spaces: on top, and a click turns it off
+    assert pin.property("icon") == "pinTop" and pin.property("tip") == "Pin: on top"
+    click(window, pin)
     qtbot.waitUntil(lambda: not shell.mini.property("stayOnTop"), timeout=WAIT)
     assert not window.flags() & Qt.WindowType.WindowStaysOnTopHint
     assert shell.kept[-1] == {"stay_on_top": False}
-    entry = tree.qml_item(tree.qml("MiniPlayer.qml"), "miniStayOnTop")  # the menu's (a Popup)
+    assert pin.property("icon") == "pin" and pin.property("tip") == "Pin: off"
+    # the menu's (a Popup: read from its QML): On top, then All spaces where it can be set,
+    # between lines after Size (M02)
+    source = tree.qml("MiniPlayer.qml")
+    entry = tree.qml_item(source, "miniStayOnTop")
+    assert 'text: qsTr("On top")' in entry
     assert 'mark: miniWin.mini.stayOnTop ? "check" : ""' in entry
     assert "onTriggered: miniWin.mini.toggleStayOnTop()" in entry
+    spaces = tree.qml_item(source, "miniAllSpaces")
+    assert "text: miniWin.mini.allSpacesText" in spaces
+    assert "visible: miniWin.mini.canAllSpaces" in spaces
+    assert 'mark: miniWin.mini.allSpaces ? "check" : ""' in spaces
+    assert "onTriggered: miniWin.mini.toggleAllSpaces()" in spaces
+    menu = source[
+        source.index('objectName: "miniSize"') : source.index('objectName: "miniFullSize"')
+    ]
+    assert menu.count("RaisedSeparator") == 2
+    assert menu.index("RaisedSeparator") < menu.index('"miniStayOnTop"') < menu.index(
+        '"miniAllSpaces"'
+    ) < menu.rindex("RaisedSeparator")  # fmt: skip
     shell.mini.toggleStayOnTop()
     assert shell.mini.property("stayOnTop") and shell.kept[-1] == {"stay_on_top": True}
+
+
+@pytest.mark.slow
+def test_the_pin_shows_its_four_states_and_its_tooltip_where_all_spaces_can_be_set(shell, qtbot):
+    stuck = []
+    shell.mini._qpa, shell.mini._stick = "cocoa", lambda w, on: stuck.append(on)
+    shell.mini.changed.emit()
+    shell.mini.go({"mini": "remote"})
+    window = shell.window
+    settle(window, qtbot)
+    pin = find(window, "miniPin")
+    seen = []
+    for _ in range(4):
+        seen.append((pin.property("icon"), pin.property("tip"), pin.property("on")))
+        click(window, pin)
+    assert seen == [
+        ("pinTopSpaces", "Pin: on top, all spaces", True), ("pinSpaces", "Pin: all spaces", True),
+        ("pin", "Pin: off", False), ("pinTop", "Pin: on top", True),
+    ]  # fmt: skip
+    assert pin.property("icon") == "pinTopSpaces" and stuck[-1] is True
+    assert shell.kept[-4:] == [{"stay_on_top": False}, {"all_spaces": False},
+                               {"stay_on_top": True}, {"all_spaces": True}]  # fmt: skip
+    assert pin.property("name") == "Pin: on top, all spaces"  # what a screen reader says
 
 
 @pytest.mark.slow
@@ -1141,9 +1342,16 @@ def test_the_more_menus_stay_on_top_is_full_sizes_own_and_each_mode_takes_its_ow
         '"equalizerItem"'
     )  # fmt: skip
     entry = tree.qml_item(menu, "fullStayOnTop")
-    assert 'text: qsTr("Stay on top")' in entry
+    assert 'text: qsTr("On top")' in entry
     assert 'header.mini.fullStayOnTop ? "check" : ""' in entry
     assert "onTriggered: header.mini.toggleFullStayOnTop()" in entry
+    spaces = tree.qml_item(menu, "fullAllSpaces")
+    assert "header.mini.allSpacesText" in spaces and "header.mini.canAllSpaces" in spaces
+    assert 'header.mini.fullAllSpaces ? "check" : ""' in spaces
+    assert "onTriggered: header.mini.toggleFullAllSpaces()" in spaces
+    assert menu.index('"fullStayOnTop"') < menu.index('"fullAllSpaces"') < menu.index(
+        '"equalizerItem"'
+    )  # fmt: skip
     assert find(window, "header").property("mini") is shell.mini
 
     def on_top():

@@ -33,6 +33,7 @@ Item {
     property var ratings: null         // the Card's and Details' stars (R10.2)
     property var dragging: null        // songs dropped on it (R7.2)
     property var now: null             // the analyzer's bands and speed (R11.3.1)
+    property bool buttonTip: false     // a button's tooltip shown (the pin's): the Remote's waits
     readonly property var host: Window.window  // the window it is the content of, as it is moved
     readonly property bool active: Window.active
     readonly property var words: mini.words
@@ -183,18 +184,31 @@ Item {
         property string name
         property real size: 15
         property color tint: Theme.text
+        property color onTint: Theme.accentHi  // its colour while on
         property bool on: false
         property bool active: true
+        property string tip: ""  // its tooltip (the pin's, naming its state: M04)
         width: Math.max(24, size + 10)
         height: width
         opacity: active ? 1 : 0.4
         Accessible.role: Accessible.Button
         Accessible.name: button.name
         Rectangle { anchors.fill: parent; radius: width / 2; color: hover.hovered && button.active ? Theme.hover : "transparent"; opacity: 0.8 }
-        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? Theme.accentHi : button.tint }
+        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? button.onTint : button.tint }
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
         Ring { reachable: button.active; onActivated: button.clicked() }
+        ToolTip {  // a window of its own, as the Remote's (it reaches past the card)
+            popupType: Popup.Window
+            visible: hover.hovered && button.tip !== ""
+            delay: 600
+            x: button.width - width
+            y: button.height + 4
+            text: button.tip
+            font.pixelSize: miniWin.sizes.tip  // at the interface's scale
+        }
+        onHoveredTipChanged: miniWin.buttonTip = hoveredTip
+        readonly property bool hoveredTip: hover.hovered && button.tip !== ""
         // under the pointer, or given the focus by Tab (not by a click): Cover's and Analyzer's
         // stay (R15.4)
         readonly property bool holding: hover.hovered
@@ -323,16 +337,16 @@ Item {
             onClicked: miniWin.openMenu(more)
         }
     }
+    // the pin (R15.2, M04): its four states' looks, its tooltip naming the state, a click the next
     component Pin: Button {
         objectName: "miniPin"
-        icon: "pin"
-        name: qsTr("Stay on top")
+        icon: miniWin.mini.pinIcon
+        name: miniWin.mini.pinTip
+        tip: miniWin.mini.pinTip
         size: 13
         tint: Theme.muted
-        on: miniWin.mini.stayOnTop
-        Accessible.checkable: true
-        Accessible.checked: miniWin.mini.stayOnTop
-        onClicked: miniWin.mini.toggleStayOnTop()
+        on: miniWin.mini.pin !== "off"
+        onClicked: miniWin.mini.cyclePin()
     }
     component Close: Button {  // MusiKata closes, as in full size (R15.1)
         objectName: "miniClose"
@@ -438,7 +452,8 @@ Item {
         Pin { x: parent.width - 46 - width / 2; y: 19 - height / 2 }
         Close { x: parent.width - 20 - width / 2; y: 19 - height / 2 }
     }
-    // the same over a picture (Cover, Card): light on a dark pill
+    // the same over a picture (Cover, Card): light on a dark pill, the pin's states told apart by
+    // their looks alone (M04)
     component ChromeOver: Rectangle {
         x: parent.width - 66
         y: 8
@@ -446,7 +461,7 @@ Item {
         height: 24
         radius: 12
         color: Qt.rgba(0, 0, 0, 0.45)
-        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text }
+        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text; onTint: Theme.text }
         Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.text }
     }
 
@@ -482,7 +497,7 @@ Item {
             ToolTip {  // the song it doesn't name (M02)
                 objectName: "miniTooltip"
                 popupType: Popup.Window
-                visible: remoteHover.hovered && text !== ""
+                visible: remoteHover.hovered && text !== "" && !miniWin.buttonTip  // not over the pin's
                 delay: 600
                 x: -width - 12
                 y: 22
@@ -1041,13 +1056,24 @@ Item {
             Accessible.description: qsTr("Resize it with the arrow keys, Shift for a pixel at a time; Enter or Escape ends it")
             onTriggered: miniWin.keysFor("size")
         }
-        RaisedItem {
+        RaisedSeparator { k: miniWin.mini.scale }
+        RaisedItem {  // R15.2: the pin's halves, each a checkbox (M02)
             objectName: "miniStayOnTop"
-            text: qsTr("Stay on top")
+            text: qsTr("On top")
             mark: miniWin.mini.stayOnTop ? "check" : ""
             Accessible.checkable: true
             Accessible.checked: miniWin.mini.stayOnTop
             onTriggered: miniWin.mini.toggleStayOnTop()
+        }
+        RaisedItem {  // where the platform can (macOS, Linux on X11): All desktops on Linux
+            objectName: "miniAllSpaces"
+            text: miniWin.mini.allSpacesText
+            visible: miniWin.mini.canAllSpaces
+            height: visible ? implicitHeight : 0
+            mark: miniWin.mini.allSpaces ? "check" : ""
+            Accessible.checkable: true
+            Accessible.checked: miniWin.mini.allSpaces
+            onTriggered: miniWin.mini.toggleAllSpaces()
         }
         RaisedSeparator { k: miniWin.mini.scale }
         RaisedItem {  // the window back to full size (R15.1, R15.4)

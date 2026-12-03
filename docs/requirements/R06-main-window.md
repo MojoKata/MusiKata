@@ -52,7 +52,7 @@ open, and closes it again. While Now Playing's 3D analyzer rests, the bar slides
 (R11.4.2).
 
 R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change history** (R4.9),
-**Mini-player mode** (R15.1), **Stay on top** (full size's own, R15.2, checked while on),
+**Mini-player mode** (R15.1), **On top** and **All spaces** (full size's own pin, R15.2, each checked while on),
 **Equalizer…** (R19), **Sleep timer** (R7.10), **Settings…** (R13), the theme (Match
 system, Dark, Light), **Keyboard shortcuts** (R6.9), **Show app log** (R14), **About MusiKata**,
 **Check for updates…** (R1.9), **Quit MusiKata** (Ctrl+Q / Cmd+Q). Each entry that has a key shows it at its right
