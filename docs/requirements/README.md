@@ -77,7 +77,7 @@ These hold everywhere, and a section that seems to break one is wrong.
 | **R12** | [Organizing files](R12-organizing-files.md) | Moving and renaming files to match their tags, adding files from outside the root |
 | **R13** | [Settings](R13-settings.md) | The Settings dialog and its groups |
 | **R14** | [App log](R14-app-log.md) | MusiKata's own log files |
-| **R15** | [Mini player](R15-mini-player.md) | The small separate window, its seven layouts, its controls |
+| **R15** | [Mini player](R15-mini-player.md) | The window's small mode, its seven layouts, its controls |
 | **R16** | [Online lookups](R16-online-lookups.md) | Covers, tags and identifying songs by sound from free online services, when asked; what is sent |
 | **R17** | [Lyrics](R17-lyrics.md) | Where lyrics come from, showing them in step with the song, finding, editing and saving them |
 | **R18** | [Accessibility](R18-accessibility.md) | Screen readers, the keyboard, text size, contrast and colour, motion |

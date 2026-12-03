@@ -1,6 +1,6 @@
-"""MusiKata quit, and a window hidden, closed, shown, or moved and resized, from Python on the GUI
-thread without the GIL held while Qt does it (A1.3, docs/process/coding.md's "Threads and
-processes").
+"""MusiKata quit, and a window hidden, closed, shown, moved and resized, given its size limits or
+its flags, from Python on the GUI thread without the GIL held while Qt does it (A1.3,
+docs/process/coding.md's "Threads and processes").
 
 Qt Quick renders a window on a thread of its own where its threaded render loop runs (macOS,
 Windows, a Linux desktop), and calls MusiKata's own Qt Quick items there, in Python
@@ -11,10 +11,15 @@ GIL through `quit`, `close`, `hide`, `setVisible`, `setVisibility` and `setGeome
 drawn at its new size before it returns): made from a slot, the GUI thread waits on the render
 thread while the render thread waits on the GIL, and MusiKata freezes (`--play`'s quit did, on
 macOS). `QMetaObject.invokeMethod` lets go of the GIL while Qt runs what
-it calls, and the event loop holds none while it runs a queued call (`exec` lets go of it)."""
+it calls, and the event loop holds none while it runs a queued call (`exec` lets go of it). A
+window's flags have no slot, and a change of them can make the system draw the window anew (on
+Windows, its frame changed); a window made in QML sets them in a function of its own, `takeFlags`,
+which is invoked so (Main.qml's)."""
 
 from PySide6.QtCore import Q_ARG, QCoreApplication, QMetaObject, QRect, Qt
 from PySide6.QtGui import QWindow
+
+FLAGS_FUNCTION = "takeFlags(QVariant)"  # a QML window's own way to take its flags
 
 # each visibility as the slot that shows a window that way (QWindow.setVisibility's own steps)
 SHOWN = {
@@ -55,4 +60,29 @@ def set_geometry(window: QWindow, rect: QRect) -> None:
     let go while Qt does it."""
     QMetaObject.invokeMethod(
         window, "setGeometry", Qt.ConnectionType.DirectConnection, Q_ARG(QRect, rect)
+    )
+
+
+def set_limits(window: QWindow, least: tuple[int, int], most: tuple[int, int]) -> None:
+    """`window`'s smallest and largest size, the GIL let go while Qt sets each that changes (and
+    resizes the window into them)."""
+    for slot, now, value in (
+        ("setMinimumWidth", window.minimumWidth(), least[0]),
+        ("setMinimumHeight", window.minimumHeight(), least[1]),
+        ("setMaximumWidth", window.maximumWidth(), most[0]),
+        ("setMaximumHeight", window.maximumHeight(), most[1]),
+    ):
+        if now != value:
+            QMetaObject.invokeMethod(window, slot, Qt.ConnectionType.DirectConnection,
+                                     Q_ARG(int, value))  # fmt: skip
+
+
+def set_flags(window: QWindow, flags: Qt.WindowType) -> None:
+    """`window.setFlags(flags)`: through its QML `takeFlags` where it has one, the GIL let go
+    while Qt changes them; a window made in Python, which nothing draws in, directly."""
+    if window.metaObject().indexOfMethod(FLAGS_FUNCTION) < 0:
+        window.setFlags(flags)
+        return
+    QMetaObject.invokeMethod(
+        window, "takeFlags", Qt.ConnectionType.DirectConnection, Q_ARG("QVariant", flags.value)
     )

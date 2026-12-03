@@ -146,7 +146,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # Cover's controls shown as under the pointer, as the mockup draws it, and Analyzer's landscape the
 # generated one N02's is; M02 is the Remote with its right-click menu open (R15.4) and a sleep
 # timer running, 23:40 left beside its item, as the mockup draws it. Each is the
-# mini player's own window (and its menu's) on a plain desktop, at its layout's default size.
+# window as the mini player (and its menu's own window) on a plain desktop, at its layout's
+# default size.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
 # its Path patterns, with the demo library's song as the layout's example, and its Library, whose
 # rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
@@ -606,24 +607,21 @@ class Tour(QObject):
         self._at_size()
 
     def _windows(self) -> list[QQuickWindow]:
-        """The windows the step shows: the main window, and the mini player's when it is open."""
-        found = [self.win]
-        shown = self.mini.window if self.mini is not None else None
-        if isinstance(shown, QQuickWindow) and shown.isVisible():
-            found.append(shown)
-        return found
+        """The windows the step shows: MusiKata's one, the mini player in M01 and M02 (R15)."""
+        return [self.win]
 
     def _target(self) -> QQuickWindow:
-        """The window the current step's screen is of: the mini player's for M01 and M02."""
-        shown = self.mini.window if self.mini is not None else None
-        if "mini" in self.steps[self._i][1] and isinstance(shown, QQuickWindow):
-            return shown
+        """The window the current step's screen is of."""
         return self.win
+
+    def _mini(self) -> bool:
+        """Whether the current step's screen is of the window as the mini player (M01, M02)."""
+        return "mini" in self.steps[self._i][1]
 
     def _passes(self) -> tuple[tuple[tuple[int, int] | None, int], ...]:
         """The sizes and text sizes the current step is checked at: the mini player's at its
         layout's own size."""
-        return PASSES if self._target() is self.win else MINI_PASSES
+        return MINI_PASSES if self._mini() else PASSES
 
     def _at_size(self) -> None:
         """The current step at its next size and text size, once the window has taken it; the
@@ -679,8 +677,8 @@ class Tour(QObject):
         passes = self._passes()
         size, text = passes[self._size]
         w, h = size or (target.width(), target.height())
-        shown = [target] if target is self.win else [target, *popups([self.win, target])]
-        if target is self.win:
+        shown = [target, *popups([target])] if self._mini() else [target]
+        if not self._mini():
             image = target.grabWindow()
         else:
             image = desktop(

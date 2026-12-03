@@ -1,25 +1,33 @@
-"""The mini player (R15), as QML sees it: a second top-level window from the main window's engine
-(A1.8, MiniPlayer.qml), bound to the same Player bridge and models, its seven layouts (R15.3) each
-a component loaded into it.
+"""The mini player (R15), as QML sees it: a mode of MusiKata's one window (A1.8). In mini-player
+mode the window's full-size content is hidden and MiniPlayer.qml's shown in its place, bound to the
+same Player bridge and models, its seven layouts (R15.3) each a component loaded into it; Full-size
+mode turns it back.
 
-Opening it (the bar's pop-out button, ⋮ › Mini player, Ctrl+Shift+M: R15.1) shows it at its
-layout's place and minimizes the main window when the shared settings' `minimize_for_mini` says so
-(R13.8, on by default); Show MusiKata (its menu, its MusiKata icon, Ctrl+Shift+M again), its × and
-Close mini player hide it and bring the main window back as it was. Neither touches the player:
-playback never stops (R15.1).
+Mini-player mode comes from the bar's pop-out button, ⋮ › Mini-player mode, F6 and Ctrl+Shift+M
+(R15.1); Full-size mode from its menu, F6 and Ctrl+Shift+M again; Ctrl+F6 steps through full size
+and the seven layouts in turn (`cycled`). Neither touches the player: playback never stops. The
+window's × closes MusiKata in either mode, and MusiKata opens again in the mode, and the layout, it
+closed in (`show`), each kept in the shared settings' `window` and `mini_player` (A2.10).
 
-The window (R15.2) is frameless, its rounded card drawn inside a margin that holds its shadow; a
-place is the card's, in the screen's pixels, and the window is the card with the margin around it
-(`window_of`, `card_of`). It is moved and resized by the system (`startSystemMove`,
-`startSystemResize`, in QML) within its layout's limits (`Layout.least`, `Layout.most`); once it has
-stood still for SETTLE_MS it snaps to the edges of the screen it is on (`snapped`), and its place is
-kept, per layout, with its layout and Stay on top, in the shared settings' `mini_player` (A2.10),
-written on the thread that keeps the rest of them (Player.remember_mini). A place that is off every
-screen comes back on (`on_screen`); a layout chosen takes its own kept size where the window is,
-keeping the corner nearest its screen's (`switched`). Its menu's Move and Size move or resize it by
-the arrow keys instead (R15.2, R18.2: what is done by dragging has another way), a step of STEP
-pixels or, with Shift, FINE, snapping to its screen's edges as a drag does and held within its
-layout's limits (`keyed`); Enter or Escape ends it.
+Each mode has its own place (R15.2). Full size keeps its size and place as last left unmaximized,
+and whether it was maximized (`full_place`); the mini mode a place per layout. The window's flags
+(`mode_flags`) and its size limits change with the mode: frameless in the mini mode, with the
+full-size window's own otherwise (titlebar.flags_for); Stay on top, one setting for both modes,
+keeps it above other windows in either. Each change to the window is made with the GIL let go
+(musikata.windows, A1.3).
+
+In the mini mode the window is its rounded card with a margin around it that holds the card's
+shadow; a place is the card's, in the screen's pixels (`window_of`, `card_of`). It is moved and
+resized by the system (`startSystemMove`, `startSystemResize`, in QML) within its layout's limits
+(`Layout.least`, `Layout.most`); once it has stood still for SETTLE_MS it snaps to the edges of the
+screen it is on (`snapped`), and its place is kept, per layout, with its layout and Stay on top, in
+the shared settings' `mini_player` (A2.10), written on the thread that keeps the rest of them
+(Player.remember_mini). A place that is off every screen comes back on (`on_screen`); a layout
+chosen takes its own kept size where the window is, keeping the corner nearest its screen's
+(`switched`). Its menu's Move and Size move or resize it by the arrow keys instead (R15.2, R18.2:
+what is done by dragging has another way), a step of STEP pixels or, with Shift, FINE, snapping to
+its screen's edges as a drag does and held within its layout's limits (`keyed`); Enter or Escape
+ends it.
 
 Its right-click menus are windows of their own (a `Popup.Window`), which Qt sizes from their items
 and the interface's scale doesn't reach, so their sizes are given at the scale (`menu_sizes`).
@@ -29,9 +37,9 @@ and its artist, year and genre, the next song in the queue, the Remote's tooltip
 playing it shows the last one, paused (R15.5), and play plays it again. The scroll wheel over it
 changes the volume (`volume_after`, R15.4).
 
-Its visuals (R15.5) are the main window's items (spectrumitem, analyzeritem, waveitem, discitem),
-each stopping when its window is hidden or minimized or playback is paused; `exposed` adds the
-window being covered, as far as Qt can tell: it follows the window's expose events, which macOS
+Its visuals (R15.5) are the full-size window's items (spectrumitem, analyzeritem, waveitem,
+discitem), each stopping when it is hidden, its window minimized or playback paused; `exposed` adds
+the window being covered, as far as Qt can tell: it follows the window's expose events, which macOS
 sends when a window is wholly covered (by a full-screen window among others); on X11, Wayland and
 Windows Qt reports a window hidden or minimized, never covered, so there it draws on.
 
@@ -48,13 +56,14 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QEvent, QObject, QRect, QTimer, Signal, Slot
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication, QWindow
 
 from musikata_core.settings import MINI_LAYOUT, MINI_LAYOUTS, Place
 from musikata_core.settings import MiniPlayer as Kept
+from musikata_core.settings import Window as KeptWindow
 
-from . import windows
+from . import titlebar, windows
 from .models import artist_text, time_text
 from .nowplaying import SongInfo, read_songs
 
@@ -68,6 +77,9 @@ NOTCH = 120  # a wheel's notch, in Qt's eighths of a degree
 VOLUME_STEP = 0.05  # the volume a notch changes (R15.4)
 STEP, FINE = 10, 1  # what an arrow key moves or resizes it by, and with Shift (R15.2, R18.2)
 KEYS = ("left", "right", "up", "down")
+FULL_SIZE = (1280, 800)  # the full-size window's size until it has one of its own (Main.qml's)
+FULL_LEAST = (960, 600)  # the smallest the full-size window can be (R6.1)
+LARGEST = 16_777_215  # Qt's largest window size (QWINDOWSIZE_MAX): no limit
 # its right-click menus' sizes at 100 % (M02): their width, a row's height, the layouts' heading's,
 # the padding at their ends and sides, the texts' sizes, the marks', the corners' radius
 MENU = {"width": 236, "sleepWidth": 210, "row": 30, "heading": 22, "pad": 8, "side": 14,
@@ -250,6 +262,41 @@ def place_for(layout: Layout, kept: Mapping[str, Place], areas: Sequence[Rect]) 
     return default_place(layout, areas[0]) if areas else (0, 0, *layout.size)
 
 
+def mode_flags(mini: bool, platform: str, on_top: bool) -> Qt.WindowType:
+    """The window's flags in a mode (R15.2): frameless in the mini mode, the full-size window's own
+    otherwise (`titlebar.flags_for`); kept above other windows in either while Stay on top is on."""
+    flags = (
+        Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+        if mini
+        else titlebar.flags_for(platform)
+    )
+    return flags | Qt.WindowType.WindowStaysOnTopHint if on_top else flags
+
+
+def full_place(kept: Place | None, areas: Sequence[Rect]) -> Rect:
+    """Where the full-size window goes (R15.2): its kept place, back on a screen when it is off
+    every one (`on_screen`); with none kept, FULL_SIZE (held within the primary screen) in the
+    middle of the primary screen."""
+    if kept is not None:
+        return on_screen(kept, areas)
+    if not areas:
+        return (0, 0, *FULL_SIZE)
+    ax, ay, aw, ah = areas[0]
+    w, h = min(FULL_SIZE[0], aw), min(FULL_SIZE[1], ah)
+    return ax + (aw - w) // 2, ay + (ah - h) // 2, w, h
+
+
+def cycled(mini: bool, layout: str) -> tuple[bool, str]:
+    """Where Ctrl+F6 goes from the window's mode and the mini player's layout: full size to the
+    first layout, each layout to the next, the last back to full size (its layout kept)."""
+    if not mini:
+        return True, LAYOUTS[0].name
+    number = layout_named(layout).number
+    if number >= len(LAYOUTS):
+        return False, layout
+    return True, LAYOUTS[number].name
+
+
 def progress_path(width: float, height: float, radius: float, thick: float, share: float) -> str:
     """The progress line along the foot of a card `width` × `height` with corners of `radius`
     (R15.3): the band `thick` high along its foot, from its left to `share` (0 to 1) of its width,
@@ -338,11 +385,6 @@ def menu_layouts(current: str) -> list[dict[str, Any]]:
     ]
 
 
-def shortcut_text(platform: str = sys.platform) -> str:
-    """Show MusiKata's shortcut as the menu shows it (M02, R6.9): ⇧⌘M on macOS."""
-    return "⇧⌘M" if platform == "darwin" else "Ctrl+Shift+M"
-
-
 def song_line(artist: str, album: str) -> str:
     """The line under the title (M01): Lumen Drift · Glass Harbor, each part when known."""
     return " · ".join(p for p in (artist, album) if p)
@@ -410,25 +452,28 @@ def _rect(r: QRect) -> Rect:
 
 
 class MiniPlayer(QObject):
-    """The mini player's window as QML binds it (A1.8): open or not, its layout and Stay on top as
-    `kept` (settings.MiniPlayer) and kept again by `keep` (Player.remember_mini: on its thread),
-    the main window minimized as it opens when `minimize` (R13.8), and what it says of the song
-    `player` (the Player bridge) shows, read through `read`. `attach` gives it the two windows;
+    """MusiKata's one window's mode, and the mini player as QML binds it (A1.8): whether the window
+    is the mini player (`opened`), its layout and Stay on top as `kept` (settings.MiniPlayer), kept
+    again by `keep` (Player.remember_mini: on its thread); the mode it opens in and the full-size
+    place as `window_kept` (settings.Window), kept again by `keep_window`; and what it says of the
+    song `player` (the Player bridge) shows, read through `read`. `attach` gives it the window;
     `areas` gives the screens' areas (`screen_areas`), `settle` the milliseconds the window stands
-    still before it snaps and its place is kept."""
+    still before its place is kept (and, in the mini mode, snapped)."""
 
-    changed = Signal()  # open, the layout, Stay on top, exposed, the controls shown
+    changed = Signal()  # the mode, the layout, Stay on top, exposed, the controls shown
     songChanged = Signal()  # the song's words, the next song
     placeKept = Signal()  # the window's place snapped and kept: tests wait on it
     menuRequested = Signal()  # the tour opens its menu (M02), and the Menu key (R18.2)
+    modeChanged = Signal(bool)  # the window turned into the mini player (True) or back
 
     def __init__(
         self,
         player: QObject,
         read: Callable[[], sqlite3.Connection] | None = None,
         kept: Kept | None = None,
-        minimize: bool = True,
+        window_kept: KeptWindow | None = None,
         keep: Callable[..., object] | None = None,
+        keep_window: Callable[..., object] | None = None,
         areas: Callable[[], list[Rect]] = screen_areas,
         settle: int = SETTLE_MS,
         platform: str = sys.platform,
@@ -436,18 +481,19 @@ class MiniPlayer(QObject):
     ) -> None:
         super().__init__(parent)
         kept = kept if kept is not None else Kept()
+        window_kept = window_kept if window_kept is not None else KeptWindow()
         self._player, self._read, self._keep, self._areas = player, read, keep, areas
-        self._minimize, self._platform = minimize, platform
+        self._keep_window, self._platform = keep_window, platform
         self._layout = layout_named(kept.layout)
         self._scale = 1.0  # the interface's (R18.3): its sizes in the window's pixels
         self._on_top = kept.stay_on_top
         self._places: dict[str, Place] = dict(kept.places)
-        self._opened = False
+        self._opened = window_kept.mode == "mini"  # the window is the mini player
+        self._full: Place | None = window_kept.place  # full size's place, unmaximized
+        self._maximized = window_kept.maximized  # full size maximized
         self._exposed = False
         self._controls = False  # the tour shows Cover's controls as under the pointer
-        self._main: QWindow | None = None
         self._window: QWindow | None = None
-        self._main_was: QWindow.Visibility | None = None
         self._placing = False
         self._keying = ""  # its menu's Move or Size, on: "move", "size" (R15.2, R18.2)
         self._words: dict[str, Any] = {}
@@ -460,43 +506,30 @@ class MiniPlayer(QObject):
         player.changed.connect(self._song_changed)  # type: ignore[attr-defined]
         player.queueChanged.connect(self._queue_changed)  # type: ignore[attr-defined]
 
-    # ---------- the windows ----------
+    # ---------- the window ----------
 
-    def attach(self, main: QWindow, window: QWindow) -> None:
-        """The main window, and the mini player's own (MiniPlayer.qml's), once loaded: its moves
-        and resizes followed, and its expose events watched."""
-        self._main, self._window = main, window
+    def attach(self, window: QWindow) -> None:
+        """MusiKata's window, once loaded and before it shows: its flags and limits for the mode
+        it opens in, its moves, resizes and state followed, and its expose events watched."""
+        self._window = window
         for signal in (window.xChanged, window.yChanged, window.widthChanged,
                        window.heightChanged):  # fmt: skip
             signal.connect(self._moved)
-        window.visibleChanged.connect(self._window_shown)
-        main.visibleChanged.connect(self._main_shown)
+        window.visibilityChanged.connect(self._visibility)
         window.installEventFilter(self)
+        self._frame(None)
 
     def detach(self) -> None:
-        """The windows going (a root opened in their place, MusiKata quitting): hidden, and let
-        go of, nothing brought back."""
+        """The window going (a root opened in its place, MusiKata quitting): let go of, nothing
+        changed in it."""
         self._timer.stop()
-        window, self._window, self._main = self._window, None, None
-        self._opened = False
+        window, self._window = self._window, None
         if window is not None:
             window.removeEventFilter(self)
-            windows.hide(window)
-
-    def _window_shown(self, shown: bool) -> None:
-        """Its window hidden by the system (Alt+F4, the window manager): as its × does."""
-        if not shown and self._opened:
-            self.close()
-
-    def _main_shown(self, shown: bool) -> None:
-        """The main window closed (from the taskbar, while minimized): this one goes with it, so
-        MusiKata quits as its last window closes; nothing is brought back."""
-        if not shown and self._opened:
-            self._opened = False
-            self._timer.stop()
-            if self._window is not None:
-                windows.hide(self._window)
-            self.changed.emit()
+            window.visibilityChanged.disconnect(self._visibility)
+            for signal in (window.xChanged, window.yChanged, window.widthChanged,
+                           window.heightChanged):  # fmt: skip
+                signal.disconnect(self._moved)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         if watched is self._window and event.type() in (
@@ -509,7 +542,8 @@ class MiniPlayer(QObject):
     def _update_exposed(self) -> None:
         w = self._window
         exposed = (
-            w is not None
+            self._opened
+            and w is not None
             and w.isVisible()
             and w.isExposed()
             and w.visibility() != QWindow.Visibility.Minimized
@@ -518,13 +552,37 @@ class MiniPlayer(QObject):
             self._exposed = exposed
             self.changed.emit()
 
+    def _frame(self, rect: Rect | None) -> None:
+        """The window's flags and size limits for its mode, and its place `rect` (the window's,
+        not the card's) when given: the limits let go of first, so the place is taken whole."""
+        window = self._window
+        if window is None:
+            return
+        flags = mode_flags(self._opened, self._platform, self._on_top)
+        if self._opened:
+            limits = self._get_limits()
+            least = limits["minimumWidth"], limits["minimumHeight"]
+            most = limits["maximumWidth"], limits["maximumHeight"]
+        else:
+            least, most = FULL_LEAST, (LARGEST, LARGEST)
+        self._placing = True
+        try:
+            windows.set_limits(window, (0, 0), (LARGEST, LARGEST))
+            if window.flags() != flags:
+                windows.set_flags(window, flags)
+            if rect is not None:
+                windows.set_geometry(window, QRect(*rect))
+            windows.set_limits(window, least, most)
+        finally:
+            self._placing = False
+
     def _place(self, card: Rect) -> None:
         """Puts the window around `card`, its moves not taken for the user's."""
         if self._window is None:
             return
         self._placing = True
         try:
-            self._window.setGeometry(QRect(*window_of(card, self._margin())))
+            windows.set_geometry(self._window, QRect(*window_of(card, self._margin())))
         finally:
             self._placing = False
 
@@ -541,7 +599,7 @@ class MiniPlayer(QObject):
         return round(MARGIN * self._scale)
 
     def set_scale(self, scale: float) -> None:
-        """The interface's scale changed (Text size, R18.3): an open window takes the new one at
+        """The interface's scale changed (Text size, R18.3): the mini player takes the new one at
         once, as large on the screen against its words as it was."""
         if scale == self._scale or scale <= 0:
             return
@@ -551,77 +609,129 @@ class MiniPlayer(QObject):
         if card is not None:
             ratio = scale / old
             w, h = fitted(self._lay(), round(card[2] * ratio), round(card[3] * ratio))
-            self._place(inside((card[0], card[1], w, h), area_of(card, self._areas()))
-                        if self._areas() else (card[0], card[1], w, h))  # fmt: skip
+            areas = self._areas()
+            moved = inside((card[0], card[1], w, h), area_of(card, areas)) if areas else (
+                card[0], card[1], w, h)  # fmt: skip
+            self._frame(window_of(moved, self._margin()))
 
-    # ---------- opening and closing (R15.1) ----------
+    # ---------- the modes (R15.1) ----------
 
-    def set_minimize(self, on: bool) -> None:
-        """Minimize MusiKata when the mini player opens (R15.1), changed in Settings (R13.8):
-        from the next time it opens."""
-        self._minimize = on
+    def show(self) -> None:
+        """Shows the window as MusiKata starts, in the mode it closed in: the mini player at its
+        layout's place, or full size at its own, maximized when it was."""
+        window = self._window
+        if window is None:
+            return
+        if self._opened:
+            self._song_changed()
+            self._queue_changed()
+            card = place_for(self._lay(), self._places, self._areas())
+            self._frame(window_of(card, self._margin()))
+            windows.show_as(window, QWindow.Visibility.Windowed)
+        else:
+            self._frame(full_place(self._full, self._areas()))
+            shown = QWindow.Visibility.Maximized if self._maximized else QWindow.Visibility.Windowed
+            windows.show_as(window, shown)
+        self.modeChanged.emit(self._opened)
 
     @Slot()
     def open(self) -> None:
-        """Shows it at its layout's place, the main window minimized when the setting says so; it
-        is raised when it is open already."""
-        if self._window is None:
+        """Mini-player mode (R15.1): the window turned into the current layout at its place, the
+        full-size place and whether it was maximized kept for the way back; raised when it is the
+        mini player already."""
+        window = self._window
+        if window is None:
             return
         if not self._opened:
-            self._opened = True
+            was = window.visibility()
+            if was == QWindow.Visibility.Windowed:
+                self._full, self._maximized = _rect(window.geometry()), False
+            elif was in (QWindow.Visibility.Maximized, QWindow.Visibility.FullScreen):
+                self._maximized = True
+            self._timer.stop()
+            self._opened = True  # from here its moves and states are the mini player's
+            if was != QWindow.Visibility.Windowed:
+                windows.show_as(window, QWindow.Visibility.Windowed)
             self._song_changed()
             self._queue_changed()
-            self._place(place_for(self._lay(), self._places, self._areas()))
-            self._window.show()
-            if self._minimize and self._main is not None and self._main.isVisible():
-                was = self._main.visibility()
-                if was != QWindow.Visibility.Minimized:
-                    self._main_was = was
-                self._main.showMinimized()
             self.changed.emit()
-        self._window.raise_()
-        self._window.requestActivate()
+            card = place_for(self._lay(), self._places, self._areas())
+            self._frame(window_of(card, self._margin()))
+            self._update_exposed()
+            self._remember_window(mode="mini", **self._full_fields())
+            self.modeChanged.emit(True)
+        window.raise_()
+        window.requestActivate()
 
     @Slot()
-    def close(self) -> None:
-        """Show MusiKata, ×, Close mini player (R15.1): hidden, its place kept, and the main window
-        brought back as it was before it was minimized."""
-        if not self._opened:
+    def full(self) -> None:
+        """Full-size mode (R15.1): the window turned back, at its own place, maximized when it
+        was; the mini player's place kept."""
+        window = self._window
+        if window is None or not self._opened:
             return
         self._timer.stop()
         self._keying = ""
         self._keep_place()
         self._opened = False
-        if self._window is not None:
-            windows.hide(self._window)
-        main = self._main
-        if main is not None:
-            if not main.isVisible() or main.visibility() == QWindow.Visibility.Minimized:
-                windows.show_as(main, self._main_was or QWindow.Visibility.Windowed)
-            main.raise_()
-            main.requestActivate()
-        self._main_was = None
         self.changed.emit()
-
-    @Slot()
-    def showMain(self) -> None:  # noqa: N802
-        """The main window brought back as it was before it was minimized, and raised, this one
-        staying open: for what asks there, the sleep timer's Custom… (R7.10)."""
-        main = self._main
-        if main is None:
-            return
-        if not main.isVisible() or main.visibility() == QWindow.Visibility.Minimized:
-            windows.show_as(main, self._main_was or QWindow.Visibility.Windowed)
-        main.raise_()
-        main.requestActivate()
+        self._frame(full_place(self._full, self._areas()))
+        if self._maximized:
+            windows.show_as(window, QWindow.Visibility.Maximized)
+        self._update_exposed()
+        self._remember_window(mode="full")
+        self.modeChanged.emit(False)
+        window.raise_()
+        window.requestActivate()
 
     @Slot()
     def toggle(self) -> None:
-        """Ctrl+Shift+M (R6.9): opens it, or, open, Show MusiKata."""
+        """F6 and Ctrl+Shift+M (R6.9): full size to the layout last used, and back."""
         if self._opened:
-            self.close()
+            self.full()
         else:
             self.open()
+
+    @Slot()
+    def cycle(self) -> None:
+        """Ctrl+F6 (R6.9): full size, then each layout in turn, then full size again (`cycled`)."""
+        mini, name = cycled(self._opened, self._layout.name)
+        if not mini:
+            self.full()
+        elif self._opened:
+            self.setLayout(name)
+        else:
+            self._layout = layout_named(name)
+            self._remember(layout=name)
+            self.open()
+
+    @Slot()
+    def quit(self) -> None:
+        """× (R15.1): MusiKata closes, as the full-size window's × closes it, in this mode; it
+        opens in it again."""
+        if self._window is not None:
+            windows.close(self._window)
+
+    def _full_fields(self) -> dict[str, object]:
+        fields: dict[str, object] = {"maximized": self._maximized}
+        if self._full is not None:
+            x, y, w, h = self._full
+            fields |= {"x": x, "y": y, "w": w, "h": h}
+        return fields
+
+    def _visibility(self, visibility: QWindow.Visibility) -> None:
+        """The full-size window maximized or brought back by the user: kept (R15.2)."""
+        if self._opened or self._placing:
+            return
+        if visibility == QWindow.Visibility.Windowed:
+            maximized = False
+        elif visibility in (QWindow.Visibility.Maximized, QWindow.Visibility.FullScreen):
+            maximized = True
+        else:
+            return
+        if maximized != self._maximized:
+            self._maximized = maximized
+            self._remember_window(maximized=maximized)
 
     # ---------- the layout, Stay on top, the place (R15.2, R15.3) ----------
 
@@ -640,7 +750,7 @@ class MiniPlayer(QObject):
         self._layout = layout
         self.changed.emit()
         if self._opened and card is not None:
-            self._place(switched(card, size, self._areas()))
+            self._frame(window_of(switched(card, size, self._areas()), self._margin()))
         self._remember(layout=name)
         if self._opened:
             self._keep_place()
@@ -653,19 +763,34 @@ class MiniPlayer(QObject):
 
     @Slot()
     def toggleStayOnTop(self) -> None:  # noqa: N802
-        """The pin, and the menu's Stay on top (R15.2): flipped, and kept."""
+        """The pin, and the menu's Stay on top (R15.2): flipped for the window in either mode, and
+        kept."""
         self._on_top = not self._on_top
         self.changed.emit()
+        if self._window is not None:
+            windows.set_flags(self._window, mode_flags(self._opened, self._platform, self._on_top))
         self._remember(stay_on_top=self._on_top)
 
     def _moved(self) -> None:
-        if self._opened and not self._placing:
+        if not self._placing:
             self._timer.start()
 
     def _settled(self) -> None:
-        """The window stood still: snapped to its screen's edges (R15.2), then kept."""
+        """The window stood still: in the mini mode snapped to its screen's edges (R15.2), then
+        kept; full size, its place kept while it isn't maximized."""
+        window = self._window
+        if window is None:
+            return
+        if not self._opened:
+            if window.isVisible() and window.visibility() == QWindow.Visibility.Windowed:
+                place = _rect(window.geometry())
+                if place != self._full:
+                    self._full = place
+                    self._remember_window(**self._full_fields())
+                self.placeKept.emit()
+            return
         card = self._card()
-        if card is None or not self._opened:
+        if card is None:
             return
         w, h = fitted(self._lay(), card[2], card[3])
         snap = snapped((card[0], card[1], w, h), self._areas())
@@ -687,6 +812,10 @@ class MiniPlayer(QObject):
     def _remember(self, **fields: object) -> None:
         if self._keep is not None:
             self._keep(**fields)
+
+    def _remember_window(self, **fields: object) -> None:
+        if self._keep_window is not None:
+            self._keep_window(**fields)
 
     # ---------- Move and Size, by the keys (R15.2, R18.2) ----------
 
@@ -786,14 +915,14 @@ class MiniPlayer(QObject):
     # ---------- the tour ----------
 
     def go(self, step: Mapping[str, Any]) -> None:
-        """A tour's step (A1.6): {"mini": "strip"} opens it at that layout, its place the default
-        one, nothing minimized and nothing kept; "miniHover" shows Cover's controls as under the
-        pointer, "miniMenu" opens its right-click menu (M02). It is closed otherwise."""
+        """A tour's step (A1.6): {"mini": "strip"} turns the window into the mini player at that
+        layout, its place the default one, nothing kept; "miniHover" shows Cover's controls as under
+        the pointer, "miniMenu" opens its right-click menu (M02). It is full size otherwise."""
         name = step.get("mini")
         if name not in MINI_LAYOUTS:
-            self.close()
+            self.full()
             return
-        keep, minimize, self._keep, self._minimize = self._keep, self._minimize, None, False
+        keep, keep_window, self._keep, self._keep_window = self._keep, self._keep_window, None, None
         try:
             self._layout = layout_named(str(name))
             self._places.pop(self._layout.name, None)
@@ -801,16 +930,17 @@ class MiniPlayer(QObject):
             self.changed.emit()
             if self._opened:
                 areas = self._areas()
-                self._place(default_place(self._lay(), areas[0]) if areas else (0, 0, 1, 1))
+                card = default_place(self._lay(), areas[0]) if areas else (0, 0, *self._lay().size)
+                self._frame(window_of(card, self._margin()))
             self.open()
         finally:
-            self._keep, self._minimize = keep, minimize
+            self._keep, self._keep_window = keep, keep_window
         if step.get("miniMenu"):
             self.menuRequested.emit()
 
     @property
     def window(self) -> QWindow | None:
-        """Its window, once attached (the tour takes its screens of it)."""
+        """The window, once attached (the tour takes its screens of it)."""
         return self._window
 
     # ---------- what QML reads ----------
@@ -846,4 +976,3 @@ class MiniPlayer(QObject):
     words = QtProperty(dict, _get_words, notify=songChanged)  # title, line, kicker, details, …
     upNext = QtProperty(dict, lambda self: self._next, notify=songChanged)
     hasSong = QtProperty(bool, lambda self: bool(self._words), notify=songChanged)
-    shortcut = QtProperty(str, lambda self: shortcut_text(self._platform), constant=True)

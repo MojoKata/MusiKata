@@ -26,7 +26,7 @@ Item {
     property var history: null
     property var organize: null        // Organize files (R12.2), in Folders and on an album's page
     property var removing: null        // in Folders: Ignore this folder and Move to trash (R2.11)
-    property var mini: null            // ⋮ › Mini player (R15.1)
+    property var mini: null            // ⋮ › Mini-player mode (R15.1)
     property var equalizer: null       // ⋮ › Equalizer… (R19.2)
     property var sleep: null           // ⋮ › Sleep timer (R7.10)
     property var appLog: null          // ⋮ › Show app log (R14.4)
@@ -395,7 +395,7 @@ Item {
             }
         }
 
-        Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, Mini player, R15.1,
+        Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, Mini-player mode, R15.1,
             // Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
             // Folders and on an album's page; in a folder of Folders, Ignore this folder and Move
             // to trash, R2.11.1, R2.11)
@@ -470,7 +470,7 @@ Item {
         }
         MenuItem {
             objectName: "miniPlayerItem"
-            text: qsTr("Mini player")
+            text: qsTr("Mini-player mode")
             visible: header.mini !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.mini.open()

@@ -11,8 +11,9 @@ system's viewer for text files rather than showing it: it runs to thousands of l
 licence of every package, which a viewer can search and the dialog would read on the GUI thread
 to show. Run from source, there is no such file, and its button says so.
 
-Quit MusiKata (Ctrl+Q, ⌘Q on macOS) quits as closing the last window does, the mini player's window
-closed with it: from the event loop (`windows.quit_later`, A1.3), never from inside the slot.
+Quit MusiKata (Ctrl+Q, ⌘Q on macOS) quits as closing the window does, in either of its modes (the
+mini player's too, R15.1): from the event loop (`windows.quit_later`, A1.3), never from inside the
+slot.
 
 What the dialog shows is worked out here (`facts_of`, `Facts`), tested without Qt; the bridge
 (`About`) gives it to QML and opens what its buttons open (`open_url`, given in)."""

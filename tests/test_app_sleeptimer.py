@@ -22,7 +22,6 @@ import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QWindow
 from PySide6.QtTest import QTest
 
 from musikata import app, bridges, layout, sleeptimer, tour
@@ -530,19 +529,21 @@ def test_the_menus_offer_it_where_r6_6_and_r15_4_say_and_custom_brings_the_windo
     assert 0 < menu.index('"equalizerItem"') < menu.index('"sleepItem"')
     assert 'title: qsTr("Sleep timer")' in menu
     mini = source("MiniPlayer.qml")
-    names = ("miniLayout_", "miniSleep", "miniStayOnTop", "miniShowMain")
+    names = ("miniLayout_", "miniSleep", "miniStayOnTop", "miniFullSize")
     entries = [mini.index(f'objectName: "{n}') for n in names]
     assert entries == sorted(entries)
     assert "later" not in mini[mini.index('"miniSleep"') : mini.index('"miniStayOnTop"')]
-    assert "showMain()" in mini[mini.index('objectName: "miniSleepMenu"') :]
+    # Custom… asks over the full-size window: the window turned back (R15.1)
+    assert 'if (key === "custom") miniWin.mini.full()' in mini[
+        mini.index('objectName: "miniSleepMenu"') :
+    ]  # fmt: skip
     assert find(shell.window, "header").property("sleep") is shell.player.sleep_timer
-    shell.mini.open()  # the main window minimized
-    qtbot.waitUntil(lambda: shell.window.visibility() == QWindow.Visibility.Minimized, timeout=WAIT)
-    shell.mini.showMain()
-    qtbot.waitUntil(lambda: shell.window.visibility() != QWindow.Visibility.Minimized, timeout=WAIT)
-    assert shell.mini.property("opened")  # the mini player stays
-    shell.mini.close()
-    shell.mini.showMain()  # shown already: raised
+    shell.mini.open()
+    shell.player.sleep_timer.choose("custom")
+    shell.mini.full()
+    sheet = find(shell.window, "sleepOverlay")
+    qtbot.waitUntil(lambda: sheet.isVisible(), timeout=WAIT)
+    assert not shell.mini.property("opened")
 
 
 @pytest.mark.slow

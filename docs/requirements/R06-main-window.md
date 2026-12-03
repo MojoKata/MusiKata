@@ -46,12 +46,12 @@ R6.5. **Now-playing bar.** Left: the cover, title, artist and album, and the son
 can be set there (R10.2). Centre: shuffle, previous, play/pause, next and repeat, and under them the
 song's waveform as its seek bar (R11.2) with the time played and the length. Right: the sleep
 timer's moon and time left while one runs (R7.10), the queue (R7.2), the volume, the pop-out button
-that opens the mini player in a window of its own (R15), and at the far end the **Now Playing**
+that turns the window into the mini player (R15.1), and at the far end the **Now Playing**
 button (R11.4): it opens Now Playing over the whole window above the bar, is highlighted while it is
 open, and closes it again.
 
-R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change history** (R4.9), **Mini
-player** (R15), **Equalizer…** (R19), **Sleep timer** (R7.10), **Settings…** (R13), the theme (Match
+R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change history** (R4.9),
+**Mini-player mode** (R15.1), **Equalizer…** (R19), **Sleep timer** (R7.10), **Settings…** (R13), the theme (Match
 system, Dark, Light), **Show app log** (R14), **About MusiKata**, **Check for updates…** (R1.9),
 **Quit MusiKata** (Ctrl+Q / ⌘Q).
 
@@ -66,9 +66,10 @@ R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (⌘ on macOS) n
 seek 5 seconds; `/` search; Ctrl+E Edit tags; Ctrl+1 to Ctrl+5 rate the selection and Ctrl+Backspace
 clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
 to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
-folder); Alt+↑ / ⌘↑ and Backspace go up a folder (R2.9.1); Ctrl+Shift+M / ⇧⌘M the mini player
-(R15.1); Delete removes from a playlist, and in the library views moves to the trash after asking
-(R2.11); Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder
+folder); Alt+↑ / ⌘↑ and Backspace go up a folder (R2.9.1); F6 and Ctrl+Shift+M / Shift+Cmd+M
+switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its
+layouts (R15.1); Delete removes from a playlist, and in the library views moves to the trash
+after asking (R2.11); Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder
 (R18.2). Every action is reachable by
 keyboard, and focus is always visible.
 

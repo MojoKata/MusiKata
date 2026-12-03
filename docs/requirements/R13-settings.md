@@ -36,9 +36,8 @@ R13.7. **Playback**: the output device (R7.7); **Equalizer…** (R19); ReplayGai
 (R7.5), and the pre-amp for songs without it; **Resume where I left off** (on) (R1.8).
 
 R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); the visualization's bands and
-speed (R11.3.1); **Tint views with the cover's colour** (on) (R6.2.2); **Minimize MusiKata when the
-mini player opens** (on) (R15.1); **Text size**, 90 % to 150 % (R18.3); **Reduce motion**: Match
-system (the default), On or Off (R18.5). Ctrl++ and Ctrl+− (⌘ on macOS) step the Text size 10 % up
+speed (R11.3.1); **Tint views with the cover's colour** (on) (R6.2.2); **Text size**, 90 % to 150 %
+(R18.3); **Reduce motion**: Match system (the default), On or Off (R18.5). Ctrl++ and Ctrl+− (⌘ on macOS) step the Text size 10 % up
 and down and Ctrl+0 sets it back to 100 %, kept as a change made here is.
 
 R13.9. Settings are kept as `settings.json` in two places (R1.5), and Settings shows which a row
@@ -51,7 +50,8 @@ and its default used.
   Playlists (R13.6), Lyrics (R13.11), and the folders to skip (R13.2).
 - **Shared,** in the shared settings folder: what belongs to this computer and this person: the
   configured root and **Watch for changes** (R13.2), Playback and the equalizer (R13.7, R19),
-  Appearance (R13.8), Online (R13.10), and the mini player's layouts and places (R15).
+  Appearance (R13.8), Online (R13.10), the mini player's layouts and places, and the mode the
+  window closed in and its full-size place (R15).
 
 R13.9.1. A root opened for the first time, without a `settings.json` of its own, starts with a
 copy of the configured root's own settings, so a second root (a USB drive, say) is tagged and named

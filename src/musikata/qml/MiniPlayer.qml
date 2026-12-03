@@ -4,21 +4,23 @@ import QtQuick.Shapes
 import MusiKata
 import "."
 
-// The mini player (R15, M01-mini-players, M02-mini-player-menu): a second top-level window from the
-// main window's engine (A1.8), bound to the same Player bridge and models. Frameless, its rounded
-// card drawn inside a margin that holds its own shadow, in the design tokens of R6.2; the layout
-// chosen (R15.3) is a component loaded into it. It is moved by dragging anywhere that isn't a
-// control (startSystemMove) and resized from its edges (startSystemResize) within its layout's
-// limits; its menu's Move and Size do the same by the arrow keys (R18.2); Stay on top is its pin
-// (R15.2). Its menus, windows of their own, take their sizes at the interface's scale. Every layout has play/pause, previous, next, × and the
-// pin; all but Strip and Remote the MusiKata icon in a corner, which is Show MusiKata; Cover's
-// appear only under the pointer (R15.4). The wheel over it changes the volume; Space, ← / →,
-// Ctrl+→ / Ctrl+← and Ctrl+Shift+M work while it has focus, and 1 to 7 choose a layout, as its
-// right-click menu numbers them. Songs dropped onto it are added to the queue to play next, as on
-// the bar's queue button (R7.2, R6.10). Its visuals are the main window's items at a smaller size
+// The mini player (R15, M01-mini-players, M02-mini-player-menu): MusiKata's one window in
+// mini-player mode (A1.8), shown in place of the full-size content, bound to the same Player bridge
+// and models. The window is frameless then, its rounded card drawn inside a margin that holds its
+// own shadow, in the design tokens of R6.2; the layout chosen (R15.3) is a component loaded into
+// it. It is moved by dragging anywhere that isn't a control (startSystemMove) and resized from its
+// edges (startSystemResize) within its layout's limits; its menu's Move and Size do the same by the
+// arrow keys (R18.2); Stay on top is its pin (R15.2). Its menus, windows of their own, take their
+// sizes at the interface's scale. Every layout has play/pause, previous, next, × (which closes
+// MusiKata, as in full size) and the pin; all but Strip and Remote the MusiKata icon in a corner,
+// which is Full-size mode; Cover's appear only under the pointer (R15.4). The wheel over it changes
+// the volume; Space, ← / → and Ctrl+→ / Ctrl+← work while it has focus (the window's F6,
+// Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q too, Main.qml's), and 1 to 7 choose a layout, as its right-click
+// menu numbers them. Songs dropped onto it are added to the queue to play next, as on the bar's
+// queue button (R7.2, R6.10). Its visuals are the full-size window's items at a smaller size
 // (R15.5): they stop when it is hidden, minimized, covered as far as Qt can tell (`mini.exposed`),
 // or paused. What every text says, where it is and what it keeps are miniplayer.py's.
-Window {
+Item {
     id: miniWin
     objectName: "miniPlayer"
     required property var mini         // miniplayer.MiniPlayer
@@ -28,7 +30,8 @@ Window {
     property var ratings: null         // the Card's and Details' stars (R10.2)
     property var dragging: null        // songs dropped on it (R7.2)
     property var now: null             // the analyzer's bands and speed (R11.3.1)
-    property var about: null           // Quit MusiKata's Ctrl+Q (R6.6): the whole app quits
+    readonly property var host: Window.window  // the window it is the content of, as it is moved
+    readonly property bool active: Window.active
     readonly property var words: mini.words
     readonly property var sleep: player.sleepTimer  // R7.10
     readonly property bool hasSong: mini.hasSong
@@ -41,15 +44,7 @@ Window {
     // its right-click menus' sizes at the interface's scale: windows of their own, which the
     // scale of its content doesn't reach (miniplayer.menu_sizes, R18.3)
     readonly property var sizes: mini.menu
-    transientParent: null
-    title: qsTr("MusiKata mini player")
-    flags: Qt.Window | Qt.FramelessWindowHint | (mini.stayOnTop ? Qt.WindowStaysOnTopHint : 0)
-    color: "transparent"
-    minimumWidth: mini.limits.minimumWidth
-    minimumHeight: mini.limits.minimumHeight
-    maximumWidth: mini.limits.maximumWidth
-    maximumHeight: mini.limits.maximumHeight
-    onVisibleChanged: if (!visible) menu.close()
+    onVisibleChanged: if (!visible) { menu.close(); sleepMenu.close() }
     onActiveChanged: if (!active) mini.endKeys()  // Move or Size ends as the window is left
 
     // ---------- the shadow, the card, and what every layout shares ----------
@@ -74,8 +69,8 @@ Window {
         objectName: "miniCard"
         x: miniWin.m
         y: miniWin.m
-        width: miniWin.contentItem.width - 2 * miniWin.m
-        height: miniWin.contentItem.height - 2 * miniWin.m
+        width: miniWin.width - 2 * miniWin.m
+        height: miniWin.height - 2 * miniWin.m
         radius: mini.layout === "cover" ? width * 0.0533 : mini.radius
         color: ({ card: Theme.surface, details: Theme.surface, analyzer: Theme.bg, cover: Theme.surface })[mini.layout] || Theme.side
         // a drag over it, or Move or Size on (R15.2): outlined in the accent
@@ -93,7 +88,7 @@ Window {
                 if (mouse.button === Qt.RightButton)
                     menu.popup()
                 else
-                    miniWin.startSystemMove()
+                    miniWin.host.startSystemMove()
             }
             onWheel: (wheel) => miniWin.mini.wheel(wheel.angleDelta.y)
         }
@@ -144,20 +139,20 @@ Window {
         property int edges
         property bool across: (edges & (Qt.LeftEdge | Qt.RightEdge)) !== 0
         property bool down: (edges & (Qt.TopEdge | Qt.BottomEdge)) !== 0
-        enabled: (!across || miniWin.minimumWidth < miniWin.maximumWidth)
-                 && (!down || miniWin.minimumHeight < miniWin.maximumHeight)
+        enabled: (!across || miniWin.mini.limits.minimumWidth < miniWin.mini.limits.maximumWidth)
+                 && (!down || miniWin.mini.limits.minimumHeight < miniWin.mini.limits.maximumHeight)
         cursorShape: across && down ? ((edges === (Qt.LeftEdge | Qt.TopEdge) || edges === (Qt.RightEdge | Qt.BottomEdge)) ? Qt.SizeFDiagCursor : Qt.SizeBDiagCursor)
                      : across ? Qt.SizeHorCursor : Qt.SizeVerCursor
-        onPressed: miniWin.startSystemResize(edges)
+        onPressed: miniWin.host.startSystemResize(edges)
     }
     ResizeEdge { edges: Qt.LeftEdge; x: miniWin.m - 5; y: miniWin.m + 10; width: 8; height: card.height - 20 }
-    ResizeEdge { edges: Qt.RightEdge; x: miniWin.contentItem.width - miniWin.m - 3; y: miniWin.m + 10; width: 8; height: card.height - 20 }
+    ResizeEdge { edges: Qt.RightEdge; x: miniWin.width - miniWin.m - 3; y: miniWin.m + 10; width: 8; height: card.height - 20 }
     ResizeEdge { edges: Qt.TopEdge; x: miniWin.m + 10; y: miniWin.m - 5; width: card.width - 20; height: 8 }
-    ResizeEdge { edges: Qt.BottomEdge; x: miniWin.m + 10; y: miniWin.contentItem.height - miniWin.m - 3; width: card.width - 20; height: 8 }
+    ResizeEdge { edges: Qt.BottomEdge; x: miniWin.m + 10; y: miniWin.height - miniWin.m - 3; width: card.width - 20; height: 8 }
     ResizeEdge { edges: Qt.LeftEdge | Qt.TopEdge; x: miniWin.m - 5; y: miniWin.m - 5; width: 14; height: 14 }
-    ResizeEdge { edges: Qt.RightEdge | Qt.TopEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.m - 5; width: 14; height: 14 }
-    ResizeEdge { edges: Qt.LeftEdge | Qt.BottomEdge; x: miniWin.m - 5; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
-    ResizeEdge { edges: Qt.RightEdge | Qt.BottomEdge; x: miniWin.contentItem.width - miniWin.m - 9; y: miniWin.contentItem.height - miniWin.m - 9; width: 14; height: 14 }
+    ResizeEdge { edges: Qt.RightEdge | Qt.TopEdge; x: miniWin.width - miniWin.m - 9; y: miniWin.m - 5; width: 14; height: 14 }
+    ResizeEdge { edges: Qt.LeftEdge | Qt.BottomEdge; x: miniWin.m - 5; y: miniWin.height - miniWin.m - 9; width: 14; height: 14 }
+    ResizeEdge { edges: Qt.RightEdge | Qt.BottomEdge; x: miniWin.width - miniWin.m - 9; y: miniWin.height - miniWin.m - 9; width: 14; height: 14 }
 
     // ---------- the parts ----------
 
@@ -249,15 +244,15 @@ Window {
         Accessible.checked: miniWin.mini.stayOnTop
         onClicked: miniWin.mini.toggleStayOnTop()
     }
-    component Close: Button {
+    component Close: Button {  // MusiKata closes, as in full size (R15.1)
         objectName: "miniClose"
         icon: "close"
-        name: qsTr("Close mini player")
+        name: qsTr("Close MusiKata")
         size: 11
         tint: Theme.muted
-        onClicked: miniWin.mini.close()
+        onClicked: miniWin.mini.quit()
     }
-    // the MusiKata icon (R15.4): Show MusiKata
+    // the MusiKata icon (R15.4): Full-size mode
     component Logo: Rectangle {
         id: logo
         property real size: 18
@@ -273,7 +268,7 @@ Window {
             GradientStop { position: 1; color: Theme.pink }
         }
         Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Show MusiKata")
+        Accessible.name: qsTr("Full-size mode")
         Repeater {
             model: [0.35, 0.65, 0.45]
             Rectangle {
@@ -288,8 +283,8 @@ Window {
             }
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: miniWin.mini.close() }
-        Ring { onActivated: miniWin.mini.close() }
+        TapHandler { onTapped: miniWin.mini.full() }
+        Ring { onActivated: miniWin.mini.full() }
     }
     // the progress as a line along the card's foot, inside its rounded corners
     component Progress: Item {
@@ -1009,25 +1004,25 @@ Window {
             Accessible.checked: miniWin.mini.stayOnTop
             onTriggered: miniWin.mini.toggleStayOnTop()
         }
-        Entry {
-            objectName: "miniShowMain"
-            label: qsTr("Show MusiKata")
-            note: miniWin.mini.shortcut
-            onTriggered: miniWin.mini.close()
+        MenuSeparator {
+            topPadding: 2 * miniWin.mini.scale
+            bottomPadding: 2 * miniWin.mini.scale
+            contentItem: Rectangle { implicitHeight: Math.max(1, Math.round(miniWin.mini.scale)); color: Theme.borderStrong }
         }
-        Entry {
-            objectName: "miniCloseEntry"
-            label: qsTr("Close mini player")
-            onTriggered: miniWin.mini.close()
+        Entry {  // the window back to full size (R15.1, R15.4)
+            objectName: "miniFullSize"
+            label: qsTr("Full-size mode")
+            note: "F6"
+            onTriggered: miniWin.mini.full()
         }
     }
-    SleepMenu {  // Sleep timer's choices (R7.10); Custom… asks over the main window, brought back
+    SleepMenu {  // Sleep timer's choices (R7.10); Custom… asks over the full-size window, turned back
         id: sleepMenu
         objectName: "miniSleepMenu"
         popupType: Popup.Window
         sizes: miniWin.sizes
         sleep: miniWin.sleep
-        onChosen: (key) => { if (key === "custom") miniWin.mini.showMain() }
+        onChosen: (key) => { if (key === "custom") miniWin.mini.full() }
     }
     Connections {  // the tour's M02
         target: miniWin.mini
@@ -1064,21 +1059,20 @@ Window {
 
     // ---------- the keys while it has focus (R15.4, R6.9) ----------
 
-    Shortcut { sequence: "Space"; onActivated: miniWin.mini.playPause() }
-    Shortcut { sequence: "Ctrl+Right"; onActivated: miniWin.player.next() }
-    Shortcut { sequence: "Ctrl+Left"; onActivated: miniWin.player.previous() }
-    Shortcut { sequence: "Left"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekBack() }
-    Shortcut { sequence: "Right"; enabled: miniWin.mini.keying === ""; onActivated: miniWin.player.seekAhead() }
-    Shortcut { sequence: "Ctrl+Shift+M"; onActivated: miniWin.mini.close() }
-    Shortcut { objectName: "miniQuitKey"; sequence: "Ctrl+Q"; enabled: miniWin.about !== null; onActivated: miniWin.about.quit() }
+    // its own while the window is the mini player; the full-size window's otherwise (Main.qml's)
+    Shortcut { sequence: "Space"; enabled: miniWin.visible; onActivated: miniWin.mini.playPause() }
+    Shortcut { sequence: "Ctrl+Right"; enabled: miniWin.visible; onActivated: miniWin.player.next() }
+    Shortcut { sequence: "Ctrl+Left"; enabled: miniWin.visible; onActivated: miniWin.player.previous() }
+    Shortcut { sequence: "Left"; enabled: miniWin.visible && miniWin.mini.keying === ""; onActivated: miniWin.player.seekBack() }
+    Shortcut { sequence: "Right"; enabled: miniWin.visible && miniWin.mini.keying === ""; onActivated: miniWin.player.seekAhead() }
     // the Menu key or Shift+F10: its right-click menu, as from the grip (R15.4, R18.2)
-    Shortcut { sequences: Theme.keys !== null ? Theme.keys.menuSequences : []; onActivated: miniWin.mini.menuRequested() }
+    Shortcut { sequences: Theme.keys !== null ? Theme.keys.menuSequences : []; enabled: miniWin.visible; onActivated: miniWin.mini.menuRequested() }
     Repeater {
         model: 7
         Item {
             id: layoutKey
             required property int index
-            Shortcut { sequence: String(layoutKey.index + 1); onActivated: miniWin.mini.setLayoutNumber(layoutKey.index + 1) }
+            Shortcut { sequence: String(layoutKey.index + 1); enabled: miniWin.visible; onActivated: miniWin.mini.setLayoutNumber(layoutKey.index + 1) }
         }
     }
 }

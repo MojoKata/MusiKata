@@ -378,6 +378,7 @@ class TitleBar(QObject):
         self._state = "windowed"
         self._room = (0.0, 0.0)
         self._cursor = False  # the pointer's shape set for an edge
+        self._mini = False  # the window is the mini player, which has edges of its own (R15.2)
 
     def attach(self, window: QWindow) -> None:
         """Gives `window` its flags (before it is shown), follows its state, and watches its input
@@ -406,6 +407,16 @@ class TitleBar(QObject):
         if self._own:
             window.removeEventFilter(self)
 
+    def set_mini(self, mini: bool) -> None:
+        """The window turned into the mini player (R15.1), which is resized from its own card's
+        edges, or back to full size: its edges are this one's again, and on macOS the title, which
+        a change of the window's flags shows again, is hidden."""
+        self._mini = mini
+        if mini and self._window is not None and self._cursor:
+            self._show("")
+        if not mini and self._window is not None and self._platform == "darwin":
+            hide_title(self._window)  # pragma: no cover - macOS only
+
     def _follow(self, *_: object) -> None:
         window = self._window
         if window is None:
@@ -420,7 +431,7 @@ class TitleBar(QObject):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         """A press on an edge resizes the window, and the pointer shows it over one; the rest goes
         on to the window's items as it came."""
-        if watched is not self._window or self._window is None:
+        if watched is not self._window or self._window is None or self._mini:
             return False
         kind = event.type()
         if kind == QEvent.Type.Leave:

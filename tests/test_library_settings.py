@@ -688,25 +688,71 @@ def test_the_roots_lyrics_setting_is_read_from_its_settings_json(tmp_path, caplo
     assert settings.root_lyrics(str(root)) == "lrc"
 
 
-# ---------- the mini player (R15.2, R15.3) and Minimize MusiKata when it opens (R13.8) ----------
+# ---------- the mini player (R15.2, R15.3) and the window's modes (R15.1) ----------
+
+
+def test_an_older_versions_minimize_for_the_mini_player_isnt_read_and_stays_in_the_file(tmp_path):
+    """R13.8's Minimize MusiKata when the mini player opens went with the second window (#143):
+    an older version's file still loads, the field neither read nor reported, and kept when the
+    file is written, for the older version that reads it (A2.10)."""
+    for value in (False, "false", None):
+        got = parse({"format": 1, "appearance": {"minimize_for_mini": value, "tint": False}})
+        assert got.problems == () and not got.appearance.tint
+        assert not hasattr(got.appearance, "minimize_for_mini")
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"minimize_for_mini": False}}))
+    assert settings.set_appearance(str(path), HOME, "PC", lyrics=True)
+    doc = json.loads(path.read_text())
+    assert doc["appearance"] == {"minimize_for_mini": False, "lyrics": True}
+    validate(doc, SCHEMA)
+
+
+def test_the_window_opens_full_size_until_it_closes_as_the_mini_player():
+    assert parse({"format": 1}).window == settings.Window("full", None, False)
+    got = parse({"format": 1, "window": {"mode": " Mini ", "x": -8, "y": "40", "w": 1100.0,
+                                         "h": 700, "maximized": True, "later": 1}})  # fmt: skip
+    assert got.window == settings.Window("mini", (-8, 40, 1100, 700), True)
+    assert got.problems == ()
 
 
 @pytest.mark.parametrize(
-    "appearance, on, problem",
+    "group, window, problem",
     [
-        ({}, True, ""),
-        ({"minimize_for_mini": False}, False, ""),
-        ({"minimize_for_mini": "false"}, True, "appearance.minimize_for_mini isn't true or false"),
-        ({"minimize_for_mini": 0}, True, "appearance.minimize_for_mini isn't true or false"),
-        ({"minimize_for_mini": None}, True, "appearance.minimize_for_mini isn't true or false"),
+        ({"mode": "tiny"}, settings.Window(), "window.mode isn't full or mini"),
+        ({"mode": None}, settings.Window(), "window.mode isn't full or mini"),
+        ({"mode": "mini", "maximized": "yes"}, settings.Window("mini"),
+         "window.maximized isn't true or false"),
+        ({"x": 10, "y": 10}, settings.Window(), "window isn't a place and size"),
+        ({"x": 10, "y": 10, "w": 0, "h": 700}, settings.Window(), "window isn't a place and size"),
+        ({"x": 10, "y": 10, "w": "wide", "h": 700}, settings.Window(),
+         "window isn't a place and size"),
+        ({"x": 1.5, "y": 10, "w": 900, "h": 700}, settings.Window(),
+         "window isn't a place and size"),
+        ([], settings.Window(), "window isn't a group"),
     ],
-)
-def test_minimizing_for_the_mini_player_is_read_from_appearance_on_by_default(
-    appearance, on, problem
-):
-    got = parse({"format": 1, "appearance": appearance})
-    assert got.appearance.minimize_for_mini is on
-    assert (problem in got.problems[0]) if problem else got.problems == ()
+)  # fmt: skip
+def test_the_window_broken_in_another_case_type_or_shape(group, window, problem):
+    got = parse({"format": 1, "window": group})
+    assert got.window == window
+    assert problem in got.problems[0]
+
+
+def test_the_window_set_keeps_its_other_fields_and_the_file_valid_under_its_schema(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "window": {"later": 1}}))
+    assert settings.set_window(str(path), HOME, "PC", mode="mini", x=30, y=20, w=1100, h=700,
+                               maximized=False)  # fmt: skip
+    assert settings.set_window(str(path), HOME, "PC", maximized=True)
+    doc = json.loads(path.read_text())
+    assert doc["window"] == {"later": 1, "mode": "mini", "x": 30, "y": 20, "w": 1100, "h": 700,
+                             "maximized": True}  # fmt: skip
+    validate(doc, SCHEMA)
+    assert settings.load(str(path), HOME).window == settings.Window(
+        "mini", (30, 20, 1100, 700), True
+    )
+    newer = tmp_path / "newer.json"
+    newer.write_text(json.dumps({"format": 2}))
+    assert not settings.set_window(str(newer), HOME, "PC", mode="full")
 
 
 def test_the_mini_player_is_read_from_its_group_card_and_on_top_by_default():
@@ -975,7 +1021,7 @@ SHARED_EXAMPLE = {  # A2.10's, the parts Settings shows
                  "shuffle": False, "repeat": "off"},
     "appearance": {"theme": "system", "visualization": "waveform", "lyrics": False,
                    "analyzer_bands": 96, "analyzer_seconds": 3, "tint": True,
-                   "minimize_for_mini": True, "text_size": 100, "reduce_motion": "system"},
+                   "text_size": 100, "reduce_motion": "system"},
     "online": {"allowed": False, "services": {"musicbrainz": True, "coverartarchive": True,
                "lrclib": True}, "save_mbids": True, "check_updates": False,
                "updates_checked": "2026-11-23T08:15:00Z"},

@@ -11,9 +11,9 @@ import "."
 // has it but a list or a box that uses them); on the right the queue button, which opens Up next (R7.2), and the volume;
 // and at the far end the Now Playing button (R11.4), which opens Now Playing over the window, is
 // lit while it is open, and closes it again (R6.5). A click on the cover opens Now Playing too. Just
-// left of it, the pop-out button opens the mini player (R15.1). While a sleep timer runs, its moon
-// and the time left show left of the queue button (R7.10, N03), and a click opens its choices, to
-// change or cancel it; the seek bar narrows when there isn't room for them beside its length. What
+// left of it, the pop-out button turns the window into the mini player (R15.1). While a sleep timer
+// runs, its moon and the time left show left of the queue button (R7.10, N03), and a click opens
+// its choices, to change or cancel it; the seek bar narrows when there isn't room for them beside its length. What
 // each says is the player's, and the sleep timer's (sleeptimer.py).
 Rectangle {
     id: bar
@@ -22,7 +22,7 @@ Rectangle {
     property var dragging: null  // songs dropped on the queue button play next (R6.10, R7.2)
     property var waveforms: null  // the song's waveform (R11.1.1, waveforms.Waveforms)
     property var now: null  // Now Playing (R11.4, nowplayingview.NowPlayingView)
-    property var mini: null  // the mini player (R15.1, miniplayer.MiniPlayer)
+    property var mini: null  // mini-player mode (R15.1, miniplayer.MiniPlayer)
     readonly property bool hasSong: player.path !== ""
     readonly property var sleep: player.sleepTimer  // R7.10
     height: 88
@@ -419,7 +419,7 @@ Rectangle {
         function onMenuRequested() { sleepMenu.popup(moon, 0, -sleepMenu.implicitHeight - 6) }
     }
 
-    // the mini player (R15.1): just left of Now Playing
+    // mini-player mode (R15.1): just left of Now Playing
     BarButton {
         objectName: "miniPlayerButton"
         anchors.right: parent.right
@@ -428,7 +428,7 @@ Rectangle {
         visible: bar.mini !== null
         icon: "popout"
         iconSize: 17
-        name: qsTr("Mini player")
+        name: qsTr("Mini-player mode")
         tint: Theme.muted
         onClicked: bar.mini.open()
     }

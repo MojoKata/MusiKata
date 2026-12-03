@@ -95,8 +95,8 @@ such a song "Not in your library" and offers **Add to library…**, which is R12
 Their plays aren't counted (R7.9), as play counts belong to a root; a rating set on one is written
 into its file (R10.3).
 
-R1.8. **Closing.** Closing the main window quits MusiKata, the mini player (R15) with it; there is
-no tray icon. The queue, the position in the current song and the window's layout are saved and
+R1.8. **Closing.** Closing the window quits MusiKata, in either of its modes (R15.1); there is no
+tray icon. The queue, the position in the current song and the window's layout are saved and
 restored at the next start, paused.
 
 R1.9. **Updates.** MusiKata looks for a new release only when asked: ⋮ › **Check for updates…**

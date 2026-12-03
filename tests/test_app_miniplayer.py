@@ -1,16 +1,20 @@
-"""The mini player (src/musikata/miniplayer.py, MiniPlayer.qml; R15, A1.8): its layouts and their
-limits, where it opens, snaps and comes back onto a screen, what it says of the song, the wheel's
-volume, its menu; in the app, opening it from the bar's pop-out button, ⋮ and Ctrl+Shift+M with
-the main window minimized, closing it from ×, Show MusiKata, its icon and the keys with the main
-window brought back as it was and playback never stopped, each layout drawn with no QML warning and
-its text in its boxes, a layout chosen, Stay on top, the place kept, the keys and the wheel, songs
-dropped on it, the last song shown when none plays, and its visuals stopped when it can't be seen.
+"""The mini player (src/musikata/miniplayer.py, MiniPlayer.qml; R15, A1.8), a mode of MusiKata's one
+window: its layouts and their limits, the window's flags in each mode, where each mode goes, snaps
+and comes back onto a screen, Ctrl+F6's steps, what it says of the song, the wheel's volume, its
+menu; in the app, the window turned into it from the bar's pop-out button, ⋮, F6 and
+Ctrl+Shift+M and back from its menu, its icon and the keys, at each mode's own place, maximized as
+it was, playback never stopped; × closing MusiKata and MusiKata opening again in the mode it
+closed in; each layout drawn with no QML warning and its text in its boxes, a layout chosen, Stay
+on top in both modes, the place kept, the keys and the wheel, songs dropped on it, the last song
+shown when none plays, and its visuals stopped when it can't be seen.
 
-Why: the mini player is what the user leaves on screen while MusiKata is out of the way. One that
-opens off every screen, loses its place or layout, stops the music, can't bring the main window
-back, or draws its spectrum to nobody would each be noticed every day."""
+Why: the mini player is what the user leaves on screen while the rest of MusiKata is out of the
+way. One that opens off every screen, loses its place or layout, stops the music, can't turn back
+into the full-size window, comes back at the wrong size, or draws its spectrum to nobody would each
+be noticed every day."""
 
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -24,13 +28,14 @@ from PySide6.QtCore import (
     QObject,
     QPoint,
     QPointF,
+    QRect,
     Qt,
     Signal,
 )
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QWheelEvent, QWindow
 from PySide6.QtTest import QTest
 
-from musikata import app, layout, miniplayer, tour
+from musikata import app, layout, miniplayer, titlebar, tour, windows
 from musikata.miniplayer import LAYOUTS, MARGIN, layout_named
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
@@ -161,6 +166,41 @@ def test_a_layout_chosen_keeps_the_corner_nearest_its_screens_and_stays_on_it():
     assert miniplayer.inside((-50, 2000, 10, 10), SCREEN) == (0, 1030, 10, 10)
 
 
+# ---------- the window's two modes (R15.1, R15.2) ----------
+
+
+def test_the_window_is_frameless_as_the_mini_player_and_on_top_in_either_mode_while_pinned():
+    window, frameless = Qt.WindowType.Window, Qt.WindowType.FramelessWindowHint
+    on_top = Qt.WindowType.WindowStaysOnTopHint
+    assert miniplayer.mode_flags(True, "linux", False) == window | frameless
+    assert miniplayer.mode_flags(True, "darwin", True) == window | frameless | on_top
+    assert miniplayer.mode_flags(False, "linux", False) == titlebar.flags_for("linux")
+    assert miniplayer.mode_flags(False, "darwin", True) == titlebar.flags_for("darwin") | on_top
+    assert miniplayer.mode_flags(False, "win32", True) & on_top
+
+
+def test_full_size_opens_at_its_kept_place_or_in_the_middle_of_the_primary_screen():
+    assert miniplayer.full_place((100, 50, 1400, 900), [SCREEN, SECOND]) == (100, 50, 1400, 900)
+    assert miniplayer.full_place((2000, 40, 1000, 700), [SCREEN, SECOND]) == (2000, 40, 1000, 700)
+    # off every screen (the second one unplugged): back on the primary one, its size kept
+    gap = miniplayer.GAP
+    assert miniplayer.full_place((4000, 40, 1000, 700), [SCREEN]) == (
+        1920 - gap - 1000, 1040 - gap - 700, 1000, 700,
+    )  # fmt: skip
+    assert miniplayer.full_place(None, [SCREEN]) == (320, 120, 1280, 800)
+    assert miniplayer.full_place(None, [(0, 0, 1024, 700)]) == (0, 0, 1024, 700)  # held on it
+    assert miniplayer.full_place(None, []) == (0, 0, 1280, 800)
+
+
+def test_ctrl_f6_steps_from_full_size_through_the_seven_layouts_and_back():
+    steps, at = [], (False, "card")
+    for _ in range(len(LAYOUTS) + 2):
+        at = miniplayer.cycled(*at)
+        steps.append(at[1] if at[0] else "full")
+    assert steps == [lay.name for lay in LAYOUTS] + ["full", "strip"]
+    assert miniplayer.cycled(True, "card") == (True, "analyzer")
+
+
 # ---------- what it says and does (R15.3, R15.4) ----------
 
 
@@ -189,8 +229,6 @@ def test_the_menu_lists_the_layouts_by_name_and_number_the_current_one_checked()
     items = miniplayer.menu_layouts("remote")
     assert [(i["title"], i["number"]) for i in items][:2] == [("Strip", 1), ("Cover", 2)]
     assert [i["name"] for i in items if i["checked"]] == ["remote"]
-    assert miniplayer.shortcut_text("linux") == "Ctrl+Shift+M"
-    assert miniplayer.shortcut_text("darwin") == "⇧⌘M"
 
 
 def test_its_menus_take_their_sizes_at_the_interfaces_scale():
@@ -308,8 +346,9 @@ def shell(tmp_path, qapp):
     s.window.show()
     s.env = env
     s.music = str(root)
-    s.kept = []
+    s.kept, s.kept_window = [], []
     s.mini._keep = lambda **f: s.kept.append(f)
+    s.mini._keep_window = lambda **f: s.kept_window.append(f)
     yield s
     s.close()
 
@@ -329,111 +368,183 @@ def click(window, item):
 
 
 def settle(window, qtbot):
+    """The window drawn at its size, its covers loaded: a place given comes to its content as
+    an event."""
+    root = window.contentItem()
+    qtbot.waitUntil(lambda: abs(root.width() * root.scale() - window.width()) < 1, timeout=WAIT)
     window.grabWindow()
     qtbot.waitUntil(lambda: not tour.loading(window.contentItem()), timeout=WAIT)
 
 
-def mini_window(shell):
-    return shell.mini.window
+def shown(window, name):
+    return find(window, name).isVisible()
+
+
+def modes(shell):
+    """The modes kept, in turn."""
+    return [f["mode"] for f in shell.kept_window if "mode" in f]
 
 
 @pytest.mark.slow
-def test_the_bars_pop_out_button_opens_it_and_minimizes_the_main_window(shell, qtbot):
+def test_the_bars_pop_out_button_turns_the_window_into_the_mini_player_and_back(shell, qtbot):
     shell.player.go({"queue": "Glass Harbor", "at": 1})
-    settle(shell.window, qtbot)
-    button = find(shell.window, "miniPlayerButton")
-    assert button.property("name") == "Mini player"
-    click(shell.window, button)
-    qtbot.waitUntil(lambda: mini_window(shell).isVisible(), timeout=WAIT)
-    assert shell.mini.property("opened")
-    assert shell.window.visibility() == QWindow.Visibility.Minimized
+    window = shell.window
+    windows.set_geometry(window, QRect(60, 40, 1200, 760))
+    settle(window, qtbot)
+    button = find(window, "miniPlayerButton")
+    assert button.property("name") == "Mini-player mode"
     # just left of the Now Playing button (R6.5)
-    now = find(shell.window, "nowPlayingButton")
+    now = find(window, "nowPlayingButton")
     gap = now.mapToScene(QPointF(0, 0)).x() - button.mapToScene(QPointF(button.width(), 0)).x()
     assert 0 <= gap <= 24
-    shell.mini.close()
-    assert (
-        shell.window.visibility() == QWindow.Visibility.Windowed
-        and not mini_window(shell).isVisible()
-    )
+    assert shown(window, "fullSize") and not shown(window, "miniPlayer")
+    assert not window.flags() & Qt.WindowType.FramelessWindowHint or titlebar.draws_own_header(
+        sys.platform
+    )  # fmt: skip
+    click(window, button)
+    qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
+    assert shown(window, "miniPlayer") and not shown(window, "fullSize")
+    assert window.flags() & Qt.WindowType.FramelessWindowHint
+    lay = layout_named(shell.mini.property("layout"))
+    assert (window.width(), window.height()) == (lay.size[0] + 2 * MARGIN, lay.size[1] + 2 * MARGIN)
+    assert (window.minimumWidth(), window.maximumHeight()) == (
+        lay.least[0] + 2 * MARGIN, lay.most[1] + 2 * MARGIN,
+    )  # fmt: skip
+    assert modes(shell) == ["mini"]
+    assert {"x": 60, "y": 40, "w": 1200, "h": 760, "maximized": False}.items() <= (
+        shell.kept_window[-1].items()
+    )  # fmt: skip
+    shell.mini.full()
+    assert not shell.mini.property("opened") and modes(shell) == ["mini", "full"]
+    assert window.geometry() == QRect(60, 40, 1200, 760)  # where it was
+    assert (window.minimumWidth(), window.minimumHeight()) == miniplayer.FULL_LEAST
+    assert window.maximumWidth() == miniplayer.LARGEST
+    assert window.flags() == miniplayer.mode_flags(False, sys.platform, True)
+    assert shown(window, "fullSize") and not shown(window, "miniPlayer")
+    shell.mini.full()  # full size already: nothing
+    assert modes(shell) == ["mini", "full"]
 
 
 @pytest.mark.slow
-def test_the_more_menus_mini_player_and_ctrl_shift_m_open_it(shell, qtbot):
+def test_the_more_menus_entry_f6_and_ctrl_shift_m_switch_the_mode_and_ctrl_f6_steps_through(
+    shell, qtbot
+):
     settle(shell.window, qtbot)
-    # R6.6's order: Mini player after Change history. Read from the source: the menu itself (a
+    # R6.6's order: Mini-player mode after Change history. Read from the source: the menu itself (a
     # Popup) isn't touched from Python, whose wrapper of it outlives what Qt deletes under it
     with open(os.path.join(os.path.dirname(app.QML), "ViewHeader.qml"), encoding="utf-8") as f:
         source = f.read()
     menu = source[source.index('objectName: "moreMenu"') :]
     assert 0 < menu.index('"changeHistory"') < menu.index('"miniPlayerItem"')
     item = tree.qml_item(menu, "miniPlayerItem")
-    assert 'text: qsTr("Mini player")' in item and "onTriggered: header.mini.open()" in item
-    shell.mini.open()
-    qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
-    shell.mini.close()
-    shell.window.requestActivate()
-    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is shell.window, timeout=WAIT)
-    QTest.keyClick(shell.window, Qt.Key.Key_M, Qt.KeyboardModifier.ControlModifier
-                   | Qt.KeyboardModifier.ShiftModifier)  # fmt: skip
-    qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
-    window = mini_window(shell)
+    assert 'text: qsTr("Mini-player mode")' in item and "onTriggered: header.mini.open()" in item
+    window = shell.window
     window.requestActivate()
     qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
-    QTest.keyClick(window, Qt.Key.Key_M, Qt.KeyboardModifier.ControlModifier
-                   | Qt.KeyboardModifier.ShiftModifier)  # fmt: skip
-    qtbot.waitUntil(lambda: not shell.mini.property("opened"), timeout=WAIT)
-    assert shell.window.visibility() == QWindow.Visibility.Windowed
+    ctrl, shift = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+    for key, held in ((Qt.Key.Key_F6, Qt.KeyboardModifier(0)), (Qt.Key.Key_M, ctrl | shift)):
+        QTest.keyClick(window, key, held)
+        qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
+        assert shell.mini.property("layout") == "card"  # the layout last used
+        QTest.keyClick(window, key, held)
+        qtbot.waitUntil(lambda: not shell.mini.property("opened"), timeout=WAIT)
+    seen = []
+    for _ in range(len(LAYOUTS) + 1):
+        QTest.keyClick(window, Qt.Key.Key_F6, ctrl)
+        seen.append(shell.mini.property("layout") if shell.mini.property("opened") else "full")
+    assert seen == [lay.name for lay in LAYOUTS] + ["full"]
+    assert {"layout": "strip"} in shell.kept
 
 
 @pytest.mark.slow
-def test_its_x_icon_and_menu_close_it_and_bring_the_main_window_back_as_it_was(shell, qtbot):
+def test_full_size_mode_brings_the_window_back_maximized_as_it_was_and_playing_on(shell, qtbot):
     p = shell.player
     p.go({"queue": "Glass Harbor", "at": 1})
     p.toggle()
     qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
-    shell.window.setVisibility(QWindow.Visibility.Maximized)
-    # its menu's Show MusiKata and Close mini player (a Popup: read from MiniPlayer.qml) close it
-    source = tree.qml("MiniPlayer.qml")
-    show = tree.qml_item(source, "miniShowMain")
-    assert 'label: qsTr("Show MusiKata")' in show and "note: miniWin.mini.shortcut" in show
-    for name in ("miniShowMain", "miniCloseEntry"):
-        assert "onTriggered: miniWin.mini.close()" in tree.qml_item(source, name), name
-    assert shell.mini.property("shortcut") == "Ctrl+Shift+M"
-    for close in ("miniClose", "miniLogo", "menu"):
+    window = shell.window
+    window.showMaximized()
+    # its menu's Full-size mode (a Popup: read from MiniPlayer.qml), with its key
+    entry = tree.qml_item(tree.qml("MiniPlayer.qml"), "miniFullSize")
+    assert 'label: qsTr("Full-size mode")' in entry and 'note: "F6"' in entry
+    assert "onTriggered: miniWin.mini.full()" in entry
+    for back in ("miniLogo", "menu", "key"):
         shell.mini.open()
-        assert shell.window.visibility() == QWindow.Visibility.Minimized
-        window = mini_window(shell)
+        assert window.visibility() == QWindow.Visibility.Windowed, back
+        assert p.property("playing"), back  # playback never stops (R15.1)
         settle(window, qtbot)
-        if close in ("miniClose", "miniLogo"):  # its × and its MusiKata icon
-            click(window, find(window, close))
-        else:  # what its menu's two entries call
-            shell.mini.close()
+        if back == "miniLogo":  # the Card's MusiKata icon
+            click(window, find(window, "miniLogo"))
+        elif back == "menu":  # what its menu's entry calls
+            shell.mini.full()
+        else:
+            window.requestActivate()
+            qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+            QTest.keyClick(window, Qt.Key.Key_F6)
         qtbot.waitUntil(lambda: not shell.mini.property("opened"), timeout=WAIT)
-        assert not window.isVisible(), close
-        assert shell.window.visibility() == QWindow.Visibility.Maximized, close
-        assert p.property("playing"), close  # playback never stops (R15.1)
-    shell.mini.close()  # closed already: nothing
-    shell.mini.toggle()
-    assert shell.mini.property("opened")
-    shell.mini.toggle()
-    assert not shell.mini.property("opened")
+        assert window.visibility() == QWindow.Visibility.Maximized, back
+        assert p.property("playing"), back
+    assert shell.kept_window[0]["maximized"] is True
 
 
 @pytest.mark.slow
-def test_with_minimize_off_the_main_window_stays_and_hidden_by_the_system_it_closes(shell, qtbot):
-    shell.mini._minimize = False
-    shell.mini.open()
-    assert shell.window.visibility() == QWindow.Visibility.Windowed
-    mini_window(shell).hide()  # Alt+F4, the window manager
-    assert not shell.mini.property("opened")
-    shell.window.showMinimized()  # minimized by the user before it opened
-    shell.mini.open()
-    shell.mini.close()
-    assert shell.window.visibility() == QWindow.Visibility.Windowed  # brought back all the same
-    shell.mini.open()
-    shell.window.close()  # the main window closed from the taskbar: it goes too, so MusiKata quits
-    assert not shell.mini.property("opened") and not mini_window(shell).isVisible()
+def test_full_size_keeps_its_place_as_it_is_moved_and_whether_it_is_maximized(shell, qtbot):
+    shell.mini._timer.setInterval(10)
+    window = shell.window
+    with qtbot.waitSignal(shell.mini.placeKept, timeout=WAIT):
+        windows.set_geometry(window, QRect(70, 60, 1100, 700))
+    assert shell.kept_window[-1] == {"x": 70, "y": 60, "w": 1100, "h": 700, "maximized": False}
+    window.showMaximized()
+    qtbot.waitUntil(lambda: shell.kept_window[-1] == {"maximized": True}, timeout=WAIT)
+    window.showNormal()
+    qtbot.waitUntil(lambda: shell.kept_window[-1] == {"maximized": False}, timeout=WAIT)
+    shell.mini.open()  # the mini player's moves are its own
+    count = len(shell.kept_window)
+    with qtbot.waitSignal(shell.mini.placeKept, timeout=WAIT):
+        window.setPosition(QPoint(300, 300))
+    assert len(shell.kept_window) == count
+
+
+@pytest.mark.slow
+def test_x_closes_musikata_and_it_opens_again_in_the_mode_and_layout_it_closed_in(
+    tmp_path, qapp, qtbot
+):
+    root = tmp_path / "Music"
+    root.mkdir()
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    path = settings.shared_path(env)
+    settings.set_mini_player(path, str(tmp_path), "PC", layout="remote",
+                             places={"remote": {"x": 40, "y": 50, "w": 246, "h": 76}})  # fmt: skip
+    settings.set_window(path, str(tmp_path), "PC", x=30, y=20, w=1100, h=700)
+    load = lambda: app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1),  # noqa: E731
+                            FakeEngine, keep=True)  # fmt: skip
+    s = load()
+    try:
+        s.mini.show()  # full size, where it was left
+        assert not s.mini.property("opened") and s.window.isVisible()
+        assert s.window.geometry() == QRect(30, 20, 1100, 700)
+        s.mini.open()
+        settle(s.window, qtbot)
+        click(s.window, find(s.window, "miniClose"))  # ×: MusiKata closes
+        assert not s.window.isVisible()
+        qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).window.mode == "mini",
+                        timeout=WAIT)  # fmt: skip
+    finally:
+        s.close()
+    s = load()
+    try:
+        assert s.mini.property("opened") and s.mini.property("layout") == "remote"
+        s.mini.show()  # the mini player, where it was left
+        assert s.window.isVisible() and shown(s.window, "miniPlayer")
+        assert s.window.flags() & Qt.WindowType.FramelessWindowHint
+        assert miniplayer.card_of(miniplayer.window_of((40, 50, 246, 76))) == (40, 50, 246, 76)
+        assert (s.window.x() + MARGIN, s.window.y() + MARGIN) == (40, 50)
+        s.mini.full()
+        assert s.window.geometry() == QRect(30, 20, 1100, 700)
+        qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).window.mode == "full",
+                        timeout=WAIT)  # fmt: skip
+    finally:
+        s.close()
 
 
 @pytest.mark.slow
@@ -441,7 +552,7 @@ def test_with_minimize_off_the_main_window_stays_and_hidden_by_the_system_it_clo
 def test_each_layout_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot, qtlog, name):
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     shell.mini.go({"mini": name, "miniHover": True})
-    window = mini_window(shell)
+    window = shell.window
     assert shell.mini.property("layout") == name
     lay = layout_named(name)
     assert (window.width(), window.height()) == (lay.size[0] + 2 * MARGIN, lay.size[1] + 2 * MARGIN)
@@ -457,7 +568,7 @@ def test_each_layout_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
     assert window.minimumWidth() == lay.least[0] + 2 * MARGIN
     assert window.maximumHeight() == lay.most[1] + 2 * MARGIN
     shell.mini.go({})
-    assert not shell.mini.property("opened")
+    assert not shell.mini.property("opened") and shown(window, "fullSize")
 
 
 @pytest.mark.slow
@@ -471,7 +582,7 @@ def test_the_card_says_the_track_its_details_and_the_next_song(shell, qtbot):
     assert words["tooltip"] == "Song 2 — Lumen Drift"
     assert shell.mini.property("upNext")["line"] == "Song 3 · Lumen Drift"
     assert shell.mini.property("upNext")["length"] == "3:23"
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     assert find(window, "miniKicker").property("text") == "Track 2 of 3 · Glass Harbor"
     assert find(window, "miniRating").property("rating") == 2
@@ -486,7 +597,7 @@ def test_the_cards_waveform_seeks_and_its_buttons_play_shuffle_and_repeat(shell,
     p = shell.player
     p.go({"queue": "Glass Harbor", "at": 0})
     shell.mini.go({"mini": "card"})
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     click(window, find(window, "miniPlayPause"))
     qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
@@ -532,7 +643,7 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     shell.mini._places["card"] = (100, 100, 320, 600)
     shell.mini.open()
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     # the menu's layouts (a Popup: read from MiniPlayer.qml) are the bridge's, each setting its own
     source = tree.qml("MiniPlayer.qml")
@@ -564,7 +675,7 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
 
 def keys_for(window, mode):
     """The menu's Move or Size, as its item calls it (`miniWin.keysFor`): the menu is a Popup."""
-    QMetaObject.invokeMethod(window, "keysFor", Q_ARG("QVariant", mode))
+    QMetaObject.invokeMethod(find(window, "miniPlayer"), "keysFor", Q_ARG("QVariant", mode))
 
 
 @pytest.mark.slow
@@ -573,7 +684,7 @@ def test_move_in_its_menu_has_the_arrow_keys_move_it_until_enter(shell, qtbot):
     assert 'onTriggered: miniWin.keysFor("move")' in tree.qml_item(source, "miniMove")
     assert 'label: qsTr("Move")' in tree.qml_item(source, "miniMove")
     shell.mini.go({"mini": "remote"})
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     shell.mini._place((200, 200, 246, 76))
     window.requestActivate()
@@ -601,7 +712,7 @@ def test_size_in_its_menu_has_the_arrow_keys_resize_it_within_its_limits_until_e
     source = tree.qml("MiniPlayer.qml")
     assert 'onTriggered: miniWin.keysFor("size")' in tree.qml_item(source, "miniSize")
     shell.mini.go({"mini": "cover"})
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     shell.mini._place((100, 100, 300, 300))
     window.requestActivate()
@@ -628,7 +739,7 @@ def test_size_in_its_menu_has_the_arrow_keys_resize_it_within_its_limits_until_e
 @pytest.mark.slow
 def test_stay_on_top_is_the_pin_and_the_menus_on_by_default_and_kept(shell, qtbot):
     shell.mini.open()
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     assert shell.mini.property("stayOnTop")
     assert window.flags() & Qt.WindowType.WindowStaysOnTopHint
@@ -648,7 +759,7 @@ def test_stay_on_top_is_the_pin_and_the_menus_on_by_default_and_kept(shell, qtbo
 def test_moved_near_an_edge_it_snaps_there_and_its_place_is_kept(shell, qtbot):
     shell.mini._timer.setInterval(10)
     shell.mini.open()
-    window = mini_window(shell)
+    window = shell.window
     area = QGuiApplication.primaryScreen().availableGeometry()
     with qtbot.waitSignal(shell.mini.placeKept, timeout=WAIT):
         window.setPosition(QPoint(area.x() + 9 - MARGIN, area.y() + 120 - MARGIN))
@@ -658,7 +769,7 @@ def test_moved_near_an_edge_it_snaps_there_and_its_place_is_kept(shell, qtbot):
     kept = shell.kept[-1]["places"]["card"]
     assert (kept["x"], kept["y"]) == (area.x(), area.y() + 120)
     assert shell.mini._places["card"][:2] == (area.x(), area.y() + 120)
-    shell.mini.close()
+    shell.mini.full()
     shell.mini.open()  # where it was left
     assert (window.x() + MARGIN, window.y() + MARGIN) == (area.x(), area.y() + 120)
 
@@ -671,14 +782,12 @@ def test_its_layout_stay_on_top_and_places_are_kept_in_the_shared_settings(tmp_p
     path = settings.shared_path(env)
     settings.set_mini_player(path, str(tmp_path), "PC", layout="disc", stay_on_top=False,
                              places={"disc": {"x": 40, "y": 50, "w": 240, "h": 320}})  # fmt: skip
-    settings.set_appearance(path, str(tmp_path), "PC", minimize_for_mini=False)
     s = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine, keep=True)
     try:
         s.window.show()
         mini = s.mini
         assert mini.property("layout") == "disc" and not mini.property("stayOnTop")
         mini.open()
-        assert s.window.visibility() != QWindow.Visibility.Minimized  # R13.8's setting off
         assert (mini.window.x() + MARGIN, mini.window.y() + MARGIN) == (40, 50)
         mini.setLayout("remote")
         mini.toggleStayOnTop()
@@ -701,7 +810,7 @@ def test_the_wheel_changes_the_volume_and_its_keys_work_while_it_has_focus(shell
     p.go({"queue": "Glass Harbor", "at": 1})
     p.setVolume(0.5)
     shell.mini.go({"mini": "strip"})
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     at = QPointF(window.width() / 2, window.height() / 2)
     wheel = QWheelEvent(at, window.mapToGlobal(at), QPoint(0, 0), QPoint(0, 240),
@@ -733,7 +842,7 @@ def test_songs_dropped_on_it_are_added_to_the_queue_to_play_next(shell, qtbot):
     p.go({"queue": "Glass Harbor", "at": 0})
     third = p.queue.order[2].song
     shell.mini.go({"mini": "remote"})
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     data = QMimeData()
     data.setData(dnd.MIME, dnd.encode(Carried((third,)), shell.music).encode())
@@ -752,7 +861,7 @@ def test_its_visuals_draw_only_while_it_is_exposed_and_playing(shell, qtbot):
     p = shell.player
     p.go({"queue": "Glass Harbor", "at": 1})
     shell.mini.go({"mini": "strip"})
-    window = mini_window(shell)
+    window = shell.window
     settle(window, qtbot)
     qtbot.waitUntil(lambda: shell.mini.property("exposed"), timeout=WAIT)
     bars = find(window, "miniSpectrum")
@@ -764,8 +873,9 @@ def test_its_visuals_draw_only_while_it_is_exposed_and_playing(shell, qtbot):
     qtbot.waitUntil(lambda: not bars.property("running"), timeout=WAIT)
     window.showNormal()
     qtbot.waitUntil(lambda: bars.property("running"), timeout=WAIT)
-    shell.mini.close()  # hidden
+    shell.mini.full()  # hidden
     qtbot.waitUntil(lambda: not bars.property("running"), timeout=WAIT)
+    assert not shell.mini.property("exposed")
     assert p.property("playing")
 
 
@@ -775,15 +885,18 @@ def test_an_expose_event_is_followed_and_others_pass_through(qapp):
         queueChanged = Signal()
 
     mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN])
-    window, main = QWindow(), QWindow()
-    mini.attach(main, window)
+    window, other = QWindow(), QWindow()
+    mini.attach(window)  # made in Python: its flags set directly (windows.set_flags)
+    assert window.flags() == miniplayer.mode_flags(False, sys.platform, True)
     assert not mini.eventFilter(window, QEvent(QEvent.Type.Expose))
-    assert not mini.eventFilter(main, QEvent(QEvent.Type.Expose))
+    assert not mini.eventFilter(other, QEvent(QEvent.Type.Expose))
     assert not mini.property("exposed")  # never shown
-    mini.open()  # no song, nothing read: shown all the same
+    mini.open()  # no song, nothing read: the mini player all the same
     assert mini.property("opened") and mini.property("words") == {}
+    assert window.flags() & Qt.WindowType.FramelessWindowHint
     mini.detach()
-    assert not mini.property("opened") and mini.window is None
-    mini.open()  # no window: nothing
+    assert mini.property("opened") and mini.window is None  # as it was: nothing changed
+    mini.full()  # no window: nothing
+    assert mini.property("opened")
     mini.setLayout("strip")  # chosen while closed: kept, nothing placed
     assert mini.property("layout") == "strip"
