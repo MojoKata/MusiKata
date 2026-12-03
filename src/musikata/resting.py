@@ -97,7 +97,9 @@ class Rest(QObject):
     ) -> None:
         super().__init__(parent)
         self.clock, self._motion, self._listening = clock, motion, listening
-        self._active = active or self._window_active  # tests give their own
+        # tests give their own; asked through `_active`, never kept as its bound method, which
+        # would hold the Rest in a cycle of its own (`_active`)
+        self._given_active = active
         self._still = False  # the tour's: no fade, so each screen is taken as it rests
         self._forced = False  # the tour's: shown, as the mockups under the pointer draw them
         self._stirred: float | None = None  # the last mouse move, key press or song change
@@ -138,8 +140,14 @@ class Rest(QObject):
             window.removeEventFilter(self)
             _app().focusWindowChanged.disconnect(self._activity)
 
-    def _window_active(self) -> bool:
-        """The window watched is the active one, or a menu of its own is (none: as if)."""
+    def _active(self) -> bool:
+        """The window watched is the active one, or a menu of its own is (none: as if); or what
+        the `active` given says. A Rest is in no cycle of its own, so one let go of goes at once,
+        on the thread that lets it go: one left to the collector, its timer running, could be
+        freed on another thread, which can't stop the timer, and the timer then fires into freed
+        memory on this one (tier 1's segfault in #147; A1.3)."""
+        if self._given_active is not None:
+            return self._given_active()
         return self._window is None or self._window.isActive()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802

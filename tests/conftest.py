@@ -194,8 +194,11 @@ def _collector():
 
 @pytest.fixture(autouse=True)
 def garbage_collected(_collector):
-    """After each test, what the app's rule says is due is collected, as its timer would."""
+    """After each test, what the app's rule says is due is collected, as its timer would; a test
+    that turned Python's own collections back on fails, as every test after it could be collected
+    on a thread of its own (A1.3, tier 1's segfault in #147)."""
     yield
+    assert not gc.isenabled(), "Python's own collections were turned back on: turn them off again"
     _collector.look()
 
 

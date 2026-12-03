@@ -9,6 +9,10 @@ Controls that never rest hide them; controls that rest under the pointer, or whi
 are gone just as they are about to be used. Controls that stay up once the user has gone elsewhere,
 or come up while MusiKata is in the background, are in the way of what they went to (#146)."""
 
+import gc
+import threading
+import weakref
+
 import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt
 from PySide6.QtGui import QKeyEvent, QMouseEvent, QWindow
@@ -230,3 +234,27 @@ def test_they_rest_even_when_the_timer_fires_a_moment_before_hold_is_up(qapp):
     now[0] += 0.25
     rest.resting_in.timeout.emit()
     assert not rest.shown
+
+
+def test_a_rest_let_go_goes_at_once_its_timer_running_never_left_to_another_threads_collection(
+    qapp, qtbot
+):
+    # one that kept its own bound method (the window's being active) was in a cycle of its own,
+    # so it went only with a collection, which Python may start on any thread: freed on a worker
+    # thread, its running timer couldn't be stopped there and fired into freed memory on this one
+    # (tier 1's segfault in #147, A1.3)
+    gc.collect(0)  # what earlier tests left of late, collected here, on the GUI thread
+    window = QWindow()
+    for watched, active in ((False, None), (True, None), (False, lambda: True)):
+        rest = resting.Rest(active=active)
+        if watched:
+            rest.watch(window)
+        rest.stir()
+        rest.resting_in.start(1)  # its time up at once
+        gone = weakref.ref(rest)
+        del rest
+        collecting = threading.Thread(target=gc.collect, args=(0,))  # one on another thread
+        collecting.start()
+        collecting.join()
+        qtbot.wait(20)  # the timer's time
+        assert gone() is None, (watched, active)  # gone as it was let go, here

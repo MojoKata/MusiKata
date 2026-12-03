@@ -281,6 +281,7 @@ def test_closed_its_objects_are_gone_at_once_and_it_goes_when_let_go(bus, qapp):
     the thread that closes, and the Mpris goes as soon as it is let go, the collector (which may
     run on any thread) never needed: it is off here."""
     connection = QDBusConnection.connectToBus(bus, "closing")
+    was = gc.isenabled()  # off for the run (conftest's `_collector`): left as it was
     gc.disable()
     try:
         m = mpris.Mpris(connection, print, lambda: 0.0)
@@ -292,7 +293,8 @@ def test_closed_its_objects_are_gone_at_once_and_it_goes_when_let_go(bus, qapp):
         del m
         assert gone() is None
     finally:
-        gc.enable()
+        if was:
+            gc.enable()
         QDBusConnection.disconnectFromBus("closing")
 
 
