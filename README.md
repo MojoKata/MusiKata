@@ -18,6 +18,8 @@ MusiKata is being built, and has no release yet. Where the build stands is in
 
 - **What it does:** the [requirements](docs/requirements/README.md), and the
   [mockups](docs/mockups/README.md) of every screen.
+- **Its keys:** the [keyboard shortcuts](docs/keyboard-shortcuts.md), beside the keys Mac users
+  expect.
 - **How it's built:** the [architecture](docs/architecture/README.md) and the
   [process](docs/process/README.md).
 - **How well it's tested:** the [coverage](https://mojokata.github.io/MusiKata/) of every area, and
