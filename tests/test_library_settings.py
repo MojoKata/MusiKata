@@ -1072,9 +1072,10 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
         ({"appearance": {"theme": "dusk"}}, "appearance.theme isn't system or dark or light"),
         ({"appearance": {"theme": None}}, "appearance.theme isn't"),
         ({"appearance": {"tint": 1}}, "appearance.tint isn't true or false"),
-        ({"appearance": {"text_size": 80}}, "appearance.text_size isn't 90 to 150 per cent"),
-        ({"appearance": {"text_size": 112.5}}, "appearance.text_size isn't 90 to 150"),
-        ({"appearance": {"text_size": True}}, "appearance.text_size isn't 90 to 150"),
+        ({"appearance": {"text_size": 70}}, "appearance.text_size isn't 80 to 200 per cent"),
+        ({"appearance": {"text_size": 210}}, "appearance.text_size isn't 80 to 200 per cent"),
+        ({"appearance": {"text_size": 112.5}}, "appearance.text_size isn't 80 to 200"),
+        ({"appearance": {"text_size": True}}, "appearance.text_size isn't 80 to 200"),
         ({"appearance": {"reduce_motion": "sometimes"}}, "appearance.reduce_motion isn't"),
         ({"online": []}, "online isn't a group"),
         ({"online": {"services": ["musicbrainz"]}}, "online.services isn't a group"),
@@ -1092,6 +1093,23 @@ def test_the_new_shared_values_broken_take_their_defaults(doc, problem):
     assert got.playback.resume and got.online == settings.Online()
     a = got.appearance
     assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
+
+
+@pytest.mark.parametrize(
+    ("kept", "read"),
+    [
+        (80, 80), (90, 90), (100, 100), (110, 110), (125, 125), (150, 150), (175, 175), (200, 200),
+        (120, 125), (130, 125), (140, 150),  # an older MusiKata's 10 % steps: the nearest
+        (115, 110), (105, 100), (160, 150), (190, 200), ("130", 125), (137.0, 125),
+    ],
+)  # fmt: skip
+def test_a_text_size_between_steps_is_read_as_the_nearest(kept, read):
+    """R13.8, R18.3: 80, 90, 100, 110, 125, 150, 175 and 200 are its steps; an older MusiKata's
+    90 to 150 in 10 % steps still loads, each at the step nearest it (of two as near, the
+    smaller), and so does a hand edit; nothing is said of it."""
+    got = parse({"format": 1, "appearance": {"text_size": kept}})
+    assert got.appearance.text_size == read and not got.problems
+    assert settings.nearest_text_step(read) == read
 
 
 def test_a_shared_change_keeps_the_rest_and_writes_defaults_for_what_couldnt_be_used(tmp_path):

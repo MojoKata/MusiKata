@@ -1,5 +1,6 @@
-"""The interface's size (R18.3): Settings' **Text size** (R13.8), 90 % to 150 %, and the system's
-text size scale the whole interface, its sizes, spacing and icons as well as its text, in one place.
+"""The interface's size (R18.3): Settings' **Text size** (R13.8), 80 % to 200 % in a browser's
+steps (80, 90, 100, 110, 125, 150, 175, 200: settings.TEXT_STEPS), and the system's text size
+scale the whole interface, its sizes, spacing and icons as well as its text, in one place.
 
 Qt follows the system's display scaling itself: each screen's scale factor becomes its windows'
 device pixel ratio, fractional ones (125 %, 150 %, 175 %) included as long as the rounding policy is
@@ -17,15 +18,20 @@ interface is scaled where the window draws it: `Zoom` scales each window's conte
 of everything the window shows, its overlay with its menus, tooltips and dialogs included, and
 gives it the window's size divided by the scale, so the layout is made for the room it has. A change
 of Text size applies at once (`Zoom.set_text_size`). Ctrl++ (Ctrl+= too, the same key without
-Shift) and Ctrl+− step it 10 % up and down, held within its range, and Ctrl+0 sets it back to
-100 % (⌘ on macOS: Qt's Ctrl), in the main window and the first start's (`Zoom.step`, `stepped`):
+Shift) and Ctrl+- step it to the next step up and down, held within its range, and Ctrl+0 sets it
+back to 100 % (Cmd on macOS: Qt's Ctrl), in the main window and the first start's (`Zoom.step`,
+`stepped`):
 kept as a change made in Settings is, and said in the window's short-lived message where it has
 one ("Text size 120 %", `size_text`). Qt Quick's shapes and its text are drawn as
 vectors, so they stay sharp at any scale; the items drawn in Python as pictures (the waveform, the
 analyzer, the disc, the curve) take the scale into their pictures' resolution (`ratio_of`).
 
+Above 150 % the full-size window's smallest size grows with the scale, so that its content is never
+laid out in less room than at 150 % in its smallest window (`least_size`; musikata.miniplayer sets
+it for the mode).
+
 Everything decided is a plain function of plain data (`factor`, `system_text_of`, `content_size`,
-`stepped`, `size_text`); `Zoom` only applies it to the windows."""
+`stepped`, `size_text`, `least_size`); `Zoom` only applies it to the windows."""
 
 from __future__ import annotations
 
@@ -43,7 +49,7 @@ from musikata_core import settings
 log = logging.getLogger(__name__)
 
 SYSTEM_TEXT = (0.5, 3.0)  # the system's text size MusiKata takes, at least and at most (GNOME's)
-STEP = 10  # the zoom keys' step, in per cent: Settings' Text size row's (R13.8)
+GROWS_ABOVE = 1.5  # the scale above which the full-size window's smallest size grows with it
 NORMAL = settings.Appearance().text_size  # Ctrl+0's: the Text size MusiKata starts with, 100 %
 
 
@@ -56,7 +62,7 @@ def follow_display_scaling() -> None:
 
 
 def factor(text_size: int, system_text: float = 1.0) -> float:
-    """The interface's scale: Settings' Text size, in per cent and held within 90 to 150
+    """The interface's scale: Settings' Text size, in per cent and held within 80 to 200
     (settings.TEXT_SIZES), times the system's text size (1.0 when it says nothing)."""
     least, most = settings.TEXT_SIZES
     size = min(max(int(text_size), least), most)
@@ -65,14 +71,16 @@ def factor(text_size: int, system_text: float = 1.0) -> float:
 
 def stepped(text_size: int, step: int) -> int:
     """The Text size a zoom key sets from `text_size`, in per cent: Ctrl++ (`step` 1) the next
-    10 % up, Ctrl+− (-1) the next down, held within 90 to 150 (settings.TEXT_SIZES); Ctrl+0 (0)
-    back to 100. A size between two steps (a hand edit) goes to the step beside it."""
-    least, most = settings.TEXT_SIZES
-    size = min(max(int(text_size), least), most)
+    step up (settings.TEXT_STEPS), Ctrl+- (-1) the next down, held at 80 and 200; Ctrl+0 (0) back
+    to 100. A size between two steps (a hand edit) goes to the step beside it."""
     if step == 0:
         return NORMAL
-    steps = size // STEP + 1 if step > 0 else -(-size // STEP) - 1  # the step above, or below
-    return min(max(steps * STEP, least), most)
+    steps = settings.TEXT_STEPS
+    least, most = settings.TEXT_SIZES
+    text_size = min(max(int(text_size), least), most)  # a hand edit past the range: from its edge
+    if step > 0:
+        return next((s for s in steps if s > text_size), steps[-1])
+    return next((s for s in reversed(steps) if s < text_size), steps[0])
 
 
 def size_text(text_size: int) -> str:
@@ -141,6 +149,14 @@ def watch_system(zoom: Zoom) -> None:  # pragma: no cover - the platform's own, 
         from . import portal  # QtDBus, carried on Linux alone
 
         zoom.follow(portal.Watch("org.gnome.desktop.interface", "text-scaling-factor", parent=zoom))
+
+
+def least_size(least: tuple[int, int], scale: float) -> tuple[int, int]:
+    """The full-size window's smallest size at `scale`, in the window's pixels: `least` up to
+    150 %, and above it grown with the scale, so its content is never laid out in less room than
+    at 150 % (960 x 600 at 200 % is 1280 x 800)."""
+    grown = max(1.0, scale / GROWS_ABOVE)
+    return round(least[0] * grown), round(least[1] * grown)
 
 
 def content_size(width: float, height: float, scale: float) -> tuple[float, float]:

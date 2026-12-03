@@ -492,6 +492,10 @@ def test_the_bars_pop_out_button_turns_the_window_into_the_mini_player_and_back(
     assert shown(window, "fullSize") and not shown(window, "miniPlayer")
     shell.mini.full()  # full size already: nothing
     assert modes(shell) == ["mini", "full"]
+    shell.mini.set_scale(2.0)  # Text size 200 %: its smallest grows with it (R18.3)
+    assert (window.minimumWidth(), window.minimumHeight()) == (1280, 800)
+    shell.mini.set_scale(1.0)
+    assert (window.minimumWidth(), window.minimumHeight()) == miniplayer.FULL_LEAST
 
 
 @pytest.mark.slow

@@ -17,10 +17,10 @@ The owner says: **"Prepare release `<version>`"**. `<last>` is the version relea
 2. **`tier1`:** `scripts/test-tier1.sh` passes, and `scripts/test-clock.sh` too (tier 1 at several
    times of day and time zones, [`testing.md`](testing.md)). CI runs tier 1 again on the pull
    request.
-3. **`tier2`:** tier 2 of [`testing.md`](testing.md) passes: the tour and its layout check at 100 %
-   and 150 % text, the size and speed targets of R1.11 on the demo library built at 50,000 songs
-   (once #123 builds their measure; until then the record says so), the AppImage built and
-   started, and the suite on Windows in its VM. Look at the tour's screens against the mockups.
+3. **`tier2`:** tier 2 of [`testing.md`](testing.md) passes: the tour and its layout check at
+   100 %, 150 % and 200 % text, the size and speed targets of R1.11 on the demo library built at
+   50,000 songs (once #123 builds their measure; until then the record says so), the AppImage
+   built and started, and the suite on Windows in its VM. Look at the tour's screens against the mockups.
    The record gives each part's result.
 4. **`pins`:** `scripts/pins-newest.py` exits 0: no pin is younger than 14 days, the pin cooldown
    ([`build-and-release.md`](build-and-release.md#pinned-inputs)), or the owner allowed it

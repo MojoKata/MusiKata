@@ -33,33 +33,44 @@ Window {
 """
 
 
-def test_the_scale_is_the_text_size_held_within_90_to_150_times_the_systems():
-    assert scaling.factor(100) == 1.0 and scaling.factor(150) == 1.5 and scaling.factor(90) == 0.9
-    assert scaling.factor(200) == 1.5 and scaling.factor(50) == 0.9  # a hand edit, bounded
+def test_the_scale_is_the_text_size_held_within_80_to_200_times_the_systems():
+    assert scaling.factor(100) == 1.0 and scaling.factor(150) == 1.5 and scaling.factor(80) == 0.8
+    assert (
+        scaling.factor(200) == 2.0 and scaling.factor(175) == 1.75 and scaling.factor(125) == 1.25
+    )
+    assert scaling.factor(250) == 2.0 and scaling.factor(50) == 0.8  # a hand edit, bounded
     assert scaling.factor(120, 1.25) == 1.5 and scaling.factor(100, 2.25) == 2.25
 
 
 @pytest.mark.parametrize(
     ("size", "step", "to"),
     [
+        (80, 1, 90),
+        (90, 1, 100),
         (100, 1, 110),
-        (140, 1, 150),
-        (150, 1, 150),  # held at its most
+        (110, 1, 125),
+        (125, 1, 150),
+        (150, 1, 175),
+        (175, 1, 200),
+        (200, 1, 200),  # held at its most
+        (200, -1, 175),
+        (150, -1, 125),
+        (125, -1, 110),
         (100, -1, 90),
-        (90, -1, 90),  # held at its least
+        (80, -1, 80),  # held at its least
         (130, 0, 100),  # Ctrl+0
-        (90, 0, 100),
-        (115, 1, 120),  # a hand edit between steps: to the step beside it
-        (115, -1, 110),
-        (200, -1, 140),  # a hand edit past the range: from where it is held
-        (40, 1, 100),
+        (80, 0, 100),
+        (120, 1, 125),  # an older MusiKata's size between steps: to the step beside it
+        (120, -1, 110),
+        (140, 1, 150),
+        (140, -1, 125),
+        (250, -1, 175),  # a hand edit past the range: from where it is held
+        (40, 1, 90),
     ],
 )
-def test_a_zoom_key_steps_the_text_size_ten_per_cent_within_its_range_and_ctrl_0_resets_it(
-    size, step, to
-):
-    """R13.8, R18.3: Ctrl++ and Ctrl+− step Text size 10 % up and down, held within 90 to 150;
-    Ctrl+0 sets it back to 100."""
+def test_a_zoom_key_steps_the_text_size_through_its_steps_and_ctrl_0_resets_it(size, step, to):
+    """R13.8, R18.3: Ctrl++ and Ctrl+− step Text size through 80, 90, 100, 110, 125, 150, 175 and
+    200, held at either end; Ctrl+0 sets it back to 100."""
     assert scaling.stepped(size, step) == to
 
 
@@ -70,7 +81,7 @@ def test_a_zoom_key_keeps_the_size_it_chose_and_says_it_and_at_a_limit_only_says
     alone = scaling.Zoom(100)
     alone.step(1)
     assert alone.text_size == 110 and alone.factor == 1.1
-    zoom, kept, said = scaling.Zoom(140), [], []
+    zoom, kept, said = scaling.Zoom(175), [], []
     zoom.keep = lambda size: (kept.append(size), zoom.set_text_size(size))
     zoom.say = said.append
     zoom.step(1)
@@ -78,8 +89,8 @@ def test_a_zoom_key_keeps_the_size_it_chose_and_says_it_and_at_a_limit_only_says
     zoom.step(0)
     zoom.step(0)
     zoom.step(-1)
-    assert kept == [150, 100, 90] and zoom.factor == 0.9
-    assert said == ["Text size 150 %", "Text size 150 %", "Text size 100 %", "Text size 100 %",
+    assert kept == [200, 100, 90] and zoom.factor == 0.9
+    assert said == ["Text size 200 %", "Text size 200 %", "Text size 100 %", "Text size 100 %",
                     "Text size 90 %"]  # fmt: skip
     assert scaling.size_text(120) == "Text size 120 %"
 
@@ -117,6 +128,18 @@ def test_fractional_display_scaling_is_passed_through_as_it_is():
         QGuiApplication.highDpiScaleFactorRoundingPolicy()
         == Qt.HighDpiScaleFactorRoundingPolicy.PassThrough
     )
+
+
+@pytest.mark.parametrize(
+    ("scale", "least"),
+    [(0.8, (960, 600)), (1.0, (960, 600)), (1.5, (960, 600)), (1.75, (1120, 700)),
+     (2.0, (1280, 800)), (2.5, (1600, 1000))],
+)  # fmt: skip
+def test_above_150_the_windows_smallest_size_grows_with_the_scale(scale, least):
+    """R18.3: never less room for the content than at 150 % (640 x 400 of its pixels)."""
+    assert scaling.least_size((960, 600), scale) == least
+    w, h = scaling.content_size(*scaling.least_size((960, 600), scale), scale)
+    assert w >= 640 - 1 and h >= 400 - 1
 
 
 def test_a_window_lays_its_content_out_in_its_size_divided_by_the_scale():

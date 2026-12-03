@@ -84,7 +84,11 @@ ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
 THEMES = ("system", "dark", "light")  # R6.2, R13.8: Match system the default
-TEXT_SIZES = (90, 150)  # R18.3, R13.8: the text size in per cent, at least and at most
+TEXT_SIZES = (80, 200)  # R18.3, R13.8: the text size in per cent, at least and at most
+# its steps, as a browser's zoom has them (#143): the zoom keys step through them and Settings
+# offers them; a value kept between two (an older MusiKata's 120, a hand edit) is read as the
+# nearest
+TEXT_STEPS = (80, 90, 100, 110, 125, 150, 175, 200)
 REDUCE_MOTION = ("system", "on", "off")  # R18.5, R13.8: Match system the default
 
 
@@ -222,6 +226,12 @@ def _choice(
     return default
 
 
+def nearest_text_step(size: int) -> int:
+    """The Text size step (TEXT_STEPS) nearest `size`, in per cent: an older MusiKata's 120 is
+    125, 130 is 125 and 140 is 150; of two as near, the smaller."""
+    return min(TEXT_STEPS, key=lambda step: (abs(step - size), step))
+
+
 def _whole(value: object, least: int, most: int) -> int | None:
     """A whole number from `least` to `most`, also as 90.0 or "90", as a person may write it; None
     when it isn't one."""
@@ -319,6 +329,7 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
             f" {value.get('text_size')!r}; {default.text_size}"
         )
         size = default.text_size
+    size = nearest_text_step(size)
     motion = _choice(
         value, "reduce_motion", REDUCE_MOTION, default.reduce_motion, problems, "appearance"
     )

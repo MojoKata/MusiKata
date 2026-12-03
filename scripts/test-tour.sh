@@ -1,7 +1,8 @@
 #!/bin/sh
 # The tour (docs/architecture/A1-overview.md, A1.6) in tier 1's container, on the demo library: each
-# screen of the mockups saved to build/tour/<screen>.png, and again at 150 % text (R18.3) to
-# build/tour/150/<screen>.png, and every screen's text checked at both sizes and both text sizes
+# screen of the mockups saved to build/tour/<screen>.png, and again at 150 % and 200 % text (R18.3)
+# to build/tour/150/<screen>.png and build/tour/200/<screen>.png, and every screen's text checked
+# at both sizes and each text size
 # against the box it is drawn in, what clips it and the texts beside it (src/musikata/layout.py); a
 # text past its box, cut off or overlapping fails it, and build/tour/layout.txt says which. CI's tour job runs it, and the site publishes master's screens
 # (docs/process/ci.md, "The Pages site"). Extra args go to the tour (--tour-only L03-songs).
@@ -57,13 +58,15 @@ tour /tmp/home/Music "$DATA/library" "$OUT" --root /tmp/home/Music "$@" || { ech
 tour /tmp/elsewhere "$DATA/library" "$OUT/x02" --root /tmp/home/Music "$@" || { echo "the tour's run ended with $?" >&2; status=1; }
 # X01: a first start (R2.1): no root given, and an empty data folder, so nothing configured
 tour /tmp/elsewhere "$DATA/first" "$OUT/x01" "$@" || { echo "the tour's run ended with $?" >&2; status=1; }
-mkdir -p "$OUT/150"
+mkdir -p "$OUT/150" "$OUT/200"
 for run in x02 x01; do
     for png in "$OUT/$run"/*.png; do
         if [ -e "$png" ]; then mv "$png" "$OUT/"; fi
     done
-    for png in "$OUT/$run"/150/*.png; do
-        if [ -e "$png" ]; then mv "$png" "$OUT/150/"; fi
+    for text in 150 200; do
+        for png in "$OUT/$run/$text"/*.png; do
+            if [ -e "$png" ]; then mv "$png" "$OUT/$text/"; fi
+        done
     done
     if [ -e "$OUT/$run/layout.txt" ]; then cat "$OUT/$run/layout.txt" >> "$OUT/layout.txt"; fi
     rm -rf "${OUT:?}/$run"

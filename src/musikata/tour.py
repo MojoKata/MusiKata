@@ -63,7 +63,7 @@ from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .preferences import Preferences
 from .removing import Removing
-from .scaling import Zoom
+from .scaling import Zoom, least_size
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
@@ -75,12 +75,26 @@ from .updates import Updates
 SHOT = (1280, 800)
 DESIGN = (1920, 1040)
 SIZES = (SHOT, DESIGN)
-# Text size's largest (R13.8), at which every view stays usable in the mockups' size (R18.3): each
-# screen is checked at the two sizes at 100 %, then at the mockups' at this, and saved at both
-# texts (DIR/<screen>.png, DIR/150/<screen>.png); the mini player's at its layout's size at each
-LARGE = settings.TEXT_SIZES[1]
-PASSES: tuple[tuple[tuple[int, int], int], ...] = ((SHOT, 100), (DESIGN, 100), (SHOT, LARGE))
-MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
+# the large Text sizes (R13.8), at which every view stays usable in the mockups' size (R18.3):
+# 150 %, and the largest, 200 %, in the mockups' size grown as the window's smallest grows above
+# 150 % (`shot_at`, scaling.least_size: 1280 x 800 is 1707 x 1067 at 200 %), so its views have the
+# room they have at 150 %. Each screen is checked at the two sizes at 100 %, then at the mockups'
+# at each, and saved at each text (DIR/<screen>.png, DIR/150/<screen>.png, DIR/200/<screen>.png);
+# the mini player's at its layout's size at each
+LARGE = 150
+LARGEST_TEXT = settings.TEXT_SIZES[1]
+
+
+def shot_at(text: int) -> tuple[int, int]:
+    """The mockups' size at Text size `text`: grown above 150 % as the full-size window's
+    smallest is (scaling.least_size)."""
+    return least_size(SHOT, text / 100)
+
+
+PASSES: tuple[tuple[tuple[int, int], int], ...] = (
+    (SHOT, 100), (DESIGN, 100), (shot_at(LARGE), LARGE), (shot_at(LARGEST_TEXT), LARGEST_TEXT)
+)  # fmt: skip
+MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, LARGEST_TEXT))
 
 # (screen, what the window shows, as Library.go takes it): a screen is named for its mockup
 # (docs/mockups/README.md), L03 by its first word only (L03-songs, the name the README's screenshot
@@ -710,7 +724,7 @@ class Tour(QObject):
                 [(QRect(QPoint(s.x(), s.y()), s.size()), s.grabWindow()) for s in shown]
             )
         at = f"{w} x {h}" + (f" at {text} %" if text != 100 else "")
-        if size in (SHOT, None):
+        if size is None or size == shot_at(text):
             folder = self.out if text == 100 else os.path.join(self.out, str(text))
             os.makedirs(folder, exist_ok=True)
             path = os.path.join(folder, f"{name}.png")
@@ -738,7 +752,7 @@ class Tour(QObject):
             f.writelines(line + "\n" for line in self.faults)
         for line in self.faults:
             print("layout:", line, flush=True)
-        # its screens, each saved at 100 % and at 150 % text (R18.3), and what was found wrong
+        # its screens, each saved at 100 %, 150 % and 200 % text (R18.3), and what was found wrong
         print(f"the tour: {len(self.steps)} screens, {len(self.faults)} texts past their boxes")
         self.done(1 if self.faults else 0)
 
