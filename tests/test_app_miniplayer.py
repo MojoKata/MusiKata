@@ -1571,7 +1571,7 @@ def near(seen, colour, by=24):
 def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, qtbot, name):
     """#148, M04: the pin drew black in its three states other than off, unseen on the dark
     layouts; it is the accent (accentHi, M04's) while on and muted while off, and over a cover
-    (Cover, Card) the theme's white in all four."""
+    (Cover, Card) white in all four."""
     shell.mini._qpa, shell.mini._stick = "cocoa", lambda w, on: None
     shell.mini.changed.emit()
     shell.mini.go({"mini": name, "miniHover": True})
@@ -1579,14 +1579,46 @@ def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, q
     settle(window, qtbot)
     pin = tree.named(window.contentItem(), "miniPin", visible=True)[0]
     over = name in ("cover", "card")
-    colours = {"accentHi": "#c4b5fd", "muted": "#99a0b2", "text": "#eceef4"}  # R6.2's, dark
+    colours = {"accentHi": "#c4b5fd", "muted": "#99a0b2", "white": "#ffffff"}  # R6.2's, dark
     for _ in range(4):
         state = shell.mini.property("pin")
         at = pin.mapToScene(QPointF(0, 0))
         seen = inked(window.grabWindow(), (at.x(), at.y(), pin.width(), pin.height()))
-        want = colours["text" if over else "muted" if state == "off" else "accentHi"]
+        want = colours["white" if over else "muted" if state == "off" else "accentHi"]
         assert near(seen, want), (name, state, seen.name(), want)
         shell.mini.cyclePin()
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", ["cover", "card"])
+def test_what_is_drawn_over_a_cover_is_white_in_the_light_theme_too(shell, qtbot, name):
+    """#148, M01, M04: over a cover, on its dark pill or gradient, the pin, ×, Cover's title, its
+    line and its controls are white in either theme; the light theme's text colour, near black,
+    was drawn there and couldn't be seen."""
+    shell.prefs.setTheme("light")
+    shell.player.go({"queue": "Glass Harbor", "at": 1})  # its cover, a blue one, under them
+    shell.mini._qpa, shell.mini._stick = "cocoa", lambda w, on: None
+    shell.mini.changed.emit()
+    shell.mini.go({"mini": name, "miniHover": True})
+    window = shell.window
+    settle(window, qtbot)
+    for item_name in ("miniPin", "miniClose"):
+        item = tree.named(window.contentItem(), item_name, visible=True)[0]
+        at = item.mapToScene(QPointF(0, 0))
+        seen = inked(window.grabWindow(), (at.x(), at.y(), item.width(), item.height()))
+        assert near(seen, "#ffffff"), (name, item_name, seen.name())
+    if name == "cover":
+        layout_item = find(window, "miniCoverControls")
+        texts = {i.objectName(): i for i in tree.walk(layout_item)}
+        assert texts["miniTitle"].property("color") == QColor("#ffffff")
+        line = texts["miniLine"].property("color")
+        assert (line.red(), line.green(), line.blue()) == (255, 255, 255) and line.alphaF() < 1
+        assert texts["miniPlayPause"].property("color") == QColor("#ffffff")
+        for item_name in ("miniPrevious", "miniNext"):
+            item = texts[item_name]
+            at = item.mapToScene(QPointF(0, 0))
+            seen = inked(window.grabWindow(), (at.x(), at.y(), item.width(), item.height()))
+            assert near(seen, "#ffffff"), (item_name, seen.name())
 
 
 @pytest.mark.slow

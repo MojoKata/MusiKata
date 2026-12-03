@@ -220,11 +220,12 @@ Item {
     component PlayButton: Rectangle {
         id: play
         property real size: 34
+        property bool overPicture: false  // over a cover: white in either theme (M01)
         objectName: "miniPlayPause"
         width: size
         height: size
         radius: size / 2
-        color: Theme.text
+        color: overPicture ? Theme.picture : Theme.text
         opacity: miniWin.hasSong ? 1 : 0.4
         Accessible.role: Accessible.Button
         Accessible.name: miniWin.player.playing ? qsTr("Pause") : qsTr("Play")
@@ -233,7 +234,7 @@ Item {
             anchors.horizontalCenterOffset: miniWin.player.playing ? 0 : 1
             name: miniWin.player.playing ? "pause" : "play"
             size: play.size * 0.44
-            color: Theme.bar
+            color: play.overPicture ? Theme.pictureInk : Theme.bar
         }
         HoverHandler { id: playHover; cursorShape: miniWin.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
@@ -273,7 +274,9 @@ Item {
         property real play: 34
         property real iconSize: 15
         property real sideSize: 15     // shuffle's, repeat's and ⋮'s
-        property color tint: Theme.text
+        property bool overPicture: false  // over a cover (Cover's): white in either theme (M01)
+        property color tint: overPicture ? Theme.picture : Theme.text
+        property color dim: overPicture ? Theme.pictureDim : Theme.muted  // shuffle, repeat and ⋮
         height: play
         Button {
             objectName: "miniShuffle"
@@ -283,7 +286,7 @@ Item {
             name: miniWin.player.shuffleName
             tip: miniWin.player.shuffleName
             size: controls.sideSize
-            tint: Theme.muted
+            tint: controls.dim
             on: miniWin.player.shuffle
             onClicked: miniWin.player.toggleShuffle()
         }
@@ -299,7 +302,12 @@ Item {
             active: miniWin.hasSong
             onClicked: miniWin.player.previous()
         }
-        PlayButton { size: controls.play; x: controls.xs[2] - width / 2; anchors.verticalCenter: parent.verticalCenter }
+        PlayButton {
+            size: controls.play
+            x: controls.xs[2] - width / 2
+            anchors.verticalCenter: parent.verticalCenter
+            overPicture: controls.overPicture
+        }
         Button {
             objectName: "miniNext"
             anchors.verticalCenter: parent.verticalCenter
@@ -321,7 +329,7 @@ Item {
             name: miniWin.player.repeatName
             tip: miniWin.player.repeatName
             size: controls.sideSize
-            tint: Theme.muted
+            tint: controls.dim
             on: miniWin.player.repeat !== "off"
             onClicked: miniWin.player.cycleRepeat()
             Rectangle {  // repeat One's mark, as the bar's (R6.5)
@@ -349,7 +357,7 @@ Item {
             name: qsTr("More")
             tip: qsTr("More")
             size: controls.sideSize + 1
-            tint: Theme.muted
+            tint: controls.dim
             Accessible.role: Accessible.ButtonMenu
             onClicked: miniWin.openMenu(more)
         }
@@ -470,8 +478,8 @@ Item {
         Pin { x: parent.width - 46 - width / 2; y: 19 - height / 2 }
         Close { x: parent.width - 20 - width / 2; y: 19 - height / 2 }
     }
-    // the same over a picture (Cover, Card): light on a dark pill, the pin's states told apart by
-    // their looks alone (M04)
+    // the same over a picture (Cover, Card): white on a dark pill in either theme, the pin's states
+    // told apart by their looks alone (M04)
     component ChromeOver: Rectangle {
         x: parent.width - 66
         y: 8
@@ -479,8 +487,8 @@ Item {
         height: 24
         radius: 12
         color: Qt.rgba(0, 0, 0, 0.45)
-        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text; tintOn: Theme.text }
-        Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.text }
+        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.picture; tintOn: Theme.picture }
+        Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.picture }
     }
 
     // ---------- the right half of the Strip, and the Remote (R15.3: 1, 7) ----------
@@ -570,7 +578,7 @@ Item {
                     width: parent.width - 36
                     elide: Text.ElideRight
                     text: miniWin.words.title || ""
-                    color: Theme.text
+                    color: Theme.picture  // over the dark gradient, in either theme
                     font { family: Theme.sans; pixelSize: 18; weight: Font.Bold }
                 }
                 Text {
@@ -580,10 +588,10 @@ Item {
                     width: parent.width - 36
                     elide: Text.ElideRight
                     text: miniWin.words.line || ""
-                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.72)
+                    color: Theme.pictureDim
                     font { family: Theme.sans; pixelSize: 12 }
                 }
-                Controls { y: parent.height - 42 - height / 2; xs: [30, 76, 122, 168, 214, parent.width - 24]; play: 34 }
+                Controls { y: parent.height - 42 - height / 2; xs: [30, 76, 122, 168, 214, parent.width - 24]; play: 34; overPicture: true }
             }
         }
     }
