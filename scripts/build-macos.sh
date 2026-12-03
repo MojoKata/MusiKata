@@ -5,9 +5,10 @@
 # MEDIA_MACOS (A4.5), with Qt trimmed to packaging/qt-modules.txt (A6.2), frozen by PyInstaller
 # (PYINSTALLER) into MusiKata.app (packaging/musikata.spec) with Chromaprint's fpcalc for that chip
 # (FPCALC_MACOS_<ARCH>_URL, A7.3; not the universal one), ad-hoc signed as PyInstaller signs it
-# (A6.5.1), in a .dmg beside a link to /Applications and the license files (A6.6). Both run on an
-# Apple silicon Mac, the x86_64 one under Rosetta (arch -x86_64), so its Python picks the x86_64
-# wheels. The Developer ID signing of a release isn't here (build-and-release.md, "Signing").
+# (A6.5.1), in a .dmg beside a link to /Applications, the help file and the license files (A6.6),
+# which opens to its own window (A6.5.3), made by dmgbuild (DMGBUILD; scripts/dmg_window.py). Both
+# run on an Apple silicon Mac, the x86_64 one under Rosetta (arch -x86_64), so its Python picks the
+# x86_64 wheels. The Developer ID signing of a release isn't here (build-and-release.md, "Signing").
 # scripts/test-macos.sh starts it.
 #   scripts/build-macos.sh arm64|x86_64
 set -eu
@@ -49,10 +50,12 @@ echo "== Python $(run "$PY" -c 'import platform; print(platform.python_version()
 # shellcheck disable=SC2086 # PYINSTALLER, RUNTIME and MEDIA_MACOS are lists of pip specs
 run "$PY" -m pip install -q --no-deps --disable-pip-version-check --cache-dir "$CACHE/pip" \
     $PYINSTALLER "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME \
-    $MEDIA_MACOS
-# the license files, from what was just installed (A6.6), the icon, and Qt trimmed (A6.2)
+    $MEDIA_MACOS $DMGBUILD
+# the license files, from what was just installed (A6.6), the icon, the .dmg window's pictures
+# (drawn with Qt offscreen, so before it is trimmed), and Qt trimmed (A6.2)
 run "$PY" "$HERE/scripts/third_party_notices.py" write "$W/licenses" --frozen
 run "$PY" "$HERE/scripts/app_icon.py" icns "$W/musikata.icns"
+run "$PY" "$HERE/scripts/dmg_window.py" art "$W/dmg-art"
 run "$PY" "$HERE/scripts/qt_trim.py" apply macos "$SITE/PySide6"
 
 echo "== PyInstaller ($ARCH)"
@@ -73,18 +76,17 @@ codesign --verify --deep --strict "$APP" || { echo "build-macos.sh: the bundle's
 echo "MusiKata.app: $(du -sh "$APP" | cut -f1)"
 
 echo "== the .dmg"
+# what it holds, the text files' icons set by AppKit (scripts/dmg_window.py stage), then the .dmg
+# with its window, made by dmgbuild (A6.5.3); a hdiutil or diskutil step fails now and then on CI's
+# Macs (#122's Intel build), so it has three tries, each failure's own words shown
 STAGE="$W/dmg"
-mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/MusiKata.app"
-ln -s /Applications "$STAGE/Applications"
-cp "$W/licenses/LICENSE.txt" "$W/licenses/THIRD-PARTY-NOTICES.txt" "$STAGE/"
-# hdiutil create fails now and then on CI's Macs (#122's Intel build, with -quiet saying nothing),
-# so it has three tries, each failure's own words shown
+run "$PY" "$HERE/scripts/dmg_window.py" stage "$APP" "$W/licenses" "$W/dmg-art" "$STAGE" ||
+    { echo "build-macos.sh: the .dmg's files couldn't be staged with their icons" >&2; exit 1; }
 tries=1
 rm -f "$OUT"
-until hdiutil create -volname MusiKata -srcfolder "$STAGE" -fs HFS+ -format UDZO "$OUT" >"$W/hdiutil.log" 2>&1; do
-    cat "$W/hdiutil.log" >&2
-    [ "$tries" -lt 3 ] || { echo "build-macos.sh: hdiutil create failed $tries times" >&2; exit 1; }
+until run "$PY" "$HERE/scripts/dmg_window.py" dmg "$STAGE" "$W/dmg-art" "$W/musikata.icns" "$OUT" >"$W/dmgbuild.log" 2>&1; do
+    cat "$W/dmgbuild.log" >&2
+    [ "$tries" -lt 3 ] || { echo "build-macos.sh: dmgbuild failed $tries times" >&2; exit 1; }
     tries=$((tries + 1))
     rm -f "$OUT"
     sleep 5

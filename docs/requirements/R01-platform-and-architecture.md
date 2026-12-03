@@ -35,6 +35,14 @@ R1.4. Distribution:
   Privacy & Security, once. With a Developer ID they become signed and notarized, and MusiKata moves
   to Homebrew's own casks (`build-and-release.md`).
 
+R1.4.1. **The `.dmg`'s window.** A `.dmg` opens to a window that shows what to do, with MusiKata's
+icon, an arrow and Applications under "Drag MusiKata to Applications to install". Under them, "Won't open
+the first time? See “Fix Mac won't open”" points to `Fix Mac won't open.txt`, first in a row of
+small icons along the bottom with the license files, its icon a page with a red "!". It says why
+macOS blocks MusiKata's first start and how to allow it, in words that can be copied: the command to
+run once in Terminal, which is the Homebrew cask's, or **Open Anyway**. The mounted disk has
+MusiKata's icon (`docs/mockups`, `X06-dmg-window`).
+
 R1.5. **Local data,** in three places:
 
 - **The root's own folder,** `<root>/.musikata/`: what belongs to the library and goes with it to

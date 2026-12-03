@@ -23,6 +23,15 @@ release is here by that release.
 **Sentence starts** is the sentence's opening words, with Markdown emphasis and backticks dropped.
 A table row is traced whole, its cells as written.
 
+## 1.4.1. The .dmg's window
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R1.4.1 | A .dmg opens to a window that shows what to do, with MusiKata's icon, an arrow and Applications | test_the_app_and_applications_share_a_line_with_the_arrow_between_them, test_every_icon_and_its_name_fit_in_the_window_and_none_overlaps_another, test_the_background_says_what_to_do_and_points_at_the_help_file, test_the_background_is_the_windows_size_at_each_scale_with_the_arrow_in_the_accent, test_dmgbuilds_settings_give_the_window_its_layout_background_and_the_disks_icon, test_a_dmg_as_built_has_no_problems, test_the_check_names_each_thing_missing_or_wrong, tier 3: on each Mac the .dmg opens to X06's window with nothing cut off and the icons' names readable in light and dark mode |
+| R1.4.1 | Under them, "Won't open the first time? See “Fix Mac won't open”" points to Fix Mac won't open.txt | test_the_bottom_row_is_the_help_file_then_the_licenses_below_the_main_icons, test_a_bottom_row_icon_is_a_small_page_at_the_foot_of_a_clear_square, test_staging_copies_the_app_the_help_file_and_the_licenses_each_text_file_with_its_icon, test_the_check_finds_an_icon_without_its_resource_fork_and_a_dmg_without_a_layout, tier 3: on each Mac the bottom row's icons look small and the help file's shows its red "!" |
+| R1.4.1 | It says why macOS blocks MusiKata's first start and how to allow it | test_the_help_file_gives_the_casks_command_for_the_app_in_applications, test_the_help_file_is_short_plain_text_starting_with_its_name, tier 3: on each Mac the help file opens in TextEdit and its command copied into Terminal lets MusiKata start |
+| R1.4.1 | The mounted disk has MusiKata's icon | test_dmgbuilds_settings_give_the_window_its_layout_background_and_the_disks_icon, test_the_check_names_each_thing_missing_or_wrong, tier 3: on each Mac the mounted disk shows MusiKata's icon on the desktop and in Finder's sidebar |
+
 ## 1.5.2. A music root that can't be written
 
 | Item | Sentence starts | Shown by |
