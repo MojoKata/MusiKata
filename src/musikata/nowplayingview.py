@@ -196,6 +196,10 @@ class NowPlayingView(QObject):
     `clock`."""
 
     changed = Signal()  # open, the visualization
+    # its controls shown or at rest, and their fade: apart from `changed`, so that a control
+    # taking the focus as it opens (No visualization's queue) doesn't say `opened` changed in the
+    # middle of QML's binding on it (a binding loop)
+    restChanged = Signal()
     songChanged = Signal()  # the song's words, its chips, Up next, the minute marks
     analyzerChanged = Signal()  # the analyzer's bands or speed
 
@@ -224,7 +228,7 @@ class NowPlayingView(QObject):
         self._marks: list[dict[str, Any]] = []
         self._length = 0.0
         self.rest = Rest(clock, motion, listening=self._rests, parent=self)
-        self.rest.changed.connect(self.changed)
+        self.rest.changed.connect(self.restChanged)
         player.changed.connect(self._song_changed)  # type: ignore[attr-defined]
         player.queueChanged.connect(self._queue_changed)  # type: ignore[attr-defined]
 
@@ -238,6 +242,7 @@ class NowPlayingView(QObject):
             self._queue_changed()
             self._stir_as_it_rests()
             self.changed.emit()
+            self.restChanged.emit()  # whether they rest at all
 
     @Slot()
     def close(self) -> None:
@@ -246,6 +251,7 @@ class NowPlayingView(QObject):
         if self._opened:
             self._opened = False
             self.changed.emit()
+            self.restChanged.emit()
 
     @Slot()
     def toggle(self) -> None:
@@ -264,6 +270,7 @@ class NowPlayingView(QObject):
             self._mode = mode
             self._stir_as_it_rests()
             self.changed.emit()
+            self.restChanged.emit()
             if self._keep is not None:
                 self._keep(visualization=mode)
 
@@ -416,9 +423,9 @@ class NowPlayingView(QObject):
     marks = QtProperty(list, _get_marks, notify=songChanged)  # [{at: 0.23, text: "1:00"}]
     emptyText = QtProperty(str, _get_empty_text, notify=songChanged)
     controls = QtProperty(  # its controls shown, or at rest (R11.4.2)
-        bool, lambda self: not self._rests() or self.rest.shown, notify=changed
+        bool, lambda self: not self._rests() or self.rest.shown, notify=restChanged
     )
-    fade = QtProperty(list, lambda self: self.rest.fade, notify=changed)  # in, out
+    fade = QtProperty(list, lambda self: self.rest.fade, notify=restChanged)  # in, out
     analyzerBands = QtProperty(int, lambda self: self._bands, notify=analyzerChanged)
     analyzerSeconds = QtProperty(float, lambda self: self._seconds, notify=analyzerChanged)
     analyzerText = QtProperty(

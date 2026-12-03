@@ -478,7 +478,9 @@ class MiniPlayer(QObject):
     `areas` gives the screens' areas (`screen_areas`), `settle` the milliseconds the window stands
     still before its place is kept (and, in the mini mode, snapped)."""
 
-    changed = Signal()  # the mode, the layout, Stay on top, exposed, the controls shown
+    changed = Signal()  # the mode, the layout, Stay on top, exposed
+    restChanged = Signal()  # Cover's and Analyzer's controls shown or at rest, and their fade:
+    # apart from `changed`, whose `opened` Main.qml binds, so a hover or the focus never re-reads it
     songChanged = Signal()  # the song's words, the next song
     placeKept = Signal()  # the window's place snapped and kept: tests wait on it
     menuRequested = Signal()  # the tour opens its menu (M02), and the Menu key (R18.2)
@@ -514,7 +516,7 @@ class MiniPlayer(QObject):
         self._exposed = False
         # Cover's and Analyzer's song and controls (R15.4), stirred only in the mini mode
         self.rest = Rest(clock, motion, listening=lambda: self._opened, parent=self)
-        self.rest.changed.connect(self.changed)
+        self.rest.changed.connect(self.restChanged)
         self.start_move: Callable[[], object] | None = None  # the drag strip's (tests give one)
         self._window: QWindow | None = None
         self._placing = False
@@ -1029,8 +1031,9 @@ class MiniPlayer(QObject):
     radius = QtProperty(int, lambda self: self._layout.radius, notify=changed)
     stayOnTop = QtProperty(bool, lambda self: self._on_top, notify=changed)
     exposed = QtProperty(bool, lambda self: self._exposed, notify=changed)
-    controls = QtProperty(bool, lambda self: self.rest.shown, notify=changed)  # Cover's, Analyzer's
-    fade = QtProperty(list, lambda self: self.rest.fade, notify=changed)  # in, out
+    # Cover's and Analyzer's
+    controls = QtProperty(bool, lambda self: self.rest.shown, notify=restChanged)
+    fade = QtProperty(list, lambda self: self.rest.fade, notify=restChanged)  # in, out
     margin = QtProperty(int, lambda self: MARGIN, constant=True)
     scale = QtProperty(float, lambda self: self._scale, notify=changed)  # the interface's (R18.3)
     menu = QtProperty(dict, lambda self: menu_sizes(self._scale), notify=changed)  # its menus'

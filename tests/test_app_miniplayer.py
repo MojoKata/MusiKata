@@ -230,11 +230,15 @@ def test_cover_and_analyzers_rest_is_stirred_only_while_the_window_is_the_mini_p
     QCoreApplication.sendEvent(window, move)
     assert not mini.property("controls")  # full size: Now Playing's rest, not this one
     mini._opened = True
+    said, rested = [], []  # a move or a hold says so apart from `changed`, which `opened` notifies
+    mini.changed.connect(lambda: said.append(1))
+    mini.restChanged.connect(lambda: rested.append(mini.property("controls")))
     QCoreApplication.sendEvent(window, move)
     assert mini.property("controls") and mini.rest.resting_in.isActive()
     mini.hold(True)
     assert mini.rest.holds == 1
     mini.hold(False)
+    assert said == [] and rested == [True]
     assert mini.property("fade") == [200, 400]
     mini.set_motion("on")
     assert mini.property("fade") == [0, 0]

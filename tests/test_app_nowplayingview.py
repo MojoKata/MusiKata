@@ -237,6 +237,24 @@ def test_each_mode_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot,
 
 
 @pytest.mark.slow
+def test_it_opens_its_queue_focused_with_the_keyboard_in_use_and_no_warning(shell, qtbot, qtlog):
+    # With No visualization the queue takes the focus as it opens; with the keyboard in use that
+    # holds its controls (R11.4.2), whose change once told QML `opened` changed too, in the middle
+    # of its own `visible` binding: a binding loop (#143).
+    window = shell.window
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    QTest.keyClick(window, Qt.Key.Key_Shift)  # the keyboard in use (R18.2)
+    shell.now.setMode("none")
+    shell.now.open()
+    settle(shell, qtbot)
+    assert shell.now.rest.holds > 0  # the queue has the focus, and holds its controls
+    shell.now.close()
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
 def test_the_analyzer_and_the_covers_bars_draw_in_the_window_while_a_song_plays(shell, qtbot):
     # both are made as Main.qml loads; they never drew there while the mini player's did (#143)
     p = shell.player
@@ -304,6 +322,26 @@ def test_its_controls_rest_as_the_analyzer_is_chosen_and_the_song_change_shows_t
     assert not view.property("controls")
     view.go({"nowPlaying": "analyzer"})  # N02: shown
     assert view.property("controls")
+
+
+def test_what_holds_or_stirs_its_controls_never_says_opened_changed(qapp):
+    # QML binds `visible` to `opened`, and a control taking the focus as it opens holds the
+    # controls: said with `changed` too, that re-read `opened` in its own binding (a loop, #143)
+    view = nowplayingview.NowPlayingView(Bridge(), None, visualization="analyzer")
+    view.rest.clock = lambda: 100.0
+    view.open()
+    said, rested = [], []
+    view.changed.connect(lambda: said.append(1))
+    view.restChanged.connect(lambda: rested.append(view.property("controls")))
+    view.hold(True)
+    view.rest.resting_in.timeout.emit()
+    view.hold(False)
+    view.rest.clock = lambda: 100.0 + resting.HOLD
+    view.rest.resting_in.timeout.emit()
+    view.rest.stir()
+    assert said == [] and rested == [False, True]
+    view.close()  # closed: its controls no longer rest, so they say so too
+    assert said == [1] and rested[-1] is True
 
 
 def shown(item):
