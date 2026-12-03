@@ -477,6 +477,14 @@ A table row is traced whole, its cells as written.
 | R6.11 | Back and Forward are the mouse's Back and Forward buttons anywhere in the full-size window | test_the_keys_the_mouse_buttons_and_the_swipe_go_back_and_forward_in_the_window, test_the_mouse_buttons_and_the_swipe_go_back_and_forward_unless_a_dialog_is_open, test_back_and_forward_are_alt_left_and_right_and_on_macos_cmd_brackets_too, test_a_text_box_keeps_alt_left_and_its_search_is_one_step, test_the_keyboards_own_back_and_forward_keys_act_in_a_text_box_too, test_the_sheet_and_the_page_list_back_and_forward_with_the_platforms_keys, tier 3: on macOS the trackpad's swipe to the left goes back and to the right forward, tier 3: on each platform the mouse's Back and Forward buttons go back and forward over every view and Now Playing |
 | R6.11 | None of them acts while a dialog is open over the window, nor in the mini player, and no button on screen stands for them | test_the_keys_the_mouse_buttons_and_the_swipe_go_back_and_forward_in_the_window, test_the_keyboards_own_back_and_forward_keys_act_in_a_text_box_too, test_the_mouse_buttons_and_the_swipe_go_back_and_forward_unless_a_dialog_is_open |
 
+## 6.12. Tooltips
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R6.12 | Every control a click acts on, in the window and the mini player, has a tooltip that says what a click does | test_every_control_a_click_acts_on_has_a_tooltip, test_an_icon_alone_has_its_tooltip_given_where_it_is_used, test_a_tooltip_gives_the_key_after_what_a_click_does, test_the_tooltips_keys_are_the_sheets_in_the_platforms_words, test_the_songs_headers_say_which_column_sorts_and_which_way, tier 3: on each platform a control's tooltip shows as the pointer rests on it and names its key in the platform's words |
+| R6.12 | An icon alone always has one | test_every_control_a_click_acts_on_has_a_tooltip, test_an_icon_alone_has_its_tooltip_given_where_it_is_used, test_full_sizes_view_mode_switch_says_each_mode |
+| R6.12 | A control whose own words already say all a click does has none | test_every_control_a_click_acts_on_has_a_tooltip |
+
 ## 7.1. Playing
 
 | Item | Sentence starts | Shown by |

@@ -95,6 +95,9 @@ Item {
             Accessible.role: modelData.sort ? Accessible.ColumnHeader : Accessible.StaticText
             Accessible.name: modelData.label
             HoverHandler { id: headHover; enabled: head.modelData.sort !== ""; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: headHover.hovered
+            ToolTip.text: head.modelData.tip
+            ToolTip.delay: 400
             TapHandler { enabled: head.modelData.sort !== ""; onTapped: view.library.sortSongs(head.modelData.sort) }
             Ring { reachable: head.modelData.sort !== ""; onActivated: view.sortByKey(head.modelData.sort) }
             Row {

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import "."
 
@@ -146,6 +147,7 @@ Window {
     Binding { target: Theme; property: "tabbed"; value: win.input.tabbed }  // R11.4.2, R15.4
     Binding { target: Theme; property: "zoom"; value: win.zoom !== null ? win.zoom.scale : 1 }  // R18.3
     Binding { target: Theme; property: "menuKeys"; value: win.shortcuts.menuKeys }  // R6.6
+    Binding { target: Theme; property: "tipKeys"; value: win.shortcuts.tipKeys }  // R6.12
     Connections {  // Settings › Library › Change… (R2.1)
         target: win.settings
         function onPickRoot() { pick.open() }
@@ -242,6 +244,9 @@ Window {
             Accessible.role: Accessible.Button
             Accessible.name: sideFold.collapsed ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
             HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: foldHover.hovered
+            ToolTip.text: sideFold.collapsed ? qsTr("Expand sidebar") : qsTr("Collapse sidebar")
+            ToolTip.delay: 400
             TapHandler { onTapped: win.library.narrow.press() }
             Ring { onActivated: win.library.narrow.press() }
             Icon {

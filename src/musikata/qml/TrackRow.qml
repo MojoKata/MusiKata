@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // A song on an album's or an artist's page (L02-album): its track number, or under the pointer a
@@ -82,6 +83,10 @@ Rectangle {
         visible: hover.hovered
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Play %1").arg(row.title)
+        HoverHandler { id: playHover }
+        ToolTip.visible: playHover.hovered
+        ToolTip.text: qsTr("Play")
+        ToolTip.delay: 400
         Icon { anchors.centerIn: parent; name: "play"; size: 14; color: Theme.text }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: row.activated() }
     }

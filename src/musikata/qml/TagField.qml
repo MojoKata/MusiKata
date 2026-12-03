@@ -134,6 +134,10 @@ Item {
                             height: 16
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Remove %1").arg(chip.modelData)
+                            HoverHandler { id: removeHover }
+                            ToolTip.visible: removeHover.hovered
+                            ToolTip.text: qsTr("Remove %1").arg(chip.modelData)
+                            ToolTip.delay: 400
                             Icon { anchors.centerIn: parent; name: "close"; size: 10; color: Theme.muted }
                             TapHandler { onTapped: f.edit.removeGenre(chip.modelData) }
                             Ring { onActivated: f.edit.removeGenre(chip.modelData) }
@@ -167,6 +171,9 @@ Item {
             Rectangle { anchors.fill: parent; radius: 6; color: valuesHover.hovered ? Theme.hover : "transparent" }
             Icon { anchors.centerIn: parent; name: "chevDown"; size: 14; color: Theme.muted }
             HoverHandler { id: valuesHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: valuesHover.hovered
+            ToolTip.text: qsTr("Values in use")
+            ToolTip.delay: 400
             TapHandler { onTapped: inUse.popup(values, 0, values.height) }
             Ring { onActivated: inUse.popup(values, 0, values.height) }
         }

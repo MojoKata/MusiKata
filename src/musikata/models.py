@@ -93,14 +93,24 @@ def song_order(sort: str, descending: bool = False) -> str:
     return f"{value} IS NULL, {value}{collate} {'DESC' if descending else 'ASC'}, {ties}"
 
 
+def header_tip(label: str, key: str, sort: str) -> str:
+    """A column header's tooltip, what a click on it does (R6.12)."""
+    if not key:
+        return ""
+    return "Reverse the order" if key == sort else f"Sort by {label.lower()}"
+
+
 def song_headers(sort: str, descending: bool) -> list[dict[str, str]]:
     """The Songs list's column headers (R2.6): each its label, the order a click on it asks for
-    ("" for one that doesn't sort) and which way it sorts now ("up", "down", "" when it doesn't)."""
+    ("" for one that doesn't sort), which way it sorts now ("up", "down", "" when it doesn't), and
+    its tooltip, what a click does (R6.12): "Sort by year", or "Reverse the order" on the column
+    it sorts by ("" for one that doesn't sort)."""
     return [
         {
             "label": label,
             "sort": key,
             "order": ("down" if descending else "up") if key and key == sort else "",
+            "tip": header_tip(label, key, sort),
         }
         for label, key in SONG_HEADERS
     ]

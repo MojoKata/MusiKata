@@ -55,6 +55,7 @@ Rectangle {
         property bool on: false
         property bool active: true
         property string note: ""  // why it can't act now, its tooltip in place of its name
+        property string key: ""  // the name of its key, which its tooltip gives (Theme.keyed)
         property real iconSize: 17
         property color tint: Theme.text
         width: 32
@@ -78,7 +79,7 @@ Rectangle {
         TapHandler { enabled: button.active; onTapped: button.clicked() }
         Ring { reachable: button.active; onActivated: button.clicked() }
         ToolTip.visible: hover.hovered
-        ToolTip.text: button.note || button.name
+        ToolTip.text: button.note || Theme.keyed(button.name, button.key)
         ToolTip.delay: 600
     }
 
@@ -97,8 +98,11 @@ Rectangle {
         sourceSide: 128
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Open Now Playing")
-        HoverHandler { enabled: bar.now !== null; cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: coverHover; enabled: bar.now !== null; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: bar.now !== null; onTapped: bar.now.open() }  // R11.4
+        ToolTip.visible: coverHover.hovered
+        ToolTip.text: qsTr("Open Now Playing")
+        ToolTip.delay: 600
     }
     Column {
         x: art.x + art.width + 14
@@ -153,6 +157,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             icon: "prev"
             name: qsTr("Previous")
+            key: "previous"
             active: bar.hasSong
             onClicked: bar.player.previous()
         }
@@ -173,8 +178,11 @@ Rectangle {
                 size: 16
                 color: Theme.bar
             }
-            HoverHandler { cursorShape: bar.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            HoverHandler { id: playHover; cursorShape: bar.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: bar.hasSong; onTapped: bar.player.toggle() }
+            ToolTip.visible: playHover.hovered
+            ToolTip.text: Theme.keyed(bar.player.playing ? qsTr("Pause") : qsTr("Play"), "play")
+            ToolTip.delay: 600
             Ring { reachable: bar.hasSong; onActivated: bar.player.toggle() }
         }
         BarButton {
@@ -182,6 +190,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             icon: "next"
             name: qsTr("Next")
+            key: "next"
             note: bar.player.nextNote  // the song after this one can't play now (R2.10)
             active: bar.hasSong && note === ""
             onClicked: bar.player.next()
@@ -445,6 +454,7 @@ Rectangle {
         icon: "popout"
         iconSize: 17
         name: qsTr("Mini-player mode")
+        key: "mini"
         tint: Theme.muted
         onClicked: bar.mini.open()
     }

@@ -142,6 +142,9 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear the selection")
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: clearHover.hovered
+            ToolTip.text: Theme.keyed(qsTr("Clear the selection"), "close")
+            ToolTip.delay: 400
             TapHandler { onTapped: bar.clear() }
             Ring { onActivated: bar.clear() }
             Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }

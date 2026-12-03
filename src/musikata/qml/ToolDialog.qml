@@ -115,6 +115,9 @@ Item {
                 Rectangle { anchors.fill: parent; radius: 16; color: closeHover.hovered ? Theme.hover : "transparent" }
                 Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: closeHover.hovered
+                ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+                ToolTip.delay: 400
                 TapHandler { onTapped: dialog.tool.close() }
                 Ring { onActivated: dialog.tool.close() }
             }
@@ -220,6 +223,9 @@ Item {
                         }
                         Icon { x: parent.width - 26; anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 14; color: Theme.muted }
                         HoverHandler { id: sourceHover; cursorShape: Qt.PointingHandCursor }
+                        ToolTip.visible: sourceHover.hovered
+                        ToolTip.text: qsTr("Choose what to copy from")
+                        ToolTip.delay: 400
                         TapHandler { onTapped: sources.popup(source, 0, source.height) }
                         Ring { onActivated: sources.popup(source, 0, source.height) }
                         RaisedMenu {

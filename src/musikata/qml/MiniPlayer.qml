@@ -238,6 +238,17 @@ Item {
         HoverHandler { id: playHover; cursorShape: miniWin.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
         Ring { reachable: miniWin.hasSong; onActivated: miniWin.mini.playPause() }
+        ToolTip {  // a window of its own, as a Button's
+            popupType: Popup.Window
+            visible: playHover.hovered
+            delay: 600
+            x: play.width - width
+            y: play.height + 4
+            text: Theme.keyed(miniWin.player.playing ? qsTr("Pause") : qsTr("Play"), "play")
+            font.pixelSize: miniWin.sizes.tip  // at the interface's scale
+        }
+        onHoveredTipChanged: miniWin.buttonTip = hoveredTip  // the Remote's tooltip waits, as over a Button
+        readonly property bool hoveredTip: playHover.hovered
         readonly property bool holding: playHover.hovered
                                         || (play.activeFocus && Theme.keyboard && Theme.tabbed === play)
         onHoldingChanged: miniWin.mini.hold(holding)
@@ -270,6 +281,7 @@ Item {
             x: controls.xs[0] - width / 2
             icon: "shuffle"
             name: miniWin.player.shuffleName
+            tip: miniWin.player.shuffleName
             size: controls.sideSize
             tint: Theme.muted
             on: miniWin.player.shuffle
@@ -281,6 +293,7 @@ Item {
             x: controls.xs[1] - width / 2
             icon: "prev"
             name: qsTr("Previous")
+            tip: Theme.keyed(qsTr("Previous"), "previous")
             size: controls.iconSize
             tint: controls.tint
             active: miniWin.hasSong
@@ -293,6 +306,7 @@ Item {
             x: controls.xs[3] - width / 2
             icon: "next"
             name: qsTr("Next")
+            tip: miniWin.player.nextNote || Theme.keyed(qsTr("Next"), "next")  // as the bar's (R2.10)
             size: controls.iconSize
             tint: controls.tint
             active: miniWin.player.path !== "" && miniWin.player.nextNote === ""
@@ -305,6 +319,7 @@ Item {
             x: controls.xs[4] - width / 2
             icon: "repeat"
             name: miniWin.player.repeatName
+            tip: miniWin.player.repeatName
             size: controls.sideSize
             tint: Theme.muted
             on: miniWin.player.repeat !== "off"
@@ -332,6 +347,7 @@ Item {
             x: controls.xs[5] - width / 2
             icon: "more"
             name: qsTr("More")
+            tip: qsTr("More")
             size: controls.sideSize + 1
             tint: Theme.muted
             Accessible.role: Accessible.ButtonMenu
@@ -353,6 +369,7 @@ Item {
         objectName: "miniClose"
         icon: "close"
         name: qsTr("Close MusiKata")
+        tip: Theme.keyed(qsTr("Close MusiKata"), "quit")
         size: 11
         tint: Theme.muted
         onClicked: miniWin.mini.quit()

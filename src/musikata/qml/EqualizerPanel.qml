@@ -37,6 +37,7 @@ Item {
         id: sw
         property bool on: false
         property string name
+        property string tip: ""  // what a click does, where no label beside it says it
         signal toggled(bool on)
         width: 36
         height: 20
@@ -49,8 +50,11 @@ Item {
         Accessible.checkable: true
         Accessible.checked: sw.on
         Keys.onSpacePressed: sw.toggled(!sw.on)
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sw.toggled(!sw.on) }
+        ToolTip.visible: swHover.hovered && sw.tip !== ""
+        ToolTip.text: sw.tip
+        ToolTip.delay: 400
         Rectangle { x: sw.on ? 18 : 2; y: 2; width: 16; height: 16; radius: 8; color: Theme.text }
     }
 
@@ -262,6 +266,7 @@ Item {
                 y: 24
                 on: panel.eq.on
                 name: qsTr("Equalizer on")
+                tip: panel.eq.on ? qsTr("Turn the equalizer off") : qsTr("Turn the equalizer on")
                 onToggled: (on) => panel.eq.setOn(on)
             }
             Rectangle {  // ×
@@ -278,6 +283,9 @@ Item {
                 Accessible.name: qsTr("Close the equalizer")
                 Keys.onSpacePressed: panel.eq.close()
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: closeHover.hovered
+                ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+                ToolTip.delay: 400
                 TapHandler { onTapped: panel.eq.close() }
                 Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
             }
@@ -300,6 +308,9 @@ Item {
                 Accessible.description: panel.eq.pillTip
                 Keys.onSpacePressed: presetMenu.popup(picker, 0, picker.height + 6)
                 HoverHandler { id: pickerHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: pickerHover.hovered
+                ToolTip.text: qsTr("Choose a preset")
+                ToolTip.delay: 400
                 TapHandler { onTapped: presetMenu.popup(picker, 0, picker.height + 6) }
                 Icon { x: 12; anchors.verticalCenter: parent.verticalCenter; name: "eq"; size: 15; color: Theme.accentHi }
                 Text {
@@ -482,6 +493,10 @@ Item {
                             color: Theme.border
                         }
                     }
+                    HoverHandler { id: graphHover }
+                    ToolTip.visible: graphHover.hovered && graphHover.point.pressedButtons === Qt.NoButton  // not while a band is dragged
+                    ToolTip.text: qsTr("Double-click to add a band")
+                    ToolTip.delay: 400
                     MouseArea {  // a double-click where there's no handle adds a bell there (R19.2)
                         anchors.fill: parent
                         onDoubleClicked: (mouse) => panel.eq.addBand((mouse.x - 10) / (graph.width - 20),
@@ -614,6 +629,9 @@ Item {
                         Accessible.name: qsTr("Delete band %1").arg(panel.eq.band.number || "")
                         Keys.onSpacePressed: panel.eq.removeBand(panel.eq.selected)
                         HoverHandler { id: deleteHover; cursorShape: panel.eq.canRemove ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        ToolTip.visible: deleteHover.hovered
+                        ToolTip.text: qsTr("Delete band %1").arg(panel.eq.band.number || "")
+                        ToolTip.delay: 400
                         TapHandler { enabled: panel.eq.canRemove; onTapped: panel.eq.removeBand(panel.eq.selected) }
                         Icon { anchors.centerIn: parent; name: "trash"; size: 15; color: Theme.muted }
                     }
@@ -1024,6 +1042,9 @@ Item {
                     Accessible.name: qsTr("Dismiss")
                     Keys.onSpacePressed: panel.eq.dismiss()
                     HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: dismissHover.hovered
+                    ToolTip.text: qsTr("Dismiss")
+                    ToolTip.delay: 400
                     TapHandler { onTapped: panel.eq.dismiss() }
                     Icon { anchors.centerIn: parent; name: "close"; size: 12; color: Theme.muted }
                 }

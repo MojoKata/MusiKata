@@ -204,6 +204,9 @@ Rectangle {
             Accessible.role: Accessible.ButtonMenu
             Accessible.name: qsTr("Analyzer settings: %1").arg(np.now.analyzerText)
             HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: gearHover.hovered
+            ToolTip.text: qsTr("Analyzer settings")
+            ToolTip.delay: 400
             TapHandler { onTapped: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6) }
             Ring { onActivated: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6) }
             Text {
@@ -332,8 +335,8 @@ Rectangle {
         HoverHandler { id: hover; cursorShape: top.later === "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: top.later === ""; onTapped: top.clicked() }
         Ring { reachable: top.later === ""; onActivated: top.clicked() }
-        ToolTip.visible: hover.hovered && top.later !== ""
-        ToolTip.text: top.later
+        ToolTip.visible: hover.hovered && (top.later !== "" || top.label === "")  // icon-only: its name
+        ToolTip.text: top.later || top.name
         ToolTip.delay: 400
         Row {
             id: row
@@ -381,6 +384,9 @@ Rectangle {
             }
         }
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: backHover.hovered
+        ToolTip.text: Theme.keyed(qsTr("Back to the library"), "close")
+        ToolTip.delay: 400
         TapHandler { onTapped: np.now.close() }
         Ring { onActivated: np.now.close() }
     }
@@ -404,6 +410,9 @@ Rectangle {
             Accessible.role: Accessible.ComboBox
             Accessible.name: qsTr("Visualization: %1").arg(np.now.modeName)
             HoverHandler { id: pickerHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: pickerHover.hovered
+            ToolTip.text: qsTr("Choose a visualization")
+            ToolTip.delay: 400
             TapHandler { onTapped: pickerMenu.popup(picker, 0, picker.height + 6) }
             Ring { onActivated: pickerMenu.popup(picker, 0, picker.height + 6) }
             Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: np.now.modeIcon; size: 15; color: Theme.accentHi }

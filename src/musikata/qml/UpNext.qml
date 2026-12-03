@@ -109,6 +109,9 @@ Rectangle {
         Rectangle { anchors.fill: parent; radius: 14; color: closeHover.hovered ? Theme.hover : "transparent" }
         Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: closeHover.hovered
+        ToolTip.text: Theme.keyed(qsTr("Close Up next"), "close")
+        ToolTip.delay: 400
         TapHandler { onTapped: panel.player.closeUpNext() }
         Ring { onActivated: panel.player.closeUpNext() }
     }
@@ -258,6 +261,10 @@ Rectangle {
                     visible: hover.hovered && row.kind !== "now"
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1 from the queue").arg(row.title)
+                    HoverHandler { id: removeHover }
+                    ToolTip.visible: removeHover.hovered
+                    ToolTip.text: qsTr("Remove from the queue")
+                    ToolTip.delay: 400
                     Icon { anchors.centerIn: parent; name: "close"; size: 13; color: Theme.muted }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: panel.player.removeRowOf(panel.model, row.index) }
                 }

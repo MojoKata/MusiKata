@@ -107,6 +107,9 @@ Item {
         Accessible.name: small.name
         Keys.onSpacePressed: small.clicked()
         HoverHandler { id: smallHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: smallHover.hovered
+        ToolTip.text: small.name
+        ToolTip.delay: 400
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: small.clicked() }
         Text {  // a glyph, not an Icon: a Shape isn't clipped by the rows' Flickable
             anchors.centerIn: parent
@@ -167,6 +170,9 @@ Item {
             Accessible.name: qsTr("Close Settings")
             Keys.onSpacePressed: dialog.settings.close()
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: closeHover.hovered
+            ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+            ToolTip.delay: 400
             TapHandler { onTapped: dialog.settings.close() }
             Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
         }

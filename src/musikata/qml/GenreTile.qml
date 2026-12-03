@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // A genre in the Genres view (R9.1, G01-genres): a card tinted in the genre's own colour (one of
@@ -87,6 +88,9 @@ Item {
         Rectangle { anchors.fill: parent; radius: 14; color: moreHover.hovered ? Theme.hover : "transparent" }
         Icon { anchors.centerIn: parent; name: "more"; size: 16; color: Theme.text }
         HoverHandler { id: moreHover }
+        ToolTip.visible: moreHover.hovered
+        ToolTip.text: qsTr("More for this genre")
+        ToolTip.delay: 400
         TapHandler { onTapped: tile.menu(more) }
         Ring { onActivated: tile.menu(more) }
     }

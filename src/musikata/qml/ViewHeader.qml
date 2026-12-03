@@ -163,6 +163,9 @@ Item {
             Accessible.name: header.library.folders.rootTitle
             HoverHandler { id: rootHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: header.library.folders.open("") }
+            ToolTip.visible: rootHover.hovered
+            ToolTip.text: qsTr("Open %1").arg(header.library.folders.rootTitle)
+            ToolTip.delay: 400
         }
         Repeater {
             model: header.shownCrumbs
@@ -184,6 +187,9 @@ Item {
                     Accessible.role: crumb.last ? Accessible.StaticText : Accessible.Link
                     Accessible.name: crumb.modelData.index < 0 ? qsTr("More folders") : text
                     HoverHandler { id: crumbHover; enabled: !crumb.last; cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: crumbHover.hovered
+                    ToolTip.text: crumb.modelData.index < 0 ? qsTr("More folders") : qsTr("Open %1").arg(crumb.modelData.name)
+                    ToolTip.delay: 400
                     TapHandler {
                         enabled: !crumb.last
                         onTapped: crumb.modelData.index < 0
@@ -225,6 +231,9 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Back to %1").arg(header.library.backText)
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: backHover.hovered
+        ToolTip.text: qsTr("Back to %1").arg(header.library.backText)
+        ToolTip.delay: 400
         TapHandler { onTapped: header.library.back() }
         Ring { onActivated: header.library.back() }
     }
@@ -341,6 +350,9 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Search")
         HoverHandler { id: searchHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: searchHover.hovered
+        ToolTip.text: Theme.keyed(qsTr("Search"), "search")
+        ToolTip.delay: 400
         TapHandler { onTapped: header.openSearch() }
         Ring { onActivated: header.openSearch() }
         Icon { anchors.centerIn: parent; name: "search"; size: 18; color: Theme.muted }
@@ -375,6 +387,10 @@ Item {
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.label
                     Accessible.checked: header.library.mode === modelData.mode
+                    HoverHandler { id: modeHover; cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: modeHover.hovered
+                    ToolTip.text: modelData.label
+                    ToolTip.delay: 400
                     Icon {
                         anchors.centerIn: parent
                         name: modelData.icon
@@ -400,6 +416,9 @@ Item {
             Accessible.role: Accessible.ButtonMenu
             Accessible.name: header.library.sortText
             HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: sortHover.hovered
+            ToolTip.text: header.library.sortText
+            ToolTip.delay: 400
             TapHandler { onTapped: sortMenu.popup(sortButton, 0, sortButton.height + 4) }
             Ring { onActivated: sortMenu.popup(sortButton, 0, sortButton.height + 4) }
             Row {
@@ -431,6 +450,9 @@ Item {
             Accessible.role: Accessible.ButtonMenu
             Accessible.name: qsTr("More")
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: moreHover.hovered
+            ToolTip.text: qsTr("More")
+            ToolTip.delay: 400
             TapHandler { onTapped: moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height + 4) }
             Ring { onActivated: moreMenu.popup(moreButton, moreButton.width - moreMenu.width, moreButton.height + 4) }
             Icon { anchors.centerIn: parent; name: "more"; size: 18; color: Theme.muted }
