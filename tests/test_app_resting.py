@@ -7,6 +7,7 @@ Why: the mini player's Cover and Analyzer and Now Playing's 3D analyzer are pict
 Controls that never rest hide them; controls that rest under the pointer, or while a menu is open,
 are gone just as they are about to be used."""
 
+import pytest
 from PySide6.QtCore import QCoreApplication, QEvent, QPointF, Qt
 from PySide6.QtGui import QKeyEvent, QMouseEvent, QWindow
 
@@ -96,3 +97,23 @@ def test_the_tours_screens_are_still_shown_or_at_rest_as_each_says(qapp):
     assert rest.shown
     rest.set_motion("on")
     assert rest.fade == [0, 0]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="#146: the rest's timer, a coarse one, can fire up to 5% early (seen: 7 times in 10, "
+    "1.990 to 1.999 s for HOLD's 2 s); `update` then finds them still within HOLD and nothing "
+    "starts the timer again, so they stay shown until the next stir or hold",
+)
+def test_they_rest_even_when_the_timer_fires_a_moment_before_hold_is_up(qapp):
+    now = [100.0]
+    rest = resting.Rest(clock=lambda: now[0])
+    rest.stir()
+    now[0] += resting.HOLD - 0.01  # a coarse timer's early fire: single-shot, it stops as it fires
+    rest.resting_in.stop()
+    rest.resting_in.timeout.emit()
+    assert rest.shown  # not yet two seconds
+    assert rest.resting_in.isActive()  # so the rest still comes, for the moment left
+    now[0] += 0.01
+    rest.resting_in.timeout.emit()
+    assert not rest.shown
