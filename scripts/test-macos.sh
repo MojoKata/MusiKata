@@ -58,10 +58,11 @@ on run argv
         end repeat
         if (name of every Finder window) does not contain n then error "Finder showed no window for " & n
         delay 3
-        close (every Finder window whose name is n)
+        close Finder window n
     end tell
 end run
 APPLESCRIPT
+shown=
 osascript "$T/window.applescript" "$NAME" > "$T/finder.out" 2>&1 &
 pid=$!
 n=0
@@ -70,6 +71,7 @@ if kill -0 "$pid" 2>/dev/null; then
     kill "$pid"; wait "$pid" 2>/dev/null || true
     echo "test-macos.sh: Finder didn't open and close the .dmg's window in 60 s: only the plain eject is checked"
 elif wait "$pid"; then
+    shown=1
     echo "Finder opened the .dmg's window ($NAME) and closed it"
 else
     echo "test-macos.sh: Finder couldn't open the .dmg's window ($(tr '\n' ' ' < "$T/finder.out")): only the plain eject is checked"
@@ -90,7 +92,11 @@ until diskutil eject "$VOL" > "$T/eject.out" 2>&1; do
     sleep 5
 done
 VOL=
-echo "the disk ejected after its window was shown and closed"
+if [ -n "$shown" ]; then
+    echo "the disk ejected after its window was shown and closed"
+else
+    echo "the disk ejected (its window wasn't shown: see above)"
+fi
 PLIST="$T/MusiKata.app/Contents/Info.plist"
 for i in 0 1; do
     [ "$(plutil -extract "CFBundleDocumentTypes.$i.LSHandlerRank" raw "$PLIST")" = Alternate ] ||
