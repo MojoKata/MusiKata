@@ -90,9 +90,8 @@ MENU = {"width": 236, "sleepWidth": 210, "row": 30, "heading": 22, "pad": 8, "si
 @dataclass(frozen=True)
 class Layout:
     """One of R15.3's layouts: its setting's name, the name the menu shows, its number, its
-    default size, the smallest and largest it can be resized to, whether it shows the MusiKata
-    icon in a corner (R15.4: all but Strip and Remote), whether its controls show only under the
-    pointer (Cover), and its corners' radius (M01)."""
+    default size, the smallest and largest it can be resized to, whether its song and controls
+    fade out at rest (Cover, Analyzer: R15.4), and its corners' radius (M01)."""
 
     name: str
     title: str
@@ -100,19 +99,18 @@ class Layout:
     size: tuple[int, int]
     least: tuple[int, int]
     most: tuple[int, int]
-    logo: bool = True
-    hover: bool = False
+    fades: bool = False
     radius: int = 14
 
 
 LAYOUTS = (
-    Layout("strip", "Strip", 1, (496, 76), (400, 76), (900, 76), logo=False),
-    Layout("cover", "Cover", 2, (300, 300), (200, 200), (640, 640), hover=True, radius=16),
-    Layout("card", "Card", 3, (300, 582), (260, 540), (420, 720), radius=18),
-    Layout("analyzer", "Analyzer", 4, (496, 170), (360, 140), (1000, 420)),
-    Layout("disc", "Disc", 5, (240, 320), (240, 320), (400, 520), radius=22),
+    Layout("strip", "Strip", 1, (576, 76), (480, 76), (1000, 76)),
+    Layout("cover", "Cover", 2, (300, 300), (200, 200), (640, 640), fades=True, radius=16),
+    Layout("card", "Card", 3, (300, 572), (260, 520), (420, 720), radius=18),
+    Layout("analyzer", "Analyzer", 4, (496, 170), (360, 140), (1000, 420), fades=True),
+    Layout("disc", "Disc", 5, (264, 320), (264, 320), (420, 510), radius=22),
     Layout("details", "Details", 6, (300, 240), (280, 240), (520, 280), radius=18),
-    Layout("remote", "Remote", 7, (246, 76), (246, 76), (400, 76), logo=False),
+    Layout("remote", "Remote", 7, (346, 76), (346, 76), (500, 76)),
 )
 assert tuple(lay.name for lay in LAYOUTS) == MINI_LAYOUTS  # the settings' names, in R15.3's order
 
@@ -964,7 +962,6 @@ class MiniPlayer(QObject):
     layout = QtProperty(str, lambda self: self._layout.name, notify=changed)  # strip, cover, …
     layouts = QtProperty(list, _get_layouts, notify=changed)  # the menu's (M02)
     limits = QtProperty(dict, _get_limits, notify=changed)  # the window's, its margin included
-    logo = QtProperty(bool, lambda self: self._layout.logo, notify=changed)
     radius = QtProperty(int, lambda self: self._layout.radius, notify=changed)
     stayOnTop = QtProperty(bool, lambda self: self._on_top, notify=changed)
     exposed = QtProperty(bool, lambda self: self._exposed, notify=changed)

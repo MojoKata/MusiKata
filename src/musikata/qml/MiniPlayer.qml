@@ -11,15 +11,16 @@ import "."
 // it. It is moved by dragging anywhere that isn't a control (startSystemMove) and resized from its
 // edges (startSystemResize) within its layout's limits; its menu's Move and Size do the same by the
 // arrow keys (R18.2); Stay on top is its pin (R15.2). Its menus, windows of their own, take their
-// sizes at the interface's scale. Every layout has play/pause, previous, next, × (which closes
-// MusiKata, as in full size) and the pin; all but Strip and Remote the MusiKata icon in a corner,
-// which is Full-size mode; Cover's appear only under the pointer (R15.4). The wheel over it changes
-// the volume; Space, ← / → and Ctrl+→ / Ctrl+← work while it has focus (the window's F6,
-// Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q too, Main.qml's), and 1 to 7 choose a layout, as its right-click
-// menu numbers them. Songs dropped onto it are added to the queue to play next, as on the bar's
-// queue button (R7.2, R6.10). Its visuals are the full-size window's items at a smaller size
-// (R15.5): they stop when it is hidden, minimized, covered as far as Qt can tell (`mini.exposed`),
-// or paused. What every text says, where it is and what it keeps are miniplayer.py's.
+// sizes at the interface's scale. Every layout has shuffle, previous, play/pause, next, repeat and
+// ⋮ (its menu, as a right-click opens it), × (which closes MusiKata, as in full size) and the pin;
+// no MusiKata icon: its menu, F6 and Ctrl+Shift+M turn it back to full size. Cover's appear only
+// under the pointer (R15.4). The wheel over it changes the volume; Space, ← / → and Ctrl+→ / Ctrl+←
+// work while it has focus (the window's F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q too, Main.qml's), and
+// 1 to 7 choose a layout, as its right-click menu numbers them. Songs dropped onto it are added to
+// the queue to play next, as on the bar's queue button (R7.2, R6.10). Its visuals are the full-size
+// window's items at a smaller size (R15.5): they stop when it is hidden, minimized, covered as far
+// as Qt can tell (`mini.exposed`), or paused. What every text says, where it is and what it keeps
+// are miniplayer.py's.
 Item {
     id: miniWin
     objectName: "miniPlayer"
@@ -200,37 +201,88 @@ Item {
         TapHandler { enabled: miniWin.hasSong; onTapped: miniWin.mini.playPause() }
         Ring { reachable: miniWin.hasSong; onActivated: miniWin.mini.playPause() }
     }
-    // previous, play/pause and next, centred on `centre`
-    component Transport: Item {
-        id: transport
+    // shuffle, previous, play/pause, next, repeat, then ⋮ for its menu (R15.4, M01), at the
+    // x-centres `xs` of its row, in that order
+    component Controls: Item {
+        id: controls
+        property var xs: [0, 0, 0, 0, 0, 0]
         property real play: 34
-        property real step: 40       // from play/pause's centre to previous's and next's
         property real iconSize: 15
+        property real sideSize: 15     // shuffle's, repeat's and ⋮'s
         property color tint: Theme.text
-        width: 2 * step + 30
         height: play
+        Button {
+            objectName: "miniShuffle"
+            anchors.verticalCenter: parent.verticalCenter
+            x: controls.xs[0] - width / 2
+            icon: "shuffle"
+            name: miniWin.player.shuffleName
+            size: controls.sideSize
+            tint: Theme.muted
+            on: miniWin.player.shuffle
+            onClicked: miniWin.player.toggleShuffle()
+        }
         Button {
             objectName: "miniPrevious"
             anchors.verticalCenter: parent.verticalCenter
-            x: parent.width / 2 - transport.step - width / 2
+            x: controls.xs[1] - width / 2
             icon: "prev"
             name: qsTr("Previous")
-            size: transport.iconSize
-            tint: transport.tint
+            size: controls.iconSize
+            tint: controls.tint
             active: miniWin.hasSong
             onClicked: miniWin.player.previous()
         }
-        PlayButton { size: transport.play; anchors.centerIn: parent }
+        PlayButton { size: controls.play; x: controls.xs[2] - width / 2; anchors.verticalCenter: parent.verticalCenter }
         Button {
             objectName: "miniNext"
             anchors.verticalCenter: parent.verticalCenter
-            x: parent.width / 2 + transport.step - width / 2
+            x: controls.xs[3] - width / 2
             icon: "next"
             name: qsTr("Next")
-            size: transport.iconSize
-            tint: transport.tint
+            size: controls.iconSize
+            tint: controls.tint
             active: miniWin.player.path !== "" && miniWin.player.nextNote === ""
             onClicked: miniWin.player.next()
+        }
+        Button {
+            id: repeat
+            objectName: "miniRepeat"
+            anchors.verticalCenter: parent.verticalCenter
+            x: controls.xs[4] - width / 2
+            icon: "repeat"
+            name: miniWin.player.repeatName
+            size: controls.sideSize
+            tint: Theme.muted
+            on: miniWin.player.repeat !== "off"
+            onClicked: miniWin.player.cycleRepeat()
+            Rectangle {  // repeat One's mark, as the bar's (R6.5)
+                visible: miniWin.player.repeat === "one"
+                x: repeat.width - 10
+                y: 0
+                width: 11
+                height: 11
+                radius: 5.5
+                color: Theme.accentSoft
+                Text {
+                    anchors.centerIn: parent
+                    text: "1"
+                    color: Theme.accentHi
+                    font { family: Theme.sans; pixelSize: 8; weight: Font.Bold }
+                }
+            }
+        }
+        Button {
+            id: more
+            objectName: "miniMore"
+            anchors.verticalCenter: parent.verticalCenter
+            x: controls.xs[5] - width / 2
+            icon: "more"
+            name: qsTr("More")
+            size: controls.sideSize + 1
+            tint: Theme.muted
+            Accessible.role: Accessible.ButtonMenu
+            onClicked: miniWin.openMenu(more)
         }
     }
     component Pin: Button {
@@ -251,40 +303,6 @@ Item {
         size: 11
         tint: Theme.muted
         onClicked: miniWin.mini.quit()
-    }
-    // the MusiKata icon (R15.4): Full-size mode
-    component Logo: Rectangle {
-        id: logo
-        property real size: 18
-        objectName: "miniLogo"
-        width: size
-        height: size
-        radius: size * 0.3
-        visible: miniWin.mini.logo
-        gradient: Gradient {
-            orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Theme.cyan }
-            GradientStop { position: 0.55; color: Theme.accent }
-            GradientStop { position: 1; color: Theme.pink }
-        }
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Full-size mode")
-        Repeater {
-            model: [0.35, 0.65, 0.45]
-            Rectangle {
-                required property int index
-                required property real modelData
-                x: logo.size * (0.25 + index * 0.2)
-                y: logo.size * (0.5 - modelData / 2)
-                width: Math.max(1.5, logo.size * 0.1)
-                height: logo.size * modelData
-                radius: width / 2
-                color: Theme.text
-            }
-        }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: miniWin.mini.full() }
-        Ring { onActivated: miniWin.mini.full() }
     }
     // the progress as a line along the card's foot, inside its rounded corners
     component Progress: Item {
@@ -342,12 +360,13 @@ Item {
     component Art: Item {
         id: art
         property real share: 0.05
+        property bool topOnly: false   // only its top corners rounded (the Card's)
         property int sourceSide: 256
         readonly property bool loading: image.status === Image.Loading
         Image {
             id: image
             anchors.fill: parent
-            source: miniWin.cover !== "" ? miniWin.cover + "?round=" + art.share : ""
+            source: miniWin.cover !== "" ? miniWin.cover + (art.topOnly ? "?top=" : "?round=") + art.share : ""
             sourceSize: Qt.size(art.sourceSide, art.sourceSide)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
@@ -375,16 +394,34 @@ Item {
         font { family: Theme.sans; pixelSize: 12 }
     }
 
+    // the pin and × at the top right, in the strip that moves the window (M01, M03)
+    component Chrome: Item {
+        anchors.fill: parent
+        Pin { x: parent.width - 46 - width / 2; y: 19 - height / 2 }
+        Close { x: parent.width - 20 - width / 2; y: 19 - height / 2 }
+    }
+    // the same over a picture (Cover, Card): light on a dark pill
+    component ChromeOver: Rectangle {
+        x: parent.width - 66
+        y: 8
+        width: 58
+        height: 24
+        radius: 12
+        color: Qt.rgba(0, 0, 0, 0.45)
+        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text }
+        Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.text }
+    }
+
     // ---------- the right half of the Strip, and the Remote (R15.3: 1, 7) ----------
 
     component RightHalf: Item {
-        width: 232
+        width: 330
         height: 76
         Bars { x: 0; y: 16 }
         Time { x: 0; y: 44 }
-        Transport { x: 128 - width / 2; y: 38 - height / 2; play: 34; step: 40 }
-        Close { x: 212 - width / 2; y: 20 - height / 2 }
-        Pin { x: 212 - width / 2; y: 54 - height / 2 }
+        Controls { y: 38 - height / 2; xs: [84, 122, 162, 202, 240, 276]; play: 34 }
+        Close { x: 310 - width / 2; y: 20 - height / 2 }
+        Pin { x: 310 - width / 2; y: 54 - height / 2 }
     }
     Component {
         id: strip
@@ -424,17 +461,17 @@ Item {
         Item {
             id: coverItem
             objectName: "miniCoverLayout"
-            readonly property real s: width
             Art { anchors.fill: parent; share: 0.0533; sourceSide: 512 }
-            Rectangle {  // the dark gradient its words and controls show over, under the pointer
-                y: parent.height * 0.4
+            Rectangle {  // the dark gradient its words and controls show over
+                y: parent.height * 0.3
                 width: parent.width
-                height: parent.height * 0.6
+                height: parent.height * 0.7
                 radius: card.radius
                 visible: miniWin.hovered
                 gradient: Gradient {
                     GradientStop { position: 0; color: "transparent" }
-                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.82) }
+                    GradientStop { position: 0.4; color: Qt.rgba(0, 0, 0, 0.55) }
+                    GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.88) }
                 }
             }
             CoverSpectrum {  // translucent bars over its lower part (as R11.4.3)
@@ -450,22 +487,12 @@ Item {
                 objectName: "miniCoverControls"
                 anchors.fill: parent
                 visible: miniWin.hovered
-                Logo { x: 10; y: 10; size: 20 }
-                Rectangle {
-                    x: parent.width - 66
-                    y: 8
-                    width: 58
-                    height: 24
-                    radius: 12
-                    color: Qt.rgba(0, 0, 0, 0.45)
-                    Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text }
-                    Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.text }
-                }
+                ChromeOver { }
                 Text {
                     objectName: "miniTitle"
                     x: 18
-                    y: parent.height - 84
-                    width: parent.width - 140
+                    y: parent.height - 120
+                    width: parent.width - 36
                     elide: Text.ElideRight
                     text: miniWin.words.title || ""
                     color: Theme.text
@@ -474,14 +501,14 @@ Item {
                 Text {
                     objectName: "miniLine"
                     x: 18
-                    y: parent.height - 58
-                    width: parent.width - 140
+                    y: parent.height - 94
+                    width: parent.width - 36
                     elide: Text.ElideRight
                     text: miniWin.words.line || ""
                     color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.72)
                     font { family: Theme.sans; pixelSize: 12 }
                 }
-                Transport { x: parent.width - 62 - width / 2; y: parent.height - 60; play: 36; step: 38 }
+                Controls { y: parent.height - 42 - height / 2; xs: [30, 76, 122, 168, 214, parent.width - 24]; play: 34 }
             }
         }
     }
@@ -490,10 +517,11 @@ Item {
 
     component Upright: Item {
         id: upright
-        property bool art: true       // the Card's cover
+        property bool art: true       // the Card's cover, edge to edge at its top
         property bool upNext: true    // the Card's next song
-        readonly property real side: Math.max(120, Math.min(width - 32, height - 314))
-        readonly property real wordsTop: art ? 44 + side + 14 : 44
+        // the cover as wide as the card, but never so tall the rest has no room
+        readonly property real side: Math.max(120, Math.min(width, height - 272))
+        readonly property real wordsTop: art ? side + 16 : 44
         Rectangle {  // the cover's colour from the top (R6.2.2)
             anchors.fill: parent
             radius: card.radius
@@ -503,10 +531,23 @@ Item {
                 GradientStop { position: 0.7; color: "transparent" }
             }
         }
-        Logo { x: 12; y: 10 }
-        Pin { x: parent.width - 46 - width / 2; y: 19 - height / 2 }
-        Close { x: parent.width - 20 - width / 2; y: 19 - height / 2 }
-        Art { objectName: "miniArt"; visible: upright.art; x: (parent.width - width) / 2; y: 44; width: upright.side; height: upright.side; share: 12 / 268; sourceSide: 512 }
+        Art {  // its top corners the card's, where it is as wide as the card
+            objectName: "miniArt"
+            visible: upright.art
+            x: (parent.width - width) / 2
+            width: upright.side
+            height: upright.side
+            topOnly: upright.side >= upright.width
+            share: topOnly ? card.radius / Math.max(1, upright.side) : 12 / 268
+            sourceSide: 512
+        }
+        Rectangle { visible: upright.art; x: (parent.width - upright.side) / 2; y: upright.side - 1; width: upright.side; height: 1; color: Qt.rgba(0, 0, 0, 0.4) }
+        Loader {  // the pin and ×: over the cover, or plain in the top strip
+            anchors.fill: parent
+            sourceComponent: upright.art ? chromeOver : chrome
+        }
+        Component { id: chromeOver; Item { ChromeOver { } } }
+        Component { id: chrome; Chrome { } }
         Text {
             objectName: "miniKicker"
             x: 16
@@ -590,43 +631,23 @@ Item {
                 onPositionChanged: (mouse) => { if (pressed) miniWin.player.seekTo(mouse.x / width) }
             }
         }
-        Time { x: 16; y: upright.wordsTop + 114 }
+        Time { x: 16; y: upright.wordsTop + 112 }
         Text {
             objectName: "miniLength"
             x: parent.width - 16 - width
-            y: upright.wordsTop + 114
+            y: upright.wordsTop + 112
             text: miniWin.player.lengthText
             color: Theme.muted
             font { family: Theme.mono; pixelSize: 11; features: { "tnum": 1 } }
         }
-        Item {  // shuffle, previous, play/pause, next, repeat
-            x: 0
-            y: upright.wordsTop + 132
+        Controls {  // play/pause centred, ⋮ at the right end (M01)
+            y: upright.wordsTop + 152 - height / 2
             width: parent.width
-            height: 40
-            Button {
-                objectName: "miniShuffle"
-                anchors.verticalCenter: parent.verticalCenter
-                x: parent.width / 2 - 92 - width / 2
-                icon: "shuffle"
-                name: miniWin.player.shuffleName
-                size: 16
-                tint: Theme.muted
-                on: miniWin.player.shuffle
-                onClicked: miniWin.player.toggleShuffle()
-            }
-            Transport { anchors.centerIn: parent; play: 40; step: 46; iconSize: 17 }
-            Button {
-                objectName: "miniRepeat"
-                anchors.verticalCenter: parent.verticalCenter
-                x: parent.width / 2 + 92 - width / 2
-                icon: "repeat"
-                name: miniWin.player.repeatName
-                size: 16
-                tint: Theme.muted
-                on: miniWin.player.repeat !== "off"
-                onClicked: miniWin.player.cycleRepeat()
-            }
+            readonly property real c: width / 2
+            xs: [c - 92, c - 46, c, c + 46, c + 92, width - 24]
+            play: 40
+            iconSize: 17
+            sideSize: 16
         }
         Item {  // the next song in the queue
             objectName: "miniUpNext"
@@ -698,50 +719,53 @@ Item {
                 Accessible.role: Accessible.Animation
                 Accessible.name: qsTr("3D analyzer")
             }
-            Rectangle {  // the song's card, top left
-                x: 10
-                y: 10
-                width: Math.min(236, parent.width - 90)
-                height: 50
-                radius: 12
-                color: Qt.rgba(Theme.bar.r, Theme.bar.g, Theme.bar.b, 0.72)
-                border.color: Theme.border
-                Cover { x: 7; y: 7; width: 36; height: 36; radius: 6; matte: parent.color; source: miniWin.cover; sourceSide: 128; emptyText: "" }
-                Text {
-                    objectName: "miniTitle"
-                    x: 52
-                    y: 7
-                    width: parent.width - x - 10
-                    elide: Text.ElideRight
-                    text: miniWin.words.title || ""
-                    color: Theme.text
-                    font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
-                }
-                Text {
-                    objectName: "miniLine"
-                    x: 52
-                    y: 26
-                    width: parent.width - x - 10
-                    elide: Text.ElideRight
-                    text: miniWin.words.line || ""
-                    color: Theme.muted
-                    font { family: Theme.sans; pixelSize: 11 }
-                }
-            }
-            Pin { x: parent.width - 46 - width / 2; y: 20 - height / 2 }
-            Close { x: parent.width - 20 - width / 2; y: 20 - height / 2 }
-            Logo { x: 12; y: parent.height - 34 }
-            Rectangle {  // the controls in a pill, bottom right
-                x: parent.width - 128
-                y: parent.height - 52
-                width: 116
-                height: 40
-                radius: 20
-                color: Qt.rgba(Theme.bar.r, Theme.bar.g, Theme.bar.b, 0.72)
-                border.color: Theme.border
-                Transport { anchors.centerIn: parent; play: 30; step: 33; iconSize: 14 }
-            }
             Progress { thick: 2 }
+            Item {  // the song and its controls over it
+                objectName: "miniAnalyzerControls"
+                anchors.fill: parent
+                Rectangle {  // the song's card, top left
+                    x: 10
+                    y: 10
+                    width: Math.min(236, parent.width - 90)
+                    height: 50
+                    radius: 12
+                    color: Qt.rgba(Theme.bar.r, Theme.bar.g, Theme.bar.b, 0.72)
+                    border.color: Theme.border
+                    Cover { x: 7; y: 7; width: 36; height: 36; radius: 6; matte: parent.color; source: miniWin.cover; sourceSide: 128; emptyText: "" }
+                    Text {
+                        objectName: "miniTitle"
+                        x: 52
+                        y: 7
+                        width: parent.width - x - 10
+                        elide: Text.ElideRight
+                        text: miniWin.words.title || ""
+                        color: Theme.text
+                        font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
+                    }
+                    Text {
+                        objectName: "miniLine"
+                        x: 52
+                        y: 26
+                        width: parent.width - x - 10
+                        elide: Text.ElideRight
+                        text: miniWin.words.line || ""
+                        color: Theme.muted
+                        font { family: Theme.sans; pixelSize: 11 }
+                    }
+                }
+                Pin { x: parent.width - 46 - width / 2; y: 20 - height / 2 }
+                Close { x: parent.width - 20 - width / 2; y: 20 - height / 2 }
+                Rectangle {  // the controls in a pill running to the right edge
+                    x: parent.width - 12 - width
+                    y: parent.height - 52
+                    width: 212
+                    height: 40
+                    radius: 20
+                    color: Qt.rgba(Theme.bar.r, Theme.bar.g, Theme.bar.b, 0.72)
+                    border.color: Theme.border
+                    Controls { y: 20 - height / 2; xs: [24, 58, 92, 126, 160, 192]; play: 30; iconSize: 14; sideSize: 14 }
+                }
+            }
         }
     }
 
@@ -751,15 +775,16 @@ Item {
         id: disc
         Item {
             objectName: "miniDiscLayout"
-            Item {  // M01's 240 × 320, scaled to the card
-                width: 240
+            Item {  // M01's 264 × 320, scaled to the card
+                width: 264
                 height: 320
-                scale: Math.min(parent.width / 240, parent.height / 320)
+                scale: Math.min(parent.width / 264, parent.height / 320)
                 transformOrigin: Item.Top
                 x: (parent.width - width) / 2
                 Disc {  // the progress ring and the spectrum's rays
+                    id: ring
                     objectName: "miniDisc"
-                    x: 120 - 106
+                    x: 132 - 106
                     y: 116 - 106
                     width: 212
                     height: 212
@@ -772,13 +797,13 @@ Item {
                     Accessible.role: Accessible.ProgressBar
                     Accessible.name: miniWin.player.timeName
                 }
-                Art { objectName: "miniArt"; x: 120 - 74; y: 116 - 74; width: 148; height: 148; share: 0.5; sourceSide: 256 }
+                Art { objectName: "miniArt"; x: 132 - 74; y: 116 - 74; width: 148; height: 148; share: 0.5; sourceSide: 256 }
                 Repeater {  // the disc's grooves
                     model: [0.55, 0.69, 0.83]
                     Rectangle {
                         required property real modelData
                         visible: miniWin.cover !== ""
-                        x: 120 - width / 2
+                        x: 132 - width / 2
                         y: 116 - height / 2
                         width: 148 * modelData
                         height: width
@@ -787,16 +812,15 @@ Item {
                         border.color: Qt.rgba(0, 0, 0, 0.18)
                     }
                 }
-                Rectangle { x: 105; y: 101; width: 30; height: 30; radius: 15; color: Qt.rgba(0, 0, 0, 0.35) }
-                Rectangle { x: 114; y: 110; width: 12; height: 12; radius: 6; color: Theme.side }
-                Logo { x: 12; y: 11 }
-                Pin { x: 240 - 46 - width / 2; y: 20 - height / 2 }
-                Close { x: 240 - 20 - width / 2; y: 20 - height / 2 }
+                Rectangle { x: 132 - 15; y: 101; width: 30; height: 30; radius: 15; color: Qt.rgba(0, 0, 0, 0.35) }
+                Rectangle { x: 132 - 6; y: 110; width: 12; height: 12; radius: 6; color: Theme.side }
+                Pin { x: 264 - 46 - width / 2; y: 19 - height / 2 }
+                Close { x: 264 - 20 - width / 2; y: 19 - height / 2 }
                 Text {
                     objectName: "miniTitle"
                     x: 12
                     y: 216
-                    width: 216
+                    width: 240
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     text: miniWin.words.title || ""
@@ -807,14 +831,14 @@ Item {
                     objectName: "miniLine"
                     x: 12
                     y: 242
-                    width: 216
+                    width: 240
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     text: miniWin.words.line || ""
                     color: Theme.muted
                     font { family: Theme.sans; pixelSize: 12 }
                 }
-                Transport { x: 120 - width / 2; y: 270; play: 36; step: 46 }
+                Controls { y: 288 - height / 2; xs: [56, 92, 132, 172, 208, 242]; play: 36 }
             }
         }
     }
@@ -1024,9 +1048,13 @@ Item {
         sleep: miniWin.sleep
         onChosen: (key) => { if (key === "custom") miniWin.mini.full() }
     }
-    Connections {  // the tour's M02
+    Connections {  // the tour's M02, and the Menu key: above the card's right end
         target: miniWin.mini
         function onMenuRequested() { menu.popup(card, card.width - menu.width - 6, -menu.implicitHeight - 8) }
+    }
+    // ⋮: the same menu, above the button, its right end at the button's (M02)
+    function openMenu(button) {
+        menu.popup(button, button.width - menu.width, -menu.implicitHeight - 6)
     }
 
     // ---------- Move and Size (R15.2, R18.2) ----------

@@ -29,6 +29,7 @@ from PySide6.QtCore import (
     QPoint,
     QPointF,
     QRect,
+    QRectF,
     Qt,
     Signal,
 )
@@ -50,17 +51,16 @@ SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right
 
 def test_the_seven_layouts_in_r15_3s_order_at_their_default_sizes():
     assert [(lay.number, lay.title, lay.size) for lay in LAYOUTS] == [
-        (1, "Strip", (496, 76)), (2, "Cover", (300, 300)), (3, "Card", (300, 582)),
-        (4, "Analyzer", (496, 170)), (5, "Disc", (240, 320)), (6, "Details", (300, 240)),
-        (7, "Remote", (246, 76)),
+        (1, "Strip", (576, 76)), (2, "Cover", (300, 300)), (3, "Card", (300, 572)),
+        (4, "Analyzer", (496, 170)), (5, "Disc", (264, 320)), (6, "Details", (300, 240)),
+        (7, "Remote", (346, 76)),
     ]  # fmt: skip
     assert [lay.name for lay in LAYOUTS] == list(settings.MINI_LAYOUTS)
     for lay in LAYOUTS:
         assert lay.least[0] <= lay.size[0] <= lay.most[0]
         assert lay.least[1] <= lay.size[1] <= lay.most[1]
-    # the MusiKata icon on all but Strip and Remote; Cover's controls under the pointer (R15.4)
-    assert [lay.name for lay in LAYOUTS if not lay.logo] == ["strip", "remote"]
-    assert [lay.name for lay in LAYOUTS if lay.hover] == ["cover"]
+    # Cover's and Analyzer's song and controls fade out at rest (R15.4)
+    assert [lay.name for lay in LAYOUTS if lay.fades] == ["cover", "analyzer"]
     assert layout_named("nonesuch").name == "card" and layout_named("disc").number == 5
 
 
@@ -83,12 +83,12 @@ def test_at_a_larger_text_size_a_layout_and_its_margin_are_larger_in_the_windows
     sizes, limits and the shadow's margin grow with it; the corners' radius is QML's own."""
     strip = layout_named("strip")
     large = miniplayer.scaled(strip, 1.5)
-    assert (large.size, large.least, large.most) == ((744, 114), (600, 114), (1350, 114))
+    assert (large.size, large.least, large.most) == ((864, 114), (720, 114), (1500, 114))
     assert large.radius == strip.radius and large.name == "strip"
     assert miniplayer.scaled(strip, 1) is strip
     margin = round(MARGIN * 1.5)
-    assert miniplayer.window_of((100, 200, 744, 114), margin) == (79, 179, 786, 156)
-    assert miniplayer.card_of((79, 179, 786, 156), margin) == (100, 200, 744, 114)
+    assert miniplayer.window_of((100, 200, 864, 114), margin) == (79, 179, 906, 156)
+    assert miniplayer.card_of((79, 179, 906, 156), margin) == (100, 200, 864, 114)
 
 
 # ---------- where it goes (R15.2) ----------
@@ -97,8 +97,8 @@ def test_at_a_larger_text_size_a_layout_and_its_margin_are_larger_in_the_windows
 def test_a_layout_with_no_place_kept_opens_in_the_primary_screens_bottom_right_corner():
     card = miniplayer.place_for(layout_named("remote"), {}, [SCREEN, SECOND])
     gap = miniplayer.GAP
-    assert card == (1920 - gap - 246, 1040 - gap - 76, 246, 76)
-    assert miniplayer.place_for(layout_named("remote"), {}, []) == (0, 0, 246, 76)
+    assert card == (1920 - gap - 346, 1040 - gap - 76, 346, 76)
+    assert miniplayer.place_for(layout_named("remote"), {}, []) == (0, 0, 346, 76)
 
 
 def test_a_kept_place_opens_where_it_was_its_size_held_within_its_limits():
@@ -376,6 +376,12 @@ def settle(window, qtbot):
     qtbot.waitUntil(lambda: not tour.loading(window.contentItem()), timeout=WAIT)
 
 
+def scene(item):
+    """`item`'s box in the window's content."""
+    at = item.mapToScene(QPointF(0, 0))
+    return QRectF(at.x(), at.y(), item.width(), item.height())
+
+
 def shown(window, name):
     return find(window, name).isVisible()
 
@@ -468,19 +474,21 @@ def test_full_size_mode_brings_the_window_back_maximized_as_it_was_and_playing_o
     entry = tree.qml_item(tree.qml("MiniPlayer.qml"), "miniFullSize")
     assert 'label: qsTr("Full-size mode")' in entry and 'note: "F6"' in entry
     assert "onTriggered: miniWin.mini.full()" in entry
-    for back in ("miniLogo", "menu", "key"):
+    for back in ("menu", "F6", "M"):
         shell.mini.open()
         assert window.visibility() == QWindow.Visibility.Windowed, back
         assert p.property("playing"), back  # playback never stops (R15.1)
         settle(window, qtbot)
-        if back == "miniLogo":  # the Card's MusiKata icon
-            click(window, find(window, "miniLogo"))
-        elif back == "menu":  # what its menu's entry calls
+        if back == "menu":  # what its menu's entry calls
             shell.mini.full()
         else:
             window.requestActivate()
             qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
-            QTest.keyClick(window, Qt.Key.Key_F6)
+            ctrl, shift = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+            if back == "F6":
+                QTest.keyClick(window, Qt.Key.Key_F6)
+            else:
+                QTest.keyClick(window, Qt.Key.Key_M, ctrl | shift)
         qtbot.waitUntil(lambda: not shell.mini.property("opened"), timeout=WAIT)
         assert window.visibility() == QWindow.Visibility.Maximized, back
         assert p.property("playing"), back
@@ -514,7 +522,7 @@ def test_x_closes_musikata_and_it_opens_again_in_the_mode_and_layout_it_closed_i
     env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
     path = settings.shared_path(env)
     settings.set_mini_player(path, str(tmp_path), "PC", layout="remote",
-                             places={"remote": {"x": 40, "y": 50, "w": 246, "h": 76}})  # fmt: skip
+                             places={"remote": {"x": 40, "y": 50, "w": 346, "h": 76}})  # fmt: skip
     settings.set_window(path, str(tmp_path), "PC", x=30, y=20, w=1100, h=700)
     load = lambda: app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1),  # noqa: E731
                             FakeEngine, keep=True)  # fmt: skip
@@ -537,8 +545,8 @@ def test_x_closes_musikata_and_it_opens_again_in_the_mode_and_layout_it_closed_i
         s.mini.show()  # the mini player, where it was left
         assert s.window.isVisible() and shown(s.window, "miniPlayer")
         assert s.window.flags() & Qt.WindowType.FramelessWindowHint
-        assert miniplayer.card_of(miniplayer.window_of((40, 50, 246, 76))) == (40, 50, 246, 76)
         assert (s.window.x() + MARGIN, s.window.y() + MARGIN) == (40, 50)
+        assert s.window.width() == 346 + 2 * MARGIN
         s.mini.full()
         assert s.window.geometry() == QRect(30, 20, 1100, 700)
         qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).window.mode == "full",
@@ -563,8 +571,17 @@ def test_each_layout_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
     titles = [i for i in items(window) if i.objectName() == "miniTitle" and i.isVisible()]
     assert [t.property("text") for t in titles] in ([], ["Song 2"])
     assert find(window, "miniPin").isVisible() and find(window, "miniClose").isVisible()
-    logos = [i for i in items(window) if i.objectName() == "miniLogo" and i.isVisible()]
-    assert len(logos) == (1 if lay.logo else 0)
+    # every layout's controls: shuffle, previous, play/pause, next, repeat, then ⋮ (R15.4, M01)
+    row = ["miniShuffle", "miniPrevious", "miniPlayPause", "miniNext", "miniRepeat", "miniMore"]
+    centres = [scene(find(window, n)).center().x() for n in row]
+    assert centres == sorted(centres)
+    assert all(find(window, n).isVisible() for n in row)
+    assert not [i for i in items(window) if i.objectName() == "miniLogo"]  # no MusiKata icon
+    more, last = scene(find(window, "miniMore")), scene(find(window, "miniCard"))
+    if name in ("cover", "analyzer"):  # the controls run to the window's edge: ⋮ at its end
+        assert last.right() - more.right() < 24
+    else:  # ⋮ right after repeat
+        assert centres[5] - centres[4] <= centres[4] - centres[3]
     assert window.minimumWidth() == lay.least[0] + 2 * MARGIN
     assert window.maximumHeight() == lay.most[1] + 2 * MARGIN
     shell.mini.go({})
@@ -656,7 +673,7 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     assert strip["title"] == "Strip"
     shell.mini.setLayout(strip["name"])
     assert shell.mini.property("layout") == "strip"
-    assert (window.width(), window.height()) == (496 + 2 * MARGIN, 76 + 2 * MARGIN)
+    assert (window.width(), window.height()) == (576 + 2 * MARGIN, 76 + 2 * MARGIN)
     assert {"layout": "strip"} in shell.kept
     checked = [i["name"] for i in shell.mini.property("layouts") if i["checked"]]
     assert checked == ["strip"]
@@ -686,7 +703,7 @@ def test_move_in_its_menu_has_the_arrow_keys_move_it_until_enter(shell, qtbot):
     shell.mini.go({"mini": "remote"})
     window = shell.window
     settle(window, qtbot)
-    shell.mini._place((200, 200, 246, 76))
+    shell.mini._place((200, 200, 346, 76))
     window.requestActivate()
     qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
     keys_for(window, "move")
@@ -695,16 +712,16 @@ def test_move_in_its_menu_has_the_arrow_keys_move_it_until_enter(shell, qtbot):
     assert shell.mini.property("keying") == "move"
     card = lambda: miniplayer.card_of((window.x(), window.y(), window.width(), window.height()))  # noqa: E731
     QTest.keyClick(window, Qt.Key.Key_Right)
-    assert card() == (210, 200, 246, 76)
+    assert card() == (210, 200, 346, 76)
     QTest.keyClick(window, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)
-    assert card() == (210, 201, 246, 76)
+    assert card() == (210, 201, 346, 76)
     QTest.keyClick(window, Qt.Key.Key_Left)  # never a seek meanwhile
-    assert card() == (200, 201, 246, 76) and shell.player.property("position") == 0
+    assert card() == (200, 201, 346, 76) and shell.player.property("position") == 0
     QTest.keyClick(window, Qt.Key.Key_Return)
     assert shell.mini.property("keying") == ""
-    assert shell.mini._places["remote"] == (200, 201, 246, 76)
+    assert shell.mini._places["remote"] == (200, 201, 346, 76)
     QTest.keyClick(window, Qt.Key.Key_Up)  # ended: the arrows are the window's own again
-    assert card() == (200, 201, 246, 76)
+    assert card() == (200, 201, 346, 76)
 
 
 @pytest.mark.slow
@@ -781,7 +798,7 @@ def test_its_layout_stay_on_top_and_places_are_kept_in_the_shared_settings(tmp_p
     env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
     path = settings.shared_path(env)
     settings.set_mini_player(path, str(tmp_path), "PC", layout="disc", stay_on_top=False,
-                             places={"disc": {"x": 40, "y": 50, "w": 240, "h": 320}})  # fmt: skip
+                             places={"disc": {"x": 40, "y": 50, "w": 264, "h": 320}})  # fmt: skip
     s = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine, keep=True)
     try:
         s.window.show()
@@ -799,7 +816,7 @@ def test_its_layout_stay_on_top_and_places_are_kept_in_the_shared_settings(tmp_p
             timeout=WAIT,
         )
         kept = settings.load(path, str(tmp_path)).mini_player.places
-        assert kept["disc"] == (40, 50, 240, 320) and "remote" in kept
+        assert kept["disc"] == (40, 50, 264, 320) and "remote" in kept
     finally:
         s.close()
 

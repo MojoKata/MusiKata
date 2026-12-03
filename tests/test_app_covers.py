@@ -165,7 +165,8 @@ def test_a_folder_image_is_made_a_thumbnail_once_and_read_from_the_cache_after(
 def test_the_mini_player_asks_for_a_cover_with_its_corners_rounded_and_it_isnt_kept(
     qapp, tmp_path, index
 ):
-    """R15.2: a frameless window's corners have nothing behind them to hide a square cover's."""
+    """R15.2: a frameless window's corners have nothing behind them to hide a square cover's; the
+    Card's cover, edge to edge at its top, has only its top corners rounded (R15.3)."""
     root, cache = tmp_path / "Music", tmp_path / "cache"
     with_cover(index, str(root), "file", "A/cover.jpg", encoded(1000, 1000))
     p = provider(root, index, cache)
@@ -183,6 +184,10 @@ def test_the_mini_player_asks_for_a_cover_with_its_corners_rounded_and_it_isnt_k
     assert covers.share_of("round=0") is None and covers.share_of("size=3") is None
     assert covers.share_of("round=inf") is None and covers.share_of("round=0.25") == 0.25
     assert covers.rounded(QImage(), 0.5).isNull()
+    top = p.requestImage("T?top=0.1", QSize(), QSize(200, 200))
+    assert top.pixelColor(0, 0).alpha() == 0 and top.pixelColor(255, 0).alpha() == 0
+    assert top.pixelColor(0, 255).alpha() == 255 and top.pixelColor(255, 255).alpha() == 255
+    assert covers.share_of("top=0.06") == 0.06 and covers.share_of("top=x") is None
 
 
 def test_an_embedded_front_cover_is_read_from_its_song_and_a_transparent_one_kept_as_png(

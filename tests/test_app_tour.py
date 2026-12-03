@@ -114,15 +114,15 @@ def test_the_tour_saves_each_screen_and_passes_when_nothing_runs_past_its_box(tm
 
 @pytest.mark.slow
 def test_the_mini_players_screens_are_its_own_window_and_its_menu_on_a_desktop(tmp_path):
-    """M01, M02 (R15): taken of the mini player's window at its layout's size, the menu's window
-    beside it, and their texts checked against their boxes too."""
+    """M01, M02 (R15): taken of the window as the mini player at its layout's size, the menu's
+    window beside it, and their texts checked against their boxes too."""
     ran = alone(tmp_path, only="M01-mini-1-strip,M02-mini-player-menu", mini=True)
     assert ran["code"] == [0] and ran["faults"] == []
     assert ran["saved"] == both("M01-mini-1-strip", "M02-mini-player-menu")
     strip, large, menu, _ = (QImage(str(tmp_path / "tour" / p)) for p in ran["saved"])
     assert large.width() > strip.width()  # the window at 150 %
     room = 2 * tour.ROOM
-    assert (strip.width(), strip.height()) == (496 + 2 * MARGIN + room, 76 + 2 * MARGIN + room)
+    assert (strip.width(), strip.height()) == (576 + 2 * MARGIN + room, 76 + 2 * MARGIN + room)
     assert strip.pixelColor(2, 2) == tour.DESKTOP
     assert menu.height() > 246 + room  # the Remote, with its menu over it
     assert tour.desktop([]).isNull()
