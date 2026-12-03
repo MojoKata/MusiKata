@@ -1669,6 +1669,28 @@ def test_what_is_drawn_over_a_cover_is_white_in_the_light_theme_too(shell, qtbot
 
 
 @pytest.mark.slow
+def test_shuffle_and_repeat_on_over_a_cover_are_the_dark_themes_accent_in_the_light_theme(
+    shell, qtbot
+):
+    """#148: over Cover's dark gradient, shuffle and repeat while on took the light theme's
+    accent, a dark purple, and could hardly be seen; they take the dark theme's (M01's accentHi)
+    in either theme."""
+    shell.prefs.setTheme("light")
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.player.toggleShuffle()
+    shell.player.cycleRepeat()
+    shell.mini.go({"mini": "cover", "miniHover": True})
+    window = shell.window
+    settle(window, qtbot)
+    for name in ("miniShuffle", "miniRepeat"):
+        item = tree.named(window.contentItem(), name, visible=True)[0]
+        assert item.property("on"), name
+        at = item.mapToScene(QPointF(0, 0))
+        seen = inked(window.grabWindow(), (at.x(), at.y(), item.width(), item.height()))
+        assert near(seen, "#c4b5fd"), (name, seen.name())
+
+
+@pytest.mark.slow
 def test_the_more_menus_stay_on_top_is_full_sizes_own_and_each_mode_takes_its_own(shell, qtbot):
     window = shell.window
     settle(window, qtbot)

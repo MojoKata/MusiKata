@@ -38,10 +38,12 @@ QtObject {
     readonly property color bar: dark ? "#0b0d11" : "#e9ebf0"         // the now-playing bar (R6.5), under the window
     readonly property color scrim: dark ? "#8c000000" : "#59000000"     // over the window, behind a dialog (T01)
     // what is drawn over a picture, on its dark pill or gradient (the mini player's Cover and Card,
-    // M01, M04): white in either theme, its dimmer marks at 72 %, play/pause's on its white disc
+    // M01, M04): white in either theme, its dimmer marks at 72 %, play/pause's on its white disc,
+    // and what is on (shuffle, repeat) in the dark theme's accentHi, which reads on the dark
     readonly property color picture: "#ffffff"
     readonly property color pictureDim: "#b8ffffff"
     readonly property color pictureInk: "#111111"
+    readonly property color pictureAccent: "#c4b5fd"
     // whether the keyboard is the input in use (musikata.lastinput, bound in Main.qml and
     // FirstRun.qml): MusiKata's own focusable items ring their focus only then (R18.2, Ring.qml)
     property bool keyboard: false

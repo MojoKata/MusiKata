@@ -294,6 +294,7 @@ Item {
         property bool overPicture: false  // over a cover (Cover's): white in either theme (M01)
         property color tint: overPicture ? Theme.picture : Theme.text
         property color dim: overPicture ? Theme.pictureDim : Theme.muted  // shuffle, repeat and ⋮
+        property color accent: overPicture ? Theme.pictureAccent : Theme.accentHi  // shuffle, repeat on
         height: play
         Button {
             objectName: "miniShuffle"
@@ -304,6 +305,7 @@ Item {
             tip: miniWin.player.shuffleName
             size: controls.sideSize
             tint: controls.dim
+            tintOn: controls.accent
             on: miniWin.player.shuffle
             onClicked: miniWin.player.toggleShuffle()
         }
@@ -347,6 +349,7 @@ Item {
             tip: miniWin.player.repeatName
             size: controls.sideSize
             tint: controls.dim
+            tintOn: controls.accent
             on: miniWin.player.repeat !== "off"
             onClicked: miniWin.player.cycleRepeat()
             Rectangle {  // repeat One's mark, as the bar's (R6.5)
