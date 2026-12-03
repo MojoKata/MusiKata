@@ -124,6 +124,15 @@ A table row is traced whole, its cells as written.
 | R2.6.1 | Paused, each bar drops to a 2 px stub and stays still | test_paused_the_bars_drop_to_stubs_and_stay_and_the_line_stays, test_shaded_bars_with_a_least_height_settle_into_stubs_and_draw_in_their_shade |
 | R2.6.1 | With Reduce motion on (R18.5) there are no bars, only the line | test_with_reduce_motion_on_a_playing_cover_has_only_its_line, test_reduce_motion_on_leaves_only_the_line |
 
+## 2.6.2. Grids
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R2.6.2 | Every grid of tiles (Albums, Artists, an artist's and a genre's albums | test_every_grid_keeps_its_tiles_one_size_and_leaves_the_rest_at_the_rows_end, tier 3: the grids' screens looked at in the tour beside their mockups |
+| R2.6.2 | Each view mode has one tile size, which the Text size scales | test_the_grids_tiles_are_those_the_stretching_grids_had_at_their_least, test_a_grid_holds_as_many_tiles_of_its_one_size_as_fit_and_leaves_the_rest_at_the_end, test_text_size_scales_the_whole_interface_of_both_windows_at_once |
+| R2.6.2 | The rows wrap to fit the window | test_a_grid_holds_as_many_tiles_of_its_one_size_as_fit_and_leaves_the_rest_at_the_end, test_every_grid_keeps_its_tiles_one_size_and_leaves_the_rest_at_the_rows_end |
+| R2.6.2 | The arrow keys step across the columns the grid has | test_the_arrow_keys_step_across_the_grids_real_columns, test_a_list_steps_by_one_row_whichever_arrow, test_every_grid_keeps_its_tiles_one_size_and_leaves_the_rest_at_the_rows_end |
+
 ## 2.7. Search
 
 | Item | Sentence starts | Shown by |

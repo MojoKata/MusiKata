@@ -819,3 +819,47 @@ def test_a_grids_last_line_half_in_view_draws_every_tile(crowded, qtbot, mode, s
         red = seen.red() > 150 and seen.green() < 100 and seen.blue() < 100  # its cover
         assert red, f"column {column}: {seen.name()} at {x:.0f}, {y:.0f}"
     assert layout.faults(shell.window) == []
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("step", "name"),
+    [
+        ({"view": "albums"}, "albums"),
+        ({"view": "artists"}, "artists"),
+        ({"view": "folders", "folder": "", "mode": "small"}, "folderRows"),
+        ({"view": "folders", "folder": "", "mode": "large"}, "folderRows"),
+        ({"view": "folders", "folder": "", "mode": "cards"}, "folderRows"),
+    ],
+)
+def test_every_grid_keeps_its_tiles_one_size_and_leaves_the_rest_at_the_rows_end(
+    crowded, qtbot, step, name
+):
+    """R2.6.2, #148: a grid's cells keep their one size as the window widens, more of them to a
+    row, the room they don't fill at the row's end; ↓ steps by the columns it has (R6.9)."""
+    shell = crowded
+    shell.library.go(step)
+    settle(shell, qtbot)
+    grid = one(shell, name)
+    cells, columns = [], []
+    for width in (1280, 1700):
+        shell.window.setWidth(width)
+        qtbot.waitUntil(lambda w=width: shell.window.contentItem().width() == w, timeout=WAIT)
+        settle(shell, qtbot)
+        cell = grid.property("cellWidth")
+        assert grid.property("columns") == int(grid.width() // cell)  # as many as fit
+        cells.append(cell)
+        columns.append(grid.property("columns"))
+    assert cells[0] == cells[1] and columns[1] > columns[0]
+    grid.forceActiveFocus()
+    qtbot.waitUntil(lambda: grid.hasActiveFocus() or grid.property("activeFocus"), timeout=WAIT)
+    if name == "folderRows":
+        folders = shell.library.property("folders")
+        key(shell, Qt.Key.Key_Right)  # the first current, then the second
+        key(shell, Qt.Key.Key_Left)
+        key(shell, Qt.Key.Key_Down)
+        qtbot.waitUntil(lambda: folders.property("model").is_selected(columns[1]), timeout=WAIT)
+    else:
+        grid.setProperty("currentIndex", 0)
+        key(shell, Qt.Key.Key_Down)
+        qtbot.waitUntil(lambda: grid.property("currentIndex") == columns[1], timeout=WAIT)

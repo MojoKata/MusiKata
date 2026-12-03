@@ -52,13 +52,15 @@ Item {
     GridView {
         id: grid
         objectName: "genreTiles"
-        readonly property int columns: Math.max(2, Math.floor((width + 16) / (220 + 16)))
+        // its tiles of one size, as many to a row as fit, the room left at the row's end (#148)
+        readonly property var layout: view.library.narrow.grid("genres", width)
+        readonly property int columns: layout.columns
         x: 28
         y: banner.visible ? banner.y + banner.height + 20 : 8
         width: view.width - 56 + 16
         height: view.height - y
-        cellWidth: Math.floor(width / columns)
-        cellHeight: 112 + 16
+        cellWidth: layout.cellWidth
+        cellHeight: layout.cellHeight
         clip: true
         reuseItems: true
         boundsBehavior: Flickable.StopAtBounds
@@ -75,7 +77,7 @@ Item {
             function menu() { genreMenu.openFor(cell.name, tile, 24, tile.height - 24) }
             GenreTile {
                 id: tile
-                width: grid.cellWidth - 16
+                width: grid.layout.tileWidth
                 name: cell.name
                 line: cell.line
                 covers: cell.covers

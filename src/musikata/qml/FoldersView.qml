@@ -311,17 +311,17 @@ Item {
         objectName: "folderRows"
         readonly property bool large: view.mode === "large"
         readonly property bool cards: view.mode === "cards"
-        // the grid of the image modes: columns, each cell's size, and the tile in it
-        readonly property int columns: cards ? Math.max(1, Math.floor((width + 16) / (300 + 16)))
-                                     : large ? Math.max(1, Math.floor((width + 24) / (220 + 24)))
-                                     : Math.max(2, Math.floor((width + 18) / (150 + 18)))
-        readonly property real cellWidth: cards ? (width + 16) / columns : Math.floor((width - 14) / columns)
-        readonly property real tile: cards ? cellWidth - 16 : cellWidth - (large ? 24 : 18)
-        readonly property real cellHeight: cards ? 96 + 16 : tile + (large ? 60 : 56) + 22
+        // the grid of the image modes: the mode's one tile size, as many to a row as fit, the room
+        // left at the row's end (musikata.narrow.grid, #148); columns, each cell's size, the tile
+        readonly property var layout: view.library.narrow.grid(cards ? "cards" : large ? "large" : "small", width)
+        readonly property int columns: layout.columns
+        readonly property real cellWidth: layout.cellWidth
+        readonly property real tile: layout.tileWidth
+        readonly property real cellHeight: layout.cellHeight
         readonly property real gridTop: 8
         x: view.gridMode ? 28 : 20
         y: view.songsMode || view.listMode ? listHead.y + listHead.height : 0
-        width: view.width - x - (rows.cards && view.gridMode ? 24 : view.gridMode ? 10 : 16)
+        width: view.width - x - (view.gridMode ? 10 : 16)
         height: view.height - y
         clip: true
         interactive: false          // a drag draws the selection box; the wheel and the bar scroll

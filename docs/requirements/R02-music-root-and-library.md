@@ -81,6 +81,13 @@ black or white at about 75 % opacity, whichever reads better on the cover's bott
 with a faint 1 px halo in the other. Paused, each bar drops to a 2 px stub and stays still, and the
 line stays where it stopped. With Reduce motion on (R18.5) there are no bars, only the line.
 
+R2.6.2. **Grids** (#148). Every grid of tiles (Albums, Artists, an artist's and a genre's albums,
+Genres, and Folders' image modes, R2.9.4) is laid out as a file manager lays out its icons. Each
+view mode has one tile size, which the Text size scales with the rest of the interface (R13.8). The
+rows wrap to fit the window, as many tiles to a row as fit, and the room left over stays at the
+row's end rather than stretching the tiles. The arrow keys step across the columns the grid has
+(R6.9).
+
 R2.7. **Search.** The header's search box (`/` to focus it) filters the current view as the user
 types, matching title, artist, album, album artist, genre, year and file name, ignoring case and
 accents. `artist:`, `album:`, `genre:`, `year:` and `rating:` (`rating:>=4`) narrow a term to one
