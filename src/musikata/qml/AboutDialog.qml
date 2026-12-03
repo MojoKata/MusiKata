@@ -56,6 +56,9 @@ Item {
             Rectangle { anchors.fill: parent; radius: 16; color: closeHover.hovered ? Theme.hover : "transparent" }
             Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: closeHover.hovered
+            ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+            ToolTip.delay: 400
             TapHandler { onTapped: dialog.about.close() }
             Ring { onActivated: dialog.about.close() }
         }
@@ -210,6 +213,9 @@ Item {
             Accessible.role: fact.link ? Accessible.Link : Accessible.StaticText
             Accessible.name: fact.label + ": " + fact.value
             HoverHandler { id: valueHover; enabled: fact.link; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: valueHover.hovered && fact.link
+            ToolTip.text: qsTr("Open in your browser")
+            ToolTip.delay: 400
             TapHandler { enabled: fact.link; onTapped: fact.opened() }
             Ring { reachable: fact.link; onActivated: fact.opened() }
         }

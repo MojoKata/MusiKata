@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // The message that follows a finished action (R6.7): short-lived, at the foot of the view above
@@ -56,6 +57,9 @@ Rectangle {
             Rectangle { anchors.fill: parent; radius: 14; color: dismissHover.hovered ? Theme.hover : "transparent" }
             Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
             HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
+            ToolTip.visible: dismissHover.hovered
+            ToolTip.text: qsTr("Dismiss")
+            ToolTip.delay: 400
             TapHandler { onTapped: bar.history.dismiss() }
             Ring { onActivated: bar.history.dismiss() }
         }

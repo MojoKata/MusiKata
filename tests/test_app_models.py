@@ -333,8 +333,13 @@ def test_the_songs_headers_say_which_column_sorts_and_which_way():
     assert [h["label"] for h in headers] == [
         "#", "TITLE", "ARTIST", "ALBUM", "GENRE", "YEAR", "RATING", "PLAYS", "TIME"
     ]  # fmt: skip
-    assert headers[0] == {"label": "#", "sort": "", "order": ""}
+    assert headers[0] == {"label": "#", "sort": "", "order": "", "tip": ""}
     assert [h["order"] for h in headers] == ["", "", "", "", "", "down", "", "", ""]
+    # what a click does, in its tooltip (R6.12): on the column it sorts by, it turns it around
+    assert [h["tip"] for h in headers][1:7] == [
+        "Sort by title", "Sort by artist", "Sort by album", "Sort by genre", "Reverse the order",
+        "Sort by rating",
+    ]  # fmt: skip
     assert models.song_headers("title", False)[1]["order"] == "up"
     assert {h["order"] for h in models.song_headers("tracks", False)} == {""}
 

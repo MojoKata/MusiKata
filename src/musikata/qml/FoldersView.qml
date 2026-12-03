@@ -175,6 +175,9 @@ Item {
                     Accessible.name: qsTr("More for this folder")
                     function open() { stripMenu.popup(folderMore, 0, folderMore.height + 4) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
+                    ToolTip.visible: moreHover.hovered
+                    ToolTip.text: qsTr("More for this folder")
+                    ToolTip.delay: 400
                     TapHandler { onTapped: folderMore.open() }
                     Ring { onActivated: folderMore.open() }
                     Icon { anchors.centerIn: parent; name: "more"; size: 18; color: Theme.cell }

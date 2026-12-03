@@ -125,6 +125,9 @@ Item {
                 Rectangle { anchors.fill: parent; radius: 16; color: closeHover.hovered ? Theme.hover : "transparent" }
                 Icon { anchors.centerIn: parent; name: "close"; size: 16; color: Theme.muted }
                 HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: closeHover.hovered
+                ToolTip.text: Theme.keyed(qsTr("Close"), "close")
+                ToolTip.delay: 400
                 TapHandler { onTapped: dialog.organize.close() }
                 Ring { onActivated: dialog.organize.close() }
             }

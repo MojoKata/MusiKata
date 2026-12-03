@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // The window's own buttons (R6.4), where it draws its own header (Linux and Windows,
@@ -24,6 +25,9 @@ Row {
         Accessible.role: Accessible.Button
         Accessible.name: button.name
         HoverHandler { id: hover }
+        ToolTip.visible: hover.hovered
+        ToolTip.text: button.name
+        ToolTip.delay: 400
         TapHandler { onTapped: button.clicked() }
         Ring { onActivated: button.clicked() }
         Icon {

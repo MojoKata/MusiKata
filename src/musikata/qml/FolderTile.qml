@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // A folder in Folders' image modes (R2.9.4, L04-folders, L05-folders-large): its cover or mosaic
@@ -92,6 +93,10 @@ Item {
         visible: hover.hovered
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Play %1").arg(tile.name)
+        HoverHandler { id: playHover }
+        ToolTip.visible: playHover.hovered
+        ToolTip.text: qsTr("Play")
+        ToolTip.delay: 400
         Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: 1; name: "play"; size: 16; color: Theme.bg }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tile.play() }
     }

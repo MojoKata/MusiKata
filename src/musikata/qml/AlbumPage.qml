@@ -123,6 +123,9 @@ Item {
             Accessible.role: Accessible.Link
             Accessible.name: text
             HoverHandler { id: artistHover; cursorShape: Qt.PointingHandCursor; enabled: page.album.artistId >= 0 }
+            ToolTip.visible: artistHover.hovered
+            ToolTip.text: qsTr("Open the artist's page")
+            ToolTip.delay: 400
             TapHandler { enabled: page.album.artistId >= 0; onTapped: page.library.openArtist(page.album.artistId) }
             Ring { reachable: page.album.artistId >= 0; onActivated: page.library.openArtist(page.album.artistId) }
         }

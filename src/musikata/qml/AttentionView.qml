@@ -423,6 +423,9 @@ Item {
                 Rectangle { anchors.fill: parent; radius: 14; color: clearHover.hovered ? Theme.hover : "transparent" }
                 Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
                 HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: clearHover.hovered
+                ToolTip.text: qsTr("Uncheck the copies")
+                ToolTip.delay: 400
                 TapHandler { onTapped: view.model.clearChecked() }
                 Ring { onActivated: view.model.clearChecked() }
             }

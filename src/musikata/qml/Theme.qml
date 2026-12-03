@@ -45,6 +45,13 @@ QtObject {
     property var tabbed: null
     property real zoom: 1  // the interface's scale (scaling.Zoom, R18.3): the window binds it
     property var menuKeys: ({})  // a menu entry's keys, in words (shortcuts.Sheet.menuKeys, R6.6)
+    property var tipKeys: ({})  // the keys controls' tooltips name (shortcuts.Sheet.tipKeys, R6.12)
+    // a control's tooltip: what a click does, then its key in words where it has one ("Next
+    // (Ctrl+Right)", R6.12)
+    function keyed(words, name) {
+        const key = tipKeys[name] || ""
+        return key !== "" ? words + " (" + key + ")" : words
+    }
     property var keys: null  // that LastInput: which keys press, open a menu, set a rating
     function activates(event) { return keys !== null && keys.activates(event.key, event.modifiers) }
     function menuKey(event) { return keys !== null && keys.menuKey(event.key, event.modifiers) }

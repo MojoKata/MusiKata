@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // An album in the Albums grid (L01-albums) and on an artist's page: its cover, title, and artist
@@ -54,6 +55,10 @@ Item {
         visible: hover.hovered
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Play %1").arg(tile.title)
+        HoverHandler { id: playHover }
+        ToolTip.visible: playHover.hovered
+        ToolTip.text: qsTr("Play")
+        ToolTip.delay: 400
         Icon { anchors.centerIn: parent; anchors.horizontalCenterOffset: 1; name: "play"; size: 18; color: Theme.bg }
         TapHandler { onTapped: tile.play() }
     }

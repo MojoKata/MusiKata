@@ -73,6 +73,12 @@ Item {
                     gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: stars.clicked(star.index + 1)
                 }
+                // what a click does: rates it that star, or clears the rating it shows
+                // (ratings.new_rating)
+                ToolTip.visible: hover.hovered
+                ToolTip.text: star.index + 1 === stars.rating ? qsTr("Clear the rating")
+                              : star.index === 0 ? qsTr("Rate 1 star") : qsTr("Rate %1 stars").arg(star.index + 1)
+                ToolTip.delay: 400
             }
         }
     }
