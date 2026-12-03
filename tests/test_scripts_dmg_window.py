@@ -4,10 +4,11 @@ the help file's command against the Homebrew cask's.
 
 Why: the window is built and seen only on a Mac, where CI's macOS jobs build and check it and
 tier 3 looks at it. What can go wrong without a Mac (an icon or its name placed off the window,
-under the title bar's share of it, or over another, a band that misses its names or a grey they
-can't be read on, the help file's command drifting from the cask's, a page icon that fills its
-square and looks as large as the app's, the check passing a .dmg with no icons or one Spotlight
-indexes) is shown here, in milliseconds."""
+under the title bar's share of it or under Finder's path and status bars, or over another, a grey
+the names can't be read on, an arrow and "Drag" that don't stand out from it, anything more drawn
+on the grey, the help file's command drifting from the cask's, a page icon that fills its square
+and looks as large as the app's, the check passing a .dmg with no icons or one Spotlight indexes)
+is shown here, in milliseconds."""
 
 import os
 import re
@@ -38,66 +39,59 @@ def _image(data):
 # --- the layout
 
 
-def test_the_windows_bounds_are_what_shows_under_the_title_bar_and_the_title_bar():
-    """Finder's WindowBounds take in the title bar: a 600 x 400 window shows 372 points under it,
-    which cut off the bottom row's names on the owner's Mac."""
-    assert d.CONTENT == (600, 400) and d.TITLE_BAR >= 28
-    width, height = d.WINDOW
-    assert (width, height) == (d.CONTENT[0], d.CONTENT[1] + d.TITLE_BAR)
+def test_the_windows_bounds_are_600_by_450_with_the_title_bar_in():
+    """Finder's WindowBounds take in the title bar, 30 points on the owner's Mac: the window shows
+    420 points under it, and 364 when Finder's path and status bars are on."""
+    assert d.WINDOW == (600, 450) and d.TITLE_BAR >= 28
+    assert (d.WINDOW[0], d.WINDOW[1] - d.TITLE_BAR) == d.CONTENT
+    assert d.BARS == 56
 
 
-def test_every_icon_and_its_name_fit_under_the_title_bar_with_room_and_none_overlaps_another():
+def test_every_icon_and_its_name_fit_above_finders_bars_with_room_and_none_overlaps_another():
+    """Finder shows its path and status bars when the user's own View settings have them, whatever
+    the .dmg asks: on the owner's Mac they cut off the bottom row's names of a1991e6's window."""
     w, h = d.CONTENT
     half = d.ICON / 2
     for name, (x, y) in d.PLACES.items():
         assert half <= x <= w - half and half <= y, name
-    for left, _, right, bottom in d.name_bands():
-        # the names and their band end clear of the foot, even under a title bar 8 points taller
-        assert 0 < left < right < w and bottom + 8 + 8 <= h
+        # the name ends clear of the bars, even under a title bar 8 points taller
+        assert d.name_foot(name) + 8 + 8 <= h - d.BARS, name
     spots = list(d.PLACES.values())
     for i, (x1, y1) in enumerate(spots):
         for x2, y2 in spots[i + 1 :]:
             assert abs(x1 - x2) >= d.ICON or abs(y1 - y2) >= d.ICON
 
 
-def test_the_app_and_applications_share_a_line_with_the_arrow_between_them():
+def test_the_app_and_applications_share_a_line_with_the_arrow_between_them_and_drag_above_it():
     (ax, ay), (bx, by) = d.PLACES[d.APP], d.PLACES[d.APPLICATIONS]
     assert ay == by == d.TOP and ax < bx
     start, tip = d.ARROW
     assert ax + d.ICON / 2 < start < tip < bx - d.ICON / 2
+    # Drag over the arrow's length, its line in the window and clear of the arrow's head
+    left, top, right, bottom = d.word_box()
+    assert (left, right) == (start, tip) and d.WORD == "Drag"
+    assert 0 <= top < bottom <= d.TOP - 14
 
 
 def test_the_bottom_row_is_the_help_file_then_the_licenses_below_the_main_icons():
     row = [n for n, (_, y) in sorted(d.PLACES.items(), key=lambda kv: kv[1][0]) if y == d.ROW]
     assert row == [d.HELP, *d.LICENSES]
     assert d.HELP == "Fix Mac won't open.txt"
-    # the rule sits between the main row's names and what shows of a bottom-row icon, its page at
-    # the foot of its square
-    main_names = d.name_bands()[0]
-    assert main_names[3] < d.SEPARATOR < d.ROW + d.ICON / 2 - d.ICON * d.PAGE
+    # the main row's names end above what shows of a bottom-row icon, its page at the foot of its
+    # square
+    for name in (d.APP, d.APPLICATIONS):
+        assert d.name_foot(name) < d.ROW + d.ICON / 2 - d.ICON * d.PAGE
 
 
-def test_a_name_wider_than_its_icon_takes_two_lines():
-    assert d.shown(d.APP) == "MusiKata" and d.shown(d.HELP) == d.HELP
+def test_a_name_wider_than_its_icon_takes_two_lines_and_ends_below_them(monkeypatch):
+    """The names are counted with their extensions, which Finder shows when the user's settings
+    have it (the owner's Mac shows MusiKata.app), and start NAME_GAP under the icon's square."""
     assert d.name_lines(d.APP) == d.name_lines(d.APPLICATIONS) == 1
     assert d.name_lines("THIRD-PARTY-NOTICES.txt") == 2
-
-
-def test_a_band_sits_under_each_rows_names_from_the_layouts_numbers(monkeypatch):
-    """Finder puts a name NAME_GAP under its icon's square, in lines NAME_LINE high; each row's band
-    holds its names' lines with BAND_PAD around them, and follows the layout when it changes."""
-    main, bottom = d.name_bands()
-    foot = d.TOP + d.ICON / 2 + d.NAME_GAP
-    assert main == (d.MARGIN, foot - d.BAND_PAD, 600 - d.MARGIN, foot + d.NAME_LINE + d.BAND_PAD)
-    foot = d.ROW + d.ICON / 2 + d.NAME_GAP
-    assert bottom[1:4:2] == (foot - d.BAND_PAD, foot + 2 * d.NAME_LINE + d.BAND_PAD)
-    for name, (x, _) in d.PLACES.items():  # every name's middle is over its row's band
-        assert any(left < x < right for left, _, right, _ in (main, bottom)), name
-    monkeypatch.setattr(d, "ICON", 96)  # smaller icons: the band rises with their feet
-    assert d.name_bands()[0] == (main[0], main[1] - 16, main[2], main[3] - 16)
-    monkeypatch.setattr(d, "ICON", 64)  # "Applications" now wraps: the band takes two lines
-    foot = d.TOP + 32 + d.NAME_GAP
-    assert d.name_bands()[0][1:4:2] == (foot - d.BAND_PAD, foot + 2 * d.NAME_LINE + d.BAND_PAD)
+    assert d.name_foot(d.APP) == d.TOP + d.ICON / 2 + d.NAME_GAP + d.NAME_LINE
+    assert d.name_foot(d.LICENSES[1]) == d.ROW + d.ICON / 2 + d.NAME_GAP + 2 * d.NAME_LINE
+    monkeypatch.setattr(d, "ICON", 64)  # "Applications" now wraps
+    assert d.name_lines(d.APPLICATIONS) == 2
 
 
 def _luminance(colour):
@@ -105,8 +99,12 @@ def _luminance(colour):
         c /= 255
         return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
-    r, g, b = (channel(int(colour[i : i + 2], 16)) for i in (1, 3, 5))
+    r, g, b = (channel(c) for c in _rgb(colour))
     return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _rgb(colour):
+    return tuple(int(colour[i : i + 2], 16) for i in (1, 3, 5))
 
 
 def _contrast(a, b):
@@ -114,48 +112,82 @@ def _contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
-def test_black_names_read_on_the_bands_grey_and_white_ones_would_too():
+def test_black_names_read_on_the_grey_and_white_ones_would_too():
     """Finder draws the names black over a background picture, even in Dark mode, where they were
-    unreadable on the dark background; on the band black reaches 4.5:1 (WCAG's for text) and white,
+    unreadable on the dark background; on the grey black reaches 4.5:1 (WCAG's for text) and white,
     should Finder use it, 3:1."""
-    assert _contrast(d.BAND, "#000000") >= 4.5
-    assert _contrast(d.BAND, "#ffffff") >= 3.0
-    assert round(_contrast(d.BAND, "#000000"), 2) == 6.72
-    assert round(_contrast(d.BAND, "#ffffff"), 2) == 3.12
+    assert d.GREY == "#777c85"
+    assert _contrast(d.GREY, "#000000") >= 4.5
+    assert _contrast(d.GREY, "#ffffff") >= 3.0
+    assert round(_contrast(d.GREY, "#000000"), 1) == 5.0
+    assert round(_contrast(d.GREY, "#ffffff"), 1) == 4.2
 
 
-def test_the_colours_are_the_dark_design_tokens_of_the_theme():
-    theme = _read("src/musikata/qml/Theme.qml")
-    for name, colour in d.TOKENS.items():
-        m = re.search(rf"property color {name}: dark \? \"(#[0-9a-f]{{6}})\"", theme)
-        assert m and m.group(1) == colour, name
+def test_drag_and_the_arrow_are_the_applications_folders_blue_darkened_to_3_to_1_on_the_grey():
+    """The accent purple was 1.5:1 on the grey. The word and the arrow take the folder's hue and
+    saturation, darker, and reach 3:1 (WCAG's for large bold text and for graphics)."""
+    import colorsys
+
+    def hls(colour):
+        return colorsys.rgb_to_hls(*(c / 255 for c in _rgb(colour)))
+
+    (hue, light, sat), (folder_hue, folder_light, folder_sat) = hls(d.BLUE), hls(d.FOLDER_BLUE)
+    assert abs(hue - folder_hue) * 360 < 1 and abs(sat - folder_sat) < 0.02
+    assert light < folder_light
+    assert _contrast(d.BLUE, d.GREY) >= 3.0
+    assert round(_contrast(d.BLUE, d.GREY), 2) == 3.21
 
 
 # --- the pictures
 
 
+def _pixels(image):
+    """The image's pixels as a (height, width) array of 0xRRGGBB."""
+    import numpy as np
+    from PySide6.QtGui import QImage
+
+    rgb = image.convertToFormat(QImage.Format.Format_RGB32)
+    data = np.frombuffer(bytes(rgb.constBits()), dtype=np.uint32)
+    return data.reshape(rgb.height(), -1)[:, : rgb.width()] & 0xFFFFFF
+
+
 @pytest.mark.parametrize("scale", [1, 2])
-def test_the_background_is_the_windows_size_at_each_scale_with_the_arrow_and_the_bands(qapp, scale):
+def test_the_background_is_one_grey_with_only_drag_and_the_arrow_on_it(qapp, scale):
+    """No title line, bands, rule, gradient or glow: every pixel is the grey, the blue, or a mix of
+    the two where the word's and the arrow's edges are smoothed, and nothing but the grey is
+    drawn outside the word and the arrow."""
+    import numpy as np
+
     data = d.background(scale)
     assert data.startswith(PNG)
     image = _image(data)
     # the bounds' full height, so it reaches the foot under any title bar
     assert (image.width(), image.height()) == (d.WINDOW[0] * scale, d.WINDOW[1] * scale)
-    mid = (d.ARROW[0] + d.ARROW[1] - 14) / 2
-    assert image.pixelColor(int(mid * scale), d.TOP * scale).name() == d.TOKENS["accent"]
-    for name, (x, y) in d.PLACES.items():  # under each name, its band's grey
-        under = y + d.ICON / 2 + d.NAME_GAP + d.NAME_LINE / 2
-        assert image.pixelColor(int(x * scale), int(under * scale)).name() == d.BAND, name
+    pixels = _pixels(image)
+    grey, blue = (np.array(_rgb(c), float) for c in (d.GREY, d.BLUE))
+    colours = np.unique(pixels)
+    px = np.stack([(colours >> 16) & 255, (colours >> 8) & 255, colours & 255], axis=1)
+    along = np.clip((px - grey) @ (blue - grey) / ((blue - grey) @ (blue - grey)), 0, 1)
+    assert np.abs(px - (grey + along[:, None] * (blue - grey))).max() <= 2
+    # what isn't the grey, in points: on the arrow, or in Drag's box above it
+    y, x = (np.argwhere(pixels != int(d.GREY[1:], 16)) / scale).T
+    start, tip = d.ARROW
+    left, top, right, _ = d.word_box()
+    on_arrow = (start - 3 <= x) & (x <= tip + 1) & (abs(y - d.TOP) <= 15)
+    in_word = (left <= x) & (x <= right) & (top <= y) & (y < d.TOP - 14)
+    assert len(x) and (on_arrow | in_word).all()
+    # the arrow's line in the blue itself, and the word: many pixels of it above the arrow
+    mid = (start + tip - 14) / 2
+    assert image.pixelColor(int(mid * scale), d.TOP * scale).name() == d.BLUE
+    solid = pixels == int(d.BLUE[1:], 16)
+    assert solid[: int((d.TOP - 14) * scale)].sum() > 20 * scale * scale
+    for name, (x, _) in d.PLACES.items():  # under each name, the grey
+        under = d.name_foot(name) - d.NAME_LINE / 2
+        assert image.pixelColor(int(x * scale), int(under * scale)).name() == d.GREY, name
     corner = image.pixelColor(2, image.height() - 2)
-    assert corner.alpha() == 255 and corner.name() == d.TOKENS["bg"]
+    assert corner.alpha() == 255 and corner.name() == d.GREY
     # 72 dots an inch at 1x, 144 at 2x: tiffutil pairs them into one Retina picture
     assert round(image.dotsPerMeterX() * 0.0254) == 72 * scale
-
-
-def test_the_background_says_what_to_do_and_nothing_more():
-    """The line pointing at the help file was taken off (#143): the file's red "!" says it."""
-    assert d.TITLE == "Drag MusiKata to Applications to install"
-    assert not hasattr(d, "HINT")
 
 
 def _opaque_rows(image):
@@ -250,7 +282,7 @@ def test_dmgbuilds_settings_give_the_window_its_layout_background_and_the_disks_
     assert s["symlinks"] == {"Applications": "/Applications"}
     assert s["icon"] == "/w/musikata.icns"
     assert s["background"] == "/art/background.png"  # dmgbuild finds background@2x.png beside it
-    assert s["window_rect"][1] == d.WINDOW == (600, 428) and s["default_view"] == "icon-view"
+    assert s["window_rect"][1] == d.WINDOW == (600, 450) and s["default_view"] == "icon-view"
     assert not any(
         s[k] for k in ("show_status_bar", "show_toolbar", "show_pathbar", "show_sidebar")
     )
@@ -276,7 +308,7 @@ def _mounted(tmp_path):
     (out / ".DS_Store").write_bytes(b"\0")
     store = {(n, "Iloc"): p for n, p in d.PLACES.items()}
     store[(".", "icvp")] = {"backgroundType": 2, "iconSize": 128.0}
-    store[(".", "bwsp")] = {"ShowToolbar": False, "WindowBounds": "{{200, 200}, {600, 428}}"}
+    store[(".", "bwsp")] = {"ShowToolbar": False, "WindowBounds": "{{200, 200}, {600, 450}}"}
     return out, store
 
 
@@ -309,9 +341,9 @@ def test_the_check_names_each_thing_missing_or_wrong(tmp_path):
         "the disk has no icon of its own (.VolumeIcon.icns and its flag)",
         "no .metadata_never_index: Spotlight would index the disk, and can hold it",
         "no background picture (.background.*)",
-        "Fix Mac won't open.txt is at (10, 10), not (150, 280)",
-        "the window isn't 600 x 428 (title bar in) with nothing but icons: "
-        "{'ShowToolbar': True, 'WindowBounds': '{{200, 200}, {600, 428}}'}",
+        "Fix Mac won't open.txt is at (10, 10), not (150, 226)",
+        "the window isn't 600 x 450 (title bar in) with nothing but icons: "
+        "{'ShowToolbar': True, 'WindowBounds': '{{200, 200}, {600, 450}}'}",
     ]
 
 

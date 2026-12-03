@@ -816,6 +816,7 @@ def l01_albums(p, missing=False):
         else:
             art(p, x, yy, card, seed)
         if i == 0 and not missing:
+            playing_cover(p, x, yy, card, 10)
             rect(p, x, yy, card, card, 10, col("#000000", 0.35))
             rect(p, x + card / 2 - 22, yy + card / 2 - 22, 44, 44, 22, "#ffffff")
             icon(p, "pause", x + card / 2, yy + card / 2, 18, "#111111")
@@ -1070,6 +1071,7 @@ def l17_sidebar_icons(p):
         else:
             art(p, x, yy, card, seed)
         if i == 0:
+            playing_cover(p, x, yy, card, 10)
             rect(p, x - 3, yy - 3, card + 6, card + 6, 12, None, "accent", 2)
         text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
         text(p, x, yy + card + 28, f"{artist} · {year}" if year else artist, 12, "muted", w=card)
@@ -1099,6 +1101,7 @@ def l02_album(p):
     window_buttons(p)
     shadow(p, x0, 72, 220, 220, 12, 22)
     art(p, x0, 72, 220, 11, 12)
+    playing_cover(p, x0, 72, 220, 12)
     tx = x0 + 248
     text(p, tx, 86, "ALBUM · 2019 · ELECTRONIC", 11, "#b9e6f2", 700)
     text(p, tx, 108, "Glass Harbor", 40, "text", 800)
@@ -1352,10 +1355,9 @@ def folder_grid(p, folders, x0, y0, card, gap, cols, hover=None, playing=None, b
         if y > H - BAR_H:
             break
         mosaic(p, x, y, card, pics, 12 if big else 10)
-        if name == playing:
+        if name == playing:  # its cover as the mini player's, in place of the playing mark (#146)
+            playing_cover(p, x, y, card, 12 if big else 10)
             rect(p, x - 3, y - 3, card + 6, card + 6, 14 if big else 12, None, "accent", 2)
-            for k, hh in enumerate((9, 15, 7)):
-                rect(p, x + 12 + k * 5, y + card - 12 - hh, 3, hh, 1, "#ffffff")
         if name == hover:  # the pointer is on it: its checkbox and play button
             rect(p, x, y, card, card, 12 if big else 10, col("#000000", 0.30))
             round_check(p, x + 10, y + 10, False)
@@ -1452,6 +1454,8 @@ def l06_folders_cards(p):
         rect(p, x, y, cw, ch, 14, grad(x, y, x + cw, y + ch, [(0, col(tint, 0.26)), (1, col(tint, 0.05))]),
              "accent" if on else col(tint, 0.32), 1.8 if on else 1.0)
         mosaic(p, x + 12, y + 12, ch - 24, pics, 8)
+        if name == "Lumen Drift":  # holding the song playing (#146)
+            playing_cover(p, x + 12, y + 12, ch - 24, 8)
         tx = x + ch + 2
         text(p, tx, y + 14, name, 15, "text", 700, w=cw - (tx - x) - 40)
         text(p, tx, y + 38, sub, 12, "muted", w=cw - (tx - x) - 16)
@@ -1499,6 +1503,8 @@ def l07_folders_list(p):
         checkbox(p, x0 + 6, y + rh / 2 - 8, on)
         if kind == "folder":  # two rows tall, the cover the row's full height (R2.9.4)
             mosaic(p, x0 + 30, y + 4, rh - 8, pics, 7)
+            if name == "Salt & Ember":  # holding Lanternlight, playing (#146)
+                playing_cover(p, x0 + 30, y + 4, rh - 8, 7, pos=0.55)
             text(p, x0 + 96, y + 9, name, 13.5, "text", 600, w=196, h=24)
             sx = x0 + 96 + text(p, x0 + 96, y + 33, sub, 12, "muted", h=22) + 10
             if st:
@@ -2307,6 +2313,35 @@ def mini_cover(p, x, y, s=300, hover=True):
     mini_controls(p, y + s - 42, [x + c for c in (30, 76, 122, 168, 214)] + [x + s - 24], light=True)
 
 
+def playing_cover(p, x, y, s, r, state="playing", pos=0.38):
+    """The cover of what's playing where songs are listed (#146): the mini player's Cover layout at
+    rest (M03) on it, sized to the cover. Its spectrum along the foot, the levels the mini player's
+    are drawn with, gathered into fewer bars where the cover is too small for 28 to read (each the
+    largest of its group, as the spectrum gathers its bands), in the white that fades from faint
+    at the top to stronger at the foot (spectrumitem.py); the green progress line on its bottom
+    edge, inside its rounded corners. `state` "paused": the bars dropped flat and still, the line
+    where it stopped; "still" (Reduce motion, R18.5): no bars, only the line."""
+    k = s / 300  # the mini player's Cover is 300 wide
+    pad, gap = max(3.0, 14 * k), max(1.0, 3 * k)
+    n = max(4, min(28, int((s - 2 * pad + gap) / (3 + gap))))
+    vals = spectrum_values(28, 9)
+    vals = [max(vals[i * 28 // n:(i + 1) * 28 // n]) for i in range(n)]
+    bw = (s - 2 * pad - (n - 1) * gap) / n
+    tall = s * 0.3
+    foot = y + s - max(2.0, 8 * k)
+    thick = max(2.0, 3 * k)
+    p.save()
+    clip_round(p, x, y, s, s, r)
+    if state != "still":
+        g = grad(0, foot - tall, 0, foot, [(0, col("#ffffff", 0.16)), (1, col("#ffffff", 0.42))])
+        for i, v in enumerate(vals):
+            bh = max(3, v * tall) if state == "playing" else 2
+            rect(p, x + pad + i * (bw + gap), foot - bh, bw, bh, min(1.5, bw / 2), g)
+    rect(p, x, y + s - thick, s, thick, 0, col("#000000", 0.4))
+    rect(p, x, y + s - thick, s * pos, thick, 0, "progress")
+    p.restore()
+
+
 def mini_card(p, x, y, w=300, cover=True, up_next=True):
     """3 · Card: everything about the song, upright, the cover edge to edge at its top with × and the
     pin over it (#143). 6 · Details: the same without the cover or up next."""
@@ -2571,6 +2606,71 @@ def m03_mini_player_states(p):
     drag_mark(p, 64 + rw - 40, 620, 64 + rw, 696, "drag strip")
     mini_card(p, 720, 470, cover=False, up_next=False)
     drag_mark(p, 720, 470, 1020, 508, "drag strip", side="right")
+
+
+PLAYING_STATES = (
+    ("Playing", "playing", ("The bars move with the music.", "The line is how far the song has played.")),
+    ("Paused", "paused", ("The bars drop flat and stay still.", "The line stays where it stopped.")),
+    ("Reduce motion", "still", ("No bars, playing or paused.", "Only the line, as it plays.")),
+)
+
+
+def l20_playing_covers(p):
+    """The cover of what's playing where songs are listed (#146), in its three states side by side:
+    an album tile (Albums, an artist's or a genre's page), a Folders tile, the album page's cover,
+    and the small covers of a Folders card, a Folders list row and an Albums list row."""
+    window(p)
+    text(p, 40, 22, "The cover of what's playing", 20, "text", 700)
+    text(p, 40, 52, "Wherever songs are listed or presented, the mini player's Cover on it, sized to the cover. "
+         "Not the mini player or Now Playing, which have their own; the outline stays.", 12.5, "muted", w=1200)
+    gap = 16
+    cw = (W - 80 - 2 * gap) / 3
+    for i, (head, state, words) in enumerate(PLAYING_STATES):
+        px = 40 + i * (cw + gap)
+        rect(p, px, 90, cw, 556, 14, "surface", "border")
+        text(p, px + 20, 104, head, 15, "text", 700)
+        # Albums' tile and Folders' (Small images), at their size
+        ax = px + (cw - 324) / 2
+        fx = ax + 172
+        text(p, ax, 134, "ALBUMS", 10.5, "faint", 700)
+        text(p, fx, 134, "FOLDERS", 10.5, "faint", 700)
+        art(p, ax, 156, 152, 11)
+        playing_cover(p, ax, 156, 152, 10, state)
+        rect(p, ax - 3, 153, 158, 158, 12, None, "accent", 2)
+        text(p, ax, 316, "Glass Harbor", 13.5, "text", 600, w=152)
+        text(p, ax, 336, "Lumen Drift · 2019", 12, "muted", w=152)
+        mosaic(p, fx, 156, 152, [11, 301, 131], 10)
+        playing_cover(p, fx, 156, 152, 10, state)
+        rect(p, fx - 3, 153, 158, 158, 12, None, "accent", 2)
+        state_dot(p, fx + 152 - 13, 169, ("warn", "2 to fix"))
+        text(p, fx, 316, "Lumen Drift", 13.5, "text", 600, w=152)
+        text(p, fx, 336, "3 folders · 37 songs", 12, "muted", w=152)
+        # the album page's cover, 220 there, at 80 %
+        text(p, ax, 376, "ALBUM PAGE, AT 80 %", 10.5, "faint", 700)
+        p.save()
+        p.translate(ax, 398)
+        p.scale(0.8, 0.8)
+        shadow(p, 0, 0, 220, 220, 12, 22)
+        art(p, 0, 0, 220, 11, 12)
+        playing_cover(p, 0, 0, 220, 12, state)
+        p.restore()
+        # the small covers: a Folders card's, a Folders list row's, an Albums list row's
+        sx = ax + 176 + 28
+        text(p, sx, 376, "SMALL COVERS", 10.5, "faint", 700)
+        mosaic(p, sx, 398, 72, [11, 301, 131], 8)
+        playing_cover(p, sx, 398, 72, 8, state)
+        text(p, sx, 472, "Folders card · 72", 10.5, "muted", w=130)
+        art(p, sx, 500, 56, 11, 7)
+        playing_cover(p, sx, 500, 56, 7, state)
+        art(p, sx + 72, 520, 36, 11, 5)
+        playing_cover(p, sx + 72, 520, 36, 5, state)
+        text(p, sx, 558, "List row · 56", 10.5, "muted", w=66)
+        text(p, sx + 72, 558, "Row · 36", 10.5, "muted", w=60)
+        for j, w_ in enumerate(words):
+            text(p, px + 20, 592 + j * 20, w_, 12.5, "#c9cdd8" if j == 0 else "muted", w=cw - 40)
+    text(p, 40, 666, "Sized to the cover: 28 bars on Albums' tiles (152) and up, as the mini player's 300; on a "
+         "smaller cover, fewer, each the largest of its group: 16 on 72, 12 on 56, 7 on 36.", 12, "muted", w=1200)
+    text(p, 40, 688, "On a Folders tile the bars take the place of its small playing mark.", 12, "muted", w=1200)
 
 
 # ------------------------------------------------------------------ online lookups (R16) and lyrics (R17)
@@ -3178,15 +3278,84 @@ def dmg_folder(p, x, y, s):
     p.drawLine(QPointF(cx - g * 0.75, cy + g * 0.35), QPointF(cx + g * 0.75, cy + g * 0.35))
 
 
-def x06_dmg_window(p):
-    """The macOS .dmg opened (R1.4.1, A6.5.3): Finder's window with the background picture
-    scripts/dmg_window.py draws for the build, the icons where its layout puts them, each at Finder's
-    one size for the window, the bottom row's pages small in their squares, and the names in black
-    as Finder draws them over a picture even in Dark mode, on the picture's grey bands, a name wider
-    than its icon on two lines; the mounted disk on the desktop with MusiKata's icon."""
+# Finder's window around the .dmg's layout and background (scripts/dmg_window.py), as the owner's
+# Mac draws it in Dark mode: the title bar, and the path bar and status bar, 28 points each, which
+# Finder shows when the user's own View settings have them, whatever the .dmg asks
+DMG_CHROME = {"title": "#1d1d1d", "path": "#2b2c2d", "status": "#1d1d1e", "rule": "#333334",
+              "edge": "#010101", "words": "#9d9d9d", "slider": "#4f7bf8", "track": "#323233"}
+
+
+def dmg_window(p, x, y, s, bars):
+    """Finder's window of the .dmg, its bounds dmg_window.WINDOW drawn at scale s from (x, y): the
+    title bar with the disk's name; the background dmg_window.py paints, with the items where its
+    layout puts them, each at Finder's one size for the window (the app's and the folder's art
+    inset in their squares as macOS draws them, the bottom row's pages small in theirs), and their
+    names in black as Finder draws them over a picture even in Dark mode, with their extensions as
+    the owner's Mac shows them; and with `bars` Finder's path bar and status bar at the foot."""
     import dmg_window as d
 
-    # the desktop, the menu bar, and the mounted disk with MusiKata's icon
+    (w, h), k = d.WINDOW, DMG_CHROME
+    p.save()
+    p.translate(x, y)
+    p.scale(s, s)
+    shadow(p, 0, 0, w, h, 10, 30)
+    rect(p, 0, 0, w, h, 10, k["title"], "#3a3a3c")
+    for i, c in enumerate(("#ff5f57", "#febc2e", "#28c840")):
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(col(c)))
+        p.drawEllipse(QRectF(9 + i * 20, 7, 13, 13))
+    dmg_app_icon(p, 82, 5, 16)
+    text(p, 104, 4, d.VOLUME, 13, k["words"], 700, h=20)
+    clip = QPainterPath()
+    clip.addRoundedRect(QRectF(1, 1, w - 2, h - 2), 9, 9)
+    p.save()
+    p.setClipPath(clip)
+    p.translate(0, d.TITLE_BAR)
+    d.paint(p)
+    half = d.ICON / 2
+    for name, (ix, iy) in d.PLACES.items():
+        if name == d.APP:
+            dmg_app_icon(p, ix - half + 14, iy - half + 14, d.ICON - 28)
+        elif name == d.APPLICATIONS:
+            dmg_folder(p, ix - half + 10, iy - half + 10, d.ICON - 20)
+        else:
+            d.paint_page(p, ix - half, iy - half, d.ICON, name == d.HELP)
+        p.setFont(font(d.TEXT))
+        p.setPen(col("#000000"))
+        box = QRectF(ix - half, iy + half + d.NAME_GAP, d.ICON, 2 * d.NAME_LINE)
+        p.drawText(box, Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, name)
+    p.restore()
+    if bars:
+        top = h - d.BARS
+        p.save()
+        p.setClipPath(clip)
+        rect(p, 0, top, w, 28, 0, k["path"])
+        line(p, 0, top, w, top, k["rule"])
+        dmg_app_icon(p, 12, top + 6, 16)
+        text(p, 33, top + 5, d.VOLUME, 11, k["words"], h=18)
+        rect(p, 0, top + 28, w, 28, 0, k["status"])
+        line(p, 0, top + 28, w, top + 28, k["edge"])
+        text(p, 0, top + 33, f"{len(d.PLACES)} items", 11, k["words"], w=w, h=18, align="center")
+        p.setPen(QPen(col(k["words"]), 1.4, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(10, top + 37), QPointF(18, top + 45))
+        p.drawLine(QPointF(18, top + 37), QPointF(10, top + 45))
+        rect(p, w - 95, top + 40, 80, 4, 2, k["track"])
+        rect(p, w - 95, top + 40, 40, 4, 2, k["slider"])
+        p.setPen(Qt.NoPen)
+        p.setBrush(QBrush(col("#ffffff")))
+        p.drawEllipse(QRectF(w - 63, top + 35, 15, 15))
+        p.restore()
+    rect(p, 0, 0, w, h, 10, None, "#3a3a3c")
+    p.restore()
+
+
+def x06_dmg_window(p):
+    """The macOS .dmg opened (R1.4.1, A6.5.3), as scripts/dmg_window.py builds it: Finder's window
+    on its one grey, with nothing on it but the arrow and "Drag" above it in the Applications
+    folder's blue, darkened; beside it, smaller, the same window with Finder's path and status bars
+    on, everything still in view; the mounted disk on the desktop."""
+    import dmg_window as d
+
     rect(p, 0, 0, W, H, 0, grad(0, 0, W, H, [(0, "#1b1f3a"), (0.5, "#2a2450"), (1, "#123a4a")]))
     rect(p, 0, 0, W, 26, 0, col("#0b0d11", 0.72))
     mx = 20 + text(p, 20, 3, "Finder", 13, "text", 700) + 20
@@ -3194,39 +3363,16 @@ def x06_dmg_window(p):
         mx += text(p, mx, 3, m, 13, "text") + 20
     dmg_app_icon(p, W - 92, 50, 56)
     text(p, W - 120, 112, d.VOLUME, 12, "text", 600, w=112, align="center")
-    # the window, its bounds d.WINDOW: the title bar, then the content, with nothing but icons
-    (w, h), tb = d.CONTENT, d.TITLE_BAR
-    x, y = (W - w) / 2, (H - h - tb) / 2 + 10
-    shadow(p, x, y, w, h + tb, 10, 30)
-    rect(p, x, y, w, h + tb, 10, "#23262e", "#3a3f4b")
-    for i, c in enumerate(("#ff5f57", "#febc2e", "#28c840")):
-        p.setPen(Qt.NoPen)
-        p.setBrush(QBrush(col(c)))
-        p.drawEllipse(QRectF(x + 12 + i * 20, y + 8, 12, 12))
-    text(p, x, y + 4, d.VOLUME, 13, "muted", 600, w=w, align="center")
-    cy = y + tb
-    p.save()
-    clip = QPainterPath()
-    clip.addRoundedRect(QRectF(x + 1, y + 1, w - 2, h + tb - 2), 9, 9)
-    p.setClipPath(clip)
-    p.setClipRect(QRectF(x, cy, w, h), Qt.IntersectClip)
-    p.translate(x, cy)
-    d.paint(p)
-    half = d.ICON / 2
-    for name, (ix, iy) in d.PLACES.items():
-        if name == d.APP:
-            dmg_app_icon(p, ix - half, iy - half, d.ICON)
-        elif name == d.APPLICATIONS:
-            dmg_folder(p, ix - half, iy - half, d.ICON)
-        else:
-            d.paint_page(p, ix - half, iy - half, d.ICON, name == d.HELP)
-        p.setFont(font(d.TEXT))
-        p.setPen(col("#000000"))
-        lines = d.name_lines(name)
-        box = QRectF(ix - half, iy + half + d.NAME_GAP, d.ICON, lines * d.NAME_LINE)
-        wrap = Qt.TextWordWrap if lines > 1 else Qt.AlignTop
-        p.drawText(box, Qt.AlignHCenter | Qt.AlignTop | wrap, d.shown(name))
-    p.restore()
+    (w, h), a, b, small = d.WINDOW, 56, 720, 0.56
+    mini_label(p, a, 160, 1, "The window", f"{w} × {h} with its title bar, as the .dmg asks", 620)
+    dmg_window(p, a, 188, 1, False)
+    text(p, a, 188 + h + 16, f"One grey, {d.GREY}: Finder's black names 5.0:1 on it, white 4.2:1.",
+         12, "muted", w=640)
+    text(p, a, 188 + h + 36, f"Drag and the arrow {d.BLUE}, the Applications folder's blue "
+         f"({d.FOLDER_BLUE}) darkened: 3.2:1.", 12, "muted", w=640)
+    mini_label(p, b, 160, 2, "With Finder's bars", "on in the user's View settings: all in view",
+               420)
+    dmg_window(p, b, 188, small, True)
 
 
 SCREENS = {
@@ -3249,6 +3395,7 @@ SCREENS = {
     "L17-sidebar-icons": l17_sidebar_icons,
     "L18-first-scan": l18_first_scan,
     "L19-folder-menus": l19_folder_menus,
+    "L20-playing-covers": l20_playing_covers,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
