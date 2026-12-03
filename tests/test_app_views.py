@@ -668,15 +668,12 @@ def test_a_folder_of_songs_strip_has_play_and_a_plain_more_acting_on_the_selecti
         ("inferFolder", "view.infer.openSelection(view.folders.strip)"),
         ("editFolder", "view.edit.editSelection(view.folders.strip)"),
         ("folderArt", "view.art.openSongs(view.folders.strip.songs(), view.folders.title)"),
-        ("stripAddTo-", "view.playlists.addTo(playlistId, view.folders.strip, -1)"),
-        ("stripAddToNew", "view.playlists.createFrom(view.folders.strip, -1)"),
         ("organizeFolder", "view.organize.openSelection(view.folders.strip)"),
         ("revealFolder", "view.attention.showRow(view.folders.strip, -1)"),
     ]:
         entry = tree.qml_item(view, name)
         assert f"onChosen: {call}" in entry, name
-        if name not in ("stripAddTo-", "stripAddToNew"):
-            assert "detail: view.folders.strip.note" in entry, name
+        assert "detail: view.folders.strip.note" in entry, name
     menu = view[view.index("id: stripMenu") :]
     order = ["inferFolder", "editFolder", "folderArt", "stripPlaylists", "organizeFolder",
              "revealFolder"]  # fmt: skip
@@ -684,7 +681,15 @@ def test_a_folder_of_songs_strip_has_play_and_a_plain_more_acting_on_the_selecti
     assert found == sorted(found)
     between = menu[found[2] : found[3]]
     assert "RaisedSeparator { }" in between  # Album art, a line, then Add to playlist
-    assert 'title: qsTr("Add to playlist")' in tree.qml_item(view, "stripPlaylists")
+    # Add to playlist: the one menu of the playlists (AddToPlaylistMenu), adding the strip's
+    adding = tree.qml_item(view, "stripPlaylists")
+    assert "AddToPlaylistMenu {" in menu[found[2] : found[3]]
+    for binding in ("songs: view.folders.strip", "row: -1", "detail: view.folders.strip.note"):
+        assert binding in adding, binding
+    playlists = tree.qml("AddToPlaylistMenu.qml")
+    assert 'title: qsTr("Add to playlist")' in playlists
+    assert "onChosen: menu.playlists.addTo(playlistId, menu.songs, menu.row)" in playlists
+    assert "onChosen: menu.playlists.createFrom(menu.songs, menu.row)" in playlists
     # Play next and Add to queue: the song selected
     shell.player.addToQueue(strip, -1)
     m.clearSelection()

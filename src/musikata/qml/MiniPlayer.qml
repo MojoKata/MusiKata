@@ -921,80 +921,18 @@ Item {
 
     // ---------- the right-click menu (R15.4, M02) ----------
 
-    Menu {
+    RaisedMenu {  // M02's look, which every menu takes; a window of its own, its sizes at the scale
         id: menu
         objectName: "miniMenu"
         onOpened: miniWin.mini.hold(true)  // Cover's and Analyzer's controls stay while it is open
         onClosed: miniWin.mini.hold(false)
         popupType: Popup.Window
-        width: miniWin.sizes.width
-        topPadding: miniWin.sizes.pad
-        bottomPadding: miniWin.sizes.pad
-        background: Rectangle { radius: miniWin.sizes.radius; color: Theme.raised; border.color: Theme.borderStrong }
-        component Entry: MenuItem {
-            id: entry
-            property string label
-            property string note           // what it shows on the right: its number, its keys
-            property string mark           // its icon on the left: the check, the moon
-            property bool mono: false
-            property color ink: Theme.faint  // the note's colour
-            property string later: ""      // a later slice's: faded, saying so in its tooltip
-            text: entry.label
-            implicitHeight: miniWin.sizes.row
-            leftPadding: miniWin.sizes.side
-            rightPadding: miniWin.sizes.side
-            enabled: later === ""
-            Accessible.role: Accessible.MenuItem
-            Accessible.name: entry.label
-            Accessible.description: entry.later
-            contentItem: Item {
-                implicitHeight: miniWin.sizes.row
-                opacity: entry.later === "" ? 1 : 0.5
-                Icon { anchors.verticalCenter: parent.verticalCenter; x: 1; visible: entry.mark !== ""; name: entry.mark; size: miniWin.sizes.mark; color: Theme.accentHi; lineWidth: (entry.mark === "check" ? 2 : 1.7) * miniWin.mini.scale }
-                Text {
-                    x: miniWin.sizes.markX
-                    width: parent.width - x - noteText.implicitWidth - miniWin.sizes.pad
-                    anchors.verticalCenter: parent.verticalCenter
-                    elide: Text.ElideRight
-                    text: entry.label
-                    color: Theme.text
-                    font { family: Theme.sans; pixelSize: miniWin.sizes.text }
-                }
-                Text {
-                    id: noteText
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: entry.note
-                    color: entry.ink
-                    font { family: entry.mono ? Theme.mono : Theme.sans; pixelSize: miniWin.sizes.note }
-                }
-            }
-            background: Rectangle { x: miniWin.sizes.inset; width: entry.width - 2 * x; radius: miniWin.sizes.rowRadius; color: entry.highlighted ? Theme.hover : "transparent" }
-            HoverHandler { id: entryHover; enabled: entry.later !== "" }
-            ToolTip {
-                popupType: Popup.Window
-                visible: entryHover.hovered
-                delay: 400
-                text: entry.later
-                font.pixelSize: miniWin.sizes.tip
-            }
-        }
-        MenuItem {
-            enabled: false
-            implicitHeight: miniWin.sizes.heading
-            leftPadding: miniWin.sizes.side
-            contentItem: Text {
-                text: qsTr("Layout")
-                color: Theme.faint
-                verticalAlignment: Text.AlignVCenter
-                font { family: Theme.sans; pixelSize: miniWin.sizes.small; weight: Font.Bold; letterSpacing: 0.4 * miniWin.mini.scale; capitalization: Font.AllUppercase }
-            }
-            background: Item { }
-        }
-        Entry {
+        sizes: miniWin.sizes
+        RaisedItem { heading: true; text: qsTr("Layout") }
+        RaisedItem {
             readonly property var layout: miniWin.mini.layouts[0]
             objectName: "miniLayout_" + layout.name
-            label: layout.title
+            text: layout.title
             note: layout.number
             mono: true
             mark: layout.checked ? "check" : ""
@@ -1002,10 +940,10 @@ Item {
             Accessible.checked: layout.checked
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
-        Entry {
+        RaisedItem {
             readonly property var layout: miniWin.mini.layouts[1]
             objectName: "miniLayout_" + layout.name
-            label: layout.title
+            text: layout.title
             note: layout.number
             mono: true
             mark: layout.checked ? "check" : ""
@@ -1013,10 +951,10 @@ Item {
             Accessible.checked: layout.checked
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
-        Entry {
+        RaisedItem {
             readonly property var layout: miniWin.mini.layouts[2]
             objectName: "miniLayout_" + layout.name
-            label: layout.title
+            text: layout.title
             note: layout.number
             mono: true
             mark: layout.checked ? "check" : ""
@@ -1024,10 +962,10 @@ Item {
             Accessible.checked: layout.checked
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
-        Entry {
+        RaisedItem {
             readonly property var layout: miniWin.mini.layouts[3]
             objectName: "miniLayout_" + layout.name
-            label: layout.title
+            text: layout.title
             note: layout.number
             mono: true
             mark: layout.checked ? "check" : ""
@@ -1035,10 +973,10 @@ Item {
             Accessible.checked: layout.checked
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
-        Entry {
+        RaisedItem {
             readonly property var layout: miniWin.mini.layouts[4]
             objectName: "miniLayout_" + layout.name
-            label: layout.title
+            text: layout.title
             note: layout.number
             mono: true
             mark: layout.checked ? "check" : ""
@@ -1046,10 +984,10 @@ Item {
             Accessible.checked: layout.checked
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
-        Entry {
+        RaisedItem {
             readonly property var layout: miniWin.mini.layouts[5]
             objectName: "miniLayout_" + layout.name
-            label: layout.title
+            text: layout.title
             note: layout.number
             mono: true
             mark: layout.checked ? "check" : ""
@@ -1057,10 +995,10 @@ Item {
             Accessible.checked: layout.checked
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
-        Entry {
+        RaisedItem {
             readonly property var layout: miniWin.mini.layouts[6]
             objectName: "miniLayout_" + layout.name
-            label: layout.title
+            text: layout.title
             note: layout.number
             mono: true
             mark: layout.checked ? "check" : ""
@@ -1068,14 +1006,10 @@ Item {
             Accessible.checked: layout.checked
             onTriggered: miniWin.mini.setLayout(layout.name)
         }
-        MenuSeparator {
-            topPadding: 2 * miniWin.mini.scale
-            bottomPadding: 2 * miniWin.mini.scale
-            contentItem: Rectangle { implicitHeight: Math.max(1, Math.round(miniWin.mini.scale)); color: Theme.borderStrong }
-        }
-        Entry {  // R7.10: the time left while one runs, and its choices beside the menu
+        RaisedSeparator { k: miniWin.mini.scale }
+        RaisedItem {  // R7.10: the time left while one runs, and its choices beside the menu
             objectName: "miniSleep"
-            label: qsTr("Sleep timer")
+            text: qsTr("Sleep timer")
             mark: "moon"
             note: (miniWin.sleep.running ? miniWin.sleep.leftText + "  " : "") + "›"
             mono: true
@@ -1084,36 +1018,32 @@ Item {
             Accessible.description: miniWin.sleep.tip
             onTriggered: sleepMenu.popup(card, card.width - sleepMenu.width - 6, -sleepMenu.implicitHeight - 8)
         }
-        Entry {  // R15.2, R18.2: the arrow keys move it, Enter or Escape ends it
+        RaisedItem {  // R15.2, R18.2: the arrow keys move it, Enter or Escape ends it
             objectName: "miniMove"
-            label: qsTr("Move")
+            text: qsTr("Move")
             mark: "move"
             Accessible.description: qsTr("Move it with the arrow keys, Shift for a pixel at a time; Enter or Escape ends it")
             onTriggered: miniWin.keysFor("move")
         }
-        Entry {  // R15.2, R18.2: the arrow keys resize it within its layout's limits
+        RaisedItem {  // R15.2, R18.2: the arrow keys resize it within its layout's limits
             objectName: "miniSize"
-            label: qsTr("Size")
+            text: qsTr("Size")
             mark: "resize"
             Accessible.description: qsTr("Resize it with the arrow keys, Shift for a pixel at a time; Enter or Escape ends it")
             onTriggered: miniWin.keysFor("size")
         }
-        Entry {
+        RaisedItem {
             objectName: "miniStayOnTop"
-            label: qsTr("Stay on top")
+            text: qsTr("Stay on top")
             mark: miniWin.mini.stayOnTop ? "check" : ""
             Accessible.checkable: true
             Accessible.checked: miniWin.mini.stayOnTop
             onTriggered: miniWin.mini.toggleStayOnTop()
         }
-        MenuSeparator {
-            topPadding: 2 * miniWin.mini.scale
-            bottomPadding: 2 * miniWin.mini.scale
-            contentItem: Rectangle { implicitHeight: Math.max(1, Math.round(miniWin.mini.scale)); color: Theme.borderStrong }
-        }
-        Entry {  // the window back to full size (R15.1, R15.4)
+        RaisedSeparator { k: miniWin.mini.scale }
+        RaisedItem {  // the window back to full size (R15.1, R15.4)
             objectName: "miniFullSize"
-            label: qsTr("Full-size mode")
+            text: qsTr("Full-size mode")
             note: "F6"
             onTriggered: miniWin.mini.full()
         }

@@ -394,6 +394,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S03-settings-library", {"view": "albums", "settings": "library"}),
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X05-about", {"view": "albums", "about": True}),
+    ("X07-more-menu", {"view": "albums", "queue": "Glass Harbor", "moreMenu": True}),
     ("X08-keyboard-shortcuts", {"view": "albums", "shortcuts": True}),
     ("X01-first-run", {"state": "first-run"}),
     ("S04-settings-first-start", {"state": "first-run", "settings": "library"}),

@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// A menu in the mini player's look (M02, #143), the look every ⋮ menu takes: the raised surface
+// A menu in the mini player's look (M02, #143), the look every menu takes: the raised surface
 // with its strong border and round corners, rows of RaisedItem (a mark, the label, a muted detail
 // after it, a note or a submenu's › at the right) on a rounded band under the pointer, and
 // RaisedSeparator between groups. A RaisedMenu placed in it is a submenu, shown as one of its rows

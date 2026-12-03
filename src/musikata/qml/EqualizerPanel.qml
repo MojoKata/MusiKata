@@ -326,46 +326,25 @@ Item {
                 }
                 Icon { x: parent.width - 26; anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 14; color: Theme.muted }
             }
-            Menu {
+            RaisedMenu {
                 id: presetMenu
                 objectName: "presetMenu"
-                width: picker.width
-                topPadding: 6
-                bottomPadding: 6
-                background: Rectangle { radius: 10; color: Theme.raised; border.color: Theme.borderStrong }
-                component Entry: MenuItem {
-                    id: entry
-                    property bool checkedEntry: false
-                    implicitHeight: 32
-                    leftPadding: 16
-                    rightPadding: 16
-                    Accessible.role: Accessible.MenuItem
-                    Accessible.name: entry.text
-                    Accessible.checked: entry.checkedEntry
-                    contentItem: Text {
-                        text: entry.text
-                        elide: Text.ElideRight
-                        verticalAlignment: Text.AlignVCenter
-                        color: entry.checkedEntry ? Theme.accentHi : Theme.text
-                        font { family: Theme.sans; pixelSize: 13; weight: entry.checkedEntry ? Font.DemiBold : Font.Normal }
-                    }
-                    background: Rectangle { x: 6; width: entry.width - 12; radius: 7; color: entry.highlighted ? Theme.hover : "transparent" }
-                }
+                width: Math.max(picker.width, presetMenu.widest + presetMenu.leftPadding + presetMenu.rightPadding)
                 Repeater {
                     model: panel.eq.presets
-                    Entry {
+                    RaisedItem {
                         required property var modelData
                         text: modelData.name
-                        checkedEntry: modelData.checked
+                        mark: modelData.checked ? "check" : ""
+                        Accessible.checkable: true
+                        Accessible.checked: modelData.checked
                         onTriggered: panel.eq.choose(modelData.name)
                     }
                 }
-                MenuSeparator {
-                    contentItem: Rectangle { implicitHeight: 1; color: Theme.border }
-                }
+                RaisedSeparator { }
                 Repeater {
                     model: panel.eq.menuActions
-                    Entry {
+                    RaisedItem {
                         required property var modelData
                         text: modelData.label
                         onTriggered: panel.act(modelData.id)
@@ -1118,13 +1097,11 @@ Item {
                             Accessible.name: qsTr("Take %1 off the table").arg(genreRow.row.genre || "")
                             onClicked: panel.eq.removeGenre(genreRow.row.genre)
                         }
-                        Menu {
+                        RaisedMenu {
                             id: rowMenu
-                            width: 240
-                            background: Rectangle { radius: 10; color: Theme.raised; border.color: Theme.borderStrong }
                             Repeater {
                                 model: panel.eq.presets
-                                MenuItem {
+                                RaisedItem {
                                     required property var modelData
                                     text: modelData.name
                                     onTriggered: panel.eq.setGenrePreset(genreRow.row.genre, modelData.name)
@@ -1153,14 +1130,12 @@ Item {
                     label: qsTr("Done")
                     onClicked: panel.eq.closeGenres()
                 }
-                Menu {
+                RaisedMenu {
                     id: addMenu
-                    width: 240
                     height: Math.min(implicitHeight, 300)
-                    background: Rectangle { radius: 10; color: Theme.raised; border.color: Theme.borderStrong }
                     Repeater {
                         model: panel.eq.genreChoices
-                        MenuItem {
+                        RaisedItem {
                             required property var modelData
                             text: modelData
                             onTriggered: panel.eq.addGenre(modelData)

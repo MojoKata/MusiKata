@@ -309,12 +309,16 @@ def test_its_menus_take_their_sizes_at_the_interfaces_scale():
     # the menus (Popups: read from their QML) bind their sizes to it
     source = tree.qml("MiniPlayer.qml")
     assert "readonly property var sizes: mini.menu" in source
-    entry = source[source.index("component Entry: MenuItem") :]
-    assert "implicitHeight: miniWin.sizes.row" in entry[: entry.index("contentItem")]
-    assert "pixelSize: miniWin.sizes.text" in entry
+    # the one menu look's (RaisedMenu, RaisedItem): each row's sizes its menu's
+    assert "sizes: miniWin.sizes" in tree.qml_item(source, "miniMenu")
     assert "sizes: miniWin.sizes" in tree.qml_item(source, "miniSleepMenu")
-    sleep = tree.qml("SleepMenu.qml")
-    assert "implicitHeight: menu.sizes.row" in sleep and "pixelSize: menu.sizes.text" in sleep
+    assert "RaisedMenu {" in tree.qml("SleepMenu.qml")
+    row = tree.qml("RaisedItem.qml")
+    assert (
+        "item.menu.sizes" in row
+        and "implicitHeight: item.heading ? item.sizes.heading : item.sizes.row" in row
+    )
+    assert "pixelSize: item.sizes.text" in row
 
 
 @pytest.mark.parametrize(
@@ -531,7 +535,7 @@ def test_full_size_mode_brings_the_window_back_maximized_as_it_was_and_playing_o
     window.showMaximized()
     # its menu's Full-size mode (a Popup: read from MiniPlayer.qml), with its key
     entry = tree.qml_item(tree.qml("MiniPlayer.qml"), "miniFullSize")
-    assert 'label: qsTr("Full-size mode")' in entry and 'note: "F6"' in entry
+    assert 'text: qsTr("Full-size mode")' in entry and 'note: "F6"' in entry
     assert "onTriggered: miniWin.mini.full()" in entry
     for back in ("menu", "F6", "M"):
         shell.mini.open()
@@ -726,7 +730,7 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     for n in range(len(LAYOUTS)):
         assert f"readonly property var layout: miniWin.mini.layouts[{n}]" in source
     entry = tree.qml_item(source, "miniLayout_")
-    assert "label: layout.title" in entry
+    assert "text: layout.title" in entry
     assert "onTriggered: miniWin.mini.setLayout(layout.name)" in entry
     strip = next(i for i in shell.mini.property("layouts") if i["name"] == "strip")
     assert strip["title"] == "Strip"
@@ -889,7 +893,7 @@ def keys_for(window, mode):
 def test_move_in_its_menu_has_the_arrow_keys_move_it_until_enter(shell, qtbot):
     source = tree.qml("MiniPlayer.qml")
     assert 'onTriggered: miniWin.keysFor("move")' in tree.qml_item(source, "miniMove")
-    assert 'label: qsTr("Move")' in tree.qml_item(source, "miniMove")
+    assert 'text: qsTr("Move")' in tree.qml_item(source, "miniMove")
     shell.mini.go({"mini": "remote"})
     window = shell.window
     settle(window, qtbot)

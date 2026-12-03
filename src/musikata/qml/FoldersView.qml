@@ -618,35 +618,14 @@ Item {
             onChosen: view.art.openSongs(view.folders.strip.songs(), view.folders.title)
         }
         RaisedSeparator { }
-        RaisedMenu {  // Add to playlist (R8.5): its playlists, then New playlist…
-            id: stripPlaylists
+        AddToPlaylistMenu {  // Add to playlist (R8.5): its playlists, then New playlist…
             objectName: "stripPlaylists"
-            title: qsTr("Add to playlist")
             detail: view.folders.strip.note
             enabled: view.playlists !== null
-            Instantiator {
-                model: view.library.playlists
-                delegate: RaisedItem {
-                    required property int playlistId
-                    required property string name
-                    required property bool smart
-                    objectName: "stripAddTo-" + name
-                    text: name
-                    enabled: !smart  // a smart playlist's rule chooses its songs (R8.9)
-                    // a delegate let go of outlives its menu's context a moment: null then
-                    later: view !== null && view.playlists !== null ? view.playlists.editNote : ""
-                    onChosen: view.playlists.addTo(playlistId, view.folders.strip, -1)
-                }
-                onObjectAdded: (index, object) => stripPlaylists.insertItem(index, object)
-                onObjectRemoved: (index, object) => stripPlaylists.removeItem(object)
-            }
-            RaisedSeparator { visible: view.library.playlists !== null && view.library.playlists.count > 0 }
-            RaisedItem {
-                objectName: "stripAddToNew"
-                text: qsTr("New playlist…")
-                later: view.playlists !== null ? view.playlists.editNote : ""
-                onChosen: view.playlists.createFrom(view.folders.strip, -1)
-            }
+            playlists: view.playlists
+            list: view.library.playlists
+            songs: view.folders.strip
+            row: -1
         }
         RaisedItem {
             objectName: "organizeFolder"

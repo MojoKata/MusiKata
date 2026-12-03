@@ -555,6 +555,7 @@ class Library(QObject):
     writableChanged = Signal()  # the root became read-only, or writable again (R1.5.2)
     scanningChanged = Signal()
     viewChanged = Signal()  # the view, and its header's title, modes and sorts
+    moreShownChanged = Signal()  # the tour's ⋮ menu drawn open (X07), or closed
     searchChanged = Signal()
     rootChosen = Signal(str)  # Choose another folder… (R2.10): the folder chosen, a whole path
     reachChanged = Signal()  # the root, or a linked folder, went or came back (R2.10)
@@ -604,6 +605,7 @@ class Library(QObject):
         self._folders.opened.connect(self._on_folder_opened)
         self._folders.modeChanged.connect(self.viewChanged)
         self._attention = AttentionModel(index.read, self, self._searcher)  # R2.8
+        self._more_shown = False  # the tour's X07: the header's ⋮ menu drawn open
         self._lists: dict[str, PagedModel | GenresModel | AttentionModel] = {
             "albums": self._albums, "artists": self._artists, "songs": self._songs,
             "genres": self._genres, "folders": self._folders.property("model"),
@@ -745,6 +747,13 @@ class Library(QObject):
             self._history.append(current)
             self._go("album", "")
 
+    @Slot(bool)
+    def showMore(self, shown: bool) -> None:  # noqa: N802
+        """The tour's ⋮ menu drawn open (X07: `shown`), or closed again."""
+        if shown != self._more_shown:
+            self._more_shown = shown
+            self.moreShownChanged.emit()
+
     @Slot()
     def showPlaying(self) -> None:  # noqa: N802
         """Ctrl+L (R6.9): the song playing selected and shown in the list open, when one of its
@@ -884,8 +893,10 @@ class Library(QObject):
         their titles: {"view": "songs", "select": ["Neap Tide", "Moonpull"]}, or none ([]). With
         "scan": {"done": 4800, "of": 12000, "rate": 120.0}, the card shows a first scan that far
         on, held for the step (ScanProgress.go); with "stripMenu": "play" or "more", a folder of
-        songs' menu is drawn open (L19), and closed at the next step."""
+        songs' menu is drawn open (L19), and with "moreMenu": True the header's ⋮ menu (X07),
+        each closed at the next step."""
         self._folders.show_menu(str(step.get("stripMenu", "")))
+        self.showMore(bool(step.get("moreMenu")))
         held = self._card.on
         self._card.go(step.get("scan"))
         if self._card.on != held:
@@ -1681,6 +1692,7 @@ class Library(QObject):
     # the header (R6.4): the view's title and count, the search box, the view modes and the sort
     title = QtProperty(str, _get_title, notify=viewChanged)
     crumbs = QtProperty(list, _get_crumbs, notify=viewChanged)
+    moreShown = QtProperty(bool, lambda self: self._more_shown, notify=moreShownChanged)  # noqa: N815
     viewCount = QtProperty(str, _get_view_count, notify=changed)
     search = QtProperty(str, _get_search, notify=searchChanged)
     searchable = QtProperty(bool, _get_searchable, notify=viewChanged)  # the header is shown

@@ -218,7 +218,7 @@ Rectangle {
             }
         }
     }
-    Menu {  // a playlist's right-click menu (R8.4)
+    RaisedMenu {  // a playlist's right-click menu (R8.4)
         id: playlistMenu
         property int playlist: -1
         function openFor(id, at) {  // at the pointer, or under the playlist (the keys, R18.2)
@@ -228,19 +228,19 @@ Rectangle {
             else
                 playlistMenu.popup()
         }
-        LaterItem {
+        RaisedItem {
             objectName: "renamePlaylist"
             text: qsTr("Rename")
             later: side.playlists !== null ? side.playlists.editNote : ""
             onChosen: side.playlists.startRename(playlistMenu.playlist)
         }
-        LaterItem {
+        RaisedItem {
             objectName: "duplicatePlaylist"
             text: qsTr("Duplicate")
             later: side.playlists !== null ? side.playlists.editNote : ""
             onChosen: side.playlists.duplicate(playlistMenu.playlist)
         }
-        LaterItem {
+        RaisedItem {
             objectName: "deletePlaylist"
             text: qsTr("Delete playlist…")
             later: side.playlists !== null ? side.playlists.editNote : ""

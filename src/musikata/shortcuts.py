@@ -11,7 +11,8 @@ keys (`mac` on macOS). A group can carry a line of its own under its heading (`a
 handle focused") and a sentence before its rows (`note`, the mini player's).
 
 `Sheet` is the sheet as QML sees it: `open`, `close` and `toggle` (F1), and its two `columns` of
-groups. Everything else is plain data and plain functions."""
+groups; and the keys the ⋮ menu shows beside its entries (`menuKeys`, X07: F5, F6, Ctrl+, F1,
+Ctrl+Q), from the same rows. Everything else is plain data and plain functions."""
 
 from __future__ import annotations
 
@@ -188,6 +189,26 @@ def table(group: Group) -> str:
     return "\n".join(lines)
 
 
+# the ⋮ menu's entries that show their keys at their right end (R6.6, X07), by the row they are
+MENU_ROWS = {
+    "rescan": "Rescan library",
+    "mini": "Mini-player mode or full size",
+    "settings": "Settings",
+    "shortcuts": "Keyboard shortcuts",
+    "quit": "Quit MusiKata",
+}
+
+
+def menu_keys(mac: bool) -> dict[str, str]:
+    """The key each of the ⋮ menu's entries shows (MENU_ROWS): its row's first, the platform's
+    ("F6" of "F6 or Ctrl+Shift+M"; "Cmd+Q" on macOS)."""
+    rows = {r.action: r for g in GROUPS for r in g.rows}
+    return {
+        name: caps(rows[action].on_mac if mac else rows[action].keys)[0]["text"]
+        for name, action in MENU_ROWS.items()
+    }
+
+
 def sheet_columns(mac: bool) -> list[list[dict[str, Any]]]:
     """The sheet's two columns of groups, each {"title", "aside", "note", "rows"}, a row
     {"text", "caps"}, with the platform's keys (`mac`: macOS's)."""
@@ -215,7 +236,8 @@ class Sheet(QObject):
     def __init__(self, mac: bool | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._open = False
-        self._columns = sheet_columns(sys.platform == "darwin" if mac is None else mac)
+        mac = sys.platform == "darwin" if mac is None else mac
+        self._columns, self._menu_keys = sheet_columns(mac), menu_keys(mac)
 
     @Slot()
     def open(self) -> None:
@@ -246,3 +268,5 @@ class Sheet(QObject):
 
     opened = QtProperty(bool, lambda self: self._open, notify=changed)
     columns = QtProperty(list, lambda self: self._columns, constant=True)
+    # the ⋮ menu's keys (menu_keys)
+    menuKeys = QtProperty(dict, lambda self: self._menu_keys, constant=True)  # noqa: N815
