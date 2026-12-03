@@ -1452,6 +1452,24 @@ def l05_folders_large(p):
     nowbar(p)
 
 
+def folder_card(p, x, y, cw, ch, name, sub, pics, st, on=False, playing=False):
+    """A folder in Cards (R2.9.4): a card tinted by its cover's colour, its cover, name, what's
+    beneath it and its state chip; `on`, selected; `playing`, holding the song playing (#146)."""
+    tint = art_colour(pics[0]) if pics else "#94a3b8"
+    rect(p, x, y, cw, ch, 14, grad(x, y, x + cw, y + ch, [(0, col(tint, 0.26)), (1, col(tint, 0.05))]),
+         "accent" if on else col(tint, 0.32), 1.8 if on else 1.0)
+    mosaic(p, x + 12, y + 12, ch - 24, pics, 8)
+    if playing:
+        playing_cover(p, x + 12, y + 12, ch - 24, 8)
+    tx = x + ch + 2
+    text(p, tx, y + 14, name, 15, "text", 700, w=cw - (tx - x) - 40)
+    text(p, tx, y + 38, sub, 12, "muted", w=cw - (tx - x) - 16)
+    if st:
+        chip(p, tx, y + 62, st[1], st[0], st[0] + "Soft", 20, ic="attention", size=10.5)
+    if on:
+        round_check(p, x + cw - 34, y + 12, True)
+
+
 def l06_folders_cards(p):
     window(p)
     sidebar(p, "Folders")
@@ -1468,20 +1486,8 @@ def l06_folders_cards(p):
         x, y = x0 + c_ * (cw + gap), 76 + r_ * (ch + 14)
         if y + ch > H - BAR_H - 60:
             break
-        tint = art_colour(pics[0]) if pics else "#94a3b8"
         on = name in sel
-        rect(p, x, y, cw, ch, 14, grad(x, y, x + cw, y + ch, [(0, col(tint, 0.26)), (1, col(tint, 0.05))]),
-             "accent" if on else col(tint, 0.32), 1.8 if on else 1.0)
-        mosaic(p, x + 12, y + 12, ch - 24, pics, 8)
-        if name == "Lumen Drift":  # holding the song playing (#146)
-            playing_cover(p, x + 12, y + 12, ch - 24, 8)
-        tx = x + ch + 2
-        text(p, tx, y + 14, name, 15, "text", 700, w=cw - (tx - x) - 40)
-        text(p, tx, y + 38, sub, 12, "muted", w=cw - (tx - x) - 16)
-        if st:
-            chip(p, tx, y + 62, st[1], st[0], st[0] + "Soft", 20, ic="attention", size=10.5)
-        if on:
-            round_check(p, x + cw - 34, y + 12, True)
+        folder_card(p, x, y, cw, ch, name, sub, pics, st, on, playing=name == "Lumen Drift")
     selection_bar(p, x0 + wt / 2, H - BAR_H - 58, "2 folders", "66 songs",
                   [("Play", "play"), ("Add to playlist", "plus"), ("Edit tags", "genre"),
                    ("Infer from path", "wand"), ("Organize…", "move")])
@@ -1874,6 +1880,250 @@ def l24_songs_folder_c_dimmed(p):
         "switch's frame; the keyboard skips the switch.",
     ], 824, 432)
     one_view(p, "dimmed", "A folder of songs has one look; the mode returns when you leave it")
+
+
+# Option E (#148 item 6): the mode governs every item, songs too, as a file manager's does
+E_FOLDERS = {
+    # the strip's cover pictures, its overline, the art line and chips, and the line on how files differ;
+    # the folders in it (name, what's beneath, pictures, state, artist, album, year, time) and its songs
+    # (file, artist, album, genre, year, rating, time, embedded cover seed or None, path-match state)
+    "tide": {
+        "crumbs": ["Lumen Drift", "Tide Tables"], "sub": "9 songs", "pics": [131], "name": "Tide Tables",
+        "over": "FOLDER · 9 SONGS · 312 MB · FLAC", "art": "Cover from folder.jpg, not embedded",
+        "chips": [("Art in folder only", "muted", "raised", "image"),
+                  ("Tags match path: 7 of 9", "warn", "warnSoft", "attention")],
+        "line": "The path says the album is from 2022, but 1 file has no year and 1 spells the artist in lower case.",
+        "folders": [],
+        "songs": [(fn, artist, "Tide Tables", genre, year, rating, length, None, st)
+                  for (fn, _t, artist, genre, year, st), (rating, length) in zip(TIDE, TIDE_LIST)],
+        "tip": ("04 - Moonpull.flac", "Artist case differs: the path says Lumen Drift"),
+    },
+    "mara": {
+        "crumbs": ["Mara Okafor"], "sub": "3 folders · 31 songs", "pics": [151, 37], "name": "Mara Okafor",
+        "over": "FOLDER · 3 FOLDERS · 31 SONGS · 3 HERE", "art": "A mosaic of the covers beneath it",
+        "chips": [("Mosaic", "muted", "raised", "image"), ("Tags match path: 1 of 3", "warn", "warnSoft", "attention")],
+        "line": "Of the 3 songs here, 1 has no album and 1 no tags; Kindling's 10 songs differ from their path.",
+        "folders": [("Kindling", "10 songs", [], ("warn", "10 to fix"), "Mara Okafor", "Kindling", "2015", "41:20"),
+                    ("Live at the Lantern", "8 songs", [151], None, "Mara Okafor", "Live at the Lantern", "2016",
+                     "52:08"),
+                    ("Salt & Ember", "11 songs", [37], None, "Mara Okafor", "Salt & Ember", "2018", "46:33")],
+        "songs": [("Ember (live take).mp3", "Mara Okafor", "", "Soul", "", 3, "4:51", None, ("warn", "Album missing")),
+                  ("Kindling (acoustic).m4a", "Mara Okafor", "Kindling", "Soul", "2015", 4, "3:44", 157,
+                   ("ok", "Match")),
+                  ("untitled 03.mp3", "", "", "", "", 0, "2:57", None, ("warn", "Untagged"))],
+        "tip": ("untitled 03.mp3", "Untagged: the path gives no artist, album or title"),
+    },
+}
+E_SIZES = {   # mode: folder tile, song tile, gap, folder label, song label (the image modes)
+    0: (225, 150, 24, 70, 56),   # Large images, as L05
+    1: (152, 100, 20, 64, 50),   # Small images, as L04
+}
+
+
+def folder_strip(p, f, x0, cw):
+    """The strip heading a folder that holds songs (R2.9.7), as L08 draws it; returns where it ends."""
+    shadow(p, x0, 78, 140, 140, 12, 18)
+    mosaic(p, x0, 78, 140, f["pics"], 12)
+    tx = x0 + 164
+    text(p, tx, 80, f["over"], 11, "muted", 700)
+    text(p, tx, 98, f["name"], 30, "text", 800)
+    text(p, tx, 142, f["art"], 12.5, "muted")
+    button(p, tx, 174, "Play", "primary", "play", w=104)
+    icon(p, "more", tx + 114 + 17, 191, 16, "muted")
+    cx = tx + 114 + 34 + 16
+    for label, fg, bg, ic in f["chips"]:
+        cx += chip(p, cx, 180, label, fg, bg, ic=ic) + 8
+    rect(p, x0, 236, cw, 42, 10, "warnSoft")
+    icon(p, "attention", x0 + 22, 257, 16, "warn")
+    text(p, x0 + 40, 236, f["line"], 12.5, "warn", h=42, w=cw - 60)
+    return 278
+
+
+def check_mark(p, cx, cy):
+    """A song's path-match problem on its tile: the warning glyph, amber, on a dark disc (option E)."""
+    rect(p, cx - 10, cy - 10, 20, 20, 10, "bg")
+    icon(p, "attention", cx, cy, 13, "warn", 1.8)
+
+
+def song_face(p, x, y, sz, seed, r):
+    """A song's picture: its embedded cover, else a plain tile with a note."""
+    if seed:
+        art(p, x, y, sz, seed, r)
+    else:
+        rect(p, x, y, sz, sz, r, "raised", "border")
+        icon(p, "song", x + sz / 2, y + sz / 2, sz * 0.34, "faint", 1.5)
+
+
+def e_items(f, mode, x0, cw):
+    """Option E's image modes: the folders, then the songs, in one flow left to right, each sized as
+    its mode draws it, the pictures of a row aligned at their foot; yields (kind, item, x, y, w, h)."""
+    if mode == 2:   # Cards: L06's folder cards; a song's plainer and smaller, four to a row
+        fw, fh, sw, sh, gap, row_gap = (cw - 32) / 3, 96, (cw - 48) / 4, 64, 16, 14
+        sizes = [("folder", it, fw, fh, 0) for it in f["folders"]] + [("song", it, sw, sh, 0) for it in f["songs"]]
+    else:
+        ft, st, gap, fl, sl = E_SIZES[mode]
+        row_gap = 0
+        sizes = [("folder", it, ft, ft, fl) for it in f["folders"]] + [("song", it, st, st, sl) for it in f["songs"]]
+        sw = None
+    rows, row, used = [], [], 0
+    for kind, it, w, h, lab in sizes:
+        if row and used + gap + w > cw:
+            rows.append(row)
+            row, used = [], 0
+        used += (gap if row else 0) + w
+        row.append((kind, it, w, h, lab))
+    if row:
+        rows.append(row)
+    y = 296
+    for row in rows:
+        top = max(h for *_, h, _l in row)
+        x = x0
+        for kind, it, w, h, lab in row:
+            yield kind, it, x, y + top - h, w, h
+            x += w + gap
+        y += top + max(lab for *_, lab in row) + row_gap
+
+
+def e_view(p, which, mode, tip=False):
+    """Option E (#148 item 6): a folder that holds songs, the strip at its head in every mode, then
+    every item in the mode's look: folders, then songs, as tiles or cards, or one table in List."""
+    f = E_FOLDERS[which]
+    window(p)
+    sidebar(p, "Folders")
+    g = QLinearGradient(0, 0, 0, 300)
+    g.setColorAt(0, col(art_colour(f["pics"][0]), 0.30)); g.setColorAt(1, col("bg", 0.0))
+    rect(p, SIDE_W, 0, W - SIDE_W, 300, 0, g)
+    header(p, None, f["sub"], crumbs=f["crumbs"], search="Search folders", search_w=170, modes=FOLDER_MODES,
+           mode=mode, sort="Name")
+    window_buttons(p)
+    x0 = SIDE_W + 28
+    cw = W - x0 - 28
+    folder_strip(p, f, x0, cw)
+    if mode == 3:
+        e_list(p, f, x0, cw)
+    else:
+        p.save()
+        p.setClipRect(QRectF(SIDE_W, 0, W - SIDE_W, H - BAR_H), Qt.IntersectClip)
+        marks = {}
+        for kind, it, x, y, w, h in e_items(f, mode, x0, cw):
+            if kind == "folder" and mode == 2:
+                folder_card(p, x, y, w, h, it[0], it[1], it[2], it[3])
+            elif kind == "folder":
+                mosaic(p, x, y, w, it[2], 12 if mode == 0 else 10)
+                state_dot(p, x + w - 13, y + 13, it[3])
+                text(p, x, y + w + 8, it[0], 15 if mode == 0 else 13.5, "text", 600, w=w)
+                text(p, x, y + w + (31 if mode == 0 else 27), it[1], 12.5 if mode == 0 else 12, "muted", w=w)
+            elif mode == 2:   # a song's card: plain, no tint, its picture, name and time
+                fn, *_rest, length, seed, st = it
+                rect(p, x, y, w, h, 12, "surface", "border")
+                song_face(p, x + 12, y + 12, h - 24, seed, 7)
+                text(p, x + h, y + 12, fn, 12.5, "text", 600, w=w - h - 34, h=20)
+                text(p, x + h, y + 32, length, 11.5, "muted", w=60, h=20, mono=True)
+                if st[0] != "ok":
+                    check_mark(p, x + w - 20, y + 20)
+                    marks[fn] = (x + w - 20, y + 20)
+            else:   # a song's tile: smaller and plainer than a folder's
+                fn, *_rest, length, seed, st = it
+                song_face(p, x, y, w, seed, 10 if mode == 0 else 8)
+                text(p, x, y + w + 6, fn, 12.5, "#c9cdd8", w=w, h=20)
+                text(p, x, y + w + 26, length, 11, "muted", w=w, h=18, mono=True)
+                if st[0] != "ok":
+                    check_mark(p, x + w - 13, y + 13)
+                    marks[fn] = (x + w - 13, y + 13)
+        p.restore()
+        if tip and f["tip"][0] in marks:   # the pointer on a mark: what the problem is
+            mx, my = marks[f["tip"][0]]
+            words = f["tip"][1]
+            tooltip(p, min(mx - 20, W - 40 - tw(words, 12) - 24), my + 18, words)
+            pointer(p, mx + 2, my + 2)
+    nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
+
+
+def e_list(p, f, x0, cw):
+    """Option E's List: one table for the folders and songs, as L07's, with the tag-checking column
+    (FROM PATH) and the marks on values that differ from the rest of the folder."""
+    has_folders = bool(f["folders"])
+    cols = [("", x0 + 6, 16, "left"), ("NAME", x0 + 30, 200, "left"), ("ARTIST", x0 + 290, 110, "left"),
+            ("ALBUM", x0 + 410, 120, "left"), ("GENRE", x0 + 540, 90, "left"), ("YEAR", x0 + 640, 40, "left"),
+            ("RATING", x0 + 690, 70, "left"), ("TIME", x0 + 770, 40, "right"), ("FROM PATH", x0 + 830, 150, "left")]
+    ty = 292
+    table_header(p, x0, ty, cols, cw)
+    checkbox(p, x0 + 6, ty + 8, False)
+    y = ty + 34
+    for name, sub, pics, st, artist, album, year, length in f["folders"]:
+        checkbox(p, x0 + 6, y + 24, False)
+        mosaic(p, x0 + 30, y + 4, 56, pics, 7)
+        text(p, x0 + 96, y + 9, name, 13.5, "text", 600, w=186, h=24)
+        text(p, x0 + 96, y + 33, sub, 12, "muted", h=22)
+        for v, cx, w_ in ((artist, 290, 110), (album, 410, 120), ("Soul", 540, 90), (year, 640, 40)):
+            text(p, x0 + cx, y, v, 12.5, "#c9cdd8", w=w_ - 4, h=64)
+        text(p, x0 + 770, y, length, 12.5, "muted", w=40, h=64, align="right", mono=True)
+        if st:
+            chip(p, x0 + 830, y + 21, st[1], st[0], st[0] + "Soft", 22, ic="attention", size=11)
+        y += 64
+        line(p, x0, y - 0.5, x0 + cw, y - 0.5, "border")
+    for fn, artist, album, genre, year, rating, length, seed, st in f["songs"]:
+        if y > H - BAR_H - 36:
+            break
+        checkbox(p, x0 + 6, y + 10, False)
+        nx = x0 + (96 if has_folders else 58)
+        if seed:
+            art(p, nx - 24, y + 8, 20, seed, 3, border=False)
+        else:
+            icon(p, "file", nx - 14, y + 18, 14, "muted")
+        text(p, nx, y, fn, 13, "text", w=x0 + 284 - nx, h=36)
+        text(p, x0 + 290, y, artist or "—", 12.5, "err" if artist.islower() else "#c9cdd8" if artist else "faint",
+             w=106, h=36)
+        text(p, x0 + 410, y, album or "—", 12.5, "#c9cdd8" if album else "faint", w=116, h=36)
+        common = "Electronic" if not has_folders else "Soul"
+        text(p, x0 + 540, y, genre or "—", 12.5, "faint" if not genre else "#c9cdd8" if genre == common else "warn",
+             w=86, h=36)
+        text(p, x0 + 640, y, year or "—", 12.5, "#c9cdd8" if year else "faint", w=40, h=36)
+        stars(p, x0 + 690, y + 18, rating, r=4.4, gap=11.5)
+        text(p, x0 + 770, y, length, 12.5, "muted", w=40, h=36, align="right", mono=True)
+        chip(p, x0 + 830, y + 7, st[1], st[0], st[0] + "Soft", h=22, ic="check" if st[0] == "ok" else "attention",
+             size=11)
+        y += 36
+        line(p, x0, y - 0.5, x0 + cw, y - 0.5, "border")
+
+
+def l26_songs_folder_e_songs(p):
+    option_sheet(p, "Option E: the mode governs songs too, a folder of songs", SONGS_SUB, [
+        "The strip heads the folder in every mode: Play, its menu button, the art and path chips and the "
+        "line on how files differ.",
+        "Large and Small images: each song a tile, smaller and plainer than a folder's: a note (or its "
+        "embedded cover), the file's name and its time.",
+        "Cards: each song a plain card, four to a row, smaller than a folder's and not tinted.",
+        "A song whose tags differ from its path has the amber warning glyph; the pointer on it, the detail "
+        "(Small images). Title, artist, genre and year aren't on a tile.",
+        "List: the songs table with ALBUM, RATING and TIME and FROM PATH and the marks on values that differ.",
+    ], 1032, 224)
+    four_modes_e(p, "tide")
+
+
+def l27_songs_folder_e_mixed(p):
+    option_sheet(p, "Option E: the mode governs songs too, a folder of folders and songs", SONGS_SUB, [
+        "The folder holds songs, so the strip heads it too; Play plays all 31 songs beneath it.",
+        "The image modes: the folders first, then the songs in the same flow, a song's tile smaller than "
+        "a folder's, their pictures aligned at the foot of the row.",
+        "Large images: the strip and a row of folders fill the view; the songs after the first are "
+        "below the fold.",
+        "Cards: the three folder cards fill a row; the songs' plainer cards follow on the next.",
+        "Kindling (acoustic) shows its embedded cover; the others a note.",
+        "A folder's state stays the dot on its cover (R2.9.5); a song's is the amber glyph.",
+        "List: L07's table with FROM PATH, a folder's state chip there too.",
+    ], 1032, 224)
+    four_modes_e(p, "mara")
+
+
+def four_modes_e(p, which):
+    k = 0.46
+    cw, ch = VIEW[2] * k, VIEW[3] * k
+    for i in range(4):
+        r_, c_ = divmod(i, 2)
+        x, y = 24 + c_ * (cw + 20), 62 + r_ * (ch + 34)
+        labelled(p, x, y, MODE_NAMES[i], ("a tooltip on a mark" if i == 1 else None), w=cw)
+        zoomed(p, x, y + 22, VIEW, lambda q, i=i: e_view(q, which, i, tip=i == 1), k)
 
 
 def t01_infer(p):
@@ -3720,6 +3970,8 @@ SCREENS = {
     "L23-songs-folder-b-hidden": l23_songs_folder_b_hidden,
     "L24-songs-folder-c-dimmed": l24_songs_folder_c_dimmed,
     "L25-songs-folder-d-each": l25_songs_folder_d_each,
+    "L26-songs-folder-e-songs": l26_songs_folder_e_songs,
+    "L27-songs-folder-e-mixed": l27_songs_folder_e_mixed,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
