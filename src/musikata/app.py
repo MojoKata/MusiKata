@@ -674,6 +674,9 @@ def load(
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom)  # fmt: skip
+    # the zoom keys (R13.8, R18.3): a size set and kept as Settings' Text size row's, and said
+    zoom.keep = lambda size: prefs.set("appearance.text_size", size)
+    zoom.say = changes.say
     looking.allow = lambda: prefs.set("online.allowed", True)  # R16.2's Allow online lookups
     looking.settings = functools.partial(open_settings, prefs, "online")
     # ⋮ › Check for updates… and the weekly check (R1.9), when GitHub answered kept as Settings'
@@ -719,6 +722,7 @@ def load(
             # whether the keyboard is the input in use: the app's one filter (R18.2)
             "input": lastinput.installed(),
             "titleBar": title_bar,  # the window's own header and buttons (R6.4)
+            "zoom": zoom,  # the interface's scale and the zoom keys' (R18.3)
         }  # fmt: skip
     )
     waveitem.register()
@@ -1285,20 +1289,29 @@ class FirstStart:
 
 
 def first_start(env: Mapping[str, str]) -> FirstStart:
-    """The first start's window, not yet shown: it asks for the root (R2.1)."""
+    """The first start's window, not yet shown: it asks for the root (R2.1). The zoom keys
+    (R13.8, R18.3) set its Text size and keep it in the shared settings, for the main window that
+    follows; it has no message to say the size in."""
     first = FirstRun(music_folder(home_of(env)), home_of(env))
     engine = QQmlApplicationEngine()
     title_bar = TitleBar()  # its own header and buttons, as the main window's (R6.4)
+    # the shared settings' Text size (R13.8, R18.3), as a configured root's window would take it
+    path, home = settings.shared_path(env), home_of(env)
+    shared = settings.load(path, home)
+    zoom = Zoom(shared.appearance.text_size, scaling.system_text())
+
+    def keep(size: int) -> None:  # as Settings keeps it (preferences_of), with no player here
+        zoom.set_text_size(size)
+        settings.set_shared(path, home, computer_name(), "appearance", text_size=size)
+
+    zoom.keep = keep
     engine.setInitialProperties(
-        {"first": first, "input": lastinput.installed(), "titleBar": title_bar}
+        {"first": first, "input": lastinput.installed(), "titleBar": title_bar, "zoom": zoom}
     )
     engine.load(QUrl.fromLocalFile(FIRST_QML))
     objects = engine.rootObjects()
     if not objects or not isinstance(objects[0], QQuickWindow):
         raise RuntimeError(f"{FIRST_QML} didn't load")
-    # the shared settings' Text size (R13.8, R18.3), as a configured root's window would take it
-    shared = settings.load(settings.shared_path(env), home_of(env))
-    zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     title_bar.attach(objects[0])
     zoom.attach(objects[0])
     scaling.watch_system(zoom)

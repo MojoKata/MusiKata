@@ -7,11 +7,12 @@ doesn't show after Tab leaves a keyboard user lost; MusiKata's own items ring on
 are in use."""
 
 import pytest
-from PySide6.QtCore import QEvent, QObject, QPointF, Qt
+from PySide6.QtCore import QEvent, QObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QKeyEvent, QMouseEvent, QWindow
+from PySide6.QtQml import QQmlComponent, QQmlEngine
 
 from musikata import lastinput
-from musikata.lastinput import LastInput, activates, keyboard_after, menu_key, star_for
+from musikata.lastinput import LastInput, activates, edits, keyboard_after, menu_key, star_for
 from musikata.ratings import new_rating
 
 T = QEvent.Type
@@ -121,3 +122,36 @@ def test_an_arrow_key_clicks_the_star_that_moves_the_rating_one(rating, key, sta
     if star:
         assert new_rating(star, rating) == (rating + 1 if key in (K.Key_Right, K.Key_Up)
                                            else rating - 1)  # fmt: skip
+
+
+BOXES = b"""
+import QtQuick
+import QtQuick.Controls.Basic
+Item {
+    TextInput { objectName: "input" }
+    TextField { objectName: "field" }
+    TextArea { objectName: "area" }
+    TextEdit { objectName: "shown"; readOnly: true }
+    TextField { objectName: "fixed"; readOnly: true }
+    Text { objectName: "label" }
+    Rectangle { objectName: "row" }
+}
+"""
+
+
+def test_a_text_box_that_edits_is_told_apart_from_a_read_only_one_and_the_rest(qapp):
+    """R10.2, R6.9: Ctrl+Backspace (⌘⌫) clears the selection's rating unless a text box that can
+    be typed into has the focus, its deleting before the cursor its own."""
+    engine = QQmlEngine()
+    c = QQmlComponent(engine)
+    c.setData(BOXES, QUrl())
+    top = c.create()
+    assert top is not None, c.errorString()
+    found = {o.objectName(): o for o in top.findChildren(QObject) if o.objectName()}
+    seen = LastInput()
+    for name, typed in (("input", True), ("field", True), ("area", True), ("shown", False),
+                        ("fixed", False), ("label", False), ("row", False)):  # fmt: skip
+        assert edits(found[name]) is typed and seen.edits(found[name]) is typed, name
+    assert edits(None) is False and edits(top) is False
+    top.deleteLater()
+    engine.deleteLater()

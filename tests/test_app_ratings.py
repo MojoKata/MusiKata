@@ -257,7 +257,8 @@ def test_a_root_that_isnt_there_rates_nothing_and_says_why(root, qapp):
 
 
 def test_the_selection_rated_by_the_keys_is_the_open_views(root, rating, qtbot):
-    """R10.2, R6.9: Ctrl+0 to Ctrl+5 rate the open view's selection; none selected, it says so."""
+    """R10.2, R6.9: Ctrl+1 to Ctrl+5 rate the open view's selection and Ctrl+Backspace clears it
+    (`rateSelection`'s 0); none selected, it says so."""
 
     class View:  # what the bridge asks of the library: the view open and its list
         def __init__(self, songs):
@@ -277,6 +278,9 @@ def test_the_selection_rated_by_the_keys_is_the_open_views(root, rating, qtbot):
     with qtbot.waitSignal(rating.history_.messageChanged, timeout=WAIT):
         rating.rateSelection(library, 5)
     assert stars_of(index) == [5, 5, 5]
+    with qtbot.waitSignal(rating.history_.messageChanged, timeout=WAIT):
+        rating.rateSelection(library, 0)  # Ctrl+Backspace's
+    assert rating.history_.property("message")["text"] == "Rating cleared on 3 songs"
 
 
 @pytest.mark.slow
@@ -384,10 +388,11 @@ def by_title(shell):
 def test_stars_clicked_and_ctrl_keys_rate_songs_in_the_window_with_undo_and_no_qml_warning(
     shell, qtbot, qtlog
 ):
-    """R10.2 in the window: a star clicked in the Songs list and in the now-playing bar, Ctrl+2
-    on the selection, Ctrl+0 clearing it, each saved where its song's rating goes (R10.4: the
-    FLACs' files, the WAV's ratings.json) with its message and Undo; R10.1: the album's page
-    shows the average of its rated songs; every text in its box."""
+    """R10.2 in the window: a star clicked in the Songs list and in the now-playing bar, Ctrl+3
+    on the selection, Ctrl+Backspace clearing it, each saved where its song's rating goes (R10.4:
+    the FLACs' files, the WAV's ratings.json) with its message and Undo; in the search box,
+    Ctrl+Backspace is the box's own, deleting the word before the cursor and rating nothing;
+    R10.1: the album's page shows the average of its rated songs; every text in its box."""
     lib, h, p = shell.library, shell.changes, shell.player
 
     def says(text):  # the message itself: another one's timing out also says messageChanged
@@ -421,9 +426,22 @@ def test_stars_clicked_and_ctrl_keys_rate_songs_in_the_window_with_undo_and_no_q
     before = {"Tidewater": 4, "Glass Harbor": 5, "Undertow": 3, "Signal Fires": 0, first: 2}
     qtbot.waitUntil(lambda: {t: r or 0 for t, r in by_title(shell).items()} == before,
                     timeout=WAIT)  # fmt: skip
-    QTest.keyClick(shell.window, Qt.Key.Key_0, Qt.KeyboardModifier.ControlModifier)
+    QTest.keyClick(shell.window, Qt.Key.Key_Backspace, Qt.KeyboardModifier.ControlModifier)
     says("Rating cleared on 4 songs")
     qtbot.waitUntil(lambda: set(by_title(shell).values()) == {0, None}, timeout=WAIT)
+    qtbot.waitUntil(lambda: not shell.ratings.shown(), timeout=WAIT)
+    h.dismiss()
+    field = find(shell, "search")[0]  # in a text box, Ctrl+Backspace deletes; nothing is rated
+    QTest.keyClick(shell.window, Qt.Key.Key_Slash)
+    qtbot.waitUntil(lambda: field.hasActiveFocus(), timeout=WAIT)
+    for ch in "glass tide":
+        QTest.keyClick(shell.window, Qt.Key(ord(ch.upper())))
+    QTest.keyClick(shell.window, Qt.Key.Key_Backspace, Qt.KeyboardModifier.ControlModifier)
+    assert field.property("text") == "glass "
+    assert not shell.ratings.shown() and h.property("message") == {}  # both said at once if rated
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)  # the search cleared, then left
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)
+    qtbot.waitUntil(lambda: songs.rowCount() == 4, timeout=WAIT)
     p.cue(songs.queue_from(0)[0], "Songs")
     qtbot.waitUntil(lambda: bool(find(shell, "barRating")), timeout=WAIT)
     settled(shell, qtbot)  # the bar laid out with its song

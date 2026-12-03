@@ -780,6 +780,47 @@ def test_text_size_scales_the_whole_interface_of_both_windows_at_once(shell, qtb
     again.close()
 
 
+@pytest.mark.slow
+def test_the_zoom_keys_step_the_text_size_keep_it_as_settings_does_and_say_it(
+    shell, qtbot, tmp_path
+):
+    """R13.8, R18.3, R6.9: in the main window Ctrl+= (Ctrl++'s key without Shift), Ctrl++ and the
+    keypad's + step Text size 10 % up, Ctrl+− and the keypad's − 10 % down, held within 90 to
+    150, and Ctrl+0 sets it back to 100; each size kept as Settings keeps it (its row, the shared
+    settings.json, the mini player's window too) and said in the message at the view's foot."""
+    window, history, prefs = shell.window, shell.changes, shell.prefs
+    path = settings.shared_path(shell_env(tmp_path))
+    window.requestActivate()
+    qtbot.waitUntil(lambda: window.isActive(), timeout=WAIT)
+    ctrl, keypad = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.KeypadModifier
+
+    def press(key, size, modifiers=ctrl):
+        QTest.keyClick(window, key, modifiers)
+        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert prefs.state.shared["appearance"]["text_size"] == size  # Settings' row shows it
+        assert history.property("message")["text"] == f"Text size {size} %"
+
+    press(Qt.Key.Key_Equal, 110)
+    press(Qt.Key.Key_Plus, 120)
+    press(Qt.Key.Key_Plus, 130, ctrl | keypad)
+    press(Qt.Key.Key_Plus, 140)
+    press(Qt.Key.Key_Plus, 150)
+    press(Qt.Key.Key_Plus, 150)  # held at its most, the size said again
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 150,
+                    timeout=WAIT)  # fmt: skip
+    press(Qt.Key.Key_Minus, 140)
+    press(Qt.Key.Key_Minus, 130, ctrl | keypad)
+    press(Qt.Key.Key_0, 100)
+    press(Qt.Key.Key_Minus, 90)
+    press(Qt.Key.Key_Minus, 90)  # held at its least
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).appearance.text_size == 90,
+                    timeout=WAIT)  # fmt: skip
+    shell.mini.open()  # the mini player's window at the same size
+    qtbot.waitUntil(lambda: shell.mini.window.isVisible(), timeout=WAIT)
+    assert shell.mini.window.contentItem().scale() == 0.9
+    shell.mini.close()
+
+
 def test_onlines_switches_are_the_lookups_gate_at_once_and_its_cache_is_the_roots(
     shell, qtbot, monkeypatch, tmp_path
 ):

@@ -8,9 +8,11 @@ drop of a file, or a music folder that isn't there yet, must not leave the user 
 import os
 
 import pytest
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtTest import QTest
 
 from musikata import app, firstrun, layout
+from musikata_core import settings
 
 
 def url(path):
@@ -92,4 +94,27 @@ def test_the_first_starts_window_loads_with_its_text_in_its_boxes(tmp_path, qtbo
     shell.window.grabWindow()
     assert layout.faults(shell.window) == []
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+    shell.close()
+
+
+@pytest.mark.slow
+def test_the_first_starts_zoom_keys_set_its_text_size_and_keep_it_for_the_main_window(
+    tmp_path, qtbot
+):
+    """R18.3, R13.8: Ctrl+= (Ctrl++), Ctrl+− and Ctrl+0 step the first start's Text size as the
+    main window's do, held within 90 to 150, and keep it in the shared settings, where the main
+    window opened after a folder is chosen reads it (as a new main window does: R13.8's test)."""
+    env = {"HOME": str(tmp_path)}
+    shell = app.first_start(env)
+    window, path = shell.window, settings.shared_path(env)
+    window.show()
+    window.requestActivate()
+    qtbot.waitUntil(lambda: window.isActive(), timeout=10_000)
+    ctrl = Qt.KeyboardModifier.ControlModifier
+    for key, size in ((Qt.Key.Key_Equal, 110), (Qt.Key.Key_Plus, 120), (Qt.Key.Key_Minus, 110),
+                      (Qt.Key.Key_0, 100), (Qt.Key.Key_Minus, 90), (Qt.Key.Key_Minus, 90),
+                      (Qt.Key.Key_Plus, 100), (Qt.Key.Key_Plus, 110)):  # fmt: skip
+        QTest.keyClick(window, key, ctrl)
+        assert window.contentItem().scale() == size / 100 and shell.zoom.text_size == size
+        assert settings.load(path, str(tmp_path)).appearance.text_size == size
     shell.close()

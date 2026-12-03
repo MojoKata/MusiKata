@@ -16,7 +16,8 @@ was changed). A window outlives every event sent to it, and its input reaches it
 
 Which keys do what to MusiKata's own items is decided here too, for QML to ask (`activates`, the
 keys that press a button; `menu_key`, the keys that open a right-click menu; `star_for`, the star
-an arrow key clicks in a row of stars, R18.2's "the arrow keys to set a rating").
+an arrow key clicks in a row of stars, R18.2's "the arrow keys to set a rating"; `edits`, whether
+what has the focus is a text box that edits, whose keys a window's shortcut leaves to it).
 
 The filter's work is one comparison per event, the rest let through untouched."""
 
@@ -66,6 +67,17 @@ def star_for(rating: int, key: int) -> int:
     return 0
 
 
+def edits(item: QObject | None) -> bool:
+    """Whether `item`, what has the focus, is a text box that can be typed into (a TextInput,
+    TextField, TextEdit or TextArea, not read-only): its editing keys are its own. A box claims
+    most of them from the window's shortcuts itself (Ctrl+Z, Backspace, Delete, the arrows), but
+    not Ctrl+Backspace (⌘⌫), its deleting before the cursor: a window's shortcut on it asks this
+    first (R10.2's clearing of a rating)."""
+    if item is None or not item.inherits("QQuickTextInput") and not item.inherits("QQuickTextEdit"):
+        return False
+    return not item.property("readOnly")
+
+
 def keyboard_after(keyboard: bool, event: QEvent.Type) -> bool:
     """Whether the keyboard is the input in use after an event of type `event`, it being
     `keyboard` before: a key makes it so, a press of a pointer makes it not, anything else leaves
@@ -113,6 +125,11 @@ class LastInput(QObject):
     def starFor(self, rating: int, key: int) -> int:  # noqa: N802
         """QML's `star_for`."""
         return star_for(rating, key)
+
+    @Slot(QObject, result=bool)
+    def edits(self, item: QObject | None) -> bool:
+        """QML's `edits`."""
+        return edits(item)
 
     def _get_keyboard(self) -> bool:
         return self._keyboard

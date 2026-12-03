@@ -8,12 +8,14 @@ import "."
 // or the platform's music folder; under it, the three things MusiKata does and the kinds it reads
 // (R2.2). What it settles on, and what went wrong, are the FirstRun bridge's (firstrun.py). On Linux
 // and Windows it draws its own header, as the main window does (R6.4, musikata.titlebar): its top
-// moves it, and its buttons sit at its top right corner, as X01 draws them.
+// moves it, and its buttons sit at its top right corner, as X01 draws them. Ctrl++ (Ctrl+=), Ctrl+−
+// and Ctrl+0 (⌘ on macOS) step the Text size as in the main window (R13.8, R18.3, ZoomKeys).
 Window {
     id: win
     required property var first
     required property var input  // whether the keyboard is the input in use (musikata.lastinput)
     property var titleBar: null  // the window's own header and buttons (musikata.titlebar, R6.4)
+    property var zoom: null  // the interface's scale and the zoom keys' (musikata.scaling, R18.3)
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
     Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
     width: 1280
@@ -52,6 +54,7 @@ Window {
         onDropped: (dropped) => { drop.folder = false; win.first.drop(dropped.urls) }
     }
 
+    ZoomKeys { zoom: win.zoom }
     WindowDrag {  // its top moves the window (R6.4), where the welcome takes no click
         objectName: "firstDrag"
         width: win.contentItem.width

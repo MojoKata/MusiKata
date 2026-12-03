@@ -20,7 +20,9 @@ dropping, Ctrl+Shift+↑ / ↓ to reorder a playlist, the arrow keys to seek and
 R18.3. **Text size and scaling.** MusiKata follows the system's display scaling, fractional
 scaling included, and its text size. **Text size** in Settings (R13.8) scales the whole interface
 from 90 % to 150 %; every view stays usable at 150 % on the 1280 × 800 window of R6.2.1, with text
-elided, never cut off or overlapping (the tour checks both sizes).
+elided, never cut off or overlapping (the tour checks both sizes). Ctrl++ and Ctrl+− (⌘ on macOS)
+step it 10 % up and down, and Ctrl+0 sets it back to 100 %, in the main window and the first
+start's.
 
 R18.4. **Contrast and colour.** Text is at least 4.5:1 against what it is drawn on, and large
 text, icons and the lines that bound controls at least 3:1 (WCAG 2.2 AA), in both themes; a test

@@ -129,7 +129,7 @@ Rectangle {
             visible: !row.missing
             rating: row.rating
             size: 12
-            reachable: false  // Ctrl+0 to Ctrl+5 rate the selection (R6.9)
+            reachable: false  // Ctrl+1 to Ctrl+5 and Ctrl+Backspace rate the selection (R6.9)
             settable: true
             later: row.rateLater
             onClicked: (star) => row.rated(star)
