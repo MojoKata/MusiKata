@@ -1285,7 +1285,7 @@ def l03_songs_bulk(p):
     rect(p, px, y, pw, 30, 8, "accentSoft")
     text(p, px + 12, y, "3 fields will change on 4 songs", 12, "accentHi", 600, h=30, w=pw - 24)
     button(p, px, y + 42, "Revert", "ghost", "undo", w=pw * 0.42)
-    button(p, px + pw * 0.46, y + 42, "Save to 4 files", "primary", "check", w=pw * 0.54)
+    button(p, px + pw * 0.46, y + 42, "Save 4 files", "primary", "check", w=pw * 0.54)
     window_buttons(p)   # above the panel
     nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.62)
 
@@ -1562,7 +1562,7 @@ def l07_folders_list(p):
     rect(p, px, y, pw, 30, 8, "accentSoft")
     text(p, px + 12, y, "2 fields will change on 11 songs", 12, "accentHi", 600, h=30, w=pw - 24)
     button(p, px, y + 42, "Revert", "ghost", "undo", w=pw * 0.42)
-    button(p, px + pw * 0.46, y + 42, "Save to 11 files", "primary", "check", w=pw * 0.54)
+    button(p, px + pw * 0.46, y + 42, "Save 11 files", "primary", "check", w=pw * 0.54)
     window_buttons(p)   # above the panel
     nowbar(p, seed=37, title="Lanternlight", artist="Mara Okafor — Salt & Ember", pos=0.55)
 
@@ -1639,7 +1639,7 @@ def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
     if open_menu == "more":
         menu(p, mx, 214, 300, [("Infer from path", note), ("Edit tags", note), ("Album art", note), ("-",),
                                ("Add to playlist", {**note, "sub": True}), ("Organize files", note),
-                               ("Show in file manager", note)], hover="Edit tags")
+                               ("Show in folder", note)], hover="Edit tags")
     if tip:
         t = f"Play {n} selected" if n else "Play the folder"
         rect(p, tx + 30, 216, tw(t, 12) + 24, 30, 8, "raised", "borderStrong")
@@ -3223,7 +3223,7 @@ def l09_needs_attention(p):
         y += 58
     by = H - BAR_H - 58
     selection_bar(p, x0 + wt / 2, by, "1 copy to the trash", "plays and rating go to the kept copy",
-                  [("Move 1 to the trash", "trash")])
+                  [("Move to trash", "trash")])
     nowbar(p)
 
 
