@@ -930,7 +930,7 @@ def x05_about(p):
 
 MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts begins the items about MusiKata
     ("Rescan library", "F5"), ("Change history", None), ("Mini-player mode", "F6"),
-    ("PIN", None),  # full size's own pin (R15.2, #146), its four states a radio group: off, as it starts
+    ("PIN", None),  # full size's own pin (R15.2, #146): On top and All desktops, both off as it starts
     ("Equalizer…", None),
     ("Sleep timer", ">"), ("Settings…", "Ctrl+,"), ("Theme", ">"), ("Keyboard shortcuts", "F1"),
     ("Show app log", None), ("About MusiKata", None), ("Check for updates…", None), ("Quit MusiKata", "Ctrl+Q"),
@@ -939,9 +939,9 @@ MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts be
 
 def x07_more_menu(p):
     """The ⋮ menu open over Albums (R6.6), drawn as every ⋮ menu is (M02): Mini player is
-    Mini-player mode with F6, followed by full size's own pin (R15.2) as a radio group of its four
-    states between separators, off as it starts (#146), and Keyboard shortcuts (F1) is new, under
-    the pointer (#143)."""
+    Mini-player mode with F6, followed by full size's own pin (R15.2) as two checkboxes between
+    separators, On top and All desktops (Linux's word), both off as it starts (#146), and Keyboard
+    shortcuts (F1) is new, under the pointer (#143)."""
     l01_albums(p)
     mx0 = W - 124 - 14   # the header's ⋮
     rect(p, mx0 - 16, 16, 32, 32, 8, "hover")
@@ -949,7 +949,7 @@ def x07_more_menu(p):
     items = []
     for lab, key in MORE_MENU:
         if lab == "PIN":
-            items += [("-",)] + pin_group("off") + [("-",)]
+            items += [("-",)] + pin_items("off", "desktops") + [("-",)]  # drawn as on Linux
         else:
             items.append((lab, {"sub": True} if key == ">" else {"key": key} if key else {}))
     mw = 264
@@ -2215,14 +2215,13 @@ def theme_colour(f):
 
 
 # The pin's four states (R15.2, #146), in the order a click steps through them: the state, its
-# words in the menus' radio group, its tooltip, and what it does. Where all Spaces can't be set
-# (Windows, Linux on Wayland) only the first two.
+# name, its tooltip, and what it does; macOS's words ("spaces"), Linux's say "desktops". Where all
+# spaces can't be set (Windows, Linux on Wayland) only the first two.
 PIN_STATES = (
     ("off", "Off", "Pin: off", "like any other window"),
     ("top", "On top", "Pin: on top", "above other windows"),
-    ("top_spaces", "On top and on all Spaces", "Pin: on top and on all Spaces",
-     "above other windows, on every Space"),
-    ("spaces", "On all Spaces", "Pin: on all Spaces", "on every Space, not above other windows"),
+    ("top_spaces", "On top, all spaces", "Pin: on top, all spaces", "above other windows, on every space"),
+    ("spaces", "All spaces", "Pin: all spaces", "on every space, not above other windows"),
 )
 PIN_MINI = "top_spaces"  # the mini player's as it starts; full size's is off
 
@@ -2573,8 +2572,7 @@ def menu_h(items):
 def menu(p, mx, my, mw, items, hover=None):
     """A menu as the mini player's is drawn (M02), the style every ⋮ menu takes (#143): `items` are
     (label, opts) rows, ("-",) separators and ("^HEAD",) section heads; opts: check, icon, num,
-    key, value (in the accent), sub (a submenu's chevron), note (muted, after the label) and pin (that
-    state's pin at the right end, #146)."""
+    key, value (in the accent), sub (a submenu's chevron) and note (muted, after the label)."""
     mh = menu_h(items)
     shadow(p, mx, my, mw, mh, 10, 14)
     rect(p, mx, my, mw, mh, 10, "raised", "borderStrong")
@@ -2602,16 +2600,15 @@ def menu(p, mx, my, mw, items, hover=None):
             text(p, mx + mw - 96, yy, o["value"], 11, "accentHi", 600, h=30, w=60, align="right", mono=True)
         if o.get("sub"):
             icon(p, "chev_right", mx + mw - 22, yy + 15, 12, "faint")
-        if o.get("pin"):
-            icon(p, f"pin_{o['pin']}", mx + mw - 24, yy + 15, 13, "muted")
         yy += 30
     return mh
 
 
-def pin_group(on):
-    """The pin's four states as the menus' radio group (#146): its heading, each state's words
-    with its pin at the right end, `on` checked."""
-    return [("^PIN",)] + [(words, {"check": key == on, "pin": key}) for key, words, _, _ in PIN_STATES]
+def pin_items(state, word="spaces"):
+    """The pin in the menus (#146): two checkboxes, On top and All spaces (All desktops on Linux),
+    in a section of their own, checked as `state` has them."""
+    return [("On top", {"check": state in ("top", "top_spaces")}),
+            (f"All {word}", {"check": state in ("spaces", "top_spaces")})]
 
 
 def m02_mini_player_menu(p):
@@ -2633,7 +2630,7 @@ def m02_mini_player_menu(p):
     mw = 264
     items = [("^LAYOUT",)] + [(n, {"check": n == "Remote", "num": str(i + 1)}) for i, n in enumerate(MINI_LAYOUTS)] + \
         [("-",), ("Sleep timer", {"icon": "moon", "value": "23:40", "sub": True}),
-         ("Move", {"icon": "move4"}), ("Size", {"icon": "resize"}), ("-",)] + pin_group(PIN_MINI) + \
+         ("Move", {"icon": "move4"}), ("Size", {"icon": "resize"}), ("-",)] + pin_items(PIN_MINI) + \
         [("-",), ("Full-size mode", {"key": "F6"})]
     mx = rx + rw - mw - 6
     menu(p, mx, ry - menu_h(items) - 8, mw, items, hover="Full-size mode")
@@ -2691,8 +2688,10 @@ def m04_pin_states(p):
         pointer(p, px + 7, py + 7)   # on the button, clear of the pin it hovers
         zoomed(p, c, y0 + 8, (rw - 120, 0, 120, 76), lambda q, key=key: mini_remote(q, 0, 0, pin_state=key))
         zoomed(p, d, y0 + 30, (300 - 110, 0, 110, 44), lambda q, key=key: mini_cover(q, 0, 0, pin_state=key))
-    text(p, a, 762, "Windows and Linux on Wayland can't put a window on all Spaces: there the pin has only 1 "
-         "and 2, a click switches between them, and the menus list those two.", 12, "muted", w=1150, h=20)
+    text(p, a, 752, "macOS's words. On Linux the pin says desktops: \"Pin: on top, all desktops\", "
+         "\"Pin: all desktops\".", 12, "muted", w=1150, h=20)
+    text(p, a, 772, "Windows and Linux on Wayland can't put a window on all spaces: there the pin has only 1 "
+         "and 2, a click switches between them, and the menus show On top alone.", 12, "muted", w=1150, h=20)
 
 
 def drag_mark(p, x0, y0, x1, y1, label, side="above"):
