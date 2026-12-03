@@ -4,7 +4,8 @@ import "."
 // An album in the Albums grid (L01-albums) and on an artist's page: its cover, title, and artist
 // and year. The album playing is outlined; under the pointer a play button sits on the cover. A
 // click opens its page; the play button plays it from its first song. An image dropped on its cover
-// sets the album's art (R5.4).
+// sets the album's art (R5.4). The playing album's cover carries the spectrum's bars and the
+// progress line (PlayingCover, R2.6.1).
 Item {
     id: tile
     signal open()
@@ -14,6 +15,7 @@ Item {
     required property string line
     required property string cover
     required property bool playing
+    property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
     property alias loading: art.loading
     height: width + 56
     Accessible.role: Accessible.Button
@@ -40,6 +42,7 @@ Item {
         source: tile.cover
         takesImages: true
         onImageDropped: (urls) => tile.imageDropped(urls)
+        PlayingCover { coverBars: tile.coverBars; playing: tile.playing; source: tile.cover; radius: art.radius }
     }
     Rectangle {
         id: playButton

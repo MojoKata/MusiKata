@@ -2,7 +2,8 @@ import QtQuick
 import "."
 
 // An album in Albums' list mode: its cover small, title, artist, year, genre, songs and length. A
-// click opens its page; an image dropped on its cover sets the album's art (R5.4).
+// click opens its page; an image dropped on its cover sets the album's art (R5.4). The playing
+// album's cover carries the progress line (PlayingCover, R2.6.1: too small for the bars).
 Rectangle {
     id: row
     signal open()
@@ -17,6 +18,7 @@ Rectangle {
     required property string time
     required property string cover
     required property bool playing
+    property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
     property alias loading: art.loading
     height: 48
     radius: 6
@@ -50,6 +52,7 @@ Rectangle {
         emptyText: ""
         takesImages: true
         onImageDropped: (urls) => row.imageDropped(urls)
+        PlayingCover { coverBars: row.coverBars; playing: row.playing; source: row.cover; radius: art.radius }
     }
     Cell { column: 1; text: row.title; color: row.playing ? Theme.accentHi : Theme.text; font.weight: Font.DemiBold }
     Cell { column: 2; text: row.artist }

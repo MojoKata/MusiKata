@@ -99,6 +99,7 @@ Window {
     required property var waveforms
     required property var nowPlaying
     required property var tints
+    required property var playingCovers  // the cover of what's playing in the lists (R2.6.1)
     required property var lyrics
     required property var mini
     required property var equalizer
@@ -155,6 +156,13 @@ Window {
         anchors.fill: parent
         color: Theme.bg
         visible: !win.mini.opened
+        CoverBars {  // the spectrum's bars over the cover of what's playing in the lists (R2.6.1)
+            id: lentBars
+            player: win.player
+            tints: win.tints
+            look: win.playingCovers
+            covered: win.nowPlaying.opened  // Now Playing over the lists: drawn by none
+        }
         DropArea {  // files from another app dropped anywhere else (R6.10): into the library (R12.5)
             objectName: "windowDrop"
             anchors.fill: parent
@@ -346,16 +354,16 @@ Window {
                 playlist: playlist
             })[win.library.view]
         }
-        Component { id: albums; AlbumsView { navigation: win.navigation; library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
-        Component { id: album; AlbumPage { navigation: win.navigation; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
+        Component { id: albums; AlbumsView { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
+        Component { id: album; AlbumPage { coverBars: lentBars; navigation: win.navigation; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
         Component { id: artists; ArtistsView { navigation: win.navigation; library: win.library; dragging: win.dragging } }
-        Component { id: artist; ArtistPage { navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: artist; ArtistPage { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
         Component { id: genreList; GenresView { navigation: win.navigation; library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
-        Component { id: genre; GenrePage { navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: genre; GenrePage { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
         Component { id: songs; SongsView { navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
         Component { id: needs; AttentionView { navigation: win.navigation; library: win.library; attention: win.attention; copies: win.copies } }
-        Component { id: folders; FoldersView { navigation: win.navigation; objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
-        Component { id: playlist; PlaylistPage { navigation: win.navigation; objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
+        Component { id: folders; FoldersView { coverBars: lentBars; navigation: win.navigation; objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
+        Component { id: playlist; PlaylistPage { coverBars: lentBars; navigation: win.navigation; objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
 
         NowPlayingView {  // over everything above the bar (R11.4)
             id: nowView

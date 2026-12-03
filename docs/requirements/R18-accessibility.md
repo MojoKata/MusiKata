@@ -36,5 +36,6 @@ labelled, not only red and green.
 R18.5. **Motion.** **Reduce motion** (R13.8) follows the system's setting by default. On, views
 change without sliding or fading, lyrics jump to the current line instead of scrolling (R17.2),
 and the moving visualizations (the 3D analyzer, the cover's spectrum, the mini player's) are
-replaced by the song's still waveform. Nothing in MusiKata ever flashes more than three times a
+replaced by the song's still waveform. On, the covers of what's playing in the library's lists
+have only their progress line (R2.6.1). Nothing in MusiKata ever flashes more than three times a
 second.

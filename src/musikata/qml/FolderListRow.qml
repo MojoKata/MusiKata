@@ -5,7 +5,8 @@ import "."
 // its cover the row's full height, its name over its counts, then the artist, album and year its
 // songs share and their total time; a file one row tall with its icon, its name, artist, album,
 // year, rating and time. Selected, it is highlighted. A folder's state chip (R2.9.5: "Fixable" or
-// "Untagged", how many files in its tooltip) follows its counts.
+// "Untagged", how many files in its tooltip) follows its counts. The folder holding the song
+// playing has its cover carry the spectrum's bars and the progress line (PlayingCover, R2.6.1).
 Rectangle {
     id: row
     signal tapped(int modifiers)
@@ -28,6 +29,7 @@ Rectangle {
     required property string time
     required property bool playing
     required property bool selected
+    property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
     property var pathChip: ({})        // R2.9.5: a folder's chip's text, tone and tip, {} for none
     property alias loading: art.loading
     height: isFolder ? 64 : 36
@@ -76,6 +78,7 @@ Rectangle {
         source: row.isFolder ? row.cover : ""
         emptyText: ""
         emptyIcon: "folder"
+        PlayingCover { coverBars: row.coverBars; playing: row.playing && row.isFolder; source: row.cover; radius: art.radius }
     }
     Icon {
         x: row.columns[1][0] + 4

@@ -513,11 +513,15 @@ Item {
                     GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.88) }
                 }
             }
-            CoverSpectrum {  // translucent bars over its lower part (as R11.4.3)
+            CoverSpectrum {  // bars over its lower part (as R11.4.3), as the playing covers' (R2.6.1)
                 objectName: "miniCoverSpectrum"
                 width: parent.width
                 height: parent.height * 0.3
                 y: parent.height - 8 - height
+                // black or white as reads on the cover, each over a halo in the other (tints.shade)
+                shade: miniWin.tints !== null && miniWin.cover !== ""
+                       ? (miniWin.tints.revision, miniWin.tints.shade(miniWin.cover)) || "white" : "white"
+                least: miniWin.hasSong ? 2 : 0  // paused, a stub each, still
                 player: miniWin.player
                 playing: miniWin.drawing
             }

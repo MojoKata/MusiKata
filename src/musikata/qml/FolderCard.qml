@@ -4,7 +4,9 @@ import "."
 // A folder in Folders' Cards mode (R2.9.4, L06-folders-cards): a wide card with its cover at the
 // left, its name and counts, and its state chip (R2.9.5: "Fixable" or "Untagged", how many files
 // in its tooltip); a selected one outlined, its check at the top right; tinted with its cover's
-// colour (R6.2.2, `tints`), strongest on the left, by the cover.
+// colour (R6.2.2, `tints`), strongest on the left, by the cover. The folder holding the song
+// playing is outlined, its cover carrying the spectrum's bars and the progress line
+// (PlayingCover, R2.6.1).
 Rectangle {
     id: card
     signal tapped(int modifiers)
@@ -18,6 +20,7 @@ Rectangle {
     property var pathChip: ({})        // R2.9.5: its chip's text, tone and tip, {} for none
     property alias loading: art.loading
     property var tints: null
+    property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
     readonly property string tint: card.tints !== null ? (card.tints.revision, card.tints.of(card.cover)) : ""
     readonly property color base: hover.hovered ? Theme.raised : Theme.surface
     readonly property color shade: card.tint !== "" ? card.tint : card.base
@@ -56,6 +59,7 @@ Rectangle {
         source: card.cover
         emptyText: ""
         emptyIcon: "folder"
+        PlayingCover { coverBars: card.coverBars; playing: card.playing; source: card.cover; radius: art.radius }
     }
     Text {
         x: art.x + art.width + 16

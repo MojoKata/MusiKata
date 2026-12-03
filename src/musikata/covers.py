@@ -23,8 +23,8 @@ since a frameless window's corners have nothing behind them to hide a square cov
 <share>` rounds only its top corners (the Card's cover, edge to edge at the card's top).
 
 After each scan the cache is trimmed (A2.7, `trim`): a thumbnail or mosaic that no album or folder
-row points at any more is removed, with the colour kept beside it (R6.2.2, tints.py), on the scan's
-thread; a file of any other name is left."""
+row points at any more is removed, with the colour and shade kept beside it (R6.2.2, R2.6.1,
+tints.py), on the scan's thread; a file of any other name is left."""
 
 from __future__ import annotations
 
@@ -54,8 +54,8 @@ ROUND = (
 TOP = "top="  # only its top corners rounded, as ROUND's
 READY = "ready"  # the image `serve` asks a provider for first, on the GUI thread: `pixel()`
 # a cached thumbnail's or mosaic's file: its name (art.thumb_id, mosaic_name), its side, its kind;
-# or its colour (R6.2.2, tints.py)
-CACHED = re.compile(r"(m?[0-9a-f]{32})-(?:[0-9]+\.(?:jpg|png)|colour)")
+# or its colour (R6.2.2) or the shade its spectrum's bars take (R2.6.1), tints.py
+CACHED = re.compile(r"(m?[0-9a-f]{32})-(?:[0-9]+\.(?:jpg|png)|colour|shade)")
 
 
 def mosaic_id(thumbs: list[str]) -> str:
@@ -69,9 +69,9 @@ def mosaic_name(thumbs: list[str]) -> str:
 
 
 def cached_name(file: str) -> str | None:
-    """The name of the thumbnail or mosaic a file of the cache holds (or its colour, tints.py),
-    from the file's name; None for a file that isn't one (a thumbnail still being saved, or
-    anything else)."""
+    """The name of the thumbnail or mosaic a file of the cache holds (or its colour or shade,
+    tints.py), from the file's name; None for a file that isn't one (a thumbnail still being
+    saved, or anything else)."""
     found = CACHED.fullmatch(file)
     return found.group(1) if found else None
 
