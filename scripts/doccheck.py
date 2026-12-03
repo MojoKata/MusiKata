@@ -13,10 +13,12 @@ reports:
 3. each index's sections against the files: the requirements' table of sections, the architecture's
    `# N. Title` headings; and names that sort by id, zero-padded among their siblings (R01 to R19);
 4. a section file past 500 lines, or an id numbered twice;
-5. words and dates a statement doesn't carry, for a reader to judge: some are fine in context
+5. a key written as one of Apple's symbols (⌘ ⌥ ⇧ ⌃ ⌫ ⌦ ⏎ ↩ ⎋ ⇥) in any Markdown file, the records
+   included: keys are written in words (Cmd+Q, not ⌘Q);
+6. words and dates a statement doesn't carry, for a reader to judge: some are fine in context
    ("now" in "now playing" isn't one).
 
-Exits 1 if any of 1 to 4 found something; 5 never fails. tests/test_doccheck.py runs it in tier 1.
+Exits 1 if any of 1 to 5 found something; 6 never fails. tests/test_doccheck.py runs it in tier 1.
 --quiet prints only the problems. docs/reviews/ and docs/releases/ are records of their day, so
 what they cite isn't checked.
 """
@@ -49,6 +51,8 @@ SECTION_HEAD = re.compile(r"^# (\d+)\. (.+?)\s*$", re.M)
 # The requirements' index is a table: "| **R3** | [Tags from paths](R03-tags-from-paths.md) | … |".
 TABLE_ROW = re.compile(r"^\| \*\*([RA])(\d+)\*\* \| \[([^\]]+)\]\(([^)\s]+)\)", re.M)
 LINK = re.compile(r"\]\(([^)\s]+)\)")
+# Apple's key symbols, which a document writes in words; the arrows are the keys' own names.
+GLYPH = re.compile("[⌘⌥⇧⌃⌫⌦⏎↩⎋⇥]")
 CHANGELOG = re.compile(
     r"\b(now(?![- ]playing)|no longer|revised|proposed|approved|previously|formerly|used to|"
     r"not yet|for now|"
@@ -153,6 +157,11 @@ def documents():
     ]
 
 
+def markdown_files():
+    """Every Markdown file of the repository's own, the records included."""
+    return [f for f in _git_files() if f.endswith(".md")]
+
+
 def code_files():
     return [
         f
@@ -217,6 +226,16 @@ def index_problems(prefix):
     for num in sorted(set(listed) - set(sections), key=int):
         found.append(f"{readme}: # {num}. links {listed[num][1]}, which is not there")
     return found
+
+
+def glyph_problems(rel, text):
+    """Each line of `text` that writes a key as one of Apple's symbols, by file and line."""
+    return [
+        f"{rel}:{n}: {''.join(dict.fromkeys(GLYPH.findall(line)))}: write the key in words "
+        "(Cmd, Alt, Shift, Ctrl, Delete)"
+        for n, line in enumerate(text.splitlines(), 1)
+        if GLYPH.search(line)
+    ]
 
 
 def split_problems(prefix):
@@ -286,6 +305,8 @@ def problems():
                 found.append(f"{ident} is numbered more than once ({kind}): {', '.join(places)}")
     for rel in documents():
         found += citation_problems(rel, _read(rel), ids)
+    for rel in markdown_files():
+        found += glyph_problems(rel, _read(rel))
     for rel in code_files():
         try:
             text = _read(rel)

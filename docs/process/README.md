@@ -52,6 +52,9 @@ written here so this repository stands on its own.
   largest among its siblings (`R01-…` to `R19-…`); ids themselves are never padded.
 - **Free standing.** The documents describe MusiKata in its own terms; another project may be
   named as where a practice comes from, never as where MusiKata's behaviour is defined.
+- **Keys in words.** Every document writes a key by its name (Ctrl, Alt, Cmd, Shift, Delete, Esc,
+  Tab, Return), never Apple's symbols for them (`scripts/doccheck.py` lists them); the arrows
+  (← → ↑ ↓) are names.
 - **Code comments** say why, cite requirement ids (`R4.7`), and never cite a review or other
   document that goes away.
 

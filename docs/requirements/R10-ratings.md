@@ -4,8 +4,8 @@ R10.1. A song's rating is 0 to 5 stars; 0 means not rated and shows five empty s
 artists have no rating of their own; their pages show the average of their rated songs.
 
 R10.2. **Setting a rating.** Clicking a star in any song list, the Edit tags panel or the
-now-playing bar sets it; clicking the current star again clears it. Ctrl+1 to Ctrl+5 (⌘ on macOS)
-rate the selection and Ctrl+Backspace (⌘⌫) clears it. Rating several songs at once is one undoable change
+now-playing bar sets it; clicking the current star again clears it. Ctrl+1 to Ctrl+5 (Cmd on macOS)
+rate the selection and Ctrl+Backspace (Cmd+Delete) clears it. Rating several songs at once is one undoable change
 (R4.9).
 
 R10.3. **Kept in the files.** Ratings are written into the songs (Principle 1), so another

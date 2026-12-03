@@ -1,9 +1,9 @@
 # R13. Settings
 
-R13.1. **The Settings dialog** (Ctrl+, / ⌘,, or ⋮ › Settings…) has its groups down the left and
+R13.1. **The Settings dialog** (Ctrl+, / Cmd+,, or ⋮ › Settings…) has its groups down the left and
 the chosen group's rows on the right (`S01-settings-tags`). Each row has a name, one line saying
 what it does, and its control. Changes take effect at once; there is no Save button. On the first
-start (R2.1), before a music folder is chosen, Ctrl+, / ⌘, opens it too (`S04-settings-first-start`),
+start (R2.1), before a music folder is chosen, Ctrl+, / Cmd+, opens it too (`S04-settings-first-start`),
 with Playback, Appearance and Online working and kept in the shared settings, so the window that
 opens once a folder is chosen has them. The music folder's groups (Library, Tags, Path patterns,
 Album art, Playlists, Lyrics) say "Choose your music folder first" in place of their rows, and

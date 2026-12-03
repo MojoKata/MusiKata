@@ -55,7 +55,7 @@ R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change histo
 **Mini-player mode** (R15.1), **Stay on top** (full size's own, R15.2, checked while on),
 **Equalizer…** (R19), **Sleep timer** (R7.10), **Settings…** (R13), the theme (Match
 system, Dark, Light), **Keyboard shortcuts** (R6.9), **Show app log** (R14), **About MusiKata**,
-**Check for updates…** (R1.9), **Quit MusiKata** (Ctrl+Q / ⌘Q). Each entry that has a key shows it at its right
+**Check for updates…** (R1.9), **Quit MusiKata** (Ctrl+Q / Cmd+Q). Each entry that has a key shows it at its right
 end, the platform's, in words (`X07-more-menu`): Rescan library F5, Mini-player mode F6, Settings…
 Ctrl+, (Cmd+, on macOS), Keyboard shortcuts F1, Quit MusiKata Ctrl+Q (Cmd+Q); so do a list's
 right-click menu's Edit tags (F2) and Remove from playlist and Move to trash (Delete, outside a
@@ -72,11 +72,11 @@ R6.8. **Confirmations.** Actions that move or remove files, or rewrite more than
 a preview, ask first, naming what they do: "Remove 3 songs from Road Trip?" asks nothing (the
 files stay), "Move 2 files to the trash?" does.
 
-R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (⌘ on macOS) next and previous; ← / →
+R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (Cmd on macOS) next and previous; ← / →
 seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+1 to Ctrl+5 rate the
 selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
 to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
-folder); Alt+↑ / ⌘↑ and Backspace go up a folder (R2.9.1); F6 and Ctrl+Shift+M / Shift+Cmd+M
+folder); Alt+↑ / Cmd+↑ and Backspace go up a folder (R2.9.1); F6 and Ctrl+Shift+M / Shift+Cmd+M
 switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its
 layouts (R15.1); Delete removes from a playlist, and in the library views moves to the trash
 after asking (R2.11); Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder

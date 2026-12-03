@@ -62,7 +62,7 @@ R2.6. **The library views,** chosen in the sidebar (R6.3):
   albums, then songs on others' albums.
 - **Songs** (`L03-songs-bulk-edit`): every song in a table: track, title, artist, album, genre,
   year, rating, length; columns can be shown, hidden, resized and sorted. Rows are selected with
-  a click, Ctrl/⌘-click, Shift-click and their checkboxes.
+  a click, Ctrl-click / Cmd-click, Shift-click and their checkboxes.
 - **Genres**: R9.
 - **Folders** (`L04-folders` to `L08-folder-songs`): the folders under the music root, shown with
   their covers the way Albums shows albums, and the files in them with their tags and whether
@@ -140,9 +140,9 @@ saying how many files, as "3 files can be fixed from the path") on cards and in 
 whose files all match shows nothing.
 
 R2.9.6. **Acting on a selection.** Folders and files are selected together, with a click,
-Ctrl/⌘-click, Shift-click, a drag box in the image modes, or the checkbox that appears on a cover
-under the pointer and on every row in List. A selected folder stands for every song beneath it.
-The selection bar counts both ("2 folders · 21 songs selected") and offers:
+Ctrl-click / Cmd-click, Shift-click, a drag box in the image modes, or the checkbox that appears on
+a cover under the pointer and on every row in List. A selected folder stands for every song
+beneath it. The selection bar counts both ("2 folders · 21 songs selected") and offers:
 
 - **Play** and **Add to playlist** (R8.5);
 - **Edit tags**: the Edit tags panel (R4.2) for every song selected or beneath a selected folder,
