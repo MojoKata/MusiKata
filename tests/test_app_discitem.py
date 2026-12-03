@@ -1,6 +1,7 @@
 """The mini player's Disc (src/musikata/discitem.py; R15.3, R15.5, A5.3): the spectrum's rays round
-the ring, clockwise from the top, each its level's length; the ring and the arc played; their
-triangles for the scene graph and their picture for the software renderer; drawn while it plays.
+the ring, clockwise from the top, each its level's length; the ring and the arc played, thicker
+under the pointer; where a press seeks on it; their triangles for the scene graph and their picture
+for the software renderer; drawn while it plays.
 
 Why: the Disc's ring is its progress bar and its rays its spectrum; an arc that starts elsewhere
 than the top, runs the wrong way or misses what has played, or rays that don't follow the music,
@@ -59,6 +60,41 @@ def test_the_ring_goes_all_round_and_the_arc_from_the_top_clockwise_as_far_as_pl
     assert angles.min() == pytest.approx(-90, abs=0.1) and angles.max() == pytest.approx(0, abs=0.1)
     assert len(discitem.arc(SIDE, 0)) == 0 and len(discitem.arc(SIDE, 2)) == len(ring)
     assert len(discitem.band(10, 0, 1, 0, math.pi)) == 0
+
+
+def test_under_the_pointer_the_ring_and_its_arc_are_thicker():
+    hot = discitem.ring(SIDE, discitem.HOT)
+    radii = np.hypot(hot[:, 0] - SIDE / 2, hot[:, 1] - SIDE / 2)
+    width = discitem.RING_WIDTH * discitem.HOT
+    assert radii.max() - radii.min() == pytest.approx(width, abs=1e-3)
+    arc = discitem.arc(SIDE, 0.5, discitem.HOT)
+    assert np.hypot(arc[:, 0] - SIDE / 2, arc[:, 1] - SIDE / 2).max() == pytest.approx(
+        discitem.RING + width / 2, abs=1e-3
+    )
+    levels, colours = (
+        np.zeros(discitem.RAYS, np.float32),
+        np.full((discitem.RAYS, 4), 255, np.uint8),
+    )
+    track, done = QColor("#323744"), QColor("#4ade80")
+    plain = discitem.painted(levels, 0.25, 212, colours, track, done, 1)
+    thick = discitem.painted(levels, 0.25, 212, colours, track, done, 1, discitem.HOT)
+    edge = (106 + 80 + 2, 106)  # just outside the plain ring, inside the thick one
+    assert plain.pixelColor(*edge).green() < 100 < thick.pixelColor(*edge).green()
+
+
+def test_a_press_on_the_ring_seeks_to_its_angle_clockwise_from_the_top():
+    c = SIDE / 2
+    at = discitem.share_at
+    assert at(c, c - 80, SIDE) == pytest.approx(0)  # the top: the song's start
+    assert at(c + 80, c, SIDE) == pytest.approx(0.25)  # the right: a quarter
+    assert at(c, c + 80, SIDE) == pytest.approx(0.5)
+    assert at(c - 80, c, SIDE) == pytest.approx(0.75)
+    assert at(c - 1, c - 80, SIDE) == pytest.approx(1, abs=0.01)  # just left of the top: the end
+    on = discitem.on_ring
+    assert on(c + 80, c, SIDE) and on(c, c + 90, SIDE)  # the ring, and its rays' stubs
+    assert not on(c + 60, c, SIDE)  # the cover: its own
+    assert not on(c + 100, c, SIDE) and not on(0, 0, SIDE)  # past the stubs, the corner
+    assert on(c / 2 + 40, c / 2, SIDE / 2)  # at half the size, half the reach
 
 
 def test_its_vertices_are_the_ring_the_arc_then_the_rays_each_in_its_colour():
@@ -155,3 +191,8 @@ def test_its_vertices_are_copied_into_one_geometry_node(view, qtbot):
     assert raw == item._disc.tobytes() and item._disc_node(node) is node
     item.setProperty("colours", [])  # none: white rays
     assert tuple(item._ray_colours()[0]) == (255, 255, 255, 255)
+    plain = len(item._disc)
+    item.setProperty("hot", True)  # under the pointer: the ring thicker, as many triangles
+    assert item.property("hot") and len(item._disc) == plain
+    assert item.shareAt(106 + 80, 106) == pytest.approx(0.25) and item.shareAt(106, 106) == -1
+    assert item.angleAt(106, 106 + 30) == pytest.approx(0.5)  # a drag's: on the ring or not

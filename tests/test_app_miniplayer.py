@@ -201,6 +201,65 @@ def test_ctrl_f6_steps_from_full_size_through_the_seven_layouts_and_back():
     assert miniplayer.cycled(True, "card") == (True, "analyzer")
 
 
+# ---------- Cover's and Analyzer's rest, the drag strip (R15.4, R15.2) ----------
+
+
+def test_the_song_and_controls_show_on_a_stir_and_rest_two_seconds_after_unless_held():
+    shown, hold = miniplayer.controls_shown, miniplayer.HOLD
+    assert not shown(10.0, None, False)  # nothing yet: at rest
+    assert shown(10.0, 9.0, False) and shown(10.0, 10.0 - hold + 0.01, False)
+    assert not shown(10.0, 10.0 - hold, False)  # two seconds on: at rest
+    assert shown(100.0, 1.0, True)  # over a control, a menu open: kept
+    assert not shown(5.0, 9.0, False)  # a clock gone back: none since
+    assert miniplayer.fade_ms("off") == miniplayer.fade_ms("system") == (200, 400)
+    assert miniplayer.fade_ms("on") == (0, 0)  # Reduce motion: at once
+
+
+def test_the_window_is_moved_by_the_strip_where_x_and_the_pin_sit_in_each_layout():
+    for lay in LAYOUTS:
+        w, h = lay.size
+        x, y, sw, sh = miniplayer.drag_strip(lay.name, w, h)
+        if lay.name in ("strip", "remote"):  # the right end of its one row
+            assert (x, y, sw, sh) == (w - miniplayer.STRIP_END, 0, miniplayer.STRIP_END, h)
+        else:  # along the top
+            assert (x, y, sw, sh) == (0, 0, w, miniplayer.STRIP)
+
+
+class Bridge(QObject):  # the Player bridge's signals, and nothing playing
+    changed = Signal()
+    queueChanged = Signal()
+
+
+def test_a_stir_shows_them_the_rest_hides_them_and_a_hold_keeps_them(qapp):
+    now = [100.0]
+    mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN], clock=lambda: now[0])
+    assert not mini.property("controls")
+    mini.stir()
+    assert mini.property("controls") and mini._rest.isActive()
+    now[0] += miniplayer.HOLD
+    mini._rest.timeout.emit()
+    assert not mini.property("controls")
+    mini.hold(True)  # the pointer onto a control
+    mini.hold(True)  # and a menu opened from it
+    now[0] += 60
+    mini._update_controls()
+    assert mini.property("controls")
+    mini.hold(False)
+    assert mini.property("controls")  # the menu still open
+    mini.hold(False)  # its rest's two seconds from here
+    now[0] += 1
+    mini._rest.timeout.emit()
+    assert mini.property("controls")
+    now[0] += miniplayer.HOLD
+    mini._rest.timeout.emit()
+    assert not mini.property("controls")
+    mini.hold(False)  # one too many: held by nothing all the same
+    assert mini._holds == 0
+    assert mini.property("fade") == [200, 400]
+    mini.set_motion("on")
+    assert mini.property("fade") == [0, 0]
+
+
 # ---------- what it says and does (R15.3, R15.4) ----------
 
 
@@ -690,6 +749,137 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     qtbot.waitUntil(lambda: shell.mini.property("layout") == "remote", timeout=WAIT)
 
 
+def card_point(window, x, y):
+    """A point of the card, in the window's content (the card inside its shadow's margin)."""
+    card = find(window, "miniCard")
+    return card.mapToScene(QPointF(x, y)).toPoint()
+
+
+@pytest.mark.slow
+def test_cover_and_analyzer_rest_with_their_picture_and_progress_and_wake_on_a_move_or_key(
+    shell, qtbot
+):
+    now = [1000.0]
+    shell.mini._clock = lambda: now[0]
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 1})
+    window = shell.window
+    for name in ("cover", "analyzer"):
+        shell.mini.go({"mini": name})  # at rest: nothing since it opened
+        settle(window, qtbot)
+        controls = find(window, f"mini{name.title()}Controls")
+        assert not shell.mini.property("controls") and not controls.isVisible(), name
+        assert find(window, "miniProgress").isVisible()
+        if name == "cover":
+            assert find(window, "miniCoverSpectrum").isVisible()
+        else:
+            assert find(window, "miniAnalyzer").isVisible()
+        QTest.mouseMove(window, card_point(window, 40, 60))  # a mouse move over it
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        now[0] += miniplayer.HOLD  # two seconds after the mouse stops
+        shell.mini._rest.timeout.emit()
+        qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
+        window.requestActivate()
+        qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+        QTest.keyClick(window, Qt.Key.Key_Shift)  # a key press
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        # over a control: kept, however long the mouse stays still
+        play = tree.one(controls, "miniPlayPause")
+        QTest.mouseMove(window, play.mapToScene(QPointF(play.width() / 2, 5)).toPoint())
+        qtbot.waitUntil(lambda: shell.mini._holds > 0, timeout=WAIT)
+        now[0] += 60
+        shell.mini._rest.timeout.emit()
+        assert controls.isVisible(), name
+        QTest.mouseMove(window, card_point(window, 40, 60))  # off it: two seconds more
+        qtbot.waitUntil(lambda: shell.mini._holds == 0, timeout=WAIT)
+        now[0] += miniplayer.HOLD
+        shell.mini._rest.timeout.emit()
+        qtbot.waitUntil(lambda c=controls: not c.isVisible(), timeout=WAIT)
+        p.next()  # the song changes: shown for a moment
+        qtbot.waitUntil(controls.isVisible, timeout=WAIT)
+        p.previous()
+    shell.mini.go({"mini": "strip"})  # the other layouts never rest
+    settle(window, qtbot)
+    assert find(window, "miniPlayPause").isVisible() and find(window, "miniTitle").isVisible()
+    # its fades, as the menu and Reduce motion say (read from the source: a Behavior)
+    source = tree.qml("MiniPlayer.qml")
+    assert "onOpened: miniWin.mini.hold(true)" in source[source.index('objectName: "miniMenu"') :]
+    shell.mini._still = False  # the tour's go() takes its screens without fades
+    assert shell.mini.property("fade") == [200, 400]
+    shell.prefs.set("appearance.reduce_motion", "on")
+    assert shell.mini.property("fade") == [0, 0]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", [lay.name for lay in LAYOUTS])
+def test_only_the_strip_where_x_and_the_pin_sit_moves_the_window(shell, qtbot, name):
+    moved = []
+    shell.mini.start_move = lambda: moved.append(True)
+    shell.mini.go({"mini": name, "miniHover": True})
+    window = shell.window
+    settle(window, qtbot)
+    w, h = layout_named(name).size
+    strip = find(window, "miniDragStrip")
+    x, y, sw, sh = miniplayer.drag_strip(name, w, h)
+    assert (strip.x(), strip.y(), strip.width(), strip.height()) == (x, y, sw, sh)
+    # its empty part: between × and the pin at the row's end, or left of them along the top
+    inside = (w - 20, 38) if name in ("strip", "remote") else (w - 90, 14)
+    elsewhere = (20, 70) if name in ("strip", "remote") else (20, h // 2)
+    left = Qt.MouseButton.LeftButton
+    for at, moves in ((elsewhere, False), (inside, True)):
+        start = card_point(window, *at)
+        QTest.mousePress(window, left, Qt.KeyboardModifier(0), start)
+        QTest.mouseMove(window, start + QPoint(3, 0))  # not yet the platform's distance
+        assert not moved
+        QTest.mouseMove(window, start + QPoint(30, 12))
+        QTest.mouseRelease(window, left, Qt.KeyboardModifier(0), start + QPoint(30, 12))
+        assert bool(moved) is moves, (name, at)
+    moved.clear()
+    on_top = shell.mini.property("stayOnTop")
+    click(window, find(window, "miniPin"))  # a click in the strip is the pin's, never a move
+    qtbot.waitUntil(lambda: shell.mini.property("stayOnTop") is not on_top, timeout=WAIT)
+    assert not moved
+
+
+@pytest.mark.slow
+def test_discs_ring_seeks_where_it_is_clicked_and_dragged_and_shows_the_time_there(shell, qtbot):
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 0})
+    shell.mini.go({"mini": "disc"})
+    window = shell.window
+    settle(window, qtbot)
+    p.toggle()
+    qtbot.waitUntil(lambda: p.property("seekable"), timeout=WAIT)
+    p.toggle()  # paused: the position stays where it is put
+    qtbot.waitUntil(lambda: not p.property("playing"), timeout=WAIT)
+    disc = find(window, "miniDisc")
+    c = disc.width() / 2
+
+    def at(dx, dy):
+        return disc.mapToScene(QPointF(c + dx, c + dy)).toPoint()
+
+    QTest.mouseMove(window, at(80, 0))  # on the ring, a quarter of the way round
+    tip = find(window, "miniRingTime")
+    qtbot.waitUntil(tip.isVisible, timeout=WAIT)
+    assert disc.property("hot")
+    assert tip.childItems()[0].property("text") == p.timeAt(0.25)
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at(80, 0))
+    length = p.property("length")
+    qtbot.waitUntil(lambda: p.property("position") == pytest.approx(length / 4, abs=0.5),
+                    timeout=WAIT)  # fmt: skip
+    left = Qt.MouseButton.LeftButton
+    QTest.mousePress(window, left, Qt.KeyboardModifier(0), at(0, 80))  # the bottom: half way
+    QTest.mouseMove(window, at(-30, 0))  # scrubbed round to the left, off the ring: three quarters
+    QTest.mouseRelease(window, left, Qt.KeyboardModifier(0), at(-30, 0))
+    qtbot.waitUntil(lambda: p.property("position") == pytest.approx(length * 3 / 4, abs=0.5),
+                    timeout=WAIT)  # fmt: skip
+    QTest.mouseMove(window, at(20, 20))  # the cover: no tip, the ring as it was
+    qtbot.waitUntil(lambda: not tip.isVisible(), timeout=WAIT)
+    assert not disc.property("hot")
+    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at(20, 20))
+    assert p.property("position") == pytest.approx(length * 3 / 4, abs=0.5)  # no seek
+
+
 def keys_for(window, mode):
     """The menu's Move or Size, as its item calls it (`miniWin.keysFor`): the menu is a Popup."""
     QMetaObject.invokeMethod(find(window, "miniPlayer"), "keysFor", Q_ARG("QVariant", mode))
@@ -897,10 +1087,6 @@ def test_its_visuals_draw_only_while_it_is_exposed_and_playing(shell, qtbot):
 
 
 def test_an_expose_event_is_followed_and_others_pass_through(qapp):
-    class Bridge(QObject):  # the Player bridge's signals, and nothing playing
-        changed = Signal()
-        queueChanged = Signal()
-
     mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN])
     window, other = QWindow(), QWindow()
     mini.attach(window)  # made in Python: its flags set directly (windows.set_flags)

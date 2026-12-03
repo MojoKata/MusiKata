@@ -2452,11 +2452,11 @@ def m01_mini_players(p):
     a, b, c = 64, 388, 712
     mini_label(p, a, 28, 3, "Card", "the cover edge to edge, up next", 300)
     mini_card(p, a, 56)
-    mini_label(p, b, 28, 2, "Cover", "under the pointer: the song and its controls", 300)
+    mini_label(p, b, 28, 2, "Cover", "shown: the song and its controls", 300)
     mini_cover(p, b, 56)
     mini_label(p, b, 384, 6, "Details", "the Card without art or up next", 300)
     mini_card(p, b, 412, cover=False, up_next=False)
-    mini_label(p, c, 28, 4, "Analyzer", "under the pointer: the song over it, its controls", 496)
+    mini_label(p, c, 28, 4, "Analyzer", "shown: the song over it, its controls", 496)
     mini_analyzer(p, c, 56)
     mini_label(p, c + (496 - 264) / 2, 254, 5, "Disc", "progress ring, spectrum rays", 264)
     mini_disc(p, c + (496 - 264) / 2, 282)

@@ -604,7 +604,7 @@ def load(
     # keeps the rest
     mini = MiniPlayer(
         player, index.read, shared.mini_player, shared.window, keep=player.remember_mini,
-        keep_window=functools.partial(keep_window, player, env),
+        keep_window=functools.partial(keep_window, player, env), motion=look.reduce_motion,
     )  # fmt: skip
     # the Equalizer panel (R19.2), over the player's equalizer, its genre table offering the
     # library's genres and the genre list (R9.6)
@@ -961,6 +961,8 @@ def preferences_of(
             return
         if group == "appearance" and "tint" in given:
             tints.set_on(bool(given["tint"]))
+        if group == "appearance" and "reduce_motion" in given:
+            mini.set_motion(str(given["reduce_motion"]))  # the mini player's fades (R15.4)
         if group == "appearance" and "text_size" in given and zoom is not None:
             zoom.set_text_size(int(given["text_size"]))  # type: ignore[call-overload]
         if group == "library" and "watch" in given:

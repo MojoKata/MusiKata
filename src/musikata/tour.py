@@ -143,9 +143,10 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE))
 # its rule in words under its line, Edit rule beside Export… and its rows without drag handles; P03
 # is its Edit rule dialog over it, drawn after Export…'s. M01 is the mini player's seven layouts
 # (R15.3), a screen each (M01-mini-1-strip …), over Glass Harbor cued at Signal Fires as N01 is:
-# Cover's controls shown as under the pointer, as the mockup draws it, and Analyzer's landscape the
-# generated one N02's is; M02 is the Remote with its right-click menu open (R15.4) and a sleep
-# timer running, 23:40 left beside its item, as the mockup draws it. Each is the
+# Cover's and Analyzer's song and controls shown, as the mockup draws them, and Analyzer's
+# landscape the generated one N02's is; M02 is the Remote with its right-click menu open (R15.4)
+# and a sleep timer running, 23:40 left beside its item, as the mockup draws it; M03 is Cover and
+# Analyzer at rest, only the art and its spectrum or the analyzer, and the progress. Each is the
 # window as the mini player (and its menu's own window) on a plain desktop, at its layout's
 # default size.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
@@ -331,11 +332,13 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("M01-mini-1-strip", {**MINI, "mini": "strip"}),
     ("M01-mini-2-cover", {**MINI, "mini": "cover", "miniHover": True}),
     ("M01-mini-3-card", {**MINI, "mini": "card"}),
-    ("M01-mini-4-analyzer", {**MINI, "mini": "analyzer", "landscape": True}),
+    ("M01-mini-4-analyzer", {**MINI, "mini": "analyzer", "miniHover": True, "landscape": True}),
     ("M01-mini-5-disc", {**MINI, "mini": "disc"}),
     ("M01-mini-6-details", {**MINI, "mini": "details"}),
     ("M01-mini-7-remote", {**MINI, "mini": "remote"}),
     ("M02-mini-player-menu", {**MINI, "mini": "remote", "miniMenu": True, "sleep": 1420}),
+    ("M03-mini-2-cover-at-rest", {**MINI, "mini": "cover"}),
+    ("M03-mini-4-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
     ("T02-album-art", {"view": "album", "album": "Glass Harbor", "art": True}),
     (
         "T04-find-cover-online",
