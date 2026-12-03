@@ -627,19 +627,22 @@ player = tree.one(s.window.contentItem(), "miniPlayer")
 menu = s.window.findChild(QObject, "miniMenu")
 out = []
 for layout, card, how in cases:
-    s.mini.go({"mini": layout})
+    s.mini.go({"mini": layout, "spaces": "cocoa" if how == "key" else "offscreen"})
     s.mini._place(tuple(card))
+    if how == "key":  # at once, as the tour's M02 does: its content not yet laid out at the
+        s.mini.menuRequested.emit()  # layout's size, nor its menu's All spaces row
     wait(lambda: s.mini._card() == tuple(card))
     content = s.window.contentItem()  # laid out at the window's new size
     wait(lambda: abs(content.width() * content.scale() - s.window.width()) < 1)
     s.window.grabWindow()
     more = tree.named(s.window.contentItem(), "miniMore", visible=True)
+    box = []
     if how == "more":
         at = more[0].mapToGlobal(0, 0)
         box = [at.x(), at.y(), round(more[0].width()), round(more[0].height())]
         QMetaObject.invokeMethod(player, "openMenu", Q_ARG("QVariant", more[0]))
-    else:  # a right-click 30 pixels in from the card's top left
-        m, box = s.mini.property("margin"), []
+    elif how == "click":  # a right-click 30 pixels in from the card's top left
+        m = s.mini.property("margin")
         QTest.mouseClick(s.window, Qt.MouseButton.RightButton, Qt.KeyboardModifier(0),
                          QPoint(m + 30, m + 30))
     wait(lambda: menu.property("opened"))
@@ -671,6 +674,7 @@ def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_pa
         ("remote", (100, 25, 346, 76), "more", main),  # under the main screen's menu bar
         ("strip", (1920 + 2560 - 576, 1440 - 76, 576, 76), "more", right),  # at the right's corner
         ("cover", (-300, 1080 - 300, 300, 300), "click", left),  # a right-click near the foot
+        ("remote", (-1200, 600, 346, 76), "key", left),  # the Menu key: over the card's right end
     ]
     src = os.pathsep.join(p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p)
     env = dict(os.environ, QT_QPA_PLATFORM=f"offscreen:configfile={config}", PYTHONPATH=src)
@@ -686,9 +690,12 @@ def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_pa
             bx, by, bw, bh = seen["more"]
             assert abs(mx + mw - bx - bw) <= 1 or abs(mx - bx) <= 1, (name, card, seen)
             assert abs(my + mh - by + 6) <= 1 or abs(my - by - bh - 6) <= 1, (name, card, seen)
-        else:  # at the pointer, flipped to fit
+        elif how == "click":  # at the pointer, flipped to fit
             px, py = card[0] + 30, card[1] + 30
             assert mx in (px, px - mw) and my in (py, py - mh), (name, card, seen)
+        else:  # 8 above the card, its right end 6 in from the card's, its All spaces row shown
+            assert (mx + mw, my + mh) == (card[0] + card[2] - 6, card[1] - 8), (name, card, seen)
+            assert mh > found[0]["menu"][3], (name, card, seen)
     row = tree.qml("RaisedItem.qml")
     assert (
         "item.menu.sizes" in row

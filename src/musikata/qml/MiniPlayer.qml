@@ -949,6 +949,9 @@ Item {
     RaisedMenu {  // M02's look, which every menu takes; a window of its own, its sizes at the scale
         id: menu
         objectName: "miniMenu"
+        property var placedBy: null  // where it was asked to open (miniWin.place)
+        onImplicitHeightChanged: if (visible && placedBy !== null) miniWin.place(menu)
+        onWidthChanged: if (visible && placedBy !== null) miniWin.place(menu)
         // Cover's and Analyzer's controls stay while it is open, from before its window shows: the
         // pointer going into it is no leaving the window (resting.Rest.menu)
         onAboutToShow: miniWin.mini.menuHold(true)
@@ -1043,7 +1046,7 @@ Item {
             ink: miniWin.sleep.running ? Theme.accentHi : Theme.faint
             Accessible.role: Accessible.ButtonMenu
             Accessible.description: miniWin.sleep.tip
-            onTriggered: miniWin.popupBy(sleepMenu, card, card.width - 6, 0, 0, 0, 8, true, true)
+            onTriggered: miniWin.popupAtCard(sleepMenu)
         }
         RaisedItem {  // R15.2, R18.2: the arrow keys move it, Enter or Escape ends it
             objectName: "miniMove"
@@ -1089,6 +1092,9 @@ Item {
     SleepMenu {  // Sleep timer's choices (R7.10); Custom… asks over the full-size window, turned back
         id: sleepMenu
         objectName: "miniSleepMenu"
+        property var placedBy: null  // where it was asked to open (miniWin.place)
+        onImplicitHeightChanged: if (visible && placedBy !== null) miniWin.place(sleepMenu)
+        onWidthChanged: if (visible && placedBy !== null) miniWin.place(sleepMenu)
         popupType: Popup.Window
         sizes: miniWin.sizes
         sleep: miniWin.sleep
@@ -1098,7 +1104,7 @@ Item {
     }
     Connections {  // the tour's M02, and the Menu key: above the card's right end
         target: miniWin.mini
-        function onMenuRequested() { miniWin.popupBy(menu, card, card.width - 6, 0, 0, 0, 8, true, true) }
+        function onMenuRequested() { miniWin.popupAtCard(menu) }
     }
     // ⋮: the same menu, above the button, its right end at the button's (M02)
     function openMenu(button) {
@@ -1111,10 +1117,31 @@ Item {
     function popupBy(m, item, x, y, w, h, gap, above, right) {
         const from = item.mapToGlobal(x, y)
         const to = item.mapToGlobal(x + w, y + h)
-        const at = miniWin.mini.menuAt(from.x, from.y, to.x - from.x, to.y - from.y, m.width,
-                                       m.implicitHeight, gap * miniWin.mini.scale, above, right)
-        const place = item.mapFromGlobal(at.x, at.y)
-        m.popup(item, place.x, place.y)
+        m.placedBy = { box: [from.x, from.y, to.x - from.x, to.y - from.y], gap: gap, above: above, right: right }
+        miniWin.place(m)
+    }
+    // above the card's right end, from the window's own place and size, which a layout just
+    // chosen has before its content is laid out at it (the tour's M02 opens it at once)
+    function popupAtCard(m) {
+        const k = miniWin.mini.scale
+        const inset = Math.round(miniWin.m * k)
+        const w = miniWin.host
+        m.placedBy = { box: [w.x + w.width - inset - 6 * k, w.y + inset, 0, 0], gap: 8, above: true, right: true }
+        miniWin.place(m)
+    }
+    // the menu placed by its box, opened there, or moved there as its rows settle while it is open
+    // (a row shown or hidden changes its height after it is asked to open)
+    function place(m) {
+        const by = m.placedBy
+        const at = miniWin.mini.menuAt(by.box[0], by.box[1], by.box[2], by.box[3], m.width,
+                                       m.implicitHeight, by.gap * miniWin.mini.scale, by.above, by.right)
+        const local = miniWin.mapFromGlobal(at.x, at.y)
+        if (m.visible) {
+            m.x = local.x
+            m.y = local.y
+        } else {
+            m.popup(miniWin, local.x, local.y)
+        }
     }
 
     // ---------- Move and Size (R15.2, R18.2) ----------
