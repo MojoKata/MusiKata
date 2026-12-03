@@ -12,9 +12,10 @@ closed in (`show`), each kept in the shared settings' `window` and `mini_player`
 Each mode has its own place (R15.2). Full size keeps its size and place as last left unmaximized,
 and whether it was maximized (`full_place`); the mini mode a place per layout. The window's flags
 (`mode_flags`) and its size limits change with the mode: frameless in the mini mode, with the
-full-size window's own otherwise (titlebar.flags_for); Stay on top, one setting for both modes,
-keeps it above other windows in either. Each change to the window is made with the GIL let go
-(musikata.windows, A1.3).
+full-size window's own otherwise (titlebar.flags_for). Each mode has its own Stay on top
+(`on_top_in`), the mini player's on and full size's off until switched (the mini player's menu and
+pin, ⋮ › Stay on top), which keeps the window above other windows while that mode's is on. Each
+change to the window is made with the GIL let go (musikata.windows, A1.3).
 
 In the mini mode the window is its rounded card with a margin around it that holds the card's
 shadow; a place is the card's, in the screen's pixels (`window_of`, `card_of`). It is moved by the
@@ -22,12 +23,12 @@ strip where × and the pin sit (`drag_strip`), once a press there is dragged pas
 distance, and resized from its edges, both by the system (`startSystemMove`, `startSystemResize`)
 within its layout's limits (`Layout.least`, `Layout.most`); once it has stood still for SETTLE_MS it
 snaps to the edges of the screen it is on (`snapped`), and its place is kept, per layout, with its
-layout and Stay on top, in the shared settings' `mini_player` (A2.10), written on the thread that
-keeps the rest of them (Player.remember_mini). A place that is off every screen comes back on
-(`on_screen`); a layout chosen takes its own kept size where the window is, keeping the corner
-nearest its screen's (`switched`). Its menu's Move and Size move or resize it by the arrow keys
-instead (R15.2, R18.2: what is done by dragging has another way), a step of STEP pixels or, with
-Shift, FINE, snapping to its screen's edges as a drag does and held within its layout's limits
+layout and its own Stay on top, in the shared settings' `mini_player` (A2.10), written on the
+thread that keeps the rest of them (Player.remember_mini). A place that is off every screen comes
+back on (`on_screen`); a layout chosen takes its own kept size where the window is, keeping the
+corner nearest its screen's (`switched`). Its menu's Move and Size move or resize it by the arrow
+keys instead (R15.2, R18.2: what is done by dragging has another way), a step of STEP pixels or,
+with Shift, FINE, snapping to its screen's edges as a drag does and held within its layout's limits
 (`keyed`); Enter or Escape ends it.
 
 Its right-click menus are windows of their own (a `Popup.Window`), which Qt sizes from their items
@@ -273,13 +274,20 @@ def place_for(layout: Layout, kept: Mapping[str, Place], areas: Sequence[Rect]) 
 
 def mode_flags(mini: bool, platform: str, on_top: bool) -> Qt.WindowType:
     """The window's flags in a mode (R15.2): frameless in the mini mode, the full-size window's own
-    otherwise (`titlebar.flags_for`); kept above other windows in either while Stay on top is on."""
+    otherwise (`titlebar.flags_for`); kept above other windows while `on_top`, that mode's own Stay
+    on top (`on_top_in`), is on."""
     flags = (
         Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
         if mini
         else titlebar.flags_for(platform)
     )
     return flags | Qt.WindowType.WindowStaysOnTopHint if on_top else flags
+
+
+def on_top_in(mini: bool, mini_on_top: bool, full_on_top: bool) -> bool:
+    """The Stay on top a mode takes (R15.2): each mode keeps its own, the mini player's and full
+    size's."""
+    return mini_on_top if mini else full_on_top
 
 
 def full_place(kept: Place | None, areas: Sequence[Rect]) -> Rect:
@@ -472,13 +480,14 @@ def _rect(r: QRect) -> Rect:
 class MiniPlayer(QObject):
     """MusiKata's one window's mode, and the mini player as QML binds it (A1.8): whether the window
     is the mini player (`opened`), its layout and Stay on top as `kept` (settings.MiniPlayer), kept
-    again by `keep` (Player.remember_mini: on its thread); the mode it opens in and the full-size
-    place as `window_kept` (settings.Window), kept again by `keep_window`; and what it says of the
-    song `player` (the Player bridge) shows, read through `read`. `attach` gives it the window;
-    `areas` gives the screens' areas (`screen_areas`), `settle` the milliseconds the window stands
-    still before its place is kept (and, in the mini mode, snapped)."""
+    again by `keep` (Player.remember_mini: on its thread); the mode it opens in, the full-size
+    place and full size's own Stay on top as `window_kept` (settings.Window), kept again by
+    `keep_window`; and what it says of the song `player` (the Player bridge) shows, read through
+    `read`. `attach` gives it the window; `areas` gives the screens' areas (`screen_areas`),
+    `settle` the milliseconds the window stands still before its place is kept (and, in the mini
+    mode, snapped)."""
 
-    changed = Signal()  # the mode, the layout, Stay on top, exposed
+    changed = Signal()  # the mode, the layout, either Stay on top, exposed
     restChanged = Signal()  # Cover's and Analyzer's controls shown or at rest, and their fade:
     # apart from `changed`, whose `opened` Main.qml binds, so a hover or the focus never re-reads it
     songChanged = Signal()  # the song's words, the next song
@@ -508,7 +517,8 @@ class MiniPlayer(QObject):
         self._keep_window, self._platform = keep_window, platform
         self._layout = layout_named(kept.layout)
         self._scale = 1.0  # the interface's (R18.3): its sizes in the window's pixels
-        self._on_top = kept.stay_on_top
+        self._on_top = kept.stay_on_top  # the mini player's Stay on top (R15.2)
+        self._full_on_top = window_kept.stay_on_top  # full size's own
         self._places: dict[str, Place] = dict(kept.places)
         self._opened = window_kept.mode == "mini"  # the window is the mini player
         self._full: Place | None = window_kept.place  # full size's place, unmaximized
@@ -586,7 +596,7 @@ class MiniPlayer(QObject):
         window = self._window
         if window is None:
             return
-        flags = mode_flags(self._opened, self._platform, self._on_top)
+        flags = self._flags()
         if self._opened:
             limits = self._get_limits()
             least = limits["minimumWidth"], limits["minimumHeight"]
@@ -795,13 +805,32 @@ class MiniPlayer(QObject):
 
     @Slot()
     def toggleStayOnTop(self) -> None:  # noqa: N802
-        """The pin, and the menu's Stay on top (R15.2): flipped for the window in either mode, and
-        kept."""
+        """The pin, and the mini player's menu's Stay on top (R15.2): the mini player's flipped,
+        the window's flags with it while it is the mini player, and kept."""
         self._on_top = not self._on_top
         self.changed.emit()
-        if self._window is not None:
-            windows.set_flags(self._window, mode_flags(self._opened, self._platform, self._on_top))
+        if self._opened:
+            self._set_flags()
         self._remember(stay_on_top=self._on_top)
+
+    @Slot()
+    def toggleFullStayOnTop(self) -> None:  # noqa: N802
+        """⋮ › Stay on top (R6.6, R15.2): full size's own flipped, the window's flags with it
+        while it is full size, and kept in the shared settings' `window`."""
+        self._full_on_top = not self._full_on_top
+        self.changed.emit()
+        if not self._opened:
+            self._set_flags()
+        self._remember_window(stay_on_top=self._full_on_top)
+
+    def _flags(self) -> Qt.WindowType:
+        """The window's flags in its mode, with that mode's own Stay on top."""
+        on_top = on_top_in(self._opened, self._on_top, self._full_on_top)
+        return mode_flags(self._opened, self._platform, on_top)
+
+    def _set_flags(self) -> None:
+        if self._window is not None:
+            windows.set_flags(self._window, self._flags())
 
     def _moved(self) -> None:
         if not self._placing:
@@ -1029,7 +1058,8 @@ class MiniPlayer(QObject):
     layouts = QtProperty(list, _get_layouts, notify=changed)  # the menu's (M02)
     limits = QtProperty(dict, _get_limits, notify=changed)  # the window's, its margin included
     radius = QtProperty(int, lambda self: self._layout.radius, notify=changed)
-    stayOnTop = QtProperty(bool, lambda self: self._on_top, notify=changed)
+    stayOnTop = QtProperty(bool, lambda self: self._on_top, notify=changed)  # the mini player's
+    fullStayOnTop = QtProperty(bool, lambda self: self._full_on_top, notify=changed)  # full size's
     exposed = QtProperty(bool, lambda self: self._exposed, notify=changed)
     # Cover's and Analyzer's
     controls = QtProperty(bool, lambda self: self.rest.shown, notify=restChanged)

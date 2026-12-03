@@ -605,8 +605,8 @@ def load(
         legacy=index_playlists.legacy_encoding(),
     )  # fmt: skip
     # the mini player (R15), a mode of the one window: its layout, Stay on top and places as kept,
-    # the mode the window closed in and its full-size place, what changes kept on the thread that
-    # keeps the rest
+    # the mode the window closed in, its full-size place and full size's own Stay on top, what
+    # changes kept on the thread that keeps the rest
     mini = MiniPlayer(
         player, index.read, shared.mini_player, shared.window, keep=player.remember_mini,
         keep_window=functools.partial(keep_window, player, env), motion=look.reduce_motion,

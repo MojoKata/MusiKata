@@ -713,6 +713,20 @@ def test_the_window_opens_full_size_until_it_closes_as_the_mini_player():
                                          "h": 700, "maximized": True, "later": 1}})  # fmt: skip
     assert got.window == settings.Window("mini", (-8, 40, 1100, 700), True)
     assert got.problems == ()
+    on_top = parse({"format": 1, "window": {"stay_on_top": True}})
+    assert on_top.window == settings.Window(stay_on_top=True) and on_top.problems == ()
+
+
+def test_each_mode_has_its_own_stay_on_top_and_an_older_files_one_is_the_mini_players():
+    """R15.2: on in the mini player and off at full size until switched. An older MusiKata kept
+    one Stay on top for both modes, in mini_player: it is the mini player's, full size's off."""
+    got = parse({"format": 1})
+    assert got.mini_player.stay_on_top and not got.window.stay_on_top
+    for value in (False, True):
+        older = parse({"format": 1, "mini_player": {"layout": "card", "stay_on_top": value},
+                       "window": {"mode": "full", "maximized": False}})  # fmt: skip
+        assert older.mini_player.stay_on_top is value and not older.window.stay_on_top
+        assert older.problems == ()
 
 
 @pytest.mark.parametrize(
@@ -722,6 +736,10 @@ def test_the_window_opens_full_size_until_it_closes_as_the_mini_player():
         ({"mode": None}, settings.Window(), "window.mode isn't full or mini"),
         ({"mode": "mini", "maximized": "yes"}, settings.Window("mini"),
          "window.maximized isn't true or false"),
+        ({"stay_on_top": "yes"}, settings.Window(), "window.stay_on_top isn't true or false"),
+        ({"stay_on_top": 1}, settings.Window(), "window.stay_on_top isn't true or false"),
+        ({"mode": "mini", "stay_on_top": None}, settings.Window("mini"),
+         "window.stay_on_top isn't true or false"),
         ({"x": 10, "y": 10}, settings.Window(), "window isn't a place and size"),
         ({"x": 10, "y": 10, "w": 0, "h": 700}, settings.Window(), "window isn't a place and size"),
         ({"x": 10, "y": 10, "w": "wide", "h": 700}, settings.Window(),
@@ -743,13 +761,15 @@ def test_the_window_set_keeps_its_other_fields_and_the_file_valid_under_its_sche
     assert settings.set_window(str(path), HOME, "PC", mode="mini", x=30, y=20, w=1100, h=700,
                                maximized=False)  # fmt: skip
     assert settings.set_window(str(path), HOME, "PC", maximized=True)
+    assert settings.set_window(str(path), HOME, "PC", stay_on_top=True)
     doc = json.loads(path.read_text())
     assert doc["window"] == {"later": 1, "mode": "mini", "x": 30, "y": 20, "w": 1100, "h": 700,
-                             "maximized": True}  # fmt: skip
+                             "maximized": True, "stay_on_top": True}  # fmt: skip
     validate(doc, SCHEMA)
     assert settings.load(str(path), HOME).window == settings.Window(
-        "mini", (30, 20, 1100, 700), True
+        "mini", (30, 20, 1100, 700), True, True
     )
+    assert settings.load(str(path), HOME).mini_player.stay_on_top  # the mini player's, its own
     newer = tmp_path / "newer.json"
     newer.write_text(json.dumps({"format": 2}))
     assert not settings.set_window(str(newer), HOME, "PC", mode="full")

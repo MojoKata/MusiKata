@@ -4,8 +4,8 @@ and comes back onto a screen, Ctrl+F6's steps, what it says of the song, the whe
 menu; in the app, the window turned into it from the bar's pop-out button, ⋮, F6 and
 Ctrl+Shift+M and back from its menu, its icon and the keys, at each mode's own place, maximized as
 it was, playback never stopped; × closing MusiKata and MusiKata opening again in the mode it
-closed in; each layout drawn with no QML warning and its text in its boxes, a layout chosen, Stay
-on top in both modes, the place kept, the keys and the wheel, songs dropped on it, the last song
+closed in; each layout drawn with no QML warning and its text in its boxes, a layout chosen, each
+mode's own Stay on top, the place kept, the keys and the wheel, songs dropped on it, the last song
 shown when none plays, and its visuals stopped when it can't be seen.
 
 Why: the mini player is what the user leaves on screen while the rest of MusiKata is out of the
@@ -170,7 +170,7 @@ def test_a_layout_chosen_keeps_the_corner_nearest_its_screens_and_stays_on_it():
 # ---------- the window's two modes (R15.1, R15.2) ----------
 
 
-def test_the_window_is_frameless_as_the_mini_player_and_on_top_in_either_mode_while_pinned():
+def test_the_window_is_frameless_as_the_mini_player_and_on_top_while_its_modes_own_is_on():
     window, frameless = Qt.WindowType.Window, Qt.WindowType.FramelessWindowHint
     on_top = Qt.WindowType.WindowStaysOnTopHint
     assert miniplayer.mode_flags(True, "linux", False) == window | frameless
@@ -178,6 +178,46 @@ def test_the_window_is_frameless_as_the_mini_player_and_on_top_in_either_mode_wh
     assert miniplayer.mode_flags(False, "linux", False) == titlebar.flags_for("linux")
     assert miniplayer.mode_flags(False, "darwin", True) == titlebar.flags_for("darwin") | on_top
     assert miniplayer.mode_flags(False, "win32", True) & on_top
+    # each mode takes its own Stay on top, never the other's
+    for mini_on_top in (False, True):
+        for full_on_top in (False, True):
+            assert miniplayer.on_top_in(True, mini_on_top, full_on_top) is mini_on_top
+            assert miniplayer.on_top_in(False, mini_on_top, full_on_top) is full_on_top
+
+
+def test_each_mode_takes_its_own_stay_on_top_and_each_switch_flips_only_its_own(qapp):
+    kept, kept_window = [], []
+    mini = miniplayer.MiniPlayer(
+        Bridge(), kept=settings.MiniPlayer(), window_kept=settings.Window(),
+        keep=lambda **f: kept.append(f), keep_window=lambda **f: kept_window.append(f),
+        areas=lambda: [SCREEN],
+    )  # fmt: skip
+    window = QWindow()
+    mini.attach(window)
+
+    def on_top():
+        return bool(window.flags() & Qt.WindowType.WindowStaysOnTopHint)
+
+    # as before: on in the mini player, off at full size
+    assert mini.property("stayOnTop") and not mini.property("fullStayOnTop") and not on_top()
+    mini.toggleFullStayOnTop()  # ⋮ › Stay on top, at full size
+    assert mini.property("fullStayOnTop") and mini.property("stayOnTop") and on_top()
+    assert kept_window == [{"stay_on_top": True}] and kept == []
+    mini.open()
+    assert on_top()  # the mini player's own
+    mini.toggleStayOnTop()  # the pin
+    assert not mini.property("stayOnTop") and mini.property("fullStayOnTop") and not on_top()
+    assert kept == [{"stay_on_top": False}]
+    assert [f for f in kept_window if "stay_on_top" in f] == [{"stay_on_top": True}]
+    mini.full()
+    assert on_top()  # full size's own, still on
+    mini.toggleFullStayOnTop()
+    assert not on_top() and kept_window[-1] == {"stay_on_top": False}
+    mini.open()
+    assert not on_top() and not mini.property("stayOnTop")
+    mini.toggleFullStayOnTop()  # full size's, while the mini player: the window stays as it is
+    assert not on_top() and mini.property("fullStayOnTop")
+    mini.detach()
 
 
 def test_full_size_opens_at_its_kept_place_or_in_the_middle_of_the_primary_screen():
@@ -473,7 +513,7 @@ def test_the_bars_pop_out_button_turns_the_window_into_the_mini_player_and_back(
     assert window.geometry() == QRect(60, 40, 1200, 760)  # where it was
     assert (window.minimumWidth(), window.minimumHeight()) == miniplayer.FULL_LEAST
     assert window.maximumWidth() == miniplayer.LARGEST
-    assert window.flags() == miniplayer.mode_flags(False, sys.platform, True)
+    assert window.flags() == miniplayer.mode_flags(False, sys.platform, False)
     assert shown(window, "fullSize") and not shown(window, "miniPlayer")
     shell.mini.full()  # full size already: nothing
     assert modes(shell) == ["mini", "full"]
@@ -956,6 +996,47 @@ def test_stay_on_top_is_the_pin_and_the_menus_on_by_default_and_kept(shell, qtbo
 
 
 @pytest.mark.slow
+def test_the_more_menus_stay_on_top_is_full_sizes_own_and_each_mode_takes_its_own(shell, qtbot):
+    window = shell.window
+    settle(window, qtbot)
+    # right after Mini-player mode (R6.6, X07). Read from the source: the menu (a Popup) isn't
+    # touched from Python
+    header = tree.qml("ViewHeader.qml")
+    menu = header[header.index('objectName: "moreMenu"') :]
+    assert menu.index('"miniPlayerItem"') < menu.index('"fullStayOnTop"') < menu.index(
+        '"equalizerItem"'
+    )  # fmt: skip
+    entry = tree.qml_item(menu, "fullStayOnTop")
+    assert 'text: qsTr("Stay on top")' in entry
+    assert 'header.mini.fullStayOnTop ? "check" : ""' in entry
+    assert "onTriggered: header.mini.toggleFullStayOnTop()" in entry
+    assert find(window, "header").property("mini") is shell.mini
+
+    def on_top():
+        return bool(window.flags() & Qt.WindowType.WindowStaysOnTopHint)
+
+    assert not shell.mini.property("fullStayOnTop") and not on_top()  # off at full size
+    shell.mini.toggleFullStayOnTop()
+    qtbot.waitUntil(on_top, timeout=WAIT)
+    assert shell.kept_window[-1] == {"stay_on_top": True}
+    assert shell.mini.property("stayOnTop") and not any("stay_on_top" in f for f in shell.kept)
+    shell.mini.open()
+    settle(window, qtbot)
+    assert on_top()  # the mini player's own, on
+    click(window, find(window, "miniPin"))
+    qtbot.waitUntil(lambda: not on_top(), timeout=WAIT)
+    assert shell.kept[-1] == {"stay_on_top": False} and shell.mini.property("fullStayOnTop")
+    shell.mini.full()
+    qtbot.waitUntil(on_top, timeout=WAIT)  # full size's own again
+    shell.mini.open()
+    qtbot.waitUntil(lambda: not on_top(), timeout=WAIT)
+    shell.mini.full()
+    shell.mini.toggleFullStayOnTop()
+    qtbot.waitUntil(lambda: not on_top(), timeout=WAIT)
+    assert shell.kept_window[-1] == {"stay_on_top": False}
+
+
+@pytest.mark.slow
 def test_moved_near_an_edge_it_snaps_there_and_its_place_is_kept(shell, qtbot):
     shell.mini._timer.setInterval(10)
     shell.mini.open()
@@ -982,11 +1063,18 @@ def test_its_layout_stay_on_top_and_places_are_kept_in_the_shared_settings(tmp_p
     path = settings.shared_path(env)
     settings.set_mini_player(path, str(tmp_path), "PC", layout="disc", stay_on_top=False,
                              places={"disc": {"x": 40, "y": 50, "w": 264, "h": 320}})  # fmt: skip
+    settings.set_window(path, str(tmp_path), "PC", stay_on_top=True)  # full size's own
     s = app.load(str(root), env, FakeClock(), lambda: ThreadPoolExecutor(1), FakeEngine, keep=True)
     try:
         s.window.show()
         mini = s.mini
         assert mini.property("layout") == "disc" and not mini.property("stayOnTop")
+        assert mini.property("fullStayOnTop")
+        assert mini.window.flags() & Qt.WindowType.WindowStaysOnTopHint
+        mini.toggleFullStayOnTop()
+        qtbot.waitUntil(
+            lambda: not settings.load(path, str(tmp_path)).window.stay_on_top, timeout=WAIT
+        )
         mini.open()
         assert (mini.window.x() + MARGIN, mini.window.y() + MARGIN) == (40, 50)
         mini.setLayout("remote")
@@ -1083,7 +1171,7 @@ def test_an_expose_event_is_followed_and_others_pass_through(qapp):
     mini = miniplayer.MiniPlayer(Bridge(), areas=lambda: [SCREEN])
     window, other = QWindow(), QWindow()
     mini.attach(window)  # made in Python: its flags set directly (windows.set_flags)
-    assert window.flags() == miniplayer.mode_flags(False, sys.platform, True)
+    assert window.flags() == miniplayer.mode_flags(False, sys.platform, False)
     assert not mini.eventFilter(window, QEvent(QEvent.Type.Expose))
     assert not mini.eventFilter(other, QEvent(QEvent.Type.Expose))
     assert not mini.property("exposed")  # never shown

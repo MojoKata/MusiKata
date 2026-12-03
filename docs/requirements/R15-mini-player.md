@@ -19,8 +19,9 @@ shadow, and the same design tokens as full size (R6.2). It is moved by dragging 
 and the pin sit: along the top in most layouts, around them at the right end of Strip's and Remote's
 one row; nothing marks it, and everywhere else a press is the control's or the picture's own. It is
 resized from its edges within the limits of its layout, and snaps to the screen's edges. **Stay on
-top** (the pin) keeps the window above other windows in both modes, on by default; on Wayland the
-compositor decides whether it is honoured. Each mode keeps its own place: the mini player its
+top** keeps the window above other windows, each mode its own setting, kept: the mini player's is
+the pin and its menu's (R15.4), on by default, and full size's is ⋮ › **Stay on top** (R6.6), off
+by default; on Wayland the compositor decides whether it is honoured. Each mode keeps its own place: the mini player its
 position, and a size per layout; full size its own position and size, or maximized.
 
 R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:

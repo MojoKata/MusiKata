@@ -51,7 +51,8 @@ def test_the_more_menus_entries_show_their_keys():
              ("shortcutsItem", "shortcuts"), ("quitItem", "quit")]  # fmt: skip
     for item, key in keyed:
         assert f'note: header.keyOf("{key}")' in tree.qml_item(menu, item), item
-    for item in ("changeHistory", "equalizerItem", "showAppLog", "aboutItem", "checkForUpdates"):
+    for item in ("changeHistory", "fullStayOnTop", "equalizerItem", "showAppLog", "aboutItem",
+                 "checkForUpdates"):  # fmt: skip
         assert "note:" not in tree.qml_item(menu, item), item
     # a list's right-click menu: Edit tags F2, Remove from playlist Delete, Move to trash Delete
     # but in a playlist, where Delete removes
@@ -65,8 +66,8 @@ def test_the_more_menus_entries_show_their_keys():
 def test_the_more_menu_is_in_x07s_order():
     header = tree.qml("ViewHeader.qml")
     menu = header[header.index('objectName: "moreMenu"') :]
-    order = ["rescan", "changeHistory", "miniPlayerItem", "equalizerItem", "sleepItem",
-             "settingsItem", "themeItem", "shortcutsItem", "showAppLog", "aboutItem",
+    order = ["rescan", "changeHistory", "miniPlayerItem", "fullStayOnTop", "equalizerItem",
+             "sleepItem", "settingsItem", "themeItem", "shortcutsItem", "showAppLog", "aboutItem",
              "checkForUpdates", "quitItem"]  # fmt: skip
     found = [menu.index(f'objectName: "{n}"') for n in order]
     assert found == sorted(found)

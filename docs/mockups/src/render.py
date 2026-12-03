@@ -909,15 +909,18 @@ def x05_about(p):
 
 
 MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts begins the items about MusiKata
-    ("Rescan library", "F5"), ("Change history", None), ("Mini-player mode", "F6"), ("Equalizer…", None),
+    ("Rescan library", "F5"), ("Change history", None), ("Mini-player mode", "F6"),
+    ("Stay on top", None),  # full size's own (R15.2), checkable: unchecked, as it starts
+    ("Equalizer…", None),
     ("Sleep timer", ">"), ("Settings…", "Ctrl+,"), ("Theme", ">"), ("Keyboard shortcuts", "F1"),
     ("Show app log", None), ("About MusiKata", None), ("Check for updates…", None), ("Quit MusiKata", "Ctrl+Q"),
 )
 
 
 def x07_more_menu(p):
-    """The ⋮ menu open over Albums (R6.6): Mini player is Mini-player mode with F6, and Keyboard
-    shortcuts (F1) is new, under the pointer (#143)."""
+    """The ⋮ menu open over Albums (R6.6): Mini player is Mini-player mode with F6, followed by
+    full size's own Stay on top (R15.2), unchecked as it starts, and Keyboard shortcuts (F1) is
+    new, under the pointer (#143)."""
     l01_albums(p)
     mx0 = W - 124 - 14   # the header's ⋮
     rect(p, mx0 - 16, 16, 32, 32, 8, "hover")
