@@ -622,6 +622,7 @@ def header(p, title, sub, x0=SIDE_W, x1=W, search="Search the library", toggles=
             text(p, tx + 14, 16, sub, 12.5, "muted", h=32)
         sub = None
     elif crumbs:  # Folders: the path under the root, never the root's name (R2.9.1)
+        tx += text(p, tx, 14, "/", 22, "faint", 400) + 14   # the root, as the › between levels (#143)
         for i, c in enumerate(crumbs):
             last = i == len(crumbs) - 1
             tx += text(p, tx, 14, c, 22, "text" if last else "muted", 700 if last else 600)
@@ -1557,7 +1558,10 @@ TIDE = [
 ]
 
 
-def l08_folder_songs(p):
+def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
+    """A folder of songs (R2.9.7): its strip has the play button and a plain ⋮ (#143). `selected`,
+    the rows selected; `open_menu`, "play" (its long press) or "more" open; `tip`, the play
+    button's tooltip under the pointer."""
     window(p)
     sidebar(p, "Folders")
     g = QLinearGradient(0, 0, 0, 300)
@@ -1574,13 +1578,12 @@ def l08_folder_songs(p):
     text(p, tx, 80, "FOLDER · 9 SONGS · 312 MB · FLAC", 11, "muted", 700)
     text(p, tx, 98, "Tide Tables", 30, "text", 800)
     text(p, tx, 142, "Cover from folder.jpg, not embedded", 12.5, "muted")
-    bx = tx
-    bx += button(p, bx, 174, "Infer from path", "primary", "wand") + 10
-    bx += button(p, bx, 174, "Edit tags", "ghost", "genre") + 10
-    bx += button(p, bx, 174, "Album art", "ghost", "image") + 10
-    rect(p, bx, 174, 34, 34, 9, "surface", "borderStrong")
-    icon(p, "more", bx + 17, 191, 16, "muted")
-    cx = bx + 54
+    button(p, tx, 174, "Play", "primary", "play", w=104)   # the album page's (L02)
+    mx = tx + 104 + 10   # the plain ⋮: no border, no box
+    if open_menu == "more":
+        rect(p, mx, 174, 34, 34, 9, "hover")
+    icon(p, "more", mx + 17, 191, 16, "text" if open_menu == "more" else "muted")
+    cx = mx + 34 + 16
     cx += chip(p, cx, 180, "Art in folder only", "muted", "raised", ic="image") + 8
     chip(p, cx, 180, "Tags match path: 7 of 9", "warn", "warnSoft", ic="attention")
     rect(p, x0, 236, cw, 42, 10, "warnSoft")
@@ -1594,6 +1597,8 @@ def l08_folder_songs(p):
         y = 326 + i * 34
         if y > H - BAR_H - 34:
             break
+        if i in selected:
+            rect(p, x0 - 8, y + 1, cw + 16, 32, 7, "sel")
         icon(p, "file", x0 + 16, y + 17, 14, "muted")
         text(p, x0 + 34, y, fn, 12.5, "text", h=34, w=210)
         text(p, x0 + 256, y, title, 12.5, "#c9cdd8", h=34, w=170)
@@ -1603,6 +1608,55 @@ def l08_folder_songs(p):
         chip(p, x0 + 720, y + 6, st[1], st[0], st[0] + "Soft", h=22, ic="check" if st[0] == "ok" else "attention",
              size=11)
     nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
+    n = len(selected)
+    note = {"note": f"({n} selected)"} if n else {}
+    if open_menu == "play":   # a long press, a right-click or the Menu key
+        menu(p, tx, 214, 200, [("Play now",), ("Play next",), ("Add to queue",)], hover="Play next")
+        pointer(p, tx + 78, 198)
+    if open_menu == "more":
+        menu(p, mx, 214, 300, [("Infer from path", note), ("Edit tags", note), ("Album art", note), ("-",),
+                               ("Add to playlist", {**note, "sub": True}), ("Organize files", note),
+                               ("Show in file manager", note)], hover="Edit tags")
+    if tip:
+        t = f"Play {n} selected" if n else "Play the folder"
+        rect(p, tx + 30, 216, tw(t, 12) + 24, 30, 8, "raised", "borderStrong")
+        text(p, tx + 42, 216, t, 12, "text", h=30)
+        pointer(p, tx + 78, 198)
+
+
+def l19_folder_menus(p):
+    """L08's strip twice, cut from the screen (#143): the play button's menu after a long press,
+    the whole folder; then three songs selected, the play button's tooltip, and the ⋮ menu."""
+    rect(p, 0, 0, W, H, 0, "#0a0c10")
+
+    def shot(fn):
+        img = QImage(W * SCALE, H * SCALE, QImage.Format_RGB32)
+        img.fill(QColor(C["bg"]))
+        q = QPainter(img)
+        q.setRenderHints(QPainter.Antialiasing | QPainter.TextAntialiasing | QPainter.SmoothPixmapTransform)
+        q.scale(SCALE, SCALE)
+        fn(q)
+        q.end()
+        return img
+
+    def crop(img, sx, sy, sw, sh, dx, dy, label, more=False):
+        lw = text(p, dx, dy - 26, label, 12.5, "muted", 600, h=20, w=sw)
+        if more:   # the ⋮ drawn, the font having no glyph for it
+            icon(p, "more", dx + lw + 9, dy - 16, 14, "muted")
+            text(p, dx + lw + 18, dy - 26, "menu", 12.5, "muted", 600, h=20)
+        p.save()
+        clip_round(p, dx, dy, sw, sh, 10)
+        p.drawImage(QRectF(dx, dy, sw, sh), img, QRectF(sx * SCALE, sy * SCALE, sw * SCALE, sh * SCALE))
+        p.restore()
+        rect(p, dx, dy, sw, sh, 10, None, "borderStrong")
+
+    sel = (1, 2, 3)
+    crop(shot(lambda q: l08_folder_songs(q, open_menu="play")), SIDE_W, 64, 660, 266, 40, 46,
+         "No song selected: a long press on Play, the whole folder")
+    crop(shot(lambda q: l08_folder_songs(q, sel, tip=True)), SIDE_W + 176, 166, 510, 82, 728, 46,
+         "3 songs selected: the pointer on Play")
+    crop(shot(lambda q: l08_folder_songs(q, sel, open_menu="more")), SIDE_W, 64, W - SIDE_W, 398,
+         (W - (W - SIDE_W)) / 2, 370, "3 songs selected: the", more=True)
 
 
 def t01_infer(p):
@@ -2393,6 +2447,45 @@ def m01_mini_players(p):
     mini_remote(p, a + STRIP_W + 24, 704)
 
 
+def menu_h(items):
+    return 16 + sum(22 if it[0].startswith("^") else 9 if it[0] == "-" else 30 for it in items)
+
+
+def menu(p, mx, my, mw, items, hover=None):
+    """A menu as the mini player's is drawn (M02), the style every ⋮ menu takes (#143): `items` are
+    (label, opts) rows, ("-",) separators and ("^HEAD",) section heads; opts: check, icon, num,
+    key, value (in the accent), sub (a submenu's chevron) and note (muted, after the label)."""
+    mh = menu_h(items)
+    shadow(p, mx, my, mw, mh, 10, 14)
+    rect(p, mx, my, mw, mh, 10, "raised", "borderStrong")
+    yy = my + 8
+    for it in items:
+        lab, o = it[0], (it[1] if len(it) > 1 else {})
+        if lab.startswith("^"):
+            text(p, mx + 14, yy, lab[1:], 10, "faint", 700, h=22); yy += 22; continue
+        if lab == "-":
+            line(p, mx + 8, yy + 4.5, mx + mw - 8, yy + 4.5, "borderStrong"); yy += 9; continue
+        if lab == hover:
+            rect(p, mx + 6, yy, mw - 12, 30, 7, "hover")
+        if o.get("check"):
+            icon(p, "check", mx + 22, yy + 15, 13, "accentHi", 2)
+        if o.get("icon"):
+            icon(p, o["icon"], mx + 22, yy + 15, 13, "accentHi")
+        lw = text(p, mx + 40, yy, lab, 13, "text", h=30)
+        if o.get("note"):
+            text(p, mx + 40 + lw + 6, yy, o["note"], 13, "muted", h=30)
+        if o.get("num"):
+            text(p, mx + mw - 40, yy, o["num"], 11, "faint", h=30, w=26, align="right", mono=True)
+        if o.get("key"):
+            text(p, mx + mw - 110, yy, o["key"], 11, "faint", h=30, w=98, align="right")
+        if o.get("value"):   # R7.10: the sleep timer's time left
+            text(p, mx + mw - 96, yy, o["value"], 11, "accentHi", 600, h=30, w=60, align="right", mono=True)
+        if o.get("sub"):
+            icon(p, "chev_right", mx + mw - 22, yy + 15, 12, "faint")
+        yy += 30
+    return mh
+
+
 def m02_mini_player_menu(p):
     desktop(p)
     # someone else's windows, plain shapes, under the mini player
@@ -2410,33 +2503,11 @@ def m02_mini_player_menu(p):
     rx, ry = W - 24 - rw, H - 24 - 76
     mini_remote(p, rx, ry, menu=True)
     mw = 236
-    items = [("LAYOUT", None)] + [(n, n == "Remote") for n in MINI_LAYOUTS] + \
-        [("-", None), ("Sleep timer", None), ("Stay on top", True), ("-", None), ("Full-size mode", None)]
-    mh = 16 + sum(22 if a == "LAYOUT" else 9 if a == "-" else 30 for a, _ in items)
-    mx, my = rx + rw - mw - 6, ry - mh - 8
-    shadow(p, mx, my, mw, mh, 10, 14)
-    rect(p, mx, my, mw, mh, 10, "raised", "borderStrong")
-    yy = my + 8
-    for lab, on in items:
-        if lab == "LAYOUT":
-            text(p, mx + 14, yy, lab, 10, "faint", 700, h=22); yy += 22; continue
-        if lab == "-":
-            line(p, mx + 8, yy + 4.5, mx + mw - 8, yy + 4.5, "borderStrong"); yy += 9; continue
-        if lab == "Full-size mode":
-            rect(p, mx + 6, yy, mw - 12, 30, 7, "hover")
-        if on:
-            icon(p, "check", mx + 22, yy + 15, 13, "accentHi", 2)
-        text(p, mx + 40, yy, lab, 13, "text", h=30)
-        n = MINI_LAYOUTS.index(lab) + 1 if lab in MINI_LAYOUTS else None
-        if n:
-            text(p, mx + mw - 40, yy, str(n), 11, "faint", h=30, w=26, align="right", mono=True)
-        if lab == "Full-size mode":
-            text(p, mx + mw - 110, yy, "F6", 11, "faint", h=30, w=98, align="right")
-        if lab == "Sleep timer":   # R7.10: its time left, and its choices in a submenu
-            icon(p, "moon", mx + 22, yy + 15, 13, "accentHi")
-            text(p, mx + mw - 96, yy, "23:40", 11, "accentHi", 600, h=30, w=60, align="right", mono=True)
-            icon(p, "chev_right", mx + mw - 22, yy + 15, 12, "faint")
-        yy += 30
+    items = [("^LAYOUT",)] + [(n, {"check": n == "Remote", "num": str(i + 1)}) for i, n in enumerate(MINI_LAYOUTS)] + \
+        [("-",), ("Sleep timer", {"icon": "moon", "value": "23:40", "sub": True}), ("Stay on top", {"check": True}),
+         ("-",), ("Full-size mode", {"key": "F6"})]
+    mx = rx + rw - mw - 6
+    menu(p, mx, ry - menu_h(items) - 8, mw, items, hover="Full-size mode")
     # the tooltip that names the song, since the Remote doesn't
     tx, ty = rx - 236, ry + 22
     rect(p, tx, ty, 222, 34, 8, "raised", "borderStrong")
@@ -3150,6 +3221,7 @@ SCREENS = {
     "L11-artist": l11_artist,
     "L17-sidebar-icons": l17_sidebar_icons,
     "L18-first-scan": l18_first_scan,
+    "L19-folder-menus": l19_folder_menus,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
