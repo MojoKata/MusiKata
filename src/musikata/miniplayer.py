@@ -10,16 +10,17 @@ window's × closes MusiKata in either mode, and MusiKata opens again in the mode
 closed in (`show`), each kept in the shared settings' `window` and `mini_player` (A2.10).
 
 Each mode has its own place (R15.2). Full size keeps its size and place as last left unmaximized,
-and whether it was maximized (`full_place`); the mini mode a place per layout. The window's flags
-(`mode_flags`) and its size limits change with the mode: frameless in the mini mode, with the
-full-size window's own otherwise (titlebar.flags_for). Each mode has its own pin (#146): Stay on
-top (`on_top_in`), which keeps the window above other windows, and All spaces, which puts it on
-every space (macOS) or desktop (Linux on X11) through musikata.allspaces, where the platform Qt runs
-on can (`spaces_can`); both on in the mini player and off at full size until switched. The pin
-steps through its four states on a click (`pin_after`, `pin_state`), only off and on top where all
-spaces can't be set, and its tooltip names the state (`pin_tip`); the menus have each half as a
-checkbox (the mini player's menu, ⋮ at full size). Each change to the window is made with the GIL
-let go (musikata.windows, A1.3).
+and whether it was maximized (`full_place`); the mini mode a place per layout, of which only the
+layout last shown gives its position: Ctrl+F6 opens the next one where that one was, at its own
+size (`opening_place`, #148). The window's flags (`mode_flags`) and its size limits change with
+the mode: frameless in the mini mode, with the full-size window's own otherwise
+(titlebar.flags_for). Each mode has its own pin (#146): Stay on top (`on_top_in`), which keeps the
+window above other windows, and All spaces, which puts it on every space (macOS) or desktop (Linux
+on X11) through musikata.allspaces, where the platform Qt runs on can (`spaces_can`); both on in
+the mini player and off at full size until switched. The pin steps through its four states on a
+click (`pin_after`, `pin_state`), only off and on top where all spaces can't be set, and its tooltip
+names the state (`pin_tip`); the menus have each half as a checkbox (the mini player's menu, ⋮ at
+full size). Each change to the window is made with the GIL let go (musikata.windows, A1.3).
 
 In the mini mode the window is its rounded card with a margin around it that holds the card's
 shadow; a place is the card's, in the screen's pixels (`window_of`, `card_of`). It is moved by the
@@ -275,6 +276,21 @@ def place_for(layout: Layout, kept: Mapping[str, Place], areas: Sequence[Rect]) 
         w, h = fitted(layout, w, h)
         return on_screen((x, y, w, h), areas)
     return default_place(layout, areas[0]) if areas else (0, 0, *layout.size)
+
+
+def opening_place(
+    layout: Layout, last: str, kept: Mapping[str, Place], areas: Sequence[Rect]
+) -> Rect:
+    """Where the mini player opens at `layout` when `last` is the layout it last showed (R15.2:
+    it keeps one position, and a size per layout): the last one's place, back on a screen when it
+    is off every one, taking the layout's own kept size, or its default, as a layout chosen does
+    (`switched`); `place_for` when it is the same layout or the last one has no place kept."""
+    if last == layout.name or last not in kept:
+        return place_for(layout, kept, areas)
+    x, y, w, h = kept[last]
+    own = kept.get(layout.name)
+    size = fitted(layout, own[2], own[3]) if own is not None else layout.size
+    return switched(on_screen((x, y, w, h), areas), size, areas)
 
 
 def mode_flags(mini: bool, platform: str, on_top: bool) -> Qt.WindowType:
@@ -740,6 +756,11 @@ class MiniPlayer(QObject):
         """Mini-player mode (R15.1): the window turned into the current layout at its place, the
         full-size place and whether it was maximized kept for the way back; raised when it is the
         mini player already."""
+        self._open(self._layout.name)
+
+    def _open(self, last: str) -> None:
+        """`open`, `last` the layout the mini player last showed: Ctrl+F6 opens the next one where
+        that one was (`opening_place`)."""
         window = self._window
         if window is None:
             return
@@ -757,7 +778,7 @@ class MiniPlayer(QObject):
             self._song_changed()
             self._queue_changed()
             self.changed.emit()
-            card = place_for(self._lay(), self._places, self._areas())
+            card = opening_place(self._lay(), last, self._places, self._areas())
             self._frame(window_of(card, self._margin()))
             self._update_exposed()
             self._remember_window(mode="mini", **self._full_fields())
@@ -803,9 +824,9 @@ class MiniPlayer(QObject):
         elif self._opened:
             self.setLayout(name)
         else:
-            self._layout = layout_named(name)
+            last, self._layout = self._layout.name, layout_named(name)
             self._remember(layout=name)
-            self.open()
+            self._open(last)
 
     @Slot()
     def quit(self) -> None:

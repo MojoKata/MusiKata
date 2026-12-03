@@ -401,6 +401,62 @@ def test_ctrl_f6_steps_from_full_size_through_the_seven_layouts_and_back():
     assert miniplayer.cycled(True, "card") == (True, "analyzer")
 
 
+LEFT = (-1920, 0, 1920, 1050)  # a screen left of the primary one: x below 0 (#148)
+RIGHT = (1920, 0, 2560, 1400)
+
+
+def test_a_layout_opened_at_the_mini_players_position_takes_its_own_size_there():
+    """R15.2: the mini player keeps one position and a size per layout, so a layout it opens in
+    other than the one last shown (Ctrl+F6 from full size) goes where that one was, at its own
+    kept size or its default one, as a layout chosen does (`switched`), on that screen."""
+    areas = [SCREEN, LEFT, RIGHT]
+    last = (-1920 + 400, 1050 - 76, 346, 76)  # Remote, snapped to the left screen's foot
+    kept = {"remote": last, "strip": (1200, 900, 600, 76)}  # Strip last on the primary one
+    strip, card = layout_named("strip"), layout_named("card")
+    assert miniplayer.opening_place(strip, "remote", kept, areas) == (-1920 + 400, 1050 - 76,
+                                                                       600, 76)  # fmt: skip
+    assert miniplayer.opening_place(card, "remote", kept, areas) == (-1920 + 400, 1050 - 572,
+                                                                      300, 572)  # fmt: skip
+    # the layout last shown opens at its own place; with none kept for either, the default one
+    assert miniplayer.opening_place(strip, "strip", kept, areas) == (1200, 900, 600, 76)
+    assert miniplayer.opening_place(card, "disc", kept, areas) == miniplayer.place_for(
+        card, kept, areas
+    )  # fmt: skip
+    # the last one's place off every screen: back on the primary one, as it would open
+    gone = {"remote": (-1920 + 400, 1050 - 76, 346, 76)}
+    assert miniplayer.area_of(miniplayer.opening_place(strip, "remote", gone, [SCREEN]),
+                              [SCREEN]) == SCREEN  # fmt: skip
+
+
+def test_f6_and_ctrl_f6_bring_it_back_where_it_was_on_a_screen_left_of_the_primary_one(qapp):
+    """#148: the mini player on the screen left of the primary one, stepped to full size and on
+    to Strip by Ctrl+F6, came back at the primary screen's bottom right; F6 there and back too."""
+    log = {"kept": [], "kept_window": []}
+    mini = miniplayer.MiniPlayer(
+        Bridge(), kept=settings.MiniPlayer(layout="remote"), window_kept=settings.Window(),
+        keep=lambda **f: log["kept"].append(f),
+        keep_window=lambda **f: log["kept_window"].append(f),
+        areas=lambda: [SCREEN, LEFT, RIGHT], qpa="offscreen",
+    )  # fmt: skip
+    window = QWindow()
+    mini.attach(window)
+    mini.open()
+    remote = (-1920 + 400, 1050 - 76, 346, 76)
+    mini._place(remote)  # dragged onto the left screen
+    mini._settled()
+    assert mini._card() == remote
+    mini.toggle()  # F6: full size, and back where it was
+    assert not mini.property("opened")
+    mini.toggle()
+    assert mini._card() == remote
+    mini.cycle()  # Ctrl+F6 from Remote: full size
+    assert not mini.property("opened")
+    mini.cycle()  # and on to Strip, where Remote was
+    assert mini.property("layout") == "strip"
+    assert mini._card() == (-1920 + 400, 1050 - 76, *layout_named("strip").size)
+    mini.detach()
+
+
 # ---------- Cover's and Analyzer's rest, the drag strip (R15.4, R15.2) ----------
 
 
