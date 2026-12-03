@@ -430,14 +430,15 @@ def test_infer_from_path_opens_from_a_folders_strip_with_no_qml_warning_and_its_
 ):
     """T01 in the window: the strip's Infer from path opens the dialog over the folder, its
     pattern drawn as chips, a token clicked inserted, its footer whole; the strip says how the
-    files differ, each file its chip (R2.9.7, R3.9); Cancel closes it."""
+    files differ, each file differing its amber mark on its tile (R2.9.7, R2.9.4, R3.9); Cancel
+    closes it."""
     lib = shell.library
     lib.show("folders")
     folders = lib.property("folders")
     folders.open("Lumen Drift/Tide Tables")
     settled(shell, qtbot)
     assert folders.property("pathLine").startswith("The path says")
-    assert find(shell, "pathLine") and find(shell, "pathChip")
+    assert find(shell, "pathLine") and find(shell, "problemMark")
     # the ⋮ menu's Infer from path (a Popup's item: read from FoldersView.qml, never touched)
     entry = tree.qml_item(tree.qml("FoldersView.qml"), "inferFolder")
     assert "onChosen: view.infer.openSelection(view.folders.strip)" in entry

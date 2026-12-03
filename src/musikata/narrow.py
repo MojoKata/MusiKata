@@ -14,7 +14,10 @@ the interface lays out in the window's size over the scale (`scaling.Zoom`), 853
   checkbox, the number, the title) pinned at the left as a spreadsheet freezes its first columns
   (`columns`, TABLES);
 - **a view's title and count** share the header's room: the count goes first, into the title's
-  tooltip, and only then is the title elided (`header`).
+  tooltip, and only then is the title elided (`header`);
+- **a grid** of tiles keeps its tiles' one size and wraps: as many to a row as fit, the room left
+  over at the row's end, as a file manager lays out its icons (`grid`, GRIDS, #148); its arrow keys
+  step across the columns it has (`grid_step`).
 
 `Narrow` gives them to QML (the library's `narrow`) and follows the window's width for the
 sidebar."""
@@ -180,47 +183,23 @@ TABLES = {
         pinned=3,
         squeezed=44 + 48,
     ),
-    # Folders' List (L07): its checkbox, name, artist, album (or folder), year, rating, time
+    # Folders' List (L07, L26, L27): its checkbox, name, artist, album (or folder), genre, year,
+    # rating, time, from path (a song's path-match chip, a folder's state chip; #148)
     "folderList": Table(
         (
             Column(22),
-            Column(share=0.46, least=TITLE),
-            Column(share=0.27, least=TEXT),
-            Column(share=0.27, least=TEXT),
+            Column(share=0.36, least=TITLE),
+            Column(share=0.22, least=TEXT),
+            Column(share=0.24, least=TEXT),
+            Column(share=0.18, least=SHORT),
             Column(44),
             Column(70),
             Column(52),
+            Column(160),
         ),
         lead=12,
         end=12,
         squeezed=72 + 48,
-    ),
-    # the files under the folders of the image modes (L05): file, title, album, rating, time, from
-    # path
-    "folderFiles": Table(
-        (
-            Column(share=0.42, least=TITLE - 20),
-            Column(share=0.30, least=TEXT + 20),
-            Column(share=0.28, least=TEXT),
-            Column(70),
-            Column(44),
-            Column(170),
-        ),
-        lead=12,
-        end=12,
-    ),
-    # a folder of songs (L08): file, title, artist, genre, year, from path
-    "folderSongs": Table(
-        (
-            Column(share=0.32, least=TITLE - 20),
-            Column(share=0.28, least=TEXT + 20),
-            Column(share=0.22, least=TEXT),
-            Column(share=0.18, least=SHORT),
-            Column(44),
-            Column(170),
-        ),
-        lead=12,
-        end=12,
     ),
 }
 
@@ -285,6 +264,77 @@ def columns(table: Table, width: float) -> dict[str, Any]:
                 column[0] -= less
             pinned, total = pinned - less, total - less
     return {"columns": out, "width": total, "pinned": pinned, "scrolls": total > width + 0.5}
+
+
+# ---------- the grids (#148) ----------
+
+
+@dataclass(frozen=True)
+class Grid:
+    """A grid's one tile size: its `width` and `height` (the name and line under a cover counted
+    in), and the room `across` and `down` between two tiles."""
+
+    width: float
+    height: float
+    across: float
+    down: float
+
+
+# Every grid the Finder way (#148, R2.9.4): each kind its one tile size, which the Text size scales
+# with the rest of the interface (scaling.Zoom, R13.8); as many tiles to a row as fit the grid's
+# width, the room left over at the row's end, never stretching them. The sizes are those the
+# stretching grids had at their least: Albums' and Artists' covers and Folders' Small images 150
+# (R2.6, R2.9.4), Large images 220, a card 300 by 96 (R9.1), a genre's tile 220 by 112.
+GRIDS = {
+    "small": Grid(150, 150 + 56, 18, 22),  # Folders' Small images, Albums and Artists (L01, L04)
+    "large": Grid(220, 220 + 60, 24, 22),  # Folders' Large images (L05)
+    "cards": Grid(300, 96, 16, 16),  # Folders' Cards (L06)
+    "genres": Grid(220, 112, 16, 16),  # Genres (G01)
+}
+
+
+def grid_columns(grid: Grid, width: float) -> int:
+    """How many of `grid`'s tiles a row `width` wide holds: each with the room after it, at least
+    one."""
+    return max(1, int(width // (grid.width + grid.across)))
+
+
+def grid(grid_: Grid, width: float) -> dict[str, Any]:
+    """`grid_` laid out in `width`: its `columns`, each cell's `cellWidth` and `cellHeight` (a tile
+    and the room after it), and the tile's `tileWidth` and `tileHeight`; the cells from the left,
+    the room they leave at the row's end."""
+    return {
+        "columns": grid_columns(grid_, width),
+        "cellWidth": grid_.width + grid_.across,
+        "cellHeight": grid_.height + grid_.down,
+        "tileWidth": grid_.width,
+        "tileHeight": grid_.height,
+    }
+
+
+STEPS = {"left": (-1, 0), "right": (1, 0), "up": (0, -1), "down": (0, 1)}
+
+
+def grid_step(current: int, key: str, columns: int, count: int) -> int:
+    """The tile an arrow key makes current in a grid of `count` tiles, `columns` to a row (R6.9):
+    ← and → the one before and after, ↑ and ↓ the one above and below, from the first when none
+    is; the last when ↓ has no tile below but a line after it, and the same when it has nothing
+    further; -1 when the grid is empty."""
+    if count <= 0:
+        return -1
+    if current < 0:
+        return 0
+    across, down = STEPS[key]
+    if across:
+        return max(0, min(count - 1, current + across))
+    target = current + down * max(1, columns)
+    if target < 0:
+        return current
+    if target >= count:
+        # a shorter last line: the last tile, when it is on a line further down
+        last = count - 1
+        return last if last // max(1, columns) > current // max(1, columns) else current
+    return target
 
 
 # ---------- the header (R6.4) ----------
@@ -379,6 +429,16 @@ class Narrow(QObject):
     def columns(self, name: str, width: float) -> dict[str, Any]:
         """The table `name`'s (TABLES) layout in `width` (`columns`)."""
         return columns(TABLES[name], width)
+
+    @Slot(str, float, result="QVariantMap")
+    def grid(self, name: str, width: float) -> dict[str, Any]:
+        """The grid `name`'s (GRIDS) layout in `width` (`grid`)."""
+        return grid(GRIDS[name], width)
+
+    @Slot(int, str, int, int, result=int)
+    def gridStep(self, current: int, key: str, columns: int, count: int) -> int:  # noqa: N802
+        """The tile an arrow key makes current (`grid_step`)."""
+        return grid_step(current, key, columns, count)
 
     @Slot(float, float, float, result="QVariantMap")
     def header(self, title: float, count: float, room: float) -> dict[str, Any]:

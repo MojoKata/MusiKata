@@ -172,6 +172,76 @@ def test_the_columns_scrolled_across_start_after_the_pinned_ones():
     assert album["columns"][2] == [750, 0] and album["columns"][3] == [766, 90]
 
 
+# ---------- the grids (#148) ----------
+
+
+@pytest.mark.parametrize(
+    ("name", "width", "columns"),
+    [
+        ("small", 1010, 6),  # Albums and Folders' Small images in the 1280-wide window
+        ("small", 1178, 7),  # with the sidebar narrowed to its icons (L17)
+        ("small", 1009, 6),
+        ("small", 167, 1),  # narrower than a cell: still one
+        ("small", 0, 1),
+        ("large", 1010, 4),  # L05
+        ("cards", 1010, 3),  # L06
+        ("cards", 737, 2),  # at 150 %, the sidebar narrowed
+        ("genres", 1008, 4),  # G01
+    ],
+)
+def test_a_grid_holds_as_many_tiles_of_its_one_size_as_fit_and_leaves_the_rest_at_the_end(
+    name, width, columns
+):
+    """#148: each grid's tiles keep their one size at any width, as many to a row as fit with the
+    room after each, the room left over at the row's end rather than stretching them."""
+    laid = narrow.grid(narrow.GRIDS[name], width)
+    tile = narrow.GRIDS[name]
+    assert laid["columns"] == columns
+    assert (laid["tileWidth"], laid["tileHeight"]) == (tile.width, tile.height)
+    assert laid["cellWidth"] == tile.width + tile.across  # the same whatever the width
+    assert laid["cellHeight"] == tile.height + tile.down
+    if width >= laid["cellWidth"]:
+        left = width - columns * laid["cellWidth"]
+        assert 0 <= left < laid["cellWidth"]  # what doesn't make another column stays at the end
+
+
+def test_the_grids_tiles_are_those_the_stretching_grids_had_at_their_least():
+    """Albums' and Folders' Small images 150 (R2.6, R2.9.4), Large images about 220, a card 300 by
+    96, a genre's tile 220 by 112: a tile's height holds its name and line under the cover."""
+    grids = narrow.GRIDS
+    assert (grids["small"].width, grids["small"].height) == (150, 206)
+    assert (grids["large"].width, grids["large"].height) == (220, 280)
+    assert (grids["cards"].width, grids["cards"].height) == (300, 96)
+    assert (grids["genres"].width, grids["genres"].height) == (220, 112)
+
+
+@pytest.mark.parametrize(
+    ("current", "key", "count", "to"),
+    [
+        (-1, "down", 9, 0),  # none current: the first
+        (0, "right", 9, 1),
+        (0, "left", 9, 0),  # the first: stays
+        (8, "right", 9, 8),  # the last: stays
+        (1, "down", 9, 7),  # a line down, the real columns' step
+        (7, "up", 9, 1),
+        (2, "up", 9, 2),  # the first line: stays
+        (4, "down", 9, 8),  # nothing below it, but a line after: the last
+        (8, "down", 9, 8),
+        (7, "down", 9, 7),  # the last line: stays
+        (0, "down", 0, -1),  # nothing to step through
+    ],
+)
+def test_the_arrow_keys_step_across_the_grids_real_columns(current, key, count, to):
+    """R6.9, #148: ← → step by one, ↑ ↓ by the columns the grid has (6 here), a shorter last
+    line reached from the line above it."""
+    assert narrow.grid_step(current, key, 6, count) == to
+
+
+def test_a_list_steps_by_one_row_whichever_arrow():
+    assert narrow.grid_step(3, "down", 1, 9) == 4
+    assert narrow.grid_step(3, "up", 1, 9) == 2
+
+
 # ---------- the header (R6.4) ----------
 
 

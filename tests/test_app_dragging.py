@@ -501,6 +501,21 @@ def test_albums_artists_genres_folders_and_a_playlists_songs_are_dragged_from_th
 
 
 @pytest.mark.slow
+def test_a_songs_tile_and_card_in_folders_are_dragged_as_a_folders_are(shell, qtbot, qtlog):
+    """R2.9.4, R6.10, #148: in a folder of songs, each song is a tile (a card in Cards) of the
+    grid, and dragging one carries it, as dragging a folder's tile carries its songs."""
+    settled(shell, qtbot)
+    alpha = song_id(shell.index, "Alpha")
+    for mode in ("small", "cards"):
+        shell.library.go({"view": "folders", "folder": "A", "mode": mode})
+        settled(shell, qtbot)
+        at = find(shell, "folderRows")[0].mapToScene(QPointF(60, 40))
+        assert drag_with_mouse(shell, qtbot, at)["songs"] == [alpha], mode
+    assert shell.library.property("folders").property("selectionCount") == 0  # no box drawn
+    assert qml_warnings(qtlog) == []
+
+
+@pytest.mark.slow
 def test_songs_dropped_on_a_playlist_in_the_sidebar_are_added_and_the_messages_undo_takes_them_out(
     shell, qtbot, qtlog
 ):

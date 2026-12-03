@@ -22,6 +22,11 @@ that share of its side (0.5: a disc, the Disc layout's), drawn as it is asked fo
 since a frameless window's corners have nothing behind them to hide a square cover's in; `?top=
 <share>` rounds only its top corners (the Card's cover, edge to edge at the card's top).
 
+A song's own embedded cover, which Folders sets in its tile when the song isn't on an album whose
+cover is embedded (R2.9.4, #148), is `image://covers/song/<id>/<name>`: the song by its id, and the
+name its thumbnail is kept under (art.thumb_id of its path, size and modification time), so a song
+changed is a new address.
+
 After each scan the cache is trimmed (A2.7, `trim`): a thumbnail or mosaic that no album or folder
 row points at any more is removed, with the colour and shade kept beside it (R6.2.2, R2.6.1,
 tints.py), on the scan's thread; a file of any other name is left."""
@@ -44,10 +49,14 @@ from shiboken6 import Shiboken
 
 from musikata_core import art, folders, tags
 
+from .models import COVERS
+
 log = logging.getLogger(__name__)
 
 SIZES = (256, 512)  # a thumbnail's shorter side, in pixels: the grids', the album page's
 MOSAIC = "mosaic/"  # a mosaic's address under the provider, before its pieces' names
+SONG = "song/"  # a song's own embedded cover's: its id and its thumbnail's name after it
+NAME = re.compile(r"[0-9a-f]{32}")  # a thumbnail's name (art.thumb_id)
 ROUND = (
     "round="  # a cover's corners rounded (R15.2): after the name and a "?", their radius's share
 )
@@ -78,8 +87,15 @@ def cached_name(file: str) -> str | None:
 
 def live(c: sqlite3.Connection) -> set[str]:
     """The thumbnails and mosaics the index's rows point at (R5.1, R5.8): each album's and each
-    folder's own cover's, each piece of a folder's mosaic, and the mosaic, by their names."""
+    folder's own cover's, each piece of a folder's mosaic, and the mosaic, by their names; and
+    each song's own embedded cover's that Folders shows (`song_cover`)."""
     names = {str(t) for (t,) in c.execute("SELECT thumb FROM album WHERE thumb IS NOT NULL")}
+    for path, size, mtime_ns in c.execute(
+        "SELECT song.path, song.size, song.mtime_ns FROM song LEFT JOIN album ON album.id ="
+        " song.album_id WHERE song.has_cover AND (album.thumb IS NULL OR album.cover_kind IS NOT"
+        " 'embedded')"
+    ):
+        names.add(art.thumb_id(path, size, mtime_ns))
     names |= {str(t) for (t,) in c.execute("SELECT thumb FROM folder WHERE thumb IS NOT NULL")}
     for (mosaic,) in c.execute("SELECT mosaic FROM folder WHERE mosaic IS NOT NULL"):
         pieces = str(mosaic).split()
@@ -87,6 +103,19 @@ def live(c: sqlite3.Connection) -> set[str]:
         if len(pieces) > 1:  # one piece shows whole, as itself (folders.picture_url)
             names.add(mosaic_name(pieces))
     return names
+
+
+def song_cover(
+    song: int, path: str, size: int, mtime_ns: int, has_cover: bool, album_thumb: str | None
+) -> str:
+    """The address of the cover embedded in a song, as Folders sets it in the song's tile (R2.9.4,
+    #148): its album's cover when that is embedded (the songs of an album share it, as a folder's
+    mosaic takes it: folders.embedded_covers), else its own (`SONG`); "" when it has none."""
+    if not has_cover:
+        return ""
+    if album_thumb:
+        return COVERS + album_thumb
+    return f"{COVERS}{SONG}{song}/{art.thumb_id(path, size, mtime_ns)}"
 
 
 def trim(cache: str, kept: Collection[str]) -> list[str]:
@@ -310,6 +339,8 @@ class Covers(QQuickImageProvider):
         from the cover, or drawn from its pieces, and kept."""
         if name.startswith(MOSAIC):
             return self.mosaic(name[len(MOSAIC) :].split("+"), side)
+        if name.startswith(SONG):
+            return self.song(name[len(SONG) :], side)
         cached = self._cached(name, side)
         if cached is not None:
             return cached
@@ -333,6 +364,26 @@ class Covers(QQuickImageProvider):
                 log.warning("the cover %s couldn't be shown: not an image Qt reads", row[1])
             return image
         self._keep(image, name, side)
+        return image
+
+    def song(self, address: str, side: int) -> QImage:
+        """A song's own embedded cover at `side` (`song_cover`): `address` is its id and its
+        thumbnail's name, which it is kept under; empty when the song is gone or has none."""
+        song, _, name = address.partition("/")
+        if not song.isdigit() or not NAME.fullmatch(name):
+            return QImage()
+        cached = self._cached(name, side)
+        if cached is not None:
+            return cached
+        row = (
+            self._read()
+            .execute("SELECT path FROM song WHERE id = ? AND has_cover", (int(song),))
+            .fetchone()
+        )
+        data = self._source("embedded", row[0]) if row else None
+        image = thumbnail(data, side) if data else QImage()
+        if not image.isNull():
+            self._keep(image, name, side)
         return image
 
     def mosaic(self, thumbs: list[str], side: int) -> QImage:

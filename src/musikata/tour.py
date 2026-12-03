@@ -240,6 +240,12 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     ("L08-folder-songs", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "small"}),
+    # L26's and L27's other modes (#148): a folder of songs' songs as Large tiles, as cards and as
+    # List's rows; a folder of folders and songs in Small images
+    ("L26-songs-large", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "large"}),
+    ("L26-songs-cards", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "cards"}),
+    ("L26-songs-list", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "list"}),
+    ("L27-songs-mixed", {"view": "folders", "folder": "Mara Okafor", "mode": "small"}),
     (
         "L19-folder-menus",
         {
