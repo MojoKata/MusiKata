@@ -48,28 +48,34 @@ quarantines what it downloads, so while the builds aren't notarized macOS blocks
 the cask's caveats say how to allow it, with the `xattr -dr com.apple.quarantine` command for the
 user to run on the installed app, or **Open Anyway**, and the cask never clears the flag itself.
 
-A6.5.3. **The `.dmg`'s window** (R1.4.1). Each `.dmg` opens to a window of its own, 600 × 400
-points under its title bar with no toolbar, sidebar, path or status bar: `MusiKata.app` and the link
-to Applications at 128 points, on a background picture drawn from the design tokens of R6.2 at 1×
-and 2×, which says what to do; `Fix Mac won't open.txt` and the license files of A6.6 along the
-bottom; the mounted disk with MusiKata's icon (`docs/mockups`, `X06-dmg-window`). Finder keeps a
-window's bounds with its title bar in them (about 28 points since macOS 11), so the bounds `dmgbuild`
-writes are 600 × 428, and the picture is drawn that high so it reaches the foot under any title bar.
-Finder draws the icons' names black over a background picture, even in Dark mode, so the picture has
-a grey band behind each row of names, placed from the layout's numbers (icon size, text size, name
-below the icon), on which black reaches 4.5:1 and white 3:1. An empty `.metadata_never_index` at the
-image's top keeps Spotlight from indexing the disk: its `mds` held it on a Mac, and Finder wouldn't
-eject it after its window was closed. `dmgbuild`
-(pinned in `versions.env`) writes the layout into Finder's `.DS_Store`, the background and the
-disk's icon directly, without driving Finder by AppleScript as `create-dmg` does, which is unreliable
-on CI's Macs without a screen. `scripts/dmg_window.py` holds the layout and draws the pictures with
-Qt, offscreen, in the build's own Python, as `scripts/app_icon.py` draws the app's icon, so nothing
-generated is kept in the repository. Finder shows every icon of a window at one size, so the bottom
-row's icons are their own: a small page at the foot of a clear square, the help file's with a bold
-red "!", set with AppKit as Finder's Get Info sets one (the file's resource fork and its custom-icon
-flag) before `dmgbuild` copies the files onto the image. The help file's words are
-`packaging/macos/fix-mac-wont-open.txt`, saying why macOS blocks the first start and how to allow
-it, with the same `xattr` command as the cask's caveats (A6.5.2), which a test holds together.
+A6.5.3. **The `.dmg`'s window** (R1.4.1). Each `.dmg` opens to a window of its own, 600 × 450 points
+with its title bar, asking for no toolbar, sidebar, path or status bar: `MusiKata.app` and the link
+to Applications at 128 points, on a background picture drawn at 1× and 2×; `Fix Mac won't open.txt`
+and the license files of A6.6 along the bottom; the mounted disk with MusiKata's icon
+(`docs/mockups`, `X06-dmg-window`, which draws through `scripts/dmg_window.py`). Finder keeps a
+window's bounds with its title bar in them (30 points on the owner's Mac), so the bounds `dmgbuild`
+writes are 600 × 450, and the picture is drawn that high so it reaches the foot under any title bar.
+Finder shows its path bar and status bar (56 points together) when the user's own View settings have
+them, whatever the `.dmg` asks, so the rows sit high enough that every icon and its name fits above
+them too: the main icons' centres 96 points under the title bar, the bottom row's 226, its names,
+drawn about 10 points under the icons, ending 34 points above the bars. Finder draws the names black
+over a background picture, even in Dark mode, so the picture is one grey, `#777c85`, on which black
+reaches 5.0:1 and white 4.2:1, with no title line, bands, rule or gradient. On it are only the arrow
+between the main icons and "Drag" above it, in `#0b314c`: the hue and saturation of the Applications
+folder's blue as Finder draws it (`#89c5ee`), darkened to 3.2:1 on the grey, which WCAG asks of
+large bold text and of graphics. An empty `.metadata_never_index` at the image's top keeps Spotlight
+from indexing the disk: its `mds` held it on a Mac, and Finder wouldn't eject it after its window
+was closed. `dmgbuild` (pinned in `versions.env`) writes the layout into Finder's `.DS_Store`, the
+background and the disk's icon directly, without driving Finder by AppleScript as `create-dmg` does,
+which is unreliable on CI's Macs without a screen. `scripts/dmg_window.py` holds the layout and
+draws the pictures with Qt, offscreen, in the build's own Python, as `scripts/app_icon.py` draws the
+app's icon, so nothing generated is kept in the repository. Finder shows every icon of a window at
+one size, so the bottom row's icons are their own: a small page at the foot of a clear square, the
+help file's with a bold red "!", set with AppKit as Finder's Get Info sets one (the file's resource
+fork and its custom-icon flag) before `dmgbuild` copies the files onto the image. The help file's
+words are `packaging/macos/fix-mac-wont-open.txt`, saying why macOS blocks the first start and how
+to allow it, with the same `xattr` command as the cask's caveats (A6.5.2), which a test holds
+together.
 
 A6.6. **Licenses.** Each build carries `LICENSE.txt` and `THIRD-PARTY-NOTICES.txt`: the licenses of
 Python, Qt and PySide6 (LGPL-3.0), PyAV (BSD) and its FFmpeg (LGPL-3.0-or-later, as PyAV's wheels

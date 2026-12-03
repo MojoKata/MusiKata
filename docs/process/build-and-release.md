@@ -42,21 +42,23 @@ beside its packages (A7.3) and fails when it can't be found or run. Each writes 
 with a `.sha256` beside the build; CI's jobs `appimage`, `windows`, `macos-arm64` and
 `macos-x86_64` build, start and keep each, and `ci` needs them.
 
-Each `.dmg` opens to its own window (R1.4.1, A6.5.3): `MusiKata.app`, an arrow and the link to
-Applications on a background picture, with `Fix Mac won't open.txt` and the license files along the
-bottom, each with an icon of its own, and the mounted disk with MusiKata's. `scripts/dmg_window.py`
-draws the pictures with Qt offscreen in the build's Python, before Qt is trimmed (`art`), stages the
-files and gives the text files their icons with AppKit (`stage`), and has `dmgbuild` make the image
-(`dmg`), with three tries as `hdiutil` had, each failure's words shown. `scripts/test-macos.sh`
-mounts the `.dmg` and runs `dmg_window.py check`, which fails naming each thing missing or wrong:
-the app, the Applications link, the three text files and the help file's words, each text file's
-custom-icon flag and resource fork, the disk's icon and its flag, `.metadata_never_index`, the
-background, and the layout in `.DS_Store` (each icon's place, the icon size, the background, the
-window's bounds, no toolbar or sidebar). Then it mounts the `.dmg` again where Finder sees it, has
-Finder open its window and close it (`osascript`), and ejects it with `diskutil`, failing with the
-process that held it when the eject is refused; when Finder can't open a window (no one logged in at
-the Mac's screen), it says so and checks the plain eject. How the window looks is tier 3's, on a
-real Mac.
+Each `.dmg` opens to its own window (R1.4.1, A6.5.3), 600 × 450 with its title bar: `MusiKata.app`,
+an arrow with "Drag" above it and the link to Applications on a background picture of one grey, with
+`Fix Mac won't open.txt` and the license files along the bottom, each with an icon of its own, all
+in view with or without Finder's path and status bars, and the mounted disk with MusiKata's.
+`scripts/dmg_window.py` draws the pictures with Qt offscreen in the build's Python, before Qt is
+trimmed (`art`), stages the files and gives the text files their icons with AppKit (`stage`), and
+has `dmgbuild` make the image (`dmg`), with three tries as `hdiutil` had, each failure's words
+shown. `scripts/test-macos.sh` mounts the `.dmg` and runs `dmg_window.py check`, which fails naming
+each thing missing or wrong: the app, the Applications link, the three text files and the help
+file's words, each text file's custom-icon flag and resource fork, the disk's icon and its flag,
+`.metadata_never_index`, the background, and the layout in `.DS_Store` (each icon's place, the icon
+size, the background, the window's bounds, no toolbar or sidebar). Then it mounts the `.dmg` again
+where Finder sees it, has Finder open its window and close it (`osascript`), and ejects it with
+`diskutil`, failing with the process that held it when the eject is refused; when Finder can't open
+a window (no one logged in at the Mac's screen), it says so and checks the plain eject. How the
+window looks is tier 3's, on a real Mac, against `X06-dmg-window`, which
+`docs/mockups/src/render.py` draws through `dmg_window.py`.
 
 | Build | Started by | Where, and on what sound device |
 |---|---|---|

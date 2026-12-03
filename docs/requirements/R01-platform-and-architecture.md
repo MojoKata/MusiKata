@@ -36,13 +36,14 @@ R1.4. Distribution:
   to Homebrew's own casks (`build-and-release.md`).
 
 R1.4.1. **The `.dmg`'s window.** A `.dmg` opens to a window that shows what to do, with MusiKata's
-icon, an arrow and Applications under "Drag MusiKata to Applications to install". Under them,
-`Fix Mac won't open.txt` is first in a row of small icons along the bottom with the license files,
-its icon a page with a red "!". Every icon and its name shows whole in the window, each row of
-names on a light grey band, so they read in Light and Dark mode. The help file says why macOS blocks
-MusiKata's first start and how to allow it, in words that can be copied: the command to run once in
-Terminal, which is the Homebrew cask's, or **Open Anyway**. The mounted disk has MusiKata's icon,
-and ejects once its window is closed (`docs/mockups`, `X06-dmg-window`).
+icon, an arrow with "Drag" above it, and Applications. Under them, `Fix Mac won't open.txt` is first
+in a row of small icons along the bottom with the license files, its icon a page with a red "!".
+The window is one grey, on which the names read in Light and Dark mode. "Drag" and the arrow are the
+Applications folder's blue, darkened until they reach 3:1 on the grey. Every icon and its name shows
+whole in the window, also when the user's Finder shows its path bar and status bar. The help file
+says why macOS blocks MusiKata's first start and how to allow it, in words that can be copied: the
+command to run once in Terminal, which is the Homebrew cask's, or **Open Anyway**. The mounted disk
+has MusiKata's icon, and ejects once its window is closed (`docs/mockups`, `X06-dmg-window`).
 
 R1.5. **Local data,** in three places:
 
