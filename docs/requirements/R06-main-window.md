@@ -116,6 +116,8 @@ before and **Forward** to the one after, each place as it was left: its search, 
 position and its selection. A place opened after going back drops the steps after it, as a browser
 does. Closing Now Playing goes back a step, to the place it was opened over (R11.4.4). Back and
 Forward are the mouse's Back and Forward buttons anywhere in the full-size window, the trackpad's
-swipe to the left or right on macOS, and Alt+← / Alt+→ (Cmd+[ / Cmd+] too on macOS), which in a
-text box are its own (on macOS they move the cursor by a word). None of them acts while a dialog is
+swipe to the left or right on macOS, Alt+← / Alt+→ (Cmd+[ / Cmd+] too on macOS), which in a
+text box are its own (on macOS they move the cursor by a word), and the keyboard's own Back and
+Forward keys, which some Linux setups send for the mouse's side buttons and which act in a text box
+too. None of them acts while a dialog is
 open over the window, nor in the mini player, and no button on screen stands for them.

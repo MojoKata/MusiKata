@@ -33,7 +33,8 @@ Back and forward go through the places opened in the window, as a browser's do: 
 folder and search, and Now Playing, each brought back scrolled and selected as it was left. The
 mouse's Back and Forward buttons do the same, and on a Mac the trackpad's swipe to the left or
 right. In a text box Alt+Left and Alt+Right are the box's own (on a Mac they move the cursor by a
-word).
+word). Back and Forward are the keyboard's own Back and Forward keys, which some keyboards have and
+some Linux setups send for the mouse's side buttons; they act in a text box too.
 
 | Action | Linux and Windows | macOS |
 |---|---|---|
@@ -46,7 +47,7 @@ word).
 | Clear the selection, or close what is open | Esc | Esc |
 | Open the selected album, artist, genre or folder | Enter or Space | Return or Space |
 | Open a row's menu | Menu key or Shift+F10 | Shift+F10 |
-| Go back / forward, as in a browser | Alt+Left / Alt+Right | Cmd+[ / Cmd+] or Alt+Left / Alt+Right |
+| Go back / forward, as in a browser | Alt+Left / Alt+Right or Back / Forward | Cmd+[ / Cmd+] or Alt+Left / Alt+Right |
 | Go up a folder (Folders) | Alt+Up or Backspace | Cmd+Up or Delete |
 | Edit tags | F2 or Ctrl+E | F2 or Cmd+E |
 | Rate the selection 1 to 5 stars | Ctrl+1 to Ctrl+5 | Cmd+1 to Cmd+5 |

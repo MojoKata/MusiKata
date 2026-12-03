@@ -64,7 +64,7 @@ import "."
 // of the library's keys acts behind a dialog (`modal`).
 // Back and Forward (R6.11, musikata.navigation) go through the window's one history of the places
 // opened in it: Alt+Left and Alt+Right (and Cmd+[ and Cmd+] on macOS) unless a text box has the
-// focus, the mouse's buttons and the trackpad's swipe (Python's filter on the window), none of
+// focus, the keyboard's own Back and Forward keys, the mouse's buttons and the trackpad's swipe (Python's filter on the window), none of
 // them behind a dialog or in the mini player; each view keeps its scroll and current row for it
 // (KeepPlace).
 // Settings (R13.1) opens over the whole window from Ctrl+, (⌘, on macOS) and ⋮ › Settings…; its
@@ -629,6 +629,19 @@ Window {
         objectName: "forwardKey"
         sequences: win.navigation.forwardKeys
         enabled: !win.modal && !win.input.edits(win.activeFocusItem)
+        onActivated: win.navigation.forward()
+    }
+    Shortcut {  // the keyboard's own Back and Forward keys (R6.11), which some Linux setups send for
+        // the mouse's side buttons: a text box has no use for them, so they act in one too
+        objectName: "ownBackKey"
+        sequence: win.navigation.backKey
+        enabled: !win.modal
+        onActivated: win.navigation.back()
+    }
+    Shortcut {
+        objectName: "ownForwardKey"
+        sequence: win.navigation.forwardKey
+        enabled: !win.modal
         onActivated: win.navigation.forward()
     }
     Shortcut {  // Rescan library (R2.3, R6.9)

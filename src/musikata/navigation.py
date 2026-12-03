@@ -17,8 +17,9 @@ models give (`Library.kept_selection`). Going back or forward shows the place ag
 current row taken by the view once its rows have come (`restoring`, `take`; KeepPlace.qml).
 
 Its inputs (`Navigation`): the mouse's Back and Forward buttons and, on macOS, the trackpad's swipe,
-seen by a filter on the window before its items (`watch`); and Alt+Left / Alt+Right, with Cmd+[ /
-Cmd+] on macOS (Qt's Ctrl+[ there), Main.qml's shortcuts, left to a text box that has the focus.
+seen by a filter on the window before its items (`watch`); Alt+Left / Alt+Right, with Cmd+[ /
+Cmd+] on macOS (Qt's Ctrl+[ there), Main.qml's shortcuts, left to a text box that has the focus;
+and the keyboard's own Back and Forward keys (OWN_KEYS), which a text box has no use for.
 None acts while a dialog is open over the window or in the mini player (Main.qml's `modal`).
 Everything but the bridge is plain data and plain functions."""
 
@@ -170,6 +171,11 @@ def keys(mac: bool) -> tuple[list[str], list[str]]:
     if mac:
         return ["Alt+Left", "Ctrl+["], ["Alt+Right", "Ctrl+]"]
     return ["Alt+Left"], ["Alt+Right"]
+
+
+# the keyboard's own Back and Forward keys (Qt's Key_Back and Key_Forward), which some Linux setups
+# send for the mouse's side buttons: no text box gives them a meaning, so they act in one too
+OWN_KEYS = ("Back", "Forward")
 
 
 def button_step(button: int) -> int:
@@ -354,6 +360,9 @@ class Navigation(QObject):
 
     backKeys = QtProperty(list, lambda self: self._back_keys, constant=True)  # noqa: N815
     forwardKeys = QtProperty(list, lambda self: self._forward_keys, constant=True)  # noqa: N815
+    # the keyboard's own Back and Forward keys (OWN_KEYS), which act in a text box too
+    backKey = QtProperty(str, lambda self: OWN_KEYS[0], constant=True)  # noqa: N815
+    forwardKey = QtProperty(str, lambda self: OWN_KEYS[1], constant=True)  # noqa: N815
     canBack = QtProperty(bool, lambda self: self._history.can_back(), notify=changed)  # noqa: N815
     canForward = QtProperty(  # noqa: N815
         bool, lambda self: self._history.can_forward(), notify=changed

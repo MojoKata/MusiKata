@@ -85,7 +85,7 @@ GROUPS: tuple[Group, ...] = (
             Row("Open a row's menu", "Menu key or Shift+F10", "Shift+F10"),
             Row(
                 "Go back / forward, as in a browser",
-                "Alt+Left / Alt+Right",
+                "Alt+Left / Alt+Right or Back / Forward",
                 "Cmd+[ / Cmd+] or Alt+Left / Alt+Right",
                 "Back / forward",
             ),

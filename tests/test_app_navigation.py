@@ -126,8 +126,9 @@ def test_the_sheet_and_the_page_list_back_and_forward_with_the_platforms_keys():
     rows = {r.sheet: r for g in shortcuts.GROUPS for r in g.rows}
     row = rows["Back / forward"]
     assert row.action == "Go back / forward, as in a browser"
-    assert row.keys == "Alt+Left / Alt+Right"
+    assert row.keys == "Alt+Left / Alt+Right or Back / Forward"
     assert navigation.keys(False) == (["Alt+Left"], ["Alt+Right"])
+    assert navigation.OWN_KEYS == ("Back", "Forward")  # the keyboard's own, as Qt names them
     assert row.on_mac == "Cmd+[ / Cmd+] or Alt+Left / Alt+Right"
     assert [c["text"] for c in shortcuts.caps(row.on_mac) if c["key"]] == [
         "Cmd+[", "Cmd+]", "Alt+Left", "Alt+Right"
@@ -482,6 +483,39 @@ def test_a_text_box_keeps_alt_left_and_its_search_is_one_step(shell, qtbot):
     assert lib.property("view") == "songs"
     key(shell, Qt.Key.Key_Left)
     qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
+
+
+@pytest.mark.slow
+def test_the_keyboards_own_back_and_forward_keys_act_in_a_text_box_too(shell, qtbot):
+    """Qt's Key_Back and Key_Forward (some Linux setups send them for the mouse's side buttons):
+    no text box uses them, so they go back and forward with the search box focused; not behind a
+    dialog, nor in the mini player."""
+    lib = shell.library
+    shell.window.requestActivate()
+    qtbot.waitUntil(lambda: shell.window.isActive(), timeout=WAIT)
+    lib.show("songs")
+    lib.openAlbum(album_id(lib, "Album 05"))
+    plain = Qt.KeyboardModifier.NoModifier
+    key(shell, Qt.Key.Key_Back, plain)
+    qtbot.waitUntil(lambda: lib.property("view") == "songs", timeout=WAIT)
+    field = tree.one(shell.window.contentItem(), "search")
+    QTest.keyClick(shell.window, Qt.Key.Key_Slash)
+    qtbot.waitUntil(lambda: field.hasActiveFocus(), timeout=WAIT)
+    key(shell, Qt.Key.Key_Forward, plain)
+    qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
+    shell.about.open()
+    qtbot.waitUntil(lambda: shell.window.property("modal"), timeout=WAIT)
+    key(shell, Qt.Key.Key_Back, plain)
+    assert lib.property("view") == "album"
+    shell.about.close()
+    shell.mini.toggle()
+    qtbot.waitUntil(lambda: shell.window.property("modal"), timeout=WAIT)
+    key(shell, Qt.Key.Key_Back, plain)
+    assert lib.property("view") == "album"
+    shell.mini.toggle()
+    qtbot.waitUntil(lambda: not shell.window.property("modal"), timeout=WAIT)
+    key(shell, Qt.Key.Key_Back, plain)
+    qtbot.waitUntil(lambda: lib.property("view") == "songs", timeout=WAIT)
 
 
 def scrolled(flick):
