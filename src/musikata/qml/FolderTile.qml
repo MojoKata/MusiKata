@@ -76,7 +76,7 @@ Item {
         x: 10
         y: 10
         round: true
-        onImage: true
+        overImage: true
         visible: hover.hovered || tile.selected
         mark: tile.selected ? "all" : "none"
         onToggled: tile.toggled()

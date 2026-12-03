@@ -5,7 +5,8 @@ and no item it meets is one PySide takes for another type.
 Why: a test that reaches a popup's items from Python makes a later test crash about half the time
 (testing.md, "What tier 1 covers"), and slice 9.5's own walker reached one without meaning to.
 Every test file's walker is tree.walk, so this is where that hazard is kept out. An inline
-component named as a type PySide knows crashed the walk (`test_no_inline_component_...`)."""
+component named as a type PySide knows crashed the walk (`test_no_inline_component_...`). Nor is a
+property named as a signal handler is (`onTint`), whose value QML can drop without a word (#148)."""
 
 import os
 import re
@@ -133,3 +134,15 @@ def test_no_inline_component_is_named_as_a_type_pyside_converts():
     converted = set(re.findall(r'"([^"]+)"', done.stderr))
     assert "QInputMethod::Action" in converted and "Action" in converted
     assert {n: f for n, f in components.items() if n in converted} == {}
+
+
+def test_no_qml_property_is_named_as_a_signal_handler():
+    """coding.md, QML: `property color onTint: Theme.accentHi` beside a property `tint` was never
+    given its value, and the mini player's pin drew black (#148)."""
+    found = {}
+    for path in _sources("src"):
+        if path.endswith(".qml"):
+            with open(path, encoding="utf-8") as f:
+                for name in re.findall(r"\bproperty\s+[\w<>.]+\s+(on[A-Z]\w*)", f.read()):
+                    found.setdefault(os.path.basename(path), []).append(name)
+    assert found == {}

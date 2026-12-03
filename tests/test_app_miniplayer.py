@@ -1517,6 +1517,47 @@ def test_the_pin_shows_its_four_states_and_its_tooltip_where_all_spaces_can_be_s
     assert pin.property("name") == "Pin: on top, all spaces"  # what a screen reader says
 
 
+def inked(image, box):
+    """The colour in `box` of `image` farthest from the colour at its corner: what is drawn
+    there, where it covers a pixel whole."""
+    x0, y0, w, h = (round(v) for v in box)
+    under = image.pixelColor(x0, y0)
+
+    def away(c):
+        return sum(abs(a - b) for a, b in zip(c.getRgb()[:3], under.getRgb()[:3], strict=True))
+
+    return max((image.pixelColor(x, y) for x in range(x0, x0 + w) for y in range(y0, y0 + h)),
+               key=away)  # fmt: skip
+
+
+def near(seen, colour, by=24):
+    want = QColor(colour)
+    return all(abs(a - b) <= by for a, b in zip(seen.getRgb()[:3], want.getRgb()[:3], strict=True))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", [lay.name for lay in LAYOUTS])
+def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, qtbot, name):
+    """#148, M04: the pin drew black in its three states other than off, unseen on the dark
+    layouts; it is the accent (accentHi, M04's) while on and muted while off, and over a cover
+    (Cover, Card) the theme's white in all four."""
+    shell.mini._qpa, shell.mini._stick = "cocoa", lambda w, on: None
+    shell.mini.changed.emit()
+    shell.mini.go({"mini": name, "miniHover": True})
+    window = shell.window
+    settle(window, qtbot)
+    pin = tree.named(window.contentItem(), "miniPin", visible=True)[0]
+    over = name in ("cover", "card")
+    colours = {"accentHi": "#c4b5fd", "muted": "#99a0b2", "text": "#eceef4"}  # R6.2's, dark
+    for _ in range(4):
+        state = shell.mini.property("pin")
+        at = pin.mapToScene(QPointF(0, 0))
+        seen = inked(window.grabWindow(), (at.x(), at.y(), pin.width(), pin.height()))
+        want = colours["text" if over else "muted" if state == "off" else "accentHi"]
+        assert near(seen, want), (name, state, seen.name(), want)
+        shell.mini.cyclePin()
+
+
 @pytest.mark.slow
 def test_the_more_menus_stay_on_top_is_full_sizes_own_and_each_mode_takes_its_own(shell, qtbot):
     window = shell.window

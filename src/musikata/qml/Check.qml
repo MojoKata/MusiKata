@@ -8,14 +8,14 @@ Rectangle {
     signal toggled()
     property string mark: "none"     // "none", "some" or "all"
     property bool round: false
-    property bool onImage: false       // drawn over a cover: a dark ring that reads on any picture
+    property bool overImage: false     // drawn over a cover: a dark ring that reads on any picture
     readonly property bool on: mark !== "none"
     property bool reachable: true      // by Tab: not in a list's rows, whose keys select (R6.9)
     width: 20
     height: 20
     radius: round ? width / 2 : 5
-    color: on ? Theme.accent : (onImage ? Qt.rgba(0, 0, 0, 0.35) : "transparent")
-    border.color: on ? Theme.accent : (onImage ? "#ffffff" : Theme.borderStrong)
+    color: on ? Theme.accent : (overImage ? Qt.rgba(0, 0, 0, 0.35) : "transparent")
+    border.color: on ? Theme.accent : (overImage ? "#ffffff" : Theme.borderStrong)
     border.width: 1.5
     Accessible.role: Accessible.CheckBox
     Accessible.name: qsTr("Select")

@@ -185,7 +185,7 @@ Item {
         property string name
         property real size: 15
         property color tint: Theme.text
-        property color onTint: Theme.accentHi  // its colour while on
+        property color tintOn: Theme.accentHi  // its colour while on
         property bool on: false
         property bool active: true
         property string tip: ""  // its tooltip (the pin's, naming its state: M04)
@@ -195,7 +195,7 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: button.name
         Rectangle { anchors.fill: parent; radius: width / 2; color: hover.hovered && button.active ? Theme.hover : "transparent"; opacity: 0.8 }
-        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? button.onTint : button.tint }
+        Icon { anchors.centerIn: parent; name: button.icon; size: button.size; color: button.on ? button.tintOn : button.tint }
         HoverHandler { id: hover; cursorShape: button.active ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: button.active; onTapped: button.clicked() }
         Ring { reachable: button.active; onActivated: button.clicked() }
@@ -462,7 +462,7 @@ Item {
         height: 24
         radius: 12
         color: Qt.rgba(0, 0, 0, 0.45)
-        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text; onTint: Theme.text }
+        Pin { anchors.verticalCenter: parent.verticalCenter; x: 16 - width / 2; tint: Theme.text; tintOn: Theme.text }
         Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.text }
     }
 
