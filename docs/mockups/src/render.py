@@ -631,9 +631,10 @@ def nowbar(p, playing=True, pos=0.38, title="Signal Fires", artist="Lumen Drift 
 
 
 def header(p, title, sub, x0=SIDE_W, x1=W, search="Search the library", toggles=True, sort="Artist",
-           crumbs=None, modes=("grid", "list"), mode=0, search_w=250, back=None, typed=None):
+           crumbs=None, modes=("grid", "list"), mode=0, search_w=250, back=None, typed=None, dim_modes=False):
     """The header (R6.4). On a page (an album's, an artist's), `back` is the way back in the
-    title's place; `typed` is a search typed into the box, which has the focus."""
+    title's place; `typed` is a search typed into the box, which has the focus; `dim_modes`, the
+    view switch drawn dimmed, as disabled."""
     tx = x0 + 28
     if back:  # a page: the way back where a view's title is, its own title below
         tx += text(p, tx, 16, "‹  " + back, 13, "muted", 500, h=32)
@@ -660,12 +661,16 @@ def header(p, title, sub, x0=SIDE_W, x1=W, search="Search the library", toggles=
         icon(p, "chev_down", r - 16, 32, 14, "muted"); r -= sw + 10
     if toggles:
         mw = 36 * len(modes) + 4
+        p.save()
+        if dim_modes:
+            p.setOpacity(0.4)
         rect(p, r - mw, 16, mw, 32, 8, "surface", "border")
         for i, m in enumerate(modes):
             sx = r - mw + 2 + 36 * i
             if i == mode:
                 rect(p, sx, 18, 36, 28, 6, "hover")
             icon(p, m, sx + 18, 32, 16, "text" if i == mode else "muted")
+        p.restore()
         r -= mw + 10
     if search and search_w <= 40:  # a narrowed header keeps search as its icon (R6.4)
         rect(p, r - 32, 16, 32, 32, 16, "input", "border")
@@ -1581,43 +1586,81 @@ TIDE = [
 ]
 
 
-def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
+TIDE_LIST = [  # rating and time of each, as List shows them (R2.9.4)
+    (4, "4:12"), (5, "3:58"), (3, "5:20"), (0, "4:47"), (4, "2:51"), (3, "6:05"), (5, "3:33"), (4, "4:26"),
+    (4, "7:10")]
+
+
+def l08_folder_songs(p, selected=(), open_menu=None, tip=False, mode=1, look="strip", switch="on"):
     """A folder of songs (R2.9.7): its strip has the play button and a plain ⋮ (#143). `selected`,
     the rows selected; `open_menu`, "play" (its long press) or "more" open; `tip`, the play
-    button's tooltip under the pointer."""
+    button's tooltip under the pointer. The options of #148 item 6 (L21 to L25): `mode`, the view
+    switch's mode; `look`, what the folder shows: "strip" (today's), "compact" (a small cover, one
+    line), "card" (a bigger cover on a card tinted by it) or "list" (List's table, no strip);
+    `switch`, the view switch "on", "hidden" or "dimmed"."""
     window(p)
     sidebar(p, "Folders")
-    g = QLinearGradient(0, 0, 0, 300)
-    g.setColorAt(0, col(art_colour(131), 0.30)); g.setColorAt(1, col("bg", 0.0))
-    rect(p, SIDE_W, 0, W - SIDE_W, 300, 0, g)
+    if look in ("strip", "compact"):
+        g = QLinearGradient(0, 0, 0, 300 if look == "strip" else 180)
+        g.setColorAt(0, col(art_colour(131), 0.30)); g.setColorAt(1, col("bg", 0.0))
+        rect(p, SIDE_W, 0, W - SIDE_W, 300 if look == "strip" else 180, 0, g)
     header(p, None, "9 songs", crumbs=["Lumen Drift", "Tide Tables"], search="Search folders", search_w=170,
-           modes=FOLDER_MODES, mode=1, sort="Name")
+           modes=FOLDER_MODES, mode=mode, sort="Name", toggles=switch != "hidden", dim_modes=switch == "dimmed")
     window_buttons(p)
+    if look == "list":
+        songs_list(p)
+        nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
+        return
     x0 = SIDE_W + 28
     cw = W - x0 - 28
-    shadow(p, x0, 78, 140, 140, 12, 18)
-    art(p, x0, 78, 140, 131, 12)
-    tx = x0 + 164
-    text(p, tx, 80, "FOLDER · 9 SONGS · 312 MB · FLAC", 11, "muted", 700)
-    text(p, tx, 98, "Tide Tables", 30, "text", 800)
-    text(p, tx, 142, "Cover from folder.jpg, not embedded", 12.5, "muted")
-    button(p, tx, 174, "Play", "primary", "play", w=104)   # the album page's (L02)
-    mx = tx + 104 + 10   # the plain ⋮: no border, no box
-    if open_menu == "more":
-        rect(p, mx, 174, 34, 34, 9, "hover")
-    icon(p, "more", mx + 17, 191, 16, "text" if open_menu == "more" else "muted")
-    cx = mx + 34 + 16
-    cx += chip(p, cx, 180, "Art in folder only", "muted", "raised", ic="image") + 8
-    chip(p, cx, 180, "Tags match path: 7 of 9", "warn", "warnSoft", ic="attention")
-    rect(p, x0, 236, cw, 42, 10, "warnSoft")
-    icon(p, "attention", x0 + 22, 257, 16, "warn")
-    text(p, x0 + 40, 236, "The path says the album is from 2022, but 1 file has no year and 1 spells the artist in "
+    if look == "compact":   # a small cover and one line: name, counts, Play, ⋮, chips
+        art(p, x0, 78, 56, 131, 8)
+        tx = x0 + 72
+        nx = tx + text(p, tx, 78, "Tide Tables", 20, "text", 800, h=56) + 12
+        nx += text(p, nx, 78, "9 songs · 312 MB · FLAC", 12.5, "muted", h=56) + 20
+        py = 89
+        button(p, nx, py, "Play", "primary", "play", w=104)
+        mx = nx + 104 + 10
+        icon(p, "more", mx + 17, py + 17, 16, "muted")
+        cx = mx + 34 + 16
+        cx += chip(p, cx, py + 6, "Art in folder only", "muted", "raised", ic="image") + 8
+        chip(p, cx, py + 6, "Tags match path: 7 of 9", "warn", "warnSoft", ic="attention")
+        wy = 150
+    else:
+        size, cy = (140, 78) if look == "strip" else (180, 88)
+        if look == "card":   # a card tinted by the cover's colour, as Folders' cards are (L06)
+            tint = art_colour(131)
+            rect(p, x0, 76, cw, size + 24, 14, grad(x0, 76, x0 + cw, 76 + size + 24,
+                                                    [(0, col(tint, 0.30)), (1, col(tint, 0.05))]), col(tint, 0.32))
+            x1 = x0 + 12
+        else:
+            x1 = x0
+        shadow(p, x1, cy, size, size, 12, 18)
+        art(p, x1, cy, size, 131, 12)
+        tx = x1 + size + 24
+        ty = cy + 2 + (size - 140) / 2
+        text(p, tx, ty, "FOLDER · 9 SONGS · 312 MB · FLAC", 11, "muted", 700)
+        text(p, tx, ty + 18, "Tide Tables", 30, "text", 800)
+        text(p, tx, ty + 62, "Cover from folder.jpg, not embedded", 12.5, "muted")
+        py = ty + 94
+        button(p, tx, py, "Play", "primary", "play", w=104)   # the album page's (L02)
+        mx = tx + 104 + 10   # the plain ⋮: no border, no box
+        if open_menu == "more":
+            rect(p, mx, py, 34, 34, 9, "hover")
+        icon(p, "more", mx + 17, py + 17, 16, "text" if open_menu == "more" else "muted")
+        cx = mx + 34 + 16
+        cx += chip(p, cx, py + 6, "Art in folder only", "muted", "raised", ic="image") + 8
+        chip(p, cx, py + 6, "Tags match path: 7 of 9", "warn", "warnSoft", ic="attention")
+        wy = 236 if look == "strip" else 76 + size + 24 + 16
+    rect(p, x0, wy, cw, 42, 10, "warnSoft")
+    icon(p, "attention", x0 + 22, wy + 21, 16, "warn")
+    text(p, x0 + 40, wy, "The path says the album is from 2022, but 1 file has no year and 1 spells the artist in "
          "lower case.", 12.5, "warn", h=42, w=cw - 60)
     cols = [("FILE", x0 + 34, 210, "left"), ("TITLE", x0 + 256, 170, "left"), ("ARTIST", x0 + 436, 110, "left"),
             ("GENRE", x0 + 556, 100, "left"), ("YEAR", x0 + 664, 44, "left"), ("FROM PATH", x0 + 720, 160, "left")]
-    table_header(p, x0, 292, cols, cw)
+    table_header(p, x0, wy + 56, cols, cw)
     for i, (fn, title, artist, genre, year, st) in enumerate(TIDE):
-        y = 326 + i * 34
+        y = wy + 90 + i * 34
         if y > H - BAR_H - 34:
             break
         if i in selected:
@@ -1634,17 +1677,42 @@ def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
     n = len(selected)
     note = {"note": f"({n} selected)"} if n else {}
     if open_menu == "play":   # a long press, a right-click or the Menu key
-        menu(p, tx, 214, 200, [("Play now",), ("Play next",), ("Add to queue",)], hover="Play next")
-        pointer(p, tx + 78, 198)
+        menu(p, tx, py + 40, 200, [("Play now",), ("Play next",), ("Add to queue",)], hover="Play next")
+        pointer(p, tx + 78, py + 24)
     if open_menu == "more":
-        menu(p, mx, 214, 300, [("Infer from path", note), ("Edit tags", note), ("Album art", note), ("-",),
-                               ("Add to playlist", {**note, "sub": True}), ("Organize files", note),
-                               ("Show in file manager", note)], hover="Edit tags")
+        menu(p, mx, py + 40, 300, [("Infer from path", note), ("Edit tags", note), ("Album art", note), ("-",),
+                                   ("Add to playlist", {**note, "sub": True}), ("Organize files", note),
+                                   ("Show in file manager", note)], hover="Edit tags")
     if tip:
         t = f"Play {n} selected" if n else "Play the folder"
-        rect(p, tx + 30, 216, tw(t, 12) + 24, 30, 8, "raised", "borderStrong")
-        text(p, tx + 42, 216, t, 12, "text", h=30)
-        pointer(p, tx + 78, 198)
+        rect(p, tx + 30, py + 42, tw(t, 12) + 24, 30, 8, "raised", "borderStrong")
+        text(p, tx + 42, py + 42, t, 12, "text", h=30)
+        pointer(p, tx + 78, py + 24)
+
+
+def songs_list(p):
+    """L08's songs in List's table, as in a folder of folders and songs (L07): no strip, each song
+    one row tall with its file's name, artist, album, year, rating and time (#148 item 6, A and D)."""
+    x0 = SIDE_W + 20
+    wt = W - x0 - 16
+    cols = [("", x0 + 6, 16, "left"), ("NAME", x0 + 30, 330, "left"), ("ARTIST", x0 + 390, 180, "left"),
+            ("ALBUM", x0 + 580, 180, "left"), ("YEAR", x0 + 770, 50, "left"), ("RATING", x0 + 840, 80, "left"),
+            ("TIME", x0 + wt - 46, 40, "right")]
+    ty = 70
+    table_header(p, x0, ty, cols, wt)
+    checkbox(p, x0 + 6, ty + 8, False)
+    y = ty + 34
+    for (fn, _title, artist, _genre, year, _st), (rating, length) in zip(TIDE, TIDE_LIST):
+        checkbox(p, x0 + 6, y + 10, False)
+        icon(p, "file", x0 + 40, y + 18, 14, "muted")
+        text(p, x0 + 58, y, fn, 13, "text", w=320, h=36)
+        text(p, x0 + 390, y, artist, 12.5, "#c9cdd8", w=176, h=36)
+        text(p, x0 + 580, y, "Tide Tables", 12.5, "#c9cdd8", w=176, h=36)
+        text(p, x0 + 770, y, year or "—", 12.5, "#c9cdd8" if year else "faint", w=50, h=36)
+        stars(p, x0 + 840, y + 18, rating, r=4.4, gap=11.5)
+        text(p, x0 + wt - 46, y, length, 12.5, "muted", w=40, h=36, align="right", mono=True)
+        y += 36
+        line(p, x0, y - 0.5, x0 + wt, y - 0.5, "border")
 
 
 def l19_folder_menus(p):
@@ -1680,6 +1748,132 @@ def l19_folder_menus(p):
          "3 songs selected: the pointer on Play")
     crop(shot(lambda q: l08_folder_songs(q, sel, open_menu="more")), SIDE_W, 64, W - SIDE_W, 398,
          (W - (W - SIDE_W)) / 2, 370, "3 songs selected: the", more=True)
+
+
+# ------------------------------------------------------------------ #148 item 6: the view switch in a folder of songs
+VIEW = (SIDE_W, 0, W - SIDE_W, H - BAR_H)   # the view: the window but its sidebar and the bar under it
+MODE_NAMES = ("Large images", "Small images", "Cards", "List")   # FOLDER_MODES's, in the header's order
+
+
+def para(p, x, y, w, s, size=12, color="muted", weight=400):
+    """Text wrapped to the width `w` from (x, y); returns its height."""
+    f = font(size, weight)
+    p.setFont(f)
+    p.setPen(col(color))
+    box = QFontMetricsF(f).boundingRect(QRectF(x, y, w, 2000), Qt.TextWordWrap, s)
+    p.drawText(QRectF(x, y, w, box.height() + 2), Qt.TextWordWrap, s)
+    return box.height()
+
+
+def option_sheet(p, title, sub, notes, nx, nw):
+    """An option's sheet: its title and what it is at the top, and what to notice in a column of
+    notes from (nx, 62), `nw` wide."""
+    rect(p, 0, 0, W, H, 0, "#0a0c10")
+    text(p, 24, 12, title, 18, "text", 700, h=26)
+    text(p, 24, 38, sub, 12, "faint", h=18, w=W - 48)
+    text(p, nx, 62, "TO NOTICE", 10.5, "faint", 700, h=20)
+    y = 88
+    for n in notes:
+        rect(p, nx, y + 7, 4, 4, 2, "accent")
+        y += para(p, nx + 12, y, nw - 12, n, 12, "#c9cdd8") + 10
+
+
+def labelled(p, x, y, label, what=None, w=480):
+    lw = text(p, x, y, label, 12.5, "text", 700, h=20, w=w)
+    if what:
+        text(p, x + lw + 8, y, what, 12, "muted", h=20, w=w - lw - 8)
+
+
+def four_modes(p, look_of, what_of=lambda i: None):
+    """The view in each of the four modes, a 2 × 2 grid at 46 %: `look_of(i)` is mode i's look."""
+    k = 0.46
+    cw, ch = VIEW[2] * k, VIEW[3] * k
+    for i in range(4):
+        r_, c_ = divmod(i, 2)
+        x, y = 24 + c_ * (cw + 20), 62 + r_ * (ch + 34)
+        labelled(p, x, y, MODE_NAMES[i], what_of(i), w=cw)
+        zoomed(p, x, y + 22, VIEW, lambda q, i=i: l08_folder_songs(q, mode=i, look=look_of(i)), k)
+
+
+SONGS_SUB = "#148 item 6, under discussion: what the view switch does in a folder of songs (R2.9.7)"
+
+
+def l21_songs_folder_today(p):
+    option_sheet(p, "A folder of songs today: the four modes", SONGS_SUB, [
+        "The four are the same: the strip and the song table, FILE to FROM PATH.",
+        "Only the switch's highlight moves. A click on a mode seems to do nothing.",
+        "The mode chosen is kept, and is what a folder of folders shows (L04 to L07).",
+    ], 1032, 224)
+    four_modes(p, lambda i: "strip")
+
+
+def l22_songs_folder_a_list(p):
+    option_sheet(p, "Option A: only List differs", SONGS_SUB, [
+        "Large images, Small images and Cards: today's strip and song table, unchanged; they still look "
+        "alike.",
+        "List: no strip, and the table List has in a folder of folders and songs (L07): NAME, ARTIST, ALBUM, "
+        "YEAR, RATING, TIME, a checkbox on each row.",
+        "List loses Play and the menu button by it (the selection bar and the right-click menu act instead), the art and "
+        "path chips and the line saying how the files differ.",
+        "Its columns lose TITLE, GENRE and FROM PATH, and the marks on values that differ; they gain "
+        "ALBUM, RATING and TIME.",
+        "Nine songs fill half the view.",
+    ], 1032, 224)
+    four_modes(p, lambda i: "list" if i == 3 else "strip", lambda i: "List's table" if i == 3 else "today's")
+
+
+def l25_songs_folder_d_each(p):
+    option_sheet(p, "Option D: each mode its own look", SONGS_SUB, [
+        "Large images: today's strip, its cover 140.",
+        "Small images: a compact strip, its cover 56 and one line: the name, its counts, Play, its menu button "
+        "and the chips. \"Cover from folder.jpg\" goes to the art chip's tooltip. The table starts 86 higher.",
+        "Cards: the strip on a card tinted by the cover's colour, as Folders' cards are (L06), its cover "
+        "180. The table starts 60 lower; nine songs still fit.",
+        "List: as in A, no strip and List's table.",
+        "In the three image modes only the strip changes; the song table is the same.",
+    ], 1032, 224)
+    four_modes(p, lambda i: ("strip", "compact", "card", "list")[i],
+               lambda i: ("today's strip", "a compact strip", "a tinted card", "List's table")[i])
+
+
+def one_view(p, switch, tip=None):
+    """B's and C's sheet: the view (Small images) at 74 %, and the header's right end at 152 % under it."""
+    k = 0.74
+    labelled(p, 24, 62, "The view", "Small images chosen, the folder open")
+    zoomed(p, 24, 84, VIEW, lambda q: l08_folder_songs(q, switch=switch), k)
+
+    def draw(q):
+        l08_folder_songs(q, switch=switch)
+        if tip:
+            tx, px = 733, 930
+            tooltip(q, tx, 56, tip)
+            pointer(q, px, 34)
+    labelled(p, 24, 624, "The header, close up", None)
+    zoomed(p, 24, 646, (640, 0, 530, 96 if tip else 64), draw, 1.52)
+
+
+def l23_songs_folder_b_hidden(p):
+    option_sheet(p, "Option B: no switch in a folder of songs", SONGS_SUB, [
+        "The header has no view switch while a folder of songs is open: there is one look, today's strip "
+        "and song table.",
+        "The mode chosen is kept and applies again on leaving, in a folder of folders.",
+        "Search shifts right by the switch's width as the folder opens, and back on leaving; the switch's "
+        "place could be left empty instead.",
+        "Nothing says why the switch went.",
+    ], 824, 432)
+    one_view(p, "hidden")
+
+
+def l24_songs_folder_c_dimmed(p):
+    option_sheet(p, "Option C: the switch dimmed", SONGS_SUB, [
+        "The switch stays in its place, dimmed; Small images' highlight shows the mode that returns.",
+        "A click on it does nothing. Its tooltip says why: \"A folder of songs has one look; the mode "
+        "returns when you leave it\".",
+        "Nothing in the header moves.",
+        "To build: Qt Quick gives a disabled control no hover, so the tooltip would hang on the "
+        "switch's frame; the keyboard skips the switch.",
+    ], 824, 432)
+    one_view(p, "dimmed", "A folder of songs has one look; the mode returns when you leave it")
 
 
 def t01_infer(p):
@@ -3521,6 +3715,11 @@ SCREENS = {
     "L18-first-scan": l18_first_scan,
     "L19-folder-menus": l19_folder_menus,
     "L20-playing-covers": l20_playing_covers,
+    "L21-songs-folder-today": l21_songs_folder_today,
+    "L22-songs-folder-a-list": l22_songs_folder_a_list,
+    "L23-songs-folder-b-hidden": l23_songs_folder_b_hidden,
+    "L24-songs-folder-c-dimmed": l24_songs_folder_c_dimmed,
+    "L25-songs-folder-d-each": l25_songs_folder_d_each,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
