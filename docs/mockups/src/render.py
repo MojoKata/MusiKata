@@ -1914,9 +1914,9 @@ E_FOLDERS = {
         "tip": ("untitled 03.mp3", "Untagged: the path gives no artist, album or title"),
     },
 }
-E_SIZES = {   # mode: folder tile, song tile, gap, folder label, song label (the image modes)
-    0: (225, 150, 24, 70, 56),   # Large images, as L05
-    1: (152, 100, 20, 64, 50),   # Small images, as L04
+E_SIZES = {   # mode: tile (a folder's and a song's alike), gap, label, columns (the image modes)
+    0: (225, 24, 70, 4),   # Large images, as L05
+    1: (152, 20, 64, 6),   # Small images, as L04
 }
 
 
@@ -1945,43 +1945,64 @@ def check_mark(p, cx, cy):
     icon(p, "attention", cx, cy, 13, "warn", 1.8)
 
 
-def song_face(p, x, y, sz, seed, r):
-    """A song's picture: its embedded cover, else a plain tile with a note."""
+def note_badge(p, x, y, d=22):
+    """A song's badge: a note on a small disc, its top left at (x, y)."""
+    rect(p, x, y, d, d, d / 2, "raised", "borderStrong")
+    icon(p, "song", x + d / 2, y + d / 2, d * 0.55, "muted", 1.6)
+
+
+def song_tile(p, x, y, sz, fn, length, seed, st, big):
+    """A song in Large or Small images (option E): a folder's size, but a flat panel, untinted and
+    not stacked, its embedded cover set in it (else a note), a note badge in its foot's left corner,
+    its name in the regular weight and its time where a folder says how many songs; returns where
+    its amber mark is, if it has one."""
+    r = 12 if big else 10
+    rect(p, x, y, sz, sz, r, "surface", "border")
     if seed:
-        art(p, x, y, sz, seed, r)
+        inset = sz * 0.62
+        art(p, x + (sz - inset) / 2, y + (sz - inset) / 2, inset, seed, 6)
     else:
-        rect(p, x, y, sz, sz, r, "raised", "border")
-        icon(p, "song", x + sz / 2, y + sz / 2, sz * 0.34, "faint", 1.5)
+        icon(p, "song", x + sz / 2, y + sz / 2, sz * 0.3, "faint", 1.5)
+    d = 24 if big else 20
+    note_badge(p, x + 8, y + sz - 8 - d, d)
+    text(p, x, y + sz + 8, fn, 15 if big else 13.5, "text", 400, w=sz)
+    text(p, x, y + sz + (31 if big else 27), length, 12 if big else 11.5, "muted", w=sz, mono=True)
+    if st[0] != "ok":
+        check_mark(p, x + sz - 13, y + 13)
+        return x + sz - 13, y + 13
+
+
+def song_card(p, x, y, cw, ch, fn, length, seed, st):
+    """A song in Cards (option E): a folder card's size, untinted, its picture with a note badge,
+    its name in the regular weight and its time; returns where its amber mark is, if it has one."""
+    rect(p, x, y, cw, ch, 14, "surface", "border")
+    s_ = ch - 24
+    if seed:
+        art(p, x + 12, y + 12, s_, seed, 8)
+    else:
+        rect(p, x + 12, y + 12, s_, s_, 8, "raised", "border")
+        icon(p, "song", x + 12 + s_ / 2, y + 12 + s_ / 2, s_ * 0.34, "faint", 1.5)
+    note_badge(p, x + 12 + s_ - 14, y + 12 + s_ - 14, 20)
+    tx = x + ch + 2
+    text(p, tx, y + 14, fn, 15, "text", 400, w=cw - (tx - x) - 40)
+    text(p, tx, y + 38, length, 12, "muted", w=cw - (tx - x) - 16, mono=True)
+    if st[0] != "ok":
+        check_mark(p, x + cw - 22, y + 22)
+        return x + cw - 22, y + 22
 
 
 def e_items(f, mode, x0, cw):
-    """Option E's image modes: the folders, then the songs, in one flow left to right, each sized as
-    its mode draws it, the pictures of a row aligned at their foot; yields (kind, item, x, y, w, h)."""
-    if mode == 2:   # Cards: L06's folder cards; a song's plainer and smaller, four to a row
-        fw, fh, sw, sh, gap, row_gap = (cw - 32) / 3, 96, (cw - 48) / 4, 64, 16, 14
-        sizes = [("folder", it, fw, fh, 0) for it in f["folders"]] + [("song", it, sw, sh, 0) for it in f["songs"]]
+    """Option E's image modes: the folders, then the songs, in the folders' grid, every item the
+    size its mode gives a folder; yields (kind, item, x, y, w, h)."""
+    if mode == 2:   # Cards: L06's cards, three to a row
+        w, h, gap, pitch, cols = (cw - 32) / 3, 96, 16, 110, 3
     else:
-        ft, st, gap, fl, sl = E_SIZES[mode]
-        row_gap = 0
-        sizes = [("folder", it, ft, ft, fl) for it in f["folders"]] + [("song", it, st, st, sl) for it in f["songs"]]
-        sw = None
-    rows, row, used = [], [], 0
-    for kind, it, w, h, lab in sizes:
-        if row and used + gap + w > cw:
-            rows.append(row)
-            row, used = [], 0
-        used += (gap if row else 0) + w
-        row.append((kind, it, w, h, lab))
-    if row:
-        rows.append(row)
-    y = 296
-    for row in rows:
-        top = max(h for *_, h, _l in row)
-        x = x0
-        for kind, it, w, h, lab in row:
-            yield kind, it, x, y + top - h, w, h
-            x += w + gap
-        y += top + max(lab for *_, lab in row) + row_gap
+        w, gap, lab, cols = E_SIZES[mode]
+        h, pitch = w, w + lab
+    items = [("folder", it) for it in f["folders"]] + [("song", it) for it in f["songs"]]
+    for i, (kind, it) in enumerate(items):
+        r_, c_ = divmod(i, cols)
+        yield kind, it, x0 + c_ * (w + gap), 296 + r_ * pitch, w, h
 
 
 def e_view(p, which, mode, tip=False):
@@ -2013,23 +2034,12 @@ def e_view(p, which, mode, tip=False):
                 state_dot(p, x + w - 13, y + 13, it[3])
                 text(p, x, y + w + 8, it[0], 15 if mode == 0 else 13.5, "text", 600, w=w)
                 text(p, x, y + w + (31 if mode == 0 else 27), it[1], 12.5 if mode == 0 else 12, "muted", w=w)
-            elif mode == 2:   # a song's card: plain, no tint, its picture, name and time
+            else:
                 fn, *_rest, length, seed, st = it
-                rect(p, x, y, w, h, 12, "surface", "border")
-                song_face(p, x + 12, y + 12, h - 24, seed, 7)
-                text(p, x + h, y + 12, fn, 12.5, "text", 600, w=w - h - 34, h=20)
-                text(p, x + h, y + 32, length, 11.5, "muted", w=60, h=20, mono=True)
-                if st[0] != "ok":
-                    check_mark(p, x + w - 20, y + 20)
-                    marks[fn] = (x + w - 20, y + 20)
-            else:   # a song's tile: smaller and plainer than a folder's
-                fn, *_rest, length, seed, st = it
-                song_face(p, x, y, w, seed, 10 if mode == 0 else 8)
-                text(p, x, y + w + 6, fn, 12.5, "#c9cdd8", w=w, h=20)
-                text(p, x, y + w + 26, length, 11, "muted", w=w, h=18, mono=True)
-                if st[0] != "ok":
-                    check_mark(p, x + w - 13, y + 13)
-                    marks[fn] = (x + w - 13, y + 13)
+                m = (song_card(p, x, y, w, h, fn, length, seed, st) if mode == 2
+                     else song_tile(p, x, y, w, fn, length, seed, st, mode == 0))
+                if m:
+                    marks[fn] = m
         p.restore()
         if tip and f["tip"][0] in marks:   # the pointer on a mark: what the problem is
             mx, my = marks[f["tip"][0]]
@@ -2087,16 +2097,23 @@ def e_list(p, f, x0, cw):
         line(p, x0, y - 0.5, x0 + cw, y - 0.5, "border")
 
 
+E_DIFFERENCE = ("A song's tile is a folder's size, told apart by its style alone: a flat panel, untinted, its "
+                "embedded cover set in it (else a note), a note badge in its lower left corner, its name in "
+                "the regular weight and its time where a folder says how many songs.")
+
+
 def l26_songs_folder_e_songs(p):
     option_sheet(p, "Option E: the mode governs songs too, a folder of songs", SONGS_SUB, [
         "The strip heads the folder in every mode: Play, its menu button, the art and path chips and the "
         "line on how files differ.",
-        "Large and Small images: each song a tile, smaller and plainer than a folder's: a note (or its "
-        "embedded cover), the file's name and its time.",
-        "Cards: each song a plain card, four to a row, smaller than a folder's and not tinted.",
+        E_DIFFERENCE,
+        "Cards: a song's card is a folder card's size, three to a row, untinted, a note badge on its "
+        "picture.",
+        "At folders' sizes, under the strip, 4 songs are wholly in view in Large images, 9 in Small "
+        "images and Cards.",
         "A song whose tags differ from its path has the amber warning glyph; the pointer on it, the detail "
-        "(Small images). Title, artist, genre and year aren't on a tile.",
-        "List: the songs table with ALBUM, RATING and TIME and FROM PATH and the marks on values that differ.",
+        "(Small images).",
+        "List: the songs table with ALBUM, RATING and TIME, FROM PATH and the values that differ marked.",
     ], 1032, 224)
     four_modes_e(p, "tide")
 
@@ -2104,14 +2121,11 @@ def l26_songs_folder_e_songs(p):
 def l27_songs_folder_e_mixed(p):
     option_sheet(p, "Option E: the mode governs songs too, a folder of folders and songs", SONGS_SUB, [
         "The folder holds songs, so the strip heads it too; Play plays all 31 songs beneath it.",
-        "The image modes: the folders first, then the songs in the same flow, a song's tile smaller than "
-        "a folder's, their pictures aligned at the foot of the row.",
-        "Large images: the strip and a row of folders fill the view; the songs after the first are "
-        "below the fold.",
-        "Cards: the three folder cards fill a row; the songs' plainer cards follow on the next.",
-        "Kindling (acoustic) shows its embedded cover; the others a note.",
+        "The folders first, then the songs, in one grid, every tile the same size.",
+        E_DIFFERENCE,
+        "Kindling (acoustic) has an embedded cover: set in its panel, where a folder's fills its tile.",
         "A folder's state stays the dot on its cover (R2.9.5); a song's is the amber glyph.",
-        "List: L07's table with FROM PATH, a folder's state chip there too.",
+        "List: L07's table with FROM PATH, a folder's state chip in it.",
     ], 1032, 224)
     four_modes_e(p, "mara")
 
