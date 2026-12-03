@@ -20,6 +20,7 @@ import "."
 Item {
     id: view
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var playlists: null  // Add to playlist and New playlist from selection (R8)
     property var edit: null
@@ -226,5 +227,11 @@ Item {
             color: Theme.muted
             font { family: Theme.sans; pixelSize: 14 }
         }
+    }
+    KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
+        id: keep
+        navigation: view.navigation
+        flick: list
+        waiting: view.library.searching
     }
 }

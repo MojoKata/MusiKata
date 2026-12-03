@@ -8,6 +8,7 @@ import "."
 Item {
     id: view
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var art: null  // Album art (R5.4): an image dropped on a cover
     property var dragging: null  // an album dragged (R6.10)
@@ -178,5 +179,13 @@ Item {
         text: view.library.emptyText
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
+    }
+    KeepPlace {  // its scroll and current row, for Back and Forward (R6.11)
+        id: keep
+        navigation: view.navigation
+        flick: view.listMode ? rows : grid
+        waiting: view.library.searching
+        current: keep.flick.currentIndex
+        onRestoreCurrent: (index) => keep.flick.currentIndex = index
     }
 }

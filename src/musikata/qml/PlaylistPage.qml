@@ -19,6 +19,7 @@ import "."
 Item {
     id: page
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var edit: null
     property var ratings: null
@@ -335,5 +336,11 @@ Item {
         anchors.bottomMargin: 20
         onPlay: page.player.playNextSelection(page.songs)
         onClear: page.songs.clearSelection()
+    }
+    KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
+        id: keep
+        navigation: page.navigation
+        flick: list
+        waiting: page.library.searching
     }
 }

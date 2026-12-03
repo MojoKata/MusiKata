@@ -11,6 +11,7 @@ import "."
 Item {
     id: view
     required property var library
+    property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     required property var genres
     property var dragging: null  // a genre dragged: its songs (R6.10)
@@ -113,5 +114,13 @@ Item {
         text: view.library.emptyText
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
+    }
+    KeepPlace {  // its scroll and current row, for Back and Forward (R6.11)
+        id: keep
+        navigation: view.navigation
+        flick: grid
+        waiting: view.library.searching
+        current: grid.currentIndex
+        onRestoreCurrent: (index) => grid.currentIndex = index
     }
 }
