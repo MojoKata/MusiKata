@@ -1984,22 +1984,17 @@ def n01_now_waveform(p):
     nowbar(p, np_open=True)
 
 
-def n02_now_3d(p):
-    window(p)
-    window_buttons(p)
-    rect(p, 0, 0, W, H - BAR_H, 0, grad(0, 0, 0, H - BAR_H, [(0, "#0b0c12"), (1, "#141027")]))
-    np_top(p, 1, menu=True)
-    # the analyzer: spectrum slices receding in time, drawn back to front so nearer ones hide farther ones
+def analyzer_3d(p, base, horizon, amp):
+    """Now Playing's 3D analyzer (R11.3): spectrum slices receding in time, drawn back to front so
+    nearer ones hide farther ones; the front at `base`, the back at `horizon`."""
     rnd = random.Random(5)
     rows, bins = 34, 96
-    cx, base = W / 2, H - BAR_H - 70
-    horizon = 150
+    cx = W / 2
     for r in range(rows - 1, -1, -1):
         z = r / (rows - 1)          # 0 = now (front), 1 = oldest (back)
         sc = 1.0 - 0.62 * z
         yb = base - (base - horizon) * (z ** 0.85)
         wid = (W - 140) * sc
-        amp = 210 * sc
         pts = []
         for b in range(bins):
             f = b / (bins - 1)
@@ -2007,7 +2002,7 @@ def n02_now_3d(p):
                 + math.exp(-((f - 0.62) ** 2) / 0.02) * 0.35 + 0.08
             pulse = 0.65 + 0.35 * math.sin(r * 0.55 + f * 9)
             v = env * pulse * (0.75 + 0.25 * rnd.random()) * (1 - 0.15 * f)
-            pts.append(QPointF(cx - wid / 2 + f * wid, yb - v * amp))
+            pts.append(QPointF(cx - wid / 2 + f * wid, yb - v * amp * sc))
         poly = QPolygonF([QPointF(cx - wid / 2, yb)] + pts + [QPointF(cx + wid / 2, yb)])
         c = QColor.fromHsvF((0.52 + 0.33 * z) % 1.0, 0.75, 1.0 - 0.45 * z)
         fill = QColor(c); fill.setAlphaF(0.10 + 0.12 * (1 - z))
@@ -2016,12 +2011,21 @@ def n02_now_3d(p):
         p.setBrush(fill); p.drawPolygon(poly)
         p.setPen(QPen(c, 1.6 if r == 0 else 1.1)); p.setBrush(Qt.NoBrush)
         p.drawPolyline(QPolygonF(pts))
-    # floor grid and axis labels
-    for k, lab in enumerate(("32 Hz", "125", "500", "2 k", "8 k", "16 kHz")):
+
+
+N02_TOP, N02_BASE, N02_HORIZON, N02_AMP = 70, H - BAR_H - 70, 150, 210   # the analyzer's box, as the view lays it out
+
+
+def n02_now_3d(p):
+    window(p)
+    window_buttons(p)
+    rect(p, 0, 0, W, H - BAR_H, 0, grad(0, 0, 0, H - BAR_H, [(0, "#0b0c12"), (1, "#141027")]))
+    np_top(p, 1, menu=True)
+    analyzer_3d(p, N02_BASE, N02_HORIZON, N02_AMP)
+    cx, base = W / 2, N02_BASE
+    for k, lab in enumerate(("32 Hz", "125", "500", "2 k", "8 k", "16 kHz")):   # the octaves along the front
         x = cx - (W - 140) / 2 + k / 5 * (W - 140)
         text(p, x - 30, base + 10, lab, 11, "faint", w=60, align="center")
-    text(p, W - 210, horizon - 26, "← 3 seconds ago", 11, "faint", w=150, align="right")
-    text(p, 70, base + 34, "now", 11, "faint")
     # little overlay with the song
     rect(p, 28, 64, 300, 70, 12, col("surface", 0.75), "border")
     art(p, 40, 76, 46, 11, 6)
@@ -2032,6 +2036,20 @@ def n02_now_3d(p):
     icon(p, "gear", W - 46, 81, 15, "muted")
     viz_menu(p, 1)
     nowbar(p, np_open=True)
+
+
+def n11_now_3d_at_rest(p):
+    """N02 at rest (#143): 2 seconds after the mouse stops, only the analyzer; the bar slid down
+    out of view, the view, anchored to its top, reaching the window's foot, and the analyzer's box
+    growing with it as the view lays it out (its top and margins kept); a thin gradient progress
+    line along the bottom edge, as the mini player's."""
+    window(p)
+    rect(p, 0, 0, W, H, 0, grad(0, 0, 0, H, [(0, "#0b0c12"), (1, "#141027")]))
+    base = H - 70
+    k = (base - N02_TOP) / (N02_BASE - N02_TOP)   # the box's growth, the drawing scaled with it
+    analyzer_3d(p, base, N02_TOP + (N02_HORIZON - N02_TOP) * k, N02_AMP * k)
+    rect(p, 0, H - 3, W, 3, 0, col("#000000", 0.4))
+    rect(p, 0, H - 3, W * 0.38, 3, 0, grad(0, 0, W * 0.38, 0, [(0, "cyan"), (0.6, "accent"), (1, "pink")]))
 
 
 def cover_spectrum(p, x, y, sz, pos, r=16, bars=32):
@@ -2258,8 +2276,9 @@ def mini_remote(p, x, y, w=STRIP_W - REMOTE_CUT, h=76, menu=False):
 
 
 def mini_cover(p, x, y, s=300, hover=True):
-    """2 · Cover: the art edge to edge, with the spectrum and the progress; under the pointer, the
-    song, its controls, × and the pin over a dark gradient (#143)."""
+    """2 · Cover: the art edge to edge, with the spectrum and the progress; `hover`, shown after a
+    mouse move or a key press (hidden 2 seconds after the mouse stops): the song, its controls, ×
+    and the pin over a dark gradient (#143)."""
     shadow(p, x, y, s, s, 16, 26)
     art(p, x, y, s, 11, 16)
     p.save()
@@ -2325,8 +2344,8 @@ def mini_card(p, x, y, w=300, cover=True, up_next=True):
 
 
 def mini_analyzer(p, x, y, w=496, h=170, hover=True):
-    """4 · Analyzer: a small 3D analyzer (R11.3) and the progress; under the pointer, the song over
-    it, its controls, × and the pin (#143)."""
+    """4 · Analyzer: a small 3D analyzer (R11.3) and the progress; `hover`, shown as Cover's are
+    (#143): the song over it, its controls, × and the pin."""
     mini_window(p, x, y, w, h, 14, "#0c0b14")
     p.save()
     clip_round(p, x, y, w, h, 14)
@@ -3237,6 +3256,7 @@ SCREENS = {
     "N05-equalizer": n05_equalizer,
     "N06-equalizer-graphic": n06_equalizer_graphic,
     "N07-now-playing-not-in-library": n07_now_not_in_library,
+    "N11-now-playing-3d-analyzer-at-rest": n11_now_3d_at_rest,
     "S01-settings-tags": s01_settings,
     "S04-settings-first-start": s04_settings_first_start,
     "M01-mini-players": m01_mini_players,
