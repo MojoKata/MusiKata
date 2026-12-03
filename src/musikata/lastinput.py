@@ -14,6 +14,11 @@ every event of every object, those sent to an object as it is being deleted amon
 PySide, making the watched object's Python wrapper for the call, crashes on one (seen, as a view
 was changed). A window outlives every event sent to it, and its input reaches it first.
 
+It also keeps the item the focus last reached by Tab or Shift+Tab (`tabbed`, None once the focus
+moves any other way: a click, the window made active again): the controls that rest
+(musikata.resting) stay up for a focus the keyboard gave, never for one a click left behind
+(#146).
+
 Which keys do what to MusiKata's own items is decided here too, for QML to ask (`activates`, the
 keys that press a button; `menu_key`, the keys that open a right-click menu; `star_for`, the star
 an arrow key clicks in a row of stars, R18.2's "the arrow keys to set a rating"; `edits`, whether
@@ -25,6 +30,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QCoreApplication, QEvent, QObject, Qt, Signal, Slot
+from PySide6.QtGui import QKeyEvent
+from PySide6.QtQuick import QQuickWindow
 
 KEYS = frozenset({QEvent.Type.KeyPress, QEvent.Type.ShortcutOverride})
 POINTERS = frozenset(
@@ -37,12 +44,19 @@ SHIFT = int(Qt.KeyboardModifier.ShiftModifier.value)
 KEYPAD = int(Qt.KeyboardModifier.KeypadModifier.value)
 MENU_SEQUENCES = ("Menu", "Shift+F10")  # `menu_key`'s, as a window's shortcuts name them
 PRESSES = frozenset({int(Qt.Key.Key_Space), int(Qt.Key.Key_Return), int(Qt.Key.Key_Enter)})
+TABS = frozenset({int(Qt.Key.Key_Tab), int(Qt.Key.Key_Backtab)})
 
 
 def activates(key: int, modifiers: int) -> bool:
     """Whether a key presses a button, ticks a box or chooses an option: Space, Return or Enter,
     alone (the keypad's Enter included); with Ctrl, Alt or Shift it is another key's."""
     return key in PRESSES and not (modifiers & ~KEYPAD)
+
+
+def by_tab(key: int, modifiers: int) -> bool:
+    """Whether a key press moves the focus as Tab does: Tab, or Shift+Tab (Backtab); with Ctrl,
+    Alt or Meta it is another key's (Ctrl+Tab, Cmd+Tab)."""
+    return key in TABS and not (modifiers & ~(SHIFT | KEYPAD))
 
 
 def menu_key(key: int, modifiers: int) -> bool:
@@ -90,13 +104,17 @@ def keyboard_after(keyboard: bool, event: QEvent.Type) -> bool:
 
 
 class LastInput(QObject):
-    """`keyboard`: whether the last input was a key (`keyboard_after`), for QML's rings."""
+    """`keyboard`: whether the last input was a key (`keyboard_after`), for QML's rings; `tabbed`:
+    the item the focus last reached by Tab (`by_tab`), or None."""
 
     keyboardChanged = Signal()
+    tabbedChanged = Signal()
 
     def __init__(self, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._keyboard = False
+        self._tabbing = False  # a Tab pressed, its focus not moved yet
+        self._tabbed: QObject | None = None
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         kind = event.type()
@@ -105,11 +123,42 @@ class LastInput(QObject):
             if keyboard != self._keyboard:
                 self._keyboard = keyboard
                 self.keyboardChanged.emit()
+        if kind == QEvent.Type.KeyPress:
+            assert isinstance(event, QKeyEvent)
+            self._tabbing = by_tab(event.key(), event.modifiers().value)
+        elif kind in POINTERS or kind == QEvent.Type.KeyRelease:
+            self._tabbing = False
         return False  # only watched: every event goes on as it came
 
     def watch(self, window: QObject) -> None:
-        """Watches `window`'s input from now on (until it goes)."""
+        """Watches `window`'s input from now on (until it goes), and where its focus goes."""
         window.installEventFilter(self)
+        if isinstance(window, QQuickWindow):
+            window.activeFocusItemChanged.connect(self._focus_moved)
+
+    @Slot()
+    def _focus_moved(self) -> None:
+        """A window's focus moved: by the Tab just pressed, or some other way."""
+        window = self.sender()
+        item = window.activeFocusItem() if isinstance(window, QQuickWindow) else None
+        self._set_tabbed(item if self._tabbing else None)
+        self._tabbing = False
+
+    def _set_tabbed(self, item: QObject | None) -> None:
+        if item is self._tabbed:
+            return
+        if self._tabbed is not None:
+            self._tabbed.destroyed.disconnect(self._gone)
+        self._tabbed = item
+        if item is not None:
+            item.destroyed.connect(self._gone)
+        self.tabbedChanged.emit()
+
+    @Slot()
+    def _gone(self) -> None:
+        """The item tabbed to deleted: none, so nothing reads it after."""
+        self._tabbed = None
+        self.tabbedChanged.emit()
 
     @Slot(int, int, result=bool)
     def activates(self, key: int, modifiers: int) -> bool:
@@ -135,6 +184,7 @@ class LastInput(QObject):
         return self._keyboard
 
     keyboard = QtProperty(bool, _get_keyboard, notify=keyboardChanged)
+    tabbed = QtProperty(QObject, lambda self: self._tabbed, notify=tabbedChanged)
     menuSequences = QtProperty(list, lambda self: list(MENU_SEQUENCES), constant=True)
 
 

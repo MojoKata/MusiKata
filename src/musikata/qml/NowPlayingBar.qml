@@ -28,12 +28,14 @@ Rectangle {
     readonly property var sleep: player.sleepTimer  // R7.10
     height: 88
     color: Theme.bar
-    // under the pointer, a control of it with the keyboard's focus, or its menu open: Now
+    // under the pointer, a control of it given the focus by Tab, or its menu open: Now
     // Playing's 3D analyzer keeps its controls, the bar among them, shown (R11.4.2)
     readonly property var focused: Window.activeFocusItem
-    readonly property bool holding: barHover.hovered || sleepMenu.visible
-                                    || (Theme.keyboard && bar.within(bar.focused))
+    readonly property bool holding: barHover.hovered
+                                    || (Theme.keyboard && bar.focused === Theme.tabbed && bar.within(bar.focused))
     onHoldingChanged: if (bar.now !== null) bar.now.hold(holding)
+    onMenuOpenChanged: if (bar.now !== null) bar.now.menuHold(menuOpen)
+    readonly property bool menuOpen: sleepMenu.visible
     function within(item) {
         for (let at = item; at !== null && at !== undefined; at = at.parent)
             if (at === bar)

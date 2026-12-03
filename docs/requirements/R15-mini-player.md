@@ -42,8 +42,10 @@ layout, ⋮ comes right after repeat; where they run to the window's edge (Cover
 sits at their right end. In **Cover** and **Analyzer** the song, the controls, × and the pin show on
 a mouse move over the window or a key press, and go to rest 2 seconds after the mouse stops, leaving
 the picture, its spectrum or the analyzer, and the progress; they stay while the pointer is over a
-control, a control has the keyboard's focus, or a menu is open, and show for a moment when the song
-changes. They fade in over about 0.2 seconds and out over 0.4, at once with Reduce motion on
+control, a control was given the focus by Tab or Shift+Tab (not by a click), or a menu is open, and
+show for a moment when the song changes. As Now Playing's do (R11.4.2), they show only while the
+window is the active one, never for a modifier key pressed alone, and go to rest at once when the
+pointer leaves the window or another app or window becomes the active one. They fade in over about 0.2 seconds and out over 0.4, at once with Reduce motion on
 (R18.5). The scroll wheel over it changes the volume; Space, ← / → and Ctrl+→ / Ctrl+← work as in
 full size (R6.9) while it has focus. Its right-click menu (`M02-mini-player-menu`) lists the seven
 layouts by name and number, the current one checked, then **Sleep timer** (R7.10), **Move** and
