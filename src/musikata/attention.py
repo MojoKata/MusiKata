@@ -8,13 +8,17 @@ heading with its fix and its songs under it, and the actions that fix them, Igno
   fixes as icons at its right edge, Ignore last, as the Problems panel's cards have them
   (problems.fixes_of, L35); under it the songs it is about, a row each with its checkbox, title,
   artist, and album or folder: its first few, then "…and N more", which lists the rest in place; a
-  name's one song a spelling first. A song with two problems is listed under both. The Ignored
-  chip lists what was dismissed the same way, each with Restore. The headings are found off the
-  GUI thread (the search thread, models.Searcher, A1.3) with the survey the library views' marks
-  come from (problems.survey), after every scan or save, so the count in the sidebar is always
-  current; a row is made only as the list shows it, and a song's title, artist and album are read
-  as its row is, a page of them at a time, so a heading over thousands of songs costs the page
-  what it shows. The header's search (R2.7) keeps the headings whose words it finds.
+  name's one song a spelling first. A song with two problems is listed under both. Every file that
+  couldn't be read, every song in the wrong encoding and every file whose tags and path say nothing
+  is one heading of its kind (headings.SINGLES): "Couldn't be read · 50 files", its Retry reading
+  every file again, its Fix encoding… opening over all its songs, its Identify… on all its files,
+  and its Ignore ignoring every one ("Ignore all 50 files until they change", `kind_actions`).
+  The Ignored chip lists what was dismissed the same way, each with Restore. The headings are
+  found off the GUI thread (the search thread, models.Searcher, A1.3) with the survey the library
+  views' marks come from (problems.survey), after every scan or save, so the count in the sidebar
+  is always current; a row is made only as the list shows it, and a song's title, artist and album
+  are read as its row is, a page of them at a time, so a heading over thousands of songs costs the
+  page what it shows. The header's search (R2.7) keeps the headings whose words it finds.
 - **The selection** (`selection.Repeated`): rows are selected as Songs' are, with a click,
   Ctrl-click (Cmd), Shift-click, their checkboxes and the keys (Ctrl+A every song of the headings
   shown, the rest of a long one's too); a song selected under one heading is selected wherever it
@@ -219,13 +223,41 @@ def ignore_action(e: Entry, spreads: Sequence[problems.Spread]) -> dict[str, Any
     return _button(IGNORE, "Ignore", panel.ignore_tip(e, spreads), panel.IGNORE_ICON)
 
 
+def kind_actions(h: Heading) -> list[dict[str, Any]]:
+    """A kind's heading's buttons (headings.SINGLES): its fix over every entry under it, then
+    Ignore for all of them: Retry ("Read the 50 files again"), Fix encoding… or Identify…; one
+    dismissed, Restore for all of them. Show in folder and Move to trash are each file's own, in
+    its row's menu and the Problems panel."""
+    e, n = h.entry, len(h.every)
+    noun = "song" if e.kind == attention.ENCODING else "file"
+    if h.ignored:
+        if n == 1:
+            return [RESTORE]
+        return [_button("restore", "Restore", f"Restore: show these {n:,} problems again", "undo")]
+    if e.kind == attention.UNREADABLE:
+        what = "Read the file again" if n == 1 else f"Read the {n:,} files again"
+        fix = {**panel.RETRY, "tip": what}
+    elif e.kind == attention.UNNAMED:
+        fix = panel.identify_action()
+        if n > 1:
+            fix = {**fix, "tip": "Identify… · Identify the files by their sound and look up their"
+                                 " tags"}  # fmt: skip
+    else:
+        fix = panel.FIX
+    tip = panel.ignore_tip(e, ()) if n == 1 else f"Ignore all {plural(n, noun)} until they change"
+    return [fix, _button(IGNORE, "Ignore", tip, panel.IGNORE_ICON)]
+
+
 def heading_row(h: Heading, spreads: Sequence[problems.Spread] = ()) -> dict[str, Any]:
     """A heading as the page shows it (L09): its glyph (amber, red for a file that couldn't be
     read, quieter for a suggestion), its name and line, and its buttons at its right edge, the
-    card's (L35): its fixes and Ignore last; one dismissed, Restore alone."""
+    card's (L35): its fixes and Ignore last; one dismissed, Restore alone; a kind's heading,
+    `kind_actions`."""
     e = h.entry
     level = problems.level_of(e.kind)
-    if h.ignored:
+    if e.kind in headings.SINGLES:
+        actions = kind_actions(h)
+    elif h.ignored:
         actions = [RESTORE]
     else:
         actions = panel.fixes_of(e)
@@ -267,9 +299,8 @@ def more_text(n: int) -> str:
 def heading_words(h: Heading) -> str:
     """What a search (R2.7) looks through for a heading: its name and line, what it is about, its
     title, artist and spellings, case and accents aside."""
-    e = h.entry
-    return plain(" ".join((panel.heading_of(e), heading_line(h), e.about, e.title, e.artist,
-                           " ".join(e.names))))  # fmt: skip
+    return plain(" ".join([panel.heading_of(h.entry), heading_line(h)] + [
+        " ".join((e.about, e.title, e.artist, " ".join(e.names))) for e in h.every]))  # fmt: skip
 
 
 def plain(text: str) -> str:
@@ -875,6 +906,47 @@ class AttentionModel(QAbstractListModel):
         """The songs selected whose files can be read, in the page's order."""
         return [s for s in self.selected_songs() if s not in self._page.unreadable]
 
+    # ---------- a song's right-click menu (SongMenu.qml) ----------
+
+    def is_selected(self, row: int) -> bool:
+        """Whether row `row`'s song is selected (wherever it is listed)."""
+        song = self.song_at(row)
+        return song is not None and song in self._selected
+
+    def songs_at(self, row: int) -> list[int]:
+        """The songs a right click on row `row` stands for, as a list of songs' (R7.2): the
+        selection, in the page's order, when the row's song is in it; else the row's song alone;
+        none for a heading's row."""
+        song = self.song_at(row)
+        if song is None:
+            return []
+        return self.selected_songs() if song in self._selected else [song]
+
+    def path_at(self, row: int) -> str | None:
+        """Row `row`'s song's path under the root (Show in folder); None for another row."""
+        song = self.song_at(row)
+        return self._song(row, song)[0] or None if song is not None else None
+
+    @Slot(int, result=bool)
+    def problemsAt(self, row: int) -> bool:  # noqa: N802
+        """Whether the Problems panel has something to show of row `row`'s song (the menu's
+        Problems, R2.8.1)."""
+        song = self.song_at(row)
+        return song is not None and bool(self._survey.shown(song))
+
+    @Slot(int, result=int)
+    def albumAt(self, row: int) -> int:  # noqa: N802
+        """The album the songs a right click on row `row` stands for are on (the menu's Album
+        art…); -1 when they aren't one album's."""
+        albums = {self._page.albums.get(s) for s in self.songs_at(row)}
+        found = albums.pop() if len(albums) == 1 else None
+        return -1 if found is None else found
+
+    @Slot(result=int)
+    def currentRow(self) -> int:  # noqa: N802
+        """The current song's row, which the Menu key opens the menu on (R18.2); -1 for none."""
+        return self._row_of(self._selection.current)
+
     def queue_from_selection(self) -> tuple[list[int], str]:
         """The selection bar's Play (Player.playSelection): the songs selected that can be read,
         in the page's order."""
@@ -1311,10 +1383,35 @@ class Attention(QObject):
     def act(self, row: int, action: str) -> None:
         """A heading's button (row `row` of the page, or a song's under it): "edit", "art",
         "merge", "review", "fix", "infer", "lookup", "online", "identify", "folder", "retry",
-        "ignore" or "restore"; "trash" is the page's own (Move to trash, R2.11)."""
-        e = self._model.entry_at(row)
-        if e is not None:
-            self.act_on(e, action)
+        "ignore" or "restore"; "trash" is the page's own (Move to trash, R2.11). A kind's heading
+        (headings.SINGLES) acts on every entry under it (`act_on_all`)."""
+        h = self._model.heading_at(row)
+        if h is not None:
+            self.act_on_all(h.every, action)
+
+    def act_on_all(self, entries: Sequence[Entry], action: str) -> None:
+        """An action on a kind's heading's entries (headings.SINGLES): Retry reads every file
+        again, Fix encoding… opens over all their songs, Identify… on all their files, Ignore
+        and Restore keep a dismissal or a restoral of each at once; one entry, or any other
+        action, as `act_on` on the first."""
+        if len(entries) <= 1 or action not in ("retry", "fix", IDENTIFY, "ignore", "restore"):
+            if entries:
+                self.act_on(entries[0], action)
+            return
+        if action == IDENTIFY and online_identify.unavailable():
+            return
+        now = rootfiles.time_text(self._clock.now())
+        if action == "ignore":
+            self._keep([attention.dismissal_of(e, now) for e in entries], "ignored")
+        elif action == "restore":
+            self._keep([attention.restoral_of(e, now) for e in entries], "restored")
+        elif action == "retry" and self._retry is not None:
+            for e in entries:
+                self._retry(e.about)
+        elif action == "fix" and self._encoding is not None:
+            self._encoding.open_songs([e.song for e in entries if e.song is not None])
+        elif action == IDENTIFY and self._identify is not None:
+            self._identify.open_entries(list(entries))  # type: ignore[attr-defined]
 
     def act_on(self, e: Entry, action: str) -> None:
         """An action on the entry `e`, from Needs attention's heading or the Problems panel's card
@@ -1429,27 +1526,28 @@ class Attention(QObject):
     def ignore(self, e: Entry) -> None:
         """Ignore (R2.8): the entry dismissed until its file changes, kept in ignored.json and
         the index; the list found again."""
-        self._keep(attention.dismissal_of(e, rootfiles.time_text(self._clock.now())), "ignored")
+        self._keep([attention.dismissal_of(e, rootfiles.time_text(self._clock.now()))], "ignored")
 
-    def _keep(self, d: rootfiles.Dismissal, what: str) -> None:
-        """A dismissal (or a restoral) kept in ignored.json and the index, off this thread; the
-        page found again then, or why it couldn't be kept said."""
+    def _keep(self, kept: Sequence[rootfiles.Dismissal], what: str) -> None:
+        """Dismissals (or restorals) kept in ignored.json and the index, off this thread, at
+        once; the page found again then, or why they couldn't be kept said."""
+        kept = list(kept)
         index, musikata, root = self._index, self._musikata, self._root
 
         def job() -> None:
             why = ""
             if rootfiles.writable(musikata):
                 try:
-                    rootfiles.save_ignored(rootfiles.ignored_of(root), [d])
+                    rootfiles.save_ignored(rootfiles.ignored_of(root), kept)
                 except rootfiles.IgnoredError as err:
                     why = err.why
             else:
                 # its kind, not what it is about, which may be an artist's or an album's name
                 # (R14.2)
-                log.warning("%s can't be written: a dismissal (%s) is kept in this computer's"
-                            " index only", musikata, d.kind)  # fmt: skip
+                log.warning("%s can't be written: %d dismissals (%s) are kept in this computer's"
+                            " index only", musikata, len(kept), kept[0].kind)  # fmt: skip
             if not why:
-                index.write(lambda c: rootfiles.load_ignored(c, [d])).result()
+                index.write(lambda c: rootfiles.load_ignored(c, kept)).result()
             self._kept.emit(f"It wasn't {what}: {why}" if why else "")
 
         self._submit(job)
@@ -1458,7 +1556,7 @@ class Attention(QObject):
         """Restore (R2.8, the Ignored chip): the problem shown again, and its marks, on every
         computer sharing the root: a newer dismissal that dismisses nothing
         (attention.restoral_of), kept as Ignore keeps one."""
-        self._keep(attention.restoral_of(e, rootfiles.time_text(self._clock.now())), "restored")
+        self._keep([attention.restoral_of(e, rootfiles.time_text(self._clock.now()))], "restored")
 
     @Slot(str)
     def _on_kept(self, why: str) -> None:

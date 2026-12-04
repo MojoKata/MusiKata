@@ -9,6 +9,11 @@ about under it, the chips that filter the headings, and the count the sidebar sh
   of its spellings, one of each spelling first, the most used first (`one_each`); a song's own
   entry its song. They come in the chips' order (CHIPS), the suggestions after the problems, each
   kind as the survey found them.
+- **A kind, one heading** (`SINGLES`, `gathered`): every file that couldn't be read, every song in
+  the wrong encoding and every file whose tags and path say nothing is one heading of its kind
+  ("Couldn't be read · 50 files"), at the place of the first, its songs under it; those dismissed
+  one more under Ignored. Its fix and its Ignore act on every entry under it, and it counts as one
+  problem; the Problems panel still shows each song's own.
 - **The first few** (`cut`): a heading lists its first SHOWN songs, or a name's one a spelling,
   then "…and N more", never "…and 1 more", whose row would be the song itself.
 - **The chips** (`chip_of`, `counts`, `shown`): All, the problems; a chip a kind; Suggestions (no
@@ -52,6 +57,8 @@ CHIP_OF = {
     attention.ONE_FILE: SUGGESTIONS,
 }
 ORDER = (*CHIPS, SUGGESTIONS)
+# a song's own problems, one heading a kind (`gathered`; the owner, Dec 4)
+SINGLES = (attention.UNREADABLE, attention.ENCODING, attention.UNNAMED)
 
 
 def chip_of(kind: str) -> str:
@@ -64,12 +71,19 @@ def chip_of(kind: str) -> str:
 class Heading:
     """A problem or a suggestion as the page lists it: its entry, every song it is about in the
     page's order, how many of them lead before "…and N more" (0: the first SHOWN; a name's, one a
-    spelling), and whether it was dismissed."""
+    spelling), and whether it was dismissed; a kind's heading (SINGLES), every entry under it,
+    `entry` the first."""
 
     entry: Entry
     songs: tuple[int, ...]
     examples: int = 0
     ignored: bool = False
+    entries: tuple[Entry, ...] = ()
+
+    @property
+    def every(self) -> tuple[Entry, ...]:
+        """The entries it stands for, what its fix and its Ignore act on."""
+        return self.entries or (self.entry,)
 
     @property
     def chip(self) -> str:
@@ -77,7 +91,10 @@ class Heading:
 
     @property
     def key(self) -> tuple[str, str]:
-        """What tells it from every other heading: its kind and what it is about (Ignore's)."""
+        """What tells it from every other heading: its kind and what it is about; a kind's
+        heading (SINGLES), its kind and whether it was dismissed, whatever its first file."""
+        if self.entry.kind in SINGLES:
+            return self.entry.kind, IGNORED if self.ignored else ""
         return self.entry.kind, self.entry.about
 
     @property
@@ -115,6 +132,22 @@ def one_each(songs: Sequence[tuple[int, str]], order: Sequence[str]) -> tuple[tu
     for song, _ in songs:
         out.setdefault(song)
     return tuple(out), len(lead)
+
+
+def gathered(picked: Sequence[tuple[Entry, bool]]) -> list[tuple[tuple[Entry, ...], bool]]:
+    """Entries, each with whether it was dismissed, as the page's headings take them, in their
+    order: each its own, but those of a kind of SINGLES, which join the first of their kind
+    dismissed as they are (or not)."""
+    out: list[tuple[list[Entry], bool]] = []
+    at: dict[tuple[str, bool], int] = {}
+    for e, ignored in picked:
+        if e.kind in SINGLES and (e.kind, ignored) in at:
+            out[at[e.kind, ignored]][0].append(e)
+            continue
+        if e.kind in SINGLES:
+            at[e.kind, ignored] = len(out)
+        out.append(([e], ignored))
+    return [(tuple(es), ignored) for es, ignored in out]
 
 
 def shown(headings: Iterable[Heading], chip: str) -> list[Heading]:
@@ -292,10 +325,16 @@ def page(c: sqlite3.Connection, survey: Survey) -> Page:
         if chip_of(e.kind)
     ]
     picked.sort(key=lambda ei: (ei[1], rank[chip_of(ei[0].kind)]))  # stable: as found
-    listed = songs_of(c, [e for e, _ in picked])
-    headings = tuple(
-        Heading(e, songs, examples, ignored)
-        for (e, ignored), (songs, examples) in zip(picked, listed, strict=True)
-    )
+    groups = gathered(picked)
+    listed = iter(songs_of(c, [es[0] for es, _ in groups if es[0].kind not in SINGLES]))
+    made: list[Heading] = []
+    for es, ignored in groups:
+        if es[0].kind in SINGLES:
+            songs = tuple(dict.fromkeys(e.song for e in es if e.song is not None))
+            made.append(Heading(es[0], songs, 0, ignored, es))
+        else:
+            songs, examples = next(listed)
+            made.append(Heading(es[0], songs, examples, ignored))
+    headings = tuple(made)
     albums, broken = facts_of(c, (s for h in headings for s in h.songs))
     return Page(headings, albums, broken)

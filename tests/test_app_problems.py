@@ -317,6 +317,8 @@ LIBRARY = [
     ("Old/K/01.flac", tags("Kindling", "Mara Okafor", "Kindling", albumartist="Mara Okafor"), H1,
      None),
     ("MO/broken.mp3", None, None, "[Errno 13] Permission denied"),
+    ("MO/Solo/01.flac", tags("Alone", "Mara Okafor", "Solo", albumartist="Mara Okafor"), None,
+     None),  # nothing to look at
 ]  # fmt: skip
 
 
@@ -495,10 +497,10 @@ def test_the_panel_opens_on_a_rows_song_and_follows_the_selection_clicked_last(l
     songs.click(row_of(songs, "LD/TT/04.flac"), True, False)  # Ctrl: added, clicked last
     assert panel.property("title") == "Moonpull"
     assert panel.property("selectedText") == "1 of 2 selected"
-    songs.click(row_of(songs, "LD/TT/01.flac"), False, False)
+    songs.click(row_of(songs, "MO/Solo/01.flac"), False, False)
     assert panel.property("emptyText") == NOTHING and panel.property("problems") == []
     songs.clearSelection()  # nothing selected: the song shown stays
-    assert panel.property("title") == "Neap Tide"
+    assert panel.property("title") == "Alone"
     panel.hide()
     assert not panel.property("opened")
 
@@ -529,6 +531,37 @@ def test_the_panel_follows_the_view_opened_and_says_to_select_a_song(lib, panel)
                   if page.song_at(r) is not None and lib.marks.mark(page.song_at(r)))  # fmt: skip
     page.click(marked, False, False)  # a song spelling the name another way
     assert panel.property("song") == page.last_song() and panel.property("problems")
+
+
+def test_every_song_of_a_group_has_its_card_its_own_value_highlighted(lib, panel):
+    """R2.8.1, the owner (Dec 4): Neap Tide spells its artist the most used way and has the
+    album's most used year, so it bears no mark, but the panel shows both groups' cards, its own
+    spelling and year first and highlighted, their fixes and Ignore covering the whole group; as
+    it does for a spelling's example song selected on Needs attention's page."""
+    songs = lib.property("songs")
+    lib.show("songs")
+    row = row_of(songs, "LD/TT/01.flac")
+    assert lib.marks.mark(songs.song_at(row)) == ""
+    panel.openRow(songs, row)
+    names, differs = panel.property("problems")
+    assert (names["kind"], differs["kind"]) == (attention.NAMES_ARTIST, attention.ALBUM_DIFFERS)
+    assert [(r["text"], r["mine"]) for r in names["rows"]] == [("Lumen Drift", True),
+                                                              ("Lumen drift", False)]  # fmt: skip
+    assert names["rows"][0]["tip"] == MINE and names["rows"][1]["search"]
+    assert (differs["rows"][0]["text"], differs["rows"][0]["mine"]) == ("2012", True)
+    assert names["ignoreTip"].startswith("Ignore for all ")  # the whole group's
+    panel.act(names["index"], "merge")
+    assert panel.needs_.acted[-1] == (attention.NAMES_ARTIST, "merge")
+    # Needs attention's page: the most used spelling's example song, selected
+    lib.show("attention")
+    page = lib.property("attention")
+    page.choose("names")
+    listed = [r for r in range(page.rowCount()) if page.song_at(r) is not None]
+    example = next(r for r in listed if not lib.marks.mark(page.song_at(r)))
+    page.click(example, False, False)
+    assert panel.property("song") == page.song_at(example)
+    assert [c["kind"] for c in panel.property("problems")][:1] == [attention.NAMES_ARTIST]
+    assert panel.property("emptyText") == ""
 
 
 def test_a_cards_fix_opens_its_dialog_and_ignore_dismisses_it(lib, panel):
@@ -629,7 +662,8 @@ def test_its_keys_open_the_panel_and_close_it_again_and_tooltips_name_them(lib, 
 def test_a_rows_song_has_problems_for_the_menu_only_when_it_has_any(lib):
     songs = lib.property("songs")
     assert songs.problemsAt(row_of(songs, "LD/TT/04.flac"))
-    assert not songs.problemsAt(row_of(songs, "LD/TT/01.flac"))
+    assert not songs.problemsAt(row_of(songs, "MO/Solo/01.flac"))
+    assert songs.problemsAt(row_of(songs, "LD/TT/01.flac"))  # on the groups' most used values
     assert not songs.problemsAt(-1)
     assert songs.last_song() is None and songs.selected_count() == 0
 

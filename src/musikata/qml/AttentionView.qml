@@ -12,7 +12,11 @@ import "."
 // Songs are selected as Songs' are (a click, Ctrl/Cmd-click, Shift-click, the checkbox, the keys,
 // Ctrl+A every song listed), all of it forwarded to the model, which decides; the Problems panel
 // follows the selection, and the compact selection bar counts it, with the actions that fit it
-// (musikata.attention's bar_actions) and ×. What each says and does is musikata.attention's;
+// (musikata.attention's bar_actions) and ×. A song's row has the right-click menu a song has in Songs
+// or Folders (SongMenu: Problems, Edit tags, Infer…, Album art…, Organize…, Show in folder, Move to
+// trash, the queue and the playlists), the Menu key opening it on the current row (R18.2), the row's
+// song or the selection it is in as the model's songs_at says. What each says and does is
+// musikata.attention's;
 // `loading` is what the tour waits on: the headings still being found. While the music root is
 // read-only (R1.5.2, Library.writeNote), the actions that would change its files (`writes`) wait,
 // saying why.
@@ -22,7 +26,13 @@ Item {
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var attention
     property var player: null       // the selection bar's Play
-    property var removing: null     // Move to trash (R2.11): a file that couldn't be read's
+    property var removing: null     // Move to trash (R2.11): a song's menu's
+    property var problems: null     // the Problems panel (R2.8.1): a song's menu's Problems
+    property var edit: null         // the Edit tags panel: a song's menu's
+    property var infer: null        // Infer…'s dialog (R3): a song's menu's
+    property var art: null          // the Album art dialog (R5.2): a song's menu's
+    property var organize: null     // Organize…'s dialog (R12.2): a song's menu's
+    property var playlists: null    // Add to playlist and New playlist (R8): a song's menu's
     readonly property var model: view.library.attention
     readonly property bool loading: view.model.loading
     focus: true
@@ -40,17 +50,17 @@ Item {
         view.forceActiveFocus()
         view.model.click(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0)
     }
-    function acted(index, name, about) {
-        if (name === "trash") {
-            if (view.removing !== null)
-                view.removing.askFile(about)
-        } else {
-            view.attention.act(index, name)
-        }
-    }
     Keys.onReturnPressed: if (view.player !== null) view.player.playSelection(view.model)
     Keys.onEnterPressed: if (view.player !== null) view.player.playSelection(view.model)
     Keys.onPressed: (event) => {
+        if (Theme.menuKey(event)) {  // the Menu key or Shift+F10: the current row's menu (R18.2)
+            const at = view.model.currentRow()
+            if (at >= 0) {
+                songMenu.openFor(view.model, at, list.itemAtIndex(at))
+                event.accepted = true
+                return
+            }
+        }
         const row = view.model.press(event.key, event.modifiers, Math.max(1, Math.floor(list.height / 40)))
         event.accepted = row !== -2
         if (row >= 0)
@@ -189,7 +199,7 @@ Item {
                             quiet: modelData.name === "ignore"
                             Accessible.name: modelData.label
                             later: (modelData.writes ? view.library.writeNote : "") || modelData.later
-                            onClicked: view.acted(row.index, modelData.name, row.about)
+                            onClicked: view.attention.act(row.index, modelData.name)
                         }
                     }
                 }
@@ -217,6 +227,11 @@ Item {
                     enabled: row.type === "song"
                     gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: view.tapped(row.index, songTap.point.modifiers)
+                }
+                TapHandler {  // the songs' right-click menu, as Songs' rows have it
+                    enabled: row.type === "song"
+                    acceptedButtons: Qt.RightButton
+                    onTapped: songMenu.openFor(view.model, row.index)
                 }
                 Check {
                     reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9
@@ -252,6 +267,8 @@ Item {
         }
         ScrollBar.vertical: ScrollBar { }
     }
+
+    SongMenu { id: songMenu; problems: view.problems; player: view.player; edit: view.edit; infer: view.infer; art: view.art; organize: view.organize; reveal: view.attention; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
 
     SelectionBar {  // compact: "2 songs", the actions that fit them, each an icon alone, then ×
         id: bar

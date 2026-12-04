@@ -152,6 +152,41 @@ def test_the_count_is_of_problems_and_the_songs_they_are_about_each_once():
     assert hs[0].key == (attention.COPIES, "0") and hs[0].problem and not hs[3].problem
 
 
+def test_a_songs_own_problems_are_one_heading_a_kind_dismissed_or_not():
+    """R2.8, the owner (Dec 4): every file that couldn't be read, every song in the wrong encoding
+    and every file whose tags and path say nothing is one heading of its kind, at the place of the
+    first; those dismissed one more under Ignored; every other entry its own heading."""
+    broken = [entry(attention.UNREADABLE, f"b{i}", song=i) for i in range(3)]
+    wrong = [entry(attention.ENCODING, f"e{i}", song=10 + i) for i in range(2)]
+    copies = [entry(attention.COPIES, f"c{i}") for i in range(2)]
+    picked = [(copies[0], False), (broken[0], False), (wrong[0], False), (copies[1], False),
+              (broken[1], False), (wrong[1], False), (broken[2], True)]  # fmt: skip
+    assert headings.gathered(picked) == [
+        ((copies[0],), False), ((broken[0], broken[1]), False), ((wrong[0], wrong[1]), False),
+        ((copies[1],), False), ((broken[2],), True),
+    ]  # fmt: skip
+    assert headings.gathered([]) == []
+    assert headings.SINGLES == (attention.UNREADABLE, attention.ENCODING, attention.UNNAMED)
+
+
+def test_a_kinds_heading_is_one_problem_keyed_by_its_kind_whatever_its_first_file():
+    """R2.8: the badge and the header count a kind's heading as one problem across its songs; its
+    key (what the selection and "…and N more" keep) holds while its first file is fixed."""
+    many = Heading(entry(attention.UNREADABLE, "b0", song=1), (1, 2, 3), 0, False,
+                   (entry(attention.UNREADABLE, "b0", song=1),
+                    entry(attention.UNREADABLE, "b1", song=2),
+                    entry(attention.UNREADABLE, "b2", song=3)))  # fmt: skip
+    fewer = Heading(entry(attention.UNREADABLE, "b1", song=2), (2, 3), 0, False,
+                    many.entries[1:])  # fmt: skip
+    gone = Heading(entry(attention.UNREADABLE, "b9", song=9), (9,), 0, True)
+    assert many.key == fewer.key == (attention.UNREADABLE, "") != gone.key
+    assert len(many.every) == 3 and gone.every == (gone.entry,)
+    copies = Heading(entry(attention.COPIES, "c"), (4, 5))
+    assert copies.key == (attention.COPIES, "c") and copies.every == (copies.entry,)
+    assert headings.problem_count([many, copies, gone]) == (2, 5)
+    assert headings.counts([many, copies, gone])["unreadable"] == 1
+
+
 # ---------- over an index ----------
 
 
@@ -197,6 +232,27 @@ def test_a_dismissed_entry_is_listed_under_ignored_with_its_songs(library):
     ]
     assert headings.problem_count(p.headings) == (6, 6)
     assert p.headings[-1] is ignored[0]  # after every heading not dismissed
+
+
+def test_every_file_that_couldnt_be_read_is_under_one_heading_and_one_dismissed_under_ignored(
+    library,
+):
+    """R2.8, the owner (Dec 4): "Couldn't be read · 2 files", one problem; a file of it dismissed
+    goes to Ignored's own heading of the kind, the rest staying under the first."""
+    put(library, [("MO/broken2.mp3", None, None, "[Errno 13] Permission denied")])
+    at = ids(library)
+    p = page_of(library)
+    broken = [h for h in p.headings if h.entry.kind == attention.UNREADABLE]
+    assert len(broken) == 1
+    assert broken[0].songs == (at["MO/broken.mp3"], at["MO/broken2.mp3"])
+    assert [e.about for e in broken[0].every] == ["MO/broken.mp3", "MO/broken2.mp3"]
+    assert headings.problem_count(p.headings) == (7, 8)
+    first = broken[0].every[0]
+    p = page_of(library, [attention.dismissal_of(first, T1)])
+    kept = [h for h in p.headings if h.entry.kind == attention.UNREADABLE]
+    assert [(h.songs, h.ignored) for h in kept] == [
+        ((at["MO/broken2.mp3"],), False), ((at["MO/broken.mp3"],), True)]  # fmt: skip
+    assert kept[0].key == broken[0].key
 
 
 def test_restore_brings_a_dismissed_entry_back_on_every_computer(library):

@@ -137,6 +137,18 @@ def test_a_surveys_hits_put_problems_first_and_its_kinds_each_once():
     ]  # fmt: skip
     assert s.kinds(7) == (attention.COPIES, attention.PATH)
     assert s.mark(7) == "warn" and s.mark(8) == "" and s.hits(8) == ()
+    assert s.shown(7) == s.hits(7) and s.shown(8) == ()
+
+
+def test_a_group_problems_songs_on_its_most_used_value_are_shown_it_with_no_mark():
+    """R2.8.1, the owner (Dec 4): a song on a group's most used value (`Survey.members`) is shown
+    the group's card, in PROBLEMS' order among its own, but marks nothing."""
+    entries = (attention.Entry(attention.COVER_NONE, "A"),
+               attention.Entry(attention.NAMES_ARTIST, "lumen drift"))  # fmt: skip
+    top = Hit(1, (("artist", "Lumen Drift"),))
+    s = Survey(entries, {7: (Hit(0),)}, members={7: (top,), 8: (top,)})
+    assert s.shown(7) == (top, Hit(0)) and s.shown(8) == (top,)
+    assert s.kinds(7) == s.kinds(8) == () and s.mark(8) == ""
 
 
 # ---------- the survey ----------
@@ -162,6 +174,13 @@ def test_each_entry_is_about_its_songs_a_group_problems_those_off_its_most_used_
     assert s.spreads[album.entry] == (Spread("year", (("2012", 3), ("2021", 1))),)
     for path in ("LD/TT/01.flac", "LD/TT/02.flac", "LD/TT/03.flac"):
         assert s.kinds(song[path]) == ()  # on the most used values: no problem
+        # but the groups' cards in the Problems panel, each with the song's own values
+        assert [(s.entries[h.entry].kind, h.has) for h in s.shown(song[path])] == [
+            (attention.NAMES_ARTIST, (("artist", "Lumen Drift"),)),
+            (attention.ALBUM_DIFFERS, (("year", "2012"),)),
+            (attention.COVER_NONE, ()),
+        ]  # fmt: skip
+    assert s.shown(moonpull) == s.hits(moonpull)
     assert s.kinds(song["MO/K/01.flac"]) == s.kinds(song["Old/K/01.flac"]) == (attention.COPIES,)
     broken = song["MO/broken.mp3"]
     assert kinds_of(s, broken) == [attention.UNREADABLE] and s.mark(broken) == "err"
@@ -215,6 +234,12 @@ def test_an_album_and_a_genre_spelled_two_ways_are_about_the_songs_off_the_most_
     for k in (ids(index)["K/01.flac"], ids(index)["K/02.flac"]):
         kinds = {s.entries[h.entry].kind for h in s.hits(k)}
         assert attention.NAMES_ALBUM not in kinds and attention.NAMES_GENRE not in kinds
+        # on the most used spellings: the groups' cards, no mark (R2.8.1)
+        by = {s.entries[h.entry].kind: h.has for h in s.shown(k)}
+        assert by[attention.NAMES_ALBUM] == (("album", "Kindling"),)
+        assert by[attention.NAMES_GENRE] == (("genre", "Soul"),)
+        assert s.mark(k) == ""
+    assert s.members.get(three) is None  # off them: its own hits alone
 
 
 def test_an_artist_spelled_another_way_as_album_artist_is_about_that_song(index):
@@ -228,6 +253,11 @@ def test_an_artist_spelled_another_way_as_album_artist_is_about_that_song(index)
     three = ids(index)["A/03.flac"]
     hit = next(h for h in s.hits(three) if s.entries[h.entry].kind == attention.NAMES_ARTIST)
     assert hit.has == (("artist", "LUMEN DRIFT"),)
+    assert three not in s.members  # its artist on the most used: still off it, once
+    one = ids(index)["A/01.flac"]
+    assert [h.has for h in s.shown(one) if s.entries[h.entry].kind == attention.NAMES_ARTIST] == [
+        (("artist", "Lumen Drift"),)
+    ]
 
 
 def test_suggestions_are_about_every_song_of_their_album_and_mark_none(index):
