@@ -286,7 +286,7 @@ Item {
     Connections {
         target: view.model
         // a selection the tour made: its first row brought into view
-        function onRevealRow(row) { if (row >= 0) Qt.callLater(() => list.positionViewAtIndex(row, ListView.Center)) }
+        function onRevealRow(row) { if (row >= 0) Qt.callLater(() => list.positionViewAtIndex(row, ListView.Contain)) }
     }
     KeepPlace {  // its scroll (its selection is its model's), for Back and Forward (R6.11)
         id: keep
