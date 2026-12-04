@@ -516,6 +516,17 @@ def test_a_copys_folder_opens_folders_at_the_file_and_a_value_lists_its_songs(li
     assert lib.property("search") == 'artist:"Lumen drift"'
 
 
+def test_the_tours_step_opens_the_panel_on_the_selection_and_the_next_closes_it(lib, panel):
+    """A1.6: L29's and L31's screens open it as its key does."""
+    songs = lib.property("songs")
+    lib.show("songs")
+    songs.click(row_of(songs, "LD/TT/04.flac"), False, False)
+    panel.go({"view": "songs", "problems": True})
+    assert panel.property("opened") and panel.property("title") == "Moonpull"
+    panel.go({"view": "songs"})
+    assert not panel.property("opened")
+
+
 def test_a_rows_song_has_problems_for_the_menu_only_when_it_has_any(lib):
     songs = lib.property("songs")
     assert songs.problemsAt(row_of(songs, "LD/TT/04.flac"))

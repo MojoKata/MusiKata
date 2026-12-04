@@ -1688,7 +1688,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
             identify=by_sound,
             find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
-            about=about, shortcuts=sheet,
+            about=about, shortcuts=sheet, problems=session.window.property("problems"),
         ).start()  # fmt: skip
     else:
         session.show()

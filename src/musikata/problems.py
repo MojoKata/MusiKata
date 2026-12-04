@@ -613,6 +613,14 @@ class ProblemsPanel(QObject):
         if search:
             self._library.searchSongs(search)  # type: ignore[attr-defined]
 
+    def go(self, step: Mapping[str, Any]) -> None:
+        """A tour's step (A1.6): {"problems": True} opens the panel on the view's selection, as
+        its key does; without it the panel is closed."""
+        if step.get("problems"):
+            self.openCurrent()
+        else:
+            self.hide()
+
     def close(self) -> None:
         """For closing the window: nothing followed, nothing held (A1.3)."""
         self._open = False

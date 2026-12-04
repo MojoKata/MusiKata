@@ -62,6 +62,7 @@ from .miniplayer import MiniPlayer
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .preferences import Preferences
+from .problems import ProblemsPanel
 from .removing import Removing
 from .scaling import Zoom, least_size
 from .shortcuts import Sheet
@@ -412,6 +413,29 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ),
     ("G01-genres", {"view": "genres", "genreMenu": "Electronic"}),
     ("L09-needs-attention", {"view": "attention", "attention": "copies"}),
+    # the marks and the Problems panel (R2.8.1, R2.8.2): Folders at the root, its dots; Signal
+    # Fires' exact copy selected, the panel on its copies; a song spelling its artist in lower case
+    ("L33-problem-marks", {"view": "folders", "mode": "small"}),
+    (
+        "L29-problems-copies-b",
+        {
+            "view": "folders",
+            "folder": "_Incoming/new rips",
+            "mode": "small",
+            "select": ["_Incoming/new rips/Signal Fires.flac"],
+            "problems": True,
+        },
+    ),  # fmt: skip
+    (
+        "L31-problems-group",
+        {
+            "view": "folders",
+            "folder": "Lumen Drift",
+            "mode": "small",
+            "select": ["Lumen Drift/lumen drift - ebb & flow.mp3"],
+            "problems": True,
+        },
+    ),  # fmt: skip
     ("L15-find-covers-online", {"view": "attention", "attention": "covers", "findCovers": 3}),
     ("T08-identify-by-sound", {"view": "attention", "attention": "other", "identify": True}),
     ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),
@@ -577,6 +601,7 @@ class Tour(QObject):
         zoom: Zoom | None = None,
         about: About | None = None,
         shortcuts: Sheet | None = None,
+        problems: ProblemsPanel | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -595,7 +620,7 @@ class Tour(QObject):
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.updates, self.zoom, self.about = updates, zoom, about
-        self.shortcuts = shortcuts
+        self.shortcuts, self.problems = shortcuts, problems
         self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -632,6 +657,8 @@ class Tour(QObject):
             self.history.go(step)
         if self.edit is not None and self.library is not None and "view" in step:
             self.edit.go(step, self.library)
+        if self.problems is not None and "view" in step:
+            self.problems.go(step)
         if self.art is not None and self.library is not None and "view" in step:
             self.art.go(step, self.library)
         if self.genres is not None and "view" in step:
