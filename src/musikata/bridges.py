@@ -703,9 +703,9 @@ class Library(QObject):
         self.reload()
 
     def _marked(self) -> list[PagedModel]:
-        """The lists whose rows carry a song's mark or a folder's dot (R2.8.2)."""
+        """The lists whose rows carry a song's mark, or a folder's or an album's dot (R2.8.2)."""
         pages = [m for page in self._pages.values() for m, _ in page.lists()]
-        return [m for m in [self._songs, self._folders.property("model"), *pages]
+        return [m for m in [self._songs, self._albums, self._folders.property("model"), *pages]
                 if isinstance(m, PagedModel)]  # fmt: skip
 
     def _on_surveyed(self, survey: Survey) -> None:

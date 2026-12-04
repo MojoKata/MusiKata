@@ -73,8 +73,8 @@ a preview, ask first, naming what they do: "Remove 3 songs from Road Trip?" asks
 files stay), "Move 2 files to the trash?" does.
 
 R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (Cmd on macOS) next and previous; ← / →
-seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+1 to Ctrl+5 rate the
-selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
+seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+I and F4 the Problems
+panel, open or closed; Ctrl+1 to Ctrl+5 rate the selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
 to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
 folder); Alt+↑ / Cmd+↑ and Backspace go up a folder (R2.9.1); Alt+← / Alt+→, and Cmd+[ / Cmd+]
 on macOS, go back and forward (R6.11); F6 and Ctrl+Shift+M / Shift+Cmd+M switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its

@@ -124,8 +124,9 @@ where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` a
 `L34-problems-unreadable` draw it. One of the two shows at a time: opening one closes the other,
 Edit tags asking first when its changes aren't saved. It opens from a song's mark (R2.8.2), from
 **Problems** in a song's right-click menu when the song has a problem or a suggestion, and with
-Ctrl+I (Cmd+I on macOS). It follows the selection in Folders, Songs, and an album's, an artist's and
-a genre's page; with several songs selected it shows the one clicked last and says how many are
+Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key named in the mark's and the menu
+entry's tooltips. It follows the selection in Folders, Songs, and an album's, an artist's and a
+genre's page; with several songs selected it shows the one clicked last and says how many are
 selected.
 
 - **The song:** its cover, title, artist and file.
@@ -161,16 +162,18 @@ selected.
   dialog's buttons do, Ignore rightmost, on Needs attention's entries too.
 
 R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
-(`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than
-once, tags in the wrong encoding, tags that differ from the path, tags and path that say nothing,
-an album whose songs differ (for the songs off its most used value), and names that differ only in
-case or spacing (for the songs with a spelling other than the most used). The mark is amber, red
-for a file that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in
-Folders' image modes, and in a narrow column of List, Songs and the songs of an album's, an
-artist's and a genre's page. Its tooltip lists the song's problems in words ("2 copies · tags
-differ from the path"), and a click on it opens the Problems panel. A problem ignored marks
-nothing, and a file that couldn't be read whose problem was ignored stays listed, dimmed, its
-tooltip saying "File cannot be read; its problem is ignored".
+(`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than once,
+tags in the wrong encoding, tags that differ from the path, tags and path that say nothing, an album
+whose songs differ (for the songs off its most used value), and names that differ only in case or
+spacing (for the songs with a spelling other than the most used). The mark is amber, red for a file
+that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in Folders'
+image modes, and in a narrow column of List, Songs and the songs of an album's, an artist's and a
+genre's page. Its tooltip lists the song's problems in words ("2 copies · tags differ from the
+path"), and a click on it opens the Problems panel. A problem ignored marks nothing, and a file that
+couldn't be read whose problem was ignored stays listed, dimmed, its tooltip saying "File cannot be
+read; its problem is ignored". An album's tile carries a dot for its songs' problems, as a folder's
+does (R2.9.5), its tooltip counting them ("2 songs with copies · the album's songs differ in year");
+an artist's tile carries none.
 
 R2.9. **The Folders view.** Folders browses the music root one folder at a time, and looks and
 works like Albums: covers first, names under them, the same header.

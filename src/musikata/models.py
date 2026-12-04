@@ -51,7 +51,8 @@ UNKNOWN_ARTIST = "Unknown artist"
 COLUMNS = ("title", "artist", "album", "genre", "year", "track", "rating", "plays", "time", "path")
 ROLES = {int(Qt.ItemDataRole.UserRole) + i: name for i, name in enumerate(COLUMNS)}
 PLAYING = int(Qt.ItemDataRole.UserRole) + len(COLUMNS)  # the role: whether it's the song playing
-MARK_ROLES = ("mark", "problem", "dimmed")  # a song's mark (R2.8.2): problems.Marks'
+SONG_MARKS = ("mark", "problem", "dimmed")  # a song's mark (R2.8.2): problems.Marks'
+MARK_ROLES = (*SONG_MARKS, "dot", "dotTip")  # and a folder's or an album's dot (R2.9.5)
 
 # the Songs list's orders (R2.6), one for each column it sorts by: what it sorts by, how text is
 # compared, and what orders songs that tie. A missing value sorts last either way. By artist is
@@ -687,7 +688,7 @@ class SongsModel(PagedModel):
     plays (R7.1), the right-click menu queues (R7.2) and the Edit tags panel and ratings act on
     (R4.2, R10)."""
 
-    roles: tuple[str, ...] = (*COLUMNS, "playing", "selected", "current", *MARK_ROLES)
+    roles: tuple[str, ...] = (*COLUMNS, "playing", "selected", "current", *SONG_MARKS)
     key = "song.id"
     selectionChanged = Signal()
     revealRow = Signal(int)  # a selection the tour made: its first row, for the view to show
@@ -724,7 +725,7 @@ class SongsModel(PagedModel):
 
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = 0) -> Any:
         i = role - int(Qt.ItemDataRole.UserRole)
-        if 0 <= i < len(self.roles) and self.roles[i] in MARK_ROLES:
+        if 0 <= i < len(self.roles) and self.roles[i] in SONG_MARKS:
             return self.mark_of(self._id_at(index.row()), self.roles[i])
         if 0 <= i < len(self.roles) and self.roles[i] in ("selected", "current"):
             song = self._id_at(index.row())
@@ -932,11 +933,12 @@ class AlbumsModel(PagedModel):
     """Albums (R2.6): every one by album artist and title, by their sort names (R2.13), or those
     whose genre is one (Albums' chips); or one artist's, by year; or those with a song of a genre
     (a genre's page, R9.1), by album artist and title. Each row: its id (albumId), title, artist,
-    year, the line under its cover ("Lumen Drift · 2019"), genre, songs, length and cover, and
-    whether it is playing."""
+    year, the line under its cover ("Lumen Drift · 2019"), genre, songs, length and cover,
+    whether it is playing, and its dot and the dot's tooltip (R2.8.2: its songs' problems)."""
 
     roles = (
-        "albumId", "title", "artist", "year", "line", "genre", "songs", "time", "cover", "playing"
+        "albumId", "title", "artist", "year", "line", "genre", "songs", "time", "cover", "playing",
+        "dot", "dotTip",
     )  # fmt: skip
 
     key = "album.id"
@@ -1002,6 +1004,11 @@ class AlbumsModel(PagedModel):
         }
 
     def _value(self, row: dict[str, Any], name: str) -> Any:
+        if name in ("dot", "dotTip"):  # its songs' problems rolled up (R2.8.2)
+            if self.marks is None:
+                return ""
+            album = int(row["albumId"])
+            return self.marks.album_dot(album) if name == "dot" else self.marks.album_tip(album)
         return row["albumId"] == self._playing if name == "playing" else row[name]
 
     def for_artist(self, artist_id: int) -> None:

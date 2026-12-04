@@ -275,6 +275,19 @@ def test_each_folder_counts_the_songs_beneath_it_of_each_kind_and_is_red_for_one
     assert "MO/K/x" not in up
 
 
+def test_each_album_counts_its_songs_problems(library):
+    """R2.8.2: an album's tile's dot rolls its songs' problems up, as a folder's (R2.9.5)."""
+    s = problems.survey(library.read())
+    song = ids(library)
+    albums = problems.album_rollup(s)
+    tide = s.albums[song["LD/TT/04.flac"]]
+    assert albums[tide] == Counter({attention.PATH: 1, attention.NAMES_ARTIST: 1,
+                                    attention.ALBUM_DIFFERS: 1})  # fmt: skip
+    kindling = s.albums[song["MO/K/01.flac"]]
+    assert albums[kindling] == Counter({attention.COPIES: 2})
+    assert song["MO/broken.mp3"] not in s.albums  # on no album
+
+
 @pytest.mark.slow
 def test_twelve_thousand_songs_are_surveyed_in_under_a_second(index):
     """R2.8.2: the marks of a library of 12,000 songs, 600 of them with something to look at,

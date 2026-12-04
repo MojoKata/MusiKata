@@ -86,6 +86,8 @@ Item {
             required property string line
             required property string cover
             required property bool playing
+            required property string dot
+            required property string dotTip
             width: grid.cellWidth
             height: grid.cellHeight
             function open() { view.library.openAlbum(cell.albumId) }
@@ -97,6 +99,8 @@ Item {
                 line: cell.line
                 cover: cell.cover
                 playing: cell.playing
+                mark: cell.dot
+                markTip: cell.dotTip
                 coverBars: view.coverBars
                 onOpen: view.library.openAlbum(cell.albumId)
                 onPlay: view.player.playAlbum(cell.albumId)

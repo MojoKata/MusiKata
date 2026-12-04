@@ -19,7 +19,8 @@ Problems panel list a song's own, with no query per row.
   list is found, on the search thread after a scan, a save or a dismissal; a view then looks up a
   song's mark by its id (`Survey.mark`) and a folder's by its path (`rollup`, `folder_mark`). Its
   queries are bounded by the entries, never the library: a key or an album's songs at a time,
-  through the index's indexes.
+  through the index's indexes. An album tile's dot rolls its songs' up the same way
+  (`album_rollup`).
 
 Ignoring a group problem ignores it for every song of the group: Ignore keeps the entry (A2.8),
 which the group's songs share. A file that couldn't be read and was ignored stays listed, dimmed
@@ -30,7 +31,7 @@ from __future__ import annotations
 import sqlite3
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from . import attention, rootfiles
@@ -105,13 +106,15 @@ class Hit:
 class Survey:
     """What needs attention now, by song: the entries not dismissed (as attention.find gives
     them), each song's hits on them, the paths of the songs hit, each group problem's spreads (by
-    entry), and the songs whose file couldn't be read and was ignored."""
+    entry), the songs whose file couldn't be read and was ignored, and the album of each song with
+    a problem."""
 
     entries: tuple[Entry, ...] = ()
     songs: Mapping[int, tuple[Hit, ...]] = field(default_factory=dict)
     paths: Mapping[int, str] = field(default_factory=dict)
     spreads: Mapping[int, tuple[Spread, ...]] = field(default_factory=dict)
     ignored: frozenset[int] = frozenset()
+    albums: Mapping[int, int] = field(default_factory=dict)  # a song with a problem: its album
 
     def hits(self, song: int) -> tuple[Hit, ...]:
         """The song's hits, its problems first in PROBLEMS' order, then its suggestions."""
@@ -353,7 +356,17 @@ def survey(
     )
     found, paths, spreads = hits_of(c, kept)
     songs = {song: _order(hits, kept) for song, hits in found.items()}
-    return Survey(tuple(kept), songs, paths, spreads, ignored)
+    s = Survey(tuple(kept), songs, paths, spreads, ignored)
+    marked = sorted(song for song in songs if s.kinds(song))
+    albums: dict[int, int] = {}
+    for part in _chunks(marked):
+        for song, album in c.execute(
+            "SELECT id, album_id FROM song WHERE album_id IS NOT NULL"
+            f" AND id IN ({_marks(len(part))})",
+            part,
+        ):
+            albums[int(song)] = int(album)
+    return replace(s, albums=albums)
 
 
 # ---------- folders (R2.9.5) ----------
@@ -373,6 +386,15 @@ def rollup(s: Survey) -> dict[str, Counter[str]]:
             if not folder:
                 break
             folder = folder.rpartition("/")[0]
+    return out
+
+
+def album_rollup(s: Survey) -> dict[int, Counter[str]]:
+    """Each album's problems (an album tile's dot, as R2.9.5's): of each kind, how many of its
+    songs have it, by the album's id."""
+    out: dict[int, Counter[str]] = {}
+    for song, album in s.albums.items():
+        out.setdefault(album, Counter()).update(s.kinds(song))
     return out
 
 

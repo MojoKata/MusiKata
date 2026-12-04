@@ -139,6 +139,10 @@ Item {
                     model: page.artist.albums
                     delegate: AlbumTile {
                         required property int albumId
+                        required property string dot
+                        required property string dotTip
+                        mark: dot
+                        markTip: dotTip
                         width: 150
                         coverBars: page.coverBars
                         onOpen: page.library.openAlbum(albumId)

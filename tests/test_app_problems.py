@@ -86,6 +86,26 @@ def test_a_folders_dot_counts_the_songs_beneath_it_by_kind():
     assert dot_tip({}) == ""
 
 
+def test_an_albums_dot_counts_its_songs_and_says_what_its_songs_differ_in():
+    """R2.8.2: "2 songs with copies · the album's songs differ in year"; an album with none, no
+    dot."""
+    from musikata.problems import album_tip
+
+    assert album_tip({attention.COPIES: 2, attention.ALBUM_DIFFERS: 3}, ("year",)) == (
+        "2 songs with copies · the album's songs differ in year"
+    )
+    assert album_tip({attention.ALBUM_DIFFERS: 1}) == "the album's songs differ"
+    assert album_tip({}) == ""
+    entries = (Entry(attention.ALBUM_DIFFERS, "LD", album=4, fields=("year",)),
+               Entry(attention.UNREADABLE, "x", song=6))  # fmt: skip
+    marks = Marks()
+    marks.take(Survey(entries, {5: (Hit(0),), 6: (Hit(1),)}, albums={5: 4, 6: 4}))
+    assert (marks.album_dot(4), marks.album_tip(4)) == (
+        "err", "1 file couldn't be read · the album's songs differ in year"
+    )  # fmt: skip
+    assert marks.album_dot(9) == "" and marks.album_tip(9) == ""
+
+
 def test_the_marks_look_a_song_and_a_folder_up_in_the_survey():
     entries = (Entry(attention.UNREADABLE, "MO/x.mp3", song=5, error="e"),
                Entry(attention.COVER_NONE, "K"))  # fmt: skip
@@ -347,6 +367,13 @@ def test_every_list_marks_its_songs_and_folders_dot_what_is_beneath(lib, index):
     assert model._value(model.row(broken), "mark") == "err"
     assert model._value(model.row(broken), "dimmed") is False
     assert model.problemsAt(broken) and not model.problemsAt(99)
+    # Albums' tiles: their songs' problems (R2.8.2)
+    albums = lib.property("albums")
+    dots = {role(albums, r, "title"): (role(albums, r, "dot"), role(albums, r, "dotTip"))
+            for r in range(albums.rowCount())}  # fmt: skip
+    assert dots["Tide Tables"] == ("warn", "1 song whose artist is spelled another way · the"
+                                           " album's songs differ in year")  # fmt: skip
+    assert dots["Kindling"] == ("warn", "2 songs with copies")
     # the album's page
     album = lib.property("album")
     lib.openAlbum(index.read().execute("SELECT album_id FROM song WHERE path = 'LD/TT/04.flac'")
@@ -548,6 +575,29 @@ def test_the_tours_step_opens_the_panel_on_the_selection_and_the_next_closes_it(
     assert panel.property("opened") and panel.property("title") == "Moonpull"
     panel.go({"view": "songs"})
     assert not panel.property("opened")
+
+
+def test_its_keys_open_the_panel_and_close_it_again_and_tooltips_name_them(lib, panel):
+    """R2.8.1, R6.9: Ctrl+I (Cmd+I) and F4 open it on the selection and close it again; the
+    mark's and the menu entry's tooltips name the key."""
+    from musikata import shortcuts
+
+    songs = lib.property("songs")
+    lib.show("songs")
+    songs.click(row_of(songs, "LD/TT/04.flac"), False, False)
+    panel.toggleCurrent()
+    assert panel.property("opened") and panel.property("title") == "Moonpull"
+    panel.toggleCurrent()
+    assert not panel.property("opened")
+    main = tree.qml("Main.qml")
+    key = tree.qml_item(main, "problemsKey")
+    assert 'sequences: ["Ctrl+I", "F4"]' in key and "win.problems.toggleCurrent()" in key
+    assert shortcuts.tip_keys(False)["problems"] == "Ctrl+I"
+    assert shortcuts.tip_keys(True)["problems"] == "Cmd+I"
+    assert 'Theme.keyed(mark.tip, "problems")' in tree.qml("ProblemMark.qml")
+    assert 'Theme.keyed(qsTr("What needs attention in the song"), "problems")' in tree.qml_item(
+        tree.qml("SongMenu.qml"), "problemsRow"
+    )
 
 
 def test_a_rows_song_has_problems_for_the_menu_only_when_it_has_any(lib):

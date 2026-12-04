@@ -98,7 +98,7 @@ RaisedMenu {
     RaisedItem {  // the Problems panel on its song, when it has something to show (R2.8.1)
         objectName: "problemsRow"
         text: qsTr("Problems")
-        tip: qsTr("What needs attention in the song")
+        tip: Theme.keyed(qsTr("What needs attention in the song"), "problems")
         note: Theme.menuKeys.problems || ""
         visible: menu.problems !== null && menu.songs !== undefined && menu.songs !== null && menu.row >= 0
                  && menu.songs.problemsAt(menu.row)

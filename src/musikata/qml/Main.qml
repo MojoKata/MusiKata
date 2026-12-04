@@ -18,7 +18,7 @@ import "."
 // under Change history while that is open; Ctrl+E (⌘E) opens it on the open view's selection, and
 // the views open it from their buttons, selection bars and right-click menus. The Problems panel
 // (R2.8.1) docks in the same place, one of the two at a time, from a song's mark, Problems in its
-// right-click menu and Ctrl+I (⌘I), on the open view's selection. A bulk tool of its ⋯
+// right-click menu, Ctrl+I (⌘I) and F4, on the open view's selection, which close it again too. A bulk tool of its ⋯
 // menu (R4.5) opens its dialog over the whole window, as Album art (R5.2) does from an album's page,
 // the panel's cover or an image dropped on an album's cover (R5.4). While a modal dialog is open over
 // the window (`modal`: a bulk tool's, Album art's), the window's shortcuts don't act on what is
@@ -610,11 +610,12 @@ Window {
         enabled: !win.modal
         onActivated: win.settings.open()
     }
-    Shortcut {  // the Problems panel (R2.8.1, R6.9): Ctrl+I (⌘I on macOS), on the open view's selection
+    Shortcut {  // the Problems panel (R2.8.1, R6.9): Ctrl+I (⌘I on macOS) and F4, on the open view's
+        // selection, and closed again, as Edit tags' Ctrl+E and F2 open it
         objectName: "problemsKey"
-        sequence: "Ctrl+I"
+        sequences: ["Ctrl+I", "F4"]
         enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
-        onActivated: win.problems.openCurrent()
+        onActivated: win.problems.toggleCurrent()
     }
     Shortcut {  // Edit tags (R6.9): Ctrl+E (⌘E on macOS) and F2, while the root's files can be
         // changed (R1.5.2)

@@ -7,7 +7,8 @@ and the dots on folders, and the Problems panel.
   be read, its tooltip naming its problems in words ("2 copies · tags differ from the path",
   `mark_tip`); a folder's dot, of every song beneath it, its tooltip counting them by kind ("3
   songs with copies · 2 whose tags differ from the path · 1 file couldn't be read", `dot_tip`); a
-  file that couldn't be read and was ignored, dimmed (`IGNORED_TIP`).
+  file that couldn't be read and was ignored, dimmed (`IGNORED_TIP`); an album tile's dot, of its
+  songs, as a folder's ("2 songs with copies · the album's songs differ in year", `album_tip`).
 - **The Problems panel** (`ProblemsPanel`): docked on the right where Edit tags opens, one of the
   two at a time (opening one closes the other, Edit tags asking first when its changes aren't
   saved, R4.2); it follows the selection of the view open (Folders, Songs, an album's, an
@@ -137,6 +138,19 @@ def dot_tip(counts: Mapping[str, int]) -> str:
     return " · ".join(parts)
 
 
+def album_tip(counts: Mapping[str, int], fields: Sequence[str] = ()) -> str:
+    """An album tile's dot's tooltip: its songs of each kind, counted, as a folder's are, the
+    album's own spread said of the album: 2 songs with copies · the album's songs differ in year."""
+    rest = {k: n for k, n in counts.items() if k != attention.ALBUM_DIFFERS}
+    parts = [dot_tip(rest)] if rest else []
+    if counts.get(attention.ALBUM_DIFFERS):
+        named = and_text([field_name(f) for f in fields])
+        parts.append(
+            f"the album's songs differ in {named}" if named else "the album's songs differ"
+        )
+    return " · ".join(p for p in parts if p)
+
+
 class Marks:
     """The survey as the views look it up (R2.8.2): a song's mark and its tooltip by its id, a
     folder's dot and its tooltip by its path, and whether a file that couldn't be read was
@@ -145,12 +159,20 @@ class Marks:
     def __init__(self) -> None:
         self.survey = Survey()
         self._folders: dict[str, Any] = {}
+        self._albums: dict[int, Any] = {}
+        self._album_fields: dict[int, tuple[str, ...]] = {}
         self.revision = 0
 
     def take(self, survey: Survey) -> None:
         """A new survey: from now on the marks are its."""
         self.survey = survey
         self._folders = problems.rollup(survey)
+        self._albums = problems.album_rollup(survey)
+        self._album_fields = {
+            int(e.album): e.fields
+            for e in survey.entries
+            if e.kind == attention.ALBUM_DIFFERS and e.album is not None
+        }
         self.revision += 1
 
     def mark(self, song: int | None) -> str:
@@ -172,6 +194,13 @@ class Marks:
 
     def dot_tip(self, folder: str) -> str:
         return dot_tip(self._folders.get(folder, {}))
+
+    def album_dot(self, album: int) -> str:
+        """An album tile's dot (R2.8.2): its songs' problems rolled up, as a folder's are."""
+        return problems.folder_mark(self._albums.get(album, {}))
+
+    def album_tip(self, album: int) -> str:
+        return album_tip(self._albums.get(album, {}), self._album_fields.get(album, ()))
 
 
 # ---------- the panel's cards (R2.8.1, L29, L31, L34) ----------
@@ -487,6 +516,15 @@ class ProblemsPanel(QObject):
         """Its key (R6.9): the panel on the open view's selection, the song clicked last."""
         model = self.source_of_view()
         self._show(model, last_song(model)[0])
+
+    @Slot()
+    def toggleCurrent(self) -> None:  # noqa: N802
+        """Its keys (Ctrl+I and F4, R6.9): the panel on the open view's selection, or closed
+        again when it is open, as Edit tags' Ctrl+E and F2 are."""
+        if self._open:
+            self.hide()
+        else:
+            self.openCurrent()
 
     def _show(self, model: QObject | None, song: int | None) -> None:
         self._follow(model)
