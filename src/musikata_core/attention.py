@@ -342,7 +342,8 @@ class Entry:
     keeps it (a song's path, an album's folder, a name), and what the view says of it: an album's
     title, artist and cover (its thumbnail's name), and the fields its songs differ in or its
     cover's size; a name's spellings, the most used first, with how many songs have each, and the
-    key they share; a song's path, its error or `.cue` sheet and length; a group of copies (R2.12),
+    key they share; a song's path, its error (exact) and its cause in words' terms (`cause`,
+    unreadable.CAUSES) or its `.cue` sheet and length; a group of copies (R2.12),
     its copies, the one proposed to keep first, whether they are likely ones and why the first is
     kept (duplicates.Group); a song's text in the wrong encoding (R4.10), its title, artist and
     album as the encoding `key` names reads them, the fields it holds so (`fields`) and its
@@ -365,6 +366,7 @@ class Entry:
     counts: tuple[int, ...] = ()
     key: str = ""
     error: str = ""
+    cause: str = ""
     cue: str = ""
     length: float | None = None
     hash: str | None = None
@@ -699,10 +701,19 @@ def unnamed(c: sqlite3.Connection) -> list[Entry]:
 
 def _unreadable(c: sqlite3.Connection) -> list[Entry]:
     return [
-        Entry(UNREADABLE, path, path, song=i, error=error, hash=h, modified=_seconds(m))
-        for i, path, error, h, m in c.execute(
-            "SELECT id, path, error, audio_hash, mtime_ns FROM song WHERE error IS NOT NULL"
-            " ORDER BY path"
+        Entry(
+            UNREADABLE,
+            path,
+            path,
+            song=i,
+            error=error,
+            cause=cause or "",
+            hash=h,
+            modified=_seconds(m),
+        )  # fmt: skip
+        for i, path, error, cause, h, m in c.execute(
+            "SELECT id, path, error, error_cause, audio_hash, mtime_ns FROM song"
+            " WHERE error IS NOT NULL ORDER BY path"
         )
     ]
 

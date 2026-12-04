@@ -74,9 +74,11 @@ Item {
             required property string note
             required property int count
             required property string tone
+            required property string error
             readonly property bool same: row.type === "entry" && row.kind === "same-song"
             width: list.width
-            height: row.same ? 72 + 52 * row.copies.length : row.type === "entry" ? 68 : row.open ? 40 : 64
+            height: row.same ? 72 + 52 * row.copies.length
+                    : row.type === "entry" ? (row.error !== "" ? 90 : 68) : row.open ? 40 : 64
 
             // an open group's heading and note (L09's SAME SONG MORE THAN ONCE)
             Item {
@@ -126,6 +128,7 @@ Item {
                             required property var modelData
                             objectName: "attentionOpenGroup-" + modelData.name
                             label: modelData.label
+                            tip: modelData.tip || ""
                             later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 32
                             onClicked: view.attention.act(row.index, modelData.name)
@@ -184,6 +187,7 @@ Item {
                             required property var modelData
                             objectName: "attentionGroup-" + modelData.name
                             label: modelData.label
+                            tip: modelData.tip || ""
                             later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 34
                             onClicked: view.attention.act(row.index, modelData.name)
@@ -258,6 +262,7 @@ Item {
                             required property var modelData
                             objectName: "attentionAction-" + modelData.name
                             label: modelData.label
+                            tip: modelData.tip || ""
                             quiet: modelData.name === "ignore"
                             later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 32
@@ -339,6 +344,40 @@ Item {
                     color: row.tone === "err" ? Theme.err : Theme.muted
                     font { family: Theme.sans; pixelSize: 12 }
                 }
+                // a file that couldn't be read: the exact error under its sentence, to select or
+                // copy (R2.8)
+                TextEdit {
+                    id: exactError
+                    objectName: "attentionError"
+                    x: 68
+                    y: 58
+                    width: Math.min(implicitWidth, entryTitle.width - copyError.width - 8)
+                    height: 18
+                    clip: true
+                    visible: row.error !== ""
+                    text: row.error
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.NoWrap
+                    color: Theme.muted
+                    selectionColor: Theme.accent
+                    selectedTextColor: Theme.text
+                    font { family: Theme.mono; pixelSize: 12 }
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: row.error
+                }
+                Btn {
+                    id: copyError
+                    objectName: "attentionCopyError"
+                    x: exactError.x + exactError.width + 8
+                    y: exactError.y - 5
+                    visible: row.error !== ""
+                    label: qsTr("Copy")
+                    tip: qsTr("Copy the exact error")
+                    quiet: true
+                    height: 26
+                    onClicked: view.attention.copyError(row.index)
+                }
                 Row {
                     id: entryActions
                     anchors.right: parent.right
@@ -351,6 +390,7 @@ Item {
                             required property var modelData
                             objectName: "attentionAction-" + modelData.name
                             label: modelData.label
+                            tip: modelData.tip || ""
                             quiet: modelData.name === "ignore"
                             later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 32

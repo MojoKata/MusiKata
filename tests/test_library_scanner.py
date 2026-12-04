@@ -850,3 +850,57 @@ def test_an_ignore_file_that_cant_be_removed_says_so(tmp_path, caplog):
         assert "couldn't remove" in caplog.text
     finally:
         os.chmod(folder, 0o700)
+
+
+# ---------- one file read again now (R2.8's Retry) ----------
+
+
+def test_a_file_read_again_that_reads_is_a_song_like_any_other(lib, monkeypatch):
+    music, index = lib
+    wav(music / "A" / "1.wav", 1, "One")
+    read_tags = scanner.read_tags
+
+    def denied(path):
+        raise PermissionError(13, "Permission denied", path)
+
+    monkeypatch.setattr(scanner, "read_tags", denied)
+    _scan(music, index)
+    monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
+    with ThreadPoolExecutor(1) as pool:
+        r = scanner.read_again(str(music), index, pool, "A/1.wav")
+    assert r is not None and r.error is None
+    assert _rows(index)["A/1.wav"][1:] == ("One", None)
+    assert index.read().execute("SELECT error_cause, kind FROM song").fetchone() == (None, "wav")
+    album = index.read().execute("SELECT count(*) FROM folder WHERE path = 'A'").fetchone()
+    assert album == (1,)  # its folder summarized with it
+
+
+def test_a_file_read_again_that_still_fails_has_its_new_error(lib, monkeypatch, caplog):
+    music, index = lib
+    (music / "A").mkdir()
+    (music / "A" / "1.flac").write_bytes(b"fLaC" + b"\xff" * 30)
+    _scan(music, index)
+    before = _rows(index)["A/1.flac"]
+    wav(music / "A" / "1.flac", 1)  # rewritten, but a WAV named .flac
+    with ThreadPoolExecutor(1) as pool:
+        r = scanner.read_again(str(music), index, pool, "A/1.flac")
+    assert r is not None and r.cause == "format"
+    after = _rows(index)["A/1.flac"]
+    assert after[0] == before[0] and after[2] != before[2] and after[2].endswith("FLAC file")
+    assert "couldn't read" in caplog.text and "again" in caplog.text
+
+
+def test_a_file_gone_when_read_again_keeps_its_row_saying_so_and_no_row_is_made(lib):
+    music, index = lib
+    (music / "1.flac").write_bytes(b"fLaC")
+    _scan(music, index)
+    was = _rows(index)["1.flac"][2]
+    os.remove(music / "1.flac")
+    with ThreadPoolExecutor(1) as pool:
+        r = scanner.read_again(str(music), index, pool, "1.flac")
+        assert scanner.read_again(str(music), index, pool, "never.flac") is None
+        wav(music / "new.wav", 1)
+        assert scanner.read_again(str(music), index, pool, "new.wav") is None
+    assert r is not None and r.cause == "other"
+    assert _rows(index)["1.flac"][2] == r.error != was  # the system's words for a file gone
+    assert set(_rows(index)) == {"1.flac"}

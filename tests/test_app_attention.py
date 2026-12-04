@@ -93,9 +93,26 @@ def test_each_entry_says_what_it_is_and_has_the_action_that_fixes_it_then_ignore
                            "Mara Okafor", cue="Live.cue", length=3725.0))  # fmt: skip
     assert live["detail"] == "Mara Okafor · 1:02:05 in one file, with Live.cue"
     assert [a["name"] for a in live["actions"]] == ["ignore"]  # its note, no action (#3)
-    broken = entry_row(Entry("unreadable", "MO/broken.mp3", "MO/broken.mp3", error="can't sync"))
-    assert (broken["detail"], broken["tone"], broken["cover"]) == ("can't sync", "err", "")
-    assert [a["name"] for a in broken["actions"]] == ["folder", "ignore"]
+    broken = entry_row(Entry("unreadable", "MO/broken.mp3", "MO/broken.mp3", error="can't sync",
+                             cause="format"))  # fmt: skip
+    assert (broken["detail"], broken["error"], broken["tone"], broken["cover"]) == (
+        "Not an MP3 file, though named .mp3.", "can't sync", "err", "")  # fmt: skip
+    assert [a["name"] for a in broken["actions"]] == ["retry", "folder", "ignore"]
+    assert broken["actions"][0]["tip"] == "Read the file again now"
+    assert none["error"] == "" and live["error"] == ""
+
+
+def test_a_file_that_couldnt_be_read_says_why_in_a_sentence_over_its_exact_error():
+    """R2.8: a plain sentence naming no program, then the exact error; an older version's row,
+    whose cause isn't worked out yet, the plainest one."""
+    denied = Entry("unreadable", "a/1.flac", "a/1.flac", error="[Errno 13] Permission denied",
+                   cause="permission")  # fmt: skip
+    row = entry_row(denied)
+    assert (row["detail"], row["error"]) == ("File cannot be read. Check its permissions.",
+                                             "[Errno 13] Permission denied")  # fmt: skip
+    older = entry_row(Entry("unreadable", "a/1.flac", "a/1.flac", error="x"))
+    assert older["detail"] == "File cannot be read."
+    assert matches(denied, words_of("permissions"))  # the header's search finds the sentence
 
 
 def test_a_groups_line_counts_it_and_names_its_first_entries():
@@ -408,6 +425,7 @@ def test_each_action_reaches_the_tool_that_fixes_its_entry(root, index, qtbot):
         needs.act(differs, "art")
         needs.act(row_of(model, "names-artist"), "merge")
         needs.act(row_of(model, "unreadable"), "folder")
+        needs.act(row_of(model, "unreadable"), "retry")  # none given: nothing
         needs.act(-1, "edit")  # no entry there: nothing
         assert needs.tools_.asked == [("edit", album, None), ("art", album),
                                       ("names", ("Lumen Drift", "lumen drift"))]  # fmt: skip
@@ -885,3 +903,25 @@ def test_a_folder_whose_tags_differ_from_its_paths_says_where_how_many_and_what(
     chips = chips_of({"paths": 6, "copies": 3}, "all")
     assert [c["label"] for c in chips[:3]] == ["All  9", "Tags differ from path  6",
                                                "Same song twice  3"]  # fmt: skip
+
+
+def test_retry_reads_the_file_again_and_copy_puts_its_exact_error_on_the_clipboard(
+    root, index, qapp
+):
+    """R2.8: Retry hands the file to the library to read again now (Library.read_again); Copy
+    puts the exact error on the clipboard."""
+    from PySide6.QtGui import QGuiApplication
+
+    asked = []
+    needs, model = make(root, index, retry=asked.append)
+    try:
+        row = row_of(model, "unreadable")
+        needs.act(row, "retry")
+        assert asked == ["MO/broken.mp3"]
+        QGuiApplication.clipboard().setText("")
+        needs.copyError(row)
+        assert QGuiApplication.clipboard().text() == model.entry_at(row).error != ""
+        needs.copyError(-1)  # no entry there: nothing
+        assert QGuiApplication.clipboard().text() == model.entry_at(row).error
+    finally:
+        needs.close()

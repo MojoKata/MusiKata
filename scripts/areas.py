@@ -48,6 +48,7 @@ CODE = {
         *_core(
             "db",
             "scanner",
+            "unreadable",
             "albums",
             "sortnames",
             "watch",

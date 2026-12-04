@@ -346,9 +346,16 @@ def _v18(c: sqlite3.Connection) -> None:
     c.execute("CREATE INDEX lookup_fetched ON lookup (fetched)")
 
 
+def _v19(c: sqlite3.Connection) -> None:
+    """Why a file couldn't be read, in words (R2.8; unreadable.CAUSES), beside its exact error
+    (`song.error_cause`). Every scan reads such a file again (R2.3), filling it; until then its
+    sentence is the plainest."""
+    c.execute("ALTER TABLE song ADD COLUMN error_cause TEXT")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16, _v17,
-    _v18,
+    _v18, _v19,
 ]  # fmt: skip
 
 

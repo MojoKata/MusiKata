@@ -111,7 +111,9 @@ Each kind is a group, and each entry has the action that fixes it:
   (splitting it into tracks is [#3](https://github.com/MojoKata/MusiKata/issues/3)).
 - Tags in the wrong text encoding (R4.10): **Fix encoding…**.
 - Files whose tags and path say nothing of what they are: **Identify by sound** (R16.6).
-- Files that couldn't be read: **Show in folder**, and the error.
+- Files that couldn't be read: **Retry**, which reads the file again at once, and **Show in
+  folder**. Each says what is wrong and what to try in a short sentence that names no program,
+  with the exact error under it to select or copy.
 
 An entry the user dismisses (**Ignore**) stays dismissed until the file changes.
 

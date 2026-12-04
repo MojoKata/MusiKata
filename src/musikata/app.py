@@ -1166,7 +1166,7 @@ def attend(
     needs = Attention(root, index, model, clock, edit=edit, art=art, genres=genres, names=names,
                       history=changes, copies=copies, encoding=fix, infer=infer,
                       playlists=lists, watching=not missing, online=online,
-                      lookup=lookup, identify=identify)  # fmt: skip
+                      lookup=lookup, identify=identify, retry=library.read_again)  # fmt: skip
     if not missing:
         needs.start()
     else:
