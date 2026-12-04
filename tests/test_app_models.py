@@ -79,7 +79,8 @@ def test_the_roles_give_each_field_as_text_genres_joined_in_their_order(index):
     assert got == {"title": "Neap Tide", "artist": "Lumen Drift", "album": "Tide Tables",
                    "genre": "Electronic; Ambient", "year": "2022", "track": "7", "rating": 4,
                    "plays": "", "time": "4:18", "path": "a.flac", "playing": False,
-                   "selected": False, "current": False}  # fmt: skip
+                   "selected": False, "current": False, "mark": "", "problem": "",
+                   "dimmed": False}  # fmt: skip
     assert m.data(at, int(Qt.ItemDataRole.DisplayRole)) is None
     assert m.data(m.index(5, 0), names["title"]) is None
     assert m.rowCount(at) == 0 and m.row(-1) is None
@@ -217,7 +218,8 @@ def test_albums_by_album_artist_then_title_by_their_sort_names(index):
     assert first == {"albumId": first["albumId"], "title": "Northbound Static",
                      "artist": "The Paper Lanterns", "year": "2021",
                      "line": "The Paper Lanterns · 2021", "genre": "Indie Rock", "songs": "1 song",
-                     "time": "3:20", "cover": "", "playing": False}  # fmt: skip
+                     "time": "3:20", "cover": "", "playing": False, "dot": "",
+                     "dotTip": ""}  # fmt: skip
     assert roles(m, 0)["line"] == "Mara Okafor" and roles(m, 0)["songs"] == "2 songs"
     assert m.data(m.index(0, 0), 0) is None and m.data(m.index(9, 0), m._role("title")) is None
 

@@ -10,7 +10,7 @@ sheet, with the keys of the computer it runs on. The sheet and the tables of "Mu
 below come from one list (`src/musikata/shortcuts.py`), and a test fails when they differ, so a
 key changed in one is changed in both. The sheet words a few rows shorter to fit.
 
-On a Mac keyboard, the function keys (F1, F2, F3, F5, F6) need the Fn key held unless System
+On a Mac keyboard, the function keys (F1, F2, F3, F4, F5, F6) need the Fn key held unless System
 Settings › Keyboard uses F1, F2 and so on as standard function keys.
 
 ## MusiKata's keys
@@ -27,7 +27,8 @@ Settings › Keyboard uses F1, F2 and so on as standard function keys.
 ### Library and lists
 
 Ctrl+L selects the song playing in the list open when the list holds it, and otherwise opens its
-album's page with it selected. F2 is Ctrl+E's other key, and F3 and Ctrl+F are /'s.
+album's page with it selected. F2 is Ctrl+E's other key, F4 is Ctrl+I's, and F3 and Ctrl+F are
+/'s. Ctrl+I and F4 open the Problems panel on the song selected, and close it again.
 
 Back and forward go through the places opened in the window, as a browser's do: each view, page,
 folder and search, and Now Playing, each brought back scrolled and selected as it was left. The
@@ -50,6 +51,7 @@ some Linux setups send for the mouse's side buttons; they act in a text box too.
 | Go back / forward, as in a browser | Alt+Left / Alt+Right or Back / Forward | Cmd+[ / Cmd+] or Alt+Left / Alt+Right |
 | Go up a folder (Folders) | Alt+Up or Backspace | Cmd+Up or Delete |
 | Edit tags | F2 or Ctrl+E | F2 or Cmd+E |
+| Problems of the selected song, open or closed | Ctrl+I or F4 | Cmd+I or F4 |
 | Rate the selection 1 to 5 stars | Ctrl+1 to Ctrl+5 | Cmd+1 to Cmd+5 |
 | Clear the selection's rating | Ctrl+Backspace | Cmd+Delete |
 | New playlist | Ctrl+N | Cmd+N |
@@ -166,7 +168,7 @@ cover.
 | Shift+Cmd+F | Full-screen player | Nothing (Now Playing is in the window) |
 | Cmd+L | Show the playing song in the list | The same: in the list open, else on its album's page |
 | Alt+Cmd+U | Show what plays next (the queue) | Nothing |
-| Cmd+I | Song info | Cmd+E Edit tags |
+| Cmd+I | Song info | Cmd+I opens the Problems panel of the selected song, and closes it; Cmd+E Edit tags |
 | Cmd+N | New playlist | The same |
 | Cmd+F | Search | The same; / and F3 too |
 

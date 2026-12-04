@@ -27,10 +27,10 @@ import "."
 // opens Play now, Play next and Add to queue; ⋮ opens Infer from path, Edit tags, Album art (on
 // the album most of the songs are on), Add to playlist, Organize files… and Show in folder;
 // each on the songs selected, else every song beneath the folder, saying which (FolderView.strip).
-// Each folder shows the worst
-// path-match state beneath it (R2.9.5: a dot on its cover, a chip on its card and its List row),
-// a song whose tags differ from its path its amber mark, how in its tooltip, and in List its
-// path-match chip (R3.9); a folder that holds songs whose files differ from their path
+// Each folder shows every problem beneath it (R2.9.5, R2.8.2: a dot on its cover, amber, red where
+// a file couldn't be read, its tooltip counting them) and its path-match chip on its card and its
+// List row; a song with a problem its mark, its problems in its tooltip, a click opening the
+// Problems panel (R2.8.1), and in List its path-match chip (R3.9); a folder that holds songs whose files differ from their path
 // says how in a line under its strip (R2.9.7).
 // A folder or file dragged, in every mode, carries its songs, or the selection's when it is in
 // it, and gives a file manager the folders and files themselves (R2.9.6, R6.10).
@@ -50,6 +50,7 @@ Item {
     property var tints: null    // Cards tinted with their covers' colours (R6.2.2)
     property var attention: null  // Show in file manager (R2.9.6), as Needs attention's Show in folder
     property var removing: null  // Move to trash and Ignore this folder (R2.11, R2.11.1); Delete's
+    property var problems: null  // the Problems panel (R2.8.1): a mark's click, the menu's Problems
     readonly property var folders: library.folders
     readonly property var rowsModel: folders.model
     readonly property string mode: folders.mode
@@ -359,8 +360,11 @@ Item {
             required property bool playing
             required property bool selected
             required property string dot
+            required property string dotTip
             required property var pathChip
             required property string problem
+            required property string mark
+            required property bool dimmed
             readonly property bool isFolder: kind === "folder"
             readonly property bool inGrid: view.gridMode  // folders, then songs, in one grid (#148)
             readonly property int column: inGrid ? index % rows.columns : 0
@@ -382,8 +386,12 @@ Item {
                     large: rows.large
                     song: !cell.isFolder
                     problem: cell.problem
+                    mark: cell.mark
+                    dimmed: cell.dimmed
+                    onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
                     coverBars: view.coverBars
                     dot: cell.dot
+                    dotTip: cell.dotTip
                     name: cell.name
                     line: cell.line
                     cover: cell.cover
@@ -401,7 +409,10 @@ Item {
                 id: card
                 FolderCard {
                     song: !cell.isFolder
-                    problem: cell.problem
+                    mark: cell.isFolder ? cell.dot : cell.mark
+                    problem: cell.isFolder ? cell.dotTip : cell.problem
+                    dimmed: cell.dimmed
+                    onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
                     tints: view.tints
                     coverBars: view.coverBars
                     pathChip: cell.pathChip
@@ -427,6 +438,10 @@ Item {
                     shift: across.shift
                     isFolder: cell.isFolder
                     pathChip: cell.pathChip
+                    mark: cell.isFolder ? cell.dot : cell.mark
+                    problem: cell.isFolder ? cell.dotTip : cell.problem
+                    dimmed: cell.dimmed
+                    onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
                     name: cell.name
                     line: cell.line
                     cover: cell.cover
@@ -598,7 +613,7 @@ Item {
         }
     }
 
-    SongMenu { id: songMenu; player: view.player; edit: view.edit; art: view.art; infer: view.infer; organize: view.organize; reveal: view.attention; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
+    SongMenu { id: songMenu; problems: view.problems; player: view.player; edit: view.edit; art: view.art; infer: view.infer; organize: view.organize; reveal: view.attention; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
 
     SelectionBar {
         objectName: "selectionBar"

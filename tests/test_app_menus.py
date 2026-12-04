@@ -36,11 +36,11 @@ def test_every_menu_is_a_raised_menu():
 
 def test_the_more_menus_entries_show_their_keys():
     """X07: Rescan library F5, Mini-player mode F6, Settings… Ctrl+, Keyboard shortcuts F1, Quit
-    MusiKata Ctrl+Q; Cmd on macOS; and a list's menu's Edit tags and Delete's entries. Read from
-    the source: a menu's items aren't touched."""
+    MusiKata Ctrl+Q; Cmd on macOS; and a list's menu's Edit tags, Problems and Delete's entries.
+    Read from the source: a menu's items aren't touched."""
     assert shortcuts.menu_keys(False) == {
         "rescan": "F5", "mini": "F6", "settings": "Ctrl+,", "shortcuts": "F1", "quit": "Ctrl+Q",
-        "edit": "F2", "remove": "Delete",
+        "edit": "F2", "problems": "Ctrl+I", "remove": "Delete",
     }  # fmt: skip
     assert shortcuts.menu_keys(True)["remove"] == "Fn+Delete"
     assert shortcuts.menu_keys(True)["settings"] == "Cmd+," == "Cmd+" + ","

@@ -99,6 +99,7 @@ from .playingcovers import PlayingCovers
 from .playlists import Playlists
 from .plays import PlayCounts
 from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, example_of, locked_text
+from .problems import ProblemsPanel
 from .ratings import Ratings, file_writer
 from .removing import Removing
 from .scaling import Zoom
@@ -679,6 +680,9 @@ def load(
         missing, counts, fix, infer, lists, store, found.art.attention_min, covers_online,
         tags_online, identify,
     )  # fmt: skip
+    # the Problems panel (R2.8.1): docked where Edit tags opens, its fixes Needs attention's
+    problems_panel = ProblemsPanel(library, index.read, edit=edit, needs=needs, removing=removing,
+                                   player=player, parent=engine)  # fmt: skip
     # the Settings dialog (R13), its changes given to what they change (`Live`)
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
                        store, tags_online, identify)  # fmt: skip
@@ -717,6 +721,7 @@ def load(
             "art": album_art,
             "genres": genre_tools,
             "attention": needs,
+            "problems": problems_panel,
             "names": names,
             "copies": copies,
             "encodings": fix,
@@ -1688,7 +1693,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
             identify=by_sound,
             find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
-            about=about, shortcuts=sheet,
+            about=about, shortcuts=sheet, problems=session.window.property("problems"),
         ).start()  # fmt: skip
     else:
         session.show()

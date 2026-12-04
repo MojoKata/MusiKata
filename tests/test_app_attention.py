@@ -450,7 +450,8 @@ def test_each_action_reaches_the_tool_that_fixes_its_entry(root, index, qtbot):
 
 
 def test_find_covers_online_opens_on_every_album_the_covers_group_lists(root, index, qtbot):
-    """R2.8, R16.4.1: the Covers group's own action, folded or open, on all of its albums."""
+    """R2.8, R16.4.1: the Covers group's own action, folded or open, on all of its albums; an
+    album's own, from the Problems panel (R2.8.1), on it alone."""
 
     class Online:
         def __init__(self):
@@ -471,9 +472,9 @@ def test_find_covers_online_opens_on_every_album_the_covers_group_lists(root, in
         needs.act(group, "online")
         listed = [e.title for e in model.entries_of("covers")]
         assert online.opened == [listed] and listed
-        with pytest.raises(ValueError, match="no such action"):  # an entry's row has it not
-            needs.act(row_of(model, "cover-none"), "online")
-        assert len(online.opened) == 1
+        # an entry's own (the Problems panel's card, R2.8.1): on its album alone
+        needs.act_on(model.entry_at(row_of(model, "cover-none")), "online")
+        assert len(online.opened) == 2 and len(online.opened[1]) == 1
     finally:
         needs.close()
 

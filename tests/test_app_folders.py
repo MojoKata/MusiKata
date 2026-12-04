@@ -14,7 +14,7 @@ import pytest
 from fakes import fill
 
 from musikata import app, bridges, folders
-from musikata_core import art, db, patterns
+from musikata_core import art, db
 from musikata_core import folders as index_folders
 
 LIBRARY = [
@@ -54,7 +54,8 @@ def view(index, qapp):
 
 def rows(view, *names):
     m = view.property("model")
-    return [tuple(m.row(n)[k] for k in names or ("kind", "name")) for n in range(m.rowCount())]
+    return [tuple(m._value(m.row(n), k) for k in names or ("kind", "name"))
+            for n in range(m.rowCount())]  # fmt: skip
 
 
 # ---------- plain functions ----------
@@ -324,17 +325,8 @@ def test_a_songs_tile_has_its_time_its_embedded_cover_and_its_tag_problem(view, 
     assert rows(view, "kind", "line") == [("file", "Tide Tables · 1:00")]
 
 
-def test_a_songs_tag_problem_says_how_its_tags_differ_from_its_path():
-    """R3.9, #148: the amber mark's tooltip on a song's tile or card."""
-    diffs = [patterns.Difference("year", "missing", "2022"),
-             patterns.Difference("artist", "case", "Lumen Drift", "lumen drift")]  # fmt: skip
-    fix, bare, match = patterns.FIX, patterns.BARE, patterns.MATCH
-    assert folders.song_problem(fix, diffs) == (
-        "Year missing: the path says 2022\n"
-        "Artist case differs: the path says Lumen Drift, the tags lumen drift"
-    )
-    assert folders.song_problem(bare, []) == "Untagged: no tags at all"
-    assert folders.song_problem(match, []) == folders.song_problem(None, []) == ""
+def test_a_songs_line_on_its_tile_is_its_time_and_where_a_search_found_it():
+    """#148: a song's tile or card says its time; while a search lists it, where it is first."""
     assert folders.song_line("4:12", "") == "4:12"
     assert folders.song_line("4:12", "Remixes › Glass") == "Remixes › Glass · 4:12"
 
@@ -704,7 +696,6 @@ def test_a_folders_state_is_a_dot_and_a_chip_and_a_folder_of_songs_says_how_many
                                                 " the path in all"}  # fmt: skip
     assert folders.folder_chip(0, 0) == {} and folders.folder_chip(None, 0) == {}
     assert folders.folder_chip(1, 0) == {}
-    assert folders.TONES == {1: "warn", 2: "err"}
     assert folders.match_chip([0, 0, None]) == {
         "text": "Fixable", "tone": "warn", "tip": "Tags match path for 2 of 3 files"}  # fmt: skip
     assert folders.match_chip([0, 0]) == {
@@ -754,8 +745,8 @@ def test_folders_and_files_carry_their_path_match_and_the_strip_its_chip_and_lin
              for n, a in ((1, "Lumen Drift"), (2, "lumen drift"))])  # fmt: skip
     v = folders.FolderView(i.read)
     try:
-        assert rows(v, "name", "dot", "pathChip") == [
-            ("Lumen Drift", "warn", {"text": "Fixable", "tone": "warn",
+        assert rows(v, "name", "dot", "pathChip") == [  # the dot: Needs attention's (R2.8.2)
+            ("Lumen Drift", "", {"text": "Fixable", "tone": "warn",
                                      "tip": "1 file can be fixed from the path"})]  # fmt: skip
         v.open("Lumen Drift/Tide Tables")
         assert rows(v, "pathChip") == [

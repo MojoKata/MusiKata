@@ -6,7 +6,8 @@ import "."
 // and year. The album playing is outlined; under the pointer a play button sits on the cover. A
 // click opens its page; the play button plays it from its first song. An image dropped on its cover
 // sets the album's art (R5.4). The playing album's cover carries the spectrum's bars and the
-// progress line (PlayingCover, R2.6.1).
+// progress line (PlayingCover, R2.6.1). A dot at its corner covers its songs' problems (R2.8.2), as a
+// folder's does (R2.9.5): amber, red where a file couldn't be read, its tooltip counting them.
 Item {
     id: tile
     signal open()
@@ -17,6 +18,8 @@ Item {
     required property string cover
     required property bool playing
     property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
+    property string mark: ""     // its songs' problems rolled up (R2.8.2): "warn", "err" or ""
+    property string markTip: ""  // the dot's tooltip: its songs of each kind, counted
     property alias loading: art.loading
     height: width + 56
     Accessible.role: Accessible.Button
@@ -44,6 +47,24 @@ Item {
         takesImages: true
         onImageDropped: (urls) => tile.imageDropped(urls)
         PlayingCover { coverBars: tile.coverBars; playing: tile.playing; source: tile.cover; radius: art.radius }
+    }
+    Rectangle {  // its songs' problems (R2.8.2), as a folder's dot (R2.9.5)
+        objectName: "albumDot"
+        x: tile.width - 12 - width
+        y: 12
+        width: 14
+        height: 14
+        radius: 7
+        visible: tile.mark !== ""
+        color: tile.mark === "err" ? Theme.err : Theme.warn
+        border.color: Theme.bg
+        border.width: 2
+        Accessible.role: Accessible.StaticText
+        Accessible.name: tile.markTip
+        HoverHandler { id: dotHover }
+        ToolTip.visible: dotHover.hovered && tile.markTip !== ""
+        ToolTip.text: tile.markTip
+        ToolTip.delay: 400
     }
     Rectangle {
         id: playButton
