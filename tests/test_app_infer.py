@@ -476,3 +476,26 @@ def test_the_selection_bars_offer_infer_from_path():
     assert 'objectName: "' not in menu[: menu.index('objectName: "inferFolder"')].replace(
         'objectName: "stripMenu"', ""
     )
+
+
+def test_a_song_lists_right_click_opens_on_what_its_songs_at_says(root, qtbot):
+    """R3.1: Songs' list has no is_selected; its songs_at gives the selection the row is in, or
+    the row's song, and a right click's Infer… opens on those."""
+    from PySide6.QtCore import QObject
+
+    music, index, paths = root
+    i = make(music, index)
+    try:
+        ids = [r[0] for r in index.read().execute("SELECT id FROM song ORDER BY path LIMIT 2")]
+
+        class Rows(QObject):
+            def songs_at(self, row: int) -> list[int]:
+                return ids[: row + 1]
+
+        rows = Rows()
+        opened(i, qtbot, lambda: i.openRow(rows, 1))
+        assert i.property("preview").property("total") == 2
+        i.close()
+    finally:
+        i.shut()
+        i.history_.close()
