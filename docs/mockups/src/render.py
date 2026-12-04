@@ -1998,9 +1998,9 @@ E_FOLDERS["rip"] = {
 }
 # the group of copies (R2.12): the folder each is in, its file, how it stands in the group (the copy
 # kept, an exact or a likely copy), and whether it is the song selected
-COPIES = [
-    ("Lumen Drift/Tide Tables", "04 - Signal Fires.flac", "Keep", False),
+COPIES = [   # the selected song's own row first (#152)
     ("_Incoming/Tide Tables (2019 rip)", "04 - Signal Fires.mp3", "Exact", True),
+    ("Lumen Drift/Tide Tables", "04 - Signal Fires.flac", "Keep", False),
     ("Old rips/Lumen Drift", "Signal Fires.mp3", "Likely", False),
 ]
 COPY_TAGS = {"Keep": ("accentHi", "accentSoft"), "Exact": ("ok", "okSoft"), "Likely": ("warn", "warnSoft")}
@@ -2112,10 +2112,10 @@ E_FOLDERS["tide_years"] = {**E_FOLDERS["tide"], "line": "The tags differ from th
                            "and 1 spells the artist in lower case."}
 GROUP_PROBLEMS = [
     # a problem many songs share (#152): its heading, its values (each with its songs, and whether it
-    # is the selected song's), its fix, and Ignore's tooltip
-    ("Artist spelled 2 ways", [("Lumen Drift", 412, False), ("Lumen drift", 3, True)], "Merge…",
+    # is the selected song's, which comes first), its fix, and Ignore's tooltip
+    ("Artist spelled 2 ways", [("Lumen drift", 3, True), ("Lumen Drift", 412, False)], "Merge…",
      "Ignore for all 415 songs with these spellings"),
-    ("Album's songs differ in year", [("2012", 7, False), ("2021", 2, True)], "Edit tags",
+    ("Album's songs differ in year", [("2021", 2, True), ("2012", 7, False)], "Edit tags",
      "Ignore this problem until the album's files change"),
 ]
 
