@@ -41,7 +41,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QWheelEvent, QWindow
 from PySide6.QtTest import QTest
 
-from musikata import app, layout, miniplayer, resting, titlebar, tour, windows
+from musikata import app, layout, miniplayer, resting, scaling, titlebar, tour, windows
 from musikata.miniplayer import LAYOUTS, MARGIN, layout_named
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
@@ -57,7 +57,7 @@ SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right
 
 def test_the_seven_layouts_in_r15_3s_order_at_their_default_sizes():
     assert [(lay.number, lay.title, lay.size) for lay in LAYOUTS] == [
-        (1, "Strip", (576, 76)), (2, "Cover", (300, 300)), (3, "Card", (300, 572)),
+        (1, "Strip", (576, 76)), (2, "Cover", (300, 300)), (3, "Card", (300, 512)),
         (4, "Analyzer", (496, 170)), (5, "Disc", (264, 320)), (6, "Details", (300, 240)),
         (7, "Remote", (346, 76)),
     ]  # fmt: skip
@@ -419,8 +419,8 @@ def test_a_layout_opened_at_the_mini_players_position_takes_its_own_size_there()
     strip, card = layout_named("strip"), layout_named("card")
     assert miniplayer.opening_place(strip, "remote", kept, areas) == (-1920 + 400, 1050 - 76,
                                                                        600, 76)  # fmt: skip
-    assert miniplayer.opening_place(card, "remote", kept, areas) == (-1920 + 400, 1050 - 572,
-                                                                      300, 572)  # fmt: skip
+    assert miniplayer.opening_place(card, "remote", kept, areas) == (-1920 + 400, 1050 - 512,
+                                                                      300, 512)  # fmt: skip
     # the layout last shown opens at its own place; with none kept for either, the default one
     assert miniplayer.opening_place(strip, "strip", kept, areas) == (1200, 900, 600, 76)
     assert miniplayer.opening_place(card, "disc", kept, areas) == miniplayer.place_for(
@@ -522,7 +522,6 @@ def test_what_it_says_of_the_song():
     line = miniplayer.details_line
     assert line("Lumen Drift", 2019, ["Electronic"]) == "Lumen Drift · 2019 · Electronic"
     assert line("Lumen Drift", None, ["Soul", "Jazz"]) == "Lumen Drift · Soul, Jazz"
-    assert miniplayer.up_next_words(None) == {}
 
 
 def test_the_wheel_turns_the_volume_a_step_a_notch_held_from_0_to_1():
@@ -863,8 +862,8 @@ def click(window, item):
 def settle(window, qtbot):
     """The window drawn at its size, its covers loaded: a place given comes to its content as
     an event."""
-    root = window.contentItem()
-    qtbot.waitUntil(lambda: abs(root.width() * root.scale() - window.width()) < 1, timeout=WAIT)
+    root, scale = window.contentItem(), scaling.scale_of(window)  # its children scaled, never it
+    qtbot.waitUntil(lambda: abs(root.width() * scale - window.width()) < 1, timeout=WAIT)
     window.grabWindow()
     qtbot.waitUntil(lambda: not tour.loading(window.contentItem()), timeout=WAIT)
 
@@ -1108,8 +1107,94 @@ def test_after_repeat_its_more_button_is_as_far_from_it_as_the_controls_are_apar
         assert boxes[-1].right() <= scene(find(window, "miniCard")).right() - 8, (name, width)
 
 
+def on_card(window, name):
+    """The item `name`'s box in the card's own units, whatever the interface's scale."""
+    item, card = find(window, name), find(window, "miniCard")
+    at = item.mapToItem(card, QPointF(0, 0))
+    return QRectF(at.x(), at.y(), item.width(), item.height())
+
+
+def sized(shell, qtbot, width, height):
+    """The mini player's card at `width` × `height`, in the window's pixels, drawn."""
+    x, y, _, _ = shell.mini._card()
+    shell.mini._place((x, y, width, height))
+    card, scale = find(shell.window, "miniCard"), scaling.scale_of(shell.window)
+    qtbot.waitUntil(lambda: abs(card.width() * scale - width) < 1
+                    and abs(card.height() * scale - height) < 1, timeout=WAIT)  # fmt: skip
+    settle(shell.window, qtbot)
+
+
 @pytest.mark.slow
-def test_the_card_says_the_track_its_details_and_the_next_song(shell, qtbot):
+@pytest.mark.parametrize("size", [100, 150])
+def test_covers_controls_are_centred_on_the_card_at_each_of_its_sizes(shell, qtbot, size):
+    """#150: Cover's controls sat at the left. Their places were M01's at 300 wide, fixed from
+    the card's left, so play/pause was left of the middle there, further left the wider the card,
+    and at its least width, 200, repeat lay past the card's edge. Play/pause is at the card's
+    middle, the five a step apart around it and ⋮ at the right end (R15.4), at the layout's
+    default, least and most sizes, at 100 % and 150 %."""
+    shell.zoom.set_text_size(size)
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.mini.go({"mini": "cover", "miniHover": True})
+    window = shell.window
+    lay = miniplayer.scaled(layout_named("cover"), size / 100)
+    row = ["miniShuffle", "miniPrevious", "miniPlayPause", "miniNext", "miniRepeat", "miniMore"]
+    for width, height in (lay.size, lay.least, lay.most):
+        sized(shell, qtbot, width, height)
+        card = find(window, "miniCard")
+        middle = card.width() / 2
+        boxes = [on_card(window, n) for n in row]
+        centres = [b.center().x() for b in boxes]
+        assert centres[2] == pytest.approx(middle, abs=0.5), (size, width, centres)
+        assert (centres[0] + centres[4]) / 2 == pytest.approx(middle, abs=0.5), (size, width)
+        steps = [b - a for a, b in itertools.pairwise(centres[:5])]
+        assert max(steps) - min(steps) < 0.5, (size, width, steps)  # a step apart
+        assert all(b.left() >= a.right() - 0.5 for a, b in itertools.pairwise(boxes)), (
+            size, width, [(b.left(), b.right()) for b in boxes])  # fmt: skip
+        assert boxes[0].left() >= 4 and boxes[-1].right() <= card.width() - 4, (size, width)
+        assert card.width() - boxes[-1].right() < 24  # ⋮ at the right end (R15.4)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", [100, 110, 150])
+def test_the_cards_cover_fills_its_top_to_the_edges_and_its_controls_sit_as_m01s(
+    shell, qtbot, size
+):
+    """#150, #143: Card's cover is edge to edge at its top, as Cover's. It was a square as wide
+    as the card only where the card was 272 taller than wide: at the least size, 300 × 520 since
+    #149 raised the least width from 260 and left the height, it was 248 wide in the middle of the
+    card, every corner rounded; at a text size whose rounding left the card a fraction short of
+    that (110 %), the same by a fraction. It fills the card's width and the room above its words
+    at every size, its top corners the card's, and the controls sit as M01 draws them: with no
+    next song under them (#150), their middle 44 above the card's foot, as Details' are."""
+    shell.zoom.set_text_size(size)
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.mini.go({"mini": "card"})
+    window = shell.window
+    lay = miniplayer.scaled(layout_named("card"), size / 100)
+    for width, height in (lay.size, lay.least, lay.most):
+        sized(shell, qtbot, width, height)
+        card = find(window, "miniCard")
+        art = on_card(window, "miniArt")
+        assert (art.left(), art.top()) == (0, 0), (size, width, height, art)
+        assert art.width() == pytest.approx(card.width(), abs=0.01), (size, width, height)
+        assert art.height() == pytest.approx(card.height() - 212, abs=0.01), (size, width)
+        assert find(window, "miniArt").property("topOnly")
+        play = on_card(window, "miniPlayPause")
+        assert card.height() - play.center().y() == pytest.approx(44, abs=0.5), (size, width)
+        if size == 100:  # drawn: the cover's blue at the card's sides, none past its corner
+            image = window.grabWindow()
+            for x, y in ((3, art.height() / 2), (card.width() - 4, art.height() / 2),
+                         (card.width() / 2, 3)):  # fmt: skip
+                at = card.mapToScene(QPointF(x, y)).toPoint()
+                assert near(image.pixelColor(at), "#2255cc", by=40), (width, height, x, y)
+            corner = card.mapToScene(QPointF(1, 1)).toPoint()
+            assert not near(image.pixelColor(corner), "#2255cc", by=40), (width, height)
+
+
+@pytest.mark.slow
+def test_the_card_says_the_track_and_its_details_and_not_the_next_song(shell, qtbot):
+    """R15.3's Card: the track line, the title, its rating and the artist, year and genre; no
+    next song since #150, queued or not."""
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     shell.mini.go({"mini": "card"})
     words = shell.mini.property("words")
@@ -1117,15 +1202,15 @@ def test_the_card_says_the_track_its_details_and_the_next_song(shell, qtbot):
     assert words["kicker"] == "Track 2 of 3 · Glass Harbor"
     assert words["details"] == "Lumen Drift · 2019 · Electronic"
     assert words["tooltip"] == "Song 2 — Lumen Drift"
-    assert shell.mini.property("upNext")["line"] == "Song 3 · Lumen Drift"
-    assert shell.mini.property("upNext")["length"] == "3:23"
     window = shell.window
     settle(window, qtbot)
     assert find(window, "miniKicker").property("text") == "Track 2 of 3 · Glass Harbor"
     assert find(window, "miniRating").property("rating") == 2
+    card = tree.walk(find(window, "miniCard"))
+    assert not [i for i in card if "UpNext" in i.objectName()]  # though Song 3 is queued
     shell.player.next()
     qtbot.waitUntil(lambda: shell.mini.property("words")["title"] == "Song 3", timeout=WAIT)
-    assert shell.mini.property("upNext") == {}
+    assert shell.mini.property("upNext") is None
 
 
 @pytest.mark.slow

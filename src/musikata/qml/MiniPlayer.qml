@@ -77,7 +77,7 @@ Item {
         y: miniWin.m
         width: miniWin.width - 2 * miniWin.m
         height: miniWin.height - 2 * miniWin.m
-        radius: mini.layout === "cover" ? width * 0.0533 : mini.radius
+        radius: mini.layout === "cover" ? Math.min(width, height) * 0.0533 : mini.radius
         color: ({ card: Theme.surface, details: Theme.surface, analyzer: Theme.bg, cover: Theme.surface })[mini.layout] || Theme.side
         // a drag over it, or Move or Size on (R15.2): outlined in the accent
         border.color: miniWin.mini.keying !== "" || (miniWin.dragging !== null && miniWin.dragging.target === "queue:1") ? Theme.accent : Theme.borderStrong
@@ -454,19 +454,24 @@ Item {
         font { family: Theme.mono; pixelSize: 11; features: { "tnum": 1 } }
     }
     // a cover with its corners rounded by the cover provider (covers.py: the window's corners have
-    // nothing behind them for Cover.qml's matte), or the empty tile
+    // nothing behind them for Cover.qml's matte), or the empty tile; cut by the provider to its
+    // box's shape first, so a crop here never cuts the corners off (Cover's, the Card's: #150),
+    // `share` of its box's shorter side their radius
     component Art: Item {
         id: art
         property real share: 0.05
         property bool topOnly: false   // only its top corners rounded (the Card's)
         property int sourceSide: 256
         readonly property bool loading: image.status === Image.Loading
+        readonly property string wide: (width / Math.max(1, height)).toFixed(3)
         Image {
             id: image
             anchors.fill: parent
-            source: miniWin.cover !== "" ? miniWin.cover + (art.topOnly ? "?top=" : "?round=") + art.share : ""
+            source: miniWin.cover !== "" ? miniWin.cover + (art.topOnly ? "?top=" : "?round=") + art.share
+                                           + "&wide=" + art.wide : ""
             sourceSize: Qt.size(art.sourceSide, art.sourceSide)
             fillMode: Image.PreserveAspectCrop
+            retainWhileLoading: true  // the one before kept as it is resized, never a blank
             asynchronous: true
             smooth: true
         }
@@ -609,7 +614,20 @@ Item {
                     color: Theme.pictureDim
                     font { family: Theme.sans; pixelSize: 12 }
                 }
-                Controls { y: parent.height - 42 - height / 2; xs: [30, 76, 122, 168, 214, parent.width - 24]; play: 34; overPicture: true }
+                Controls {  // play/pause at the middle, the five a step apart, ⋮ at the right
+                    // end (M01, R15.4): at M01's 300 wide ⋮ is a step after repeat; narrower,
+                    // the row M01 draws at that width's share of it (#150)
+                    readonly property real k: Math.min(1, parent.width / 300)
+                    readonly property real c: parent.width / 2
+                    readonly property real step: 42 * k
+                    y: parent.height - 42 - height / 2
+                    width: parent.width
+                    xs: [c - 2 * step, c - step, c, c + step, c + 2 * step, parent.width - 24 * k]
+                    play: 34 * k
+                    iconSize: 15 * k
+                    sideSize: 15 * k
+                    overPicture: true
+                }
             }
         }
     }
@@ -619,10 +637,11 @@ Item {
     component Upright: Item {
         id: upright
         property bool art: true       // the Card's cover, edge to edge at its top
-        property bool upNext: true    // the Card's next song
-        // the cover as wide as the card, but never so tall the rest has no room
-        readonly property real side: Math.max(120, Math.min(width, height - 272))
-        readonly property real wordsTop: art ? side + 16 : 44
+        // the cover as wide as the card and as tall as the room above its words: a square at
+        // M01's 300 × 512, cut to the card's shape otherwise, so it is edge to edge at the top at
+        // every size and the controls sit 44 above the card's foot, as Details' do (M01, #150)
+        readonly property real artHeight: Math.max(120, height - 212)
+        readonly property real wordsTop: art ? artHeight + 16 : 44
         Rectangle {  // the cover's colour from the top (R6.2.2)
             anchors.fill: parent
             radius: card.radius
@@ -632,17 +651,16 @@ Item {
                 GradientStop { position: 0.7; color: "transparent" }
             }
         }
-        Art {  // its top corners the card's, where it is as wide as the card
+        Art {  // its top corners the card's
             objectName: "miniArt"
             visible: upright.art
-            x: (parent.width - width) / 2
-            width: upright.side
-            height: upright.side
-            topOnly: upright.side >= upright.width
-            share: topOnly ? card.radius / Math.max(1, upright.side) : 12 / 268
+            width: parent.width
+            height: upright.artHeight
+            topOnly: true
+            share: card.radius / Math.max(1, Math.min(width, height))
             sourceSide: 512
         }
-        Rectangle { visible: upright.art; x: (parent.width - upright.side) / 2; y: upright.side - 1; width: upright.side; height: 1; color: Qt.rgba(0, 0, 0, 0.4) }
+        Rectangle { visible: upright.art; y: upright.artHeight - 1; width: parent.width; height: 1; color: Qt.rgba(0, 0, 0, 0.4) }
         Loader {  // the pin and ×: over the cover, or plain in the top strip
             anchors.fill: parent
             sourceComponent: upright.art ? chromeOver : chrome
@@ -752,43 +770,9 @@ Item {
             iconSize: 17
             sideSize: 16
         }
-        Item {  // the next song in the queue
-            objectName: "miniUpNext"
-            visible: upright.upNext && (miniWin.mini.upNext.line || "") !== ""
-            x: 16
-            y: parent.height - 54
-            width: parent.width - 32
-            height: 44
-            Rectangle { width: parent.width; height: 1; color: Theme.border }
-            Cover { x: 0; y: 10; width: 28; height: 28; radius: 5; matte: card.color; source: miniWin.mini.upNext.cover || ""; sourceSide: 128; emptyText: "" }
-            Text {
-                x: 38
-                y: 10
-                text: qsTr("Up next")
-                color: Theme.faint
-                font { family: Theme.sans; pixelSize: 10; weight: Font.Bold; capitalization: Font.AllUppercase }
-            }
-            Text {
-                objectName: "miniUpNextLine"
-                x: 38
-                y: 23
-                width: parent.width - 38 - 50
-                elide: Text.ElideRight
-                text: miniWin.mini.upNext.line || ""
-                color: Theme.cell
-                font { family: Theme.sans; pixelSize: 12 }
-            }
-            Text {
-                x: parent.width - width
-                y: 16
-                text: miniWin.mini.upNext.length || ""
-                color: Theme.muted
-                font { family: Theme.mono; pixelSize: 11; features: { "tnum": 1 } }
-            }
-        }
     }
     Component { id: cardLayout; Upright { objectName: "miniCardLayout" } }
-    Component { id: details; Upright { objectName: "miniDetailsLayout"; art: false; upNext: false } }
+    Component { id: details; Upright { objectName: "miniDetailsLayout"; art: false } }
 
     // ---------- Analyzer (R15.3: 4) ----------
 

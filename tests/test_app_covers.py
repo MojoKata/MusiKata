@@ -190,6 +190,33 @@ def test_the_mini_player_asks_for_a_cover_with_its_corners_rounded_and_it_isnt_k
     assert covers.share_of("top=0.06") == 0.06 and covers.share_of("top=x") is None
 
 
+def test_a_rounded_cover_is_cut_to_the_shape_asked_for_first_and_keeps_its_corners(
+    qapp, tmp_path, index
+):
+    """#150: the mini player shows a cover in a box of another shape than its own (Cover's and
+    the Card's at their sizes); a crop by the view cut the rounded corners off, so the cover is
+    cut from its middle to the box's shape first, then rounded."""
+    root, cache = tmp_path / "Music", tmp_path / "cache"
+    with_cover(index, str(root), "file", "A/cover.jpg", encoded(1000, 1000))
+    p = provider(root, index, cache)
+    wide = p.requestImage("T?top=0.1&wide=2.000", QSize(), QSize(200, 200))
+    assert (wide.width(), wide.height()) == (256, 128)  # the 256 thumbnail's middle
+    assert wide.pixelColor(0, 0).alpha() == 0 and wide.pixelColor(255, 0).alpha() == 0
+    assert wide.pixelColor(0, 127).alpha() == 255  # its foot square
+    assert wide.pixelColor(13, 0).alpha() == 255  # the radius a tenth of its shorter side
+    tall = p.requestImage("T?round=0.1&wide=0.5", QSize(), QSize(200, 200))
+    assert (tall.width(), tall.height()) == (128, 256)
+    assert tall.pixelColor(127, 255).alpha() == 0  # every corner rounded
+    assert p.requestImage("T?round=0.1&wide=1", QSize(), QSize(200, 200)).size() == QSize(256, 256)
+    assert sorted(os.listdir(cache)) == ["T-256.jpg"]  # the square one alone kept
+    assert (
+        covers.share_of("top=0.06&wide=1.5") == 0.06 and covers.wide_of("top=0.06&wide=1.5") == 1.5
+    )
+    assert covers.wide_of("top=0.06") is None and covers.wide_of("top=0.06&wide=0") is None
+    assert covers.wide_of("top=0.06&wide=x") is None and covers.wide_of("top=0.06&size=2") is None
+    assert covers.cut(QImage(), 2).isNull()
+
+
 def test_an_embedded_front_cover_is_read_from_its_song_and_a_transparent_one_kept_as_png(
     qapp, tmp_path, index
 ):

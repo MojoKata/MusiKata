@@ -36,10 +36,10 @@ R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
 |---|---|---|---|
 | 1 | **Strip** | One row: the cover, title, artist and album, a ten-bar spectrum (R11.3's bands gathered into ten) with the time under it, the controls (R15.4), × and the pin, and the progress as a gradient line along the bottom | 576 × 76 |
 | 2 | **Cover** | The cover edge to edge, with spectrum bars over its lower part, black or white as reads on the cover and a stub each while paused (as R2.6.1), and the green progress line at its foot (as R11.4.3); the title, artist and album, the controls, × and the pin show over a dark gradient, and rest as R15.4 says | 300 × 300 |
-| 3 | **Card** | Upright and complete: the cover edge to edge at its top with × and the pin over it, "Track 4 of 10 · Glass Harbor", title, rating (settable, R10.2), artist, year and genre, the song's waveform as a seek bar (R11.2) with the times, the controls, and the next song in the queue | 300 × 572 |
+| 3 | **Card** | Upright and complete: the cover edge to edge at its top with × and the pin over it, "Track 4 of 10 · Glass Harbor", title, rating (settable, R10.2), artist, year and genre, the song's waveform as a seek bar (R11.2) with the times, and the controls | 300 × 512 |
 | 4 | **Analyzer** | A small 3D analyzer (R11.3) filling the window and the progress along the bottom; the song's cover, title and artist in a card at the top left, × and the pin, and the controls in a pill at the bottom right show over it, and rest as R15.4 says | 496 × 170 |
 | 5 | **Disc** | The cover as a round disc, a progress ring around it in the `progress` colour that seeks as the waveform seek bar does (R11.2: a click jumps there, a drag scrubs round it, the time under the pointer in a tip, the ring a little thicker under it), the spectrum as short rays around the ring, then title, artist and album, and the controls | 264 × 320 |
-| 6 | **Details** | The Card without the cover or the next song: track, title, rating, artist, year and genre, the waveform seek bar with the times, and the controls | 300 × 240 |
+| 6 | **Details** | The Card without the cover: track, title, rating, artist, year and genre, the waveform seek bar with the times, and the controls | 300 × 240 |
 | 7 | **Remote** | The right half of the Strip: the ten-bar spectrum and the time, the controls, × and the pin, and the progress line; the song's title and artist are its tooltip | 346 × 76 |
 
 R15.4. **Controls.** Every layout has shuffle, previous, play/pause, next and repeat, then **⋮**,
