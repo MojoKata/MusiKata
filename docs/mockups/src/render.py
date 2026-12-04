@@ -272,11 +272,16 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawEllipse(P(12, 6.5), 1.2, 1.2)
         p.drawEllipse(P(14, 13.5), 2.8, 2.8)
         p.drawLine(P(16, 15.5), P(18, 17.5))
-    elif name == "copies":   # Review… (#152): two notes, one behind the other
-        for nx_, ny_ in ((4, 11), (11.5, 16.5)):
-            p.drawLine(P(nx_ + 2.1, ny_), P(nx_ + 2.1, ny_ - 8.5))
-            p.drawLine(P(nx_ + 2.1, ny_ - 8.5), P(nx_ + 5.5, ny_ - 6.5))
-            p.setBrush(col(color)); p.drawEllipse(P(nx_, ny_), 2.3, 1.8); p.setBrush(Qt.NoBrush)
+    elif name == "wrench":   # Review… (#152): an open-ended wrench, its head up and to the right
+        p.translate(10, 10); p.rotate(45)
+        r_, cy_ = 4.2, -4.2
+        box = QRectF(-r_, cy_ - r_, 2 * r_, 2 * r_)
+        d = QPainterPath(P(1.4, cy_ - math.sqrt(r_ * r_ - 1.4 * 1.4)))
+        d.arcTo(box, 70.5, -139.5)   # the head's right side, from the slot down to the handle
+        d.lineTo(1.5, 8); d.quadTo(1.5, 9.5, 0, 9.5); d.quadTo(-1.5, 9.5, -1.5, 8)
+        d.lineTo(-1.5, cy_ + math.sqrt(r_ * r_ - 1.5 * 1.5))
+        d.arcTo(box, 249, -139.5)   # its left side, up to the slot
+        d.lineTo(-1.4, cy_); d.lineTo(1.4, cy_); d.closeSubpath(); path(d)
     elif name == "hammer":   # Fix encoding… (#152)
         p.translate(10, 10); p.rotate(45)
         p.drawLine(P(0, -2.5), P(0, 9.5))
@@ -362,6 +367,11 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
     elif name == "cube":
         poly([(10, 2.5), (17, 6.3), (17, 13.7), (10, 17.5), (3, 13.7), (3, 6.3)])
         p.drawPolyline(QPolygonF([P(3, 6.3), P(10, 10), P(17, 6.3)])); p.drawLine(P(10, 10), P(10, 17.5))
+    elif name == "playnext":   # Play next (#152): a short list, a small play mark on its top line
+        p.setBrush(col(color)); p.setPen(Qt.NoPen)
+        poly([(3, 3), (8, 6), (3, 9)], True)
+        p.setPen(pen)
+        p.drawLine(P(10.5, 6), P(17, 6)); p.drawLine(P(3, 11.5), P(17, 11.5)); p.drawLine(P(3, 16.5), P(17, 16.5))
     elif name == "queue":
         for yy in (4.5, 9):
             p.drawLine(P(3, yy), P(17, yy))
@@ -396,9 +406,11 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawPolyline(QPolygonF([P(11.5, 2.5), P(11.5, 6.5), P(15.5, 6.5)]))
     elif name == "move":
         p.drawLine(P(3, 10), P(16, 10)); p.drawPolyline(QPolygonF([P(12, 6), P(16, 10), P(12, 14)]))
-    elif name == "merge":
-        d = QPainterPath(P(4, 3)); d.cubicTo(4, 10, 10, 9, 10, 17); path(d)
-        d = QPainterPath(P(16, 3)); d.cubicTo(16, 10, 10, 9, 10, 17); path(d)
+    elif name == "merge":   # git's merge glyph (#152): a wishbone, a hollow circle at each end
+        for cx_, cy_ in ((5, 4), (15, 4), (10, 16.5)):
+            p.drawEllipse(P(cx_, cy_), 2, 2)
+        d = QPainterPath(P(5, 6)); d.cubicTo(5, 10, 10, 9.5, 10, 12.5); d.lineTo(10, 14.5); path(d)
+        d = QPainterPath(P(15, 6)); d.cubicTo(15, 10, 10, 9.5, 10, 12.5); path(d)
     elif name == "heart":
         d = QPainterPath(P(10, 16.5)); d.cubicTo(1, 10, 3, 2.5, 10, 6.5); d.cubicTo(17, 2.5, 19, 10, 10, 16.5); path(d)
     elif name == "moon":   # the sleep timer (R7.10)
@@ -759,7 +771,7 @@ def button(p, x, y, label, kind="primary", ic=None, h=34, w=None, size=13):
         "ghost": ("surface", "text", "borderStrong"),
         "quiet": (None, "accentHi", None),
         "danger": ("errSoft", "err", None),
-        "destructive": ("alarm", "#ffffff", None),   # what can't be undone (#152)
+        "destructive": ("#d92d2f", "#ffffff", None),   # what can't be undone, the built red (#152): white on it 4.8:1
     }[kind]
     rect(p, x, y, w, h, 9, fill, stroke)
     cx = x + (w - pw) / 2 + 16
@@ -899,6 +911,8 @@ def l01_albums(p, missing=False):
             rect(p, x + card / 2 - 22, yy + card / 2 - 22, 44, 44, 22, "#ffffff")
             icon(p, "pause", x + card / 2, yy + card / 2, 18, "#111111")
             rect(p, x - 3, yy - 3, card + 6, card + 6, 12, None, "accent", 2)
+        if not missing and album in ("Glass Harbor", "Neon Fieldwork"):   # problems in their songs (#152, as L33)
+            state_dot(p, x + card - 13, yy + 13, ("warn", ""))
         text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
         text(p, x, yy + card + 28, f"{artist} · {year}", 12, "muted", w=card)
         if i == 9:
@@ -1033,8 +1047,10 @@ KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" mar
         ("Clear the selection, or close what is open", ("Esc",)),
         ("Open the selected album, artist, genre or folder", ("Enter", "~or", "Space")),
         ("Open a row's menu", ("Menu key", "~or", "Shift+F10")),
+        ("Back / forward", ("Alt+Left", "~/", "Alt+Right", "~or", "Back", "~/", "Forward")),
         ("Go up a folder (Folders)", ("Alt+Up", "~or", "Backspace")),
         ("Edit tags", ("F2", "~or", "Ctrl+E")),
+        ("Problems of the song", ("Ctrl+I", "~or", "F4")),
         ("Rate the selection 1 to 5 stars", ("Ctrl+1", "~to", "Ctrl+5")),
         ("Clear the selection's rating", ("Ctrl+Backspace",)),
         ("New playlist", ("Ctrl+N",)),
@@ -1057,7 +1073,12 @@ KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" mar
         ("Move between controls", ("Tab", "~/", "Shift+Tab")),
     )),
     ("IN THE MINI PLAYER", ("Space, Right / Left and Ctrl+Right / Ctrl+Left work as in the window,",
-                            "and the scroll wheel over it changes the volume."), ()),
+                            "and the scroll wheel over it changes the volume."), (
+        ("Choose a layout", ("1", "~to", "7")),
+        ("Open its menu", ("Menu key", "~or", "Shift+F10")),
+        ("Move or resize, from its menu", ("Arrow keys", "~or", "Shift+arrow keys")),
+        ("End moving or resizing", ("Enter", "~or", "Esc")),
+    )),
     ("IN THE EQUALIZER'S CURVE", "a band's handle focused", (
         ("Move between bands", ("Tab",)),
         ("Its frequency down / up, a twelfth of an octave", ("Left", "~/", "Right")),
@@ -1086,14 +1107,27 @@ def keys_w(keys):
 def x08_keyboard_shortcuts(p):
     """The Keyboard shortcuts sheet (#143), from F1 and ⋮ › Keyboard shortcuts, over Albums: the keys
     of docs/keyboard-shortcuts.md grouped as it groups them, in words, as on Linux; × and Close,
-    and Esc closes it."""
+    and Esc closes it. As ShortcutsSheet.qml lays it out: as tall as its rows need, up to the
+    window's height less 32, its 60-high foot; where the rows need more, they scroll."""
     l01_albums(p)
-    w, h = 1000, 696
-    x, y = dialog(p, w, h, "Keyboard shortcuts", "Every key MusiKata answers.")
-    cols = ((x + 28, KEYS[:2]), (x + 520, KEYS[2:]))
+    cols = (KEYS[:2], KEYS[2:])
     cw, rh = 452, 20
-    for cx, groups in cols:
-        yy = y + 84
+
+    def col_h(groups):
+        n = 0
+        for _head, note, rows in groups:
+            n += 24 + (rh * len(note) if isinstance(note, tuple) else 0) + (rh + 1) * len(rows) + 12
+        return n - 12
+
+    need = max(col_h(g) for g in cols)
+    w, h = 1000, min(H - 32, 84 + need + 16 + 60)
+    x, y = dialog(p, w, h, "Keyboard shortcuts", "Every key MusiKata answers.")
+    fy = y + h - 60
+    body = (y + 84, fy - 8)
+    p.save()
+    p.setClipRect(QRectF(x, body[0], w, body[1] - body[0]), Qt.IntersectClip)
+    for cx, groups in zip((x + 28, x + 520), cols):
+        yy = body[0]
         for head, note, rows in groups:
             hx = cx + text(p, cx, yy, head, 10.5, "faint", 700, h=22)
             if isinstance(note, str):
@@ -1113,13 +1147,16 @@ def x08_keyboard_shortcuts(p):
                         kx += keycap(p, kx, yy + 1, k) + 4
                 yy += rh + 1
             yy += 12
-    line(p, x + 504, y + 84, x + 504, y + h - 90, "border")
-    fy = y + h - 74
+    p.restore()
+    line(p, x + 504, body[0], x + 504, body[1], "border")
+    if need > body[1] - body[0]:   # the rows scroll: the bar, at the top
+        bh = body[1] - body[0]
+        rect(p, x + w - 12, body[0], 4, bh, 2, "border")
+        rect(p, x + w - 12, body[0], 4, bh * bh / need, 2, "borderStrong")
     line(p, x, fy, x + w, fy, "border")
-    ex = x + 28 + keycap(p, x + 28, fy + 28, "Esc")
-    text(p, ex + 8, fy + 17, "closes this sheet", 12, "faint", h=40)
-    button(p, x + w - 28 - 110, fy + 17, "Close", "primary", w=110, h=40)
-
+    ex = x + 28 + keycap(p, x + 28, fy + 21, "Esc")
+    text(p, ex + 8, fy + 10, "closes this sheet", 12, "faint", h=40)
+    button(p, x + w - 28 - 110, fy + 10, "Close", "primary", w=110, h=40)
 
 def l17_sidebar_icons(p):
     """The sidebar narrowed to its icons (R6.3), by its (<) or by itself in a narrow window: Albums
@@ -1308,7 +1345,7 @@ def l03_songs_bulk(p):
         text(p, x0 + 540, y, s[4] or "—", 12.5, "#c9cdd8" if s[4] else "faint", w=40, h=36)
         stars(p, x0 + 586, y + 18, s[6], r=4.4, gap=11.5)
     selection_bar(p, x0 + wt / 2, H - BAR_H - 58, "4 songs",
-                  [("Play next", "play"), ("Add to playlist", "plus"), ("Infer…", "wand")])
+                  [("Play next", "playnext"), ("Add to playlist", "plus"), ("Infer…", "wand")])
     # the tag panel, editing 4 songs at once
     rect(p, xr, 0, PANEL_W, H - BAR_H, 0, "side")
     line(p, xr + 0.5, 0, xr + 0.5, H - BAR_H, "border")
@@ -2089,7 +2126,7 @@ def problems_frame(p, song, sub, seed=131):
 
 # each fix's icon-only button (#152): its icon, and its tooltip, the fix's name then what it does
 FIXES = {
-    "copies": "Review… · Choose the copy to keep and clean up the others",
+    "wrench": "Review… · Choose the copy to keep and clean up the others",
     "wand": "Infer… · Offer suggestions on tags from the file's path",
     "merge": "Merge… · Write one spelling into every song that has another",
     "genre": "Edit tags · Edit the album's songs in the Edit tags panel",
@@ -2106,7 +2143,7 @@ FIXES = {
 
 
 def icon_row(p, x, y, icons, hover=None):
-    """A card's buttons, icon-only, Ignore last; returns each one's centre."""
+    """A card's buttons, icon-only, Ignore last (rightmost); returns each one's centre."""
     at = {}
     for ic in icons:
         w = icon_button(p, x, y, ic, hover=ic == hover)
@@ -2133,7 +2170,8 @@ def problem_card(p, x, y, w, head, sub=None, tone="warn", quiet=False, body=None
     if content:
         content(p, cx, yy, cw)
         yy += content_h + 10
-    return h, (icon_row(p, cx + (26 if quiet else 0), yy, icons, hover) if icons else {})
+    rw = 34 * len(icons) + 8 * (len(icons) - 1)   # the row at the card's right edge, as a dialog's buttons
+    return h, (icon_row(p, cx + cw - rw, yy, icons, hover) if icons else {})
 
 
 def copies_card(p, x, y, w, tip=False):
@@ -2159,7 +2197,7 @@ def copies_card(p, x, y, w, tip=False):
             yy += rh
 
     h, _ = problem_card(p, x, y, w, "Same song more than once", "3 files · 1 exact, 1 likely", content=rows,
-                        content_h=34 * len(COPIES), icons=("copies", "ear_off"))
+                        content_h=34 * len(COPIES), icons=("wrench", "ear_off"))
     return h, (tip_at[0] if tip_at else None)
 
 
@@ -2303,8 +2341,9 @@ def l35_problems_cards(p):
     ny += 26
     for n in ("Every fix is an icon-only button; its tooltip gives the fix's name, \"…\" kept when a dialog follows, "
               "then what it does.",
-              "Ignore, the ear with a slash, is always last in a card's row; suggestions have none.",
-              "Review… two notes · Infer… the wand · Merge… two lines into one · Edit tags the tag · Look up… the "
+              "A card's buttons sit at its right edge, as a dialog's do, Ignore (the ear with a slash) rightmost; "
+              "suggestions have no Ignore.",
+              "Review… a wrench · Infer… the wand · Merge… git's merge wishbone · Edit tags the tag · Look up… the "
               "globe · Fix encoding… a hammer · Identify… a fingerprint · Album art… a picture · Find covers… a "
               "picture with a magnifier.",
               "Retry, Show in folder, Move to trash and Copy as on L34; Copy sits inside the error box, clear of the "
@@ -2327,7 +2366,7 @@ REVIEW_ROWS = [
     ("Lumen Drift/Tide Tables", "04 - Signal Fires.flac", "Keep", "FLAC · 1,411 kbps", "44.1 kHz · 4:18", 12, 4,
      "Lossless", False, False),
     ("_Incoming/Tide Tables (2019 rip)", "04 - Signal Fires.mp3", "Exact", "MP3 · 320 kbps", "44.1 kHz · 4:18", 3, 3,
-     "Lower bit rate", True, False),
+     "Lossy", True, False),
     ("Old rips/Lumen Drift", "Signal Fires.mp3", "Likely", "MP3 · 128 kbps", "44.1 kHz · 4:19", 0, 0,
      "Lower bit rate", False, True),
 ]
@@ -2399,8 +2438,8 @@ def review_dialog(p, tip=True):
     bx -= button(p, bx - 150, foot_y + 22, "Clean up", "destructive", h=40, w=150) + 12
     bx -= button(p, bx - 110, foot_y + 22, "Cancel", "ghost", h=40, w=110) + 12
     bx -= icon_button(p, bx - 44, foot_y + 22, "ear_off", h=40) + 16   # "These aren't copies: ignore them until a file changes"
-    words = ("1 to the trash · 1 deleted · the kept copy takes 15 plays and 4 stars · Undo puts back plays, ratings "
-             "and playlists; deleted files can't come back")
+    words = ("1 to the trash · 1 deleted · the kept copy will have 15 plays and 4 stars · Undo puts back plays and "
+             "ratings; deleted files can't come back")
     th = QFontMetricsF(font(13.5)).boundingRect(QRectF(0, 0, bx - x - pad, 400), Qt.TextWordWrap, words).height()
     para(p, x + pad, foot_y + 42 - th / 2, bx - x - pad, words, 13.5, "muted")
     if tip and tip_at:   # the pointer on Delete, its tooltip under it
@@ -2422,8 +2461,8 @@ def l32_review_confirm(p):
     rect(p, 0, 0, W, H, 0, col("#000000", 0.55))
     w = 560
     detail = ("Old rips/Lumen Drift/Signal Fires.mp3 is permanently deleted. The other copy, _Incoming/Tide Tables "
-              "(2019 rip)/04 - Signal Fires.mp3, goes to the system's trash, and the copy kept takes their plays and "
-              "highest rating.")
+              "(2019 rip)/04 - Signal Fires.mp3, goes to the system's trash, and the kept copy will have 15 plays and "
+              "4 stars.")
     dh = QFontMetricsF(font(14)).boundingRect(QRectF(0, 0, w - 56, 400), Qt.TextWordWrap, detail).height()
     h = 26 + 30 + 10 + dh + 96
     x, y = (W - w) / 2, (H - h) / 2
@@ -3917,7 +3956,7 @@ ATTENTION_GROUPS = [
     # tone, the problem, its count, its fix's icon (FIXES), its songs (title, artist, album or folder), and "…and N more"
     ("warn", "Artist spelled 2 ways", "415 songs", "merge",
      [("Neap Tide", "Lumen Drift", "Tide Tables"), ("Moonpull", "Lumen drift", "Tide Tables")], "…and 413 more"),
-    ("warn", "Same song more than once", "Signal Fires · 3 files", "copies",
+    ("warn", "Same song more than once", "Signal Fires · 3 files", "wrench",
      [("Signal Fires", "Lumen Drift", "Lumen Drift/Tide Tables"),
       ("Signal Fires", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)"),
       ("Signal Fires", "Lumen Drift", "Old rips/Lumen Drift")], None),
@@ -3969,7 +4008,8 @@ def l09_needs_attention(p, tip=True):
         icon(p, "attention", x0 + 22, y + 22, 15, tone, 1.8)
         tx = x0 + 40 + text(p, x0 + 40, y + 8, head, 14, "text", 700, h=28)
         text(p, tx + 10, y + 8, "· " + count, 12.5, "muted", h=28, w=x0 + cw - tx - 140)
-        icon_button(p, x0 + cw - 12 - 34, y + 7, fix)   # the fix, icon-only: its name in its tooltip (FIXES)
+        icon_button(p, x0 + cw - 12 - 34 - 8 - 34, y + 7, fix)   # the fix, icon-only: its name in its tooltip (FIXES)
+        icon_button(p, x0 + cw - 12 - 34, y + 7, "ear_off")   # then Ignore, last
         ry = y + 44
         for title, artist, where in rows:
             on = (title, where) in ATTENTION_SELECTED
@@ -4054,9 +4094,36 @@ def songs_marks_view(q):
         pointer(q, tip[0] + 1, tip[1] + 1)
 
 
+def albums_dots_view(q):
+    """Albums in Small images (as L01), the problem marks on its tiles' dots: each album's rolls up
+    its songs', as a folder's does; the pointer on Tide Tables', its tooltip counting them."""
+    window(q)
+    sidebar(q, "Albums", attention="14")
+    header(q, "Albums", "128 albums")
+    _cols, card, _h, across, _down = grid(W - SIDE_W, "small")
+    x0, y0 = SIDE_W + 32, 80
+    tip = None
+    for i, (album, artist, seed, st) in enumerate((("Glass Harbor", "Lumen Drift", 11, None),
+                                                   ("Tide Tables", "Lumen Drift", 131, ("warn", "")),
+                                                   ("Kindling", "Mara Okafor", None, ("warn", "")))):
+        x = x0 + i * across
+        if seed:
+            art(q, x, y0, card, seed)
+        else:
+            no_art(q, x, y0, card)
+        state_dot(q, x + card - 13, y0 + 13, st)
+        text(q, x, y0 + card + 8, album, 13.5, "text", 600, w=card)
+        text(q, x, y0 + card + 27, artist, 12, "muted", w=card)
+        if album == "Tide Tables":
+            tip = (x + card - 13, y0 + 13)
+    words = "2 songs with copies · the album's songs differ in year"
+    tooltip(q, min(tip[0] - 20, SIDE_W + 560 - 8 - tw(words, 12) - 24), tip[1] + 18, words)   # inside L33's crop
+    pointer(q, tip[0] + 1, tip[1] + 1)
+
+
 def l33_problem_marks(p):
     option_sheet(p, "Problem marks in the library views", "#152, decided Dec 4 (decision 3): problems mark a "
-                 "song, amber, red for a file that couldn't be read; a folder's dot covers every song beneath it",
+                 "song, amber, red for a file that couldn't be read; a folder's or an album's dot covers every song in it",
                  [], W, 0)
     k = 0.68
     labelled(p, 24, 62, "Folders at the root", "a folder's dot, its tooltip counting the songs beneath", w=W * k)
@@ -4065,16 +4132,19 @@ def l33_problem_marks(p):
     rx = 24 + W * k + 20
     labelled(p, rx, 62, "Songs in List", "the mark column", w=W - rx - 24)
     zoomed(p, rx, 86, (SIDE_W, 0, 560, 520), songs_marks_view, k2)
-    ny = 86 + 520 * k2 + 18
-    text(p, rx, ny, "TO NOTICE", 10.5, "faint", 700, h=20)
-    ny += 26
+    ay = 86 + 520 * k2 + 18
+    labelled(p, rx, ay, "Albums", "an album's dot, as a folder's", w=W - rx - 24)
+    zoomed(p, rx, ay + 24, (SIDE_W, 0, 560, 310), albums_dots_view, k2)
+    nx, ny = 24, 86 + H * k + 16   # what to notice, under the Folders
+    text(p, nx, ny, "TO NOTICE", 10.5, "faint", 700, h=20)
+    ny += 24
     for n in ("A song's mark is its own column in List, the glyph on its tile in the image modes.",
-              "The mark's tooltip lists the song's problems in words; a folder's dot, every song beneath it, "
-              "with counts.",
+              "The mark's tooltip lists the song's problems in words; a folder's or an album's dot rolls up the "
+              "songs in it, with counts. Artists' tiles have none.",
               "Suggestions (no cover, a small one, an album in one file) mark nothing: they show in the Problems "
               "panel only."):
-        rect(p, rx, ny + 7, 4, 4, 2, "accent")
-        ny += para(p, rx + 12, ny, W - rx - 36, n, 12, "#c9cdd8") + 10
+        rect(p, nx, ny + 7, 4, 4, 2, "accent")
+        ny += para(p, nx + 12, ny, W * k - 12, n, 12, "#c9cdd8") + 6
 
 
 def unreadable_view(q):
