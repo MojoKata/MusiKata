@@ -8,10 +8,11 @@ import "."
 // Covers group, R16.4.1), or open, its heading and note over its entries, the group's own action
 // beside them, each entry with the action that fixes it and Ignore. A group's line opens or folds it.
 // A group of copies (R2.12, L09's Same song twice) is drawn whole: its cover, title, artist and
-// lengths, Exact copies or Likely, Review… and Ignore, and a row per copy with Keep (a radio
-// button), Trash (a checkbox), its format, path, plays and rating, and why the copy proposed is
-// kept; the selection bar below counts the copies checked, with Move to trash, which asks first
-// (musikata.duplicates), and ✕, which unchecks them.
+// lengths, Exact copies or Likely, Review… and Ignore, and a row per copy with its pill (Keep on
+// the copy that takes the others' plays, Exact or Likely), Trash (a checkbox, on when it goes), its
+// format, path, plays and rating, and why the copy kept is kept; the selection bar below counts
+// the copies going, with Move to trash, which asks first (musikata.duplicates), and ✕, which keeps
+// them all.
 // What each says and does is musikata.attention's; `loading` is what the tour waits on: the
 // entries still being found. While the music root is read-only (R1.5.2, Library.writeNote), the
 // actions that would change its files (`writes`) and the move to the trash wait, saying why.
@@ -285,7 +286,6 @@ Item {
                             required property var modelData
                             width: parent.width
                             copy: modelData
-                            onKeep: view.model.keepCopy(row.index, modelData.song)
                             onToggle: view.model.toggleCopy(row.index, modelData.song)
                         }
                     }

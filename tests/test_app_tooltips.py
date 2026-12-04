@@ -93,7 +93,6 @@ NO_TIP = {
         "AlbumArtDialog.qml:artCandidate",
         "AlbumLyricsDialog.qml:albumLyricsCheck",
         "Check.qml:check",
-        "CopyRow.qml:keepCopy",
         "EqualizerPanel.qml:kind_",
         "EqualizerPanel.qml:type_",
         "ExportDialog.qml:exportMode-",
@@ -392,9 +391,9 @@ def test_a_cut_labels_detail_is_in_its_tooltip():
     raised = tree.qml("RaisedItem.qml")
     assert "ToolTip.text: item.later || item.tip" in raised  # why it waits, else its tooltip
     assert "tip: view.model.moveTip" in tree.qml("AttentionView.qml")
-    assert "tip: dialog.copies.moveTip" in tree.qml("ReviewDialog.qml")
     assert "tip: panel.question.skipTip" in tree.qml("ChangeHistoryPanel.qml")
     assert duplicates.move_tip(3) == "Move the 3 copies checked to the trash"
+    assert duplicates.move_tip(3, 1) == "Clean up the 3 copies checked"
 
 
 def test_the_tooltips_keys_are_the_sheets_in_the_platforms_words():

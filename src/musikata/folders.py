@@ -624,6 +624,11 @@ class FolderModel(PagedModel):
         k = self._key_at(n)
         return k // 2 if k is not None and k % 2 else None
 
+    def select_file(self, path: str, song: int) -> None:
+        """The file `song` at `path` alone selected, once its rows have come (Review…'s folders,
+        R2.12)."""
+        self.restore_selection((frozenset({song * 2 + 1}), -1))
+
     def is_selected(self, n: int) -> bool:
         """Whether row n is selected."""
         return self._key_at(n) in self._selected

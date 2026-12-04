@@ -694,6 +694,22 @@ class Library(QObject):
             self._presence.start()
         self.reload()
 
+    @Slot(str)
+    def showFile(self, path: str) -> None:  # noqa: N802
+        """A file shown where it is (Review…'s folders, R2.12): Folders opens its folder with it
+        selected, a step of the window's history Back returns from (R6.11)."""
+        r = self._index.read().execute("SELECT id FROM song WHERE path = ?", (path,)).fetchone()
+        if r is None:
+            return
+        self.leaving.emit()
+        self._history.clear()
+        for model in self._lists.values():
+            if model.searching():
+                model.set_search("")
+        self._folders.go_to(path.rpartition("/")[0])
+        self._folders.property("model").select_file(path, int(r[0]))
+        self._go("folders", "")
+
     def rewrite(self, fn: Callable[[sqlite3.Connection], object]) -> None:
         """A change of the root's settings worked into the index by `fn` on the writer thread (the
         articles' sort keys, R2.13; the user's patterns' states, R3.9: R13.3, R13.4), the lists

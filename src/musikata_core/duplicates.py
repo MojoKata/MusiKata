@@ -14,12 +14,16 @@ trash gives it.
   audio hash count as one: their bit rates differ only by their tags), then the one whose path
   matches its tags (R3.9: `path_matches`, from the state the index keeps for it, a parameter of
   `keep`). Then the most played, the higher rated, the first by path.
-- **The choice** (`initial`, `rechoose`): the copy kept, and those checked for the trash, exact
-  copies of the kept one checked at first, likely ones not (R2.12).
-- **The plan** (`plan`): the copies checked go, the kept one takes their plays and their highest
-  rating when it is higher than its own (R2.12).
+- **The choice** (`Choice`, `start`): each copy kept, moved to the trash or deleted, as Review…'s
+  two toggles have it (at most one on; neither keeps the copy); exact copies of the copy proposed
+  start on Trash, likely ones kept (R2.12).
+- **Who takes the plays** (`keeper`, `ranked`, `reasons`): the best by the keep rule of the copies
+  kept, and why each copy ranks where it does against it.
+- **The plan** (`plan`, `asks`): the copies going, each its way; the kept one takes their plays and
+  their highest rating when it is higher than its own (R2.12); none kept, nobody does, and that,
+  like a deletion, is asked first.
 
-Plain functions over plain data (`song_key`, `group`, `keep`, `initial`, `rechoose`, `plan`) are
+Plain functions over plain data (`song_key`, `group`, `keep`, `Choice`, `keeper`, `plan`, …) are
 tested without an index; `found` reads one."""
 
 from __future__ import annotations
@@ -27,7 +31,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import unicodedata
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
 from . import rootfiles
@@ -37,6 +41,9 @@ WITHIN = 2.0  # R2.12: likely copies' lengths are within 2 seconds
 LOSSLESS = frozenset({"flac", "alac", "wav", "aiff"})  # R2.2's kinds that lose nothing
 CHUNK = 500  # songs read at a time
 _WORD = re.compile(r"[^\W_]+")  # a run of letters and digits, in any script
+
+# a copy's state in Review… (R2.12): kept, moved to the trash, or deleted for good
+KEEP, TRASH, DELETE = "keep", "trash", "delete"
 
 # why the copy kept is kept (`keep`), by the first rule it wins on
 LOSSLESS_WINS = "lossless"
@@ -132,6 +139,29 @@ def _rates(copies: Sequence[Copy]) -> dict[int, int]:
     return {c.song: best[c.hash] if c.hash is not None else c.bitrate or 0 for c in copies}
 
 
+def _ranks(copies: Sequence[Copy], matches: Callable[[Copy], int]) -> dict[int, tuple[int, ...]]:
+    """Each copy's place by the keep rule, by song id: lossless, bit rate (`_rates`), path match,
+    plays and rating, the higher the better."""
+    rates = _rates(copies)
+    return {
+        c.song: (lossless(c.kind), rates[c.song], matches(c), c.plays, c.rating) for c in copies
+    }
+
+
+RULES = (LOSSLESS_WINS, BITRATE_WINS, PATH_WINS, PLAYS_WINS, RATING_WINS)  # in their order
+
+
+def _rule(a: tuple[int, ...], b: tuple[int, ...]) -> str:
+    """The first rule two places differ on (LOSSLESS_WINS, …), FIRST when they tie on all."""
+    return next((rule for rule, x, y in zip(RULES, a, b, strict=True) if x != y), FIRST)
+
+
+def ranked(copies: Sequence[Copy], matches: Callable[[Copy], int] = path_matches) -> list[Copy]:
+    """The copies best first by R2.12's keep rule (`keep`), ties by path."""
+    ranks = _ranks(copies, matches)
+    return sorted(copies, key=lambda c: (tuple(-r for r in ranks[c.song]), c.path))
+
+
 def keep(copies: Sequence[Copy], matches: Callable[[Copy], int] = path_matches) -> tuple[Copy, str]:
     """The copy to keep (R2.12) and why: lossless over lossy, then the higher bit rate, then the
     one whose path matches its tags (`matches`, R3.9's), then
@@ -139,19 +169,12 @@ def keep(copies: Sequence[Copy], matches: Callable[[Copy], int] = path_matches) 
     wins on against the next best (LOSSLESS_WINS, …, FIRST)."""
     if not copies:
         raise ValueError("no copies to keep one of")
-    rates = _rates(copies)
-
-    def rank(c: Copy) -> tuple[int, ...]:
-        return (lossless(c.kind), rates[c.song], matches(c), c.plays, c.rating)
-
-    ordered = sorted(copies, key=lambda c: (tuple(-r for r in rank(c)), c.path))
+    ordered = ranked(copies, matches)
     best = ordered[0]
     if len(ordered) == 1:
         return best, FIRST
-    ours, theirs = rank(best), rank(ordered[1])
-    rules = (LOSSLESS_WINS, BITRATE_WINS, PATH_WINS, PLAYS_WINS, RATING_WINS)
-    why = next((rule for rule, a, b in zip(rules, ours, theirs, strict=True) if a != b), FIRST)
-    return best, why
+    ranks = _ranks(copies, matches)
+    return best, _rule(ranks[best.song], ranks[ordered[1].song])
 
 
 def _components(copies: Sequence[Copy], within: float) -> list[list[Copy]]:
@@ -226,44 +249,113 @@ def initial(g: Group) -> tuple[int, frozenset[int]]:
     return g.kept.song, frozenset(c.song for c in g.copies[1:] if exact(c, g.kept))
 
 
-def rechoose(g: Group, kept: int, checked: Collection[int], new: int) -> tuple[int, frozenset[int]]:
-    """The choice once the user keeps the copy `new` instead of `kept`: `new` unchecked, and the
-    copy kept until now checked when it is an exact copy of `new`, else left unchecked; the rest
-    as they were. A song not of the group changes nothing."""
-    by_id = {c.song: c for c in g.copies}
-    if new not in by_id or kept not in by_id or new == kept:
-        return kept, frozenset(checked)
-    now = set(checked) - {new}
-    if exact(by_id[kept], by_id[new]):
-        now.add(kept)
-    else:
-        now.discard(kept)
-    return new, frozenset(now)
+@dataclass(frozen=True)
+class Choice:
+    """A group's choice in Review… (R2.12): the copies moved to the trash and those deleted for
+    good, by song id, never both; every other copy is kept."""
+
+    trash: frozenset[int] = frozenset()
+    delete: frozenset[int] = frozenset()
+
+    def state(self, song: int) -> str:
+        """KEEP, TRASH or DELETE."""
+        if song in self.delete:
+            return DELETE
+        return TRASH if song in self.trash else KEEP
+
+    @property
+    def going(self) -> frozenset[int]:
+        """The copies that go, either way."""
+        return self.trash | self.delete
+
+    def toggled(self, song: int, state: str) -> Choice:
+        """Trash or Delete (`state`) clicked on `song`: turned on and the other off, or, when it
+        was the one on, turned off, the copy kept. ValueError for any other state."""
+        if state not in (TRASH, DELETE):
+            raise ValueError(f"only Trash and Delete toggle, not {state!r}: neither on is keep")
+        now = KEEP if self.state(song) == state else state
+        trash, delete = self.trash - {song}, self.delete - {song}
+        if now == TRASH:
+            trash |= {song}
+        elif now == DELETE:
+            delete |= {song}
+        return Choice(trash, delete)
+
+
+def start(g: Group) -> Choice:
+    """The choice Review… opens with (R2.12): the exact copies of the copy proposed on Trash
+    (`initial`), likely ones kept."""
+    return Choice(trash=initial(g)[1])
+
+
+def keeper(g: Group, choice: Choice, matches: Callable[[Copy], int] = path_matches) -> Copy | None:
+    """The copy that takes the plays and highest rating of those going (R2.12): the best by the
+    keep rule of the copies kept; None when none is."""
+    return next((c for c in ranked(g.copies, matches) if c.song not in choice.going), None)
+
+
+def reasons(
+    g: Group, choice: Choice, matches: Callable[[Copy], int] = path_matches
+) -> dict[int, tuple[str, bool]]:
+    """Why each copy ranks where it does (R2.12's rule), by song id: the rule (LOSSLESS_WINS, …,
+    FIRST) it first differs on from the copy kept (`keeper`; none kept, the best of them), and
+    whether it is ahead on it. The kept one's own is against the next ranked below it: what it
+    wins on, "" when none is below it."""
+    order = ranked(g.copies, matches)
+    ranks = _ranks(g.copies, matches)
+    ref = keeper(g, choice, matches) or order[0]
+    at = order.index(ref)
+    out = {}
+    for n, c in enumerate(order):
+        if c is ref:
+            below = order[at + 1] if at + 1 < len(order) else None
+            out[c.song] = (_rule(ranks[c.song], ranks[below.song]) if below else "", True)
+        else:
+            out[c.song] = (_rule(ranks[c.song], ranks[ref.song]), n < at)
+    return out
 
 
 @dataclass(frozen=True)
 class Plan:
-    """What Move the others to the trash does for a group (R2.12): the copy kept, those that go,
-    the rating the kept copy takes (None: it keeps its own) and its plays once it has theirs."""
+    """What Clean up does for a group (R2.12): the copy kept that takes the others' plays and
+    rating (None: none is kept), those moved to the trash and those deleted, the rating the kept
+    copy takes (None: it keeps its own) and its plays once it has theirs."""
 
-    kept: Copy
-    gone: tuple[Copy, ...]
+    kept: Copy | None
+    trashed: tuple[Copy, ...]
+    deleted: tuple[Copy, ...]
     stars: int | None
     plays: int
 
+    @property
+    def gone(self) -> tuple[Copy, ...]:
+        """The copies going: those to the trash, then those deleted."""
+        return self.trashed + self.deleted
 
-def plan(g: Group, kept: int, checked: Collection[int]) -> Plan:
-    """The plan for a group's choice: the copies checked go (the kept one never), the kept one
-    takes their plays, added to its own, and their highest rating when it is higher than its own
-    (R2.12). Raises ValueError for a kept copy not of the group."""
-    by_id = {c.song: c for c in g.copies}
-    if kept not in by_id:
-        raise ValueError(f"song {kept} isn't a copy of this group")
-    keeper = by_id[kept]
-    gone = tuple(c for c in g.copies if c.song in checked and c.song != kept)
-    best = max((c.rating for c in gone), default=0)
-    stars = best if best > keeper.rating else None
-    return Plan(keeper, gone, stars, keeper.plays + sum(c.plays for c in gone))
+    @property
+    def taken(self) -> int:
+        """The plays the kept copy takes: those of the copies going (0 when none is kept)."""
+        return sum(c.plays for c in self.gone) if self.kept is not None else 0
+
+
+def plan(g: Group, choice: Choice, matches: Callable[[Copy], int] = path_matches) -> Plan:
+    """The plan of a group's choice (R2.12): the copies on Trash go to the trash and those on
+    Delete are deleted; the copy kept (`keeper`) takes their plays, added to its own, and their
+    highest rating when it is higher than its own. None kept: nobody takes them."""
+    kept = keeper(g, choice, matches)
+    trashed = tuple(c for c in g.copies if c.song in choice.trash)
+    deleted = tuple(c for c in g.copies if c.song in choice.delete)
+    if kept is None:
+        return Plan(None, trashed, deleted, None, 0)
+    best = max((c.rating for c in trashed + deleted), default=0)
+    stars = best if best > kept.rating else None
+    return Plan(kept, trashed, deleted, stars, kept.plays + sum(c.plays for c in trashed + deleted))
+
+
+def asks(p: Plan) -> bool:
+    """Whether Clean up asks first (R2.12): a copy deleted, which can't come back, or every copy
+    going, the song leaving the library with its plays and rating."""
+    return bool(p.deleted) or (bool(p.gone) and p.kept is None)
 
 
 # ---------- in the index (A2.6) ----------

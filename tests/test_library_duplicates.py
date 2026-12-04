@@ -163,32 +163,106 @@ def test_the_path_matches_when_r3_9s_state_says_its_tags_agree_with_it():
 # ---------- the choice and the plan ----------
 
 
-def test_exact_copies_come_checked_and_likely_ones_unchecked():
+def test_exact_copies_start_on_trash_and_likely_ones_kept():
+    """R2.12: the copy proposed kept, its exact copies on Trash, likely ones on neither."""
     g = Group((copy(1, "a.flac", hash=H1), copy(2, "b.flac", hash=H1), copy(3, "c.m4a", hash=H2)),
               True)  # fmt: skip
     assert duplicates.initial(g) == (1, frozenset({2}))
-    # keeping the likely copy: the one kept before isn't its exact copy, so stays unchecked
-    assert duplicates.rechoose(g, 1, {2}, 3) == (3, frozenset({2}))
-    # keeping its exact copy: the one kept before is checked
-    assert duplicates.rechoose(g, 1, {2}, 2) == (2, frozenset({1}))
-    assert duplicates.rechoose(g, 1, {2}, 9) == (1, frozenset({2}))  # not of the group
-    assert duplicates.rechoose(g, 1, {2}, 1) == (1, frozenset({2}))
+    start = duplicates.start(g)
+    assert start == duplicates.Choice(trash=frozenset({2}))
+    assert [start.state(s) for s in (1, 2, 3)] == [duplicates.KEEP, duplicates.TRASH,
+                                                   duplicates.KEEP]  # fmt: skip
+    assert start.going == frozenset({2})
 
 
-def test_the_plan_moves_the_checked_and_gives_the_kept_their_plays_and_highest_rating():
-    """R2.12: the kept copy takes the removed ones' plays and their highest rating."""
-    g = Group((copy(1, "a.flac", plays=52, rating=3), copy(2, "b.mp3", plays=3, rating=4),
-               copy(3, "c.m4a", plays=6, rating=5)), True)  # fmt: skip
-    p = duplicates.plan(g, 1, {2, 1})
-    assert [c.song for c in p.gone] == [2] and p.kept.song == 1
-    assert (p.stars, p.plays) == (4, 55)
-    p = duplicates.plan(g, 2, {1, 3})
-    assert ([c.song for c in p.gone], p.stars, p.plays) == ([1, 3], 5, 61)
+def test_a_rows_trash_and_delete_are_at_most_one_on_and_clicking_the_one_on_keeps_it():
+    """R2.12's two toggles: clicking one turns it on and the other off; clicking the one that's
+    on turns it off, and a copy with neither on is kept."""
+    keep, trash, delete = duplicates.KEEP, duplicates.TRASH, duplicates.DELETE
+    c = duplicates.Choice()
+    assert c.state(1) == keep and c.going == frozenset()
+    c = c.toggled(1, trash)
+    assert (c.state(1), c.trash, c.delete) == (trash, frozenset({1}), frozenset())
+    c = c.toggled(1, delete)  # the other one on: Trash goes off
+    assert (c.state(1), c.trash, c.delete) == (delete, frozenset(), frozenset({1}))
+    c = c.toggled(2, trash).toggled(1, delete)  # the one on, clicked: off, the copy kept
+    assert (c.state(1), c.state(2), c.going) == (keep, trash, frozenset({2}))
+    assert c.toggled(2, trash) == duplicates.Choice()
+    with pytest.raises(ValueError, match="keep"):
+        c.toggled(1, keep)
+
+
+def test_the_best_ranked_copy_kept_takes_the_plays_and_moves_as_the_toggles_change():
+    """R2.12: of the copies kept, the best by R2.12's rule takes the plays and highest rating of
+    those that go; with none kept, nobody does."""
+    flac = copy(1, "a.flac", kind="flac", bitrate=900_000, hash=H1)
+    mp3 = copy(2, "b.mp3", kind="mp3", bitrate=320_000, hash=H2)
+    low = copy(3, "c.mp3", kind="mp3", bitrate=128_000, hash=H3)
+    g = Group((flac, mp3, low), True, duplicates.LOSSLESS_WINS)
+    assert [c.song for c in duplicates.ranked(g.copies)] == [1, 2, 3]
+    c = duplicates.Choice()
+    assert duplicates.keeper(g, c) is flac
+    assert duplicates.keeper(g, c.toggled(1, duplicates.TRASH)) is mp3
+    both = c.toggled(1, duplicates.DELETE).toggled(2, duplicates.TRASH)
+    assert duplicates.keeper(g, both) is low
+    assert duplicates.keeper(g, both.toggled(3, duplicates.TRASH)) is None
+
+
+def test_the_plan_sends_each_copy_its_way_and_gives_the_kept_their_plays_and_highest_rating():
+    """R2.12: the copies on Trash go to the trash, those on Delete are deleted, and the kept copy
+    takes their plays and their highest rating when it is higher than its own."""
+    g = Group((copy(1, "a.flac", kind="flac", plays=52, rating=3, hash=H1),
+               copy(2, "b.mp3", kind="mp3", plays=3, rating=4, hash=H2),
+               copy(3, "c.m4a", kind="aac", plays=6, rating=5, hash=H3)), True)  # fmt: skip
+    trash, delete = duplicates.TRASH, duplicates.DELETE
+    p = duplicates.plan(g, duplicates.Choice().toggled(2, trash))
+    assert p.kept.song == 1 and [c.song for c in p.gone] == [2]
+    assert ([c.song for c in p.trashed], p.deleted, p.stars, p.plays) == ([2], (), 4, 55)
+    assert p.taken == 3 and not duplicates.asks(p)
+    p = duplicates.plan(g, duplicates.Choice().toggled(1, delete).toggled(3, trash))
+    assert p.kept.song == 2 and [c.song for c in p.gone] == [3, 1]
+    assert ([c.song for c in p.deleted], [c.song for c in p.trashed]) == ([1], [3])
+    assert (p.stars, p.plays, p.taken) == (5, 61, 58) and duplicates.asks(p)
     # its own rating higher: it keeps it
-    assert duplicates.plan(g, 3, {1, 2}).stars is None
-    assert duplicates.plan(g, 1, set()) == duplicates.Plan(g.copies[0], (), None, 52)
-    with pytest.raises(ValueError, match="isn't a copy"):
-        duplicates.plan(g, 9, {1})
+    p = duplicates.plan(g, duplicates.Choice().toggled(1, trash).toggled(2, trash))
+    assert p.kept.song == 3 and p.stars is None
+    assert duplicates.plan(g, duplicates.Choice()) == duplicates.Plan(g.copies[0], (), (), None,
+                                                                      52)  # fmt: skip
+    # none kept: the song leaves the library with its plays and rating, and that is asked first
+    every = duplicates.Choice(trash=frozenset({1, 2, 3}))
+    p = duplicates.plan(g, every)
+    assert (p.kept, p.stars, p.plays, p.taken, len(p.gone)) == (None, None, 0, 0, 3)
+    assert duplicates.asks(p) and not duplicates.asks(duplicates.plan(g, duplicates.Choice()))
+
+
+def test_why_each_copy_ranks_where_it_does_against_the_kept_one():
+    """R2.12's rule, said of each copy against the kept one: what the kept one wins on against
+    the copy ranked next, what each other copy loses on (or, ranked above it, wins on)."""
+    flac = copy(1, "a.flac", kind="flac", bitrate=900_000, hash=H1)
+    mp3 = copy(2, "b.mp3", kind="mp3", bitrate=320_000, hash=H2)
+    low = copy(3, "c.mp3", kind="mp3", bitrate=128_000, hash=H3)
+    filed = copy(4, "Lumen Drift/x.mp3", kind="mp3", bitrate=128_000, hash=H3, path_state=MATCH)
+    g = Group((flac, mp3, low, filed), True)
+    lossless, rate, path = duplicates.LOSSLESS_WINS, duplicates.BITRATE_WINS, duplicates.PATH_WINS
+    assert duplicates.reasons(g, duplicates.Choice()) == {
+        1: (lossless, True), 2: (lossless, False), 4: (lossless, False), 3: (lossless, False)
+    }  # fmt: skip
+    # the lossless copy going: the MP3 kept wins on its bit rate; the FLAC says what it had
+    gone = duplicates.Choice().toggled(1, duplicates.TRASH)
+    assert duplicates.reasons(g, gone) == {
+        1: (lossless, True), 2: (rate, True), 4: (rate, False), 3: (rate, False)
+    }  # fmt: skip
+    # the last one kept: nothing ranked below it to win on
+    last = duplicates.Choice(trash=frozenset({1, 2, 4}))
+    assert duplicates.reasons(g, last)[3] == ("", True)
+    assert duplicates.reasons(g, last)[4] == (path, True)
+    # none kept: against the best of them
+    assert duplicates.reasons(g, duplicates.Choice(trash=frozenset({1, 2, 3, 4})))[1] == (
+        lossless, True)  # fmt: skip
+    twins = Group((copy(5, "a.flac", hash=H1), copy(6, "b.flac", hash=H1)), False)
+    assert duplicates.reasons(twins, duplicates.Choice()) == {
+        5: (duplicates.FIRST, True), 6: (duplicates.FIRST, False)
+    }  # fmt: skip
 
 
 # ---------- in the index ----------

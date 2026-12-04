@@ -92,6 +92,12 @@ const STROKE = {
     eq: "M5 3V17M10 3V17M15 3V17",
     // the Equalizer panel's delete button for a band (R19.2, N05)
     trash: "M3.5 5.5H16.5M8 5.5L8.5 3H11.5L12 5.5M5 5.5H15L14 17H6Z M8.5 8.5L8.8 14M11.5 8.5L11.2 14",
+    // Review…'s Delete, deleting for good (R2.12): a flame, a smaller one inside it
+    fire: "M10 17.5C5.5 17.5 4 14 4.5 11.5C5 9 7 8 7.5 5.5C9.5 7 10 8.5 10 10C11 8.5 12 6 11 2.5"
+        + "C14.5 4.5 16 8.5 16 12C16 15.5 13.5 17.5 10 17.5Z M10 17.5C8.3 17.5 7.6 16 8 14.8"
+        + "C8.4 13.6 9.6 13 10 11.8C11.4 13 12.2 14.3 12 15.6C11.8 16.8 11 17.5 10 17.5Z",
+    // Play next in the selection bar (R7.2): a short list, a small ▶ on its top line (FILL's)
+    playNext: "M10.5 6H17M3 11.5H17M3 16.5H17",
     // the 3D analyzer's gear (R11.3.1)
     gear: ellipse(10, 10, 2.6, 2.6) + ellipse(10, 10, 5.2, 5.2) + spokes(10, 10, 5, 7.2, 8),
     // Settings' groups (S01): Appearance's sun and Online's globe
@@ -124,6 +130,7 @@ const FILL = {
         + "Q13.5 16 13.5 15Z",
     prev: "M16 4L7 10L16 16Z M6.5 5Q6.5 4 5.5 4H4.9Q3.9 4 3.9 5V15Q3.9 16 4.9 16H5.5Q6.5 16 6.5 15Z",
     queue: "M13 11.5L17.5 14.5L13 17.5Z",
+    playNext: "M3 3L8 6L3 9Z",
     eq: ellipse(5, 7, 2, 2) + ellipse(10, 12.5, 2, 2) + ellipse(15, 5.5, 2, 2),
     drag: ellipse(7.5, 5, 1.3, 1.3) + ellipse(7.5, 10, 1.3, 1.3) + ellipse(7.5, 15, 1.3, 1.3)
         + ellipse(12.5, 5, 1.3, 1.3) + ellipse(12.5, 10, 1.3, 1.3) + ellipse(12.5, 15, 1.3, 1.3),
