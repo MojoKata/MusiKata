@@ -41,6 +41,18 @@ const STROKE = {
     // Ignore (R2.8.1): an ear with a slash through it, as a muted speaker is drawn
     earOff: "M6 8.5A4.5 4.5 0 0 1 15 8.5C15 11.2 12.4 11.8 12.4 14.2A2.6 2.6 0 0 1 7.4 15.2"
         + " M8.6 8.6A1.9 1.9 0 0 1 12.4 8.6C12.4 9.8 11.2 10.2 10.8 11.2 M3 3L17 17",
+    // the Problems panel's fixes, icons alone (R2.8.1): Edit tags' tag, Find covers' picture with a
+    // magnifier, Review's two notes, one over the other, Fix encoding's hammer, Identify's
+    // fingerprint
+    tag: "M3 3H10.5L17 9.5L9.5 17L3 10.5Z" + ellipse(7, 7, 1.2, 1.2),
+    findCovers: rounded(2.5, 3.5, 11.5, 9.5, 1.5) + "M4.5 11L7.5 8L9.5 10" + ellipse(14, 14, 3, 3)
+        + "M16.2 16.2L18 18",
+    copies: "M6.5 11.5V3.5L11 2.5V9.5" + ellipse(5, 11.6, 1.6, 1.3) + ellipse(9.5, 9.6, 1.6, 1.3)
+        + "M11 16.5V8.5L15.5 7.5V14.5" + ellipse(9.5, 16.6, 1.6, 1.3) + ellipse(14, 14.6, 1.6, 1.3),
+    hammer: "M3.5 7L8 2.5L11.5 6L7 10.5Z M9.5 8L17 15.5Q17 17 15.5 17L8 9.5",
+    fingerprint: "M4 6.5A7.5 7.5 0 0 1 16 6 M5.5 16C4.8 13.5 4.8 10.5 6.3 8.6A4.6 4.6 0 0 1 14.4 9.4"
+        + "C14.8 12 14.4 14.3 13.6 16.5 M8.4 16.8C8 14.5 8 11.8 9 10.6A1.6 1.6 0 0 1 11.9 11"
+        + "C12.2 13 12 15 11.2 17.2 M10.3 12.5V15",
     // Copy: a sheet over another, stacked (an error to copy, L34)
     copy: "M5.5 13.5H4.5Q3.5 13.5 3.5 12.5V4.5Q3.5 3.5 4.5 3.5H11.5Q12.5 3.5 12.5 4.5V5.5"
         + rounded(7.5, 6.5, 9, 10.5, 1.2),

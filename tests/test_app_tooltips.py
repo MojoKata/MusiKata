@@ -240,9 +240,10 @@ def test_an_icon_alone_has_its_tooltip_given_where_it_is_used():
 
 
 def test_the_problems_panels_icon_buttons_say_what_a_click_does():
-    """R2.8.1, the owner's decision (Dec 4): Show in folder, Move to trash, Ignore and Copy are
-    icons alone, each with its tooltip: "Show in folder", "Move to trash", what Ignore covers,
-    "Copy the error"; the buttons that open a dialog keep their words."""
+    """R2.8.1, the owner's decisions (Dec 4): every button of the Problems panel is an icon alone,
+    its tooltip its name and what it does ("Merge… · Write one spelling into every song that has
+    another"), its name what a screen reader says; Show in folder, Move to trash, Ignore (what it
+    covers) and Copy ("Copy the error") too; each icon in the app's set."""
     from musikata import problems
     from musikata_core import attention as core_attention
     from musikata_core.attention import Entry
@@ -251,13 +252,22 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
 
     panel = tree.qml("ProblemsPanel.qml")
     action = tree.qml_item(panel, "problemAction-")
-    assert 'label: modelData.icon !== "" ? "" : modelData.label' in action
-    assert "icon: modelData.icon" in action and "tip: modelData.tip" in action
-    assert "Accessible.name: modelData.label" in action
+    assert 'label: ""' in action and "icon: modelData.icon" in action
+    assert "tip: modelData.tip" in action and "Accessible.name: modelData.label" in action
     ignore = tree.qml_item(panel, "problemIgnore")
     assert "icon: box.card.ignoreIcon" in ignore and "tip: box.card.ignoreTip" in ignore
+    assert 'Accessible.name: qsTr("Ignore")' in ignore
     copy = tree.qml_item(panel, "copyError")
     assert 'name: "copy"' in copy and 'ToolTip.text: qsTr("Copy the error")' in copy
+    fixes = [problems.INFER, problems.ART, problems.LOOKUP, problems.MERGE, problems.REVIEW,
+             problems.FIX, problems.EDIT, problems.identify_action()]  # fmt: skip
+    icons = {a["name"]: a["icon"] for a in fixes}
+    assert icons == {"infer": "wand", "art": "image", "lookup": "globe", "merge": "merge",
+                     "review": "copies", "fix": "hammer", "edit": "tag",
+                     "identify": "fingerprint"}  # fmt: skip
+    for a in fixes:
+        assert a["tip"].startswith(a["label"] + " · ") and len(a["tip"]) > len(a["label"]) + 10
+    assert problems.MERGE["tip"] == "Merge… · Write one spelling into every song that has another"
     s = Survey((Entry(core_attention.UNREADABLE, "a.mp3", song=1, error="e"),
                 Entry(core_attention.COPIES, "a.mp3", copies=(Copy(1, "a.mp3"), Copy(2, "b.mp3")))),
                {1: (Hit(0), Hit(1))})  # fmt: skip
@@ -267,9 +277,10 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
     ]  # fmt: skip
     assert broken["ignoreIcon"] == "earOff"
     assert broken["ignoreTip"] == "Ignore this problem until the file changes"
-    assert [(a["icon"], a["label"]) for a in copies["actions"]] == [("", "Review…")]
-    icons = tree.qml("Icons.js")
-    assert "earOff:" in icons and "copy:" in icons
+    assert [(a["icon"], a["label"]) for a in copies["actions"]] == [("copies", "Review…")]
+    js = tree.qml("Icons.js")
+    for name in [*icons.values(), "folder", "trash", "earOff", "copy", "findCovers"]:
+        assert re.search(rf"\n    {name}:", js), name
 
 
 def test_full_sizes_view_mode_switch_says_each_mode():

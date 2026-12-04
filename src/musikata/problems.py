@@ -20,8 +20,9 @@ and the dots on folders, and the Problems panel.
   and ▶ to play that copy; a group problem's values (L31) a row each with its songs, each other
   than the song's own a link to its songs in Songs (`search_of`). A file that couldn't be read
   (L34): its error to select or copy (the copy icon in its box), Show in folder, Move to trash
-  and Ignore. Show in folder, Move to trash, Ignore and Copy are icons alone, each with its
-  tooltip; the buttons that open a dialog keep their words.
+  and Ignore. Every button is an icon alone (the owner's decisions, Dec 4), its tooltip its name
+  and what it does ("Merge… · Write one spelling into every song that has another"), its name what
+  a screen reader says; Ignore, an ear with a slash through it, comes last.
 
 What each says is decided here as plain data and text (`mark_tip`, `dot_tip`, `cards_of`, …),
 tested without a window; what needs attention, and which songs each entry is about, is
@@ -184,14 +185,23 @@ def _action(
             "icon": icon}  # fmt: skip
 
 
-INFER = _action("infer", "Infer…", "Offer suggestions on tags from the file's path")
-ART = _action("art", "Album art…", "Find, choose and embed the album's cover")
-LOOKUP = _action("lookup", "Look up…", "Look the album's tags up online", writes=False)
-MERGE = _action("merge", "Merge…", "Give every song one spelling, with a preview first")
-REVIEW = _action("review", "Review…", "Choose the copy to keep and what goes to the trash")
-FIX = _action("fix", "Fix encoding…", "Read the tags in another encoding and save them as Unicode")
-EDIT = _action("edit", "Edit tags", "Edit the tags of every song of the album")
-# icons alone (the owner's decision, Dec 4): the trash can, the folder; Ignore's is the card's own
+def fix(
+    name: str, label: str, what: str, icon: str, writes: bool = True, later: str = ""
+) -> dict[str, Any]:
+    """A fix's button, an icon alone (the owner's decision, Dec 4): its tooltip its name and what
+    it does ("Merge… · Write one spelling into every song that has another"), its name what a
+    screen reader says."""
+    return _action(name, label, f"{label} · {what}", writes, later, icon)
+
+
+INFER = fix("infer", "Infer…", "Offer suggestions on tags from the file's path", "wand")
+ART = fix("art", "Album art…", "Find, choose and embed the album's cover", "image")
+LOOKUP = fix("lookup", "Look up…", "Look the album's tags up online", "globe", writes=False)
+MERGE = fix("merge", "Merge…", "Write one spelling into every song that has another", "merge")
+REVIEW = fix("review", "Review…", "Choose the copy to keep and what goes to the trash", "copies")
+FIX = fix("fix", "Fix encoding…", "Read the tags in another encoding and save them as Unicode",
+          "hammer")  # fmt: skip
+EDIT = fix("edit", "Edit tags", "Edit the tags of every song of the album", "tag")
 FOLDER = _action("folder", "Show in folder", "Show in folder", writes=False, icon="folder")
 TRASH = _action("trash", "Move to trash", "Move to trash", icon="trash")
 IGNORE_ICON = "earOff"  # Ignore: an ear with a slash through it
@@ -199,8 +209,8 @@ IGNORE_ICON = "earOff"  # Ignore: an ear with a slash through it
 
 def identify_action() -> dict[str, Any]:
     """Identify…, faded and saying why in a build with no AcoustID key (A7.3)."""
-    return _action("identify", "Identify…", "Identify the song by its sound and look up its tags",
-                   writes=False, later=online_identify.unavailable())  # fmt: skip
+    return fix("identify", "Identify…", "Identify the song by its sound and look up its tags",
+               "fingerprint", writes=False, later=online_identify.unavailable())  # fmt: skip
 
 
 def ignore_tip(e: Entry, spreads: Sequence[Spread]) -> str:

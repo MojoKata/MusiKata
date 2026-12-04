@@ -144,9 +144,13 @@ selected.
   sets case aside). The fix acts on the whole group, and Ignore covers the whole group.
 - **A file that couldn't be read:** its error, to select or copy (the copy icon inside its box),
   then **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
-- **Icons alone:** Show in folder (a folder), Move to trash (a trash can), Ignore (an ear with a
-  slash through it) and Copy (stacked sheets) are icons, each with its tooltip, Ignore's saying what
-  it covers. The buttons that open a dialog keep their words.
+- **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
+  reader says. A fix's tooltip is its name and what it does ("Merge… · Write one spelling into
+  every song that has another"): Infer… a wand, Album art… a picture, Look up… a globe, Merge… two
+  lines joining, Review… two notes one over the other, Fix encoding… a hammer, Identify… a
+  fingerprint, Edit tags a tag. Show in folder is a folder, Move to trash a trash can and Copy
+  stacked sheets; Ignore, an ear with a slash through it, comes last, its tooltip saying what it
+  covers.
 
 R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
 (`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than

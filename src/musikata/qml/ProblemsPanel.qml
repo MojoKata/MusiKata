@@ -12,9 +12,9 @@ import "."
 // pointer, its path in the tooltip, and ▶ to play that copy; the song's own row highlighted only. A
 // group problem's values (L31) a row each with its songs, each other row a link to its songs in
 // Songs. A file that couldn't be read (L34): its error, to select, the copy icon inside its box's
-// border at the upper right. Show in folder, Move to trash and Ignore are icons alone, each saying
-// in its tooltip what it does; the buttons that open a dialog keep their words. Esc or the ×
-// closes it.
+// border at the upper right. Every button is an icon alone, its tooltip its name and what it does
+// ("Merge… · Write one spelling into every song that has another"), its name what a screen reader
+// says; Ignore (an ear with a slash through it) comes last. Esc or the × closes it.
 // What it shows and does is the bridge's (musikata.problems). While the music root is read-only
 // (R1.5.2, `writeNote`) the fixes that change files wait, saying why. Where the window draws its own
 // buttons (R6.4) they sit above its heading (`topRoom`).
@@ -341,10 +341,10 @@ Rectangle {
                 spacing: 10
                 Repeater {
                     model: box.card.actions
-                    Btn {  // its words, or an icon alone with its tooltip (Show in folder, Move to trash)
+                    Btn {  // an icon alone, its tooltip its name and what it does
                         required property var modelData
                         objectName: "problemAction-" + modelData.name
-                        label: modelData.icon !== "" ? "" : modelData.label
+                        label: ""
                         icon: modelData.icon
                         tip: modelData.tip
                         Accessible.name: modelData.label

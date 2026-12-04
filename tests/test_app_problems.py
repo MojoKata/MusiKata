@@ -219,7 +219,8 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
     assert by[attention.PATH]["line"] == "The path says the year is 2021; the tag says 2012."
     assert [a["label"] for a in by[attention.PATH]["actions"]] == ["Infer…"]
     assert (
-        by[attention.PATH]["actions"][0]["tip"] == "Offer suggestions on tags from the file's path"
+        by[attention.PATH]["actions"][0]["tip"]
+        == "Infer… · Offer suggestions on tags from the file's path"
     )
     assert by[attention.ENCODING]["line"].startswith("Reads as ")
     assert by[attention.UNNAMED]["actions"][0]["label"] == "Identify…"
