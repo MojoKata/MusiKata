@@ -106,7 +106,7 @@ Item {
         x: reviewRow.cols.file
         y: 33
         width: reviewRow.cols.fileWidth
-        elide: Text.ElideMiddle
+        elide: reviewRow.cols.compact ? Text.ElideRight : Text.ElideMiddle
         text: reviewRow.cols.compact && reviewRow.copy.why ? reviewRow.copy.name + " · " + reviewRow.copy.why
                                                             : reviewRow.copy.name
         color: Theme.muted

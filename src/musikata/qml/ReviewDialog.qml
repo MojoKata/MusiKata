@@ -90,7 +90,7 @@ Item {
             readonly property real width: table.width
             readonly property bool compact: width < 940
             readonly property real file: 44
-            readonly property real whyWidth: compact ? 0 : 150
+            readonly property real whyWidth: compact ? 0 : 190
             readonly property real why: width - 98 - whyWidth
             readonly property real rating: why - (compact ? 80 : 92)
             readonly property real playsWidth: 70
