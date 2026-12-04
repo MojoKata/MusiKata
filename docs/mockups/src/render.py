@@ -771,7 +771,7 @@ def button(p, x, y, label, kind="primary", ic=None, h=34, w=None, size=13):
         "ghost": ("surface", "text", "borderStrong"),
         "quiet": (None, "accentHi", None),
         "danger": ("errSoft", "err", None),
-        "destructive": ("alarm", "#ffffff", None),   # what can't be undone (#152)
+        "destructive": ("#d92d2f", "#ffffff", None),   # what can't be undone, the built red (#152): white on it 4.8:1
     }[kind]
     rect(p, x, y, w, h, 9, fill, stroke)
     cx = x + (w - pw) / 2 + 16
@@ -911,6 +911,8 @@ def l01_albums(p, missing=False):
             rect(p, x + card / 2 - 22, yy + card / 2 - 22, 44, 44, 22, "#ffffff")
             icon(p, "pause", x + card / 2, yy + card / 2, 18, "#111111")
             rect(p, x - 3, yy - 3, card + 6, card + 6, 12, None, "accent", 2)
+        if not missing and album in ("Glass Harbor", "Neon Fieldwork"):   # problems in their songs (#152, as L33)
+            state_dot(p, x + card - 13, yy + 13, ("warn", ""))
         text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
         text(p, x, yy + card + 28, f"{artist} · {year}", 12, "muted", w=card)
         if i == 9:
@@ -1045,8 +1047,10 @@ KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" mar
         ("Clear the selection, or close what is open", ("Esc",)),
         ("Open the selected album, artist, genre or folder", ("Enter", "~or", "Space")),
         ("Open a row's menu", ("Menu key", "~or", "Shift+F10")),
+        ("Back / forward", ("Alt+Left", "~/", "Alt+Right", "~or", "Back", "~/", "Forward")),
         ("Go up a folder (Folders)", ("Alt+Up", "~or", "Backspace")),
         ("Edit tags", ("F2", "~or", "Ctrl+E")),
+        ("Problems of the song", ("Ctrl+I", "~or", "F4")),
         ("Rate the selection 1 to 5 stars", ("Ctrl+1", "~to", "Ctrl+5")),
         ("Clear the selection's rating", ("Ctrl+Backspace",)),
         ("New playlist", ("Ctrl+N",)),
@@ -1069,7 +1073,12 @@ KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" mar
         ("Move between controls", ("Tab", "~/", "Shift+Tab")),
     )),
     ("IN THE MINI PLAYER", ("Space, Right / Left and Ctrl+Right / Ctrl+Left work as in the window,",
-                            "and the scroll wheel over it changes the volume."), ()),
+                            "and the scroll wheel over it changes the volume."), (
+        ("Choose a layout", ("1", "~to", "7")),
+        ("Open its menu", ("Menu key", "~or", "Shift+F10")),
+        ("Move or resize, from its menu", ("Arrow keys", "~or", "Shift+arrow keys")),
+        ("End moving or resizing", ("Enter", "~or", "Esc")),
+    )),
     ("IN THE EQUALIZER'S CURVE", "a band's handle focused", (
         ("Move between bands", ("Tab",)),
         ("Its frequency down / up, a twelfth of an octave", ("Left", "~/", "Right")),
@@ -1098,14 +1107,27 @@ def keys_w(keys):
 def x08_keyboard_shortcuts(p):
     """The Keyboard shortcuts sheet (#143), from F1 and ⋮ › Keyboard shortcuts, over Albums: the keys
     of docs/keyboard-shortcuts.md grouped as it groups them, in words, as on Linux; × and Close,
-    and Esc closes it."""
+    and Esc closes it. As ShortcutsSheet.qml lays it out: as tall as its rows need, up to the
+    window's height less 32, its 60-high foot; where the rows need more, they scroll."""
     l01_albums(p)
-    w, h = 1000, 696
-    x, y = dialog(p, w, h, "Keyboard shortcuts", "Every key MusiKata answers.")
-    cols = ((x + 28, KEYS[:2]), (x + 520, KEYS[2:]))
+    cols = (KEYS[:2], KEYS[2:])
     cw, rh = 452, 20
-    for cx, groups in cols:
-        yy = y + 84
+
+    def col_h(groups):
+        n = 0
+        for _head, note, rows in groups:
+            n += 24 + (rh * len(note) if isinstance(note, tuple) else 0) + (rh + 1) * len(rows) + 12
+        return n - 12
+
+    need = max(col_h(g) for g in cols)
+    w, h = 1000, min(H - 32, 84 + need + 16 + 60)
+    x, y = dialog(p, w, h, "Keyboard shortcuts", "Every key MusiKata answers.")
+    fy = y + h - 60
+    body = (y + 84, fy - 8)
+    p.save()
+    p.setClipRect(QRectF(x, body[0], w, body[1] - body[0]), Qt.IntersectClip)
+    for cx, groups in zip((x + 28, x + 520), cols):
+        yy = body[0]
         for head, note, rows in groups:
             hx = cx + text(p, cx, yy, head, 10.5, "faint", 700, h=22)
             if isinstance(note, str):
@@ -1125,13 +1147,16 @@ def x08_keyboard_shortcuts(p):
                         kx += keycap(p, kx, yy + 1, k) + 4
                 yy += rh + 1
             yy += 12
-    line(p, x + 504, y + 84, x + 504, y + h - 90, "border")
-    fy = y + h - 74
+    p.restore()
+    line(p, x + 504, body[0], x + 504, body[1], "border")
+    if need > body[1] - body[0]:   # the rows scroll: the bar, at the top
+        bh = body[1] - body[0]
+        rect(p, x + w - 12, body[0], 4, bh, 2, "border")
+        rect(p, x + w - 12, body[0], 4, bh * bh / need, 2, "borderStrong")
     line(p, x, fy, x + w, fy, "border")
-    ex = x + 28 + keycap(p, x + 28, fy + 28, "Esc")
-    text(p, ex + 8, fy + 17, "closes this sheet", 12, "faint", h=40)
-    button(p, x + w - 28 - 110, fy + 17, "Close", "primary", w=110, h=40)
-
+    ex = x + 28 + keycap(p, x + 28, fy + 21, "Esc")
+    text(p, ex + 8, fy + 10, "closes this sheet", 12, "faint", h=40)
+    button(p, x + w - 28 - 110, fy + 10, "Close", "primary", w=110, h=40)
 
 def l17_sidebar_icons(p):
     """The sidebar narrowed to its icons (R6.3), by its (<) or by itself in a narrow window: Albums
@@ -2341,7 +2366,7 @@ REVIEW_ROWS = [
     ("Lumen Drift/Tide Tables", "04 - Signal Fires.flac", "Keep", "FLAC · 1,411 kbps", "44.1 kHz · 4:18", 12, 4,
      "Lossless", False, False),
     ("_Incoming/Tide Tables (2019 rip)", "04 - Signal Fires.mp3", "Exact", "MP3 · 320 kbps", "44.1 kHz · 4:18", 3, 3,
-     "Lower bit rate", True, False),
+     "Lossy", True, False),
     ("Old rips/Lumen Drift", "Signal Fires.mp3", "Likely", "MP3 · 128 kbps", "44.1 kHz · 4:19", 0, 0,
      "Lower bit rate", False, True),
 ]
@@ -2413,8 +2438,8 @@ def review_dialog(p, tip=True):
     bx -= button(p, bx - 150, foot_y + 22, "Clean up", "destructive", h=40, w=150) + 12
     bx -= button(p, bx - 110, foot_y + 22, "Cancel", "ghost", h=40, w=110) + 12
     bx -= icon_button(p, bx - 44, foot_y + 22, "ear_off", h=40) + 16   # "These aren't copies: ignore them until a file changes"
-    words = ("1 to the trash · 1 deleted · the kept copy takes 15 plays and 4 stars · Undo puts back plays, ratings "
-             "and playlists; deleted files can't come back")
+    words = ("1 to the trash · 1 deleted · the kept copy will have 15 plays and 4 stars · Undo puts back plays and "
+             "ratings; deleted files can't come back")
     th = QFontMetricsF(font(13.5)).boundingRect(QRectF(0, 0, bx - x - pad, 400), Qt.TextWordWrap, words).height()
     para(p, x + pad, foot_y + 42 - th / 2, bx - x - pad, words, 13.5, "muted")
     if tip and tip_at:   # the pointer on Delete, its tooltip under it
@@ -2436,8 +2461,8 @@ def l32_review_confirm(p):
     rect(p, 0, 0, W, H, 0, col("#000000", 0.55))
     w = 560
     detail = ("Old rips/Lumen Drift/Signal Fires.mp3 is permanently deleted. The other copy, _Incoming/Tide Tables "
-              "(2019 rip)/04 - Signal Fires.mp3, goes to the system's trash, and the copy kept takes their plays and "
-              "highest rating.")
+              "(2019 rip)/04 - Signal Fires.mp3, goes to the system's trash, and the kept copy will have 15 plays and "
+              "4 stars.")
     dh = QFontMetricsF(font(14)).boundingRect(QRectF(0, 0, w - 56, 400), Qt.TextWordWrap, detail).height()
     h = 26 + 30 + 10 + dh + 96
     x, y = (W - w) / 2, (H - h) / 2
@@ -3983,7 +4008,8 @@ def l09_needs_attention(p, tip=True):
         icon(p, "attention", x0 + 22, y + 22, 15, tone, 1.8)
         tx = x0 + 40 + text(p, x0 + 40, y + 8, head, 14, "text", 700, h=28)
         text(p, tx + 10, y + 8, "· " + count, 12.5, "muted", h=28, w=x0 + cw - tx - 140)
-        icon_button(p, x0 + cw - 12 - 34, y + 7, fix)   # the fix, icon-only: its name in its tooltip (FIXES)
+        icon_button(p, x0 + cw - 12 - 34 - 8 - 34, y + 7, fix)   # the fix, icon-only: its name in its tooltip (FIXES)
+        icon_button(p, x0 + cw - 12 - 34, y + 7, "ear_off")   # then Ignore, last
         ry = y + 44
         for title, artist, where in rows:
             on = (title, where) in ATTENTION_SELECTED
