@@ -159,9 +159,9 @@ R2.8.1. **The Problems panel.** What needs attention in a song shows in a panel 
 where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` and
 `L34-problems-unreadable` draw it. One of the two shows at a time: opening one closes the other,
 Edit tags asking first when its changes aren't saved. It opens from a song's mark (R2.8.2), from
-**Problems** in a song's right-click menu when the song has a problem or a suggestion, and with
-Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key named in the mark's and the menu
-entry's tooltips. It follows the selection in Folders, Songs, and an album's, an artist's and a
+**Problems** in a song's right-click menu when the song has a problem or a suggestion or belongs
+to a group problem, and with Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key
+named in the mark's and the menu entry's tooltips. It follows the selection in Folders, Songs, and an album's, an artist's and a
 genre's page; with several songs selected it shows the one clicked last and says how many are
 selected.
 
@@ -186,7 +186,9 @@ selected.
   highlighted, the rest by their counts, each a link to its songs in Songs (a search, R2.7): a
   spelling's exactly as written (`artist=="Lumen drift"`), so it lists only its own songs, and a
   value's whole beside its album (`album="Tide Tables" year=2021`). The fix acts on the whole
-  group, and Ignore covers the whole group.
+  group, and Ignore covers the whole group. Every song of the group shows its card, one with the
+  most used spelling or value too (the example a Needs attention heading lists for it), its own
+  row highlighted, though only the songs off the most used carry the mark (R2.8.2).
 - **A file that couldn't be read:** what is wrong in a sentence (R2.8) and its exact error, to
   select or copy (the copy icon inside its box), then **Retry**, which reads it again at once,
   **Show in folder**, **Move to trash** (R2.11) and **Ignore**.

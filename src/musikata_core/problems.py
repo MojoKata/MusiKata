@@ -13,7 +13,10 @@ Problems panel list a song's own, with no query per row.
   covers every song of the album. A group problem (names that differ only in case or spacing, an
   album whose songs differ) is about the songs off its most used value: those the plain fix would
   change, as the Problems panel draws them (L31), each with the value it has (`Hit.has`); the
-  group's values and their counts are its `Spread`s.
+  group's values and their counts are its `Spread`s. Its songs on the most used value mark
+  nothing, but the Problems panel shows them the group's card too, their own value highlighted
+  (`Survey.members`, `Survey.shown`): a song listed on Needs attention as its spelling's example
+  is part of the problem its heading names.
 - **The survey** (`survey`): every entry the page finds (attention.found), those dismissed taken
   out as the page does (attention.dismissed), and the songs each is about. It runs where the page's
   list is found, on the search thread after a scan, a save or a dismissal; a view then looks up a
@@ -116,10 +119,19 @@ class Survey:
     ignored: frozenset[int] = frozenset()
     albums: Mapping[int, int] = field(default_factory=dict)  # a song with a problem: its album
     dismissed: tuple[Entry, ...] = ()
+    # a group problem's songs on its most used value, each with its values: no mark, its card
+    members: Mapping[int, tuple[Hit, ...]] = field(default_factory=dict)
 
     def hits(self, song: int) -> tuple[Hit, ...]:
         """The song's hits, its problems first in PROBLEMS' order, then its suggestions."""
         return self.songs.get(song, ())
+
+    def shown(self, song: int) -> tuple[Hit, ...]:
+        """What the Problems panel shows of the song (R2.8.1): its hits and the group problems it
+        is on the most used value of, its problems first in PROBLEMS' order, then its
+        suggestions."""
+        members = self.members.get(song, ())
+        return _order((*self.hits(song), *members), self.entries) if members else self.hits(song)
 
     def kinds(self, song: int) -> tuple[str, ...]:
         """The kinds of the song's problems, each once, in PROBLEMS' order."""
@@ -154,10 +166,14 @@ def _add(out: Found, paths: dict[int, str], song: int, path: str, hit: Hit) -> N
 
 
 def _names(
-    c: sqlite3.Connection, entries: Sequence[tuple[int, Entry]], out: Found, paths: dict[int, str]
+    c: sqlite3.Connection,
+    entries: Sequence[tuple[int, Entry]],
+    out: Found,
+    paths: dict[int, str],
+    members: Found,
 ) -> None:
     """The songs off each names entry's most used spelling (R2.8, R9.5): an artist's as artist or
-    album artist, an album's, a genre's."""
+    album artist, an album's, a genre's; and into `members`, those on it alone."""
     by_kind: dict[str, dict[str, tuple[int, Entry]]] = {}
     for i, e in entries:
         key = e.key if e.kind != attention.NAMES_GENRE else e.title
@@ -170,11 +186,20 @@ def _names(
             " ORDER BY path",
             part + part,
         ):
+            off: list[tuple[int, str]] = []
+            on: dict[int, str] = {}
             for name, key in ((a, a_nk), (aa, aa_nk)):
-                if key in artists and name != artists[key][1].title:
-                    i = artists[key][0]
-                    _add(out, paths, int(song), str(path), Hit(i, (("artist", str(name)),)))
-                    break
+                if key in artists:
+                    i, e = artists[key]
+                    if name != e.title:
+                        off.append((i, str(name)))
+                    else:
+                        on.setdefault(i, str(name))
+            if off:  # the first spelling off the most used: the song's hit
+                _add(out, paths, int(song), str(path), Hit(off[0][0], (("artist", off[0][1]),)))
+            for i, name in on.items():
+                if all(i != j for j, _ in off):
+                    members.setdefault(int(song), []).append(Hit(i, (("artist", name),)))
     albums = by_kind.get(attention.NAMES_ALBUM, {})
     for part in _chunks(sorted(albums)):
         for song, path, name, key in c.execute(
@@ -183,22 +208,31 @@ def _names(
             part,
         ):
             i, e = albums[key]
+            hit = Hit(i, (("album", str(name)),))
             if name != e.title:
-                _add(out, paths, int(song), str(path), Hit(i, (("album", str(name)),)))
+                _add(out, paths, int(song), str(path), hit)
+            else:
+                members.setdefault(int(song), []).append(hit)
     genres = by_kind.get(attention.NAMES_GENRE, {})
-    spelled = {n: (i, e) for i, e in genres.values() for n in e.names if n != e.title}
+    spelled = {n: (i, e) for i, e in genres.values() for n in e.names}
+    off_seen: set[tuple[int, int]] = set()
+    on_seen: dict[tuple[int, int], str] = {}
     for part in _chunks(sorted(spelled)):
-        seen: set[tuple[int, int]] = set()
         for song, path, name in c.execute(
             "SELECT song.id, song.path, song_genre.genre FROM song_genre JOIN song ON song.id ="
             f" song_genre.song_id WHERE song_genre.genre IN ({_marks(len(part))})"
             " ORDER BY song.path, song_genre.position",
             part,
         ):
-            i, _e = spelled[name]
-            if (int(song), i) not in seen:
-                seen.add((int(song), i))
+            i, e = spelled[name]
+            if name == e.title:
+                on_seen.setdefault((int(song), i), str(name))
+            elif (int(song), i) not in off_seen:
+                off_seen.add((int(song), i))
                 _add(out, paths, int(song), str(path), Hit(i, (("genre", str(name)),)))
+    for (song, i), name in on_seen.items():
+        if (song, i) not in off_seen:
+            members.setdefault(song, []).append(Hit(i, (("genre", name),)))
 
 
 def cover_value(has_cover: object, cover_key: object) -> str:
@@ -246,9 +280,11 @@ def _albums(
     out: Found,
     paths: dict[int, str],
     spreads: dict[int, tuple[Spread, ...]],
+    members: Found,
 ) -> None:
     """The songs off each differing album's most used value of a field it differs in (R2.8),
-    each with its values of every such field; the album's spreads."""
+    each with its values of every such field; the album's spreads; and into `members`, its songs
+    on the most used value of every such field."""
     wanted = [(i, e) for i, e in entries if e.album is not None]
     songs = _album_values(c, [int(e.album) for _, e in wanted if e.album is not None])
     for i, e in wanted:
@@ -256,14 +292,11 @@ def _albums(
         spread = tuple(Spread(f, spread_of(v[f] for _, _, v in rows)) for f in e.fields)
         spreads[i] = spread
         for song, path, values in rows:
+            hit = Hit(i, tuple((s.field, values[s.field]) for s in spread))
             if any(values[s.field] != s.top for s in spread):
-                _add(
-                    out,
-                    paths,
-                    song,
-                    path,
-                    Hit(i, tuple((s.field, values[s.field]) for s in spread)),
-                )
+                _add(out, paths, song, path, hit)
+            else:
+                members.setdefault(song, []).append(hit)
 
 
 def _songs_of_folders(
@@ -300,10 +333,12 @@ def _songs_of_albums(
 
 def hits_of(
     c: sqlite3.Connection, entries: Sequence[Entry]
-) -> tuple[Found, dict[int, str], dict[int, tuple[Spread, ...]]]:
+) -> tuple[Found, dict[int, str], dict[int, tuple[Spread, ...]], Found]:
     """The songs each of `entries` is about (by song id: their hits, in no order), their paths,
-    and each group problem's spreads (by its index in `entries`)."""
+    each group problem's spreads (by its index in `entries`), and the songs on a group problem's
+    most used value (by song id: their hits on it, in no order)."""
     out: Found = {}
+    members: Found = {}
     paths: dict[int, str] = {}
     spreads: dict[int, tuple[Spread, ...]] = {}
     by_kind: dict[str, list[tuple[int, Entry]]] = {}
@@ -318,17 +353,17 @@ def hits_of(
                 _add(out, paths, e.song, e.about, Hit(i))
     names = [p for k in attention.NAMES for p in by_kind.get(k, [])]
     if names:
-        _names(c, names, out, paths)
+        _names(c, names, out, paths, members)
         for i, e in names:
             spreads[i] = (Spread(_NAME_FIELD[e.kind], tuple(zip(e.names, e.counts, strict=True))),)
     if by_kind.get(attention.ALBUM_DIFFERS):
-        _albums(c, by_kind[attention.ALBUM_DIFFERS], out, paths, spreads)
+        _albums(c, by_kind[attention.ALBUM_DIFFERS], out, paths, spreads, members)
     if by_kind.get(attention.PATH):
         _songs_of_folders(c, by_kind[attention.PATH], out, paths)
     covers = by_kind.get(attention.COVER_NONE, []) + by_kind.get(attention.COVER_SMALL, [])
     if covers:
         _songs_of_albums(c, covers, out, paths)
-    return out, paths, spreads
+    return out, paths, spreads, members
 
 
 _NAME_FIELD = {
@@ -356,10 +391,11 @@ def survey(
         for e in every
         if e.kind == attention.UNREADABLE and e.song is not None and id(e) not in shown
     )
-    found, paths, spreads = hits_of(c, kept)
+    found, paths, spreads, on_top = hits_of(c, kept)
     songs = {song: _order(hits, kept) for song, hits in found.items()}
+    members = {song: tuple(hits) for song, hits in on_top.items()}
     gone = tuple(e for e in every if id(e) not in shown)
-    s = Survey(tuple(kept), songs, paths, spreads, ignored, dismissed=gone)
+    s = Survey(tuple(kept), songs, paths, spreads, ignored, dismissed=gone, members=members)
     marked = sorted(song for song in songs if s.kinds(song))
     albums: dict[int, int] = {}
     for part in _chunks(marked):

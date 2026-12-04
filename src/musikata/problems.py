@@ -20,7 +20,8 @@ and the dots on folders, and the Problems panel.
   a link to the file (Folders opens it with the file selected, a step Back returns from, R6.11),
   and ▶ to play that copy; a group problem's values (L31) a row each with its songs, each other
   than the song's own a link to its songs in Songs (`search_of`: a spelling exactly, a value
-  whole). A file that couldn't be read
+  whole); every song of the group has the card, the songs on its most used value too, which bear
+  no mark. A file that couldn't be read
   (L34): what is wrong in a sentence (musikata_core.unreadable), its exact error to select or
   copy (the copy icon in its box), Retry (Library.read_again, through Needs attention's actions),
   Show in folder, Move to trash and Ignore. Every button is an icon alone (the owner's decisions,
@@ -190,9 +191,9 @@ class Marks:
         return song is not None and song in self.survey.ignored
 
     def has(self, song: int | None) -> bool:
-        """Whether the song has a problem or a suggestion: the Problems panel has something to
-        show of it (the right-click menu's Problems)."""
-        return song is not None and bool(self.survey.hits(song))
+        """Whether the Problems panel has something to show of the song (the right-click menu's
+        Problems): a problem, a suggestion, or a group problem it is on the most used value of."""
+        return song is not None and bool(self.survey.shown(song))
 
     def dot(self, folder: str) -> str:
         return problems.folder_mark(self._folders.get(folder, {}))
@@ -484,8 +485,10 @@ def encoding_text(raw: str, read: str, label: str) -> str:
 
 
 def cards_of(s: Survey, song: int, path_diff: object = None, raw: str = "") -> list[dict[str, Any]]:
-    """A song's cards (R2.8.1): its problems, in PROBLEMS' order, then its suggestions."""
-    return [card_of(s, i, h, song, path_diff, raw) for i, h in enumerate(s.hits(song))]
+    """A song's cards (R2.8.1): its problems, in PROBLEMS' order, then its suggestions; a group
+    problem's card for a song on its most used value too (Survey.shown), that value its own
+    row."""
+    return [card_of(s, i, h, song, path_diff, raw) for i, h in enumerate(s.shown(song))]
 
 
 def count_text(selected: int) -> str:
