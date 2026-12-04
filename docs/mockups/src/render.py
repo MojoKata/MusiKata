@@ -272,11 +272,16 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawEllipse(P(12, 6.5), 1.2, 1.2)
         p.drawEllipse(P(14, 13.5), 2.8, 2.8)
         p.drawLine(P(16, 15.5), P(18, 17.5))
-    elif name == "copies":   # Review… (#152): two notes, one behind the other
-        for nx_, ny_ in ((4, 11), (11.5, 16.5)):
-            p.drawLine(P(nx_ + 2.1, ny_), P(nx_ + 2.1, ny_ - 8.5))
-            p.drawLine(P(nx_ + 2.1, ny_ - 8.5), P(nx_ + 5.5, ny_ - 6.5))
-            p.setBrush(col(color)); p.drawEllipse(P(nx_, ny_), 2.3, 1.8); p.setBrush(Qt.NoBrush)
+    elif name == "wrench":   # Review… (#152): an open-ended wrench, its head up and to the right
+        p.translate(10, 10); p.rotate(45)
+        r_, cy_ = 4.2, -4.2
+        box = QRectF(-r_, cy_ - r_, 2 * r_, 2 * r_)
+        d = QPainterPath(P(1.4, cy_ - math.sqrt(r_ * r_ - 1.4 * 1.4)))
+        d.arcTo(box, 70.5, -139.5)   # the head's right side, from the slot down to the handle
+        d.lineTo(1.5, 8); d.quadTo(1.5, 9.5, 0, 9.5); d.quadTo(-1.5, 9.5, -1.5, 8)
+        d.lineTo(-1.5, cy_ + math.sqrt(r_ * r_ - 1.5 * 1.5))
+        d.arcTo(box, 249, -139.5)   # its left side, up to the slot
+        d.lineTo(-1.4, cy_); d.lineTo(1.4, cy_); d.closeSubpath(); path(d)
     elif name == "hammer":   # Fix encoding… (#152)
         p.translate(10, 10); p.rotate(45)
         p.drawLine(P(0, -2.5), P(0, 9.5))
@@ -396,9 +401,11 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawPolyline(QPolygonF([P(11.5, 2.5), P(11.5, 6.5), P(15.5, 6.5)]))
     elif name == "move":
         p.drawLine(P(3, 10), P(16, 10)); p.drawPolyline(QPolygonF([P(12, 6), P(16, 10), P(12, 14)]))
-    elif name == "merge":
-        d = QPainterPath(P(4, 3)); d.cubicTo(4, 10, 10, 9, 10, 17); path(d)
-        d = QPainterPath(P(16, 3)); d.cubicTo(16, 10, 10, 9, 10, 17); path(d)
+    elif name == "merge":   # git's merge glyph (#152): a wishbone, a hollow circle at each end
+        for cx_, cy_ in ((5, 4), (15, 4), (10, 16.5)):
+            p.drawEllipse(P(cx_, cy_), 2, 2)
+        d = QPainterPath(P(5, 6)); d.cubicTo(5, 10, 10, 9.5, 10, 12.5); d.lineTo(10, 14.5); path(d)
+        d = QPainterPath(P(15, 6)); d.cubicTo(15, 10, 10, 9.5, 10, 12.5); path(d)
     elif name == "heart":
         d = QPainterPath(P(10, 16.5)); d.cubicTo(1, 10, 3, 2.5, 10, 6.5); d.cubicTo(17, 2.5, 19, 10, 10, 16.5); path(d)
     elif name == "moon":   # the sleep timer (R7.10)
@@ -2089,7 +2096,7 @@ def problems_frame(p, song, sub, seed=131):
 
 # each fix's icon-only button (#152): its icon, and its tooltip, the fix's name then what it does
 FIXES = {
-    "copies": "Review… · Choose the copy to keep and clean up the others",
+    "wrench": "Review… · Choose the copy to keep and clean up the others",
     "wand": "Infer… · Offer suggestions on tags from the file's path",
     "merge": "Merge… · Write one spelling into every song that has another",
     "genre": "Edit tags · Edit the album's songs in the Edit tags panel",
@@ -2159,7 +2166,7 @@ def copies_card(p, x, y, w, tip=False):
             yy += rh
 
     h, _ = problem_card(p, x, y, w, "Same song more than once", "3 files · 1 exact, 1 likely", content=rows,
-                        content_h=34 * len(COPIES), icons=("copies", "ear_off"))
+                        content_h=34 * len(COPIES), icons=("wrench", "ear_off"))
     return h, (tip_at[0] if tip_at else None)
 
 
@@ -2304,7 +2311,7 @@ def l35_problems_cards(p):
     for n in ("Every fix is an icon-only button; its tooltip gives the fix's name, \"…\" kept when a dialog follows, "
               "then what it does.",
               "Ignore, the ear with a slash, is always last in a card's row; suggestions have none.",
-              "Review… two notes · Infer… the wand · Merge… two lines into one · Edit tags the tag · Look up… the "
+              "Review… a wrench · Infer… the wand · Merge… git's merge wishbone · Edit tags the tag · Look up… the "
               "globe · Fix encoding… a hammer · Identify… a fingerprint · Album art… a picture · Find covers… a "
               "picture with a magnifier.",
               "Retry, Show in folder, Move to trash and Copy as on L34; Copy sits inside the error box, clear of the "
@@ -3917,7 +3924,7 @@ ATTENTION_GROUPS = [
     # tone, the problem, its count, its fix's icon (FIXES), its songs (title, artist, album or folder), and "…and N more"
     ("warn", "Artist spelled 2 ways", "415 songs", "merge",
      [("Neap Tide", "Lumen Drift", "Tide Tables"), ("Moonpull", "Lumen drift", "Tide Tables")], "…and 413 more"),
-    ("warn", "Same song more than once", "Signal Fires · 3 files", "copies",
+    ("warn", "Same song more than once", "Signal Fires · 3 files", "wrench",
      [("Signal Fires", "Lumen Drift", "Lumen Drift/Tide Tables"),
       ("Signal Fires", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)"),
       ("Signal Fires", "Lumen Drift", "Old rips/Lumen Drift")], None),
