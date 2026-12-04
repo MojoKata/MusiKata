@@ -35,6 +35,7 @@ from musikata.encodings import (
     whole_text,
 )
 from musikata.history import ChangeHistory
+from musikata.models import plural
 from musikata_core import attention, db, encodings, history, ratings, scanner, settings
 from musikata_core import tags as tags_core
 from musikata_core.attention import Entry
@@ -91,8 +92,8 @@ def test_the_dialog_says_its_file_its_readings_and_what_saving_writes_as_t06_doe
 
 
 def test_needs_attention_lists_a_song_in_the_wrong_encoding_as_read_with_fix_encoding():
-    """R2.8: "Wrong encoding", its chip Encoding (L09), each song a heading with Fix encoding…
-    (a hammer) and Ignore, the song under it."""
+    """R2.8: "Wrong encoding", its chip Encoding (L09), the kind's one heading with Fix encoding…
+    (a hammer) and Ignore, its songs under it."""
     e = Entry(attention.ENCODING, "SV/TG/08.mp3", "Маяк", "Северный Ветер", 3, 8, "t",
               fields=("title", "artist", "album"), key="cp1251",
               album_title="Тихая Гавань")  # fmt: skip
@@ -326,8 +327,8 @@ def test_saving_waits_for_the_root_and_the_tour_opens_the_entry_named(root, qtbo
 def test_needs_attentions_fix_and_its_groups_open_the_dialog_and_the_panels_menu_has_it(
     root, qtbot
 ):
-    """The actions reach the dialog: an entry's Fix encoding…, the group's (its first entry),
-    and the Edit tags panel's ⋯ menu on songs that need it."""
+    """The actions reach the dialog: the selection bar's Fix encoding…, the kind's heading's over
+    all its songs, and the Edit tags panel's ⋯ menu on songs that need it."""
     from musikata.attention import Attention
     from musikata.edittags import EditTags
 
@@ -345,10 +346,15 @@ def test_needs_attentions_fix_and_its_groups_open_the_dialog_and_the_panels_menu
         opened(f, qtbot, lambda: needs.actSelection("fix"))
         assert f.property("title") == "Fix encoding · 01.wav"
         f.close()
-        last = next(i for i in range(model.rowCount()) if model.row(i)["type"] == "head"
-                    and model.entry_at(i).about.endswith("08.wav"))  # fmt: skip
-        opened(f, qtbot, lambda: needs.act(last, "fix"))  # a heading's
-        assert f.property("title") == "Fix encoding · 08.wav"
+        # the kind's one heading (R2.8, headings.SINGLES): over every song under it
+        heads = [i for i in range(model.rowCount()) if model.row(i)["type"] == "head"]
+        assert heads == [0] and model.row(0)["line"] == plural(len(model.heading_at(0).songs),
+                                                               "song")  # fmt: skip
+        opened(f, qtbot, lambda: needs.act(0, "fix"))
+        assert f.property("title") == "Fix encoding · 01.wav"
+        assert f.property("wholeText") == (
+            f"The same for every song edited ({len(model.heading_at(0).songs)} songs)"
+        )
         f.close()
         ids = [i for (i,) in index.read().execute("SELECT id FROM song ORDER BY path")]
         edit.edit_songs(ids)

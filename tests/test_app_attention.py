@@ -98,7 +98,9 @@ def test_each_heading_says_its_problem_and_how_many_and_has_the_cards_fixes_then
     broken = heading_row(Heading(Entry(attention.UNREADABLE, "a/03.mp3", "a/03.mp3"), (9,)))
     assert (broken["title"], broken["line"], broken["tone"]) == ("Couldn't be read", "1 file",
                                                                   "err")  # fmt: skip
-    assert names(broken["actions"]) == ["retry", "folder", "trash", "ignore"]
+    assert names(broken["actions"]) == ["retry", "ignore"]  # the rows' menus show and trash
+    assert broken["actions"][0]["tip"] == "Read the file again"
+    assert broken["actions"][1]["tip"] == "Ignore this problem until the file changes"
     assert broken["about"] == "a/03.mp3"
     differs = heading_row(Heading(Entry(attention.ALBUM_DIFFERS, "LD/TT", "Tide Tables",
                                         fields=("year",)), (1, 2)))  # fmt: skip
@@ -118,6 +120,38 @@ def test_each_heading_says_its_problem_and_how_many_and_has_the_cards_fixes_then
     assert (one["line"], one["actions"]) == ("Live at the Lantern · 1 file", [])
     encoding = heading_line(Heading(Entry(attention.ENCODING, "a.mp3", "Маяк"), (1,)))
     assert encoding == "1 song"
+
+
+def test_a_kinds_heading_says_how_many_and_its_fix_and_ignore_cover_all_of_them():
+    """R2.8, the owner (Dec 4): "Couldn't be read · 50 files" with Retry and Ignore for all;
+    "Wrong encoding · 12 songs" with Fix encoding…; "Tags and path say nothing · 7 files" with
+    Identify…; under Ignored, Restore for all of them."""
+
+    def kind(k, n, ignored=False):
+        es = tuple(Entry(k, f"a/{i:02}.mp3", song=i) for i in range(n))
+        return Heading(es[0], tuple(range(n)), 0, ignored, es)
+
+    broken = heading_row(kind(attention.UNREADABLE, 50))
+    assert (broken["title"], broken["line"], names(broken["actions"])) == (
+        "Couldn't be read", "50 files", ["retry", "ignore"])  # fmt: skip
+    assert [a["tip"] for a in broken["actions"]] == [
+        "Read the 50 files again", "Ignore all 50 files until they change"]  # fmt: skip
+    wrong = heading_row(kind(attention.ENCODING, 12))
+    assert (wrong["title"], wrong["line"], names(wrong["actions"])) == (
+        "Wrong encoding", "12 songs", ["fix", "ignore"])  # fmt: skip
+    assert wrong["actions"][-1]["tip"] == "Ignore all 12 songs until they change"
+    unnamed = heading_row(kind(attention.UNNAMED, 7))
+    assert (unnamed["title"], unnamed["line"], names(unnamed["actions"])) == (
+        "Tags and path say nothing", "7 files", ["identify", "ignore"])  # fmt: skip
+    assert unnamed["actions"][0]["tip"].startswith("Identify… · Identify the files by their sound")
+    assert unnamed["actions"][-1]["tip"] == "Ignore all 7 files until they change"
+    gone = heading_row(kind(attention.UNREADABLE, 3, ignored=True))
+    assert [(a["name"], a["tip"]) for a in gone["actions"]] == [
+        ("restore", "Restore: show these 3 problems again")]  # fmt: skip
+    assert heading_row(kind(attention.UNREADABLE, 1, ignored=True))["actions"] == [
+        attention_app.RESTORE]  # fmt: skip
+    # a search finds a kind's heading by any of its files
+    assert "a/49.mp3" in heading_words(kind(attention.UNREADABLE, 50))
 
 
 def test_a_dismissed_heading_has_restore_alone_the_apps_undo_arrow():
@@ -724,7 +758,9 @@ def test_identify_by_sound_opens_on_a_headings_file_or_a_selection_and_waits_for
         row = row_of(model, attention.UNNAMED)
         assert model.row(row)["actions"][0]["later"] == ""
         needs.act(row, "identify")
-        assert found.asked == [("identify", [model.entry_at(row).about])]
+        # the kind's heading: every file whose tags and path say nothing (headings.SINGLES)
+        assert found.asked == [("identify", [e.about for e in model.heading_at(row).every])]
+        assert len(found.asked[0][1]) == 3
         model.selectAll()
         needs.actSelection("identify")
         assert found.asked[-1] == ("songs", model.selected_songs()) and len(found.asked[-1][1]) == 3
@@ -1099,7 +1135,7 @@ def test_needs_attention_loads_from_the_sidebar_and_its_merge_opens_with_no_qml_
     shell.names.close()
     shell.attention.go({"view": "attention", "attention": "unreadable"})
     settled(shell, qtbot)
-    assert find(shell, "headingAction-folder") and find(shell, "headingAction-trash")
+    assert find(shell, "headingAction-retry") and find(shell, "headingAction-ignore")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
 
@@ -1138,6 +1174,60 @@ def test_thousands_of_songs_under_one_heading_make_only_the_rows_in_view(
         assert len(model._songs) <= 2 * attention_app.PAGE
     finally:
         s.close()
+
+
+def test_a_kinds_heading_retries_ignores_and_restores_every_file_under_it(root, index, qtbot):
+    """R2.8, the owner (Dec 4): two files that couldn't be read are one heading, one problem; its
+    Retry reads both again, its Ignore dismisses both at once (each in ignored.json), and Ignored
+    lists them under one heading whose Restore brings both back."""
+    with open(os.path.join(root, "MO", "broken2.mp3"), "wb") as f:
+        f.write(b"not an mp3 either")
+    with ThreadPoolExecutor(1) as pool:
+        scanner.scan(root, index, pool, hold=False)
+    asked = []
+    later = FakeClock(NOW)
+    needs, model = make(root, index, clock=later, retry=asked.append)
+    try:
+        row = row_of(model, "unreadable")
+        assert model.row(row)["line"] == "2 files"
+        assert [h.entry.kind for h in model._page.headings].count("unreadable") == 1
+        before = model.total()
+        needs.act(row, "retry")
+        assert asked == ["MO/broken.mp3", "MO/broken2.mp3"]
+        with qtbot.waitSignal(model.countChanged, timeout=WAIT):
+            needs.act(row, "ignore")
+        assert model.total() == before - 1
+        with open(rootfiles.ignored_of(root), encoding="utf-8") as f:
+            doc = json.load(f)
+        assert sorted(e["about"] for e in doc["entries"]) == ["MO/broken.mp3", "MO/broken2.mp3"]
+        model.choose("ignored")
+        assert model.row(0)["line"] == "2 files" and model.rowCount() == 3  # and its 2 songs
+        later.advance(seconds=60)
+        with qtbot.waitSignal(model.countChanged, timeout=WAIT):
+            needs.act(0, "restore")
+        assert model.total() == before and model.rowCount() == 0
+    finally:
+        needs.close()
+
+
+def test_a_songs_own_ignore_from_the_panel_covers_that_file_alone(root, index, qtbot):
+    """R2.8, R2.8.1: the Problems panel's card for one file of a kind's heading (its Ignore,
+    attention.Attention.act_on) dismisses that file only; the heading keeps the other."""
+    with open(os.path.join(root, "MO", "broken2.mp3"), "wb") as f:
+        f.write(b"not an mp3 either")
+    with ThreadPoolExecutor(1) as pool:
+        scanner.scan(root, index, pool, hold=False)
+    needs, model = make(root, index)
+    try:
+        before = model.total()
+        first = model.heading_at(row_of(model, "unreadable")).every[0]
+        with qtbot.waitSignal(model.countChanged, timeout=WAIT):
+            needs.act_on(first, "ignore")
+        assert model.total() == before
+        left = model.heading_at(row_of(model, "unreadable"))
+        assert [e.about for e in left.every] == ["MO/broken2.mp3"]
+    finally:
+        needs.close()
 
 
 def test_retry_reads_the_file_again_and_copy_puts_its_exact_error_on_the_clipboard(

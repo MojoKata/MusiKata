@@ -128,6 +128,15 @@ several ways shows one song of each spelling first. A song with two problems is 
 A row is made only as it scrolls into view, so a heading over thousands of songs opens as quickly
 as one over three.
 
+A song's own problem is one heading of its kind, its songs under it: every file that couldn't be
+read ("Couldn't be read · 50 files"), every song in the wrong encoding ("Wrong encoding · 12
+songs") and every file whose tags and path say nothing ("Tags and path say nothing · 7 files").
+The heading's fix acts on all of them: Retry reads every file again, Fix encoding… opens over all
+its songs, and Identify… on all its files; Show in folder and Move to trash are each file's own.
+Its Ignore ignores all of them, its tooltip saying how many ("Ignore all 50 files until they
+change"), and under Ignored its Restore brings them all back; a song's own card in the Problems
+panel ignores that song only (R2.8.1).
+
 The chips across the top, a word each, their counts in their tooltips, filter the page: **All**
 (the problems), **Copies**, **Names**, **Paths**, **Encoding**, **Unreadable**, **Unnamed** and
 **Albums**; then **Suggestions** and **Ignored**. Songs are selected as in Songs (R2.6), a song
@@ -137,7 +146,8 @@ art…, Find covers… (for their albums), Retry (for files that couldn't be rea
 encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
 covers… look up every album that lacks a cover.
 
-The sidebar's count is the problems, not their songs, the suggestions or the problems ignored; its
+The sidebar's count is the problems, not their songs, the suggestions or the problems ignored,
+a kind's one heading counting as one problem across its songs; its
 tooltip and the page's header say "14 problems across 427 songs", and the header's tooltip splits
 them by kind. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
 listed under **Ignored** with **Restore** ("Restore: show this problem again"), which brings the

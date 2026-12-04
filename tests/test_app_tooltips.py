@@ -619,8 +619,6 @@ def test_needs_attentions_retry_show_in_folder_and_ignore_are_icons_with_tooltip
     broken = attention.heading_row(Heading(Entry("unreadable", "a.mp3"), (1,)))
     assert [(a["name"], a["icon"]) for a in broken["actions"]] == [
         ("retry", "refresh"),
-        ("folder", "folder"),
-        ("trash", "trash"),
         ("ignore", "earOff"),
     ]
     for action in [*broken["actions"], attention.RESTORE]:
