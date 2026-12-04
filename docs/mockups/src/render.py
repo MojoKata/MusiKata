@@ -265,6 +265,26 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         d = QPainterPath(P(9.6, 8.2)); d.cubicTo(9.6, 6.6, 10.5, 5.6, 11.7, 5.6); d.cubicTo(13, 5.6, 13.8, 6.6, 13.8, 7.8)
         d.cubicTo(13.8, 9, 12.6, 9.6, 12.1, 10.6); path(d)
         p.drawLine(P(3, 3), P(17, 17))
+    elif name == "find_covers":   # Find covers… (#152): a picture, a magnifier at its corner
+        p.drawPolyline(QPolygonF([P(11, 14.5), P(4, 14.5), P(2.5, 13), P(2.5, 4.5), P(4, 3), P(15, 3), P(16.5, 4.5),
+                                  P(16.5, 9)]))
+        p.drawPolyline(QPolygonF([P(3, 12.5), P(6.5, 8.5), P(9, 11)]))
+        p.drawEllipse(P(12, 6.5), 1.2, 1.2)
+        p.drawEllipse(P(14, 13.5), 2.8, 2.8)
+        p.drawLine(P(16, 15.5), P(18, 17.5))
+    elif name == "copies":   # Review… (#152): two notes, one behind the other
+        for nx_, ny_ in ((4, 11), (11.5, 16.5)):
+            p.drawLine(P(nx_ + 2.1, ny_), P(nx_ + 2.1, ny_ - 8.5))
+            p.drawLine(P(nx_ + 2.1, ny_ - 8.5), P(nx_ + 5.5, ny_ - 6.5))
+            p.setBrush(col(color)); p.drawEllipse(P(nx_, ny_), 2.3, 1.8); p.setBrush(Qt.NoBrush)
+    elif name == "hammer":   # Fix encoding… (#152)
+        p.translate(10, 10); p.rotate(45)
+        p.drawLine(P(0, -2.5), P(0, 9.5))
+        p.drawRoundedRect(QRectF(-6, -7.5, 12, 5), 1.2, 1.2)
+    elif name == "fingerprint":   # Identify… (#152): whorls, open at the foot
+        for r_, a0, span in ((2.2, 200, 250), (4.6, 160, 300), (7, 150, 250)):
+            p.drawArc(QRectF(10 - r_, 10.5 - r_, 2 * r_, 2 * r_), a0 * 16, -span * 16)
+        p.drawLine(P(10, 10.5), P(10, 15))
     elif name == "copy":   # Copy (#152): two sheets, the front one whole
         p.drawPolyline(QPolygonF([P(7.5, 6), P(7.5, 3.5), P(16.5, 3.5), P(16.5, 13), P(14, 13)]))
         p.drawRoundedRect(QRectF(3.5, 7, 10, 10), 1.6, 1.6)
@@ -2067,57 +2087,129 @@ def problems_frame(p, song, sub, seed=131):
     return px, pw
 
 
+# each fix's icon-only button (#152): its icon, and its tooltip, the fix's name then what it does
+FIXES = {
+    "copies": "Review… · Choose the copy to keep and clean up the others",
+    "wand": "Infer… · Offer suggestions on tags from the file's path",
+    "merge": "Merge… · Write one spelling into every song that has another",
+    "genre": "Edit tags · Edit the album's songs in the Edit tags panel",
+    "globe": "Look up… · Find the album's tags online",
+    "hammer": "Fix encoding… · Read the tags in the right encoding",
+    "fingerprint": "Identify… · Find the song's tags by its sound",
+    "image": "Album art… · Choose the cover, or add one",
+    "find_covers": "Find covers… · Look for covers online",
+    "refresh": "Retry · Read the file again",
+    "folder": "Show in folder",
+    "trash": "Move to trash",
+    "ear_off": "Ignore this problem until the file changes",
+}
+
+
+def icon_row(p, x, y, icons, hover=None):
+    """A card's buttons, icon-only, Ignore last; returns each one's centre."""
+    at = {}
+    for ic in icons:
+        w = icon_button(p, x, y, ic, hover=ic == hover)
+        at[ic] = (x + w / 2, y + 15)
+        x += w + 8
+    return at
+
+
+def problem_card(p, x, y, w, head, sub=None, tone="warn", quiet=False, body=None, content=None, content_h=0,
+                 icons=(), hover=None, border="border"):
+    """A card of the Problems panel (#152): its heading (a suggestion's muted, with no amber), a line
+    of words, what it lists (`content(p, x, y, w)`, `content_h` tall), and its fixes' icon-only
+    buttons, Ignore last. Returns its height and each button's centre."""
+    cx, cw = x + 12, w - 24
+    bh = QFontMetricsF(font(12.5)).boundingRect(QRectF(0, 0, cw - 26, 400), Qt.TextWordWrap, body).height() \
+        if body else 0
+    h = 12 + (44 if sub else 26) + 4 + (bh + 10 if body else 0) + (content_h + 10 if content else 0) \
+        + (30 + 14 if icons else 4)
+    rect(p, x, y, w, h, 12, None if quiet else "surface", border)
+    yy = y + 12 + problem_head(p, cx, y + 12, cw, head, sub, quiet=quiet, tone=tone) + 4
+    if body:
+        para(p, cx + 26, yy, cw - 26, body, 12.5, "muted" if quiet else "#c9cdd8")
+        yy += bh + 10
+    if content:
+        content(p, cx, yy, cw)
+        yy += content_h + 10
+    return h, (icon_row(p, cx + (26 if quiet else 0), yy, icons, hover) if icons else {})
+
+
+def copies_card(p, x, y, w, tip=False):
+    """Same song more than once: a row per copy, the selected song's first and only highlighted
+    (no link), then a pill, the folder a link to the file, and Play; Review… and Ignore. `tip`, the
+    pointer on the likely copy's folder. Returns its height and where the pointer is, if it is."""
+    tip_at = []
+
+    def rows(p, cx, yy, cw):
+        rh = 34
+        for i, (folder, fn, tag, this) in enumerate(COPIES):
+            if this:
+                rect(p, cx - 6, yy, cw + 12, rh, 8, "sel")
+            pill(p, cx, yy + 7, tag, w=54)
+            bx = cx + cw - 13
+            round_icon(p, bx, yy + 17, "play", color="accentHi")
+            hov = tip and i == len(COPIES) - 1
+            fw = text(p, cx + 62, yy, folder, 12.5, "#c9cdd8" if this else "accentHi", 500 if this else 400,
+                      w=bx - 16 - cx - 62, h=rh, middle=True)
+            if hov:
+                line(p, cx + 62, yy + 26, cx + 62 + fw, yy + 26, "accentHi", 1.2)
+                tip_at.append((cx + 62 + fw * 0.6, yy + 20, f"Go to this file · {folder}/{fn}"))
+            yy += rh
+
+    h, _ = problem_card(p, x, y, w, "Same song more than once", "3 files · 1 exact, 1 likely", content=rows,
+                        content_h=34 * len(COPIES), icons=("copies", "ear_off"))
+    return h, (tip_at[0] if tip_at else None)
+
+
+def group_card(p, x, y, w, head, values, icons, hover=None):
+    """A problem many songs share: each value with its songs, the selected song's first and only
+    highlighted, each other a link to its songs in Songs; its fixes, Ignore last."""
+    def rows(p, cx, yy, cw):
+        for value, n, this in values:
+            rect(p, cx - 6, yy, cw + 12, 34, 8, "sel" if this else "raised")
+            text(p, cx + 4, yy, value, 13, "text", 500 if this else 400, w=cw - 150, h=34)
+            if not this:   # a link: its songs in Songs
+                icon(p, "chev_right", cx + cw - 6, yy + 17, 12, "faint")
+            text(p, cx + cw - 104, yy, f"{n} songs", 12, "muted", w=86, h=34, align="right")
+            yy += 36
+
+    return problem_card(p, x, y, w, head, content=rows, content_h=36 * len(values) - 2, icons=icons, hover=hover)
+
+
+def unreadable_card(p, x, y, w, hover=None):
+    """Couldn't be read, in red: the short sentence, the exact error with Copy in its box's upper
+    right corner, kept clear of the text; Retry, Show in folder, Move to trash and Ignore."""
+    def error(p, cx, yy, cw):
+        rect(p, cx, yy, cw, 52, 8, "input", "border")
+        text(p, cx + 10, yy + 6, "[Errno 13] Permission denied:", 11.5, "#c9cdd8", w=cw - 48, h=20, mono=True)
+        text(p, cx + 10, yy + 26, "'…/03 - Slack Water.mp3'", 11.5, "#c9cdd8", w=cw - 48, h=20, mono=True)
+        icon(p, "copy", cx + cw - 16, yy + 16, 14, "muted", 1.6)   # "Copy"
+
+    return problem_card(p, x, y, w, "Couldn't be read", tone="err", body="File cannot be read. Check its permissions.",
+                        content=error, content_h=52, icons=("refresh", "folder", "trash", "ear_off"), hover=hover,
+                        border=col("err", 0.45))
+
+
 def problems_panel(p, tip=False):
     """The problems panel (#152) docked at the right where Edit tags opens, on the song selected:
-    each problem with its fix buttons and Ignore, then a suggestion, quieter. The copies a compact
-    row each: Keep, Exact or Likely, the folder a link to the file (the selected song's row only
-    highlighted: no link), and Play; Review… lists their details. `tip`, the pointer on the likely
-    copy's folder, its full path in the tooltip."""
+    each problem a card with its fixes as icon-only buttons, Ignore last, then a suggestion,
+    quieter. `tip`, the pointer on the likely copy's folder, its full path in the tooltip."""
     px, pw = problems_frame(p, "Signal Fires", "Lumen Drift · 04 - Signal Fires.mp3")
     y = 160
-    # 1. the same song more than once
-    cx, cw = px + 12, pw - 24
-    rh = 34
-    ch = 12 + 44 + 4 + rh * len(COPIES) + 10 + 30 + 14
-    rect(p, px, y, pw, ch, 12, "surface", "border")
-    yy = y + 12 + problem_head(p, cx, y + 12, cw, "Same song more than once", "3 files · 1 exact, 1 likely") + 4
-    tip_at = None
-    for i, (folder, fn, tag, this) in enumerate(COPIES):
-        if this:
-            rect(p, cx - 6, yy, cw + 12, rh, 8, "sel")
-        pill(p, cx, yy + 7, tag, w=54)
-        bx = cx + cw - 13
-        round_icon(p, bx, yy + 17, "play", color="accentHi")
-        hov = tip and i == len(COPIES) - 1   # the pointer on its folder: underlined, the file's path in its tooltip
-        fw = text(p, cx + 62, yy, folder, 12.5, "#c9cdd8" if this else "accentHi", 500 if this else 400,
-                  w=bx - 16 - cx - 62, h=rh, middle=True)
-        if hov:
-            line(p, cx + 62, yy + 26, cx + 62 + fw, yy + 26, "accentHi", 1.2)
-            tip_at = (cx + 62 + fw * 0.6, yy + 20, f"Go to this file · {folder}/{fn}")
-        yy += rh
-    yy += 10
-    bw = button(p, cx, yy, "Review…", "ghost", h=30, size=12.5)
-    icon_button(p, cx + bw + 8, yy, "ear_off")   # Ignore: "Ignore this problem until the file changes"
-    y += ch + 12
-    # 2. the tags differ from the path
-    ch = 12 + 26 + 4 + 36 + 10 + 30 + 14
-    rect(p, px, y, pw, ch, 12, "surface", "border")
-    yy = y + 12 + problem_head(p, cx, y + 12, cw, "Tags differ from the path", None) + 4
-    para(p, cx + 26, yy, cw - 26, "The path says the year is 2021; the tag says 2012.", 12.5, "#c9cdd8")
-    yy += 36 + 10
-    bw = button(p, cx, yy, "Infer…", "ghost", h=30, size=12.5)
-    icon_button(p, cx + bw + 8, yy, "ear_off")
-    y += ch + 12
-    # 3. a suggestion: quieter, no card of its own colour and no amber
-    ch = 12 + 44 + 8 + 30 + 14
-    rect(p, px, y, pw, ch, 12, None, "border")
-    yy = y + 12 + problem_head(p, cx, y + 12, cw, "Cover under 500 × 500", "300 × 300 embedded", quiet=True) + 8
-    button(p, cx + 26, yy, "Album art…", "ghost", h=30, size=12.5)
+    h, tip_at = copies_card(p, px, y, pw, tip)
+    y += h + 12
+    h, _ = problem_card(p, px, y, pw, "Tags differ from the path", body="The path says the year is 2021; the tag says 2012.",
+                        icons=("wand", "ear_off"))
+    y += h + 12
+    problem_card(p, px, y, pw, "Cover under 500 × 500", "300 × 300 embedded", quiet=True, icons=("image", "find_covers"))
     window_buttons(p)   # above the panel
     if tip_at:   # the pointer on a folder: where its link goes
         bx, by, words = tip_at
         tooltip(p, min(bx - 30, W - 12 - tw(words, 12) - 24), by + 22, words)
         pointer(p, bx, by)
+
 
 def problems_scene(p, tip=False):
     """Folders inside _Incoming › Tide Tables (2019 rip) in Small images, Signal Fires selected and
@@ -2131,10 +2223,10 @@ E_FOLDERS["tide_years"] = {**E_FOLDERS["tide"], "line": "The tags differ from th
                            "and 1 spells the artist in lower case."}
 GROUP_PROBLEMS = [
     # a problem many songs share (#152): its heading, its values (each with its songs, and whether it
-    # is the selected song's, which comes first), its fix, and Ignore's tooltip
-    ("Artist spelled 2 ways", [("Lumen drift", 3, True), ("Lumen Drift", 412, False)], "Merge…",
+    # is the selected song's, which comes first), its fixes, and Ignore's tooltip
+    ("Artist spelled 2 ways", [("Lumen drift", 3, True), ("Lumen Drift", 412, False)], ("merge", "ear_off"),
      "Ignore for all 415 songs with these spellings"),
-    ("Album's songs differ in year", [("2021", 2, True), ("2012", 7, False)], "Edit tags",
+    ("Album's songs differ in year", [("2021", 2, True), ("2012", 7, False)], ("genre", "globe", "ear_off"),
      "Ignore this problem until the album's files change"),
 ]
 
@@ -2145,35 +2237,85 @@ def l31_problems_group(p):
     selected song's only highlighted, not a link; Ignore's tooltip under the pointer on the first."""
     e_view(p, "tide_years", 1, selected={"04 - Moonpull.flac"}, x1=W - PANEL_W, attention="14")
     px, pw = problems_frame(p, "Moonpull", "Lumen drift · 04 - Moonpull.flac")
-    cx, cw = px + 12, pw - 24
     y = 160
     tip_at = None
-    for k, (head, values, fix, ignore_tip) in enumerate(GROUP_PROBLEMS):
-        ch = 12 + 26 + 6 + 36 * len(values) + 10 + 30 + 14
-        rect(p, px, y, pw, ch, 12, "surface", "border")
-        yy = y + 12 + problem_head(p, cx, y + 12, cw, head, None) + 6
-        for value, n, this in values:
-            if this:
-                rect(p, cx - 6, yy, cw + 12, 34, 8, "sel")
-            else:
-                rect(p, cx - 6, yy, cw + 12, 34, 8, "raised")
-            text(p, cx + 4, yy, value, 13, "text", 500 if this else 400, w=cw - 150, h=34)
-            if not this:   # a link: its songs in Songs
-                icon(p, "chev_right", cx + cw - 6, yy + 17, 12, "faint")
-            text(p, cx + cw - 104, yy, f"{n} songs", 12, "muted", w=86, h=34, align="right")
-            yy += 36
-        yy += 10
-        bw = button(p, cx, yy, fix, "ghost", h=30, size=12.5)
-        iw = icon_button(p, cx + bw + 8, yy, "ear_off", hover=k == 0)   # Ignore, the whole group
+    for k, (head, values, icons, ignore_tip) in enumerate(GROUP_PROBLEMS):
+        h, at = group_card(p, px, y, pw, head, values, icons, hover="ear_off" if k == 0 else None)
         if k == 0:   # the pointer on Ignore: what it covers
-            tip_at = (cx + bw + 8 + iw / 2, yy + 15, ignore_tip)
-        y += ch + 12
+            tip_at = (*at["ear_off"], ignore_tip)
+        y += h + 12
     window_buttons(p)   # above the panel
     nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
     if tip_at:
         bx, by, words = tip_at
         tooltip(p, min(bx - 20, W - 12 - tw(words, 12) - 24), by + 22, words)
         pointer(p, bx + 2, by + 3)
+
+
+def l35_cards(p):
+    """L35's cards in their three columns; returns where the lowest ends and the hammer's centre."""
+    xs = (24, 340, 656)
+    w = 300
+    hover_at = None
+    # column 1
+    y = 78
+    h, _ = copies_card(p, xs[0], y, w); y += h + 12
+    h, _ = problem_card(p, xs[0], y, w, "Tags differ from the path", body="The path says the year is 2021; the tag "
+                        "says 2012.", icons=("wand", "ear_off")); y += h + 12
+    h, _ = group_card(p, xs[0], y, w, *GROUP_PROBLEMS[0][:3])
+    bottom = y + h
+    # column 2
+    y = 78
+    h, _ = group_card(p, xs[1], y, w, *GROUP_PROBLEMS[1][:3]); y += h + 12
+    h, at = problem_card(p, xs[1], y, w, "Wrong encoding", body="The tags read \"Ñåâåðíûé Âåòåð\"; as Cyrillic, "
+                         "\"Северный Ветер\".", icons=("hammer", "ear_off"), hover="hammer")
+    hover_at = at["hammer"]; y += h + 12
+    h, _ = problem_card(p, xs[1], y, w, "Tags and path say nothing", body="No artist, album or title in the tags, and "
+                        "the path gives none.", icons=("fingerprint", "ear_off")); y += h + 12
+    # column 3
+    y = 78
+    h, _ = unreadable_card(p, xs[2], y, w); y += h + 18
+    text(p, xs[2], y, "SUGGESTIONS", 10.5, "faint", 700, h=20); y += 26
+    h, _ = problem_card(p, xs[2], y, w, "Cover under 500 × 500", "300 × 300 embedded", quiet=True,
+                        icons=("image", "find_covers")); y += h + 12
+    h, _ = problem_card(p, xs[2], y, w, "No cover", "None embedded or in the folder", quiet=True,
+                        icons=("image", "find_covers")); y += h + 12
+    h, _ = problem_card(p, xs[2], y, w, "Album in one file", quiet=True, body="Live at the Lantern.flac and its .cue "
+                        "play as one song.")
+    return max(bottom, y + h), hover_at
+
+
+def l35_problems_cards(p):
+    """The Problems panel's cards, one of each kind, side by side on the panel's colour; the
+    pointer on Fix encoding…'s hammer, its tooltip."""
+    option_sheet(p, "The Problems panel's cards", "#152, decided Dec 4: each problem a card, its fixes icon-only "
+                 "buttons with their names in their tooltips, Ignore last; suggestions quieter, with no Ignore", [], W, 0)
+    scratch = QImage(W, H, QImage.Format_RGB32)   # a dry run, for the height of the panel's colour behind them
+    q = QPainter(scratch)
+    bottom, _ = l35_cards(q)
+    q.end()
+    rect(p, 12, 62, 960, bottom + 16 - 62, 14, "side", "border")
+    bottom, hover_at = l35_cards(p)
+    # what to notice
+    nx, nw = 996, W - 996 - 24
+    ny = 70
+    text(p, nx, ny, "TO NOTICE", 10.5, "faint", 700, h=20)
+    ny += 26
+    for n in ("Every fix is an icon-only button; its tooltip gives the fix's name, \"…\" kept when a dialog follows, "
+              "then what it does.",
+              "Ignore, the ear with a slash, is always last in a card's row; suggestions have none.",
+              "Review… two notes · Infer… the wand · Merge… two lines into one · Edit tags the tag · Look up… the "
+              "globe · Fix encoding… a hammer · Identify… a fingerprint · Album art… a picture · Find covers… a "
+              "picture with a magnifier.",
+              "Retry, Show in folder, Move to trash and Copy as on L34; Copy sits inside the error box, clear of the "
+              "text.",
+              "Suggestions are quieter: a muted heading, no amber and no card fill."):
+        rect(p, nx, ny + 7, 4, 4, 2, "accent")
+        ny += para(p, nx + 12, ny, nw - 12, n, 12, "#c9cdd8") + 10
+    bx, by = hover_at   # the pointer on the hammer
+    words = FIXES["hammer"]
+    tooltip(p, bx - 20, by + 22, words)
+    pointer(p, bx + 2, by + 3)
 
 
 def l29_problems_copies_b(p):
@@ -3772,17 +3914,17 @@ def n06_equalizer_graphic(p):
 ATTENTION = "14 problems across 427 songs"   # the badge's tooltip and the page's header (#152)
 ATTENTION_KINDS = ("All", "Copies", "Names", "Paths", "Encoding", "Unreadable", "Unnamed", "Albums")
 ATTENTION_GROUPS = [
-    # tone, the problem, its count, its fix, its songs (title, artist, album or folder), and "…and N more"
-    ("warn", "Artist spelled 2 ways", "415 songs", "Merge…",
+    # tone, the problem, its count, its fix's icon (FIXES), its songs (title, artist, album or folder), and "…and N more"
+    ("warn", "Artist spelled 2 ways", "415 songs", "merge",
      [("Neap Tide", "Lumen Drift", "Tide Tables"), ("Moonpull", "Lumen drift", "Tide Tables")], "…and 413 more"),
-    ("warn", "Same song more than once", "Signal Fires · 3 files", "Review…",
+    ("warn", "Same song more than once", "Signal Fires · 3 files", "copies",
      [("Signal Fires", "Lumen Drift", "Lumen Drift/Tide Tables"),
       ("Signal Fires", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)"),
       ("Signal Fires", "Lumen Drift", "Old rips/Lumen Drift")], None),
-    ("warn", "Tags differ from the path", "2 songs", "Infer…",
+    ("warn", "Tags differ from the path", "2 songs", "wand",
      [("Signal Fires", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)"),
       ("Ebb", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)")], None),
-    ("err", "Couldn't be read", "1 file", "Retry",
+    ("err", "Couldn't be read", "1 file", "refresh",
      [("03 - Slack Water.mp3", "", "_Incoming/Tide Tables (2019 rip)")], None),
 ]
 ATTENTION_SELECTED = {("Signal Fires", "_Incoming/Tide Tables (2019 rip)"), ("Ebb", "_Incoming/Tide Tables (2019 rip)")}
@@ -3827,11 +3969,7 @@ def l09_needs_attention(p, tip=True):
         icon(p, "attention", x0 + 22, y + 22, 15, tone, 1.8)
         tx = x0 + 40 + text(p, x0 + 40, y + 8, head, 14, "text", 700, h=28)
         text(p, tx + 10, y + 8, "· " + count, 12.5, "muted", h=28, w=x0 + cw - tx - 140)
-        if fix == "Retry":   # icon-only, "Read the file again"
-            icon_button(p, x0 + cw - 12 - 34, y + 7, "refresh")
-        else:   # a fix that opens its dialog keeps its word
-            bw = tw(fix, 12.5, 600) + 32
-            button(p, x0 + cw - 12 - bw, y + 7, fix, "ghost", h=30, size=12.5)
+        icon_button(p, x0 + cw - 12 - 34, y + 7, fix)   # the fix, icon-only: its name in its tooltip (FIXES)
         ry = y + 44
         for title, artist, where in rows:
             on = (title, where) in ATTENTION_SELECTED
@@ -3953,28 +4091,14 @@ def unreadable_view(q):
     icon(q, "song", px + 28, 114, 22, "faint", 1.5)
     text(q, px + 70, 88, "03 - Slack Water.mp3", 15, "text", 700, w=pw - 70)
     text(q, px + 70, 110, "_Incoming/Tide Tables (2019 rip)", 12, "muted", w=pw - 70)
-    cx, cw = px + 12, pw - 24
     y = 160
-    ch = 12 + 26 + 4 + 22 + 10 + 52 + 14 + 30 + 14
-    rect(q, px, y, pw, ch, 12, "surface", col("err", 0.45))
-    yy = y + 12 + problem_head(q, cx, y + 12, cw, "Couldn't be read", None, tone="err") + 4
-    text(q, cx + 26, yy, "File cannot be read. Check its permissions.", 12.5, "#c9cdd8", w=cw - 26, h=22)
-    yy += 22 + 10
-    rect(q, cx, yy, cw, 52, 8, "input", "border")
-    # the text kept clear of Copy, in the box's upper right corner
-    text(q, cx + 10, yy + 6, "[Errno 13] Permission denied:", 11.5, "#c9cdd8", w=cw - 48, h=20, mono=True)
-    text(q, cx + 10, yy + 26, "'…/03 - Slack Water.mp3'", 11.5, "#c9cdd8", w=cw - 48, h=20, mono=True)
-    icon(q, "copy", cx + cw - 16, yy + 16, 14, "muted", 1.6)   # "Copy"
-    yy += 52 + 14
-    bx = cx   # Retry, Show in folder, Move to trash, Ignore: icon-only, each named in its tooltip
-    for ic in ("refresh", "folder", "trash"):
-        bx += icon_button(q, bx, yy, ic) + 8
-    icon_button(q, bx, yy, "ear_off", hover=True)
+    _h, at = unreadable_card(q, px, y, pw, hover="ear_off")
     window_buttons(q)
     nowbar(q, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
-    words = "Ignore this problem until the file changes"   # the pointer on Ignore
-    tooltip(q, min(bx + 17 - 30, W - 12 - tw(words, 12) - 24), yy + 15 + 22, words)
-    pointer(q, bx + 19, yy + 18)
+    bx, by = at["ear_off"]   # the pointer on Ignore
+    words = FIXES["ear_off"]
+    tooltip(q, min(bx - 30, W - 12 - tw(words, 12) - 24), by + 22, words)
+    pointer(q, bx + 2, by + 3)
 
 
 def l34_problems_unreadable(p):
@@ -4298,6 +4422,7 @@ SCREENS = {
     "L32-review-confirm": l32_review_confirm,
     "L33-problem-marks": l33_problem_marks,
     "L34-problems-unreadable": l34_problems_unreadable,
+    "L35-problems-cards": l35_problems_cards,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
