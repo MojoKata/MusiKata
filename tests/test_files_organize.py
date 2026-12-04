@@ -826,7 +826,9 @@ def test_a_permanent_delete_removes_a_file_or_says_why_not(tmp_path):
     said = {
         "open in another program; close it there": [in_use, OSError(errno.EBUSY, "Busy")],
         "its drive can't be written to": [OSError(errno.EROFS, "Read-only file system")],
-        "its folder can't be written to": [PermissionError(errno.EACCES, "Permission denied")],
+        "its folder can't be written to\\. Check its permissions, then try again\\.$": [
+            PermissionError(errno.EACCES, "Permission denied")
+        ],
         "couldn't be deleted: Input/output error": [OSError(errno.EIO, "Input/output error")],
         "isn't there any more": [FileNotFoundError(errno.ENOENT, "gone")],  # between the two
     }

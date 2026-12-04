@@ -1168,7 +1168,7 @@ def deleted_reason(e: OSError, platform: str = sys.platform) -> str:
     if e.errno == errno.EROFS:
         return "its drive can't be written to"
     if isinstance(e, PermissionError):
-        return "its folder can't be written to; let it be, then try again"
+        return "its folder can't be written to. Check its permissions, then try again."
     return f"it couldn't be deleted: {e.strerror or e}"
 
 
