@@ -252,7 +252,7 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         for xx, yy in ((5, 7), (10, 12.5), (15, 5.5)):
             p.drawLine(P(xx, 3), P(xx, 17))
             p.setBrush(col("bg")); p.drawEllipse(P(xx, yy), 1.9, 1.9); p.setBrush(Qt.NoBrush)
-    elif name == "fire":   # Delete for good (#152): a flame, a smaller one inside it
+    elif name == "fire":   # Permanently delete (#152): a flame, a smaller one inside it
         d = QPainterPath(P(10, 17.5)); d.cubicTo(5.5, 17.5, 4, 14, 4.5, 11.5); d.cubicTo(5, 9, 7, 8, 7.5, 5.5)
         d.cubicTo(9.5, 7, 10, 8.5, 10, 10); d.cubicTo(11, 8.5, 12, 6, 11, 2.5); d.cubicTo(14.5, 4.5, 16, 8.5, 16, 12)
         d.cubicTo(16, 15.5, 13.5, 17.5, 10, 17.5); path(d)
@@ -498,7 +498,8 @@ def fold_button(p, x, narrowed=False):
     icon(p, "chev_right" if narrowed else "chev_left", x, 31, 14, "muted")
 
 
-def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False, fold=False, scanning=None):
+def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False, fold=False, scanning=None,
+            attention="23"):
     rect(p, 0, 0, SIDE_W, H - BAR_H, 0, "side")
     line(p, SIDE_W - 0.5, 0, SIDE_W - 0.5, H - BAR_H, "border")
     # logo: a soft gradient tile with a waveform glyph
@@ -536,7 +537,7 @@ def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False
     p.restore()
     bw = 30
     rect(p, SIDE_W - 22 - bw, y - 34 + 7, bw, 18, 9, "warnSoft")
-    text(p, SIDE_W - 22 - bw, y - 34 + 7, "23", 11, "warn", 700, w=bw, h=18, align="center")
+    text(p, SIDE_W - 22 - bw, y - 34 + 7, attention, 11, "warn", 700, w=bw, h=18, align="center")
     y += 14
     text(p, 22, y, "PLAYLISTS", 10.5, "faint", 700)
     icon(p, "plus", SIDE_W - 32, y + 8, 15, "muted"); y += 24
@@ -1155,7 +1156,7 @@ def l02_album(p):
     bx += button(p, bx, 236, "Play", "primary", "play", w=104) + 10
     bx += button(p, bx, 236, "Shuffle", "ghost", "shuffle") + 10
     bx += button(p, bx, 236, "Edit tags", "ghost", "genre") + 10
-    bx += button(p, bx, 236, "Album art", "ghost", "image") + 10
+    bx += button(p, bx, 236, "Album art…", "ghost", "image") + 10
     rect(p, bx, 236, 34, 34, 9, "surface", "borderStrong")
     icon(p, "more", bx + 17, 253, 16, "muted")
     cx = tx
@@ -1278,10 +1279,10 @@ def l03_songs_bulk(p):
         stars(p, x0 + 586, y + 18, s[6], r=4.4, gap=11.5)
     # selection bar
     by = H - BAR_H - 52
-    rect(p, x0 + 60, by, 470, 40, 12, "raised", "borderStrong")
+    rect(p, x0 + 60, by, 400, 40, 12, "raised", "borderStrong")
     text(p, x0 + 78, by, "4 selected", 13, "text", 600, h=40)
     bx = x0 + 168
-    for lab, ic in (("Play next", "play"), ("Add to playlist", "plus"), ("Infer from path", "wand")):
+    for lab, ic in (("Play next", "play"), ("Add to playlist", "plus"), ("Infer…", "wand")):
         icon(p, ic, bx + 8, by + 20, 14, "accentHi")
         bx += text(p, bx + 20, by, lab, 12.5, "accentHi", 600, h=40) + 38
     # the tag panel, editing 4 songs at once
@@ -1486,7 +1487,7 @@ def l06_folders_cards(p):
         folder_card(p, x, y, cw, ch, name, sub, pics, st, on, playing=name == "Lumen Drift")
     selection_bar(p, x0 + wt / 2, H - BAR_H - 58, "2 folders", "66 songs",
                   [("Play", "play"), ("Add to playlist", "plus"), ("Edit tags", "genre"),
-                   ("Infer from path", "wand"), ("Organize…", "move")])
+                   ("Infer…", "wand"), ("Organize…", "move")])
     nowbar(p)
 
 
@@ -1718,7 +1719,7 @@ def e_items(f, mode, x0, view_w):
         yield kind, it, x0 + c_ * across, 296 + r_ * down, w, h
 
 
-def e_view(p, which, mode, tip=False, selected=(), hover=None, playing=None, x1=W):
+def e_view(p, which, mode, tip=False, selected=(), hover=None, playing=None, x1=W, attention="23"):
     """A folder that holds songs (R2.9.7): the strip at its head in every mode, then every item in
     the mode's look: folders, then songs, as tiles or cards, or one table in List. `selected`, the
     items selected, by name; `hover`, the folder under the pointer; `playing`, the folder holding
@@ -1726,7 +1727,7 @@ def e_view(p, which, mode, tip=False, selected=(), hover=None, playing=None, x1=
     Play button is."""
     f = E_FOLDERS[which]
     window(p)
-    sidebar(p, "Folders")
+    sidebar(p, "Folders", attention=attention)
     g = QLinearGradient(0, 0, 0, 300)
     g.setColorAt(0, col(art_colour(f["pics"][0]), 0.30)); g.setColorAt(1, col("bg", 0.0))
     rect(p, SIDE_W, 0, x1 - SIDE_W, 300, 0, g)
@@ -1858,7 +1859,7 @@ def l07_folders_list(p):
     e_view(p, "mara", 3, selected={"Kindling", "Kindling (acoustic).m4a"}, x1=xr)
     x0 = SIDE_W + 28
     selection_bar(p, x0 + (xr - x0 - 28) / 2, H - BAR_H - 58, "11 songs", "1 folder, 1 file",
-                  [("Play", "play"), ("Infer from path", "wand")])
+                  [("Play", "play"), ("Infer…", "wand")])
     # the Edit tags panel, on every song beneath the folder and the file
     rect(p, xr, 0, PANEL_W, H - BAR_H, 0, "side")
     line(p, xr + 0.5, 0, xr + 0.5, H - BAR_H, "border")
@@ -1909,8 +1910,8 @@ def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
         menu(p, tx, py + 40, 200, [("Play now",), ("Play next",), ("Add to queue",)], hover="Play next")
         pointer(p, tx + 78, py + 24)
     if open_menu == "more":
-        menu(p, mx, py + 40, 300, [("Infer from path", note), ("Edit tags", note), ("Album art", note), ("-",),
-                                   ("Add to playlist", {**note, "sub": True}), ("Organize files", note),
+        menu(p, mx, py + 40, 300, [("Infer…", note), ("Edit tags", note), ("Album art…", note), ("-",),
+                                   ("Add to playlist", {**note, "sub": True}), ("Organize…", note),
                                    ("Show in folder", note)], hover="Edit tags")
     if tip:
         t = f"Play {n} selected" if n else "Play the folder"
@@ -1987,20 +1988,20 @@ E_FOLDERS["rip"] = {
     "chips": [("Embedded", "muted", "raised", "image"), ("Tags match path: 7 of 9", "warn", "warnSoft", "attention")],
     "line": "The tags differ from the path: 2 files have another year. 1 file couldn't be read.",
     "folders": [],
-    "songs": [(fn, "Lumen Drift", "Tide Tables", "Electronic", "2012", 3, length, 131, st)
+    "songs": [(fn, "Lumen Drift", "Tide Tables", "Electronic", "2012", 3, "—" if st[0] == "err" else length,
+               None if st[0] == "err" else 131, st)   # nothing read from a file that couldn't be read
               for (fn, st), (_r, length) in zip(RIP_SONGS, TIDE_LIST)],
     "tip": None,
     "common": "Electronic",
 }
-# the group of copies (R2.12): the folder each is in, its format and bit rate, plays, rating, and how
-# it stands in the group: the copy kept, this one (the song selected), an exact or a likely copy
+# the group of copies (R2.12): the folder each is in, its file, how it stands in the group (the copy
+# kept, an exact or a likely copy), and whether it is the song selected
 COPIES = [
-    ("Lumen Drift/Tide Tables", "FLAC · 1,411 kbps", 12, 4, ("Keep",)),
-    ("_Incoming/Tide Tables (2019 rip)", "MP3 · 320 kbps", 3, 3, ("This one", "Exact")),
-    ("Old rips/Lumen Drift", "MP3 · 128 kbps", 0, 0, ("Likely",)),
+    ("Lumen Drift/Tide Tables", "04 - Signal Fires.flac", "Keep", False),
+    ("_Incoming/Tide Tables (2019 rip)", "04 - Signal Fires.mp3", "Exact", True),
+    ("Old rips/Lumen Drift", "Signal Fires.mp3", "Likely", False),
 ]
-COPY_TAGS = {"Keep": ("accentHi", "accentSoft"), "This one": ("text", "hover"), "Exact": ("ok", "okSoft"),
-             "Likely": ("warn", "warnSoft")}
+COPY_TAGS = {"Keep": ("accentHi", "accentSoft"), "Exact": ("ok", "okSoft"), "Likely": ("warn", "warnSoft")}
 
 
 def pill(p, x, y, label, h=20, w=None):
@@ -2019,10 +2020,10 @@ def round_icon(p, cx, cy, ic, d=26, hover=False, color="muted"):
     icon(p, ic, cx, cy, 13 if ic == "play" else 14, "text" if hover else color, 1.8)
 
 
-def problem_head(p, x, y, w, title, sub, quiet=False):
-    """A problem's heading, its warning glyph in amber; a suggestion's muted, with no glyph of
-    warning. Returns the height used."""
-    icon(p, "image" if quiet else "attention", x + 9, y + 11, 15, "faint" if quiet else "warn", 1.8)
+def problem_head(p, x, y, w, title, sub, quiet=False, tone="warn"):
+    """A problem's heading, its warning glyph in amber (red for a file that couldn't be read); a
+    suggestion's muted, with no glyph of warning. Returns the height used."""
+    icon(p, "image" if quiet else "attention", x + 9, y + 11, 15, "faint" if quiet else tone, 1.8)
     text(p, x + 26, y, title, 13.5, "muted" if quiet else "text", 600 if quiet else 700, w=w - 26, h=22)
     if sub:
         text(p, x + 26, y + 22, sub, 12, "faint" if quiet else "muted", w=w - 26, h=18)
@@ -2045,54 +2046,33 @@ def problems_frame(p, song, sub, seed=131):
     return px, pw
 
 
-def problems_panel(p, option, tip=False):
+def problems_panel(p, tip=False):
     """The problems panel (#152) docked at the right where Edit tags opens, on the song selected:
-    each problem with its fix buttons and Ignore, then a suggestion, quieter. `option` "a":
-    the copies' details in the panel; "b": a compact row each, Review… for the details. `tip`, the
-    go-to button's tooltip under the pointer (option B)."""
+    each problem with its fix buttons and Ignore, then a suggestion, quieter. The copies a compact
+    row each: Keep, Exact or Likely, the folder a link to the file (the selected song's row only
+    highlighted: no link), and Play; Review… lists their details. `tip`, the pointer on the likely
+    copy's folder, its full path in the tooltip."""
     px, pw = problems_frame(p, "Signal Fires", "Lumen Drift · 04 - Signal Fires.mp3")
     y = 160
     # 1. the same song more than once
     cx, cw = px + 12, pw - 24
-    rows_h = 3 * (52 if option == "a" else 34)
-    ch = 12 + 44 + 4 + rows_h + 10 + 30 + 14
+    rh = 34
+    ch = 12 + 44 + 4 + rh * len(COPIES) + 10 + 30 + 14
     rect(p, px, y, pw, ch, 12, "surface", "border")
     yy = y + 12 + problem_head(p, cx, y + 12, cw, "Same song more than once", "3 files · 1 exact, 1 likely") + 4
     tip_at = None
-    for i, (folder, fmt, plays, rating, tags) in enumerate(COPIES):
-        this = "This one" in tags
-        if option == "a":   # two lines a file: 300 wide can't take its six columns on one
-            rh = 52
-            if this:
-                rect(p, cx - 6, yy, cw + 12, rh, 8, "sel")
-            elif i:
-                line(p, cx, yy, cx + cw, yy, "border")
-            round_icon(p, cx + 11, yy + 16, "play", color="accentHi")
-            tx = cx + 28
-            right = cx + cw
-            for t in reversed(tags):   # the tags at the line's end, right to left
-                right -= pill(p, right - tw(t, 11, 600) - 16, yy + 6, t) + 6
-            text(p, tx, yy + 5, folder, 12.5, "#c9cdd8", 500 if this else 400, w=right - tx - 4, h=22)
-            dw = text(p, tx, yy + 27, f"{fmt} · {plays} plays", 11.5, "muted", h=18, w=cw - 100)
-            stars(p, tx + dw + 10, yy + 36, rating, r=4.2, gap=10.5)
-        else:   # a pill, the folder (a link to the file), This one, and Play
-            rh = 34
-            if this:
-                rect(p, cx - 6, yy, cw + 12, rh, 8, "sel")
-            pill(p, cx, yy + 7, tags[-1], w=54)
-            bx = cx + cw - 13
-            round_icon(p, bx, yy + 17, "play", color="accentHi")
-            right = bx - 16
-            if this:
-                lw = tw("This one", 11.5, 600)
-                text(p, right - lw, yy, "This one", 11.5, "accentHi", 600, h=rh)
-                right -= lw + 10
-            hov = tip and this   # the pointer on its folder: underlined, the file's path in its tooltip
-            fw = text(p, cx + 62, yy, folder, 12.5, "accentHi" if hov else "#c9cdd8", 500 if this else 400,
-                      w=right - cx - 62, h=rh, middle=True)
-            if hov:
-                line(p, cx + 62, yy + 26, cx + 62 + fw, yy + 26, "accentHi", 1.2)
-                tip_at = (cx + 62 + fw * 0.6, yy + 20)
+    for i, (folder, fn, tag, this) in enumerate(COPIES):
+        if this:
+            rect(p, cx - 6, yy, cw + 12, rh, 8, "sel")
+        pill(p, cx, yy + 7, tag, w=54)
+        bx = cx + cw - 13
+        round_icon(p, bx, yy + 17, "play", color="accentHi")
+        hov = tip and i == len(COPIES) - 1   # the pointer on its folder: underlined, the file's path in its tooltip
+        fw = text(p, cx + 62, yy, folder, 12.5, "#c9cdd8" if this else "accentHi", 500 if this else 400,
+                  w=bx - 16 - cx - 62, h=rh, middle=True)
+        if hov:
+            line(p, cx + 62, yy + 26, cx + 62 + fw, yy + 26, "accentHi", 1.2)
+            tip_at = (cx + 62 + fw * 0.6, yy + 20, f"Go to this file · {folder}/{fn}")
         yy += rh
     yy += 10
     bw = button(p, cx, yy, "Review…", "ghost", h=30, size=12.5)
@@ -2114,25 +2094,23 @@ def problems_panel(p, option, tip=False):
     button(p, cx + 26, yy, "Album art…", "ghost", h=30, size=12.5)
     window_buttons(p)   # above the panel
     if tip_at:   # the pointer on a folder: where its link goes
-        bx, by = tip_at
-        words = "Go to this file · _Incoming/Tide Tables (2019 rip)/04 - Signal Fires.mp3"
+        bx, by, words = tip_at
         tooltip(p, min(bx - 30, W - 12 - tw(words, 12) - 24), by + 22, words)
         pointer(p, bx, by)
 
-
-def problems_scene(p, option, tip=False):
+def problems_scene(p, tip=False):
     """Folders inside _Incoming › Tide Tables (2019 rip) in Small images, Signal Fires selected and
     the problems panel docked beside the view."""
-    e_view(p, "rip", 1, selected={"04 - Signal Fires.mp3"}, x1=W - PANEL_W)
-    problems_panel(p, option, tip)
+    e_view(p, "rip", 1, selected={"04 - Signal Fires.mp3"}, x1=W - PANEL_W, attention="14")
+    problems_panel(p, tip)
     nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
 
 
 E_FOLDERS["tide_years"] = {**E_FOLDERS["tide"], "line": "The tags differ from the path: 1 file has no year "
                            "and 1 spells the artist in lower case."}
 GROUP_PROBLEMS = [
-    # a problem many songs share (#152): its heading, its values (each with its songs, the selected
-    # song's marked This one), its fix, and Ignore's tooltip
+    # a problem many songs share (#152): its heading, its values (each with its songs, and whether it
+    # is the selected song's), its fix, and Ignore's tooltip
     ("Artist spelled 2 ways", [("Lumen Drift", 412, False), ("Lumen drift", 3, True)], "Merge…",
      "Ignore for all 415 songs with these spellings"),
     ("Album's songs differ in year", [("2012", 7, False), ("2021", 2, True)], "Edit tags",
@@ -2142,9 +2120,9 @@ GROUP_PROBLEMS = [
 
 def l31_problems_group(p):
     """Folders inside Lumen Drift › Tide Tables in Small images, Moonpull selected, and the problems
-    panel on its two group problems: each value a row a click on which lists its songs in Songs,
-    This one on the selected song's; Ignore's tooltip under the pointer on the first."""
-    e_view(p, "tide_years", 1, selected={"04 - Moonpull.flac"}, x1=W - PANEL_W)
+    panel on its two group problems: each value a row a click on which lists its songs in Songs, the
+    selected song's only highlighted, not a link; Ignore's tooltip under the pointer on the first."""
+    e_view(p, "tide_years", 1, selected={"04 - Moonpull.flac"}, x1=W - PANEL_W, attention="14")
     px, pw = problems_frame(p, "Moonpull", "Lumen drift · 04 - Moonpull.flac")
     cx, cw = px + 12, pw - 24
     y = 160
@@ -2159,10 +2137,9 @@ def l31_problems_group(p):
             else:
                 rect(p, cx - 6, yy, cw + 12, 34, 8, "raised")
             text(p, cx + 4, yy, value, 13, "text", 500 if this else 400, w=cw - 150, h=34)
-            icon(p, "chev_right", cx + cw - 6, yy + 17, 12, "faint")
-            nw = text(p, cx + cw - 104, yy, f"{n} songs", 12, "muted", w=86, h=34, align="right")
-            if this:
-                text(p, cx + cw - 18 - nw - 70, yy, "This one", 11.5, "accentHi", 600, w=62, h=34, align="right")
+            if not this:   # a link: its songs in Songs
+                icon(p, "chev_right", cx + cw - 6, yy + 17, 12, "faint")
+            text(p, cx + cw - 104, yy, f"{n} songs", 12, "muted", w=86, h=34, align="right")
             yy += 36
         yy += 10
         bw = button(p, cx, yy, fix, "ghost", h=30, size=12.5)
@@ -2180,12 +2157,8 @@ def l31_problems_group(p):
         pointer(p, bx + 2, by + 3)
 
 
-def l28_problems_copies_a(p):
-    problems_scene(p, "a")
-
-
 def l29_problems_copies_b(p):
-    problems_scene(p, "b", tip=True)
+    problems_scene(p, tip=True)
 
 
 REVIEW_ROWS = [
@@ -2214,7 +2187,7 @@ def review_dialog(p, tip=True):
     why, and two toggles, Trash and Delete (at most one on; neither keeps the copy); Ignore,
     Cancel and Clean up. `tip`, Delete's tooltip under the pointer on the likely copy's row.
     Returns the dialog's box."""
-    problems_scene(p, "b")
+    problems_scene(p)
     rect(p, 0, 0, W, H, 0, col("#000000", 0.55))
     pad, w = 32, 1180
     rh = 60
@@ -2271,7 +2244,7 @@ def review_dialog(p, tip=True):
     para(p, x + pad, foot_y + 42 - th / 2, bx - x - pad, words, 13.5, "muted")
     if tip and tip_at:   # the pointer on Delete, its tooltip under it
         tx_, ty_ = tip_at
-        words = "Delete the file for good. This action is not undoable"
+        words = "Permanently delete the file. This action is not undoable"
         tooltip(p, min(tx_ - 30, W - 12 - tw(words, 12) - 24), ty_ + 24, words)
         pointer(p, tx_ + 2, ty_ + 3)
     return x, y, w, h
@@ -2287,7 +2260,7 @@ def l32_review_confirm(p):
     review_dialog(p, tip=False)
     rect(p, 0, 0, W, H, 0, col("#000000", 0.55))
     w = 560
-    detail = ("Old rips/Lumen Drift/Signal Fires.mp3 is deleted for good. The other copy, _Incoming/Tide Tables "
+    detail = ("Old rips/Lumen Drift/Signal Fires.mp3 is permanently deleted. The other copy, _Incoming/Tide Tables "
               "(2019 rip)/04 - Signal Fires.mp3, goes to the system's trash, and the copy kept takes their plays and "
               "highest rating.")
     dh = QFontMetricsF(font(14)).boundingRect(QRectF(0, 0, w - 56, 400), Qt.TextWordWrap, detail).height()
@@ -2295,7 +2268,7 @@ def l32_review_confirm(p):
     x, y = (W - w) / 2, (H - h) / 2
     shadow(p, x, y, w, h, 16, 28)
     rect(p, x, y, w, h, 16, "side", "borderStrong")
-    text(p, x + 28, y + 26, "Delete 1 file for good?", 20, "text", 700, h=30)
+    text(p, x + 28, y + 26, "Permanently delete 1 file?", 20, "text", 700, h=30)
     para(p, x + 28, y + 26 + 30 + 10, w - 56, detail, 14, "muted")
     button(p, x + w - 28 - 150, y + h - 24 - 40, "Delete", "destructive", h=40, w=150)
     button(p, x + w - 28 - 150 - 12 - 110, y + h - 24 - 40, "Cancel", "ghost", h=40, w=110)
@@ -3777,70 +3750,229 @@ def n06_equalizer_graphic(p):
     text(p, ix, bot + 52, "−2.7 dB more, to keep from clipping", 11.5, "muted", w=pw - 56)
 
 
-def l09_needs_attention(p):
-    window(p)
-    sidebar(p, "Needs attention")
-    header(p, "Needs attention", "23 to look at", toggles=False, sort=None, search="Search these")
-    window_buttons(p)
-    x0 = SIDE_W + 28
-    wt = W - x0 - 28
-    cx = x0
-    for i, (lab, n) in enumerate((("All", 23), ("Tags differ from path", 6), ("Same song twice", 3), ("Covers", 4),
-                                  ("Names", 2), ("Wrong encoding", 2), ("Album in one file", 1), ("Other", 5))):
-        on = i == 2
-        lab2 = f"{lab}  {n}"
-        cx += chip(p, cx, 74, lab2, "text" if on else "muted", "accentSoft" if on else "surface", 28,
-                   border=None if on else "border", size=12, weight=600 if on else 500) + 8
-    text(p, x0, 118, "SAME SONG MORE THAN ONCE", 11, "faint", 700)
-    text(p, x0 + 220, 118, "The kept copy takes the others' plays and highest rating, and their place in playlists.",
-         11.5, "muted", w=wt - 220)
-    groups = [
-        ("Signal Fires", "Lumen Drift · 4:18", ("ok", "Exact copies"), [
-            (True, False, "FLAC · 16-bit / 44.1 kHz", "Lumen Drift/2019 - Glass Harbor/04 - Signal Fires.flac", "52", 5, "Keep: lossless"),
-            (False, True, "MP3 · 320 kbps", "_Incoming/new rips/Signal Fires.mp3", "3", 4, None)]),
-        ("Moonpull", "Lumen Drift · 4:44 and 4:45", ("warn", "Likely"), [
-            (True, False, "FLAC · 16-bit / 44.1 kHz", "Lumen Drift/Tide Tables/04 - Moonpull.flac", "18", 4, "Keep: lossless"),
-            (False, False, "AAC · 256 kbps", "_Incoming/From Phone/Moonpull (radio).m4a", "6", 0, None)]),
-    ]
-    y = 144
-    for title, sub, (st, stl), copies in groups:
-        gh = 44 + len(copies) * 46 + 10
-        rect(p, x0, y, wt, gh, 12, "surface", "border")
-        art(p, x0 + 16, y + 10, 26, 11 if title == "Signal Fires" else 131, 5)
-        tx = x0 + 52 + text(p, x0 + 52, y + 10, title, 14, "text", 700, h=26)
-        tx += text(p, tx + 10, y + 10, sub, 12, "muted", h=26) + 22
-        chip(p, tx, y + 12, stl, st, st + "Soft", 22, ic="check" if st == "ok" else "attention", size=11)
-        for k, (keep, trash, fmt, path, plays, rating, why) in enumerate(copies):
-            ry = y + 44 + k * 46
-            line(p, x0 + 12, ry, x0 + wt - 12, ry, "border")
-            radio(p, x0 + 18, ry + 15, keep)
-            text(p, x0 + 42, ry, "Keep" if keep else "", 12, "accentHi", 600, h=46)
-            if not keep:
-                checkbox(p, x0 + 92, ry + 15, trash)
-                text(p, x0 + 116, ry, "Trash", 12, "err" if trash else "muted", 600, h=46)
-            text(p, x0 + 180, ry, fmt, 12.5, "text", 600 if keep else 400, h=46, w=200)
-            text(p, x0 + 390, ry, path, 12, "muted", h=46, w=330, mono=True)
-            text(p, x0 + 730, ry, plays + " plays", 12, "muted", h=46, w=70, align="right")
-            stars(p, x0 + 818, ry + 23, rating, r=4.4, gap=11.5)
-            if why:
-                text(p, x0 + 890, ry, why, 11.5, "ok", 600, h=46, w=wt - 900)
-        y += gh + 12
-    for lab, n, act in (("Wrong encoding", "2 songs · Северный Ветер, Тихая Гавань", "Fix encoding…"),
-                        ("Album in one file", "1 album · Live at the Lantern (Mara Okafor), with a .cue", "Show in folder")):
-        rect(p, x0, y, wt, 48, 12, "surface", "border")
-        icon(p, "chev_right", x0 + 22, y + 24, 14, "muted")
-        tx = x0 + 40 + text(p, x0 + 40, y, lab, 13, "text", 600, h=48)
-        text(p, tx + 12, y, n, 12, "muted", h=48, w=520)
-        button(p, x0 + wt - 16 - 150, y + 8, act, "ghost", w=150, h=32, size=12.5)
-        y += 58
-    by = H - BAR_H - 58
-    selection_bar(p, x0 + wt / 2, by, "1 copy to the trash", "plays and rating go to the kept copy",
-                  [("Move to trash", "trash")])
-    nowbar(p)
+ATTENTION = "14 problems across 427 songs"   # the badge's tooltip and the page's header (#152)
+ATTENTION_KINDS = ("All", "Copies", "Names", "Paths", "Encoding", "Unreadable", "Unnamed", "Albums")
+ATTENTION_GROUPS = [
+    # tone, the problem, its count, its fix, its songs (title, artist, album or folder), and "…and N more"
+    ("warn", "Artist spelled 2 ways", "415 songs", "Merge…",
+     [("Neap Tide", "Lumen Drift", "Tide Tables"), ("Moonpull", "Lumen drift", "Tide Tables")], "…and 413 more"),
+    ("warn", "Same song more than once", "Signal Fires · 3 files", "Review…",
+     [("Signal Fires", "Lumen Drift", "Lumen Drift/Tide Tables"),
+      ("Signal Fires", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)"),
+      ("Signal Fires", "Lumen Drift", "Old rips/Lumen Drift")], None),
+    ("warn", "Tags differ from the path", "2 songs", "Infer…",
+     [("Signal Fires", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)"),
+      ("Ebb", "Lumen Drift", "_Incoming/Tide Tables (2019 rip)")], None),
+    ("err", "Couldn't be read", "1 file", "Retry",
+     [("03 - Slack Water.mp3", "", "_Incoming/Tide Tables (2019 rip)")], None),
+]
+ATTENTION_SELECTED = {("Signal Fires", "_Incoming/Tide Tables (2019 rip)"), ("Ebb", "_Incoming/Tide Tables (2019 rip)")}
 
+
+def l09_needs_attention(p, tip=True):
+    """Needs attention as #152 decides it (decision 7): the problems as headings, each with its fix,
+    and their songs under them; filters by kind; two songs selected (Signal Fires under both its
+    problems), the selection bar, and the Problems panel on the song last clicked; the sidebar's
+    badge counts problems, its tooltip under the pointer (`tip`)."""
+    window(p)
+    sidebar(p, "Needs attention", attention="14")
+    x1 = W - PANEL_W
+    header(p, "Needs attention", ATTENTION, x1=x1, toggles=False, sort=None, search="Search", search_w=32)
+    x0 = SIDE_W + 28
+    cw = x1 - x0 - 28
+    # the filters by kind, a word each, their counts in their tooltips; then Suggestions and Ignored
+    cx, cy = x0, 72
+    chips = list(ATTENTION_KINDS) + ["|", "Suggestions", "Ignored"]
+    sep = False
+    for lab in chips:
+        if lab == "|":   # the separator before Suggestions and Ignored, unless they start a line
+            sep = True
+            continue
+        on = lab == "All"
+        w_ = tw(lab, 12, 600 if on else 500) + 22
+        if cx + (14 if sep else 0) + w_ > x0 + cw:   # no room left on the line: the next one
+            cx, cy = x0, cy + 36
+        elif sep:
+            line(p, cx + 2, cy + 5, cx + 2, cy + 23, "borderStrong")
+            cx += 14
+        sep = False
+        chip(p, cx, cy, lab, "text" if on else "muted", "accentSoft" if on else "surface", 28,
+             border=None if on else "border", size=12, weight=600 if on else 500)
+        cx += w_ + 8
+    y = cy + 44
+    p.save()
+    p.setClipRect(QRectF(SIDE_W, 0, x1 - SIDE_W, H - BAR_H), Qt.IntersectClip)
+    for tone, head, count, fix, rows, more in ATTENTION_GROUPS:
+        gh = 44 + 32 * len(rows) + (28 if more else 0) + 8
+        rect(p, x0, y, cw, gh, 12, "surface", "border")
+        icon(p, "attention", x0 + 22, y + 22, 15, tone, 1.8)
+        tx = x0 + 40 + text(p, x0 + 40, y + 8, head, 14, "text", 700, h=28)
+        text(p, tx + 10, y + 8, "· " + count, 12.5, "muted", h=28, w=x0 + cw - tx - 140)
+        bw = tw(fix, 12.5, 600) + 32
+        button(p, x0 + cw - 12 - bw, y + 7, fix, "ghost", h=30, size=12.5)
+        ry = y + 44
+        for title, artist, where in rows:
+            on = (title, where) in ATTENTION_SELECTED
+            if on:
+                rect(p, x0 + 6, ry, cw - 12, 30, 7, "sel")
+            line(p, x0 + 12, ry - 0.5, x0 + cw - 12, ry - 0.5, "border")
+            checkbox(p, x0 + 16, ry + 7, on)
+            text(p, x0 + 44, ry, title, 13, "text", 500 if on else 400, w=180, h=30)
+            text(p, x0 + 232, ry, artist or "—", 12.5, "#c9cdd8" if artist else "faint", w=130, h=30)
+            text(p, x0 + 372, ry, where, 12.5, "muted", w=cw - 372 - 16, h=30)
+            ry += 32
+        if more:
+            text(p, x0 + 44, ry, more, 12.5, "accentHi", 600, h=26)
+        y += gh + 10
+    p.restore()
+    selection_bar(p, x0 + cw / 2, H - BAR_H - 58, "2 songs", "selected",
+                  [("Play", "play"), ("Infer…", "wand"), ("Edit tags", "genre")])
+    problems_panel(p)
+    nowbar(p)
+    if tip:   # the pointer on the sidebar's Needs attention: what its badge counts
+        pointer(p, 54, 280)
+        tooltip(p, 48, 300, ATTENTION)
+
+
+def folder_dot_view(q):
+    """Folders at the root in Small images, the problem marks on its folders' dots: amber, red where
+    a file beneath couldn't be read; the pointer on _Incoming's, its tooltip counting what is beneath."""
+    window(q)
+    sidebar(q, "Folders", attention="14")
+    header(q, "Your music folders", "42 folders · 1,412 songs", search="Search folders", search_w=170,
+           modes=FOLDER_MODES, mode=1, sort="Name")
+    window_buttons(q)
+    x0, y0 = SIDE_W + 32, 80
+    folder_grid(q, FOLDERS, x0, y0, playing="Lumen Drift")
+    nowbar(q)
+    cols, card, _h, across, _down = grid(W - SIDE_W, "small")
+    i = [f[0] for f in FOLDERS].index("_Incoming")
+    dx, dy = x0 + (i % cols) * across + card - 13, y0 + (i // cols) * _down + 13
+    words = "3 songs with copies · 2 whose tags differ from the path · 1 file couldn't be read"
+    tooltip(q, min(dx - 20, W - 12 - tw(words, 12) - 24), dy + 18, words)
+    pointer(q, dx + 1, dy + 1)
+
+
+MARKED_SONGS = [  # title, artist, album, time, mark (#152): "warn", "err" or None
+    (t, "Lumen Drift", "Glass Harbor", length, "warn" if t == "Signal Fires" else None)
+    for t, length in zip(GLASS, GLASS_LEN)]
+MARKED_SONGS[6] = ("07 - Lowlight.mp3", "", "", "—", "err")   # a file that couldn't be read: no tags
+
+
+def songs_marks_view(q):
+    """Songs in List with its narrow mark column: one song's amber mark, one file's red; the pointer
+    on the amber mark, its tooltip listing the song's problems."""
+    window(q)
+    sidebar(q, "Songs", attention="14")
+    header(q, "Songs", "1,412 songs", sort="Artist", search="Search the library")
+    x0 = SIDE_W + 20
+    wt = W - x0 - 16
+    cols = [("", x0 + 6, 16, "left"), ("", x0 + 30, 20, "left"), ("TITLE", x0 + 60, 150, "left"),
+            ("ARTIST", x0 + 216, 120, "left"), ("ALBUM", x0 + 342, 130, "left"), ("TIME", x0 + 478, 40, "right")]
+    ty = 70
+    table_header(q, x0, ty, cols, wt)
+    checkbox(q, x0 + 6, ty + 8, False)
+    icon(q, "attention", x0 + 40, ty + 16, 12, "faint", 1.6)   # the mark column's head
+    tip = None
+    for i, (title, artist, album, length, mark) in enumerate(MARKED_SONGS):
+        y = ty + 34 + i * 36
+        checkbox(q, x0 + 6, y + 10, False)
+        if mark:
+            icon(q, "attention", x0 + 40, y + 18, 14, mark, 1.8)
+            if mark == "warn":
+                tip = (x0 + 40, y + 18)
+        text(q, x0 + 60, y, title, 13, "text", w=150, h=36)
+        text(q, x0 + 216, y, artist or "—", 12.5, "#c9cdd8" if artist else "faint", w=120, h=36)
+        text(q, x0 + 342, y, album or "—", 12.5, "#c9cdd8" if album else "faint", w=130, h=36)
+        text(q, x0 + 478, y, length, 12.5, "muted", w=40, h=36, align="right", mono=True)
+        line(q, x0, y + 35.5, x0 + wt, y + 35.5, "border")
+    nowbar(q)
+    if tip:
+        tooltip(q, tip[0] - 14, tip[1] + 16, "2 copies · tags differ from the path")
+        pointer(q, tip[0] + 1, tip[1] + 1)
+
+
+def l33_problem_marks(p):
+    option_sheet(p, "Problem marks in the library views", "#152, decided Dec 4 (decision 3): problems mark a "
+                 "song, amber, red for a file that couldn't be read; a folder's dot covers every song beneath it",
+                 [], W, 0)
+    k = 0.68
+    labelled(p, 24, 62, "Folders at the root", "a folder's dot, its tooltip counting the songs beneath", w=W * k)
+    zoomed(p, 24, 86, (0, 0, W, H), folder_dot_view, k)
+    k2 = 0.61
+    rx = 24 + W * k + 20
+    labelled(p, rx, 62, "Songs in List", "the mark column", w=W - rx - 24)
+    zoomed(p, rx, 86, (SIDE_W, 0, 560, 520), songs_marks_view, k2)
+    ny = 86 + 520 * k2 + 18
+    text(p, rx, ny, "TO NOTICE", 10.5, "faint", 700, h=20)
+    ny += 26
+    for n in ("A song's mark is its own column in List, the glyph on its tile in the image modes.",
+              "The mark's tooltip lists the song's problems in words; a folder's dot, every song beneath it, "
+              "with counts.",
+              "Suggestions (no cover, a small one, an album in one file) mark nothing: they show in the Problems "
+              "panel only."):
+        rect(p, rx, ny + 7, 4, 4, 2, "accent")
+        ny += para(p, rx + 12, ny, W - rx - 36, n, 12, "#c9cdd8") + 10
+
+
+def unreadable_view(q):
+    """L29's folder with the file that couldn't be read selected, and its Problems panel: the short
+    sentence, the exact error to select or Copy, Retry, Show in folder, Move to trash and Ignore."""
+    e_view(q, "rip", 1, selected={"03 - Slack Water.mp3"}, x1=W - PANEL_W, attention="14")
+    xr = W - PANEL_W
+    rect(q, xr, 0, PANEL_W, H - BAR_H, 0, "side")
+    line(q, xr + 0.5, 0, xr + 0.5, H - BAR_H, "border")
+    px, pw = xr + 22, PANEL_W - 44
+    text(q, px, 58, "PROBLEMS", 11, "faint", 700)
+    icon(q, "close", xr + PANEL_W - 28, 66, 14, "muted")
+    rect(q, px, 86, 56, 56, 7, "raised", "border")   # nothing read from it: no cover, no tags
+    icon(q, "song", px + 28, 114, 22, "faint", 1.5)
+    text(q, px + 70, 88, "03 - Slack Water.mp3", 15, "text", 700, w=pw - 70)
+    text(q, px + 70, 110, "_Incoming/Tide Tables (2019 rip)", 12, "muted", w=pw - 70)
+    cx, cw = px + 12, pw - 24
+    y = 160
+    ch = 12 + 26 + 4 + 22 + 10 + 52 + 6 + 24 + 12 + 30 + 8 + 30 + 14
+    rect(q, px, y, pw, ch, 12, "surface", col("err", 0.45))
+    yy = y + 12 + problem_head(q, cx, y + 12, cw, "Couldn't be read", None, tone="err") + 4
+    text(q, cx + 26, yy, "File cannot be read. Check its permissions.", 12.5, "#c9cdd8", w=cw - 26, h=22)
+    yy += 22 + 10
+    rect(q, cx, yy, cw, 52, 8, "input", "border")
+    text(q, cx + 10, yy + 6, "[Errno 13] Permission denied:", 11.5, "#c9cdd8", w=cw - 20, h=20, mono=True)
+    text(q, cx + 10, yy + 26, "'…/03 - Slack Water.mp3'", 11.5, "#c9cdd8", w=cw - 20, h=20, mono=True)
+    yy += 52 + 6
+    cpw = tw("Copy", 11.5, 600) + 32
+    button(q, cx + cw - cpw, yy, "Copy", "quiet", h=24, size=11.5)
+    yy += 24 + 12
+    bw = button(q, cx, yy, "Retry", "ghost", h=30, size=12.5)
+    button(q, cx + bw + 8, yy, "Show in folder", "ghost", h=30, size=12.5)
+    yy += 30 + 8
+    bw = button(q, cx, yy, "Move to trash", "ghost", h=30, size=12.5)
+    button(q, cx + bw + 8, yy, "Ignore", "quiet", h=30, size=12.5)
+    window_buttons(q)
+    nowbar(q, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
+
+
+def l34_problems_unreadable(p):
+    option_sheet(p, "A file that couldn't be read", "#152, decided Dec 4 (decision 4): a short sentence with no "
+                 "app name, the exact error to select or Copy, Retry; once ignored the file stays listed, dimmed",
+                 [], W, 0)
+    k = 0.74
+    labelled(p, 24, 62, "Its Problems panel", "03 - Slack Water.mp3 selected in L29's folder", w=W * k)
+    zoomed(p, 24, 86, (0, 0, W, H), unreadable_view, k)
+    rx = 24 + W * k + 20
+    rw = W - rx - 24
+    labelled(p, rx, 62, "After Ignore", "the tile dimmed", w=rw)
+    rect(p, rx, 86, rw, 300, 0, "bg")
+    rect(p, rx, 86, rw, 300, 0, None, col("#ffffff", 0.12))
+    tx, ty = rx + (rw - 150) / 2, 110
+    song_tile(p, tx, ty, 150, "03 - Slack Water.mp3", "—", None, ("ok", ""), False)
+    rect(p, tx - 2, ty - 2, 154, 196, 0, col("bg", 0.55))   # dimmed, its name and time too
+    words = "File cannot be read; its problem is ignored"
+    tooltip(p, rx + rw - 12 - tw(words, 12) - 24, ty + 96, words)
+    pointer(p, tx + 90, ty + 78)
 
 def t06_fix_encoding(p):
-    l09_needs_attention(p)
+    l09_needs_attention(p, tip=False)
     w, h = 980, 560
     x, y = dialog(p, w, h, "Fix encoding · 08 - Ìàÿê.mp3",
                   "These tags were saved as Latin-1 but read better another way. Choose the reading that is right.")
@@ -4135,11 +4267,12 @@ SCREENS = {
     "L20-playing-covers": l20_playing_covers,
     "L26-songs-folder-e-songs": l26_songs_folder_e_songs,
     "L27-songs-folder-e-mixed": l27_songs_folder_e_mixed,
-    "L28-problems-copies-a": l28_problems_copies_a,
     "L29-problems-copies-b": l29_problems_copies_b,
     "L30-review-copies": l30_review_copies,
     "L31-problems-group": l31_problems_group,
     "L32-review-confirm": l32_review_confirm,
+    "L33-problem-marks": l33_problem_marks,
+    "L34-problems-unreadable": l34_problems_unreadable,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
