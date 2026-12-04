@@ -353,18 +353,20 @@ def plan(
     seen: Iterable[Seen],
     indexed: Mapping[str, tuple[int, int]],
     expected: Mapping[str, tuple[int, int]] | None = None,
+    failed: Collection[str] = (),
 ) -> Plan:
     """The files whose size or modification time differ from their row, or that have none, and
     the rows no file was seen for (R2.3: an unchanged file costs one stat). A file `expected` with
     that size and modification time (MusiKata's own write, A2.4) isn't read: the write updates its
-    row itself."""
+    row itself. A file whose row is `failed` (it couldn't be read) is read again whatever its size
+    and time: what failed it, a permission or a drive, is often fixed outside the file (R2.3)."""
     p = Plan()
     found: set[str] = set()
     expected = expected or {}
     for s in seen:
         found.add(s.path)
         now = (s.size, s.mtime_ns)
-        if indexed.get(s.path) != now and expected.get(s.path) != now:
+        if s.path in failed or (indexed.get(s.path) != now and expected.get(s.path) != now):
             p.read.append(s)
     p.gone = sorted(set(indexed) - found)
     return p
@@ -656,10 +658,10 @@ def take_over(c: sqlite3.Connection, old: str, new: str, touched: albums.Touched
 
 def _rows(
     c: sqlite3.Connection, scope: Scope | None, tree: Tree
-) -> list[tuple[str, int, int, str]]:
-    """(path, size, modification time, audio hash) of the rows a scan answers for: all of them,
-    or a partial scan's (`in_scope`)."""
-    cols = "SELECT path, size, mtime_ns, audio_hash FROM song"
+) -> list[tuple[str, int, int, str, bool]]:
+    """(path, size, modification time, audio hash, whether its read failed) of the rows a scan
+    answers for: all of them, or a partial scan's (`in_scope`)."""
+    cols = "SELECT path, size, mtime_ns, audio_hash, error IS NOT NULL FROM song"
     if scope is None or "" in scope.folders:
         rows = c.execute(cols).fetchall()
     else:
@@ -869,9 +871,9 @@ def scan(
         seen = list(walk_scope(root, scope, skip, images, tree, reached, now, cues, lists))
     attention.measure(root, images, attention.known_sizes(c))  # the covers' sizes (R5.6)
     rows = _rows(c, scope, tree)
-    indexed = {p: (s, m) for p, s, m, _h in rows}
-    hashes = {p: h for p, _s, _m, h in rows if h is not None}
-    work = plan(seen, indexed, expected)
+    indexed = {p: (s, m) for p, s, m, _h, _f in rows}
+    hashes = {p: h for p, _s, _m, h, _f in rows if h is not None}
+    work = plan(seen, indexed, expected, {p for p, _s, _m, _h, failed in rows if failed})
     kept = {p for p in work.gone if p in keep or under(p, tree.unreachable)}
     work.gone = [p for p in work.gone if p not in kept]
     moves = {hashes[p]: p for p in work.gone if p in hashes}

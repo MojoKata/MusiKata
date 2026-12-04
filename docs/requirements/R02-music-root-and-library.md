@@ -20,7 +20,9 @@ chunks hold. Other files under the root are ignored, except images (R5) and play
 
 R2.3. **Scanning.** On start, and when asked (⋮ › **Rescan library**), MusiKata walks the root.
 It reads a file's tags only when its size or modification time changed since the last scan, so
-a scan of an unchanged library of 10,000 songs takes seconds. A first scan shows its progress in
+a scan of an unchanged library of 10,000 songs takes seconds. A file that couldn't be read is read
+again by every scan, a whole one or a folder's, since what stopped it, such as its permissions, is
+often fixed without changing the file. A first scan shows its progress in
 the root's card and fills the views as it goes.
 
 R2.3.1. Hidden files and folders (a leading `.` on Linux and macOS, the hidden attribute on
