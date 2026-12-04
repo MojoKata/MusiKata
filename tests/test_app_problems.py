@@ -206,7 +206,13 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
         Entry(attention.PATH, "Lumen Drift/Tide Tables"),
         Entry(attention.ENCODING, "a.mp3", "Северный", song=3, key="cp1251"),
         Entry(attention.UNNAMED, "a.mp3", song=3),
-        Entry(attention.UNREADABLE, "a.mp3", song=3, error="[Errno 13] Permission denied"),
+        Entry(
+            attention.UNREADABLE,
+            "a.mp3",
+            song=3,
+            error="[Errno 13] Permission denied",
+            cause="permission",
+        ),
         Entry(attention.COVER_SMALL, "LD", album=4, width=300, height=300),
         Entry(attention.COVER_NONE, "LD", album=4),
         Entry(attention.ONE_FILE, "a.mp3", song=3, cue="Live.cue", length=3600.0),
@@ -231,7 +237,8 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
     assert by[attention.UNNAMED]["actions"][0]["label"] == "Identify…"
     broken = by[attention.UNREADABLE]
     assert (broken["tone"], broken["error"]) == ("err", "[Errno 13] Permission denied")
-    assert [a["label"] for a in broken["actions"]] == ["Show in folder", "Move to trash"]
+    assert [a["label"] for a in broken["actions"]] == ["Retry", "Show in folder", "Move to trash"]
+    assert broken["line"] == "File cannot be read. Check its permissions."  # slice 1's sentence
     assert broken["ignoreTip"] == "Ignore this problem until the file changes"
     small = by[attention.COVER_SMALL]
     assert (small["heading"], small["line"], small["level"], small["tone"]) == (
@@ -491,7 +498,9 @@ def test_a_cards_fix_opens_its_dialog_and_ignore_dismisses_it(lib, panel):
     panel.openRow(model, next(r for r in range(model.rowCount())
                               if model.row(r)["path"] == "MO/broken.mp3"))  # fmt: skip
     panel.act(panel.property("problems")[0]["index"], "trash")
+    panel.act(panel.property("problems")[0]["index"], "retry")
     assert panel.removing_.asked == ["MO/broken.mp3"]
+    assert panel.needs_.acted[-1] == (attention.UNREADABLE, "retry")
     panel.playCopy(7)
     assert panel.player_.played == [([7], "Copies")]
 

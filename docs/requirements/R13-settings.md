@@ -10,7 +10,7 @@ Album art, Playlists, Lyrics) say "Choose your music folder first" in place of t
 Playback's Equalizer… waits for it too.
 
 R13.2. **Library**: the music root (R2.1), with **Change…** and **Rescan**; **Watch for changes**
-(R2.4, on); the folders to skip (R2.3.1, R2.11.1).
+(R2.4, on); the folders to skip (R2.3.1), those excluded among them (R2.11.1).
 
 R13.3. **Tags**:
 

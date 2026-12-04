@@ -19,10 +19,12 @@ and the dots on folders, and the Problems panel.
   a link to the file (Folders opens it with the file selected, a step Back returns from, R6.11),
   and ▶ to play that copy; a group problem's values (L31) a row each with its songs, each other
   than the song's own a link to its songs in Songs (`search_of`). A file that couldn't be read
-  (L34): its error to select or copy (the copy icon in its box), Show in folder, Move to trash
-  and Ignore. Every button is an icon alone (the owner's decisions, Dec 4), its tooltip its name
-  and what it does ("Merge… · Write one spelling into every song that has another"), its name what
-  a screen reader says; Ignore, an ear with a slash through it, comes last.
+  (L34): what is wrong in a sentence (musikata_core.unreadable), its exact error to select or
+  copy (the copy icon in its box), Retry (Library.read_again, through Needs attention's actions),
+  Show in folder, Move to trash and Ignore. Every button is an icon alone (the owner's decisions,
+  Dec 4), its tooltip its name and what it does ("Merge… · Write one spelling into every song that
+  has another"), its name what a screen reader says; Ignore, an ear with a slash through it, comes
+  last.
 
 What each says is decided here as plain data and text (`mark_tip`, `dot_tip`, `cards_of`, …),
 tested without a window; what needs attention, and which songs each entry is about, is
@@ -38,7 +40,7 @@ from typing import Any
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, Signal, Slot
 
-from musikata_core import attention, duplicates, encodings, folders, problems
+from musikata_core import attention, duplicates, encodings, folders, problems, unreadable
 from musikata_core.attention import Entry
 from musikata_core.online import identify as online_identify
 from musikata_core.problems import Hit, Spread, Survey
@@ -198,11 +200,12 @@ INFER = fix("infer", "Infer…", "Offer suggestions on tags from the file's path
 ART = fix("art", "Album art…", "Find, choose and embed the album's cover", "image")
 LOOKUP = fix("lookup", "Look up…", "Look the album's tags up online", "globe", writes=False)
 MERGE = fix("merge", "Merge…", "Write one spelling into every song that has another", "merge")
-REVIEW = fix("review", "Review…", "Choose the copy to keep and what goes to the trash", "copies")
+REVIEW = fix("review", "Review…", "Choose the copy to keep and what goes to the trash", "wrench")
 FIX = fix("fix", "Fix encoding…", "Read the tags in the right encoding", "hammer")
 FIND_COVERS = fix("online", "Find covers…", "Look the album's cover up online", "findCovers",
                   writes=False)  # fmt: skip
 EDIT = fix("edit", "Edit tags", "Edit the tags of every song of the album", "tag")
+RETRY = _action("retry", "Retry", "Read the file again", writes=False, icon="refresh")
 FOLDER = _action("folder", "Show in folder", "Show in folder", writes=False, icon="folder")
 TRASH = _action("trash", "Move to trash", "Move to trash", icon="trash")
 IGNORE_ICON = "earOff"  # Ignore: an ear with a slash through it
@@ -385,8 +388,9 @@ def card_of(
     elif e.kind == attention.UNNAMED:
         line = "No artist, album or title in the tags, and the path gives none."
         actions = [identify_action()]
-    elif e.kind == attention.UNREADABLE:
-        error, actions = e.error, [FOLDER, TRASH]
+    elif e.kind == attention.UNREADABLE:  # what is wrong in a sentence, the exact error under it
+        line = unreadable.sentence(e.cause, e.about)
+        error, actions = e.error, [RETRY, FOLDER, TRASH]
     elif e.kind == attention.COVER_SMALL:
         heading = f"Cover under {attention.MIN_SIDE} × {attention.MIN_SIDE}"
         if e.width is not None and e.height is not None:

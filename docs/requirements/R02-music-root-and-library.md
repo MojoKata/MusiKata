@@ -20,7 +20,9 @@ chunks hold. Other files under the root are ignored, except images (R5) and play
 
 R2.3. **Scanning.** On start, and when asked (⋮ › **Rescan library**), MusiKata walks the root.
 It reads a file's tags only when its size or modification time changed since the last scan, so
-a scan of an unchanged library of 10,000 songs takes seconds. A first scan shows its progress in
+a scan of an unchanged library of 10,000 songs takes seconds. A file that couldn't be read is read
+again by every scan, a whole one or a folder's, since what stopped it, such as its permissions, is
+often fixed without changing the file. A first scan shows its progress in
 the root's card and fills the views as it goes.
 
 R2.3.1. Hidden files and folders (a leading `.` on Linux and macOS, the hidden attribute on
@@ -96,11 +98,10 @@ field.
 R2.8. **Needs attention.** A view of what MusiKata can help fix, with the count in the sidebar.
 Each kind is a group, and each entry has the action that fixes it:
 
-- Tags that differ from the path, or are missing where the path gives them (R3): **Infer from
-  path**.
+- Tags that differ from the path, or are missing where the path gives them (R3): **Infer…**.
 - An album whose songs differ in album, album artist, year, genre or cover: **Edit tags** or
-  **Album art**.
-- No cover, or a cover smaller than 500 × 500 (R5.6): **Album art**, or **Find covers online**
+  **Album art…**.
+- No cover, or a cover smaller than 500 × 500 (R5.6): **Album art…**, or **Find covers…**
   for all of them at once (R16.4.1).
 - Names that differ only in case or spacing (artists, albums, genres, R9.5): **Merge**.
 - Playlist entries whose file is missing (R8.7): **Find**.
@@ -108,12 +109,15 @@ Each kind is a group, and each entry has the action that fixes it:
 - An album kept as one file with a `.cue` sheet: "Album in one file", which plays as one song
   (splitting it into tracks is [#3](https://github.com/MojoKata/MusiKata/issues/3)).
 - Tags in the wrong text encoding (R4.10): **Fix encoding…**.
-- Files whose tags and path say nothing of what they are: **Identify by sound** (R16.6).
-- Files that couldn't be read: **Show in folder**, and the error.
+- Files whose tags and path say nothing of what they are: **Identify…** (R16.6).
+- Files that couldn't be read: **Retry**, which reads the file again at once, and **Show in
+  folder**. Each says what is wrong and what to try in a short sentence that names no program,
+  with the exact error under it to select or copy.
 
-An entry the user dismisses (**Ignore**) stays dismissed until the file changes. Each entry's fix
-is reached from its songs too, in the Problems panel (R2.8.1), and a song with a problem is marked
-where the library lists it (R2.8.2).
+An entry's actions that open a dialog are words; Retry, Show in folder and Ignore are icons alone,
+each saying in its tooltip what it does. An entry the user dismisses (**Ignore**) stays dismissed
+until the file changes. Each entry's fix is reached from its songs too, in the Problems panel
+(R2.8.1), and a song with a problem is marked where the library lists it (R2.8.2).
 
 R2.8.1. **The Problems panel.** What needs attention in a song shows in a panel docked on the right
 where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` and
@@ -130,7 +134,7 @@ selected.
   covers ("Ignore for all 415 songs with these spellings"). The suggestions (no cover, a cover
   under 500 × 500, an album in one file) follow under their heading, drawn quieter, with no Ignore.
 - **A fix** opens the dialog its Needs attention entry opens, with its preview; nothing is written
-  in one click, and only Ignore acts at once. Infer…, Fix encoding…, Identify… and Merge… open
+  in one click; only Ignore and a file's Retry act at once. Infer…, Fix encoding…, Identify… and Merge… open
   theirs, Review… the copies' dialog; an album whose songs differ has Edit tags (the Edit tags panel
   on its songs, the field that differs showing its values mixed, R4.3) and Look up…; a cover's
   suggestions have Album art… and Find covers… (R16.4.1, for that album); an album in one file has
@@ -144,15 +148,16 @@ selected.
   differ): each spelling or value with its song count, the selected song's own first and
   highlighted, the rest by their counts, each a link to its songs in Songs (a search, R2.7, which
   sets case aside). The fix acts on the whole group, and Ignore covers the whole group.
-- **A file that couldn't be read:** its error, to select or copy (the copy icon inside its box),
-  then **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
+- **A file that couldn't be read:** what is wrong in a sentence (R2.8) and its exact error, to
+  select or copy (the copy icon inside its box), then **Retry**, which reads it again at once,
+  **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
 - **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
   reader says. A fix's tooltip is its name and what it does ("Merge… · Write one spelling into
   every song that has another"): Infer… a wand, Album art… a picture, Find covers… a picture with a
-  magnifier, Look up… a globe, Merge… two lines joining, Review… two notes one over the other, Fix
-  encoding… a hammer, Identify… a fingerprint, Edit tags a tag. Show in folder is a folder, Move to trash a trash can and Copy
-  stacked sheets; Ignore, an ear with a slash through it, comes last, its tooltip saying what it
-  covers.
+  magnifier, Look up… a globe, Merge… git's merge glyph, Review… a wrench, Fix encoding… a hammer,
+  Identify… a fingerprint, Edit tags a tag. Retry is a circular arrow, Show in folder a folder,
+  Move to trash a trash can and Copy stacked sheets; Ignore, an ear with a slash through it, comes
+  last, its tooltip saying what it covers.
 
 R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
 (`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than
@@ -227,15 +232,16 @@ files beneath it too (R3.9), a chip ("Fixable", "Untagged", its tooltip saying h
 R2.9.6. **Acting on a selection.** Folders and files are selected together, with a click,
 Ctrl-click / Cmd-click, Shift-click, a drag box in the image modes, or the checkbox that appears on
 a cover under the pointer and on every row in List. A selected folder stands for every song
-beneath it. The selection bar counts both ("2 folders · 21 songs selected") and offers:
+beneath it. The selection bar counts both ("2 folders · 21 songs") and offers, each as an icon
+whose tooltip gives its name, what it does and its key:
 
 - **Play** and **Add to playlist** (R8.5);
 - **Edit tags**: the Edit tags panel (R4.2) for every song selected or beneath a selected folder,
   with mixed values as R4.3 says (`L07-folders-list`);
-- **Infer from path**: the Infer tags from path dialog (R3) for the same songs, each read against
-  its own path;
-- **Album art** (R5.2), when the songs are one album;
-- **Organize files** (R12.2).
+- **Infer…**: the Infer tags from path dialog (R3) for the same songs, each read against its own
+  path;
+- **Album art…** (R5.2), when the songs are one album;
+- **Organize…** (R12.2).
 
 The same actions are in the right-click menu of a folder or file, with **Show in folder**.
 Folders and files are dragged as R6.10 says.
@@ -250,8 +256,8 @@ tags match path, as "Match", "Fixable" or "Untagged", with "Tags match path for 
 **Play**, then a plain **⋮**; and, when its own files differ from their path, one
 line saying how ("The path says the album is from 2022, but 1 file has no year"). A click on Play
 plays every song beneath the folder; a long press (about half a second), a right click or the Menu key opens **Play
-now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer from path**, **Edit tags**,
-**Album art**, then **Add to playlist**, **Organize files…** and **Show in folder**. Play
+now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer…**, **Edit tags**, **Album
+art…**, then **Add to playlist**, **Organize…** and **Show in folder**. Play
 and every ⋮ action take the songs selected if any, otherwise the whole folder, and say which
 ("Play 3 selected" in Play's tooltip, "Edit tags (3 selected)" in the menu, `L19-folder-menus`).
 Its folders and songs follow in the mode chosen (R2.9.4); in List, a song's artist, genre or year
@@ -285,8 +291,9 @@ change history records the removal, but Undo can't take files out of the trash; 
 so.
 
 R2.11.1. A folder under the root can be kept out of the library without removing anything:
-⋯ › **Ignore this folder** writes the `.musikataignore` of R2.3.1, and Settings lists the folders
-ignored (R13.2).
+**Exclude** in its right-click menu, or **Exclude this folder** in the header's ⋮ while it is open,
+writes the `.musikataignore` of R2.3.1, and Settings lists the folders excluded among the folders
+to skip (R13.2).
 
 R2.12. **The same song more than once.** Needs attention's group "Same song more than once", and
 the Problems panel for each copy (R2.8.1), list exact copies (the same audio, by its hash, A2.3)

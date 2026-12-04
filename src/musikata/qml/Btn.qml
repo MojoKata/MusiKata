@@ -23,7 +23,8 @@ Rectangle {
     property string later: ""          // the tooltip of a button not built yet
     readonly property bool available: later === ""
     property real minWidth: 0
-    width: Math.max(btn.minWidth, row.width + 32)
+    // an icon alone (no label) is a square; its tooltip says what it does (R6.12)
+    width: btn.label === "" && btn.icon !== "" ? btn.height : Math.max(btn.minWidth, row.width + 32)
     height: 36
     radius: 8
     color: btn.primary ? Theme.primaryA : (hover.hovered && btn.available ? Theme.hover

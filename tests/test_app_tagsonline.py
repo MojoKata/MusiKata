@@ -484,7 +484,7 @@ def test_look_up_tags_loads_in_the_window_and_waits_on_a_read_only_root(
         s.edit.editAlbum(album_titled(s.index.read(), "Tide Tables"), None)
         qtbot.waitUntil(lambda: s.edit.property("count") == 4, timeout=WAIT)
         item = next(t for t in s.edit.property("tools") if t["name"] == "lookup")
-        assert (item["label"], item["later"], item["writes"]) == ("Look up tags…", "", False)
+        assert (item["label"], item["later"], item["writes"]) == ("Look up…", "", False)
         s.edit.runTool("lookup")
         f = s.tags_online
         looked(f, qtbot)

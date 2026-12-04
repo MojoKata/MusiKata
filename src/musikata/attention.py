@@ -64,9 +64,19 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 
-from musikata_core import attention, db, duplicates, encodings, problems, rootfiles, scanner, watch
+from musikata_core import (
+    attention,
+    db,
+    duplicates,
+    encodings,
+    problems,
+    rootfiles,
+    scanner,
+    unreadable,
+    watch,
+)
 from musikata_core.attention import Entry
 from musikata_core.clock import Clock
 from musikata_core.duplicates import Plan
@@ -95,7 +105,7 @@ log = logging.getLogger(__name__)
 
 SHOWN = 3  # the entries a folded group's line names
 ROLES = ("type", "group", "kind", "title", "detail", "cover", "icon", "actions", "open",
-         "summary", "note", "count", "tone", "badge", "badgeTip", "copies")  # fmt: skip
+         "summary", "note", "count", "tone", "badge", "badgeTip", "copies", "error")  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -113,18 +123,27 @@ class Group:
     action: dict[str, object] | None = None
 
 
+# the tooltips of the actions whose labels are brief (R6.12)
+INFER_TIP = "Offer suggestions on tags from the files' paths"
+ART_TIP = "Change the album's cover and its other pictures"
+LOOKUP_TIP = "Look up the album's tags online"
+IDENTIFY_TIP = "Recognize each file by its sound and offer its tags"
+FIND_COVERS_TIP = "Look for covers online for every album listed here"
+
+
 GROUPS = (
     Group("paths", "Tags differ from path", "TAGS THAT DIFFER FROM THE PATH",
-          "Infer from path fills or corrects the tags from each file's path; Undo puts them"
-          " back.", (attention.PATH,), "folder"),
+          "Infer… fills or corrects the tags from each file's path; Undo puts them back.",
+          (attention.PATH,), "folder"),
     Group("copies", "Same song twice", "SAME SONG MORE THAN ONCE",
           "The kept copy takes the others' plays and highest rating.", (attention.COPIES,),
           "song"),
     Group("covers", "Covers", "NO COVER, OR A SMALL ONE",
-          "Album art finds the covers there are, embeds one and saves it as cover.jpg; a cover"
-          " under 500 × 500 looks blurred.",
+          "Album art… finds the covers there are, embeds one and saves it as cover.jpg; a"
+          " cover under 500 × 500 looks blurred.",
           (attention.COVER_NONE, attention.COVER_SMALL), "album",
-          {"name": "online", "label": "Find covers online", "later": "", "writes": False}),
+          {"name": "online", "label": "Find covers…", "tip": FIND_COVERS_TIP, "later": "",
+           "writes": False}),
     Group("names", "Names", "NAMES THAT DIFFER ONLY IN CASE OR SPACING",
           "Merge writes the name chosen into every song with another spelling; Undo puts them"
           " back.", attention.NAMES, "name"),
@@ -136,17 +155,19 @@ GROUPS = (
           "It plays as one song; splitting it into its tracks comes in a later version.",
           (attention.ONE_FILE,), "album"),
     Group("albums", "Albums that differ", "AN ALBUM WHOSE SONGS DIFFER",
-          "Edit tags gives its songs one value; Album art gives them one cover.",
+          "Edit tags gives its songs one value; Album art… gives them one cover.",
           (attention.ALBUM_DIFFERS,), "album"),
     Group("playlists", "Missing from playlists", "PLAYLIST ENTRIES WHOSE FILE IS MISSING",
           "Find looks under your music folder for the file by its name and its tags; choosing"
           " one fixes the entry.", (attention.MISSING,), "song"),
     Group("unnamed", "Files that say nothing", "FILES WHOSE TAGS AND PATH SAY NOTHING",
-          "Identify by sound fingerprints each file and asks AcoustID which recording it is;"
-          " nothing is written until you save.", (attention.UNNAMED,), "file",
-          {"name": "identify", "label": "Identify by sound", "later": "", "writes": False}),
+          "Identify… fingerprints each file and asks AcoustID which recording it is; nothing"
+          " is written until you save.", (attention.UNNAMED,), "file",
+          {"name": "identify", "label": "Identify…", "tip": IDENTIFY_TIP, "later": "",
+           "writes": False}),
     Group("unreadable", "Files that couldn't be read", "FILES THAT COULDN'T BE READ",
-          "Each with why; Show in folder opens it where it is.", (attention.UNREADABLE,), "file"),
+          "Each says why, over the exact error; Retry reads it again, Show in folder opens it"
+          " where it is.", (attention.UNREADABLE,), "file"),
 )  # fmt: skip
 BY_KEY = {g.key: g for g in GROUPS}
 GROUP_OF = {kind: g.key for g in GROUPS for kind in g.kinds}
@@ -190,13 +211,19 @@ def size_text(width: int | None, height: int | None) -> str:
 WRITES = frozenset({"art", "merge", "edit", "fix", "infer"})  # change the root's files (R1.5.2)
 
 
-def _action(name: str, label: str) -> dict[str, object]:
-    """An entry's action: its name and label, why it can't be used ("" when it can), and whether
-    it changes the root's files (`writes`: disabled while the root is read-only, R1.5.2)."""
-    return {"name": name, "label": label, "later": "", "writes": name in WRITES}
+def _action(name: str, label: str, tip: str = "", icon: str = "") -> dict[str, object]:
+    """An entry's action: its name and label, its tooltip (R6.12: what a brief label leaves out;
+    "" when the label says it all), its icon when it is drawn as one alone ("" for its words: an
+    action that opens a dialog), why it can't be used ("" when it can), and whether it changes the
+    root's files (`writes`: disabled while the root is read-only, R1.5.2)."""
+    return {"name": name, "label": label, "tip": tip, "icon": icon, "later": "",
+            "writes": name in WRITES}  # fmt: skip
 
 
-IGNORE = _action("ignore", "Ignore")
+# the actions drawn as an icon alone, each its tooltip saying what it does (R2.8)
+IGNORE = _action("ignore", "Ignore", "Ignore this problem until the file changes", "earOff")
+RETRY = _action("retry", "Retry", "Read the file again", "refresh")  # reads, writes no file
+SHOW = _action("folder", "Show in folder", "Show the file in the file manager", "folder")
 IDENTIFY = "identify"  # R16.6's, an entry's and its group's: faded in a build with no AcoustID key
 
 
@@ -208,7 +235,7 @@ def live(action: dict[str, object]) -> dict[str, object]:
     return {**action, "later": online_identify.unavailable()}
 
 
-LOOKUP = _action("lookup", "Look up tags…")  # an album entry's (R16.5): looking up writes nothing
+LOOKUP = _action("lookup", "Look up…", LOOKUP_TIP)  # an album entry's (R16.5): writes nothing
 
 
 def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dict[str, Any]:
@@ -228,7 +255,7 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
     elif e.kind in (attention.COVER_NONE, attention.COVER_SMALL):
         detail = (f"{who} · No cover" if e.kind == attention.COVER_NONE
                   else f"{who} · Cover {size_text(e.width, e.height)}")  # fmt: skip
-        actions = [_action("art", "Album art…"), LOOKUP]
+        actions = [_action("art", "Album art…", ART_TIP), LOOKUP]
         icon = "album"
     elif e.kind in attention.NAMES:
         detail = f"{NAME_KINDS[e.kind]} · {spellings_text(e.names, e.counts)}"
@@ -241,7 +268,7 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
     elif e.kind == attention.ALBUM_DIFFERS:
         fields = and_text([FIELD_LABELS.get(f, f).lower() for f in e.fields])
         detail = f"{who} · Its songs' {fields} differ" if fields else who
-        actions = [_action("edit", "Edit tags"), _action("art", "Album art…"), LOOKUP]
+        actions = [_action("edit", "Edit tags"), _action("art", "Album art…", ART_TIP), LOOKUP]
         icon = "album"
     elif e.kind == attention.ENCODING:
         parts = [e.artist, e.album_title, f"Reads as {encodings.label_of(e.key)}"]
@@ -250,7 +277,7 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
         icon = "album" if e.album is not None else "file"
     elif e.kind == attention.PATH:
         detail = path_detail(e)
-        actions = [_action("infer", "Infer from path")]
+        actions = [_action("infer", "Infer…", INFER_TIP)]
         icon = "folder"
     elif e.kind == attention.ONE_FILE:
         detail = f"{who} · {time_text(e.length)} in one file, with {e.cue}"
@@ -263,11 +290,11 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
     elif e.kind == attention.UNNAMED:
         parts = [e.key.replace("/", " › ") or "Your music folder", time_text(e.length)]
         detail = " · ".join(p for p in parts if p)
-        actions = [live(_action(IDENTIFY, "Identify by sound"))]
+        actions = [live(_action(IDENTIFY, "Identify…", IDENTIFY_TIP))]
         icon = "file"
-    else:
-        detail = e.error
-        actions = [_action("folder", "Show in folder")]
+    else:  # a file that couldn't be read: what is wrong in a sentence, the exact error under it
+        detail = unreadable.sentence(e.cause, e.about)
+        actions = [RETRY, SHOW]
         icon = "file"
     title = e.title or os.path.basename(e.about) or e.about
     return {
@@ -276,6 +303,7 @@ def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dic
         "icon": icon, "actions": [*actions, IGNORE], "open": True, "summary": "", "note": "",
         "count": 0, "tone": "err" if e.kind == attention.UNREADABLE else "", "badge": badge,
         "badgeTip": tip, "copies": copies,
+        "error": e.error if e.kind == attention.UNREADABLE else "",
     }  # fmt: skip
 
 
@@ -331,7 +359,7 @@ def group_row(group: Group, entries: Sequence[Entry], opened: bool) -> dict[str,
         "actions": [live(group.action)] if group.action else [],
         "summary": summary_text(group, entries),
         "note": group.note, "count": len(entries), "tone": "", "badge": "", "badgeTip": "",
-        "copies": [],
+        "copies": [], "error": "",
     }  # fmt: skip
 
 
@@ -1053,10 +1081,12 @@ class Attention(QObject):
         reveal: Callable[[str], list[str] | None] | None = None,
         run: Callable[[list[str]], bool] = run_file_manager,
         open_folder: Callable[[str], object] | None = None,
+        retry: Callable[[str], object] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._root, self._index, self._model, self._clock = root, index, model, clock
+        self._retry = retry
         self._edit, self._art, self._genres, self._names = edit, art, genres, names
         self._history, self._copies, self._encoding = history, copies, encoding
         self._infer, self._playlists, self._online = infer, playlists, online
@@ -1128,10 +1158,11 @@ class Attention(QObject):
     @Slot(int, str)
     def act(self, row: int, action: str) -> None:
         """An entry's action (row `row` of the list): "edit", "art", "merge", "review", "fix",
-        "infer", "find", "lookup", "identify", "folder" or "ignore"; or a group's (its line's row):
-        "fix", on its first entry, "online", Find covers online on every album of the Covers group
-        (R16.4.1), or "identify", Identify by sound on every file of its group (R16.6). Identify by
-        sound does nothing while it is faded (a build with no AcoustID key: nothing is sent)."""
+        "infer", "find", "lookup", "identify", "folder", "retry" or "ignore"; or a group's (its
+        line's row): "fix", on its first entry, "online", Find covers online on every album of
+        the Covers group (R16.4.1), or "identify", Identify by sound on every file of its group
+        (R16.6). Identify by sound does nothing while it is faded (a build with no AcoustID key:
+        nothing is sent)."""
         if action == IDENTIFY and online_identify.unavailable():
             return
         e = self._model.entry_at(row)
@@ -1177,9 +1208,19 @@ class Attention(QObject):
             self._online.open([e])  # type: ignore[attr-defined]
         elif action == "folder":
             self.show_in_folder(scanner.full_path(self._root, e.about))
+        elif action == "retry" and self._retry is not None:
+            self._retry(e.about)  # read again; the list is found again after (Library.read_again)
         elif action not in ("edit", "art", "merge", "review", "fix", "infer", "find", "lookup",
-                            "online", IDENTIFY):  # fmt: skip
+                            "online", IDENTIFY, "retry"):  # fmt: skip
             raise ValueError(f"no such action: {action}")
+
+    @Slot(int)
+    def copyError(self, row: int) -> None:  # noqa: N802
+        """Copy (R2.8): the exact error of the file that couldn't be read at row `row`, onto the
+        clipboard, as a bug report or a search wants it."""
+        e = self._model.entry_at(row)
+        if e is not None and e.error:
+            QGuiApplication.clipboard().setText(e.error)
 
     def show_in_folder(self, path: str) -> None:
         """Show in folder (R2.8): the system's file manager, the file selected where it can be,

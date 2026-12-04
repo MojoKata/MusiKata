@@ -306,7 +306,7 @@ def test_without_the_key_it_is_faded_wherever_it_is_offered_and_sends_nothing(
     e = attention.unnamed(index.read())[0]
     action = entry_row(e)["actions"][0]
     assert (action["name"], action["label"], action["writes"]) == (
-        "identify", "Identify by sound", False)  # fmt: skip
+        "identify", "Identify…", False)  # fmt: skip
     assert action["later"] == identify.NO_KEY == "Identify by sound needs MusiKata's AcoustID key"
     group = next(g for g in GROUPS if g.key == "unnamed")
     assert group_row(group, [e], False)["actions"][0]["later"] == identify.NO_KEY
@@ -558,7 +558,7 @@ def test_identify_by_sound_loads_in_the_window_and_waits_on_a_read_only_root(
         s.edit.edit_songs(ids)
         qtbot.waitUntil(lambda: s.edit.property("count") == 3, timeout=WAIT)
         item = next(t for t in s.edit.property("tools") if t["name"] == "identify")
-        assert (item["label"], item["later"], item["writes"]) == ("Identify by sound", "", False)
+        assert (item["label"], item["later"], item["writes"]) == ("Identify…", "", False)
         s.edit.runTool("identify")
         f = s.identify
         done(f, qtbot)

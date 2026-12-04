@@ -134,15 +134,47 @@ SONG_COLUMNS = (
 )
 
 
-# the selection bar's actions after Play next (L03-songs-bulk-edit): Add to playlist (its menu of
-# the playlists, R8), Edit tags (R4.2), Infer from path (R3.1) and Organize… (R12.2), by their
-# `action`; those that change the root's files `writes` (R1.5.2: disabled while it is read-only)
-SONG_LATER = [
-    {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"},
-    {"label": "Edit tags", "icon": "genre", "later": "", "action": "edit", "writes": True},
-    {"label": "Infer from path", "icon": "wand", "later": "", "action": "infer", "writes": True},
-    {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize", "writes": True},
-]
+# the selection bar's actions after Play next (L03-songs-bulk-edit), each an icon alone: Add to
+# playlist (its menu of the playlists, R8), Edit tags (R4.2), Infer… (R3.1) and Organize… (R12.2),
+# by their `action`; each its name (`label`), and in its tooltip what it does where the name
+# doesn't say (`tip`) and its key (`key`, Theme.tipKeys' name: R6.12); those that change the
+# root's files `writes` (R1.5.2: disabled while it is read-only)
+ADD_TO_PLAYLIST: dict[str, object] = {
+    "label": "Add to playlist",
+    "icon": "playlist",
+    "tip": "Add the songs selected to a playlist",
+    "key": "",
+    "later": "",
+    "action": "playlist",
+}
+EDIT_TAGS: dict[str, object] = {
+    "label": "Edit tags",
+    "icon": "genre",
+    "tip": "",
+    "key": "edit",
+    "later": "",
+    "action": "edit",
+    "writes": True,
+}
+INFER: dict[str, object] = {
+    "label": "Infer…",
+    "icon": "wand",
+    "tip": "Offer suggestions on tags from the files' paths",
+    "key": "",
+    "later": "",
+    "action": "infer",
+    "writes": True,
+}
+ORGANIZE: dict[str, object] = {
+    "label": "Organize…",
+    "icon": "arrow",
+    "tip": "Move and rename the files to match their tags",
+    "key": "",
+    "later": "",
+    "action": "organize",
+    "writes": True,
+}
+SONG_LATER = [ADD_TO_PLAYLIST, EDIT_TAGS, INFER, ORGANIZE]
 
 # the keys a list selects with (R6.9, R18.2), by the names selection.press knows them by
 KEY_NAMES = {
@@ -884,7 +916,7 @@ class SongsModel(PagedModel):
 
     selection = QtProperty(list, _get_selection, notify=selectionChanged)  # ids, in list order
     selectionCount = QtProperty(int, _get_selection_count, notify=selectionChanged)
-    selectionText = QtProperty(str, _get_selection_text, notify=selectionChanged)  # 4 selected
+    selectionText = QtProperty(str, _get_selection_text, notify=selectionChanged)  # 4 songs
     selectionState = QtProperty(str, _get_selection_state, notify=selectionChanged)  # the header's
     laterActions = QtProperty(list, lambda self: SONG_LATER, constant=True)
 

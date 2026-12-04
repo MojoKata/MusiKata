@@ -38,24 +38,18 @@ const STROKE = {
     artist: ellipse(10, 7, 3.4, 3.4) + "M3.8 17C4.5 11.5 15.5 11.5 16.2 17",
     genre: "M3 3H10.5L17 9.5L9.5 17L3 10.5Z" + ellipse(7, 7, 1.2, 1.2),
     folder: "M2.5 6V15.5H17.5V7H9.5L8 4.5H3.5Z",
-    // Ignore (R2.8.1): an ear with a slash through it, as a muted speaker is drawn
-    earOff: "M6 8.5A4.5 4.5 0 0 1 15 8.5C15 11.2 12.4 11.8 12.4 14.2A2.6 2.6 0 0 1 7.4 15.2"
-        + " M8.6 8.6A1.9 1.9 0 0 1 12.4 8.6C12.4 9.8 11.2 10.2 10.8 11.2 M3 3L17 17",
     // the Problems panel's fixes, icons alone (R2.8.1): Edit tags' tag, Find covers' picture with a
-    // magnifier, Review's two notes, one over the other, Fix encoding's hammer, Identify's
+    // magnifier, Review's wrench (its dialog for the details), Fix encoding's hammer, Identify's
     // fingerprint
     tag: "M3 3H10.5L17 9.5L9.5 17L3 10.5Z" + ellipse(7, 7, 1.2, 1.2),
     findCovers: rounded(2.5, 3.5, 11.5, 9.5, 1.5) + "M4.5 11L7.5 8L9.5 10" + ellipse(14, 14, 3, 3)
         + "M16.2 16.2L18 18",
-    copies: "M6.5 11.5V3.5L11 2.5V9.5" + ellipse(5, 11.6, 1.6, 1.3) + ellipse(9.5, 9.6, 1.6, 1.3)
-        + "M11 16.5V8.5L15.5 7.5V14.5" + ellipse(9.5, 16.6, 1.6, 1.3) + ellipse(14, 14.6, 1.6, 1.3),
+    wrench: "M12.6 2.8A4.2 4.2 0 0 0 9.1 8.7L3.4 14.4A1.6 1.6 0 0 0 5.6 16.6L11.3 10.9"
+        + "A4.2 4.2 0 0 0 17.2 7.4L14.6 10L11.9 9.4L10.6 8.1L10 5.4Z",
     hammer: "M3.5 7L8 2.5L11.5 6L7 10.5Z M9.5 8L17 15.5Q17 17 15.5 17L8 9.5",
     fingerprint: "M4 6.5A7.5 7.5 0 0 1 16 6 M5.5 16C4.8 13.5 4.8 10.5 6.3 8.6A4.6 4.6 0 0 1 14.4 9.4"
         + "C14.8 12 14.4 14.3 13.6 16.5 M8.4 16.8C8 14.5 8 11.8 9 10.6A1.6 1.6 0 0 1 11.9 11"
         + "C12.2 13 12 15 11.2 17.2 M10.3 12.5V15",
-    // Copy: a sheet over another, stacked (an error to copy, L34)
-    copy: "M5.5 13.5H4.5Q3.5 13.5 3.5 12.5V4.5Q3.5 3.5 4.5 3.5H11.5Q12.5 3.5 12.5 4.5V5.5"
-        + rounded(7.5, 6.5, 9, 10.5, 1.2),
     playlist: "M3 4.5H15M3 9H15M3 13.5H9M14.5 16V10L17.5 11",
     attention: "M10 2.8L17.8 16.5H2.2Z M10 7.5V11.5 M10 14V14.01",
     plus: "M10 4V16M4 10H16",
@@ -86,10 +80,16 @@ const STROKE = {
     image: "M4.5 3.5H15.5Q17.5 3.5 17.5 5.5V14.5Q17.5 16.5 15.5 16.5H4.5Q2.5 16.5 2.5 14.5V5.5"
         + "Q2.5 3.5 4.5 3.5Z M3 14.5L8 9.5L11.5 13L13.5 11L17 14.5" + ellipse(13, 7.5, 1.4, 1.4),
     check: "M4 10.5L8 14.5L16 5.5",
-    merge: "M5 3V6.5Q5 9.5 10 12Q15 9.5 15 6.5V3 M10 12V17",
+    // Merge: git's merge glyph, a wishbone with a hollow circle at the end of each line
+    merge: "M5 5.9V7Q5 9.6 10 12Q15 9.6 15 7V5.9 M10 12V14.1" + ellipse(5, 4.1, 1.8, 1.8)
+        + ellipse(15, 4.1, 1.8, 1.8) + ellipse(10, 15.9, 1.8, 1.8),
     globe: ellipse(10, 10, 7, 7) + ellipse(10, 10, 3, 7) + "M3 10H17",
     wave: "M3 8V12M5.8 5.5V14.5M8.6 3.5V16.5M11.4 6.5V13.5M14.2 4.5V15.5M17 7.5V12.5",
     starLine: starPoints(9),
+    // the stacked pages of Copy, and an ear struck through: Ignore (R2.8)
+    copy: rounded(7, 7, 9.5, 10.5, 1.5) + "M4 13.5V4.5Q4 3 5.5 3H13",
+    earOff: "M5.5 8.5Q5.5 3.5 10 3.5Q14.5 3.5 14.5 8Q14.5 10.5 12.5 12Q11 13.2 11 15Q11 17 9 17Q7.6 17 7 16"
+        + "M8 8.5Q8 6 10 6Q12 6 12 8.2Q12 9.5 10.8 10.2 M3 3L17 17",
     refresh: "M13.25 4.37A6.5 6.5 0 1 0 15.63 13.25 M13.2 2.5L13.4 5.6L16.4 5.2",
     repeat: "M5 9V7.5Q5 5.5 7 5.5H16 M15 11V12.5Q15 14.5 13 14.5H4 M13.5 3L16 5.5L13.5 8"
         + "M6.5 12L4 14.5L6.5 17",

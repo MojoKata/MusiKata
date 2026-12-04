@@ -140,6 +140,7 @@ NO_TIP = {
 USES = {
     "Btn": ("label", "tip", "later"),
     "MiniPlayer.qml:Button": ("tip",),
+    "SelectionBar.qml:BarAction": ("tip",),  # the compact bar's actions, each an icon alone
 }
 
 
@@ -265,7 +266,7 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
              problems.identify_action()]  # fmt: skip
     icons = {a["name"]: a["icon"] for a in fixes}
     assert icons == {"infer": "wand", "art": "image", "lookup": "globe", "merge": "merge",
-                     "review": "copies", "fix": "hammer", "edit": "tag",
+                     "review": "wrench", "fix": "hammer", "edit": "tag",
                      "online": "findCovers", "identify": "fingerprint"}  # fmt: skip
     for a in fixes:
         assert a["tip"].startswith(a["label"] + " · ") and len(a["tip"]) > len(a["label"]) + 10
@@ -275,13 +276,13 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
                {1: (Hit(0), Hit(1))})  # fmt: skip
     broken, copies = problems.cards_of(s, 1)
     assert [(a["icon"], a["tip"]) for a in broken["actions"]] == [
-        ("folder", "Show in folder"), ("trash", "Move to trash")
+        ("refresh", "Read the file again"), ("folder", "Show in folder"), ("trash", "Move to trash")
     ]  # fmt: skip
     assert broken["ignoreIcon"] == "earOff"
     assert broken["ignoreTip"] == "Ignore this problem until the file changes"
-    assert [(a["icon"], a["label"]) for a in copies["actions"]] == [("copies", "Review…")]
+    assert [(a["icon"], a["label"]) for a in copies["actions"]] == [("wrench", "Review…")]
     js = tree.qml("Icons.js")
-    for name in [*icons.values(), "folder", "trash", "earOff", "copy", "findCovers"]:
+    for name in [*icons.values(), "refresh", "folder", "trash", "earOff", "copy", "findCovers"]:
         assert re.search(rf"\n    {name}:", js), name
 
 
@@ -450,6 +451,9 @@ def test_the_tooltips_keys_are_the_sheets_in_the_platforms_words():
     assert (linux["search"], linux["close"], linux["mini"]) == ("/", "Esc", "F6")
     assert (linux["quit"], mac["quit"]) == ("Ctrl+Q", "Cmd+Q")
     assert (linux["newPlaylist"], mac["newPlaylist"]) == ("Ctrl+N", "Cmd+N")
+    assert (linux["playSelection"], mac["playSelection"]) == ("Enter", "Return")
+    assert (linux["edit"], mac["edit"], linux["remove"], mac["remove"]) == (
+        "F2", "F2", "Delete", "Fn+Delete")  # fmt: skip
     assert set(linux) == set(mac) == set(shortcuts.TIP_ROWS)
     assert shortcuts.Sheet(mac=True).property("tipKeys") == mac
 
@@ -477,3 +481,118 @@ def test_a_tooltip_gives_the_key_after_what_a_click_does(qapp):
     assert item.property("none") == "More"
     item.deleteLater()
     engine.deleteLater()
+
+
+# ---------- the compact selection bar (R2.9.6, R6.12) ----------
+
+
+def test_the_selection_bars_actions_are_icons_alone_each_with_its_tooltip():
+    """Each action of every selection bar is drawn as its icon alone, its name said to a screen
+    reader and, with its key and what more it does, in its tooltip: "Infer… · Offer suggestions
+    on tags from the files' paths", "Edit tags (F2)"."""
+    bar = tree.qml("SelectionBar.qml")
+    action = bar[bar.index("component BarAction") : bar.index("function tipOf")]
+    assert "Text {" not in action and "Icon {" in action and "Accessible.name: label" in action
+    assert "ToolTip.visible: actionHover.hovered\n" in action
+    assert "tip: bar.tipOf(modelData.label, modelData.key, modelData.tip)" in bar
+    assert "tip: bar.tipOf(bar.playLabel, bar.playKey, bar.playTip)" in bar
+    every = [*models.SONG_LATER, *folders.LATER, folders.ART, *playlists.ACTIONS]
+    for a in every:
+        assert a["icon"] and a["label"] and (a["tip"] or a["key"]) and "selected" not in a["label"]
+    infer = next(a for a in every if a["action"] == "infer")
+    assert (infer["label"], infer["tip"]) == (
+        "Infer…", "Offer suggestions on tags from the files' paths")  # fmt: skip
+    assert {a["key"] for a in every if a["key"]} <= set(shortcuts.TIP_ROWS)
+
+
+# ---------- what a label says (R6.12.1) ----------
+
+# the labels that end in "…" for the next step's choices or typing, and those that don't for a
+# yes or no, or none: `File.qml:objectName` and the label it has
+SAID = {
+    "AlbumPage.qml:albumArt": "Album art…",
+    "AlbumPage.qml:inferAlbum": "Infer…",
+    "AlbumPage.qml:lookUpAlbum": "Look up…",
+    "AlbumPage.qml:organizeAlbum": "Organize…",
+    "AlbumPage.qml:findAlbumLyrics": "Find lyrics…",
+    "AlbumPage.qml:trashAlbum": "Move to trash",  # asks yes or no
+    "FoldersView.qml:inferFolder": "Infer…",
+    "FoldersView.qml:folderArt": "Album art…",
+    "FoldersView.qml:organizeFolder": "Organize…",
+    "SongMenu.qml:inferRow": "Infer…",
+    "SongMenu.qml:organizeRow": "Organize…",
+    "SongMenu.qml:albumArtRow": "Album art…",
+    "SongMenu.qml:ignoreFolderRow": "Exclude",
+    "SongMenu.qml:newFromSelection": "New playlist",  # made, its name selected in the sidebar
+    "ViewHeader.qml:organizeView": "Organize…",
+    "ViewHeader.qml:ignoreFolder": "Exclude this folder",
+    "Sidebar.qml:deletePlaylist": "Delete",  # asks yes or no
+    "AddToPlaylistMenu.qml:addToNew": "New playlist",
+    "PlaylistPage.qml:editRule": "Edit rule…",
+    "UpNext.qml:saveQueue": "Save as playlist",  # made, its name selected
+}
+
+
+def test_a_label_ends_in_an_ellipsis_only_when_more_questions_follow():
+    """R6.12.1: "…" when the next step asks for choices or typing (a dialog with options, a
+    preview to tick, a name to type), none for a yes or no or a change made at once; written in
+    the QML and made in Python alike."""
+    for at, label in SAID.items():
+        file, name = at.split(":")
+        item = tree.qml_item(tree.qml(file), name)
+        assert re.search(rf'(?:text|label): qsTr\("{re.escape(label)}"\)', item), at
+    tools = {name: label for name, label, _ in bulktools.TOOLS}
+    assert tools == {"number": "Number tracks…", "replace": "Replace in field…",
+                     "tidy": "Tidy case…", "copy": "Copy from…", "infer": "Infer…"}  # fmt: skip
+    assert (bulktools.LOOKUP_LABEL, bulktools.IDENTIFY_LABEL) == ("Look up…", "Identify…")
+    assert bulktools.NAME["tidy"] == "Tidy case"  # its dialog's title, and the history's
+    rows = [attention.entry_row(attention.Entry(kind, "a/b")) for kind in (
+        "path-differs", "cover-none", "says-nothing", "album-differs")]  # fmt: skip
+    said = {a["label"] for r in rows for a in r["actions"]}
+    assert {"Infer…", "Album art…", "Identify…", "Look up…"} <= said
+    groups = {g.key: g.action["label"] for g in attention.GROUPS if g.action}
+    assert groups == {"covers": "Find covers…", "encoding": "Fix encoding…",
+                      "unnamed": "Identify…"}  # fmt: skip
+
+
+# what a right-click menu may name: where something goes, never what it was opened on
+WHERE = {"Add to playlist", "New playlist", "Remove from playlist", "Move to trash",
+         "Show in folder", "Add to queue"}  # fmt: skip
+TOOLS = {"Album art…", "Select its songs"}  # a tool's name, and what a genre's entry selects
+SUBJECTS = re.compile(r"\b(songs?|folders?|playlists?|albums?|genres?|files?|artists?)\b", re.I)
+
+
+def test_a_right_click_menu_doesnt_name_the_item_it_was_opened_on():
+    """R6.12.1: Delete, not Delete playlist…; Exclude, not Ignore this folder; Select its songs
+    names what it selects. The header's ⋮ gathers the window's actions and keeps the subject."""
+    menus = {
+        "SongMenu.qml": tree.qml("SongMenu.qml"),
+        "AddToPlaylistMenu.qml": tree.qml("AddToPlaylistMenu.qml"),
+        "GenreMenu.qml": tree.qml("GenreMenu.qml"),
+        "Sidebar.qml": tree.qml_item(tree.qml("Sidebar.qml"), "renamePlaylist"),
+    }
+    named = []
+    for file, text in menus.items():
+        for label in re.findall(r'text: qsTr\("([^"]*)"\)', text):
+            if label not in WHERE | TOOLS and SUBJECTS.search(label):
+                named.append(f"{file}: {label}")
+    assert named == []
+
+
+def test_needs_attentions_retry_show_in_folder_and_ignore_are_icons_with_tooltips():
+    """R2.8: an entry's actions that open a dialog are words; Retry, Show in folder and Ignore are
+    icons alone, each with its tooltip, and the exact error's Copy an icon in its box."""
+    for action in (attention.RETRY, attention.SHOW, attention.IGNORE):
+        assert action["icon"] and action["tip"] and action["label"]
+    assert attention.IGNORE["icon"] == "earOff" and attention.RETRY["icon"] == "refresh"
+    view = tree.qml("AttentionView.qml")
+    for at in [m.start() for m in re.finditer(r'objectName: "attentionAction-"', view)]:
+        button = view[at : view.index("onClicked", at)]
+        assert 'label: modelData.icon ? "" : modelData.label' in button
+        assert "tip: modelData.tip" in button and "Accessible.name: modelData.label" in button
+    copy = tree.qml_item(view, "attentionCopyError")
+    assert 'name: "copy"' in copy and "ToolTip.text" in copy
+    assert "Copy" not in re.findall(r'label: qsTr\("([^"]*)"\)', view)
+    with open(os.path.join(tree.QML, "Icons.js"), encoding="utf-8") as f:
+        icons = f.read()
+    assert "    earOff:" in icons and "    copy:" in icons

@@ -714,7 +714,7 @@ def test_find_online_and_find_lyrics_load_in_the_window_and_wait_on_a_read_only_
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     with open(os.path.join(ROOT, "src", "musikata", "qml", "AlbumPage.qml"), encoding="utf-8") as q:
         page = q.read()
-    item = page[page.index('objectName: "findAlbumLyrics"') :][:300]
+    item = page[page.index('objectName: "findAlbumLyrics"') :][:400]
     assert "page.lyrics.openAlbum(page.album.id)" in item and "later:" not in item
 
 

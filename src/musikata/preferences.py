@@ -178,8 +178,8 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "Files added, changed or removed by other programs appear within seconds.",
                  "switch", SHARED, value=bool(sh["library"]["watch"])),
             _row("skip", "Folders to skip",
-                 "Kept out of the library, their files left as they are. Ignore this folder, in "
-                 "Folders, adds one.", "list", ROOT, items=skipped_items(state),
+                 "Kept out of the library, their files left as they are. Exclude, in Folders, "
+                 "adds one.", "list", ROOT, items=skipped_items(state),
                  placeholder="A folder under the music folder, such as _Incoming/Unsorted",
                  add="Add", reorder=False, enabled=root_on),
         ]  # fmt: skip
@@ -374,7 +374,7 @@ def skipped_items(state: State) -> list[dict[str, str]]:
     keeps out (R2.11.1), each with where it comes from in its tooltip."""
     items = [{"text": f, "tip": "Skipped by these settings", "source": "skip"}
              for f in state.root.skip]  # fmt: skip
-    items += [{"text": f, "tip": "Holds a .musikataignore file (Ignore this folder)",
+    items += [{"text": f, "tip": "Excluded: it holds a .musikataignore file",
                "source": "ignore"} for f in state.ignored if f not in state.root.skip]  # fmt: skip
     return items
 

@@ -177,7 +177,8 @@ Item {
             }
             Btn {
                 objectName: "albumArt"
-                label: qsTr("Album art")
+                label: qsTr("Album art…")
+                tip: qsTr("Change the album's cover and its other pictures")
                 icon: "image"
                 later: page.library.playNote || page.library.writeNote  // R2.10, R1.5.2
                 onClicked: page.art.openAlbum(page.album.id)
@@ -194,20 +195,23 @@ Item {
                     id: albumMenu
                     RaisedItem {
                         objectName: "inferAlbum"
-                        text: qsTr("Infer from path")
+                        text: qsTr("Infer…")
+                        tip: qsTr("Offer suggestions on tags from the files' paths")
                         enabled: page.infer !== null
                         later: page.library.writeNote
                         onChosen: page.infer.openAlbum(page.album.id)
                     }
                     RaisedItem {  // R16.5: looking up writes nothing, so a read-only root leaves it be
                         objectName: "lookUpAlbum"
-                        text: qsTr("Look up tags…")
+                        text: qsTr("Look up…")
+                        tip: qsTr("Look up the album's tags online")
                         enabled: page.lookup !== null
                         onChosen: page.lookup.openAlbum(page.album.id)
                     }
                     RaisedItem {
                         objectName: "organizeAlbum"
-                        text: qsTr("Organize files…")
+                        text: qsTr("Organize…")
+                        tip: qsTr("Move and rename the files to match their tags")
                         enabled: page.organize !== null
                         later: page.library.writeNote
                         onChosen: page.organize.openAlbum(page.album.id)
@@ -222,7 +226,8 @@ Item {
                     }
                     RaisedItem {  // finding runs on a read-only root too; its Save waits (R1.5.2)
                         objectName: "findAlbumLyrics"
-                        text: qsTr("Find lyrics")
+                        text: qsTr("Find lyrics…")
+                        tip: qsTr("Look for lyrics online for the album's songs that have none")
                         enabled: page.lyrics !== null && page.library.playNote === ""
                         onChosen: page.lyrics.openAlbum(page.album.id)
                     }

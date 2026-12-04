@@ -42,7 +42,8 @@ RaisedMenu {
     RaisedSeparator { visible: menu.list !== null && menu.list.count > 0 }
     RaisedItem {
         objectName: "addToNew"
-        text: qsTr("New playlist…")
+        text: qsTr("New playlist")
+        tip: qsTr("Make a playlist of these songs")
         later: menu.playlists !== null ? menu.playlists.editNote : ""
         onChosen: menu.playlists.createFrom(menu.songs, menu.row)
     }

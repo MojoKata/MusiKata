@@ -69,9 +69,9 @@ def test_the_counts_and_the_selections_texts():
     assert folders.found_line(0, 1) == "1 song found" and folders.found_line(1, 0) == (
         "1 folder found"
     )  # fmt: skip
-    assert folders.selection_text(2, 0, 21) == "2 folders · 21 songs selected"
-    assert folders.selection_text(1, 1, 11) == "1 folder · 1 file · 11 songs selected"
-    assert folders.selection_text(0, 2, 2) == "2 songs selected"
+    assert folders.selection_text(2, 0, 21) == "2 folders · 21 songs"
+    assert folders.selection_text(1, 1, 11) == "1 folder · 1 file · 11 songs"
+    assert folders.selection_text(0, 2, 2) == "2 songs"
 
 
 def test_where_a_match_is_under_the_open_folder():
@@ -408,19 +408,19 @@ def test_click_ctrl_click_shift_click_and_the_checkbox_select_folders_and_files(
     texts = []
     view.selectionChanged.connect(lambda: texts.append(view.property("selectionText")))
     m.click(0, False, False)
-    assert view.property("selectionText") == "1 folder · 2 songs selected"
+    assert view.property("selectionText") == "1 folder · 2 songs"
     m.click(2, True, False)  # Ctrl: added
-    assert view.property("selectionText") == "2 folders · 5 songs selected"
+    assert view.property("selectionText") == "2 folders · 5 songs"
     m.click(4, False, True)  # Shift: from the last clicked to it
     assert [m.row(n)["key"] in m._selected for n in range(5)] == [False, False, True, True, True]
-    assert view.property("selectionText") == "1 folder · 2 files · 5 songs selected"
+    assert view.property("selectionText") == "1 folder · 2 files · 5 songs"
     m.toggle(3)
     assert view.property("selectionCount") == 2 and view.property("selectionState") == "some"
     m.click(2, True, False)  # Ctrl on a selected one: taken away
-    assert view.property("selectionText") == "1 song selected"
+    assert view.property("selectionText") == "1 song"
     m.selectAll()
     assert view.property("selectionState") == "all"
-    assert view.property("selectionText") == "3 folders · 2 files · 8 songs selected"
+    assert view.property("selectionText") == "3 folders · 2 files · 8 songs"
     m.clearSelection()
     assert view.property("selectionText") == "" and view.property("selectionState") == "none"
     assert texts[-1] == ""
@@ -437,7 +437,7 @@ def test_a_drag_box_selects_its_rows_and_a_selection_survives_a_mode_change(view
     assert [m.data(m.index(n), m._role("selected")) for n in range(5)] == [
         True, True, False, True, False
     ]  # fmt: skip
-    assert view.property("selectionText") == "2 folders · 1 file · 4 songs selected"
+    assert view.property("selectionText") == "2 folders · 1 file · 4 songs"
 
 
 def test_a_folder_and_a_file_inside_it_count_its_songs_once(view, qtbot):
@@ -445,7 +445,7 @@ def test_a_folder_and_a_file_inside_it_count_its_songs_once(view, qtbot):
     with qtbot.waitSignal(m.countChanged):
         m.set_search("glass")
     m.selectAll()  # Glass Harbor, Glass, and their songs found too
-    assert view.property("selectionText") == "2 folders · 3 files · 3 songs selected"
+    assert view.property("selectionText") == "2 folders · 3 files · 3 songs"
 
 
 def test_play_plays_the_selections_first_song_and_activate_opens_or_plays(view, index):
@@ -519,12 +519,12 @@ def test_album_art_is_offered_for_a_selection_or_a_row_whose_songs_are_one_album
     m.click(glass, False, False)
     assert view.property("selectedAlbum") == album
     assert [a["label"] for a in view.property("laterActions")] == [
-        "Add to playlist", "Edit tags", "Infer from path", "Album art", "Organize…"
+        "Add to playlist", "Edit tags", "Infer…", "Album art…", "Organize…"
     ]  # fmt: skip
     assert m.albumAt(glass) == album and m.albumAt(tide) == -1  # songs on no album
     m.click(tide, True, False)  # and a folder of songs on none
     assert view.property("selectedAlbum") == -1 and m.albumAt(glass) == -1
-    assert "Album art" not in [a["label"] for a in view.property("laterActions")]
+    assert "Album art…" not in [a["label"] for a in view.property("laterActions")]
     assert m.albumAt(99) == -1
     view.open("Lumen Drift/2019 - Glass Harbor")
     assert m.albumAt(0) == album  # a file's own
@@ -588,7 +588,7 @@ def test_the_tour_opens_folders_at_a_folder_in_a_mode_with_rows_selected(lib):
             "select": ["Lumen Drift/Remixes", "Lumen Drift/ebb & flow.mp3"]})  # fmt: skip
     f = lib.property("folders")
     assert f.property("path") == "Lumen Drift" and f.property("mode") == "cards"
-    assert f.property("selectionText") == "1 folder · 1 file · 2 songs selected"
+    assert f.property("selectionText") == "1 folder · 1 file · 2 songs"
 
 
 def test_the_song_playing_marks_its_folder_in_the_library(lib):

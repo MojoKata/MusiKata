@@ -5,7 +5,7 @@ Most music libraries already say what each file is in its path:
 the music root, and fills or corrects the tags from it, so a folder of badly tagged rips becomes a
 tidy album in one step. Mockups: `L08-folder-songs`, `T01-infer-from-path`.
 
-R3.1. **Where it starts.** **Infer from path** is on a folder of songs in Folders (R2.9.7), on a
+R3.1. **Where it starts.** **Infer…** is on a folder of songs in Folders (R2.9.7), on a
 selection of folders and files there (R2.9.6), on an album's page, on a selection of songs (the
 selection bar, `L03-songs-bulk-edit`), and on each Needs attention entry of that kind (R2.8). It
 opens the Infer tags from path dialog for those files; a selected folder brings every file beneath

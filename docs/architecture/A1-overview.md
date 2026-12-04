@@ -133,6 +133,7 @@ on a module this table doesn't name, or one whose area isn't the table's.
 |---|---|---|
 | `musikata_core.db` | library | The index: its schema, migrations, the writer thread and read connections (A2.1, A1.3) |
 | `musikata_core.scanner` | library | Walking the root, comparing, reading in batches, moves by audio hash (A2.2, A2.3); Ignore this folder's `.musikataignore` written and its songs taken out of the index (R2.11.1) |
+| `musikata_core.unreadable` | library | Why a file couldn't be read, in words: a failed read's cause from its error and its first bytes, and the plain sentence Needs attention shows over the exact error (R2.8) |
 | `musikata_core.albums` | library | Albums, compilations and artists, kept by the scan (R2.5, A2.1) |
 | `musikata_core.sortnames` | library | Sort names: sort tags, articles, case, punctuation and numbers (R2.13) |
 | `musikata_core.watch` | library | Watching the root, and rescanning on focus where it can't (A2.4) |

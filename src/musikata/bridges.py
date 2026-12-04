@@ -1332,6 +1332,23 @@ class Library(QObject):
         self._jobs.append((job, then))
         self._next()
 
+    def read_again(self, path: str, then: Callable[[object], object] | None = None) -> None:
+        """The file at `path` (under the root) read again now, whatever its size and time (R2.8's
+        Retry): on a worker process, through the scan's thread when no scan runs (`between`), its
+        row written from what it gave (scanner.read_again), and the lists read again; `then` is
+        given the read (scanner.Read; None when the library no longer has the path), or the
+        exception that stopped it."""
+
+        def job() -> object:
+            workers = self.workers()
+            try:
+                return scanner.read_again(self._root, self._index, workers, path)
+            except BrokenExecutor:  # a worker process died: made anew when next asked
+                self.workers_broken(workers)
+                raise
+
+        self.between(job, then or (lambda _read: None))
+
     def _start_job(self) -> None:
         self._busy = True
         job, then = self._jobs.pop(0)
