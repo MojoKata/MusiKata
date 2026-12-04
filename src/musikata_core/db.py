@@ -16,6 +16,7 @@ import logging
 import queue
 import sqlite3
 import threading
+import unicodedata
 from collections.abc import Callable
 from concurrent.futures import Future
 from typing import TypeVar
@@ -359,8 +360,22 @@ MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
 ]  # fmt: skip
 
 
+def fold(text: str) -> str:
+    """Text with case and accents set aside, as a search matches it (R2.7): "Beyoncé" as
+    "beyonce"; search.fold, and the index's `musikata_fold` in SQL."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def _fold_sql(value: str | bytes | int | float | None) -> str | bytes | int | float | None:
+    return fold(value) if isinstance(value, str) else value
+
+
 def connect(path: str) -> sqlite3.Connection:
+    """A connection to the index at `path`, with `musikata_fold` (`fold`) for SQL to call: a
+    search's `field="value"` (R2.7)."""
     c = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    c.create_function("musikata_fold", 1, _fold_sql, deterministic=True)
     c.execute("PRAGMA journal_mode = WAL")
     c.execute("PRAGMA foreign_keys = ON")
     c.execute("PRAGMA busy_timeout = 5000")

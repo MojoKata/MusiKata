@@ -52,7 +52,9 @@ makes itself are recognised by path and time and not rescanned twice.
 
 A2.5. **Search** is an FTS5 query with the `unicode61` tokenizer and `remove_diacritics 2`, so
 "beyonce" finds "Beyoncé"; prefix matching on the last word as the user types; `field:` terms
-become column filters (R2.7).
+become column filters (R2.7). A field's whole value (`field="value"`, `field=="value"`) is
+narrowed by its words through FTS5, then compared with the song table's column: as written, or
+folded by `musikata_fold`, the same folding in Python every index connection is given.
 
 A2.6. **Needs attention** (R2.8) is a set of SQL views over `song` and `album`, recomputed for the
 folders a scan touched, so the count in the sidebar is always current without a full pass.

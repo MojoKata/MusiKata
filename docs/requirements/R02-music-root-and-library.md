@@ -92,8 +92,14 @@ row's end rather than stretching the tiles. The arrow keys step across the colum
 
 R2.7. **Search.** The header's search box (`/` to focus it) filters the current view as the user
 types, matching title, artist, album, album artist, genre, year and file name, ignoring case and
-accents. `artist:`, `album:`, `genre:`, `year:` and `rating:` (`rating:>=4`) narrow a term to one
-field.
+accents. A field narrows a term three ways: with `:` the field contains it, ignoring case and
+accents (`artist:lumen`); with `=` its whole value is the term, ignoring case and accents
+(`artist="Lumen drift"`); with `==` its whole value is exactly the term, case, accents and spacing
+as written (`artist=="Lumen drift"`). Every field takes all three: `title`, `artist` (the album
+artist too), `albumartist`, `album`, `genre` (any one of a song's), `year` and `file` (its name),
+the value quoted when it holds a space. `rating:` and `year:` compare too, keeping their colon
+(`rating:>=4`, `year:<2000`), and `rating=4` or `year=2021` is that number. Plain words and
+fields combine, a song meeting all of them.
 
 R2.8. **Needs attention.** A view of what MusiKata can help fix, with the count in the sidebar.
 Each kind is a group, and each entry has the action that fixes it:
@@ -147,8 +153,10 @@ selected.
   Back returns (R6.11). **Review…** and **Ignore** follow the rows.
 - **A problem many songs share** (an artist or an album spelled two ways, an album whose songs
   differ): each spelling or value with its song count, the selected song's own first and
-  highlighted, the rest by their counts, each a link to its songs in Songs (a search, R2.7, which
-  sets case aside). The fix acts on the whole group, and Ignore covers the whole group.
+  highlighted, the rest by their counts, each a link to its songs in Songs (a search, R2.7): a
+  spelling's exactly as written (`artist=="Lumen drift"`), so it lists only its own songs, and a
+  value's whole beside its album (`album="Tide Tables" year=2021`). The fix acts on the whole
+  group, and Ignore covers the whole group.
 - **A file that couldn't be read:** what is wrong in a sentence (R2.8) and its exact error, to
   select or copy (the copy icon inside its box), then **Retry**, which reads it again at once,
   **Show in folder**, **Move to trash** (R2.11) and **Ignore**.

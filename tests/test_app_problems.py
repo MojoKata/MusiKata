@@ -162,7 +162,7 @@ def test_the_selected_songs_value_comes_first_then_the_rest_by_their_songs():
         ("Lumen drift", "3 songs", False),
     ]  # fmt: skip
     assert rows[0]["search"] == "" and rows[0]["tip"] == MINE
-    assert rows[1]["search"] == 'artist:"Lumen Drift"' and rows[1]["tip"]
+    assert rows[1]["search"] == 'artist=="Lumen Drift"' and rows[1]["tip"]
     assert ignore_tip(e, spreads) == "Ignore for all 417 songs with these spellings"
 
 
@@ -174,26 +174,30 @@ def test_an_album_spread_over_two_fields_has_a_caption_each():
         ("caption", "Year", False), ("value", "2021", True), ("value", "2012", False),
         ("caption", "Cover", False), ("value", "Cover 1", True), ("value", "No cover", False),
     ]  # fmt: skip
-    assert rows[2]["search"] == 'album:"Tide Tables" year:2012' and rows[5]["search"] == ""
+    assert rows[2]["search"] == 'album="Tide Tables" year=2012' and rows[5]["search"] == ""
     assert ignore_tip(e, spreads) == "Ignore for all 9 songs of this album until one changes"
 
 
 def test_a_groups_value_opens_the_search_that_lists_its_songs():
-    """L31: what R2.7's search can say: a name's field, an album's value beside its title; none
-    for no value or a cover."""
+    """L31: what R2.7's search can say: a spelling exactly as written (`==`), an album's value
+    whole beside its title (`=`); a value holding a quote as a phrase; none for no value or a
+    cover."""
     names = Entry(attention.NAMES_ALBUM, "K", "Kindling", names=("Kindling", "kindling"))
+    assert search_of(names, "album", "kindling") == 'album=="kindling"'
+    assert search_of(names, "artist", "Lumen  drift") == 'artist=="Lumen  drift"'
     assert search_of(names, "album", 'Say "hi"') == 'album:"Say hi"'
     differs = Entry(attention.ALBUM_DIFFERS, "LD/TT", "Tide Tables")
-    assert search_of(differs, "year", "2021") == 'album:"Tide Tables" year:2021'
-    assert search_of(differs, "genre", "Ambient; Dub") == 'album:"Tide Tables" genre:"Ambient"'
+    assert search_of(differs, "year", "2021") == 'album="Tide Tables" year=2021'
+    assert search_of(differs, "genre", "Ambient; Dub") == 'album="Tide Tables" genre="Ambient"'
     assert search_of(differs, "albumartist", "Lumen Drift") == (
-        'album:"Tide Tables" artist:"Lumen Drift"'
+        'album="Tide Tables" albumartist="Lumen Drift"'
     )
-    assert search_of(differs, "album", "tide tables") == 'album:"tide tables"'
+    assert search_of(differs, "album", "tide tables") == 'album="tide tables"'
     assert search_of(differs, "year", "") == search_of(differs, "cover", H1) == ""
     assert search_of(differs, "mood", "x") == "" and search_of(differs, "year", "x") == ""
-    q = search.parse('album:"Tide Tables" year:2021')
-    assert [t.columns for t in q.terms] == [("album",), ("year",)]
+    q = search.parse('album="Tide Tables" year=2021')
+    assert q.equals == (search.Equals("album", "Tide Tables"),)
+    assert q.compares == (search.Compare("year", "=", 2021),)
     assert value_text("year", "") == "No year" and value_text("albumartist", "") == (
         "No album artist"
     )
@@ -696,11 +700,21 @@ def test_the_panel_and_the_marks_load_in_the_window_with_no_qml_warning(shell, q
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 
-def test_a_name_kept_by_case_alone_lists_every_spelling_in_songs(index):
-    """R2.7 sets case aside: a spelling's search lists those that differ from it only in case too
-    (what L31's link can say)."""
+def test_a_spellings_link_lists_only_its_own_songs_and_a_values_its_albums(index):
+    """L31's links through R2.7's search: a spelling's (`==`) lists only the songs spelled so,
+    not those differing in case alone; an album's value's (`=`) the album's songs with it."""
     c = index.read()
-    condition, params = search.condition(search.parse('artist:"Lumen drift"'))
-    found = {p for (p,) in c.execute(f"SELECT path FROM song WHERE {condition}", params)}
-    assert {"LD/TT/01.flac", "LD/TT/04.flac"} <= found
+
+    def found(text):
+        condition, params = search.condition(search.parse(text))
+        return {p for (p,) in c.execute(f"SELECT path FROM song WHERE {condition}", params)}
+
+    e = Entry(attention.NAMES_ARTIST, "Lumen Drift", "Lumen Drift")
+    assert found(search_of(e, "artist", "Lumen drift")) == {"LD/TT/04.flac"}
+    assert found('artist:"Lumen drift"') >= {"LD/TT/01.flac", "LD/TT/04.flac"}  # contains
+    differs = Entry(attention.ALBUM_DIFFERS, "LD/TT", "Tide Tables")
+    assert found(search_of(differs, "year", "2021")) == {"LD/TT/04.flac"}
+    assert found(search_of(differs, "year", "2012")) == {
+        "LD/TT/01.flac", "LD/TT/02.flac", "LD/TT/03.flac"
+    }  # fmt: skip
     assert problems.level_of(attention.NAMES_ARTIST) == problems.PROBLEM

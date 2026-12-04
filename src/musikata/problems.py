@@ -19,7 +19,8 @@ and the dots on folders, and the Problems panel.
   only Ignore acts at once. The copies of a song (L29) a row each: Keep, Exact or Likely, the folder
   a link to the file (Folders opens it with the file selected, a step Back returns from, R6.11),
   and ▶ to play that copy; a group problem's values (L31) a row each with its songs, each other
-  than the song's own a link to its songs in Songs (`search_of`). A file that couldn't be read
+  than the song's own a link to its songs in Songs (`search_of`: a spelling exactly, a value
+  whole). A file that couldn't be read
   (L34): what is wrong in a sentence (musikata_core.unreadable), its exact error to select or
   copy (the copy icon in its box), Retry (Library.read_again, through Needs attention's actions),
   Show in folder, Move to trash and Ignore. Every button is an icon alone (the owner's decisions,
@@ -286,23 +287,31 @@ def quoted(text: str) -> str:
     return '"' + " ".join(text.replace('"', " ").split()) + '"'
 
 
+def whole(field: str, value: str, how: str) -> str:
+    """A search's field taking a value whole (R2.7): `field="value"` (`how` "=", case and accents
+    aside) or `field=="value"` ("==", exactly as written). A value holding a quote can't be said
+    whole; it is searched as a phrase the field contains (`field:"value"`)."""
+    if '"' in value:
+        return f"{field}:{quoted(value)}"
+    return f'{field}{how}"{value}"'
+
+
 def search_of(e: Entry, field: str, value: str) -> str:
-    """The search (R2.7) that lists the songs of a group's value in Songs (L31): artist:"Lumen
-    drift"; an album's year as album:"Tide Tables" year:2021, its genre or album artist the same
-    way; "" for what a search can't say (no value, a cover). R2.7's search sets case aside, so a
-    spelling's search lists the spellings that differ from it only in case too."""
+    """The search (R2.7) that lists the songs of a group's value in Songs (L31): a spelling's
+    exactly as written, artist=="Lumen drift", so it lists only its own songs; an album's value
+    whole beside its title, album="Tide Tables" year=2021, its genre or album artist the same way;
+    "" for what a search can't say (no value, a cover)."""
     if not value or field == "cover":
         return ""
     if e.kind in attention.NAMES:
-        return f"{field}:{quoted(value)}"
-    album = f"album:{quoted(e.title)} " if e.title and field != "album" else ""
+        return whole(field, value, "==")
+    album = whole("album", e.title, "=") + " " if e.title and field != "album" else ""
     if field == "year":
-        return f"{album}year:{value}" if value.isdigit() else ""
-    term = {"albumartist": "artist", "genre": "genre", "album": "album"}.get(field, "")
-    if not term:
+        return f"{album}year={value}" if value.isdigit() else ""
+    if field not in ("albumartist", "genre", "album"):
         return ""
     first = value.split("; ")[0] if field == "genre" else value
-    return f"{album}{term}:{quoted(first)}"
+    return album + whole(field, first, "=")
 
 
 def value_text(field: str, value: str, covers: Sequence[str] = ()) -> str:

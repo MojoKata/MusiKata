@@ -7,7 +7,6 @@ in the middle of typing, and one that matches the wrong column, or misses a song
 shows a view that isn't the library. The shapes are listed in docs/process/testing.md, "Shapes"."""
 
 import functools
-import sqlite3
 
 import pytest
 from fakes import fill
@@ -15,7 +14,7 @@ from hypothesis import example, given
 from hypothesis import strategies as st
 
 from musikata_core import db, scanner, search
-from musikata_core.search import Compare, Query, Term
+from musikata_core.search import Compare, Equals, Query, Term
 
 
 @pytest.fixture
@@ -76,6 +75,44 @@ def test_a_field_narrows_its_word_or_phrase_to_its_columns_any_case():
     assert search.match(q) == (
         '{artist albumartist} : "lumen" AND {album} : "glass harbor" AND {genre} : "elec"*'
     )
+
+
+def test_a_field_is_the_term_whole_with_one_equals_sign_and_exactly_with_two():
+    """R2.7: `artist:lumen` contains it; `artist="Lumen drift"` is it whole, case and accents
+    aside; `artist=="Lumen drift"` is it exactly, case, accents and spacing as written."""
+    assert search.parse('artist="Lumen drift" ') == Query(equals=(
+        Equals("artist", "Lumen drift"),))  # fmt: skip
+    assert search.parse('ARTIST=="Lumen  drift" ').equals == (
+        Equals("artist", "Lumen  drift", exact=True),
+    )
+    assert search.parse("album=lemonade genre==Pop ").equals == (
+        Equals("album", "lemonade"), Equals("genre", "Pop", exact=True)
+    )  # fmt: skip
+    q = search.parse('title="Signal Fires" albumartist="Lumen Drift" file=="02.ogg" ')
+    assert [(e.field, e.value) for e in q.equals] == [
+        ("title", "Signal Fires"), ("albumartist", "Lumen Drift"), ("file", "02.ogg")
+    ]  # fmt: skip
+    # with plain words and the other forms, every one required
+    q = search.parse('harbor album="Night Ferry" artist:iron rating:>=2 year=2024 ')
+    assert q.terms == (Term("harbor"), Term("iron", ("artist", "albumartist")))
+    assert q.equals == (Equals("album", "Night Ferry"),)
+    assert q.compares == (Compare("rating", ">=", 2), Compare("year", "=", 2024))
+    # the last value, still being typed, is the start of the whole
+    assert search.parse('artist="Lumen dr').equals == (Equals("artist", "Lumen dr", prefix=True),)
+    assert search.parse("artist==Lum").equals == (Equals("artist", "Lum", True, True),)
+    assert search.parse('artist="Lumen" x').equals == (Equals("artist", "Lumen"),)
+
+
+def test_equals_takes_numbers_for_years_and_ratings_and_leaves_the_rest_as_text():
+    assert search.parse('year=2021 rating==4 year="1999" ').compares == (
+        Compare("year", "=", 2021), Compare("rating", "=", 4), Compare("year", "=", 1999)
+    )  # fmt: skip
+    for text in ("artist=", "artist==", 'artist=""', "rating=", "rating=high", "year=x "):
+        q = search.parse(text)
+        assert not q.equals and not q.compares, text
+    # an unknown field's = is text, and a comparison keeps its colon
+    assert search.parse("bpm=120 ").terms == (Term("bpm=120"),)
+    assert search.parse("rating=>4").compares == ()
 
 
 def test_ratings_and_years_compare_as_numbers():
@@ -160,6 +197,38 @@ def test_artist_reads_the_album_artist_too_and_album_only_the_album(index):
     assert found(index, "genre:lumen") == []
 
 
+def test_a_field_whole_matches_case_and_accents_aside_and_exactly_as_written(index):
+    """R2.7's `=` and `==` against the index: `artist=` reads the album artist too; `=` sets case
+    and accents aside, `==` doesn't; a genre is one of the song's; the file is its name."""
+    fill(index, SONGS)
+    assert short(found(index, 'artist="lumen drift" ')) == ["Comps", "Lumen Drift"]
+    assert short(found(index, 'artist="Lumen" ')) == []  # the whole value, not a word of it
+    assert short(found(index, 'artist=="Lumen Drift" ')) == ["Comps", "Lumen Drift"]
+    assert found(index, 'artist=="lumen drift" ') == []
+    assert short(found(index, 'artist="motley crue" ')) == ["Mötley Crüe"]
+    assert found(index, 'artist=="Motley Crue" ') == []
+    assert short(found(index, 'artist=="Mötley Crüe" ')) == ["Mötley Crüe"]
+    assert short(found(index, 'albumartist="lumen drift" ')) == ["Comps"]
+    assert short(found(index, "genre=pop ")) == ["Beyoncé"]
+    assert found(index, "genre==pop ") == []
+    assert short(found(index, 'title="signal fires" album="glass harbor" ')) == ["Lumen Drift"]
+    assert short(found(index, "file==02.ogg ")) == ["Comps"]
+    assert short(found(index, 'album="Night Ferry" year=2024 ')) == ["Comps"]
+    assert found(index, 'album="Night Ferry" year=2016 ') == []
+    assert short(found(index, 'artist="lumen d')) == ["Comps", "Lumen Drift"]  # being typed
+    assert short(found(index, "artist==Lumen")) == ["Comps", "Lumen Drift"]
+    assert found(index, "artist==lumen") == []
+    assert short(found(index, 'artist=="!!" beyonce')) == []  # no word: still asked, in SQL
+
+
+def test_folding_in_sql_is_searchs_own():
+    """The index's musikata_fold is search.fold: what is typed and what is kept fold alike."""
+    c = db.connect(":memory:")
+    for text in ("Beyoncé", "MÖTLEY", "Beyonce\u0301", "ß", "", "Ｆｕｌｌ"):
+        assert c.execute("SELECT musikata_fold(?)", (text,)).fetchone()[0] == search.fold(text)
+    assert c.execute("SELECT musikata_fold(NULL)").fetchone()[0] is None
+
+
 def test_ratings_compare_and_a_song_not_rated_is_zero(index):
     fill(index, SONGS)
     assert short(found(index, "rating:>=4")) == ["Beyoncé", "Lumen Drift"]
@@ -183,6 +252,7 @@ def test_operators_and_odd_characters_find_their_words_and_never_fail(index):
 
 # what users type, in pieces more likely to meet than characters drawn at random
 PIECES = st.sampled_from(['"', "artist:", "Album:", "rating:", "year:", "bpm:", ">=", "<", "4",
+                          "artist=", "genre==", "year=", "rating==", "file=", "=", "==",
                           "2019", " ", "-", "*", "^", ":", "(", ")", "{", "}", "NEAR(", "OR",
                           "AND", "NOT", "a", "é", "\u0301", "\x00", "'", "\\"])  # fmt: skip
 
@@ -195,6 +265,8 @@ PIECES = st.sampled_from(['"', "artist:", "Album:", "rating:", "year:", "bpm:", 
 @example("a\x00b")
 @example("́")  # a combining accent alone
 @example("{title}: x")
+@example('artist=="')
+@example("genre=%_\\")
 def test_no_input_makes_a_query_that_fails(text):
     """A property (testing.md, "Properties"): whatever is typed, the query runs."""
     where, params = search.condition(search.parse(text))
@@ -204,7 +276,7 @@ def test_no_input_makes_a_query_that_fails(text):
 @functools.cache
 def one_song():
     """An index in memory with one song, made once for the property's examples."""
-    c = sqlite3.connect(":memory:", check_same_thread=False)
+    c = db.connect(":memory:")
     db.migrate(c)
     c.execute("INSERT INTO song (id, path, size, mtime_ns, title) VALUES (1, 'a é.mp3', 1, 1, 'a')")
     c.execute("INSERT INTO song_fts (rowid, title, filename) VALUES (1, 'a', 'a é.mp3')")

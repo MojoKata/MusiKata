@@ -131,14 +131,14 @@ on a module this table doesn't name, or one whose area isn't the table's.
 
 | Module | Area | What it holds |
 |---|---|---|
-| `musikata_core.db` | library | The index: its schema, migrations, the writer thread and read connections (A2.1, A1.3) |
+| `musikata_core.db` | library | The index: its schema, migrations, the writer thread and read connections, each with search's folding as `musikata_fold` (A2.1, A1.3, A2.5) |
 | `musikata_core.scanner` | library | Walking the root, comparing, reading in batches, moves by audio hash (A2.2, A2.3); Ignore this folder's `.musikataignore` written and its songs taken out of the index (R2.11.1) |
 | `musikata_core.unreadable` | library | Why a file couldn't be read, in words: a failed read's cause from its error and its first bytes, and the plain sentence Needs attention shows over the exact error (R2.8) |
 | `musikata_core.albums` | library | Albums, compilations and artists, kept by the scan (R2.5, A2.1) |
 | `musikata_core.sortnames` | library | Sort names: sort tags, articles, case, punctuation and numbers (R2.13) |
 | `musikata_core.watch` | library | Watching the root, and rescanning on focus where it can't (A2.4) |
 | `musikata_core.inotify` | library | Watching folders with Linux's inotify, a file rewritten in place included (A2.4) |
-| `musikata_core.search` | library | FTS5 queries and `field:` terms (A2.5, R2.7), and the values in use the Edit tags panel suggests (R4.6) |
+| `musikata_core.search` | library | FTS5 queries, `field:` terms and a field's whole value, `=` folded and `==` exact (A2.5, R2.7), and the values in use the Edit tags panel suggests (R4.6) |
 | `musikata_core.folders` | library | The folder table and the mosaics' sources (A2.7, R2.9, R5.8) |
 | `musikata_core.attention` | library | Needs attention's groups (A2.6, R2.8): the queries over what the scan keeps for them, names with case and spacing set aside, an album's songs that differ, covers' sizes, the `.cue` sheet of an album in one file, Ignore's match, and the plan of a merge of an artist's or an album's names |
 | `musikata_core.problems` | library | A song's problems and suggestions (R2.8.1, R2.8.2): each kind's level, the songs each Needs attention entry is about (a group problem's, those off its most used value, with the value each has), the survey of every song after a scan, and each folder's problems beneath it (R2.9.5) |

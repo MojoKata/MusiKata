@@ -507,9 +507,10 @@ def stale_images(c: sqlite3.Connection, images: Mapping[str, Sequence[art.Image]
 
 def condition(query: search.Query) -> tuple[str, tuple[object, ...]]:
     """The SQL a folder's row (table `folder`) must meet to match a search (R2.9.2, R2.7): its
-    name holds every word, case and accents aside. A search with a `field:` term or a comparison
-    asks about songs, not names, so no folder matches it ("0")."""
-    if not query.terms or query.compares or any(t.columns for t in query.terms):
+    name holds every word, case and accents aside. A search with a `field:` term, a field's whole
+    value (`field="value"`) or a comparison asks about songs, not names, so no folder matches it
+    ("0")."""
+    if not query.terms or query.compares or query.equals or any(t.columns for t in query.terms):
         return "0", ()
     parts, params = [], []
     for t in query.terms:
