@@ -57,7 +57,7 @@ SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right
 
 def test_the_seven_layouts_in_r15_3s_order_at_their_default_sizes():
     assert [(lay.number, lay.title, lay.size) for lay in LAYOUTS] == [
-        (1, "Strip", (576, 76)), (2, "Cover", (300, 300)), (3, "Card", (300, 572)),
+        (1, "Strip", (576, 76)), (2, "Cover", (300, 300)), (3, "Card", (300, 512)),
         (4, "Analyzer", (496, 170)), (5, "Disc", (264, 320)), (6, "Details", (300, 240)),
         (7, "Remote", (346, 76)),
     ]  # fmt: skip
@@ -419,8 +419,8 @@ def test_a_layout_opened_at_the_mini_players_position_takes_its_own_size_there()
     strip, card = layout_named("strip"), layout_named("card")
     assert miniplayer.opening_place(strip, "remote", kept, areas) == (-1920 + 400, 1050 - 76,
                                                                        600, 76)  # fmt: skip
-    assert miniplayer.opening_place(card, "remote", kept, areas) == (-1920 + 400, 1050 - 572,
-                                                                      300, 572)  # fmt: skip
+    assert miniplayer.opening_place(card, "remote", kept, areas) == (-1920 + 400, 1050 - 512,
+                                                                      300, 512)  # fmt: skip
     # the layout last shown opens at its own place; with none kept for either, the default one
     assert miniplayer.opening_place(strip, "strip", kept, areas) == (1200, 900, 600, 76)
     assert miniplayer.opening_place(card, "disc", kept, areas) == miniplayer.place_for(
@@ -522,7 +522,6 @@ def test_what_it_says_of_the_song():
     line = miniplayer.details_line
     assert line("Lumen Drift", 2019, ["Electronic"]) == "Lumen Drift · 2019 · Electronic"
     assert line("Lumen Drift", None, ["Soul", "Jazz"]) == "Lumen Drift · Soul, Jazz"
-    assert miniplayer.up_next_words(None) == {}
 
 
 def test_the_wheel_turns_the_volume_a_step_a_notch_held_from_0_to_1():
@@ -1165,8 +1164,8 @@ def test_the_cards_cover_fills_its_top_to_the_edges_and_its_controls_sit_as_m01s
     #149 raised the least width from 260 and left the height, it was 248 wide in the middle of the
     card, every corner rounded; at a text size whose rounding left the card a fraction short of
     that (110 %), the same by a fraction. It fills the card's width and the room above its words
-    at every size, its top corners the card's, and the controls sit as M01 draws them: 30 above
-    the next song, their middle 104 above the card's foot."""
+    at every size, its top corners the card's, and the controls sit as M01 draws them: with no
+    next song under them (#150), their middle 44 above the card's foot, as Details' are."""
     shell.zoom.set_text_size(size)
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     shell.mini.go({"mini": "card"})
@@ -1178,11 +1177,10 @@ def test_the_cards_cover_fills_its_top_to_the_edges_and_its_controls_sit_as_m01s
         art = on_card(window, "miniArt")
         assert (art.left(), art.top()) == (0, 0), (size, width, height, art)
         assert art.width() == pytest.approx(card.width(), abs=0.01), (size, width, height)
-        assert art.height() == pytest.approx(card.height() - 272, abs=0.01), (size, width)
+        assert art.height() == pytest.approx(card.height() - 212, abs=0.01), (size, width)
         assert find(window, "miniArt").property("topOnly")
-        play, next_song = on_card(window, "miniPlayPause"), on_card(window, "miniUpNext")
-        assert next_song.top() - play.bottom() == pytest.approx(30, abs=0.5), (size, width)
-        assert card.height() - play.center().y() == pytest.approx(104, abs=0.5), (size, width)
+        play = on_card(window, "miniPlayPause")
+        assert card.height() - play.center().y() == pytest.approx(44, abs=0.5), (size, width)
         if size == 100:  # drawn: the cover's blue at the card's sides, none past its corner
             image = window.grabWindow()
             for x, y in ((3, art.height() / 2), (card.width() - 4, art.height() / 2),
@@ -1194,7 +1192,9 @@ def test_the_cards_cover_fills_its_top_to_the_edges_and_its_controls_sit_as_m01s
 
 
 @pytest.mark.slow
-def test_the_card_says_the_track_its_details_and_the_next_song(shell, qtbot):
+def test_the_card_says_the_track_and_its_details_and_not_the_next_song(shell, qtbot):
+    """R15.3's Card: the track line, the title, its rating and the artist, year and genre; no
+    next song since #150, queued or not."""
     shell.player.go({"queue": "Glass Harbor", "at": 1})
     shell.mini.go({"mini": "card"})
     words = shell.mini.property("words")
@@ -1202,15 +1202,15 @@ def test_the_card_says_the_track_its_details_and_the_next_song(shell, qtbot):
     assert words["kicker"] == "Track 2 of 3 · Glass Harbor"
     assert words["details"] == "Lumen Drift · 2019 · Electronic"
     assert words["tooltip"] == "Song 2 — Lumen Drift"
-    assert shell.mini.property("upNext")["line"] == "Song 3 · Lumen Drift"
-    assert shell.mini.property("upNext")["length"] == "3:23"
     window = shell.window
     settle(window, qtbot)
     assert find(window, "miniKicker").property("text") == "Track 2 of 3 · Glass Harbor"
     assert find(window, "miniRating").property("rating") == 2
+    card = tree.walk(find(window, "miniCard"))
+    assert not [i for i in card if "UpNext" in i.objectName()]  # though Song 3 is queued
     shell.player.next()
     qtbot.waitUntil(lambda: shell.mini.property("words")["title"] == "Song 3", timeout=WAIT)
-    assert shell.mini.property("upNext") == {}
+    assert shell.mini.property("upNext") is None
 
 
 @pytest.mark.slow

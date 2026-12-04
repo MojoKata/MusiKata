@@ -637,11 +637,10 @@ Item {
     component Upright: Item {
         id: upright
         property bool art: true       // the Card's cover, edge to edge at its top
-        property bool upNext: true    // the Card's next song
         // the cover as wide as the card and as tall as the room above its words: a square at
-        // M01's 300 × 572, cut to the card's shape otherwise, so it is edge to edge at the top at
-        // every size and the controls sit 30 above the next song, as M01 draws them (#150)
-        readonly property real artHeight: Math.max(120, height - 272)
+        // M01's 300 × 512, cut to the card's shape otherwise, so it is edge to edge at the top at
+        // every size and the controls sit 44 above the card's foot, as Details' do (M01, #150)
+        readonly property real artHeight: Math.max(120, height - 212)
         readonly property real wordsTop: art ? artHeight + 16 : 44
         Rectangle {  // the cover's colour from the top (R6.2.2)
             anchors.fill: parent
@@ -771,43 +770,9 @@ Item {
             iconSize: 17
             sideSize: 16
         }
-        Item {  // the next song in the queue
-            objectName: "miniUpNext"
-            visible: upright.upNext && (miniWin.mini.upNext.line || "") !== ""
-            x: 16
-            y: parent.height - 54
-            width: parent.width - 32
-            height: 44
-            Rectangle { width: parent.width; height: 1; color: Theme.border }
-            Cover { x: 0; y: 10; width: 28; height: 28; radius: 5; matte: card.color; source: miniWin.mini.upNext.cover || ""; sourceSide: 128; emptyText: "" }
-            Text {
-                x: 38
-                y: 10
-                text: qsTr("Up next")
-                color: Theme.faint
-                font { family: Theme.sans; pixelSize: 10; weight: Font.Bold; capitalization: Font.AllUppercase }
-            }
-            Text {
-                objectName: "miniUpNextLine"
-                x: 38
-                y: 23
-                width: parent.width - 38 - 50
-                elide: Text.ElideRight
-                text: miniWin.mini.upNext.line || ""
-                color: Theme.cell
-                font { family: Theme.sans; pixelSize: 12 }
-            }
-            Text {
-                x: parent.width - width
-                y: 16
-                text: miniWin.mini.upNext.length || ""
-                color: Theme.muted
-                font { family: Theme.mono; pixelSize: 11; features: { "tnum": 1 } }
-            }
-        }
     }
     Component { id: cardLayout; Upright { objectName: "miniCardLayout" } }
-    Component { id: details; Upright { objectName: "miniDetailsLayout"; art: false; upNext: false } }
+    Component { id: details; Upright { objectName: "miniDetailsLayout"; art: false } }
 
     // ---------- Analyzer (R15.3: 4) ----------
 

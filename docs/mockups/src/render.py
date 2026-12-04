@@ -2675,12 +2675,12 @@ def playing_cover(p, x, y, s, r, state="playing", pos=0.38):
     p.restore()
 
 
-def mini_card(p, x, y, w=300, cover=True, up_next=True):
+def mini_card(p, x, y, w=300, cover=True):
     """3 · Card: everything about the song, upright, the cover edge to edge at its top with × and the
-    pin over it (#143). 6 · Details: the same without the cover or up next."""
+    pin over it (#143), no next song (#150). 6 · Details: the same without the cover."""
     cs = w - 32
     top = y + (w + 16 if cover else 44)
-    h = top - y + 196 + (60 if up_next else 0)
+    h = top - y + 196
     mini_window(p, x, y, w, h, 18, "surface")
     p.save()
     clip_round(p, x, y, w, h, 18)
@@ -2704,13 +2704,6 @@ def mini_card(p, x, y, w=300, cover=True, up_next=True):
     text(p, x + w - 66, yy + 112, "4:18", 10.5, "muted", mono=True, h=14, w=50, align="right")
     cy, cx = yy + 152, x + w / 2
     mini_controls(p, cy, (cx - 84, cx - 42, cx, cx + 42, cx + 84, cx + 126), size=17, r=20, side=16)
-    if up_next:
-        uy = y + h - 44
-        line(p, x + 16, uy - 10, x + w - 16, uy - 10, "border")
-        art(p, x + 16, uy, 28, 11, 5)
-        text(p, x + 54, uy, "UP NEXT", 9.5, "faint", 700, h=14)
-        text(p, x + 54, uy + 13, "Undertow · Lumen Drift", 12, "#c9cdd8", w=cs - 90, h=16)
-        text(p, x + w - 66, uy + 6, "6:03", 11, "muted", mono=True, w=50, align="right", h=16)
     return h
 
 
@@ -2821,12 +2814,12 @@ def mini_label(p, x, y, n, name, what, w):
 def m01_mini_players(p):
     desktop(p)
     a, b, c = 64, 388, 712
-    mini_label(p, a, 28, 3, "Card", "the cover edge to edge, up next", 300)
+    mini_label(p, a, 28, 3, "Card", "the cover edge to edge", 300)
     mini_card(p, a, 56)
     mini_label(p, b, 28, 2, "Cover", "shown: the song and its controls", 300)
     mini_cover(p, b, 56)
-    mini_label(p, b, 384, 6, "Details", "the Card without art or up next", 300)
-    mini_card(p, b, 412, cover=False, up_next=False)
+    mini_label(p, b, 384, 6, "Details", "the Card without art", 300)
+    mini_card(p, b, 412, cover=False)
     mini_label(p, c, 28, 4, "Analyzer", "shown: the song over it, its controls", 496)
     mini_analyzer(p, c, 56)
     mini_label(p, c + (496 - 264) / 2, 254, 5, "Disc", "progress ring, spectrum rays", 264)
@@ -2999,7 +2992,7 @@ def m03_mini_player_states(p):
     rw = STRIP_W - REMOTE_CUT
     mini_remote(p, 64, 620)
     drag_mark(p, 64 + rw - 40, 620, 64 + rw, 696, "drag strip")
-    mini_card(p, 720, 470, cover=False, up_next=False)
+    mini_card(p, 720, 470, cover=False)
     drag_mark(p, 720, 470, 1020, 508, "drag strip", side="right")
 
 

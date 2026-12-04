@@ -49,7 +49,7 @@ after, unless a control or a menu holds them, and at once as the pointer leaves 
 window becomes active; faded, at once with Reduce motion on.
 
 What it says of the song (R15.3) is decided here: the line under the title, the Card's track line
-and its artist, year and genre, the next song in the queue, the Remote's tooltip; with no song
+and its artist, year and genre, the Remote's tooltip; with no song
 playing it shows the last one, paused (R15.5), and play plays it again. The scroll wheel over it
 changes the volume (`volume_after`, R15.4).
 
@@ -81,8 +81,8 @@ from musikata_core.settings import MiniPlayer as Kept
 from musikata_core.settings import Window as KeptWindow
 
 from . import allspaces, titlebar, windows
-from .models import artist_text, time_text
-from .nowplaying import SongInfo, read_songs
+from .models import artist_text
+from .nowplaying import SongInfo
 from .resting import Rest
 from .scaling import least_size
 
@@ -127,7 +127,7 @@ class Layout:
 LAYOUTS = (
     Layout("strip", "Strip", 1, (576, 76), (480, 76), (1000, 76)),
     Layout("cover", "Cover", 2, (300, 300), (200, 200), (640, 640), fades=True, radius=16),
-    Layout("card", "Card", 3, (300, 572), (300, 520), (420, 720), radius=18),
+    Layout("card", "Card", 3, (300, 512), (300, 460), (420, 660), radius=18),
     Layout("analyzer", "Analyzer", 4, (496, 170), (360, 140), (1000, 420), fades=True),
     Layout("disc", "Disc", 5, (264, 320), (264, 320), (420, 510), radius=22),
     Layout("details", "Details", 6, (300, 240), (300, 240), (520, 280), radius=18),
@@ -567,18 +567,6 @@ def card_words(c: sqlite3.Connection, song: int) -> dict[str, str]:
     }
 
 
-def up_next_words(info: SongInfo | None) -> dict[str, str]:
-    """The Card's next song in the queue (M01): its title and artist, its length, its cover; {}
-    for none."""
-    if info is None:
-        return {}
-    return {
-        "line": " · ".join(p for p in (info.title, artist_text(info.artist)) if p),
-        "length": time_text(info.length),
-        "cover": info.cover,
-    }
-
-
 def screen_areas() -> list[Rect]:
     """Each screen's available area (the taskbars and panels left out), the primary first."""
     primary = QGuiApplication.primaryScreen()
@@ -605,7 +593,7 @@ class MiniPlayer(QObject):
     changed = Signal()  # the mode, the layout, either pin, exposed
     restChanged = Signal()  # Cover's and Analyzer's controls shown or at rest, and their fade:
     # apart from `changed`, whose `opened` Main.qml binds, so a hover or the focus never re-reads it
-    songChanged = Signal()  # the song's words, the next song
+    songChanged = Signal()  # the song's words
     placeKept = Signal()  # the window's place snapped and kept: tests wait on it
     menuRequested = Signal()  # the tour opens its menu (M02), and the Menu key (R18.2)
     modeChanged = Signal(bool)  # the window turned into the mini player (True) or back
@@ -655,13 +643,11 @@ class MiniPlayer(QObject):
         self._keying = ""  # its menu's Move or Size, on: "move", "size" (R15.2, R18.2)
         self._words: dict[str, Any] = {}
         self._last: dict[str, Any] = {}  # the song shown last, for when none is (R15.5)
-        self._next: dict[str, str] = {}
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.setInterval(settle)
         self._timer.timeout.connect(self._settled)
         player.changed.connect(self._song_changed)  # type: ignore[attr-defined]
-        player.queueChanged.connect(self._queue_changed)  # type: ignore[attr-defined]
 
     # ---------- the window ----------
 
@@ -787,7 +773,6 @@ class MiniPlayer(QObject):
             return
         if self._opened:
             self._song_changed()
-            self._queue_changed()
             card = place_for(self._lay(), self._places, self._areas())
             self._frame(window_of(card, self._margin()))
             windows.show_as(window, QWindow.Visibility.Windowed)
@@ -822,7 +807,6 @@ class MiniPlayer(QObject):
             if was != QWindow.Visibility.Windowed:
                 windows.show_as(window, QWindow.Visibility.Windowed)
             self._song_changed()
-            self._queue_changed()
             self.changed.emit()
             card = opening_place(self._lay(), last, self._places, self._areas())
             self._frame(window_of(card, self._margin()))
@@ -1212,19 +1196,6 @@ class MiniPlayer(QObject):
             self._words = words
             self.songChanged.emit()
 
-    def _queue_changed(self) -> None:
-        if not self._opened:
-            return
-        queue = getattr(self._player, "queue", None)
-        upcoming = queue.upcoming[:1] if queue is not None else []
-        info = None
-        if upcoming and self._read is not None:
-            info = read_songs(self._read(), [upcoming[0].song]).get(upcoming[0].song)
-        words = up_next_words(info)
-        if words != self._next:
-            self._next = words
-            self.songChanged.emit()
-
     # ---------- the tour ----------
 
     def go(self, step: Mapping[str, Any]) -> None:
@@ -1309,5 +1280,4 @@ class MiniPlayer(QObject):
     menu = QtProperty(dict, lambda self: menu_sizes(self._scale), notify=changed)  # its menus'
     keying = QtProperty(str, lambda self: self._keying, notify=changed)  # "", "move", "size"
     words = QtProperty(dict, _get_words, notify=songChanged)  # title, line, kicker, details, …
-    upNext = QtProperty(dict, lambda self: self._next, notify=songChanged)
     hasSong = QtProperty(bool, lambda self: bool(self._words), notify=songChanged)
