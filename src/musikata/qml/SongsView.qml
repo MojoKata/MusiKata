@@ -202,6 +202,7 @@ Item {
             writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
             text: view.songs.selectionText
             playLabel: qsTr("Play next")
+            playIcon: "playNext"
             playTip: qsTr("The songs selected, after the song playing")
             playObjectName: "playNextSelection"
             laterActions: view.songs.laterActions

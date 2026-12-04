@@ -5,7 +5,8 @@ import "."
 // The selection bar (R2.9.6, L06-folders-cards; L03-songs-bulk-edit), compact: what is selected,
 // "2 folders · 21 songs", "4 songs"; then its actions, each an icon alone whose tooltip gives its
 // name, what it does where the name doesn't say, and its key (R6.12): its first, Play in Folders
-// (the songs selected, from the first, R7.1) or Play next in Songs (R7.2); Edit tags (R4.2) and
+// (the songs selected, from the first, R7.1; ▶) or Play next in Songs and a playlist's page (R7.2;
+// its own icon, `playIcon`: a short list with a small ▶ on its top line); Edit tags (R4.2) and
 // Infer… (R3.1), said by `act`, Edit tags left out while the panel already edits the selection
 // (`editing`); Add to playlist, its menu of the playlists over the bar when the view gives it
 // `playlists` (R8); Organize… (R12.2); those that don't fit left out from the last
@@ -19,6 +20,7 @@ Rectangle {
     signal act(string action)          // an action of `laterActions` that has one: "edit", "infer"
     required property string text
     property string playLabel: qsTr("Play")
+    property string playIcon: "play"   // Play next's own: a short list, a ▶ on its top line
     property string playTip: ""        // what Play does, after its name and key
     property string playKey: ""        // its key's name in Theme.tipKeys ("" for none)
     property string playObjectName: "playSelection"
@@ -106,7 +108,7 @@ Rectangle {
             id: playAction
             objectName: bar.playObjectName
             label: bar.playLabel
-            icon: "play"
+            icon: bar.playIcon
             tip: bar.tipOf(bar.playLabel, bar.playKey, bar.playTip)
             later: bar.playNote
             onClicked: bar.play()

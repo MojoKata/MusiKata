@@ -460,6 +460,23 @@ def test_the_selection_bars_actions_are_icons_alone_each_with_its_tooltip():
     assert {a["key"] for a in every if a["key"]} <= set(shortcuts.TIP_ROWS)
 
 
+def test_play_next_has_its_own_icon_in_the_compact_bar():
+    """#152: Play next is a short list with a small ▶ on its top line, Play the plain ▶; every
+    bar whose first action is Play next gives it that icon, and its tooltip still names it."""
+    bar = tree.qml("SelectionBar.qml")
+    assert 'property string playIcon: "play"' in bar and "icon: bar.playIcon" in bar
+    for file in ("SongsView.qml", "PlaylistPage.qml"):
+        text = tree.qml(file)
+        assert text.count('playLabel: qsTr("Play next")') == 1, file
+        assert text.count('playIcon: "playNext"') == 1, file
+    with open(os.path.join(tree.QML, "Icons.js"), encoding="utf-8") as f:
+        icons = f.read()
+    stroke, fill = icons.index("const STROKE"), icons.index("const FILL")
+    assert stroke < icons.index("    playNext:", stroke) < fill  # its list's lines
+    assert icons.index("    playNext:", fill) > fill  # and its ▶, filled
+    assert "    queue:" in icons[stroke:fill] and "    fire:" in icons[stroke:fill]
+
+
 # ---------- what a label says (R6.12.1) ----------
 
 # the labels that end in "…" for the next step's choices or typing, and those that don't for a
