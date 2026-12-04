@@ -1119,6 +1119,9 @@ def sized(shell, qtbot, width, height):
     """The mini player's card at `width` × `height`, in the window's pixels, drawn."""
     x, y, _, _ = shell.mini._card()
     shell.mini._place((x, y, width, height))
+    card, scale = find(shell.window, "miniCard"), scaling.scale_of(shell.window)
+    qtbot.waitUntil(lambda: abs(card.width() * scale - width) < 1
+                    and abs(card.height() * scale - height) < 1, timeout=WAIT)  # fmt: skip
     settle(shell.window, qtbot)
 
 
@@ -1150,6 +1153,44 @@ def test_covers_controls_are_centred_on_the_card_at_each_of_its_sizes(shell, qtb
             size, width, [(b.left(), b.right()) for b in boxes])  # fmt: skip
         assert boxes[0].left() >= 4 and boxes[-1].right() <= card.width() - 4, (size, width)
         assert card.width() - boxes[-1].right() < 24  # ⋮ at the right end (R15.4)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("size", [100, 110, 150])
+def test_the_cards_cover_fills_its_top_to_the_edges_and_its_controls_sit_as_m01s(
+    shell, qtbot, size
+):
+    """#150, #143: Card's cover is edge to edge at its top, as Cover's. It was a square as wide
+    as the card only where the card was 272 taller than wide: at the least size, 300 × 520 since
+    #149 raised the least width from 260 and left the height, it was 248 wide in the middle of the
+    card, every corner rounded; at a text size whose rounding left the card a fraction short of
+    that (110 %), the same by a fraction. It fills the card's width and the room above its words
+    at every size, its top corners the card's, and the controls sit as M01 draws them: 30 above
+    the next song, their middle 104 above the card's foot."""
+    shell.zoom.set_text_size(size)
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    shell.mini.go({"mini": "card"})
+    window = shell.window
+    lay = miniplayer.scaled(layout_named("card"), size / 100)
+    for width, height in (lay.size, lay.least, lay.most):
+        sized(shell, qtbot, width, height)
+        card = find(window, "miniCard")
+        art = on_card(window, "miniArt")
+        assert (art.left(), art.top()) == (0, 0), (size, width, height, art)
+        assert art.width() == pytest.approx(card.width(), abs=0.01), (size, width, height)
+        assert art.height() == pytest.approx(card.height() - 272, abs=0.01), (size, width)
+        assert find(window, "miniArt").property("topOnly")
+        play, next_song = on_card(window, "miniPlayPause"), on_card(window, "miniUpNext")
+        assert next_song.top() - play.bottom() == pytest.approx(30, abs=0.5), (size, width)
+        assert card.height() - play.center().y() == pytest.approx(104, abs=0.5), (size, width)
+        if size == 100:  # drawn: the cover's blue at the card's sides, none past its corner
+            image = window.grabWindow()
+            for x, y in ((3, art.height() / 2), (card.width() - 4, art.height() / 2),
+                         (card.width() / 2, 3)):  # fmt: skip
+                at = card.mapToScene(QPointF(x, y)).toPoint()
+                assert near(image.pixelColor(at), "#2255cc", by=40), (width, height, x, y)
+            corner = card.mapToScene(QPointF(1, 1)).toPoint()
+            assert not near(image.pixelColor(corner), "#2255cc", by=40), (width, height)
 
 
 @pytest.mark.slow

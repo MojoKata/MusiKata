@@ -20,7 +20,11 @@ The mini player (R15.2) asks for a cover with its corners rounded, `image://cove
 <share>`: the thumbnail with what lies outside a rounded square transparent, its corners' radius
 that share of its side (0.5: a disc, the Disc layout's), drawn as it is asked for and never kept,
 since a frameless window's corners have nothing behind them to hide a square cover's in; `?top=
-<share>` rounds only its top corners (the Card's cover, edge to edge at the card's top).
+<share>` rounds only its top corners (the Card's cover, edge to edge at the card's top). Either
+can add `&wide=<ratio>`: the thumbnail cut first from its middle to that ratio of its width to its
+height, so a cover shown in a box of another shape than its own (Cover's, the Card's, #150) keeps
+the corners the box asks for, which a crop by the view would cut off; the radius is then that
+share of the cut image's shorter side.
 
 A song's own embedded cover, which Folders sets in its tile when the song isn't on an album whose
 cover is embedded (R2.9.4, #148), is `image://covers/song/<id>/<name>`: the song by its id, and the
@@ -61,6 +65,7 @@ ROUND = (
     "round="  # a cover's corners rounded (R15.2): after the name and a "?", their radius's share
 )
 TOP = "top="  # only its top corners rounded, as ROUND's
+WIDE = "wide="  # after ROUND's or TOP's and a "&": the width over the height it is cut to first
 READY = "ready"  # the image `serve` asks a provider for first, on the GUI thread: `pixel()`
 # a cached thumbnail's or mosaic's file: its name (art.thumb_id, mosaic_name), its side, its kind;
 # or its colour (R6.2.2) or the shade its spectrum's bars take (R2.6.1), tints.py
@@ -212,16 +217,39 @@ def rounded(image: QImage, share: float, top: bool = False) -> QImage:
 
 
 def share_of(shape: str) -> float | None:
-    """The radius's share a cover's address asks for (`?round=0.05`, `?top=0.06`); None when it
-    asks for none, or for what isn't a share."""
+    """The radius's share a cover's address asks for (`?round=0.05`, `?top=0.06`, either with
+    `&wide=` after it); None when it asks for none, or for what isn't a share."""
     kind = next((k for k in (ROUND, TOP) if shape.startswith(k)), None)
     if kind is None:
         return None
+    return _positive(shape[len(kind) :].partition("&")[0])
+
+
+def wide_of(shape: str) -> float | None:
+    """The ratio of width to height a cover's address asks it cut to (`?top=0.06&wide=1.21`);
+    None when it asks for none, or for what isn't a ratio."""
+    _, amp, rest = shape.partition("&")
+    return _positive(rest[len(WIDE) :]) if amp and rest.startswith(WIDE) else None
+
+
+def _positive(text: str) -> float | None:
     try:
-        share = float(shape[len(kind) :])
+        value = float(text)
     except ValueError:
         return None
-    return share if 0 < share < float("inf") else None
+    return value if 0 < value < float("inf") else None
+
+
+def cut(image: QImage, wide: float) -> QImage:
+    """`image` cut from its middle to `wide`, its width over its height, as large as it holds;
+    as it is when it is that shape already, or empty."""
+    if image.isNull():
+        return image
+    w, h = image.width(), image.height()
+    width, height = min(w, round(h * wide)), min(h, round(w / wide))
+    if (width, height) == (w, h):
+        return image
+    return image.copy((w - width) // 2, (h - height) // 2, max(1, width), max(1, height))
 
 
 def side_for(requested: QSize) -> int:
@@ -331,7 +359,9 @@ class Covers(QQuickImageProvider):
             return pixel()
         name, _, shape = id.partition("?")
         image = self.image(name, side_for(requestedSize))
-        share = share_of(shape)
+        share, wide = share_of(shape), wide_of(shape)
+        if wide is not None:
+            image = cut(image, wide)
         return rounded(image, share, shape.startswith(TOP)) if share is not None else image
 
     def image(self, name: str, side: int) -> QImage:
