@@ -367,6 +367,11 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
     elif name == "cube":
         poly([(10, 2.5), (17, 6.3), (17, 13.7), (10, 17.5), (3, 13.7), (3, 6.3)])
         p.drawPolyline(QPolygonF([P(3, 6.3), P(10, 10), P(17, 6.3)])); p.drawLine(P(10, 10), P(10, 17.5))
+    elif name == "playnext":   # Play next (#152): a short list, a small play mark on its top line
+        p.setBrush(col(color)); p.setPen(Qt.NoPen)
+        poly([(3, 3), (8, 6), (3, 9)], True)
+        p.setPen(pen)
+        p.drawLine(P(10.5, 6), P(17, 6)); p.drawLine(P(3, 11.5), P(17, 11.5)); p.drawLine(P(3, 16.5), P(17, 16.5))
     elif name == "queue":
         for yy in (4.5, 9):
             p.drawLine(P(3, yy), P(17, yy))
@@ -1315,7 +1320,7 @@ def l03_songs_bulk(p):
         text(p, x0 + 540, y, s[4] or "—", 12.5, "#c9cdd8" if s[4] else "faint", w=40, h=36)
         stars(p, x0 + 586, y + 18, s[6], r=4.4, gap=11.5)
     selection_bar(p, x0 + wt / 2, H - BAR_H - 58, "4 songs",
-                  [("Play next", "play"), ("Add to playlist", "plus"), ("Infer…", "wand")])
+                  [("Play next", "playnext"), ("Add to playlist", "plus"), ("Infer…", "wand")])
     # the tag panel, editing 4 songs at once
     rect(p, xr, 0, PANEL_W, H - BAR_H, 0, "side")
     line(p, xr + 0.5, 0, xr + 0.5, H - BAR_H, "border")
@@ -4063,9 +4068,36 @@ def songs_marks_view(q):
         pointer(q, tip[0] + 1, tip[1] + 1)
 
 
+def albums_dots_view(q):
+    """Albums in Small images (as L01), the problem marks on its tiles' dots: each album's rolls up
+    its songs', as a folder's does; the pointer on Tide Tables', its tooltip counting them."""
+    window(q)
+    sidebar(q, "Albums", attention="14")
+    header(q, "Albums", "128 albums")
+    _cols, card, _h, across, _down = grid(W - SIDE_W, "small")
+    x0, y0 = SIDE_W + 32, 80
+    tip = None
+    for i, (album, artist, seed, st) in enumerate((("Glass Harbor", "Lumen Drift", 11, None),
+                                                   ("Tide Tables", "Lumen Drift", 131, ("warn", "")),
+                                                   ("Kindling", "Mara Okafor", None, ("warn", "")))):
+        x = x0 + i * across
+        if seed:
+            art(q, x, y0, card, seed)
+        else:
+            no_art(q, x, y0, card)
+        state_dot(q, x + card - 13, y0 + 13, st)
+        text(q, x, y0 + card + 8, album, 13.5, "text", 600, w=card)
+        text(q, x, y0 + card + 27, artist, 12, "muted", w=card)
+        if album == "Tide Tables":
+            tip = (x + card - 13, y0 + 13)
+    words = "2 songs with copies · the album's songs differ in year"
+    tooltip(q, min(tip[0] - 20, SIDE_W + 560 - 8 - tw(words, 12) - 24), tip[1] + 18, words)   # inside L33's crop
+    pointer(q, tip[0] + 1, tip[1] + 1)
+
+
 def l33_problem_marks(p):
     option_sheet(p, "Problem marks in the library views", "#152, decided Dec 4 (decision 3): problems mark a "
-                 "song, amber, red for a file that couldn't be read; a folder's dot covers every song beneath it",
+                 "song, amber, red for a file that couldn't be read; a folder's or an album's dot covers every song in it",
                  [], W, 0)
     k = 0.68
     labelled(p, 24, 62, "Folders at the root", "a folder's dot, its tooltip counting the songs beneath", w=W * k)
@@ -4074,16 +4106,19 @@ def l33_problem_marks(p):
     rx = 24 + W * k + 20
     labelled(p, rx, 62, "Songs in List", "the mark column", w=W - rx - 24)
     zoomed(p, rx, 86, (SIDE_W, 0, 560, 520), songs_marks_view, k2)
-    ny = 86 + 520 * k2 + 18
-    text(p, rx, ny, "TO NOTICE", 10.5, "faint", 700, h=20)
-    ny += 26
+    ay = 86 + 520 * k2 + 18
+    labelled(p, rx, ay, "Albums", "an album's dot, as a folder's", w=W - rx - 24)
+    zoomed(p, rx, ay + 24, (SIDE_W, 0, 560, 310), albums_dots_view, k2)
+    nx, ny = 24, 86 + H * k + 16   # what to notice, under the Folders
+    text(p, nx, ny, "TO NOTICE", 10.5, "faint", 700, h=20)
+    ny += 24
     for n in ("A song's mark is its own column in List, the glyph on its tile in the image modes.",
-              "The mark's tooltip lists the song's problems in words; a folder's dot, every song beneath it, "
-              "with counts.",
+              "The mark's tooltip lists the song's problems in words; a folder's or an album's dot rolls up the "
+              "songs in it, with counts. Artists' tiles have none.",
               "Suggestions (no cover, a small one, an album in one file) mark nothing: they show in the Problems "
               "panel only."):
-        rect(p, rx, ny + 7, 4, 4, 2, "accent")
-        ny += para(p, rx + 12, ny, W - rx - 36, n, 12, "#c9cdd8") + 10
+        rect(p, nx, ny + 7, 4, 4, 2, "accent")
+        ny += para(p, nx + 12, ny, W * k - 12, n, 12, "#c9cdd8") + 6
 
 
 def unreadable_view(q):
