@@ -52,7 +52,7 @@ default) as in R3.5; **Keep my genres** (on), since MusicBrainz's genres are coa
 people's; **Save MusicBrainz ids** (on, R16.9). **Save N files** writes them as R3.8 does.
 
 R16.6. **Identify by sound.** For files whose tags and path say nothing of what they are (Needs
-attention, R2.8, and on any selection of songs), **Identify by sound** fingerprints each file on
+attention, R2.8, the Problems panel, R2.8.1, and on any selection of songs), **Identify by sound** fingerprints each file on
 the computer (A7.3), asks AcoustID which recording it is, and shows the tags of the best match in
 the preview of R16.5.1, with how sure the match is. Files with no match are listed as "Not
 recognised" and left alone; it doesn't guess.

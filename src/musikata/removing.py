@@ -283,6 +283,13 @@ class Removing(QObject):
         else:
             self._ask(songs=model.selected_songs())  # type: ignore[attr-defined]
 
+    @Slot(str)
+    def askFile(self, path: str) -> None:  # noqa: N802
+        """The Problems panel's Move to trash on a file that couldn't be read (R2.8.1, L34): that
+        file, by its path under the root."""
+        if path:
+            self._ask(files=[path])
+
     @Slot(int)
     def askAlbum(self, album_id: int) -> None:  # noqa: N802
         """An album's ⋯ menu: its songs, and the files beside them when they are all its folder

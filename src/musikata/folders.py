@@ -90,8 +90,6 @@ LATER: list[dict[str, object]] = [
     INFER,
     {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize", "writes": True},
 ]
-# R3.9's states as Folders shows them: a folder's dot on its cover (R2.9.5) and a chip's tone
-TONES = {patterns.FIX: "warn", patterns.BARE: "err"}
 # and a chip's one word (R3.9, R2.9.5, R2.9.7), its tooltip saying the rest
 WORDS = {patterns.MATCH: "Match", patterns.FIX: "Fixable", patterns.BARE: "Untagged"}
 # how a song's tag differs from its path, said of the field (a chip's tooltip, R3.9)
@@ -163,18 +161,6 @@ def kicker_text(folders: int, beneath: int, here: int, size: str, kind: str) -> 
     else:
         parts = ["Folder", plural(here, "song"), size, kind]
     return " · ".join(p for p in parts if p)
-
-
-def song_problem(state: int | None, diffs: Sequence[patterns.Difference]) -> str:
-    """What the amber mark on a song's tile or card says in its tooltip (R2.9.4, R3.9, #148): how
-    its tags differ from its path, a line for each; Untagged first for one with no tags; "" when
-    they match or no pattern fits it."""
-    lines = [difference_tip(d) for d in diffs]
-    if state == patterns.BARE:
-        return "\n".join(["Untagged: no tags at all", *lines])
-    if state == patterns.FIX:
-        return "\n".join(lines)
-    return ""
 
 
 def song_line(time: str, where: str) -> str:
@@ -436,7 +422,7 @@ class FolderModel(PagedModel):
     roles = (
         "key", "kind", "path", "name", "line", "cover", "title", "numbered", "artist", "album",
         "genre", "year", "rating", "time", "third", "where", "odd", "playing", "selected",
-        "dot", "pathChip", "problem",
+        "dot", "pathChip", "problem", "mark", "dotTip", "dimmed",
     )  # fmt: skip
     key = "k"
     selectionChanged = Signal()
@@ -505,8 +491,7 @@ class FolderModel(PagedModel):
                 "artist": artist or "", "album": album or "", "genre": "",
                 "year": str(year) if year else "", "rating": 0, "time": time_text(length),
                 "third": where if self._query_of_search else album or "", "where": where,
-                "odd": [], "dot": TONES.get(state, ""), "pathChip": folder_chip(state, more or 0),
-                "problem": "",
+                "odd": [], "pathChip": folder_chip(state, more or 0),
             }  # fmt: skip
         shown = title_of(title, path)
         values = {"artist": artist, "genre": genre, "year": year}
@@ -522,7 +507,7 @@ class FolderModel(PagedModel):
             "third": where if self._query_of_search else album or "", "where": where,
             "odd": [] if self._query_of_search
             else [f for f, v in values.items() if v in self._common.get(f, [])],
-            "dot": "", "pathChip": file_chip(state, diffs), "problem": song_problem(state, diffs),
+            "pathChip": file_chip(state, diffs),
         }  # fmt: skip
 
     def _value(self, row: dict[str, Any], name: str) -> Any:
@@ -532,6 +517,14 @@ class FolderModel(PagedModel):
             return row["path"] == self._playing
         if name == "selected":
             return row["key"] in self._selected
+        if name in ("dot", "dotTip"):  # every problem beneath a folder (R2.9.5, R2.8.2)
+            if row["kind"] != "folder" or self.marks is None:
+                return ""
+            path = str(row["path"])
+            return self.marks.dot(path) if name == "dot" else self.marks.dot_tip(path)
+        if name in ("mark", "problem", "dimmed"):  # a song's (R2.8.2)
+            song = int(row["key"]) // 2 if row["kind"] == "file" else None
+            return self.mark_of(song, name)
         return row[name]
 
     # ---------- what it lists ----------
@@ -634,6 +627,24 @@ class FolderModel(PagedModel):
         """A file's song, by id (its key is odd); None for a folder's row."""
         k = self._key_at(n)
         return k // 2 if k is not None and k % 2 else None
+
+    def last_song(self) -> int | None:
+        """The song the Problems panel shows of the selection (R2.8.1, L09): the file clicked
+        last when it is selected, else the first file selected in the list's order; None when no
+        file is."""
+        k = self._key_at(self._anchor) if self._anchor >= 0 else None
+        if k is not None and k % 2 and k in self._selected:
+            return k // 2
+        return next((k // 2 for k in (self._ids or []) if k % 2 and k in self._selected), None)
+
+    def selected_count(self) -> int:
+        """How many songs the selection stands for (a folder's every song beneath it)."""
+        return len(self.selected_songs()) if self._selected else 0
+
+    def select_file(self, path: str, song: int) -> None:
+        """The file `song` at `path` alone selected, once its rows have come (the Problems panel's
+        copies, R2.8.1)."""
+        self.restore_selection((frozenset({song * 2 + 1}), -1))
 
     def is_selected(self, n: int) -> bool:
         """Whether row n is selected."""

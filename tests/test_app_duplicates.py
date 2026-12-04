@@ -56,6 +56,7 @@ from musikata_core import (
 from musikata_core import tags as tags_core
 from musikata_core.attention import Entry
 from musikata_core.duplicates import Copy, Group
+from musikata_core.problems import Survey
 from musikata_core.tags import Outcome
 
 WAIT = 10_000
@@ -215,7 +216,7 @@ def test_needs_attention_lists_the_groups_of_copies_first_with_their_chip():
 
 def model_of(entries):
     model = AttentionModel(lambda: None)
-    model._found(model._generation, list(entries))
+    model._found(model._generation, Survey(tuple(entries)))
     model.choose("copies")
     return model
 
@@ -249,9 +250,11 @@ def test_a_groups_choice_is_kept_changed_by_its_rows_and_cleared(qapp):
     assert [(a, [c.song for c in p.gone]) for a, p in model.checked_plans()] == [
         (exact.about, [1]), ("other", [3])
     ]  # fmt: skip
-    model._found(model._generation, [exact, likely])  # found again: kept
+    model._found(model._generation, Survey((exact, likely)))  # found again: kept
     assert model.choice_of(exact) == (2, frozenset({1}))
-    model._found(model._generation, [entry_of(FLAC, M4A, likely=True), likely])  # changed: anew
+    model._found(
+        model._generation, Survey((entry_of(FLAC, M4A, likely=True), likely))
+    )  # changed: anew
     assert model.choice_of(model.entry_of(exact.about)) == (1, frozenset())
     assert model.entry_titled("Signal Fires").about == exact.about
     assert model.entry_titled("Nothing") is None and model.entry_of("nothing") is None

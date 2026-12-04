@@ -10,9 +10,11 @@ import "."
 // the song playing, or playing, is outlined, its cover carrying the spectrum's bars and the
 // progress line (PlayingCover, R2.6.1); a selected one is outlined in the accent with its checkbox
 // ticked. Under the pointer the checkbox and a play button sit on the cover; a right click opens
-// its menu (R2.9.6). A dot at a folder's corner says the worst path-match state beneath it
-// (R2.9.5): amber, files can be fixed; red, files have no tags. A song whose tags differ from its
-// path has the amber warning glyph there, saying how in its tooltip (`problem`, R3.9).
+// its menu (R2.9.6). A dot at a folder's corner covers every song beneath it (R2.9.5, L33): amber
+// for a problem, red where a file couldn't be read, its tooltip counting them by kind. A song with
+// a problem has its mark there (R2.8.2): the warning glyph, amber, red for a file that couldn't be
+// read, its problems in words in its tooltip, a click opening the Problems panel. A file that
+// couldn't be read whose problem was ignored is dimmed, saying so under the pointer (L34).
 Item {
     id: tile
     signal tapped(int modifiers)
@@ -20,6 +22,7 @@ Item {
     signal toggled()
     signal play()
     signal menu()  // a right click: its songs' menu (SongMenu)
+    signal problems()  // a song's mark clicked: the Problems panel on it (R2.8.1)
     required property string name
     required property string line
     required property string cover
@@ -29,15 +32,22 @@ Item {
     property bool large: false
     property bool song: false           // a song's tile, not a folder's (#148)
     property string dot: ""             // R2.9.5: "warn", "err", or "" for none
-    property string problem: ""         // a song's tag problem (R3.9), its mark's tooltip; "" none
+    property string dotTip: ""          // the dot's tooltip: the songs beneath it of each kind
+    property string mark: ""            // a song's mark (R2.8.2): "warn", "err", or "" for none
+    property string problem: ""         // its tooltip: the song's problems in words
+    property bool dimmed: false         // a file that couldn't be read, its problem ignored
     property alias loading: art.loading
     readonly property real radius: large ? 12 : 10
     height: width + (large ? 60 : 56)
     Accessible.role: Accessible.ListItem
     Accessible.name: tile.name + ", " + tile.line
     Accessible.selected: tile.selected
+    opacity: tile.dimmed ? 0.5 : 1
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
+    ToolTip.visible: hover.hovered && tile.dimmed
+    ToolTip.text: qsTr("File cannot be read; its problem is ignored")
+    ToolTip.delay: 400
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: tile.menu() }
     TapHandler {
         id: tap
@@ -103,7 +113,7 @@ Item {
         border.color: Theme.borderStrong
         Icon { anchors.centerIn: parent; name: "song"; size: Math.round(parent.side * 0.55); color: Theme.muted }
     }
-    Rectangle {  // the worst path-match state beneath it (R2.9.5)
+    Rectangle {  // every problem beneath it (R2.9.5, L33): red where a file couldn't be read
         objectName: "stateDot"
         x: tile.width - 12 - width
         y: 12
@@ -115,24 +125,27 @@ Item {
         border.color: Theme.bg
         border.width: 2
         Accessible.role: Accessible.StaticText
-        Accessible.name: tile.dot === "err" ? qsTr("Files with no tags") : qsTr("Files to fix")
+        Accessible.name: tile.dotTip
+        HoverHandler { id: dotHover }
+        ToolTip.visible: dotHover.hovered && tile.dotTip !== ""
+        ToolTip.text: tile.dotTip
+        ToolTip.delay: 400
     }
-    Rectangle {  // a song's tags differ from its path (R3.9): the amber glyph, how in its tooltip
-        objectName: "problemMark"
+    Rectangle {  // a song's mark (R2.8.2) on a disc of the ground
         x: tile.width - 3 - width
         y: 3
         width: 20
         height: 20
         radius: 10
-        visible: tile.problem !== ""
+        visible: tile.mark !== ""
         color: Theme.bg
-        Accessible.role: Accessible.StaticText
-        Accessible.name: tile.problem
-        HoverHandler { id: markHover }
-        ToolTip.visible: markHover.hovered
-        ToolTip.text: tile.problem
-        ToolTip.delay: 400
-        Icon { anchors.centerIn: parent; name: "attention"; size: 13; color: Theme.warn }
+        ProblemMark {
+            objectName: "problemMark"
+            anchors.centerIn: parent
+            level: tile.mark
+            tip: tile.problem
+            onClicked: tile.problems()
+        }
     }
     Check {
         reachable: false  // the list's keys select its rows (Ctrl+A all), R6.9

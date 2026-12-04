@@ -36,7 +36,7 @@ from PySide6.QtQuick import QQuickWindow
 # header, the fullest of the views' (its title and count, the search box, the view switch, the
 # sort and ⋮), still holds its search box whole (it turns into its icon under 978, R6.4); under it
 # the 168 px the icons give back go to the view. 1280 at 125 % (1,024) stays open; at 150 % (853)
-# narrows. Songs' table, wider, scrolls across from 1,092 with the sidebar open (TABLES["songs"]).
+# narrows. Songs' table, wider, scrolls across from 1,116 with the sidebar open (TABLES["songs"]).
 COLLAPSE_BELOW = 1000
 SIDEBAR, ICONS = 232, 64  # the sidebar's width open, and narrowed to its icons (R6.3)
 # The sidebar's height under which the root's card takes one line: above a card of two lines its
@@ -119,13 +119,14 @@ class Table:
     squeezed: float = 48  # the least its last pinned column (the title) gives way to
 
 
+MARK = 24  # the narrow column of a song's mark (R2.8.2, L33)
 TITLE = 160  # a title's least width: about 22 characters of 13-pixel text
 PINNED_MOST = 0.6  # of a table that scrolls, what its pinned columns may take: the title gives way
 TEXT = 90  # an artist's or an album's
 SHORT = 70  # a genre's
 TABLES = {
-    # Songs (R2.6, L03): its checkbox, then #, title, artist, album, genre, year, rating, plays,
-    # time
+    # Songs (R2.6, L03): its checkbox and the narrow mark column (R2.8.2, L33), then #, title,
+    # artist, album, genre, year, rating, plays, time
     "songs": Table(
         (
             Column(28),
@@ -138,10 +139,10 @@ TABLES = {
             Column(48),
             Column(44),
         ),
-        lead=12 + 20 + 8,
+        lead=12 + 20 + 8 + MARK,
         end=12,
     ),
-    # an album's page (L02): #, title, (none), rating, plays, time
+    # an album's page (L02): the mark column, then #, title, (none), rating, plays, time
     "album": Table(
         (
             Column(28),
@@ -151,10 +152,11 @@ TABLES = {
             Column(56),
             Column(56),
         ),
-        lead=12,
+        lead=12 + MARK,
         end=12,
     ),
-    # an artist's and a genre's songs (L11, G01's pages): #, title, album, rating, plays, time
+    # an artist's and a genre's songs (L11, G01's pages): the mark column, then #, title, album,
+    # rating, plays, time
     "songsOf": Table(
         (
             Column(28),
@@ -164,7 +166,7 @@ TABLES = {
             Column(56),
             Column(56),
         ),
-        lead=12,
+        lead=12 + MARK,
         end=12,
     ),
     # a playlist's page (P01): its drag handle, #, title with its cover, album, genre, rating, time
@@ -183,11 +185,12 @@ TABLES = {
         pinned=3,
         squeezed=44 + 48,
     ),
-    # Folders' List (L07, L26, L27): its checkbox, name, artist, album (or folder), genre, year,
-    # rating, time, from path (a song's path-match chip, a folder's state chip; #148)
+    # Folders' List (L07, L26, L27): its checkbox with a song's mark beside it (R2.8.2), name,
+    # artist, album (or folder), genre, year, rating, time, from path (a song's path-match chip, a
+    # folder's state chip; #148)
     "folderList": Table(
         (
-            Column(22),
+            Column(22 + MARK),
             Column(share=0.36, least=TITLE),
             Column(share=0.22, least=TEXT),
             Column(share=0.24, least=TEXT),

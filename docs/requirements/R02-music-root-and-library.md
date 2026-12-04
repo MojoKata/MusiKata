@@ -111,7 +111,54 @@ Each kind is a group, and each entry has the action that fixes it:
 - Files whose tags and path say nothing of what they are: **Identify by sound** (R16.6).
 - Files that couldn't be read: **Show in folder**, and the error.
 
-An entry the user dismisses (**Ignore**) stays dismissed until the file changes.
+An entry the user dismisses (**Ignore**) stays dismissed until the file changes. Each entry's fix
+is reached from its songs too, in the Problems panel (R2.8.1), and a song with a problem is marked
+where the library lists it (R2.8.2).
+
+R2.8.1. **The Problems panel.** What needs attention in a song shows in a panel docked on the right
+where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` and
+`L34-problems-unreadable` draw it. One of the two shows at a time: opening one closes the other,
+Edit tags asking first when its changes aren't saved. It opens from a song's mark (R2.8.2), from
+**Problems** in a song's right-click menu when the song has a problem or a suggestion, and with
+Ctrl+I (Cmd+I on macOS). It follows the selection in Folders, Songs, and an album's, an artist's and
+a genre's page; with several songs selected it shows the one clicked last and says how many are
+selected.
+
+- **The song:** its cover, title, artist and file.
+- **Each problem** is a card: its glyph (amber, red for a file that couldn't be read), a heading, a
+  line or two, its fixes and **Ignore**, whose tooltip says what it covers ("Ignore for all 415
+  songs with these spellings"). The suggestions (no cover, a cover under 500 × 500, an album in one
+  file) follow, drawn quieter.
+- **A fix** opens the dialog its Needs attention entry opens, with its preview; nothing is written
+  in one click, and only Ignore acts at once. Infer…, Fix encoding…, Album art…, Identify… and
+  Merge… open theirs, Review… the copies' dialog, and Edit tags the Edit tags panel on the album's
+  songs, the field that differs showing its values mixed (R4.3).
+- **The same song more than once:** a row per file, the selected song's own first and highlighted
+  only, then the copy that would be kept, then the others as R2.12 ranks them. Each has **Keep**,
+  **Exact** or **Likely**, its folder (cut in the middle when long) and ▶ to play that copy. The
+  folder is a link, its full path in its tooltip: Folders opens there with the file selected, and
+  Back returns (R6.11). **Review…** and **Ignore** follow the rows.
+- **A problem many songs share** (an artist or an album spelled two ways, an album whose songs
+  differ): each spelling or value with its song count, the selected song's own first and
+  highlighted, the rest by their counts, each a link to its songs in Songs (a search, R2.7, which
+  sets case aside). The fix acts on the whole group, and Ignore covers the whole group.
+- **A file that couldn't be read:** its error, to select or copy (the copy icon inside its box),
+  then **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
+- **Icons alone:** Show in folder (a folder), Move to trash (a trash can), Ignore (an ear with a
+  slash through it) and Copy (stacked sheets) are icons, each with its tooltip, Ignore's saying what
+  it covers. The buttons that open a dialog keep their words.
+
+R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
+(`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than
+once, tags in the wrong encoding, tags that differ from the path, tags and path that say nothing,
+an album whose songs differ (for the songs off its most used value), and names that differ only in
+case or spacing (for the songs with a spelling other than the most used). The mark is amber, red
+for a file that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in
+Folders' image modes, and in a narrow column of List, Songs and the songs of an album's, an
+artist's and a genre's page. Its tooltip lists the song's problems in words ("2 copies · tags
+differ from the path"), and a click on it opens the Problems panel. A problem ignored marks
+nothing, and a file that couldn't be read whose problem was ignored stays listed, dimmed, its
+tooltip saying "File cannot be read; its problem is ignored".
 
 R2.9. **The Folders view.** Folders browses the music root one folder at a time, and looks and
 works like Albums: covers first, names under them, the same header.
@@ -156,17 +203,20 @@ each the size of a folder's tile or card, told apart by its style alone. A song'
 untinted panel with its embedded cover set in it (its album's when the album's cover is embedded),
 else a note, and a note badge in its lower left corner; its name is in the regular weight, and its
 time is under it. In Cards a song's card is plain: untinted, its picture with the note badge, its
-name and its time. A song whose tags differ from its path (R3.9) has an amber warning mark on its
-tile or card, its tooltip saying how. In List the songs are one-row entries of the same table,
-after the folders, whose columns are the name, artist, album, genre, year, rating, time and FROM
-PATH: a song's path-match chip, a folder's state chip, the values that differ from the rest of the
-folder marked (R2.9.7). A song's tile, card or row is selected, played, dragged and given its menu
-as a folder's is (R2.9.6). Each mode's tiles keep their one size (R2.6.2).
+name and its time. A song with a problem has its mark on its tile or card (R2.8.2). In List the
+songs are one-row entries of the same table, after the folders, whose columns are the name, artist,
+album, genre, year, rating, time and FROM PATH: a song's path-match chip, a folder's state chip, the
+values that differ from the rest of the folder marked (R2.9.7). A song's tile, card or row is
+selected, played, dragged and given its menu as a folder's is (R2.9.6). Each mode's tiles keep their
+one size (R2.6.2).
 
-R2.9.5. **State.** Each folder carries the worst path-match state of the files beneath it
-(R3.9): a dot on its cover in the image modes, and a chip ("Fixable", "Untagged", its tooltip
-saying how many files, as "3 files can be fixed from the path") on cards and in List. A folder
-whose files all match shows nothing.
+R2.9.5. **State.** Each folder carries a dot on its cover in the image modes, on its card and
+beside its List row's checkbox, for every problem of the songs beneath it (R2.8.2): amber, red
+where a file couldn't be read, its tooltip counting them by kind ("3 songs with copies · 2 whose
+tags differ from the path · 1 file couldn't be read", `L33-problem-marks`). A folder with no
+problem beneath it shows no dot. Its cards and List rows carry the worst path-match state of the
+files beneath it too (R3.9), a chip ("Fixable", "Untagged", its tooltip saying how many files, as
+"3 files can be fixed from the path"); a folder whose files all match shows no chip.
 
 R2.9.6. **Acting on a selection.** Folders and files are selected together, with a click,
 Ctrl-click / Cmd-click, Shift-click, a drag box in the image modes, or the checkbox that appears on
@@ -232,9 +282,10 @@ R2.11.1. A folder under the root can be kept out of the library without removing
 ⋯ › **Ignore this folder** writes the `.musikataignore` of R2.3.1, and Settings lists the folders
 ignored (R13.2).
 
-R2.12. **The same song more than once.** Needs attention's group "Same song more than once" lists
-exact copies (the same audio, by its hash, A2.3) and likely ones (the same artist and title,
-lengths within 2 seconds, in different files), each group with its copies' format, bit rate,
+R2.12. **The same song more than once.** Needs attention's group "Same song more than once", and
+the Problems panel for each copy (R2.8.1), list exact copies (the same audio, by its hash, A2.3)
+and likely ones (the same artist and title, lengths within 2 seconds, in different files), each
+group with its copies' format, bit rate,
 folder, plays and rating.
 
 - MusiKata proposes the copy to keep: lossless over lossy, then the higher bit rate, then the one

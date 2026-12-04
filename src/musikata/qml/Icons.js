@@ -38,6 +38,12 @@ const STROKE = {
     artist: ellipse(10, 7, 3.4, 3.4) + "M3.8 17C4.5 11.5 15.5 11.5 16.2 17",
     genre: "M3 3H10.5L17 9.5L9.5 17L3 10.5Z" + ellipse(7, 7, 1.2, 1.2),
     folder: "M2.5 6V15.5H17.5V7H9.5L8 4.5H3.5Z",
+    // Ignore (R2.8.1): an ear with a slash through it, as a muted speaker is drawn
+    earOff: "M6 8.5A4.5 4.5 0 0 1 15 8.5C15 11.2 12.4 11.8 12.4 14.2A2.6 2.6 0 0 1 7.4 15.2"
+        + " M8.6 8.6A1.9 1.9 0 0 1 12.4 8.6C12.4 9.8 11.2 10.2 10.8 11.2 M3 3L17 17",
+    // Copy: a sheet over another, stacked (an error to copy, L34)
+    copy: "M5.5 13.5H4.5Q3.5 13.5 3.5 12.5V4.5Q3.5 3.5 4.5 3.5H11.5Q12.5 3.5 12.5 4.5V5.5"
+        + rounded(7.5, 6.5, 9, 10.5, 1.2),
     playlist: "M3 4.5H15M3 9H15M3 13.5H9M14.5 16V10L17.5 11",
     attention: "M10 2.8L17.8 16.5H2.2Z M10 7.5V11.5 M10 14V14.01",
     plus: "M10 4V16M4 10H16",

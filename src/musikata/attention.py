@@ -66,7 +66,7 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QDesktopServices
 
-from musikata_core import attention, db, duplicates, encodings, rootfiles, scanner, watch
+from musikata_core import attention, db, duplicates, encodings, problems, rootfiles, scanner, watch
 from musikata_core.attention import Entry
 from musikata_core.clock import Clock
 from musikata_core.duplicates import Plan
@@ -445,6 +445,7 @@ class AttentionModel(QAbstractListModel):
     countChanged = Signal()
     chipsChanged = Signal()
     choicesChanged = Signal()  # a group of copies' choice changed (R2.12)
+    surveyed = Signal(object)  # the entries found again, by song (problems.Survey): the marks'
 
     def __init__(
         self,
@@ -491,9 +492,9 @@ class AttentionModel(QAbstractListModel):
         generation, read = self._generation, self._read
         same, min_side = list(self.same), self.min_side
 
-        def work() -> list[Entry]:
+        def work() -> problems.Survey:
             c = read()
-            return attention.find(c, rootfiles.dismissals(c), same, min_side)
+            return problems.survey(c, rootfiles.dismissals(c), same, min_side)
 
         if int(read().execute("SELECT COUNT(*) FROM song").fetchone()[0]) <= SHORT:
             self._found(generation, work())
@@ -502,15 +503,17 @@ class AttentionModel(QAbstractListModel):
         self._searcher.submit(("attention", id(self)), work,
                               lambda found: self._found(generation, found))  # fmt: skip
 
-    def _found(self, generation: int, found: list[Entry] | None) -> None:
+    def _found(self, generation: int, found: problems.Survey | None) -> None:
         if generation != self._generation:
             return  # a newer refresh has been asked for since
         self._pending = False
         self._found_once = True
         if found is not None:
-            self._all = found
+            self._all = list(found.entries)
             self._keep_choices()
         self._shape()
+        if found is not None:
+            self.surveyed.emit(found)  # the library views' marks (R2.8.2)
 
     def _shape(self) -> None:
         """The rows again from the entries found, the search, the chip and the groups open."""
@@ -1140,6 +1143,13 @@ class Attention(QObject):
                 self._online.open(self._model.entries_of("covers"))  # type: ignore[attr-defined]
             elif action == IDENTIFY and first is not None and self._identify is not None:
                 self._identify.open_entries(self._model.entries_of("unnamed"))  # type: ignore[attr-defined]
+            return
+        self.act_on(e, action)
+
+    def act_on(self, e: Entry, action: str) -> None:
+        """An action on the entry `e`, from Needs attention's row or the Problems panel's card
+        (musikata.problems, R2.8.1): as `act` says."""
+        if action == IDENTIFY and online_identify.unavailable():
             return
         if action == "ignore":
             self.ignore(e)

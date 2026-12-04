@@ -20,6 +20,7 @@ import "."
 Item {
     id: page
     required property var library
+    property var problems: null  // the Problems panel (R2.8.1): a mark's click, the menu's Problems
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
@@ -305,6 +306,7 @@ Item {
                 onTapped: (modifiers) => page.tapped(index, modifiers)
                 onActivated: page.player.playFrom(page.tracks, index)
                 onMenu: songMenu.openFor(page.tracks, index)
+                onProblems: if (page.problems !== null) page.problems.openRow(page.tracks, index)
                 onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.tracks, index, star) }
                 DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.tracks, index) }
             }
@@ -333,7 +335,7 @@ Item {
             font { family: Theme.sans; pixelSize: 14 }
         }
     }
-    SongMenu { id: songMenu; player: page.player; edit: page.edit; infer: page.infer; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
+    SongMenu { id: songMenu; problems: page.problems; player: page.player; edit: page.edit; infer: page.infer; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
     KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
         id: keep
         navigation: page.navigation

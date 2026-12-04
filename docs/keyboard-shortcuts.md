@@ -50,6 +50,7 @@ some Linux setups send for the mouse's side buttons; they act in a text box too.
 | Go back / forward, as in a browser | Alt+Left / Alt+Right or Back / Forward | Cmd+[ / Cmd+] or Alt+Left / Alt+Right |
 | Go up a folder (Folders) | Alt+Up or Backspace | Cmd+Up or Delete |
 | Edit tags | F2 or Ctrl+E | F2 or Cmd+E |
+| Problems of the selected song | Ctrl+I | Cmd+I |
 | Rate the selection 1 to 5 stars | Ctrl+1 to Ctrl+5 | Cmd+1 to Cmd+5 |
 | Clear the selection's rating | Ctrl+Backspace | Cmd+Delete |
 | New playlist | Ctrl+N | Cmd+N |
@@ -166,7 +167,7 @@ cover.
 | Shift+Cmd+F | Full-screen player | Nothing (Now Playing is in the window) |
 | Cmd+L | Show the playing song in the list | The same: in the list open, else on its album's page |
 | Alt+Cmd+U | Show what plays next (the queue) | Nothing |
-| Cmd+I | Song info | Cmd+E Edit tags |
+| Cmd+I | Song info | Cmd+I opens the Problems panel of the selected song; Cmd+E Edit tags |
 | Cmd+N | New playlist | The same |
 | Cmd+F | Search | The same; / and F3 too |
 

@@ -7,8 +7,10 @@ import "."
 // state chip (R2.9.5: "Fixable" or "Untagged", how many files in its tooltip); tinted with its
 // cover's colour (R6.2.2, `tints`), strongest on the left, by the cover. A song (`song`): the card
 // untinted, its embedded cover (else a note) with a note badge, its name in the regular weight and
-// its time; the amber warning glyph when its tags differ from its path, how in its tooltip
-// (`problem`, R3.9). A selected one is outlined, its check at the top right; a right click opens
+// its time. A song's mark (R2.8.2: amber, red for a file that couldn't be read, its problems in its
+// tooltip, a click opening the Problems panel) and a folder's, of every song beneath it with its
+// counts (R2.9.5), at its top right; a file that couldn't be read whose problem was ignored is
+// dimmed, saying so under the pointer. A selected one is outlined, its check at the top right; a right click opens
 // its menu (R2.9.6). The folder holding the song playing, or the song, is outlined, its cover
 // carrying the spectrum's bars and the progress line (PlayingCover, R2.6.1).
 Rectangle {
@@ -17,6 +19,7 @@ Rectangle {
     signal activated()
     signal toggled()
     signal menu()  // a right click: its songs' menu (SongMenu)
+    signal problems()  // a song's mark clicked: the Problems panel on it (R2.8.1)
     required property string name
     required property string line
     required property string cover
@@ -24,7 +27,9 @@ Rectangle {
     required property bool selected
     property var pathChip: ({})        // R2.9.5: its chip's text, tone and tip, {} for none
     property bool song: false           // a song's card, not a folder's (#148)
-    property string problem: ""         // a song's tag problem (R3.9), its mark's tooltip; "" none
+    property string mark: ""            // a song's mark, a folder's (R2.8.2, R2.9.5): "warn", "err", ""
+    property string problem: ""         // its tooltip: a song's problems, a folder's counted
+    property bool dimmed: false         // a file that couldn't be read, its problem ignored
     property alias loading: art.loading
     property var tints: null
     property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
@@ -47,6 +52,11 @@ Rectangle {
     Accessible.role: Accessible.ListItem
     Accessible.name: card.name + ", " + card.line
     Accessible.selected: card.selected
+    opacity: card.dimmed ? 0.5 : 1
+    HoverHandler { id: dimHover; enabled: card.dimmed }
+    ToolTip.visible: dimHover.hovered
+    ToolTip.text: qsTr("File cannot be read; its problem is ignored")
+    ToolTip.delay: 400
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: card.menu() }
@@ -122,22 +132,21 @@ Rectangle {
         tone: card.pathChip.tone || "info"
         tip: card.pathChip.tip || ""
     }
-    Rectangle {  // a song's tags differ from its path (R3.9): the amber glyph, how in its tooltip
-        objectName: "problemMark"
+    Rectangle {  // its mark (R2.8.2, R2.9.5), on a disc of the ground
         x: card.width - 12 - width - (check.visible ? 30 : 0)
         y: 12
         width: 20
         height: 20
         radius: 10
-        visible: card.problem !== ""
+        visible: card.mark !== ""
         color: Theme.bg
-        Accessible.role: Accessible.StaticText
-        Accessible.name: card.problem
-        HoverHandler { id: markHover }
-        ToolTip.visible: markHover.hovered
-        ToolTip.text: card.problem
-        ToolTip.delay: 400
-        Icon { anchors.centerIn: parent; name: "attention"; size: 13; color: Theme.warn }
+        ProblemMark {
+            objectName: "problemMark"
+            anchors.centerIn: parent
+            level: card.mark
+            tip: card.problem
+            onClicked: if (card.song) card.problems()
+        }
     }
     Check {
         id: check
