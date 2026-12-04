@@ -179,6 +179,10 @@ class Marks:
         return self.survey.mark(song) if song is not None else ""
 
     def tip(self, song: int | None) -> str:
+        """A song's mark's tooltip; a file that couldn't be read whose problem was ignored, what
+        its dimmed row says under the pointer (IGNORED_TIP)."""
+        if self.dimmed(song):
+            return IGNORED_TIP
         return mark_tip(self.survey, song) if song is not None else ""
 
     def dimmed(self, song: int | None) -> bool:
@@ -388,6 +392,37 @@ HEADINGS = {
 }
 
 
+def heading_of(e: Entry) -> str:
+    """A problem's or a suggestion's heading, as its card and Needs attention's page say it
+    (L35, L09): Same song more than once; Artist spelled 2 ways; Cover under 500 × 500."""
+    if e.kind in attention.NAMES or e.kind == attention.ALBUM_DIFFERS:
+        return capital(kind_words(e.kind, e))
+    if e.kind == attention.COVER_SMALL:
+        return f"Cover under {attention.MIN_SIDE} × {attention.MIN_SIDE}"
+    return HEADINGS.get(e.kind, "")
+
+
+def fixes_of(e: Entry) -> list[dict[str, Any]]:
+    """A problem's or a suggestion's fixes, as its card and its heading on Needs attention's page
+    offer them (L35, L09), Ignore aside: a file that couldn't be read's Retry, Show in folder and
+    Move to trash; an album in one file's none."""
+    fixes: dict[str, list[dict[str, Any]]] = {
+        attention.COPIES: [REVIEW],
+        attention.PATH: [INFER],
+        attention.NAMES_ARTIST: [MERGE],
+        attention.NAMES_ALBUM: [MERGE],
+        attention.NAMES_GENRE: [MERGE],
+        attention.ALBUM_DIFFERS: [EDIT, LOOKUP],
+        attention.ENCODING: [FIX],
+        attention.UNREADABLE: [RETRY, FOLDER, TRASH],
+        attention.COVER_SMALL: [ART, FIND_COVERS],
+        attention.COVER_NONE: [ART, FIND_COVERS],
+    }
+    if e.kind == attention.UNNAMED:
+        return [identify_action()]
+    return list(fixes.get(e.kind, []))
+
+
 def card_of(
     s: Survey, i: int, hit: Hit, song: int, path_diff: object = None, raw: str = ""
 ) -> dict[str, Any]:
@@ -398,35 +433,27 @@ def card_of(
     e = s.entries[hit.entry]
     spreads = s.spreads.get(hit.entry, ())
     level = problems.level_of(e.kind)
-    heading, line, error = HEADINGS.get(e.kind, ""), "", ""
+    heading, line, error = heading_of(e), "", ""
     rows: list[dict[str, Any]] = []
-    actions: list[dict[str, Any]] = []
+    actions = fixes_of(e)
     icon = "attention" if level == problems.PROBLEM else "image"
     if e.kind == attention.COPIES:
-        line, rows, actions = copies_line(e), copy_rows(e, song), [REVIEW]
+        line, rows = copies_line(e), copy_rows(e, song)
     elif e.kind == attention.PATH:
-        line, actions = path_text(folders.diffs_of(path_diff)), [INFER]
-    elif e.kind in attention.NAMES:
-        heading = capital(kind_words(e.kind, e))
-        rows, actions = group_rows(e, hit, spreads), [MERGE]
-    elif e.kind == attention.ALBUM_DIFFERS:
-        heading = capital(kind_words(e.kind, e))
-        rows, actions = group_rows(e, hit, spreads), [EDIT, LOOKUP]
+        line = path_text(folders.diffs_of(path_diff))
+    elif e.kind in attention.NAMES or e.kind == attention.ALBUM_DIFFERS:
+        rows = group_rows(e, hit, spreads)
     elif e.kind == attention.ENCODING:
-        line, actions = encoding_text(raw, e.title, encodings.label_of(e.key)), [FIX]
+        line = encoding_text(raw, e.title, encodings.label_of(e.key))
     elif e.kind == attention.UNNAMED:
         line = "No artist, album or title in the tags, and the path gives none."
-        actions = [identify_action()]
     elif e.kind == attention.UNREADABLE:  # what is wrong in a sentence, the exact error under it
-        line = unreadable.sentence(e.cause, e.about)
-        error, actions = e.error, [RETRY, FOLDER, TRASH]
+        line, error = unreadable.sentence(e.cause, e.about), e.error
     elif e.kind == attention.COVER_SMALL:
-        heading = f"Cover under {attention.MIN_SIDE} × {attention.MIN_SIDE}"
         if e.width is not None and e.height is not None:
             line = f"{e.width:,} × {e.height:,}"
-        actions = [ART, FIND_COVERS]
     elif e.kind == attention.COVER_NONE:
-        line, actions = "None embedded or in the folder", [ART, FIND_COVERS]
+        line = "None embedded or in the folder"
     elif e.kind == attention.ONE_FILE:
         name = e.about.rpartition("/")[2]
         line = f"{name} and its {e.cue or '.cue'} play as one song, {time_text(e.length)}."
@@ -462,9 +489,10 @@ def count_text(selected: int) -> str:
 
 def last_song(model: QObject | None) -> tuple[int | None, int]:
     """The song a list's selection shows in the panel, the one clicked last (L09), and how many
-    songs are selected."""
-    if isinstance(model, (SongsModel, FolderModel)):
-        return model.last_song(), model.selected_count()
+    songs are selected: Folders', a list of songs' and Needs attention's page's (its model has
+    `last_song` and `selected_count` too)."""
+    if isinstance(model, (SongsModel, FolderModel)) or hasattr(model, "last_song"):
+        return model.last_song(), model.selected_count()  # type: ignore[union-attr]
     return None, 0
 
 
@@ -555,7 +583,8 @@ class ProblemsPanel(QObject):
 
     def source_of_view(self) -> QObject | None:
         """The list of songs of the view open whose selection the panel follows: Folders', Songs',
-        an album's, an artist's or a genre's page's; None for a view with no songs listed."""
+        an album's, an artist's or a genre's page's, Needs attention's; None for a view with no
+        songs listed."""
         lib = self._library
         view = lib.property("view")
         if view == "folders":
@@ -564,6 +593,8 @@ class ProblemsPanel(QObject):
                  "genre": ("genrePage", "songs")}  # fmt: skip
         if view == "songs":
             found: QObject | None = lib.property("songs")
+        elif view == "attention":  # Needs attention's page (R2.8, L09)
+            found = lib.property("attention")
         elif view in pages:
             page, songs = pages[view]
             found = lib.property(page).property(songs)

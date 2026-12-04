@@ -268,6 +268,11 @@ Item {
         text: header.library.viewCount
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 13 }
+        // Needs attention's problems split by kind (R2.8); "" elsewhere
+        HoverHandler { id: countHover; enabled: header.library.viewCountTip !== "" }
+        ToolTip.visible: countHover.hovered
+        ToolTip.text: header.library.viewCountTip
+        ToolTip.delay: 400
     }
 
     TextField {

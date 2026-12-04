@@ -305,8 +305,8 @@ def test_nothing_is_saved_while_the_root_isnt_there_and_a_tours_step_opens_it(ro
         )
 
         class Model:
-            def entries_of(self, group):
-                return entries(index) if group == "covers" else []
+            def entries_of(self, *kinds):
+                return entries(index) if attention.COVER_NONE in kinds else []
 
         f.go({"findCovers": 2}, Model())
         assert len(f.property("rows")) == 2 and f.property("shownWritable")
@@ -391,11 +391,13 @@ def test_find_covers_online_and_find_online_load_in_the_window_and_wait_on_a_rea
 
         s.library.show("attention")
         model = s.library.property("attention")
-        qtbot.waitUntil(lambda: len(model.entries_of("covers")) == 3, timeout=WAIT)
-        model.choose("covers")
-        qtbot.waitUntil(lambda: bool(find("attentionOpenGroup-online")), timeout=WAIT)
-        group = next(i for i in range(model.rowCount()) if model.row(i)["type"] == "group")
-        s.attention.act(group, "online")  # the open group's button, as it calls it
+        covers = (attention.COVER_NONE, attention.COVER_SMALL)
+        qtbot.waitUntil(lambda: len(model.entries_of(*covers)) == 3, timeout=WAIT)
+        model.choose("suggestions")  # decision 7: Suggestions, Ctrl+A, Find covers…
+        model.selectAll()
+        qtbot.waitUntil(lambda: bool(find("coversSelection")), timeout=WAIT)
+        assert find("coversSelection")[0].property("later") == ""  # it writes nothing itself
+        s.attention.actSelection("covers")  # the selection bar's button, as it calls it
         f = s.covers_online
         qtbot.waitUntil(lambda: f.property("opened") and not f.property("finding"), timeout=WAIT)
         settled()

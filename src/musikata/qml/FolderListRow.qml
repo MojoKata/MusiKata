@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // A row of Folders' List mode (R2.9.4, L07-folders-list, L26, L27), the one table of a folder's
@@ -52,6 +53,11 @@ Rectangle {
     opacity: row.dimmed ? 0.5 : 1
 
     HoverHandler { id: hover }
+    // a file that couldn't be read whose problem was ignored: why it is dimmed, under the pointer
+    // (L34; its `problem` then says so, problems.Marks.tip)
+    ToolTip.visible: hover.hovered && row.dimmed
+    ToolTip.text: row.problem
+    ToolTip.delay: 400
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menu() }
     TapHandler {
         id: tap

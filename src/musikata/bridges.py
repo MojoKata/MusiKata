@@ -40,6 +40,7 @@ from musikata_core.problems import Survey
 from musikata_core.tags import Written
 
 from .attention import AttentionModel
+from .attention import count_text as attention_count_text
 from .folders import MODES as folders_modes
 from .folders import SEARCH_HINT as FOLDERS_SEARCH_HINT
 from .folders import FolderView, Remembered, match_chip
@@ -516,7 +517,7 @@ SEARCH_HINTS = {
 EMPTY_NOUNS = {
     "albums": "albums", "artists": "artists", "songs": "songs", "folders": "folders or songs",
     "genres": "genres", "album": "songs", "artist": "albums or songs", "genre": "albums or songs",
-    "attention": "entries", "playlist": "songs",
+    "attention": "problems", "playlist": "songs",
 }  # fmt: skip
 # the view modes each view has (R6.4; Albums' grid and list, R2.6; Folders' four, R2.9.4): its
 # name, label and icon
@@ -1599,9 +1600,17 @@ class Library(QObject):
         return self._attention
 
     def _get_attention_count(self) -> str:
-        """The sidebar's count beside Needs attention (R2.8); "" for none."""
+        """The sidebar's count beside Needs attention (R2.8): its problems; "" for none."""
         n = self._attention.total()
         return f"{n:,}" if n else ""
+
+    def _get_attention_tip(self) -> str:
+        """The badge's tooltip (R2.8): 14 problems across 427 songs; "" for none."""
+        return attention_count_text(*self._attention.counted()) if self._attention.total() else ""
+
+    def _get_view_count_tip(self) -> str:
+        """The header's count's tooltip: Needs attention's problems by kind; "" elsewhere."""
+        return self._attention.count_tip() if self._view == "attention" else ""
 
     def _get_scanning(self) -> bool:
         return self._scanning
@@ -1695,8 +1704,8 @@ class Library(QObject):
             if self._scanning:
                 return "Reading your music…"
             return f"No songs in {self._get_root()}"
-        if self._view == "attention" and not self._attention.total():
-            return "" if self._attention.pending() else "Nothing needs attention"
+        if self._view == "attention":
+            return self._attention.empty_text()
         page = self._pages.get(self._view)
         models = [m for m, _ in page.lists()] if page else [self._lists[self._view]]
         shown = next((m.shown_search() for m in models if m.shown_search().strip()), "")
@@ -1833,6 +1842,8 @@ class Library(QObject):
         return self._narrow
 
     attentionCount = QtProperty(str, _get_attention_count, notify=changed)
+    attentionTip = QtProperty(str, _get_attention_tip, notify=changed)
+    viewCountTip = QtProperty(str, _get_view_count_tip, notify=changed)
     scanning = QtProperty(bool, _get_scanning, notify=scanningChanged)
     line = QtProperty(str, _get_line, notify=lineChanged)
     progress = QtProperty(QObject, lambda self: self._card, constant=True)  # the card's bar (R2.3)

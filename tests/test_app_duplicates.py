@@ -26,7 +26,7 @@ from PySide6.QtTest import QTest
 
 from musikata import app, layout, tour
 from musikata import duplicates as copies_app
-from musikata.attention import GROUPS, AttentionModel, chips_of, entry_row, group_row, rows_of
+from musikata.attention import AttentionModel, chips_of, heading_row, rows_of
 from musikata.duplicates import (
     Duplicates,
     bar_text,
@@ -56,6 +56,7 @@ from musikata_core import (
 from musikata_core import tags as tags_core
 from musikata_core.attention import Entry
 from musikata_core.duplicates import Copy, Group
+from musikata_core.headings import Heading, Page
 from musikata_core.problems import Survey
 from musikata_core.tags import Outcome
 
@@ -63,7 +64,6 @@ WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 NOW = datetime(2026, 11, 26, 21, 0, tzinfo=UTC)
 H1, H2 = "1" * 64, "2" * 64
-BY = {g.key: g for g in GROUPS}
 
 FLAC = Copy(1, "Lumen Drift/Glass Harbor/04 - Signal Fires.flac", "flac", 912_000, 44100, 258.4,
             H1, "k", "Signal Fires", "Lumen Drift", "Glass Harbor", 52, 5)  # fmt: skip
@@ -191,32 +191,33 @@ def test_the_bar_the_question_and_the_message_name_what_goes():
 
 
 def test_needs_attention_lists_the_groups_of_copies_first_with_their_chip():
-    """L09: "Same song twice" a chip of its own, first after All, its group a section with its
-    heading and note; each group an entry with Review… and Ignore."""
+    """L09: Copies a chip of its own, first after All; each group of copies a heading, "Same song
+    more than once · Signal Fires · 2 files", with Review… (a wrench) and Ignore, its copies the
+    songs under it."""
     e = entry_of(FLAC, RIP)
-    row = entry_row(e)
-    assert (row["group"], row["title"], row["badge"], row["badgeTip"], row["icon"]) == (
-        "copies", "Signal Fires", "Exact", "Exact copies: the same audio", "album"
-    )  # fmt: skip
-    assert [a["name"] for a in row["actions"]] == ["review", "ignore"]
-    assert [(c["song"], c["checked"]) for c in row["copies"]] == [(1, False), (2, True)]
-    assert entry_row(e, (2, frozenset({1})))["copies"][0]["song"] == 2
-    group = group_row(BY["copies"], [e], True)
-    assert group["detail"] == "SAME SONG MORE THAN ONCE" and group["copies"] == []
-    assert group["summary"] == "1 song · Signal Fires"
-    chips = chips_of({"copies": 3, "covers": 4}, "copies")
-    assert [c["label"] for c in chips] == ["All  7", "Same song twice  3", "Covers  4"]
-    assert rows_of([Entry("cover-none", "a"), e], "copies", ())[:2] == [
-        ("group", "copies", -1), ("entry", "copies", 1)
-    ]  # fmt: skip
+    h = Heading(e, (1, 2))
+    row = heading_row(h)
+    assert (row["title"], row["line"]) == ("Same song more than once", "Signal Fires · 2 files")
+    assert [(a["name"], a["icon"]) for a in row["actions"]] == [("review", "wrench"),
+                                                               ("ignore", "earOff")]  # fmt: skip
+    assert row["actions"][0]["tip"].startswith("Review… · ")
+    chips = chips_of({"all": 3, "copies": 3}, "copies")
+    assert [c["label"] for c in chips][:2] == ["All", "Copies"] and chips[1]["chosen"]
+    assert rows_of([h], ()) == [("head", 0, -1), ("song", 0, 1), ("song", 0, 2)]
 
 
 # ---------- the choice, in Needs attention's list ----------
 
 
+def found(entries):
+    """A survey of `entries` and its page, each a heading over its copies."""
+    page = Page(tuple(Heading(e, tuple(c.song for c in e.copies)) for e in entries))
+    return Survey(tuple(entries)), page
+
+
 def model_of(entries):
     model = AttentionModel(lambda: None)
-    model._found(model._generation, Survey(tuple(entries)))
+    model._found(model._generation, found(entries))
     model.choose("copies")
     return model
 
@@ -237,7 +238,6 @@ def test_a_groups_choice_is_kept_changed_by_its_rows_and_cleared(qapp):
     assert model.property("moveTip") == ""
     model.keepCopy(row, 2)  # its exact copy kept: the one kept before checked
     assert model.choice_of(exact) == (2, frozenset({1}))
-    assert model.row(row)["copies"][0]["song"] == 2
     model.toggleCopy(row, 2)  # the copy kept is never checked
     model.toggleCopy(row, 99)
     model.keepCopy(-1, 1)
@@ -250,11 +250,9 @@ def test_a_groups_choice_is_kept_changed_by_its_rows_and_cleared(qapp):
     assert [(a, [c.song for c in p.gone]) for a, p in model.checked_plans()] == [
         (exact.about, [1]), ("other", [3])
     ]  # fmt: skip
-    model._found(model._generation, Survey((exact, likely)))  # found again: kept
+    model._found(model._generation, found((exact, likely)))  # found again: kept
     assert model.choice_of(exact) == (2, frozenset({1}))
-    model._found(
-        model._generation, Survey((entry_of(FLAC, M4A, likely=True), likely))
-    )  # changed: anew
+    model._found(model._generation, found((entry_of(FLAC, M4A, likely=True), likely)))  # anew
     assert model.choice_of(model.entry_of(exact.about)) == (1, frozenset())
     assert model.entry_titled("Signal Fires").about == exact.about
     assert model.entry_titled("Nothing") is None and model.entry_of("nothing") is None
@@ -763,25 +761,23 @@ def settled(shell, qtbot):
 def test_the_groups_review_and_question_load_with_no_qml_warning_and_text_in_their_boxes(
     shell, qtbot, qtlog
 ):
-    """L09's Same song twice in the window: the groups drawn whole with their rows, the bar,
-    Review… opening its dialog and Move asking first; every text in its box."""
+    """Copies in the window (L09): each group of copies a heading with its songs, Review…
+    opening its dialog and Move asking first; every text in its box."""
     lib = shell.library
     qtbot.waitUntil(lambda: lib.property("attentionCount") != "", timeout=WAIT)
     lib.show("attention")
     shell.attention.go({"view": "attention", "attention": "copies"})
     settled(shell, qtbot)
-    assert len(find(shell, "copiesBadge")) == 2 and find(shell, "trashBar")
-    assert len(find(shell, "keepCopy")) == 4
+    assert len(find(shell, "headingAction-review")) == 2 and len(find(shell, "attentionSong")) == 4
     assert layout.faults(shell.window) == []
-    click(shell, find(shell, "clearChecked")[0])  # Signal Fires' exact copy unchecked
-    qtbot.waitUntil(lambda: not find(shell, "trashBar"), timeout=WAIT)
-    click(shell, find(shell, "trashCopy")[0])  # Moonpull's likely copy checked
-    qtbot.waitUntil(lambda: bool(find(shell, "trashBar")), timeout=WAIT)
-    assert lib.property("attention").checked() == 1
-    click(shell, find(shell, "attentionAction-review")[0])
+    click(shell, find(shell, "headingAction-review")[0])
     qtbot.waitUntil(lambda: bool(find(shell, "reviewDialog")), timeout=WAIT)
     settled(shell, qtbot)
     assert layout.faults(shell.window) == []
+    click(shell, find(shell, "cancelReview")[0])
+    qtbot.waitUntil(lambda: not find(shell, "reviewDialog"), timeout=WAIT)
+    shell.copies.go({"view": "attention", "review": "Signal Fires"})  # its exact copy checked
+    qtbot.waitUntil(lambda: bool(find(shell, "reviewDialog")), timeout=WAIT)
     click(shell, find(shell, "moveCopies")[0])
     qtbot.waitUntil(lambda: bool(find(shell, "copiesQuestion")), timeout=WAIT)
     settled(shell, qtbot)

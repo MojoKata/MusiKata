@@ -677,7 +677,7 @@ def load(
                         available=lambda: bool(library.property("available")))  # fmt: skip
     needs, names, copies = attend(
         library, root, index, clock, edit, album_art, genre_tools, writing, changes, tags_settings,
-        missing, counts, fix, infer, lists, store, found.art.attention_min, covers_online,
+        missing, counts, fix, infer, store, found.art.attention_min, covers_online,
         tags_online, identify,
     )  # fmt: skip
     # the Problems panel (R2.8.1): docked where Edit tags opens, its fixes Needs attention's
@@ -1139,7 +1139,6 @@ def attend(
     counts: PlayCounts | None = None,
     fix: FixEncoding | None = None,
     infer: InferFromPath | None = None,
-    lists: Playlists | None = None,
     store: index_playlists.Store | None = None,
     min_side: int = settings.ATTENTION_MIN,
     online: FindCovers | None = None,
@@ -1151,8 +1150,8 @@ def attend(
     an artist's or an album's names (saved by `writing`, kept in `changes`), and Review… and Move
     the others to the trash for the same song more than once (R2.12: the kept copy's rating
     written by `writing`, its plays given on `counts`' rows, kept in `changes`), and Fix
-    encoding… on `fix` (R4.10), Infer from path on `infer` (R3), and Find on `lists` (R8.7), the
-    playlists naming a copy moved pointed at the copy kept through `store` (R2.12); the root's
+    encoding… on `fix` (R4.10), Infer from path on `infer` (R3), the playlists naming a copy
+    moved pointed at the copy kept through `store` (R2.12); the root's
     ignored.json read into the index, off the GUI thread, and again when another computer changes
     it (A2.8). A root that isn't there (R2.10) lists what the index has."""
     model = library.property("attention")
@@ -1170,7 +1169,7 @@ def attend(
     )  # fmt: skip
     needs = Attention(root, index, model, clock, edit=edit, art=art, genres=genres, names=names,
                       history=changes, copies=copies, encoding=fix, infer=infer,
-                      playlists=lists, watching=not missing, online=online,
+                      watching=not missing, online=online,
                       lookup=lookup, identify=identify, retry=library.read_again)  # fmt: skip
     if not missing:
         needs.start()

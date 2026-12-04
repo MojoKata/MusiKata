@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // A row of the Songs list: its checkbox, then what the model gives, laid out in the view's columns;
@@ -49,6 +50,11 @@ Rectangle {
     opacity: row.dimmed ? 0.5 : 1
 
     HoverHandler { id: hover }
+    // a file that couldn't be read whose problem was ignored: why it is dimmed, under the pointer
+    // (L34; its `problem` then says so, problems.Marks.tip)
+    ToolTip.visible: hover.hovered && row.dimmed
+    ToolTip.text: row.problem
+    ToolTip.delay: 400
     TapHandler {
         id: tap
         gesturePolicy: TapHandler.ReleaseWithinBounds

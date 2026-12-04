@@ -57,6 +57,7 @@ CODE = {
             "folders",
             "attention",
             "problems",
+            "headings",
             "duplicates",
             "rootfiles",
             "ratings",

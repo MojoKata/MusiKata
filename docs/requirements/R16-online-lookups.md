@@ -33,11 +33,11 @@ front covers from the Cover Art Archive to the dialog's candidates, each with th
 belongs to (year, country, format) and its size, best match first. Choosing one and saving does
 what R5.3 says.
 
-R16.4.1. **Many albums at once.** Needs attention's **Find covers…** (R2.8) looks up every
-album listed with no cover or a small one, and shows one row per album: the album, its current
-cover or none, the best cover found with its size, and a checkbox, on for albums with a clear
-match and off where the match is doubtful. **Save** does R5.3 for the checked rows, in one
-undoable change (R4.9).
+R16.4.1. **Many albums at once.** Needs attention's **Find covers…** (R2.8) looks up the albums
+of the songs selected that have no cover or a small one (every one after Suggestions and Ctrl+A),
+and shows one row per album: the album, its current cover or none, the best cover found with its
+size, and a checkbox, on for albums with a clear match and off where the match is doubtful.
+**Save** does R5.3 for the checked rows, in one undoable change (R4.9).
 
 R16.5. **Tags** (`T05-look-up-tags`). **Look up…** on an album's page, in the Edit tags panel
 when it edits one album, and on Needs attention's album entries, finds the MusicBrainz releases

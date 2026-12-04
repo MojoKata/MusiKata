@@ -384,7 +384,9 @@ def test_every_list_marks_its_songs_and_folders_dot_what_is_beneath(lib, index):
 
 def test_an_ignored_unreadable_file_is_dimmed_with_no_mark(lib, index, qtbot):
     """Decision 4, L34: once ignored, it stays listed, dimmed."""
-    entry = next(e for e in lib.property("attention")._all if e.kind == attention.UNREADABLE)
+    entry = next(
+        e for e in lib.property("attention")._survey.entries if e.kind == attention.UNREADABLE
+    )
     from musikata_core import rootfiles
 
     index.write(lambda c: rootfiles.load_ignored(c, [attention.dismissal_of(entry, "t")])).result()
@@ -395,7 +397,18 @@ def test_an_ignored_unreadable_file_is_dimmed_with_no_mark(lib, index, qtbot):
     broken = next(r for r in range(model.rowCount()) if model.row(r)["path"] == "MO/broken.mp3")
     assert model._value(model.row(broken), "dimmed") is True
     assert model._value(model.row(broken), "mark") == ""
+    # its row's tooltip says why it is dimmed, in Folders' List and every list of songs (L34)
+    assert model._value(model.row(broken), "problem") == IGNORED_TIP
+    songs = lib.property("songs")
+    song = next(r for r in range(songs.rowCount()) if songs.row(r)["path"] == "MO/broken.mp3")
+    role = {bytes(v).decode(): k for k, v in songs.roleNames().items()}
+    assert songs.data(songs.index(song), role["dimmed"]) is True
+    assert songs.data(songs.index(song), role["problem"]) == IGNORED_TIP
     assert lib.marks.dot("MO") == "warn"
+    for row in ("SongRow.qml", "TrackRow.qml", "FolderListRow.qml"):
+        qml = tree.qml(row)
+        assert "ToolTip.visible: hover.hovered && row.dimmed" in qml, row
+        assert "ToolTip.text: row.problem" in qml, row
 
 
 class Edit(QObject):
@@ -503,6 +516,15 @@ def test_the_panel_follows_the_view_opened_and_says_to_select_a_song(lib, panel)
     lib.show("songs")  # a view with nothing selected: the song shown stays
     assert panel.property("title") == "broken.mp3"
     assert panel.source_of_view() is lib.property("songs")
+    # Needs attention's page (decision 7): its selection followed as the library views' are
+    lib.show("attention")
+    page = lib.property("attention")
+    assert panel.source_of_view() is page
+    page.choose("names")
+    marked = next(r for r in range(page.rowCount())
+                  if page.song_at(r) is not None and lib.marks.mark(page.song_at(r)))  # fmt: skip
+    page.click(marked, False, False)  # a song spelling the name another way
+    assert panel.property("song") == page.last_song() and panel.property("problems")
 
 
 def test_a_cards_fix_opens_its_dialog_and_ignore_dismisses_it(lib, panel):

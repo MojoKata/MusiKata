@@ -32,7 +32,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QImage
 
 from musikata_core import art
-from musikata_core.attention import COVER_NONE, Entry
+from musikata_core.attention import COVER_NONE, COVER_SMALL, Entry
 from musikata_core.online import covers, http
 from musikata_core.settings import RootArt
 from musikata_core.tags import Batch, Failed, Job, Outcome, Written
@@ -551,7 +551,7 @@ class FindCovers(QObject):
             if self._open:
                 self.close()
             return
-        entries = model.entries_of("covers")  # type: ignore[attr-defined]
+        entries = model.entries_of(COVER_NONE, COVER_SMALL)  # type: ignore[attr-defined]
         self.open(entries[: int(n)])
         self._shown_writable = True
         self.changed.emit()

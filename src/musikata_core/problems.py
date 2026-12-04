@@ -106,8 +106,8 @@ class Hit:
 class Survey:
     """What needs attention now, by song: the entries not dismissed (as attention.find gives
     them), each song's hits on them, the paths of the songs hit, each group problem's spreads (by
-    entry), the songs whose file couldn't be read and was ignored, and the album of each song with
-    a problem."""
+    entry), the songs whose file couldn't be read and was ignored, the album of each song with a
+    problem, and the entries dismissed (Needs attention's Ignored, R2.8)."""
 
     entries: tuple[Entry, ...] = ()
     songs: Mapping[int, tuple[Hit, ...]] = field(default_factory=dict)
@@ -115,6 +115,7 @@ class Survey:
     spreads: Mapping[int, tuple[Spread, ...]] = field(default_factory=dict)
     ignored: frozenset[int] = frozenset()
     albums: Mapping[int, int] = field(default_factory=dict)  # a song with a problem: its album
+    dismissed: tuple[Entry, ...] = ()
 
     def hits(self, song: int) -> tuple[Hit, ...]:
         """The song's hits, its problems first in PROBLEMS' order, then its suggestions."""
@@ -345,7 +346,8 @@ def survey(
 ) -> Survey:
     """What needs attention now, by song (R2.8.1, R2.8.2): every group's entries but those
     dismissed, as attention.find gives them, and the songs each is about; the songs whose file
-    couldn't be read and was ignored. `same` and `min_side` as attention.find's."""
+    couldn't be read and was ignored; the entries dismissed. `same` and `min_side` as
+    attention.find's."""
     every = attention.found(c, same, min_side)
     kept = attention.dismissed(every, dismissals, attention.present_of(c, dismissals))
     shown = {id(e) for e in kept}
@@ -356,7 +358,8 @@ def survey(
     )
     found, paths, spreads = hits_of(c, kept)
     songs = {song: _order(hits, kept) for song, hits in found.items()}
-    s = Survey(tuple(kept), songs, paths, spreads, ignored)
+    gone = tuple(e for e in every if id(e) not in shown)
+    s = Survey(tuple(kept), songs, paths, spreads, ignored, dismissed=gone)
     marked = sorted(song for song in songs if s.kinds(song))
     albums: dict[int, int] = {}
     for part in _chunks(marked):

@@ -950,7 +950,8 @@ def test_a_file_read_again_now_reads_on_a_worker_and_the_lists_follow(
     with qtbot.waitSignal(lib.scanningChanged):
         lib.rescan()
     qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
-    assert lib.property("attention").counts() == {"unreadable": 1}
+    found = lib.property("attention").chip_counts()
+    assert {k: n for k, n in found.items() if n} == {"all": 1, "unreadable": 1}
     gave = []
     lib.read_again("A/1.wav", gave.append)  # still denied: its new error
     qtbot.waitUntil(lambda: len(gave) == 1, timeout=10_000)
@@ -960,7 +961,7 @@ def test_a_file_read_again_now_reads_on_a_worker_and_the_lists_follow(
         lib.read_again("A/1.wav")
     qtbot.waitUntil(lambda: lib.property("songs").count == 1, timeout=10_000)
     assert lib.property("songs").row(0)["title"] == "One"
-    qtbot.waitUntil(lambda: lib.property("attention").counts() == {}, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("attention").total() == 0, timeout=10_000)
     lib.wait()
 
 

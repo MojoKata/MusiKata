@@ -117,6 +117,7 @@ Rectangle {
                 collapsed: side.collapsed
                 active: side.library.section === modelData[0]
                 badge: modelData[0] === "attention" ? side.library.attentionCount : ""
+                badgeTip: modelData[0] === "attention" ? side.library.attentionTip : ""
                 onClicked: side.library.show(modelData[0])
             }
         }

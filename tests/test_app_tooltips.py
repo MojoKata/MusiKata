@@ -44,6 +44,7 @@ from musikata import (
     sleeptimer,
 )
 from musikata_core import art
+from musikata_core.headings import Heading
 
 # what makes an object a control a click acts on: a TapHandler, a MouseArea or a Ring (the keys'
 # press) among its children, with something to do (not a right click alone: its menu; nor a
@@ -74,14 +75,10 @@ NO_TIP = {
         "AlbumRow.qml:row",
         "AlbumTile.qml:tile",
         "ArtistTile.qml:tile",
-        "AttentionView.qml:row/Item",  # a group's heading: a click folds it, its chevron says so
-        "AttentionView.qml:row/Rectangle",  # and unfolds it; its buttons are under it
-        "FolderListRow.qml:row",
+        "AttentionView.qml:attentionSong",  # a song under a problem's heading (L09)
         "GenreTile.qml:tile",
         "PlaylistRow.qml:row",
-        "SongRow.qml:row",
         "TagField.qml:item",  # a suggestion of a list under a text box
-        "TrackRow.qml:row",
         "UpNext.qml:body",
     },
     # a choice drawn with its words beside it or in it, exempt: a checkbox, a radio button, a
@@ -288,21 +285,20 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
 
 def test_every_cards_row_of_buttons_sits_at_its_right_edge_ignore_last():
     """The owner's decision (Dec 4): in every problem card, the Problems panel's and Needs
-    attention's, the row of icon buttons is aligned to the card's right edge, Ignore rightmost;
-    Needs attention's entry puts Ignore after its actions (attention.entry_row)."""
+    attention's headings (L09), the row of icon buttons is aligned to the card's right edge,
+    Ignore rightmost (attention.heading_row puts it after the fixes)."""
     from musikata import attention as attention_app
     from musikata_core.attention import Entry
+    from musikata_core.headings import Heading
 
     panel = tree.qml("ProblemsPanel.qml")
     row = tree.qml_item(panel, "problemActions")
     assert "anchors.right: parent.right" in row
     assert panel.index('objectName: "problemAction-"') < panel.index('objectName: "problemIgnore"')
     view = tree.qml("AttentionView.qml")
-    for found in re.finditer(r'objectName: "attentionAction-" \+ modelData.name', view):
-        rows = view[: found.start()].rsplit("Row {", 1)[1]
-        assert "anchors.right: parent.right" in rows
+    assert "anchors.right: parent.right" in tree.qml_item(view, "headingActions")
     e = Entry("unreadable", "a.mp3", song=1, error="e")
-    assert attention_app.entry_row(e)["actions"][-1]["name"] == "ignore"
+    assert attention_app.heading_row(Heading(e, (1,)))["actions"][-1]["name"] == "ignore"
 
 
 def test_full_sizes_view_mode_switch_says_each_mode():
@@ -454,7 +450,6 @@ def test_a_cut_labels_detail_is_in_its_tooltip():
         assert re.search(rf'tip: qsTr\("[^"]*{re.escape(tip)}', item), (file, name)
     raised = tree.qml("RaisedItem.qml")
     assert "ToolTip.text: item.later || item.tip" in raised  # why it waits, else its tooltip
-    assert "tip: view.model.moveTip" in tree.qml("AttentionView.qml")
     assert "tip: dialog.copies.moveTip" in tree.qml("ReviewDialog.qml")
     assert "tip: panel.question.skipTip" in tree.qml("ChangeHistoryPanel.qml")
     assert duplicates.move_tip(3) == "Move the 3 copies checked to the trash"
@@ -565,13 +560,14 @@ def test_a_label_ends_in_an_ellipsis_only_when_more_questions_follow():
                      "tidy": "Tidy case…", "copy": "Copy from…", "infer": "Infer…"}  # fmt: skip
     assert (bulktools.LOOKUP_LABEL, bulktools.IDENTIFY_LABEL) == ("Look up…", "Identify…")
     assert bulktools.NAME["tidy"] == "Tidy case"  # its dialog's title, and the history's
-    rows = [attention.entry_row(attention.Entry(kind, "a/b")) for kind in (
+    rows = [attention.heading_row(Heading(attention.Entry(kind, "a/b"), (1,))) for kind in (
         "path-differs", "cover-none", "says-nothing", "album-differs")]  # fmt: skip
     said = {a["label"] for r in rows for a in r["actions"]}
-    assert {"Infer…", "Album art…", "Identify…", "Look up…"} <= said
-    groups = {g.key: g.action["label"] for g in attention.GROUPS if g.action}
-    assert groups == {"covers": "Find covers…", "encoding": "Fix encoding…",
-                      "unnamed": "Identify…"}  # fmt: skip
+    assert {"Infer…", "Album art…", "Identify…", "Look up…", "Find covers…"} <= said
+    bar = attention.bar_actions([attention.SongFacts(frozenset(
+        {"cover-none", "says-nothing", "wrong-encoding"}), 1)])  # fmt: skip
+    assert [a["label"] for a in bar] == ["Infer…", "Edit tags", "Album art…", "Find covers…",
+                                         "Identify…", "Fix encoding…"]  # fmt: skip
 
 
 # what a right-click menu may name: where something goes, never what it was opened on
@@ -599,19 +595,25 @@ def test_a_right_click_menu_doesnt_name_the_item_it_was_opened_on():
 
 
 def test_needs_attentions_retry_show_in_folder_and_ignore_are_icons_with_tooltips():
-    """R2.8: an entry's actions that open a dialog are words; Retry, Show in folder and Ignore are
-    icons alone, each with its tooltip, and the exact error's Copy an icon in its box."""
-    for action in (attention.RETRY, attention.SHOW, attention.IGNORE):
+    """R2.8, the owner's decisions (Dec 4): every button of a heading is an icon alone, its
+    tooltip its name and what it does, its name what a screen reader says; Retry a circular
+    arrow, Show in folder a folder, Ignore an ear with a slash, Restore the undo arrow."""
+    from musikata_core.attention import Entry
+
+    broken = attention.heading_row(Heading(Entry("unreadable", "a.mp3"), (1,)))
+    assert [(a["name"], a["icon"]) for a in broken["actions"]] == [
+        ("retry", "refresh"),
+        ("folder", "folder"),
+        ("trash", "trash"),
+        ("ignore", "earOff"),
+    ]
+    for action in [*broken["actions"], attention.RESTORE]:
         assert action["icon"] and action["tip"] and action["label"]
-    assert attention.IGNORE["icon"] == "earOff" and attention.RETRY["icon"] == "refresh"
     view = tree.qml("AttentionView.qml")
-    for at in [m.start() for m in re.finditer(r'objectName: "attentionAction-"', view)]:
-        button = view[at : view.index("onClicked", at)]
-        assert 'label: modelData.icon ? "" : modelData.label' in button
-        assert "tip: modelData.tip" in button and "Accessible.name: modelData.label" in button
-    copy = tree.qml_item(view, "attentionCopyError")
-    assert 'name: "copy"' in copy and "ToolTip.text" in copy
-    assert "Copy" not in re.findall(r'label: qsTr\("([^"]*)"\)', view)
+    at = view.index('objectName: "headingAction-"')
+    button = view[at : view.index("onClicked", at)]
+    assert 'label: ""' in button and "icon: modelData.icon" in button
+    assert "tip: modelData.tip" in button and "Accessible.name: modelData.label" in button
     with open(os.path.join(tree.QML, "Icons.js"), encoding="utf-8") as f:
         icons = f.read()
-    assert "    earOff:" in icons and "    copy:" in icons
+    assert "    earOff:" in icons and "    undo:" in icons

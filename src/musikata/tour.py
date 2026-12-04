@@ -140,17 +140,17 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # preview of what it changes (the year one song lacks, an artist in lower case, and the MusicBrainz
 # ids no demo song holds yet) with the songs' lengths beside the release's (a second each, as the
 # demo library's are), the footer saying what was sent. T08 has no mockup: Identify by sound (R16.6)
-# over Needs attention's Other, on the demo library's files whose tags and path say nothing, their
+# over Needs attention's Unnamed, on the demo library's files whose tags and path say nothing, their
 # fingerprints and AcoustID's answers played back (`fingerprints`, `Services`): two recognised, Sure
 # and Likely, one Doubtful and unchecked, one Not recognised, the footer saying what was sent. L15
-# has no mockup: Needs attention's Find covers online (R16.4.1) over L09's Covers, on the first
+# has no mockup: Needs attention's Find covers… (R16.4.1) over its Suggestions, on the first
 # three of its albums, a doubtful one unchecked. L16 has no mockup: Glass Harbor's Find lyrics
 # (R17.4) over its page, its songs but Signal Fires (which has its .lrc) looked up from the
 # played-back services: timed, plain, an instrumental and one not found. G01 is Genres (R9.1) with
 # the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open, as its
-# mockup draws it. L09 is Needs attention (R2.8) with Same song twice chosen (R2.12), its groups of
-# copies open and the other groups folded
-# after it, as its mockup draws it. L14 has no
+# mockup draws it. L09 is Needs attention (R2.8) under All, each problem a heading with its songs,
+# Signal Fires' exact copy selected under both of its problems, the selection bar over it and the
+# Problems panel on it, as its mockup draws it. L14 has no
 # mockup: Move to trash's question (R2.11) over
 # Folders, about Mara Okafor's Kindling, drawn after L13's. L13 has no mockup: the Review… dialog
 # of Signal Fires' copies
@@ -412,7 +412,15 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     ("G01-genres", {"view": "genres", "genreMenu": "Electronic"}),
-    ("L09-needs-attention", {"view": "attention", "attention": "copies"}),
+    (
+        "L09-needs-attention",
+        {
+            "view": "attention",
+            "attention": "all",
+            "pick": ["_Incoming/new rips/Signal Fires.flac"],
+            "problems": True,
+        },
+    ),
     # the marks and the Problems panel (R2.8.1, R2.8.2): Folders at the root, its dots; Signal
     # Fires' exact copy selected, the panel on its copies; a song spelling its artist in lower case
     ("L33-problem-marks", {"view": "folders", "mode": "small"}),
@@ -436,8 +444,8 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "problems": True,
         },
     ),  # fmt: skip
-    ("L15-find-covers-online", {"view": "attention", "attention": "covers", "findCovers": 3}),
-    ("T08-identify-by-sound", {"view": "attention", "attention": "other", "identify": True}),
+    ("L15-find-covers-online", {"view": "attention", "attention": "suggestions", "findCovers": 3}),
+    ("T08-identify-by-sound", {"view": "attention", "attention": "unnamed", "identify": True}),
     ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),
     (
         "L13-same-song-review",

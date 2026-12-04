@@ -95,29 +95,49 @@ types, matching title, artist, album, album artist, genre, year and file name, i
 accents. `artist:`, `album:`, `genre:`, `year:` and `rating:` (`rating:>=4`) narrow a term to one
 field.
 
-R2.8. **Needs attention.** A view of what MusiKata can help fix, with the count in the sidebar.
-Each kind is a group, and each entry has the action that fixes it:
+R2.8. **Needs attention.** A page of what MusiKata can help fix, as `L09-needs-attention` draws
+it, with its count in the sidebar. Each problem is a heading: its glyph, a short line ("Signal
+Fires · 3 files"), and its fixes as icons at its right edge, the Problems panel's (R2.8.1), Ignore
+last. The problems and their fixes:
 
 - Tags that differ from the path, or are missing where the path gives them (R3): **Infer…**.
 - An album whose songs differ in album, album artist, year, genre or cover: **Edit tags** or
-  **Album art…**.
-- No cover, or a cover smaller than 500 × 500 (R5.6): **Album art…**, or **Find covers…**
-  for all of them at once (R16.4.1).
-- Names that differ only in case or spacing (artists, albums, genres, R9.5): **Merge**.
-- Playlist entries whose file is missing (R8.7): **Find**.
+  **Look up…**.
+- Names that differ only in case or spacing (artists, albums, genres, R9.5): **Merge…**.
 - The same song more than once (R2.12): **Review…**.
-- An album kept as one file with a `.cue` sheet: "Album in one file", which plays as one song
-  (splitting it into tracks is [#3](https://github.com/MojoKata/MusiKata/issues/3)).
 - Tags in the wrong text encoding (R4.10): **Fix encoding…**.
 - Files whose tags and path say nothing of what they are: **Identify…** (R16.6).
-- Files that couldn't be read: **Retry**, which reads the file again at once, and **Show in
-  folder**. Each says what is wrong and what to try in a short sentence that names no program,
-  with the exact error under it to select or copy.
+- Files that couldn't be read: **Retry**, which reads the file again at once, **Show in folder**
+  and **Move to trash** (R2.11); the Problems panel says what is wrong in a short sentence that
+  names no program, over the exact error to select or copy (R2.8.1).
 
-An entry's actions that open a dialog are words; Retry, Show in folder and Ignore are icons alone,
-each saying in its tooltip what it does. An entry the user dismisses (**Ignore**) stays dismissed
-until the file changes. Each entry's fix is reached from its songs too, in the Problems panel
-(R2.8.1), and a song with a problem is marked where the library lists it (R2.8.2).
+The suggestions are listed under their own chip only: no cover, or a cover smaller than 500 × 500
+(R5.6), with **Album art…** and **Find covers…** (R16.4.1); an album kept as one file with a
+`.cue` sheet, which plays as one song (splitting it into tracks is
+[#3](https://github.com/MojoKata/MusiKata/issues/3)).
+
+Under each heading are the songs it is about, a row each with its checkbox, title, artist, and
+album or folder: the first few, then "…and N more", which lists the rest in place. A name spelled
+several ways shows one song of each spelling first. A song with two problems is listed under both.
+A row is made only as it scrolls into view, so a heading over thousands of songs opens as quickly
+as one over three.
+
+The chips across the top, a word each, their counts in their tooltips, filter the page: **All**
+(the problems), **Copies**, **Names**, **Paths**, **Encoding**, **Unreadable**, **Unnamed** and
+**Albums**; then **Suggestions** and **Ignored**. Songs are selected as in Songs (R2.6), a song
+selected wherever it is listed, and the Problems panel follows the selection. The selection bar
+says how many songs, then the actions that fit them, each an icon: Play, Infer…, Edit tags, Album
+art…, Find covers… (for their albums), Retry (for files that couldn't be read), Identify… and Fix
+encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
+covers… look up every album that lacks a cover.
+
+The sidebar's count is the problems, not their songs, the suggestions or the problems ignored; its
+tooltip and the page's header say "14 problems across 427 songs", and the header's tooltip splits
+them by kind. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
+listed under **Ignored** with **Restore** ("Restore: show this problem again"), which brings the
+problem and its marks back on every computer sharing the music folder. A playlist's entry whose
+file is missing is its playlist's (R8.7). Each problem's fix is reached from its songs too, in the
+Problems panel (R2.8.1), and a song with a problem is marked where the library lists it (R2.8.2).
 
 R2.8.1. **The Problems panel.** What needs attention in a song shows in a panel docked on the right
 where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` and

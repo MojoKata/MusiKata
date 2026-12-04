@@ -362,7 +362,7 @@ def test_saving_waits_for_the_root_and_the_tour_opens_the_folder_it_shows(root, 
 
 
 def test_the_panels_menu_and_needs_attention_open_the_dialog(root, qtbot):
-    """R4.5.5: the Edit tags panel's Infer from path; R2.8: an entry's and its action."""
+    """R4.5.5: the Edit tags panel's Infer from path; R2.8: a heading's and its action."""
     from musikata.attention import Attention, AttentionModel
     from musikata.edittags import EditTags
 
@@ -375,9 +375,9 @@ def test_the_panels_menu_and_needs_attention_open_the_dialog(root, qtbot):
     edit = EditTags(music, index.read, settings.RootTags(), infer=i)
     try:
         model.choose("paths")
-        assert model.row(0)["type"] == "group" and model.row(1)["kind"] == "path-differs"
-        assert [a["name"] for a in model.row(1)["actions"]] == ["infer", "ignore"]
-        opened(i, qtbot, lambda: needs.act(1, "infer"))
+        assert model.row(0)["type"] == "head" and model.entry_at(0).kind == "path-differs"
+        assert [a["name"] for a in model.row(0)["actions"]] == ["infer", "ignore"]
+        opened(i, qtbot, lambda: needs.act(0, "infer"))
         assert i.property("preview").property("total") == 5
         i.close()
         ids = [r[0] for r in index.read().execute("SELECT id FROM song ORDER BY path")][:2]
