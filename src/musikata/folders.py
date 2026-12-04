@@ -34,7 +34,11 @@ from musikata_core.tags.tools import text_of
 from .covers import mosaic_id, song_cover
 from .history import LABELS
 from .models import (
+    ADD_TO_PLAYLIST,
     COVERS,
+    EDIT_TAGS,
+    INFER,
+    ORGANIZE,
     PAGE,
     PagedModel,
     Searcher,
@@ -57,39 +61,24 @@ MODES = [
     {"mode": "list", "label": "List", "icon": "list"},
 ]
 DEFAULT_MODE = "small"
-# the selection bar's actions (R2.9.6) after Play: Add to playlist (R8), Edit tags (R4.2), Infer
-# from path (R3.1) and Album art (R5.2), by their `action`, Album art only when the songs are one
-# album (`selection_actions`), and Organize… (R12.2); the right-click menu holds Play next, Add to
-# queue (R7.2), Add to playlist, Edit tags, Infer from path, Album art (when the row's songs are one
-# album), Organize files… and Show in folder, and dragging (R6.10) comes whole with its own
-# (`writes`: it changes the root's files, disabled while the root is read-only, R1.5.2)
-EDIT: dict[str, object] = {
-    "label": "Edit tags",
-    "icon": "genre",
-    "later": "",
-    "action": "edit",
-    "writes": True,
-}
+# the selection bar's actions (R2.9.6) after Play, each an icon alone: Add to playlist (R8), Edit
+# tags (R4.2), Infer… (R3.1) and Album art… (R5.2), by their `action`, Album art… only when the
+# songs are one album (`selection_actions`), and Organize… (R12.2), as models.SONG_LATER has them;
+# the right-click menu holds Play next, Add to queue (R7.2), Add to playlist, Edit tags, Infer…,
+# Album art… (when the row's songs are one album), Organize… and Show in folder, and dragging
+# (R6.10) comes whole with its own (`writes`: it changes the root's files, disabled while the root
+# is read-only, R1.5.2)
+EDIT = EDIT_TAGS
 ART: dict[str, object] = {
-    "label": "Album art",
+    "label": "Album art…",
     "icon": "image",
+    "tip": "Change the album's cover and its other pictures",
+    "key": "",
     "later": "",
     "action": "art",
     "writes": True,
 }
-INFER: dict[str, object] = {
-    "label": "Infer from path",
-    "icon": "wand",
-    "later": "",
-    "action": "infer",
-    "writes": True,
-}
-LATER: list[dict[str, object]] = [
-    {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"},
-    EDIT,
-    INFER,
-    {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize", "writes": True},
-]
+LATER: list[dict[str, object]] = [ADD_TO_PLAYLIST, EDIT, INFER, ORGANIZE]
 # R3.9's states as Folders shows them: a folder's dot on its cover (R2.9.5) and a chip's tone
 TONES = {patterns.FIX: "warn", patterns.BARE: "err"}
 # and a chip's one word (R3.9, R2.9.5, R2.9.7), its tooltip saying the rest
@@ -133,12 +122,12 @@ def found_line(folders: int, files: int) -> str:
 
 
 def selection_text(folders: int, files: int, songs: int) -> str:
-    """The selection bar's count (R2.9.6): 2 folders · 21 songs selected; a folder and a file
-    selected together: 1 folder · 1 file · 11 songs selected; files alone: 2 songs selected."""
+    """The selection bar's count (R2.9.6): 2 folders · 21 songs; a folder and a file selected
+    together: 1 folder · 1 file · 11 songs; files alone: 2 songs."""
     if not folders:
-        return f"{plural(songs, 'song')} selected"
+        return plural(songs, "song")
     parts = [plural(folders, "folder")] + ([plural(files, "file")] if files else [])
-    return " · ".join([*parts, plural(songs, "song")]) + " selected"
+    return " · ".join([*parts, plural(songs, "song")])
 
 
 def selection_actions(one_album: bool) -> list[dict[str, object]]:

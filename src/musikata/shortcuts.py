@@ -223,6 +223,9 @@ def menu_keys(mac: bool) -> dict[str, str]:
 # "Next song / previous song" gives next its first, Ctrl+Right, and previous its second
 TIP_ROWS = {
     "play": ("Play or pause", 0),
+    "playSelection": ("Play the selection", 0),
+    "edit": ("Edit tags", 0),
+    "remove": ("Remove from a playlist; in the library, move to the trash after asking", 0),
     "next": ("Next song / previous song", 0),
     "previous": ("Next song / previous song", 1),
     "search": ("Search the library", 0),

@@ -118,7 +118,8 @@ def test_the_selection_bars_and_menus_offer_add_to_playlist():
     playlist."""
     from musikata import folders, models
 
-    add = {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"}
+    add = {"label": "Add to playlist", "icon": "playlist", "later": "", "action": "playlist",
+           "tip": "Add the songs selected to a playlist", "key": ""}  # fmt: skip
     assert add in models.SONG_LATER and add in folders.LATER
     assert add in folders.selection_actions(True)
     assert [a["action"] for a in lists_app.ACTIONS] == ["remove", "playlist", "edit", "infer"]

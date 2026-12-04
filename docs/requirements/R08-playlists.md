@@ -56,4 +56,4 @@ R8.9. **Smart playlists.** A smart playlist is a rule instead of a list: any of 
 N, genre is, artist is, year between, added in the last N days, played at least N times; and a
 limit and order. It is kept as a playlist file like any other, rewritten whenever its songs
 change, with its rule in a `#MUSIKATA-RULE:` comment line that other players ignore. Its view
-shows the rule and **Edit rule** instead of drag handles.
+shows the rule and **Edit rule…** instead of drag handles.

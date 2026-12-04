@@ -242,7 +242,7 @@ Rectangle {
         }
         RaisedItem {
             objectName: "deletePlaylist"
-            text: qsTr("Delete playlist…")
+            text: qsTr("Delete")
             later: side.playlists !== null ? side.playlists.editNote : ""
             onChosen: side.playlists.askDelete(playlistMenu.playlist)
         }

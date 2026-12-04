@@ -117,4 +117,5 @@ def test_select_picks_exactly_those_in_the_list_with_no_current_row():
 
 
 def test_the_selection_bars_count():
-    assert selection_text(4) == "4 selected" and selection_text(1204) == "1,204 selected"
+    assert selection_text(4) == "4 songs" and selection_text(1204) == "1,204 songs"
+    assert selection_text(1) == "1 song"

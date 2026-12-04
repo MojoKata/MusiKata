@@ -546,7 +546,8 @@ Item {
         onClosed: view.folders.menuClosed()
         RaisedItem {
             objectName: "inferFolder"
-            text: qsTr("Infer from path")
+            text: qsTr("Infer…")
+            tip: qsTr("Offer suggestions on tags from the files' paths")
             detail: view.folders.strip.note
             later: view.library.writeNote  // R1.5.2
             enabled: view.infer !== null
@@ -561,14 +562,15 @@ Item {
         }
         RaisedItem {
             objectName: "folderArt"
-            text: qsTr("Album art")
+            text: qsTr("Album art…")
+            tip: qsTr("Change the album's cover and its other pictures")
             detail: view.folders.strip.note
             later: view.library.writeNote
             // the album most of the songs are on, else the songs themselves (R5.2)
             onChosen: view.art.openSongs(view.folders.strip.songs(), view.folders.title)
         }
         RaisedSeparator { }
-        AddToPlaylistMenu {  // Add to playlist (R8.5): its playlists, then New playlist…
+        AddToPlaylistMenu {  // Add to playlist (R8.5): its playlists, then New playlist
             objectName: "stripPlaylists"
             detail: view.folders.strip.note
             enabled: view.playlists !== null
@@ -579,7 +581,8 @@ Item {
         }
         RaisedItem {
             objectName: "organizeFolder"
-            text: qsTr("Organize files…")
+            text: qsTr("Organize…")
+            tip: qsTr("Move and rename the files to match their tags")
             detail: view.folders.strip.note
             later: view.library.writeNote
             enabled: view.organize !== null
@@ -601,6 +604,8 @@ Item {
         objectName: "selectionBar"
         writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
         text: view.folders.selectionText
+        playKey: "playSelection"
+        playTip: qsTr("The songs selected, from the first")
         laterActions: view.folders.laterActions
         playlists: view.playlists
         playlistList: view.library.playlists

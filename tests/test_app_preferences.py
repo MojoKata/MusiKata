@@ -177,7 +177,7 @@ def test_the_folders_to_skip_are_the_settings_then_those_a_musikataignore_keeps_
     s = replace(state(skip=["_Incoming"]), ignored=("Old", "_Incoming"))
     items = preferences.skipped_items(s)
     assert [(i["text"], i["source"]) for i in items] == [("_Incoming", "skip"), ("Old", "ignore")]
-    assert "Ignore this folder" in items[1]["tip"]
+    assert items[1]["tip"].startswith("Excluded")
 
 
 def test_what_is_typed_is_checked_as_r3_2_r12_1_r13_5_and_r8_1_say():

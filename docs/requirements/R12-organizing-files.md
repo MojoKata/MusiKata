@@ -17,7 +17,7 @@ replaced with `_`, names are trimmed of spaces and dots at their ends, and each 
 cut to 120 characters, so a layout gives the same path on every platform. "Various Artists"
 compilations go under their album artist like any album.
 
-R12.2. **Organize files** is in the ⋮ menu of Folders, of an album's page and of a selection (in
+R12.2. **Organize…** is in the ⋮ menu of Folders, of an album's page and of a selection (in
 Folders, a selected folder brings every file beneath it, R2.9.6). It
 lists every move, the old path dimmed above the new one, each with a checkbox, and the total.
 

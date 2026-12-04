@@ -39,18 +39,18 @@ songs". **Revert** clears the changes; **Save N files** writes them (R4.7).
 
 R4.5. **Bulk tools,** in the panel's ⋯ menu, each shown in a preview like R3.7 before saving:
 
-R4.5.1. **Number tracks**: numbers the selected songs 1, 2, 3 … in their current order, and sets
+R4.5.1. **Number tracks…**: numbers the selected songs 1, 2, 3 … in their current order, and sets
 Track total.
 
-R4.5.2. **Replace in field**: finds text (or a regular expression) in one field of the selected
+R4.5.2. **Replace in field…**: finds text (or a regular expression) in one field of the selected
 songs and replaces it.
 
-R4.5.3. **Tidy case**: as R3.6.1, on the fields chosen.
+R4.5.3. **Tidy case…**: as R3.6.1, on the fields chosen.
 
 R4.5.4. **Copy from…**: copies chosen fields from one song to the others, as for a bonus track
 ripped apart from its album.
 
-R4.5.5. **Infer from path**: R3, for the selection.
+R4.5.5. **Infer…**: R3, for the selection.
 
 R4.6. **Autocomplete.** Artist, Album artist, Album and Genre suggest the values already in the
 library as the user types, so one spelling is reused instead of a new one made.

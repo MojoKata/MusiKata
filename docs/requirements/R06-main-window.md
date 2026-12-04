@@ -132,3 +132,11 @@ the 2 copies checked to the trash; a menu entry's key is at its right end (R6.6)
 control whose word or two says it all has none. Rows, tiles and cards of a list (a click selects
 one, a double click opens it), sliders, choices drawn with their words (a checkbox, a radio button,
 a switch, a tab) and the window dimmed behind a dialog are exempt.
+
+R6.12.1. **What a label says.** A button or menu entry ends in "…" only when its next step asks for
+choices or typing: a dialog with options, a preview with files to tick, a name to type in a box. One
+that only asks yes or no first, as Delete and Move to trash do, or that edits in place, has none. A
+right-click menu doesn't name the item it was opened on (Delete, Exclude), though it names where
+something goes (Add to playlist, Move to trash, Show in folder, Remove from playlist); a menu that
+gathers the whole window's actions, as the header's ⋮, keeps the subject (Exclude this folder). A
+message added to MusiKata never names it.

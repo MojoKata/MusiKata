@@ -43,8 +43,9 @@ def test_the_menu_lists_r45s_tools_and_says_why_one_cant_be_used_now():
     """R4.5's ⋯ menu; R4.5.5: Infer from path (R3's dialog) waits as the tools do."""
     menu = menu_of(4, unsaved=False, saving=False)
     assert [(t["name"], t["label"]) for t in menu] == [
-        ("number", "Number tracks"), ("replace", "Replace in field"), ("tidy", "Tidy case"),
-        ("copy", "Copy from…"), ("infer", "Infer from path")]  # fmt: skip
+        ("number", "Number tracks…"), ("replace", "Replace in field…"), ("tidy", "Tidy case…"),
+        ("copy", "Copy from…"), ("infer", "Infer…")]  # fmt: skip
+    assert all(t["tip"] for t in menu)  # each its tooltip, what its dialog says it does
     assert [t["later"] for t in menu] == ["", "", "", "", ""]
     assert {t["later"] for t in menu_of(4, True, False)} == {UNSAVED}
     assert {t["later"] for t in menu_of(4, True, True)} == {SAVING}
@@ -58,7 +59,7 @@ def test_a_tools_save_is_named_for_it_in_the_change_history():
     assert (
         description_of("tidy", ["artist", "genres"], 1) == "Tidy case: Artist and Genre on 1 song"
     )
-    assert description_of("copy", ["album"], 2) == "Copy from…: Album on 2 songs"
+    assert description_of("copy", ["album"], 2) == "Copy from: Album on 2 songs"
 
 
 def test_the_fields_and_songs_offered_are_named_as_the_user_knows_them():
@@ -166,7 +167,7 @@ def test_copy_from_copies_from_the_song_chosen(qapp, qtbot):
     b.setOption("source", 0)
     with qtbot.waitSignal(b.saved) as sent:
         b.save()
-    assert sent.args[1] == "Copy from…: Genre on 3 songs"
+    assert sent.args[1] == "Copy from: Genre on 3 songs"
 
 
 def test_closing_saves_nothing_and_options_or_tools_that_dont_exist_are_refused(qapp, qtbot):

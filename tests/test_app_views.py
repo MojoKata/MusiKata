@@ -404,7 +404,7 @@ def test_songs_are_selected_by_clicks_checkboxes_and_keys_and_enter_plays_the_se
     assert not row("Kindling 1").property("ringed")
     bar = one(shell, "songsSelectionBar")
     qtbot.waitUntil(lambda: visible(bar), timeout=WAIT)
-    assert one(shell, "selectionText").property("text") == "2 selected"
+    assert one(shell, "selectionText").property("text") == "2 songs"
     check = [i for i in tree.walk(row("Tide Tables 1")) if i.property("mark") is not None][0]
     click(shell, check)  # its checkbox: added
     qtbot.waitUntil(lambda: songs.property("selectionCount") == 3, timeout=WAIT)
@@ -537,7 +537,7 @@ def test_clicks_select_open_and_play_folders_and_the_crumbs_and_keys_go_up_and_b
     qtbot.waitUntil(lambda: f.property("selectionCount") == 1, timeout=WAIT)
     QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier,
                      mara.mapToScene(QPointF(40, 40)).toPoint())  # fmt: skip
-    qtbot.waitUntil(lambda: f.property("selectionText") == "2 folders · 7 songs selected",
+    qtbot.waitUntil(lambda: f.property("selectionText") == "2 folders · 7 songs",
                     timeout=WAIT)  # fmt: skip
     settle(shell, qtbot)
     click(shell, one(shell, "playSelection"))
@@ -909,7 +909,7 @@ def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apa
     assert not [i for i in tree.walk(glass) if i.objectName() == "problemMark" and visible(i)]
     assert layout.faults(shell.window) == []
     click(shell, harbor, 40, 40)
-    qtbot.waitUntil(lambda: f.property("selectionText") == "1 song selected", timeout=WAIT)
+    qtbot.waitUntil(lambda: f.property("selectionText") == "1 song", timeout=WAIT)
     at = harbor.mapToScene(QPointF(40, 40)).toPoint()
     QTest.mouseDClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
     qtbot.waitUntil(lambda: bool(played), timeout=WAIT)

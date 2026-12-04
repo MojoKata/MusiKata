@@ -71,7 +71,7 @@ Rectangle {
         color: panel.model.note ? Theme.err : Theme.muted
         font { family: Theme.sans; pixelSize: 12 }
     }
-    Row {  // Now Playing's queue: Save as playlist… and Clear (R11.4.3)
+    Row {  // Now Playing's queue: Save as playlist and Clear (R11.4.3)
         id: actions
         objectName: "queueActions"
         visible: panel.full
@@ -80,7 +80,8 @@ Rectangle {
         spacing: 8
         Btn {
             objectName: "saveQueue"
-            label: qsTr("Save as playlist…")
+            label: qsTr("Save as playlist")
+            tip: qsTr("Make a playlist of the queue, in its order")
             icon: "playlist"
             height: 32
             later: panel.playlists === null ? qsTr("Playlists aren't open") : panel.playlists.editNote

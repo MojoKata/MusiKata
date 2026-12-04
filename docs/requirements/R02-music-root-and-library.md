@@ -98,11 +98,10 @@ field.
 R2.8. **Needs attention.** A view of what MusiKata can help fix, with the count in the sidebar.
 Each kind is a group, and each entry has the action that fixes it:
 
-- Tags that differ from the path, or are missing where the path gives them (R3): **Infer from
-  path**.
+- Tags that differ from the path, or are missing where the path gives them (R3): **Infer…**.
 - An album whose songs differ in album, album artist, year, genre or cover: **Edit tags** or
-  **Album art**.
-- No cover, or a cover smaller than 500 × 500 (R5.6): **Album art**, or **Find covers online**
+  **Album art…**.
+- No cover, or a cover smaller than 500 × 500 (R5.6): **Album art…**, or **Find covers…**
   for all of them at once (R16.4.1).
 - Names that differ only in case or spacing (artists, albums, genres, R9.5): **Merge**.
 - Playlist entries whose file is missing (R8.7): **Find**.
@@ -110,12 +109,14 @@ Each kind is a group, and each entry has the action that fixes it:
 - An album kept as one file with a `.cue` sheet: "Album in one file", which plays as one song
   (splitting it into tracks is [#3](https://github.com/MojoKata/MusiKata/issues/3)).
 - Tags in the wrong text encoding (R4.10): **Fix encoding…**.
-- Files whose tags and path say nothing of what they are: **Identify by sound** (R16.6).
+- Files whose tags and path say nothing of what they are: **Identify…** (R16.6).
 - Files that couldn't be read: **Retry**, which reads the file again at once, and **Show in
   folder**. Each says what is wrong and what to try in a short sentence that names no program,
   with the exact error under it to select or copy.
 
-An entry the user dismisses (**Ignore**) stays dismissed until the file changes.
+An entry's actions that open a dialog are words; Retry, Show in folder and Ignore are icons alone,
+each saying in its tooltip what it does. An entry the user dismisses (**Ignore**) stays dismissed
+until the file changes.
 
 R2.9. **The Folders view.** Folders browses the music root one folder at a time, and looks and
 works like Albums: covers first, names under them, the same header.
@@ -175,15 +176,16 @@ whose files all match shows nothing.
 R2.9.6. **Acting on a selection.** Folders and files are selected together, with a click,
 Ctrl-click / Cmd-click, Shift-click, a drag box in the image modes, or the checkbox that appears on
 a cover under the pointer and on every row in List. A selected folder stands for every song
-beneath it. The selection bar counts both ("2 folders · 21 songs selected") and offers:
+beneath it. The selection bar counts both ("2 folders · 21 songs") and offers, each as an icon
+whose tooltip gives its name, what it does and its key:
 
 - **Play** and **Add to playlist** (R8.5);
 - **Edit tags**: the Edit tags panel (R4.2) for every song selected or beneath a selected folder,
   with mixed values as R4.3 says (`L07-folders-list`);
-- **Infer from path**: the Infer tags from path dialog (R3) for the same songs, each read against
-  its own path;
-- **Album art** (R5.2), when the songs are one album;
-- **Organize files** (R12.2).
+- **Infer…**: the Infer tags from path dialog (R3) for the same songs, each read against its own
+  path;
+- **Album art…** (R5.2), when the songs are one album;
+- **Organize…** (R12.2).
 
 The same actions are in the right-click menu of a folder or file, with **Show in folder**.
 Folders and files are dragged as R6.10 says.
@@ -198,8 +200,8 @@ tags match path, as "Match", "Fixable" or "Untagged", with "Tags match path for 
 **Play**, then a plain **⋮**; and, when its own files differ from their path, one
 line saying how ("The path says the album is from 2022, but 1 file has no year"). A click on Play
 plays every song beneath the folder; a long press (about half a second), a right click or the Menu key opens **Play
-now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer from path**, **Edit tags**,
-**Album art**, then **Add to playlist**, **Organize files…** and **Show in folder**. Play
+now**, **Play next** and **Add to queue** (R7.2). The ⋮ opens **Infer…**, **Edit tags**, **Album
+art…**, then **Add to playlist**, **Organize…** and **Show in folder**. Play
 and every ⋮ action take the songs selected if any, otherwise the whole folder, and say which
 ("Play 3 selected" in Play's tooltip, "Edit tags (3 selected)" in the menu, `L19-folder-menus`).
 Its folders and songs follow in the mode chosen (R2.9.4); in List, a song's artist, genre or year
@@ -233,8 +235,9 @@ change history records the removal, but Undo can't take files out of the trash; 
 so.
 
 R2.11.1. A folder under the root can be kept out of the library without removing anything:
-⋯ › **Ignore this folder** writes the `.musikataignore` of R2.3.1, and Settings lists the folders
-ignored (R13.2).
+**Exclude** in its right-click menu, or **Exclude this folder** in the header's ⋮ while it is open,
+writes the `.musikataignore` of R2.3.1, and Settings lists the folders excluded among the folders
+to skip (R13.2).
 
 R2.12. **The same song more than once.** Needs attention's group "Same song more than once" lists
 exact copies (the same audio, by its hash, A2.3) and likely ones (the same artist and title,

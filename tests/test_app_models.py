@@ -523,7 +523,7 @@ def test_a_rows_roles_say_whether_it_is_selected_and_the_current_row(index, qtbo
         (False, False), (True, False), (True, True)
     ]  # fmt: skip
     assert roles(m, 5)["selected"] is None and roles(m, 5)["current"] is None
-    assert m.property("selectionCount") == 2 and m.property("selectionText") == "2 selected"
+    assert m.property("selectionCount") == 2 and m.property("selectionText") == "2 songs"
     assert m.property("selectionState") == "some"
     m.toggle(1)  # its checkbox: taken away
     m.click(0, False, True)  # Shift: from the anchor, Song 1, to it

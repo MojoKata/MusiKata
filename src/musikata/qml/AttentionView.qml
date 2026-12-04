@@ -78,7 +78,7 @@ Item {
             readonly property bool same: row.type === "entry" && row.kind === "same-song"
             width: list.width
             height: row.same ? 72 + 52 * row.copies.length
-                    : row.type === "entry" ? (row.error !== "" ? 90 : 68) : row.open ? 40 : 64
+                    : row.type === "entry" ? (row.error !== "" ? 94 : 68) : row.open ? 40 : 64
 
             // an open group's heading and note (L09's SAME SONG MORE THAN ONCE)
             Item {
@@ -261,9 +261,13 @@ Item {
                         Btn {
                             required property var modelData
                             objectName: "attentionAction-" + modelData.name
-                            label: modelData.label
+                            // Retry, Show in folder and Ignore an icon alone; one opening a dialog
+                            // its words (R2.8)
+                            label: modelData.icon ? "" : modelData.label
+                            icon: modelData.icon || ""
                             tip: modelData.tip || ""
-                            quiet: modelData.name === "ignore"
+                            Accessible.name: modelData.label
+                            quiet: modelData.name === "ignore" || !!modelData.icon
                             later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 32
                             onClicked: view.attention.act(row.index, modelData.name)
@@ -344,39 +348,58 @@ Item {
                     color: row.tone === "err" ? Theme.err : Theme.muted
                     font { family: Theme.sans; pixelSize: 12 }
                 }
-                // a file that couldn't be read: the exact error under its sentence, to select or
-                // copy (R2.8)
-                TextEdit {
-                    id: exactError
-                    objectName: "attentionError"
+                // a file that couldn't be read: the exact error in a box under its sentence, to
+                // select, or copy whole by the icon at the box's upper right (R2.8)
+                Rectangle {
+                    id: errorBox
+                    objectName: "attentionErrorBox"
                     x: 68
-                    y: 58
-                    width: Math.min(implicitWidth, entryTitle.width - copyError.width - 8)
-                    height: 18
-                    clip: true
-                    visible: row.error !== ""
-                    text: row.error
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.NoWrap
-                    color: Theme.muted
-                    selectionColor: Theme.accent
-                    selectedTextColor: Theme.text
-                    font { family: Theme.mono; pixelSize: 12 }
-                    Accessible.role: Accessible.StaticText
-                    Accessible.name: row.error
-                }
-                Btn {
-                    id: copyError
-                    objectName: "attentionCopyError"
-                    x: exactError.x + exactError.width + 8
-                    y: exactError.y - 5
-                    visible: row.error !== ""
-                    label: qsTr("Copy")
-                    tip: qsTr("Copy the exact error")
-                    quiet: true
+                    y: 56
+                    width: Math.min(exactError.implicitWidth + 44, entryTitle.width)
                     height: 26
-                    onClicked: view.attention.copyError(row.index)
+                    radius: 6
+                    visible: row.error !== ""
+                    color: "transparent"
+                    border.color: Theme.border
+                    TextEdit {
+                        id: exactError
+                        objectName: "attentionError"
+                        x: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 8 - copyError.width - 8
+                        height: 18
+                        clip: true
+                        text: row.error
+                        readOnly: true
+                        selectByMouse: true
+                        wrapMode: TextEdit.NoWrap
+                        color: Theme.muted
+                        selectionColor: Theme.accent
+                        selectedTextColor: Theme.text
+                        font { family: Theme.mono; pixelSize: 12 }
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: row.error
+                    }
+                    Item {
+                        id: copyError
+                        objectName: "attentionCopyError"
+                        anchors.right: parent.right
+                        anchors.rightMargin: 3
+                        anchors.top: parent.top
+                        anchors.topMargin: 3
+                        width: 20
+                        height: 20
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Copy the error")
+                        Rectangle { anchors.fill: parent; radius: 4; color: copyHover.hovered ? Theme.hover : "transparent" }
+                        Icon { anchors.centerIn: parent; name: "copy"; size: 14; color: Theme.muted }
+                        HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
+                        ToolTip.visible: copyHover.hovered
+                        ToolTip.text: qsTr("Copy the error")
+                        ToolTip.delay: 400
+                        TapHandler { onTapped: view.attention.copyError(row.index) }
+                        Ring { onActivated: view.attention.copyError(row.index) }
+                    }
                 }
                 Row {
                     id: entryActions
@@ -389,9 +412,13 @@ Item {
                         Btn {
                             required property var modelData
                             objectName: "attentionAction-" + modelData.name
-                            label: modelData.label
+                            // Retry, Show in folder and Ignore an icon alone; one opening a dialog
+                            // its words (R2.8)
+                            label: modelData.icon ? "" : modelData.label
+                            icon: modelData.icon || ""
                             tip: modelData.tip || ""
-                            quiet: modelData.name === "ignore"
+                            Accessible.name: modelData.label
+                            quiet: modelData.name === "ignore" || !!modelData.icon
                             later: (modelData.writes ? view.library.writeNote : "") || modelData.later
                             height: 32
                             onClicked: view.attention.act(row.index, modelData.name)

@@ -98,7 +98,9 @@ def test_each_entry_says_what_it_is_and_has_the_action_that_fixes_it_then_ignore
     assert (broken["detail"], broken["error"], broken["tone"], broken["cover"]) == (
         "Not an MP3 file, though named .mp3.", "can't sync", "err", "")  # fmt: skip
     assert [a["name"] for a in broken["actions"]] == ["retry", "folder", "ignore"]
-    assert broken["actions"][0]["tip"] == "Read the file again now"
+    assert [(a["icon"], a["tip"]) for a in broken["actions"]] == [
+        ("refresh", "Read the file again"), ("folder", "Show the file in the file manager"),
+        ("earOff", "Ignore this problem until the file changes")]  # fmt: skip
     assert none["error"] == "" and live["error"] == ""
 
 
@@ -128,7 +130,8 @@ def test_a_groups_line_counts_it_and_names_its_first_entries():
     row = group_row(BY["covers"], albums, False)
     assert (row["title"], row["count"], row["open"]) == ("Covers", 5, False)
     assert row["detail"] == "NO COVER, OR A SMALL ONE" and row["note"]
-    assert row["actions"] == [{"name": "online", "label": "Find covers online", "later": "",
+    assert row["actions"] == [{"name": "online", "label": "Find covers…", "later": "",
+                               "tip": "Look for covers online for every album listed here",
                                "writes": False}]  # fmt: skip
     assert group_row(BY["names"], albums, True)["actions"] == []
 
@@ -492,7 +495,7 @@ def test_an_album_entrys_look_up_tags_opens_on_its_album(root, index, qtbot):
         for kind in ("cover-none", "album-differs"):
             row = row_of(model, kind)
             action = next(a for a in model.row(row)["actions"] if a["name"] == "lookup")
-            assert (action["label"], action["writes"]) == ("Look up tags…", False)
+            assert (action["label"], action["writes"]) == ("Look up…", False)
             needs.act(row, "lookup")
         assert lookup.opened == [model.entry_at(row_of(model, k)).album
                                  for k in ("cover-none", "album-differs")]  # fmt: skip
@@ -546,7 +549,7 @@ def test_identify_by_sound_opens_on_an_entrys_file_or_its_groups_and_waits_for_t
         model.choose("all")
         group = next(i for i in range(model.rowCount()) if model.row(i)["type"] == "group"
                      and model.row(i)["group"] == "unnamed")  # fmt: skip
-        assert model.row(group)["actions"][0]["label"] == "Identify by sound"
+        assert model.row(group)["actions"][0]["label"] == "Identify…"
         needs.act(group, "identify")
         assert found.opened[-1] == ["In/03.flac", "In/Track 02.flac", "In/track01.flac"]
     finally:
@@ -893,7 +896,7 @@ def test_a_folder_whose_tags_differ_from_its_paths_says_where_how_many_and_what(
         "paths",
     )
     assert [a["name"] for a in row["actions"]] == ["infer", "ignore"]
-    assert row["actions"][0]["label"] == "Infer from path"
+    assert row["actions"][0]["label"] == "Infer…"
     loose = entry_row(Entry(attention.PATH, ".", "", fields=("title",), counts=(1, 3)))
     assert loose["title"] == "." and loose["detail"] == "1 of 3 files · Title"
     assert attention_app.path_detail(Entry(attention.PATH, "A")) == ""

@@ -102,8 +102,8 @@ def test_the_message_says_what_went_what_didnt_and_that_undo_cant_take_them_back
         f"Moved 2 songs to the trash. They stay listed until the library's next scan; {IN_TRASH}"
     )
     assert ignored_text("Mid/Kindling", 10).startswith(
-        "Kindling is ignored: its 10 songs left the library.")  # fmt: skip
-    assert ignored_text("Empty", 0).startswith("Empty is ignored: it held no songs.")
+        "Kindling is excluded: its 10 songs left the library.")  # fmt: skip
+    assert ignored_text("Empty", 0).startswith("Empty is excluded: it held no songs.")
 
 
 # ---------- over a root ----------
@@ -335,7 +335,7 @@ def test_nothing_moves_while_the_root_isnt_there_or_nothing_is_chosen(root, tmp_
 def test_ignore_this_folder_writes_its_ignore_file_and_its_songs_leave_at_once(
     root, tmp_path, qtbot
 ):
-    """R2.11.1: Ignore this folder, from Folders' ⋮ menu or a folder's right-click menu, writes
+    """R2.11.1: Exclude this folder, from Folders' ⋮ menu or a folder's right-click menu, writes
     its .musikataignore; the folder and its songs leave the library at once, nothing removed
     from the disk; a rescan leaves them out."""
     music, index = root

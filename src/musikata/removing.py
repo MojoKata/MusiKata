@@ -128,11 +128,11 @@ def done_text(removal: Removal, out: Outcome[Any], listed: bool = False) -> str:
 
 
 def ignored_text(folder: str, songs: int) -> str:
-    """The message after Ignore this folder (R2.11.1): Kindling is ignored: its 10 songs left the
+    """The message after Exclude (R2.11.1): Kindling is excluded: its 10 songs left the
     library."""
     name = organize.name_of(folder)
     went = f"its {plural(songs, 'song')} left the library" if songs else "it held no songs"
-    return (f"{name} is ignored: {went}. Its .musikataignore file keeps it out; remove that file"
+    return (f"{name} is excluded: {went}. Its .musikataignore file keeps it out; remove that file"
             " to bring it back")  # fmt: skip
 
 

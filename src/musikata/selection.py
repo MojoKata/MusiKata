@@ -172,5 +172,5 @@ class Selection[K: Hashable]:
 
 
 def selection_text(n: int) -> str:
-    """The selection bar's count (L03-songs-bulk-edit): 4 selected."""
-    return f"{n:,} selected"
+    """The selection bar's count (L03-songs-bulk-edit): 4 songs; 1 song."""
+    return f"{n:,} song" if n == 1 else f"{n:,} songs"

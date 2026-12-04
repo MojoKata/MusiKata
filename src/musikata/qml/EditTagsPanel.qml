@@ -70,6 +70,7 @@ Rectangle {
                     required property var modelData
                     objectName: "tool-" + modelData.name
                     text: modelData.label
+                    tip: modelData.tip || ""
                     later: (modelData.writes ? panel.writeNote : "") || modelData.later
                     onChosen: panel.edit.runTool(modelData.name)
                 }

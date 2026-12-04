@@ -72,6 +72,10 @@ const STROKE = {
     globe: ellipse(10, 10, 7, 7) + ellipse(10, 10, 3, 7) + "M3 10H17",
     wave: "M3 8V12M5.8 5.5V14.5M8.6 3.5V16.5M11.4 6.5V13.5M14.2 4.5V15.5M17 7.5V12.5",
     starLine: starPoints(9),
+    // the stacked pages of Copy, and an ear struck through: Ignore (R2.8)
+    copy: rounded(7, 7, 9.5, 10.5, 1.5) + "M4 13.5V4.5Q4 3 5.5 3H13",
+    earOff: "M5.5 8.5Q5.5 3.5 10 3.5Q14.5 3.5 14.5 8Q14.5 10.5 12.5 12Q11 13.2 11 15Q11 17 9 17Q7.6 17 7 16"
+        + "M8 8.5Q8 6 10 6Q12 6 12 8.2Q12 9.5 10.8 10.2 M3 3L17 17",
     refresh: "M13.25 4.37A6.5 6.5 0 1 0 15.63 13.25 M13.2 2.5L13.4 5.6L16.4 5.2",
     repeat: "M5 9V7.5Q5 5.5 7 5.5H16 M15 11V12.5Q15 14.5 13 14.5H4 M13.5 3L16 5.5L13.5 8"
         + "M6.5 12L4 14.5L6.5 17",

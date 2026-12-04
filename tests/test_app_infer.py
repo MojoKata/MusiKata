@@ -466,8 +466,9 @@ def test_the_selection_bars_offer_infer_from_path():
     right-click menu and a folder of songs' strip (L08), first there."""
     from musikata import folders, models
 
-    assert {"label": "Infer from path", "icon": "wand", "later": "",
-            "action": "infer", "writes": True} in models.SONG_LATER  # fmt: skip
+    assert {"label": "Infer…", "icon": "wand", "later": "", "key": "",
+            "tip": "Offer suggestions on tags from the files' paths", "action": "infer",
+            "writes": True} in models.SONG_LATER  # fmt: skip
     assert folders.INFER in folders.LATER
     view = tree.qml("FoldersView.qml")  # the strip's ⋮ menu: Infer from path first (#143)
     menu = view[view.index('objectName: "stripMenu"') :]

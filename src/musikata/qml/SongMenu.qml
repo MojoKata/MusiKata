@@ -95,7 +95,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "inferRow"
-        text: qsTr("Infer from path")
+        text: qsTr("Infer…")
+        tip: qsTr("Offer suggestions on tags from the files' paths")
         visible: menu.infer !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote
@@ -103,7 +104,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "organizeRow"
-        text: qsTr("Organize files…")
+        text: qsTr("Organize…")
+        tip: qsTr("Move and rename the files to match their tags")
         visible: menu.organize !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote
@@ -119,7 +121,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "albumArtRow"
-        text: qsTr("Album art")
+        text: qsTr("Album art…")
+        tip: qsTr("Change the album's cover and its other pictures")
         visible: menu.album >= 0
         height: visible ? implicitHeight : 0
         later: menu.writeNote
@@ -127,7 +130,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "ignoreFolderRow"
-        text: qsTr("Ignore this folder")
+        text: qsTr("Exclude")
+        tip: qsTr("Leave this folder out of the library; Settings lists what's excluded")
         visible: menu.folder !== ""
         height: visible ? implicitHeight : 0
         later: menu.writeNote
