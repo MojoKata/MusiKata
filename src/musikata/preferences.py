@@ -17,7 +17,9 @@ groups work as in the main window, and the folder's own (`FOLDER_GROUPS`) say "C
 folder first" in place of their rows.
 
 Text size (R13.8) scales the whole interface at once (musikata.scaling, R18.3); Reduce motion is
-kept and shown, its effect R18.5's, a later version's.
+kept and shown, its effect R18.5's, a later version's. Smooth scrolling (R6.13), a shared setting
+on by default, reaches every view at once through `scrolling` (musikata.scrolling), with Reduce
+motion making its glides instant; its row waits to be shown (`SHOWN_LATER`).
 Online's switches (R13.10) are the gate every lookup passes (`online.http.Gate`, given each change
 at once); Check for updates weekly is read at the next start (musikata.updates, R1.9), and isn't a
 lookup's: GitHub is asked for MusiKata's latest release whether Allow online lookups is on or off.
@@ -40,6 +42,7 @@ from musikata_core.genres import BUILT_IN as BUILT_IN_GENRES
 
 from .bridges import shown_path
 from .models import Searcher, size_text
+from .scrolling import Scrolling
 
 log = logging.getLogger(__name__)
 
@@ -68,6 +71,11 @@ NOTES = {
     "playlists": "Changes apply to playlists written from now on; the others are left as they are.",
 }
 LATER_TIP = "Kept now; it takes effect in a later version of MusiKata"
+# rows kept and changed as any other, not yet shown in the dialog: Smooth scrolling's waits on the
+# owner's OK of where it goes (#155); a line taken out of here shows it
+SHOWN_LATER = frozenset({
+    "appearance.smooth_scrolling",
+})  # fmt: skip
 THEMES = (("system", "Match system"), ("dark", "Dark"), ("light", "Light"))  # R6.2, R6.6
 REPLAYGAIN = (("album", "Album"), ("track", "Track"), ("off", "Off"))  # R7.5
 SCALES = (("windows-media", "Windows Media"), ("musikata", "MusiKata"))  # R10.4.1
@@ -303,6 +311,9 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "Views change without sliding or fading, and the moving visualizations stand "
                  "still.", "choice", SHARED, value=look["reduce_motion"],
                  options=_options(MOTION), later=LATER_TIP),
+            _row("appearance.smooth_scrolling", "Smooth scrolling",
+                 "The wheel glides lists to their place, and goes further when turned quickly.",
+                 "switch", SHARED, value=bool(look.get("smooth_scrolling", True))),
         ]  # fmt: skip
     elif group == "online":
         services = online["services"]
@@ -643,6 +654,13 @@ class Preferences(QObject):
         self._sheet = False
         self._message = ""
         self._dark = self._work_out_dark()
+        look = state.shared["appearance"]
+        # the wheel's smooth scrolling (R6.13), as every view of the window reads it
+        self._scrolling = Scrolling(
+            bool(look.get("smooth_scrolling", True)),
+            str(look.get("reduce_motion", "system")),
+            parent=self,
+        )
         self._searcher = Searcher(self)
         self._closed = False
 
@@ -650,6 +668,9 @@ class Preferences(QObject):
         return dark_of(str(self.state.shared["appearance"]["theme"]), self._system())
 
     def _redo(self) -> None:
+        look = self.state.shared["appearance"]
+        self._scrolling.set_on(bool(look.get("smooth_scrolling", True)))
+        self._scrolling.set_motion(str(look.get("reduce_motion", "system")))
         dark = self._work_out_dark()
         if dark != self._dark:
             self._dark = dark
@@ -861,7 +882,7 @@ class Preferences(QObject):
         return [{"key": k, "name": n, "icon": i, "chosen": k == self._group} for k, n, i in GROUPS]
 
     def _get_rows(self) -> list[dict[str, Any]]:
-        return rows_of(self._group, self.state)
+        return [r for r in rows_of(self._group, self.state) if r["key"] not in SHOWN_LATER]
 
     def _get_pill(self) -> dict[str, str]:
         return pill_of(file_of(self._group, self.state), self.state.locked)
@@ -891,3 +912,4 @@ class Preferences(QObject):
     sameText = QtProperty(str, lambda self: same_text(self.state), notify=changed)
     themes = QtProperty(list, _get_themes, notify=changed)
     dark = QtProperty(bool, lambda self: self._dark, notify=darkChanged)
+    scrolling = QtProperty(QObject, lambda self: self._scrolling, constant=True)  # R6.13

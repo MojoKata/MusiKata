@@ -122,6 +122,7 @@ Item {
             Accessible.name: qsTr("Release notes")
             Flickable {
                 id: notesFlick
+                SmoothWheel { }  // R6.13
                 anchors.fill: parent
                 anchors.margins: 16
                 contentHeight: notesText.paintedHeight

@@ -160,6 +160,7 @@ Rectangle {
     ListView {
         id: rows
         objectName: "historyRows"
+        SmoothWheel { }  // R6.13
         x: 12
         y: asking.visible ? asking.y + asking.height + 12 : 62 + panel.topRoom
         width: parent.width - 24

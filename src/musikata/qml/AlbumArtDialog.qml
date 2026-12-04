@@ -62,6 +62,7 @@ Item {
     Flickable {  // the card, scrolled when the window is too short for it (a large text size, R18.3)
         id: cardArea
         objectName: "artArea"
+        SmoothWheel { }  // R6.13
         width: card.width
         height: Math.min(card.height, parent.height - 16)
         anchors.centerIn: parent
@@ -348,6 +349,7 @@ Item {
                 ListView {
                     id: candidates
                     objectName: "artCandidates"
+                    SmoothWheel { }  // R6.13
                     anchors.top: foundLabel.bottom
                     anchors.topMargin: 10
                     width: parent.width

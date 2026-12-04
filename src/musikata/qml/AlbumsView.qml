@@ -65,6 +65,7 @@ Item {
     GridView {
         id: grid
         objectName: "albums"
+        SmoothWheel { }  // R6.13
         visible: !view.listMode
         // its tiles of one size, as many to a row as fit, the room left at the row's end (#148)
         readonly property var layout: view.library.narrow.grid("small", width)
@@ -156,6 +157,7 @@ Item {
         ListView {
             id: rows
             objectName: "albumRows"
+            SmoothWheel { }  // R6.13
             y: 34
             width: table.width
             height: table.height - y

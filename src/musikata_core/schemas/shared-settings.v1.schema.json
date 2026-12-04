@@ -294,6 +294,10 @@
             "on",
             "off"
           ]
+        },
+        "smooth_scrolling": {
+          "type": "boolean",
+          "description": "The wheel glides a view to its place, further when it turns quickly (R6.13); off, each view scrolls as Qt does"
         }
       },
       "description": "R13.8"

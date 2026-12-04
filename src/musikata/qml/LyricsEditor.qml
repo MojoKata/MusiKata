@@ -88,6 +88,7 @@ Item {
             color: Theme.input
             border.color: area.activeFocus ? Theme.accent : Theme.borderStrong
             ScrollView {
+                id: areaView
                 anchors.fill: parent
                 anchors.margins: 2
                 TextArea {
@@ -109,6 +110,7 @@ Item {
                     TabOut { target: area }  // Tab goes on to Cancel and Save, never typed (R18.2)
                 }
             }
+            SmoothWheel { view: areaView.contentItem; over: true }  // R6.13
         }
         Item {
             id: foot

@@ -568,6 +568,19 @@ A table row is traced whole, its cells as written.
 | R6.12.1 | A right-click menu doesn't name the item it was opened on (Delete, Exclude), though it names where something goes | test_a_right_click_menu_doesnt_name_the_item_it_was_opened_on |
 | R6.12.1 | A message added to MusiKata never names it | test_each_cause_is_one_plain_sentence_naming_no_program, tier 3: a review of each new message's words |
 
+## 6.13. Scrolling
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R6.13 | The wheel scrolls every list, grid, page, panel and dialog as a browser does: | test_a_notch_moves_the_target_a_step_and_the_view_glides_there_easing_out, test_the_bridge_glides_a_view_frame_by_frame_on_its_clock, test_a_notch_over_a_view_glides_it_frame_by_frame_to_a_step_further, test_every_scrolling_view_has_a_smooth_wheel, test_folders_glides_by_the_wheel_and_with_smooth_scrolling_off_steps_as_before, test_the_numbers_are_in_one_place_each_with_where_it_came_from, tier 3: on a Mac with a wheel mouse Needs attention and Folders and Songs and a dialog's list glide smoothly and cover as much ground a notch as a browser's page |
+| R6.13 | A notch that comes mid-glide moves that place on from where the view was going, so the motion stays one | test_a_notch_mid_glide_moves_the_target_on_from_where_it_was_going, tier 3: on a Mac a wheel turned steadily moves a list without a jolt between notches |
+| R6.13 | Notches that come close together each go further, up to four steps a notch | test_notches_close_together_move_further_up_to_a_ceiling, test_a_notch_after_a_pause_or_the_other_way_starts_a_new_run, test_a_high_resolution_wheels_parts_of_a_notch_count_as_their_part, tier 3: on a Mac a wheel spun fast crosses a long list quickly and a notch or two moved slowly a step each |
+| R6.13 | The view stops at its ends, and a notch it can't take there goes on to the view it is inside | test_the_target_stays_within_the_views_bounds_its_margins_and_origin_included, test_at_its_end_a_notch_leaves_the_view_where_it_is, test_at_its_end_a_view_passes_the_wheel_on_to_the_view_it_is_inside, test_at_its_end_the_inner_view_passes_the_wheel_to_the_view_it_is_in, test_a_view_whose_content_fits_leaves_the_wheel_alone |
+| R6.13 | A touchpad, or another device that scrolls by pixels with a phase as macOS trackpads do, moves the content by its own pixels at once, with no glide and no speed-up | test_a_touchpads_pixels_move_the_view_at_once_with_no_glide_and_no_speed_up, test_a_touchpad_moves_the_view_by_its_pixels_at_once, tier 3: on a Mac a trackpad scrolls a list as it did with its momentum |
+| R6.13 | Shift+wheel and sideways scrolling still scroll a table's columns across (R18.3), and the keys, the scroll bar and a drag scroll as before; a glide stops where they put the view | test_a_narrow_songs_keeps_its_columns_and_scrolls_them_across_by_shift_and_the_wheel, test_off_or_with_a_key_held_the_wheel_is_left_to_the_views_own_handling, test_a_view_moved_by_something_else_mid_glide_is_left_where_that_put_it, test_the_contents_own_wheel_users_come_first_and_the_rest_of_the_view_is_the_glides |
+| R6.13 | With Reduce motion on, the view moves at once, without the glide (R18.5) | test_reduce_motion_on_makes_each_move_at_once, test_with_reduce_motion_on_the_bridge_puts_the_view_there_at_once, test_smooth_scrolling_and_reduce_motion_reach_the_views_at_once |
+| R6.13 | Smooth scrolling, kept in this computer's shared settings (R13.9) and on to start, turns it off: | test_smooth_scrolling_is_on_unless_the_shared_file_says_off_and_is_kept_when_changed, test_smooth_scrolling_is_a_shared_switch_on_to_start_its_row_kept_out_of_the_dialog_for_now, test_smooth_scrolling_and_reduce_motion_reach_the_views_at_once, test_every_views_smooth_wheel_in_the_window_follows_the_switch_at_once, test_off_or_with_a_key_held_the_wheel_is_left_to_the_views_own_handling, test_folders_glides_by_the_wheel_and_with_smooth_scrolling_off_steps_as_before |
+
 ## 7.1. Playing
 
 | Item | Sentence starts | Shown by |
@@ -1076,7 +1089,7 @@ A table row is traced whole, its cells as written.
 |---|---|---|
 | R18.5 | Reduce motion (R13.8) follows the system's setting by default | later: #123 |
 | R18.5 | On, views change without sliding or fading | later: #123 |
-| R18.5 | On, the covers of what's playing in the library's lists have only their progress line | test_with_reduce_motion_on_a_playing_cover_has_only_its_line |
+| R18.5 | On, the covers of what's playing in the library's lists have only their progress line | test_with_reduce_motion_on_a_playing_cover_has_only_its_line, test_reduce_motion_on_makes_each_move_at_once, test_with_reduce_motion_on_the_bridge_puts_the_view_there_at_once, test_smooth_scrolling_and_reduce_motion_reach_the_views_at_once |
 | R18.5 | Nothing in MusiKata ever flashes more than three times a second | later: #123 |
 
 ## 19.1. The bands

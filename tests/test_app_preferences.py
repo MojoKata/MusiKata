@@ -450,6 +450,42 @@ def test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system(br
     assert seen.shared[-1] == ("playback", {"device": "pa:1"}) and seen.root == []
 
 
+def test_smooth_scrolling_is_a_shared_switch_on_to_start_its_row_kept_out_of_the_dialog_for_now():
+    """R6.13: Smooth scrolling is a switch in the shared settings (this computer's, as Appearance's
+    are), on to start; its row is made and changed as any other, and kept out of the dialog until
+    its place is settled (#155: SHOWN_LATER, a line to take out)."""
+    r = row("appearance", "appearance.smooth_scrolling")
+    assert (r["name"], r["kind"], r["file"], r["value"], r["later"]) == (
+        "Smooth scrolling", "switch", SHARED, True, "")  # fmt: skip
+    assert preferences.change("appearance.smooth_scrolling", False, state()) == Change(
+        SHARED, "appearance", {"smooth_scrolling": False})  # fmt: skip
+    assert isinstance(preferences.change("appearance.smooth_scrolling", "off", state()), str)
+    assert set(preferences.SHOWN_LATER) == {"appearance.smooth_scrolling"}
+
+
+def test_smooth_scrolling_and_reduce_motion_reach_the_views_at_once(bridge, qtbot):
+    """R6.13, R18.5: the bridge's `scrolling`, which every view's SmoothWheel reads, follows the
+    switch and Reduce motion as they change, each kept in the shared settings; a bridge over a
+    file that says off starts off."""
+    b, seen = bridge()
+    b.choose("appearance")
+    assert "appearance.smooth_scrolling" not in [r["key"] for r in b.property("rows")]
+    wheel = b.property("scrolling")
+    assert wheel.property("on") and not wheel.property("instant")
+    with qtbot.waitSignal(wheel.changed):
+        b.set("appearance.smooth_scrolling", False)
+    assert not wheel.property("on")
+    assert seen.shared[-1] == ("appearance", {"smooth_scrolling": False})
+    with qtbot.waitSignal(wheel.changed):
+        b.set("appearance.reduce_motion", "on")
+    assert wheel.property("instant") and not wheel.property("on")
+    shared = settings.shared_values(settings.Shared(appearance=settings.Appearance(
+        smooth_scrolling=False, reduce_motion="on")))  # fmt: skip
+    b2, _ = bridge(replace(state(), shared=shared))
+    assert not b2.property("scrolling").property("on")
+    assert b2.property("scrolling").property("instant")
+
+
 def test_lists_buttons_and_the_genre_sheet_act(bridge, qtbot):
     b, seen = bridge(state(skip=["_Incoming"]))
     b.open()
@@ -619,6 +655,33 @@ def shell(tmp_path, qapp):
 
 def find(shell, name):
     return tree.one(shell.window.contentItem(), name)
+
+
+def smooth_wheels(window):
+    """The window's SmoothWheels (R6.13): its views' wheel handlers, items' children."""
+    from PySide6.QtCore import QObject
+
+    return [o for o in window.findChildren(QObject)
+            if o.metaObject().className().startswith("SmoothWheel")]  # fmt: skip
+
+
+@pytest.mark.slow
+def test_every_views_smooth_wheel_in_the_window_follows_the_switch_at_once(shell, qtbot):
+    """R6.13: the window's views read Settings' `scrolling`; switched off, each of them is
+    disabled at once, its view scrolling as Qt has it, and on again, those with anything to
+    scroll take the wheel again."""
+    settle(shell, qtbot)
+    wheels = smooth_wheels(shell.window)
+    assert len(wheels) > 3
+    scrolling = shell.prefs.property("scrolling")
+    assert all(w.property("scrolling") is scrolling for w in wheels)
+    side = next(w for w in wheels if w.property("parent").objectName() == "sideScroll")
+    shell.window.resize(1280, 300)  # the sidebar too short for its entries: it scrolls
+    qtbot.waitUntil(lambda: side.property("enabled"), timeout=WAIT)
+    shell.prefs.set("appearance.smooth_scrolling", False)
+    assert not any(w.property("enabled") for w in wheels)
+    shell.prefs.set("appearance.smooth_scrolling", True)
+    assert side.property("enabled")
 
 
 def settle(shell, qtbot):

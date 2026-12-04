@@ -151,6 +151,7 @@ Window {
     Binding { target: Theme; property: "zoom"; value: win.zoom !== null ? win.zoom.scale : 1 }  // R18.3
     Binding { target: Theme; property: "menuKeys"; value: win.shortcuts.menuKeys }  // R6.6
     Binding { target: Theme; property: "tipKeys"; value: win.shortcuts.tipKeys }  // R6.12
+    Binding { target: Theme; property: "wheel"; value: win.settings.scrolling }  // R6.13
     Connections {  // Settings › Library › Change… (R2.1)
         target: win.settings
         function onPickRoot() { pick.open() }

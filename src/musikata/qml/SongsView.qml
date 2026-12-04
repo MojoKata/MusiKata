@@ -168,6 +168,7 @@ Item {
         ListView {
             id: list
             objectName: "songs"
+            SmoothWheel { }  // R6.13
             y: 34
             width: table.width
             height: table.height - y

@@ -140,3 +140,16 @@ right-click menu doesn't name the item it was opened on (Delete, Exclude), thoug
 something goes (Add to playlist, Move to trash, Show in folder, Remove from playlist); a menu that
 gathers the whole window's actions, as the header's ⋮, keeps the subject (Exclude this folder). A
 message added to MusiKata never names it.
+
+R6.13. **Scrolling.** The wheel scrolls every list, grid, page, panel and dialog as a browser does:
+each notch moves where the view is going a step further, 100 pixels, and the view glides there,
+easing out, in about an eighth of a second. A notch that comes mid-glide moves that place on from
+where the view was going, so the motion stays one. Notches that come close together each go
+further, up to four steps a notch. The view stops at its ends, and a notch it can't take there goes
+on to the view it is inside. A touchpad, or another device that scrolls by pixels with a phase as
+macOS trackpads do, moves the content by its own pixels at once, with no glide and no speed-up.
+Shift+wheel and sideways scrolling still scroll a table's columns across (R18.3), and the keys, the
+scroll bar and a drag scroll as before; a glide stops where they put the view. With Reduce motion
+on, the view moves at once, without the glide (R18.5). **Smooth scrolling**, kept in this
+computer's shared settings (R13.9) and on to start, turns it off: each view then scrolls as the
+toolkit's own lists do, and Folders a notch's 120 pixels at once.

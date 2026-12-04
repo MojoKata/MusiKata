@@ -65,6 +65,7 @@ Rectangle {
     Flickable {
         id: scroll
         objectName: "problemsBody"
+        SmoothWheel { }  // R6.13
         y: 66 + panel.topRoom
         width: parent.width
         height: parent.height - y - 8

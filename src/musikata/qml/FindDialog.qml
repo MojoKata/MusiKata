@@ -92,6 +92,7 @@ Item {
         ListView {
             id: found
             objectName: "findRows"
+            SmoothWheel { }  // R6.13
             x: dialog.pad
             anchors.top: said.bottom
             anchors.topMargin: 12

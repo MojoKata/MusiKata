@@ -14,6 +14,7 @@ Item {
     GridView {
         id: grid
         objectName: "artists"
+        SmoothWheel { }  // R6.13
         // its tiles of one size, as many to a row as fit, the room left at the row's end (#148)
         readonly property var layout: view.library.narrow.grid("small", width)
         readonly property int columns: layout.columns

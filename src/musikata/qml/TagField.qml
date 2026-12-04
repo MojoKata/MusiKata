@@ -202,6 +202,7 @@ Item {
         background: Rectangle { radius: 8; color: Theme.raised; border.color: Theme.borderStrong }
         ListView {
             id: list
+            SmoothWheel { }  // R6.13
             anchors.fill: parent
             clip: true
             model: f.edit.suggestFor === f.name ? f.edit.suggestions : []

@@ -135,6 +135,7 @@ Item {
         ListView {
             id: rows
             objectName: "findLyricsVersions"
+            SmoothWheel { }  // R6.13
             x: dialog.pad
             y: 92
             width: parent.width - 2 * dialog.pad

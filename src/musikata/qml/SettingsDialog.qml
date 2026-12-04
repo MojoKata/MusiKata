@@ -243,6 +243,7 @@ Item {
         Flickable {
             id: pane
             objectName: "settingsRows"
+            SmoothWheel { }  // R6.13
             x: divider.x + 28
             y: 64
             width: card.width - x - dialog.pad
@@ -699,6 +700,7 @@ Item {
                     font { family: Theme.sans; pixelSize: 14 }
                 }
                 ScrollView {
+                    id: genreView
                     x: 28
                     anchors.top: sheetAbout.bottom
                     anchors.topMargin: 14
@@ -718,6 +720,7 @@ Item {
                         TabOut { target: genreText }  // Tab goes on to the next control, never typed (R18.2)
                     }
                 }
+                SmoothWheel { view: genreView.contentItem; over: true }  // R6.13
                 Text {  // the genres said to be the same (R9.5), offered for a merge
                     id: sameAbout
                     x: 28
@@ -749,6 +752,7 @@ Item {
                         TabOut { target: sameText }  // Tab goes on to the next control, never typed (R18.2)
                     }
                 }
+                SmoothWheel { view: sameBox.contentItem; over: true }  // R6.13
                 Row {
                     id: sheetButtons
                     anchors { right: parent.right; rightMargin: 28; bottom: parent.bottom; bottomMargin: 22 }

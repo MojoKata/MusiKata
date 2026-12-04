@@ -146,6 +146,7 @@ Item {
             ListView {
                 id: table
                 objectName: "reviewCopies"
+                SmoothWheel { }  // R6.13
                 x: 14
                 y: heads.height + 1
                 width: parent.width - 28

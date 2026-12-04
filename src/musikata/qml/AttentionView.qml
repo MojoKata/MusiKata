@@ -100,6 +100,7 @@ Item {
     ListView {
         id: list
         objectName: "attentionList"
+        SmoothWheel { }  // R6.13
         x: 28
         y: chips.y + chips.height + 18
         width: view.width - 56

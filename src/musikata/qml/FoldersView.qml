@@ -329,7 +329,15 @@ Item {
         displayMarginEnd: view.gridMode ? rows.cellHeight : 0
         model: view.rowsModel
         ScrollBar.vertical: ScrollBar { }
-        WheelHandler {
+        // Smooth scrolling on (R6.13): the wheel glides the rows, any key held while there is no
+        // table to scroll across; Shift+wheel, and a touchpad's sideways, scroll a table's columns
+        // across
+        readonly property bool smooth: Theme.wheel !== null && Theme.wheel.on
+        SmoothWheel { acceptedModifiers: across.visible ? Qt.NoModifier : Qt.KeyboardModifierMask }
+        WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+        WheelHandler { target: null; orientation: Qt.Horizontal; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+        WheelHandler {  // off: Folders' own steps, as before
+            enabled: !rows.smooth
             onWheel: (event) => {
                 // Shift+wheel, and a touchpad's sideways, scroll a table's columns across
                 if (across.visible && ((event.modifiers & Qt.ShiftModifier) || event.angleDelta.y === 0)) {
