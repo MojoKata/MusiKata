@@ -632,7 +632,7 @@ class FolderModel(PagedModel):
 
     def select_file(self, path: str, song: int) -> None:
         """The file `song` at `path` alone selected, once its rows have come (the Problems panel's
-        copies, R2.8.1)."""
+        copies, R2.8.1; Review…'s folders, R2.12)."""
         self.restore_selection((frozenset({song * 2 + 1}), -1))
 
     def is_selected(self, n: int) -> bool:

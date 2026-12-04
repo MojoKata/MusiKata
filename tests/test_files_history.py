@@ -1207,6 +1207,7 @@ def test_a_move_to_the_trash_is_one_entry_with_the_rating_plays_and_files_it_mov
     took = history.Plays("_Incoming/Moonpull.m4a", H2, 6, PLAYED)
     rec.note(FileChange("LD/04.flac", H1, {}, plays_from=(took,)))
     rec.note(FileChange("_Incoming/Moonpull.m4a", H2, {}, trashed=True))
+    rec.note(FileChange("Old rips/Moonpull.mp3", H3, {}, deleted=True))
     jobs = [Job(os.path.join(root, "LD", "04.flac"), {"rating": 5})]
     out = Batch(jobs, write, record=rec, action="copies", description="Moonpull").run()
     with open(os.path.join(history.folder_of(root), out.entry), encoding="utf-8") as f:
@@ -1217,9 +1218,11 @@ def test_a_move_to_the_trash_is_one_entry_with_the_rating_plays_and_files_it_mov
          "plays_from": [{"path": "_Incoming/Moonpull.m4a", "hash": H2, "count": 6,
                          "last": PLAYED}]},
         {"path": "_Incoming/Moonpull.m4a", "hash": H2, "fields": {}, "new": {}, "trashed": True},
+        {"path": "Old rips/Moonpull.mp3", "hash": H3, "fields": {}, "new": {}, "deleted": True},
     ]  # fmt: skip
     entry = parse(doc, out.entry)
-    kept, gone = entry.files
+    kept, gone, deleted = entry.files
+    assert deleted.deleted and deleted.fields() == ["deleted"] and not deleted.trashed
     assert kept.plays_from == (took,) and kept.fields() == ["rating", "plays"]
     assert gone.trashed and gone.fields() == ["trashed"] and not gone.tags and not gone.plays
     assert history.document(entry)["files"] == doc["files"]
@@ -1249,9 +1252,12 @@ def test_shapes_of_plays_moved_and_files_in_the_trash_each_read_for_what_can_be_
         {"path": "c.flac", "plays_to": [dict(good, hash="short", last="today")]},
         {"path": "d.flac", "trashed": True},
         {"path": "e.flac", "plays_from": None},
+        {"path": "f.flac", "deleted": True},
+        {"path": "g.flac", "deleted": "yes"},
     ])  # fmt: skip
     found = parse(doc)
-    a, c, d = found.files
+    a, c, d, f = found.files
+    assert f.deleted and not f.trashed and f.fields() == ["deleted"] and not f.tags
     assert a.plays_from == (history.Plays("x.m4a", H2, 6, PLAYED),)
     assert c.plays_to == (history.Plays("x.m4a", None, 6, "1970-01-01T00:00:00Z"),)
     assert d.trashed and not d.tags
@@ -1262,6 +1268,8 @@ def test_shapes_of_plays_moved_and_files_in_the_trash_each_read_for_what_can_be_
         "a song isn't an object",
         "plays_to isn't a list",
         "trashed isn't true or false",
+        "deleted isn't true or false",
+        "g.flac: no field",
         "b.flac: no field",
         "e.flac: no field",
     ):
@@ -1276,17 +1284,24 @@ def test_undo_gives_back_the_plays_and_leaves_the_files_in_the_trash(tmp_path):
     (root / "LD").mkdir(parents=True)
     (root / "LD" / "04.flac").write_bytes(b"")
     took = history.Plays("_Incoming/Moonpull.m4a", H2, 6, PLAYED)
+    (root / "Old rips").mkdir()
+    (root / "Old rips" / "never went.mp3").write_bytes(b"")
     e = Entry(NAME, WHEN, ME, "copies", "Moonpull", (
         FileChange("LD/04.flac", H1, {}, plays_from=(took,)),
         FileChange("_Incoming/Moonpull.m4a", H2, {}, trashed=True),
+        FileChange("Old rips/Moonpull.mp3", H3, {}, deleted=True),
+        FileChange("Old rips/never went.mp3", H3, {}, deleted=True),
     ))  # fmt: skip
 
     def look(path, cover):
         raise AssertionError("a file's plays need no reading")
 
     p = history.plan(e, str(root), lambda h: [], look=look)
-    assert [(f.path, f.why) for f in p.files] == [("LD/04.flac", ""), (None, "")]
+    assert [(f.path, f.why) for f in p.files] == [
+        ("LD/04.flac", ""), (None, ""), (None, ""), ("Old rips/never went.mp3", "")
+    ]  # fmt: skip
     assert p.failed == [] and [f.change.path for f in p.in_trash] == ["_Incoming/Moonpull.m4a"]
+    assert [f.change.path for f in p.deleted] == ["Old rips/Moonpull.mp3"]
     assert history.jobs(p, str(root), overwrite=False) == []
     asked = []
 
@@ -1296,7 +1311,7 @@ def test_undo_gives_back_the_plays_and_leaves_the_files_in_the_trash(tmp_path):
         return [history.plays_undone(f, f.change.plays_from) for f in files]
 
     rec = Recording(str(root), lambda: ME, FakeClock(WHEN + timedelta(minutes=1)), NAME)
-    out = history.undo(p, str(root), False, lambda j: None, rec, plays=plays)
+    out = history.undo(p, str(root), False, lambda j: None, rec, plays=plays)  # nothing written
     # foreseen for the entry, then given back once it is written (A3.5)
     assert asked == [(ME, ["LD/04.flac"], True, 0), (ME, ["LD/04.flac"], False, 1)]
     assert out.failed == [] and out.saved == []

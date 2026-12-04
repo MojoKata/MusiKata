@@ -2,13 +2,13 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// Review… (R2.12, from Needs attention's group of copies, L09-needs-attention): the group's copies
-// in a dialog over the window, drawn after T01-infer-from-path's: its title, Exact copies or
-// Likely and what that means; a row per copy with the copy kept (a radio button) and those checked
-// for the trash, each with its format, path, details, plays and rating (CopyRow); the footer saying
-// what goes and that Undo can't take files out of the trash (R2.11), Cancel, and Move to trash,
-// its tooltip saying how many (R6.12), which asks first (CopiesQuestion). Esc, the × or Cancel closes it, moving nothing. What it
-// shows and does is musikata.duplicates'.
+// Review… (R2.12, L30-review-copies; from Needs attention's group of copies and the Problems
+// panel): the group's copies in a dialog over the window: its title, the artist and lengths, a
+// row per copy best first (ReviewRow: ▶, its folder as a link, its pill, format, plays, rating,
+// why, Trash and Delete), and the footer saying what will happen, then Ignore (the ear struck
+// through, its tooltip saying what it does), Cancel and a red Clean up, disabled until a copy goes,
+// which acts at once or asks first (L32, CopiesQuestion) when a copy is deleted or none is kept.
+// Esc, the × or Cancel closes it, nothing done. What it shows and does is musikata.duplicates'.
 Item {
     id: dialog
     required property var copies
@@ -45,19 +45,11 @@ Item {
             objectName: "reviewTitle"
             x: dialog.pad
             y: 26
-            width: Math.min(implicitWidth, close.x - x - 24 - badge.width)
+            width: Math.min(implicitWidth, close.x - x - 24)
             elide: Text.ElideRight
             text: dialog.copies.title
             color: Theme.text
             font { family: Theme.sans; pixelSize: 22; weight: Font.Bold }
-        }
-        Chip {
-            id: badge
-            x: title.x + title.width + 14
-            y: 29
-            label: dialog.copies.badge
-            tone: dialog.copies.likely ? "warn" : "ok"
-            tip: dialog.copies.badgeTip
         }
         Item {
             id: close
@@ -84,10 +76,31 @@ Item {
             anchors.top: title.bottom
             anchors.topMargin: 6
             width: parent.width - 2 * dialog.pad
-            wrapMode: Text.WordWrap
+            elide: Text.ElideRight
             text: dialog.copies.about
             color: Theme.muted
             font { family: Theme.sans; pixelSize: 14 }
+        }
+
+        // where the columns sit, from the row's end (L30): the toggles, why, rating, plays, format
+        // and pill; the file takes what is left. Narrow (a large text size, R18.3), why goes after
+        // the file name.
+        QtObject {
+            id: columns
+            readonly property real width: table.width
+            readonly property bool compact: width < 940
+            readonly property real file: 44
+            readonly property real whyWidth: compact ? 0 : 190
+            readonly property real why: width - 98 - whyWidth
+            readonly property real rating: why - (compact ? 80 : 92)
+            readonly property real playsWidth: 70
+            readonly property real plays: rating - 18 - playsWidth
+            readonly property real formatWidth: compact ? 140 : 170
+            readonly property real format: plays - formatWidth - 10
+            readonly property real pill: format - 80
+            readonly property real fileWidth: Math.max(60, pill - 12 - file)
+            readonly property string trashTip: dialog.copies.trashTip
+            readonly property string deleteTip: dialog.copies.deleteTip
         }
 
         Rectangle {  // the copies, as T01's preview lists the files
@@ -106,14 +119,14 @@ Item {
                 x: 14
                 width: parent.width - 28
                 height: 44
-                readonly property real tail: width - 360
                 Repeater {
                     model: [
-                        { x: 8, w: 180, text: qsTr("KEEP OR TRASH") },
-                        { x: 196, w: 148, text: qsTr("FORMAT") },
-                        { x: 356, w: heads.tail - 372, text: qsTr("FILE") },
-                        { x: heads.tail, w: 64, text: qsTr("PLAYS"), right: true },
-                        { x: heads.tail + 76, w: 72, text: qsTr("RATING") }
+                        { x: columns.file, w: columns.fileWidth, text: qsTr("FILE") },
+                        { x: columns.format, w: columns.formatWidth, text: qsTr("FORMAT") },
+                        { x: columns.plays, w: columns.playsWidth, text: qsTr("PLAYS"), right: true },
+                        { x: columns.rating, w: 72, text: qsTr("RATING") },
+                        { x: columns.why, w: columns.whyWidth, text: columns.compact ? "" : qsTr("WHY") },
+                        { x: heads.width - 160, w: 160, text: qsTr("TRASH · DELETE"), right: true }
                     ]
                     Text {
                         required property var modelData
@@ -140,55 +153,71 @@ Item {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: dialog.copies.rows
-                delegate: CopyRow {
+                delegate: ReviewRow {
                     required property var modelData
                     width: table.width
                     copy: modelData
-                    detailed: true
-                    onKeep: dialog.copies.keep(modelData.song)
-                    onToggle: dialog.copies.toggle(modelData.song)
+                    cols: columns
+                    onPlay: dialog.copies.playCopy(modelData.song)
+                    onShow: dialog.copies.showFile(modelData.path)
+                    onToggle: (kind) => dialog.copies.toggle(modelData.song, kind)
                 }
             }
         }
 
         Rectangle { y: foot.y - 1; width: parent.width; height: 1; color: Theme.border }
-        Item {  // what goes, Cancel and Move to trash
+        Item {  // what will happen, Ignore, Cancel and Clean up
             id: foot
             x: dialog.pad
             y: parent.height - height
             width: parent.width - 2 * dialog.pad
-            height: 76
+            height: Math.max(84, footer.implicitHeight + 40)
             Text {
+                id: footer
                 objectName: "reviewFooter"
-                width: cancel.x - 16
+                width: ignore.x - 16
                 anchors.verticalCenter: parent.verticalCenter
+                wrapMode: Text.WordWrap
+                maximumLineCount: 3
                 elide: Text.ElideRight
                 text: dialog.copies.footer
                 color: Theme.muted
                 font { family: Theme.sans; pixelSize: 14 }
             }
             Btn {
+                id: ignore
+                objectName: "ignoreCopies"
+                x: cancel.x - width - 16
+                anchors.verticalCenter: parent.verticalCenter
+                icon: "earOff"
+                label: ""
+                tip: dialog.copies.ignoreTip
+                Accessible.name: qsTr("Ignore")
+                height: 40
+                later: dialog.copies.moving ? qsTr("A clean-up is going on") : ""
+                onClicked: dialog.copies.ignore()
+            }
+            Btn {
                 id: cancel
                 objectName: "cancelReview"
-                x: move.x - width - 12
+                x: clean.x - width - 12
                 anchors.verticalCenter: parent.verticalCenter
-                minWidth: 120
+                minWidth: 110
                 label: qsTr("Cancel")
                 height: 40
                 onClicked: dialog.copies.close()
             }
             Btn {
-                id: move
-                objectName: "moveCopies"
+                id: clean
+                objectName: "cleanCopies"
                 x: parent.width - width
                 anchors.verticalCenter: parent.verticalCenter
-                minWidth: 180
-                label: dialog.copies.moveLabel
-                tip: dialog.copies.moveTip
-                primary: true
+                minWidth: 150
+                label: dialog.copies.cleanLabel
+                destructive: true
                 height: 40
-                later: dialog.writeNote || dialog.copies.moveLater
-                onClicked: dialog.copies.move()
+                later: dialog.writeNote || dialog.copies.cleanLater
+                onClicked: dialog.copies.clean()
             }
         }
     }

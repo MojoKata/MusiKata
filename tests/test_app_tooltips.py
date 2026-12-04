@@ -89,7 +89,6 @@ NO_TIP = {
         "AlbumArtDialog.qml:artCandidate",
         "AlbumLyricsDialog.qml:albumLyricsCheck",
         "Check.qml:check",
-        "CopyRow.qml:keepCopy",
         "EqualizerPanel.qml:kind_",
         "EqualizerPanel.qml:type_",
         "ExportDialog.qml:exportMode-",
@@ -450,9 +449,9 @@ def test_a_cut_labels_detail_is_in_its_tooltip():
         assert re.search(rf'tip: qsTr\("[^"]*{re.escape(tip)}', item), (file, name)
     raised = tree.qml("RaisedItem.qml")
     assert "ToolTip.text: item.later || item.tip" in raised  # why it waits, else its tooltip
-    assert "tip: dialog.copies.moveTip" in tree.qml("ReviewDialog.qml")
     assert "tip: panel.question.skipTip" in tree.qml("ChangeHistoryPanel.qml")
     assert duplicates.move_tip(3) == "Move the 3 copies checked to the trash"
+    assert duplicates.move_tip(3, 1) == "Clean up the 3 copies checked"
 
 
 def test_the_tooltips_keys_are_the_sheets_in_the_platforms_words():
@@ -517,6 +516,23 @@ def test_the_selection_bars_actions_are_icons_alone_each_with_its_tooltip():
     assert (infer["label"], infer["tip"]) == (
         "Infer…", "Offer suggestions on tags from the files' paths")  # fmt: skip
     assert {a["key"] for a in every if a["key"]} <= set(shortcuts.TIP_ROWS)
+
+
+def test_play_next_has_its_own_icon_in_the_compact_bar():
+    """#152: Play next is a short list with a small ▶ on its top line, Play the plain ▶; every
+    bar whose first action is Play next gives it that icon, and its tooltip still names it."""
+    bar = tree.qml("SelectionBar.qml")
+    assert 'property string playIcon: "play"' in bar and "icon: bar.playIcon" in bar
+    for file in ("SongsView.qml", "PlaylistPage.qml"):
+        text = tree.qml(file)
+        assert text.count('playLabel: qsTr("Play next")') == 1, file
+        assert text.count('playIcon: "playNext"') == 1, file
+    with open(os.path.join(tree.QML, "Icons.js"), encoding="utf-8") as f:
+        icons = f.read()
+    stroke, fill = icons.index("const STROKE"), icons.index("const FILL")
+    assert stroke < icons.index("    playNext:", stroke) < fill  # its list's lines
+    assert icons.index("    playNext:", fill) > fill  # and its ▶, filled
+    assert "    queue:" in icons[stroke:fill] and "    fire:" in icons[stroke:fill]
 
 
 # ---------- what a label says (R6.12.1) ----------

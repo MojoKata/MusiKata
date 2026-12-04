@@ -85,14 +85,14 @@ from musikata_core import (
 )
 from musikata_core.attention import Entry
 from musikata_core.clock import Clock
-from musikata_core.duplicates import Plan
+from musikata_core.duplicates import KEEP, TRASH, Choice, Plan
 from musikata_core.headings import Heading
 from musikata_core.online import identify as online_identify
 from musikata_core.tags import Batch, Failed, Job, Outcome, Written
 from musikata_core.tags.tools import Planned, Song
 
 from . import problems as panel
-from .duplicates import MOVE, Duplicates, bar_text, move_tip
+from .duplicates import CLEAN, MOVE, Duplicates, bar_text, group_of, move_tip
 from .encodings import FixEncoding
 from .history import NAMES, ChangeHistory
 from .infer import InferFromPath
@@ -462,7 +462,7 @@ class AttentionModel(QAbstractListModel):
         self._pending = False
         self._generation = 0
         self._found_once = False
-        self._choices: dict[str, tuple[int, frozenset[int]]] = {}  # each group of copies'
+        self._choices: dict[str, Choice] = {}  # each group of copies'
 
     # ---------- what Library asks of a list ----------
 
@@ -593,12 +593,11 @@ class AttentionModel(QAbstractListModel):
 
     def _keep_choices(self) -> None:
         """The choices of the groups found again: each kept while its copies are, a group new or
-        changed starting from duplicates.initial."""
-        kept: dict[str, tuple[int, frozenset[int]]] = {}
+        changed starting from duplicates.start."""
+        kept: dict[str, Choice] = {}
         for e in self._copies():
             had = self._choices.get(e.about)
-            songs = {c.song for c in e.copies}
-            if had is not None and had[0] in songs and had[1] <= songs:
+            if had is not None and had.going <= {c.song for c in e.copies}:
                 kept[e.about] = had
         self._choices = kept
         self.choicesChanged.emit()
@@ -611,74 +610,67 @@ class AttentionModel(QAbstractListModel):
         """The first group of copies of the title `title` (the tour's)."""
         return next((e for e in self._copies() if e.title == title), None)
 
-    def choice_of(self, e: Entry) -> tuple[int, frozenset[int]]:
-        """A group's choice: the copy kept and those checked for the trash, by song id."""
+    def choice_of(self, e: Entry) -> Choice:
+        """A group's choice: each copy kept, to the trash or deleted (duplicates.Choice)."""
         found = self._choices.get(e.about)
-        return (
-            found
-            if found is not None
-            else duplicates.initial(duplicates.Group(e.copies, e.likely, e.why))
-        )
+        return found if found is not None else duplicates.start(group_of(e))
 
-    def _choose(self, about: str, choice: tuple[int, frozenset[int]]) -> None:
+    def set_choice(self, about: str, choice: Choice) -> None:
+        """A group's choice set whole (the tour's, putting back what it changed)."""
+        if self.entry_of(about) is not None:
+            self._choose(about, choice)
+
+    def _choose(self, about: str, choice: Choice) -> None:
         self._choices[about] = choice
         self.choicesChanged.emit()
 
-    def keep_copy(self, about: str, song: int) -> None:
-        """The copy `song` of the group about `about` kept instead (duplicates.rechoose)."""
-        e = self.entry_of(about)
-        if e is None:
-            return
-        kept, checked = self.choice_of(e)
-        group = duplicates.Group(e.copies, e.likely, e.why)
-        self._choose(about, duplicates.rechoose(group, kept, checked, song))
-
-    def toggle_copy(self, about: str, song: int) -> None:
-        """The copy `song` of the group about `about` checked for the trash, or not; never the
-        copy kept."""
+    def toggle_copy(self, about: str, song: int, state: str) -> None:
+        """Review…'s Trash or Delete (`state`) on the copy `song` of the group about `about`
+        (duplicates.Choice.toggled): on, the other off; off when it was on."""
         e = self.entry_of(about)
         if e is None or song not in {c.song for c in e.copies}:
             return
-        kept, checked = self.choice_of(e)
-        if song != kept:
-            self._choose(about, (kept, checked ^ {song}))
+        self._choose(about, self.choice_of(e).toggled(song, state))
 
-    @Slot(int, int)
-    def keepCopy(self, row: int, song: int) -> None:  # noqa: N802
-        """A copy kept, by the group of copies at row `row`."""
-        e = self.entry_at(row)
-        if e is not None:
-            self.keep_copy(e.about, song)
+    def check_copy(self, about: str, song: int) -> None:
+        """A copy checked or not: one going (to the trash or deleted) kept, one kept sent to the
+        trash."""
+        e = self.entry_of(about)
+        if e is None or song not in {c.song for c in e.copies}:
+            return
+        choice = self.choice_of(e)
+        state = choice.state(song)
+        self._choose(about, choice.toggled(song, state if state != KEEP else TRASH))
 
     @Slot(int, int)
     def toggleCopy(self, row: int, song: int) -> None:  # noqa: N802
-        """A copy checked for the trash, or not, by the group of copies at row `row`."""
+        """A copy checked or not, by the group of copies at row `row`."""
         e = self.entry_at(row)
         if e is not None:
-            self.toggle_copy(e.about, song)
+            self.check_copy(e.about, song)
 
     @Slot()
     def clearChecked(self) -> None:  # noqa: N802
-        """Every group's copies unchecked, the copy kept kept."""
+        """Every group's copies kept."""
         for e in self._copies():
-            kept, checked = self.choice_of(e)
-            if checked:
-                self._choose(e.about, (kept, frozenset()))
+            if self.choice_of(e).going:
+                self._choose(e.about, Choice())
 
     def checked_plans(self) -> list[tuple[str, Plan]]:
-        """The plans of the groups with copies checked (duplicates.plan), by what each is
-        about."""
+        """The plans of the groups with copies going (duplicates.plan), by what each is about."""
         out = []
         for e in self._copies():
-            kept, checked = self.choice_of(e)
-            p = duplicates.plan(duplicates.Group(e.copies, e.likely, e.why), kept, checked)
+            p = duplicates.plan(group_of(e), self.choice_of(e))
             if p.gone:
                 out.append((e.about, p))
         return out
 
     def checked(self) -> int:
-        """The copies checked for the trash, in every group."""
+        """The copies going, in every group."""
         return sum(len(p.gone) for _, p in self.checked_plans())
+
+    def _deleted(self) -> int:
+        return sum(len(p.deleted) for _, p in self.checked_plans())
 
     # ---------- the chips and the headings ----------
 
@@ -932,9 +924,12 @@ class AttentionModel(QAbstractListModel):
     playNote = QtProperty(str, lambda self: play_note(self.facts(self.selected_songs())),
                           notify=selectionChanged)  # fmt: skip
     checkedCount = QtProperty(int, checked, notify=choicesChanged)
-    barText = QtProperty(str, lambda self: bar_text(self.checked()), notify=choicesChanged)
-    moveLabel = QtProperty(str, lambda self: MOVE, constant=True)
-    moveTip = QtProperty(str, lambda self: move_tip(self.checked()), notify=choicesChanged)
+    barText = QtProperty(str, lambda self: bar_text(self.checked() - (d := self._deleted()), d),
+                         notify=choicesChanged)  # fmt: skip
+    moveLabel = QtProperty(str, lambda self: CLEAN if self._deleted() else MOVE,
+                           notify=choicesChanged)  # fmt: skip
+    moveTip = QtProperty(str, lambda self: move_tip(self.checked(), self._deleted()),
+                         notify=choicesChanged)  # fmt: skip
 
 
 # ---------- Merge for an artist's or an album's names ----------

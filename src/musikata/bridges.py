@@ -718,8 +718,9 @@ class Library(QObject):
 
     @Slot(str)
     def showFile(self, path: str) -> None:  # noqa: N802
-        """A file shown where it is (the Problems panel's copies, R2.8.1): Folders opens its
-        folder with it selected, a step of the window's history Back returns from (R6.11)."""
+        """A file shown where it is (the Problems panel's copies, R2.8.1; Review…'s folders,
+        R2.12): Folders opens its folder with it selected, a step of the window's history Back
+        returns from (R6.11)."""
         r = self._index.read().execute("SELECT id FROM song WHERE path = ?", (path,)).fetchone()
         if r is None:
             return

@@ -30,6 +30,9 @@ QtObject {
     readonly property color warn: dark ? "#fbbf24" : "#b45309"
     readonly property color err: dark ? "#fb7185" : "#be123c"
     readonly property color errSoft: dark ? "#3d1a22" : "#fde8ec"     // behind what is red: the banner and card of R2.10
+    // a solid red button with white text, for what can't be undone (R2.12's Clean up and Delete):
+    // the mockups' alarm red, a shade darker so white on it reads at 4.8:1 (R18.4)
+    readonly property color alarm: "#d92d2f"
     readonly property color warnSoft: dark ? "#3a2e12" : "#fdf3dc"    // behind what is amber: R2.10.1's question
     readonly property color star: dark ? "#fbbf24" : "#d97706"
     readonly property color progress: dark ? "#4ade80" : "#15803d"

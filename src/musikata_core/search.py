@@ -4,9 +4,15 @@ over the index's `song_fts` and filters on the song table's columns, and the ind
 - Words match title, artist, album, album artist, genre, year and file name, case and accents
   aside (FTS5's `unicode61` with `remove_diacritics 2`): "beyonce" finds "Beyoncé". Every word must
   match; the last one matches as a prefix while the user is still typing it (no space after it).
-- `artist:`, `album:`, `genre:` and `year:` narrow a word, or a quoted phrase, to that field
-  (`artist:` reads the album artist too: R2.5.4's artist is anyone named as either). `year:` and
-  `rating:` take a comparison: `rating:>=4`, `year:<2000`, `rating:0` (not rated, R10.1).
+- `title:`, `artist:`, `albumartist:`, `album:`, `genre:`, `year:` and `file:` narrow a word, or a
+  quoted phrase, to that field: the field contains it (`artist:` reads the album artist too:
+  R2.5.4's artist is anyone named as either). `year:` and `rating:` take a comparison:
+  `rating:>=4`, `year:<2000`, `rating:0` (not rated, R10.1).
+- `field="value"` is the field's whole value, case and accents aside (`db.fold`, the index's
+  `musikata_fold`), and `field=="value"` its whole value exactly as written: case, accents and
+  spacing (`Equals`). A genre is any one of the song's; the file is its name; a year or a rating
+  is a number. The last value, still being typed, is the start of the whole. Comparisons keep
+  their colon, so `=` right after a field's name is never one.
 - `"two words"` is a phrase. FTS5's own syntax (`AND`, `OR`, `NOT`, `NEAR`, `*`, `^`, `-`, `:`,
   brackets) is read as text, an unknown `field:` as the words it holds, and what has no letter or
   digit in it (a lone `-`) as nothing, so no input makes a query that fails.
@@ -20,19 +26,33 @@ from __future__ import annotations
 
 import re
 import sqlite3
-import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+
+from .db import fold
 
 # song_fts's columns (A2.1, R2.7); the row's rowid is the song's id
 COLUMNS = ("title", "artist", "album", "albumartist", "genre", "year", "filename")
 # what each field narrows a word to: song_fts's columns
 TEXT_FIELDS = {
+    "title": ("title",),
     "artist": ("artist", "albumartist"),
+    "albumartist": ("albumartist",),
     "album": ("album",),
     "genre": ("genre",),
     "year": ("year",),
+    "file": ("filename",),
 }
+# what `field="value"` compares: the song table's columns (a genre's is song_genre's, `_GENRE`)
+FILE_NAME = "substr(song.path, length(rtrim(song.path, replace(song.path, '/', ''))) + 1)"
+EQUAL_COLUMNS = {
+    "title": ("song.title",),
+    "artist": ("song.artist", "song.albumartist"),
+    "albumartist": ("song.albumartist",),
+    "album": ("song.album",),
+    "file": (FILE_NAME,),
+}
+_GENRE = "EXISTS (SELECT 1 FROM song_genre WHERE song_genre.song_id = song.id AND {})"
 # what a comparison reads: the song table's columns (a song not rated is 0, R10.1)
 NUMBER_FIELDS = {"year": "song.year", "rating": "coalesce(song.rating, 0)"}
 FIELDS = set(TEXT_FIELDS) | set(NUMBER_FIELDS)
@@ -40,7 +60,9 @@ OPERATORS = {">=": ">=", "=>": ">=", "≥": ">=", "<=": "<=", "=<": "<=", "≤":
              "<": "<", "=": "=", "==": "="}  # fmt: skip
 _COMPARISON = re.compile(r"^(>=|=>|≥|<=|=<|≤|==|>|<|=)?\s*([0-9]+(?:[.,][0-9]+)?)$")
 _OPERATOR_ONLY = re.compile(r"^(>=|=>|≥|<=|=<|≤|==|>|<|=)$")
-_FIELD = re.compile(r"([A-Za-z]+):")
+_NUMBER = re.compile(r"^[0-9]+(?:[.,][0-9]+)?$")
+_FIELD = re.compile(r"([A-Za-z]+)(==|=|:)")
+CONTAINS, IS, EXACTLY = ":", "=", "=="  # how a field takes its value (R2.7)
 
 
 @dataclass(frozen=True)
@@ -63,42 +85,60 @@ class Compare:
 
 
 @dataclass(frozen=True)
+class Equals:
+    """A field whose whole value is `value` (R2.7): case and accents aside (`artist="Lumen
+    drift"`), or `exact`ly as written (`artist=="Lumen drift"`); its start, while still typed
+    (`prefix`)."""
+
+    field: str
+    value: str
+    exact: bool = False
+    prefix: bool = False
+
+
+@dataclass(frozen=True)
 class Query:
-    """What a search asks for: its terms and comparisons, all of which a song must meet."""
+    """What a search asks for: its terms, comparisons and whole values, all of which a song must
+    meet."""
 
     terms: tuple[Term, ...] = ()
     compares: tuple[Compare, ...] = ()
+    equals: tuple[Equals, ...] = ()
 
     def __bool__(self) -> bool:
-        return bool(self.terms or self.compares)
+        return bool(self.terms or self.compares or self.equals)
 
 
-def _words(text: str) -> list[tuple[str | None, str, bool, bool]]:
-    """What was typed, as (field or None, value, quoted, closed): a value runs to the next space,
-    or, opened by a quote, to the next quote or the end. `field` is a known field's name, lower
-    case; an unknown one stays in the value ("foo:bar")."""
-    out: list[tuple[str | None, str, bool, bool]] = []
+Word = tuple[str | None, str, bool, bool, str]  # field, value, quoted, closed, how
+
+
+def _words(text: str) -> list[Word]:
+    """What was typed, as (field or None, value, quoted, closed, how): a value runs to the next
+    space, or, opened by a quote, to the next quote or the end. `field` is a known field's name,
+    lower case, and `how` what follows it (CONTAINS, IS or EXACTLY); an unknown one stays in the
+    value ("foo:bar", "foo=bar")."""
+    out: list[Word] = []
     i, n = 0, len(text)
     while i < n:
         if text[i].isspace():
             i += 1
             continue
-        field = None
+        field, how = None, CONTAINS
         m = _FIELD.match(text, i)
         if m and m.group(1).lower() in FIELDS:
-            field, i = m.group(1).lower(), m.end()
+            field, how, i = m.group(1).lower(), m.group(2), m.end()
         if i < n and text[i] == '"':
             end = text.find('"', i + 1)
             closed = end >= 0
             value = text[i + 1 : end] if closed else text[i + 1 :]
             i = end + 1 if closed else n
-            out.append((field, value, True, closed))
+            out.append((field, value, True, closed, how))
             continue
         start = i
         while i < n and not text[i].isspace():
             i += 1
         value = text[start:i]
-        if field and _OPERATOR_ONLY.match(value):  # "rating:>= 4": the number after a space
+        if field and how == CONTAINS and _OPERATOR_ONLY.match(value):  # "rating:>= 4"
             j = i
             while j < n and text[j].isspace():
                 j += 1
@@ -107,7 +147,7 @@ def _words(text: str) -> list[tuple[str | None, str, bool, bool]]:
                 k += 1
             if j < n and _COMPARISON.match(text[j:k]):
                 value, i = value + text[j:k], k
-        out.append((field, value, False, True))
+        out.append((field, value, False, True, how))
     return out
 
 
@@ -125,8 +165,18 @@ def parse(text: str) -> Query:
     typing = bool(text) and not text[-1].isspace()
     terms: list[Term] = []
     compares: list[Compare] = []
-    for n, (field, value, quoted, closed) in enumerate(words):
+    equals: list[Equals] = []
+    for n, (field, value, quoted, closed, how) in enumerate(words):
         last = n == len(words) - 1
+        still = last and typing and (not quoted or not closed)  # its value still being typed
+        if field is not None and how != CONTAINS:  # its whole value (R2.7)
+            if field in NUMBER_FIELDS:
+                number = _NUMBER.match(value.strip())
+                if number:
+                    compares.append(Compare(field, "=", float(number.group(0).replace(",", "."))))
+            elif value:
+                equals.append(Equals(field, value, how == EXACTLY, still))
+            continue
         if field in NUMBER_FIELDS:
             m = _COMPARISON.match(value)
             if m:
@@ -137,8 +187,8 @@ def parse(text: str) -> Query:
         if field == "rating" or not _has_word(value):
             continue  # a rating with no number, or nothing a word could match
         columns = TEXT_FIELDS.get(field, ()) if field else ()
-        terms.append(Term(value, columns, last and typing and (not quoted or not closed)))
-    return Query(tuple(terms), tuple(compares))
+        terms.append(Term(value, columns, still))
+    return Query(tuple(terms), tuple(compares), tuple(equals))
 
 
 def _quoted(text: str) -> str:
@@ -146,11 +196,43 @@ def _quoted(text: str) -> str:
     return '"' + text.replace('"', '""') + '"'
 
 
+def _narrowing(e: Equals) -> Term | None:
+    """The FTS5 term a whole value implies, so song_fts narrows the songs before each is folded:
+    its words, in its field's columns; None when it has none."""
+    if not _has_word(e.value):
+        return None
+    return Term(e.value, TEXT_FIELDS[e.field], e.prefix)
+
+
+def _equal(e: Equals) -> tuple[str, list[object]]:
+    """The SQL of a whole value (R2.7) on the song table, and its parameters: its field's
+    columns, any of them, folded unless exact, compared whole or, still typed, by their start."""
+    if e.exact:
+        want: str = e.value
+        if e.prefix:
+            test, params = "substr({0}, 1, ?) = ?", [len(want), want]
+        else:
+            test, params = "{0} = ?", [want]
+    else:
+        want = fold(e.value)
+        if e.prefix:
+            escaped = want.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            test, params = "musikata_fold({0}) LIKE ? ESCAPE '\\'", [escaped + "%"]
+        else:
+            test, params = "musikata_fold({0}) = ?", [want]
+    if e.field == "genre":
+        return _GENRE.format(test.format("song_genre.genre")), params
+    columns = EQUAL_COLUMNS[e.field]
+    return "(" + " OR ".join(test.format(c) for c in columns) + ")", params * len(columns)
+
+
 def match(query: Query) -> str:
-    """The FTS5 expression of a query's terms: each a string, in its columns, a prefix when it is
-    one, all of them required; "" when it has none."""
+    """The FTS5 expression of a query's terms, and of the words its whole values hold: each a
+    string, in its columns, a prefix when it is one, all of them required; "" when it has
+    none."""
     out = []
-    for t in query.terms:
+    narrowing = [t for t in map(_narrowing, query.equals) if t is not None]
+    for t in (*query.terms, *narrowing):
         expr = _quoted(t.text) + ("*" if t.prefix else "")
         if t.columns:
             expr = "{" + " ".join(t.columns) + "} : " + expr
@@ -170,6 +252,10 @@ def condition(query: Query) -> tuple[str, tuple[object, ...]]:
     for c in query.compares:
         parts.append(f"{NUMBER_FIELDS[c.field]} {c.op} ?")
         params.append(c.value)
+    for e in query.equals:
+        sql, more = _equal(e)
+        parts.append(sql)
+        params += more
     return " AND ".join(parts), tuple(params)
 
 
@@ -218,13 +304,6 @@ SUGGESTED = {
     "genres": "SELECT genre, COUNT(*) FROM song_genre GROUP BY genre",
 }
 SUGGESTIONS = 8  # the most a field suggests at once
-
-
-def fold(text: str) -> str:
-    """Text with case and accents set aside, as what is typed is matched: "Beyoncé" as
-    "beyonce"."""
-    decomposed = unicodedata.normalize("NFKD", text)
-    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
 
 
 def rank(values: Iterable[tuple[str, int]], typed: str, limit: int = SUGGESTIONS) -> list[str]:

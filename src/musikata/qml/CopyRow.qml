@@ -1,22 +1,21 @@
 import QtQuick
 import "."
 
-// A copy of a song (R2.12, L09-needs-attention): Keep, a radio button, on the copy kept; Trash, a
-// checkbox, on each other; its format, its path under the root, its plays and rating, and on the
-// copy MusiKata proposes, why it is kept ("Keep: lossless"). In the Review… dialog (`detailed`)
-// the line under the path says its details: bit rate, sample rate, length and album. What a click
-// does is the bridge's (`keep`, `toggle`).
+// A copy of a song in Needs attention's group (R2.12, L09-needs-attention): its pill (Keep on the
+// copy that takes the others' plays and highest rating, Exact or Likely on each other copy against
+// it), its checkbox, on when it goes (Trash, or Delete as Review… set it), its format, its path
+// under the root, its plays and rating, and on the copy kept, why ("Lossless"). What a click does
+// is the bridge's (`toggle`); Review… (ReviewRow) has the rest.
 Item {
     id: copyRow
     required property var copy
-    property bool detailed: false
-    signal keep()
     signal toggle()
     // narrow (a large text size, R18.3): why it is kept goes under the path, out of the line's end
     readonly property bool narrow: copyRow.width < 820
     readonly property real tail: copyRow.width - (narrow ? 160 : 360)   // where the plays, stars and why begin
-    readonly property bool whyUnder: narrow && copyRow.copy.why !== "" && !copyRow.detailed
-    height: copyRow.detailed || whyUnder ? 60 : 52
+    readonly property string why: copyRow.copy.kept ? copyRow.copy.why : ""
+    readonly property bool whyUnder: narrow && copyRow.why !== ""
+    height: whyUnder ? 60 : 52
     Accessible.role: Accessible.ListItem
     Accessible.name: copyRow.copy.path
 
@@ -24,60 +23,30 @@ Item {
         width: parent.width
         height: 1
         color: Theme.border
-        visible: !copyRow.copy.kept
+        visible: copyRow.y > 0
     }
-    Item {  // Keep: the radio button
-        id: radio
-        objectName: "keepCopy"
+    Chip {
+        objectName: "copyPill"
         x: 8
         anchors.verticalCenter: parent.verticalCenter
-        width: 22
-        height: 22
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: qsTr("Keep %1").arg(copyRow.copy.name)
-        Accessible.checked: copyRow.copy.kept
-        Rectangle {
-            anchors.fill: parent
-            radius: 11
-            color: "transparent"
-            border.width: 2
-            border.color: copyRow.copy.kept ? Theme.accent : Theme.borderStrong
-        }
-        Rectangle {
-            anchors.centerIn: parent
-            width: 10
-            height: 10
-            radius: 5
-            color: Theme.accent
-            visible: copyRow.copy.kept
-        }
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: copyRow.keep() }
-        Ring { onActivated: copyRow.keep() }
+        visible: copyRow.copy.pill !== ""
+        label: copyRow.copy.pill
+        tone: copyRow.copy.pillTone
+        tip: copyRow.copy.pillTip
     }
-    Text {
-        x: 40
-        anchors.verticalCenter: parent.verticalCenter
-        visible: copyRow.copy.kept
-        text: qsTr("Keep")
-        color: Theme.accentHi
-        font { family: Theme.sans; pixelSize: 14; weight: Font.DemiBold }
-    }
-    Check {  // Trash: the checkbox
+    Check {  // goes: to the trash, or deleted as Review… set it
         id: check
         objectName: "trashCopy"
         x: 104
         anchors.verticalCenter: parent.verticalCenter
-        visible: !copyRow.copy.kept
         mark: copyRow.copy.checked ? "all" : "none"
-        Accessible.name: qsTr("Trash %1").arg(copyRow.copy.name)
+        Accessible.name: (copyRow.copy.state === "delete" ? qsTr("Delete %1") : qsTr("Trash %1")).arg(copyRow.copy.name)
         onToggled: copyRow.toggle()
     }
     Text {
         x: check.x + check.width + 10
         anchors.verticalCenter: parent.verticalCenter
-        visible: !copyRow.copy.kept
-        text: qsTr("Trash")
+        text: copyRow.copy.state === "delete" ? qsTr("Delete") : qsTr("Trash")
         color: copyRow.copy.checked ? Theme.err : Theme.muted
         font { family: Theme.sans; pixelSize: 14; weight: copyRow.copy.checked ? Font.DemiBold : Font.Normal }
     }
@@ -94,22 +63,12 @@ Item {
     Text {
         id: path
         x: 356
-        y: copyRow.detailed || copyRow.whyUnder ? 10 : (copyRow.height - height) / 2
+        y: copyRow.whyUnder ? 10 : (copyRow.height - height) / 2
         width: copyRow.tail - 16 - x
         elide: Text.ElideMiddle
         text: copyRow.copy.path
         color: Theme.cell
         font { family: Theme.sans; pixelSize: 14 }
-    }
-    Text {
-        x: path.x
-        y: 33
-        width: path.width
-        visible: copyRow.detailed
-        elide: Text.ElideRight
-        text: copyRow.copy.album ? copyRow.copy.details + " · " + copyRow.copy.album : copyRow.copy.details
-        color: Theme.muted
-        font { family: Theme.sans; pixelSize: 12 }
     }
     Text {
         x: copyRow.tail
@@ -133,7 +92,7 @@ Item {
         width: copyRow.narrow ? path.width : copyRow.width - x - 8
         visible: !copyRow.narrow || copyRow.whyUnder
         elide: Text.ElideRight
-        text: copyRow.copy.why
+        text: copyRow.why
         color: Theme.ok
         font { family: Theme.sans; pixelSize: copyRow.narrow ? 12 : 13; weight: Font.DemiBold }
     }

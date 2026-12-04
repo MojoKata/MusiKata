@@ -92,8 +92,14 @@ row's end rather than stretching the tiles. The arrow keys step across the colum
 
 R2.7. **Search.** The header's search box (`/` to focus it) filters the current view as the user
 types, matching title, artist, album, album artist, genre, year and file name, ignoring case and
-accents. `artist:`, `album:`, `genre:`, `year:` and `rating:` (`rating:>=4`) narrow a term to one
-field.
+accents. A field narrows a term three ways: with `:` the field contains it, ignoring case and
+accents (`artist:lumen`); with `=` its whole value is the term, ignoring case and accents
+(`artist="Lumen drift"`); with `==` its whole value is exactly the term, case, accents and spacing
+as written (`artist=="Lumen drift"`). Every field takes all three: `title`, `artist` (the album
+artist too), `albumartist`, `album`, `genre` (any one of a song's), `year` and `file` (its name),
+the value quoted when it holds a space. `rating:` and `year:` compare too, keeping their colon
+(`rating:>=4`, `year:<2000`), and `rating=4` or `year=2021` is that number. Plain words and
+fields combine, a song meeting all of them.
 
 R2.8. **Needs attention.** A page of what MusiKata can help fix, as `L09-needs-attention` draws
 it, with its count in the sidebar. Each problem is a heading: its glyph, a short line ("Signal
@@ -167,8 +173,10 @@ selected.
   Back returns (R6.11). **Review…** and **Ignore** follow the rows.
 - **A problem many songs share** (an artist or an album spelled two ways, an album whose songs
   differ): each spelling or value with its song count, the selected song's own first and
-  highlighted, the rest by their counts, each a link to its songs in Songs (a search, R2.7, which
-  sets case aside). The fix acts on the whole group, and Ignore covers the whole group.
+  highlighted, the rest by their counts, each a link to its songs in Songs (a search, R2.7): a
+  spelling's exactly as written (`artist=="Lumen drift"`), so it lists only its own songs, and a
+  value's whole beside its album (`album="Tide Tables" year=2021`). The fix acts on the whole
+  group, and Ignore covers the whole group.
 - **A file that couldn't be read:** what is wrong in a sentence (R2.8) and its exact error, to
   select or copy (the copy icon inside its box), then **Retry**, which reads it again at once,
   **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
@@ -312,7 +320,7 @@ naming what goes ("Move 3 songs to the trash?", "Move the folder Kindling and it
 trash?") (R6.8, Principle 5). Images and sidecar files beside an album's songs go with them when
 the whole album goes (R12.3). Playlists keep their entries, which show as missing (R8.7). The
 change history records the removal, but Undo can't take files out of the trash; the message says
-so.
+so. Nothing is deleted for good but by Review…'s Delete (R2.12), and only after its question.
 
 R2.11.1. A folder under the root can be kept out of the library without removing anything:
 **Exclude** in its right-click menu, or **Exclude this folder** in the header's ⋮ while it is open,
@@ -325,12 +333,32 @@ and likely ones (the same artist and title, lengths within 2 seconds, in differe
 group with its copies' format, bit rate,
 folder, plays and rating.
 
-- MusiKata proposes the copy to keep: lossless over lossy, then the higher bit rate, then the one
-  whose path matches its tags (R3.9). Exact copies come checked for removal; likely ones are
-  marked "Likely" and come unchecked.
-- **Move to trash** moves the copies checked, asking first (R2.11). The kept copy takes the
-  removed ones' plays and their highest rating, and playlists naming a removed copy are pointed
-  at it (R8), all in one undoable change for what can be undone (R4.9).
+- MusiKata ranks the copies: lossless over lossy, then the higher bit rate, then the one whose
+  path matches its tags (R3.9).
+- **Review…** opens a group in a dialog (`L30-review-copies`) with a row per copy, best first. A
+  row has ▶ to play that copy; its folder, a link to the file in Folders that Back returns from
+  (R6.11), its full path in its tooltip, and the file's name under it; a pill, **Keep** on the
+  copy that would be kept and **Exact** or **Likely** on each other copy; its format and bit rate,
+  its sample rate and length under them; its plays and rating; why it ranks where it does, in a few
+  words ("Lossless", "Lower bit rate", "Path doesn't match its tags"); and two icon toggles,
+  **Trash** and **Delete**.
+- At most one of a row's toggles is on, and clicking the one that's on turns it off. A copy with
+  neither on is kept. Exact copies start on Trash; likely ones start kept.
+- Of the copies kept, the best ranked takes the removed ones' plays and their highest rating, and
+  **Keep** moves to it as the toggles change, its tooltip saying so.
+- The footer says what will happen ("1 to the trash · 1 deleted · the kept copy takes 3 plays and
+  4 stars · Undo puts back plays and ratings; deleted files can't come back"), then **Ignore**,
+  **Cancel** and a red **Clean up**, which waits until a copy is on Trash or Delete.
+- **Clean up** acts at once, unless a copy is on Delete or no copy is kept. Then it asks first, as
+  `L32-review-confirm` draws it ("Permanently delete 1 file?"), naming the files deleted, those
+  going to the trash and what the kept copy takes, or that the song leaves the library with its
+  plays and rating. Delete exists only here, and only after that question.
+- Copies on Trash go to the system's trash (R2.11), and copies on Delete are deleted for good.
+  Playlists naming a removed copy are pointed at the copy kept (R8); with no copy kept, they show
+  the entries as missing (R8.7). The plays, the rating and the files are one change in the history
+  (R4.9). Undo puts back the plays and the rating, and says the files stay in the trash and those
+  deleted can't come back.
+- Needs attention's selection bar moves every group's copies checked, asking first (R2.11).
 
 R2.13. **Sort names.** Artists, album artists and albums are shown as tagged and sorted by their
 sort names, so "The Beatles" is listed under B:

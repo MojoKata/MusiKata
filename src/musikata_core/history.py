@@ -12,7 +12,8 @@ file of the entry too, with its old bytes' hash (`image`, null: there was none) 
 (`new_image`); a song's lyrics in its tags are its field `lyrics`. An old cover, picture or image is
 kept once in `history/images/<sha256>`, however many entries name it
 (`history-entry.v1.schema.json`, A2.10). Moving the others of a song's copies to the trash (R2.12,
-R2.11) names each file moved (`trashed`), which Undo can't take out of the trash, and the plays
+R2.11) names each file moved (`trashed`), which Undo can't take out of the trash, and each deleted
+for good (`deleted`, Review…'s Delete), which can't come back at all, and the plays
 the copy kept took from them, on the computer that saved the entry (`plays_from`, each as
 plays.json names a song; an Undo of it names them `plays_to`, given back), which Undo gives
 back (`plays`). Text an ID3 tag held as Latin-1 (A3.6) that a save wrote as Unicode (R4.10's Fix
@@ -119,7 +120,8 @@ class FileChange:
     only its old and new bytes' hashes, as `old_cover` and `new_cover`. `latin1`: the text fields
     of `old` its ID3 tag held as Latin-1 (A3.6), which Undo writes so again, its old bytes back
     (R4.10). `moved_from`: the path it had before a move (R12's `from`; None: it didn't move),
-    where Undo moves it back."""
+    where Undo moves it back. `trashed`, `deleted`: the save moved it to the system's trash (R2.11)
+    or deleted it for good (R2.12's Delete); Undo can bring back neither."""
 
     path: str
     hash: str | None
@@ -136,6 +138,7 @@ class FileChange:
     plays_to: tuple[Plays, ...] = ()
     latin1: tuple[str, ...] = ()
     moved_from: str | None = None
+    deleted: bool = False
 
     def fields(self) -> list[str]:
         """The fields it changed, in compose.FIELDS' order, the cover and the other pictures
@@ -153,6 +156,7 @@ class FileChange:
             ]
             + (["plays"] if self.plays else [])
             + (["trashed"] if self.trashed else [])
+            + (["deleted"] if self.deleted else [])
             + (["path"] if self.moved_from is not None else [])
         )
 
@@ -310,6 +314,8 @@ def document(entry: Entry) -> dict[str, object]:
             out["plays_to"] = [rootfiles.entry_document(e) for e in f.plays_to]
         if f.trashed:
             out["trashed"] = True
+        if f.deleted:
+            out["deleted"] = True
         if f.latin1:
             out["latin1"] = [ENTRY_NAMES[k] for k in f.latin1]
         files.append(out)
@@ -458,6 +464,9 @@ def _file(value: object, problems: list[str]) -> FileChange | None:
     trashed = value.get("trashed") is True
     if "trashed" in value and not isinstance(value["trashed"], bool):
         problems.append(f"{path}: trashed isn't true or false: {value['trashed']!r}; false")
+    deleted = value.get("deleted") is True
+    if "deleted" in value and not isinstance(value["deleted"], bool):
+        problems.append(f"{path}: deleted isn't true or false: {value['deleted']!r}; false")
     latin1 = _latin1(value.get("latin1"), old, f"{path}: latin1", problems)
     moved_from = None
     if "from" in value:
@@ -466,12 +475,12 @@ def _file(value: object, problems: list[str]) -> FileChange | None:
             problems.append(f"{path}: from isn't a path under the root: {value['from']!r}; the"
                             " move left out")  # fmt: skip
     if (not old and not cover and others is None and not plays_from and not plays_to
-            and not trashed and moved_from is None):  # fmt: skip
+            and not trashed and not deleted and moved_from is None):  # fmt: skip
         problems.append(f"{path}: no field it can put back; left out")
         return None
     return FileChange(path, hash_, old, new, cover, old_cover, new_cover, others,
                       new_others or (), False, trashed, plays_from, plays_to, latin1,
-                      moved_from)  # fmt: skip
+                      moved_from, deleted)  # fmt: skip
 
 
 def _latin1(
@@ -972,7 +981,7 @@ def combined(files: Sequence[FileChange]) -> list[FileChange]:
             trashed=had.trashed or f.trashed, plays_from=had.plays_from + f.plays_from,
             plays_to=had.plays_to + f.plays_to,
             latin1=tuple(n for n in compose.TEXT if n in had.latin1 or n in f.latin1),
-            moved_from=had.moved_from or f.moved_from,
+            moved_from=had.moved_from or f.moved_from, deleted=had.deleted or f.deleted,
         )  # fmt: skip
     return list(out.values())
 
@@ -1030,6 +1039,12 @@ class Plan:
         """The files the entry moved to the trash (R2.11, R2.12): Undo can't take them out. One
         still where it was never went (A3.5): it isn't among them."""
         return [f for f in self.files if f.change.trashed and f.path is None]
+
+    @property
+    def deleted(self) -> list[FileUndo]:
+        """The files the entry deleted for good (R2.12's Delete): nothing can bring them back. One
+        still where it was never went (A3.5): it isn't among them."""
+        return [f for f in self.files if f.change.deleted and f.path is None]
 
 
 @dataclass(frozen=True)
@@ -1135,13 +1150,13 @@ def plan(
                 continue
             out.append(FileUndo(change, change.path, lost_image(change, now_image)))
             continue
-        if change.trashed and not change.tags and not change.plays:
+        if (change.trashed or change.deleted) and not change.tags and not change.plays:
             if os.path.lexists(scanner.full_path(root, change.path)):
                 # never went: its save stopped before it (A3.5), passed by as any file it
-                # never reached, and not said to be in the trash
+                # never reached, and not said to be in the trash or deleted
                 out.append(FileUndo(change, change.path))
-            else:
-                out.append(FileUndo(change, None))  # in the trash: nothing Undo can do (R2.11)
+            else:  # in the trash (R2.11) or deleted (R2.12): nothing Undo can do
+                out.append(FileUndo(change, None))
             continue
         if change.moved_from is not None and not change.tags:
             out.append(_unmove(change, root, find))

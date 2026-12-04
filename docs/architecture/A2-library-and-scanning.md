@@ -52,7 +52,9 @@ makes itself are recognised by path and time and not rescanned twice.
 
 A2.5. **Search** is an FTS5 query with the `unicode61` tokenizer and `remove_diacritics 2`, so
 "beyonce" finds "Beyoncé"; prefix matching on the last word as the user types; `field:` terms
-become column filters (R2.7).
+become column filters (R2.7). A field's whole value (`field="value"`, `field=="value"`) is
+narrowed by its words through FTS5, then compared with the song table's column: as written, or
+folded by `musikata_fold`, the same folding in Python every index connection is given.
 
 A2.6. **Needs attention** (R2.8) is a set of SQL views over `song` and `album`, recomputed for the
 folders a scan touched, so the count in the sidebar is always current without a full pass.
@@ -360,7 +362,8 @@ name), and each file saved, by its path and audio hash, with the old value of ea
 changed (`fields`) and the value written (`new`, which Undo checks the file against, R4.9.1), its
 old path when it moved (`from`), and, when the cover changed, its old cover by hash (`cover`,
 `null` when it had none) and the new one's (`new_cover`). Moving a song's other copies to the
-trash (R2.12) names each file moved (`trashed`, true: Undo can't take it out, R2.11) and, on the
+trash (R2.12) names each file moved (`trashed`, true: Undo can't take it out, R2.11), each deleted
+for good by Review…'s Delete (`deleted`, true: nothing can bring it back) and, on the
 copy kept, the plays it took from them on the computer that saved the entry (`plays_from`, each as
 `plays.json` names a song), which Undo gives back; the Undo's own entry names those it gave back
 (`plays_to`), which undoing it takes again. Text an ID3 tag held as Latin-1 that a save wrote as

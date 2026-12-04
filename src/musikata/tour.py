@@ -150,11 +150,10 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open, as its
 # mockup draws it. L09 is Needs attention (R2.8) under All, each problem a heading with its songs,
 # Signal Fires' exact copy selected under both of its problems, the selection bar over it and the
-# Problems panel on it, as its mockup draws it. L14 has no
-# mockup: Move to trash's question (R2.11) over
-# Folders, about Mara Okafor's Kindling, drawn after L13's. L13 has no mockup: the Review… dialog
-# of Signal Fires' copies
-# (R2.12) over it, drawn after T01's preview. T06 is Fix encoding… (R4.10) over it, on the demo
+# Problems panel on it, as its mockup draws it. L14 has no mockup: Move to trash's question (R2.11)
+# over Folders, about Mara Okafor's Kindling, drawn as L32's question is. L30 is the Review… dialog
+# of Signal Fires' copies (R2.12) over it, as its mockup draws it, and L32 Clean up's question over
+# L30, its worst copy set to Delete. T06 is Fix encoding… (R4.10) over it, on the demo
 # library's Маяк, saved as Windows-1251 in a Latin-1 frame, as its mockup draws it. P01 is Road
 # Trip's page (R8.2) with the sidebar's playlists (R6.3) and a drag held still (R8.5, R6.10), as
 # its mockup draws it: three of its songs selected and carried onto Evening Focus, highlighted and
@@ -447,9 +446,10 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("L15-find-covers-online", {"view": "attention", "attention": "suggestions", "findCovers": 3}),
     ("T08-identify-by-sound", {"view": "attention", "attention": "unnamed", "identify": True}),
     ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),
+    ("L30-review-copies", {"view": "attention", "attention": "copies", "review": "Signal Fires"}),
     (
-        "L13-same-song-review",
-        {"view": "attention", "attention": "copies", "review": "Signal Fires"},
+        "L32-review-confirm",
+        {"view": "attention", "attention": "copies", "review": "Signal Fires", "confirm": True},
     ),
     ("T06-fix-encoding", {"view": "attention", "attention": "copies", "fix": "Маяк"}),
     (

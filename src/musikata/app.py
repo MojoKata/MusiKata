@@ -686,6 +686,11 @@ def load(
     # the Settings dialog (R13), its changes given to what they change (`Live`)
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
                        store, tags_online, identify)  # fmt: skip
+    # Review…'s ▶ plays a copy, its folders show the file in Folders, and Ignore dismisses the
+    # group (R2.12)
+    copies.play = lambda song: player.play_songs([song], "Copies")
+    copies.show = library.showFile
+    copies.dismiss = needs.ignore
     # Text size (R13.8) and the system's text size scale the whole interface (R18.3)
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     # the cover of what's playing in the lists (R2.6.1): its bars' shape, and Reduce motion's
@@ -1147,8 +1152,8 @@ def attend(
 ) -> tuple[Attention, NameMerge, Duplicates]:
     """Needs attention (R2.8): its list (Library's) told the genres the user has said are the
     same (R9.5); its actions on the Edit tags panel, Album art, the genres' merge and the merge of
-    an artist's or an album's names (saved by `writing`, kept in `changes`), and Review… and Move
-    the others to the trash for the same song more than once (R2.12: the kept copy's rating
+    an artist's or an album's names (saved by `writing`, kept in `changes`), and Review… and Clean
+    up for the same song more than once (R2.12: the kept copy's rating
     written by `writing`, its plays given on `counts`' rows, kept in `changes`), and Fix
     encoding… on `fix` (R4.10), Infer from path on `infer` (R3), the playlists naming a copy
     moved pointed at the copy kept through `store` (R2.12); the root's
