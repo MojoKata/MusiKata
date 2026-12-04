@@ -3,7 +3,7 @@ import "."
 
 // The app's question box (R6.8): R2.11's question before copies go to the trash, and R2.12's
 // before Clean up deletes a copy or keeps none (L32-review-confirm: "Permanently delete 1 file?",
-// naming the files, what goes to the trash and what the kept copy takes), with Cancel and the
+// naming the files, what goes to the trash and what the kept copy will have), with Cancel and the
 // answer (`yes`), red when it can't be undone (`destructive`); over the window, or over the
 // Review… dialog it was asked from; and the playlists', the equalizer's and Move to trash's. Esc
 // cancels. What it says is its bridge's (`copies`).

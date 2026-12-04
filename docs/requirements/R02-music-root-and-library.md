@@ -346,13 +346,14 @@ folder, plays and rating.
   neither on is kept. Exact copies start on Trash; likely ones start kept.
 - Of the copies kept, the best ranked takes the removed ones' plays and their highest rating, and
   **Keep** moves to it as the toggles change, its tooltip saying so.
-- The footer says what will happen ("1 to the trash · 1 deleted · the kept copy takes 3 plays and
-  4 stars · Undo puts back plays and ratings; deleted files can't come back"), then **Ignore**,
+- The footer says what will happen, the kept copy's plays and rating as they will be, its own
+  with the removed ones' ("1 to the trash · 1 deleted · the kept copy will have 15 plays and 4
+  stars · Undo puts back plays and ratings; deleted files can't come back"), then **Ignore**,
   **Cancel** and a red **Clean up**, which waits until a copy is on Trash or Delete.
 - **Clean up** acts at once, unless a copy is on Delete or no copy is kept. Then it asks first, as
   `L32-review-confirm` draws it ("Permanently delete 1 file?"), naming the files deleted, those
-  going to the trash and what the kept copy takes, or that the song leaves the library with its
-  plays and rating. Delete exists only here, and only after that question.
+  going to the trash and the plays and rating the kept copy will have, or that the song leaves the
+  library with its plays and rating. Delete exists only here, and only after that question.
 - Copies on Trash go to the system's trash (R2.11), and copies on Delete are deleted for good.
   Playlists naming a removed copy are pointed at the copy kept (R8); with no copy kept, they show
   the entries as missing (R8.7). The plays, the rating and the files are one change in the history

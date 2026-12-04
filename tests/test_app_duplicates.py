@@ -150,23 +150,33 @@ def test_its_rows_put_the_copy_kept_first_with_why_and_the_checked_for_the_trash
 
 
 def test_the_footer_says_what_will_happen_the_parts_that_apply():
-    """L30's footer: what goes each way, what the kept copy takes, and what Undo can and can't
-    do; only the parts that apply."""
+    """L30's footer: what goes each way, what the kept copy will have once it has the others'
+    plays and highest rating (the owner's decision, Dec 4 12:58 PM: the result, not what moves),
+    and what Undo can and can't do; only the parts that apply."""
     both = Plan(FLAC, (RIP,), (M4A,), None, 61)
     assert footer_text(both) == (
-        "1 to the trash · 1 deleted · the kept copy takes 9 plays · Undo puts back plays and"
-        " ratings; deleted files can't come back"
+        "1 to the trash · 1 deleted · the kept copy will have 61 plays and 5 stars · Undo puts"
+        " back plays and ratings; deleted files can't come back"
     )
     assert footer_text(Plan(RIP, (M4A,), (), None, 9)) == (
-        "1 to the trash · the kept copy takes 6 plays · Undo puts back plays and ratings"
+        "1 to the trash · the kept copy will have 9 plays and 4 stars · Undo puts back plays and"
+        " ratings"
     )
     assert footer_text(Plan(M4A, (RIP,), (), 4, 9)) == (
-        "1 to the trash · the kept copy takes 3 plays and 4 stars · Undo puts back plays and"
+        "1 to the trash · the kept copy will have 9 plays and 4 stars · Undo puts back plays and"
         " ratings"
+    )
+    fresh = dataclasses.replace(M4A, plays=0, rating=0)
+    assert footer_text(Plan(fresh, (dataclasses.replace(RIP, plays=0, rating=1),), (), 1, 0)) == (
+        "1 to the trash · the kept copy will have 1 star · Undo puts back plays and ratings"
+    )
+    assert footer_text(Plan(fresh, (fresh,), (), None, 0)) == (
+        "1 to the trash · Undo puts back plays and ratings"  # nothing to have
     )
     unplayed = dataclasses.replace(RIP, plays=0, rating=0)
     assert footer_text(Plan(FLAC, (), (unplayed,), None, 52)) == (
-        "1 deleted · Undo puts back plays and ratings; deleted files can't come back"
+        "1 deleted · the kept copy will have 52 plays and 5 stars · Undo puts back plays and"
+        " ratings; deleted files can't come back"
     )
     assert footer_text(Plan(None, (RIP,), (FLAC,), None, 0)) == (
         "1 to the trash · 1 deleted · no copy is kept · deleted files can't come back"
@@ -184,17 +194,17 @@ def test_clean_up_asks_first_naming_what_is_deleted_and_trashed_and_who_takes_th
         "title": "Permanently delete 1 file?",
         "detail": "_Incoming/From Phone/Moonpull (radio).m4a is permanently deleted. The other"
         " copy, _Incoming/new rips/Signal Fires.flac, goes to the system's trash, and the copy"
-        " kept takes their plays and highest rating.",
+        " kept will have 61 plays and 5 stars.",
         "yes": "Delete", "destructive": True,
     }  # fmt: skip
     q = question_of([Plan(FLAC, (), (RIP, M4A), None, 61)])
     assert q["title"] == "Permanently delete 2 files?"
     assert q["detail"] == (
         "_Incoming/new rips/Signal Fires.flac and _Incoming/From Phone/Moonpull (radio).m4a are"
-        " permanently deleted. The copy kept takes their plays and highest rating."
+        " permanently deleted. The copy kept will have 61 plays and 5 stars."
     )
     q = question_of([Plan(FLAC, (), (RIP,), None, 55)])
-    assert q["detail"].endswith("The copy kept takes its plays and rating.")
+    assert q["detail"].endswith("The copy kept will have 55 plays and 5 stars.")
     q = question_of([Plan(None, (RIP, FLAC), (), None, 0)])
     assert (q["title"], q["yes"]) == ("Move 2 songs to the trash?", "Move to trash")
     assert q["detail"] == (
@@ -211,7 +221,11 @@ def test_clean_up_asks_first_naming_what_is_deleted_and_trashed_and_who_takes_th
         Plan(None, (M4A,), (), None, 0), Plan(None, (FLAC,), (), None, 0),
     ])  # fmt: skip
     assert q["title"] == "Move 5 songs to the trash?"
-    assert "and 3 more go to the system's trash, and the copies kept take" in q["detail"]
+    assert q["detail"].endswith(  # several groups: each its own
+        "and 3 more go to the system's trash, and each copy kept will have its group's plays and"
+        " highest rating. No copy of 2 songs is kept: they leave the library with their plays and"
+        " ratings."
+    )
     assert q["detail"].endswith("No copy of 2 songs is kept: they leave the library with their"
                                 " plays and ratings.")  # fmt: skip
     assert names_text(["a", "b", "c", "d"]) == "a, b and 2 more" and names_text([]) == ""
@@ -637,8 +651,8 @@ def test_clean_up_moves_to_the_trash_at_once_and_undo_gives_back_the_plays_and_r
         d.toggle(ids[rel["radio"]], "keep")  # not a toggle: nothing
         assert d.property("cleanLater") == ""
         assert d.property("footer") == (
-            "1 to the trash · the kept copy takes 4 plays and 4 stars · Undo puts back plays and"
-            " ratings"
+            "1 to the trash · the kept copy will have 7 plays and 4 stars · Undo puts back plays"
+            " and ratings"
         )
         with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
             clean_now(d, qtbot)
@@ -688,7 +702,7 @@ def test_a_copy_on_delete_is_asked_about_first_then_deleted_and_undo_says_it_can
         d.toggle(ids[rel["rip"]], DELETE)
         assert [r["state"] for r in d.property("rows")] == [KEEP, DELETE]
         assert d.property("footer") == (
-            "1 deleted · the kept copy takes 2 plays and 5 stars · Undo puts back plays and"
+            "1 deleted · the kept copy will have 7 plays and 5 stars · Undo puts back plays and"
             " ratings; deleted files can't come back"
         )
         d.clean()
@@ -696,8 +710,8 @@ def test_a_copy_on_delete_is_asked_about_first_then_deleted_and_undo_says_it_can
         assert (q["title"], q["yes"], q["destructive"]) == ("Permanently delete 1 file?",
                                                             "Delete", True)  # fmt: skip
         assert q["detail"] == (
-            "_Incoming/Signal Fires.wav is permanently deleted. The copy kept takes its plays and"
-            " rating."
+            "_Incoming/Signal Fires.wav is permanently deleted. The copy kept will have 7 plays and"
+            " 5 stars."
         )
         d.close()  # Esc on the question: it closes, the dialog stays
         assert d.property("question") == {} and d.property("opened")

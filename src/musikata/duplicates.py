@@ -195,26 +195,28 @@ def going_text(trashed: int, deleted: int) -> str:
     return " · ".join(p for p in parts if p)
 
 
-def takes_text(p: Plan) -> str:
-    """What the kept copy takes of those going (R2.12): their plays and their highest rating when
-    higher than its own: the kept copy takes 3 plays and 4 stars ("" for nothing)."""
-    parts = [plural(p.taken, "play") if p.taken else "",
-             plural(p.stars, "star") if p.stars else ""]  # fmt: skip
-    taken = " and ".join(x for x in parts if x)
-    return f"the kept copy takes {taken}" if taken and p.kept is not None else ""
+def has_text(p: Plan) -> str:
+    """What the kept copy will have once Clean up gives it the others' plays and highest rating
+    (R2.12; the result, not what moves, the owner's decision): its plays with theirs, and the
+    highest rating of them all: 15 plays and 4 stars ("" for none kept, or nothing to have)."""
+    if p.kept is None:
+        return ""
+    stars = p.stars if p.stars is not None else p.kept.rating
+    parts = [plural(p.plays, "play") if p.plays else "", plural(stars, "star") if stars else ""]
+    return " and ".join(x for x in parts if x)
 
 
 def footer_text(p: Plan) -> str:
     """Review…'s footer (L30): what will happen, the parts that apply: 1 to the trash · 1 deleted
-    · the kept copy takes 3 plays and 4 stars · Undo puts back plays and ratings; deleted files
-    can't come back."""
+    · the kept copy will have 15 plays and 4 stars · Undo puts back plays and ratings; deleted
+    files can't come back."""
     if not p.gone:
         return "Every copy is kept"
     parts = [going_text(len(p.trashed), len(p.deleted))]
     if p.kept is None:
         parts.append("no copy is kept")
-    else:
-        parts.append(takes_text(p))
+    elif has_text(p):
+        parts.append(f"the kept copy will have {has_text(p)}")
     after = ["Undo puts back plays and ratings" if p.kept is not None else "",
              DELETED if p.deleted else ""]  # fmt: skip
     parts.append("; ".join(a for a in after if a))
@@ -251,7 +253,7 @@ def names_text(names: Sequence[str]) -> str:
 def question_of(plans: Sequence[Plan]) -> dict[str, Any]:
     """The question before Clean up (L32; R2.11, R6.8): "Permanently delete 1 file?", naming the
     files deleted (their paths under the root), what goes to the trash, and what the kept copy
-    takes, or that the song leaves the library with its plays and rating when none is kept; its
+    will have, or that the song leaves the library with its plays and rating when none is kept; its
     button Delete, or what it does when nothing is deleted: Move to trash. Red (`destructive`)."""
     trashed = [c.path for p in plans for c in p.trashed]
     deleted = [c.path for p in plans for c in p.deleted]
@@ -269,12 +271,12 @@ def question_of(plans: Sequence[Plan]) -> dict[str, Any]:
             trash = f"The other {other}, {names_text(trashed)}, {goes} to the system's trash"
         else:
             trash = f"{names_text(trashed)} {goes} to the system's trash"
-    if kept:
-        gone = sum(len(p.gone) for p in kept)
-        what = "its plays and rating" if gone == 1 else "their plays and highest rating"
-        who = "the copy kept takes" if len(kept) == 1 else "the copies kept take"
+    have = has_text(kept[0]) if len(kept) == 1 else "its group's plays and highest rating"
+    if kept and have:
+        # what the copy kept will have, the result rather than what moves (the owner's decision)
+        who = "the copy kept will have" if len(kept) == 1 else "each copy kept will have"
         said.append(
-            f"{trash}, and {who} {what}." if trash else f"{who[0].upper()}{who[1:]} {what}."
+            f"{trash}, and {who} {have}." if trash else f"{who[0].upper()}{who[1:]} {have}."
         )
     elif trash:
         said.append(trash + ".")
