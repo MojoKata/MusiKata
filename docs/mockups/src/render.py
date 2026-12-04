@@ -1277,14 +1277,8 @@ def l03_songs_bulk(p):
         text(p, x0 + 448, y, s[3], 12.5, "warn" if s[3] != "Electronic" and i in sel else "#c9cdd8", w=90, h=36)
         text(p, x0 + 540, y, s[4] or "—", 12.5, "#c9cdd8" if s[4] else "faint", w=40, h=36)
         stars(p, x0 + 586, y + 18, s[6], r=4.4, gap=11.5)
-    # selection bar
-    by = H - BAR_H - 52
-    rect(p, x0 + 60, by, 400, 40, 12, "raised", "borderStrong")
-    text(p, x0 + 78, by, "4 selected", 13, "text", 600, h=40)
-    bx = x0 + 168
-    for lab, ic in (("Play next", "play"), ("Add to playlist", "plus"), ("Infer…", "wand")):
-        icon(p, ic, bx + 8, by + 20, 14, "accentHi")
-        bx += text(p, bx + 20, by, lab, 12.5, "accentHi", 600, h=40) + 38
+    selection_bar(p, x0 + wt / 2, H - BAR_H - 58, "4 songs",
+                  [("Play next", "play"), ("Add to playlist", "plus"), ("Infer…", "wand")])
     # the tag panel, editing 4 songs at once
     rect(p, xr, 0, PANEL_W, H - BAR_H, 0, "side")
     line(p, xr + 0.5, 0, xr + 0.5, H - BAR_H, "border")
@@ -1416,19 +1410,27 @@ def folder_grid(p, folders, x0, y0, hover=None, playing=None, big=False):
     p.restore()
 
 
-def selection_bar(p, cx, by, head, sub, actions):
-    w = 36 + tw(head, 13, 600) + 8 + tw(sub, 12) + 12 + sum(tw(lab, 12.5, 600) + 42 for lab, _ in actions) + 30
+def selection_bar(p, cx, by, head, actions, hover=None):
+    """The floating selection bar, compact (#152): what is selected ("2 songs", "2 folders · 66
+    songs"), then each action an icon-only button (its name in its tooltip), then ×. `actions` are
+    (name, icon); `hover`, the name of the one under the pointer. Returns each button's centre."""
+    hw = tw(head, 13, 600)
+    w = 18 + hw + 14 + 36 * len(actions) + 10 + 36 + 4
     x = cx - w / 2
     shadow(p, x, by, w, 44, 12, 14)
     rect(p, x, by, w, 44, 12, "raised", "borderStrong")
-    tx = x + 18
-    tx += text(p, tx, by, head, 13, "text", 600, h=44) + 8
-    tx += text(p, tx, by, sub, 12, "muted", h=44) + 24
-    for lab, ic in actions:
-        icon(p, ic, tx + 7, by + 22, 14, "accentHi")
-        tx += text(p, tx + 20, by, lab, 12.5, "accentHi", 600, h=44) + 42
-    icon(p, "close", x + w - 24, by + 22, 13, "muted")
-    return w
+    text(p, x + 18, by, head, 13, "text", 600, h=44)
+    bx = x + 18 + hw + 14
+    at = {}
+    for name, ic in actions:
+        if name == hover:
+            rect(p, bx + 2, by + 6, 32, 32, 16, "hover")
+        icon(p, ic, bx + 18, by + 22, 16, "text" if name == hover else "accentHi")
+        at[name] = (bx + 18, by + 22)
+        bx += 36
+    line(p, bx + 5, by + 12, bx + 5, by + 32, "borderStrong")
+    icon(p, "close", bx + 10 + 18, by + 22, 13, "muted")
+    return at
 
 
 def l04_folders(p):
@@ -1485,7 +1487,7 @@ def l06_folders_cards(p):
             break
         on = name in sel
         folder_card(p, x, y, cw, ch, name, sub, pics, st, on, playing=name == "Lumen Drift")
-    selection_bar(p, x0 + wt / 2, H - BAR_H - 58, "2 folders", "66 songs",
+    selection_bar(p, x0 + wt / 2, H - BAR_H - 58, "2 folders · 66 songs",
                   [("Play", "play"), ("Add to playlist", "plus"), ("Edit tags", "genre"),
                    ("Infer…", "wand"), ("Organize…", "move")])
     nowbar(p)
@@ -1858,7 +1860,7 @@ def l07_folders_list(p):
     xr = W - PANEL_W
     e_view(p, "mara", 3, selected={"Kindling", "Kindling (acoustic).m4a"}, x1=xr)
     x0 = SIDE_W + 28
-    selection_bar(p, x0 + (xr - x0 - 28) / 2, H - BAR_H - 58, "11 songs", "1 folder, 1 file",
+    selection_bar(p, x0 + (xr - x0 - 28) / 2, H - BAR_H - 58, "1 folder, 1 file · 11 songs",
                   [("Play", "play"), ("Infer…", "wand")])
     # the Edit tags panel, on every song beneath the folder and the file
     rect(p, xr, 0, PANEL_W, H - BAR_H, 0, "side")
@@ -3773,7 +3775,7 @@ def l09_needs_attention(p, tip=True):
     """Needs attention as #152 decides it (decision 7): the problems as headings, each with its fix,
     and their songs under them; filters by kind; two songs selected (Signal Fires under both its
     problems), the selection bar, and the Problems panel on the song last clicked; the sidebar's
-    badge counts problems, its tooltip under the pointer (`tip`)."""
+    badge counts problems; the pointer on the bar's Infer button, its tooltip (`tip`)."""
     window(p)
     sidebar(p, "Needs attention", attention="14")
     x1 = W - PANEL_W
@@ -3825,13 +3827,15 @@ def l09_needs_attention(p, tip=True):
             text(p, x0 + 44, ry, more, 12.5, "accentHi", 600, h=26)
         y += gh + 10
     p.restore()
-    selection_bar(p, x0 + cw / 2, H - BAR_H - 58, "2 songs", "selected",
-                  [("Play", "play"), ("Infer…", "wand"), ("Edit tags", "genre")])
+    at = selection_bar(p, x0 + cw / 2, H - BAR_H - 58, "2 songs",
+                       [("Play", "play"), ("Infer…", "wand"), ("Edit tags", "genre")], hover="Infer…" if tip else None)
     problems_panel(p)
     nowbar(p)
-    if tip:   # the pointer on the sidebar's Needs attention: what its badge counts
-        pointer(p, 54, 280)
-        tooltip(p, 48, 300, ATTENTION)
+    if tip:   # the pointer on the bar's Infer button: its name, then what it does
+        ix, iy = at["Infer…"]
+        words = "Infer… · Offer suggestions on tags from the files' paths"
+        tooltip(p, ix - 20, iy + 22, words)
+        pointer(p, ix + 2, iy + 2)
 
 
 def folder_dot_view(q):
