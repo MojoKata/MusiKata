@@ -258,6 +258,16 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         d.cubicTo(16, 15.5, 13.5, 17.5, 10, 17.5); path(d)
         d = QPainterPath(P(10, 17.5)); d.cubicTo(8.3, 17.5, 7.6, 16, 8, 14.8); d.cubicTo(8.4, 13.6, 9.6, 13, 10, 11.8)
         d.cubicTo(11.4, 13, 12.2, 14.3, 12, 15.6); d.cubicTo(11.8, 16.8, 11, 17.5, 10, 17.5); path(d)
+    elif name == "ear_off":   # Ignore (#152): an ear, a slash through it, as a muted speaker's
+        d = QPainterPath(P(6.5, 8.5)); d.cubicTo(6.5, 4.8, 8.8, 2.5, 11.6, 2.5); d.cubicTo(14.5, 2.5, 16.5, 4.8, 16.5, 7.8)
+        d.cubicTo(16.5, 10.6, 14.6, 11.6, 13.6, 13); d.cubicTo(12.8, 14.2, 12.9, 16.4, 10.8, 17.3)
+        d.cubicTo(9.3, 17.9, 7.8, 17.2, 7.2, 16); path(d)
+        d = QPainterPath(P(9.6, 8.2)); d.cubicTo(9.6, 6.6, 10.5, 5.6, 11.7, 5.6); d.cubicTo(13, 5.6, 13.8, 6.6, 13.8, 7.8)
+        d.cubicTo(13.8, 9, 12.6, 9.6, 12.1, 10.6); path(d)
+        p.drawLine(P(3, 3), P(17, 17))
+    elif name == "copy":   # Copy (#152): two sheets, the front one whole
+        p.drawPolyline(QPolygonF([P(7.5, 6), P(7.5, 3.5), P(16.5, 3.5), P(16.5, 13), P(14, 13)]))
+        p.drawRoundedRect(QRectF(3.5, 7, 10, 10), 1.6, 1.6)
     elif name == "trash":
         p.drawLine(P(3.5, 5.5), P(16.5, 5.5)); p.drawPolyline(QPolygonF([P(8, 5.5), P(8.5, 3), P(11.5, 3), P(12, 5.5)]))
         poly([(5, 5.5), (15, 5.5), (14, 17), (6, 17)])
@@ -2006,6 +2016,15 @@ COPIES = [   # the selected song's own row first (#152)
 COPY_TAGS = {"Keep": ("accentHi", "accentSoft"), "Exact": ("ok", "okSoft"), "Likely": ("warn", "warnSoft")}
 
 
+def icon_button(p, x, y, ic, h=30, hover=False, color="accentHi"):
+    """An icon-only button, a ghost button's frame round its icon (#152); its name is its tooltip.
+    Returns its width."""
+    w = h + 4
+    rect(p, x, y, w, h, 9, "hover" if hover else "surface", "borderStrong")
+    icon(p, ic, x + w / 2, y + h / 2, 15 if h <= 30 else 17, "text" if hover else color, 1.7)
+    return w
+
+
 def pill(p, x, y, label, h=20, w=None):
     """A copy's tag (#152): a word in its colour on a soft fill; returns its width."""
     fg, bg = COPY_TAGS[label]
@@ -2078,7 +2097,7 @@ def problems_panel(p, tip=False):
         yy += rh
     yy += 10
     bw = button(p, cx, yy, "Review…", "ghost", h=30, size=12.5)
-    button(p, cx + bw + 8, yy, "Ignore", "quiet", h=30, size=12.5)
+    icon_button(p, cx + bw + 8, yy, "ear_off")   # Ignore: "Ignore this problem until the file changes"
     y += ch + 12
     # 2. the tags differ from the path
     ch = 12 + 26 + 4 + 36 + 10 + 30 + 14
@@ -2087,7 +2106,7 @@ def problems_panel(p, tip=False):
     para(p, cx + 26, yy, cw - 26, "The path says the year is 2021; the tag says 2012.", 12.5, "#c9cdd8")
     yy += 36 + 10
     bw = button(p, cx, yy, "Infer…", "ghost", h=30, size=12.5)
-    button(p, cx + bw + 8, yy, "Ignore", "quiet", h=30, size=12.5)
+    icon_button(p, cx + bw + 8, yy, "ear_off")
     y += ch + 12
     # 3. a suggestion: quieter, no card of its own colour and no amber
     ch = 12 + 44 + 8 + 30 + 14
@@ -2145,11 +2164,9 @@ def l31_problems_group(p):
             yy += 36
         yy += 10
         bw = button(p, cx, yy, fix, "ghost", h=30, size=12.5)
-        iw = tw("Ignore", 12.5, 600) + 32
+        iw = icon_button(p, cx + bw + 8, yy, "ear_off", hover=k == 0)   # Ignore, the whole group
         if k == 0:   # the pointer on Ignore: what it covers
-            rect(p, cx + bw + 8, yy, iw, 30, 9, "hover")
             tip_at = (cx + bw + 8 + iw / 2, yy + 15, ignore_tip)
-        button(p, cx + bw + 8, yy, "Ignore", "quiet", h=30, size=12.5)
         y += ch + 12
     window_buttons(p)   # above the panel
     nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
@@ -2239,7 +2256,7 @@ def review_dialog(p, tip=True):
     bx = x + w - pad
     bx -= button(p, bx - 150, foot_y + 22, "Clean up", "destructive", h=40, w=150) + 12
     bx -= button(p, bx - 110, foot_y + 22, "Cancel", "ghost", h=40, w=110) + 12
-    bx -= button(p, bx - 110, foot_y + 22, "Ignore", "ghost", h=40, w=110) + 16
+    bx -= icon_button(p, bx - 44, foot_y + 22, "ear_off", h=40) + 16   # "These aren't copies: ignore them until a file changes"
     words = ("1 to the trash · 1 deleted · the kept copy takes 15 plays and 4 stars · Undo puts back plays, ratings "
              "and playlists; deleted files can't come back")
     th = QFontMetricsF(font(13.5)).boundingRect(QRectF(0, 0, bx - x - pad, 400), Qt.TextWordWrap, words).height()
@@ -3810,8 +3827,11 @@ def l09_needs_attention(p, tip=True):
         icon(p, "attention", x0 + 22, y + 22, 15, tone, 1.8)
         tx = x0 + 40 + text(p, x0 + 40, y + 8, head, 14, "text", 700, h=28)
         text(p, tx + 10, y + 8, "· " + count, 12.5, "muted", h=28, w=x0 + cw - tx - 140)
-        bw = tw(fix, 12.5, 600) + 32
-        button(p, x0 + cw - 12 - bw, y + 7, fix, "ghost", h=30, size=12.5)
+        if fix == "Retry":   # icon-only, "Read the file again"
+            icon_button(p, x0 + cw - 12 - 34, y + 7, "refresh")
+        else:   # a fix that opens its dialog keeps its word
+            bw = tw(fix, 12.5, 600) + 32
+            button(p, x0 + cw - 12 - bw, y + 7, fix, "ghost", h=30, size=12.5)
         ry = y + 44
         for title, artist, where in rows:
             on = (title, where) in ATTENTION_SELECTED
@@ -3935,25 +3955,26 @@ def unreadable_view(q):
     text(q, px + 70, 110, "_Incoming/Tide Tables (2019 rip)", 12, "muted", w=pw - 70)
     cx, cw = px + 12, pw - 24
     y = 160
-    ch = 12 + 26 + 4 + 22 + 10 + 52 + 6 + 24 + 12 + 30 + 8 + 30 + 14
+    ch = 12 + 26 + 4 + 22 + 10 + 52 + 14 + 30 + 14
     rect(q, px, y, pw, ch, 12, "surface", col("err", 0.45))
     yy = y + 12 + problem_head(q, cx, y + 12, cw, "Couldn't be read", None, tone="err") + 4
     text(q, cx + 26, yy, "File cannot be read. Check its permissions.", 12.5, "#c9cdd8", w=cw - 26, h=22)
     yy += 22 + 10
     rect(q, cx, yy, cw, 52, 8, "input", "border")
-    text(q, cx + 10, yy + 6, "[Errno 13] Permission denied:", 11.5, "#c9cdd8", w=cw - 20, h=20, mono=True)
-    text(q, cx + 10, yy + 26, "'…/03 - Slack Water.mp3'", 11.5, "#c9cdd8", w=cw - 20, h=20, mono=True)
-    yy += 52 + 6
-    cpw = tw("Copy", 11.5, 600) + 32
-    button(q, cx + cw - cpw, yy, "Copy", "quiet", h=24, size=11.5)
-    yy += 24 + 12
-    bw = button(q, cx, yy, "Retry", "ghost", h=30, size=12.5)
-    button(q, cx + bw + 8, yy, "Show in folder", "ghost", h=30, size=12.5)
-    yy += 30 + 8
-    bw = button(q, cx, yy, "Move to trash", "ghost", h=30, size=12.5)
-    button(q, cx + bw + 8, yy, "Ignore", "quiet", h=30, size=12.5)
+    # the text kept clear of Copy, in the box's upper right corner
+    text(q, cx + 10, yy + 6, "[Errno 13] Permission denied:", 11.5, "#c9cdd8", w=cw - 48, h=20, mono=True)
+    text(q, cx + 10, yy + 26, "'…/03 - Slack Water.mp3'", 11.5, "#c9cdd8", w=cw - 48, h=20, mono=True)
+    icon(q, "copy", cx + cw - 16, yy + 16, 14, "muted", 1.6)   # "Copy"
+    yy += 52 + 14
+    bx = cx   # Retry, Show in folder, Move to trash, Ignore: icon-only, each named in its tooltip
+    for ic in ("refresh", "folder", "trash"):
+        bx += icon_button(q, bx, yy, ic) + 8
+    icon_button(q, bx, yy, "ear_off", hover=True)
     window_buttons(q)
     nowbar(q, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
+    words = "Ignore this problem until the file changes"   # the pointer on Ignore
+    tooltip(q, min(bx + 17 - 30, W - 12 - tw(words, 12) - 24), yy + 15 + 22, words)
+    pointer(q, bx + 19, yy + 18)
 
 
 def l34_problems_unreadable(p):
