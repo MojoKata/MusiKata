@@ -197,6 +197,10 @@
             "type": "boolean",
             "description": "True when the save moved this file to the system's trash (R2.11, R2.12): Undo can't take it out"
           },
+          "deleted": {
+            "type": "boolean",
+            "description": "True when the save deleted this file for good (R2.12's Delete, asked first): nothing can bring it back"
+          },
           "latin1": {
             "type": "array",
             "items": {
