@@ -14,8 +14,8 @@ import "."
 // each other row a link to its songs in Songs. A file that couldn't be read (L34): its error, to
 // select, the copy icon inside its box's border at the upper right. Every button is an icon alone,
 // its tooltip its name and what it does ("Merge… · Write one spelling into every song that has
-// another"), its name what a screen reader says; Ignore (an ear with a slash through it) comes
-// last. Esc or the × closes it. What it shows and does is the bridge's (musikata.problems). While
+// another"), its name what a screen reader says; their row sits at the card's right edge, as a
+// dialog's buttons do, Ignore (an ear with a slash through it) rightmost. Esc or the × closes it. What it shows and does is the bridge's (musikata.problems). While
 // the music root is read-only (R1.5.2, `writeNote`) the fixes that change files wait, saying why.
 // Where the window draws its own buttons (R6.4) they sit above its heading (`topRoom`).
 Rectangle {
@@ -343,33 +343,40 @@ Rectangle {
                     }
                 }
             }
-            Flow {  // its fixes, then Ignore
+            Item {  // its fixes, then Ignore rightmost, aligned to the card's right edge as a
+                // dialog's buttons are (the owner's decision, Dec 4)
                 width: parent.width
+                height: actionRow.height
                 visible: box.card.actions.length > 0 || box.card.ignorable === true
-                spacing: 10
-                Repeater {
-                    model: box.card.actions
-                    Btn {  // an icon alone, its tooltip its name and what it does
-                        required property var modelData
-                        objectName: "problemAction-" + modelData.name
-                        label: ""
-                        icon: modelData.icon
-                        tip: modelData.tip
-                        Accessible.name: modelData.label
-                        later: (modelData.writes ? panel.writeNote : "") || modelData.later
-                        onClicked: panel.problems.act(box.card.index, modelData.name)
+                Row {
+                    id: actionRow
+                    objectName: "problemActions"
+                    anchors.right: parent.right
+                    spacing: 10
+                    Repeater {
+                        model: box.card.actions
+                        Btn {  // an icon alone, its tooltip its name and what it does
+                            required property var modelData
+                            objectName: "problemAction-" + modelData.name
+                            label: ""
+                            icon: modelData.icon
+                            tip: modelData.tip
+                            Accessible.name: modelData.label
+                            later: (modelData.writes ? panel.writeNote : "") || modelData.later
+                            onClicked: panel.problems.act(box.card.index, modelData.name)
+                        }
                     }
-                }
-                Btn {  // Ignore: an ear with a slash through it, what it covers in its tooltip; a
-                    // suggestion has none
-                    objectName: "problemIgnore"
-                    visible: box.card.ignorable === true
-                    label: ""
-                    icon: box.card.ignoreIcon
-                    quiet: true
-                    tip: box.card.ignoreTip
-                    Accessible.name: qsTr("Ignore")
-                    onClicked: panel.problems.act(box.card.index, "ignore")
+                    Btn {  // Ignore: an ear with a slash through it, what it covers in its tooltip; a
+                        // suggestion has none
+                        objectName: "problemIgnore"
+                        visible: box.card.ignorable === true
+                        label: ""
+                        icon: box.card.ignoreIcon
+                        quiet: true
+                        tip: box.card.ignoreTip
+                        Accessible.name: qsTr("Ignore")
+                        onClicked: panel.problems.act(box.card.index, "ignore")
+                    }
                 }
             }
         }

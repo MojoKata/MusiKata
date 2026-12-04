@@ -286,6 +286,25 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
         assert re.search(rf"\n    {name}:", js), name
 
 
+def test_every_cards_row_of_buttons_sits_at_its_right_edge_ignore_last():
+    """The owner's decision (Dec 4): in every problem card, the Problems panel's and Needs
+    attention's, the row of icon buttons is aligned to the card's right edge, Ignore rightmost;
+    Needs attention's entry puts Ignore after its actions (attention.entry_row)."""
+    from musikata import attention as attention_app
+    from musikata_core.attention import Entry
+
+    panel = tree.qml("ProblemsPanel.qml")
+    row = tree.qml_item(panel, "problemActions")
+    assert "anchors.right: parent.right" in row
+    assert panel.index('objectName: "problemAction-"') < panel.index('objectName: "problemIgnore"')
+    view = tree.qml("AttentionView.qml")
+    for found in re.finditer(r'objectName: "attentionAction-" \+ modelData.name', view):
+        rows = view[: found.start()].rsplit("Row {", 1)[1]
+        assert "anchors.right: parent.right" in rows
+    e = Entry("unreadable", "a.mp3", song=1, error="e")
+    assert attention_app.entry_row(e)["actions"][-1]["name"] == "ignore"
+
+
 def test_full_sizes_view_mode_switch_says_each_mode():
     """#148 item 5: each of the switch's buttons, an icon alone, says its mode (Large images,
     Small images, Cards, List; Grid and List in Albums)."""

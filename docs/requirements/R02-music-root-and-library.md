@@ -157,7 +157,8 @@ selected.
   magnifier, Look up… a globe, Merge… git's merge glyph, Review… a wrench, Fix encoding… a hammer,
   Identify… a fingerprint, Edit tags a tag. Retry is a circular arrow, Show in folder a folder,
   Move to trash a trash can and Copy stacked sheets; Ignore, an ear with a slash through it, comes
-  last, its tooltip saying what it covers.
+  last, its tooltip saying what it covers. A card's row of buttons sits at its right edge, as a
+  dialog's buttons do, Ignore rightmost, on Needs attention's entries too.
 
 R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
 (`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than

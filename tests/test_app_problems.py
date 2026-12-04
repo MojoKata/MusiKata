@@ -616,6 +616,16 @@ def test_the_panel_and_the_marks_load_in_the_window_with_no_qml_warning(shell, q
     assert find(shell, "problemCard-" + attention.NAMES_ARTIST)
     assert find(shell, "problemCard-" + attention.ALBUM_DIFFERS)
     assert find(shell, "problemIgnore") and find(shell, "problemAction-merge")
+    # each card's buttons at its right edge, as a dialog's, Ignore rightmost (the owner's, Dec 4)
+    cards = [i for i in tree.walk(shell.window.contentItem())
+             if i.objectName().startswith("problemCard-") and i.isVisible()]  # fmt: skip
+    assert len(cards) == 2
+    for card in cards:
+        (row,) = [i for i in tree.walk(card) if i.objectName() == "problemActions"]
+        right = row.mapToItem(card, QPointF(row.width(), 0)).x()
+        assert right == pytest.approx(card.width() - 16)
+        buttons = [i for i in row.childItems() if i.isVisible() and i.objectName()]
+        assert max(buttons, key=lambda i: i.x()).objectName() == "problemIgnore"
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
     songs.click(row_of(songs, "MO/K/01.flac"), False, False)
