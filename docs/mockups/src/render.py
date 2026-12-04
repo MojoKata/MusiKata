@@ -2113,7 +2113,7 @@ FIXES = {
 
 
 def icon_row(p, x, y, icons, hover=None):
-    """A card's buttons, icon-only, Ignore last; returns each one's centre."""
+    """A card's buttons, icon-only, Ignore last (rightmost); returns each one's centre."""
     at = {}
     for ic in icons:
         w = icon_button(p, x, y, ic, hover=ic == hover)
@@ -2140,7 +2140,8 @@ def problem_card(p, x, y, w, head, sub=None, tone="warn", quiet=False, body=None
     if content:
         content(p, cx, yy, cw)
         yy += content_h + 10
-    return h, (icon_row(p, cx + (26 if quiet else 0), yy, icons, hover) if icons else {})
+    rw = 34 * len(icons) + 8 * (len(icons) - 1)   # the row at the card's right edge, as a dialog's buttons
+    return h, (icon_row(p, cx + cw - rw, yy, icons, hover) if icons else {})
 
 
 def copies_card(p, x, y, w, tip=False):
@@ -2310,7 +2311,8 @@ def l35_problems_cards(p):
     ny += 26
     for n in ("Every fix is an icon-only button; its tooltip gives the fix's name, \"…\" kept when a dialog follows, "
               "then what it does.",
-              "Ignore, the ear with a slash, is always last in a card's row; suggestions have none.",
+              "A card's buttons sit at its right edge, as a dialog's do, Ignore (the ear with a slash) rightmost; "
+              "suggestions have no Ignore.",
               "Review… a wrench · Infer… the wand · Merge… git's merge wishbone · Edit tags the tag · Look up… the "
               "globe · Fix encoding… a hammer · Identify… a fingerprint · Album art… a picture · Find covers… a "
               "picture with a magnifier.",
