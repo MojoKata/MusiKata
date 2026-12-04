@@ -252,6 +252,12 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         for xx, yy in ((5, 7), (10, 12.5), (15, 5.5)):
             p.drawLine(P(xx, 3), P(xx, 17))
             p.setBrush(col("bg")); p.drawEllipse(P(xx, yy), 1.9, 1.9); p.setBrush(Qt.NoBrush)
+    elif name == "fire":   # Delete for good (#152): a flame, a smaller one inside it
+        d = QPainterPath(P(10, 17.5)); d.cubicTo(5.5, 17.5, 4, 14, 4.5, 11.5); d.cubicTo(5, 9, 7, 8, 7.5, 5.5)
+        d.cubicTo(9.5, 7, 10, 8.5, 10, 10); d.cubicTo(11, 8.5, 12, 6, 11, 2.5); d.cubicTo(14.5, 4.5, 16, 8.5, 16, 12)
+        d.cubicTo(16, 15.5, 13.5, 17.5, 10, 17.5); path(d)
+        d = QPainterPath(P(10, 17.5)); d.cubicTo(8.3, 17.5, 7.6, 16, 8, 14.8); d.cubicTo(8.4, 13.6, 9.6, 13, 10, 11.8)
+        d.cubicTo(11.4, 13, 12.2, 14.3, 12, 15.6); d.cubicTo(11.8, 16.8, 11, 17.5, 10, 17.5); path(d)
     elif name == "trash":
         p.drawLine(P(3.5, 5.5), P(16.5, 5.5)); p.drawPolyline(QPolygonF([P(8, 5.5), P(8.5, 3), P(11.5, 3), P(12, 5.5)]))
         poly([(5, 5.5), (15, 5.5), (14, 17), (6, 17)])
@@ -722,6 +728,7 @@ def button(p, x, y, label, kind="primary", ic=None, h=34, w=None, size=13):
         "ghost": ("surface", "text", "borderStrong"),
         "quiet": (None, "accentHi", None),
         "danger": ("errSoft", "err", None),
+        "destructive": ("alarm", "#ffffff", None),   # what can't be undone (#152)
     }[kind]
     rect(p, x, y, w, h, 9, fill, stroke)
     cx = x + (w - pw) / 2 + 16
@@ -2068,23 +2075,24 @@ def problems_panel(p, option, tip=False):
             text(p, tx, yy + 5, folder, 12.5, "#c9cdd8", 500 if this else 400, w=right - tx - 4, h=22)
             dw = text(p, tx, yy + 27, f"{fmt} · {plays} plays", 11.5, "muted", h=18, w=cw - 100)
             stars(p, tx + dw + 10, yy + 36, rating, r=4.2, gap=10.5)
-        else:   # a pill, the folder, This one, and Play and Go to
+        else:   # a pill, the folder (a link to the file), This one, and Play
             rh = 34
             if this:
                 rect(p, cx - 6, yy, cw + 12, rh, 8, "sel")
             pill(p, cx, yy + 7, tags[-1], w=54)
             bx = cx + cw - 13
-            hov = tip and i == len(COPIES) - 1
-            round_icon(p, bx, yy + 17, "move", hover=hov, color="accentHi")
-            round_icon(p, bx - 30, yy + 17, "play", color="accentHi")
-            right = bx - 30 - 16
+            round_icon(p, bx, yy + 17, "play", color="accentHi")
+            right = bx - 16
             if this:
                 lw = tw("This one", 11.5, 600)
                 text(p, right - lw, yy, "This one", 11.5, "accentHi", 600, h=rh)
                 right -= lw + 10
-            text(p, cx + 62, yy, folder, 12.5, "#c9cdd8", 500 if this else 400, w=right - cx - 62, h=rh, middle=True)
+            hov = tip and this   # the pointer on its folder: underlined, the file's path in its tooltip
+            fw = text(p, cx + 62, yy, folder, 12.5, "accentHi" if hov else "#c9cdd8", 500 if this else 400,
+                      w=right - cx - 62, h=rh, middle=True)
             if hov:
-                tip_at = (bx, yy + 17)
+                line(p, cx + 62, yy + 26, cx + 62 + fw, yy + 26, "accentHi", 1.2)
+                tip_at = (cx + 62 + fw * 0.6, yy + 20)
         yy += rh
     yy += 10
     bw = button(p, cx, yy, "Review…", "ghost", h=30, size=12.5)
@@ -2105,11 +2113,11 @@ def problems_panel(p, option, tip=False):
     yy = y + 12 + problem_head(p, cx, y + 12, cw, "Cover under 500 × 500", "300 × 300 embedded", quiet=True) + 8
     button(p, cx + 26, yy, "Album art…", "ghost", h=30, size=12.5)
     window_buttons(p)   # above the panel
-    if tip_at:   # the pointer on a go-to button: what it does
+    if tip_at:   # the pointer on a folder: where its link goes
         bx, by = tip_at
-        words = "Go to this file"
-        tooltip(p, min(bx - 30, W - 12 - tw(words, 12) - 24), by + 24, words)
-        pointer(p, bx + 2, by + 3)
+        words = "Go to this file · _Incoming/Tide Tables (2019 rip)/04 - Signal Fires.mp3"
+        tooltip(p, min(bx - 30, W - 12 - tw(words, 12) - 24), by + 22, words)
+        pointer(p, bx, by)
 
 
 def problems_scene(p, option, tip=False):
@@ -2180,72 +2188,117 @@ def l29_problems_copies_b(p):
     problems_scene(p, "b", tip=True)
 
 
-def l30_review_copies(p):
-    """Review… opened from the panel: today's ReviewDialog.qml as it lays out, on this group (the
-    copy kept first; exact copies come checked, likely ones not; the group's Likely chip)."""
+REVIEW_ROWS = [
+    # folder, file, tag, format, under it, plays, rating, why, trash on, delete on
+    ("Lumen Drift/Tide Tables", "04 - Signal Fires.flac", "Keep", "FLAC · 1,411 kbps", "44.1 kHz · 4:18", 12, 4,
+     "Lossless", False, False),
+    ("_Incoming/Tide Tables (2019 rip)", "04 - Signal Fires.mp3", "Exact", "MP3 · 320 kbps", "44.1 kHz · 4:18", 3, 3,
+     "Lower bit rate", True, False),
+    ("Old rips/Lumen Drift", "Signal Fires.mp3", "Likely", "MP3 · 128 kbps", "44.1 kHz · 4:19", 0, 0,
+     "Lower bit rate", False, True),
+]
+
+
+def toggle_icon(p, cx, cy, ic, on, tone):
+    """An icon toggle button, 32 round: its border alone when off; on, filled in its tone."""
+    if on:
+        rect(p, cx - 16, cy - 16, 32, 32, 16, tone + "Soft", tone, 1.4)
+    else:
+        rect(p, cx - 16, cy - 16, 32, 32, 16, None, "borderStrong")
+    icon(p, ic, cx, cy, 15, tone if on else "muted", 1.7)
+
+
+def review_dialog(p, tip=True):
+    """Review… as #152 redraws it, opened from the panel on this group: per copy Play, its folder a
+    link with the file under it, Keep or Exact or Likely, format and bit rate, plays and rating,
+    why, and two toggles, Trash and Delete (at most one on; neither keeps the copy); Ignore,
+    Cancel and Clean up. `tip`, Delete's tooltip under the pointer on the likely copy's row.
+    Returns the dialog's box."""
     problems_scene(p, "b")
     rect(p, 0, 0, W, H, 0, col("#000000", 0.55))
     pad, w = 32, 1180
-    rows = [  # kept, checked, format, path, details, plays, rating, why
-        (True, False, "FLAC · 44.1 kHz", "Lumen Drift/Tide Tables/04 - Signal Fires.flac",
-         "1,411 kbps · 44.1 kHz · 4:18 · Tide Tables", "12 plays", 4, "Keep: lossless"),
-        (False, True, "MP3 · 320 kbps", "_Incoming/Tide Tables (2019 rip)/04 - Signal Fires.mp3",
-         "320 kbps · 44.1 kHz · 4:18 · Tide Tables", "3 plays", 3, ""),
-        (False, False, "MP3 · 128 kbps", "Old rips/Lumen Drift/Signal Fires.mp3",
-         "128 kbps · 44.1 kHz · 4:19 · Tide Tables", "0 plays", 0, ""),
-    ]
-    about = ("Lumen Drift · 4:18 and 4:19. They share artist and title, with lengths within 2 seconds. The copy "
-             "kept takes the others' plays and highest rating.")
-    about_h = 21
-    h = 26 + 30 + 6 + about_h + 20 + 44 + 1 + 60 * len(rows) + 4 + 20 + 76
+    rh = 60
+    h = 26 + 30 + 6 + 21 + 20 + 44 + 1 + rh * len(REVIEW_ROWS) + 4 + 20 + 84
     x, y = (W - w) / 2, (H - h) / 2
     shadow(p, x, y, w, h, 16, 28)
     rect(p, x, y, w, h, 16, "side", "borderStrong")
-    tl = text(p, x + pad, y + 26, "Copies of Signal Fires", 22, "text", 700, h=30)
-    chip(p, x + pad + tl + 14, y + 29, "Likely", "warn", "warnSoft", 24, ic="attention", size=12)
+    text(p, x + pad, y + 26, "Copies of Signal Fires", 22, "text", 700, h=30)
     icon(p, "close", x + w - 40, y + 38, 16, "muted")
     ay = y + 26 + 30 + 6
-    text(p, x + pad, ay, about, 14, "muted", w=w - 2 * pad, h=about_h)
-    fx, fy, fw = x + pad, ay + about_h + 20, w - 2 * pad
-    fh = 44 + 1 + 60 * len(rows) + 4
+    text(p, x + pad, ay, "Lumen Drift · 4:18 and 4:19", 14, "muted", w=w - 2 * pad, h=21)
+    fx, fy, fw = x + pad, ay + 21 + 20, w - 2 * pad
+    fh = 44 + 1 + rh * len(REVIEW_ROWS) + 4
     rect(p, fx, fy, fw, fh, 12, "surface", "border")
     hx, hw = fx + 14, fw - 28
-    tail = hw - 360
-    for label, cx_, cw_, al in (("KEEP OR TRASH", 8, 180, "left"), ("FORMAT", 196, 148, "left"),
-                                ("FILE", 356, tail - 372, "left"), ("PLAYS", tail, 64, "right"),
-                                ("RATING", tail + 76, 72, "left")):
+    # the columns: play, file, its tag, format, plays, rating, why, and the two toggles at the end
+    cols = {"file": 44, "tag": 400, "format": 480, "plays": 660, "rating": 748, "why": 840, "trash": hw - 62,
+            "delete": hw - 22}
+    for label, cx_, cw_, al in (("FILE", cols["file"], 300, "left"), ("FORMAT", cols["format"], 160, "left"),
+                                ("PLAYS", cols["plays"], 70, "right"), ("RATING", cols["rating"], 72, "left"),
+                                ("WHY", cols["why"], 140, "left"), ("TRASH · DELETE", hw - 140, 140, "right")):
         text(p, hx + cx_, fy, label, 12, "muted", 700, w=cw_, h=44, align=al)
     line(p, fx + 1, fy + 44.5, fx + fw - 1, fy + 44.5, "border")
     ry = fy + 45
-    for kept, checked, fmt, path, details, plays, rating, why in rows:
-        if not kept:
+    tip_at = None
+    for i, (folder, fn, tag, fmt, under, plays, rating, why, trash, delete) in enumerate(REVIEW_ROWS):
+        if i:
             line(p, hx, ry + 0.5, hx + hw, ry + 0.5, "border")
-        mid = ry + 30
-        rect(p, hx + 8, mid - 11, 22, 22, 11, None, "accent" if kept else "borderStrong", 2)
-        if kept:
-            rect(p, hx + 14, mid - 5, 10, 10, 5, "accent")
-            text(p, hx + 40, ry, "Keep", 14, "accentHi", 600, h=60)
-        else:
-            checkbox(p, hx + 104, mid - 8, checked)
-            text(p, hx + 130, ry, "Trash", 14, "err" if checked else "muted", 600 if checked else 400, h=60)
-        text(p, hx + 196, ry, fmt, 14, "text", 600, w=148, h=60)
-        text(p, hx + 356, ry + 10, path, 14, "#c9cdd8", w=tail - 16 - 356, h=20, middle=True)
-        text(p, hx + 356, ry + 33, details, 12, "muted", w=tail - 16 - 356, h=18)
-        text(p, hx + tail, ry, plays, 13, "muted", w=64, h=60, align="right")
-        stars(p, hx + tail + 76, mid, rating, r=5, gap=13)
-        if why:
-            text(p, hx + tail + 156, ry, why, 13, "ok", 600, w=hw - tail - 164, h=60)
-        ry += 60
-    line(p, x, y + h - 76 - 0.5, x + w, y + h - 76 - 0.5, "border")
-    foot_y = y + h - 76
-    mw = 180
-    cw_ = 120
-    mx = x + w - pad - mw
-    cxx = mx - 12 - cw_
-    text(p, x + pad, foot_y, "1 copy to the trash · the kept copy will have 15 plays and 4 stars · Undo can't take "
-         "files out of the trash", 14, "muted", w=cxx - 16 - x - pad, h=76)
-    button(p, cxx, foot_y + 18, "Cancel", "ghost", h=40, w=cw_)
-    button(p, mx, foot_y + 18, "Move to trash", "primary", h=40, w=mw)
+        mid = ry + rh / 2
+        round_icon(p, hx + 20, mid, "play", color="accentHi")
+        text(p, hx + cols["file"], ry + 10, folder, 14, "accentHi", w=330, h=20)
+        text(p, hx + cols["file"], ry + 33, fn, 12, "muted", w=330, h=18)
+        pill(p, hx + cols["tag"], mid - 10, tag, w=60)
+        text(p, hx + cols["format"], ry + 10, fmt, 14, "text", 600, w=170, h=20)
+        text(p, hx + cols["format"], ry + 33, under, 12, "muted", w=170, h=18)
+        text(p, hx + cols["plays"], ry, f"{plays} plays", 13, "muted", w=70, h=rh, align="right")
+        stars(p, hx + cols["rating"], mid, rating, r=5, gap=13)
+        text(p, hx + cols["why"], ry, why, 13, "ok" if tag == "Keep" else "muted", 600 if tag == "Keep" else 400,
+             w=150, h=rh)
+        toggle_icon(p, hx + cols["trash"], mid, "trash", trash, "warn")
+        toggle_icon(p, hx + cols["delete"], mid, "fire", delete, "err")
+        if delete:
+            tip_at = (hx + cols["delete"], mid)
+        ry += rh
+    foot_y = y + h - 84
+    line(p, x, foot_y - 0.5, x + w, foot_y - 0.5, "border")
+    bx = x + w - pad
+    bx -= button(p, bx - 150, foot_y + 22, "Clean up", "destructive", h=40, w=150) + 12
+    bx -= button(p, bx - 110, foot_y + 22, "Cancel", "ghost", h=40, w=110) + 12
+    bx -= button(p, bx - 110, foot_y + 22, "Ignore", "ghost", h=40, w=110) + 16
+    words = ("1 to the trash · 1 deleted · the kept copy takes 15 plays and 4 stars · Undo puts back plays, ratings "
+             "and playlists; deleted files can't come back")
+    th = QFontMetricsF(font(13.5)).boundingRect(QRectF(0, 0, bx - x - pad, 400), Qt.TextWordWrap, words).height()
+    para(p, x + pad, foot_y + 42 - th / 2, bx - x - pad, words, 13.5, "muted")
+    if tip and tip_at:   # the pointer on Delete, its tooltip under it
+        tx_, ty_ = tip_at
+        words = "Delete the file for good. This action is not undoable"
+        tooltip(p, min(tx_ - 30, W - 12 - tw(words, 12) - 24), ty_ + 24, words)
+        pointer(p, tx_ + 2, ty_ + 3)
+    return x, y, w, h
+
+
+def l30_review_copies(p):
+    review_dialog(p)
+
+
+def l32_review_confirm(p):
+    """L30 after Clean up: the question over the dialog, as the app's other trash questions are
+    drawn (CopiesQuestion.qml): the title, what goes where, Cancel and a red Delete."""
+    review_dialog(p, tip=False)
+    rect(p, 0, 0, W, H, 0, col("#000000", 0.55))
+    w = 560
+    detail = ("Old rips/Lumen Drift/Signal Fires.mp3 is deleted for good. The other copy, _Incoming/Tide Tables "
+              "(2019 rip)/04 - Signal Fires.mp3, goes to the system's trash, and the copy kept takes their plays and "
+              "highest rating.")
+    dh = QFontMetricsF(font(14)).boundingRect(QRectF(0, 0, w - 56, 400), Qt.TextWordWrap, detail).height()
+    h = 26 + 30 + 10 + dh + 96
+    x, y = (W - w) / 2, (H - h) / 2
+    shadow(p, x, y, w, h, 16, 28)
+    rect(p, x, y, w, h, 16, "side", "borderStrong")
+    text(p, x + 28, y + 26, "Delete 1 file for good?", 20, "text", 700, h=30)
+    para(p, x + 28, y + 26 + 30 + 10, w - 56, detail, 14, "muted")
+    button(p, x + w - 28 - 150, y + h - 24 - 40, "Delete", "destructive", h=40, w=150)
+    button(p, x + w - 28 - 150 - 12 - 110, y + h - 24 - 40, "Cancel", "ghost", h=40, w=110)
 
 
 def t01_infer(p):
@@ -4086,6 +4139,7 @@ SCREENS = {
     "L29-problems-copies-b": l29_problems_copies_b,
     "L30-review-copies": l30_review_copies,
     "L31-problems-group": l31_problems_group,
+    "L32-review-confirm": l32_review_confirm,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
