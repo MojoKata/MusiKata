@@ -196,13 +196,15 @@ def test_how_a_songs_tags_differ_from_its_path_in_a_sentence_a_field():
 
 
 def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
-    """R2.8.1, decision 1: each fix opens its dialog; Ignore's tooltip says what it covers; the
-    suggestions drawn quieter, after the problems; a file that couldn't be read red, with its
-    error, Show in folder and Move to trash (L34)."""
+    """R2.8.1, decision 1, L35: each fix opens its dialog; Ignore's tooltip says what it covers;
+    the suggestions drawn quieter, after the problems, with no Ignore, the covers' with Album art…
+    and Find covers…, an album in one file with no fix; an album that differs with Edit tags and
+    Look up…; a file that couldn't be read red, with its error, Show in folder and Move to trash
+    (L34)."""
     entries = (
         copies_entry(),
         Entry(attention.PATH, "Lumen Drift/Tide Tables"),
-        Entry(attention.ENCODING, "a.mp3", song=3, key="cp1251"),
+        Entry(attention.ENCODING, "a.mp3", "Северный", song=3, key="cp1251"),
         Entry(attention.UNNAMED, "a.mp3", song=3),
         Entry(attention.UNREADABLE, "a.mp3", song=3, error="[Errno 13] Permission denied"),
         Entry(attention.COVER_SMALL, "LD", album=4, width=300, height=300),
@@ -212,7 +214,7 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
     )
     s = Survey(entries, {3: tuple(Hit(i) for i in range(len(entries)))},
                spreads={8: (Spread("cover", (("", 3), (H1, 1))),)})  # fmt: skip
-    cards = cards_of(s, 3, '[["year", "differs", "2021", "2012"]]')
+    cards = cards_of(s, 3, '[["year", "differs", "2021", "2012"]]', "Ñåâåðíûé")
     by = {c["kind"]: c for c in cards}
     assert [c["index"] for c in cards] == list(range(9))
     assert [a["label"] for a in by[attention.COPIES]["actions"]] == ["Review…"]
@@ -222,7 +224,10 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
         by[attention.PATH]["actions"][0]["tip"]
         == "Infer… · Offer suggestions on tags from the file's path"
     )
-    assert by[attention.ENCODING]["line"].startswith("Reads as ")
+    assert by[attention.ENCODING]["heading"] == "Wrong encoding"
+    assert by[attention.ENCODING]["line"] == (
+        'The tags read "Ñåâåðíûé"; as Cyrillic (Windows-1251), "Северный"'
+    )
     assert by[attention.UNNAMED]["actions"][0]["label"] == "Identify…"
     broken = by[attention.UNREADABLE]
     assert (broken["tone"], broken["error"]) == ("err", "[Errno 13] Permission denied")
@@ -232,10 +237,16 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
     assert (small["heading"], small["line"], small["level"], small["tone"]) == (
         "Cover under 500 × 500", "300 × 300", "suggestion", ""
     )  # fmt: skip
-    assert [a["label"] for a in small["actions"]] == ["Album art…"]
-    assert by[attention.ONE_FILE]["actions"] == [] and "Live.cue" in by[attention.ONE_FILE]["line"]
+    assert [a["label"] for a in small["actions"]] == ["Album art…", "Find covers…"]
+    covers = by[attention.COVER_NONE]["actions"]
+    assert [a["label"] for a in covers] == ["Album art…", "Find covers…"]
+    one = by[attention.ONE_FILE]
+    assert (
+        one["actions"] == [] and one["line"] == "a.mp3 and its Live.cue play as one song, 1:00:00."
+    )
+    assert [c["ignorable"] for c in cards] == [True] * 5 + [False] * 3 + [True]
     differs = by[attention.ALBUM_DIFFERS]
-    assert [a["label"] for a in differs["actions"]] == ["Edit tags", "Album art…"]
+    assert [a["label"] for a in differs["actions"]] == ["Edit tags", "Look up…"]
     assert (
         by[attention.COPIES]["ignoreTip"] == "Ignore for these 3 copies until one of them changes"
     )
@@ -468,10 +479,12 @@ def test_a_cards_fix_opens_its_dialog_and_ignore_dismisses_it(lib, panel):
     names, differs = panel.property("problems")
     panel.act(names["index"], "merge")
     panel.act(differs["index"], "edit")
+    panel.act(differs["index"], "lookup")
     panel.act(names["index"], "ignore")
     panel.act(99, "merge")  # no such card: nothing
     assert panel.needs_.acted == [(attention.NAMES_ARTIST, "merge"),
                                   (attention.ALBUM_DIFFERS, "edit"),
+                                  (attention.ALBUM_DIFFERS, "lookup"),
                                   (attention.NAMES_ARTIST, "ignore")]  # fmt: skip
     lib.property("folders").open("MO")
     model = lib.property("folders").property("model")

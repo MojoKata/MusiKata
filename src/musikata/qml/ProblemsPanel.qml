@@ -2,22 +2,22 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// The Problems panel (R2.8.1; L29, L31, L34), docked on the right where Edit tags opens, one of the
-// two at a time: its heading and ×; the song shown (its cover, title, artist and file), the one
-// clicked last of the view's selection, and how many are selected; then each problem as a card,
+// The Problems panel (R2.8.1; L29, L31, L34, L35), docked on the right where Edit tags opens, one
+// of the two at a time: its heading and ×; the song shown (its cover, title, artist and file), the
+// one clicked last of the view's selection, and how many are selected; then each problem as a card,
 // its glyph (amber, red for a file that couldn't be read), heading, a line or two, its rows and its
 // buttons, its fixes opening their dialogs and Ignore acting at once, its tooltip saying what it
-// covers; then the suggestions, drawn quieter. The copies of a song (L29) a row each: its pill
-// (Keep, Exact, Likely), its folder cut in the middle, a link to the file underlined under the
-// pointer, its path in the tooltip, and ▶ to play that copy; the song's own row highlighted only. A
-// group problem's values (L31) a row each with its songs, each other row a link to its songs in
-// Songs. A file that couldn't be read (L34): its error, to select, the copy icon inside its box's
-// border at the upper right. Every button is an icon alone, its tooltip its name and what it does
-// ("Merge… · Write one spelling into every song that has another"), its name what a screen reader
-// says; Ignore (an ear with a slash through it) comes last. Esc or the × closes it.
-// What it shows and does is the bridge's (musikata.problems). While the music root is read-only
-// (R1.5.2, `writeNote`) the fixes that change files wait, saying why. Where the window draws its own
-// buttons (R6.4) they sit above its heading (`topRoom`).
+// covers; then the suggestions under their heading, drawn quieter, with no Ignore (L35). The copies
+// of a song (L29) a row each: its pill (Keep, Exact, Likely), its folder cut in the middle, a link
+// to the file underlined under the pointer, its path in the tooltip, and ▶ to play that copy; the
+// song's own row first, highlighted only. A group problem's values (L31) a row each with its songs,
+// each other row a link to its songs in Songs. A file that couldn't be read (L34): its error, to
+// select, the copy icon inside its box's border at the upper right. Every button is an icon alone,
+// its tooltip its name and what it does ("Merge… · Write one spelling into every song that has
+// another"), its name what a screen reader says; Ignore (an ear with a slash through it) comes
+// last. Esc or the × closes it. What it shows and does is the bridge's (musikata.problems). While
+// the music root is read-only (R1.5.2, `writeNote`) the fixes that change files wait, saying why.
+// Where the window draws its own buttons (R6.4) they sit above its heading (`topRoom`).
 Rectangle {
     id: panel
     required property var problems
@@ -136,6 +136,13 @@ Rectangle {
             Repeater {
                 model: panel.problems.problems
                 ProblemCard { required property var modelData; card: modelData; width: body.width }
+            }
+            Text {  // the suggestions, under their heading (L35)
+                objectName: "suggestionsHeading"
+                visible: panel.problems.suggestions.length > 0
+                text: qsTr("Suggestions")
+                color: Theme.faint
+                font { family: Theme.sans; pixelSize: 12; weight: Font.Bold; letterSpacing: 0.5; capitalization: Font.AllUppercase }
             }
             Repeater {
                 model: panel.problems.suggestions
@@ -338,6 +345,7 @@ Rectangle {
             }
             Flow {  // its fixes, then Ignore
                 width: parent.width
+                visible: box.card.actions.length > 0 || box.card.ignorable === true
                 spacing: 10
                 Repeater {
                     model: box.card.actions
@@ -352,8 +360,10 @@ Rectangle {
                         onClicked: panel.problems.act(box.card.index, modelData.name)
                     }
                 }
-                Btn {  // Ignore: an ear with a slash through it, what it covers in its tooltip
+                Btn {  // Ignore: an ear with a slash through it, what it covers in its tooltip; a
+                    // suggestion has none
                     objectName: "problemIgnore"
+                    visible: box.card.ignorable === true
                     label: ""
                     icon: box.card.ignoreIcon
                     quiet: true

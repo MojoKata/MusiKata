@@ -1173,10 +1173,12 @@ class Attention(QObject):
             self._identify.open_entries([e])  # type: ignore[attr-defined]
         elif action == "find" and self._playlists is not None:
             self._playlists.find_entry(e)
+        elif action == "online" and self._online is not None:  # the Problems panel's (R2.8.1)
+            self._online.open([e])  # type: ignore[attr-defined]
         elif action == "folder":
             self.show_in_folder(scanner.full_path(self._root, e.about))
         elif action not in ("edit", "art", "merge", "review", "fix", "infer", "find", "lookup",
-                            IDENTIFY):  # fmt: skip
+                            "online", IDENTIFY):  # fmt: skip
             raise ValueError(f"no such action: {action}")
 
     def show_in_folder(self, path: str) -> None:

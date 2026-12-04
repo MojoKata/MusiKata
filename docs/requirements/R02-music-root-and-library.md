@@ -125,14 +125,16 @@ a genre's page; with several songs selected it shows the one clicked last and sa
 selected.
 
 - **The song:** its cover, title, artist and file.
-- **Each problem** is a card: its glyph (amber, red for a file that couldn't be read), a heading, a
-  line or two, its fixes and **Ignore**, whose tooltip says what it covers ("Ignore for all 415
-  songs with these spellings"). The suggestions (no cover, a cover under 500 × 500, an album in one
-  file) follow, drawn quieter.
+- **Each problem** is a card (`L35-problems-cards`): its glyph (amber, red for a file that
+  couldn't be read), a heading, a line or two, its fixes and **Ignore**, whose tooltip says what it
+  covers ("Ignore for all 415 songs with these spellings"). The suggestions (no cover, a cover
+  under 500 × 500, an album in one file) follow under their heading, drawn quieter, with no Ignore.
 - **A fix** opens the dialog its Needs attention entry opens, with its preview; nothing is written
-  in one click, and only Ignore acts at once. Infer…, Fix encoding…, Album art…, Identify… and
-  Merge… open theirs, Review… the copies' dialog, and Edit tags the Edit tags panel on the album's
-  songs, the field that differs showing its values mixed (R4.3).
+  in one click, and only Ignore acts at once. Infer…, Fix encoding…, Identify… and Merge… open
+  theirs, Review… the copies' dialog; an album whose songs differ has Edit tags (the Edit tags panel
+  on its songs, the field that differs showing its values mixed, R4.3) and Look up…; a cover's
+  suggestions have Album art… and Find covers… (R16.4.1, for that album); an album in one file has
+  none.
 - **The same song more than once:** a row per file, the selected song's own first and highlighted
   only, then the copy that would be kept, then the others as R2.12 ranks them. Each has **Keep**,
   **Exact** or **Likely**, its folder (cut in the middle when long) and ▶ to play that copy. The
@@ -146,9 +148,9 @@ selected.
   then **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
 - **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
   reader says. A fix's tooltip is its name and what it does ("Merge… · Write one spelling into
-  every song that has another"): Infer… a wand, Album art… a picture, Look up… a globe, Merge… two
-  lines joining, Review… two notes one over the other, Fix encoding… a hammer, Identify… a
-  fingerprint, Edit tags a tag. Show in folder is a folder, Move to trash a trash can and Copy
+  every song that has another"): Infer… a wand, Album art… a picture, Find covers… a picture with a
+  magnifier, Look up… a globe, Merge… two lines joining, Review… two notes one over the other, Fix
+  encoding… a hammer, Identify… a fingerprint, Edit tags a tag. Show in folder is a folder, Move to trash a trash can and Copy
   stacked sheets; Ignore, an ear with a slash through it, comes last, its tooltip saying what it
   covers.
 

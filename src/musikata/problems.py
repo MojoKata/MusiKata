@@ -199,8 +199,9 @@ ART = fix("art", "Album art…", "Find, choose and embed the album's cover", "im
 LOOKUP = fix("lookup", "Look up…", "Look the album's tags up online", "globe", writes=False)
 MERGE = fix("merge", "Merge…", "Write one spelling into every song that has another", "merge")
 REVIEW = fix("review", "Review…", "Choose the copy to keep and what goes to the trash", "copies")
-FIX = fix("fix", "Fix encoding…", "Read the tags in another encoding and save them as Unicode",
-          "hammer")  # fmt: skip
+FIX = fix("fix", "Fix encoding…", "Read the tags in the right encoding", "hammer")
+FIND_COVERS = fix("online", "Find covers…", "Look the album's cover up online", "findCovers",
+                  writes=False)  # fmt: skip
 EDIT = fix("edit", "Edit tags", "Edit the tags of every song of the album", "tag")
 FOLDER = _action("folder", "Show in folder", "Show in folder", writes=False, icon="folder")
 TRASH = _action("trash", "Move to trash", "Move to trash", icon="trash")
@@ -347,7 +348,7 @@ def copies_line(e: Entry) -> str:
 HEADINGS = {
     attention.COPIES: "Same song more than once",
     attention.PATH: "Tags differ from the path",
-    attention.ENCODING: "Tags in the wrong encoding",
+    attention.ENCODING: "Wrong encoding",
     attention.UNNAMED: "Tags and path say nothing",
     attention.UNREADABLE: "Couldn't be read",
     attention.COVER_NONE: "No cover",
@@ -355,17 +356,20 @@ HEADINGS = {
 }
 
 
-def card_of(s: Survey, i: int, hit: Hit, song: int, path_diff: object = None) -> dict[str, Any]:
-    """One problem or suggestion of a song as its card shows it (L29, L31, L34): its kind, level
-    and tone, heading, line, the rows of copies or of a group's values, the error of a file that
-    couldn't be read, its fixes and what Ignore covers."""
+def card_of(
+    s: Survey, i: int, hit: Hit, song: int, path_diff: object = None, raw: str = ""
+) -> dict[str, Any]:
+    """One problem or suggestion of a song as its card shows it (L29, L31, L34, L35): its kind,
+    level and tone, heading, line, the rows of copies or of a group's values, the error of a file
+    that couldn't be read, its fixes, and Ignore (a problem's only) and what it covers. `raw`: the
+    song's title as its tags hold it (in the wrong encoding, R4.10)."""
     e = s.entries[hit.entry]
     spreads = s.spreads.get(hit.entry, ())
     level = problems.level_of(e.kind)
     heading, line, error = HEADINGS.get(e.kind, ""), "", ""
     rows: list[dict[str, Any]] = []
     actions: list[dict[str, Any]] = []
-    icon = "attention"
+    icon = "attention" if level == problems.PROBLEM else "image"
     if e.kind == attention.COPIES:
         line, rows, actions = copies_line(e), copy_rows(e, song), [REVIEW]
     elif e.kind == attention.PATH:
@@ -375,12 +379,11 @@ def card_of(s: Survey, i: int, hit: Hit, song: int, path_diff: object = None) ->
         rows, actions = group_rows(e, hit, spreads), [MERGE]
     elif e.kind == attention.ALBUM_DIFFERS:
         heading = capital(kind_words(e.kind, e))
-        rows = group_rows(e, hit, spreads)
-        actions = [EDIT, *([ART] if "cover" in e.fields else [])]
+        rows, actions = group_rows(e, hit, spreads), [EDIT, LOOKUP]
     elif e.kind == attention.ENCODING:
-        line, actions = f"Reads as {encodings.label_of(e.key)}", [FIX]
+        line, actions = encoding_text(raw, e.title, encodings.label_of(e.key)), [FIX]
     elif e.kind == attention.UNNAMED:
-        line = "Nothing in its tags or its file's name says which song it is."
+        line = "No artist, album or title in the tags, and the path gives none."
         actions = [identify_action()]
     elif e.kind == attention.UNREADABLE:
         error, actions = e.error, [FOLDER, TRASH]
@@ -388,23 +391,32 @@ def card_of(s: Survey, i: int, hit: Hit, song: int, path_diff: object = None) ->
         heading = f"Cover under {attention.MIN_SIDE} × {attention.MIN_SIDE}"
         if e.width is not None and e.height is not None:
             line = f"{e.width:,} × {e.height:,}"
-        actions, icon = [ART], "image"
+        actions = [ART, FIND_COVERS]
     elif e.kind == attention.COVER_NONE:
-        line, actions, icon = "Its album has no cover", [ART], "image"
+        line, actions = "None embedded or in the folder", [ART, FIND_COVERS]
     elif e.kind == attention.ONE_FILE:
-        line = f"Plays as one song: {time_text(e.length)}, with {e.cue}"
-        icon = "song"
+        name = e.about.rpartition("/")[2]
+        line = f"{name} and its {e.cue or '.cue'} play as one song, {time_text(e.length)}."
     return {
         "index": i, "entry": hit.entry, "kind": e.kind, "level": level,
         "tone": "err" if e.kind == attention.UNREADABLE else "warn" if level == "problem" else "",
         "icon": icon, "heading": heading, "line": line, "error": error, "rows": rows,
-        "actions": actions, "ignoreTip": ignore_tip(e, spreads), "ignoreIcon": IGNORE_ICON,
+        "actions": actions, "ignorable": level == problems.PROBLEM,
+        "ignoreTip": ignore_tip(e, spreads), "ignoreIcon": IGNORE_ICON,
     }  # fmt: skip
 
 
-def cards_of(s: Survey, song: int, path_diff: object = None) -> list[dict[str, Any]]:
+def encoding_text(raw: str, read: str, label: str) -> str:
+    """A song in the wrong encoding (L35): The tags read "Ñåâåðíûé Âåòåð"; as Cyrillic
+    (Windows-1251), "Северный Ветер"."""
+    if raw and raw != read:
+        return f'The tags read "{raw}"; as {label}, "{read}"'
+    return f'As {label}, "{read}"' if read else f"Reads as {label}"
+
+
+def cards_of(s: Survey, song: int, path_diff: object = None, raw: str = "") -> list[dict[str, Any]]:
     """A song's cards (R2.8.1): its problems, in PROBLEMS' order, then its suggestions."""
-    return [card_of(s, i, h, song, path_diff) for i, h in enumerate(s.hits(song))]
+    return [card_of(s, i, h, song, path_diff, raw) for i, h in enumerate(s.hits(song))]
 
 
 def count_text(selected: int) -> str:
@@ -554,7 +566,8 @@ class ProblemsPanel(QObject):
         marks: Marks = self._library.marks  # type: ignore[attr-defined]
         head, diff = self._read_song(self._song)
         self._head = head
-        self._cards = cards_of(marks.survey, self._song, diff) if head and self._song else []
+        raw = head.get("raw", "")
+        self._cards = cards_of(marks.survey, self._song, diff, raw) if head and self._song else []
         self.changed.emit()
 
     def _read_song(self, song: int | None) -> tuple[dict[str, str], object]:
@@ -577,7 +590,7 @@ class ProblemsPanel(QObject):
         folder, _, name = str(path).rpartition("/")
         line = " · ".join(p for p in (artist or "", name) if p) if title else folder
         return {"title": title or name, "line": line, "cover": cover_url(thumb),
-                "path": str(path)}, diff  # fmt: skip
+                "path": str(path), "raw": title or ""}, diff  # fmt: skip
 
     def card(self, index: int) -> dict[str, Any] | None:
         return self._cards[index] if 0 <= index < len(self._cards) else None

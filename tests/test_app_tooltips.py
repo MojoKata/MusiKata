@@ -257,14 +257,16 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
     ignore = tree.qml_item(panel, "problemIgnore")
     assert "icon: box.card.ignoreIcon" in ignore and "tip: box.card.ignoreTip" in ignore
     assert 'Accessible.name: qsTr("Ignore")' in ignore
+    assert "visible: box.card.ignorable === true" in ignore  # a suggestion has none (L35)
     copy = tree.qml_item(panel, "copyError")
     assert 'name: "copy"' in copy and 'ToolTip.text: qsTr("Copy the error")' in copy
     fixes = [problems.INFER, problems.ART, problems.LOOKUP, problems.MERGE, problems.REVIEW,
-             problems.FIX, problems.EDIT, problems.identify_action()]  # fmt: skip
+             problems.FIX, problems.EDIT, problems.FIND_COVERS,
+             problems.identify_action()]  # fmt: skip
     icons = {a["name"]: a["icon"] for a in fixes}
     assert icons == {"infer": "wand", "art": "image", "lookup": "globe", "merge": "merge",
                      "review": "copies", "fix": "hammer", "edit": "tag",
-                     "identify": "fingerprint"}  # fmt: skip
+                     "online": "findCovers", "identify": "fingerprint"}  # fmt: skip
     for a in fixes:
         assert a["tip"].startswith(a["label"] + " · ") and len(a["tip"]) > len(a["label"]) + 10
     assert problems.MERGE["tip"] == "Merge… · Write one spelling into every song that has another"
