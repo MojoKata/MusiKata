@@ -17,9 +17,12 @@ import "."
 // A row dragged carries its song, or the selection when it is in it (R6.10, DragSource).
 // It keeps all its columns at any width: narrow, its rows scroll across under a scrollbar, the
 // checkbox, # and the title pinned at the left with the heads over them (musikata.narrow, R18.3).
+// A narrow column after the checkbox holds a song's mark (R2.8.2, L33), a click on it opening the
+// Problems panel (R2.8.1), whose right-click menu's Problems opens too.
 Item {
     id: view
     required property var library
+    property var problems: null  // the Problems panel (R2.8.1): a mark's click, the menu's Problems
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var playlists: null  // Add to playlist and New playlist (R8)
@@ -150,6 +153,16 @@ Item {
             Accessible.name: qsTr("Select all")
             onToggled: view.songs.toggleAll()
         }
+        Icon {  // the mark column's head (L33)
+            objectName: "markHead"
+            x: table.columns[0][0] - 22 + 3
+            y: 9
+            name: "attention"
+            size: 14
+            color: Theme.faint
+            Accessible.role: Accessible.ColumnHeader
+            Accessible.name: qsTr("Problems")
+        }
         Rectangle { y: 32; width: table.width; height: 1; color: Theme.border }
 
         ListView {
@@ -173,6 +186,7 @@ Item {
                 onToggled: view.songs.toggle(index)
                 onActivated: view.player.playFrom(view.songs, index)
                 onMenu: songMenu.openFor(view.songs, index)
+                onProblems: if (view.problems !== null) view.problems.openRow(view.songs, index)
                 rateLater: view.ratings !== null ? view.ratings.rateNote : ""
                 onRated: (star) => { if (view.ratings) view.ratings.rateRow(view.songs, index, star) }
                 DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.songs, index) }
@@ -191,7 +205,7 @@ Item {
             width: list.width - table.layout.pinned - 10
             anchors.bottom: list.bottom
         }
-        SongMenu { id: songMenu; player: view.player; edit: view.edit; infer: view.infer; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
+        SongMenu { id: songMenu; problems: view.problems; player: view.player; edit: view.edit; infer: view.infer; removing: view.removing; playlists: view.playlists; playlistList: view.library.playlists; writeNote: view.library.writeNote }
         Connections {
             target: view.songs
             // once the list has taken its rows: a search's come with the selection it waited for
@@ -202,6 +216,8 @@ Item {
             writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
             text: view.songs.selectionText
             playLabel: qsTr("Play next")
+            playIcon: "playNext"
+            playTip: qsTr("The songs selected, after the song playing")
             playObjectName: "playNextSelection"
             laterActions: view.songs.laterActions
             playlists: view.playlists

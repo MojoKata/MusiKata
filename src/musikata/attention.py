@@ -1,42 +1,53 @@
-"""Needs attention in the running app (R2.8, L09-needs-attention): the view's groups and their
-entries, each with the action that fixes it, and Ignore.
+"""Needs attention in the running app (R2.8, L09-needs-attention): the page of problems, each a
+heading with its fix and its songs under it, and the actions that fix them, Ignore and Restore.
 
-- **The view** (`AttentionModel`): the chips across the top (All, then a chip per group with its
-  count, CHIPS), and a list of groups, each a line folded with its count and the first of its
-  entries, or open with its section's heading and note and an entry per row. All shows every group
-  folded; a chip opens its groups first, the others folded after it, as L09 draws them, and a
-  group's line opens or folds it. The entries are found off the GUI thread (the search thread,
-  models.Searcher, A1.3) by musikata_core.attention's queries, after every scan or save, so the
-  count in the sidebar is always current; a row is made only when the list shows it, as a long
-  list's are. The header's search (R2.7) keeps the entries whose words it finds.
-- **The same song more than once** (R2.12): a group of copies is an entry drawn as L09 draws it,
-  a row per copy with the copy kept and those checked for the trash (`AttentionModel`'s choice of
-  each group, duplicates.initial at first, changed by its radio buttons and checkboxes), and the
-  selection bar's Move to trash over every group's; Review… opens the group in its dialog
-  (musikata.duplicates).
-- **Tags in the wrong text encoding** (R4.10): an entry per song, named as the likely encoding
-  reads it, whose Fix encoding…, or its group's, opens musikata.encodings' dialog.
-- **Tags that differ from the path** (R3.9): an entry per folder, saying how many of its files
-  differ and in what, whose Infer from path opens musikata.infer's dialog on its songs.
-- **Find covers online** (R16.4.1): the Covers group's own action, on every album it lists
-  (musikata.coversonline's dialog).
-- **Files whose tags and path say nothing** (R16.6): an entry per file, whose Identify by sound,
-  or its group's on every file it lists, opens musikata.identify's dialog; faded, saying why,
-  in a build whose AcoustID key is emptied (identify.unavailable).
+- **The page** (`AttentionModel`): the chips across the top, a word each, their counts in their
+  tooltips (`chips_of`): All, Copies, Names, Paths, Encoding, Unreadable, Unnamed and Albums; then
+  Suggestions (no cover, a small one, an album in one file), shown under their own chip only, and
+  Ignored. Each problem is a heading (musikata_core.headings): its glyph, a short line, and its
+  fixes as icons at its right edge, Ignore last, as the Problems panel's cards have them
+  (problems.fixes_of, L35); under it the songs it is about, a row each with its checkbox, title,
+  artist, and album or folder: its first few, then "…and N more", which lists the rest in place; a
+  name's one song a spelling first. A song with two problems is listed under both. Every file that
+  couldn't be read, every song in the wrong encoding and every file whose tags and path say nothing
+  is one heading of its kind (headings.SINGLES): "Couldn't be read · 50 files", its Retry reading
+  every file again, its Fix encoding… opening over all its songs, its Identify… on all its files,
+  and its Ignore ignoring every one ("Ignore all 50 files until they change", `kind_actions`).
+  The Ignored chip lists what was dismissed the same way, each with Restore. The headings are
+  found off the GUI thread (the search thread, models.Searcher, A1.3) with the survey the library
+  views' marks come from (problems.survey), after every scan or save, so the count in the sidebar
+  is always current; a row is made only as the list shows it, and a song's title, artist and album
+  are read as its row is, a page of them at a time, so a heading over thousands of songs costs the
+  page what it shows. The header's search (R2.7) keeps the headings whose words it finds.
+- **The selection** (`selection.Repeated`): rows are selected as Songs' are, with a click,
+  Ctrl-click (Cmd), Shift-click, their checkboxes and the keys (Ctrl+A every song of the headings
+  shown, the rest of a long one's too); a song selected under one heading is selected wherever it
+  is listed. The Problems panel follows it as it follows the library views'
+  (problems.ProblemsPanel).
+  The compact selection bar counts the songs, then the actions that fit them (`bar_actions`): Play,
+  Infer…, Edit tags, Album art… (one album's songs, it lacking a good cover), Find covers… (their
+  albums lacking one), Retry (files that couldn't be read), Identify… (files whose tags and path say
+  nothing) and Fix encoding… (songs in the wrong encoding), then ×. A fix in bulk is a chip, Ctrl+A
+  and the action: Suggestions, Ctrl+A, Find covers….
+- **The count** (`count_text`, `count_tip`): the sidebar's badge counts the problems (suggestions
+  and those ignored left out); its tooltip and the page's header say "14 problems across 427 songs",
+  the header's tooltip split by kind.
 - **The actions** (`Attention`): Edit tags (the Edit tags panel on the album's songs, R4.2), Album
   art (its dialog, R5.2), Review… (musikata.duplicates' dialog, R2.12), Fix encoding…
-  (musikata.encodings' dialog, R4.10), Infer from path (musikata.infer's, R3), an album entry's
-  Look up tags… (musikata.tagsonline's dialog, R16.5), Merge (a genre's
-  merge of R9.4; for an artist's or an album's names, `NameMerge`: the same preview, saved through
-  the batch as one entry in the change history that Undo reverses), Show in folder (the system's
-  file manager, the file selected where the platform can, `reveal_command`), and Ignore: the entry
-  kept in the root's `.musikata/ignored.json` (rootfiles.save_ignored, read again and merged
-  first) and in the index, until its file changes. Another computer's dismissals are read again
-  whenever the watcher sees `.musikata` change.
+  (musikata.encodings' dialog, R4.10), Infer… (musikata.infer's, R3), an album's Look up…
+  (musikata.tagsonline's dialog, R16.5), Find covers… (musikata.coversonline's, R16.4.1), Identify…
+  (musikata.identify's, R16.6), Merge (a genre's merge of R9.4; for an artist's or an album's names,
+  `NameMerge`: the same preview, saved through the batch as one entry in the change history that
+  Undo reverses), Retry, Show in folder (the system's file manager, the file selected where the
+  platform can, `reveal_command`), and Ignore: the entry kept in the root's
+  `.musikata/ignored.json` (rootfiles.save_ignored, read again and merged first) and in the index,
+  until its file changes; Restore keeps a newer dismissal that dismisses nothing
+  (attention.restoral_of), so the problem and its marks come back on every computer. Another
+  computer's dismissals are read again whenever the watcher sees `.musikata` change.
 
-What a chip, a group's line and an entry say, and which actions an entry has, are decided here as
-plain data and text (`entry_row`, `group_row`, `chips_of`, …), tested without a window; what each
-group holds is musikata_core.attention's."""
+What a chip, a heading and a song's row say, and which actions fit a selection, are decided here as
+plain data and text (`chips_of`, `heading_row`, `song_row`, `bar_actions`, …), tested without a
+window; what needs attention and which songs each heading lists is musikata_core's."""
 
 from __future__ import annotations
 
@@ -47,7 +58,7 @@ import sqlite3
 import subprocess
 import sys
 import unicodedata
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
@@ -64,334 +75,326 @@ from PySide6.QtCore import (
     Signal,
     Slot,
 )
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 
-from musikata_core import attention, db, duplicates, encodings, rootfiles, scanner, watch
+from musikata_core import (
+    attention,
+    db,
+    duplicates,
+    headings,
+    problems,
+    rootfiles,
+    scanner,
+    watch,
+)
 from musikata_core.attention import Entry
 from musikata_core.clock import Clock
-from musikata_core.duplicates import Plan
+from musikata_core.duplicates import KEEP, TRASH, Choice, Plan
+from musikata_core.headings import Heading
 from musikata_core.online import identify as online_identify
 from musikata_core.tags import Batch, Failed, Job, Outcome, Written
 from musikata_core.tags.tools import Planned, Song
 
-from .duplicates import (
-    MOVE,
-    Duplicates,
-    badge_text,
-    badge_tip,
-    bar_text,
-    copy_rows,
-    heading_text,
-    move_tip,
-)
+from . import problems as panel
+from .duplicates import CLEAN, MOVE, Duplicates, bar_text, group_of, move_tip
 from .encodings import FixEncoding
-from .history import LABELS, NAMES, ChangeHistory
+from .history import NAMES, ChangeHistory
 from .infer import InferFromPath
-from .models import SHORT, Searcher, cover_url, plural, time_text
-from .playlists import Playlists
+from .models import EDIT_TAGS, INFER, SHORT, Searcher, key_name, plural
 from .preview import Preview, failed_text, footer_text, progress_text, save_text
+from .selection import NOT_MINE, Repeated, selection_text
 
 log = logging.getLogger(__name__)
 
-SHOWN = 3  # the entries a folded group's line names
-ROLES = ("type", "group", "kind", "title", "detail", "cover", "icon", "actions", "open",
-         "summary", "note", "count", "tone", "badge", "badgeTip", "copies")  # fmt: skip
+ROLES = ("type", "title", "line", "icon", "tone", "actions", "about", "first", "last", "song",
+         "artist", "where", "selected", "current", "ignored")  # fmt: skip
+PAGE = 100  # the songs' rows read at a time, as the list shows them
+SOURCE = "Needs attention"  # where the queue says it plays from (R7.2)
+COVERS = (attention.COVER_NONE, attention.COVER_SMALL)
 
 
-@dataclass(frozen=True)
-class Group:
-    """A group of the view: its key, its chip's label, its section's heading and note, the kinds
-    it holds (musikata_core.attention's) and what it counts, and its own action (the group's
-    line's button, `later` when it is a later version's)."""
+# ---------- the chips (L09) ----------
 
-    key: str
-    label: str
-    heading: str
-    note: str
-    kinds: tuple[str, ...]
-    noun: str
-    action: dict[str, object] | None = None
-
-
-GROUPS = (
-    Group("paths", "Tags differ from path", "TAGS THAT DIFFER FROM THE PATH",
-          "Infer from path fills or corrects the tags from each file's path; Undo puts them"
-          " back.", (attention.PATH,), "folder"),
-    Group("copies", "Same song twice", "SAME SONG MORE THAN ONCE",
-          "The kept copy takes the others' plays and highest rating.", (attention.COPIES,),
-          "song"),
-    Group("covers", "Covers", "NO COVER, OR A SMALL ONE",
-          "Album art finds the covers there are, embeds one and saves it as cover.jpg; a cover"
-          " under 500 × 500 looks blurred.",
-          (attention.COVER_NONE, attention.COVER_SMALL), "album",
-          {"name": "online", "label": "Find covers online", "later": "", "writes": False}),
-    Group("names", "Names", "NAMES THAT DIFFER ONLY IN CASE OR SPACING",
-          "Merge writes the name chosen into every song with another spelling; Undo puts them"
-          " back.", attention.NAMES, "name"),
-    Group("encoding", "Wrong encoding", "TAGS IN THE WRONG TEXT ENCODING",
-          "Saved as Latin-1 but read better another way: Fix encoding… writes the reading chosen"
-          " as Unicode, and Undo puts the old bytes back.", (attention.ENCODING,), "song",
-          {"name": "fix", "label": "Fix encoding…", "later": "", "writes": True}),
-    Group("one-file", "Album in one file", "ALBUM IN ONE FILE",
-          "It plays as one song; splitting it into its tracks comes in a later version.",
-          (attention.ONE_FILE,), "album"),
-    Group("albums", "Albums that differ", "AN ALBUM WHOSE SONGS DIFFER",
-          "Edit tags gives its songs one value; Album art gives them one cover.",
-          (attention.ALBUM_DIFFERS,), "album"),
-    Group("playlists", "Missing from playlists", "PLAYLIST ENTRIES WHOSE FILE IS MISSING",
-          "Find looks under your music folder for the file by its name and its tags; choosing"
-          " one fixes the entry.", (attention.MISSING,), "song"),
-    Group("unnamed", "Files that say nothing", "FILES WHOSE TAGS AND PATH SAY NOTHING",
-          "Identify by sound fingerprints each file and asks AcoustID which recording it is;"
-          " nothing is written until you save.", (attention.UNNAMED,), "file",
-          {"name": "identify", "label": "Identify by sound", "later": "", "writes": False}),
-    Group("unreadable", "Files that couldn't be read", "FILES THAT COULDN'T BE READ",
-          "Each with why; Show in folder opens it where it is.", (attention.UNREADABLE,), "file"),
-)  # fmt: skip
-BY_KEY = {g.key: g for g in GROUPS}
-GROUP_OF = {kind: g.key for g in GROUPS for kind in g.kinds}
-# the chips (L09-needs-attention): All, then a chip each, the groups no chip of their own has in
-# Other
-CHIPS = (
-    ("all", "All", tuple(g.key for g in GROUPS)),
-    ("paths", "Tags differ from path", ("paths",)),
-    ("copies", "Same song twice", ("copies",)),
-    ("covers", "Covers", ("covers",)),
-    ("names", "Names", ("names",)),
-    ("encoding", "Wrong encoding", ("encoding",)),
-    ("one-file", "Album in one file", ("one-file",)),
-    ("other", "Other", ("albums", "playlists", "unnamed", "unreadable")),
-)
-FIELD_LABELS = {"album": "Album", "albumartist": "Album artist", "year": "Year", "genre": "Genre",
-                "cover": "Cover", "track": "Track"}  # fmt: skip
-NAME_KINDS = {attention.NAMES_ARTIST: "Artist", attention.NAMES_ALBUM: "Album",
-              attention.NAMES_GENRE: "Genre"}  # fmt: skip
+LABELS = {
+    headings.ALL: "All", "copies": "Copies", "names": "Names", "paths": "Paths",
+    "encoding": "Encoding", "unreadable": "Unreadable", "unnamed": "Unnamed", "albums": "Albums",
+    headings.SUGGESTIONS: "Suggestions", headings.IGNORED: "Ignored",
+}  # fmt: skip
+# what each chip lists, its tooltip's first words (decision 7: the chip a word, the rest here)
+WHAT = {
+    headings.ALL: "Every problem",
+    "copies": "The same song more than once",
+    "names": "Names spelled more than one way",
+    "paths": "Tags that differ from the path",
+    "encoding": "Tags in the wrong encoding",
+    "unreadable": "Files that couldn't be read",
+    "unnamed": "Files whose tags and path say nothing",
+    "albums": "Albums whose songs differ",
+    headings.SUGGESTIONS: "No cover, a small cover, an album in one file",
+    headings.IGNORED: "Problems you ignored, each with Restore",
+}
+CHIP_NAMES = (headings.ALL, *headings.CHIPS, headings.SUGGESTIONS, headings.IGNORED)
 
 
-# ---------- what an entry, a group and a chip say ----------
+def chip_count(name: str, n: int) -> str:
+    """A chip's count in words: 3 problems; 2 suggestions; 1 ignored; none."""
+    if not n:
+        return "none"
+    if name == headings.SUGGESTIONS:
+        return plural(n, "suggestion")
+    return f"{n:,} ignored" if name == headings.IGNORED else plural(n, "problem")
 
 
-def and_text(parts: Sequence[str]) -> str:
-    """Parts in a sentence: A; A and B; A, B and C."""
-    if len(parts) <= 1:
-        return "".join(parts)
-    return ", ".join(parts[:-1]) + " and " + parts[-1]
+def chips_of(counts: Mapping[str, int], chosen: str) -> list[dict[str, Any]]:
+    """The chips (L09): a word each, what it lists and its count in its tooltip, never on the
+    chip; Suggestions after a gap (`gap`), and the one chosen."""
+    return [
+        {"name": name, "label": LABELS[name], "chosen": name == chosen,
+         "tip": f"{WHAT[name]} · {chip_count(name, counts.get(name, 0))}",
+         "gap": name == headings.SUGGESTIONS}
+        for name in CHIP_NAMES
+    ]  # fmt: skip
 
 
-def spellings_text(names: Sequence[str], counts: Sequence[int]) -> str:
-    """A name's spellings with their songs: Lumen Drift (12), lumen drift (3)."""
-    return ", ".join(f"{n} ({c:,})" for n, c in zip(names, counts, strict=True))
+def count_text(problems_: int, songs: int, shown: int = 0, searching: bool = False) -> str:
+    """The sidebar badge's tooltip and the page's header: 14 problems across 427 songs; 3 of 14
+    problems while a search filters them; No problems."""
+    if not problems_:
+        return "No problems"
+    if searching:
+        return f"{shown:,} of {plural(problems_, 'problem')}"
+    return f"{plural(problems_, 'problem')} across {plural(songs, 'song')}"
 
 
-def size_text(width: int | None, height: int | None) -> str:
-    return f"{width:,} × {height:,}" if width is not None and height is not None else ""
+def count_tip(kinds: Sequence[tuple[str, int]]) -> str:
+    """The header's tooltip, the problems split by kind: Copies 3 · Names 2 · Unreadable 1."""
+    return " · ".join(f"{LABELS[chip]} {n:,}" for chip, n in kinds)
 
 
-WRITES = frozenset({"art", "merge", "edit", "fix", "infer"})  # change the root's files (R1.5.2)
+def empty_text(chip: str, searching: str = "") -> str:
+    """What the page says when a chip lists nothing: a search that found nothing; Nothing needs
+    attention under All; No suggestions; Nothing ignored; none of a kind."""
+    if searching:
+        return f"No problems match “{searching}”"
+    return {
+        headings.ALL: "Nothing needs attention",
+        headings.SUGGESTIONS: "No suggestions",
+        headings.IGNORED: "Nothing ignored",
+    }.get(chip, f"No problems under {LABELS.get(chip, chip)}")
 
 
-def _action(name: str, label: str) -> dict[str, object]:
-    """An entry's action: its name and label, why it can't be used ("" when it can), and whether
-    it changes the root's files (`writes`: disabled while the root is read-only, R1.5.2)."""
-    return {"name": name, "label": label, "later": "", "writes": name in WRITES}
+# ---------- a heading and its songs (L09) ----------
 
 
-IGNORE = _action("ignore", "Ignore")
-IDENTIFY = "identify"  # R16.6's, an entry's and its group's: faded in a build with no AcoustID key
+def _button(name: str, label: str, tip: str, icon: str) -> dict[str, Any]:
+    """A heading's button that changes no file: an icon alone, its tooltip `tip`, its name what a
+    screen reader says (as problems.fix's)."""
+    return {"name": name, "label": label, "tip": tip, "writes": False, "later": "", "icon": icon}
 
 
-def live(action: dict[str, object]) -> dict[str, object]:
-    """An action as it can be used now: Identify by sound's faded, saying why, in a build whose
-    AcoustID key is emptied (online.identify.unavailable, A7.3)."""
-    if action["name"] != IDENTIFY or action["later"]:
-        return action
-    return {**action, "later": online_identify.unavailable()}
+RESTORE = _button("restore", "Restore", "Restore: show this problem again", "undo")
+IGNORE = "ignore"
+FOLDER_KINDS = (
+    attention.COPIES,
+    attention.PATH,
+    attention.UNREADABLE,
+    attention.UNNAMED,
+    attention.ONE_FILE,
+)  # their songs' rows say the folder: what tells them apart
+FILE_KINDS = (attention.COPIES, attention.UNREADABLE, attention.UNNAMED, attention.ONE_FILE)
 
 
-LOOKUP = _action("lookup", "Look up tags…")  # an album entry's (R16.5): looking up writes nothing
+def heading_line(h: Heading) -> str:
+    """The short line after a heading's name (L09): Signal Fires · 3 files; Tide Tables · 9 songs;
+    415 songs; 1 file."""
+    e, n = h.entry, len(h.songs)
+    files = e.kind in FILE_KINDS
+    count = plural(n, "file" if files else "song")
+    named = e.title if e.kind in (attention.COPIES, attention.ALBUM_DIFFERS, attention.ONE_FILE,
+                                  *COVERS) else ""  # fmt: skip
+    size = ""
+    if e.kind == attention.COVER_SMALL and e.width is not None and e.height is not None:
+        size = f"{e.width:,} × {e.height:,}"
+    return " · ".join(p for p in (named, size, count) if p)
 
 
-def entry_row(e: Entry, choice: tuple[int, frozenset[int]] | None = None) -> dict[str, Any]:
-    """An entry as the view shows it (L09-needs-attention): its title, the line under it, its
-    cover (an album's) or icon, and its actions, the one that fixes it first and Ignore last; a
-    group of copies (R2.12) its badge and a row per copy, as `choice` (the copy kept, those
-    checked; duplicates.initial when None) has them."""
-    who = e.artist or "Unknown artist"
-    badge, tip, copies = "", "", []
-    if e.kind == attention.COPIES:
-        group = duplicates.Group(e.copies, e.likely, e.why)
-        kept, checked = choice if choice is not None else duplicates.initial(group)
-        detail, badge, copies = heading_text(e), badge_text(e), copy_rows(e, kept, checked)
-        tip = badge_tip(e)
-        actions = [_action("review", "Review…")]
-        icon = "album"
-    elif e.kind in (attention.COVER_NONE, attention.COVER_SMALL):
-        detail = (f"{who} · No cover" if e.kind == attention.COVER_NONE
-                  else f"{who} · Cover {size_text(e.width, e.height)}")  # fmt: skip
-        actions = [_action("art", "Album art…"), LOOKUP]
-        icon = "album"
-    elif e.kind in attention.NAMES:
-        detail = f"{NAME_KINDS[e.kind]} · {spellings_text(e.names, e.counts)}"
-        if e.kind == attention.NAMES_ALBUM and e.artist:
-            detail = f"Album by {e.artist} · {spellings_text(e.names, e.counts)}"
-        actions = [_action("merge", "Merge…")]
-        icon = {attention.NAMES_ARTIST: "artist", attention.NAMES_ALBUM: "album"}.get(
-            e.kind, "genre"
-        )
-    elif e.kind == attention.ALBUM_DIFFERS:
-        fields = and_text([FIELD_LABELS.get(f, f).lower() for f in e.fields])
-        detail = f"{who} · Its songs' {fields} differ" if fields else who
-        actions = [_action("edit", "Edit tags"), _action("art", "Album art…"), LOOKUP]
-        icon = "album"
-    elif e.kind == attention.ENCODING:
-        parts = [e.artist, e.album_title, f"Reads as {encodings.label_of(e.key)}"]
-        detail = " · ".join(p for p in parts if p)
-        actions = [_action("fix", "Fix encoding…")]
-        icon = "album" if e.album is not None else "file"
-    elif e.kind == attention.PATH:
-        detail = path_detail(e)
-        actions = [_action("infer", "Infer from path")]
-        icon = "folder"
-    elif e.kind == attention.ONE_FILE:
-        detail = f"{who} · {time_text(e.length)} in one file, with {e.cue}"
-        actions = []
-        icon = "file"
-    elif e.kind == attention.MISSING:
-        detail = missing_detail(e)
-        actions = [_action("find", "Find…")]
-        icon = "playlist"
+def ignore_action(e: Entry, spreads: Sequence[problems.Spread]) -> dict[str, Any]:
+    """Ignore, an ear with a slash, its tooltip saying what it covers (panel.ignore_tip)."""
+    return _button(IGNORE, "Ignore", panel.ignore_tip(e, spreads), panel.IGNORE_ICON)
+
+
+def kind_actions(h: Heading) -> list[dict[str, Any]]:
+    """A kind's heading's buttons (headings.SINGLES): its fix over every entry under it, then
+    Ignore for all of them: Retry ("Read the 50 files again"), Fix encoding… or Identify…; one
+    dismissed, Restore for all of them. Show in folder and Move to trash are each file's own, in
+    its row's menu and the Problems panel."""
+    e, n = h.entry, len(h.every)
+    noun = "song" if e.kind == attention.ENCODING else "file"
+    if h.ignored:
+        if n == 1:
+            return [RESTORE]
+        return [_button("restore", "Restore", f"Restore: show these {n:,} problems again", "undo")]
+    if e.kind == attention.UNREADABLE:
+        what = "Read the file again" if n == 1 else f"Read the {n:,} files again"
+        fix = {**panel.RETRY, "tip": what}
     elif e.kind == attention.UNNAMED:
-        parts = [e.key.replace("/", " › ") or "Your music folder", time_text(e.length)]
-        detail = " · ".join(p for p in parts if p)
-        actions = [live(_action(IDENTIFY, "Identify by sound"))]
-        icon = "file"
+        fix = panel.identify_action()
+        if n > 1:
+            fix = {**fix, "tip": "Identify… · Identify the files by their sound and look up their"
+                                 " tags"}  # fmt: skip
     else:
-        detail = e.error
-        actions = [_action("folder", "Show in folder")]
-        icon = "file"
-    title = e.title or os.path.basename(e.about) or e.about
+        fix = panel.FIX
+    tip = panel.ignore_tip(e, ()) if n == 1 else f"Ignore all {plural(n, noun)} until they change"
+    return [fix, _button(IGNORE, "Ignore", tip, panel.IGNORE_ICON)]
+
+
+def heading_row(h: Heading, spreads: Sequence[problems.Spread] = ()) -> dict[str, Any]:
+    """A heading as the page shows it (L09): its glyph (amber, red for a file that couldn't be
+    read, quieter for a suggestion), its name and line, and its buttons at its right edge, the
+    card's (L35): its fixes and Ignore last; one dismissed, Restore alone; a kind's heading,
+    `kind_actions`."""
+    e = h.entry
+    level = problems.level_of(e.kind)
+    if e.kind in headings.SINGLES:
+        actions = kind_actions(h)
+    elif h.ignored:
+        actions = [RESTORE]
+    else:
+        actions = panel.fixes_of(e)
+        if level == problems.PROBLEM:
+            actions.append(ignore_action(e, spreads))
+    tone = "err" if e.kind == attention.UNREADABLE else "warn" if level == problems.PROBLEM else ""
     return {
-        "type": "entry", "group": GROUP_OF[e.kind], "kind": e.kind, "title": title,
-        "detail": detail, "cover": cover_url(e.thumb) if e.album is not None else "",
-        "icon": icon, "actions": [*actions, IGNORE], "open": True, "summary": "", "note": "",
-        "count": 0, "tone": "err" if e.kind == attention.UNREADABLE else "", "badge": badge,
-        "badgeTip": tip, "copies": copies,
+        "type": "head", "title": panel.heading_of(e), "line": heading_line(h),
+        "icon": "attention" if level == problems.PROBLEM else "image", "tone": tone,
+        "actions": actions, "about": e.about, "ignored": h.ignored, "song": -1, "artist": "",
+        "where": "",
     }  # fmt: skip
 
 
-def path_detail(e: Entry) -> str:
-    """What a folder whose tags differ from its paths says (R2.8, R3.9): where it is, how many of
-    its files differ and in what: Lumen Drift · 2 of 9 files · Artist and Year."""
-    differing, files = (*e.counts, 0, 0)[:2]
-    where = attention.folder_of(e.about).rpartition("/")[0].replace("/", " › ")
-    fields = and_text([FIELD_LABELS.get(f, LABELS.get(f, f)) for f in e.fields])
-    parts = [where, f"{differing:,} of {plural(files, 'file')}" if files else "", fields]
-    return " · ".join(p for p in parts if p)
+def where_of(kind: str, path: str, album: str | None) -> str:
+    """A song's third column (L09): its album, else its folder; its folder where that tells the
+    songs of a heading apart (copies, files): Lumen Drift/Tide Tables; Your music folder."""
+    if album and kind not in FOLDER_KINDS:
+        return album
+    return path.rpartition("/")[0] or "Your music folder"
 
 
-def missing_detail(e: Entry) -> str:
-    """What a playlist's missing entry says (R8.7): the playlist, and the place it names: In Road
-    Trip · ../Lumen Drift/Tide Tables/10 - Slack Tide.flac; twice when it names it twice."""
-    times = f" ({e.counts[0]:,} times)" if e.counts and e.counts[0] > 1 else ""
-    return f"In {e.artist}{times} · {e.key}"
-
-
-def short_of(e: Entry) -> str:
-    """An entry as a folded group's line names it: Kindling; Live at the Lantern (Mara Okafor),
-    with a .cue; a file by its name."""
-    if e.kind == attention.ONE_FILE:
-        return (
-            f"{e.title or os.path.basename(e.about)} ({e.artist}), with a .cue"
-            if e.artist
-            else (f"{e.title or os.path.basename(e.about)}, with a .cue")
-        )
-    if e.kind in (attention.UNREADABLE, attention.UNNAMED):
-        return os.path.basename(e.about)
-    if e.kind == attention.PATH and e.about == attention.ROOT_FOLDER:
-        return "Your music folder"
-    return e.title or e.about
-
-
-def summary_text(group: Group, entries: Sequence[Entry]) -> str:
-    """A folded group's line (L09-needs-attention): 2 albums · Kindling, Salt & Ember; the first
-    SHOWN named, then how many more."""
-    named = [short_of(e) for e in entries[:SHOWN]]
-    more = len(entries) - len(named)
-    if more > 0:
-        named.append(f"{more:,} more")
-    return " · ".join([plural(len(entries), group.noun), ", ".join(named)])
-
-
-def group_row(group: Group, entries: Sequence[Entry], opened: bool) -> dict[str, Any]:
-    """A group's line: its label, count and first entries, or, open, its section's heading and
-    note; with its own action."""
+def song_row(kind: str, path: str, title: str | None, artist: str | None,
+             album: str | None) -> dict[str, Any]:  # fmt: skip
+    """A song under a heading (L09): its title (else its file's name), artist (— for none), and
+    album or folder."""
     return {
-        "type": "group", "group": group.key, "kind": "", "title": group.label,
-        "detail": group.heading, "cover": "", "icon": "", "open": opened,
-        "actions": [live(group.action)] if group.action else [],
-        "summary": summary_text(group, entries),
-        "note": group.note, "count": len(entries), "tone": "", "badge": "", "badgeTip": "",
-        "copies": [],
+        "type": "song", "title": title or path.rpartition("/")[2], "line": "", "icon": "",
+        "tone": "", "actions": [], "about": path, "ignored": False, "artist": artist or "—",
+        "where": where_of(kind, path, album),
     }  # fmt: skip
 
 
-def chips_of(counts: dict[str, int], chosen: str) -> list[dict[str, Any]]:
-    """The chips (L09-needs-attention): All and its count, then each chip with something in it,
-    and the one chosen."""
-    out = []
-    for key, label, groups in CHIPS:
-        n = sum(counts.get(g, 0) for g in groups)
-        if key == "all" or n or key == chosen:
-            out.append({"name": key, "label": f"{label}  {n:,}", "chosen": key == chosen})
-    return out
+def more_text(n: int) -> str:
+    """The row after a heading's first few songs (decision 7): …and 413 more."""
+    return f"…and {n:,} more"
 
 
-def count_text(shown: int, total: int, searching: bool) -> str:
-    """The view's count beside its title: 23 to look at; 3 of 23 to look at while a search
-    filters it; nothing to look at."""
-    if not total:
-        return "Nothing to look at"
-    return f"{shown:,} of {total:,} to look at" if searching else f"{total:,} to look at"
+def heading_words(h: Heading) -> str:
+    """What a search (R2.7) looks through for a heading: its name and line, what it is about, its
+    title, artist and spellings, case and accents aside."""
+    return plain(" ".join([panel.heading_of(h.entry), heading_line(h)] + [
+        " ".join((e.about, e.title, e.artist, " ".join(e.names))) for e in h.every]))  # fmt: skip
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     return "".join(
         ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch)
     ).casefold()
 
 
-def matches(e: Entry, words: Sequence[str]) -> bool:
-    """Whether every word of a search (R2.7: case and accents aside) is in what the entry says."""
-    row = entry_row(e)
-    said = _plain(" ".join((row["title"], row["detail"], e.about, " ".join(e.names))))
-    return all(w in said for w in words)
-
-
 def words_of(text: str) -> list[str]:
-    return [_plain(w) for w in text.split()]
+    return [plain(w) for w in text.split()]
 
 
-def rows_of(
-    entries: Sequence[Entry], chip: str, toggled: Iterable[str]
-) -> list[tuple[str, str, int]]:
-    """The view's rows: ("group", key, -1) for each group with entries, followed, when open, by
-    ("entry", key, i) for each of its entries (their places in `entries`). With All every group
-    folded; with a chip, its groups open first and the others folded after; a group `toggled` is
-    the other way."""
-    by_group: dict[str, list[int]] = {}
-    for i, e in enumerate(entries):
-        by_group.setdefault(GROUP_OF[e.kind], []).append(i)
-    mine = next(groups for key, _, groups in CHIPS if key == chip) if chip != "all" else ()
-    order = [g.key for g in GROUPS if g.key in mine] + [g.key for g in GROUPS if g.key not in mine]
-    flipped = set(toggled)
-    out: list[tuple[str, str, int]] = []
-    for key in order:
-        if key not in by_group:
-            continue
-        out.append(("group", key, -1))
-        if (key in mine) != (key in flipped):
-            out += [("entry", key, i) for i in by_group[key]]
+Row = tuple[str, int, int]  # "head", "song" or "more"; its heading; its song, or the songs more
+
+
+def rows_of(shown: Sequence[Heading], expanded: Collection[tuple[str, str]]) -> list[Row]:
+    """The page's rows: each heading, then its first few songs (all of them when `expanded`), then
+    "…and N more" for the rest."""
+    out: list[Row] = []
+    for i, h in enumerate(shown):
+        out.append(("head", i, -1))
+        n = len(h.songs) if h.key in expanded else headings.cut(len(h.songs), h.examples)
+        out += [("song", i, song) for song in h.songs[:n]]
+        if n < len(h.songs):
+            out.append(("more", i, len(h.songs) - n))
     return out
+
+
+# ---------- the selection bar (L09) ----------
+
+
+@dataclass(frozen=True)
+class SongFacts:
+    """What the selection bar asks of a song selected: the kinds of its problems and suggestions,
+    its album (None for none), and whether its file couldn't be read."""
+
+    kinds: frozenset[str] = frozenset()
+    album: int | None = None
+    unreadable: bool = False
+
+
+def _bar(action: str, label: str, icon: str, tip: str, writes: bool, later: str = "") -> dict[
+    str, object
+]:  # fmt: skip
+    return {"label": label, "icon": icon, "tip": tip, "key": "", "later": later,
+            "action": action, "writes": writes}  # fmt: skip
+
+
+ART = _bar("art", "Album art…", "image", "Find, choose and embed the album's cover", True)
+FIND_COVERS = _bar("covers", "Find covers…", "findCovers", "Look the albums' covers up online",
+                   False)  # fmt: skip
+RETRY = _bar("retry", "Retry", "refresh", "Read the files again", False)
+FIX = _bar("fix", "Fix encoding…", "hammer", "Read the tags in the right encoding", True)
+
+
+def identify_bar() -> dict[str, object]:
+    """Identify…, faded and saying why in a build with no AcoustID key (A7.3)."""
+    return _bar("identify", "Identify…", "fingerprint",
+                "Identify the songs by their sound and look up their tags", False,
+                online_identify.unavailable())  # fmt: skip
+
+
+def bar_actions(facts: Sequence[SongFacts]) -> list[dict[str, object]]:
+    """The selection bar's actions after Play that fit the songs selected (L09), in its order:
+    Infer… and Edit tags for any song that can be read; Album art… when those are one album's,
+    it lacking a good cover; Find covers… when any of their albums lacks one; Retry for a file
+    that couldn't be read; Identify… for a file whose tags and path say nothing; Fix encoding…
+    for a song in the wrong encoding."""
+    readable = [f for f in facts if not f.unreadable]
+    kinds = {k for f in readable for k in f.kinds}
+    out: list[dict[str, object]] = []
+    if readable:
+        out += [INFER, EDIT_TAGS]
+    albums = {f.album for f in readable}
+    lacking = any(k in COVERS for k in kinds)
+    if len(albums) == 1 and None not in albums and lacking:
+        out.append(ART)
+    if lacking:
+        out.append(FIND_COVERS)
+    if len(readable) < len(facts):
+        out.append(RETRY)
+    if attention.UNNAMED in kinds:
+        out.append(identify_bar())
+    if attention.ENCODING in kinds:
+        out.append(FIX)
+    return out
+
+
+def play_note(facts: Sequence[SongFacts]) -> str:
+    """Why the selection bar's Play waits: every song selected is a file that couldn't be read;
+    "" when one can play."""
+    if facts and all(f.unreadable for f in facts):
+        return "Files that couldn't be read don't play"
+    return ""
 
 
 # ---------- Show in folder ----------
@@ -432,19 +435,34 @@ def run_file_manager(command: list[str]) -> bool:
     return True
 
 
-# ---------- the view's list ----------
+IDENTIFY = "identify"  # Identify…: faded, and doing nothing, in a build with no AcoustID key
+# the actions a heading or a card has; one whose tool wasn't given does nothing
+ACTIONS = ("edit", "art", "merge", "review", "fix", "infer", "lookup", "online", IDENTIFY,
+           "retry", "folder", "ignore", "restore")  # fmt: skip
+
+
+# ---------- the page's list ----------
+
+
+Found = tuple[problems.Survey, headings.Page]
 
 
 class AttentionModel(QAbstractListModel):
-    """Needs attention's list (L09-needs-attention): its groups' lines and their entries, found
-    off the GUI thread (`refresh`) after a scan or a save, or a dismissal; the chips, the group
-    open, and the header's search (R2.7). It answers what Library asks of a list
-    (models.PagedModel): its count and total, its search, whether its rows are still to come.
-    `same`: the genres the user has said are the same (R9.5); `min_side`: R5.6's."""
+    """Needs attention's page (L09): its headings and their songs' rows, found off the GUI thread
+    (`refresh`) after a scan, a save, a dismissal or a restoral; the chips, the headings listed
+    whole, the selection, and the header's search (R2.7). It answers what Library asks of a list
+    (models.PagedModel): its count and total, its search, whether its rows are still to come; and
+    what the Problems panel and the selection bar ask of a list of songs (`last_song`,
+    `selected_count`, `selectionChanged`, `queue_from_selection`). It keeps each group of copies'
+    choice for Review… (R2.12, musikata.duplicates). `same`: the genres the user has said are the
+    same (R9.5); `min_side`: R5.6's."""
 
     countChanged = Signal()
     chipsChanged = Signal()
     choicesChanged = Signal()  # a group of copies' choice changed (R2.12)
+    selectionChanged = Signal()
+    revealRow = Signal(int)  # a row to bring into view: a selection the tour made
+    surveyed = Signal(object)  # the entries found again, by song (problems.Survey): the marks'
 
     def __init__(
         self,
@@ -457,23 +475,30 @@ class AttentionModel(QAbstractListModel):
         self._searcher = searcher if searcher is not None else Searcher(self)
         self.same: list[tuple[str, ...]] = []
         self.min_side = attention.MIN_SIDE
-        self._all: list[Entry] = []  # every entry, not dismissed
-        self._entries: list[Entry] = []  # those the search keeps
-        self._rows: list[tuple[str, str, int]] = []
+        self._survey = problems.Survey()
+        self._page = headings.Page()
+        self._spreads: dict[int, tuple[problems.Spread, ...]] = {}  # by id of its entry
+        self._shown: list[Heading] = []  # the headings the chip and the search keep
+        self._rows: list[Row] = []
+        self._keys: list[tuple[tuple[str, str], int]] = []  # every song row's, in order
+        self._all_keys: list[tuple[tuple[str, str], int]] = []  # those listed whole, too
         self._made: dict[int, dict[str, Any]] = {}
-        self._chip = "all"
-        self._toggled: set[str] = set()
+        self._songs: dict[int, tuple[str, str | None, str | None, str | None]] = {}
+        self._selection: Repeated[tuple[str, str]] = Repeated()
+        self._selected: set[int] = set()
+        self._expanded: set[tuple[str, str]] = set()
+        self._chip = headings.ALL
         self._search = ""
-        self._shown = ""
+        self._showing = ""
         self._pending = False
         self._generation = 0
         self._found_once = False
-        self._choices: dict[str, tuple[int, frozenset[int]]] = {}  # each group of copies'
+        self._choices: dict[str, Choice] = {}  # each group of copies'
 
     # ---------- what Library asks of a list ----------
 
     def set_search(self, text: str) -> None:
-        """Only the entries whose words the search finds (R2.7)."""
+        """Only the headings whose words the search finds (R2.7)."""
         self.search_next(text)
         self._shape()
 
@@ -484,16 +509,17 @@ class AttentionModel(QAbstractListModel):
         self.refresh()
 
     def refresh(self) -> None:
-        """Finds every group's entries again, on the search thread: after a scan, a save or a
-        dismissal; a small library's, a matter of a millisecond or two, at once, as a short
-        list's rows are (models.PagedModel)."""
+        """Finds every heading again, with the survey, on the search thread: after a scan, a save,
+        a dismissal or a restoral; a small library's, a matter of a millisecond or two, at once,
+        as a short list's rows are (models.PagedModel)."""
         self._generation += 1
         generation, read = self._generation, self._read
         same, min_side = list(self.same), self.min_side
 
-        def work() -> list[Entry]:
+        def work() -> Found:
             c = read()
-            return attention.find(c, rootfiles.dismissals(c), same, min_side)
+            survey = problems.survey(c, rootfiles.dismissals(c), same, min_side)
+            return survey, headings.page(c, survey)
 
         if int(read().execute("SELECT COUNT(*) FROM song").fetchone()[0]) <= SHORT:
             self._found(generation, work())
@@ -502,129 +528,42 @@ class AttentionModel(QAbstractListModel):
         self._searcher.submit(("attention", id(self)), work,
                               lambda found: self._found(generation, found))  # fmt: skip
 
-    def _found(self, generation: int, found: list[Entry] | None) -> None:
+    def _found(self, generation: int, found: Found | None) -> None:
         if generation != self._generation:
             return  # a newer refresh has been asked for since
         self._pending = False
         self._found_once = True
         if found is not None:
-            self._all = found
+            self._survey, self._page = found
+            self._spreads = {id(e): self._survey.spreads.get(i, ())
+                             for i, e in enumerate(self._survey.entries)}  # fmt: skip
+            self._songs = {}
             self._keep_choices()
         self._shape()
+        if found is not None:
+            self.surveyed.emit(self._survey)  # the library views' marks (R2.8.2)
 
     def _shape(self) -> None:
-        """The rows again from the entries found, the search, the chip and the groups open."""
+        """The rows again from the headings found, the chip, the search and those listed whole;
+        the selection kept where its songs still are."""
         words = words_of(self._search)
-        entries = [e for e in self._all if matches(e, words)] if words else list(self._all)
-        rows = rows_of(entries, self._chip, self._toggled)
+        shown = headings.shown(self._page.headings, self._chip)
+        if words:
+            shown = [h for h in shown if all(w in heading_words(h) for w in words)]
         self.beginResetModel()
-        self._entries, self._rows, self._made = entries, rows, {}
-        self._shown = self._search if words else ""
+        self._shown, self._made = shown, {}
+        self._rows = rows_of(shown, self._expanded)
+        self._showing = self._search if words else ""
+        self._keyed()
         self.endResetModel()
+        if self._selection.keep(self._all_keys):
+            self._selection_changed()
         self.countChanged.emit()
         self.chipsChanged.emit()
 
-    # ---------- the groups of copies' choices (R2.12) ----------
-
-    def _keep_choices(self) -> None:
-        """The choices of the groups found again: each kept while its copies are, a group new or
-        changed starting from duplicates.initial."""
-        kept: dict[str, tuple[int, frozenset[int]]] = {}
-        for e in self._all:
-            if e.kind != attention.COPIES:
-                continue
-            had = self._choices.get(e.about)
-            songs = {c.song for c in e.copies}
-            if had is not None and had[0] in songs and had[1] <= songs:
-                kept[e.about] = had
-        self._choices = kept
-        self.choicesChanged.emit()
-
-    def entry_of(self, about: str) -> Entry | None:
-        """The group of copies about `about` (its first copy), as last found."""
-        return next((e for e in self._all if e.kind == attention.COPIES and e.about == about),
-                    None)  # fmt: skip
-
-    def entry_titled(self, title: str) -> Entry | None:
-        """The first group of copies of the title `title` (the tour's)."""
-        return next((e for e in self._all if e.kind == attention.COPIES and e.title == title),
-                    None)  # fmt: skip
-
-    def choice_of(self, e: Entry) -> tuple[int, frozenset[int]]:
-        """A group's choice: the copy kept and those checked for the trash, by song id."""
-        found = self._choices.get(e.about)
-        return (
-            found
-            if found is not None
-            else duplicates.initial(duplicates.Group(e.copies, e.likely, e.why))
-        )
-
-    def _choose(self, about: str, choice: tuple[int, frozenset[int]]) -> None:
-        self._choices[about] = choice
-        for n, (kind, _key, i) in enumerate(self._rows):
-            if kind == "entry" and self._entries[i].about == about:
-                self._made.pop(n, None)
-                self.dataChanged.emit(self.index(n), self.index(n))
-        self.choicesChanged.emit()
-
-    def keep_copy(self, about: str, song: int) -> None:
-        """The copy `song` of the group about `about` kept instead (duplicates.rechoose)."""
-        e = self.entry_of(about)
-        if e is None:
-            return
-        kept, checked = self.choice_of(e)
-        group = duplicates.Group(e.copies, e.likely, e.why)
-        self._choose(about, duplicates.rechoose(group, kept, checked, song))
-
-    def toggle_copy(self, about: str, song: int) -> None:
-        """The copy `song` of the group about `about` checked for the trash, or not; never the
-        copy kept."""
-        e = self.entry_of(about)
-        if e is None or song not in {c.song for c in e.copies}:
-            return
-        kept, checked = self.choice_of(e)
-        if song != kept:
-            self._choose(about, (kept, checked ^ {song}))
-
-    @Slot(int, int)
-    def keepCopy(self, row: int, song: int) -> None:  # noqa: N802
-        """A copy's radio button (L09) on row `row`."""
-        e = self.entry_at(row)
-        if e is not None:
-            self.keep_copy(e.about, song)
-
-    @Slot(int, int)
-    def toggleCopy(self, row: int, song: int) -> None:  # noqa: N802
-        """A copy's checkbox (L09) on row `row`."""
-        e = self.entry_at(row)
-        if e is not None:
-            self.toggle_copy(e.about, song)
-
-    @Slot()
-    def clearChecked(self) -> None:  # noqa: N802
-        """The selection bar's ✕ (L09): every group's copies unchecked, the copy kept kept."""
-        for e in self._all:
-            if e.kind == attention.COPIES:
-                kept, checked = self.choice_of(e)
-                if checked:
-                    self._choose(e.about, (kept, frozenset()))
-
-    def checked_plans(self) -> list[tuple[str, Plan]]:
-        """The plans of the groups the search keeps with copies checked (duplicates.plan), by
-        what each is about: what the selection bar's Move to trash moves."""
-        out = []
-        for e in self._entries:
-            if e.kind != attention.COPIES:
-                continue
-            kept, checked = self.choice_of(e)
-            p = duplicates.plan(duplicates.Group(e.copies, e.likely, e.why), kept, checked)
-            if p.gone:
-                out.append((e.about, p))
-        return out
-
-    def checked(self) -> int:
-        """The copies checked for the trash, in every group the search keeps (L09's bar)."""
-        return sum(len(p.gone) for _, p in self.checked_plans())
+    def _keyed(self) -> None:
+        self._keys = [(self._shown[i].key, song) for kind, i, song in self._rows if kind == "song"]
+        self._all_keys = [(h.key, song) for h in self._shown for song in h.songs]
 
     def searching(self) -> bool:
         return bool(words_of(self._search))
@@ -634,94 +573,389 @@ class AttentionModel(QAbstractListModel):
         return self._search
 
     def filtered(self) -> bool:
-        return bool(self._shown)
+        return bool(self._showing)
 
     def shown_search(self) -> str:
-        return self._shown
+        return self._showing
 
     def pending(self) -> bool:
         return self._pending
 
+    def chip_counts(self) -> dict[str, int]:
+        """How many headings each chip lists, the search aside (headings.counts)."""
+        return headings.counts(self._page.headings)
+
+    def counted(self) -> tuple[int, int]:
+        """The problems and the songs they are about (headings.problem_count)."""
+        return headings.problem_count(self._page.headings)
+
     def total(self) -> int:
-        """Every entry needing attention (the sidebar's count), the search aside."""
-        return len(self._all)
+        """The problems (the sidebar's badge), the search and the chip aside."""
+        return self.counted()[0]
 
     def shown(self) -> int:
-        return len(self._entries)
+        return len(self._shown)
 
     def wait(self) -> None:
         self._searcher.wait()
 
     def show_ratings(self, ratings: object) -> None:
-        """An entry shows no ratings."""
+        """A song's row shows no rating."""
 
     def count_text(self) -> str:
-        return count_text(self.shown(), self.total(), self.filtered())
+        """The page's header and the badge's tooltip: 14 problems across 427 songs."""
+        n, songs = self.counted()
+        return count_text(n, songs, len(self._shown), self.filtered())
 
-    # ---------- the chips and the groups ----------
+    def count_tip(self) -> str:
+        """The header's tooltip: the problems by kind."""
+        return count_tip(headings.kind_counts(self._page.headings))
+
+    def empty_text(self) -> str:
+        """What the page says with nothing listed; "" while something is, or still to come."""
+        if self._rows or self._pending or not self._found_once:
+            return ""
+        return empty_text(self._chip, self._showing)
+
+    # ---------- the groups of copies' choices (R2.12, Review…) ----------
+
+    def _copies(self) -> list[Entry]:
+        return [e for e in self._survey.entries if e.kind == attention.COPIES]
+
+    def _keep_choices(self) -> None:
+        """The choices of the groups found again: each kept while its copies are, a group new or
+        changed starting from duplicates.start."""
+        kept: dict[str, Choice] = {}
+        for e in self._copies():
+            had = self._choices.get(e.about)
+            if had is not None and had.going <= {c.song for c in e.copies}:
+                kept[e.about] = had
+        self._choices = kept
+        self.choicesChanged.emit()
+
+    def entry_of(self, about: str) -> Entry | None:
+        """The group of copies about `about` (its first copy), as last found."""
+        return next((e for e in self._copies() if e.about == about), None)
+
+    def entry_titled(self, title: str) -> Entry | None:
+        """The first group of copies of the title `title` (the tour's)."""
+        return next((e for e in self._copies() if e.title == title), None)
+
+    def choice_of(self, e: Entry) -> Choice:
+        """A group's choice: each copy kept, to the trash or deleted (duplicates.Choice)."""
+        found = self._choices.get(e.about)
+        return found if found is not None else duplicates.start(group_of(e))
+
+    def set_choice(self, about: str, choice: Choice) -> None:
+        """A group's choice set whole (the tour's, putting back what it changed)."""
+        if self.entry_of(about) is not None:
+            self._choose(about, choice)
+
+    def _choose(self, about: str, choice: Choice) -> None:
+        self._choices[about] = choice
+        self.choicesChanged.emit()
+
+    def toggle_copy(self, about: str, song: int, state: str) -> None:
+        """Review…'s Trash or Delete (`state`) on the copy `song` of the group about `about`
+        (duplicates.Choice.toggled): on, the other off; off when it was on."""
+        e = self.entry_of(about)
+        if e is None or song not in {c.song for c in e.copies}:
+            return
+        self._choose(about, self.choice_of(e).toggled(song, state))
+
+    def check_copy(self, about: str, song: int) -> None:
+        """A copy checked or not: one going (to the trash or deleted) kept, one kept sent to the
+        trash."""
+        e = self.entry_of(about)
+        if e is None or song not in {c.song for c in e.copies}:
+            return
+        choice = self.choice_of(e)
+        state = choice.state(song)
+        self._choose(about, choice.toggled(song, state if state != KEEP else TRASH))
+
+    @Slot(int, int)
+    def toggleCopy(self, row: int, song: int) -> None:  # noqa: N802
+        """A copy checked or not, by the group of copies at row `row`."""
+        e = self.entry_at(row)
+        if e is not None:
+            self.check_copy(e.about, song)
+
+    @Slot()
+    def clearChecked(self) -> None:  # noqa: N802
+        """Every group's copies kept."""
+        for e in self._copies():
+            if self.choice_of(e).going:
+                self._choose(e.about, Choice())
+
+    def checked_plans(self) -> list[tuple[str, Plan]]:
+        """The plans of the groups with copies going (duplicates.plan), by what each is about."""
+        out = []
+        for e in self._copies():
+            p = duplicates.plan(group_of(e), self.choice_of(e))
+            if p.gone:
+                out.append((e.about, p))
+        return out
+
+    def checked(self) -> int:
+        """The copies going, in every group."""
+        return sum(len(p.gone) for _, p in self.checked_plans())
+
+    def _deleted(self) -> int:
+        return sum(len(p.deleted) for _, p in self.checked_plans())
+
+    # ---------- the chips and the headings ----------
 
     @Slot(str)
     def choose(self, chip: str) -> None:
-        """A chip: its groups open first, the others folded (All: every group folded)."""
-        if chip not in {k for k, _, _ in CHIPS}:
+        """A chip: the headings it lists (headings.shown)."""
+        if chip not in CHIP_NAMES:
             raise ValueError(f"no such chip: {chip}")
-        self._chip, self._toggled = chip, set()
+        self._chip = chip
         self._shape()
 
-    @Slot(str)
-    def toggle(self, group: str) -> None:
-        """A group's line: open it, or fold it."""
-        self._toggled ^= {group}
-        self._shape()
+    @Slot(int)
+    def expand(self, row: int) -> None:
+        """ "…and N more" at row `row`: the rest of its heading's songs listed in its place."""
+        if not 0 <= row < len(self._rows) or self._rows[row][0] != "more":
+            return
+        i = self._rows[row][1]
+        h = self._shown[i]
+        self._expanded.add(h.key)
+        rest = [("song", i, song) for song in h.songs[len(h.songs) - self._rows[row][2] :]]
+        self.beginRemoveRows(QModelIndex(), row, row)
+        del self._rows[row]
+        self._made = {}
+        self.endRemoveRows()
+        self.beginInsertRows(QModelIndex(), row, row + len(rest) - 1)
+        self._rows[row:row] = rest
+        self._keyed()
+        self.endInsertRows()
+        if row > 0:  # the heading's last row before it is no longer its last
+            self.dataChanged.emit(self.index(row - 1), self.index(row - 1))
+        self.countChanged.emit()
 
-    def counts(self) -> dict[str, int]:
-        """Each group's entries the search keeps, by group."""
-        out: dict[str, int] = {}
-        for e in self._entries:
-            out[GROUP_OF[e.kind]] = out.get(GROUP_OF[e.kind], 0) + 1
-        return out
+    def heading_at(self, row: int) -> Heading | None:
+        """The heading row `row` belongs to: its own, a song's under it, or its "…and N more"."""
+        if not 0 <= row < len(self._rows):
+            return None
+        return self._shown[self._rows[row][1]]
 
     def entry_at(self, row: int) -> Entry | None:
-        if not 0 <= row < len(self._rows) or self._rows[row][0] != "entry":
-            return None
-        return self._entries[self._rows[row][2]]
+        h = self.heading_at(row)
+        return h.entry if h is not None else None
 
-    def first_of(self, row: int) -> Entry | None:
-        """The first entry of the group whose line is row `row` (the search's), for the group's
-        own action; None for an entry's row."""
-        if not 0 <= row < len(self._rows) or self._rows[row][0] != "group":
-            return None
-        key = self._rows[row][1]
-        return next((e for e in self._entries if GROUP_OF[e.kind] == key), None)
-
-    def entries_of(self, group: str) -> list[Entry]:
-        """The entries of the group `group` the view lists (the search's): Find covers online's
-        albums (R16.4.1)."""
-        return [e for e in self._entries if GROUP_OF[e.kind] == group]
+    def entries_of(self, *kinds: str) -> list[Entry]:
+        """The entries of `kinds` not dismissed, as last found: the tour's."""
+        return [e for e in self._survey.entries if e.kind in kinds]
 
     def entry_of_kind(self, kind: str, title: str) -> Entry | None:
         """The first entry of `kind` titled `title`, as last found (the tour's)."""
-        return next((e for e in self._all if e.kind == kind and e.title == title), None)
+        return next((e for e in self._survey.entries if e.kind == kind and e.title == title),
+                    None)  # fmt: skip
+
+    def suggestions_for(self, songs: Iterable[int]) -> list[Entry]:
+        """The albums of `songs` lacking a good cover, as their entries: what Find covers… looks
+        up for a selection."""
+        albums = {self._page.albums.get(s) for s in songs}
+        return [e for e in self.entries_of(*COVERS) if e.album in albums]
+
+    # ---------- a row ----------
 
     def row(self, n: int) -> dict[str, Any] | None:
-        """Row n as the view shows it, made when first asked for."""
+        """Row n as the page shows it, made when first asked for; a song's title, artist and
+        album read then, a page of the rows after it at once."""
         if not 0 <= n < len(self._rows):
             return None
         made = self._made.get(n)
         if made is None:
-            kind, key, i = self._rows[n]
-            if kind == "entry":
-                e = self._entries[i]
-                made = entry_row(e, self.choice_of(e) if e.kind == attention.COPIES else None)
+            kind, i, value = self._rows[n]
+            h = self._shown[i]
+            if kind == "head":
+                made = heading_row(h, self._spreads.get(id(h.entry), ()))
+            elif kind == "song":
+                path, title, artist, album = self._song(n, value)
+                made = {**song_row(h.entry.kind, path, title, artist, album), "song": value}
             else:
-                group = BY_KEY[key]
-                mine = [e for e in self._entries if GROUP_OF[e.kind] == key]
-                made = group_row(group, mine, n + 1 < len(self._rows)
-                                 and self._rows[n + 1][0] == "entry")  # fmt: skip
+                made = {"type": "more", "title": more_text(value), "line": "", "icon": "",
+                        "tone": "", "actions": [], "about": "", "ignored": False, "song": -1,
+                        "artist": "", "where": ""}  # fmt: skip
+            last = n + 1 == len(self._rows) or self._rows[n + 1][0] == "head"
+            made = {**made, "first": kind == "head", "last": last}
             self._made[n] = made
         return made
 
+    def _song(self, n: int, song: int) -> tuple[str, str | None, str | None, str | None]:
+        found = self._songs.get(song)
+        if found is None:
+            wanted = [s for kind, _, s in self._rows[n : n + PAGE]
+                      if kind == "song" and s not in self._songs]  # fmt: skip
+            marks = ", ".join("?" * len(wanted))
+            for i, path, title, artist, album in self._read().execute(
+                f"SELECT id, path, title, artist, album FROM song WHERE id IN ({marks})", wanted
+            ):
+                self._songs[int(i)] = (str(path), title, artist, album)
+            found = self._songs.get(song, ("", None, None, None))  # gone since it was found
+        return found
+
+    def song_at(self, n: int) -> int | None:
+        """The song row n stands for; None for a heading or "…and N more"."""
+        if 0 <= n < len(self._rows) and self._rows[n][0] == "song":
+            return self._rows[n][2]
+        return None
+
+    def _key_at(self, n: int) -> int:
+        """Row n's place among the songs' rows; -1 for another row."""
+        if self.song_at(n) is None:
+            return -1
+        return sum(1 for kind, _, _ in self._rows[:n] if kind == "song")
+
+    def _row_of(self, key: tuple[tuple[str, str], int] | None) -> int:
+        if key is None:
+            return -1
+        for n, (kind, i, song) in enumerate(self._rows):
+            if kind == "song" and (self._shown[i].key, song) == key:
+                return n
+        return -1
+
+    # ---------- the selection ----------
+
+    def _selection_changed(self) -> None:
+        self._selected = self._selection.songs()
+        if self._rows:
+            last = self.index(len(self._rows) - 1)
+            self.dataChanged.emit(self.index(0), last, [self._role("selected"),
+                                                       self._role("current")])  # fmt: skip
+        self.selectionChanged.emit()
+
+    @Slot(int, bool, bool)
+    def click(self, row: int, ctrl: bool, shift: bool) -> None:
+        """A click on a song's row: it alone selected; with Ctrl (Cmd) it added or taken away,
+        wherever it is listed; with Shift the rows from the anchor to it."""
+        at = self._key_at(row)
+        if at >= 0 and self._selection.click(self._keys, at, ctrl, shift):
+            self._selection_changed()
+
+    @Slot(int)
+    def toggle(self, row: int) -> None:
+        """A song's checkbox: it added to the selection or taken away."""
+        self.click(row, True, False)
+
+    @Slot(int, int, int, result=int)
+    def press(self, key: int, modifiers: int, page: int) -> int:
+        """A key on the list (R6.9), as Songs' are: ↑ and ↓, Page Up and Page Down, Home and End
+        move the current song's row; Ctrl+A (Cmd+A) selects every song of the headings listed,
+        the rest of a long one's too; Esc clears. The row to bring into view, -1 for none, or
+        NOT_MINE."""
+        name, shift = key_name(key, modifiers)
+        if name == "all":
+            self._selection.select_all(self._all_keys)
+            self._selection_changed()
+            return -1
+        at = self._selection.press(self._keys, name, shift, page)
+        if at == NOT_MINE:
+            return NOT_MINE
+        self._selection_changed()
+        return self._row_of(self._keys[at]) if 0 <= at < len(self._keys) else -1
+
+    @Slot()
+    def selectAll(self) -> None:  # noqa: N802
+        self._selection.select_all(self._all_keys)
+        self._selection_changed()
+
+    @Slot()
+    def clearSelection(self) -> None:  # noqa: N802
+        self._selection.clear()
+        self._selection_changed()
+
+    def select_songs(self, songs: Sequence[int]) -> None:
+        """Exactly those of `songs` listed selected, as the tour shows a selection; the first
+        brought into view."""
+        wanted = set(songs)
+        self._selection.select(self._all_keys, [k for k in self._all_keys if k[1] in wanted])
+        self._selection_changed()
+        rows = [n for n, (kind, _, song) in enumerate(self._rows)
+                if kind == "song" and song in wanted]  # fmt: skip
+        self.revealRow.emit(rows[0] if rows else -1)
+
+    def selected_songs(self) -> list[int]:
+        """The songs selected, in the page's order, each once."""
+        return self._selection.chosen_songs(self._all_keys)
+
+    def selected_count(self) -> int:
+        return len(self._selected)
+
+    def last_song(self) -> int | None:
+        """The song the Problems panel shows of the selection (R2.8.1): the one clicked last when
+        it is selected, else the first selected; None for none."""
+        current = self._selection.current
+        if current is not None and current[1] in self._selected:
+            return current[1]
+        chosen = self.selected_songs()
+        return chosen[0] if chosen else None
+
+    def facts(self, songs: Iterable[int]) -> list[SongFacts]:
+        """What the selection bar asks of `songs` (SongFacts)."""
+        s, page = self._survey, self._page
+        return [
+            SongFacts(frozenset(s.entries[h.entry].kind for h in s.hits(song)),
+                      page.albums.get(song), song in page.unreadable)
+            for song in songs
+        ]  # fmt: skip
+
+    def readable(self) -> list[int]:
+        """The songs selected whose files can be read, in the page's order."""
+        return [s for s in self.selected_songs() if s not in self._page.unreadable]
+
+    # ---------- a song's right-click menu (SongMenu.qml) ----------
+
+    def is_selected(self, row: int) -> bool:
+        """Whether row `row`'s song is selected (wherever it is listed)."""
+        song = self.song_at(row)
+        return song is not None and song in self._selected
+
+    def songs_at(self, row: int) -> list[int]:
+        """The songs a right click on row `row` stands for, as a list of songs' (R7.2): the
+        selection, in the page's order, when the row's song is in it; else the row's song alone;
+        none for a heading's row."""
+        song = self.song_at(row)
+        if song is None:
+            return []
+        return self.selected_songs() if song in self._selected else [song]
+
+    def path_at(self, row: int) -> str | None:
+        """Row `row`'s song's path under the root (Show in folder); None for another row."""
+        song = self.song_at(row)
+        return self._song(row, song)[0] or None if song is not None else None
+
+    @Slot(int, result=bool)
+    def problemsAt(self, row: int) -> bool:  # noqa: N802
+        """Whether the Problems panel has something to show of row `row`'s song (the menu's
+        Problems, R2.8.1)."""
+        song = self.song_at(row)
+        return song is not None and bool(self._survey.shown(song))
+
+    @Slot(int, result=int)
+    def albumAt(self, row: int) -> int:  # noqa: N802
+        """The album the songs a right click on row `row` stands for are on (the menu's Album
+        art…); -1 when they aren't one album's."""
+        albums = {self._page.albums.get(s) for s in self.songs_at(row)}
+        found = albums.pop() if len(albums) == 1 else None
+        return -1 if found is None else found
+
+    @Slot(result=int)
+    def currentRow(self) -> int:  # noqa: N802
+        """The current song's row, which the Menu key opens the menu on (R18.2); -1 for none."""
+        return self._row_of(self._selection.current)
+
+    def queue_from_selection(self) -> tuple[list[int], str]:
+        """The selection bar's Play (Player.playSelection): the songs selected that can be read,
+        in the page's order."""
+        return self.readable(), SOURCE
+
     # ---------- QAbstractListModel ----------
+
+    def _role(self, name: str) -> int:
+        return int(Qt.ItemDataRole.UserRole) + ROLES.index(name)
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008, N802
         return 0 if parent.isValid() else len(self._rows)
@@ -732,20 +966,42 @@ class AttentionModel(QAbstractListModel):
 
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = 0) -> Any:
         i = role - int(Qt.ItemDataRole.UserRole)
-        made = self.row(index.row())
-        if not 0 <= i < len(ROLES) or made is None:
+        if not 0 <= i < len(ROLES):
             return None
-        return made[ROLES[i]]
+        n = index.row()
+        if ROLES[i] in ("selected", "current"):
+            song = self.song_at(n)
+            if song is None:
+                return False
+            if ROLES[i] == "selected":
+                return song in self._selected
+            return self._selection.current == (self._shown[self._rows[n][1]].key, song)
+        made = self.row(n)
+        return None if made is None else made[ROLES[i]]
+
+    def _get_bar(self) -> list[dict[str, object]]:
+        return bar_actions(self.facts(self.selected_songs()))
 
     count = QtProperty(int, lambda self: len(self._rows), notify=countChanged)
-    chips = QtProperty(list, lambda self: chips_of(self.counts(), self._chip), notify=chipsChanged)
+    chips = QtProperty(list, lambda self: chips_of(self.chip_counts(), self._chip),
+                       notify=chipsChanged)  # fmt: skip
     chip = QtProperty(str, lambda self: self._chip, notify=chipsChanged)
     loading = QtProperty(bool, lambda self: self._pending or not self._found_once,
                          notify=countChanged)  # fmt: skip
-    checkedCount = QtProperty(int, checked, notify=choicesChanged)  # L09's selection bar
-    barText = QtProperty(str, lambda self: bar_text(self.checked()), notify=choicesChanged)
-    moveLabel = QtProperty(str, lambda self: MOVE, constant=True)
-    moveTip = QtProperty(str, lambda self: move_tip(self.checked()), notify=choicesChanged)
+    emptyText = QtProperty(str, empty_text, notify=countChanged)
+    selectionCount = QtProperty(int, selected_count, notify=selectionChanged)
+    selectionText = QtProperty(str, lambda self: selection_text(len(self._selected)),
+                               notify=selectionChanged)  # fmt: skip
+    barActions = QtProperty(list, _get_bar, notify=selectionChanged)
+    playNote = QtProperty(str, lambda self: play_note(self.facts(self.selected_songs())),
+                          notify=selectionChanged)  # fmt: skip
+    checkedCount = QtProperty(int, checked, notify=choicesChanged)
+    barText = QtProperty(str, lambda self: bar_text(self.checked() - (d := self._deleted()), d),
+                         notify=choicesChanged)  # fmt: skip
+    moveLabel = QtProperty(str, lambda self: CLEAN if self._deleted() else MOVE,
+                           notify=choicesChanged)  # fmt: skip
+    moveTip = QtProperty(str, lambda self: move_tip(self.checked(), self._deleted()),
+                         notify=choicesChanged)  # fmt: skip
 
 
 # ---------- Merge for an artist's or an album's names ----------
@@ -866,7 +1122,7 @@ class NameMerge(QObject):
         if e is None:
             return ""
         what = "Artist" if e.kind == attention.NAMES_ARTIST else "Album"
-        gone = and_text([n for n in e.names if n != self._into])
+        gone = panel.and_text([n for n in e.names if n != self._into])
         return f"{what} {gone} merged into {self._into} on {plural(songs, 'song')}"
 
     @Slot()
@@ -964,8 +1220,8 @@ class NameMerge(QObject):
         if e is None:
             return ""
         fields = "artist and album artist" if e.kind == attention.NAMES_ARTIST else "album"
-        return (f"Every song whose {fields} is {and_text(list(e.names)).replace(' and ', ' or ')}"
-                " gets the name chosen; the most used at first.")  # fmt: skip
+        names = panel.and_text(list(e.names)).replace(" and ", " or ")
+        return f"Every song whose {fields} is {names} gets the name chosen; the most used at first."
 
     def _get_footer(self) -> str:
         if self._batch is not None:
@@ -1008,22 +1264,22 @@ def _gone() -> bool:
 
 
 class Attention(QObject):
-    """Needs attention's actions (R2.8) on the entries of `model`: Edit tags on `edit` (the Edit
-    tags panel, musikata.edittags), Album art on `art` (musikata.albumart), Merge on `genres`
+    """Needs attention's actions (R2.8) on the headings of `model`, the Problems panel's cards
+    (musikata.problems) and the page's selection: Edit tags on `edit` (the Edit tags panel,
+    musikata.edittags), Album art on `art` (musikata.albumart), Merge on `genres`
     (musikata.genres) or `names` (`NameMerge`), Review… on `copies` (musikata.duplicates' dialog,
-    R2.12), Fix encoding… on `encoding` (musikata.encodings' dialog, R4.10), Infer from path on
-    `infer` (musikata.infer's, R3), Find on `playlists` (musikata.playlists' dialog, R8.7), the
-    Covers group's Find covers online on `online` (musikata.coversonline's, R16.4.1), an album
-    entry's Look up tags… on `lookup` (musikata.tagsonline's, R16.5), Identify by sound, an
-    entry's and its group's, on `identify` (musikata.identify's, R16.6), Show
-    in folder through `reveal` (a command, or the folder
-    opened by `open_folder`), and Ignore. A dismissal is written into the root's
-    ignored.json (read again and merged first) and the index on `executor` (its own thread when
-    None) at `clock`'s time, or the index only when `.musikata` can't be written (R1.5.2); the
-    list is found again then. With `watching`, `.musikata` is watched for another computer's
-    dismissals. `history` says why a dismissal couldn't be kept."""
+    R2.12), Fix encoding… on `encoding` (musikata.encodings' dialog, R4.10), Infer… on `infer`
+    (musikata.infer's, R3), Find covers… on `online` (musikata.coversonline's, R16.4.1), an
+    album's Look up… on `lookup` (musikata.tagsonline's, R16.5), Identify… on `identify`
+    (musikata.identify's, R16.6), Retry through `retry` (Library.read_again), Show in folder
+    through `reveal` (a command, or the folder opened by `open_folder`), Ignore and Restore. A
+    dismissal or a restoral is written into the root's ignored.json (read again and merged first)
+    and the index on `executor` (its own thread when None) at `clock`'s time, or the index only
+    when `.musikata` can't be written (R1.5.2); the page is found again then. With `watching`,
+    `.musikata` is watched for another computer's dismissals. `history` says why one couldn't be
+    kept. A playlist's missing entry (R8.7) is its page's, Find there (decision 1)."""
 
-    _kept = Signal(str)  # a dismissal kept (""), or why not
+    _kept = Signal(str)  # a dismissal or a restoral kept (""), or why not
     _reread = Signal()
     _fallback = Signal(str)  # Show in folder had no way to select the file: its folder opened
 
@@ -1041,7 +1297,6 @@ class Attention(QObject):
         copies: Duplicates | None = None,
         encoding: FixEncoding | None = None,
         infer: InferFromPath | None = None,
-        playlists: Playlists | None = None,
         watching: bool = True,
         online: QObject | None = None,
         lookup: QObject | None = None,
@@ -1050,13 +1305,15 @@ class Attention(QObject):
         reveal: Callable[[str], list[str] | None] | None = None,
         run: Callable[[list[str]], bool] = run_file_manager,
         open_folder: Callable[[str], object] | None = None,
+        retry: Callable[[str], object] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._root, self._index, self._model, self._clock = root, index, model, clock
+        self._retry = retry
         self._edit, self._art, self._genres, self._names = edit, art, genres, names
         self._history, self._copies, self._encoding = history, copies, encoding
-        self._infer, self._playlists, self._online = infer, playlists, online
+        self._infer, self._online = infer, online
         self._lookup, self._identify = lookup, identify
         self._watching = watching
         self._executor = executor
@@ -1124,25 +1381,48 @@ class Attention(QObject):
 
     @Slot(int, str)
     def act(self, row: int, action: str) -> None:
-        """An entry's action (row `row` of the list): "edit", "art", "merge", "review", "fix",
-        "infer", "find", "lookup", "identify", "folder" or "ignore"; or a group's (its line's row):
-        "fix", on its first entry, "online", Find covers online on every album of the Covers group
-        (R16.4.1), or "identify", Identify by sound on every file of its group (R16.6). Identify by
-        sound does nothing while it is faded (a build with no AcoustID key: nothing is sent)."""
+        """A heading's button (row `row` of the page, or a song's under it): "edit", "art",
+        "merge", "review", "fix", "infer", "lookup", "online", "identify", "folder", "retry",
+        "ignore" or "restore"; "trash" is the page's own (Move to trash, R2.11). A kind's heading
+        (headings.SINGLES) acts on every entry under it (`act_on_all`)."""
+        h = self._model.heading_at(row)
+        if h is not None:
+            self.act_on_all(h.every, action)
+
+    def act_on_all(self, entries: Sequence[Entry], action: str) -> None:
+        """An action on a kind's heading's entries (headings.SINGLES): Retry reads every file
+        again, Fix encoding… opens over all their songs, Identify… on all their files, Ignore
+        and Restore keep a dismissal or a restoral of each at once; one entry, or any other
+        action, as `act_on` on the first."""
+        if len(entries) <= 1 or action not in ("retry", "fix", IDENTIFY, "ignore", "restore"):
+            if entries:
+                self.act_on(entries[0], action)
+            return
         if action == IDENTIFY and online_identify.unavailable():
             return
-        e = self._model.entry_at(row)
-        if e is None:
-            first = self._model.first_of(row)
-            if action == "fix" and first is not None and self._encoding is not None:
-                self._encoding.open(first)
-            elif action == "online" and first is not None and self._online is not None:
-                self._online.open(self._model.entries_of("covers"))  # type: ignore[attr-defined]
-            elif action == IDENTIFY and first is not None and self._identify is not None:
-                self._identify.open_entries(self._model.entries_of("unnamed"))  # type: ignore[attr-defined]
+        now = rootfiles.time_text(self._clock.now())
+        if action == "ignore":
+            self._keep([attention.dismissal_of(e, now) for e in entries], "ignored")
+        elif action == "restore":
+            self._keep([attention.restoral_of(e, now) for e in entries], "restored")
+        elif action == "retry" and self._retry is not None:
+            for e in entries:
+                self._retry(e.about)
+        elif action == "fix" and self._encoding is not None:
+            self._encoding.open_songs([e.song for e in entries if e.song is not None])
+        elif action == IDENTIFY and self._identify is not None:
+            self._identify.open_entries(list(entries))  # type: ignore[attr-defined]
+
+    def act_on(self, e: Entry, action: str) -> None:
+        """An action on the entry `e`, from Needs attention's heading or the Problems panel's card
+        (musikata.problems, R2.8.1): as `act` says. Identify… does nothing while it is faded (a
+        build with no AcoustID key: nothing is sent)."""
+        if action == IDENTIFY and online_identify.unavailable():
             return
         if action == "ignore":
             self.ignore(e)
+        elif action == "restore":
+            self.restore(e)
         elif action == "edit" and self._edit is not None and e.album is not None:
             self._edit.editAlbum(e.album, None)  # type: ignore[attr-defined]
         elif action == "art" and self._art is not None and e.album is not None:
@@ -1161,13 +1441,62 @@ class Attention(QObject):
             self._lookup.open(e)  # type: ignore[attr-defined]
         elif action == IDENTIFY and self._identify is not None:
             self._identify.open_entries([e])  # type: ignore[attr-defined]
-        elif action == "find" and self._playlists is not None:
-            self._playlists.find_entry(e)
+        elif action == "online" and self._online is not None:
+            self._online.open([e])  # type: ignore[attr-defined]
         elif action == "folder":
             self.show_in_folder(scanner.full_path(self._root, e.about))
-        elif action not in ("edit", "art", "merge", "review", "fix", "infer", "find", "lookup",
-                            IDENTIFY):  # fmt: skip
+        elif action == "retry" and self._retry is not None:
+            self._retry(e.about)  # read again; the list is found again after (Library.read_again)
+        elif action not in ACTIONS:
             raise ValueError(f"no such action: {action}")
+
+    @Slot(str)
+    def actSelection(self, action: str) -> None:  # noqa: N802
+        """The page's selection bar (L09): "infer", "edit", "art", "covers", "retry", "identify"
+        or "fix" on the songs selected (bar_actions): Infer…, Edit tags, Album art…, Identify… on
+        those that can be read; Find covers… on their albums lacking a good cover; Retry on the
+        files that couldn't be read; Fix encoding… on those in the wrong encoding."""
+        if action == IDENTIFY and online_identify.unavailable():
+            return
+        model = self._model
+        songs = model.selected_songs()
+        readable = model.readable()
+        facts = dict(zip(songs, model.facts(songs), strict=True))
+        if action == "infer" and self._infer is not None and readable:
+            self._infer.open_songs(readable)
+        elif action == "edit" and self._edit is not None and readable:
+            self._edit.edit_songs(readable)  # type: ignore[attr-defined]
+        elif action == "art" and self._art is not None and readable:
+            self._art.openSongs(readable, "")  # type: ignore[attr-defined]
+        elif action == "covers" and self._online is not None:
+            self._online.open(model.suggestions_for(readable))  # type: ignore[attr-defined]
+        elif action == "retry" and self._retry is not None:
+            for path in self.paths_of([s for s in songs if facts[s].unreadable]):
+                self._retry(path)
+        elif action == IDENTIFY and self._identify is not None:
+            self._identify.open_songs(readable)  # type: ignore[attr-defined]
+        elif action == "fix" and self._encoding is not None:
+            wrong = [s for s in readable if attention.ENCODING in facts[s].kinds]
+            self._encoding.open_songs(wrong)
+        elif action not in ("infer", "edit", "art", "covers", "retry", IDENTIFY, "fix"):
+            raise ValueError(f"no such action: {action}")
+
+    def paths_of(self, songs: Sequence[int]) -> list[str]:
+        """The paths of `songs` under the root, in that order."""
+        if not songs:
+            return []
+        marks = ", ".join("?" * len(songs))
+        found = dict(self._index.read().execute(
+            f"SELECT id, path FROM song WHERE id IN ({marks})", list(songs)))  # fmt: skip
+        return [str(found[s]) for s in songs if s in found]
+
+    @Slot(int)
+    def copyError(self, row: int) -> None:  # noqa: N802
+        """Copy (R2.8): the exact error of the file that couldn't be read at row `row`, onto the
+        clipboard, as a bug report or a search wants it."""
+        e = self._model.entry_at(row)
+        if e is not None and e.error:
+            QGuiApplication.clipboard().setText(e.error)
 
     def show_in_folder(self, path: str) -> None:
         """Show in folder (R2.8): the system's file manager, the file selected where it can be,
@@ -1197,39 +1526,58 @@ class Attention(QObject):
     def ignore(self, e: Entry) -> None:
         """Ignore (R2.8): the entry dismissed until its file changes, kept in ignored.json and
         the index; the list found again."""
-        d = attention.dismissal_of(e, rootfiles.time_text(self._clock.now()))
+        self._keep([attention.dismissal_of(e, rootfiles.time_text(self._clock.now()))], "ignored")
+
+    def _keep(self, kept: Sequence[rootfiles.Dismissal], what: str) -> None:
+        """Dismissals (or restorals) kept in ignored.json and the index, off this thread, at
+        once; the page found again then, or why they couldn't be kept said."""
+        kept = list(kept)
         index, musikata, root = self._index, self._musikata, self._root
 
         def job() -> None:
             why = ""
             if rootfiles.writable(musikata):
                 try:
-                    rootfiles.save_ignored(rootfiles.ignored_of(root), [d])
+                    rootfiles.save_ignored(rootfiles.ignored_of(root), kept)
                 except rootfiles.IgnoredError as err:
                     why = err.why
             else:
                 # its kind, not what it is about, which may be an artist's or an album's name
                 # (R14.2)
-                log.warning("%s can't be written: a dismissal (%s) is kept in this computer's"
-                            " index only", musikata, d.kind)  # fmt: skip
+                log.warning("%s can't be written: %d dismissals (%s) are kept in this computer's"
+                            " index only", musikata, len(kept), kept[0].kind)  # fmt: skip
             if not why:
-                index.write(lambda c: rootfiles.load_ignored(c, [d])).result()
-            self._kept.emit(why)
+                index.write(lambda c: rootfiles.load_ignored(c, kept)).result()
+            self._kept.emit(f"It wasn't {what}: {why}" if why else "")
 
         self._submit(job)
+
+    def restore(self, e: Entry) -> None:
+        """Restore (R2.8, the Ignored chip): the problem shown again, and its marks, on every
+        computer sharing the root: a newer dismissal that dismisses nothing
+        (attention.restoral_of), kept as Ignore keeps one."""
+        self._keep([attention.restoral_of(e, rootfiles.time_text(self._clock.now()))], "restored")
 
     @Slot(str)
     def _on_kept(self, why: str) -> None:
         if self._closed:
             return
         if why and self._history is not None:
-            self._history.say(f"It wasn't ignored: {why}")
+            self._history.say(why)
         self._model.refresh()
 
     def go(self, step: dict[str, Any]) -> None:
-        """A tour's step (A1.6): {"attention": "names"} chooses that chip in Needs attention."""
-        if step.get("view") == "attention":
-            self._model.choose(str(step.get("attention", "all")))
+        """A tour's step (A1.6): {"attention": "names"} chooses that chip in Needs attention;
+        with "pick", the songs at those paths are selected there."""
+        if step.get("view") != "attention":
+            return
+        self._model.choose(str(step.get("attention", headings.ALL)))
+        paths = list(step.get("pick", []))
+        if paths:
+            marks = ", ".join("?" * len(paths))
+            found = dict(self._index.read().execute(
+                f"SELECT path, id FROM song WHERE path IN ({marks})", paths))  # fmt: skip
+            self._model.select_songs([int(found[p]) for p in paths if p in found])
 
     def close(self) -> None:
         """Stops watching and waits for a job going on; nothing starts after. What the threads

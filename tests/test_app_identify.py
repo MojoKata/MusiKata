@@ -29,11 +29,12 @@ from fakes import FakeClock, FakeSleep
 from musikata import identify as identify_app
 from musikata import tour
 from musikata.albumart import Lookups
-from musikata.attention import GROUPS, entry_row, group_row
+from musikata.attention import SongFacts, bar_actions, heading_row
 from musikata.edittags import identify_later
 from musikata.history import ChangeHistory
 from musikata.identify import IdentifyBySound
 from musikata_core import attention, db, history, scanner, settings, tags
+from musikata_core.headings import Heading
 from musikata_core.online import acoustid, fingerprint, http, identify
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -299,17 +300,17 @@ def test_without_the_key_it_is_faded_wherever_it_is_offered_and_sends_nothing(
     root, qtbot, qapp, monkeypatch
 ):
     """A7.3: in a build whose AcoustID key is emptied (acoustid.APPLICATION_KEY), Needs
-    attention's entry and group and the panel's menu show Identify by sound faded, saying it needs
-    the key; the dialog opens on nothing and nothing is sent."""
+    attention's heading and selection bar and the panel's menu show Identify by sound faded,
+    saying it needs the key; the dialog opens on nothing and nothing is sent."""
     monkeypatch.setattr(acoustid, "APPLICATION_KEY", "")
     _music, index = root
     e = attention.unnamed(index.read())[0]
-    action = entry_row(e)["actions"][0]
+    action = heading_row(Heading(e, (e.song,)))["actions"][0]
     assert (action["name"], action["label"], action["writes"]) == (
-        "identify", "Identify by sound", False)  # fmt: skip
+        "identify", "Identify…", False)  # fmt: skip
     assert action["later"] == identify.NO_KEY == "Identify by sound needs MusiKata's AcoustID key"
-    group = next(g for g in GROUPS if g.key == "unnamed")
-    assert group_row(group, [e], False)["actions"][0]["later"] == identify.NO_KEY
+    bar = bar_actions([SongFacts(frozenset({attention.UNNAMED}))])  # a selection's (L09)
+    assert bar[-1]["action"] == "identify" and bar[-1]["later"] == identify.NO_KEY
     assert identify_later(identify.unavailable(), False, False) == identify.NO_KEY
     f = make(root, key=lambda: None)
     try:
@@ -332,9 +333,8 @@ def test_with_the_key_set_in_its_one_constant_everything_works_with_no_other_cha
     monkeypatch.setattr(acoustid, "APPLICATION_KEY", "musikatas-own-key")
     _music, index = root
     e = attention.unnamed(index.read())[0]
-    assert entry_row(e)["actions"][0]["later"] == ""
-    group = next(g for g in GROUPS if g.key == "unnamed")
-    assert group_row(group, [e], False)["actions"][0]["later"] == ""
+    assert heading_row(Heading(e, (e.song,)))["actions"][0]["later"] == ""
+    assert bar_actions([SongFacts(frozenset({attention.UNNAMED}))])[-1]["later"] == ""
     f = make(root, key=lambda: None)  # the app's own: the constant as it is now
     try:
         assert f.unavailable() == ""
@@ -558,7 +558,7 @@ def test_identify_by_sound_loads_in_the_window_and_waits_on_a_read_only_root(
         s.edit.edit_songs(ids)
         qtbot.waitUntil(lambda: s.edit.property("count") == 3, timeout=WAIT)
         item = next(t for t in s.edit.property("tools") if t["name"] == "identify")
-        assert (item["label"], item["later"], item["writes"]) == ("Identify by sound", "", False)
+        assert (item["label"], item["later"], item["writes"]) == ("Identify…", "", False)
         s.edit.runTool("identify")
         f = s.identify
         done(f, qtbot)

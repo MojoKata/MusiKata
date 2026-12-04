@@ -16,7 +16,8 @@ import "."
 // the music root is read-only (R1.5.2, `writeNote`), what would change its files waits, saying why;
 // and the playlists' changes while its playlists folder is under it (`playlists.editNote`). Edit
 // tags, Remove from playlist and Move to trash show their keys at the right (R6.6: F2, Delete), the
-// platform's. A label is a word or two, its tooltip saying the rest (R6.12).
+// platform's. With `problems`, Problems opens the Problems panel on the row's song when it has a
+// problem or a suggestion (R2.8.1). A label is a word or two, its tooltip saying the rest (R6.12).
 RaisedMenu {
     id: menu
     required property var player
@@ -26,6 +27,7 @@ RaisedMenu {
     property var organize: null       // Organize files' dialog (R12.2)
     property var reveal: null         // Show in folder (R2.9.6): Needs attention's bridge
     property var removing: null       // Move to trash and Ignore this folder (R2.11, R2.11.1)
+    property var problems: null       // the Problems panel (R2.8.1)
     property var playlists: null      // the playlists' bridge (musikata.playlists)
     property var playlistList: null   // the playlists Add to playlist lists (library.playlists)
     property bool inPlaylist: false   // a playlist's page: Remove from playlist (R8.6)
@@ -93,9 +95,20 @@ RaisedMenu {
         later: menu.writeNote
         onChosen: menu.edit.editRow(menu.songs, menu.row)
     }
+    RaisedItem {  // the Problems panel on its song, when it has something to show (R2.8.1)
+        objectName: "problemsRow"
+        text: qsTr("Problems")
+        tip: Theme.keyed(qsTr("What needs attention in the song"), "problems")
+        note: Theme.menuKeys.problems || ""
+        visible: menu.problems !== null && menu.songs !== undefined && menu.songs !== null && menu.row >= 0
+                 && menu.songs.problemsAt(menu.row)
+        height: visible ? implicitHeight : 0
+        onTriggered: menu.problems.openRow(menu.songs, menu.row)
+    }
     RaisedItem {
         objectName: "inferRow"
-        text: qsTr("Infer from path")
+        text: qsTr("Infer…")
+        tip: qsTr("Offer suggestions on tags from the files' paths")
         visible: menu.infer !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote
@@ -103,7 +116,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "organizeRow"
-        text: qsTr("Organize files…")
+        text: qsTr("Organize…")
+        tip: qsTr("Move and rename the files to match their tags")
         visible: menu.organize !== null
         height: visible ? implicitHeight : 0
         later: menu.writeNote
@@ -119,7 +133,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "albumArtRow"
-        text: qsTr("Album art")
+        text: qsTr("Album art…")
+        tip: qsTr("Change the album's cover and its other pictures")
         visible: menu.album >= 0
         height: visible ? implicitHeight : 0
         later: menu.writeNote
@@ -127,7 +142,8 @@ RaisedMenu {
     }
     RaisedItem {
         objectName: "ignoreFolderRow"
-        text: qsTr("Ignore this folder")
+        text: qsTr("Exclude")
+        tip: qsTr("Leave this folder out of the library; Settings lists what's excluded")
         visible: menu.folder !== ""
         height: visible ? implicitHeight : 0
         later: menu.writeNote

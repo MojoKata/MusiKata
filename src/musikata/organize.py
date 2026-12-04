@@ -481,9 +481,9 @@ class OrganizeFiles(QObject):
     def openRow(self, model: QObject, row: int) -> None:  # noqa: N802
         """A right-click menu's Organize files…: the selection when the row is in it, else the
         row's song or the songs beneath its folder (R2.9.6)."""
-        if model.is_selected(row):  # type: ignore[attr-defined]
+        if hasattr(model, "is_selected") and model.is_selected(row):
             self.openSelection(model)
-        else:
+        else:  # Songs' list has no is_selected: its songs_at is the selection the row is in
             self.open_songs(model.songs_at(row))  # type: ignore[attr-defined]
 
     def add_files(self, paths: Sequence[str], playlist: int = -1) -> None:

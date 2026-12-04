@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls.Basic
 import "."
 
 // A row of Folders' List mode (R2.9.4, L07-folders-list, L26, L27), the one table of a folder's
@@ -9,7 +10,9 @@ import "."
 // FROM PATH ends the row: a song's path-match chip (R3.9: Match, Fixable or Untagged, how in its
 // tooltip), a folder's state chip (R2.9.5: "Fixable" or "Untagged", how many files in its
 // tooltip). Selected, it is highlighted. The folder holding the song playing has its cover carry
-// the spectrum's bars and the progress line (PlayingCover, R2.6.1).
+// the spectrum's bars and the progress line (PlayingCover, R2.6.1). Beside its checkbox, a song's
+// mark (R2.8.2: a click opens the Problems panel) or a folder's of every song beneath it (R2.9.5);
+// a file that couldn't be read whose problem was ignored is dimmed.
 Rectangle {
     id: row
     signal tapped(int modifiers)
@@ -17,6 +20,7 @@ Rectangle {
     signal menu()  // a right click: its songs' menu (SongMenu)
     signal toggled()
     signal rated(int star)  // a star of a file's rating clicked (R10.2)
+    signal problems()  // a song's mark clicked: the Problems panel on it (R2.8.1)
     required property var columns       // [x, width]: check, name, artist, album, genre, year, rating, time, from path
     property var layout: ({ width: width, pinned: width, scrolls: false })  // narrow.columns's
     property real shift: 0              // how far the table is scrolled across
@@ -36,6 +40,9 @@ Rectangle {
     property var coverBars: null  // the window's bars for the cover of what's playing (R2.6.1)
     property var pathChip: ({})        // a folder's state chip (R2.9.5), a song's path-match chip (R3.9)
     property var odd: []                // a song's fields whose values differ from the folder's
+    property string mark: ""            // a song's mark, a folder's dot (R2.8.2, R2.9.5): "warn", "err"
+    property string problem: ""         // its tooltip: a song's problems, a folder's counted
+    property bool dimmed: false         // a file that couldn't be read, its problem ignored
     property alias loading: art.loading
     height: isFolder ? 64 : 36
     radius: 8
@@ -43,8 +50,14 @@ Rectangle {
     Accessible.role: Accessible.ListItem
     Accessible.name: row.name
     Accessible.selected: row.selected
+    opacity: row.dimmed ? 0.5 : 1
 
     HoverHandler { id: hover }
+    // a file that couldn't be read whose problem was ignored: why it is dimmed, under the pointer
+    // (L34; its `problem` then says so, problems.Marks.tip)
+    ToolTip.visible: hover.hovered && row.dimmed
+    ToolTip.text: row.problem
+    ToolTip.delay: 400
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: row.menu() }
     TapHandler {
         id: tap
@@ -70,6 +83,14 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         mark: row.selected ? "all" : "none"
         onToggled: row.toggled()
+    }
+    ProblemMark {  // beside the checkbox: a song's mark, a folder's of every song beneath it (L33)
+        objectName: "rowMark"
+        x: row.columns[0][0] + 24
+        anchors.verticalCenter: parent.verticalCenter
+        level: row.mark
+        tip: row.problem
+        onClicked: if (!row.isFolder) row.problems()
     }
     Cover {
         id: art

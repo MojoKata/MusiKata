@@ -59,9 +59,11 @@ from .bridges import shown_path
 from .bulktools import (
     ENCODING_TOOL,
     IDENTIFY_LABEL,
+    IDENTIFY_TIP,
     IDENTIFY_TOOL,
     INFER_TOOL,
     LOOKUP_LABEL,
+    LOOKUP_TIP,
     LOOKUP_TOOL,
     NOT_ONE_ALBUM,
     SAVING,
@@ -580,11 +582,13 @@ class EditTags(QObject):
             for t in menu:
                 t["later"] = t["later"] or "Saving waits until the music folder is back"
         if self._lookup is not None:  # R16.5: when it edits one album; looking up writes nothing
-            menu.append({"name": LOOKUP_TOOL, "label": LOOKUP_LABEL, "writes": False,
+            menu.append({"name": LOOKUP_TOOL, "label": LOOKUP_LABEL, "tip": LOOKUP_TIP,
+                         "writes": False,
                          "later": lookup_later(self._songs, self.unsaved(),
                                                self._batch is not None)})  # fmt: skip
         if self._identify is not None:  # R16.6: on any selection; identifying writes nothing
-            menu.append({"name": IDENTIFY_TOOL, "label": IDENTIFY_LABEL, "writes": False,
+            menu.append({"name": IDENTIFY_TOOL, "label": IDENTIFY_LABEL, "tip": IDENTIFY_TIP,
+                         "writes": False,
                          "later": identify_later(
                              self._identify.unavailable(),  # type: ignore[attr-defined]
                              self.unsaved(), self._batch is not None)})  # fmt: skip
@@ -1103,7 +1107,7 @@ def target_at(model: QObject, row: int) -> tuple[list[int], str]:
             return [], ""
         folder = int(r["kind"] == "folder")
         return model.songs_at(row), what_text(folder, 1 - folder)
-    if isinstance(model, SongsModel):
+    if isinstance(model, SongsModel) or hasattr(model, "songs_at"):  # Needs attention's page too
         ids = model.songs_at(row)
         return ids, songs_text(len(ids))
     return [], ""

@@ -21,7 +21,6 @@ from PySide6.QtTest import QTest
 
 from musikata import app, bridges, layout, tour
 from musikata import playlists as lists_app
-from musikata.attention import entry_row
 from musikata.playlists import (
     Playlists,
     added_text,
@@ -38,7 +37,7 @@ from musikata.playlists import (
     removed_text,
     why_text,
 )
-from musikata_core import attention, playlists
+from musikata_core import attention, headings, playlists
 from musikata_core.playlists import Candidate, ExportDone, Store
 
 WAIT = 10_000
@@ -118,7 +117,8 @@ def test_the_selection_bars_and_menus_offer_add_to_playlist():
     playlist."""
     from musikata import folders, models
 
-    add = {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"}
+    add = {"label": "Add to playlist", "icon": "playlist", "later": "", "action": "playlist",
+           "tip": "Add the songs selected to a playlist", "key": ""}  # fmt: skip
     assert add in models.SONG_LATER and add in folders.LATER
     assert add in folders.selection_actions(True)
     assert [a["action"] for a in lists_app.ACTIONS] == ["remove", "playlist", "edit", "infer"]
@@ -443,17 +443,19 @@ def test_find_from_the_page_offers_matches_and_choosing_one_fixes_the_entry(list
     lists.choose(0)  # nothing open: nothing chosen
 
 
-def test_needs_attention_lists_each_missing_entry_and_its_find_opens_the_same_dialog(
-    lists, root, qtbot
-):
-    """R2.8, R8.7: "Playlist entries whose file is missing", with Find."""
+def test_a_missing_entry_is_found_for_its_playlist_and_left_off_needs_attention(lists, root, qtbot):
+    """R8.7, decision 1: a playlist's entry whose file is missing is its playlist page's, with
+    Find there; Needs attention's page lists problems of songs, so it isn't among them."""
     music, index, library = root
     found = [e for e in attention.found(index.read()) if e.kind == attention.MISSING]
     assert [(e.title, e.artist) for e in found] == [("gone", "Road Trip")]
-    row = entry_row(found[0])
-    assert row["group"] == "playlists" and row["icon"] == "playlist"
-    assert row["detail"] == "In Road Trip · ../A/gone.flac"
-    assert [a["name"] for a in row["actions"]] == ["find", "ignore"]
+    assert headings.chip_of(attention.MISSING) == ""
+    model = library.property("attention")
+    model.refresh()
+    qtbot.waitUntil(lambda: not model.pending(), timeout=WAIT)
+    for chip in ("all", "suggestions", "ignored"):
+        model.choose(chip)
+        assert all(model.entry_at(r).kind != attention.MISSING for r in range(model.rowCount()))
     lists.find_entry(found[0])
     assert lists.property("findTitle") == "Find gone"
     qtbot.waitUntil(lambda: not lists.property("finding"), timeout=WAIT)
@@ -463,7 +465,6 @@ def test_needs_attention_lists_each_missing_entry_and_its_find_opens_the_same_di
     assert not lists.property("findOpen") and lists.property("findTitle") == ""
     twice = attention.Entry(attention.MISSING, "Playlists/X.m3u8\tx", "x", "X", key="x",
                             counts=(2,))  # fmt: skip
-    assert entry_row(twice)["detail"] == "In X (2 times) · x"
     lists.find_entry(twice)  # no such playlist: nothing opens
     assert not lists.property("findOpen")
 
@@ -565,24 +566,6 @@ def test_a_change_that_breaks_says_it_couldnt_be_done(root, qtbot):
     p.duplicate(1)
     assert done(p, qtbot, 0) == "It couldn't be done: boom"
     p.shut()
-
-
-def test_needs_attentions_find_action_opens_find_on_its_entry(lists, root, qtbot):
-    """R2.8: the entry's Find… (attention.Attention.act)."""
-    from musikata.attention import Attention
-
-    music, index, library = root
-    model = library.property("attention")
-    model.refresh()
-    qtbot.waitUntil(lambda: not model.pending(), timeout=WAIT)
-    model.choose("other")
-    needs = Attention(music, index, model, FakeClock(), playlists=lists, watching=False)
-    row = next(r for r in range(model.rowCount())
-               if (e := model.entry_at(r)) is not None and e.kind == attention.MISSING)  # fmt: skip
-    needs.act(row, "find")
-    assert lists.property("findTitle") == "Find gone"
-    qtbot.waitUntil(lambda: not lists.property("finding"), timeout=WAIT)
-    needs.close()
 
 
 def test_opening_a_playlist_forgets_the_searches_of_the_lists(root, qtbot):

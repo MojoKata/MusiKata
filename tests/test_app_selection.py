@@ -5,7 +5,7 @@ the selection kept by key as the list is sorted, filtered or read again.
 Why: what a click or a key selects is decided here for every song list, and a selection held by
 row would follow the rows, not the songs, the moment the list is sorted or paged."""
 
-from musikata.selection import ALL, NONE, NOT_MINE, SOME, Selection, selection_text
+from musikata.selection import ALL, NONE, NOT_MINE, SOME, Repeated, Selection, selection_text
 
 KEYS = [10, 11, 12, 13, 14, 15]
 
@@ -117,4 +117,34 @@ def test_select_picks_exactly_those_in_the_list_with_no_current_row():
 
 
 def test_the_selection_bars_count():
-    assert selection_text(4) == "4 selected" and selection_text(1204) == "1,204 selected"
+    assert selection_text(4) == "4 songs" and selection_text(1204) == "1,204 songs"
+    assert selection_text(1) == "1 song"
+
+
+# Needs attention's page (R2.8, decision 7): a song listed under two headings
+ROWS = [("a", 1), ("a", 2), ("b", 2), ("b", 3), ("c", 1)]
+
+
+def test_a_song_listed_twice_is_selected_wherever_it_is_listed_and_taken_away_everywhere():
+    s = Repeated()
+    s.click(ROWS, 1)  # song 2 under "a": selected under "b" too
+    assert s.songs() == {2} and s.chosen_songs(ROWS) == [2]
+    s.click(ROWS, 3, shift=True)  # the rows from the anchor to it
+    assert s.chosen_songs(ROWS) == [2, 3]
+    s.click(ROWS, 2, ctrl=True)  # song 2, selected under "a": away everywhere
+    assert s.songs() == {3} and s.current == ("b", 2)
+    s.toggle(ROWS, 4)  # its checkbox: song 1 added
+    assert s.chosen_songs(ROWS) == [1, 3]
+    s.click(ROWS, 0, ctrl=True)  # song 1, selected under "c": away from it too
+    assert s.songs() == {3}
+
+
+def test_a_repeated_selection_keeps_its_songs_wherever_the_list_lists_them_now():
+    s = Repeated()
+    s.select(ROWS, [("a", 2), ("a", 1)])
+    s.anchor = s.current = ("a", 2)
+    assert not s.keep([("b", 2), ("z", 1)])  # listed elsewhere now: still selected
+    assert s.chosen_songs([("b", 2), ("z", 1)]) == [2, 1] and s.anchor is None
+    assert s.keep([("b", 2)]) and s.songs() == {2}  # song 1 listed nowhere: gone
+    s.current = ("b", 2)
+    assert not s.keep([("b", 2)]) and s.current == ("b", 2)

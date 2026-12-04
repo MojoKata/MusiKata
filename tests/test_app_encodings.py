@@ -22,7 +22,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
 from musikata import app, layout, tour
-from musikata.attention import GROUPS, AttentionModel, chips_of, entry_row, group_row, rows_of
+from musikata.attention import AttentionModel, chips_of, heading_row, song_row
 from musikata.bulktools import menu_of
 from musikata.encodings import (
     FixEncoding,
@@ -35,15 +35,16 @@ from musikata.encodings import (
     whole_text,
 )
 from musikata.history import ChangeHistory
+from musikata.models import plural
 from musikata_core import attention, db, encodings, history, ratings, scanner, settings
 from musikata_core import tags as tags_core
 from musikata_core.attention import Entry
+from musikata_core.headings import Heading
 from musikata_core.tags import Tags
 
 WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 NOW = datetime(2026, 11, 26, 21, 0, tzinfo=UTC)
-BY = {g.key: g for g in GROUPS}
 
 
 def cp1251(text):
@@ -91,27 +92,21 @@ def test_the_dialog_says_its_file_its_readings_and_what_saving_writes_as_t06_doe
 
 
 def test_needs_attention_lists_a_song_in_the_wrong_encoding_as_read_with_fix_encoding():
-    """R2.8: "Tags in the wrong text encoding", its chip Wrong encoding (L09), each entry named as
-    its likely encoding reads it, with Fix encoding… and Ignore; the group's line has Fix
-    encoding… too."""
+    """R2.8: "Wrong encoding", its chip Encoding (L09), the kind's one heading with Fix encoding…
+    (a hammer) and Ignore, its songs under it."""
     e = Entry(attention.ENCODING, "SV/TG/08.mp3", "Маяк", "Северный Ветер", 3, 8, "t",
               fields=("title", "artist", "album"), key="cp1251",
               album_title="Тихая Гавань")  # fmt: skip
-    row = entry_row(e)
-    assert (row["title"], row["detail"], row["icon"]) == (
-        "Маяк", "Северный Ветер · Тихая Гавань · Reads as Cyrillic (Windows-1251)", "album"
-    )  # fmt: skip
-    assert [a["name"] for a in row["actions"]] == ["fix", "ignore"]
-    assert row["actions"][0]["label"] == "Fix encoding…"
-    loose = entry_row(Entry(attention.ENCODING, "x.mp3", "Маяк", key="cp1251"))
-    assert loose["icon"] == "file" and loose["detail"] == "Reads as Cyrillic (Windows-1251)"
-    group = group_row(BY["encoding"], [e], False)
-    assert group["title"] == "Wrong encoding" and group["actions"][0]["name"] == "fix"
-    assert group["summary"] == "1 song · Маяк"
+    row = heading_row(Heading(e, (8,)))
+    assert (row["title"], row["line"]) == ("Wrong encoding", "1 song")
+    assert [(a["name"], a["icon"]) for a in row["actions"]] == [("fix", "hammer"),
+                                                               ("ignore", "earOff")]  # fmt: skip
+    assert row["actions"][0]["tip"] == "Fix encoding… · Read the tags in the right encoding"
+    song = song_row(e.kind, e.about, "Ìàÿê", "Ñåâåðíûé Âåòåð", None)
+    assert (song["title"], song["where"]) == ("Ìàÿê", "SV/TG")
     assert {c["name"]: c["label"] for c in chips_of({"encoding": 2}, "all")}["encoding"] == (
-        "Wrong encoding  2"
+        "Encoding"
     )
-    assert rows_of([e], "encoding", ()) == [("group", "encoding", -1), ("entry", "encoding", 0)]
 
 
 def test_the_panels_menu_has_fix_encoding_when_its_songs_need_it():
@@ -332,8 +327,8 @@ def test_saving_waits_for_the_root_and_the_tour_opens_the_entry_named(root, qtbo
 def test_needs_attentions_fix_and_its_groups_open_the_dialog_and_the_panels_menu_has_it(
     root, qtbot
 ):
-    """The actions reach the dialog: an entry's Fix encoding…, the group's (its first entry),
-    and the Edit tags panel's ⋯ menu on songs that need it."""
+    """The actions reach the dialog: the selection bar's Fix encoding…, the kind's heading's over
+    all its songs, and the Edit tags panel's ⋯ menu on songs that need it."""
     from musikata.attention import Attention
     from musikata.edittags import EditTags
 
@@ -345,12 +340,21 @@ def test_needs_attentions_fix_and_its_groups_open_the_dialog_and_the_panels_menu
     edit = EditTags(music, index.read, settings.RootTags(), encodings=f)
     try:
         model.choose("encoding")
-        assert model.row(0)["type"] == "group" and model.row(1)["kind"] == "wrong-encoding"
-        opened(f, qtbot, lambda: needs.act(0, "fix"))  # the group's: its first entry
+        assert model.row(0)["type"] == "head" and model.entry_at(0).kind == "wrong-encoding"
+        model.selectAll()  # the selection bar's: its first song (decision 7)
+        assert "fix" in [a["action"] for a in model.property("barActions")]
+        opened(f, qtbot, lambda: needs.actSelection("fix"))
         assert f.property("title") == "Fix encoding · 01.wav"
         f.close()
-        opened(f, qtbot, lambda: needs.act(3, "fix"))
-        assert f.property("title") == "Fix encoding · 08.wav"
+        # the kind's one heading (R2.8, headings.SINGLES): over every song under it
+        heads = [i for i in range(model.rowCount()) if model.row(i)["type"] == "head"]
+        assert heads == [0] and model.row(0)["line"] == plural(len(model.heading_at(0).songs),
+                                                               "song")  # fmt: skip
+        opened(f, qtbot, lambda: needs.act(0, "fix"))
+        assert f.property("title") == "Fix encoding · 01.wav"
+        assert f.property("wholeText") == (
+            f"The same for every song edited ({len(model.heading_at(0).songs)} songs)"
+        )
         f.close()
         ids = [i for (i,) in index.read().execute("SELECT id FROM song ORDER BY path")]
         edit.edit_songs(ids)
@@ -402,7 +406,7 @@ def settled(shell, qtbot):
 def test_fix_encoding_loads_from_needs_attention_with_no_qml_warning_and_its_text_in_its_boxes(
     shell, qtbot, qtlog
 ):
-    """T06 in the window: the group's Fix encoding… opens the dialog over Needs attention, its
+    """T06 in the window: a heading's Fix encoding… opens the dialog over Needs attention, its
     readings and footer drawn whole; a reading clicked is chosen; the files shown; Cancel
     closes it."""
     lib = shell.library
@@ -410,7 +414,7 @@ def test_fix_encoding_loads_from_needs_attention_with_no_qml_warning_and_its_tex
     lib.show("attention")
     shell.attention.go({"view": "attention", "attention": "encoding"})
     settled(shell, qtbot)
-    click(shell, find(shell, "attentionAction-fix")[0])
+    click(shell, find(shell, "headingAction-fix")[0])
     qtbot.waitUntil(lambda: bool(find(shell, "fixEncodingDialog")), timeout=WAIT)
     settled(shell, qtbot)
     assert len(find(shell, "fixReading")) == 6 and find(shell, "fixLikely")

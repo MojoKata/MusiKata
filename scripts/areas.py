@@ -48,6 +48,7 @@ CODE = {
         *_core(
             "db",
             "scanner",
+            "unreadable",
             "albums",
             "sortnames",
             "watch",
@@ -55,6 +56,8 @@ CODE = {
             "search",
             "folders",
             "attention",
+            "problems",
+            "headings",
             "duplicates",
             "rootfiles",
             "ratings",

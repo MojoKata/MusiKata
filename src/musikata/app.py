@@ -99,6 +99,7 @@ from .playingcovers import PlayingCovers
 from .playlists import Playlists
 from .plays import PlayCounts
 from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, example_of, locked_text
+from .problems import ProblemsPanel
 from .ratings import Ratings, file_writer
 from .removing import Removing
 from .scaling import Zoom
@@ -676,12 +677,20 @@ def load(
                         available=lambda: bool(library.property("available")))  # fmt: skip
     needs, names, copies = attend(
         library, root, index, clock, edit, album_art, genre_tools, writing, changes, tags_settings,
-        missing, counts, fix, infer, lists, store, found.art.attention_min, covers_online,
+        missing, counts, fix, infer, store, found.art.attention_min, covers_online,
         tags_online, identify,
     )  # fmt: skip
+    # the Problems panel (R2.8.1): docked where Edit tags opens, its fixes Needs attention's
+    problems_panel = ProblemsPanel(library, index.read, edit=edit, needs=needs, removing=removing,
+                                   player=player, parent=engine)  # fmt: skip
     # the Settings dialog (R13), its changes given to what they change (`Live`)
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
                        store, tags_online, identify)  # fmt: skip
+    # Review…'s ▶ plays a copy, its folders show the file in Folders, and Ignore dismisses the
+    # group (R2.12)
+    copies.play = lambda song: player.play_songs([song], "Copies")
+    copies.show = library.showFile
+    copies.dismiss = needs.ignore
     # Text size (R13.8) and the system's text size scale the whole interface (R18.3)
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     # the cover of what's playing in the lists (R2.6.1): its bars' shape, and Reduce motion's
@@ -712,6 +721,7 @@ def load(
             "art": album_art,
             "genres": genre_tools,
             "attention": needs,
+            "problems": problems_panel,
             "names": names,
             "copies": copies,
             "encodings": fix,
@@ -1134,7 +1144,6 @@ def attend(
     counts: PlayCounts | None = None,
     fix: FixEncoding | None = None,
     infer: InferFromPath | None = None,
-    lists: Playlists | None = None,
     store: index_playlists.Store | None = None,
     min_side: int = settings.ATTENTION_MIN,
     online: FindCovers | None = None,
@@ -1143,11 +1152,11 @@ def attend(
 ) -> tuple[Attention, NameMerge, Duplicates]:
     """Needs attention (R2.8): its list (Library's) told the genres the user has said are the
     same (R9.5); its actions on the Edit tags panel, Album art, the genres' merge and the merge of
-    an artist's or an album's names (saved by `writing`, kept in `changes`), and Review… and Move
-    the others to the trash for the same song more than once (R2.12: the kept copy's rating
+    an artist's or an album's names (saved by `writing`, kept in `changes`), and Review… and Clean
+    up for the same song more than once (R2.12: the kept copy's rating
     written by `writing`, its plays given on `counts`' rows, kept in `changes`), and Fix
-    encoding… on `fix` (R4.10), Infer from path on `infer` (R3), and Find on `lists` (R8.7), the
-    playlists naming a copy moved pointed at the copy kept through `store` (R2.12); the root's
+    encoding… on `fix` (R4.10), Infer from path on `infer` (R3), the playlists naming a copy
+    moved pointed at the copy kept through `store` (R2.12); the root's
     ignored.json read into the index, off the GUI thread, and again when another computer changes
     it (A2.8). A root that isn't there (R2.10) lists what the index has."""
     model = library.property("attention")
@@ -1165,8 +1174,8 @@ def attend(
     )  # fmt: skip
     needs = Attention(root, index, model, clock, edit=edit, art=art, genres=genres, names=names,
                       history=changes, copies=copies, encoding=fix, infer=infer,
-                      playlists=lists, watching=not missing, online=online,
-                      lookup=lookup, identify=identify)  # fmt: skip
+                      watching=not missing, online=online,
+                      lookup=lookup, identify=identify, retry=library.read_again)  # fmt: skip
     if not missing:
         needs.start()
     else:
@@ -1683,7 +1692,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             equalizer=panel, prefs=prefs, covers=found_covers, lookup=found_tags,
             identify=by_sound,
             find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
-            about=about, shortcuts=sheet,
+            about=about, shortcuts=sheet, problems=session.window.property("problems"),
         ).start()  # fmt: skip
     else:
         session.show()

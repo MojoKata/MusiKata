@@ -42,6 +42,7 @@ FILES = 3  # the files an entry shows until it is opened whole
 NOT_THERE = "Nothing can be undone while the music folder isn't available"  # R2.10
 MESSAGE_MS = 8_000  # how long a message stays (R6.7: short-lived)
 IN_TRASH = "Undo can't take files out of the trash"  # R2.11
+DELETED = "Undo can't bring back files deleted for good"  # R2.12's Delete
 # why an action that would change the root's files is disabled: its .musikata can't be written, so
 # no Undo could be kept (R1.5.2; app.Library.writeNote)
 READ_ONLY = "Music root is readonly"
@@ -52,13 +53,14 @@ LABELS = {
     "compilation": "Compilation", "rating": "Rating", "artistsort": "Artist sort",
     "albumartistsort": "Album artist sort", "albumsort": "Album sort", "cover": "Cover",
     "others": "Other pictures", "plays": "Plays", "trashed": "Moved to the trash",
+    "deleted": "Deleted for good",
     "path": "Place", "lyrics": "Lyrics", "mbids": "MusicBrainz ids",
 }  # fmt: skip
 RATE = "rate"  # a save of ratings (R10.2)
 ART = "album-art"  # a save of the Album art dialog, or Save cover (R5.3, R5.5)
 GENRE = "genres"  # a genre renamed or merged (R9.4, R9.5)
 NAMES = "names"  # an artist's or an album's names merged, from Needs attention (R2.8)
-COPIES = "copies"  # a song's other copies moved to the trash (R2.12)
+COPIES = "copies"  # a song's other copies moved to the trash or deleted (R2.12's Clean up)
 ENCODING = "encoding"  # text in the wrong encoding written as Unicode (R4.10)
 INFER = "infer"  # tags filled or corrected from the files' paths (R3.8)
 ORGANIZE = "organize"  # files moved and renamed to match their tags (R12)
@@ -69,7 +71,7 @@ IDENTIFY = "identify-by-sound"  # tags of the recordings files were found to be 
 OFFERED = "offered"  # a message's Undo that isn't an entry's: the change's own (`offer`)
 ACTIONS = {history.ACTION: "Edited tags", history.UNDO: "Undo", RATE: "Rated songs",
            ART: "Album art", GENRE: "Genres", NAMES: "Names merged",
-           COPIES: "Copies moved to the trash", ENCODING: "Encoding fixed",
+           COPIES: "Copies cleaned up", ENCODING: "Encoding fixed",
            INFER: "Tags from paths", ORGANIZE: "Organize files",
            TRASH: "Moved to the trash", LYRICS: "Lyrics",
            LOOKUP: "Tags looked up", IDENTIFY: "Identified by sound"}  # fmt: skip  # an entry
@@ -240,9 +242,11 @@ def saved_text(outcome: Outcome[Any]) -> str:
     )
 
 
-def undone_text(outcome: Outcome[Written], what: str, skipped: int = 0, in_trash: int = 0) -> str:
+def undone_text(
+    outcome: Outcome[Written], what: str, skipped: int = 0, in_trash: int = 0, deleted: int = 0
+) -> str:
     """The message after an undo: what was undone, and the files that couldn't be or were left
-    (R4.9.1), or that stay in the trash (R2.11)."""
+    (R4.9.1), that stay in the trash (R2.11), or that were deleted for good (R2.12)."""
     done, failed = len(outcome.saved), len(outcome.failed)
     text = f"Undone: {what}"
     if failed:
@@ -258,7 +262,17 @@ def undone_text(outcome: Outcome[Written], what: str, skipped: int = 0, in_trash
     if in_trash:
         stays = "stays" if in_trash == 1 else "stay"
         text += f"; {files_text(in_trash)} moved to the trash {stays} there"
+    if deleted:
+        text += f"; {files_text(deleted)} deleted can't come back"
     return text
+
+
+def gone_text(in_trash: int, deleted: int) -> str:
+    """Why an entry of files gone alone can't be undone: those in the trash (R2.11), those
+    deleted for good (R2.12), or both."""
+    if in_trash and deleted:
+        return "Undo can't take files out of the trash or bring back files deleted for good"
+    return DELETED if deleted else IN_TRASH
 
 
 # ---------- the bridge ----------
@@ -283,9 +297,9 @@ class ChangeHistory(QObject):
     questionChanged = Signal()
     _read = Signal(object)  # from the thread: the computers' names, after a read
     _planned = Signal(object)  # a Plan, or why there is none
-    # an undo's outcome, what it undid, the files skipped, this computer's id, made by then, and
-    # the files it left in the trash
-    _undone = Signal(object, str, int, object, int)
+    # an undo's outcome, what it undid, the files skipped, this computer's id, made by then, the
+    # files it left in the trash and those deleted for good, which it can't bring back
+    _undone = Signal(object, str, int, object, int, int)
 
     def __init__(
         self,
@@ -507,9 +521,12 @@ class ChangeHistory(QObject):
 
     @Slot(object)
     def _on_planned(self, planned: Plan | str) -> None:
-        if (not isinstance(planned, str) and planned.in_trash
-                and len(planned.in_trash) == len(planned.files)):  # fmt: skip
-            planned = IN_TRASH  # a file moved to the trash alone (R2.11): nothing to undo
+        if (
+            not isinstance(planned, str)
+            and planned.files
+            and (len(planned.in_trash) + len(planned.deleted) == len(planned.files))
+        ):  # files moved to the trash (R2.11) or deleted (R2.12) alone: nothing to undo
+            planned = gone_text(len(planned.in_trash), len(planned.deleted))
         if isinstance(planned, str):
             self._busy = self._loading = False
             self.say(planned)
@@ -557,7 +574,7 @@ class ChangeHistory(QObject):
         write = self._writer or save_one
 
         plays, follow = self.plays, self.follow
-        in_trash = len(planned.in_trash)
+        in_trash, deleted = len(planned.in_trash), len(planned.deleted)
 
         def job() -> None:
             out = history.undo(planned, root, overwrite, write, record, plays=plays)
@@ -566,13 +583,19 @@ class ChangeHistory(QObject):
                 follow(moves)
             history.refresh(self._index, self._folder)
             self._undone.emit(out, what, skipped, self._computer() if out.entry else None,
-                              in_trash)  # fmt: skip
+                              in_trash, deleted)  # fmt: skip
 
         self._submit(job)
 
-    @Slot(object, str, int, object, int)
+    @Slot(object, str, int, object, int, int)
     def _on_undone(
-        self, out: Outcome[Written], what: str, skipped: int, own: str | None, in_trash: int
+        self,
+        out: Outcome[Written],
+        what: str,
+        skipped: int,
+        own: str | None,
+        in_trash: int,
+        deleted: int,
     ) -> None:
         self._busy = False
         self._own = self._own or own  # its entries named as this computer's from now on
@@ -581,8 +604,8 @@ class ChangeHistory(QObject):
         if self.moved is not None and organize.pairs_of(self._root, out.saved):
             self.moved()  # files moved back (R12): the lists read again, the plays named anew
         self._offered = None
-        self._message = {"text": out.refused or undone_text(out, what, skipped, in_trash),
-                         "undo": out.entry or ""}  # fmt: skip
+        text = out.refused or undone_text(out, what, skipped, in_trash, deleted)
+        self._message = {"text": text, "undo": out.entry or ""}
         self._timer.start()
         self.messageChanged.emit()
         self._on_read(self._names)

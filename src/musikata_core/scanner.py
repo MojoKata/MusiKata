@@ -44,6 +44,7 @@ from . import (
     rootfiles,
     search,
     sortnames,
+    unreadable,
 )
 from .clock import Clock, SystemClock
 from .rootfiles import path_under as path_under  # A2.8's naming, here as ever
@@ -84,7 +85,8 @@ class Read:
     as the index keeps it (attention.cover_of: its hash and size; None: none), unless it isn't
     known (`cover_known` False: a save that didn't change it, whose row keeps what it has); and
     the encoding its Latin-1 text reads far better in (encodings.flag, A3.6), scored on the worker
-    as it is read (NOT_SCORED: not yet, scored as it is written)."""
+    as it is read (NOT_SCORED: not yet, scored as it is written). A read that failed has its
+    `error`, exact, and its `cause` in words' terms (unreadable.CAUSES, R2.8)."""
 
     seen: Seen
     tags: Tags | None = None
@@ -94,6 +96,7 @@ class Read:
     cover: tuple[str, int | None, int | None] | None = None
     cover_known: bool = True
     encoding: str | None = NOT_SCORED
+    cause: str | None = None
 
 
 @dataclass(frozen=True)
@@ -353,18 +356,20 @@ def plan(
     seen: Iterable[Seen],
     indexed: Mapping[str, tuple[int, int]],
     expected: Mapping[str, tuple[int, int]] | None = None,
+    failed: Collection[str] = (),
 ) -> Plan:
     """The files whose size or modification time differ from their row, or that have none, and
     the rows no file was seen for (R2.3: an unchanged file costs one stat). A file `expected` with
     that size and modification time (MusiKata's own write, A2.4) isn't read: the write updates its
-    row itself."""
+    row itself. A file whose row is `failed` (it couldn't be read) is read again whatever its size
+    and time: what failed it, a permission or a drive, is often fixed outside the file (R2.3)."""
     p = Plan()
     found: set[str] = set()
     expected = expected or {}
     for s in seen:
         found.add(s.path)
         now = (s.size, s.mtime_ns)
-        if indexed.get(s.path) != now and expected.get(s.path) != now:
+        if s.path in failed or (indexed.get(s.path) != now and expected.get(s.path) != now):
             p.read.append(s)
     p.gone = sorted(set(indexed) - found)
     return p
@@ -491,12 +496,46 @@ def read_one(root: str, seen: Seen) -> Read:
         return Read(seen, t, info, audio_hash(path, info.kind), cover=cover,
                     encoding=encodings.flag(t))  # fmt: skip
     except TagReadError as e:
-        return Read(seen, error=str(e))
+        return Read(seen, error=str(e), cause=unreadable.why(e, path))
     except OSError as e:
-        return Read(seen, error=e.strerror or str(e))
+        return Read(seen, error=e.strerror or str(e), cause=unreadable.why(e, path))
     except Exception as e:  # noqa: BLE001  (a file no reader expected: listed, and the scan goes on)
         log.exception("reading %s", path)
-        return Read(seen, error=f"{type(e).__name__}: {e}")
+        return Read(seen, error=f"{type(e).__name__}: {e}", cause=unreadable.OTHER)
+
+
+def read_again(root: str, index: db.Index, workers: Executor, path: str) -> Read | None:
+    """The file at `path` (under the root) read again now, whatever its size and time (R2.8's
+    Retry), on a worker, and its row written from what the read gave: a song like any other when
+    it reads, its new error when not. A file that can't even be looked at keeps its row with that
+    error, for the next scan to take out if it is gone (A2.2); a path with no row is left alone
+    (None)."""
+    full = full_path(root, path)
+    try:
+        st = os.stat(full)
+    except OSError as e:
+        error, cause = e.strerror or str(e), unreadable.why(e, full)
+        log.warning("couldn't read %s again: %s", full, error)
+
+        def failed(c: sqlite3.Connection) -> bool:
+            done = c.execute("UPDATE song SET error = ?, error_cause = ? WHERE path = ?",
+                             (error, cause, path))  # fmt: skip
+            return done.rowcount > 0
+
+        if not index.write(failed).result():
+            return None
+        return Read(Seen(path, 0, -1), error=error, cause=cause)
+    r = workers.submit(read_one, root, Seen(path, st.st_size, st.st_mtime_ns)).result()
+    if r.error is not None:  # read on a worker process, whose own log goes nowhere (R14.1)
+        log.warning("couldn't read %s again: %s", full, r.error)
+
+    def write(c: sqlite3.Connection) -> bool:
+        if c.execute("SELECT 1 FROM song WHERE path = ?", (path,)).fetchone() is None:
+            return False  # taken out meanwhile: the next scan finds it if it is there
+        write_batch(c, [r], {})
+        return True
+
+    return r if index.write(write).result() else None
 
 
 def _place(path: str) -> dict[str, object]:
@@ -513,7 +552,7 @@ def _values(r: Read) -> dict[str, object]:
         "kind": i.kind if i else None, "length": i.length if i else None,
         "bitrate": i.bitrate if i else None, "sample_rate": i.sample_rate if i else None,
         "channels": i.channels if i else None, "bits": i.bits or None if i else None,
-        "audio_hash": r.audio_hash, "error": r.error,
+        "audio_hash": r.audio_hash, "error": r.error, "error_cause": r.cause,
         **_place(r.seen.path),
     }  # fmt: skip
     row.update({name: getattr(t, name) for name in db.FIELDS})
@@ -617,9 +656,9 @@ def wrote(c: sqlite3.Connection, root: str, written: Iterable[Written]) -> Resul
 
 # a song's row but its id and path: what a take-over (`take_over`) copies from the copy's row
 ROW = ("size", "mtime_ns", "kind", "length", "bitrate", "sample_rate", "channels", "bits",
-       "audio_hash", "error", *db.FIELDS, "file_rating", "artist_nk", "albumartist_nk",
-       "album_nk", "cover_key", "cover_width", "cover_height", "cue", "copy_key", "latin1",
-       "encoding")  # fmt: skip
+       "audio_hash", "error", "error_cause", *db.FIELDS, "file_rating", "artist_nk",
+       "albumartist_nk", "album_nk", "cover_key", "cover_width", "cover_height", "cue", "copy_key",
+       "latin1", "encoding")  # fmt: skip
 
 
 def take_over(c: sqlite3.Connection, old: str, new: str, touched: albums.Touched) -> bool:
@@ -656,10 +695,10 @@ def take_over(c: sqlite3.Connection, old: str, new: str, touched: albums.Touched
 
 def _rows(
     c: sqlite3.Connection, scope: Scope | None, tree: Tree
-) -> list[tuple[str, int, int, str]]:
-    """(path, size, modification time, audio hash) of the rows a scan answers for: all of them,
-    or a partial scan's (`in_scope`)."""
-    cols = "SELECT path, size, mtime_ns, audio_hash FROM song"
+) -> list[tuple[str, int, int, str, bool]]:
+    """(path, size, modification time, audio hash, whether its read failed) of the rows a scan
+    answers for: all of them, or a partial scan's (`in_scope`)."""
+    cols = "SELECT path, size, mtime_ns, audio_hash, error IS NOT NULL FROM song"
     if scope is None or "" in scope.folders:
         rows = c.execute(cols).fetchall()
     else:
@@ -869,9 +908,9 @@ def scan(
         seen = list(walk_scope(root, scope, skip, images, tree, reached, now, cues, lists))
     attention.measure(root, images, attention.known_sizes(c))  # the covers' sizes (R5.6)
     rows = _rows(c, scope, tree)
-    indexed = {p: (s, m) for p, s, m, _h in rows}
-    hashes = {p: h for p, _s, _m, h in rows if h is not None}
-    work = plan(seen, indexed, expected)
+    indexed = {p: (s, m) for p, s, m, _h, _f in rows}
+    hashes = {p: h for p, _s, _m, h, _f in rows if h is not None}
+    work = plan(seen, indexed, expected, {p for p, _s, _m, _h, failed in rows if failed})
     kept = {p for p in work.gone if p in keep or under(p, tree.unreachable)}
     work.gone = [p for p in work.gone if p not in kept]
     moves = {hashes[p]: p for p in work.gone if p in hashes}

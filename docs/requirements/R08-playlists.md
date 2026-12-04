@@ -43,10 +43,11 @@ message and adds it anyway, and **Undo** takes it back out.
 R8.6. **Removing songs.** Delete, or **Remove from playlist**, removes the selected entries; the
 files are untouched, so it doesn't ask.
 
-R8.7. **Missing songs.** An entry whose file is missing is shown dimmed with "Missing" and the
-path it names. **Find** looks for the file by name and by tags under the root and offers what it
-finds; choosing one fixes the entry. Missing entries are listed in Needs attention (R2.8). When
-MusiKata moves a file (R12), every playlist naming it is updated in the same step.
+R8.7. **Missing songs.** An entry whose file is missing is shown dimmed with "Missing" and the path
+it names. **Find** looks for the file by name and by tags under the root and offers what it finds;
+choosing one fixes the entry. Missing entries are the playlist's page's to show, not Needs
+attention's (R2.8). When MusiKata moves a file (R12), every playlist naming it is updated in the
+same step.
 
 R8.8. **Export.** **Export…** writes the playlist to a folder of the user's choosing, either as
 an `.m3u8` with absolute paths, or as a copy of its songs numbered in order (`01 - Artist -
@@ -56,4 +57,4 @@ R8.9. **Smart playlists.** A smart playlist is a rule instead of a list: any of 
 N, genre is, artist is, year between, added in the last N days, played at least N times; and a
 limit and order. It is kept as a playlist file like any other, rewritten whenever its songs
 change, with its rule in a `#MUSIKATA-RULE:` comment line that other players ignore. Its view
-shows the rule and **Edit rule** instead of drag handles.
+shows the rule and **Edit rule…** instead of drag handles.

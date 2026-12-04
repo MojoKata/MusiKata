@@ -92,6 +92,12 @@ GROUPS: tuple[Group, ...] = (
             ),
             Row("Go up a folder (Folders)", "Alt+Up or Backspace", "Cmd+Up or Delete"),
             Row("Edit tags", "F2 or Ctrl+E", "F2 or Cmd+E"),
+            Row(
+                "Problems of the selected song, open or closed",
+                "Ctrl+I or F4",
+                "Cmd+I or F4",
+                "Problems of the song",
+            ),
             Row("Rate the selection 1 to 5 stars", "Ctrl+1 to Ctrl+5", "Cmd+1 to Cmd+5"),
             Row("Clear the selection's rating", "Ctrl+Backspace", "Cmd+Delete"),
             Row("New playlist", "Ctrl+N", "Cmd+N"),
@@ -197,7 +203,8 @@ def table(group: Group) -> str:
 
 
 # the menu entries that show their keys at their right end (R6.6, X07), by the row they are: the
-# ⋮ menu's, and a list's right-click menu's Edit tags, Remove from playlist and Move to trash
+# ⋮ menu's, and a list's right-click menu's Edit tags, Problems, Remove from playlist and Move to
+# trash
 MENU_ROWS = {
     "rescan": "Rescan library",
     "mini": "Mini-player mode or full size",
@@ -205,6 +212,7 @@ MENU_ROWS = {
     "shortcuts": "Keyboard shortcuts",
     "quit": "Quit MusiKata",
     "edit": "Edit tags",
+    "problems": "Problems of the selected song, open or closed",
     "remove": "Remove from a playlist; in the library, move to the trash after asking",
 }
 
@@ -223,6 +231,9 @@ def menu_keys(mac: bool) -> dict[str, str]:
 # "Next song / previous song" gives next its first, Ctrl+Right, and previous its second
 TIP_ROWS = {
     "play": ("Play or pause", 0),
+    "playSelection": ("Play the selection", 0),
+    "edit": ("Edit tags", 0),
+    "remove": ("Remove from a playlist; in the library, move to the trash after asking", 0),
     "next": ("Next song / previous song", 0),
     "previous": ("Next song / previous song", 1),
     "search": ("Search the library", 0),
@@ -230,6 +241,7 @@ TIP_ROWS = {
     "newPlaylist": ("New playlist", 0),
     "mini": ("Mini-player mode or full size", 0),
     "quit": ("Quit MusiKata", 0),
+    "problems": ("Problems of the selected song, open or closed", 0),
 }
 
 

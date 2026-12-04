@@ -362,7 +362,7 @@ def test_saving_waits_for_the_root_and_the_tour_opens_the_folder_it_shows(root, 
 
 
 def test_the_panels_menu_and_needs_attention_open_the_dialog(root, qtbot):
-    """R4.5.5: the Edit tags panel's Infer from path; R2.8: an entry's and its action."""
+    """R4.5.5: the Edit tags panel's Infer from path; R2.8: a heading's and its action."""
     from musikata.attention import Attention, AttentionModel
     from musikata.edittags import EditTags
 
@@ -375,9 +375,9 @@ def test_the_panels_menu_and_needs_attention_open_the_dialog(root, qtbot):
     edit = EditTags(music, index.read, settings.RootTags(), infer=i)
     try:
         model.choose("paths")
-        assert model.row(0)["type"] == "group" and model.row(1)["kind"] == "path-differs"
-        assert [a["name"] for a in model.row(1)["actions"]] == ["infer", "ignore"]
-        opened(i, qtbot, lambda: needs.act(1, "infer"))
+        assert model.row(0)["type"] == "head" and model.entry_at(0).kind == "path-differs"
+        assert [a["name"] for a in model.row(0)["actions"]] == ["infer", "ignore"]
+        opened(i, qtbot, lambda: needs.act(0, "infer"))
         assert i.property("preview").property("total") == 5
         i.close()
         ids = [r[0] for r in index.read().execute("SELECT id FROM song ORDER BY path")][:2]
@@ -466,8 +466,9 @@ def test_the_selection_bars_offer_infer_from_path():
     right-click menu and a folder of songs' strip (L08), first there."""
     from musikata import folders, models
 
-    assert {"label": "Infer from path", "icon": "wand", "later": "",
-            "action": "infer", "writes": True} in models.SONG_LATER  # fmt: skip
+    assert {"label": "Infer…", "icon": "wand", "later": "", "key": "",
+            "tip": "Offer suggestions on tags from the files' paths", "action": "infer",
+            "writes": True} in models.SONG_LATER  # fmt: skip
     assert folders.INFER in folders.LATER
     view = tree.qml("FoldersView.qml")  # the strip's ⋮ menu: Infer from path first (#143)
     menu = view[view.index('objectName: "stripMenu"') :]
@@ -475,3 +476,26 @@ def test_the_selection_bars_offer_infer_from_path():
     assert 'objectName: "' not in menu[: menu.index('objectName: "inferFolder"')].replace(
         'objectName: "stripMenu"', ""
     )
+
+
+def test_a_song_lists_right_click_opens_on_what_its_songs_at_says(root, qtbot):
+    """R3.1: Songs' list has no is_selected; its songs_at gives the selection the row is in, or
+    the row's song, and a right click's Infer… opens on those."""
+    from PySide6.QtCore import QObject
+
+    music, index, paths = root
+    i = make(music, index)
+    try:
+        ids = [r[0] for r in index.read().execute("SELECT id FROM song ORDER BY path LIMIT 2")]
+
+        class Rows(QObject):
+            def songs_at(self, row: int) -> list[int]:
+                return ids[: row + 1]
+
+        rows = Rows()
+        opened(i, qtbot, lambda: i.openRow(rows, 1))
+        assert i.property("preview").property("total") == 2
+        i.close()
+    finally:
+        i.shut()
+        i.history_.close()

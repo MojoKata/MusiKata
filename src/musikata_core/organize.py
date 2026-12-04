@@ -29,12 +29,14 @@ and works on the calling thread, never the GUI's."""
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
 import os
 import posixpath
 import re
 import shutil
 import sqlite3
+import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -1131,6 +1133,43 @@ def trasher(trash: art.Trash = art.to_trash) -> Callable[[Job], Trashed]:
                        tuple(songs) if isinstance(songs, tuple) else ())  # fmt: skip
 
     return write
+
+
+def delete(
+    path: str, remove: Callable[[str], None] = os.remove, platform: str = sys.platform
+) -> None:
+    """Deletes the file at `path` for good (R2.12's Delete, asked first: never anything else), by
+    `remove`, with the trasher's guards: a file gone, a folder, one open in another program (on
+    Windows), one whose folder or drive can't be written raise WriteError, why in words a person
+    can act on, nothing removed. The root read-only (R1.5.2) is the caller's to refuse first, as
+    for any save: its history entry can't be kept."""
+    if not os.path.lexists(path):
+        raise WriteError(path, "it isn't there any more")
+    if os.path.isdir(path) and not os.path.islink(path):
+        raise WriteError(path, "it is a folder, which is never deleted")
+    try:
+        remove(path)
+    except OSError as e:
+        raise WriteError(path, deleted_reason(e, platform)) from e
+    log.info("deleted %s for good", path)
+
+
+def deleted_reason(e: OSError, platform: str = sys.platform) -> str:
+    """Why a file couldn't be deleted (`delete`), for the person who asked: what happened and what
+    they can do."""
+    if isinstance(e, FileNotFoundError):
+        return "it isn't there any more"
+    if (
+        getattr(e, "winerror", None) in (32, 33)
+        or e.errno == errno.EBUSY
+        or (platform.startswith("win") and isinstance(e, PermissionError))
+    ):
+        return "it is open in another program; close it there, then try again"
+    if e.errno == errno.EROFS:
+        return "its drive can't be written to"
+    if isinstance(e, PermissionError):
+        return "its folder can't be written to. Check its permissions, then try again."
+    return f"it couldn't be deleted: {e.strerror or e}"
 
 
 def folders_left(root: str, trashed: Iterable[Trashed]) -> set[str]:

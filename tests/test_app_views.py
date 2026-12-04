@@ -404,8 +404,9 @@ def test_songs_are_selected_by_clicks_checkboxes_and_keys_and_enter_plays_the_se
     assert not row("Kindling 1").property("ringed")
     bar = one(shell, "songsSelectionBar")
     qtbot.waitUntil(lambda: visible(bar), timeout=WAIT)
-    assert one(shell, "selectionText").property("text") == "2 selected"
-    check = [i for i in tree.walk(row("Tide Tables 1")) if i.property("mark") is not None][0]
+    assert one(shell, "selectionText").property("text") == "2 songs"
+    check = [i for i in tree.walk(row("Tide Tables 1"))  # its checkbox, not the row's mark
+             if i.property("mark") in ("all", "none")][0]  # fmt: skip
     click(shell, check)  # its checkbox: added
     qtbot.waitUntil(lambda: songs.property("selectionCount") == 3, timeout=WAIT)
     press(shell, Qt.Key.Key_Escape)
@@ -537,7 +538,7 @@ def test_clicks_select_open_and_play_folders_and_the_crumbs_and_keys_go_up_and_b
     qtbot.waitUntil(lambda: f.property("selectionCount") == 1, timeout=WAIT)
     QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.ControlModifier,
                      mara.mapToScene(QPointF(40, 40)).toPoint())  # fmt: skip
-    qtbot.waitUntil(lambda: f.property("selectionText") == "2 folders · 7 songs selected",
+    qtbot.waitUntil(lambda: f.property("selectionText") == "2 folders · 7 songs",
                     timeout=WAIT)  # fmt: skip
     settle(shell, qtbot)
     click(shell, one(shell, "playSelection"))
@@ -722,7 +723,7 @@ def test_a_drag_box_and_lists_checkboxes_select_and_the_selection_stays_across_m
     click(shell, one(shell, "selectAll"))
     qtbot.waitUntil(lambda: f.property("selectionState") == "none", timeout=WAIT)
     rows = one(shell, "folderRows")
-    check = [i for i in tree.walk(rows) if i.property("mark") is not None and visible(i)][0]
+    check = [i for i in tree.walk(rows) if i.property("mark") in ("all", "none") and visible(i)][0]
     click(shell, check)
     qtbot.waitUntil(lambda: f.property("selectionCount") == 1, timeout=WAIT)
 
@@ -878,8 +879,8 @@ def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apa
 ):
     """R2.9.4, R2.9.7, #148 (L26, L27): in a folder of folders and songs the strip heads it, and
     the mode governs its songs: in the image modes each song is a tile of the folders' size after
-    them in the one grid, untinted, its name in the regular weight, its time under it, an amber
-    mark saying how its tags differ from its path; in Cards a plain card; in List a row of the one
+    them in the one grid, untinted, its name in the regular weight, its time under it, its mark
+    (R2.8.2) naming its problems; in Cards a plain card; in List a row of the one
     table, its path-match chip under FROM PATH. A song's tile is selected by a click, played by a
     double click, outlined with the cover's bars while it plays, and has the menu a folder's has."""
     lib = shell.library
@@ -890,8 +891,8 @@ def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apa
                          AudioInfo("flac", 238.0, 900, 44100, 2), "harbor")]  # fmt: skip
     shell.index.write(lambda c: scanner.write_batch(c, song, {})).result()
     shell.index.write(lambda c: c.execute(
-        "UPDATE song SET path_state = ? WHERE path = 'Lumen Drift/Harbor Lights.flac'",
-        (patterns.BARE,))).result()  # fmt: skip
+        "UPDATE song SET path_state = ?, encoding = 'cp1251', latin1 = 'title'"
+        " WHERE path = 'Lumen Drift/Harbor Lights.flac'", (patterns.BARE,))).result()  # fmt: skip
     lib.reload()
     played = []
     shell.player.nowPlaying.connect(played.append)
@@ -905,11 +906,11 @@ def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apa
     assert harbor.property("line") == "3:58"
     mark = [i for i in tree.walk(harbor) if i.objectName() == "problemMark"][0]
     assert visible(mark)
-    assert harbor.property("problem") == "Untagged: no tags at all"
+    assert harbor.property("problem") == "Tags in the wrong encoding"  # its mark's (R2.8.2)
     assert not [i for i in tree.walk(glass) if i.objectName() == "problemMark" and visible(i)]
     assert layout.faults(shell.window) == []
     click(shell, harbor, 40, 40)
-    qtbot.waitUntil(lambda: f.property("selectionText") == "1 song selected", timeout=WAIT)
+    qtbot.waitUntil(lambda: f.property("selectionText") == "1 song", timeout=WAIT)
     at = harbor.mapToScene(QPointF(40, 40)).toPoint()
     QTest.mouseDClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
     qtbot.waitUntil(lambda: bool(played), timeout=WAIT)

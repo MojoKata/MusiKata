@@ -116,6 +116,15 @@ def test_the_plan_reads_only_what_changed_or_is_new_and_lists_what_went():
     assert [s.path for s in plan.read] == ["b.mp3", "c.mp3"] and plan.gone == ["gone.mp3"]
 
 
+def test_the_plan_reads_again_a_file_that_failed_though_its_size_and_time_are_the_same():
+    """R2.3: what made a read fail is often outside the file (a permission fixed with chmod, a
+    drive that answered late), and fixing it changes neither the size nor the time."""
+    seen = [scanner.Seen("a.mp3", 1, 1), scanner.Seen("b.mp3", 2, 2)]
+    indexed = {"a.mp3": (1, 1), "b.mp3": (2, 2)}
+    plan = scanner.plan(seen, indexed, failed={"b.mp3", "gone.mp3"})
+    assert [s.path for s in plan.read] == ["b.mp3"] and plan.gone == []
+
+
 @pytest.fixture(scope="module")
 def audio(tmp_path_factory):
     d = tmp_path_factory.mktemp("audio")
@@ -316,6 +325,32 @@ def test_a_partial_scan_reads_only_the_folders_named_passing_by_the_known_ones_u
     assert [s.path for s in res.read] == ["A/4.wav"]
     assert set(res.folders) == {"A"} and res.gone_folders == set()
     assert set(_rows(index)) == {"A/1.wav", "A/4.wav", "A/Sub/2.wav", "B/3.wav"}
+
+
+@pytest.mark.parametrize("partial", [False, True], ids=["whole", "folder"])
+def test_every_scan_reads_again_a_file_that_failed_though_it_didnt_change(
+    lib, monkeypatch, partial
+):
+    """R2.3: a file that couldn't be read for a reason outside it (its permission, fixed with
+    chmod, which changes neither its size nor its time) is read again by the next scan, a whole one
+    or its folder's, and is a song like any other once it reads."""
+    music, index = lib
+    wav(music / "A" / "1.wav", 1, "One")
+    wav(music / "A" / "2.wav", 2, "Two")
+    read_tags = scanner.read_tags
+
+    def refused(path):
+        if path.endswith("2.wav"):
+            raise PermissionError(13, "Permission denied", path)
+        return read_tags(path)
+
+    monkeypatch.setattr(scanner, "read_tags", refused)
+    known = _scan(music, index).folders
+    assert _rows(index)["A/2.wav"][1:] == (None, "Permission denied")
+    monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
+    res = _scan(music, index, _scope("A", known=known) if partial else None)
+    assert [s.path for s in res.read] == ["A/2.wav"] and (res.changed, res.unreadable) == (1, 0)
+    assert _rows(index)["A/2.wav"][1:] == ("Two", None)
 
 
 def test_a_folder_new_under_a_named_one_is_walked_whole_and_one_gone_takes_its_rows(lib):
@@ -815,3 +850,57 @@ def test_an_ignore_file_that_cant_be_removed_says_so(tmp_path, caplog):
         assert "couldn't remove" in caplog.text
     finally:
         os.chmod(folder, 0o700)
+
+
+# ---------- one file read again now (R2.8's Retry) ----------
+
+
+def test_a_file_read_again_that_reads_is_a_song_like_any_other(lib, monkeypatch):
+    music, index = lib
+    wav(music / "A" / "1.wav", 1, "One")
+    read_tags = scanner.read_tags
+
+    def denied(path):
+        raise PermissionError(13, "Permission denied", path)
+
+    monkeypatch.setattr(scanner, "read_tags", denied)
+    _scan(music, index)
+    monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
+    with ThreadPoolExecutor(1) as pool:
+        r = scanner.read_again(str(music), index, pool, "A/1.wav")
+    assert r is not None and r.error is None
+    assert _rows(index)["A/1.wav"][1:] == ("One", None)
+    assert index.read().execute("SELECT error_cause, kind FROM song").fetchone() == (None, "wav")
+    album = index.read().execute("SELECT count(*) FROM folder WHERE path = 'A'").fetchone()
+    assert album == (1,)  # its folder summarized with it
+
+
+def test_a_file_read_again_that_still_fails_has_its_new_error(lib, monkeypatch, caplog):
+    music, index = lib
+    (music / "A").mkdir()
+    (music / "A" / "1.flac").write_bytes(b"fLaC" + b"\xff" * 30)
+    _scan(music, index)
+    before = _rows(index)["A/1.flac"]
+    wav(music / "A" / "1.flac", 1)  # rewritten, but a WAV named .flac
+    with ThreadPoolExecutor(1) as pool:
+        r = scanner.read_again(str(music), index, pool, "A/1.flac")
+    assert r is not None and r.cause == "format"
+    after = _rows(index)["A/1.flac"]
+    assert after[0] == before[0] and after[2] != before[2] and after[2].endswith("FLAC file")
+    assert "couldn't read" in caplog.text and "again" in caplog.text
+
+
+def test_a_file_gone_when_read_again_keeps_its_row_saying_so_and_no_row_is_made(lib):
+    music, index = lib
+    (music / "1.flac").write_bytes(b"fLaC")
+    _scan(music, index)
+    was = _rows(index)["1.flac"][2]
+    os.remove(music / "1.flac")
+    with ThreadPoolExecutor(1) as pool:
+        r = scanner.read_again(str(music), index, pool, "1.flac")
+        assert scanner.read_again(str(music), index, pool, "never.flac") is None
+        wav(music / "new.wav", 1)
+        assert scanner.read_again(str(music), index, pool, "new.wav") is None
+    assert r is not None and r.cause == "other"
+    assert _rows(index)["1.flac"][2] == r.error != was  # the system's words for a file gone
+    assert set(_rows(index)) == {"1.flac"}

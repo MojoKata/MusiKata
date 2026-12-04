@@ -128,11 +128,11 @@ def done_text(removal: Removal, out: Outcome[Any], listed: bool = False) -> str:
 
 
 def ignored_text(folder: str, songs: int) -> str:
-    """The message after Ignore this folder (R2.11.1): Kindling is ignored: its 10 songs left the
+    """The message after Exclude (R2.11.1): Kindling is excluded: its 10 songs left the
     library."""
     name = organize.name_of(folder)
     went = f"its {plural(songs, 'song')} left the library" if songs else "it held no songs"
-    return (f"{name} is ignored: {went}. Its .musikataignore file keeps it out; remove that file"
+    return (f"{name} is excluded: {went}. Its .musikataignore file keeps it out; remove that file"
             " to bring it back")  # fmt: skip
 
 
@@ -282,6 +282,13 @@ class Removing(QObject):
             self._ask(folders=folders, files=files)
         else:
             self._ask(songs=model.selected_songs())  # type: ignore[attr-defined]
+
+    @Slot(str)
+    def askFile(self, path: str) -> None:  # noqa: N802
+        """The Problems panel's Move to trash on a file that couldn't be read (R2.8.1, L34): that
+        file, by its path under the root."""
+        if path:
+            self._ask(files=[path])
 
     @Slot(int)
     def askAlbum(self, album_id: int) -> None:  # noqa: N802

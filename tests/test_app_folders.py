@@ -14,7 +14,7 @@ import pytest
 from fakes import fill
 
 from musikata import app, bridges, folders
-from musikata_core import art, db, patterns
+from musikata_core import art, db
 from musikata_core import folders as index_folders
 
 LIBRARY = [
@@ -54,7 +54,8 @@ def view(index, qapp):
 
 def rows(view, *names):
     m = view.property("model")
-    return [tuple(m.row(n)[k] for k in names or ("kind", "name")) for n in range(m.rowCount())]
+    return [tuple(m._value(m.row(n), k) for k in names or ("kind", "name"))
+            for n in range(m.rowCount())]  # fmt: skip
 
 
 # ---------- plain functions ----------
@@ -68,9 +69,9 @@ def test_the_counts_and_the_selections_texts():
     assert folders.found_line(0, 1) == "1 song found" and folders.found_line(1, 0) == (
         "1 folder found"
     )  # fmt: skip
-    assert folders.selection_text(2, 0, 21) == "2 folders · 21 songs selected"
-    assert folders.selection_text(1, 1, 11) == "1 folder · 1 file · 11 songs selected"
-    assert folders.selection_text(0, 2, 2) == "2 songs selected"
+    assert folders.selection_text(2, 0, 21) == "2 folders · 21 songs"
+    assert folders.selection_text(1, 1, 11) == "1 folder · 1 file · 11 songs"
+    assert folders.selection_text(0, 2, 2) == "2 songs"
 
 
 def test_where_a_match_is_under_the_open_folder():
@@ -324,17 +325,8 @@ def test_a_songs_tile_has_its_time_its_embedded_cover_and_its_tag_problem(view, 
     assert rows(view, "kind", "line") == [("file", "Tide Tables · 1:00")]
 
 
-def test_a_songs_tag_problem_says_how_its_tags_differ_from_its_path():
-    """R3.9, #148: the amber mark's tooltip on a song's tile or card."""
-    diffs = [patterns.Difference("year", "missing", "2022"),
-             patterns.Difference("artist", "case", "Lumen Drift", "lumen drift")]  # fmt: skip
-    fix, bare, match = patterns.FIX, patterns.BARE, patterns.MATCH
-    assert folders.song_problem(fix, diffs) == (
-        "Year missing: the path says 2022\n"
-        "Artist case differs: the path says Lumen Drift, the tags lumen drift"
-    )
-    assert folders.song_problem(bare, []) == "Untagged: no tags at all"
-    assert folders.song_problem(match, []) == folders.song_problem(None, []) == ""
+def test_a_songs_line_on_its_tile_is_its_time_and_where_a_search_found_it():
+    """#148: a song's tile or card says its time; while a search lists it, where it is first."""
     assert folders.song_line("4:12", "") == "4:12"
     assert folders.song_line("4:12", "Remixes › Glass") == "Remixes › Glass · 4:12"
 
@@ -416,19 +408,19 @@ def test_click_ctrl_click_shift_click_and_the_checkbox_select_folders_and_files(
     texts = []
     view.selectionChanged.connect(lambda: texts.append(view.property("selectionText")))
     m.click(0, False, False)
-    assert view.property("selectionText") == "1 folder · 2 songs selected"
+    assert view.property("selectionText") == "1 folder · 2 songs"
     m.click(2, True, False)  # Ctrl: added
-    assert view.property("selectionText") == "2 folders · 5 songs selected"
+    assert view.property("selectionText") == "2 folders · 5 songs"
     m.click(4, False, True)  # Shift: from the last clicked to it
     assert [m.row(n)["key"] in m._selected for n in range(5)] == [False, False, True, True, True]
-    assert view.property("selectionText") == "1 folder · 2 files · 5 songs selected"
+    assert view.property("selectionText") == "1 folder · 2 files · 5 songs"
     m.toggle(3)
     assert view.property("selectionCount") == 2 and view.property("selectionState") == "some"
     m.click(2, True, False)  # Ctrl on a selected one: taken away
-    assert view.property("selectionText") == "1 song selected"
+    assert view.property("selectionText") == "1 song"
     m.selectAll()
     assert view.property("selectionState") == "all"
-    assert view.property("selectionText") == "3 folders · 2 files · 8 songs selected"
+    assert view.property("selectionText") == "3 folders · 2 files · 8 songs"
     m.clearSelection()
     assert view.property("selectionText") == "" and view.property("selectionState") == "none"
     assert texts[-1] == ""
@@ -445,7 +437,7 @@ def test_a_drag_box_selects_its_rows_and_a_selection_survives_a_mode_change(view
     assert [m.data(m.index(n), m._role("selected")) for n in range(5)] == [
         True, True, False, True, False
     ]  # fmt: skip
-    assert view.property("selectionText") == "2 folders · 1 file · 4 songs selected"
+    assert view.property("selectionText") == "2 folders · 1 file · 4 songs"
 
 
 def test_a_folder_and_a_file_inside_it_count_its_songs_once(view, qtbot):
@@ -453,7 +445,7 @@ def test_a_folder_and_a_file_inside_it_count_its_songs_once(view, qtbot):
     with qtbot.waitSignal(m.countChanged):
         m.set_search("glass")
     m.selectAll()  # Glass Harbor, Glass, and their songs found too
-    assert view.property("selectionText") == "2 folders · 3 files · 3 songs selected"
+    assert view.property("selectionText") == "2 folders · 3 files · 3 songs"
 
 
 def test_play_plays_the_selections_first_song_and_activate_opens_or_plays(view, index):
@@ -527,12 +519,12 @@ def test_album_art_is_offered_for_a_selection_or_a_row_whose_songs_are_one_album
     m.click(glass, False, False)
     assert view.property("selectedAlbum") == album
     assert [a["label"] for a in view.property("laterActions")] == [
-        "Add to playlist", "Edit tags", "Infer from path", "Album art", "Organize…"
+        "Add to playlist", "Edit tags", "Infer…", "Album art…", "Organize…"
     ]  # fmt: skip
     assert m.albumAt(glass) == album and m.albumAt(tide) == -1  # songs on no album
     m.click(tide, True, False)  # and a folder of songs on none
     assert view.property("selectedAlbum") == -1 and m.albumAt(glass) == -1
-    assert "Album art" not in [a["label"] for a in view.property("laterActions")]
+    assert "Album art…" not in [a["label"] for a in view.property("laterActions")]
     assert m.albumAt(99) == -1
     view.open("Lumen Drift/2019 - Glass Harbor")
     assert m.albumAt(0) == album  # a file's own
@@ -596,7 +588,7 @@ def test_the_tour_opens_folders_at_a_folder_in_a_mode_with_rows_selected(lib):
             "select": ["Lumen Drift/Remixes", "Lumen Drift/ebb & flow.mp3"]})  # fmt: skip
     f = lib.property("folders")
     assert f.property("path") == "Lumen Drift" and f.property("mode") == "cards"
-    assert f.property("selectionText") == "1 folder · 1 file · 2 songs selected"
+    assert f.property("selectionText") == "1 folder · 1 file · 2 songs"
 
 
 def test_the_song_playing_marks_its_folder_in_the_library(lib):
@@ -704,7 +696,6 @@ def test_a_folders_state_is_a_dot_and_a_chip_and_a_folder_of_songs_says_how_many
                                                 " the path in all"}  # fmt: skip
     assert folders.folder_chip(0, 0) == {} and folders.folder_chip(None, 0) == {}
     assert folders.folder_chip(1, 0) == {}
-    assert folders.TONES == {1: "warn", 2: "err"}
     assert folders.match_chip([0, 0, None]) == {
         "text": "Fixable", "tone": "warn", "tip": "Tags match path for 2 of 3 files"}  # fmt: skip
     assert folders.match_chip([0, 0]) == {
@@ -754,8 +745,8 @@ def test_folders_and_files_carry_their_path_match_and_the_strip_its_chip_and_lin
              for n, a in ((1, "Lumen Drift"), (2, "lumen drift"))])  # fmt: skip
     v = folders.FolderView(i.read)
     try:
-        assert rows(v, "name", "dot", "pathChip") == [
-            ("Lumen Drift", "warn", {"text": "Fixable", "tone": "warn",
+        assert rows(v, "name", "dot", "pathChip") == [  # the dot: Needs attention's (R2.8.2)
+            ("Lumen Drift", "", {"text": "Fixable", "tone": "warn",
                                      "tip": "1 file can be fixed from the path"})]  # fmt: skip
         v.open("Lumen Drift/Tide Tables")
         assert rows(v, "pathChip") == [

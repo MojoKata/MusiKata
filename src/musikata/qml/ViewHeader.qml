@@ -268,6 +268,11 @@ Item {
         text: header.library.viewCount
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 13 }
+        // Needs attention's problems split by kind (R2.8); "" elsewhere
+        HoverHandler { id: countHover; enabled: header.library.viewCountTip !== "" }
+        ToolTip.visible: countHover.hovered
+        ToolTip.text: header.library.viewCountTip
+        ToolTip.delay: 400
     }
 
     TextField {
@@ -488,7 +493,8 @@ Item {
         onClosed: if (header.askedMore) header.library.showMore(false)
         RaisedItem {
             objectName: "organizeView"
-            text: qsTr("Organize files…")
+            text: qsTr("Organize…")
+            tip: qsTr("Move and rename the files to match their tags")
             visible: header.organize !== null && header.library.canOrganize
             height: visible ? implicitHeight : 0
             later: header.library.writeNote
@@ -496,7 +502,8 @@ Item {
         }
         RaisedItem {
             objectName: "ignoreFolder"
-            text: qsTr("Ignore this folder")
+            text: qsTr("Exclude this folder")
+            tip: qsTr("Leave this folder out of the library; Settings lists what's excluded")
             visible: header.removing !== null && header.library.view === "folders"
                      && header.library.folders.path !== ""
             height: visible ? implicitHeight : 0

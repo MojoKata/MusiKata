@@ -34,7 +34,11 @@ from musikata_core.tags.tools import text_of
 from .covers import mosaic_id, song_cover
 from .history import LABELS
 from .models import (
+    ADD_TO_PLAYLIST,
     COVERS,
+    EDIT_TAGS,
+    INFER,
+    ORGANIZE,
     PAGE,
     PagedModel,
     Searcher,
@@ -57,41 +61,24 @@ MODES = [
     {"mode": "list", "label": "List", "icon": "list"},
 ]
 DEFAULT_MODE = "small"
-# the selection bar's actions (R2.9.6) after Play: Add to playlist (R8), Edit tags (R4.2), Infer
-# from path (R3.1) and Album art (R5.2), by their `action`, Album art only when the songs are one
-# album (`selection_actions`), and Organize… (R12.2); the right-click menu holds Play next, Add to
-# queue (R7.2), Add to playlist, Edit tags, Infer from path, Album art (when the row's songs are one
-# album), Organize files… and Show in folder, and dragging (R6.10) comes whole with its own
-# (`writes`: it changes the root's files, disabled while the root is read-only, R1.5.2)
-EDIT: dict[str, object] = {
-    "label": "Edit tags",
-    "icon": "genre",
-    "later": "",
-    "action": "edit",
-    "writes": True,
-}
+# the selection bar's actions (R2.9.6) after Play, each an icon alone: Add to playlist (R8), Edit
+# tags (R4.2), Infer… (R3.1) and Album art… (R5.2), by their `action`, Album art… only when the
+# songs are one album (`selection_actions`), and Organize… (R12.2), as models.SONG_LATER has them;
+# the right-click menu holds Play next, Add to queue (R7.2), Add to playlist, Edit tags, Infer…,
+# Album art… (when the row's songs are one album), Organize… and Show in folder, and dragging
+# (R6.10) comes whole with its own (`writes`: it changes the root's files, disabled while the root
+# is read-only, R1.5.2)
+EDIT = EDIT_TAGS
 ART: dict[str, object] = {
-    "label": "Album art",
+    "label": "Album art…",
     "icon": "image",
+    "tip": "Change the album's cover and its other pictures",
+    "key": "",
     "later": "",
     "action": "art",
     "writes": True,
 }
-INFER: dict[str, object] = {
-    "label": "Infer from path",
-    "icon": "wand",
-    "later": "",
-    "action": "infer",
-    "writes": True,
-}
-LATER: list[dict[str, object]] = [
-    {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"},
-    EDIT,
-    INFER,
-    {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize", "writes": True},
-]
-# R3.9's states as Folders shows them: a folder's dot on its cover (R2.9.5) and a chip's tone
-TONES = {patterns.FIX: "warn", patterns.BARE: "err"}
+LATER: list[dict[str, object]] = [ADD_TO_PLAYLIST, EDIT, INFER, ORGANIZE]
 # and a chip's one word (R3.9, R2.9.5, R2.9.7), its tooltip saying the rest
 WORDS = {patterns.MATCH: "Match", patterns.FIX: "Fixable", patterns.BARE: "Untagged"}
 # how a song's tag differs from its path, said of the field (a chip's tooltip, R3.9)
@@ -133,12 +120,12 @@ def found_line(folders: int, files: int) -> str:
 
 
 def selection_text(folders: int, files: int, songs: int) -> str:
-    """The selection bar's count (R2.9.6): 2 folders · 21 songs selected; a folder and a file
-    selected together: 1 folder · 1 file · 11 songs selected; files alone: 2 songs selected."""
+    """The selection bar's count (R2.9.6): 2 folders · 21 songs; a folder and a file selected
+    together: 1 folder · 1 file · 11 songs; files alone: 2 songs."""
     if not folders:
-        return f"{plural(songs, 'song')} selected"
+        return plural(songs, "song")
     parts = [plural(folders, "folder")] + ([plural(files, "file")] if files else [])
-    return " · ".join([*parts, plural(songs, "song")]) + " selected"
+    return " · ".join([*parts, plural(songs, "song")])
 
 
 def selection_actions(one_album: bool) -> list[dict[str, object]]:
@@ -163,18 +150,6 @@ def kicker_text(folders: int, beneath: int, here: int, size: str, kind: str) -> 
     else:
         parts = ["Folder", plural(here, "song"), size, kind]
     return " · ".join(p for p in parts if p)
-
-
-def song_problem(state: int | None, diffs: Sequence[patterns.Difference]) -> str:
-    """What the amber mark on a song's tile or card says in its tooltip (R2.9.4, R3.9, #148): how
-    its tags differ from its path, a line for each; Untagged first for one with no tags; "" when
-    they match or no pattern fits it."""
-    lines = [difference_tip(d) for d in diffs]
-    if state == patterns.BARE:
-        return "\n".join(["Untagged: no tags at all", *lines])
-    if state == patterns.FIX:
-        return "\n".join(lines)
-    return ""
 
 
 def song_line(time: str, where: str) -> str:
@@ -436,7 +411,7 @@ class FolderModel(PagedModel):
     roles = (
         "key", "kind", "path", "name", "line", "cover", "title", "numbered", "artist", "album",
         "genre", "year", "rating", "time", "third", "where", "odd", "playing", "selected",
-        "dot", "pathChip", "problem",
+        "dot", "pathChip", "problem", "mark", "dotTip", "dimmed",
     )  # fmt: skip
     key = "k"
     selectionChanged = Signal()
@@ -505,8 +480,7 @@ class FolderModel(PagedModel):
                 "artist": artist or "", "album": album or "", "genre": "",
                 "year": str(year) if year else "", "rating": 0, "time": time_text(length),
                 "third": where if self._query_of_search else album or "", "where": where,
-                "odd": [], "dot": TONES.get(state, ""), "pathChip": folder_chip(state, more or 0),
-                "problem": "",
+                "odd": [], "pathChip": folder_chip(state, more or 0),
             }  # fmt: skip
         shown = title_of(title, path)
         values = {"artist": artist, "genre": genre, "year": year}
@@ -522,7 +496,7 @@ class FolderModel(PagedModel):
             "third": where if self._query_of_search else album or "", "where": where,
             "odd": [] if self._query_of_search
             else [f for f, v in values.items() if v in self._common.get(f, [])],
-            "dot": "", "pathChip": file_chip(state, diffs), "problem": song_problem(state, diffs),
+            "pathChip": file_chip(state, diffs),
         }  # fmt: skip
 
     def _value(self, row: dict[str, Any], name: str) -> Any:
@@ -532,6 +506,14 @@ class FolderModel(PagedModel):
             return row["path"] == self._playing
         if name == "selected":
             return row["key"] in self._selected
+        if name in ("dot", "dotTip"):  # every problem beneath a folder (R2.9.5, R2.8.2)
+            if row["kind"] != "folder" or self.marks is None:
+                return ""
+            path = str(row["path"])
+            return self.marks.dot(path) if name == "dot" else self.marks.dot_tip(path)
+        if name in ("mark", "problem", "dimmed"):  # a song's (R2.8.2)
+            song = int(row["key"]) // 2 if row["kind"] == "file" else None
+            return self.mark_of(song, name)
         return row[name]
 
     # ---------- what it lists ----------
@@ -634,6 +616,24 @@ class FolderModel(PagedModel):
         """A file's song, by id (its key is odd); None for a folder's row."""
         k = self._key_at(n)
         return k // 2 if k is not None and k % 2 else None
+
+    def last_song(self) -> int | None:
+        """The song the Problems panel shows of the selection (R2.8.1, L09): the file clicked
+        last when it is selected, else the first file selected in the list's order; None when no
+        file is."""
+        k = self._key_at(self._anchor) if self._anchor >= 0 else None
+        if k is not None and k % 2 and k in self._selected:
+            return k // 2
+        return next((k // 2 for k in (self._ids or []) if k % 2 and k in self._selected), None)
+
+    def selected_count(self) -> int:
+        """How many songs the selection stands for (a folder's every song beneath it)."""
+        return len(self.selected_songs()) if self._selected else 0
+
+    def select_file(self, path: str, song: int) -> None:
+        """The file `song` at `path` alone selected, once its rows have come (the Problems panel's
+        copies, R2.8.1; Review…'s folders, R2.12)."""
+        self.restore_selection((frozenset({song * 2 + 1}), -1))
 
     def is_selected(self, n: int) -> bool:
         """Whether row n is selected."""

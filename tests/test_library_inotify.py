@@ -236,6 +236,17 @@ def test_a_file_rewritten_in_place_is_reported(folders, qtbot):
     assert str(root) not in changed
 
 
+def test_a_files_permission_changed_is_reported(folders, qtbot):
+    """A chmod that lets MusiKata read a file it couldn't (R2.3) changes neither its size nor its
+    time, nor its folder's list: the folder's watch hears it as the file's attributes
+    (IN_ATTRIB), so its folder is rescanned, and the scan reads a file that failed again."""
+    root, song, n, changed = folders
+    n.add([str(root), str(root / "A")])
+    os.chmod(song, 0o600)
+    qtbot.waitUntil(lambda: str(root / "A") in changed, timeout=5000)
+    assert str(root) not in changed
+
+
 def test_a_file_added_renamed_or_removed_and_a_folder_gone_are_reported(folders, qtbot):
     root, song, n, changed = folders
     n.add([str(root), str(root / "A")])

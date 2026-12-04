@@ -29,7 +29,7 @@ R17.3.1. A song without lyrics shows "No lyrics for this song" with **Find onlin
 R17.4. **Finding them online.** **Find online…** asks LRCLIB (R16.1) for the song's artist,
 title, album and length, and lists what it has, timed versions first, each with its length and
 its first lines. **Save** keeps the chosen one where Settings says (R13.11): beside the song as
-`.lrc` (the default), in its tags, or both. An album's ⋯ menu has **Find lyrics** for every song of
+`.lrc` (the default), in its tags, or both. An album's ⋯ menu has **Find lyrics…** for every song of
 it that has none, shown as a list to check before saving. Saving is undoable (R4.9).
 
 R17.5. **Editing.** **Edit…** opens the lyrics as text, timed ones with their `[mm:ss.xx]` times.

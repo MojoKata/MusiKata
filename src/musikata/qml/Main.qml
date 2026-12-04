@@ -16,7 +16,9 @@ import "."
 // recent save unless a text box takes it, and the message that follows a save or an undo, with its
 // Undo, shows at the foot of the view (R6.7). Edit tags (R4.2) docks its panel in the same place,
 // under Change history while that is open; Ctrl+E (⌘E) opens it on the open view's selection, and
-// the views open it from their buttons, selection bars and right-click menus. A bulk tool of its ⋯
+// the views open it from their buttons, selection bars and right-click menus. The Problems panel
+// (R2.8.1) docks in the same place, one of the two at a time, from a song's mark, Problems in its
+// right-click menu, Ctrl+I (⌘I) and F4, on the open view's selection, which close it again too. A bulk tool of its ⋯
 // menu (R4.5) opens its dialog over the whole window, as Album art (R5.2) does from an album's page,
 // the panel's cover or an image dropped on an album's cover (R5.4). While a modal dialog is open over
 // the window (`modal`: a bulk tool's, Album art's), the window's shortcuts don't act on what is
@@ -88,6 +90,7 @@ Window {
     required property var art
     required property var genres
     required property var attention
+    required property var problems  // the Problems panel (musikata.problems, R2.8.1)
     required property var names
     required property var copies
     required property var encodings
@@ -257,11 +260,11 @@ Window {
                 color: foldHover.hovered ? Theme.text : Theme.muted
             }
         }
-        Item {  // the panel docked on the right: Change history over Edit tags
+        Item {  // the panel docked on the right: Change history over Edit tags or Problems
             enabled: !win.modal  // nothing behind a dialog takes a click
             id: dock
             anchors { right: parent.right; top: parent.top; bottom: bar.top }
-            width: win.history.opened || win.edit.opened ? Math.min(380, Math.max(320, win.contentItem.width * 0.3)) : 0
+            width: win.history.opened || win.edit.opened || win.problems.opened ? Math.min(380, Math.max(320, win.contentItem.width * 0.3)) : 0
             EditTagsPanel {
                 objectName: "editPanel"
                 anchors.fill: parent
@@ -269,6 +272,15 @@ Window {
                 focus: visible
                 edit: win.edit
                 art: win.art
+                writeNote: win.library.writeNote
+                topRoom: win.titleBar !== null ? win.titleBar.room : 0
+            }
+            ProblemsPanel {  // one of it and Edit tags at a time (R2.8.1)
+                objectName: "problemsPanel"
+                anchors.fill: parent
+                visible: win.problems.opened && !win.edit.opened && !win.history.opened
+                focus: visible
+                problems: win.problems
                 writeNote: win.library.writeNote
                 topRoom: win.titleBar !== null ? win.titleBar.room : 0
             }
@@ -360,14 +372,14 @@ Window {
             })[win.library.view]
         }
         Component { id: albums; AlbumsView { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
-        Component { id: album; AlbumPage { coverBars: lentBars; navigation: win.navigation; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
+        Component { id: album; AlbumPage { problems: win.problems; coverBars: lentBars; navigation: win.navigation; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
         Component { id: artists; ArtistsView { navigation: win.navigation; library: win.library; dragging: win.dragging } }
-        Component { id: artist; ArtistPage { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: artist; ArtistPage { problems: win.problems; coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
         Component { id: genreList; GenresView { navigation: win.navigation; library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
-        Component { id: genre; GenrePage { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
-        Component { id: songs; SongsView { navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
-        Component { id: needs; AttentionView { navigation: win.navigation; library: win.library; attention: win.attention; copies: win.copies } }
-        Component { id: folders; FoldersView { coverBars: lentBars; navigation: win.navigation; objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
+        Component { id: genre; GenrePage { problems: win.problems; coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
+        Component { id: songs; SongsView { problems: win.problems; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
+        Component { id: needs; AttentionView { navigation: win.navigation; library: win.library; attention: win.attention; player: win.player; removing: win.removing; problems: win.problems; edit: win.edit; infer: win.infer; art: win.art; organize: win.organize; playlists: win.playlists } }
+        Component { id: folders; FoldersView { problems: win.problems; coverBars: lentBars; navigation: win.navigation; objectName: "foldersView"; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; attention: win.attention; removing: win.removing } }
         Component { id: playlist; PlaylistPage { coverBars: lentBars; navigation: win.navigation; objectName: "playlistPage"; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; smart: win.smart; removing: win.removing } }
 
         NowPlayingView {  // over everything above the bar (R11.4)
@@ -597,6 +609,13 @@ Window {
         sequence: "Ctrl+,"
         enabled: !win.modal
         onActivated: win.settings.open()
+    }
+    Shortcut {  // the Problems panel (R2.8.1, R6.9): Ctrl+I (⌘I on macOS) and F4, on the open view's
+        // selection, and closed again, as Edit tags' Ctrl+E and F2 open it
+        objectName: "problemsKey"
+        sequences: ["Ctrl+I", "F4"]
+        enabled: !win.modal && !win.nowPlaying.opened && !win.equalizer.opened
+        onActivated: win.problems.toggleCurrent()
     }
     Shortcut {  // Edit tags (R6.9): Ctrl+E (⌘E on macOS) and F2, while the root's files can be
         // changed (R1.5.2)

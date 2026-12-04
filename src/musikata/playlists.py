@@ -58,7 +58,10 @@ from musikata_core import smart as core_smart
 from musikata_core.playlists import Candidate, ExportDone, PlaylistError, Store
 
 from .models import (
+    ADD_TO_PLAYLIST,
     COLUMNS,
+    EDIT_TAGS,
+    INFER,
     Searcher,
     SongsModel,
     cover_url,
@@ -81,15 +84,12 @@ NOT_THERE = "Playlists can't be changed while the music folder isn't available" 
 OUTSIDE_NOT_ADDED = "Files from outside the music folder can't be added here"
 MISSING = "Missing"
 OUTSIDE = "Not in your music folder"
-REMOVE = {"label": "Remove from playlist", "icon": "close", "later": "", "action": "remove"}
-ADD = {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"}
-# a playlist's selection bar (R8.6): Play next first, then these by their `action`
-ACTIONS = [
-    REMOVE,
-    ADD,
-    {"label": "Edit tags", "icon": "genre", "later": "", "action": "edit", "writes": True},
-    {"label": "Infer from path", "icon": "wand", "later": "", "action": "infer", "writes": True},
-]
+REMOVE = {"label": "Remove from playlist", "icon": "minus", "later": "", "action": "remove",
+          "tip": "Take the songs selected out of this playlist", "key": "remove"}  # fmt: skip
+ADD = ADD_TO_PLAYLIST
+# a playlist's selection bar (R8.6): Play next first, then these by their `action`, each an icon
+# alone saying in its tooltip what it does (models.SONG_LATER)
+ACTIONS = [REMOVE, ADD, EDIT_TAGS, INFER]
 SMART_ACTIONS = ACTIONS[1:]  # a smart playlist's: its rule chooses its songs (R8.9)
 EXPORT_MODES = (
     (core.ABSOLUTE, "A playlist naming the songs where they are",

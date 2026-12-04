@@ -171,6 +171,44 @@ class Selection[K: Hashable]:
         return ALL if len(self._chosen) >= len(keys) else SOME
 
 
+class Repeated[H: Hashable](Selection[tuple[H, int]]):
+    """A selection of songs a list can name more than once (Needs attention's page, R2.8, where a
+    song with two problems is listed under both): each row keyed by what it is listed under and
+    its song, so a range runs between rows; a song selected under one is selected wherever it is
+    listed (`songs`), and Ctrl-click or its checkbox on a song selected anywhere takes it away
+    everywhere."""
+
+    def songs(self) -> set[int]:
+        """The songs selected, by id."""
+        return {song for _, song in self._chosen}
+
+    def click(
+        self, keys: Sequence[tuple[H, int]], row: int, ctrl: bool = False, shift: bool = False
+    ) -> bool:
+        if ctrl and not shift and 0 <= row < len(keys) and keys[row][1] in self.songs():
+            song = keys[row][1]
+            self._chosen = {k for k in self._chosen if k[1] != song}
+            self.anchor = self.current = keys[row]
+            return True
+        return super().click(keys, row, ctrl, shift)
+
+    def keep(self, keys: Sequence[tuple[H, int]]) -> bool:
+        """The list is now `keys`: a song selected stays selected wherever it is listed now, under
+        any row; one listed nowhere leaves the selection. Whether the songs selected changed."""
+        songs = self.songs()
+        self._chosen = {k for k in keys if k[1] in songs}
+        if self.anchor not in keys:
+            self.anchor = None
+        if self.current not in keys:
+            self.current = None
+        return self.songs() != songs
+
+    def chosen_songs(self, keys: Sequence[tuple[H, int]]) -> list[int]:
+        """The songs selected in the list's order, each once."""
+        songs = self.songs()
+        return list(dict.fromkeys(song for _, song in keys if song in songs))
+
+
 def selection_text(n: int) -> str:
-    """The selection bar's count (L03-songs-bulk-edit): 4 selected."""
-    return f"{n:,} selected"
+    """The selection bar's count (L03-songs-bulk-edit): 4 songs; 1 song."""
+    return f"{n:,} song" if n == 1 else f"{n:,} songs"

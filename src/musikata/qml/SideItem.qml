@@ -3,9 +3,9 @@ import QtQuick.Controls.Basic
 import "."
 
 // A line of the sidebar (R6.3): its icon and label, highlighted while its view is open, and its
-// count when it has one (Needs attention's, R2.8, L09-needs-attention); a click opens it. In the
-// sidebar narrowed to its icons, the icon alone, the count a small badge on it, and the label and
-// count in its tooltip.
+// count when it has one (Needs attention's, R2.8, L09-needs-attention), its tooltip saying what it
+// counts ("14 problems across 427 songs"); a click opens it. In the sidebar narrowed to its icons,
+// the icon alone, the count a small badge on it, and the label and count in its tooltip.
 Item {
     id: item
     signal clicked()
@@ -14,9 +14,11 @@ Item {
     property bool active
     property bool collapsed: false      // the sidebar narrowed to its icons
     property string badge: ""          // a count beside the label; "" for none
+    property string badgeTip: ""       // what the count counts, in words
     height: 32
-    ToolTip.visible: item.collapsed && hover.hovered
-    ToolTip.text: item.badge !== "" ? item.label + " · " + item.badge : item.label
+    ToolTip.visible: (item.collapsed || item.badgeTip !== "") && hover.hovered
+    ToolTip.text: item.badgeTip !== "" ? item.label + " · " + item.badgeTip
+                  : item.badge !== "" ? item.label + " · " + item.badge : item.label
     ToolTip.delay: 400
     Accessible.role: Accessible.Button
     Accessible.name: item.label

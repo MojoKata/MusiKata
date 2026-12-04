@@ -33,25 +33,30 @@ SAVING = "A save is going on"
 TWO = "Select two or more songs to copy between"
 # the ⋯ menu (R4.5), in R4.5's order: each tool's name, its label and what its dialog says it does
 TOOLS = (
-    ("number", "Number tracks", "Numbers the songs 1, 2, 3 … in the list's order, and sets Track "
+    ("number", "Number tracks…", "Numbers the songs 1, 2, 3 … in the list's order, and sets Track "
                                 "total to how many there are."),
-    ("replace", "Replace in field", "Finds text, or a regular expression, in one field and "
+    ("replace", "Replace in field…", "Finds text, or a regular expression, in one field and "
                                     "replaces it. Genre is matched one genre at a time."),
-    ("tidy", "Tidy case", "Values all in lower or upper case become Title Case, with a, an, and, "
+    ("tidy", "Tidy case…", "Values all in lower or upper case become Title Case, with a, an, and, "
                           "of, the … kept lower inside; mixed case is left as it is."),
     ("copy", "Copy from…", "Copies the fields chosen from one song to the others, as for a bonus "
                            "track ripped apart from its album."),
-    ("infer", "Infer from path", ""),
+    ("infer", "Infer…", "Offers suggestions on tags from the files' paths."),
 )  # fmt: skip
 INFER_TOOL = "infer"  # R4.5.5: R3's own dialog, which the panel opens (musikata.infer)
 ENCODING_TOOL = "encoding"  # R4.10's Fix encoding…, beside the tools when the songs need it
 ENCODING_LABEL = "Fix encoding…"
-LOOKUP_TOOL = "lookup"  # R16.5's Look up tags…, when the panel edits one album (tagsonline)
-LOOKUP_LABEL = "Look up tags…"
+LOOKUP_TOOL = "lookup"  # R16.5's Look up…, when the panel edits one album (tagsonline)
+LOOKUP_LABEL = "Look up…"
+LOOKUP_TIP = "Looks up the album's tags online."
 NOT_ONE_ALBUM = "Edit one album's songs to look up its tags"
-IDENTIFY_TOOL = "identify"  # R16.6's Identify by sound, on the songs edited (musikata.identify)
-IDENTIFY_LABEL = "Identify by sound"
+IDENTIFY_TOOL = "identify"  # R16.6's Identify…, on the songs edited (musikata.identify)
+IDENTIFY_LABEL = "Identify…"
+IDENTIFY_TIP = "Recognizes each file by its sound and offers its tags."
 LABEL = {name: label for name, label, _ in TOOLS}
+# each tool's name, as its dialog's title and the change history say it: its label without the
+# "…" a label has when its dialog asks more (R6.12)
+NAME = {name: label.removesuffix("…") for name, label, _ in TOOLS}
 ABOUT = {name: about for name, _, about in TOOLS}
 SOURCE_LIST = 500  # the songs Copy from… offers to copy from, in the list's order
 
@@ -74,7 +79,9 @@ def menu_of(
             if name == "copy" and songs < 2
             else ""
         )
-        out.append({"name": name, "label": label, "later": later, "writes": True})
+        out.append(
+            {"name": name, "label": label, "tip": ABOUT[name], "later": later, "writes": True}
+        )
     if encoding:
         later = SAVING if saving else UNSAVED if unsaved else ""
         out.append({"name": ENCODING_TOOL, "label": ENCODING_LABEL, "later": later,
@@ -85,7 +92,7 @@ def menu_of(
 def description_of(tool: str, fields: Sequence[str], songs: int) -> str:
     """What a tool's save was, for the change history (R4.9): Tidy case: Artist and Genre on
     3 songs."""
-    return f"{LABEL[tool]}: {labels_text(fields)} on {plural(songs, 'song')}"
+    return f"{NAME[tool]}: {labels_text(fields)} on {plural(songs, 'song')}"
 
 
 def field_choices(names: Sequence[str], chosen: Sequence[str]) -> list[dict[str, Any]]:
@@ -254,7 +261,7 @@ class BulkTool(QObject):
 
     opened = QtProperty(bool, lambda self: bool(self._tool), notify=changed)
     tool = QtProperty(str, lambda self: self._tool, notify=changed)
-    title = QtProperty(str, lambda self: LABEL.get(self._tool, ""), notify=changed)
+    title = QtProperty(str, lambda self: NAME.get(self._tool, ""), notify=changed)
     about = QtProperty(str, lambda self: ABOUT.get(self._tool, ""), notify=changed)
     count = QtProperty(int, lambda self: len(self._songs), notify=changed)
     options = QtProperty(dict, _get_options, notify=changed)

@@ -38,6 +38,18 @@ const STROKE = {
     artist: ellipse(10, 7, 3.4, 3.4) + "M3.8 17C4.5 11.5 15.5 11.5 16.2 17",
     genre: "M3 3H10.5L17 9.5L9.5 17L3 10.5Z" + ellipse(7, 7, 1.2, 1.2),
     folder: "M2.5 6V15.5H17.5V7H9.5L8 4.5H3.5Z",
+    // the Problems panel's fixes, icons alone (R2.8.1): Edit tags' tag, Find covers' picture with a
+    // magnifier, Review's wrench (its dialog for the details), Fix encoding's hammer, Identify's
+    // fingerprint
+    tag: "M3 3H10.5L17 9.5L9.5 17L3 10.5Z" + ellipse(7, 7, 1.2, 1.2),
+    findCovers: rounded(2.5, 3.5, 11.5, 9.5, 1.5) + "M4.5 11L7.5 8L9.5 10" + ellipse(14, 14, 3, 3)
+        + "M16.2 16.2L18 18",
+    wrench: "M12.6 2.8A4.2 4.2 0 0 0 9.1 8.7L3.4 14.4A1.6 1.6 0 0 0 5.6 16.6L11.3 10.9"
+        + "A4.2 4.2 0 0 0 17.2 7.4L14.6 10L11.9 9.4L10.6 8.1L10 5.4Z",
+    hammer: "M3.5 7L8 2.5L11.5 6L7 10.5Z M9.5 8L17 15.5Q17 17 15.5 17L8 9.5",
+    fingerprint: "M4 6.5A7.5 7.5 0 0 1 16 6 M5.5 16C4.8 13.5 4.8 10.5 6.3 8.6A4.6 4.6 0 0 1 14.4 9.4"
+        + "C14.8 12 14.4 14.3 13.6 16.5 M8.4 16.8C8 14.5 8 11.8 9 10.6A1.6 1.6 0 0 1 11.9 11"
+        + "C12.2 13 12 15 11.2 17.2 M10.3 12.5V15",
     playlist: "M3 4.5H15M3 9H15M3 13.5H9M14.5 16V10L17.5 11",
     attention: "M10 2.8L17.8 16.5H2.2Z M10 7.5V11.5 M10 14V14.01",
     plus: "M10 4V16M4 10H16",
@@ -68,10 +80,16 @@ const STROKE = {
     image: "M4.5 3.5H15.5Q17.5 3.5 17.5 5.5V14.5Q17.5 16.5 15.5 16.5H4.5Q2.5 16.5 2.5 14.5V5.5"
         + "Q2.5 3.5 4.5 3.5Z M3 14.5L8 9.5L11.5 13L13.5 11L17 14.5" + ellipse(13, 7.5, 1.4, 1.4),
     check: "M4 10.5L8 14.5L16 5.5",
-    merge: "M5 3V6.5Q5 9.5 10 12Q15 9.5 15 6.5V3 M10 12V17",
+    // Merge: git's merge glyph, a wishbone with a hollow circle at the end of each line
+    merge: "M5 5.9V7Q5 9.6 10 12Q15 9.6 15 7V5.9 M10 12V14.1" + ellipse(5, 4.1, 1.8, 1.8)
+        + ellipse(15, 4.1, 1.8, 1.8) + ellipse(10, 15.9, 1.8, 1.8),
     globe: ellipse(10, 10, 7, 7) + ellipse(10, 10, 3, 7) + "M3 10H17",
     wave: "M3 8V12M5.8 5.5V14.5M8.6 3.5V16.5M11.4 6.5V13.5M14.2 4.5V15.5M17 7.5V12.5",
     starLine: starPoints(9),
+    // the stacked pages of Copy, and an ear struck through: Ignore (R2.8)
+    copy: rounded(7, 7, 9.5, 10.5, 1.5) + "M4 13.5V4.5Q4 3 5.5 3H13",
+    earOff: "M5.5 8.5Q5.5 3.5 10 3.5Q14.5 3.5 14.5 8Q14.5 10.5 12.5 12Q11 13.2 11 15Q11 17 9 17Q7.6 17 7 16"
+        + "M8 8.5Q8 6 10 6Q12 6 12 8.2Q12 9.5 10.8 10.2 M3 3L17 17",
     refresh: "M13.25 4.37A6.5 6.5 0 1 0 15.63 13.25 M13.2 2.5L13.4 5.6L16.4 5.2",
     repeat: "M5 9V7.5Q5 5.5 7 5.5H16 M15 11V12.5Q15 14.5 13 14.5H4 M13.5 3L16 5.5L13.5 8"
         + "M6.5 12L4 14.5L6.5 17",
@@ -88,6 +106,12 @@ const STROKE = {
     eq: "M5 3V17M10 3V17M15 3V17",
     // the Equalizer panel's delete button for a band (R19.2, N05)
     trash: "M3.5 5.5H16.5M8 5.5L8.5 3H11.5L12 5.5M5 5.5H15L14 17H6Z M8.5 8.5L8.8 14M11.5 8.5L11.2 14",
+    // Review…'s Delete, deleting for good (R2.12): a flame, a smaller one inside it
+    fire: "M10 17.5C5.5 17.5 4 14 4.5 11.5C5 9 7 8 7.5 5.5C9.5 7 10 8.5 10 10C11 8.5 12 6 11 2.5"
+        + "C14.5 4.5 16 8.5 16 12C16 15.5 13.5 17.5 10 17.5Z M10 17.5C8.3 17.5 7.6 16 8 14.8"
+        + "C8.4 13.6 9.6 13 10 11.8C11.4 13 12.2 14.3 12 15.6C11.8 16.8 11 17.5 10 17.5Z",
+    // Play next in the selection bar (R7.2): a short list, a small ▶ on its top line (FILL's)
+    playNext: "M10.5 6H17M3 11.5H17M3 16.5H17",
     // the 3D analyzer's gear (R11.3.1)
     gear: ellipse(10, 10, 2.6, 2.6) + ellipse(10, 10, 5.2, 5.2) + spokes(10, 10, 5, 7.2, 8),
     // Settings' groups (S01): Appearance's sun and Online's globe
@@ -120,6 +144,7 @@ const FILL = {
         + "Q13.5 16 13.5 15Z",
     prev: "M16 4L7 10L16 16Z M6.5 5Q6.5 4 5.5 4H4.9Q3.9 4 3.9 5V15Q3.9 16 4.9 16H5.5Q6.5 16 6.5 15Z",
     queue: "M13 11.5L17.5 14.5L13 17.5Z",
+    playNext: "M3 3L8 6L3 9Z",
     eq: ellipse(5, 7, 2, 2) + ellipse(10, 12.5, 2, 2) + ellipse(15, 5.5, 2, 2),
     drag: ellipse(7.5, 5, 1.3, 1.3) + ellipse(7.5, 10, 1.3, 1.3) + ellipse(7.5, 15, 1.3, 1.3)
         + ellipse(12.5, 5, 1.3, 1.3) + ellipse(12.5, 10, 1.3, 1.3) + ellipse(12.5, 15, 1.3, 1.3),

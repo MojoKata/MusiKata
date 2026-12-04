@@ -51,6 +51,8 @@ UNKNOWN_ARTIST = "Unknown artist"
 COLUMNS = ("title", "artist", "album", "genre", "year", "track", "rating", "plays", "time", "path")
 ROLES = {int(Qt.ItemDataRole.UserRole) + i: name for i, name in enumerate(COLUMNS)}
 PLAYING = int(Qt.ItemDataRole.UserRole) + len(COLUMNS)  # the role: whether it's the song playing
+SONG_MARKS = ("mark", "problem", "dimmed")  # a song's mark (R2.8.2): problems.Marks'
+MARK_ROLES = (*SONG_MARKS, "dot", "dotTip")  # and a folder's or an album's dot (R2.9.5)
 
 # the Songs list's orders (R2.6), one for each column it sorts by: what it sorts by, how text is
 # compared, and what orders songs that tie. A missing value sorts last either way. By artist is
@@ -133,15 +135,47 @@ SONG_COLUMNS = (
 )
 
 
-# the selection bar's actions after Play next (L03-songs-bulk-edit): Add to playlist (its menu of
-# the playlists, R8), Edit tags (R4.2), Infer from path (R3.1) and Organize… (R12.2), by their
-# `action`; those that change the root's files `writes` (R1.5.2: disabled while it is read-only)
-SONG_LATER = [
-    {"label": "Add to playlist", "icon": "plus", "later": "", "action": "playlist"},
-    {"label": "Edit tags", "icon": "genre", "later": "", "action": "edit", "writes": True},
-    {"label": "Infer from path", "icon": "wand", "later": "", "action": "infer", "writes": True},
-    {"label": "Organize…", "icon": "arrow", "later": "", "action": "organize", "writes": True},
-]
+# the selection bar's actions after Play next (L03-songs-bulk-edit), each an icon alone: Add to
+# playlist (its menu of the playlists, R8), Edit tags (R4.2), Infer… (R3.1) and Organize… (R12.2),
+# by their `action`; each its name (`label`), and in its tooltip what it does where the name
+# doesn't say (`tip`) and its key (`key`, Theme.tipKeys' name: R6.12); those that change the
+# root's files `writes` (R1.5.2: disabled while it is read-only)
+ADD_TO_PLAYLIST: dict[str, object] = {
+    "label": "Add to playlist",
+    "icon": "playlist",
+    "tip": "Add the songs selected to a playlist",
+    "key": "",
+    "later": "",
+    "action": "playlist",
+}
+EDIT_TAGS: dict[str, object] = {
+    "label": "Edit tags",
+    "icon": "genre",
+    "tip": "",
+    "key": "edit",
+    "later": "",
+    "action": "edit",
+    "writes": True,
+}
+INFER: dict[str, object] = {
+    "label": "Infer…",
+    "icon": "wand",
+    "tip": "Offer suggestions on tags from the files' paths",
+    "key": "",
+    "later": "",
+    "action": "infer",
+    "writes": True,
+}
+ORGANIZE: dict[str, object] = {
+    "label": "Organize…",
+    "icon": "arrow",
+    "tip": "Move and rename the files to match their tags",
+    "key": "",
+    "later": "",
+    "action": "organize",
+    "writes": True,
+}
+SONG_LATER = [ADD_TO_PLAYLIST, EDIT_TAGS, INFER, ORGANIZE]
 
 # the keys a list selects with (R6.9, R18.2), by the names selection.press knows them by
 KEY_NAMES = {
@@ -394,6 +428,31 @@ class PagedModel(QAbstractListModel):
         self._shown = ""  # the search whose rows the list shows
         self._pending = False  # a search sent to the search thread, its rows still to come
         self._ratings: Mapping[int, int] = {}  # ratings being saved, shown at once (R10.2)
+        # the survey's marks (problems.Marks, R2.8.2): a song's mark, its tooltip, dimmed or not;
+        # None until the library gives them
+        self.marks: Any = None
+
+    def marks_changed(self) -> None:
+        """A new survey: the rows' marks read again, never a reset (the view keeps its place)."""
+        for role in MARK_ROLES:
+            if role in self.roles:
+                self._changed(role)
+
+    def mark_of(self, song: int | None, role: str) -> Any:
+        """A song's `mark` ("warn", "err" or ""), `problem` (its tooltip) or `dimmed`."""
+        if self.marks is None or song is None:
+            return False if role == "dimmed" else ""
+        if role == "mark":
+            return self.marks.mark(song)
+        if role == "problem":
+            return self.marks.tip(song)
+        return self.marks.dimmed(song)
+
+    @Slot(int, result=bool)
+    def problemsAt(self, row: int) -> bool:  # noqa: N802
+        """Whether row `row`'s song has something the Problems panel shows (its right-click
+        menu's Problems, R2.8.1)."""
+        return self.marks is not None and self.marks.has(self.song_at(row))
 
     def _query(self) -> tuple[str, str, str, tuple[Any, ...], str]:
         """The columns selected, the table, the WHERE ("" for none), its parameters, the order."""
@@ -629,7 +688,7 @@ class SongsModel(PagedModel):
     plays (R7.1), the right-click menu queues (R7.2) and the Edit tags panel and ratings act on
     (R4.2, R10)."""
 
-    roles: tuple[str, ...] = (*COLUMNS, "playing", "selected", "current")
+    roles: tuple[str, ...] = (*COLUMNS, "playing", "selected", "current", *SONG_MARKS)
     key = "song.id"
     selectionChanged = Signal()
     revealRow = Signal(int)  # a selection the tour made: its first row, for the view to show
@@ -666,6 +725,8 @@ class SongsModel(PagedModel):
 
     def data(self, index: QModelIndex | QPersistentModelIndex, role: int = 0) -> Any:
         i = role - int(Qt.ItemDataRole.UserRole)
+        if 0 <= i < len(self.roles) and self.roles[i] in SONG_MARKS:
+            return self.mark_of(self._id_at(index.row()), self.roles[i])
         if 0 <= i < len(self.roles) and self.roles[i] in ("selected", "current"):
             song = self._id_at(index.row())
             if song is None:
@@ -738,6 +799,18 @@ class SongsModel(PagedModel):
     def selected_songs(self) -> list[int]:
         """The songs selected, by id, in the list's order."""
         return self._selection.chosen(self._ids or [])
+
+    def last_song(self) -> int | None:
+        """The song the Problems panel shows of the selection (R2.8.1, L09): the one clicked last
+        when it is selected, else the first selected; None for none."""
+        current = self._selection.current
+        if current is not None and current in self._selection:
+            return current
+        chosen = self.selected_songs()
+        return chosen[0] if chosen else None
+
+    def selected_count(self) -> int:
+        return len(self._selection)
 
     def queue_from_selection(self) -> tuple[list[int], str]:
         """What Enter on the selection plays (R7.1, R6.9): its first song in the list's order, and
@@ -844,7 +917,7 @@ class SongsModel(PagedModel):
 
     selection = QtProperty(list, _get_selection, notify=selectionChanged)  # ids, in list order
     selectionCount = QtProperty(int, _get_selection_count, notify=selectionChanged)
-    selectionText = QtProperty(str, _get_selection_text, notify=selectionChanged)  # 4 selected
+    selectionText = QtProperty(str, _get_selection_text, notify=selectionChanged)  # 4 songs
     selectionState = QtProperty(str, _get_selection_state, notify=selectionChanged)  # the header's
     laterActions = QtProperty(list, lambda self: SONG_LATER, constant=True)
 
@@ -860,11 +933,12 @@ class AlbumsModel(PagedModel):
     """Albums (R2.6): every one by album artist and title, by their sort names (R2.13), or those
     whose genre is one (Albums' chips); or one artist's, by year; or those with a song of a genre
     (a genre's page, R9.1), by album artist and title. Each row: its id (albumId), title, artist,
-    year, the line under its cover ("Lumen Drift · 2019"), genre, songs, length and cover, and
-    whether it is playing."""
+    year, the line under its cover ("Lumen Drift · 2019"), genre, songs, length and cover,
+    whether it is playing, and its dot and the dot's tooltip (R2.8.2: its songs' problems)."""
 
     roles = (
-        "albumId", "title", "artist", "year", "line", "genre", "songs", "time", "cover", "playing"
+        "albumId", "title", "artist", "year", "line", "genre", "songs", "time", "cover", "playing",
+        "dot", "dotTip",
     )  # fmt: skip
 
     key = "album.id"
@@ -930,6 +1004,11 @@ class AlbumsModel(PagedModel):
         }
 
     def _value(self, row: dict[str, Any], name: str) -> Any:
+        if name in ("dot", "dotTip"):  # its songs' problems rolled up (R2.8.2)
+            if self.marks is None:
+                return ""
+            album = int(row["albumId"])
+            return self.marks.album_dot(album) if name == "dot" else self.marks.album_tip(album)
         return row["albumId"] == self._playing if name == "playing" else row[name]
 
     def for_artist(self, artist_id: int) -> None:

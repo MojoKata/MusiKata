@@ -172,9 +172,10 @@ Item {
                     visible: page.playlists !== null
                     onClicked: page.playlists.openExport(page.playlist.id)
                 }
-                Btn {  // Edit rule (R8.9): its dialog, the rule's conditions, limit and order
+                Btn {  // Edit rule… (R8.9): its dialog, the rule's conditions, limit and order
                     objectName: "editRule"
-                    label: qsTr("Edit rule")
+                    label: qsTr("Edit rule…")
+                    tip: qsTr("Change which songs this smart playlist holds")
                     icon: "wand"
                     visible: page.smart !== null && page.playlist.rule !== ""
                     later: page.playlist.ruleLater
@@ -317,6 +318,8 @@ Item {
         writeNote: page.library.writeNote  // its actions that change files (R1.5.2)
         text: page.songs.selectionText
         playLabel: qsTr("Play next")
+        playIcon: "playNext"
+        playTip: qsTr("The songs selected, after the song playing")
         playObjectName: "playNextSelection"
         laterActions: page.playlist.actions
         editing: page.edit !== null && page.edit.opened

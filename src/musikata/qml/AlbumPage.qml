@@ -20,6 +20,7 @@ import "."
 Item {
     id: page
     required property var library
+    property var problems: null  // the Problems panel (R2.8.1): a mark's click, the menu's Problems
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
@@ -176,7 +177,8 @@ Item {
             }
             Btn {
                 objectName: "albumArt"
-                label: qsTr("Album art")
+                label: qsTr("Album art…")
+                tip: qsTr("Change the album's cover and its other pictures")
                 icon: "image"
                 later: page.library.playNote || page.library.writeNote  // R2.10, R1.5.2
                 onClicked: page.art.openAlbum(page.album.id)
@@ -193,20 +195,23 @@ Item {
                     id: albumMenu
                     RaisedItem {
                         objectName: "inferAlbum"
-                        text: qsTr("Infer from path")
+                        text: qsTr("Infer…")
+                        tip: qsTr("Offer suggestions on tags from the files' paths")
                         enabled: page.infer !== null
                         later: page.library.writeNote
                         onChosen: page.infer.openAlbum(page.album.id)
                     }
                     RaisedItem {  // R16.5: looking up writes nothing, so a read-only root leaves it be
                         objectName: "lookUpAlbum"
-                        text: qsTr("Look up tags…")
+                        text: qsTr("Look up…")
+                        tip: qsTr("Look up the album's tags online")
                         enabled: page.lookup !== null
                         onChosen: page.lookup.openAlbum(page.album.id)
                     }
                     RaisedItem {
                         objectName: "organizeAlbum"
-                        text: qsTr("Organize files…")
+                        text: qsTr("Organize…")
+                        tip: qsTr("Move and rename the files to match their tags")
                         enabled: page.organize !== null
                         later: page.library.writeNote
                         onChosen: page.organize.openAlbum(page.album.id)
@@ -221,7 +226,8 @@ Item {
                     }
                     RaisedItem {  // finding runs on a read-only root too; its Save waits (R1.5.2)
                         objectName: "findAlbumLyrics"
-                        text: qsTr("Find lyrics")
+                        text: qsTr("Find lyrics…")
+                        tip: qsTr("Look for lyrics online for the album's songs that have none")
                         enabled: page.lyrics !== null && page.library.playNote === ""
                         onChosen: page.lyrics.openAlbum(page.album.id)
                     }
@@ -305,6 +311,7 @@ Item {
                 onTapped: (modifiers) => page.tapped(index, modifiers)
                 onActivated: page.player.playFrom(page.tracks, index)
                 onMenu: songMenu.openFor(page.tracks, index)
+                onProblems: if (page.problems !== null) page.problems.openRow(page.tracks, index)
                 onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.tracks, index, star) }
                 DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.tracks, index) }
             }
@@ -333,7 +340,7 @@ Item {
             font { family: Theme.sans; pixelSize: 14 }
         }
     }
-    SongMenu { id: songMenu; player: page.player; edit: page.edit; infer: page.infer; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
+    SongMenu { id: songMenu; problems: page.problems; player: page.player; edit: page.edit; infer: page.infer; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
     KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
         id: keep
         navigation: page.navigation

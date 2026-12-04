@@ -36,9 +36,11 @@ from musikata_core.audio.played import Listening
 from musikata_core.audio.queue import Entry, Queue
 from musikata_core.audio.stream import Recent
 from musikata_core.clock import Clock, SystemClock
+from musikata_core.problems import Survey
 from musikata_core.tags import Written
 
 from .attention import AttentionModel
+from .attention import count_text as attention_count_text
 from .folders import MODES as folders_modes
 from .folders import SEARCH_HINT as FOLDERS_SEARCH_HINT
 from .folders import FolderView, Remembered, match_chip
@@ -85,6 +87,7 @@ from .nowplaying import (
 from .player import Engine, PlaybackThread, gain_of
 from .playlists import PlaylistList, PlaylistPage
 from .plays import PlayCounts
+from .problems import Marks
 from .scanprogress import ScanProgress, card_tip, scanning_text
 from .sleeptimer import SleepTimer
 
@@ -514,7 +517,7 @@ SEARCH_HINTS = {
 EMPTY_NOUNS = {
     "albums": "albums", "artists": "artists", "songs": "songs", "folders": "folders or songs",
     "genres": "genres", "album": "songs", "artist": "albums or songs", "genre": "albums or songs",
-    "attention": "entries", "playlist": "songs",
+    "attention": "problems", "playlist": "songs",
 }  # fmt: skip
 # the view modes each view has (R6.4; Albums' grid and list, R2.6; Folders' four, R2.9.4): its
 # name, label and icon
@@ -583,6 +586,7 @@ class Library(QObject):
     reachChanged = Signal()  # the root, or a linked folder, went or came back (R2.10)
     songsMoved = Signal()  # a scan found songs moved: their plays name them anew (A2.8)
     reloaded = Signal()  # the rows were read again, after a scan or a save (`reload`)
+    marksChanged = Signal()  # a new survey: the songs' marks and the folders' dots (R2.8.2)
     _progress = Signal(int, int)
     _finished = Signal(object)
     _rewritten = Signal()  # a change of the root's settings worked into the index (`rewrite`)
@@ -652,6 +656,11 @@ class Library(QObject):
         for page in self._pages.values():
             for model, _ in page.lists():
                 model.countChanged.connect(self.changed)
+        # the songs' marks and the folders' dots (R2.8.2), from Needs attention's survey
+        self.marks = Marks()
+        for model in self._marked():
+            model.marks = self.marks
+        self._attention.surveyed.connect(self._on_surveyed)
         self._view = "albums"
         self._search = ""  # what the header's search box holds (R2.7)
         # the views a page was opened from, each with its page's id (a genre's: its name) and search
@@ -693,6 +702,49 @@ class Library(QObject):
         if missing:
             self._presence.start()
         self.reload()
+
+    def _marked(self) -> list[PagedModel]:
+        """The lists whose rows carry a song's mark, or a folder's or an album's dot (R2.8.2)."""
+        pages = [m for page in self._pages.values() for m, _ in page.lists()]
+        return [m for m in [self._songs, self._albums, self._folders.property("model"), *pages]
+                if isinstance(m, PagedModel)]  # fmt: skip
+
+    def _on_surveyed(self, survey: Survey) -> None:
+        """Needs attention found again: every list's marks read again where they are."""
+        self.marks.take(survey)
+        for model in self._marked():
+            model.marks_changed()
+        self.marksChanged.emit()
+
+    @Slot(str)
+    def showFile(self, path: str) -> None:  # noqa: N802
+        """A file shown where it is (the Problems panel's copies, R2.8.1; Review…'s folders,
+        R2.12): Folders opens its folder with it selected, a step of the window's history Back
+        returns from (R6.11)."""
+        r = self._index.read().execute("SELECT id FROM song WHERE path = ?", (path,)).fetchone()
+        if r is None:
+            return
+        self.leaving.emit()
+        self._history.clear()
+        for model in self._lists.values():
+            if model.searching():
+                model.set_search("")
+        self._folders.go_to(path.rpartition("/")[0])
+        self._folders.property("model").select_file(path, int(r[0]))
+        self._go("folders", "")
+
+    @Slot(str)
+    def searchSongs(self, text: str) -> None:  # noqa: N802
+        """Songs, filtered by `text` (R2.7): a group's value's songs (the Problems panel, L31), a
+        step of the window's history of its own."""
+        self.leaving.emit()
+        self._history.clear()
+        for model in self._lists.values():
+            if model is not self._songs and model.searching():
+                model.set_search("")
+        if self._songs.search_text() != text:
+            self._songs.set_search(text)
+        self._go("songs", text)
 
     def rewrite(self, fn: Callable[[sqlite3.Connection], object]) -> None:
         """A change of the root's settings worked into the index by `fn` on the writer thread (the
@@ -1282,6 +1334,23 @@ class Library(QObject):
         self._jobs.append((job, then))
         self._next()
 
+    def read_again(self, path: str, then: Callable[[object], object] | None = None) -> None:
+        """The file at `path` (under the root) read again now, whatever its size and time (R2.8's
+        Retry): on a worker process, through the scan's thread when no scan runs (`between`), its
+        row written from what it gave (scanner.read_again), and the lists read again; `then` is
+        given the read (scanner.Read; None when the library no longer has the path), or the
+        exception that stopped it."""
+
+        def job() -> object:
+            workers = self.workers()
+            try:
+                return scanner.read_again(self._root, self._index, workers, path)
+            except BrokenExecutor:  # a worker process died: made anew when next asked
+                self.workers_broken(workers)
+                raise
+
+        self.between(job, then or (lambda _read: None))
+
     def _start_job(self) -> None:
         self._busy = True
         job, then = self._jobs.pop(0)
@@ -1532,9 +1601,17 @@ class Library(QObject):
         return self._attention
 
     def _get_attention_count(self) -> str:
-        """The sidebar's count beside Needs attention (R2.8); "" for none."""
+        """The sidebar's count beside Needs attention (R2.8): its problems; "" for none."""
         n = self._attention.total()
         return f"{n:,}" if n else ""
+
+    def _get_attention_tip(self) -> str:
+        """The badge's tooltip (R2.8): 14 problems across 427 songs; "" for none."""
+        return attention_count_text(*self._attention.counted()) if self._attention.total() else ""
+
+    def _get_view_count_tip(self) -> str:
+        """The header's count's tooltip: Needs attention's problems by kind; "" elsewhere."""
+        return self._attention.count_tip() if self._view == "attention" else ""
 
     def _get_scanning(self) -> bool:
         return self._scanning
@@ -1628,8 +1705,8 @@ class Library(QObject):
             if self._scanning:
                 return "Reading your music…"
             return f"No songs in {self._get_root()}"
-        if self._view == "attention" and not self._attention.total():
-            return "" if self._attention.pending() else "Nothing needs attention"
+        if self._view == "attention":
+            return self._attention.empty_text()
         page = self._pages.get(self._view)
         models = [m for m, _ in page.lists()] if page else [self._lists[self._view]]
         shown = next((m.shown_search() for m in models if m.shown_search().strip()), "")
@@ -1766,6 +1843,8 @@ class Library(QObject):
         return self._narrow
 
     attentionCount = QtProperty(str, _get_attention_count, notify=changed)
+    attentionTip = QtProperty(str, _get_attention_tip, notify=changed)
+    viewCountTip = QtProperty(str, _get_view_count_tip, notify=changed)
     scanning = QtProperty(bool, _get_scanning, notify=scanningChanged)
     line = QtProperty(str, _get_line, notify=lineChanged)
     progress = QtProperty(QObject, lambda self: self._card, constant=True)  # the card's bar (R2.3)

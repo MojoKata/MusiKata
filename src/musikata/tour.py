@@ -62,6 +62,7 @@ from .miniplayer import MiniPlayer
 from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .preferences import Preferences
+from .problems import ProblemsPanel
 from .removing import Removing
 from .scaling import Zoom, least_size
 from .shortcuts import Sheet
@@ -139,21 +140,20 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # preview of what it changes (the year one song lacks, an artist in lower case, and the MusicBrainz
 # ids no demo song holds yet) with the songs' lengths beside the release's (a second each, as the
 # demo library's are), the footer saying what was sent. T08 has no mockup: Identify by sound (R16.6)
-# over Needs attention's Other, on the demo library's files whose tags and path say nothing, their
+# over Needs attention's Unnamed, on the demo library's files whose tags and path say nothing, their
 # fingerprints and AcoustID's answers played back (`fingerprints`, `Services`): two recognised, Sure
 # and Likely, one Doubtful and unchecked, one Not recognised, the footer saying what was sent. L15
-# has no mockup: Needs attention's Find covers online (R16.4.1) over L09's Covers, on the first
+# has no mockup: Needs attention's Find covers… (R16.4.1) over its Suggestions, on the first
 # three of its albums, a doubtful one unchecked. L16 has no mockup: Glass Harbor's Find lyrics
 # (R17.4) over its page, its songs but Signal Fires (which has its .lrc) looked up from the
 # played-back services: timed, plain, an instrumental and one not found. G01 is Genres (R9.1) with
 # the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open, as its
-# mockup draws it. L09 is Needs attention (R2.8) with Same song twice chosen (R2.12), its groups of
-# copies open and the other groups folded
-# after it, as its mockup draws it. L14 has no
-# mockup: Move to trash's question (R2.11) over
-# Folders, about Mara Okafor's Kindling, drawn after L13's. L13 has no mockup: the Review… dialog
-# of Signal Fires' copies
-# (R2.12) over it, drawn after T01's preview. T06 is Fix encoding… (R4.10) over it, on the demo
+# mockup draws it. L09 is Needs attention (R2.8) under All, each problem a heading with its songs,
+# Signal Fires' exact copy selected under both of its problems, the selection bar over it and the
+# Problems panel on it, as its mockup draws it. L14 has no mockup: Move to trash's question (R2.11)
+# over Folders, about Mara Okafor's Kindling, drawn as L32's question is. L30 is the Review… dialog
+# of Signal Fires' copies (R2.12) over it, as its mockup draws it, and L32 Clean up's question over
+# L30, its worst copy set to Delete. T06 is Fix encoding… (R4.10) over it, on the demo
 # library's Маяк, saved as Windows-1251 in a Latin-1 frame, as its mockup draws it. P01 is Road
 # Trip's page (R8.2) with the sidebar's playlists (R6.3) and a drag held still (R8.5, R6.10), as
 # its mockup draws it: three of its songs selected and carried onto Evening Focus, highlighted and
@@ -411,13 +411,45 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     ("G01-genres", {"view": "genres", "genreMenu": "Electronic"}),
-    ("L09-needs-attention", {"view": "attention", "attention": "copies"}),
-    ("L15-find-covers-online", {"view": "attention", "attention": "covers", "findCovers": 3}),
-    ("T08-identify-by-sound", {"view": "attention", "attention": "other", "identify": True}),
-    ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),
     (
-        "L13-same-song-review",
-        {"view": "attention", "attention": "copies", "review": "Signal Fires"},
+        "L09-needs-attention",
+        {
+            "view": "attention",
+            "attention": "all",
+            "pick": ["_Incoming/new rips/Signal Fires.flac"],
+            "problems": True,
+        },
+    ),
+    # the marks and the Problems panel (R2.8.1, R2.8.2): Folders at the root, its dots; Signal
+    # Fires' exact copy selected, the panel on its copies; a song spelling its artist in lower case
+    ("L33-problem-marks", {"view": "folders", "mode": "small"}),
+    (
+        "L29-problems-copies-b",
+        {
+            "view": "folders",
+            "folder": "_Incoming/new rips",
+            "mode": "small",
+            "select": ["_Incoming/new rips/Signal Fires.flac"],
+            "problems": True,
+        },
+    ),  # fmt: skip
+    (
+        "L31-problems-group",
+        {
+            "view": "folders",
+            "folder": "Lumen Drift",
+            "mode": "small",
+            "select": ["Lumen Drift/lumen drift - ebb & flow.mp3"],
+            "problems": True,
+        },
+    ),  # fmt: skip
+    ("L15-find-covers-online", {"view": "attention", "attention": "suggestions", "findCovers": 3}),
+    ("T08-identify-by-sound", {"view": "attention", "attention": "unnamed", "identify": True}),
+    ("L16-find-lyrics", {"view": "album", "album": "Glass Harbor", "albumLyrics": "Glass Harbor"}),
+    ("L30-review-copies", {"view": "attention", "attention": "copies", "review": "Signal Fires"}),
+    (
+        "L32-review-confirm",
+        {"view": "attention", "attention": "copies", "review": "Signal Fires", "confirm": True},
     ),
     ("T06-fix-encoding", {"view": "attention", "attention": "copies", "fix": "Маяк"}),
     (
@@ -577,6 +609,7 @@ class Tour(QObject):
         zoom: Zoom | None = None,
         about: About | None = None,
         shortcuts: Sheet | None = None,
+        problems: ProblemsPanel | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -595,7 +628,7 @@ class Tour(QObject):
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.updates, self.zoom, self.about = updates, zoom, about
-        self.shortcuts = shortcuts
+        self.shortcuts, self.problems = shortcuts, problems
         self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -632,6 +665,8 @@ class Tour(QObject):
             self.history.go(step)
         if self.edit is not None and self.library is not None and "view" in step:
             self.edit.go(step, self.library)
+        if self.problems is not None and "view" in step:
+            self.problems.go(step)
         if self.art is not None and self.library is not None and "view" in step:
             self.art.go(step, self.library)
         if self.genres is not None and "view" in step:

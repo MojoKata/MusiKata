@@ -8,13 +8,15 @@ import "."
 // click plays it; a right click opens its menu (SongMenu). A click selects it (Ctrl/⌘ and Shift as
 // everywhere, R2.6); selected, it is highlighted, and the current row is outlined while the list has
 // the focus (R6.9). Its columns after the title scroll across with the page's table (Across,
-// R18.3).
+// R18.3). Its mark (R2.8.2) sits in the narrow column before #, a click on it opening the
+// Problems panel; a file that couldn't be read whose problem was ignored is dimmed.
 Rectangle {
     id: row
     signal tapped(int modifiers)
     signal activated()
     signal menu()
     signal rated(int star)  // a star of its rating clicked (R10.2)
+    signal problems()  // its mark clicked: the Problems panel on its song (R2.8.1)
     required property var columns       // [x, width] of each column: #, title, extra, rating, plays, time
     property var layout: ({ width: width, pinned: width, scrolls: false })  // narrow.columns's
     property real shift: 0              // how far the table is scrolled across
@@ -32,6 +34,9 @@ Rectangle {
     property bool focused: false        // the list has the keyboard focus: the current row outlined
     readonly property bool ringed: current && focused && Theme.keyboard  // R18.2: the keys in use
     property bool showAlbum: false
+    required property string mark       // its mark (R2.8.2): "warn", "err" or ""
+    required property string problem    // the mark's tooltip: its problems in words
+    required property bool dimmed       // a file that couldn't be read, its problem ignored
     height: 40
     radius: 8
     color: row.selected ? Theme.sel : row.playing ? Theme.accentSoft : (hover.hovered ? Theme.hover : "transparent")
@@ -40,8 +45,14 @@ Rectangle {
     Accessible.role: Accessible.ListItem
     Accessible.name: row.title
     Accessible.selected: row.selected
+    opacity: row.dimmed ? 0.5 : 1
 
     HoverHandler { id: hover }
+    // a file that couldn't be read whose problem was ignored: why it is dimmed, under the pointer
+    // (L34; its `problem` then says so, problems.Marks.tip)
+    ToolTip.visible: hover.hovered && row.dimmed
+    ToolTip.text: row.problem
+    ToolTip.delay: 400
     TapHandler {
         id: tap
         gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -61,6 +72,14 @@ Rectangle {
         font { family: Theme.sans; pixelSize: 14; features: { "tnum": 1 } }
     }
 
+    ProblemMark {  // the narrow mark column before # (L33)
+        objectName: "rowMark"
+        x: row.columns[0][0] - 24
+        anchors.verticalCenter: parent.verticalCenter
+        level: row.mark
+        tip: row.problem
+        onClicked: row.problems()
+    }
     Cell {
         column: 0
         visible: !hover.hovered && !row.playing

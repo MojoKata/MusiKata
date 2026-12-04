@@ -2,15 +2,17 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// The selection bar (R2.9.6, L06-folders-cards; L03-songs-bulk-edit): what is selected, "2 folders ·
-// 21 songs selected", "4 selected"; its first action, Play in Folders (the songs selected, from the
-// first, R7.1) or Play next in Songs (R7.2); Edit tags (R4.2) and Infer from path (R3.1), said by
-// `act`, Edit tags left out while the panel already edits the selection (`editing`); Add to
-// playlist, its menu of the playlists over the bar when the view gives it `playlists` (R8); the
-// actions of later slices (Organize…) faded, saying so in their tooltips, those that don't fit left
-// out from the last (L07-folders-list, the panel open beside it); and ✕, which clears it. An action
-// that changes the music root's files (`writes`) waits while it is read-only, saying why
-// (`writeNote`, Library.writeNote, R1.5.2).
+// The selection bar (R2.9.6, L06-folders-cards; L03-songs-bulk-edit), compact: what is selected,
+// "2 folders · 21 songs", "4 songs"; then its actions, each an icon alone whose tooltip gives its
+// name, what it does where the name doesn't say, and its key (R6.12): its first, Play in Folders
+// (the songs selected, from the first, R7.1; ▶) or Play next in Songs and a playlist's page (R7.2;
+// its own icon, `playIcon`: a short list with a small ▶ on its top line); Edit tags (R4.2) and
+// Infer… (R3.1), said by `act`, Edit tags left out while the panel already edits the selection
+// (`editing`); Add to playlist, its menu of the playlists over the bar when the view gives it
+// `playlists` (R8); Organize… (R12.2); those that don't fit left out from the last
+// (L07-folders-list, the panel open beside it); and ✕, which clears it. An action that changes the
+// music root's files (`writes`) waits while it is read-only, saying why (`writeNote`,
+// Library.writeNote, R1.5.2).
 Rectangle {
     id: bar
     signal play()
@@ -18,6 +20,9 @@ Rectangle {
     signal act(string action)          // an action of `laterActions` that has one: "edit", "infer"
     required property string text
     property string playLabel: qsTr("Play")
+    property string playIcon: "play"   // Play next's own: a short list, a ▶ on its top line
+    property string playTip: ""        // what Play does, after its name and key
+    property string playKey: ""        // its key's name in Theme.tipKeys ("" for none)
     property string playObjectName: "playSelection"
     property var laterActions: []
     property bool editing: false       // the Edit tags panel is open
@@ -50,39 +55,36 @@ Rectangle {
     Accessible.role: Accessible.ToolBar
     Accessible.name: bar.text
 
+    // an action: its icon alone, its name (`label`) said to a screen reader and in its tooltip
+    // with its key and what more it does (`tip`); faded, saying why, while it waits (`later`)
     component BarAction: Rectangle {
         id: action
         signal clicked()
         property string label
         property string icon
+        property string tip: ""
         property string later: ""
         readonly property bool available: later === ""
-        width: actionRow.width + 16
+        width: 32
         height: 32
         radius: 8
         color: actionHover.hovered && available ? Theme.hover : "transparent"
         opacity: available ? 1 : 0.45
         Accessible.role: Accessible.Button
         Accessible.name: label
-        Accessible.description: later
+        Accessible.description: later || tip
         HoverHandler { id: actionHover; cursorShape: action.available ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: action.available; onTapped: action.clicked() }
         Ring { reachable: action.available; onActivated: action.clicked() }
-        ToolTip.visible: actionHover.hovered && !available
-        ToolTip.text: later
+        ToolTip.visible: actionHover.hovered
+        ToolTip.text: available ? tip : label + " · " + later
         ToolTip.delay: 400
-        Row {
-            id: actionRow
-            anchors.centerIn: parent
-            spacing: 6
-            Icon { anchors.verticalCenter: parent.verticalCenter; name: action.icon; size: 15; color: Theme.accentHi }
-            Text {
-                anchors.verticalCenter: parent.verticalCenter
-                text: action.label
-                color: Theme.accentHi
-                font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
-            }
-        }
+        Icon { anchors.centerIn: parent; name: action.icon; size: 16; color: Theme.accentHi }
+    }
+    // an action's tooltip: its name, its key, then what more it does (R6.12)
+    function tipOf(label, key, more) {
+        const named = Theme.keyed(label, key || "")
+        return more ? named + " · " + more : named
     }
 
     Row {
@@ -106,7 +108,8 @@ Rectangle {
             id: playAction
             objectName: bar.playObjectName
             label: bar.playLabel
-            icon: "play"
+            icon: bar.playIcon
+            tip: bar.tipOf(bar.playLabel, bar.playKey, bar.playTip)
             later: bar.playNote
             onClicked: bar.play()
         }
@@ -122,6 +125,7 @@ Rectangle {
                 visible: !byEdit && index < bar.fits
                 label: modelData.label
                 icon: modelData.icon
+                tip: bar.tipOf(modelData.label, modelData.key, modelData.tip)
                 later: (modelData.writes ? bar.writeNote : "") || modelData.later
                 onClicked: {
                     if (modelData.action === "playlist" && bar.playlists !== null)

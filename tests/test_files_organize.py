@@ -8,6 +8,7 @@ move over a file already there, a cover left behind in a folder removed, a playl
 left naming the old path, or an Undo that can't put every file back, loses the user's music or
 what they kept about it, for good."""
 
+import errno
 import json
 import os
 import shutil
@@ -797,6 +798,49 @@ def test_the_trasher_moves_a_file_or_folder_to_the_trash_or_says_why_not(tmp_pat
             organize.Trashed("/elsewhere/x"),
         ],
     ) == {"K", ""}
+
+
+def test_a_permanent_delete_removes_a_file_or_says_why_not(tmp_path):
+    """R2.12's Delete: the file removed for good; with the trasher's guards, a file gone, a
+    folder, one open in another program, one whose folder or drive can't be written fail with
+    why a person can act on, nothing removed."""
+    (tmp_path / "a.mp3").write_bytes(b"x")
+    organize.delete(str(tmp_path / "a.mp3"))
+    assert not (tmp_path / "a.mp3").exists()
+    with pytest.raises(tags.WriteError, match="isn't there any more"):
+        organize.delete(str(tmp_path / "a.mp3"))
+    (tmp_path / "K").mkdir()
+    with pytest.raises(tags.WriteError, match="is a folder"):
+        organize.delete(str(tmp_path / "K"))
+    assert (tmp_path / "K").is_dir()
+    (tmp_path / "b.mp3").write_bytes(b"x")
+
+    def refusing(e):
+        def remove(path):
+            raise e
+
+        return remove
+
+    in_use = PermissionError(errno.EACCES, "Access is denied")
+    in_use.winerror = 32  # Windows' sharing violation
+    said = {
+        "open in another program; close it there": [in_use, OSError(errno.EBUSY, "Busy")],
+        "its drive can't be written to": [OSError(errno.EROFS, "Read-only file system")],
+        "its folder can't be written to\\. Check its permissions, then try again\\.$": [
+            PermissionError(errno.EACCES, "Permission denied")
+        ],
+        "couldn't be deleted: Input/output error": [OSError(errno.EIO, "Input/output error")],
+        "isn't there any more": [FileNotFoundError(errno.ENOENT, "gone")],  # between the two
+    }
+    for why, errors in said.items():
+        for e in errors:
+            with pytest.raises(tags.WriteError, match=why):
+                organize.delete(str(tmp_path / "b.mp3"), refusing(e))
+    # on Windows a file open elsewhere is refused as a bare permission error
+    with pytest.raises(tags.WriteError, match="open in another program"):
+        organize.delete(str(tmp_path / "b.mp3"), refusing(PermissionError(errno.EACCES, "x")),
+                        "win32")  # fmt: skip
+    assert (tmp_path / "b.mp3").exists()
 
 
 def test_a_removal_is_one_entry_naming_each_song_moved_to_the_trash_which_undo_leaves(tmp_path):

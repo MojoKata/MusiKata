@@ -11,6 +11,7 @@ import "."
 Item {
     id: page
     required property var library
+    property var problems: null  // the Problems panel (R2.8.1): a mark's click, the menu's Problems
     property var navigation: null  // Back and Forward (R6.11): how the view was left, kept
     required property var player
     property var coverBars: null  // the bars over the cover of what's playing (CoverBars.qml, R2.6.1)
@@ -138,6 +139,10 @@ Item {
                     model: page.artist.albums
                     delegate: AlbumTile {
                         required property int albumId
+                        required property string dot
+                        required property string dotTip
+                        mark: dot
+                        markTip: dotTip
                         width: 150
                         coverBars: page.coverBars
                         onOpen: page.library.openAlbum(albumId)
@@ -186,6 +191,7 @@ Item {
             onTapped: (modifiers) => page.tapped(index, modifiers)
             onActivated: page.player.playFrom(page.others, index)
             onMenu: songMenu.openFor(page.others, index)
+            onProblems: if (page.problems !== null) page.problems.openRow(page.others, index)
             rateLater: page.ratings !== null ? page.ratings.rateNote : ""
             onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.others, index, star) }
             DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.others, index) }
@@ -214,7 +220,7 @@ Item {
         color: Theme.muted
         font { family: Theme.sans; pixelSize: 14 }
     }
-    SongMenu { id: songMenu; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
+    SongMenu { id: songMenu; problems: page.problems; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
     KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
         id: keep
         navigation: page.navigation

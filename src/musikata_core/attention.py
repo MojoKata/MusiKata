@@ -42,7 +42,8 @@ What each group holds:
 (rootfiles.Dismissal, A2.8) by its kind and what it is about (a song by its path and audio hash, an
 album by its folder, a name by itself, a group of copies by its first copy) with the file's
 modification time (the newest of an album's songs or of a group's copies); it stays dismissed until
-that time changes (`dismissed`).
+that time changes (`dismissed`). **Restore** (Needs attention's Ignored chip) keeps a newer
+dismissal of it with a file time no file has (`restoral_of`), so it comes back everywhere.
 
 Plain functions over plain data (the keys, `differs`, the `.cue` sheet, `dismissed`,
 `merge_names`) are tested without an index; the rest reads the index, or, for the covers' sizes and
@@ -95,6 +96,7 @@ ONE_FILE_LENGTH = 20 * 60.0  # A2.6: an album in one file is 20 minutes or more
 CUE = ".cue"
 HEAD = 256 * 1024  # bytes of an image read for its size: a JPEG's frame header comes after EXIF
 SAME_TIME = 1e-6  # seconds within which two modification times are the same (a float's rounding)
+RESTORED = 0.0  # a restored entry's dismissal: a file time no file has, so it dismisses nothing
 CHUNK = 500
 
 
@@ -342,7 +344,8 @@ class Entry:
     keeps it (a song's path, an album's folder, a name), and what the view says of it: an album's
     title, artist and cover (its thumbnail's name), and the fields its songs differ in or its
     cover's size; a name's spellings, the most used first, with how many songs have each, and the
-    key they share; a song's path, its error or `.cue` sheet and length; a group of copies (R2.12),
+    key they share; a song's path, its error (exact) and its cause in words' terms (`cause`,
+    unreadable.CAUSES) or its `.cue` sheet and length; a group of copies (R2.12),
     its copies, the one proposed to keep first, whether they are likely ones and why the first is
     kept (duplicates.Group); a song's text in the wrong encoding (R4.10), its title, artist and
     album as the encoding `key` names reads them, the fields it holds so (`fields`) and its
@@ -365,6 +368,7 @@ class Entry:
     counts: tuple[int, ...] = ()
     key: str = ""
     error: str = ""
+    cause: str = ""
     cue: str = ""
     length: float | None = None
     hash: str | None = None
@@ -699,10 +703,19 @@ def unnamed(c: sqlite3.Connection) -> list[Entry]:
 
 def _unreadable(c: sqlite3.Connection) -> list[Entry]:
     return [
-        Entry(UNREADABLE, path, path, song=i, error=error, hash=h, modified=_seconds(m))
-        for i, path, error, h, m in c.execute(
-            "SELECT id, path, error, audio_hash, mtime_ns FROM song WHERE error IS NOT NULL"
-            " ORDER BY path"
+        Entry(
+            UNREADABLE,
+            path,
+            path,
+            song=i,
+            error=error,
+            cause=cause or "",
+            hash=h,
+            modified=_seconds(m),
+        )  # fmt: skip
+        for i, path, error, cause, h, m in c.execute(
+            "SELECT id, path, error, error_cause, audio_hash, mtime_ns FROM song"
+            " WHERE error IS NOT NULL ORDER BY path"
         )
     ]
 
@@ -749,6 +762,20 @@ def _same_time(a: float | None, b: float | None) -> bool:
     return a is None or (b is not None and abs(a - b) < SAME_TIME)
 
 
+def _newest[K](found: dict[K, Dismissal], key: K, d: Dismissal) -> None:
+    there = found.get(key)
+    if there is None or d.changed >= there.changed:
+        found[key] = d
+
+
+def restoral_of(entry: Entry, changed: str) -> Dismissal:
+    """What Restore keeps of a dismissed `entry` (R2.8, Needs attention's Ignored), at `changed`:
+    a dismissal of it whose file time (RESTORED) no file has, so it dismisses nothing; newer than
+    the one it overrides, it wins wherever ignored.json and the index are merged (A2.8), so the
+    entry comes back on every computer sharing the root, as a dismissal's removal wouldn't."""
+    return replace(dismissal_of(entry, changed), modified=RESTORED)
+
+
 def dismissed(
     entries: Iterable[Entry], dismissals: Iterable[Dismissal], present: Collection[str] = ()
 ) -> list[Entry]:
@@ -756,16 +783,17 @@ def dismissed(
     about the same thing (a name by its `name_key`), while its file's modification time is the
     one dismissed; a song's dismissal names it by its path, else by its audio hash when no song
     has that path any more (`present`: the paths of songs there are, of those dismissals name),
-    so a song moved keeps its dismissal (A2.8)."""
+    so a song moved keeps its dismissal (A2.8). Of two dismissals of one name or one hash, the
+    newest counts (a restoral, `restoral_of`, over the dismissal it undoes)."""
     by_about: dict[tuple[str, str], Dismissal] = {}
     by_hash: dict[tuple[str, str], Dismissal] = {}
     by_name: dict[tuple[str, str | None], Dismissal] = {}
     for d in dismissals:
         by_about[(d.kind, d.about)] = d
         if d.kind in NAMES:
-            by_name[(d.kind, name_key(d.about))] = d
+            _newest(by_name, (d.kind, name_key(d.about)), d)
         elif d.hash is not None and d.about not in present:
-            by_hash[(d.kind, d.hash)] = d
+            _newest(by_hash, (d.kind, d.hash), d)
     out = []
     for e in entries:
         if e.kind in NAMES:

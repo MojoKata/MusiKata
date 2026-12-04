@@ -927,3 +927,63 @@ def test_files_added_changed_moved_and_removed_under_the_root_appear_while_it_ru
     # the card's line follows the scan's commit by a queued signal: waited for, not raced
     qtbot.waitUntil(lambda: lib.property("line").startswith("3 songs"), timeout=10_000)
     lib.close()
+
+
+# ---------- one file read again now (R2.8's Retry) ----------
+
+
+def test_a_file_read_again_now_reads_on_a_worker_and_the_lists_follow(
+    index, tmp_path, qtbot, monkeypatch
+):
+    """Retry (R2.8): the file read again whatever its size and time, through the scan's thread,
+    its row written, and the lists read again; a song like any other once it reads, or its new
+    error when it doesn't."""
+    root = tmp_path / "Music"
+    wav(root / "A" / "1.wav", 1, "One")
+    read_tags = scanner.read_tags
+
+    def denied(path):
+        raise PermissionError(13, "Permission denied", path)
+
+    monkeypatch.setattr(scanner, "read_tags", denied)
+    lib = bridges.Library(str(root), index, str(tmp_path), threads)
+    with qtbot.waitSignal(lib.scanningChanged):
+        lib.rescan()
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    found = lib.property("attention").chip_counts()
+    assert {k: n for k, n in found.items() if n} == {"all": 1, "unreadable": 1}
+    gave = []
+    lib.read_again("A/1.wav", gave.append)  # still denied: its new error
+    qtbot.waitUntil(lambda: len(gave) == 1, timeout=10_000)
+    assert gave[0].cause == "permission"
+    monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
+    with qtbot.waitSignal(lib.reloaded, timeout=10_000):
+        lib.read_again("A/1.wav")
+    qtbot.waitUntil(lambda: lib.property("songs").count == 1, timeout=10_000)
+    assert lib.property("songs").row(0)["title"] == "One"
+    qtbot.waitUntil(lambda: lib.property("attention").total() == 0, timeout=10_000)
+    lib.wait()
+
+
+def test_a_file_read_again_when_a_worker_died_makes_them_anew(index, tmp_path, qtbot):
+    root = tmp_path / "Music"
+    wav(root / "1.wav", 1)
+    made = []
+
+    class Broken(ThreadPoolExecutor):
+        def submit(self, *a, **kw):
+            raise BrokenExecutor("a worker process died")
+
+    def pool():
+        made.append(Broken(1))
+        return made[-1]
+
+    lib = bridges.Library(str(root), index, str(tmp_path), pool)
+    gave = []
+    lib.read_again("1.wav", gave.append)
+    qtbot.waitUntil(lambda: len(gave) == 1, timeout=10_000)
+    assert isinstance(gave[0], BrokenExecutor)
+    lib.read_again("1.wav", gave.append)
+    qtbot.waitUntil(lambda: len(gave) == 2, timeout=10_000)
+    assert len(made) == 2  # the pool let go of, and made anew when next asked for
+    lib.wait()

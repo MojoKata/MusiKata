@@ -115,9 +115,10 @@ def test_a_wide_table_lays_its_columns_out_as_the_mockups_do():
     laid = narrow.columns(TABLES["songs"], 1012)
     assert not laid["scrolls"] and laid["width"] == 1012
     columns = laid["columns"]
-    assert columns[0] == [40, 28] and columns[1][0] == 84
-    assert columns[1][1] == pytest.approx(0.31 * 598) and columns[8] == [956, 44]
-    assert laid["pinned"] == pytest.approx(84 + 0.31 * 598 + 8)  # after the title
+    # the checkbox and the mark column (R2.8.2) lead
+    assert columns[0] == [64, 28] and columns[1][0] == 108
+    assert columns[1][1] == pytest.approx(0.31 * 574) and columns[8] == [956, 44]
+    assert laid["pinned"] == pytest.approx(108 + 0.31 * 574 + 8)  # after the title
 
 
 @pytest.mark.parametrize("name", list(TABLES))
@@ -145,8 +146,8 @@ def test_a_title_keeps_its_least_the_others_sharing_what_is_left():
     laid = narrow.columns(TABLES["songs"], 860)  # under what Songs needs to share by its shares
     widths = [w for _, w in laid["columns"]]
     assert widths[1] == narrow.TITLE and not laid["scrolls"]  # the title held at its least
-    assert sum(widths[1:5]) == pytest.approx(860 - 414)  # the four of text share the rest
-    assert narrow.columns(TABLES["songs"], 600)["width"] == 414 + 160 + 90 + 90 + 70
+    assert sum(widths[1:5]) == pytest.approx(860 - 438)  # the four of text share the rest
+    assert narrow.columns(TABLES["songs"], 600)["width"] == 438 + 160 + 90 + 90 + 70
 
 
 def test_in_a_table_too_narrow_for_them_the_pinned_title_gives_way():
@@ -156,7 +157,7 @@ def test_in_a_table_too_narrow_for_them_the_pinned_title_gives_way():
     laid = narrow.columns(TABLES["songs"], 220)
     title = laid["columns"][1]
     assert laid["pinned"] <= 220 and title[1] < narrow.TITLE and laid["scrolls"]
-    assert laid["pinned"] == pytest.approx(max(220 * 0.6, 84 + 48 + 8))
+    assert laid["pinned"] == pytest.approx(max(220 * 0.6, 108 + 48 + 8))
     assert laid["columns"][2][0] == pytest.approx(title[0] + title[1] + 16)
     tiny = narrow.columns(TABLES["songs"], 100)
     assert tiny["columns"][1][1] == TABLES["songs"].squeezed == 48

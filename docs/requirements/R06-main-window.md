@@ -73,8 +73,8 @@ a preview, ask first, naming what they do: "Remove 3 songs from Road Trip?" asks
 files stay), "Move 2 files to the trash?" does.
 
 R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (Cmd on macOS) next and previous; ← / →
-seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+1 to Ctrl+5 rate the
-selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
+seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+I and F4 the Problems
+panel, open or closed; Ctrl+1 to Ctrl+5 rate the selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
 to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
 folder); Alt+↑ / Cmd+↑ and Backspace go up a folder (R2.9.1); Alt+← / Alt+→, and Cmd+[ / Cmd+]
 on macOS, go back and forward (R6.11); F6 and Ctrl+Shift+M / Shift+Cmd+M switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its
@@ -132,3 +132,11 @@ the 2 copies checked to the trash; a menu entry's key is at its right end (R6.6)
 control whose word or two says it all has none. Rows, tiles and cards of a list (a click selects
 one, a double click opens it), sliders, choices drawn with their words (a checkbox, a radio button,
 a switch, a tab) and the window dimmed behind a dialog are exempt.
+
+R6.12.1. **What a label says.** A button or menu entry ends in "…" only when its next step asks for
+choices or typing: a dialog with options, a preview with files to tick, a name to type in a box. One
+that only asks yes or no first, as Delete and Move to trash do, or that edits in place, has none. A
+right-click menu doesn't name the item it was opened on (Delete, Exclude), though it names where
+something goes (Add to playlist, Move to trash, Show in folder, Remove from playlist); a menu that
+gathers the whole window's actions, as the header's ⋮, keeps the subject (Exclude this folder). A
+message added to MusiKata never names it.

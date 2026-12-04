@@ -16,6 +16,7 @@ import logging
 import queue
 import sqlite3
 import threading
+import unicodedata
 from collections.abc import Callable
 from concurrent.futures import Future
 from typing import TypeVar
@@ -346,14 +347,35 @@ def _v18(c: sqlite3.Connection) -> None:
     c.execute("CREATE INDEX lookup_fetched ON lookup (fetched)")
 
 
+def _v19(c: sqlite3.Connection) -> None:
+    """Why a file couldn't be read, in words (R2.8; unreadable.CAUSES), beside its exact error
+    (`song.error_cause`). Every scan reads such a file again (R2.3), filling it; until then its
+    sentence is the plainest."""
+    c.execute("ALTER TABLE song ADD COLUMN error_cause TEXT")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16, _v17,
-    _v18,
+    _v18, _v19,
 ]  # fmt: skip
 
 
+def fold(text: str) -> str:
+    """Text with case and accents set aside, as a search matches it (R2.7): "Beyoncé" as
+    "beyonce"; search.fold, and the index's `musikata_fold` in SQL."""
+    decomposed = unicodedata.normalize("NFKD", text)
+    return "".join(ch for ch in decomposed if not unicodedata.combining(ch)).casefold()
+
+
+def _fold_sql(value: str | bytes | int | float | None) -> str | bytes | int | float | None:
+    return fold(value) if isinstance(value, str) else value
+
+
 def connect(path: str) -> sqlite3.Connection:
+    """A connection to the index at `path`, with `musikata_fold` (`fold`) for SQL to call: a
+    search's `field="value"` (R2.7)."""
     c = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+    c.create_function("musikata_fold", 1, _fold_sql, deterministic=True)
     c.execute("PRAGMA journal_mode = WAL")
     c.execute("PRAGMA foreign_keys = ON")
     c.execute("PRAGMA busy_timeout = 5000")

@@ -117,6 +117,7 @@ Rectangle {
                 collapsed: side.collapsed
                 active: side.library.section === modelData[0]
                 badge: modelData[0] === "attention" ? side.library.attentionCount : ""
+                badgeTip: modelData[0] === "attention" ? side.library.attentionTip : ""
                 onClicked: side.library.show(modelData[0])
             }
         }
@@ -242,7 +243,7 @@ Rectangle {
         }
         RaisedItem {
             objectName: "deletePlaylist"
-            text: qsTr("Delete playlist…")
+            text: qsTr("Delete")
             later: side.playlists !== null ? side.playlists.editNote : ""
             onChosen: side.playlists.askDelete(playlistMenu.playlist)
         }

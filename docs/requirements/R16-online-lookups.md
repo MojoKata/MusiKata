@@ -33,13 +33,13 @@ front covers from the Cover Art Archive to the dialog's candidates, each with th
 belongs to (year, country, format) and its size, best match first. Choosing one and saving does
 what R5.3 says.
 
-R16.4.1. **Many albums at once.** Needs attention's **Find covers online** (R2.8) looks up every
-album listed with no cover or a small one, and shows one row per album: the album, its current
-cover or none, the best cover found with its size, and a checkbox, on for albums with a clear
-match and off where the match is doubtful. **Save** does R5.3 for the checked rows, in one
-undoable change (R4.9).
+R16.4.1. **Many albums at once.** Needs attention's **Find covers…** (R2.8) looks up the albums
+of the songs selected that have no cover or a small one (every one after Suggestions and Ctrl+A),
+and shows one row per album: the album, its current cover or none, the best cover found with its
+size, and a checkbox, on for albums with a clear match and off where the match is doubtful.
+**Save** does R5.3 for the checked rows, in one undoable change (R4.9).
 
-R16.5. **Tags** (`T05-look-up-tags`). **Look up tags…** on an album's page, in the Edit tags panel
+R16.5. **Tags** (`T05-look-up-tags`). **Look up…** on an album's page, in the Edit tags panel
 when it edits one album, and on Needs attention's album entries, finds the MusicBrainz releases
 that fit the album and lists them with how well each fits: how many songs it has, how many of the
 album's songs it matches by title and length ("10 of 10 songs · lengths within 2 s"), its year,
@@ -52,10 +52,10 @@ default) as in R3.5; **Keep my genres** (on), since MusicBrainz's genres are coa
 people's; **Save MusicBrainz ids** (on, R16.9). **Save N files** writes them as R3.8 does.
 
 R16.6. **Identify by sound.** For files whose tags and path say nothing of what they are (Needs
-attention, R2.8, and on any selection of songs), **Identify by sound** fingerprints each file on
-the computer (A7.3), asks AcoustID which recording it is, and shows the tags of the best match in
-the preview of R16.5.1, with how sure the match is. Files with no match are listed as "Not
-recognised" and left alone; it doesn't guess.
+attention, R2.8, the Problems panel, R2.8.1, and on any selection of songs), **Identify…**
+fingerprints each file on the computer (A7.3), asks AcoustID which recording it is, and shows the
+tags of the best match in the preview of R16.5.1, with how sure the match is. Files with no match
+are listed as "Not recognised" and left alone; it doesn't guess.
 
 R16.7. **When a lookup fails.** With no network, a service that doesn't answer, or nothing found,
 the dialog says which ("Couldn't reach musicbrainz.org. Check the connection and try again.",

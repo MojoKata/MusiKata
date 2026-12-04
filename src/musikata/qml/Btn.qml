@@ -4,7 +4,8 @@ import "."
 
 // A button of the pages (L02-album): an icon and a label, the primary one on the primary gradient
 // (R6.2), a quiet one only its label in the accent (X02-root-unavailable's Choose another
-// folder…). One that can't act now (`later`: its action comes with a later slice, or it waits on
+// folder…), a destructive one solid alarm red with white words (R2.12's Clean up and Delete, what
+// can't be undone). One that can't act now (`later`: its action comes with a later slice, or it waits on
 // the root, R2.10) is drawn faded and says why in its
 // tooltip, and does nothing. Otherwise its tooltip is `tip`, when it has one ("Play 3 selected").
 // One with a menu (`menus`: a folder of songs' Play, #143) opens it (`menu`) by a long press,
@@ -20,16 +21,19 @@ Rectangle {
     property string icon
     property bool primary: false
     property bool quiet: false
+    property bool destructive: false
     property string later: ""          // the tooltip of a button not built yet
     readonly property bool available: later === ""
     property real minWidth: 0
-    width: Math.max(btn.minWidth, row.width + 32)
+    // an icon alone (no label) is a square; its tooltip says what it does (R6.12)
+    width: btn.label === "" && btn.icon !== "" ? btn.height : Math.max(btn.minWidth, row.width + 32)
     height: 36
     radius: 8
-    color: btn.primary ? Theme.primaryA : (hover.hovered && btn.available ? Theme.hover
-                                          : btn.quiet ? "transparent" : Theme.surface)
-    border.color: btn.primary || btn.quiet ? "transparent" : Theme.borderStrong
-    gradient: btn.primary ? primaryGradient : null
+    color: btn.destructive ? Theme.alarm
+           : btn.primary ? Theme.primaryA : (hover.hovered && btn.available ? Theme.hover
+                                            : btn.quiet ? "transparent" : Theme.surface)
+    border.color: btn.primary || btn.quiet || btn.destructive ? "transparent" : Theme.borderStrong
+    gradient: btn.primary && !btn.destructive ? primaryGradient : null
     opacity: btn.available ? 1 : 0.45
     Accessible.role: Accessible.Button
     Accessible.name: btn.label
@@ -68,13 +72,13 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             name: btn.icon
             size: 16
-            color: btn.primary ? "#ffffff" : btn.quiet ? Theme.accentHi : Theme.text
+            color: btn.primary || btn.destructive ? "#ffffff" : btn.quiet ? Theme.accentHi : Theme.text
             visible: btn.icon !== ""
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: btn.label
-            color: btn.primary ? "#ffffff" : btn.quiet ? Theme.accentHi : Theme.text
+            color: btn.primary || btn.destructive ? "#ffffff" : btn.quiet ? Theme.accentHi : Theme.text
             font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
         }
     }
