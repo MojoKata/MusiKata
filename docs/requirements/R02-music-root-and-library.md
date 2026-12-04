@@ -132,7 +132,8 @@ A song's own problem is one heading of its kind, its songs under it: every file 
 read ("Couldn't be read · 50 files"), every song in the wrong encoding ("Wrong encoding · 12
 songs") and every file whose tags and path say nothing ("Tags and path say nothing · 7 files").
 The heading's fix acts on all of them: Retry reads every file again, Fix encoding… opens over all
-its songs, and Identify… on all its files; Show in folder and Move to trash are each file's own.
+its songs, and Identify… on all its files; Show in folder and Move to trash are each file's own,
+in its row's menu and the Problems panel.
 Its Ignore ignores all of them, its tooltip saying how many ("Ignore all 50 files until they
 change"), and under Ignored its Restore brings them all back; a song's own card in the Problems
 panel ignores that song only (R2.8.1).
@@ -140,10 +141,13 @@ panel ignores that song only (R2.8.1).
 The chips across the top, a word each, their counts in their tooltips, filter the page: **All**
 (the problems), **Copies**, **Names**, **Paths**, **Encoding**, **Unreadable**, **Unnamed** and
 **Albums**; then **Suggestions** and **Ignored**. Songs are selected as in Songs (R2.6), a song
-selected wherever it is listed, and the Problems panel follows the selection. The selection bar
-says how many songs, then the actions that fit them, each an icon: Play, Infer…, Edit tags, Album
-art…, Find covers… (for their albums), Retry (for files that couldn't be read), Identify… and Fix
-encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
+selected wherever it is listed, and the Problems panel follows the selection. A song's row opens
+the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
+(R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in
+folder, Album art… and Move to trash, for the row's song or the selection it is in (R7.2). The
+selection bar says how many songs, then the actions that fit them, each an icon: Play, Infer…,
+Edit tags, Album art…, Find covers… (for their albums), Retry (for files that couldn't be read),
+Identify… and Fix encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
 covers… look up every album that lacks a cover.
 
 The sidebar's count is the problems, not their songs, the suggestions or the problems ignored,

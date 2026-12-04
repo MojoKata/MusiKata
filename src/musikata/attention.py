@@ -906,6 +906,47 @@ class AttentionModel(QAbstractListModel):
         """The songs selected whose files can be read, in the page's order."""
         return [s for s in self.selected_songs() if s not in self._page.unreadable]
 
+    # ---------- a song's right-click menu (SongMenu.qml) ----------
+
+    def is_selected(self, row: int) -> bool:
+        """Whether row `row`'s song is selected (wherever it is listed)."""
+        song = self.song_at(row)
+        return song is not None and song in self._selected
+
+    def songs_at(self, row: int) -> list[int]:
+        """The songs a right click on row `row` stands for, as a list of songs' (R7.2): the
+        selection, in the page's order, when the row's song is in it; else the row's song alone;
+        none for a heading's row."""
+        song = self.song_at(row)
+        if song is None:
+            return []
+        return self.selected_songs() if song in self._selected else [song]
+
+    def path_at(self, row: int) -> str | None:
+        """Row `row`'s song's path under the root (Show in folder); None for another row."""
+        song = self.song_at(row)
+        return self._song(row, song)[0] or None if song is not None else None
+
+    @Slot(int, result=bool)
+    def problemsAt(self, row: int) -> bool:  # noqa: N802
+        """Whether the Problems panel has something to show of row `row`'s song (the menu's
+        Problems, R2.8.1)."""
+        song = self.song_at(row)
+        return song is not None and bool(self._survey.shown(song))
+
+    @Slot(int, result=int)
+    def albumAt(self, row: int) -> int:  # noqa: N802
+        """The album the songs a right click on row `row` stands for are on (the menu's Album
+        art…); -1 when they aren't one album's."""
+        albums = {self._page.albums.get(s) for s in self.songs_at(row)}
+        found = albums.pop() if len(albums) == 1 else None
+        return -1 if found is None else found
+
+    @Slot(result=int)
+    def currentRow(self) -> int:  # noqa: N802
+        """The current song's row, which the Menu key opens the menu on (R18.2); -1 for none."""
+        return self._row_of(self._selection.current)
+
     def queue_from_selection(self) -> tuple[list[int], str]:
         """The selection bar's Play (Player.playSelection): the songs selected that can be read,
         in the page's order."""

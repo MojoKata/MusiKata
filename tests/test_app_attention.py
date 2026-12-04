@@ -454,6 +454,58 @@ def test_songs_are_selected_as_in_songs_and_a_song_under_two_headings_is_selecte
     assert model.queue_from_selection() == ([], "Needs attention")
 
 
+def test_a_songs_row_answers_the_song_menu_as_a_song_lists_rows_do(lib):
+    """R2.8, the owner (Dec 4): a song's row opens the right-click menu Songs' rows have (and the
+    Menu key on the current row): its song, or the selection when it is in it, wherever it is
+    listed; its path (Show in folder), its album (Album art…), whether the Problems panel has
+    something to show of it (Problems), and the tools' own reading of a row (Edit tags, New
+    playlist)."""
+    from musikata.edittags import target_at
+    from musikata.playlists import songs_of
+
+    model = lib.property("attention")
+    tidewater, glass = model.song_at(1), model.song_at(2)
+    assert model.songs_at(1) == [tidewater] and not model.is_selected(1)
+    assert model.songs_at(0) == [] and model.songs_at(99) == [] and not model.is_selected(0)
+    assert model.path_at(1) == "LD/GH/01.flac" and model.path_at(0) is None
+    assert model.problemsAt(2) and model.problemsAt(1) and not model.problemsAt(0)
+    assert model.albumAt(1) == model.albumAt(2) >= 0 and model.albumAt(0) == -1
+    assert model.currentRow() == -1
+    model.click(1, False, False)
+    model.click(2, True, False)
+    assert model.currentRow() == 2
+    assert model.songs_at(4) == [tidewater, glass] and model.is_selected(5)  # wherever listed
+    assert target_at(model, 4) == ([tidewater, glass], "2 songs")
+    assert songs_of(model, 5) == [tidewater, glass] and songs_of(model) == []
+    model.clearSelection()
+    assert target_at(model, 5) == ([glass], "1 song")
+
+
+def test_the_pages_song_rows_open_the_song_menu_with_its_tools(lib):
+    """R2.8: the page gives its rows the songs' right-click menu (SongMenu.qml), a right click or
+    the Menu key opening it, with Problems, Edit tags, Infer…, Album art…, Organize…, Show in
+    folder, Move to trash and the playlists; read from the source, as a test never reaches a
+    menu."""
+    view = tree.qml("AttentionView.qml")
+    menu = view[view.index("SongMenu {") :]
+    menu = menu[: menu.index("}")]
+    for wired in ("problems: view.problems", "player: view.player", "edit: view.edit",
+                  "infer: view.infer", "art: view.art", "organize: view.organize",
+                  "reveal: view.attention", "removing: view.removing",
+                  "playlists: view.playlists", "playlistList: view.library.playlists",
+                  "writeNote: view.library.writeNote"):  # fmt: skip
+        assert wired in menu, wired
+    assert "acceptedButtons: Qt.RightButton" in view
+    assert "songMenu.openFor(view.model, row.index)" in view
+    assert "Theme.menuKey(event)" in view and "view.model.currentRow()" in view
+    main = tree.qml("Main.qml")
+    page = main[main.index("AttentionView {") :]
+    page = page[: page.index("}")]
+    for wired in ("problems: win.problems", "edit: win.edit", "infer: win.infer", "art: win.art",
+                  "organize: win.organize", "playlists: win.playlists"):  # fmt: skip
+        assert wired in page, wired
+
+
 def role(model, name):
     return {bytes(v).decode(): k for k, v in model.roleNames().items()}[name]
 
@@ -615,6 +667,20 @@ def test_show_in_file_manager_on_a_folders_row_shows_its_folder_or_file(root, in
         qtbot.waitUntil(lambda: len(needs.runs_) == 2, timeout=WAIT)
         assert needs.runs_ == [["show", os.path.join(root, "MO", "K")],
                                ["show", os.path.join(root, "MO", "K", "01.wav")]]  # fmt: skip
+    finally:
+        needs.close()
+
+
+def test_show_in_folder_on_a_songs_row_of_the_page_shows_its_file(root, index, qtbot):
+    """R2.8: a song's row's right-click menu's Show in folder (SongMenu's reveal, Needs
+    attention's own bridge) shows that song's file; a heading's row has none."""
+    needs, model = make(root, index)
+    try:
+        row = row_of(model, "unreadable") + 1
+        needs.showRow(model, row)
+        needs.showRow(model, row - 1)  # the heading: nothing
+        qtbot.waitUntil(lambda: needs.runs_ != [], timeout=WAIT)
+        assert needs.runs_ == [["show", os.path.join(root, "MO", "broken.mp3")]]
     finally:
         needs.close()
 

@@ -1107,7 +1107,7 @@ def target_at(model: QObject, row: int) -> tuple[list[int], str]:
             return [], ""
         folder = int(r["kind"] == "folder")
         return model.songs_at(row), what_text(folder, 1 - folder)
-    if isinstance(model, SongsModel):
+    if isinstance(model, SongsModel) or hasattr(model, "songs_at"):  # Needs attention's page too
         ids = model.songs_at(row)
         return ids, songs_text(len(ids))
     return [], ""
