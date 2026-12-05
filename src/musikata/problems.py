@@ -237,7 +237,7 @@ FIXES: dict[str, tuple[str, str, bool]] = {
     "edit": ("Edit tags", "tag", True),
     "identify": ("Identify…", "fingerprint", False),
     "retry": ("Retry", "refresh", False),
-    "rename": ("Rename", "rename", True),  # no "…": it asks nothing
+    "rename": ("Rename", "wand", True),  # Infer…'s wand (#156); no "…": it asks nothing
 }
 # what a fix does (#155 item 5), for several of what it acts on (their noun) and for one
 FIX_WORDS: dict[str, tuple[str, str, str]] = {

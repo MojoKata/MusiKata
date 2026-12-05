@@ -221,7 +221,8 @@ selected.
 - **A file with the wrong extension:** what it is and what it is named ("An M4A file named .mp3"),
   then **Rename** and **Ignore**. Rename's tooltip names the file it makes ("Rename to Signal
   Fires.m4a"); where that name is taken the card says so ("Signal Fires.m4a already exists") and
-  Rename waits. Rename is a text field with a cursor through it, with no "…", as it asks nothing.
+  Rename waits. Rename is Infer…'s wand, its tooltip telling the two apart, with no "…", as it
+  asks nothing.
 - **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
   reader says. A fix's tooltip says what it does, not its name, with the problem's numbers
   ("Choose the spelling you want for all 415 songs", "Read 50 files again", "Read the file
