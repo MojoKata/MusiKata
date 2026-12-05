@@ -13,7 +13,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from fakes import wav
+from fakes import mp3_in_wav, wav
 
 from musikata_core import attention, db, headings, misnamed, organize, problems, scanner
 
@@ -38,6 +38,18 @@ def test_the_kind_a_name_says_and_the_kind_the_bytes_say_disagree_only_for_two_k
     assert not misnamed.wrong("a/b.mp3", "ogg")  # a generic Ogg: no kind to rename it to
     assert not misnamed.wrong("a/b.mp3", misnamed.NONE) and not misnamed.wrong("a/b.mp3", None)
     assert not misnamed.wrong("a/b.txt", "flac")  # not a file the library reads
+
+
+def test_an_mp3_in_a_wav_wrapper_is_an_mp3_whatever_tag_is_before_it():
+    """#157: a RIFF WAVE holding MP3 audio (format 0x0055) is right named .mp3, where its tags
+    read and its length is the audio's, and misnamed as .wav, where the tags in front of it don't
+    read and its length reads as nothing; a WAV of PCM is still a WAV."""
+    head = b"RIFF\0\0\0\0WAVEfmt \x1e\0\0\0\x55\0\x02\0"
+    assert misnamed.found_of(head) == "mp3"
+    assert not misnamed.wrong("Ain't Giving Up.mp3", "mp3")
+    assert misnamed.wrong("Ain't Giving Up.wav", "mp3")
+    assert misnamed.line("Ain't Giving Up.wav", "mp3") == "An MP3 file named .wav"
+    assert misnamed.found_of(b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0") == "wav"
 
 
 def test_a_file_is_renamed_to_its_kinds_extension_and_said_as_what_it_is_and_is_named():
@@ -111,6 +123,20 @@ def test_a_file_whose_bytes_are_another_kind_isnt_read_as_its_name_says(tmp_path
     assert r.audio_hash == _read(tmp_path, "Right.wav").audio_hash
     monkeypatch.setattr(scanner, "audio_hash", lambda *_a: (_ for _ in ()).throw(OSError("x")))
     assert _read(tmp_path, "Signal Fires.mp3").audio_hash is None  # unread: the row has none
+
+
+@pytest.mark.slow
+def test_an_mp3_in_a_wav_wrapper_reads_as_an_mp3_and_is_renamed_to_one(tmp_path):
+    """#157's song: an ID3 tag in front of a WAV wrapper holding MP3 audio, named .mp3, reads
+    whole (its tags, its length); the same wrapper named .wav is kept as a file to rename to .mp3,
+    never read as a WAV of no length."""
+    mp3_in_wav(tmp_path / "Ain't Giving Up.mp3", title="Ain't Giving Up", seconds=0.5)
+    mp3_in_wav(tmp_path / "Bare.wav", seconds=0.5)
+    right, bare = _read(tmp_path, "Ain't Giving Up.mp3"), _read(tmp_path, "Bare.wav")
+    assert (right.error, right.head_kind, right.tags.title) == (None, "mp3", "Ain't Giving Up")
+    assert right.info.length == pytest.approx(0.5, abs=0.1)
+    assert (bare.cause, bare.head_kind, bare.tags) == (misnamed.CAUSE, "mp3", None)
+    assert misnamed.renamed("Bare.wav", bare.head_kind) == "Bare.mp3"
 
 
 @pytest.mark.slow

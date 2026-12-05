@@ -76,6 +76,38 @@ def wav(path, seed, title=None):
         f.save()
 
 
+def mp3_in_wav(path, title=None, seconds=1.0):
+    """`seconds` of silent MP3 in a WAV (RIFF) wrapper, its `fmt ` chunk's format 0x0055 (MPEG
+    Layer 3) as FFmpeg's WAV muxer writes it, at `path`; with `title`, an ID3v2.3 tag holding it
+    in front of the RIFF header, as a tagger that took the file for an MP3 puts it (#157)."""
+    import io
+
+    import av
+    import numpy as np
+
+    body = io.BytesIO()
+    with av.open(body, "w", format="wav") as out:
+        s = out.add_stream("libmp3lame", rate=44100, layout="stereo")
+        s.bit_rate = 128000
+        for i in range(0, int(44100 * seconds), 1152):
+            f = av.AudioFrame.from_ndarray(
+                np.zeros((2, 1152), np.float32), format="fltp", layout="stereo"
+            )
+            f.sample_rate, f.pts = 44100, i
+            for p in s.encode(f):
+                out.mux(p)
+        for p in s.encode(None):
+            out.mux(p)
+    tag = b""
+    if title is not None:
+        text = b"\0" + title.encode("latin-1")  # Latin-1, then the text
+        frame = b"TIT2" + len(text).to_bytes(4, "big") + b"\0\0" + text
+        n = len(frame)
+        tag = b"ID3\x03\0\0" + bytes((n >> 21 & 127, n >> 14 & 127, n >> 7 & 127, n & 127)) + frame
+    with open(path, "wb") as f:
+        f.write(tag + body.getvalue())
+
+
 class FakeEngine(QObject):
     """The engine's signals and slots, playing nothing: a song begins as soon as it is asked
     for, and ends, fails, moves or joins the song told to follow when a test says so (`join`).

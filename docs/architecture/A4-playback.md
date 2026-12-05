@@ -17,6 +17,9 @@ A4.1. **The pipeline.**
 - **Decoding** is PyAV, the Python binding of FFmpeg, whose wheels carry FFmpeg's decoders for
   every kind of R2.2. Qt's own `QAudioDecoder` can't seek and doesn't report encoder padding, and
   `QMediaPlayer` plays files one at a time with a gap between them.
+  A file whose format FFmpeg can't work out by itself, such as an MP3 in a WAV wrapper behind an
+  ID3 tag (#157), is opened again as the kind its first bytes say, then as the kind its
+  extension says.
 - **Output** is Qt Multimedia's `QAudioSink` in pull mode, reading float samples from a ring buffer
   at the device's own sample rate. In pull mode the sink asks for samples on the thread it lives on,
   so it lives on the playback thread, which runs its own event loop, and its own buffer is set to
