@@ -55,6 +55,7 @@ Item {
 
     GridView {
         id: grid
+        bottomMargin: 80            // room above the selection bar
         objectName: "genreTiles"
         SmoothWheel { }  // R6.13
         // its tiles of one size, as many to a row as fit, the room left at the row's end (#148)

@@ -79,6 +79,7 @@ Item {
 
     GridView {
         id: grid
+        bottomMargin: 80            // room above the selection bar
         objectName: "albums"
         SmoothWheel { }  // R6.13
         visible: !view.listMode
@@ -176,6 +177,7 @@ Item {
 
         ListView {
             id: rows
+            bottomMargin: 80            // room above the selection bar
             objectName: "albumRows"
             SmoothWheel { }  // R6.13
             y: 34
