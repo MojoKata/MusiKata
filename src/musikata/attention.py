@@ -887,10 +887,9 @@ class AttentionModel(QAbstractListModel):
         e = h.entry
         if e.kind == attention.PATH:
             return path_parts(folders.diffs_of(read.path_diff))
-        at = self._at.get(id(e))
-        if e.kind != attention.ALBUM_DIFFERS or at is None:
-            return []
-        hit = next((x for x in self._survey.shown(song) if x.entry == at), None)
+        at = self._at.get(id(e), -1)  # a dismissed album's (under Ignored): none, its album
+        shown = self._survey.shown(song) if e.kind == attention.ALBUM_DIFFERS else ()
+        hit = next((x for x in shown if x.entry == at), None)
         if hit is None:
             return []
         cover = song_cover(song, read.path, read.size, read.mtime_ns, read.has_cover, None)

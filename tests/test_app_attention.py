@@ -503,6 +503,14 @@ def test_a_songs_row_links_its_folder_shows_its_values_and_plays_alone(lib, inde
     assert (broken["where"], broken["link"], broken["playable"]) == (
         "Loose", "Loose/broken.mp3", False)  # fmt: skip
     assert model.queue_from(rows["Loose/broken.mp3"]) == ([], "Needs attention")
+    # a song whose tags differ from its path: the tag's value, then the path's
+    differs = """[["year", "differs", "2021", "2019"]]"""
+    index.write(lambda c: c.execute("UPDATE song SET path_diff = ? WHERE path = 'LD/GH/01.flac'",
+                                    (differs,))).result()  # fmt: skip
+    lib.reload()
+    model.choose("paths")
+    (song,) = [model.row(i) for i in range(model.rowCount()) if model.row(i)["type"] == "song"]
+    assert [p["text"] for p in song["parts"]] == ["2019 → 2021"] and song["where"] == ""
     # the QML: the folder a link drawn as Review…'s, the album's to its page, the ▶ and the
     # double click (read from the source: a test never reaches a tooltip)
     view = tree.qml("AttentionView.qml")
