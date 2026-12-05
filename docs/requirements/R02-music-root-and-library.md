@@ -24,7 +24,8 @@ a scan of an unchanged library of 10,000 songs takes seconds. A file that couldn
 again by every scan, a whole one or a folder's, since what stopped it, such as its permissions, is
 often fixed without changing the file. Every file read is first looked at by its first bytes: one
 whose bytes are another of R2.2's kinds than its extension says isn't read as the kind its name
-says, but listed as a file with the wrong extension (R2.8). The songs a library had before it
+says, but listed as a file with the wrong extension (R2.8). A WAV file holding MP3 audio is an MP3
+file, its tags and length read as an MP3's. The songs a library had before it
 looked at them are looked at once, in the background between scans, by their first bytes alone.
 A first scan shows its progress in the root's card and fills the views as it goes.
 

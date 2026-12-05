@@ -47,6 +47,11 @@ class WindowsError_(OSError):  # an OSError as Windows makes it, with its own co
         (b"OggS" + b"\0" * 24 + b"\x7fFLAC", "ogg"),
         (b"\0\0\0\x1cftypM4A ", "m4a"),
         (b"RIFF\0\0\0\0WAVEfmt ", "wav"),
+        (b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x02\0", "wav"),  # PCM
+        (b"RIFF\0\0\0\0WAVEfmt \x1e\0\0\0\x55\0\x02\0", "mp3"),  # MP3 in a WAV wrapper (#157)
+        (b"RIFF\0\0\0\0WAVEJUNK\x05\0\0\0junk!\0fmt \x1e\0\0\0\x55\0", "mp3"),  # past a pad byte
+        (b"RIFF\0\0\0\0WAVEJUNK\xff\0\0\0" + b"\0" * 64, "wav"),  # its fmt past what's looked at
+        (b"RIFF\0\0\0\0WAVEfmt \x1e\0\0\0\x55", "wav"),  # cut short in the format
         (b"FORM\0\0\0\0AIFFCOMM", "aiff"),
         (b"FORM\0\0\0\0AIFCFVER", "aiff"),
         (b"\xff\xfb\x90\x64", "mp3"),  # MPEG-1 layer III

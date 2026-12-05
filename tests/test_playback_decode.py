@@ -17,6 +17,7 @@ import av
 import mutagen.mp4
 import numpy as np
 import pytest
+from fakes import mp3_in_wav
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -305,6 +306,29 @@ def test_a_missing_file_an_empty_one_and_one_of_noise_cant_be_played(tmp_path):
         pytest.raises(decode.DecodeError, match="nothing in .* decodes"),
     ):
         list(d.blocks(960))
+
+
+@pytest.mark.parametrize("name", ["Ain't Giving Up.mp3", "Ain't Giving Up.wav"])
+def test_an_mp3_in_a_wav_wrapper_behind_an_id3_tag_plays_whatever_its_name(tmp_path, name):
+    """#157: the ID3 tag in front of the RIFF header defeats FFmpeg's own guess of the format, so
+    it is opened again as the kind its first bytes say: MP3, all of it."""
+    path = str(tmp_path / name)
+    mp3_in_wav(path, title="Ain't Giving Up", seconds=0.5)
+    d, samples = decoded(path)
+    assert d.info.codec.startswith("mp3") and d.info.rate == 44100
+    assert len(samples) == pytest.approx(48000 * 0.5, abs=48000 * 0.05)
+
+
+def test_a_file_ffmpeg_cant_place_is_tried_as_its_first_bytes_then_its_name_say():
+    """The formats FFmpeg is asked for, in turn, when it can't work out the file's by itself: the
+    kind its first bytes say, then the kind its name says, each once; none for kinds unknown."""
+    assert decode.formats("mp3", "wav") == ["mp3", "wav"]
+    assert decode.formats("mp3", "mp3") == ["mp3"]
+    assert decode.formats(None, "m4a") == ["mp4"]
+    assert decode.formats("opus", "vorbis") == ["ogg"]
+    assert decode.formats("ogg", None) == ["ogg"]  # a generic Ogg stream
+    assert decode.formats("aiff", "flac") == ["aiff", "flac"]
+    assert decode.formats(None, None) == []
 
 
 def test_a_file_with_no_audio_in_it_cant_be_played(tmp_path):

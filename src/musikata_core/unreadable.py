@@ -38,6 +38,7 @@ SENTENCES = {
 }
 
 HEAD = 64  # the bytes `kind_of` looks at, after an ID3v2 tag
+MPEG_LAYER_3 = 0x0055  # a WAV `fmt ` chunk's format code for MP3 audio (WAVE_FORMAT_MPEGLAYER3)
 DENIED = (errno.EACCES, errno.EPERM)
 # Windows' errors for a disk that couldn't read: not ready, a CRC error, a read fault, a general
 # failure, an I/O device error; and for a file another program holds: sharing and lock violations
@@ -61,10 +62,23 @@ def _oserror(e: BaseException) -> OSError | None:
     return None
 
 
+def _wave_format(head: bytes) -> int | None:
+    """The format code of a RIFF WAVE's `fmt ` chunk, from the chunks in `head` (which starts at
+    `RIFF`); None when it isn't among them."""
+    at = 12
+    while at + 10 <= len(head):
+        size = int.from_bytes(head[at + 4 : at + 8], "little")
+        if head[at : at + 4] == b"fmt ":
+            return int.from_bytes(head[at + 8 : at + 10], "little")
+        at += 8 + size + (size & 1)  # a chunk of an odd size is padded to an even one
+    return None
+
+
 def kind_of(head: bytes) -> str | None:
     """The kind (tags.EXTENSIONS' names) a file's first bytes say it is, past an ID3v2 tag before
     them (`head` starts after it); None when they say none of R2.2's. An Ogg stream that is
-    neither Vorbis nor Opus is "ogg"."""
+    neither Vorbis nor Opus is "ogg". A WAV wrapper holding MP3 audio is "mp3" (#157): the MP3
+    reader reads its tags and its length, and the WAV reader reads neither."""
     if head.startswith(b"fLaC"):
         return "flac"
     if head.startswith(b"OggS"):
@@ -74,7 +88,7 @@ def kind_of(head: bytes) -> str | None:
     if head[4:8] == b"ftyp":
         return "m4a"
     if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
-        return "wav"
+        return "mp3" if _wave_format(head) == MPEG_LAYER_3 else "wav"
     if head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"):
         return "aiff"
     # an MPEG audio frame's sync: 11 bits set, and a layer (MP3's 01, not ADTS AAC's 00)

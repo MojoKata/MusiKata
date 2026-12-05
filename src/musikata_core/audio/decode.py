@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from types import TracebackType
@@ -31,6 +32,8 @@ import av
 import numpy as np
 from numpy.typing import NDArray
 
+from .. import unreadable
+from ..tags import EXTENSIONS
 from .stream import Block
 
 log = logging.getLogger(__name__)
@@ -55,6 +58,23 @@ LEAD = 64  # frames the resampler is given before a seek's place and dropped, so
 
 class DecodeError(Exception):
     """A file MusiKata couldn't play: not there, not audio, or nothing in it decodes."""
+
+
+# FFmpeg's format for each kind (unreadable.kind_of's names, "ogg" a generic Ogg stream)
+FORMATS = {"mp3": "mp3", "flac": "flac", "m4a": "mp4", "vorbis": "ogg", "opus": "ogg",
+           "ogg": "ogg", "wav": "wav", "aiff": "aiff"}  # fmt: skip
+
+
+def formats(found: str | None, named: str | None) -> list[str]:
+    """The formats FFmpeg is asked to open a file as when it can't work out the file's by itself:
+    the one for the kind its first bytes say (`found`), then the one for the kind its name says
+    (`named`), each once; none for a kind unknown or None."""
+    out: list[str] = []
+    for kind in (found, named):
+        name = FORMATS.get(kind or "")
+        if name is not None and name not in out:
+            out.append(name)
+    return out
 
 
 @dataclass(frozen=True)
@@ -213,6 +233,8 @@ class Decoder:
     def _open(self) -> None:
         try:
             self._file = av.open(self.path)
+        except av.InvalidDataError as e:  # FFmpeg couldn't work out its format
+            self._file = self._open_as(e)
         except (av.FFmpegError, OSError, ValueError, UnicodeDecodeError) as e:
             raise DecodeError(f"couldn't open {self.path}: {e}") from e
         audio = self._file.streams.audio
@@ -222,6 +244,19 @@ class Decoder:
         self._stream = audio[0]
         self._origin = self._stream.start_time or 0  # the first sample's time, in the stream's
         self._base = self._stream.time_base  # units
+
+    def _open_as(self, error: Exception) -> av.container.InputContainer:
+        """The file opened as each of `formats` in turn, for the kind its first bytes say and the
+        kind its name says; a DecodeError with FFmpeg's own `error` when none opens it."""
+        head = unreadable.head_of(self.path)
+        found = unreadable.kind_of(head[0]) if head is not None else None
+        named = EXTENSIONS.get(os.path.splitext(self.path)[1].lower())
+        for name in formats(found, named):
+            try:
+                return av.open(self.path, format=name)
+            except av.FFmpegError, OSError, ValueError, UnicodeDecodeError:
+                continue
+        raise DecodeError(f"couldn't open {self.path}: {error}") from error
 
     def __enter__(self) -> Decoder:
         return self
