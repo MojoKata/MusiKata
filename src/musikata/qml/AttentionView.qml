@@ -2,20 +2,29 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// Needs attention (R2.8, L09-needs-attention): the chips across the top, a word each, their counts in
-// their tooltips: All, Copies, Names, Paths, Encoding, Unreadable, Unnamed, Albums; after a gap,
-// Suggestions and Ignored. Then each problem a heading on a card: its glyph, its name and a short
-// line, its fixes as icons at its right edge, Ignore last (Restore under Ignored); under it the
-// songs it is about, a row each with its checkbox, title, artist and album or folder, its first few
-// then "…and N more", which lists the rest in place. The list is one ListView, its rows made only as
+// Needs attention (R2.8, L09-needs-attention, L36-attention-values): the chips across the top, a
+// word and its count each ("All (14)", a chip at 0 its word alone), what each lists in its tooltip:
+// All, Copies, Names, Paths, Encoding, Unreadable, Extensions, Unnamed, Albums; after a gap,
+// Suggestions and Ignored, on one line scrolled across as Albums' genre chips are; at the bar's right
+// end, outside that scroll, the songs the chip chosen covers ("427 songs"). Then each problem a
+// heading on a card: its glyph, its name and a short line (an album whose songs differ, its album a
+// link to its page), its fixes as icons at its right edge, Ignore last (Restore under Ignored);
+// under it the songs it is about, a row each with its checkbox, title, artist and album, folder or
+// values: a folder a link to the file in Folders, drawn as Review…'s (ReviewRow), underlined under
+// the pointer, its path in its tooltip; an album's songs' own values, those most of the album
+// doesn't share in amber; the tag's value and the path's ("2012 → 2021"). Its first few, then
+// "…and N more", which lists the rest in place. The list is one ListView, its rows made only as
 // they scroll into view: a heading, a song or "…and N more" each, the card drawn across them.
 // Songs are selected as Songs' are (a click, Ctrl/Cmd-click, Shift-click, the checkbox, the keys,
-// Ctrl+A every song listed), all of it forwarded to the model, which decides; the Problems panel
-// follows the selection, and the compact selection bar counts it, with the actions that fit it
-// (musikata.attention's bar_actions) and ×. A song's row has the right-click menu a song has in Songs
-// or Folders (SongMenu: Problems, Edit tags, Infer…, Album art…, Organize…, Show in folder, Move to
-// trash, the queue and the playlists), the Menu key opening it on the current row (R18.2), the row's
-// song or the selection it is in as the model's songs_at says. What each says and does is
+// Ctrl+A every song listed), all of it forwarded to the model, which decides; a double click opens
+// the Problems panel on the song, which then follows the selection; a song's ▶, at its row's end
+// under the pointer and on the current row, plays it alone, faded with its tooltip saying why on a
+// file that can't play (`playNote`). The compact selection bar counts the
+// selection, with the actions that fit it (musikata.attention's bar_actions) and ×. A song's row
+// has the right-click menu a song has in Songs or Folders (SongMenu: Problems, Edit tags, Infer…,
+// Album art…, Organize…, Show in folder, Move to trash, the queue and the playlists), the Menu key
+// opening it on the current row (R18.2), the row's song or the selection it is in as the model's
+// songs_at says. What each says and does is
 // musikata.attention's;
 // `loading` is what the tour waits on: the headings still being found. While the music root is
 // read-only (R1.5.2, Library.writeNote), the actions that would change its files (`writes`) wait,
@@ -67,41 +76,80 @@ Item {
             list.positionViewAtIndex(row, ListView.Contain)
     }
 
-    Flow {
+    Flickable {  // the chips on one line, scrolled across as Albums' genre chips are (#156)
         id: chips
         objectName: "attentionChips"
         x: 28
         y: 2
-        width: view.width - 56
-        spacing: 8
-        Repeater {
-            model: view.model.chips
-            Row {
-                required property var modelData
-                spacing: 8
-                Rectangle {  // the gap before Suggestions: problems on its left, the rest on its right
-                    visible: modelData.gap
-                    width: 1
-                    height: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.borderStrong
-                }
-                Chip {
-                    objectName: "attentionChip-" + modelData.name
-                    label: modelData.label
-                    tip: modelData.tip
-                    chosen: modelData.chosen
-                    onClicked: view.model.choose(modelData.name)
+        width: view.width - 56 - (covered.visible ? covered.width + 16 : 0)
+        height: 34
+        contentWidth: chipRow.width
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        // the chip chosen scrolled into view, the least way: as it is chosen (a click, Back, the
+        // tour), as the chips are laid out again and as the room for them changes (the text size)
+        function reveal() {
+            for (const c of chipRow.children) {
+                if (c.chip === undefined || !c.chip.chosen)
+                    continue
+                const at = c.x + c.chip.x
+                const most = Math.max(0, chips.contentWidth - chips.width)
+                const near = Math.min(at, Math.max(chips.contentX, at + c.chip.width - chips.width))
+                const x = Math.min(most, Math.max(0, near))
+                if (Math.abs(x - chips.contentX) >= 0.5)  // only to move it: setting it ends a flick
+                    chips.contentX = x
+            }
+        }
+        onWidthChanged: Qt.callLater(chips.reveal)
+        Row {
+            id: chipRow
+            spacing: 8
+            onPositioningComplete: chips.reveal()
+            Repeater {
+                model: view.model.chips
+                Row {
+                    required property var modelData
+                    readonly property alias chip: chip
+                    spacing: 8
+                    Rectangle {  // the gap before Suggestions: problems on its left, the rest on its right
+                        visible: modelData.gap
+                        width: 1
+                        height: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.borderStrong
+                    }
+                    Chip {
+                        id: chip
+                        objectName: "attentionChip-" + modelData.name
+                        label: modelData.label
+                        tip: modelData.tip
+                        chosen: modelData.chosen
+                        onClicked: view.model.choose(modelData.name)
+                        onChosenChanged: if (chosen) Qt.callLater(chips.reveal)
+                    }
                 }
             }
         }
     }
 
+    Text {  // the songs the chip chosen covers, at the bar's right end, outside the chips' scroll
+        id: covered
+        objectName: "attentionCovered"
+        anchors.right: parent.right
+        anchors.rightMargin: 28
+        y: chips.y + (32 - height) / 2  // beside the chips
+        visible: text !== ""
+        text: view.model.coveredText
+        color: Theme.muted
+        font { family: Theme.sans; pixelSize: 13; features: { "tnum": 1 } }
+    }
+
     ListView {
         id: list
         objectName: "attentionList"
+        SmoothWheel { }  // R6.13
         x: 28
-        y: chips.y + chips.height + 18
+        y: chips.y + chips.height + 16
         width: view.width - 56
         height: view.height - y
         clip: true
@@ -126,6 +174,12 @@ Item {
             required property string where
             required property bool selected
             required property bool current
+            required property string link
+            required property var parts
+            required property bool playable
+            required property string playNote  // why a file that can't play doesn't (#156)
+            required property int albumId
+            required property string albumTitle
             readonly property bool head: row.type === "head"
             readonly property bool ringed: row.current && view.activeFocus && Theme.keyboard
             width: list.width
@@ -171,14 +225,42 @@ Item {
                     color: row.tone === "" ? Theme.muted : Theme.text
                     font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold }
                 }
-                Text {
+                Row {  // its line: an album whose songs differ, its album first, a link to its page
                     x: headTitle.x + headTitle.width + 10
                     anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(0, buttons.x - 16 - x)
-                    elide: Text.ElideRight
-                    text: row.line !== "" ? "· " + row.line : ""
-                    color: Theme.muted
-                    font { family: Theme.sans; pixelSize: 13 }
+                    clip: true
+                    spacing: 0
+                    Text {
+                        visible: row.albumTitle !== ""
+                        text: "· "
+                        color: Theme.muted
+                        font { family: Theme.sans; pixelSize: 13 }
+                    }
+                    Text {  // the album: a link to its page, drawn as Review…'s folders (ReviewRow)
+                        objectName: "headingAlbum"
+                        visible: row.albumTitle !== ""
+                        width: Math.min(implicitWidth, parent.width * 0.6)
+                        elide: Text.ElideRight
+                        text: row.albumTitle
+                        color: Theme.accentHi
+                        font { family: Theme.sans; pixelSize: 13; underline: albumHover.hovered }
+                        Accessible.role: Accessible.Link
+                        Accessible.name: qsTr("Go to this album")
+                        HoverHandler { id: albumHover; enabled: row.albumTitle !== ""; cursorShape: Qt.PointingHandCursor }
+                        ToolTip.visible: albumHover.hovered
+                        ToolTip.text: qsTr("Go to this album")
+                        ToolTip.delay: 400
+                        TapHandler { enabled: row.albumTitle !== ""; onTapped: view.library.openAlbum(row.albumId) }
+                        Ring { reachable: row.albumTitle !== ""; onActivated: view.library.openAlbum(row.albumId) }
+                    }
+                    Text {
+                        width: Math.max(0, parent.width - x)
+                        elide: Text.ElideRight
+                        text: row.line === "" ? "" : (row.albumTitle !== "" ? " · " : "· ") + row.line
+                        color: Theme.muted
+                        font { family: Theme.sans; pixelSize: 13 }
+                    }
                 }
                 Row {
                     id: buttons
@@ -189,7 +271,7 @@ Item {
                     spacing: 8
                     Repeater {
                         model: row.head ? row.actions : []
-                        Btn {  // an icon alone, its tooltip its name and what it does (L35)
+                        Btn {  // an icon alone, its tooltip what it does, its name what a screen reader says (L35)
                             required property var modelData
                             objectName: "headingAction-" + modelData.name
                             label: ""
@@ -227,6 +309,8 @@ Item {
                     enabled: row.type === "song"
                     gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: view.tapped(row.index, songTap.point.modifiers)
+                    // a double click: the Problems panel on the song (#155), following the selection
+                    onDoubleTapped: if (view.problems !== null) view.problems.openRow(view.model, row.index)
                 }
                 TapHandler {  // the songs' right-click menu, as Songs' rows have it
                     enabled: row.type === "song"
@@ -241,8 +325,117 @@ Item {
                     onToggled: view.model.toggle(row.index)
                 }
                 Cell { x: 52; width: parent.width * 0.3 - 8; text: row.title; color: Theme.text }
-                Cell { x: 52 + parent.width * 0.3; width: parent.width * 0.22 - 8; text: row.artist }
-                Cell { x: 52 + parent.width * 0.52; width: parent.width * 0.48 - 64; text: row.where; color: Theme.muted }
+                Cell {  // its artist; a file with the wrong extension, what it is, amber when its new name is taken
+                    x: 52 + parent.width * 0.3
+                    width: parent.width * 0.22 - 8
+                    text: row.artist
+                    color: row.tone === "warn" ? Theme.warn : Theme.cell
+                }
+                Cell {  // its album, or its folder: a link to the file in Folders, as Review…'s (ReviewRow)
+                    id: where
+                    objectName: row.link !== "" ? "attentionFolder" : ""
+                    x: 52 + parent.width * 0.52
+                    width: Math.min(row.link !== "" ? implicitWidth : 100000, parent.width * 0.48 - 64)
+                    visible: row.parts.length === 0
+                    text: row.where
+                    elide: row.link !== "" ? Text.ElideMiddle : Text.ElideRight
+                    color: row.link !== "" ? Theme.accentHi : Theme.muted
+                    font.underline: whereHover.hovered
+                    Accessible.role: row.link !== "" ? Accessible.Link : Accessible.StaticText
+                    Accessible.name: row.link !== "" ? qsTr("Show %1 in Folders").arg(row.title) : row.where
+                    Item {  // the link: its press its own, not the row's (a Text's own handler loses it)
+                        anchors.fill: parent
+                        HoverHandler { id: whereHover; enabled: row.link !== ""; cursorShape: Qt.PointingHandCursor }
+                        ToolTip.visible: whereHover.hovered
+                        ToolTip.text: row.link
+                        ToolTip.delay: 400
+                        TapHandler {
+                            enabled: row.link !== ""
+                            gesturePolicy: TapHandler.ReleaseWithinBounds
+                            onTapped: view.library.showFile(row.link)
+                        }
+                    }
+                }
+                Row {  // or its values (an album whose songs differ), or the tag's and the path's
+                    objectName: row.parts.length > 0 ? "attentionValues" : ""
+                    x: 52 + parent.width * 0.52
+                    width: parent.width * 0.48 - 64
+                    height: 36
+                    clip: true
+                    visible: row.parts.length > 0
+                    Repeater {
+                        model: row.type === "song" ? row.parts : []
+                        Row {
+                            required property var modelData
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 0
+                            Text {
+                                visible: modelData.joined
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: " · "
+                                color: Theme.muted
+                                font { family: Theme.sans; pixelSize: 14 }
+                            }
+                            Rectangle {  // the song's own cover, ringed in amber when most of the album's differs
+                                visible: modelData.pictured
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: modelData.pictured ? 26 : 0
+                                height: 26
+                                radius: 5
+                                color: Theme.raised
+                                border.color: modelData.off ? Theme.warn : Theme.border
+                                border.width: modelData.off ? 1.5 : 1
+                                Image {
+                                    anchors.fill: parent
+                                    anchors.margins: modelData.off ? 2 : 1
+                                    source: modelData.cover
+                                    sourceSize: Qt.size(52, 52)
+                                    fillMode: Image.PreserveAspectCrop
+                                    asynchronous: true
+                                    visible: modelData.cover !== ""
+                                }
+                                HoverHandler { id: coverHover; enabled: modelData.tip !== "" }
+                                ToolTip.visible: coverHover.hovered
+                                ToolTip.text: modelData.tip
+                                ToolTip.delay: 400
+                            }
+                            Item { visible: modelData.pictured; width: 8; height: 1 }
+                            Text {
+                                visible: !modelData.pictured
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: modelData.text
+                                color: modelData.off ? Theme.warn : Theme.cell
+                                font { family: Theme.sans; pixelSize: 14; weight: modelData.off ? Font.DemiBold : Font.Normal }
+                                HoverHandler { id: valueHover; enabled: modelData.tip !== "" }
+                                ToolTip.visible: valueHover.hovered
+                                ToolTip.text: modelData.tip
+                                ToolTip.delay: 400
+                            }
+                        }
+                    }
+                }
+                Item {  // ▶ under the pointer and on the current row: the song alone, now (#155);
+                    // on a file that can't play, faded and not clickable, its tooltip saying why (#156)
+                    objectName: "playAttentionSong"
+                    x: parent.width - 40
+                    width: 32
+                    height: 36
+                    visible: songHover.hovered || row.current
+                    opacity: row.playable ? 1 : 0.45
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Play %1").arg(row.title)
+                    Accessible.description: row.playNote
+                    HoverHandler { id: playHover; cursorShape: row.playable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                    ToolTip.visible: playHover.hovered
+                    ToolTip.text: row.playable ? qsTr("Play this song") : row.playNote
+                    ToolTip.delay: 400
+                    Icon { anchors.centerIn: parent; name: "play"; size: 14; color: playHover.hovered && row.playable ? Theme.accentHi : Theme.accent }
+                    TapHandler {
+                        enabled: row.playable
+                        gesturePolicy: TapHandler.ReleaseWithinBounds  // the ▶'s, not the row's
+                        onTapped: if (view.player !== null) view.player.playFrom(view.model, row.index)
+                    }
+                }
             }
 
             // "…and N more": the rest of the heading's songs listed in its place
@@ -280,7 +473,7 @@ Item {
         writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
         text: view.model.selectionText
         playObjectName: "playAttentionSelection"
-        playTip: qsTr("The songs selected, from the first")
+        playTip: qsTr("Play the songs selected, from the first")
         playKey: "playSelection"
         playNote: view.model.playNote
         laterActions: view.model.barActions

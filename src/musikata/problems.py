@@ -10,24 +10,25 @@ and the dots on folders, and the Problems panel.
   file that couldn't be read and was ignored, dimmed (`IGNORED_TIP`); an album tile's dot, of its
   songs, as a folder's ("2 songs with copies · the album's songs differ in year", `album_tip`).
 - **The Problems panel** (`ProblemsPanel`): docked on the right where Edit tags opens, one of the
-  two at a time (opening one closes the other, Edit tags asking first when its changes aren't
-  saved, R4.2); it follows the selection of the view open (Folders, Songs, an album's, an
-  artist's or a genre's page), showing the song clicked last and how many are selected. The song
-  (its cover, title, artist and file), then each problem as a card (`cards_of`): its glyph, a
-  heading, a line or two, its fix and **Ignore**, whose tooltip says what it covers; then the
-  suggestions, quieter. A fix opens the dialog Needs attention opens (attention.Attention.act_on);
-  only Ignore acts at once. The copies of a song (L29) a row each: Keep, Exact or Likely, the folder
-  a link to the file (Folders opens it with the file selected, a step Back returns from, R6.11),
-  and ▶ to play that copy; a group problem's values (L31) a row each with its songs, each other
-  than the song's own a link to its songs in Songs (`search_of`: a spelling exactly, a value
-  whole); every song of the group has the card, the songs on its most used value too, which bear
-  no mark. A file that couldn't be read
-  (L34): what is wrong in a sentence (musikata_core.unreadable), its exact error to select or
-  copy (the copy icon in its box), Retry (Library.read_again, through Needs attention's actions),
-  Show in folder, Move to trash and Ignore. Every button is an icon alone (the owner's decisions,
-  Dec 4), its tooltip its name and what it does ("Merge… · Write one spelling into every song that
-  has another"), its name what a screen reader says; Ignore, an ear with a slash through it, comes
-  last.
+  two at a time (opening one closes the other, Edit tags asking first when its changes aren't saved,
+  R4.2); it follows the selection of the view open (Folders, Songs, an album's, an artist's or a
+  genre's page), showing the song clicked last and how many are selected. The song (its cover,
+  title, artist and file), then each problem as a card (`cards_of`): its glyph, a heading, a line or
+  two, its fix and **Ignore**, whose tooltip says what it covers; then the suggestions, quieter. A
+  fix opens the dialog Needs attention opens (attention.Attention.act_on); only Ignore acts at once.
+  The copies of a song (L29) a row each: Keep, Exact or Likely, the folder a link to the file
+  (Folders opens it with the file selected, a step Back returns from, R6.11), and ▶ to play that
+  copy; a group problem's values (L31) a row each with its songs, each other than the song's own a
+  link to its songs in Songs (`search_of`: a spelling exactly, a value whole); every song of the
+  group has the card, the songs on its most used value too, which bear no mark. A file that couldn't
+  be read (L34): what is wrong in a sentence (musikata_core.unreadable), its exact error to select
+  or copy (the copy icon in its box), Retry (Library.read_again, through Needs attention's actions),
+  Show in folder, Move to trash and Ignore. A file with the wrong extension (#155): what it is and
+  what it is named ("An M4A file named .mp3"), and Rename ("Rename to Signal Fires.m4a",
+  `rename_action`), faded and saying why when that name is taken. Every button is an icon alone (the
+  owner's decisions, Dec 4), its tooltip what it does without its name, with the problem's numbers
+  ("Choose the spelling you want for all 415 songs", `fix_tip`, #155), its name what a screen reader
+  says; Ignore, an ear with a slash through it, comes last.
 
 What each says is decided here as plain data and text (`mark_tip`, `dot_tip`, `cards_of`, …),
 tested without a window; what needs attention, and which songs each entry is about, is
@@ -43,7 +44,7 @@ from typing import Any
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, Signal, Slot
 
-from musikata_core import attention, duplicates, encodings, folders, problems, unreadable
+from musikata_core import attention, duplicates, encodings, folders, misnamed, problems, unreadable
 from musikata_core.attention import Entry
 from musikata_core.online import identify as online_identify
 from musikata_core.problems import Hit, Spread, Survey
@@ -80,6 +81,7 @@ def kind_words(kind: str, e: Entry | None = None) -> str:
         attention.ENCODING: "tags in the wrong encoding",
         attention.UNNAMED: "tags and path say nothing",
         attention.UNREADABLE: "file couldn't be read",
+        attention.MISNAMED: "wrong extension",
     }.get(kind, kind)
 
 
@@ -122,6 +124,7 @@ DOT_WORDS = {
     attention.ALBUM_DIFFERS: "that differ from their album",
     attention.ENCODING: "in the wrong encoding",
     attention.UNNAMED: "whose tags and path say nothing",
+    attention.MISNAMED: "with the wrong extension",
 }
 
 
@@ -222,34 +225,99 @@ def _action(
             "icon": icon}  # fmt: skip
 
 
-def fix(
-    name: str, label: str, what: str, icon: str, writes: bool = True, later: str = ""
-) -> dict[str, Any]:
-    """A fix's button, an icon alone (the owner's decision, Dec 4): its tooltip its name and what
-    it does ("Merge… · Write one spelling into every song that has another"), its name what a
-    screen reader says."""
-    return _action(name, label, f"{label} · {what}", writes, later, icon)
+# each fix (L35): what a screen reader says, its icon, and whether it changes the root's files
+FIXES: dict[str, tuple[str, str, bool]] = {
+    "infer": ("Infer…", "wand", True),
+    "art": ("Album art…", "image", True),
+    "lookup": ("Look up…", "globe", False),
+    "merge": ("Merge…", "merge", True),
+    "review": ("Review…", "wrench", True),
+    "fix": ("Fix encoding…", "hammer", True),
+    "online": ("Find covers…", "findCovers", False),
+    "edit": ("Edit tags", "tag", True),
+    "identify": ("Identify…", "fingerprint", False),
+    "retry": ("Retry", "refresh", False),
+    "rename": ("Rename", "wand", True),  # Infer…'s wand (#156); no "…": it asks nothing
+}
+# what a fix does (#155 item 5), for several of what it acts on (their noun) and for one
+FIX_WORDS: dict[str, tuple[str, str, str]] = {
+    "infer": ("Choose the tags to take from the path for {}", "song",
+              "Choose the tags to take from the file's path"),
+    "fix": ("Choose the encoding of the tag's text for {}", "song",
+            "Choose the encoding of the tag's text"),
+    "identify": ("Choose the tags found by sound for {}", "file",
+                 "Choose the tags found by the file's sound"),
+    "online": ("Choose covers found online for {}", "album",
+               "Choose the album's cover from those found online"),
+    "edit": ("Edit the tags of {}", "song", "Edit the song's tags"),
+    "retry": ("Read {} again", "file", "Read the file again"),
+    "rename": ("Rename {} to the correct extension for their format", "file",
+               "Rename the file to the correct extension for its format"),
+}  # fmt: skip
 
 
-INFER = fix("infer", "Infer…", "Offer suggestions on tags from the file's path", "wand")
-ART = fix("art", "Album art…", "Find, choose and embed the album's cover", "image")
-LOOKUP = fix("lookup", "Look up…", "Look the album's tags up online", "globe", writes=False)
-MERGE = fix("merge", "Merge…", "Write one spelling into every song that has another", "merge")
-REVIEW = fix("review", "Review…", "Choose the copy to keep and what goes to the trash", "wrench")
-FIX = fix("fix", "Fix encoding…", "Read the tags in the right encoding", "hammer")
-FIND_COVERS = fix("online", "Find covers…", "Look the album's cover up online", "findCovers",
-                  writes=False)  # fmt: skip
-EDIT = fix("edit", "Edit tags", "Edit the tags of every song of the album", "tag")
-RETRY = _action("retry", "Retry", "Read the file again", writes=False, icon="refresh")
-FOLDER = _action("folder", "Show in folder", "Show in folder", writes=False, icon="folder")
-TRASH = _action("trash", "Move to trash", "Move to trash", icon="trash")
+def fix_tip(name: str, n: int = 1, to: str = "") -> str:
+    """What a fix does, as its tooltip says it (#155 item 5): never its name, the number of what
+    it acts on from the problem (`n`), one's own words for one: Choose the spelling you want for
+    all 415 songs; Read 50 files again; Read the file again. Rename names the file it makes for
+    one (`to`): Rename to Signal Fires.m4a."""
+    if name == "rename" and n == 1 and to:
+        return f"Rename to {to}"
+    if name == "merge":
+        return f"Choose the spelling you want for all {plural(n, 'song')}"
+    if name == "review":
+        return f"Choose which of the {n:,} copies to keep"
+    if name == "lookup":
+        return "Choose the album's tags from those found online"
+    if name == "art":
+        return "Choose the album's cover"
+    several, noun, one = FIX_WORDS[name]
+    return one if n == 1 else several.format(plural(n, noun))
+
+
+def fix(name: str, n: int = 1, to: str = "") -> dict[str, Any]:
+    """A fix's button, an icon alone (the owner's decision, Dec 4): its tooltip what it does
+    (`fix_tip`, over `n` of what it acts on), its name what a screen reader says; Identify…
+    faded, saying why, in a build with no AcoustID key (A7.3)."""
+    label, icon, writes = FIXES[name]
+    later = online_identify.unavailable() if name == "identify" else ""
+    return _action(name, label, fix_tip(name, n, to), writes, later, icon)
+
+
+FOLDER = _action("folder", "Show in folder", "Show the file in its folder", writes=False,
+                 icon="folder")  # fmt: skip
+TRASH = _action("trash", "Move to trash", "Move the file to the trash", icon="trash")
 IGNORE_ICON = "earOff"  # Ignore: an ear with a slash through it
 
 
-def identify_action() -> dict[str, Any]:
-    """Identify…, faded and saying why in a build with no AcoustID key (A7.3)."""
-    return fix("identify", "Identify…", "Identify the song by its sound and look up its tags",
-               "fingerprint", writes=False, later=online_identify.unavailable())  # fmt: skip
+def rename_action(e: Entry) -> dict[str, Any]:
+    """Rename for a file with the wrong extension (#155), an icon alone with no "…" (it asks
+    nothing): its tooltip the name it gets (`fix_tip`), "Rename to Signal Fires.m4a"; faded,
+    saying why, when a file has that name already. It changes the root's files (`writes`)."""
+    new = misnamed.renamed(e.about, e.key).rpartition("/")[2] if e.key in misnamed.RIGHT else ""
+    later = misnamed.taken_text(e.taken) if e.taken else ""
+    return {**fix("rename", 1, new), "later": later}
+
+
+def misnamed_line(e: Entry) -> str:
+    """A file with the wrong extension in a few words, and why it isn't renamed when its new
+    name is taken: An M4A file named .mp3; Signal Fires.m4a already exists."""
+    said = misnamed.line(e.about, e.key) if e.key in misnamed.RIGHT else ""
+    taken = misnamed.taken_text(e.taken) if e.taken else ""
+    return "; ".join(p for p in (said, taken) if p)
+
+
+def about_count(e: Entry, spreads: Sequence[Spread] = ()) -> int:
+    """How many of what a problem's fix acts on there are: a group of copies' copies, a name's or
+    an album's songs (its spread's), a folder's songs that differ from their paths; one for a
+    song's own."""
+    if e.kind == attention.COPIES:
+        return len(e.copies)
+    if e.kind in attention.NAMES or e.kind == attention.ALBUM_DIFFERS:
+        return sum(n for _, n in spreads[0].values) if spreads else sum(e.counts) or 1
+    if e.kind == attention.PATH and e.counts:
+        return e.counts[0]
+    return 1
 
 
 def ignore_tip(e: Entry, spreads: Sequence[Spread]) -> str:
@@ -397,6 +465,7 @@ HEADINGS = {
     attention.ENCODING: "Wrong encoding",
     attention.UNNAMED: "Tags and path say nothing",
     attention.UNREADABLE: "Couldn't be read",
+    attention.MISNAMED: "Wrong extension",
     attention.COVER_NONE: "No cover",
     attention.ONE_FILE: "Album in one file",
 }
@@ -412,25 +481,29 @@ def heading_of(e: Entry) -> str:
     return HEADINGS.get(e.kind, "")
 
 
-def fixes_of(e: Entry) -> list[dict[str, Any]]:
+def fixes_of(e: Entry, spreads: Sequence[Spread] = ()) -> list[dict[str, Any]]:
     """A problem's or a suggestion's fixes, as its card and its heading on Needs attention's page
-    offer them (L35, L09), Ignore aside: a file that couldn't be read's Retry, Show in folder and
-    Move to trash; an album in one file's none."""
-    fixes: dict[str, list[dict[str, Any]]] = {
-        attention.COPIES: [REVIEW],
-        attention.PATH: [INFER],
-        attention.NAMES_ARTIST: [MERGE],
-        attention.NAMES_ALBUM: [MERGE],
-        attention.NAMES_GENRE: [MERGE],
-        attention.ALBUM_DIFFERS: [EDIT, LOOKUP],
-        attention.ENCODING: [FIX],
-        attention.UNREADABLE: [RETRY, FOLDER, TRASH],
-        attention.COVER_SMALL: [ART, FIND_COVERS],
-        attention.COVER_NONE: [ART, FIND_COVERS],
+    offer them (L35, L09), Ignore aside, each saying what it does over the problem's own
+    (`about_count`): a file that couldn't be read's Retry, Show in folder and Move to trash; a
+    file with the wrong extension's Rename (`rename_action`); an album in one file's none."""
+    fixes: dict[str, tuple[str, ...]] = {
+        attention.COPIES: ("review",),
+        attention.PATH: ("infer",),
+        attention.NAMES_ARTIST: ("merge",),
+        attention.NAMES_ALBUM: ("merge",),
+        attention.NAMES_GENRE: ("merge",),
+        attention.ALBUM_DIFFERS: ("edit", "lookup"),
+        attention.ENCODING: ("fix",),
+        attention.UNNAMED: ("identify",),
+        attention.UNREADABLE: ("retry",),
+        attention.COVER_SMALL: ("art", "online"),
+        attention.COVER_NONE: ("art", "online"),
     }
-    if e.kind == attention.UNNAMED:
-        return [identify_action()]
-    return list(fixes.get(e.kind, []))
+    if e.kind == attention.MISNAMED:
+        return [rename_action(e)]
+    n = about_count(e, spreads)
+    out = [fix(name, n) for name in fixes.get(e.kind, ())]
+    return [*out, FOLDER, TRASH] if e.kind == attention.UNREADABLE else out
 
 
 def card_of(
@@ -445,7 +518,7 @@ def card_of(
     level = problems.level_of(e.kind)
     heading, line, error = heading_of(e), "", ""
     rows: list[dict[str, Any]] = []
-    actions = fixes_of(e)
+    actions = fixes_of(e, spreads)
     icon = "attention" if level == problems.PROBLEM else "image"
     if e.kind == attention.COPIES:
         line, rows = copies_line(e), copy_rows(e, song)
@@ -459,6 +532,8 @@ def card_of(
         line = "No artist, album or title in the tags, and the path gives none."
     elif e.kind == attention.UNREADABLE:  # what is wrong in a sentence, the exact error under it
         line, error = unreadable.sentence(e.cause, e.about), e.error
+    elif e.kind == attention.MISNAMED:
+        line = misnamed_line(e)
     elif e.kind == attention.COVER_SMALL:
         if e.width is not None and e.height is not None:
             line = f"{e.width:,} × {e.height:,}"

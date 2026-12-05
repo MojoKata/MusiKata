@@ -75,6 +75,7 @@ Item {
     Flickable {  // the card, scrolled when the window is too short for it (a large text size, R18.3)
         id: cardArea
         objectName: "organizeArea"
+        SmoothWheel { }  // R6.13
         width: card.width
         height: Math.min(card.height, parent.height - 16)
         anchors.centerIn: parent
@@ -225,6 +226,7 @@ Item {
                 ListView {
                     id: list
                     objectName: "organizeList"
+                    SmoothWheel { }  // R6.13
                     x: 4
                     y: 10
                     width: parent.width - 8

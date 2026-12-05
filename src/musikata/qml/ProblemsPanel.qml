@@ -13,8 +13,8 @@ import "."
 // song's own row first, highlighted only. A group problem's values (L31) a row each with its songs,
 // each other row a link to its songs in Songs. A file that couldn't be read (L34): its error, to
 // select, the copy icon inside its box's border at the upper right. Every button is an icon alone,
-// its tooltip its name and what it does ("Merge… · Write one spelling into every song that has
-// another"), its name what a screen reader says; their row sits at the card's right edge, as a
+// its tooltip what it does without its name ("Choose the spelling you want for all 415 songs",
+// #155), its name what a screen reader says; their row sits at the card's right edge, as a
 // dialog's buttons do, Ignore (an ear with a slash through it) rightmost. Esc or the × closes it. What it shows and does is the bridge's (musikata.problems). While
 // the music root is read-only (R1.5.2, `writeNote`) the fixes that change files wait, saying why.
 // Where the window draws its own buttons (R6.4) they sit above its heading (`topRoom`).
@@ -65,6 +65,7 @@ Rectangle {
     Flickable {
         id: scroll
         objectName: "problemsBody"
+        SmoothWheel { }  // R6.13
         y: 66 + panel.topRoom
         width: parent.width
         height: parent.height - y - 8
@@ -355,7 +356,7 @@ Rectangle {
                     spacing: 10
                     Repeater {
                         model: box.card.actions
-                        Btn {  // an icon alone, its tooltip its name and what it does
+                        Btn {  // an icon alone, its tooltip what it does, its name what a screen reader says
                             required property var modelData
                             objectName: "problemAction-" + modelData.name
                             label: ""

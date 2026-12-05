@@ -1139,6 +1139,11 @@ def test_a2_10s_shared_example_gives_resume_theme_tint_text_size_motion_and_onli
         ({"appearance": {"text_size": 112.5}}, "appearance.text_size isn't 80 to 200"),
         ({"appearance": {"text_size": True}}, "appearance.text_size isn't 80 to 200"),
         ({"appearance": {"reduce_motion": "sometimes"}}, "appearance.reduce_motion isn't"),
+        ({"appearance": {"smooth_scrolling": "off"}}, "appearance.smooth_scrolling isn't true or"),
+        ({"appearance": {"smooth_scrolling": 0}}, "appearance.smooth_scrolling isn't true or"),
+        ({"appearance": {"smooth_scrolling": None}}, "appearance.smooth_scrolling isn't true or"),
+        ({"appearance": {"open_on_double_click": "yes"}}, "appearance.open_on_double_click isn't"),
+        ({"appearance": {"open_on_double_click": 1}}, "appearance.open_on_double_click isn't"),
         ({"online": []}, "online isn't a group"),
         ({"online": {"services": ["musicbrainz"]}}, "online.services isn't a group"),
         ({"online": {"services": {"lrclib": "off"}}}, "online.services.lrclib isn't true or"),
@@ -1155,6 +1160,41 @@ def test_the_new_shared_values_broken_take_their_defaults(doc, problem):
     assert got.playback.resume and got.online == settings.Online()
     a = got.appearance
     assert (a.theme, a.tint, a.text_size, a.reduce_motion) == ("system", True, 100, "system")
+    assert a.smooth_scrolling and a.open_on_double_click
+
+
+def test_smooth_scrolling_is_on_unless_the_shared_file_says_off_and_is_kept_when_changed(tmp_path):
+    """R6.13: Smooth scrolling, a shared setting (this computer's, as Appearance's are), on by
+    default and in a file without it (an older version's); off as kept, read and written back."""
+    assert settings.Appearance().smooth_scrolling
+    assert parse(SHARED_EXAMPLE).appearance.smooth_scrolling  # A2.10's has none: on
+    off = parse({"format": 1, "appearance": {"smooth_scrolling": False}})
+    assert off.problems == () and not off.appearance.smooth_scrolling
+    assert settings.shared_values(off)["appearance"]["smooth_scrolling"] is False
+    path = str(tmp_path / "settings.json")
+    assert settings.set_shared(path, str(tmp_path), "pc", "appearance", smooth_scrolling=False)
+    kept = settings.load(path, str(tmp_path))
+    assert not kept.appearance.smooth_scrolling and kept.problems == ()
+    with open(path, encoding="utf-8") as f:
+        validate(json.load(f), SCHEMA)
+
+
+def test_open_on_double_click_is_on_unless_the_shared_file_says_off_and_is_kept_when_changed(
+    tmp_path,
+):
+    """R6.12.2: Open on double-click, a shared setting, on by default and in a file without it
+    (an older version's); off as kept, read and written back."""
+    assert settings.Appearance().open_on_double_click
+    assert parse(SHARED_EXAMPLE).appearance.open_on_double_click  # A2.10's has none: on
+    off = parse({"format": 1, "appearance": {"open_on_double_click": False}})
+    assert off.problems == () and not off.appearance.open_on_double_click
+    assert settings.shared_values(off)["appearance"]["open_on_double_click"] is False
+    path = str(tmp_path / "settings.json")
+    assert settings.set_shared(path, str(tmp_path), "pc", "appearance", open_on_double_click=False)
+    kept = settings.load(path, str(tmp_path))
+    assert not kept.appearance.open_on_double_click and kept.problems == ()
+    with open(path, encoding="utf-8") as f:
+        validate(json.load(f), SCHEMA)
 
 
 @pytest.mark.parametrize(

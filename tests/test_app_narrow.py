@@ -561,3 +561,22 @@ def test_a_scans_bar_shows_under_the_cards_text_in_each_size_with_its_value_and_
     shell.library.progress.end()
     qtbot.waitUntil(lambda: not bar.isVisible(), timeout=WAIT)
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
+def test_folders_glides_by_the_wheel_and_with_smooth_scrolling_off_steps_as_before(shell, qtbot):
+    """R6.13: in Folders a notch glides the rows a step (100 px); Smooth scrolling off, Folders'
+    own wheel moves them a notch's 120 px at once, as before."""
+    shell.library.go({"view": "folders", "folder": "Lumen Drift/Glass Harbor", "mode": "list"})
+    at_text_size(shell, qtbot, 150)  # the 12 rows taller than the view by more than 220 px
+    shell.window.resize(1280, 600)
+    settle(shell, qtbot)
+    rows = one(shell, "folderRows")
+    room = lambda: rows.property("contentHeight") + 80 - rows.height()  # noqa: E731
+    qtbot.waitUntil(lambda: room() > 230, timeout=WAIT)
+    start = rows.property("contentY")
+    wheel(shell, rows, 0, -120)
+    qtbot.waitUntil(lambda: rows.property("contentY") == pytest.approx(start + 100), timeout=WAIT)
+    shell.prefs.set("appearance.smooth_scrolling", False)
+    wheel(shell, rows, 0, -120)
+    assert rows.property("contentY") == pytest.approx(start + 220)

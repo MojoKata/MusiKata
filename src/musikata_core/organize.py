@@ -17,7 +17,8 @@ layout of R12.1 (patterns.render), and bringing files from outside the root into
 - **Following a move** (`index_moves`): the songs' rows keep their ids and take their new paths,
   so their plays, ratings, history and place in the queue follow (A2.8); albums and folders are
   summarized again (A2.7). The playlists naming a file moved are pointed at its new path by
-  playlists.Store.repoint (R8.7).
+  playlists.Store.repoint (R8.7). A file whose move changed the kind its extension says (R2.8's
+  Rename, and its Undo) is read again (`kind_changed`): what its row held was read as the other.
 - **Adding from outside** (R12.5): `outside_songs` lists the audio files of the files and folders
   dropped, `read_outside` reads each one's tags and audio hash, `known` finds those whose audio the
   library has already (A2.3), and `add_file` copies or moves one into its place, its tags filled
@@ -727,6 +728,26 @@ def index_moves(
     return len(moved)
 
 
+def kind_changed(old: str, new: str) -> bool:
+    """Whether a move from `old` to `new` changed the kind its extension says (tags.EXTENSIONS):
+    the file is read again (R2.8's Rename)."""
+    kinds = [EXTENSIONS.get(os.path.splitext(p)[1].lower()) for p in (old, new)]
+    return kinds[0] != kinds[1] and kinds[1] is not None
+
+
+def reread(root: str, paths: Iterable[str]) -> list[scanner.Read]:
+    """The files at `paths` (under the root) read again whole (scanner.read_one), those there."""
+    out = []
+    for p in paths:
+        try:
+            st = os.stat(scanner.full_path(root, p))
+        except OSError as e:
+            log.warning("couldn't read %s again after its move: %s", p, e)
+            continue
+        out.append(scanner.read_one(root, scanner.Seen(p, st.st_size, st.st_mtime_ns)))
+    return out
+
+
 def pairs_of(root: str, saved: Iterable[object]) -> list[tuple[str, str]]:
     """The moves a batch made (its Moved), as (old, new) paths under `root`; a file outside it
     left out."""
@@ -775,6 +796,9 @@ class Follower:
         try:
             done = self._write(lambda c: index_moves(c, moves, images))
             out.songs = done if isinstance(done, int) else 0
+            reads = reread(self.root, [new for old, new in moves if kind_changed(old, new)])
+            if reads:  # read as the kind its new extension says (R2.8's Rename, and its Undo)
+                self._write(lambda c: scanner.write_batch(c, reads, {}, images))
         except Exception:  # noqa: BLE001  (logged: the next scan finds the moves by their hash)
             log.exception("the index didn't follow the files moved in %s", self.root)
             out.failed.append("the library")

@@ -73,6 +73,7 @@ Rectangle {
     ListView {
         id: list
         objectName: "previewRows"
+        SmoothWheel { }  // R6.13
         width: parent.width
         height: parent.height
         clip: true

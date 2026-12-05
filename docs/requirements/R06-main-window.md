@@ -75,8 +75,8 @@ files stay), "Move 2 files to the trash?" does.
 R6.9. **Keyboard.** Space plays and pauses; Ctrl+→ / Ctrl+← (Cmd on macOS) next and previous; ← / →
 seek 5 seconds; `/`, F3 and Ctrl+F search; Ctrl+E and F2 Edit tags; Ctrl+I and F4 the Problems
 panel, open or closed; Ctrl+1 to Ctrl+5 rate the selection and Ctrl+Backspace clears its rating; Ctrl++ / Ctrl+− make the Text size larger and smaller, and Ctrl+0 sets it back
-to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, opens a
-folder); Alt+↑ / Cmd+↑ and Backspace go up a folder (R2.9.1); Alt+← / Alt+→, and Cmd+[ / Cmd+]
+to 100 % (R13.8); Ctrl+Z undo; Ctrl+, Settings; Enter plays the selection (in Folders, Albums,
+Artists and Genres, opens the current one, R6.12.2); Alt+↑ / Cmd+↑ and Backspace go up a folder (R2.9.1); Alt+← / Alt+→, and Cmd+[ / Cmd+]
 on macOS, go back and forward (R6.11); F6 and Ctrl+Shift+M / Shift+Cmd+M switch between full size and the mini player, and Ctrl+F6 / Cmd+F6 steps through full size and its
 layouts (R15.1); Delete removes from a playlist, and in the library views moves to the trash
 after asking (R2.11); Ctrl+Shift+↑ / ↓ moves the selected songs in a playlist, the keyboard's way to reorder
@@ -98,10 +98,11 @@ view:
 - onto the queue, to play them next;
 - out of MusiKata, onto a file manager or another app, as the files themselves.
 
-Files and folders dropped onto MusiKata from outside are added to the library (R12.5), and an
-image dropped onto a cover sets it (R5.4). While dragging, the drag shows the cover and "3 songs",
-the target is highlighted and named ("Add to Evening Focus"), and an insertion line shows where a
-reorder lands (`P01-playlist-drag`).
+Dragged while it is selected, a song, folder, album, artist or genre carries the whole selection
+(R2.9.6, R6.12.2); one not selected carries only itself. Files and folders dropped onto MusiKata
+from outside are added to the library (R12.5), and an image dropped onto a cover sets it (R5.4).
+While dragging, the drag shows the cover and "3 songs", the target is highlighted and named ("Add to
+Evening Focus"), and an insertion line shows where a reorder lands (`P01-playlist-drag`).
 
 R6.11. **Back and Forward.** As in a browser, the window keeps one history of the places opened in
 it, while MusiKata runs (nothing of it is kept between runs), its last 50 steps. A step is each
@@ -125,13 +126,15 @@ open over the window, nor in the mini player, and no button on screen stands for
 R6.12. **Tooltips.** Labels stay brief, and tooltips carry the rest. Every control that is an
 icon alone, in the window and the mini player, has a tooltip that says what a click does, with its
 key after it in words where it has one, the platform's, as Next (Ctrl+Right), Cmd+Right on macOS;
-each button of the view-mode switch (R6.4) says its mode. A labelled button or menu entry says what
-it does in a word or two, three at most, as Move to trash. When there is more worth knowing (what
+each button of the view-mode switch (R6.4) says its mode. That tooltip doesn't repeat the
+control's name, which is what a screen reader says: a selection bar's Play says "Play the songs
+selected, from the first (Enter)", and a fix "Choose the spelling you want for all 415 songs". A
+labelled button or menu entry says what it does in a word or two, three at most, as Move to trash. When there is more worth knowing (what
 exactly it acts on, its scope, its key), its tooltip says it rather than a longer label, as Move
 the 2 copies checked to the trash; a menu entry's key is at its right end (R6.6). A labelled
 control whose word or two says it all has none. Rows, tiles and cards of a list (a click selects
-one, a double click opens it), sliders, choices drawn with their words (a checkbox, a radio button,
-a switch, a tab) and the window dimmed behind a dialog are exempt.
+one, a double click opens it, R6.12.2), sliders, choices drawn with their words (a checkbox, a radio
+button, a switch, a tab) and the window dimmed behind a dialog are exempt.
 
 R6.12.1. **What a label says.** A button or menu entry ends in "…" only when its next step asks for
 choices or typing: a dialog with options, a preview with files to tick, a name to type in a box. One
@@ -140,3 +143,29 @@ right-click menu doesn't name the item it was opened on (Delete, Exclude), thoug
 something goes (Add to playlist, Move to trash, Show in folder, Remove from playlist); a menu that
 gathers the whole window's actions, as the header's ⋮, keeps the subject (Exclude this folder). A
 message added to MusiKata never names it.
+
+R6.12.2. **Clicks.** In Folders, Albums, Artists and Genres, in every mode, and in the albums of an
+artist's or a genre's page, a click selects a folder, album, artist or genre, as Folders' are
+selected (R2.9.6): Ctrl-click / Cmd-click adds it or takes it away, Shift-click takes the range from
+the one clicked before, and the checkbox on it, shown under the pointer and while it is selected,
+adds it or takes it away. A double click, or Enter on the current one, opens it. The arrows move
+across a grid's tiles, selecting the one they reach, and with Shift the range; Ctrl+A / Cmd+A
+selects them all and Esc clears the selection. Albums, artists and genres selected have a small
+selection bar (`L01-albums`) with their count ("2 albums"), Play (their songs from the first, R7.1),
+Add to playlist (R8.5) and ×; the right-click and ⋯ menus stay as they are. **Open on
+double-click**, kept in this computer's shared settings (R13.9) and on to start, turns this off: a
+click then opens a folder, album, artist or genre, and they are selected with the checkbox,
+Ctrl-click / Cmd-click or Shift-click. A song plays on a double click either way (R7.1).
+
+R6.13. **Scrolling.** The wheel scrolls every list, grid, page, panel and dialog as a browser does:
+each notch moves where the view is going a step further, 100 pixels, and the view glides there,
+easing out, in about an eighth of a second. A notch that comes mid-glide moves that place on from
+where the view was going, so the motion stays one. Notches that come close together each go
+further, up to four steps a notch. The view stops at its ends, and a notch it can't take there goes
+on to the view it is inside. A touchpad, or another device that scrolls by pixels with a phase as
+macOS trackpads do, moves the content by its own pixels at once, with no glide and no speed-up.
+Shift+wheel and sideways scrolling still scroll a table's columns across (R18.3), and the keys, the
+scroll bar and a drag scroll as before; a glide stops where they put the view. With Reduce motion
+on, the view moves at once, without the glide (R18.5). **Smooth scrolling**, kept in this
+computer's shared settings (R13.9) and on to start, turns it off: each view then scrolls as the
+toolkit's own lists do, and Folders a notch's 120 pixels at once.

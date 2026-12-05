@@ -354,9 +354,20 @@ def _v19(c: sqlite3.Connection) -> None:
     c.execute("ALTER TABLE song ADD COLUMN error_cause TEXT")
 
 
+def _v20(c: sqlite3.Connection) -> None:
+    """Wrong extension (R2.3, R2.8): the kind each song's first bytes say it is (`song.head_kind`,
+    unreadable.kind_of's names; "" none of R2.2's; NULL: not looked at yet), so a file whose bytes
+    are another kind than its name says is caught. Every read from now on fills it; the songs the
+    index has already are looked at once in the background, their first bytes alone
+    (scanner.check_heads, through the partial index of those not looked at), so nothing needs
+    reading again."""
+    c.execute("ALTER TABLE song ADD COLUMN head_kind TEXT")
+    c.execute("CREATE INDEX song_unchecked ON song (id) WHERE head_kind IS NULL")
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16, _v17,
-    _v18, _v19,
+    _v18, _v19, _v20,
 ]  # fmt: skip
 
 

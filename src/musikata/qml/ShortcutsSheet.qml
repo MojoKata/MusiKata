@@ -100,6 +100,7 @@ Item {
         Flickable {  // the two columns, scrolled where the window is too short for them
             id: body
             objectName: "shortcutsBody"
+            SmoothWheel { }  // R6.13
             x: dialog.pad
             y: lede.y + lede.height + 16
             width: parent.width - 2 * dialog.pad

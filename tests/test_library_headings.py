@@ -137,7 +137,7 @@ def test_all_shows_problems_only_suggestions_their_own_chip_and_ignored_the_dism
     assert headings.shown(hs, "ignored") == [hs[3]]
     assert headings.shown(hs, "paths") == []  # the folder's problem is dismissed
     assert headings.counts(hs) == {"all": 2, "copies": 1, "names": 1, "paths": 0, "encoding": 0,
-                                   "unreadable": 0, "unnamed": 0, "albums": 0,
+                                   "unreadable": 0, "extensions": 0, "unnamed": 0, "albums": 0,
                                    "suggestions": 1, "ignored": 1}  # fmt: skip
 
 
@@ -148,7 +148,6 @@ def test_the_count_is_of_problems_and_the_songs_they_are_about_each_once():
                (attention.UNREADABLE, [8], True))  # fmt: skip
     assert headings.problem_count(hs) == (3, 5)
     assert headings.problem_count([]) == (0, 0)
-    assert headings.kind_counts(hs) == [("copies", 1), ("names", 1), ("paths", 1)]
     assert hs[0].key == (attention.COPIES, "0") and hs[0].problem and not hs[3].problem
 
 
@@ -166,7 +165,8 @@ def test_a_songs_own_problems_are_one_heading_a_kind_dismissed_or_not():
         ((copies[1],), False), ((broken[2],), True),
     ]  # fmt: skip
     assert headings.gathered([]) == []
-    assert headings.SINGLES == (attention.UNREADABLE, attention.ENCODING, attention.UNNAMED)
+    assert headings.SINGLES == (attention.UNREADABLE, attention.MISNAMED, attention.ENCODING,
+                                attention.UNNAMED)  # fmt: skip
 
 
 def test_a_kinds_heading_is_one_problem_keyed_by_its_kind_whatever_its_first_file():

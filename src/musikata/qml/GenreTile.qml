@@ -4,16 +4,22 @@ import "."
 
 // A genre in the Genres view (R9.1, G01-genres): a card tinted in the genre's own colour (one of
 // Theme's, the same for the genre wherever it is shown), its name, its songs and albums, and three
-// of its covers overlapping. A click opens its page; the ⋯ button, shown under the pointer or while
-// its menu is open, opens its menu (R9.4).
+// of its covers overlapping. As Folders' tiles (FolderTile, R6.12.2): a click selects it (`tapped`,
+// with the keys held), a double click opens its page (`activated`); under the pointer, and while
+// it is selected, a round checkbox sits at its bottom right, clear of its name and covers
+// (`toggled`); selected, it is outlined in the accent. The ⋯ button, shown under the pointer or
+// while its menu is open, opens its menu (R9.4).
 Item {
     id: tile
-    signal open()
+    signal tapped(int modifiers)
+    signal activated()
+    signal toggled()
     signal menu(var button)
     required property string name
     required property string line
     required property var covers
     required property int tone
+    property bool selected: false
     property bool menuOpen: false
     readonly property var tones: [Theme.accent, Theme.cyan, Theme.warn, Theme.pink, Theme.ok,
                                   Theme.err, Theme.accentHi, Theme.progress]
@@ -24,17 +30,23 @@ Item {
         return false
     }
     height: 112
-    Accessible.role: Accessible.Button
+    Accessible.role: Accessible.ListItem
     Accessible.name: tile.name + ", " + tile.line
+    Accessible.selected: tile.selected
 
     HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-    TapHandler { onTapped: tile.open() }
+    TapHandler {
+        id: tap
+        gesturePolicy: TapHandler.ReleaseWithinBounds
+        onTapped: tile.tapped(tap.point.modifiers)
+        onDoubleTapped: tile.activated()
+    }
 
     Rectangle {
         anchors.fill: parent
         radius: 14
-        border.width: tile.menuOpen ? 1.6 : 1
-        border.color: tile.menuOpen ? Theme.accent : Qt.rgba(tile.tint.r, tile.tint.g, tile.tint.b, 0.35)
+        border.width: tile.selected ? 2 : tile.menuOpen ? 1.6 : 1
+        border.color: tile.selected || tile.menuOpen ? Theme.accent : Qt.rgba(tile.tint.r, tile.tint.g, tile.tint.b, 0.35)
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop { position: 0; color: Qt.tint(Theme.bg, Qt.rgba(tile.tint.r, tile.tint.g, tile.tint.b, 0.30)) }
@@ -75,6 +87,16 @@ Item {
             source: modelData
         }
     }
+    Check {
+        objectName: "genreCheck"
+        reachable: false  // the grid's keys select its tiles (Ctrl+A all), R6.9
+        x: tile.width - 14 - width
+        y: tile.height - 14 - height
+        round: true
+        visible: hover.hovered || tile.selected
+        mark: tile.selected ? "all" : "none"
+        onToggled: tile.toggled()
+    }
     Item {
         id: more
         objectName: "genreMore"
@@ -91,7 +113,7 @@ Item {
         ToolTip.visible: moreHover.hovered
         ToolTip.text: qsTr("More for this genre")
         ToolTip.delay: 400
-        TapHandler { onTapped: tile.menu(more) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tile.menu(more) }  // its own: never the tile's click too
         Ring { onActivated: tile.menu(more) }
     }
 }

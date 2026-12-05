@@ -97,7 +97,8 @@ class Appearance:
     """R13.8's Appearance as read, as far as it is built: Now Playing's visualization, one of
     VISUALIZATIONS, chosen in its picker and kept (R11.4.5); and the 3D analyzer's bands, one of
     ANALYZER_BANDS, and the seconds its landscape holds (its speed), set from its gear and kept
-    (R11.3.1); and its Lyrics switch, on or off (R17.3). An older version's `minimize_for_mini`
+    (R11.3.1); and its Lyrics switch, on or off (R17.3); and Smooth scrolling (R6.13) and Open on
+    double-click (R6.12.2), each on or off, on by default. An older version's `minimize_for_mini`
     (Minimize MusiKata when the mini player opens, gone with the second window, #143) is no longer
     read, and stays in the file for that version, as any field this one doesn't know does
     (A2.10)."""
@@ -110,6 +111,8 @@ class Appearance:
     tint: bool = True
     text_size: int = 100
     reduce_motion: str = "system"
+    smooth_scrolling: bool = True
+    open_on_double_click: bool = True
 
 
 SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, each its own switch
@@ -338,7 +341,13 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
     motion = _choice(
         value, "reduce_motion", REDUCE_MOTION, default.reduce_motion, problems, "appearance"
     )
-    return Appearance(shown, int(bands), float(seconds), lyrics, theme, tint, size, motion)
+    smooth = _flag(value, "smooth_scrolling", default.smooth_scrolling, problems, "appearance")
+    double = _flag(
+        value, "open_on_double_click", default.open_on_double_click, problems, "appearance"
+    )
+    return Appearance(
+        shown, int(bands), float(seconds), lyrics, theme, tint, size, motion, smooth, double
+    )
 
 
 def _online(value: object, problems: list[str]) -> Online:
@@ -762,6 +771,7 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
             "theme": a.theme, "visualization": a.visualization, "lyrics": a.lyrics,
             "analyzer_bands": a.analyzer_bands, "analyzer_seconds": a.analyzer_seconds,
             "tint": a.tint, "text_size": a.text_size, "reduce_motion": a.reduce_motion,
+            "smooth_scrolling": a.smooth_scrolling, "open_on_double_click": a.open_on_double_click,
         },
         "online": {
             "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,

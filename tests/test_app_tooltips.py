@@ -63,8 +63,12 @@ NO_TIP = {
     # a list's empty space, a click there clearing the selection; not a control
     "backdrop": {
         "AboutDialog.qml:dialog/Rectangle",
+        "AlbumsView.qml:albumRows",
+        "AlbumsView.qml:albums",
+        "ArtistsView.qml:artists",
         "EqualizerPanel.qml:equalizerScrim",
         "FoldersView.qml:folderRows",
+        "GenresView.qml:genreTiles",
         "SettingsDialog.qml:dialog/Rectangle",
         "ShortcutsSheet.qml:dialog/Rectangle",
     },
@@ -99,7 +103,6 @@ NO_TIP = {
         "LookUpTagsDialog.qml:lookUpRelease",
         "OrganizeDialog.qml:radio",
         "Radio.qml:radio",
-        "SettingsDialog.qml:sw",
         "SettingsDialog.qml:group_",
         "SettingsDialog.qml:choice_",
         "SmartRuleDialog.qml:label",
@@ -237,10 +240,11 @@ def test_an_icon_alone_has_its_tooltip_given_where_it_is_used():
 
 
 def test_the_problems_panels_icon_buttons_say_what_a_click_does():
-    """R2.8.1, the owner's decisions (Dec 4): every button of the Problems panel is an icon alone,
-    its tooltip its name and what it does ("Merge… · Write one spelling into every song that has
-    another"), its name what a screen reader says; Show in folder, Move to trash, Ignore (what it
-    covers) and Copy ("Copy the error") too; each icon in the app's set."""
+    """R2.8.1, the owner's decisions (Dec 4), #155 item 5: every button of the Problems panel is an
+    icon alone, its tooltip what it does without its name, the problem's numbers in it ("Choose
+    the spelling you want for all 415 songs"), its name what a screen reader says; Show in folder,
+    Move to trash, Ignore (what it covers) and Copy ("Copy the error") too; each icon in the
+    app's set."""
     from musikata import problems
     from musikata_core import attention as core_attention
     from musikata_core.attention import Entry
@@ -257,23 +261,48 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
     assert "visible: box.card.ignorable === true" in ignore  # a suggestion has none (L35)
     copy = tree.qml_item(panel, "copyError")
     assert 'name: "copy"' in copy and 'ToolTip.text: qsTr("Copy the error")' in copy
-    fixes = [problems.INFER, problems.ART, problems.LOOKUP, problems.MERGE, problems.REVIEW,
-             problems.FIX, problems.EDIT, problems.FIND_COVERS,
-             problems.identify_action()]  # fmt: skip
+    fixes = [problems.fix(name, n) for name in problems.FIXES for n in (1, 3)]
     icons = {a["name"]: a["icon"] for a in fixes}
     assert icons == {"infer": "wand", "art": "image", "lookup": "globe", "merge": "merge",
                      "review": "wrench", "fix": "hammer", "edit": "tag",
-                     "online": "findCovers", "identify": "fingerprint"}  # fmt: skip
-    for a in fixes:
-        assert a["tip"].startswith(a["label"] + " · ") and len(a["tip"]) > len(a["label"]) + 10
-    assert problems.MERGE["tip"] == "Merge… · Write one spelling into every song that has another"
+                     "online": "findCovers", "identify": "fingerprint",
+                     "retry": "refresh", "rename": "wand"}  # fmt: skip
+    for a in fixes:  # what it does, never its name (Rename's own words are the owner's, #155)
+        if a["name"] == "rename":
+            continue
+        assert a["label"] not in a["tip"] and a["label"].rstrip("…") not in a["tip"].split()[0]
+        assert len(a["tip"].split()) >= 3
+    # the owner's table (#155): several, then one
+    assert problems.fix_tip("merge", 415) == "Choose the spelling you want for all 415 songs"
+    assert problems.fix_tip("review", 3) == "Choose which of the 3 copies to keep"  # always several
+    said = {name: (problems.fix_tip(name, n), problems.fix_tip(name)) for name, n in (
+        ("infer", 9), ("fix", 4), ("identify", 3), ("lookup", 2),
+        ("art", 2), ("online", 6), ("edit", 12), ("retry", 50))}  # fmt: skip
+    assert said == {
+        "infer": ("Choose the tags to take from the path for 9 songs",
+                  "Choose the tags to take from the file's path"),
+        "fix": ("Choose the encoding of the tag's text for 4 songs",
+                "Choose the encoding of the tag's text"),
+        "identify": ("Choose the tags found by sound for 3 files",
+                     "Choose the tags found by the file's sound"),
+        "lookup": ("Choose the album's tags from those found online",) * 2,
+        "art": ("Choose the album's cover",) * 2,
+        "online": ("Choose covers found online for 6 albums",
+                   "Choose the album's cover from those found online"),
+        "edit": ("Edit the tags of 12 songs", "Edit the song's tags"),
+        "retry": ("Read 50 files again", "Read the file again"),
+    }  # fmt: skip
+    assert problems.fix_tip("rename", 12) == (
+        "Rename 12 files to the correct extension for their format")  # fmt: skip
+    assert problems.fix_tip("rename", 1, "Signal Fires.m4a") == "Rename to Signal Fires.m4a"
+    assert problems.fix_tip("rename") == "Rename the file to the correct extension for its format"
     s = Survey((Entry(core_attention.UNREADABLE, "a.mp3", song=1, error="e"),
                 Entry(core_attention.COPIES, "a.mp3", copies=(Copy(1, "a.mp3"), Copy(2, "b.mp3")))),
                {1: (Hit(0), Hit(1))})  # fmt: skip
     broken, copies = problems.cards_of(s, 1)
     assert [(a["icon"], a["tip"]) for a in broken["actions"]] == [
-        ("refresh", "Read the file again"), ("folder", "Show in folder"), ("trash", "Move to trash")
-    ]  # fmt: skip
+        ("refresh", "Read the file again"), ("folder", "Show the file in its folder"),
+        ("trash", "Move the file to the trash")]  # fmt: skip
     assert broken["ignoreIcon"] == "earOff"
     assert broken["ignoreTip"] == "Ignore this problem until the file changes"
     assert [(a["icon"], a["label"]) for a in copies["actions"]] == [("wrench", "Review…")]
@@ -501,21 +530,37 @@ def test_a_tooltip_gives_the_key_after_what_a_click_does(qapp):
 
 def test_the_selection_bars_actions_are_icons_alone_each_with_its_tooltip():
     """Each action of every selection bar is drawn as its icon alone, its name said to a screen
-    reader and, with its key and what more it does, in its tooltip: "Infer… · Offer suggestions
-    on tags from the files' paths", "Edit tags (F2)"."""
+    reader, its tooltip what it does, then its key, never its name (R6.12, #155 item 5): "Edit
+    the tags of the songs selected (F2)", Play's "Play the songs selected, from the first
+    (Enter)"."""
     bar = tree.qml("SelectionBar.qml")
     action = bar[bar.index("component BarAction") : bar.index("function tipOf")]
     assert "Text {" not in action and "Icon {" in action and "Accessible.name: label" in action
     assert "ToolTip.visible: actionHover.hovered\n" in action
     assert "tip: bar.tipOf(modelData.label, modelData.key, modelData.tip)" in bar
     assert "tip: bar.tipOf(bar.playLabel, bar.playKey, bar.playTip)" in bar
+    tip_of = bar[bar.index("function tipOf") :]
+    assert 'return Theme.keyed(what || label, key || "")' in tip_of[: tip_of.index("}")]
     every = [*models.SONG_LATER, *folders.LATER, folders.ART, *playlists.ACTIONS]
     for a in every:
-        assert a["icon"] and a["label"] and (a["tip"] or a["key"]) and "selected" not in a["label"]
+        assert a["icon"] and a["label"] and a["tip"] and "selected" not in a["label"]
+        assert not a["tip"].startswith(a["label"])  # what it does, not its name
+    edit = next(a for a in every if a["action"] == "edit")
+    assert (edit["label"], edit["tip"], edit["key"]) == (
+        "Edit tags", "Edit the tags of the songs selected", "edit")  # fmt: skip
     infer = next(a for a in every if a["action"] == "infer")
     assert (infer["label"], infer["tip"]) == (
-        "Infer…", "Offer suggestions on tags from the files' paths")  # fmt: skip
+        "Infer…", "Choose the tags to take from the paths of the songs selected")  # fmt: skip
     assert {a["key"] for a in every if a["key"]} <= set(shortcuts.TIP_ROWS)
+    # every view's Play says what it plays
+    plays = {f: re.findall(r'playTip: qsTr\("([^"]*)"\)', tree.qml(f)) for f in (
+        "FoldersView.qml", "AttentionView.qml", "SongsView.qml", "PlaylistPage.qml")}  # fmt: skip
+    assert plays == {
+        "FoldersView.qml": ["Play the songs selected, from the first"],
+        "AttentionView.qml": ["Play the songs selected, from the first"],
+        "SongsView.qml": ["Play the songs selected after the song playing"],
+        "PlaylistPage.qml": ["Play the songs selected after the song playing"],
+    }
 
 
 def test_play_next_has_its_own_icon_in_the_compact_bar():
@@ -612,8 +657,9 @@ def test_a_right_click_menu_doesnt_name_the_item_it_was_opened_on():
 
 def test_needs_attentions_retry_show_in_folder_and_ignore_are_icons_with_tooltips():
     """R2.8, the owner's decisions (Dec 4): every button of a heading is an icon alone, its
-    tooltip its name and what it does, its name what a screen reader says; Retry a circular
-    arrow, Show in folder a folder, Ignore an ear with a slash, Restore the undo arrow."""
+    tooltip what it does (#155: never its name), its name what a screen reader says; Retry a
+    circular arrow, Show in folder a folder, Ignore an ear with a slash, Restore the undo
+    arrow."""
     from musikata_core.attention import Entry
 
     broken = attention.heading_row(Heading(Entry("unreadable", "a.mp3"), (1,)))
@@ -623,6 +669,7 @@ def test_needs_attentions_retry_show_in_folder_and_ignore_are_icons_with_tooltip
     ]
     for action in [*broken["actions"], attention.RESTORE]:
         assert action["icon"] and action["tip"] and action["label"]
+        assert action["name"] == "ignore" or action["label"] not in action["tip"]  # Ignore's: kept
     view = tree.qml("AttentionView.qml")
     at = view.index('objectName: "headingAction-"')
     button = view[at : view.index("onClicked", at)]

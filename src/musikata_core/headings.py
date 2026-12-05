@@ -9,8 +9,9 @@ about under it, the chips that filter the headings, and the count the sidebar sh
   of its spellings, one of each spelling first, the most used first (`one_each`); a song's own
   entry its song. They come in the chips' order (CHIPS), the suggestions after the problems, each
   kind as the survey found them.
-- **A kind, one heading** (`SINGLES`, `gathered`): every file that couldn't be read, every song in
-  the wrong encoding and every file whose tags and path say nothing is one heading of its kind
+- **A kind, one heading** (`SINGLES`, `gathered`): every file that couldn't be read, every file
+  with the wrong extension, every song in the wrong encoding and every file whose tags and path
+  say nothing is one heading of its kind
   ("Couldn't be read · 50 files"), at the place of the first, its songs under it; those dismissed
   one more under Ignored. Its fix and its Ignore act on every entry under it, and it counts as one
   problem; the Problems panel still shows each song's own.
@@ -19,8 +20,8 @@ about under it, the chips that filter the headings, and the count the sidebar sh
 - **The chips** (`chip_of`, `counts`, `shown`): All, the problems; a chip a kind; Suggestions (no
   cover, a small one, an album in one file), shown under their own chip only; Ignored, the entries
   dismissed.
-- **The count** (`problem_count`, `kind_counts`): the problems, suggestions and those dismissed
-  left out, and the songs they are about, each once: "14 problems across 427 songs".
+- **The count** (`problem_count`): the problems, suggestions and those dismissed left out, and the
+  songs they are about, each once: "14 problems across 427 songs".
 
 Its queries are bounded by the entries, never the library: a folder, an album or a name's key at a
 time through the index's indexes, run on the search thread with the survey. A song listed is read
@@ -41,7 +42,7 @@ SHOWN = 3  # the songs a heading lists before "…and N more"
 CHUNK = 500
 ALL, SUGGESTIONS, IGNORED = "all", "suggestions", "ignored"
 # the problems' chips, in the page's order (L09): each a kind, or a kind's family
-CHIPS = ("copies", "names", "paths", "encoding", "unreadable", "unnamed", "albums")
+CHIPS = ("copies", "names", "paths", "encoding", "unreadable", "extensions", "unnamed", "albums")
 CHIP_OF = {
     attention.COPIES: "copies",
     attention.NAMES_ARTIST: "names",
@@ -50,6 +51,7 @@ CHIP_OF = {
     attention.PATH: "paths",
     attention.ENCODING: "encoding",
     attention.UNREADABLE: "unreadable",
+    attention.MISNAMED: "extensions",
     attention.UNNAMED: "unnamed",
     attention.ALBUM_DIFFERS: "albums",
     attention.COVER_NONE: SUGGESTIONS,
@@ -58,7 +60,7 @@ CHIP_OF = {
 }
 ORDER = (*CHIPS, SUGGESTIONS)
 # a song's own problems, one heading a kind (`gathered`; the owner, Dec 4)
-SINGLES = (attention.UNREADABLE, attention.ENCODING, attention.UNNAMED)
+SINGLES = (attention.UNREADABLE, attention.MISNAMED, attention.ENCODING, attention.UNNAMED)
 
 
 def chip_of(kind: str) -> str:
@@ -174,15 +176,9 @@ def counts(headings: Iterable[Heading]) -> dict[str, int]:
 
 def problem_count(headings: Iterable[Heading]) -> tuple[int, int]:
     """The problems (suggestions and those dismissed left out) and the songs they are about, each
-    song once: what the sidebar's count and the page's header say."""
+    song once: what the sidebar's count and its tooltip say."""
     problems = [h for h in headings if h.problem]
     return len(problems), len({s for h in problems for s in h.songs})
-
-
-def kind_counts(headings: Iterable[Heading]) -> list[tuple[str, int]]:
-    """The problems of each chip that has any, in CHIPS' order: the header's tooltip."""
-    found = counts(headings)
-    return [(chip, found[chip]) for chip in CHIPS if found[chip]]
 
 
 # ---------- the songs each entry lists ----------

@@ -14,7 +14,8 @@ import "."
 //
 // A click selects (Ctrl/⌘-click adds, Shift-click takes the range), as does a cover's checkbox and
 // List's, and a drag box in the image modes (R2.9.6); a double click or Enter opens a folder or
-// plays a file and the files after it (R7.1); the arrows step across the grid's columns (R6.9); a
+// plays a file and the files after it (R7.1); with Open on double-click off a click opens a folder
+// (R6.12.2); the arrows step across the grid's columns (R6.9); a
 // right click on a tile, a card or a row of List opens its menu, Play next, Add to queue (R7.2),
 // Edit tags, Album art, Organize files… (R12.2) and Show in folder (R2.9.6); Alt+↑ (⌘↑ on
 // macOS) or Backspace
@@ -64,7 +65,8 @@ Item {
     function tapped(index, modifiers) {
         view.forceActiveFocus()
         view.current = index
-        view.rowsModel.click(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0)
+        // a folder opens instead with Open on double-click off (R6.12.2), as FolderView.tap decides
+        view.folders.tap(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0, Theme.openOnDoubleClick)
     }
     function step(key) {  // an arrow key (R6.9): across the grid's real columns, or List's rows
         const n = view.library.narrow.gridStep(view.current, key, view.gridMode ? rows.columns : 1, rows.count)
@@ -329,7 +331,15 @@ Item {
         displayMarginEnd: view.gridMode ? rows.cellHeight : 0
         model: view.rowsModel
         ScrollBar.vertical: ScrollBar { }
-        WheelHandler {
+        // Smooth scrolling on (R6.13): the wheel glides the rows, any key held while there is no
+        // table to scroll across; Shift+wheel, and a touchpad's sideways, scroll a table's columns
+        // across
+        readonly property bool smooth: Theme.wheel !== null && Theme.wheel.on
+        SmoothWheel { acceptedModifiers: across.visible ? Qt.NoModifier : Qt.KeyboardModifierMask }
+        WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+        WheelHandler { target: null; orientation: Qt.Horizontal; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+        WheelHandler {  // off: Folders' own steps, as before
+            enabled: !rows.smooth
             onWheel: (event) => {
                 // Shift+wheel, and a touchpad's sideways, scroll a table's columns across
                 if (across.visible && ((event.modifiers & Qt.ShiftModifier) || event.angleDelta.y === 0)) {
@@ -620,7 +630,7 @@ Item {
         writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
         text: view.folders.selectionText
         playKey: "playSelection"
-        playTip: qsTr("The songs selected, from the first")
+        playTip: qsTr("Play the songs selected, from the first")
         laterActions: view.folders.laterActions
         playlists: view.playlists
         playlistList: view.library.playlists

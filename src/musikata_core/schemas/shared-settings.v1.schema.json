@@ -294,6 +294,14 @@
             "on",
             "off"
           ]
+        },
+        "smooth_scrolling": {
+          "type": "boolean",
+          "description": "The wheel glides a view to its place, further when it turns quickly (R6.13); off, each view scrolls as Qt does"
+        },
+        "open_on_double_click": {
+          "type": "boolean",
+          "description": "A click selects a folder, album, artist or genre and a double click opens it (R6.12.2); off, a click opens it"
         }
       },
       "description": "R13.8"

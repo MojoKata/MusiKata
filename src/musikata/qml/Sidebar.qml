@@ -85,6 +85,7 @@ Rectangle {
     Flickable {  // the library and the playlists, scrolled when the window is short (R18.3)
         id: sideScroll
         objectName: "sideScroll"
+        SmoothWheel { }  // R6.13
         y: 56 + side.topRoom
         width: side.width
         height: Math.max(0, card.y - 10 - y)

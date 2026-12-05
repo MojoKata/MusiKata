@@ -56,6 +56,13 @@ QtObject {
     property real zoom: 1  // the interface's scale (scaling.Zoom, R18.3): the window binds it
     property var menuKeys: ({})  // a menu entry's keys, in words (shortcuts.Sheet.menuKeys, R6.6)
     property var tipKeys: ({})  // the keys controls' tooltips name (shortcuts.Sheet.tipKeys, R6.12)
+    // the wheel's smooth scrolling (musikata.scrolling, the Settings bridge's `scrolling`, bound in
+    // Main.qml and FirstRun.qml), which every SmoothWheel asks (R6.13); none: Qt's own scrolling
+    property var wheel: null
+    property var wheels: new Map()  // each view's SmoothWheel, by its view, for a view inside to find
+    // Open on double-click (R6.12.2, the Settings bridge's, bound in Main.qml): what a view's click
+    // passes on to the model that decides whether it selects or opens
+    property bool openOnDoubleClick: true
     // a control's tooltip: what a click does, then its key in words where it has one ("Next
     // (Ctrl+Right)", R6.12)
     function keyed(words, name) {

@@ -7,6 +7,8 @@ import "."
 // by year; then their songs on others' albums and on none, selected as the Songs list's are (R2.6),
 // clicks and keys forwarded to the model: Enter plays the selection from its first song, the rest of
 // the list after it (R7.1), and the right-click menu acts on the selection when the row is in it.
+// Their albums are selected and opened as Albums' are (R6.12.2): a click selects, a double click
+// opens, with their own selection bar (Play, Add to playlist, ×).
 // An album dragged carries its songs; a song, it or the selection it is in (R6.10).
 Item {
     id: page
@@ -60,6 +62,7 @@ Item {
     ListView {
         id: list
         objectName: "artistSongs"
+        SmoothWheel { }  // R6.13
         x: 20
         width: page.width - 36
         height: page.height
@@ -138,6 +141,7 @@ Item {
                     id: albumsRepeater
                     model: page.artist.albums
                     delegate: AlbumTile {
+                        required property int index
                         required property int albumId
                         required property string dot
                         required property string dotTip
@@ -145,10 +149,13 @@ Item {
                         markTip: dotTip
                         width: 150
                         coverBars: page.coverBars
-                        onOpen: page.library.openAlbum(albumId)
+                        // as Albums' (R6.12.2): a click selects, or opens as the model decides
+                        onTapped: (modifiers) => page.artist.albums.picks.tap(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0, Theme.openOnDoubleClick)
+                        onActivated: page.artist.albums.picks.activate(index)
+                        onToggled: page.artist.albums.picks.toggle(index)
                         onPlay: page.player.playAlbum(albumId)
                         onImageDropped: (urls) => { if (page.art) page.art.dropOnAlbum(albumId, urls) }
-                        DragSource { dragging: page.dragging; onCarry: page.dragging.carryAlbum(albumId) }
+                        DragSource { dragging: page.dragging; onCarry: page.dragging.carryPicked(page.artist.albums.picks, albumId) }
                     }
                 }
             }
@@ -221,6 +228,16 @@ Item {
         font { family: Theme.sans; pixelSize: 14 }
     }
     SongMenu { id: songMenu; problems: page.problems; player: page.player; edit: page.edit; removing: page.removing; playlists: page.playlists; playlistList: page.library.playlists; writeNote: page.library.writeNote }
+    PicksBar {  // the albums selected (R6.12.2): Play, Add to playlist, ×
+        objectName: "pageAlbumsBar"
+        picks: page.artist.albums.picks
+        library: page.library
+        player: page.player
+        playlists: page.playlists
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 20
+    }
     KeepPlace {  // its scroll (its lists' selections are their models'), for Back and Forward (R6.11)
         id: keep
         navigation: page.navigation

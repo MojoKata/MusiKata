@@ -22,7 +22,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import tree
 from fakes import FakeClock, fill, wav
-from PySide6.QtCore import QObject, QPointF, Qt, Slot
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, Slot
+from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtTest import QTest
 
 from musikata import app, bridges, layout, tour
@@ -32,15 +33,18 @@ from musikata.attention import (
     AttentionModel,
     NameMerge,
     SongFacts,
+    album_parts,
     bar_actions,
+    chip_label,
     chips_of,
     count_text,
-    count_tip,
+    covered_text,
     empty_text,
     heading_line,
     heading_row,
     heading_words,
     more_text,
+    path_parts,
     play_note,
     reveal_command,
     rows_of,
@@ -49,7 +53,7 @@ from musikata.attention import (
     words_of,
 )
 from musikata.history import ChangeHistory
-from musikata_core import attention, db, headings, rootfiles, scanner, settings, tags
+from musikata_core import attention, db, headings, misnamed, rootfiles, scanner, settings, tags
 from musikata_core.attention import Entry
 from musikata_core.clock import SystemClock
 from musikata_core.headings import Heading
@@ -91,10 +95,12 @@ def test_each_heading_says_its_problem_and_how_many_and_has_the_cards_fixes_then
     row = heading_row(artist, spread)
     assert (row["title"], row["line"]) == ("Artist spelled 2 ways", "415 songs")
     assert names(row["actions"]) == ["merge", "ignore"]
+    assert row["actions"][0]["tip"] == "Choose the spelling you want for all 415 songs"
     assert row["actions"][-1]["tip"] == "Ignore for all 415 songs with these spellings"
-    path = heading_row(Heading(Entry(attention.PATH, "LD/TT", "TT"), (4, 5)))
+    path = heading_row(Heading(Entry(attention.PATH, "LD/TT", "TT", counts=(2, 9)), (4, 5)))
     assert (path["title"], path["line"], names(path["actions"])) == (
         "Tags differ from the path", "2 songs", ["infer", "ignore"])  # fmt: skip
+    assert path["actions"][0]["tip"] == "Choose the tags to take from the path for 2 songs"
     broken = heading_row(Heading(Entry(attention.UNREADABLE, "a/03.mp3", "a/03.mp3"), (9,)))
     assert (broken["title"], broken["line"], broken["tone"]) == ("Couldn't be read", "1 file",
                                                                   "err")  # fmt: skip
@@ -102,19 +108,27 @@ def test_each_heading_says_its_problem_and_how_many_and_has_the_cards_fixes_then
     assert broken["actions"][0]["tip"] == "Read the file again"
     assert broken["actions"][1]["tip"] == "Ignore this problem until the file changes"
     assert broken["about"] == "a/03.mp3"
-    differs = heading_row(Heading(Entry(attention.ALBUM_DIFFERS, "LD/TT", "Tide Tables",
-                                        fields=("year",)), (1, 2)))  # fmt: skip
+    differs = heading_row(Heading(Entry(attention.ALBUM_DIFFERS, "LD/TT", "Tide Tables", album=7,
+                                        fields=("year",)), (1, 2)),
+                          (Spread("year", (("2021", 8), ("2019", 1))),))  # fmt: skip
+    # its album apart from the line, a link to its page (#155 item 8)
     assert (differs["title"], differs["line"], names(differs["actions"])) == (
         "Album's songs differ in year",
-        "Tide Tables · 2 songs",
+        "2 songs",
         ["edit", "lookup", "ignore"],
     )
+    assert (differs["albumId"], differs["albumTitle"]) == (7, "Tide Tables")
+    assert [a["tip"] for a in differs["actions"][:2]] == [
+        "Edit the tags of 9 songs", "Choose the album's tags from those found online"]  # fmt: skip
+    assert (path["albumId"], path["albumTitle"]) == (-1, "")
     # a suggestion: quieter, its fixes and no Ignore
     small = heading_row(Heading(Entry(attention.COVER_SMALL, "MO/K", "Kindling", width=300,
                                       height=300), (7, 8)))  # fmt: skip
     assert (small["title"], small["line"], small["tone"], small["icon"]) == (
         "Cover under 500 × 500", "Kindling · 300 × 300 · 2 songs", "", "image")  # fmt: skip
     assert names(small["actions"]) == ["art", "online"]
+    assert [a["tip"] for a in small["actions"]] == [
+        "Choose the album's cover", "Choose the album's cover from those found online"]  # fmt: skip
     one = heading_row(Heading(Entry(attention.ONE_FILE, "MO/Live.flac", "Live at the Lantern"),
                               (6,)))  # fmt: skip
     assert (one["line"], one["actions"]) == ("Live at the Lantern · 1 file", [])
@@ -135,19 +149,22 @@ def test_a_kinds_heading_says_how_many_and_its_fix_and_ignore_cover_all_of_them(
     assert (broken["title"], broken["line"], names(broken["actions"])) == (
         "Couldn't be read", "50 files", ["retry", "ignore"])  # fmt: skip
     assert [a["tip"] for a in broken["actions"]] == [
-        "Read the 50 files again", "Ignore all 50 files until they change"]  # fmt: skip
+        "Read 50 files again", "Ignore all 50 files until they change"]  # fmt: skip
     wrong = heading_row(kind(attention.ENCODING, 12))
     assert (wrong["title"], wrong["line"], names(wrong["actions"])) == (
         "Wrong encoding", "12 songs", ["fix", "ignore"])  # fmt: skip
+    assert wrong["actions"][0]["tip"] == "Choose the encoding of the tag's text for 12 songs"
     assert wrong["actions"][-1]["tip"] == "Ignore all 12 songs until they change"
     unnamed = heading_row(kind(attention.UNNAMED, 7))
     assert (unnamed["title"], unnamed["line"], names(unnamed["actions"])) == (
         "Tags and path say nothing", "7 files", ["identify", "ignore"])  # fmt: skip
-    assert unnamed["actions"][0]["tip"].startswith("Identify… · Identify the files by their sound")
+    assert unnamed["actions"][0]["tip"] == "Choose the tags found by sound for 7 files"
+    one = heading_row(kind(attention.UNNAMED, 1))
+    assert one["actions"][0]["tip"] == "Choose the tags found by the file's sound"
     assert unnamed["actions"][-1]["tip"] == "Ignore all 7 files until they change"
     gone = heading_row(kind(attention.UNREADABLE, 3, ignored=True))
     assert [(a["name"], a["tip"]) for a in gone["actions"]] == [
-        ("restore", "Restore: show these 3 problems again")]  # fmt: skip
+        ("restore", "Show these 3 problems again")]  # fmt: skip
     assert heading_row(kind(attention.UNREADABLE, 1, ignored=True))["actions"] == [
         attention_app.RESTORE]  # fmt: skip
     # a search finds a kind's heading by any of its files
@@ -155,10 +172,11 @@ def test_a_kinds_heading_says_how_many_and_its_fix_and_ignore_cover_all_of_them(
 
 
 def test_a_dismissed_heading_has_restore_alone_the_apps_undo_arrow():
-    """Decision 7: under Ignored, each problem with Restore, "Restore: show this problem again"."""
+    """Decision 7: under Ignored, each problem with Restore, its tooltip what it does without its
+    name (#155 item 5), "Show this problem again"."""
     row = heading_row(Heading(Entry(attention.PATH, "LD/TT", "TT"), (4,), ignored=True))
     assert row["actions"] == [{"name": "restore", "label": "Restore", "writes": False,
-                               "tip": "Restore: show this problem again", "later": "",
+                               "tip": "Show this problem again", "later": "",
                                "icon": "undo"}]  # fmt: skip
     assert row["ignored"] is True
 
@@ -166,54 +184,115 @@ def test_a_dismissed_heading_has_restore_alone_the_apps_undo_arrow():
 def test_a_songs_row_says_its_title_artist_and_album_or_folder():
     """L09: a checkbox, title, artist, then album or folder: the folder where it tells the songs
     apart (copies, files), and for a song on no album; a file's name for no title, — for no
-    artist."""
+    artist. Every folder shown is a link to its file (#155 item 1); an album isn't."""
     row = song_row(attention.NAMES_ARTIST, "LD/TT/01.flac", "Neap Tide", "Lumen Drift",
                    "Tide Tables")  # fmt: skip
-    assert (row["type"], row["title"], row["artist"], row["where"]) == (
-        "song", "Neap Tide", "Lumen Drift", "Tide Tables")  # fmt: skip
+    assert (row["type"], row["title"], row["artist"], row["where"], row["link"]) == (
+        "song", "Neap Tide", "Lumen Drift", "Tide Tables", "")  # fmt: skip
     copy = song_row(attention.COPIES, "_Incoming/TT/04.flac", "Signal Fires", "LD", "TT")
-    assert copy["where"] == "_Incoming/TT"
+    assert (copy["where"], copy["link"]) == ("_Incoming/TT", "_Incoming/TT/04.flac")
     broken = song_row(attention.UNREADABLE, "In/03 - Slack Water.mp3", None, None, None)
     assert (broken["title"], broken["artist"], broken["where"]) == ("03 - Slack Water.mp3", "—",
                                                                     "In")  # fmt: skip
-    assert where_of(attention.PATH, "top.flac", "A") == "Your music folder"
+    assert broken["link"] == "In/03 - Slack Water.mp3"
+    lone = song_row(attention.NAMES_ARTIST, "top.flac", "Top", "X", None)  # on no album: its folder
+    assert (lone["where"], lone["link"]) == ("Your music folder", "top.flac")
+    assert where_of(attention.COPIES, "top.flac", "A") == "Your music folder"
     assert where_of(attention.ENCODING, "a/b.mp3", None) == "a"
+    # given its values (an album's songs', the tag's and the path's), those in the album's place
+    valued = song_row(attention.PATH, "a/b.mp3", "B", "X", "A", [{"text": "2012 → 2021"}])
+    assert (valued["where"], valued["link"], valued["parts"]) == ("", "", [{"text": "2012 → 2021"}])
     assert more_text(413) == "…and 413 more" and more_text(1200) == "…and 1,200 more"
 
 
-def test_the_chips_are_a_word_each_their_counts_in_their_tooltips():
-    """Decision 7: All, Copies, Names, Paths, Encoding, Unreadable, Unnamed, Albums; a gap;
-    Suggestions and Ignored; the count in the tooltip, never on the chip."""
-    chips = chips_of({"all": 14, "copies": 3, "names": 1, "suggestions": 2, "ignored": 1},
-                     "names")  # fmt: skip
-    assert [c["label"] for c in chips] == ["All", "Copies", "Names", "Paths", "Encoding",
-                                           "Unreadable", "Unnamed", "Albums", "Suggestions",
-                                           "Ignored"]  # fmt: skip
+def test_the_chips_are_a_word_and_a_count_each_what_they_list_in_their_tooltips():
+    """Decision 7, #155 items 4 and 6: All, Copies, Names, Paths, Encoding, Unreadable, Extensions,
+    Unnamed, Albums; a gap; Suggestions and Ignored; each a word and its count, "All (14)", one at 0
+    its word alone; its tooltip what it lists, without the count. The songs the chip covers: "212
+    songs"."""
+    chips = chips_of({"all": 14, "copies": 3, "names": 1, "suggestions": 2, "ignored": 1,
+                      "albums": 1_200}, "names")  # fmt: skip
+    assert [c["label"] for c in chips] == ["All (14)", "Copies (3)", "Names (1)", "Paths",
+                                           "Encoding", "Unreadable", "Extensions", "Unnamed",
+                                           "Albums (1,200)",
+                                           "Suggestions (2)", "Ignored (1)"]  # fmt: skip
     assert [c["name"] for c in chips if c["chosen"]] == ["names"]
     assert [c["name"] for c in chips if c["gap"]] == ["suggestions"]
     tips = {c["name"]: c["tip"] for c in chips}
-    assert tips["all"] == "Every problem · 14 problems"
-    assert tips["names"] == "Names spelled more than one way · 1 problem"
-    assert tips["paths"] == "Tags that differ from the path · none"
-    assert tips["suggestions"] == "No cover, a small cover, an album in one file · 2 suggestions"
-    assert tips["ignored"] == "Problems you ignored, each with Restore · 1 ignored"
-    assert all(" " not in c["label"] for c in chips)  # a word each
+    assert tips["all"] == "Every problem"
+    assert tips["names"] == "Names spelled more than one way"
+    assert tips["paths"] == "Tags that differ from the path"
+    assert tips["suggestions"] == "No cover, a small cover, an album in one file"
+    assert tips["ignored"] == "Problems you ignored, each with Restore"
+    assert all(len(c["label"].split(" (")[0].split()) == 1 for c in chips)  # a word each
+    assert chip_label("copies", 0) == "Copies" and chip_label("all", 57) == "All (57)"
+    assert covered_text(212) == "212 songs" and covered_text(1) == "1 song"
+    assert covered_text(0) == ""
+    # a kind's chip added to the names and their words is listed with the rest, data alone
+    assert [c["name"] for c in chips] == list(attention_app.CHIP_NAMES)
 
 
-def test_the_count_says_problems_across_songs_and_its_tooltip_splits_them_by_kind():
-    """Decision 7: "14 problems across 427 songs"; its tooltip by kind."""
+def test_the_badges_tooltip_says_problems_across_songs():
+    """Decision 7, #155 item 4: "14 problems across 427 songs", the sidebar badge's tooltip."""
     assert count_text(14, 427) == "14 problems across 427 songs"
     assert count_text(1, 1) == "1 problem across 1 song"
-    assert count_text(14, 427, 3, True) == "3 of 14 problems"
     assert count_text(0, 0) == "No problems"
-    assert count_tip([("copies", 3), ("names", 2), ("unreadable", 1)]) == (
-        "Copies 3 · Names 2 · Unreadable 1"
-    )
     assert empty_text("all") == "Nothing needs attention"
     assert empty_text("suggestions") == "No suggestions"
     assert empty_text("ignored") == "Nothing ignored"
     assert empty_text("paths") == "No problems under Paths"
     assert empty_text("all", "zebra") == "No problems match “zebra”"
+
+
+def test_an_albums_songs_show_their_own_values_those_most_of_it_doesnt_share_off():
+    """#155 item 8, L36: under "Album's songs differ in …", a song's own values for the fields the
+    album differs in, in FIELDS' order, its cover first; one most of the album doesn't share off
+    (amber), its tooltip what most of the album says."""
+    spreads = (Spread("year", (("2022", 7), ("2019", 2))),
+               Spread("genre", (("Electronic", 6), ("Ambient", 3))))  # fmt: skip
+    parts = album_parts((("year", "2019"), ("genre", "Ambient")), spreads)
+    assert [(p["text"], p["off"], p["tip"]) for p in parts] == [
+        ("2019", True, "Most of the album says 2022"),
+        ("Ambient", True, "Most of the album says Electronic")]  # fmt: skip
+    plain = album_parts((("year", "2022"), ("genre", "Electronic")), spreads)
+    assert [(p["text"], p["off"], p["tip"]) for p in plain] == [
+        ("2022", False, ""),
+        ("Electronic", False, ""),
+    ]
+    # in FIELDS' order whatever the spreads', a value none of it has said so
+    spreads = (Spread("genre", (("Rock", 5),)), Spread("albumartist", (("", 4), ("VA", 1))),
+               Spread("year", (("2021", 3), ("", 2))))  # fmt: skip
+    parts = album_parts((("genre", "Rock"), ("albumartist", "VA"), ("year", "")), spreads)
+    assert [p["text"] for p in parts] == ["VA", "No year", "Rock"]
+    assert [p["joined"] for p in parts] == [False, True, True]  # " · " between them
+    assert [p["tip"] for p in parts] == ["Most of the album has no album artist",
+                                         "Most of the album says 2021", ""]  # fmt: skip
+    # the cover: its thumbnail first, ringed when most of the album's is another or none
+    spreads = (
+        Spread("year", (("2019", 9), ("2018", 1))),
+        Spread("cover", (("a" * 64, 9), ("b" * 64, 1))),
+    )
+    parts = album_parts((("year", "2018"), ("cover", "b" * 64)), spreads, "image://covers/x")
+    assert [(p["pictured"], p["cover"], p["off"], p["joined"]) for p in parts] == [
+        (True, "image://covers/x", True, False), (False, "", True, False)]  # fmt: skip
+    assert parts[0]["tip"] == "Most of the album has another cover"
+    none = album_parts((("cover", "a" * 64),), (Spread("cover", (("", 5), ("a" * 64, 1))),))
+    assert none[0]["tip"] == "Most of the album has no cover" and none[0]["cover"] == ""
+    assert album_parts((), ()) == []
+
+
+def test_tags_that_differ_from_the_path_show_the_tags_value_then_the_paths():
+    """#155 item 8, L36: "2012 → 2021", a part a field; — for a tag with none."""
+    from musikata_core.patterns import Difference
+
+    parts = path_parts([Difference("year", "differs", "2021", "2012"),
+                        Difference("genres", "missing", "Ambient")])  # fmt: skip
+    assert [p["text"] for p in parts] == ["2012 → 2021", "— → Ambient"]
+    assert [p["joined"] for p in parts] == [False, True]
+    assert not any(p["off"] for p in parts)
+    assert [p["tip"] for p in parts] == ["The tag's year, then the path's",
+                                         "The tag's genre, then the path's"]  # fmt: skip
+    assert path_parts([]) == []
 
 
 def test_each_heading_lists_its_first_few_then_and_n_more_unless_listed_whole():
@@ -250,10 +329,23 @@ def test_the_selection_bar_offers_the_actions_that_fit_the_songs_selected():
     every = [no_cover, broken, SongFacts(frozenset({attention.UNNAMED}), 2),
              SongFacts(frozenset({attention.ENCODING}), 2)]  # fmt: skip
     for a in bar_actions(every):
-        assert a["label"] and a["icon"] and (a["tip"] or a["key"])  # an icon alone, its tooltip
+        assert a["label"] and a["icon"] and a["tip"]  # an icon alone, its tooltip
+        assert not a["tip"].startswith(str(a["label"]))  # what it does, not its name (#155)
     assert [a["label"] for a in bar_actions(every)] == [
         "Infer…", "Edit tags", "Album art…", "Find covers…", "Retry", "Identify…",
         "Fix encoding…"]  # fmt: skip
+    # what each says, over those of the selection it acts on (#155 item 5)
+    assert [a["tip"] for a in bar_actions(every)] == [
+        "Choose the tags to take from the path for 3 songs", "Edit the tags of 3 songs",
+        "Choose the album's cover", "Choose the album's cover from those found online",
+        "Read the file again", "Choose the tags found by sound for 3 files",
+        "Choose the encoding of the tag's text"]  # fmt: skip
+    assert [a["key"] for a in bar_actions(every)][:2] == ["", "edit"]  # Edit tags (F2)
+    other = SongFacts(frozenset({attention.COVER_SMALL}), 5)
+    tips = {a["action"]: a["tip"] for a in bar_actions([no_cover, other, broken, broken])}
+    assert tips["covers"] == "Choose covers found online for 2 albums"
+    assert tips["retry"] == "Read 2 files again" and tips["edit"] == "Edit the tags of 2 songs"
+    assert {a["action"]: a["tip"] for a in bar_actions([plain])}["edit"] == "Edit the song's tags"
 
 
 def test_a_search_keeps_the_headings_whose_words_it_finds_case_and_accents_aside():
@@ -336,15 +428,17 @@ def shown(model):
 
 
 def test_needs_attention_opens_from_the_sidebar_with_its_count_and_chips(lib, qtbot):
-    """R2.8, decision 7: the page and its badge, counting problems (the covers are suggestions);
-    its header "2 problems across 2 songs", split by kind in its tooltip; each heading's songs."""
+    """R2.8, decision 7: the page and its badge, counting problems (the covers are suggestions),
+    "2 problems across 2 songs" in its tooltip; the header the title alone (#155 item 4), the
+    songs the chip chosen covers at the chips' end; each heading's songs."""
     model = lib.property("attention")
     assert lib.property("attentionCount") == "2"  # a name spelled 2 ways, Glass Harbor's year
     assert lib.property("attentionTip") == "2 problems across 2 songs"
     lib.show("attention")
     assert lib.property("title") == "Needs attention" and lib.property("section") == "attention"
-    assert lib.property("viewCount") == "2 problems across 2 songs"
-    assert lib.property("viewCountTip") == "Names 1 · Albums 1"
+    assert lib.property("viewCount") == ""
+    assert model.property("coveredText") == "2 songs"
+    assert [c["label"] for c in model.property("chips")][:3] == ["All (2)", "Copies", "Names (1)"]
     assert lib.property("searchHint") == "Search these" and lib.property("sorts") == []
     assert shown(model) == [("head", "Artist spelled 2 ways"), ("song", "Tidewater"),
                             ("song", "Glass"), ("head", "Album's songs differ in year"),
@@ -352,12 +446,12 @@ def test_needs_attention_opens_from_the_sidebar_with_its_count_and_chips(lib, qt
     assert model.row(1)["where"] == "Glass Harbor" and model.row(2)["artist"] == "lumen drift"
     assert [model.row(i)["last"] for i in range(6)] == [False, False, True, False, False, True]
     assert model.row(0)["first"] and not model.row(1)["first"]
-    assert [c["label"] for c in model.property("chips")][:2] == ["All", "Copies"]
     model.choose("suggestions")
     assert [t for kind, t in shown(model) if kind == "head"] == ["No cover", "No cover"]
-    assert lib.property("viewCount") == "2 problems across 2 songs"  # the problems', whatever
+    assert model.property("coveredText") == "3 songs"  # Glass Harbor's two and Kindling
     model.choose("ignored")
     assert shown(model) == [] and lib.property("emptyText") == "Nothing ignored"
+    assert model.property("coveredText") == ""
     roles = {bytes(v).decode(): k for k, v in model.roleNames().items()}
     model.choose("all")
     assert model.data(model.index(0), roles["title"]) == "Artist spelled 2 ways"
@@ -368,24 +462,104 @@ def test_needs_attention_opens_from_the_sidebar_with_its_count_and_chips(lib, qt
     assert model.song_at(0) is None and model.song_at(1) is not None
     with pytest.raises(ValueError, match="no such chip"):
         model.choose("dupes")
-    # the badge's tooltip and the header count's, as the QML binds them
+    # the badge's tooltip, and the songs covered at the chips' end, as the QML binds them
     assert 'badgeTip: modelData[0] === "attention" ? side.library.attentionTip' in tree.qml(
         "Sidebar.qml"
     )
-    assert "ToolTip.text: header.library.viewCountTip" in tree.qml("ViewHeader.qml")
+    covered = tree.qml_item(tree.qml("AttentionView.qml"), "attentionCovered")
+    assert "text: view.model.coveredText" in covered and "anchors.right: parent.right" in covered
+
+
+def test_a_songs_row_links_its_folder_shows_its_values_and_plays_alone(lib, index):
+    """#155 items 1, 7 and 8 on the page: under an album whose songs differ, each song's own year
+    in the album's place, the one most of the album doesn't share off; the heading's album a link
+    to its page; a folder shown a link to the file; ▶ plays the song alone, now; on a file that
+    couldn't be read or has the wrong extension, it is faded, saying why (#156 item 6)."""
+    model = lib.property("attention")
+    head = model.row(3)
+    assert (head["title"], head["line"], head["albumTitle"]) == (
+        "Album's songs differ in year", "2 songs", "Glass Harbor")  # fmt: skip
+    album = index.read().execute("SELECT id FROM album WHERE title = 'Glass Harbor'").fetchone()[0]
+    assert head["albumId"] == album and model.row(0)["albumId"] == -1
+    tidewater, glass = model.row(4), model.row(5)
+    assert [(p["text"], p["off"]) for p in tidewater["parts"]] == [("2019", False)]
+    assert [(p["text"], p["off"], p["tip"]) for p in glass["parts"]] == [
+        ("2020", True, "Most of the album says 2019")]  # fmt: skip
+    assert glass["where"] == "" and glass["link"] == ""
+    # under the name, the album in its place, no link; a song on no album, its folder a link
+    assert (model.row(1)["where"], model.row(1)["link"], model.row(1)["parts"]) == (
+        "Glass Harbor", "", [])  # fmt: skip
+    assert all(model.row(i)["playable"] for i in (1, 2, 4, 5)) and not model.row(0)["playable"]
+    assert model.queue_from(4) == ([model.song_at(4)], "Needs attention")  # it alone, now
+    assert model.queue_from(0) == ([], "Needs attention")
+    fill(index, [{"path": "Loose/x.mp3", "title": "X", "artist": "lumen drift"},
+                 {"path": "Loose/broken.mp3"}, {"path": "Loose/odd.mp3"}])  # fmt: skip
+    broke = "UPDATE song SET error = 'not audio' WHERE path = 'Loose/broken.mp3'"
+    index.write(lambda c: c.execute(broke)).result()
+    odd = ("UPDATE song SET error = 'an M4A file', error_cause = ?, head_kind = 'm4a'"
+           " WHERE path = 'Loose/odd.mp3'")  # fmt: skip
+    index.write(lambda c: c.execute(odd, (misnamed.CAUSE,))).result()
+    lib.reload()
+    model.choose("all")
+    rows = {model.row(i)["about"]: i for i in range(model.rowCount())
+            if model.row(i)["type"] == "song"}  # fmt: skip
+    loose = model.row(rows["Loose/x.mp3"])
+    assert (loose["where"], loose["link"]) == ("Loose", "Loose/x.mp3")
+    broken = model.row(rows["Loose/broken.mp3"])
+    assert (broken["where"], broken["link"], broken["playable"]) == (
+        "Loose", "Loose/broken.mp3", False)  # fmt: skip
+    assert model.queue_from(rows["Loose/broken.mp3"]) == ([], "Needs attention")
+    # a file that can't play: its ▶ faded, saying why (#156 item 6); one that plays says nothing
+    assert broken["playNote"] == "Files that couldn't be read don't play"
+    wrong = model.row(rows["Loose/odd.mp3"])
+    assert not wrong["playable"]
+    assert wrong["playNote"] == "Files with the wrong extension don't play until renamed"
+    assert loose["playable"] and loose["playNote"] == ""
+    # a song whose tags differ from its path: the tag's value, then the path's
+    differs = """[["year", "differs", "2021", "2019"]]"""
+    index.write(lambda c: c.execute("UPDATE song SET path_diff = ? WHERE path = 'LD/GH/01.flac'",
+                                    (differs,))).result()  # fmt: skip
+    lib.reload()
+    model.choose("paths")
+    (song,) = [model.row(i) for i in range(model.rowCount()) if model.row(i)["type"] == "song"]
+    assert [p["text"] for p in song["parts"]] == ["2019 → 2021"] and song["where"] == ""
+    # the QML: the folder a link drawn as Review…'s, the album's to its page, the ▶ and the
+    # double click (read from the source: a test never reaches a tooltip)
+    view = tree.qml("AttentionView.qml")
+    link = view[view.index("id: where") : view.index("objectName: row.parts.length")]
+    assert 'color: row.link !== "" ? Theme.accentHi : Theme.muted' in link
+    assert "font.underline: whereHover.hovered" in link and "ToolTip.text: row.link" in link
+    assert "view.library.showFile(row.link)" in link
+    assert "gesturePolicy: TapHandler.ReleaseWithinBounds" in link  # the link's, not the row's
+    album_link = tree.qml_item(view, "headingAlbum")
+    assert "color: Theme.accentHi" in album_link and "underline: albumHover.hovered" in album_link
+    assert 'ToolTip.text: qsTr("Go to this album")' in album_link
+    assert "view.library.openAlbum(row.albumId)" in album_link
+    play = tree.qml_item(view, "playAttentionSong")
+    assert "visible: songHover.hovered || row.current" in play  # shown as the live ▶ is
+    assert 'ToolTip.text: row.playable ? qsTr("Play this song") : row.playNote' in play
+    assert "opacity: row.playable ? 1 : 0.45" in play  # faded as a bar's action waiting
+    assert "enabled: row.playable" in play and "Accessible.description: row.playNote" in play
+    assert "view.player.playFrom(view.model, row.index)" in play
+    assert "onDoubleTapped: if (view.problems !== null) view.problems.openRow(view.model," in view
+    values = view[view.index('"attentionValues"') : view.index('objectName: "playAttentionSong"')]
+    assert "color: modelData.off ? Theme.warn : Theme.cell" in values
+    assert "border.color: modelData.off ? Theme.warn : Theme.border" in values
 
 
 def test_a_search_keeps_the_headings_whose_words_it_finds(lib):
-    """R2.7 on the page: "1 of 2 problems"; one that finds none says so."""
+    """R2.7 on the page: the songs of the headings it keeps counted; one that finds none says
+    so."""
     lib.show("attention")
     model = lib.property("attention")
     lib.setSearch("spelled")
-    assert lib.property("viewCount") == "1 of 2 problems"
     assert [t for kind, t in shown(model) if kind == "head"] == ["Artist spelled 2 ways"]
+    assert model.property("coveredText") == "2 songs"
     lib.setSearch("zebra")
     assert lib.property("emptyText") == "No problems match “zebra”"
+    assert model.property("coveredText") == ""
     lib.show("attention")  # anew: its search gone
-    assert lib.property("viewCount") == "2 problems across 2 songs"
+    assert model.property("coveredText") == "2 songs"
 
 
 def test_with_nothing_to_look_at_the_page_says_so_and_the_sidebar_shows_no_count(
@@ -400,8 +574,7 @@ def test_with_nothing_to_look_at_the_page_says_so_and_the_sidebar_shows_no_count
         library.show("attention")
         assert library.property("attentionCount") == "" and library.property("attentionTip") == ""
         assert library.property("emptyText") == "Nothing needs attention"
-        assert library.property("viewCount") == "No problems"
-        assert library.property("viewCountTip") == ""
+        assert library.property("viewCount") == ""
     finally:
         library.close()
 
@@ -966,6 +1139,7 @@ def test_the_tour_chooses_a_chip_and_selects_songs(root, index):
         assert [model.row(i)["title"] for i in range(model.rowCount())
                 if model.data(model.index(i), role(model, "selected"))] == ["Glass"]  # fmt: skip
         assert rows == [2]
+        assert model.data(model.index(2), role(model, "current"))  # its ▶ shown, as L09 draws it
         needs.go({"view": "albums"})
         assert model.property("chip") == "names"
         model.select_songs([])
@@ -1204,6 +1378,65 @@ def test_needs_attention_loads_from_the_sidebar_and_its_merge_opens_with_no_qml_
     assert find(shell, "headingAction-retry") and find(shell, "headingAction-ignore")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
+
+
+@pytest.mark.slow
+def test_the_chips_stay_on_one_line_scrolled_across_the_songs_count_outside_at_the_end(
+    shell, qtbot, qtlog
+):
+    """R2.8, #156 item 3: at 200 % the chips don't fit; they stay on one line, a Flickable across
+    as Albums' genre chips are, clipped, the sideways wheel scrolling them to Ignored, while the
+    songs count stays at the bar's right end, outside what scrolls; no text drawn wrongly."""
+    shell.zoom.set_text_size(200)
+    qtbot.waitUntil(lambda: shell.window.contentItem().width() == pytest.approx(1280 / 2),
+                    timeout=WAIT)  # fmt: skip
+    shell.library.show("attention")
+    shell.attention.go({"view": "attention", "attention": "all"})
+    settled(shell, qtbot)
+    (chips,) = tree.named(shell.window.contentItem(), "attentionChips")
+    (covered,) = find(shell, "attentionCovered")
+    assert chips.property("clip") and chips.property("contentWidth") > chips.width()
+    each = [i for i in tree.walk(chips) if i.objectName().startswith("attentionChip-")]
+    assert len(each) == len(shell.library.property("attention").property("chips"))
+    assert len({round(c.mapToScene(QPointF(0, 0)).y()) for c in each}) == 1  # one line
+    end = chips.mapToScene(QPointF(chips.width(), 0)).x()
+    covered_x = covered.mapToScene(QPointF(0, 0)).x()
+    assert covered_x >= end and covered.parentItem() is chips.parentItem()  # outside the scroll
+    at = chips.mapToScene(QPointF(chips.width() / 2, chips.height() / 2))
+    most = chips.property("contentWidth") - chips.width()
+    for n in range(40):  # a touchpad's sideways scroll, a notch at a time, to the end
+        before = chips.property("contentX")
+        if before == pytest.approx(most):
+            break
+        event = QWheelEvent(at, shell.window.mapToGlobal(at), QPoint(0, 0), QPoint(-120, 0),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                            Qt.ScrollPhase.NoScrollPhase, False)  # fmt: skip
+        event.setTimestamp(1000 * (n + 1))  # apart, so each notch is its own
+        QGuiApplication.sendEvent(shell.window, event)
+        qtbot.waitUntil(lambda b=before: chips.property("contentX") > b, timeout=WAIT)
+        qtbot.waitUntil(lambda: not chips.property("moving"), timeout=WAIT)
+    assert chips.property("contentX") == pytest.approx(most)
+    assert covered.mapToScene(QPointF(0, 0)).x() == pytest.approx(covered_x)  # it stays put
+    settled(shell, qtbot)
+    assert layout.faults(shell.window) == []  # what is scrolled out of view isn't a fault
+
+    def shown(name):  # the chips laid out, and the chip `name` whole in their view
+        (c,) = [i for i in tree.walk(chips) if i.objectName() == f"attentionChip-{name}"]
+        (last,) = [i for i in tree.walk(chips) if i.objectName() == "attentionChip-ignored"]
+        if last.mapToItem(chips.property("contentItem"), QPointF(0, 0)).x() <= 0:
+            return False  # made anew as a chip is chosen, not laid out yet
+        left = c.mapToItem(chips, QPointF(0, 0)).x()
+        return left >= -0.5 and left + c.width() <= chips.width() + 0.5
+
+    # a chip chosen elsewhere (Back, a link, the tour) is scrolled into view
+    assert not shown("all")
+    shell.attention.go({"view": "attention", "attention": "copies"})
+    qtbot.waitUntil(lambda: shown("copies"), timeout=WAIT)
+    shell.attention.go({"view": "attention", "attention": "ignored"})
+    qtbot.waitUntil(lambda: shown("ignored"), timeout=WAIT)  # the last: scrolled to the end
+    assert chips.property("contentX") == pytest.approx(
+        chips.property("contentWidth") - chips.width())  # fmt: skip
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 
 @pytest.mark.slow

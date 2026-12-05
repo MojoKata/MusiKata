@@ -93,6 +93,7 @@ Rectangle {
         ListView {  // timed lyrics, followed (R17.2)
             id: lines
             objectName: "lyricsLines"
+            SmoothWheel { }  // R6.13
             anchors.fill: parent
             anchors.leftMargin: 6
             anchors.rightMargin: 6
@@ -162,6 +163,7 @@ Rectangle {
 
         Flickable {  // plain lyrics, scrolled by hand (R17.2)
             objectName: "lyricsPlain"
+            SmoothWheel { }  // R6.13
             anchors.fill: parent
             visible: panel.state_ === "plain"
             contentHeight: plain.height + 24

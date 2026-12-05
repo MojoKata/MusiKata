@@ -25,6 +25,7 @@ Item {
         id: sw
         property bool on: false
         property string name
+        property string tip: ""  // what off or on does, where its line leaves it out (R6.12)
         signal toggled(bool on)
         width: 40
         height: 22
@@ -38,8 +39,12 @@ Item {
         Accessible.name: sw.name
         Accessible.checkable: true
         Accessible.checked: sw.on
+        Accessible.description: sw.tip
         Keys.onSpacePressed: sw.toggled(!sw.on)
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
+        ToolTip.visible: swHover.hovered && sw.tip !== ""
+        ToolTip.text: sw.tip
+        ToolTip.delay: 400
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: sw.toggled(!sw.on) }  // its own, never the rows' Flickable's
         Rectangle { x: sw.on ? 20 : 3; y: 3; width: 16; height: 16; radius: 8; color: Theme.knob }
     }
@@ -243,6 +248,7 @@ Item {
         Flickable {
             id: pane
             objectName: "settingsRows"
+            SmoothWheel { }  // R6.13
             x: divider.x + 28
             y: 64
             width: card.width - x - dialog.pad
@@ -429,6 +435,7 @@ Item {
                                 width: visible ? 40 : 0
                                 on: row.modelData.value === true
                                 name: row.modelData.name
+                                tip: row.modelData.tip || ""
                                 onToggled: (on) => { dialog.focusKey = row.modelData.key; dialog.settings.set(row.modelData.key, on) }
                             }
                             Row {  // a number, and its unit
@@ -699,6 +706,7 @@ Item {
                     font { family: Theme.sans; pixelSize: 14 }
                 }
                 ScrollView {
+                    id: genreView
                     x: 28
                     anchors.top: sheetAbout.bottom
                     anchors.topMargin: 14
@@ -718,6 +726,7 @@ Item {
                         TabOut { target: genreText }  // Tab goes on to the next control, never typed (R18.2)
                     }
                 }
+                SmoothWheel { view: genreView.contentItem; over: true }  // R6.13
                 Text {  // the genres said to be the same (R9.5), offered for a merge
                     id: sameAbout
                     x: 28
@@ -749,6 +758,7 @@ Item {
                         TabOut { target: sameText }  // Tab goes on to the next control, never typed (R18.2)
                     }
                 }
+                SmoothWheel { view: sameBox.contentItem; over: true }  // R6.13
                 Row {
                     id: sheetButtons
                     anchors { right: parent.right; rightMargin: 28; bottom: parent.bottom; bottomMargin: 22 }

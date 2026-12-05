@@ -120,6 +120,7 @@ Rectangle {
     ListView {
         id: rows
         objectName: panel.full ? "queueRows" : "upNextRows"
+        SmoothWheel { }  // R6.13
         x: panel.full ? 14 : 10
         y: panel.full ? 82 : 72
         width: parent.width - 2 * x

@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -43,8 +43,9 @@ from musikata_core import playlists as core
 
 from .edittags import target_at
 from .folders import FolderModel
-from .models import SongsModel, plural, song_order
+from .models import SongsModel, plural
 from .nowplaying import read_songs
+from .picks import Picks
 from .playlists import OUTSIDE_NOT_ADDED, EntriesModel, is_smart, smart_text
 
 if TYPE_CHECKING:
@@ -217,35 +218,6 @@ def window_text(outside: int) -> str:
 # ---------- the songs of an album, an artist, a genre ----------
 
 
-def album_songs(c: sqlite3.Connection, album: int) -> tuple[list[int], str]:
-    """An album's songs by disc and track (as Play plays them), and its title and artist."""
-    ids = [int(i) for (i,) in c.execute(
-        f"SELECT id FROM song WHERE album_id = ? ORDER BY {song_order('tracks')}", (album,)
-    )]  # fmt: skip
-    r = c.execute("SELECT title, artist FROM album WHERE id = ?", (album,)).fetchone()
-    name = (f"{r[0]} · {r[1]}" if r[1] else str(r[0])) if r else ""
-    return ids, name
-
-
-def artist_songs(c: sqlite3.Connection, artist: int) -> tuple[list[int], str]:
-    """An artist's songs, on their albums and others', by album, disc and track; and the name."""
-    ids = [int(i) for (i,) in c.execute(
-        "SELECT id FROM song WHERE artist_id = ? OR album_id IN (SELECT id FROM album WHERE"
-        f" artist_id = ?) ORDER BY {song_order('artist')}", (artist, artist)
-    )]  # fmt: skip
-    r = c.execute("SELECT name FROM artist WHERE id = ?", (artist,)).fetchone()
-    return ids, str(r[0]) if r else ""
-
-
-def genre_songs(c: sqlite3.Connection, genre: str) -> tuple[list[int], str]:
-    """A genre's songs in its page's order (as Play all plays them), and its name."""
-    ids = [int(i) for (i,) in c.execute(
-        "SELECT id FROM song WHERE id IN (SELECT song_id FROM song_genre WHERE genre = ?)"
-        f" ORDER BY {song_order('artist')}", (genre,)
-    )]  # fmt: skip
-    return ids, genre
-
-
 # ---------- the bridge ----------
 
 
@@ -338,21 +310,13 @@ class Dragging(QObject):
         elif isinstance(model, SongsModel):
             self._carry(model.songs_at(row))
 
-    @Slot(int)
-    def carryAlbum(self, album: int) -> None:  # noqa: N802
-        """An album dragged from the Albums grid or list, or an artist's or a genre's page."""
-        songs, name = album_songs(self._read(), album)
-        self._carry(songs, [name])
-
-    @Slot(int)
-    def carryArtist(self, artist: int) -> None:  # noqa: N802
-        songs, name = artist_songs(self._read(), artist)
-        self._carry(songs, [name])
-
-    @Slot(str)
-    def carryGenre(self, genre: str) -> None:  # noqa: N802
-        songs, name = genre_songs(self._read(), genre)
-        self._carry(songs, [name])
+    @Slot(QObject, "QVariant")
+    def carryPicked(self, picks: QObject, key: object) -> None:  # noqa: N802
+        """An album, artist or genre dragged (`key`: its id or name) from the grid or list whose
+        selection is `picks` (Albums, Artists, Genres, an artist's or a genre's page): the whole
+        selection when it is in it, as Folders' drag (#156), else itself (Picks.carried)."""
+        if isinstance(picks, Picks) and isinstance(key, Hashable):
+            self._carry(*picks.carried(key))
 
     # ---------- the platform's drag ----------
 

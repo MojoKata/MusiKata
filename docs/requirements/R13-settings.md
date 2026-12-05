@@ -36,12 +36,14 @@ R13.7. **Playback**: the output device (R7.7); **Equalizer…** (R19); ReplayGai
 (R7.5), and the pre-amp for songs without it; **Resume where I left off** (on) (R1.8).
 
 R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); the visualization's bands and
-speed (R11.3.1); **Tint views with the cover's colour** (on) (R6.2.2); **Text size**, 80 % to
-200 % in a browser's steps, 80, 90, 100, 110, 125, 150, 175 and 200 % (R18.3); **Reduce motion**:
-Match system (the default), On or Off (R18.5). Ctrl++ and Ctrl+- (Cmd on macOS) step the Text size
-to the next step up and down and Ctrl+0 sets it back to 100 %, kept as a change made here is. A
-size kept between two steps, as an older MusiKata's 90 % to 150 % in 10 % steps, is read as the
-nearest step (120 % as 125 %).
+speed (R11.3.1); **Tint views with the cover's colour** (on) (R6.2.2); **Text size**, 80 % to 200 %
+in a browser's steps, 80, 90, 100, 110, 125, 150, 175 and 200 % (R18.3); **Smooth scrolling** (on)
+glides a view where the wheel sends it (R6.13), and **Open on double-click** (on) has a click select
+a folder, album, artist or genre and a double click open it (R6.12.2); **Reduce motion**: Match
+system (the default), On or Off (R18.5). Ctrl++ and Ctrl+- (Cmd on macOS) step the Text size to
+the next step up and down and Ctrl+0 sets it back to 100 %, kept as a change made here is. A size
+kept between two steps, as an older MusiKata's 90 % to 150 % in 10 % steps, is read as the nearest
+step (120 % as 125 %).
 
 R13.9. Settings are kept as `settings.json` in two places (R1.5), and Settings shows which a row
 is in. Both files are readable and hand-editable; an unknown or broken value is reported in the log

@@ -21,7 +21,7 @@ import sqlite3
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Hashable, Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import (
@@ -37,6 +37,7 @@ from PySide6.QtCore import (
 
 from musikata_core import albums, folders, search
 
+from .picks import Picks
 from .selection import NOT_MINE, Selection, selection_text
 
 log = logging.getLogger(__name__)
@@ -137,9 +138,9 @@ SONG_COLUMNS = (
 
 # the selection bar's actions after Play next (L03-songs-bulk-edit), each an icon alone: Add to
 # playlist (its menu of the playlists, R8), Edit tags (R4.2), Infer… (R3.1) and Organize… (R12.2),
-# by their `action`; each its name (`label`), and in its tooltip what it does where the name
-# doesn't say (`tip`) and its key (`key`, Theme.tipKeys' name: R6.12); those that change the
-# root's files `writes` (R1.5.2: disabled while it is read-only)
+# by their `action`; each its name (`label`), what a screen reader says, and in its tooltip what it
+# does (`tip`) and its key (`key`, Theme.tipKeys' name: R6.12, #155); those that change the root's
+# files `writes` (R1.5.2: disabled while it is read-only)
 ADD_TO_PLAYLIST: dict[str, object] = {
     "label": "Add to playlist",
     "icon": "playlist",
@@ -151,7 +152,7 @@ ADD_TO_PLAYLIST: dict[str, object] = {
 EDIT_TAGS: dict[str, object] = {
     "label": "Edit tags",
     "icon": "genre",
-    "tip": "",
+    "tip": "Edit the tags of the songs selected",
     "key": "edit",
     "later": "",
     "action": "edit",
@@ -160,7 +161,7 @@ EDIT_TAGS: dict[str, object] = {
 INFER: dict[str, object] = {
     "label": "Infer…",
     "icon": "wand",
-    "tip": "Offer suggestions on tags from the files' paths",
+    "tip": "Choose the tags to take from the paths of the songs selected",
     "key": "",
     "later": "",
     "action": "infer",
@@ -922,6 +923,45 @@ class SongsModel(PagedModel):
     laterActions = QtProperty(list, lambda self: SONG_LATER, constant=True)
 
 
+# ---------- the songs an album, an artist or a genre stands for ----------
+
+
+def album_songs(c: sqlite3.Connection, album: int) -> tuple[list[int], str]:
+    """An album's songs by disc and track (as Play plays them), and its title and artist."""
+    ids = [int(i) for (i,) in c.execute(
+        f"SELECT id FROM song WHERE album_id = ? ORDER BY {song_order('tracks')}", (album,)
+    )]  # fmt: skip
+    r = c.execute("SELECT title, artist FROM album WHERE id = ?", (album,)).fetchone()
+    name = (f"{r[0]} · {r[1]}" if r[1] else str(r[0])) if r else ""
+    return ids, name
+
+
+def album_title(c: sqlite3.Connection, album: int) -> str:
+    """An album's title alone: where the queue says its songs come from (R7.1), as its Play,
+    and its selection bar's for it alone, say; "" for one not there."""
+    r = c.execute("SELECT title FROM album WHERE id = ?", (album,)).fetchone()
+    return str(r[0]) if r else ""
+
+
+def artist_songs(c: sqlite3.Connection, artist: int) -> tuple[list[int], str]:
+    """An artist's songs, on their albums and others', by album, disc and track; and the name."""
+    ids = [int(i) for (i,) in c.execute(
+        "SELECT id FROM song WHERE artist_id = ? OR album_id IN (SELECT id FROM album WHERE"
+        f" artist_id = ?) ORDER BY {song_order('artist')}", (artist, artist)
+    )]  # fmt: skip
+    r = c.execute("SELECT name FROM artist WHERE id = ?", (artist,)).fetchone()
+    return ids, str(r[0]) if r else ""
+
+
+def genre_songs(c: sqlite3.Connection, genre: str) -> tuple[list[int], str]:
+    """A genre's songs in its page's order (as Play all plays them), and its name."""
+    ids = [int(i) for (i,) in c.execute(
+        "SELECT id FROM song WHERE id IN (SELECT song_id FROM song_genre WHERE genre = ?)"
+        f" ORDER BY {song_order('artist')}", (genre,)
+    )]  # fmt: skip
+    return ids, genre
+
+
 # the albums with a song of a genre (R9.1's page), its parameter the genre
 GENRE_ALBUMS = (
     "id IN (SELECT song.album_id FROM song_genre JOIN song ON song.id = song_genre.song_id"
@@ -934,11 +974,12 @@ class AlbumsModel(PagedModel):
     whose genre is one (Albums' chips); or one artist's, by year; or those with a song of a genre
     (a genre's page, R9.1), by album artist and title. Each row: its id (albumId), title, artist,
     year, the line under its cover ("Lumen Drift · 2019"), genre, songs, length and cover,
-    whether it is playing, and its dot and the dot's tooltip (R2.8.2: its songs' problems)."""
+    whether it is playing, and its dot and the dot's tooltip (R2.8.2: its songs' problems), and
+    whether it is selected: `picks` holds the selection, by album id (R6.12.2)."""
 
     roles = (
         "albumId", "title", "artist", "year", "line", "genre", "songs", "time", "cover", "playing",
-        "dot", "dotTip",
+        "dot", "dotTip", "selected",
     )  # fmt: skip
 
     key = "album.id"
@@ -956,6 +997,15 @@ class AlbumsModel(PagedModel):
         self._of_genre: str | None = None  # a genre's page's: the genre of their songs
         self._sort = "artist"
         self._playing = -1  # the id of the album playing
+        self._picks = Picks(
+            self._listed,
+            lambda album: album_songs(read(), cast(int, album)),
+            "album",
+            "albums",
+            lambda: self._changed("selected"),
+            self,
+            lambda album: album_title(read(), cast(int, album)),  # as its own Play says (#156)
+        )
 
     def _query(self) -> tuple[str, str, str, tuple[Any, ...], str]:
         cols = "id, title, artist, year, genre, songs, length, thumb"
@@ -1009,7 +1059,16 @@ class AlbumsModel(PagedModel):
                 return ""
             album = int(row["albumId"])
             return self.marks.album_dot(album) if name == "dot" else self.marks.album_tip(album)
+        if name == "selected":
+            return self._picks.has(row["albumId"])
         return row["albumId"] == self._playing if name == "playing" else row[name]
+
+    def _listed(self) -> list[int]:
+        """The albums listed, by id, in the list's order."""
+        return (self._ids or [])[: self._count]
+
+    def _rows_found(self) -> None:
+        self._picks.keep()
 
     def for_artist(self, artist_id: int) -> None:
         """Lists that artist's albums instead, and reads them."""
@@ -1033,6 +1092,8 @@ class AlbumsModel(PagedModel):
             self._playing = album_id
             self._changed("playing")
 
+    picks = QtProperty(QObject, lambda self: self._picks, constant=True)  # R6.12.2
+
 
 def artist_thumbs(artist: str) -> str:
     """SQL for an artist's mosaic (R2.6): the covers of up to four of their albums, those with the
@@ -1049,10 +1110,33 @@ def artist_thumbs(artist: str) -> str:
 
 class ArtistsModel(PagedModel):
     """Artists (R2.6), by their sort names (R2.13): each row its id (artistId), name, the line
-    under it ("3 albums · 41 songs") and its mosaic (artist_thumbs)."""
+    under it ("3 albums · 41 songs"), its mosaic (artist_thumbs) and whether it is selected:
+    `picks` holds the selection, by artist id (R6.12.2)."""
 
-    roles = ("artistId", "name", "line", "tiles")
+    roles = ("artistId", "name", "line", "tiles", "selected")
     key = "artist.id"
+
+    def __init__(
+        self,
+        read: Callable[[], sqlite3.Connection],
+        parent: QObject | None = None,
+        searcher: Searcher | None = None,
+    ) -> None:
+        super().__init__(read, parent, searcher)
+        self._picks = Picks(
+            lambda: (self._ids or [])[: self._count],
+            lambda artist: artist_songs(read(), cast(int, artist)),
+            "artist",
+            "artists",
+            lambda: self._changed("selected"),
+            self,
+        )
+
+    def _value(self, row: dict[str, Any], name: str) -> Any:
+        return self._picks.has(row["artistId"]) if name == "selected" else row[name]
+
+    def _rows_found(self) -> None:
+        self._picks.keep()
 
     def _query(self) -> tuple[str, str, str, tuple[Any, ...], str]:
         cols = f"id, name, albums, songs, {artist_thumbs('artist.id')}"
@@ -1075,6 +1159,8 @@ class ArtistsModel(PagedModel):
             "line": artist_line(albums, songs),
             "tiles": tiles((thumbs or "").split()),
         }
+
+    picks = QtProperty(QObject, lambda self: self._picks, constant=True)  # R6.12.2
 
 
 def artist_line(albums: int, songs: int) -> str:

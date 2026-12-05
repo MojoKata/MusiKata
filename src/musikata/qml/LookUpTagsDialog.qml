@@ -32,6 +32,7 @@ Item {
     Flickable {  // the card, scrolled when the window is too short for it (a large text size, R18.3)
         id: cardArea
         objectName: "lookUpTagsArea"
+        SmoothWheel { }  // R6.13
         width: card.width
         height: Math.min(card.height, parent.height - 16)
         anchors.centerIn: parent
@@ -183,6 +184,7 @@ Item {
                 ListView {  // a row per release, best first (R16.5); three shown, the rest scrolled to
                     id: releaseList
                     objectName: "lookUpReleases"
+                    SmoothWheel { }  // R6.13
                     width: parent.width
                     height: Math.min(count, 3) * 56 - (count ? 10 : 0)
                     visible: count > 0

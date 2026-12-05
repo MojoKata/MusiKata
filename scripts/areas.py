@@ -49,6 +49,7 @@ CODE = {
             "db",
             "scanner",
             "unreadable",
+            "misnamed",
             "albums",
             "sortnames",
             "watch",

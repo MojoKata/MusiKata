@@ -25,6 +25,7 @@ Window {
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
     Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
     Binding { target: Theme; property: "zoom"; value: win.zoom !== null ? win.zoom.scale : 1 }  // R18.3
+    Binding { target: Theme; property: "wheel"; value: win.settings.scrolling }  // R6.13
     width: 1280
     height: 800
     minimumWidth: 960
@@ -78,6 +79,7 @@ Window {
         Flickable {  // the welcome, scrolled when the window is smaller than it (a large text size, R18.3)
             id: room
             objectName: "firstRoom"
+            SmoothWheel { }  // R6.13
             anchors.fill: parent
             contentWidth: Math.max(width, content.width + 48)
             contentHeight: Math.max(height, content.height + 48)

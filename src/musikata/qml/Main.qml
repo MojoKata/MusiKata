@@ -151,6 +151,8 @@ Window {
     Binding { target: Theme; property: "zoom"; value: win.zoom !== null ? win.zoom.scale : 1 }  // R18.3
     Binding { target: Theme; property: "menuKeys"; value: win.shortcuts.menuKeys }  // R6.6
     Binding { target: Theme; property: "tipKeys"; value: win.shortcuts.tipKeys }  // R6.12
+    Binding { target: Theme; property: "wheel"; value: win.settings.scrolling }  // R6.13
+    Binding { target: Theme; property: "openOnDoubleClick"; value: win.settings.openOnDoubleClick }  // R6.12.2
     Connections {  // Settings › Library › Change… (R2.1)
         target: win.settings
         function onPickRoot() { pick.open() }
@@ -371,11 +373,11 @@ Window {
                 playlist: playlist
             })[win.library.view]
         }
-        Component { id: albums; AlbumsView { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; art: win.art; dragging: win.dragging } }
+        Component { id: albums; AlbumsView { coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; art: win.art; dragging: win.dragging; playlists: win.playlists } }
         Component { id: album; AlbumPage { problems: win.problems; coverBars: lentBars; navigation: win.navigation; tints: win.tints; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; infer: win.infer; lookup: win.tagsOnline; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing; lyrics: win.albumLyrics } }
-        Component { id: artists; ArtistsView { navigation: win.navigation; library: win.library; dragging: win.dragging } }
+        Component { id: artists; ArtistsView { navigation: win.navigation; library: win.library; player: win.player; dragging: win.dragging; playlists: win.playlists } }
         Component { id: artist; ArtistPage { problems: win.problems; coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
-        Component { id: genreList; GenresView { navigation: win.navigation; library: win.library; player: win.player; genres: win.genres; dragging: win.dragging } }
+        Component { id: genreList; GenresView { navigation: win.navigation; library: win.library; player: win.player; genres: win.genres; dragging: win.dragging; playlists: win.playlists } }
         Component { id: genre; GenrePage { problems: win.problems; coverBars: lentBars; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; art: win.art; genres: win.genres; playlists: win.playlists; dragging: win.dragging; removing: win.removing } }
         Component { id: songs; SongsView { problems: win.problems; navigation: win.navigation; library: win.library; player: win.player; edit: win.edit; ratings: win.ratings; infer: win.infer; playlists: win.playlists; dragging: win.dragging; organize: win.organize; removing: win.removing } }
         Component { id: needs; AttentionView { navigation: win.navigation; library: win.library; attention: win.attention; player: win.player; removing: win.removing; problems: win.problems; edit: win.edit; infer: win.infer; art: win.art; organize: win.organize; playlists: win.playlists } }

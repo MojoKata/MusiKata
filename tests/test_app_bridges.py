@@ -965,6 +965,49 @@ def test_a_file_read_again_now_reads_on_a_worker_and_the_lists_follow(
     lib.wait()
 
 
+def test_after_a_scan_the_songs_first_bytes_are_looked_at_a_step_at_a_time_in_the_background(
+    index, tmp_path, qtbot, monkeypatch
+):
+    """R2.3, db's version 20: the songs an index had before it kept the kind their first bytes
+    say are looked at once a whole scan ends, a step at a time between scans; one whose bytes are
+    another kind than its name says is read again and listed under Extensions (R2.8), not as a
+    file that couldn't be read, and the root's card doesn't count it as one."""
+    root = tmp_path / "Music"
+    for n in range(5):
+        wav(root / f"{n}.wav", n)
+    wav(root / "Signal Fires.mp3", 9)
+    lib = bridges.Library(str(root), index, str(tmp_path), threads)
+    with qtbot.waitSignal(lib.scanningChanged):
+        lib.rescan()
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    c = index.read()
+
+    def unchecked():
+        return c.execute("SELECT COUNT(*) FROM song WHERE head_kind IS NULL").fetchone()[0]
+
+    qtbot.waitUntil(lambda: unchecked() == 0, timeout=10_000)
+    assert lib.property("attention").chip_counts()["extensions"] == 1
+    assert lib.property("dot") == "ok"  # not a file that couldn't be read
+    # an older index: no kind kept, the misnamed file read as a song by the reader its name says
+    index.write(lambda c: c.execute("UPDATE song SET head_kind = NULL, error = NULL,"
+                                    " error_cause = NULL")).result()  # fmt: skip
+    lib.reload()
+    qtbot.waitUntil(lambda: lib.property("attention").chip_counts()["extensions"] == 0,
+                    timeout=10_000)  # fmt: skip
+    monkeypatch.setattr(scanner, "CHECKED", 2)
+    steps = []
+    real = scanner.check_heads
+    monkeypatch.setattr(scanner, "check_heads", lambda *a: steps.append(a[3]) or real(*a))
+    with qtbot.waitSignal(lib.scanningChanged):
+        lib.rescan()
+    qtbot.waitUntil(lambda: unchecked() == 0, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("attention").chip_counts()["extensions"] == 1,
+                    timeout=10_000)  # fmt: skip
+    qtbot.waitUntil(lambda: len(steps) == 4, timeout=10_000)  # 2, 2, 2, then none left
+    assert steps == [2, 2, 2, 2]
+    lib.close()
+
+
 def test_a_file_read_again_when_a_worker_died_makes_them_anew(index, tmp_path, qtbot):
     root = tmp_path / "Music"
     wav(root / "1.wav", 1)

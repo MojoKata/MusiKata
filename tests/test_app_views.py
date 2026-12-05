@@ -147,7 +147,7 @@ def test_clicks_open_a_view_an_album_its_artist_and_go_back(shell, qtbot):
     grid = items(shell.window.contentItem(), "albums")[0]
     qtbot.waitUntil(lambda: grid.property("count") == 4, timeout=WAIT)
     first = grid.property("contentItem").childItems()[0]
-    click(shell, first, 40, 40)  # its cover: Glass Harbor, the first by artist and title
+    dclick(shell, first, 40, 40)  # its cover: Glass Harbor, the first by artist and title
     qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
     assert lib.property("album").property("title") == "Glass Harbor"
     settle(shell, qtbot)
@@ -165,6 +165,130 @@ def test_clicks_open_a_view_an_album_its_artist_and_go_back(shell, qtbot):
     qtbot.waitUntil(lambda: lib.property("view") == "artists", timeout=WAIT)
     click(shell, one(shell, "side-songs"))
     qtbot.waitUntil(lambda: lib.property("view") == "songs", timeout=WAIT)
+
+
+def dclick(shell, item, x, y):
+    at = item.mapToScene(QPointF(x, y)).toPoint()
+    QTest.mouseDClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
+
+
+def click_with(shell, item, modifiers, x=40, y=40):
+    at = item.mapToScene(QPointF(x, y)).toPoint()
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, modifiers, at)
+
+
+def tiles_of(shell, kind):
+    """The tiles of a kind shown (AlbumTile, ArtistTile, GenreTile, AlbumRow), by where they are."""
+    found = [i for i in tree.walk(shell.window.contentItem())
+             if i.metaObject().className().startswith(kind + "_QMLTYPE")
+             and i.isVisible()]  # fmt: skip
+    return sorted(found, key=lambda i: (i.mapToScene(QPointF(0, 0)).y(),
+                                        i.mapToScene(QPointF(0, 0)).x()))  # fmt: skip
+
+
+CTRL = Qt.KeyboardModifier.ControlModifier
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("view", "model", "kind", "page", "bar", "two"),
+    [
+        ("albums", "albums", "AlbumTile", "album", "albumsBar", "2 albums"),
+        ("artists", "artists", "ArtistTile", "artist", "artistsBar", "2 artists"),
+        ("genres", "genreList", "GenreTile", "genre", "genresBar", "2 genres"),
+    ],
+)
+def test_a_click_selects_albums_artists_and_genres_and_a_double_click_opens_them(
+    shell, qtbot, qtlog, view, model, kind, page, bar, two
+):
+    """R6.12.2 (L01-albums): as Folders, a click selects a tile, Ctrl-click adds, the selection
+    bar counts them, × clears; a double click opens it."""
+    lib = shell.library
+    lib.show(view)
+    settle(shell, qtbot)
+    picks = lib.property(model).property("picks")
+    qtbot.waitUntil(lambda: len(tiles_of(shell, kind)) >= 2, timeout=WAIT)
+    first, second = tiles_of(shell, kind)[:2]
+    click(shell, first, 40, 40)
+    qtbot.waitUntil(lambda: first.property("selected"), timeout=WAIT)
+    assert lib.property("view") == view and picks.property("count") == 1
+    shown = one(shell, bar)
+    assert visible(shown) and shown.property("text") == picks.property("text")
+    click_with(shell, second, CTRL)
+    qtbot.waitUntil(lambda: picks.property("text") == two, timeout=WAIT)
+    assert second.property("selected") and first.property("selected")
+    click(shell, tree.one(shown, "clearSelection"))
+    qtbot.waitUntil(lambda: picks.property("count") == 0, timeout=WAIT)
+    assert not visible(shown)
+    dclick(shell, second, 40, 40)
+    qtbot.waitUntil(lambda: lib.property("view") == page, timeout=WAIT)
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
+def test_with_open_on_double_click_off_a_click_opens_and_the_box_and_ctrl_click_select(
+    shell, qtbot
+):
+    """R6.12.2: off, a click opens an album, a folder; Ctrl-click and the checkbox select."""
+    lib = shell.library
+    shell.prefs.set("appearance.open_on_double_click", False)
+    settle(shell, qtbot)
+    picks = lib.property("albums").property("picks")
+    first, second = tiles_of(shell, "AlbumTile")[:2]
+    click_with(shell, first, CTRL)
+    qtbot.waitUntil(lambda: first.property("selected"), timeout=WAIT)
+    click(shell, first, 20, 20)  # its checkbox, shown while it is selected: taken away
+    qtbot.waitUntil(lambda: picks.property("count") == 0, timeout=WAIT)
+    assert lib.property("view") == "albums"
+    title = lib.property("albums").row(1)["title"]
+    click(shell, second, 40, 40)
+    qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
+    assert lib.property("album").property("title") == title
+    lib.show("folders")
+    settle(shell, qtbot)
+    folders = lib.property("folders")
+    click(shell, tiles_of(shell, "FolderTile")[0], 40, 40)  # Lumen Drift
+    qtbot.waitUntil(lambda: folders.property("path") == "Lumen Drift", timeout=WAIT)
+
+
+@pytest.mark.slow
+def test_the_albums_bar_plays_the_albums_selected_and_list_mode_and_a_page_select_too(shell, qtbot):
+    """R6.12.2, R7.1: the bar's Play plays the albums selected from the first; Albums' list
+    mode and an artist's page select and open their albums as the grid does."""
+    lib = shell.library
+    settle(shell, qtbot)
+    played = []
+    shell.player._play.connect(lambda path, ticket: played.append(path))
+    tiles = tiles_of(shell, "AlbumTile")
+    click(shell, tiles[1], 40, 40)  # Tide Tables
+    bar = one(shell, "albumsBar")
+    qtbot.waitUntil(lambda: visible(bar), timeout=WAIT)
+    click(shell, tree.one(bar, "playSelection"))
+    qtbot.waitUntil(lambda: bool(played), timeout=WAIT)
+    assert played[0].endswith(os.path.join("Lumen Drift", "Tide Tables", "01.flac"))
+    assert lib.property("albums").property("picks").property("count") == 1  # kept: the bar's own
+    lib.setAlbumsMode("list")
+    settle(shell, qtbot)
+    rows = tiles_of(shell, "AlbumRow")
+    assert [r.property("selected") for r in rows] == [False, True, False, False]
+    click_with(shell, rows[2], CTRL, 300, 24)
+    qtbot.waitUntil(lambda: rows[2].property("selected"), timeout=WAIT)
+    assert lib.property("albums").property("picks").property("text") == "2 albums"
+    dclick(shell, rows[3], 300, 24)
+    qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
+    lib.setAlbumsMode("grid")
+    artists = lib.property("artists")
+    artists.reload()
+    lib.openArtist(artists.row(0)["artistId"])  # Lumen Drift: two albums
+    settle(shell, qtbot)
+    on_page = tiles_of(shell, "AlbumTile")
+    assert len(on_page) == 2
+    click(shell, on_page[0], 40, 40)
+    page_bar = one(shell, "pageAlbumsBar")
+    qtbot.waitUntil(lambda: visible(page_bar), timeout=WAIT)
+    assert page_bar.property("text") == "1 album" and lib.property("view") == "artist"
+    dclick(shell, on_page[1], 40, 40)
+    qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
 
 
 def key(shell, k):

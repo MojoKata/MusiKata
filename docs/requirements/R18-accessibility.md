@@ -37,5 +37,5 @@ R18.5. **Motion.** **Reduce motion** (R13.8) follows the system's setting by def
 change without sliding or fading, lyrics jump to the current line instead of scrolling (R17.2),
 and the moving visualizations (the 3D analyzer, the cover's spectrum, the mini player's) are
 replaced by the song's still waveform. On, the covers of what's playing in the library's lists
-have only their progress line (R2.6.1). Nothing in MusiKata ever flashes more than three times a
-second.
+have only their progress line (R2.6.1), and the wheel moves a view at once, without gliding
+(R6.13). Nothing in MusiKata ever flashes more than three times a second.

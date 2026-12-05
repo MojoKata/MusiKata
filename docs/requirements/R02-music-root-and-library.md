@@ -22,8 +22,11 @@ R2.3. **Scanning.** On start, and when asked (⋮ › **Rescan library**), MusiK
 It reads a file's tags only when its size or modification time changed since the last scan, so
 a scan of an unchanged library of 10,000 songs takes seconds. A file that couldn't be read is read
 again by every scan, a whole one or a folder's, since what stopped it, such as its permissions, is
-often fixed without changing the file. A first scan shows its progress in
-the root's card and fills the views as it goes.
+often fixed without changing the file. Every file read is first looked at by its first bytes: one
+whose bytes are another of R2.2's kinds than its extension says isn't read as the kind its name
+says, but listed as a file with the wrong extension (R2.8). The songs a library had before it
+looked at them are looked at once, in the background between scans, by their first bytes alone.
+A first scan shows its progress in the root's card and fills the views as it goes.
 
 R2.3.1. Hidden files and folders (a leading `.` on Linux and macOS, the hidden attribute on
 Windows) are skipped, and so is any folder holding a file named `.musikataignore`. The root's
@@ -56,12 +59,12 @@ in case are shown as one and reported in Needs attention (R2.8).
 R2.6. **The library views,** chosen in the sidebar (R6.3):
 
 - **Albums** (`L01-albums`): a grid of covers with the title, artist and year under each, filter
-  chips for the most common genres, and a list mode. Clicking an album opens its page
-  (`L02-album`): the cover, title, artist, year, genre, number of songs, length and format; Play,
-  Shuffle, Edit tags, Album art; chips for the album's state (art embedded in all songs,
+  chips for the most common genres, and a list mode. A double click on an album (a click, with
+  Open on double-click off, R6.12.2) opens its page (`L02-album`): the cover, title, artist, year,
+  genre, number of songs, length and format; Play, Shuffle, Edit tags, Album art; chips for the album's state (art embedded in all songs,
   `cover.jpg` present, tags match the path); and its songs.
-- **Artists**: a grid of artists with a mosaic of their covers; an artist's page lists their
-  albums, then songs on others' albums.
+- **Artists**: a grid of artists with a mosaic of their covers; an artist's page, opened as an
+  album's is (R6.12.2), lists their albums, then songs on others' albums.
 - **Songs** (`L03-songs-bulk-edit`): every song in a table: track, title, artist, album, genre,
   year, rating, length; columns can be shown, hidden, resized and sorted. Rows are selected with
   a click, Ctrl-click / Cmd-click, Shift-click and their checkboxes.
@@ -116,6 +119,12 @@ last. The problems and their fixes:
 - Files that couldn't be read: **Retry**, which reads the file again at once, **Show in folder**
   and **Move to trash** (R2.11); the Problems panel says what is wrong in a short sentence that
   names no program, over the exact error to select or copy (R2.8.1).
+- Files whose bytes are another kind than their extension says ("An M4A file named .mp3"):
+  **Rename**, which gives each its kind's extension (`.mp3`, `.flac`, `.m4a`, `.ogg`, `.opus`,
+  `.wav` or `.aiff`) as one change that Undo reverses; the song keeps its plays, rating and
+  playlists, and joins the library. A file whose new name another file has is left alone, its row
+  saying so in amber ("Signal Fires.m4a already exists"). While the music folder is read-only,
+  Rename waits, saying why.
 
 The suggestions are listed under their own chip only: no cover, or a cover smaller than 500 × 500
 (R5.6), with **Album art…** and **Find covers…** (R16.4.1); an album kept as one file with a
@@ -126,35 +135,52 @@ Under each heading are the songs it is about, a row each with its checkbox, titl
 album or folder: the first few, then "…and N more", which lists the rest in place. A name spelled
 several ways shows one song of each spelling first. A song with two problems is listed under both.
 A row is made only as it scrolls into view, so a heading over thousands of songs opens as quickly
-as one over three.
+as one over three. A folder in a row is a link, drawn as the copies' folders in Review… (R2.12):
+underlined under the pointer, its full path in its tooltip; a click opens Folders with the file
+selected, and Back returns (R6.11). Under "Album's songs differ in …", the album's place holds the
+song's own values for the fields the album differs in, in the fields' order ("Various Artists ·
+2019 · Rock"), a small cover first when the cover differs, as `L36-attention-values` draws it. A
+value most of the album's songs don't share is amber, its tooltip saying what most of them say
+("Most of the album says 2021"), and the heading's album is a link to its page ("Go to this
+album"). Under "Tags differ from the path", the album's place holds the tag's value, then the
+path's ("2012 → 2021"). A double click on a song's row opens the Problems panel on it (R2.8.1). Its
+▶, at the row's right end under the pointer and on the current row, plays that song alone at once
+("Play this song"). On a file that can't play, one that couldn't be read or has the wrong
+extension, the ▶ is faded and does nothing, its tooltip saying why ("Files that couldn't be read
+don't play", "Files with the wrong extension don't play until renamed"). The rows carry no marks
+(R2.8.2), and selecting a song doesn't open the panel.
 
 A song's own problem is one heading of its kind, its songs under it: every file that couldn't be
-read ("Couldn't be read · 50 files"), every song in the wrong encoding ("Wrong encoding · 12
-songs") and every file whose tags and path say nothing ("Tags and path say nothing · 7 files").
-The heading's fix acts on all of them: Retry reads every file again, Fix encoding… opens over all
-its songs, and Identify… on all its files; Show in folder and Move to trash are each file's own,
-in its row's menu and the Problems panel.
+read ("Couldn't be read · 50 files"), every file with the wrong extension ("Wrong extension · 12
+files"), every song in the wrong encoding ("Wrong encoding · 12 songs") and every file whose tags and path say nothing ("Tags and path say nothing · 7 files").
+The heading's fix acts on all of them: Retry reads every file again, Rename renames every file whose
+new name is free ("Rename 12 files to the correct extension for their format"), Fix encoding…
+opens over all its songs, and Identify… on all its files; Show in folder and Move to trash are each
+file's own, in its row's menu and the Problems panel.
 Its Ignore ignores all of them, its tooltip saying how many ("Ignore all 50 files until they
 change"), and under Ignored its Restore brings them all back; a song's own card in the Problems
 panel ignores that song only (R2.8.1).
 
-The chips across the top, a word each, their counts in their tooltips, filter the page: **All**
-(the problems), **Copies**, **Names**, **Paths**, **Encoding**, **Unreadable**, **Unnamed** and
-**Albums**; then **Suggestions** and **Ignored**. Songs are selected as in Songs (R2.6), a song
-selected wherever it is listed, and the Problems panel follows the selection. A song's row opens
+The chips across the top, on one line that scrolls sideways as Albums' genre chips do, filter the
+page, each a word and how many problems it lists ("All (57)",
+a chip at 0 its word alone), its tooltip saying what it lists: **All** (the problems), **Copies**,
+**Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**;
+then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
+left to its tooltip. At the line's right end, outside what scrolls, are the songs the chosen chip's
+problems are about ("212 songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
+and the Problems panel, once open, follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
 (R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in
 folder, Album art… and Move to trash, for the row's song or the selection it is in (R7.2). The
 selection bar says how many songs, then the actions that fit them, each an icon: Play, Infer…,
 Edit tags, Album art…, Find covers… (for their albums), Retry (for files that couldn't be read),
-Identify… and Fix encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
+Rename (for files with the wrong extension), Identify… and Fix encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
 covers… look up every album that lacks a cover.
 
 The sidebar's count is the problems, not their songs, the suggestions or the problems ignored,
 a kind's one heading counting as one problem across its songs; its
-tooltip and the page's header say "14 problems across 427 songs", and the header's tooltip splits
-them by kind. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
-listed under **Ignored** with **Restore** ("Restore: show this problem again"), which brings the
+tooltip says "14 problems across 427 songs", and the page's header is its title alone. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
+listed under **Ignored** with **Restore** ("Show this problem again"), which brings the
 problem and its marks back on every computer sharing the music folder. A playlist's entry whose
 file is missing is its playlist's (R8.7). Each problem's fix is reached from its songs too, in the
 Problems panel (R2.8.1), and a song with a problem is marked where the library lists it (R2.8.2).
@@ -164,9 +190,9 @@ where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` a
 `L34-problems-unreadable` draw it. One of the two shows at a time: opening one closes the other,
 Edit tags asking first when its changes aren't saved. It opens from a song's mark (R2.8.2), from
 **Problems** in a song's right-click menu when the song has a problem or a suggestion or belongs
-to a group problem, and with Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key
+to a group problem, from a double click on a song's row in Needs attention (R2.8), and with Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key
 named in the mark's and the menu entry's tooltips. It follows the selection in Folders, Songs, and an album's, an artist's and a
-genre's page; with several songs selected it shows the one clicked last and says how many are
+genre's page, and in Needs attention; with several songs selected it shows the one clicked last and says how many are
 selected.
 
 - **The song:** its cover, title, artist and file.
@@ -196,9 +222,15 @@ selected.
 - **A file that couldn't be read:** what is wrong in a sentence (R2.8) and its exact error, to
   select or copy (the copy icon inside its box), then **Retry**, which reads it again at once,
   **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
+- **A file with the wrong extension:** what it is and what it is named ("An M4A file named .mp3"),
+  then **Rename** and **Ignore**. Rename's tooltip names the file it makes ("Rename to Signal
+  Fires.m4a"); where that name is taken the card says so ("Signal Fires.m4a already exists") and
+  Rename waits. Rename is Infer…'s wand, its tooltip telling the two apart, with no "…", as it
+  asks nothing.
 - **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
-  reader says. A fix's tooltip is its name and what it does ("Merge… · Write one spelling into
-  every song that has another"): Infer… a wand, Album art… a picture, Find covers… a picture with a
+  reader says. A fix's tooltip says what it does, not its name, with the problem's numbers
+  ("Choose the spelling you want for all 415 songs", "Read 50 files again", "Read the file
+  again" for one): Infer… a wand, Album art… a picture, Find covers… a picture with a
   magnifier, Look up… a globe, Merge… git's merge glyph, Review… a wrench, Fix encoding… a hammer,
   Identify… a fingerprint, Edit tags a tag. Retry is a circular arrow, Show in folder a folder,
   Move to trash a trash can and Copy stacked sheets; Ignore, an ear with a slash through it, comes
@@ -206,10 +238,11 @@ selected.
   dialog's buttons do, Ignore rightmost, on Needs attention's entries too.
 
 R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
-(`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than once,
-tags in the wrong encoding, tags that differ from the path, tags and path that say nothing, an album
-whose songs differ (for the songs off its most used value), and names that differ only in case or
-spacing (for the songs with a spelling other than the most used). The mark is amber, red for a file
+(`L33-problem-marks`). Its problems are: a file that couldn't be read, a file with the wrong
+extension, the same song more than once, tags in the wrong encoding, tags that differ from the
+path, tags and path that say nothing, an album whose songs differ (for the songs off its most used
+value), and names that differ only in case or spacing (for the songs with a spelling other than the
+most used). The mark is amber, red for a file
 that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in Folders'
 image modes, and in a narrow column of List, Songs and the songs of an album's, an artist's and a
 genre's page. Its tooltip lists the song's problems in words ("2 copies · tags differ from the
@@ -240,7 +273,8 @@ R2.9.2. **What is listed.** The open folder's subfolders, then its own audio fil
 no audio file anywhere beneath it (a `Playlists` folder, a folder of scans) is not listed; hidden
 and ignored folders never are (R2.3.1). Names sort as people read them (case and leading
 punctuation ignored, numbers by value), so `_Incoming` sorts under I and `Disc 10` after `Disc 9`.
-Double-click or Enter opens a folder or plays a file. Search (R2.7) filters the open folder and
+Double-click or Enter opens a folder or plays a file; with Open on double-click off, a click
+opens a folder (R6.12.2). Search (R2.7) filters the open folder and
 everything beneath it, listing the matching folders and files with the path under the open folder
 beside each.
 
@@ -279,9 +313,10 @@ files beneath it too (R3.9), a chip ("Fixable", "Untagged", its tooltip saying h
 
 R2.9.6. **Acting on a selection.** Folders and files are selected together, with a click,
 Ctrl-click / Cmd-click, Shift-click, a drag box in the image modes, or the checkbox that appears on
-a cover under the pointer and on every row in List. A selected folder stands for every song
+a cover under the pointer and on every row in List; with Open on double-click off, a click on a
+folder opens it instead (R6.12.2). A selected folder stands for every song
 beneath it. The selection bar counts both ("2 folders · 21 songs") and offers, each as an icon
-whose tooltip gives its name, what it does and its key:
+whose tooltip says what it does, then its key, its name what a screen reader says (R6.12):
 
 - **Play** and **Add to playlist** (R8.5);
 - **Edit tags**: the Edit tags panel (R4.2) for every song selected or beneath a selected folder,

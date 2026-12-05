@@ -219,7 +219,7 @@ def test_albums_by_album_artist_then_title_by_their_sort_names(index):
                      "artist": "The Paper Lanterns", "year": "2021",
                      "line": "The Paper Lanterns · 2021", "genre": "Indie Rock", "songs": "1 song",
                      "time": "3:20", "cover": "", "playing": False, "dot": "",
-                     "dotTip": ""}  # fmt: skip
+                     "dotTip": "", "selected": False}  # fmt: skip
     assert roles(m, 0)["line"] == "Mara Okafor" and roles(m, 0)["songs"] == "2 songs"
     assert m.data(m.index(0, 0), 0) is None and m.data(m.index(9, 0), m._role("title")) is None
 

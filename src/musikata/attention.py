@@ -1,45 +1,57 @@
 """Needs attention in the running app (R2.8, L09-needs-attention): the page of problems, each a
 heading with its fix and its songs under it, and the actions that fix them, Ignore and Restore.
 
-- **The page** (`AttentionModel`): the chips across the top, a word each, their counts in their
-  tooltips (`chips_of`): All, Copies, Names, Paths, Encoding, Unreadable, Unnamed and Albums; then
-  Suggestions (no cover, a small one, an album in one file), shown under their own chip only, and
-  Ignored. Each problem is a heading (musikata_core.headings): its glyph, a short line, and its
-  fixes as icons at its right edge, Ignore last, as the Problems panel's cards have them
-  (problems.fixes_of, L35); under it the songs it is about, a row each with its checkbox, title,
-  artist, and album or folder: its first few, then "…and N more", which lists the rest in place; a
-  name's one song a spelling first. A song with two problems is listed under both. Every file that
-  couldn't be read, every song in the wrong encoding and every file whose tags and path say nothing
-  is one heading of its kind (headings.SINGLES): "Couldn't be read · 50 files", its Retry reading
-  every file again, its Fix encoding… opening over all its songs, its Identify… on all its files,
-  and its Ignore ignoring every one ("Ignore all 50 files until they change", `kind_actions`).
-  The Ignored chip lists what was dismissed the same way, each with Restore. The headings are
-  found off the GUI thread (the search thread, models.Searcher, A1.3) with the survey the library
-  views' marks come from (problems.survey), after every scan or save, so the count in the sidebar
-  is always current; a row is made only as the list shows it, and a song's title, artist and album
-  are read as its row is, a page of them at a time, so a heading over thousands of songs costs the
-  page what it shows. The header's search (R2.7) keeps the headings whose words it finds.
+- **The page** (`AttentionModel`): the chips across the top, each a word and its count, "All (14)"
+  (a chip at 0 its word alone), what it lists in its tooltip (`chips_of`, #155): All, Copies, Names,
+  Paths, Encoding, Unreadable, Extensions, Unnamed and Albums; then Suggestions (no cover, a small
+  one, an album in one file), shown under their own chip only, and Ignored; at their right end, the
+  songs the chosen chip covers ("212 songs", `covered_text`). Each problem is a heading
+  (musikata_core.headings): its glyph, a short line, and its fixes as icons at its right edge,
+  Ignore last, as the Problems panel's cards have them (problems.fixes_of, L35), an album whose
+  songs differ naming its album apart, a link to its page; under it the songs it is about, a row
+  each with its checkbox, title, artist, and album, folder or values: a folder a link to the file in
+  Folders (#155 item 1); under an album whose songs differ, each song's own values for the fields it
+  differs in, those most of the album doesn't share off (`album_parts`, L36); under tags that differ
+  from the path, the tag's value and the path's (`path_parts`). Its first few, then "…and N more",
+  which lists the rest in place; a name's one song a spelling first. A double click on a song's row
+  opens the Problems panel on it; its ▶ plays it alone (`queue_from`). A song with two problems is
+  listed under both. Every file that couldn't be read, every file with the wrong extension, every
+  song in the wrong encoding and every file whose tags and path say nothing is one heading of its
+  kind (headings.SINGLES): "Couldn't be read · 50 files", its Retry reading every file again, its
+  Rename renaming every file whose new name is free, its Fix encoding… opening over all its songs,
+  its Identify… on all its files, and its Ignore ignoring every one ("Ignore all 50 files until they
+  change", `kind_actions`). A file with the wrong extension's row says what it is and is named ("An
+  M4A file named .mp3"), or, in amber, that its new name is taken ("Signal Fires.m4a already
+  exists"). The Ignored chip lists what was dismissed the same way, each with Restore. The headings
+  are found off the GUI thread (the search thread, models.Searcher, A1.3) with the survey the
+  library views' marks come from (problems.survey), after every scan or save, so the count in the
+  sidebar is always current; a row is made only as the list shows it, and a song's title, artist and
+  album are read as its row is, a page of them at a time, so a heading over thousands of songs costs
+  the page what it shows. The header's search (R2.7) keeps the headings whose words it finds.
 - **The selection** (`selection.Repeated`): rows are selected as Songs' are, with a click,
   Ctrl-click (Cmd), Shift-click, their checkboxes and the keys (Ctrl+A every song of the headings
   shown, the rest of a long one's too); a song selected under one heading is selected wherever it
-  is listed. The Problems panel follows it as it follows the library views'
+  is listed. The Problems panel, once open, follows it as it follows the library views'
   (problems.ProblemsPanel).
   The compact selection bar counts the songs, then the actions that fit them (`bar_actions`): Play,
   Infer…, Edit tags, Album art… (one album's songs, it lacking a good cover), Find covers… (their
-  albums lacking one), Retry (files that couldn't be read), Identify… (files whose tags and path say
-  nothing) and Fix encoding… (songs in the wrong encoding), then ×. A fix in bulk is a chip, Ctrl+A
-  and the action: Suggestions, Ctrl+A, Find covers….
-- **The count** (`count_text`, `count_tip`): the sidebar's badge counts the problems (suggestions
-  and those ignored left out); its tooltip and the page's header say "14 problems across 427 songs",
-  the header's tooltip split by kind.
+  albums lacking one), Retry (files that couldn't be read), Rename (files with the wrong
+  extension), Identify… (files whose tags and path say nothing) and Fix encoding… (songs in the
+  wrong encoding), then ×; each saying what it does over
+  those it acts on ("Read 3 files again"), never its name (#155 item 5). A fix in bulk is a chip,
+  Ctrl+A and the action: Suggestions, Ctrl+A, Find covers….
+- **The count** (`count_text`): the sidebar's badge counts the problems (suggestions and those
+  ignored left out); its tooltip says "14 problems across 427 songs"; the page's header is its
+  title alone (#155 item 4).
 - **The actions** (`Attention`): Edit tags (the Edit tags panel on the album's songs, R4.2), Album
   art (its dialog, R5.2), Review… (musikata.duplicates' dialog, R2.12), Fix encoding…
   (musikata.encodings' dialog, R4.10), Infer… (musikata.infer's, R3), an album's Look up…
   (musikata.tagsonline's dialog, R16.5), Find covers… (musikata.coversonline's, R16.4.1), Identify…
   (musikata.identify's, R16.6), Merge (a genre's merge of R9.4; for an artist's or an album's names,
   `NameMerge`: the same preview, saved through the batch as one entry in the change history that
-  Undo reverses), Retry, Show in folder (the system's file manager, the file selected where the
-  platform can, `reveal_command`), and Ignore: the entry kept in the root's
+  Undo reverses), Rename (musikata.renaming's, a file with the wrong extension), Retry, Show in
+  folder (the system's file manager, the file selected where the platform can, `reveal_command`),
+  and Ignore: the entry kept in the root's
   `.musikata/ignored.json` (rootfiles.save_ignored, read again and merged first) and in the index,
   until its file changes; Restore keeps a newer dismissal that dismisses nothing
   (attention.restoral_of), so the problem and its marks come back on every computer. Another
@@ -81,7 +93,9 @@ from musikata_core import (
     attention,
     db,
     duplicates,
+    folders,
     headings,
+    misnamed,
     problems,
     rootfiles,
     scanner,
@@ -96,18 +110,20 @@ from musikata_core.tags import Batch, Failed, Job, Outcome, Written
 from musikata_core.tags.tools import Planned, Song
 
 from . import problems as panel
+from .covers import song_cover
 from .duplicates import CLEAN, MOVE, Duplicates, bar_text, group_of, move_tip
 from .encodings import FixEncoding
 from .history import NAMES, ChangeHistory
 from .infer import InferFromPath
-from .models import EDIT_TAGS, INFER, SHORT, Searcher, key_name, plural
+from .models import SHORT, Searcher, key_name, plural
 from .preview import Preview, failed_text, footer_text, progress_text, save_text
 from .selection import NOT_MINE, Repeated, selection_text
 
 log = logging.getLogger(__name__)
 
 ROLES = ("type", "title", "line", "icon", "tone", "actions", "about", "first", "last", "song",
-         "artist", "where", "selected", "current", "ignored")  # fmt: skip
+         "artist", "where", "selected", "current", "ignored", "link", "parts", "playable",
+         "playNote", "albumId", "albumTitle")  # fmt: skip
 PAGE = 100  # the songs' rows read at a time, as the list shows them
 SOURCE = "Needs attention"  # where the queue says it plays from (R7.2)
 COVERS = (attention.COVER_NONE, attention.COVER_SMALL)
@@ -117,10 +133,11 @@ COVERS = (attention.COVER_NONE, attention.COVER_SMALL)
 
 LABELS = {
     headings.ALL: "All", "copies": "Copies", "names": "Names", "paths": "Paths",
-    "encoding": "Encoding", "unreadable": "Unreadable", "unnamed": "Unnamed", "albums": "Albums",
+    "encoding": "Encoding", "unreadable": "Unreadable", "extensions": "Extensions",
+    "unnamed": "Unnamed", "albums": "Albums",
     headings.SUGGESTIONS: "Suggestions", headings.IGNORED: "Ignored",
 }  # fmt: skip
-# what each chip lists, its tooltip's first words (decision 7: the chip a word, the rest here)
+# what each chip lists, its tooltip (decision 7: the chip a word and its count, the rest here)
 WHAT = {
     headings.ALL: "Every problem",
     "copies": "The same song more than once",
@@ -128,6 +145,7 @@ WHAT = {
     "paths": "Tags that differ from the path",
     "encoding": "Tags in the wrong encoding",
     "unreadable": "Files that couldn't be read",
+    "extensions": "Files whose extension isn't their format's",
     "unnamed": "Files whose tags and path say nothing",
     "albums": "Albums whose songs differ",
     headings.SUGGESTIONS: "No cover, a small cover, an album in one file",
@@ -136,39 +154,34 @@ WHAT = {
 CHIP_NAMES = (headings.ALL, *headings.CHIPS, headings.SUGGESTIONS, headings.IGNORED)
 
 
-def chip_count(name: str, n: int) -> str:
-    """A chip's count in words: 3 problems; 2 suggestions; 1 ignored; none."""
-    if not n:
-        return "none"
-    if name == headings.SUGGESTIONS:
-        return plural(n, "suggestion")
-    return f"{n:,} ignored" if name == headings.IGNORED else plural(n, "problem")
+def chip_label(name: str, n: int) -> str:
+    """A chip's word and how many problems it lists (#155 item 4), the page's own exception to a
+    pill's one word: All (57); a chip at 0 its word alone."""
+    return f"{LABELS[name]} ({n:,})" if n else LABELS[name]
 
 
 def chips_of(counts: Mapping[str, int], chosen: str) -> list[dict[str, Any]]:
-    """The chips (L09): a word each, what it lists and its count in its tooltip, never on the
-    chip; Suggestions after a gap (`gap`), and the one chosen."""
+    """The chips (L09): a word each and its count (`chip_label`), its tooltip what it lists,
+    without the count; Suggestions after a gap (`gap`), and the one chosen. One a chip each of
+    CHIP_NAMES, so a kind's chip added there (and to LABELS and WHAT) is listed with the rest."""
     return [
-        {"name": name, "label": LABELS[name], "chosen": name == chosen,
-         "tip": f"{WHAT[name]} · {chip_count(name, counts.get(name, 0))}",
-         "gap": name == headings.SUGGESTIONS}
+        {"name": name, "label": chip_label(name, counts.get(name, 0)), "chosen": name == chosen,
+         "tip": WHAT[name], "gap": name == headings.SUGGESTIONS}
         for name in CHIP_NAMES
     ]  # fmt: skip
 
 
-def count_text(problems_: int, songs: int, shown: int = 0, searching: bool = False) -> str:
-    """The sidebar badge's tooltip and the page's header: 14 problems across 427 songs; 3 of 14
-    problems while a search filters them; No problems."""
+def count_text(problems_: int, songs: int) -> str:
+    """The sidebar badge's tooltip: 14 problems across 427 songs; No problems."""
     if not problems_:
         return "No problems"
-    if searching:
-        return f"{shown:,} of {plural(problems_, 'problem')}"
     return f"{plural(problems_, 'problem')} across {plural(songs, 'song')}"
 
 
-def count_tip(kinds: Sequence[tuple[str, int]]) -> str:
-    """The header's tooltip, the problems split by kind: Copies 3 · Names 2 · Unreadable 1."""
-    return " · ".join(f"{LABELS[chip]} {n:,}" for chip, n in kinds)
+def covered_text(songs: int) -> str:
+    """The songs the chosen chip's problems are about, at the chips' right end (#155 item 4):
+    212 songs; 1 song; "" for none (the page says why it lists nothing)."""
+    return plural(songs, "song") if songs else ""
 
 
 def empty_text(chip: str, searching: str = "") -> str:
@@ -192,16 +205,30 @@ def _button(name: str, label: str, tip: str, icon: str) -> dict[str, Any]:
     return {"name": name, "label": label, "tip": tip, "writes": False, "later": "", "icon": icon}
 
 
-RESTORE = _button("restore", "Restore", "Restore: show this problem again", "undo")
+def restore_action(n: int = 1) -> dict[str, Any]:
+    """Restore, the undo arrow, its tooltip what it does (#155 item 5): Show this problem again;
+    Show these 5 problems again."""
+    tip = "Show this problem again" if n == 1 else f"Show these {n:,} problems again"
+    return _button("restore", "Restore", tip, "undo")
+
+
+RESTORE = restore_action()
 IGNORE = "ignore"
 FOLDER_KINDS = (
     attention.COPIES,
-    attention.PATH,
     attention.UNREADABLE,
+    attention.MISNAMED,
     attention.UNNAMED,
     attention.ONE_FILE,
 )  # their songs' rows say the folder: what tells them apart
-FILE_KINDS = (attention.COPIES, attention.UNREADABLE, attention.UNNAMED, attention.ONE_FILE)
+FILE_KINDS = (attention.COPIES, attention.UNREADABLE, attention.MISNAMED, attention.UNNAMED,
+              attention.ONE_FILE)  # fmt: skip
+# what every row has, a heading's, a song's or "…and N more" (ROLES)
+BLANK: dict[str, Any] = {
+    "type": "", "title": "", "line": "", "icon": "", "tone": "", "actions": [], "about": "",
+    "ignored": False, "song": -1, "artist": "", "where": "", "link": "", "parts": [],
+    "playable": False, "playNote": "", "albumId": -1, "albumTitle": "",
+}  # fmt: skip
 
 
 def heading_line(h: Heading) -> str:
@@ -223,36 +250,42 @@ def ignore_action(e: Entry, spreads: Sequence[problems.Spread]) -> dict[str, Any
     return _button(IGNORE, "Ignore", panel.ignore_tip(e, spreads), panel.IGNORE_ICON)
 
 
+KIND_FIX = {attention.UNREADABLE: "retry", attention.UNNAMED: "identify", attention.ENCODING: "fix"}
+
+
 def kind_actions(h: Heading) -> list[dict[str, Any]]:
     """A kind's heading's buttons (headings.SINGLES): its fix over every entry under it, then
-    Ignore for all of them: Retry ("Read the 50 files again"), Fix encoding… or Identify…; one
-    dismissed, Restore for all of them. Show in folder and Move to trash are each file's own, in
-    its row's menu and the Problems panel."""
+    Ignore for all of them: Retry ("Read 50 files again"), Rename ("Rename 12 files to the correct
+    extension for their format", every file under it whose new name is free, `rename_all`), Fix
+    encoding… or Identify…; one dismissed, Restore for all of them. Show in folder and Move to
+    trash are each file's own, in its row's menu and the Problems panel."""
     e, n = h.entry, len(h.every)
     noun = "song" if e.kind == attention.ENCODING else "file"
     if h.ignored:
-        if n == 1:
-            return [RESTORE]
-        return [_button("restore", "Restore", f"Restore: show these {n:,} problems again", "undo")]
-    if e.kind == attention.UNREADABLE:
-        what = "Read the file again" if n == 1 else f"Read the {n:,} files again"
-        fix = {**panel.RETRY, "tip": what}
-    elif e.kind == attention.UNNAMED:
-        fix = panel.identify_action()
-        if n > 1:
-            fix = {**fix, "tip": "Identify… · Identify the files by their sound and look up their"
-                                 " tags"}  # fmt: skip
-    else:
-        fix = panel.FIX
+        return [restore_action(n)]
     tip = panel.ignore_tip(e, ()) if n == 1 else f"Ignore all {plural(n, noun)} until they change"
+    fix = rename_all(h.every) if e.kind == attention.MISNAMED else panel.fix(KIND_FIX[e.kind], n)
     return [fix, _button(IGNORE, "Ignore", tip, panel.IGNORE_ICON)]
+
+
+def rename_all(entries: Sequence[Entry]) -> dict[str, Any]:
+    """A kind's heading's Rename (#155): every file under it whose new name is free, in fix_tip's
+    words, "Rename 12 files to the correct extension for their format"; one alone names the file
+    it makes ("Rename to Signal Fires.m4a"); faded, saying why, when none's name is free."""
+    free = [e for e in entries if not e.taken]
+    if len(free) == 1 or len(entries) == 1:
+        return panel.rename_action(free[0] if free else entries[0])
+    if not free:
+        return {**panel.fix("rename", len(entries)), "later": "Their new names are taken already"}
+    return panel.fix("rename", len(free))
 
 
 def heading_row(h: Heading, spreads: Sequence[problems.Spread] = ()) -> dict[str, Any]:
     """A heading as the page shows it (L09): its glyph (amber, red for a file that couldn't be
     read, quieter for a suggestion), its name and line, and its buttons at its right edge, the
     card's (L35): its fixes and Ignore last; one dismissed, Restore alone; a kind's heading,
-    `kind_actions`."""
+    `kind_actions`. An album whose songs differ (L36) names its album apart from the line, a link
+    to its page (`albumId`, `albumTitle`)."""
     e = h.entry
     level = problems.level_of(e.kind)
     if e.kind in headings.SINGLES:
@@ -260,15 +293,19 @@ def heading_row(h: Heading, spreads: Sequence[problems.Spread] = ()) -> dict[str
     elif h.ignored:
         actions = [RESTORE]
     else:
-        actions = panel.fixes_of(e)
+        actions = panel.fixes_of(e, spreads)
         if level == problems.PROBLEM:
             actions.append(ignore_action(e, spreads))
     tone = "err" if e.kind == attention.UNREADABLE else "warn" if level == problems.PROBLEM else ""
+    line = heading_line(h)
+    album = {}
+    if e.kind == attention.ALBUM_DIFFERS and e.album is not None and e.title:
+        album = {"albumId": e.album, "albumTitle": e.title}
+        line = plural(len(h.songs), "song")
     return {
-        "type": "head", "title": panel.heading_of(e), "line": heading_line(h),
+        **BLANK, "type": "head", "title": panel.heading_of(e), "line": line,
         "icon": "attention" if level == problems.PROBLEM else "image", "tone": tone,
-        "actions": actions, "about": e.about, "ignored": h.ignored, "song": -1, "artist": "",
-        "where": "",
+        "actions": actions, "about": e.about, "ignored": h.ignored, **album,
     }  # fmt: skip
 
 
@@ -277,18 +314,101 @@ def where_of(kind: str, path: str, album: str | None) -> str:
     songs of a heading apart (copies, files): Lumen Drift/Tide Tables; Your music folder."""
     if album and kind not in FOLDER_KINDS:
         return album
+    return folder_text(path)
+
+
+def folder_text(path: str) -> str:
+    """A file's folder as a row shows it: Lumen Drift/Tide Tables; Your music folder."""
     return path.rpartition("/")[0] or "Your music folder"
 
 
-def song_row(kind: str, path: str, title: str | None, artist: str | None,
-             album: str | None) -> dict[str, Any]:  # fmt: skip
+def song_row(
+    kind: str,
+    path: str,
+    title: str | None,
+    artist: str | None,
+    album: str | None,
+    parts: Sequence[dict[str, Any]] = (),
+    entry: Entry | None = None,
+) -> dict[str, Any]:
     """A song under a heading (L09): its title (else its file's name), artist (— for none), and
-    album or folder."""
+    album or folder, a folder a link to the file in Folders (`link`, its path under the root, #155
+    item 1); or, given its `parts` (`album_parts`, `path_parts`), those in the album's place. A
+    file with the wrong extension (its `entry`) says in the artist's place what it is and is
+    named ("An M4A file named .mp3"), or, amber, that its new name is taken ("Signal Fires.m4a
+    already exists")."""
+    where = "" if parts else where_of(kind, path, album)
+    shows_folder = not parts and (kind in FOLDER_KINDS or not album)
+    said, tone = artist or "—", ""
+    if entry is not None and entry.kind == attention.MISNAMED:
+        if entry.taken:
+            said, tone = misnamed.taken_text(entry.taken), "warn"
+        else:
+            said = panel.misnamed_line(entry) or said
     return {
-        "type": "song", "title": title or path.rpartition("/")[2], "line": "", "icon": "",
-        "tone": "", "actions": [], "about": path, "ignored": False, "artist": artist or "—",
-        "where": where_of(kind, path, album),
+        **BLANK, "type": "song", "title": title or path.rpartition("/")[2], "about": path,
+        "artist": said, "tone": tone, "where": where, "link": path if shows_folder else "",
+        "parts": list(parts),
     }  # fmt: skip
+
+
+def _part(text: str, off: bool = False, tip: str = "", cover: str = "",
+          pictured: bool = False) -> dict[str, Any]:  # fmt: skip
+    return {"text": text, "off": off, "tip": tip, "cover": cover, "pictured": pictured,
+            "joined": False}  # fmt: skip
+
+
+def _joined(parts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Parts as a row draws them: each value after another one with " · " before it (`joined`), a
+    cover's thumbnail with none."""
+    out, said = [], False
+    for p in parts:
+        out.append({**p, "joined": said and not p["pictured"]})
+        said = said or not p["pictured"]
+    return out
+
+
+def album_parts(
+    has: Sequence[tuple[str, str]], spreads: Sequence[problems.Spread], cover: str = ""
+) -> list[dict[str, Any]]:
+    """A song's own values for the fields its album's songs differ in (#155 item 8, L36), in
+    FIELDS' order, in the album's place: Various Artists · 2019 · Rock. When the cover differs, its
+    thumbnail first (`cover`, its address; "" for none: an empty frame). A value most of the album
+    doesn't share is drawn off (amber), its tooltip what most of the album says: Most of the album
+    says 2021."""
+    tops = {s.field: s.top for s in spreads}
+    mine = dict(has)
+    out: list[dict[str, Any]] = []
+    for field in attention.FIELDS:
+        if field not in tops:
+            continue
+        value, top = mine.get(field, ""), tops[field]
+        off = value != top
+        if field == "cover":
+            tip = ("Most of the album has another cover" if top else
+                   "Most of the album has no cover") if off else ""  # fmt: skip
+            out.insert(0, _part("", off, tip, cover, True))
+            continue
+        tip = ""
+        if off:
+            tip = (f"Most of the album says {top}" if top else
+                   f"Most of the album has no {panel.field_name(field)}")  # fmt: skip
+        out.append(_part(panel.value_text(field, value), off, tip))
+    return _joined(out)
+
+
+PATH_NOUNS = {"genres": "genre", "albumartist": "album artist", "track": "track number",
+              "disc": "disc number"}  # fmt: skip
+
+
+def path_parts(diffs: Sequence[Any]) -> list[dict[str, Any]]:
+    """How a song's tags differ from its path (#155 item 8), a part a field, in the album's
+    place: the tag's value, then the path's: 2012 → 2021; — for a tag with none."""
+    return _joined([
+        _part(f"{d.old or '—'} → {d.value}",
+              tip=f"The tag's {PATH_NOUNS.get(d.field, d.field)}, then the path's")
+        for d in diffs
+    ])  # fmt: skip
 
 
 def more_text(n: int) -> str:
@@ -342,57 +462,59 @@ class SongFacts:
     unreadable: bool = False
 
 
-def _bar(action: str, label: str, icon: str, tip: str, writes: bool, later: str = "") -> dict[
-    str, object
-]:  # fmt: skip
-    return {"label": label, "icon": icon, "tip": tip, "key": "", "later": later,
+def _bar(action: str, label: str, icon: str, tip: str, writes: bool, later: str = "",
+         key: str = "") -> dict[str, object]:  # fmt: skip
+    return {"label": label, "icon": icon, "tip": tip, "key": key, "later": later,
             "action": action, "writes": writes}  # fmt: skip
 
 
-ART = _bar("art", "Album art…", "image", "Find, choose and embed the album's cover", True)
-FIND_COVERS = _bar("covers", "Find covers…", "findCovers", "Look the albums' covers up online",
-                   False)  # fmt: skip
-RETRY = _bar("retry", "Retry", "refresh", "Read the files again", False)
-FIX = _bar("fix", "Fix encoding…", "hammer", "Read the tags in the right encoding", True)
-
-
-def identify_bar() -> dict[str, object]:
-    """Identify…, faded and saying why in a build with no AcoustID key (A7.3)."""
-    return _bar("identify", "Identify…", "fingerprint",
-                "Identify the songs by their sound and look up their tags", False,
-                online_identify.unavailable())  # fmt: skip
+def bar_action(action: str, fix: str, n: int) -> dict[str, object]:
+    """A selection bar's action as the fix it is (panel.fix), saying what it does over the `n`
+    songs, files or albums selected it acts on (#155 item 5): Read 3 files again."""
+    f = panel.fix(fix, n)
+    return _bar(action, f["label"], f["icon"], f["tip"], f["writes"], f["later"],
+                "edit" if fix == "edit" else "")  # fmt: skip
 
 
 def bar_actions(facts: Sequence[SongFacts]) -> list[dict[str, object]]:
-    """The selection bar's actions after Play that fit the songs selected (L09), in its order:
-    Infer… and Edit tags for any song that can be read; Album art… when those are one album's,
-    it lacking a good cover; Find covers… when any of their albums lacks one; Retry for a file
-    that couldn't be read; Identify… for a file whose tags and path say nothing; Fix encoding…
-    for a song in the wrong encoding."""
+    """The selection bar's actions after Play that fit the songs selected (L09), in its order,
+    each saying what it does over those it acts on: Infer… and Edit tags for the songs that can be
+    read; Album art… when those are one album's, it lacking a good cover; Find covers… for their
+    albums lacking one; Retry for the files that couldn't be read; Rename for those with the wrong
+    extension; Identify… (on every song that can be read) when one's tags and path say nothing;
+    Fix encoding… for those in the wrong encoding."""
     readable = [f for f in facts if not f.unreadable]
     kinds = {k for f in readable for k in f.kinds}
     out: list[dict[str, object]] = []
     if readable:
-        out += [INFER, EDIT_TAGS]
+        out += [bar_action("infer", "infer", len(readable)),
+                bar_action("edit", "edit", len(readable))]  # fmt: skip
     albums = {f.album for f in readable}
-    lacking = any(k in COVERS for k in kinds)
+    lacking = {f.album for f in readable if any(k in COVERS for k in f.kinds)}
     if len(albums) == 1 and None not in albums and lacking:
-        out.append(ART)
+        out.append(bar_action("art", "art", 1))
     if lacking:
-        out.append(FIND_COVERS)
-    if len(readable) < len(facts):
-        out.append(RETRY)
+        out.append(bar_action("covers", "online", len(lacking)))
+    broken = sum(1 for f in facts if f.unreadable and attention.MISNAMED not in f.kinds)
+    if broken:
+        out.append(bar_action("retry", "retry", broken))
+    wrong = sum(1 for f in facts if attention.MISNAMED in f.kinds)
+    if wrong:
+        out.append(bar_action("rename", "rename", wrong))
     if attention.UNNAMED in kinds:
-        out.append(identify_bar())
+        out.append(bar_action(IDENTIFY, "identify", len(readable)))
     if attention.ENCODING in kinds:
-        out.append(FIX)
+        wrong = sum(1 for f in readable if attention.ENCODING in f.kinds)
+        out.append(bar_action("fix", "fix", wrong))
     return out
 
 
 def play_note(facts: Sequence[SongFacts]) -> str:
-    """Why the selection bar's Play waits: every song selected is a file that couldn't be read;
-    "" when one can play."""
+    """Why the selection bar's Play waits: every song selected is a file that couldn't be read,
+    or one with the wrong extension, which plays once renamed; "" when one can play."""
     if facts and all(f.unreadable for f in facts):
+        if all(attention.MISNAMED in f.kinds for f in facts):
+            return "Files with the wrong extension don't play until renamed"
         return "Files that couldn't be read don't play"
     return ""
 
@@ -438,13 +560,29 @@ def run_file_manager(command: list[str]) -> bool:
 IDENTIFY = "identify"  # Identify…: faded, and doing nothing, in a build with no AcoustID key
 # the actions a heading or a card has; one whose tool wasn't given does nothing
 ACTIONS = ("edit", "art", "merge", "review", "fix", "infer", "lookup", "online", IDENTIFY,
-           "retry", "folder", "ignore", "restore")  # fmt: skip
+           "retry", "rename", "folder", "ignore", "restore")  # fmt: skip
 
 
 # ---------- the page's list ----------
 
 
 Found = tuple[problems.Survey, headings.Page]
+
+
+@dataclass(frozen=True)
+class SongRead:
+    """What a song's row reads of it, as it is shown: its path, title, artist and album, how its
+    tags differ from its path (`song.path_diff`), and what its embedded cover's address is made
+    from (its file's size and modification time, whether it has one)."""
+
+    path: str
+    title: str | None = None
+    artist: str | None = None
+    album: str | None = None
+    path_diff: object = None
+    size: int = 0
+    mtime_ns: int = 0
+    has_cover: bool = False
 
 
 class AttentionModel(QAbstractListModel):
@@ -478,12 +616,14 @@ class AttentionModel(QAbstractListModel):
         self._survey = problems.Survey()
         self._page = headings.Page()
         self._spreads: dict[int, tuple[problems.Spread, ...]] = {}  # by id of its entry
+        self._at: dict[int, int] = {}  # each entry's place in the survey, by its id
         self._shown: list[Heading] = []  # the headings the chip and the search keep
         self._rows: list[Row] = []
         self._keys: list[tuple[tuple[str, str], int]] = []  # every song row's, in order
         self._all_keys: list[tuple[tuple[str, str], int]] = []  # those listed whole, too
         self._made: dict[int, dict[str, Any]] = {}
-        self._songs: dict[int, tuple[str, str | None, str | None, str | None]] = {}
+        self._by_song: dict[int, dict[int, Entry]] = {}  # a kind's heading's entries, by song
+        self._songs: dict[int, SongRead] = {}
         self._selection: Repeated[tuple[str, str]] = Repeated()
         self._selected: set[int] = set()
         self._expanded: set[tuple[str, str]] = set()
@@ -537,6 +677,7 @@ class AttentionModel(QAbstractListModel):
             self._survey, self._page = found
             self._spreads = {id(e): self._survey.spreads.get(i, ())
                              for i, e in enumerate(self._survey.entries)}  # fmt: skip
+            self._at = {id(e): i for i, e in enumerate(self._survey.entries)}
             self._songs = {}
             self._keep_choices()
         self._shape()
@@ -551,7 +692,7 @@ class AttentionModel(QAbstractListModel):
         if words:
             shown = [h for h in shown if all(w in heading_words(h) for w in words)]
         self.beginResetModel()
-        self._shown, self._made = shown, {}
+        self._shown, self._made, self._by_song = shown, {}, {}
         self._rows = rows_of(shown, self._expanded)
         self._showing = self._search if words else ""
         self._keyed()
@@ -602,14 +743,9 @@ class AttentionModel(QAbstractListModel):
     def show_ratings(self, ratings: object) -> None:
         """A song's row shows no rating."""
 
-    def count_text(self) -> str:
-        """The page's header and the badge's tooltip: 14 problems across 427 songs."""
-        n, songs = self.counted()
-        return count_text(n, songs, len(self._shown), self.filtered())
-
-    def count_tip(self) -> str:
-        """The header's tooltip: the problems by kind."""
-        return count_tip(headings.kind_counts(self._page.headings))
+    def covered(self) -> int:
+        """The songs the headings listed are about (the chip's, and the search's), each once."""
+        return len({song for h in self._shown for song in h.songs})
 
     def empty_text(self) -> str:
         """What the page says with nothing listed; "" while something is, or still to come."""
@@ -773,28 +909,62 @@ class AttentionModel(QAbstractListModel):
             if kind == "head":
                 made = heading_row(h, self._spreads.get(id(h.entry), ()))
             elif kind == "song":
-                path, title, artist, album = self._song(n, value)
-                made = {**song_row(h.entry.kind, path, title, artist, album), "song": value}
+                read = self._song(n, value)
+                own = self._entry_of(h, value) if h.entry.kind == attention.MISNAMED else None
+                broken = value in self._page.unreadable  # its ▶ faded, saying why (#156)
+                made = {**song_row(h.entry.kind, read.path, read.title, read.artist, read.album,
+                                   self._parts(h, value, read), own),
+                        "song": value, "playable": not broken,
+                        "playNote": play_note(self.facts([value])) if broken else ""}  # fmt: skip
             else:
-                made = {"type": "more", "title": more_text(value), "line": "", "icon": "",
-                        "tone": "", "actions": [], "about": "", "ignored": False, "song": -1,
-                        "artist": "", "where": ""}  # fmt: skip
+                made = {**BLANK, "type": "more", "title": more_text(value)}
             last = n + 1 == len(self._rows) or self._rows[n + 1][0] == "head"
             made = {**made, "first": kind == "head", "last": last}
             self._made[n] = made
         return made
 
-    def _song(self, n: int, song: int) -> tuple[str, str | None, str | None, str | None]:
+    def _entry_of(self, h: Heading, song: int) -> Entry | None:
+        """The entry of a kind's heading (headings.SINGLES) about `song`, its own."""
+        found = self._by_song.get(id(h))
+        if found is None:
+            found = self._by_song[id(h)] = {e.song: e for e in h.every if e.song is not None}
+        return found.get(song)
+
+    def entries_for(self, kind: str, songs: Iterable[int]) -> list[Entry]:
+        """The entries of `kind` not dismissed about `songs`, as last found, in their order."""
+        wanted = set(songs)
+        return [e for e in self._survey.entries if e.kind == kind and e.song in wanted]
+
+    def _parts(self, h: Heading, song: int, read: SongRead) -> list[dict[str, Any]]:
+        """What a song's row shows in the album's place under an album whose songs differ (its
+        values, `album_parts`) or tags that differ from the path (`path_parts`); none
+        elsewhere."""
+        e = h.entry
+        if e.kind == attention.PATH:
+            return path_parts(folders.diffs_of(read.path_diff))
+        at = self._at.get(id(e), -1)  # a dismissed album's (under Ignored): none, its album
+        shown = self._survey.shown(song) if e.kind == attention.ALBUM_DIFFERS else ()
+        hit = next((x for x in shown if x.entry == at), None)
+        if hit is None:
+            return []
+        cover = song_cover(song, read.path, read.size, read.mtime_ns, read.has_cover, None)
+        return album_parts(hit.has, self._survey.spreads.get(at, ()), cover)
+
+    def _song(self, n: int, song: int) -> SongRead:
         found = self._songs.get(song)
         if found is None:
             wanted = [s for kind, _, s in self._rows[n : n + PAGE]
                       if kind == "song" and s not in self._songs]  # fmt: skip
             marks = ", ".join("?" * len(wanted))
-            for i, path, title, artist, album in self._read().execute(
-                f"SELECT id, path, title, artist, album FROM song WHERE id IN ({marks})", wanted
+            for i, *read in self._read().execute(
+                "SELECT id, path, title, artist, album, path_diff, size, mtime_ns, has_cover"
+                f" FROM song WHERE id IN ({marks})",
+                wanted,
             ):
-                self._songs[int(i)] = (str(path), title, artist, album)
-            found = self._songs.get(song, ("", None, None, None))  # gone since it was found
+                self._songs[int(i)] = SongRead(str(read[0]), read[1], read[2], read[3], read[4],
+                                               int(read[5] or 0), int(read[6] or 0),
+                                               bool(read[7]))  # fmt: skip
+            found = self._songs.get(song, SongRead(""))  # gone since it was found
         return found
 
     def song_at(self, n: int) -> int | None:
@@ -868,10 +1038,12 @@ class AttentionModel(QAbstractListModel):
         self._selection_changed()
 
     def select_songs(self, songs: Sequence[int]) -> None:
-        """Exactly those of `songs` listed selected, as the tour shows a selection; the first
-        brought into view."""
+        """Exactly those of `songs` listed selected, as the tour shows a selection, the first of
+        them the current row (the row clicked last, its ▶, L09) and brought into view."""
         wanted = set(songs)
-        self._selection.select(self._all_keys, [k for k in self._all_keys if k[1] in wanted])
+        chosen = [k for k in self._all_keys if k[1] in wanted]
+        self._selection.select(self._all_keys, chosen)
+        self._selection.current = chosen[0] if chosen else None
         self._selection_changed()
         rows = [n for n, (kind, _, song) in enumerate(self._rows)
                 if kind == "song" and song in wanted]  # fmt: skip
@@ -925,7 +1097,7 @@ class AttentionModel(QAbstractListModel):
     def path_at(self, row: int) -> str | None:
         """Row `row`'s song's path under the root (Show in folder); None for another row."""
         song = self.song_at(row)
-        return self._song(row, song)[0] or None if song is not None else None
+        return self._song(row, song).path or None if song is not None else None
 
     @Slot(int, result=bool)
     def problemsAt(self, row: int) -> bool:  # noqa: N802
@@ -946,6 +1118,14 @@ class AttentionModel(QAbstractListModel):
     def currentRow(self) -> int:  # noqa: N802
         """The current song's row, which the Menu key opens the menu on (R18.2); -1 for none."""
         return self._row_of(self._selection.current)
+
+    def queue_from(self, row: int) -> tuple[list[int], str]:
+        """A song's ▶ (Player.playFrom, #155 item 7): that song alone, now; none for another row
+        or a file that couldn't be read."""
+        song = self.song_at(row)
+        if song is None or song in self._page.unreadable:
+            return [], SOURCE
+        return [song], SOURCE
 
     def queue_from_selection(self) -> tuple[list[int], str]:
         """The selection bar's Play (Player.playSelection): the songs selected that can be read,
@@ -986,6 +1166,7 @@ class AttentionModel(QAbstractListModel):
     chips = QtProperty(list, lambda self: chips_of(self.chip_counts(), self._chip),
                        notify=chipsChanged)  # fmt: skip
     chip = QtProperty(str, lambda self: self._chip, notify=chipsChanged)
+    coveredText = QtProperty(str, lambda self: covered_text(self.covered()), notify=chipsChanged)
     loading = QtProperty(bool, lambda self: self._pending or not self._found_once,
                          notify=countChanged)  # fmt: skip
     emptyText = QtProperty(str, empty_text, notify=countChanged)
@@ -1271,7 +1452,8 @@ class Attention(QObject):
     R2.12), Fix encoding… on `encoding` (musikata.encodings' dialog, R4.10), Infer… on `infer`
     (musikata.infer's, R3), Find covers… on `online` (musikata.coversonline's, R16.4.1), an
     album's Look up… on `lookup` (musikata.tagsonline's, R16.5), Identify… on `identify`
-    (musikata.identify's, R16.6), Retry through `retry` (Library.read_again), Show in folder
+    (musikata.identify's, R16.6), Rename through `rename` (musikata.renaming's Renamer, a file
+    with the wrong extension), Retry through `retry` (Library.read_again), Show in folder
     through `reveal` (a command, or the folder opened by `open_folder`), Ignore and Restore. A
     dismissal or a restoral is written into the root's ignored.json (read again and merged first)
     and the index on `executor` (its own thread when None) at `clock`'s time, or the index only
@@ -1306,11 +1488,13 @@ class Attention(QObject):
         run: Callable[[list[str]], bool] = run_file_manager,
         open_folder: Callable[[str], object] | None = None,
         retry: Callable[[str], object] | None = None,
+        rename: Callable[[Sequence[Entry]], object] | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._root, self._index, self._model, self._clock = root, index, model, clock
         self._retry = retry
+        self.rename = rename
         self._edit, self._art, self._genres, self._names = edit, art, genres, names
         self._history, self._copies, self._encoding = history, copies, encoding
         self._infer, self._online = infer, online
@@ -1383,18 +1567,19 @@ class Attention(QObject):
     def act(self, row: int, action: str) -> None:
         """A heading's button (row `row` of the page, or a song's under it): "edit", "art",
         "merge", "review", "fix", "infer", "lookup", "online", "identify", "folder", "retry",
-        "ignore" or "restore"; "trash" is the page's own (Move to trash, R2.11). A kind's heading
-        (headings.SINGLES) acts on every entry under it (`act_on_all`)."""
+        "rename", "ignore" or "restore"; "trash" is the page's own (Move to trash, R2.11). A
+        kind's heading (headings.SINGLES) acts on every entry under it (`act_on_all`)."""
         h = self._model.heading_at(row)
         if h is not None:
             self.act_on_all(h.every, action)
 
     def act_on_all(self, entries: Sequence[Entry], action: str) -> None:
         """An action on a kind's heading's entries (headings.SINGLES): Retry reads every file
-        again, Fix encoding… opens over all their songs, Identify… on all their files, Ignore
-        and Restore keep a dismissal or a restoral of each at once; one entry, or any other
-        action, as `act_on` on the first."""
-        if len(entries) <= 1 or action not in ("retry", "fix", IDENTIFY, "ignore", "restore"):
+        again, Rename renames every file whose new name is free, Fix encoding… opens over all
+        their songs, Identify… on all their files, Ignore and Restore keep a dismissal or a
+        restoral of each at once; one entry, or any other action, as `act_on` on the first."""
+        if len(entries) <= 1 or action not in ("retry", "rename", "fix", IDENTIFY, "ignore",
+                                                 "restore"):  # fmt: skip
             if entries:
                 self.act_on(entries[0], action)
             return
@@ -1408,6 +1593,8 @@ class Attention(QObject):
         elif action == "retry" and self._retry is not None:
             for e in entries:
                 self._retry(e.about)
+        elif action == "rename" and self.rename is not None:
+            self.rename([e for e in entries if not e.taken])
         elif action == "fix" and self._encoding is not None:
             self._encoding.open_songs([e.song for e in entries if e.song is not None])
         elif action == IDENTIFY and self._identify is not None:
@@ -1447,15 +1634,18 @@ class Attention(QObject):
             self.show_in_folder(scanner.full_path(self._root, e.about))
         elif action == "retry" and self._retry is not None:
             self._retry(e.about)  # read again; the list is found again after (Library.read_again)
+        elif action == "rename" and self.rename is not None and not e.taken:
+            self.rename([e])  # renamed, read again, and the list found again after (Renamer)
         elif action not in ACTIONS:
             raise ValueError(f"no such action: {action}")
 
     @Slot(str)
     def actSelection(self, action: str) -> None:  # noqa: N802
-        """The page's selection bar (L09): "infer", "edit", "art", "covers", "retry", "identify"
-        or "fix" on the songs selected (bar_actions): Infer…, Edit tags, Album art…, Identify… on
-        those that can be read; Find covers… on their albums lacking a good cover; Retry on the
-        files that couldn't be read; Fix encoding… on those in the wrong encoding."""
+        """The page's selection bar (L09): "infer", "edit", "art", "covers", "retry", "rename",
+        "identify" or "fix" on the songs selected (bar_actions): Infer…, Edit tags, Album art…,
+        Identify… on those that can be read; Find covers… on their albums lacking a good cover;
+        Retry on the files that couldn't be read; Rename on those with the wrong extension whose
+        new name is free; Fix encoding… on those in the wrong encoding."""
         if action == IDENTIFY and online_identify.unavailable():
             return
         model = self._model
@@ -1471,14 +1661,20 @@ class Attention(QObject):
         elif action == "covers" and self._online is not None:
             self._online.open(model.suggestions_for(readable))  # type: ignore[attr-defined]
         elif action == "retry" and self._retry is not None:
-            for path in self.paths_of([s for s in songs if facts[s].unreadable]):
+            broken = [s for s in songs if facts[s].unreadable
+                      and attention.MISNAMED not in facts[s].kinds]  # fmt: skip
+            for path in self.paths_of(broken):
                 self._retry(path)
+        elif action == "rename" and self.rename is not None:
+            free = [e for e in model.entries_for(attention.MISNAMED, songs) if not e.taken]
+            if free:
+                self.rename(free)
         elif action == IDENTIFY and self._identify is not None:
             self._identify.open_songs(readable)  # type: ignore[attr-defined]
         elif action == "fix" and self._encoding is not None:
             wrong = [s for s in readable if attention.ENCODING in facts[s].kinds]
             self._encoding.open_songs(wrong)
-        elif action not in ("infer", "edit", "art", "covers", "retry", IDENTIFY, "fix"):
+        elif action not in ("infer", "edit", "art", "covers", "retry", "rename", IDENTIFY, "fix"):
             raise ValueError(f"no such action: {action}")
 
     def paths_of(self, songs: Sequence[int]) -> list[str]:
@@ -1591,7 +1787,10 @@ class Attention(QObject):
             self._executor = None
         self._edit = self._art = self._genres = self._names = self._history = None
         self._copies = self._encoding = self._infer = self._online = self._lookup = None
-        self._identify = None
+        close = getattr(self.rename, "close", None)
+        if callable(close):
+            close()  # a rename going on finished first (renaming.Renamer)
+        self._identify = self.rename = None
 
 
 def open_in_file_manager(folder: str) -> None:

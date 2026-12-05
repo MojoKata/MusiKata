@@ -223,6 +223,7 @@ Item {
     Flickable {  // the card, scrolled when the window is too short for it (a large text size, R18.3)
         id: cardArea
         objectName: "equalizerArea"
+        SmoothWheel { }  // R6.13
         x: Math.round((parent.width - width) / 2)
         y: Math.min(56, Math.max(8, parent.height - card.height - 16))
         width: card.width
@@ -1076,6 +1077,7 @@ Item {
                 ListView {
                     id: genreList
                     objectName: "genreTable"
+                    SmoothWheel { }  // R6.13
                     x: 28
                     y: 34
                     width: parent.width - 56

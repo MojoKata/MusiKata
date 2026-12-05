@@ -111,6 +111,7 @@ Rectangle {
     Flickable {
         id: scroll
         objectName: "editFields"
+        SmoothWheel { }  // R6.13
         y: 80 + panel.topRoom
         width: parent.width
         height: foot.y - y - 8
@@ -499,6 +500,7 @@ Rectangle {
                     font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
                 }
                 ListView {
+                    SmoothWheel { }  // R6.13
                     width: parent.width
                     height: Math.min(contentHeight, 3 * 40)
                     clip: true
