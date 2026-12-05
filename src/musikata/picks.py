@@ -78,7 +78,9 @@ class Picks(QObject):
     """The selection of a list of albums, artists or genres, and what a click, a double click and
     the keys do to it. `keys` gives the list's keys in its order; `songs` a key's songs in the order
     they play and its name; `one` and `many` the words the bar counts in; `shown` is called when
-    the rows' selected state changes, for the model to say so."""
+    the rows' selected state changes, for the model to say so; `source`, where the queue says one
+    key's songs come from when that isn't its name (an album's title alone, as its own Play
+    says, where its name has its artist too)."""
 
     selectionChanged = Signal()
     opened = Signal(object)  # the key of the one to open: a double click, Enter, or a click (off)
@@ -91,9 +93,10 @@ class Picks(QObject):
         many: str,
         shown: Callable[[], None] = lambda: None,
         parent: QObject | None = None,
+        source: Callable[[Hashable], str] | None = None,
     ) -> None:
         super().__init__(parent)
-        self._keys, self._songs, self._shown = keys, songs, shown
+        self._keys, self._songs, self._shown, self._source = keys, songs, shown, source
         self._one, self._many = one, many
         self._selection: Selection[Hashable] = Selection()
 
@@ -206,11 +209,12 @@ class Picks(QObject):
 
     def queue_from_selection(self) -> tuple[list[int], str]:
         """What the selection bar's Play plays (R7.1): the songs of what is selected, from the
-        first, and where the queue says they come from: the one selected's name, or the count
-        ("2 albums")."""
+        first, and where the queue says they come from: the one selected's name (`source`'s, an
+        album's title alone, #156), or the count ("2 albums")."""
         chosen = self.selected()
         if len(chosen) == 1:
-            return self._songs(chosen[0])
+            songs, name = self._songs(chosen[0])
+            return songs, name if self._source is None else self._source(chosen[0])
         return self.selected_songs(), self._get_text()
 
     def _changed(self) -> None:

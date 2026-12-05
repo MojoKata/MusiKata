@@ -517,6 +517,15 @@ def test_play_on_an_album_plays_it_from_its_first_song_and_shuffle_from_any(made
     assert p.property("shuffle") is True and len(p.queue) == 3
     p.playAlbum(-1)  # no such album: an empty queue, nothing new plays
     assert p.queue.current is None and len(engine.played()) == 2
+    # the selection bar's Play on it alone: the queue from it named as its own Play names it (#156)
+    albums = models.AlbumsModel(index.read)
+    albums.reload()
+    picks = albums.property("picks")
+    picks.tap([albums.row(i)["albumId"] for i in range(albums.count)].index(album_id), False,
+              False, True)  # fmt: skip
+    p.playSelection(picks)
+    wait_playing(qtbot, p, engine, 3)
+    assert engine.played()[-1] == "01.flac" and p.queue.source == "Glass Harbor"
 
 
 def test_play_by_path_queues_the_song_alone_and_a_path_the_index_lacks_plays_as_a_file(made, qtbot):

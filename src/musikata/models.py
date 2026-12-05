@@ -936,6 +936,13 @@ def album_songs(c: sqlite3.Connection, album: int) -> tuple[list[int], str]:
     return ids, name
 
 
+def album_title(c: sqlite3.Connection, album: int) -> str:
+    """An album's title alone: where the queue says its songs come from (R7.1), as its Play,
+    and its selection bar's for it alone, say; "" for one not there."""
+    r = c.execute("SELECT title FROM album WHERE id = ?", (album,)).fetchone()
+    return str(r[0]) if r else ""
+
+
 def artist_songs(c: sqlite3.Connection, artist: int) -> tuple[list[int], str]:
     """An artist's songs, on their albums and others', by album, disc and track; and the name."""
     ids = [int(i) for (i,) in c.execute(
@@ -997,6 +1004,7 @@ class AlbumsModel(PagedModel):
             "albums",
             lambda: self._changed("selected"),
             self,
+            lambda album: album_title(read(), cast(int, album)),  # as its own Play says (#156)
         )
 
     def _query(self) -> tuple[str, str, str, tuple[Any, ...], str]:
