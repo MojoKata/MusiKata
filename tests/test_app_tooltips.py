@@ -266,7 +266,7 @@ def test_the_problems_panels_icon_buttons_say_what_a_click_does():
     assert icons == {"infer": "wand", "art": "image", "lookup": "globe", "merge": "merge",
                      "review": "wrench", "fix": "hammer", "edit": "tag",
                      "online": "findCovers", "identify": "fingerprint",
-                     "retry": "refresh", "rename": "rename"}  # fmt: skip
+                     "retry": "refresh", "rename": "wand"}  # fmt: skip
     for a in fixes:  # what it does, never its name (Rename's own words are the owner's, #155)
         if a["name"] == "rename":
             continue

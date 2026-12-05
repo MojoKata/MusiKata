@@ -78,7 +78,9 @@ class Picks(QObject):
     """The selection of a list of albums, artists or genres, and what a click, a double click and
     the keys do to it. `keys` gives the list's keys in its order; `songs` a key's songs in the order
     they play and its name; `one` and `many` the words the bar counts in; `shown` is called when
-    the rows' selected state changes, for the model to say so."""
+    the rows' selected state changes, for the model to say so; `source`, where the queue says one
+    key's songs come from when that isn't its name (an album's title alone, as its own Play
+    says, where its name has its artist too)."""
 
     selectionChanged = Signal()
     opened = Signal(object)  # the key of the one to open: a double click, Enter, or a click (off)
@@ -91,9 +93,10 @@ class Picks(QObject):
         many: str,
         shown: Callable[[], None] = lambda: None,
         parent: QObject | None = None,
+        source: Callable[[Hashable], str] | None = None,
     ) -> None:
         super().__init__(parent)
-        self._keys, self._songs, self._shown = keys, songs, shown
+        self._keys, self._songs, self._shown, self._source = keys, songs, shown, source
         self._one, self._many = one, many
         self._selection: Selection[Hashable] = Selection()
 
@@ -186,18 +189,32 @@ class Picks(QObject):
     def selected_songs(self) -> list[int]:
         """The songs of what is selected, in the list's order and each one's own, each once (a
         song can be in two genres, or on an artist's album and by them)."""
+        return self._of(self.selected())[0]
+
+    def carried(self, key: Hashable) -> tuple[list[int], list[str]]:
+        """What a drag of `key` carries (R6.10, #156), as Folders' drag does: the whole selection
+        when `key` is in it, its songs as `selected_songs` and the names of what is selected in
+        the list's order; else `key`'s own songs and name alone."""
+        return self._of(self.selected() if key in self._selection else [key])
+
+    def _of(self, keys: Sequence[Hashable]) -> tuple[list[int], list[str]]:
+        """The songs of `keys`, each once in their order, and their names."""
         out: dict[int, None] = {}
-        for key in self.selected():
-            out.update(dict.fromkeys(self._songs(key)[0]))
-        return list(out)
+        names = []
+        for key in keys:
+            songs, name = self._songs(key)
+            out.update(dict.fromkeys(songs))
+            names.append(name)
+        return list(out), names
 
     def queue_from_selection(self) -> tuple[list[int], str]:
         """What the selection bar's Play plays (R7.1): the songs of what is selected, from the
-        first, and where the queue says they come from: the one selected's name, or the count
-        ("2 albums")."""
+        first, and where the queue says they come from: the one selected's name (`source`'s, an
+        album's title alone, #156), or the count ("2 albums")."""
         chosen = self.selected()
         if len(chosen) == 1:
-            return self._songs(chosen[0])
+            songs, name = self._songs(chosen[0])
+            return songs, name if self._source is None else self._source(chosen[0])
         return self.selected_songs(), self._get_text()
 
     def _changed(self) -> None:

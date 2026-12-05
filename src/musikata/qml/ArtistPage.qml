@@ -155,7 +155,7 @@ Item {
                         onToggled: page.artist.albums.picks.toggle(index)
                         onPlay: page.player.playAlbum(albumId)
                         onImageDropped: (urls) => { if (page.art) page.art.dropOnAlbum(albumId, urls) }
-                        DragSource { dragging: page.dragging; onCarry: page.dragging.carryAlbum(albumId) }
+                        DragSource { dragging: page.dragging; onCarry: page.dragging.carryPicked(page.artist.albums.picks, albumId) }
                     }
                 }
             }

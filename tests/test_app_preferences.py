@@ -452,12 +452,13 @@ def test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system(br
 
 def test_smooth_scrolling_and_open_on_double_click_are_shared_switches_on_to_start_in_appearance():
     """R6.13, R6.12.2, R13.8 (S05): Smooth scrolling and Open on double-click are switches in the
-    shared settings (this computer's, as Appearance's are), on to start, last in Appearance in
-    that order, each with S05's line; Open on double-click's tooltip says what off does. Nothing
-    is kept out of the dialog now."""
+    shared settings (this computer's, as Appearance's are), on to start, in Appearance in that
+    order just above Reduce motion, each with S05's line; Open on double-click's tooltip says what
+    off does. Nothing is kept out of the dialog now."""
     rows = preferences.rows_of("appearance", state())
-    assert [r["key"] for r in rows][-2:] == [
-        "appearance.smooth_scrolling", "appearance.open_on_double_click"]  # fmt: skip
+    assert [r["key"] for r in rows][-3:] == [
+        "appearance.smooth_scrolling", "appearance.open_on_double_click",
+        "appearance.reduce_motion"]  # fmt: skip
     r = row("appearance", "appearance.smooth_scrolling")
     assert (r["name"], r["kind"], r["file"], r["value"], r["later"]) == (
         "Smooth scrolling", "switch", SHARED, True, "")  # fmt: skip

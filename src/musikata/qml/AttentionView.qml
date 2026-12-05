@@ -5,7 +5,8 @@ import "."
 // Needs attention (R2.8, L09-needs-attention, L36-attention-values): the chips across the top, a
 // word and its count each ("All (14)", a chip at 0 its word alone), what each lists in its tooltip:
 // All, Copies, Names, Paths, Encoding, Unreadable, Extensions, Unnamed, Albums; after a gap,
-// Suggestions and Ignored; at their right end, the songs the chip chosen covers ("427 songs"). Then each problem a
+// Suggestions and Ignored, on one line scrolled across as Albums' genre chips are; at the bar's right
+// end, outside that scroll, the songs the chip chosen covers ("427 songs"). Then each problem a
 // heading on a card: its glyph, its name and a short line (an album whose songs differ, its album a
 // link to its page), its fixes as icons at its right edge, Ignore last (Restore under Ignored);
 // under it the songs it is about, a row each with its checkbox, title, artist and album, folder or
@@ -17,7 +18,8 @@ import "."
 // Songs are selected as Songs' are (a click, Ctrl/Cmd-click, Shift-click, the checkbox, the keys,
 // Ctrl+A every song listed), all of it forwarded to the model, which decides; a double click opens
 // the Problems panel on the song, which then follows the selection; a song's ▶, at its row's end
-// under the pointer and on the current row, plays it alone. The compact selection bar counts the
+// under the pointer and on the current row, plays it alone, faded with its tooltip saying why on a
+// file that can't play (`playNote`). The compact selection bar counts the
 // selection, with the actions that fit it (musikata.attention's bar_actions) and ×. A song's row
 // has the right-click menu a song has in Songs or Folders (SongMenu: Problems, Edit tags, Infer…,
 // Album art…, Organize…, Show in folder, Move to trash, the queue and the playlists), the Menu key
@@ -74,42 +76,68 @@ Item {
             list.positionViewAtIndex(row, ListView.Contain)
     }
 
-    Flow {
+    Flickable {  // the chips on one line, scrolled across as Albums' genre chips are (#156)
         id: chips
         objectName: "attentionChips"
         x: 28
         y: 2
         width: view.width - 56 - (covered.visible ? covered.width + 16 : 0)
-        spacing: 8
-        Repeater {
-            model: view.model.chips
-            Row {
-                required property var modelData
-                spacing: 8
-                Rectangle {  // the gap before Suggestions: problems on its left, the rest on its right
-                    visible: modelData.gap
-                    width: 1
-                    height: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.borderStrong
-                }
-                Chip {
-                    objectName: "attentionChip-" + modelData.name
-                    label: modelData.label
-                    tip: modelData.tip
-                    chosen: modelData.chosen
-                    onClicked: view.model.choose(modelData.name)
+        height: 34
+        contentWidth: chipRow.width
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        // the chip chosen scrolled into view, the least way: as it is chosen (a click, Back, the
+        // tour), as the chips are laid out again and as the room for them changes (the text size)
+        function reveal() {
+            for (const c of chipRow.children) {
+                if (c.chip === undefined || !c.chip.chosen)
+                    continue
+                const at = c.x + c.chip.x
+                const most = Math.max(0, chips.contentWidth - chips.width)
+                const near = Math.min(at, Math.max(chips.contentX, at + c.chip.width - chips.width))
+                const x = Math.min(most, Math.max(0, near))
+                if (Math.abs(x - chips.contentX) >= 0.5)  // only to move it: setting it ends a flick
+                    chips.contentX = x
+            }
+        }
+        onWidthChanged: Qt.callLater(chips.reveal)
+        Row {
+            id: chipRow
+            spacing: 8
+            onPositioningComplete: chips.reveal()
+            Repeater {
+                model: view.model.chips
+                Row {
+                    required property var modelData
+                    readonly property alias chip: chip
+                    spacing: 8
+                    Rectangle {  // the gap before Suggestions: problems on its left, the rest on its right
+                        visible: modelData.gap
+                        width: 1
+                        height: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.borderStrong
+                    }
+                    Chip {
+                        id: chip
+                        objectName: "attentionChip-" + modelData.name
+                        label: modelData.label
+                        tip: modelData.tip
+                        chosen: modelData.chosen
+                        onClicked: view.model.choose(modelData.name)
+                        onChosenChanged: if (chosen) Qt.callLater(chips.reveal)
+                    }
                 }
             }
         }
     }
 
-    Text {  // the songs the chip chosen covers, at the chips' right end (#155)
+    Text {  // the songs the chip chosen covers, at the bar's right end, outside the chips' scroll
         id: covered
         objectName: "attentionCovered"
         anchors.right: parent.right
         anchors.rightMargin: 28
-        y: chips.y + (32 - height) / 2  // beside the chips' first line
+        y: chips.y + (32 - height) / 2  // beside the chips
         visible: text !== ""
         text: view.model.coveredText
         color: Theme.muted
@@ -121,7 +149,7 @@ Item {
         objectName: "attentionList"
         SmoothWheel { }  // R6.13
         x: 28
-        y: chips.y + chips.height + 18
+        y: chips.y + chips.height + 16
         width: view.width - 56
         height: view.height - y
         clip: true
@@ -149,6 +177,7 @@ Item {
             required property string link
             required property var parts
             required property bool playable
+            required property string playNote  // why a file that can't play doesn't (#156)
             required property int albumId
             required property string albumTitle
             readonly property bool head: row.type === "head"
@@ -385,20 +414,24 @@ Item {
                         }
                     }
                 }
-                Item {  // ▶ under the pointer and on the current row: the song alone, now (#155)
+                Item {  // ▶ under the pointer and on the current row: the song alone, now (#155);
+                    // on a file that can't play, faded and not clickable, its tooltip saying why (#156)
                     objectName: "playAttentionSong"
                     x: parent.width - 40
                     width: 32
                     height: 36
-                    visible: row.playable && (songHover.hovered || row.current)
+                    visible: songHover.hovered || row.current
+                    opacity: row.playable ? 1 : 0.45
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Play %1").arg(row.title)
-                    HoverHandler { id: playHover; cursorShape: Qt.PointingHandCursor }
+                    Accessible.description: row.playNote
+                    HoverHandler { id: playHover; cursorShape: row.playable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     ToolTip.visible: playHover.hovered
-                    ToolTip.text: qsTr("Play this song")
+                    ToolTip.text: row.playable ? qsTr("Play this song") : row.playNote
                     ToolTip.delay: 400
-                    Icon { anchors.centerIn: parent; name: "play"; size: 14; color: playHover.hovered ? Theme.accentHi : Theme.accent }
+                    Icon { anchors.centerIn: parent; name: "play"; size: 14; color: playHover.hovered && row.playable ? Theme.accentHi : Theme.accent }
                     TapHandler {
+                        enabled: row.playable
                         gesturePolicy: TapHandler.ReleaseWithinBounds  // the ▶'s, not the row's
                         onTapped: if (view.player !== null) view.player.playFrom(view.model, row.index)
                     }

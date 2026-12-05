@@ -53,12 +53,13 @@ def _entry(path, kind="m4a", taken="", song=1):
 
 
 def test_rename_is_an_icon_whose_tooltip_names_the_file_it_makes_or_why_it_waits():
-    """No "…" (it asks nothing), its tooltip what it does with no name in front (#155 item 5);
+    """Infer…'s wand (#156), no "…" (it asks nothing), its tooltip what it does with no name in
+    front (#155 item 5), which tells it from Infer…;
     a name taken fades it, saying why; it changes the root's files, so it waits while the root is
     read-only (`writes`)."""
     e = _entry("_Incoming/Singles/Signal Fires.mp3")
     (fix,) = panel.fixes_of(e)
-    assert (fix["name"], fix["label"], fix["icon"]) == ("rename", "Rename", "rename")
+    assert (fix["name"], fix["label"], fix["icon"]) == ("rename", "Rename", "wand")  # Infer…'s
     assert fix["tip"] == "Rename to Signal Fires.m4a" and fix["later"] == "" and fix["writes"]
     taken = panel.rename_action(_entry("a/Signal Fires.mp3", taken="Signal Fires.m4a"))
     assert taken["later"] == "Signal Fires.m4a already exists"
@@ -69,7 +70,9 @@ def test_rename_is_an_icon_whose_tooltip_names_the_file_it_makes_or_why_it_waits
         "An M4A file named .mp3; b.m4a already exists"
     )
     assert panel.dot_tip({attention.MISNAMED: 2}) == "2 songs with the wrong extension"
-    assert re.search(r"\n    rename:", tree.qml("Icons.js"))  # in the app's set of icons
+    assert re.search(r"\n    wand:", tree.qml("Icons.js"))  # in the app's set of icons
+    assert not re.search(r"\n    rename:", tree.qml("Icons.js"))  # its own icon is gone (#156)
+    assert fix["tip"] != panel.fix("infer")["tip"]  # the tooltips tell the two wands apart
 
 
 def test_its_card_says_what_the_file_is_and_is_named_with_rename_then_ignore():
@@ -96,7 +99,7 @@ def test_the_kinds_heading_renames_every_file_under_it_whose_new_name_is_free():
     assert (row["title"], row["line"], row["tone"]) == ("Wrong extension", "12 files", "warn")
     rename, ignore = row["actions"]
     assert rename["tip"] == "Rename 11 files to the correct extension for their format"
-    assert rename["later"] == "" and rename["icon"] == "rename"
+    assert rename["later"] == "" and rename["icon"] == "wand"
     assert ignore["name"] == "ignore" and ignore["tip"] == "Ignore all 12 files until they change"
     one = app_attention.rename_all(every[:1] + every[11:])  # the one whose name is free
     assert one["tip"] == "Rename to 0.m4a" and one["later"] == ""
@@ -124,7 +127,7 @@ def test_the_chip_and_the_selection_bar_offer_rename_and_retry_only_where_it_fit
     wrong = facts(frozenset({attention.MISNAMED}), None, True)
     broken = facts(frozenset({attention.UNREADABLE}), None, True)
     (rename,) = app_attention.bar_actions([wrong])
-    assert (rename["action"], rename["icon"], rename["writes"]) == ("rename", "rename", True)
+    assert (rename["action"], rename["icon"], rename["writes"]) == ("rename", "wand", True)
     assert rename["tip"] == "Rename the file to the correct extension for its format"
     retry, rename = app_attention.bar_actions([wrong, wrong, broken])
     assert (retry["tip"], rename["tip"]) == (

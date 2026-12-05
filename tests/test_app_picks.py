@@ -189,7 +189,29 @@ def test_the_selection_is_its_songs_in_the_lists_order_each_once_and_plays_from_
     p.tap(0, True, False, True)
     assert p.selected_songs() == [31, 11, 12, 21]  # the list's order, not the clicks'
     assert p.queue_from_selection() == ([31, 11, 12, 21], "3 albums")
+    # where the queue says one comes from, when that isn't its name (an album's title alone)
+    titled = picks.Picks(lambda: [1, 2], lambda k: (songs[k], f"name {k}"), "album", "albums",
+                         source=lambda k: f"title {k}")  # fmt: skip
+    titled.tap(1, False, False, True)
+    assert titled.queue_from_selection() == ([21, 12], "title 2")
+    titled.selectAll()
+    assert titled.queue_from_selection() == ([11, 12, 21], "2 albums")
     assert edittags.target_of(p) == ([31, 11, 12, 21], "4 songs")  # Add to playlist's
+
+
+def test_a_drag_carries_the_selection_when_the_one_dragged_is_in_it_else_that_one_alone():
+    """R6.10, #156 item 4, as Folders' drag: dragged while selected, an album carries every one
+    selected, their songs each once in the list's order and their names; one not selected
+    carries only itself, whatever else is selected."""
+    songs = {1: [11, 12], 2: [21, 12], 3: [31]}
+    p = a_list([3, 1, 2], songs)
+    assert p.carried(1) == ([11, 12], ["name 1"])  # nothing selected: itself
+    p.tap(2, False, False, True)
+    p.tap(0, True, False, True)
+    assert p.carried(2) == ([31, 21, 12], ["name 3", "name 2"])  # the list's order
+    assert p.carried(3) == p.carried(2)
+    assert p.carried(1) == ([11, 12], ["name 1"])  # not selected: itself alone
+    assert p.selected() == [3, 2]  # a drag leaves the selection as it is
 
 
 def test_what_is_gone_from_the_list_leaves_the_selection(qtbot):
@@ -221,7 +243,8 @@ def test_albums_say_which_are_selected_and_stand_for_their_songs_by_disc_and_tra
         p.tap(1, False, False, True)
     assert [roles(m, i)["selected"] for i in range(3)] == [False, True, False]
     assert p.selected_songs() == [song(index, "MO/S1.mp3"), song(index, "MO/S2.mp3")]
-    assert p.queue_from_selection()[1] == "Salt & Ember · Mara Okafor"
+    assert p.queue_from_selection()[1] == "Salt & Ember"  # its title alone, as its Play (#156)
+    assert p.carried(m.row(1)["albumId"])[1] == ["Salt & Ember · Mara Okafor"]  # the drag's card
     p.tap(0, True, False, True)
     assert p.property("text") == "2 albums"
     m.filter_genre("Soul")  # read again: Kindling's genre is Folk, gone from the list

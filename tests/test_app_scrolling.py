@@ -463,6 +463,7 @@ SCROLLING = ("Flickable", "ListView", "GridView", "ScrollView")
 LEFT_OUT = {
     ("AlbumArtDialog.qml", "cards"): "a row across: the wheel's glide is down the page",
     ("AlbumsView.qml", "chips"): "a row of genre chips across: the wheel's glide is down the page",
+    ("AttentionView.qml", "chips"): "its chips across, as Albums' genre chips (#156)",
     ("Sidebar.qml", "playlistsList"): "not scrolled itself: the sidebar scrolls (sideScroll)",
 }
 

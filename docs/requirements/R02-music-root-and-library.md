@@ -145,7 +145,10 @@ value most of the album's songs don't share is amber, its tooltip saying what mo
 album"). Under "Tags differ from the path", the album's place holds the tag's value, then the
 path's ("2012 → 2021"). A double click on a song's row opens the Problems panel on it (R2.8.1). Its
 ▶, at the row's right end under the pointer and on the current row, plays that song alone at once
-("Play this song"). The rows carry no marks (R2.8.2), and selecting a song doesn't open the panel.
+("Play this song"). On a file that can't play, one that couldn't be read or has the wrong
+extension, the ▶ is faded and does nothing, its tooltip saying why ("Files that couldn't be read
+don't play", "Files with the wrong extension don't play until renamed"). The rows carry no marks
+(R2.8.2), and selecting a song doesn't open the panel.
 
 A song's own problem is one heading of its kind, its songs under it: every file that couldn't be
 read ("Couldn't be read · 50 files"), every file with the wrong extension ("Wrong extension · 12
@@ -158,12 +161,13 @@ Its Ignore ignores all of them, its tooltip saying how many ("Ignore all 50 file
 change"), and under Ignored its Restore brings them all back; a song's own card in the Problems
 panel ignores that song only (R2.8.1).
 
-The chips across the top filter the page, each a word and how many problems it lists ("All (57)",
+The chips across the top, on one line that scrolls sideways as Albums' genre chips do, filter the
+page, each a word and how many problems it lists ("All (57)",
 a chip at 0 its word alone), its tooltip saying what it lists: **All** (the problems), **Copies**,
 **Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**;
 then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
-left to its tooltip. At their right end are the songs the chosen chip's problems are about ("212
-songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
+left to its tooltip. At the line's right end, outside what scrolls, are the songs the chosen chip's
+problems are about ("212 songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
 and the Problems panel, once open, follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
 (R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in
@@ -221,7 +225,8 @@ selected.
 - **A file with the wrong extension:** what it is and what it is named ("An M4A file named .mp3"),
   then **Rename** and **Ignore**. Rename's tooltip names the file it makes ("Rename to Signal
   Fires.m4a"); where that name is taken the card says so ("Signal Fires.m4a already exists") and
-  Rename waits. Rename is a text field with a cursor through it, with no "…", as it asks nothing.
+  Rename waits. Rename is Infer…'s wand, its tooltip telling the two apart, with no "…", as it
+  asks nothing.
 - **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
   reader says. A fix's tooltip says what it does, not its name, with the problem's numbers
   ("Choose the spelling you want for all 415 songs", "Read 50 files again", "Read the file

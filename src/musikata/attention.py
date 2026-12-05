@@ -123,7 +123,7 @@ log = logging.getLogger(__name__)
 
 ROLES = ("type", "title", "line", "icon", "tone", "actions", "about", "first", "last", "song",
          "artist", "where", "selected", "current", "ignored", "link", "parts", "playable",
-         "albumId", "albumTitle")  # fmt: skip
+         "playNote", "albumId", "albumTitle")  # fmt: skip
 PAGE = 100  # the songs' rows read at a time, as the list shows them
 SOURCE = "Needs attention"  # where the queue says it plays from (R7.2)
 COVERS = (attention.COVER_NONE, attention.COVER_SMALL)
@@ -227,7 +227,7 @@ FILE_KINDS = (attention.COPIES, attention.UNREADABLE, attention.MISNAMED, attent
 BLANK: dict[str, Any] = {
     "type": "", "title": "", "line": "", "icon": "", "tone": "", "actions": [], "about": "",
     "ignored": False, "song": -1, "artist": "", "where": "", "link": "", "parts": [],
-    "playable": False, "albumId": -1, "albumTitle": "",
+    "playable": False, "playNote": "", "albumId": -1, "albumTitle": "",
 }  # fmt: skip
 
 
@@ -911,9 +911,11 @@ class AttentionModel(QAbstractListModel):
             elif kind == "song":
                 read = self._song(n, value)
                 own = self._entry_of(h, value) if h.entry.kind == attention.MISNAMED else None
+                broken = value in self._page.unreadable  # its ▶ faded, saying why (#156)
                 made = {**song_row(h.entry.kind, read.path, read.title, read.artist, read.album,
                                    self._parts(h, value, read), own),
-                        "song": value, "playable": value not in self._page.unreadable}  # fmt: skip
+                        "song": value, "playable": not broken,
+                        "playNote": play_note(self.facts([value])) if broken else ""}  # fmt: skip
             else:
                 made = {**BLANK, "type": "more", "title": more_text(value)}
             last = n + 1 == len(self._rows) or self._rows[n + 1][0] == "head"
