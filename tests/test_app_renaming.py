@@ -98,33 +98,44 @@ def test_the_kinds_heading_renames_every_file_under_it_whose_new_name_is_free():
     assert rename["tip"] == "Rename 11 files to the correct extension for their format"
     assert rename["later"] == "" and rename["icon"] == "rename"
     assert ignore["name"] == "ignore" and ignore["tip"] == "Ignore all 12 files until they change"
-    one = app_attention.rename_all(every[:1] + every[11:])
-    assert one["tip"] == "Rename the file to the correct extension for its format"
-    none = app_attention.rename_all(every[11:])
+    one = app_attention.rename_all(every[:1] + every[11:])  # the one whose name is free
+    assert one["tip"] == "Rename to 0.m4a" and one["later"] == ""
+    none = app_attention.rename_all(every[11:] * 2)
     assert none["later"] == "Their new names are taken already"
+    assert app_attention.rename_all(every[11:])["later"] == "Signal Fires.m4a already exists"
     alone = app_attention.kind_actions(Heading(every[0], (0,), entries=every[:1]))
     assert alone[0]["tip"] == "Rename to 0.m4a"
     path = "_Incoming/Singles/Signal Fires.mp3"
-    song = app_attention.song_row(attention.MISNAMED, path, None, None, None, _entry(path))
+    song = app_attention.song_row(attention.MISNAMED, path, None, None, None, entry=_entry(path))
     assert (song["title"], song["artist"], song["where"], song["tone"]) == (
         "Signal Fires.mp3", "An M4A file named .mp3", "_Incoming/Singles", ""
     )  # fmt: skip
     left = app_attention.song_row(attention.MISNAMED, "Old rips/Signal Fires.mp3", None, None,
-                                  None, every[11])  # fmt: skip
+                                  None, entry=every[11])  # fmt: skip
     assert (left["artist"], left["tone"]) == ("Signal Fires.m4a already exists", "warn")
 
 
 def test_the_chip_and_the_selection_bar_offer_rename_and_retry_only_where_it_fits():
     chips = {c["name"]: c for c in app_attention.chips_of({"extensions": 1}, "extensions")}
-    assert chips["extensions"]["label"] == "Extensions" and chips["extensions"]["chosen"]
+    assert chips["extensions"]["label"] == "Extensions (1)" and chips["extensions"]["chosen"]
+    assert chips["extensions"]["tip"] == "Files whose extension isn't their format's"
     assert headings.chip_of(attention.MISNAMED) == "extensions"
     facts = app_attention.SongFacts
     wrong = facts(frozenset({attention.MISNAMED}), None, True)
     broken = facts(frozenset({attention.UNREADABLE}), None, True)
-    assert [a["action"] for a in app_attention.bar_actions([wrong])] == ["rename"]
-    assert [a["action"] for a in app_attention.bar_actions([wrong, broken])] == [
-        "retry", "rename"]  # fmt: skip
-    assert app_attention.RENAME["writes"] and app_attention.RENAME["icon"] == "rename"
+    (rename,) = app_attention.bar_actions([wrong])
+    assert (rename["action"], rename["icon"], rename["writes"]) == ("rename", "rename", True)
+    assert rename["tip"] == "Rename the file to the correct extension for its format"
+    retry, rename = app_attention.bar_actions([wrong, wrong, broken])
+    assert (retry["tip"], rename["tip"]) == (
+        "Read the file again",
+        "Rename 2 files to the correct extension for their format",
+    )
+    # Play waits, saying why: renamed, they play
+    assert app_attention.play_note([wrong]) == (
+        "Files with the wrong extension don't play until renamed"
+    )
+    assert app_attention.play_note([wrong, broken]) == "Files that couldn't be read don't play"
 
 
 def test_the_message_says_what_was_renamed_what_wasnt_and_why():

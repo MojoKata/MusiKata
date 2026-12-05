@@ -307,9 +307,9 @@ def test_needs_attention_lists_the_groups_of_copies_first_with_their_chip():
     assert (row["title"], row["line"]) == ("Same song more than once", "Signal Fires · 2 files")
     assert [(a["name"], a["icon"]) for a in row["actions"]] == [("review", "wrench"),
                                                                ("ignore", "earOff")]  # fmt: skip
-    assert row["actions"][0]["tip"].startswith("Review… · ")
+    assert row["actions"][0]["tip"] == "Choose which of the 2 copies to keep"
     chips = chips_of({"all": 3, "copies": 3}, "copies")
-    assert [c["label"] for c in chips][:2] == ["All", "Copies"] and chips[1]["chosen"]
+    assert [c["label"] for c in chips][:2] == ["All (3)", "Copies (3)"] and chips[1]["chosen"]
     assert rows_of([h], ()) == [("head", 0, -1), ("song", 0, 1), ("song", 0, 2)]
 
 

@@ -20,8 +20,8 @@ about under it, the chips that filter the headings, and the count the sidebar sh
 - **The chips** (`chip_of`, `counts`, `shown`): All, the problems; a chip a kind; Suggestions (no
   cover, a small one, an album in one file), shown under their own chip only; Ignored, the entries
   dismissed.
-- **The count** (`problem_count`, `kind_counts`): the problems, suggestions and those dismissed
-  left out, and the songs they are about, each once: "14 problems across 427 songs".
+- **The count** (`problem_count`): the problems, suggestions and those dismissed left out, and the
+  songs they are about, each once: "14 problems across 427 songs".
 
 Its queries are bounded by the entries, never the library: a folder, an album or a name's key at a
 time through the index's indexes, run on the search thread with the survey. A song listed is read
@@ -176,15 +176,9 @@ def counts(headings: Iterable[Heading]) -> dict[str, int]:
 
 def problem_count(headings: Iterable[Heading]) -> tuple[int, int]:
     """The problems (suggestions and those dismissed left out) and the songs they are about, each
-    song once: what the sidebar's count and the page's header say."""
+    song once: what the sidebar's count and its tooltip say."""
     problems = [h for h in headings if h.problem]
     return len(problems), len({s for h in problems for s in h.songs})
-
-
-def kind_counts(headings: Iterable[Heading]) -> list[tuple[str, int]]:
-    """The problems of each chip that has any, in CHIPS' order: the header's tooltip."""
-    found = counts(headings)
-    return [(chip, found[chip]) for chip in CHIPS if found[chip]]
 
 
 # ---------- the songs each entry lists ----------

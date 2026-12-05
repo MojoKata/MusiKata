@@ -27,7 +27,7 @@ from dataclasses import replace
 from typing import Any, Protocol
 
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QUrl, Signal, Slot
 
 from musikata_core import (
     albums,
@@ -713,6 +713,8 @@ class Library(QObject):
         # jobs that change which files the library has, waiting their turn (`between`)
         self._jobs: list[tuple[Callable[[], object], Callable[[object], object], bool]] = []
         self._checking = False  # the background look at the songs' first bytes runs (R2.3)
+        # its next step, waiting for every job and scan due before it (`check_heads`)
+        self._idle: tuple[Callable[[], object], Callable[[object], object], bool] | None = None
         self._taking: set[str] = set()  # those being taken out now
         self._unreadable: tuple[int, list[tuple[str, str]]] = (0, [])
         self._presence = watch.Presence(root, looking, look_every, self)
@@ -1242,15 +1244,22 @@ class Library(QObject):
         if self._busy or self._closed:
             return
         if self._jobs:
-            self._start_job()
-        elif self._removing:
+            self._start_job(self._jobs.pop(0))
+            return
+        if self._removing:
             self._start_removal()
-        elif self._scanning:
+            return
+        if self._scanning:
             self._start(None)
-        elif self._watcher is not None and self._watcher.due():
+            return
+        if self._watcher is not None and self._watcher.due():
             folders = self._watcher.take()
             if folders:
                 self._start(scanner.Scope(folders, self._watcher.known()))
+                return
+        if self._idle is not None:  # a background step, once nothing else is due
+            idle, self._idle = self._idle, None
+            self._start_job(idle)
 
     # ---------- a root that isn't there (R2.10, R2.10.1) ----------
 
@@ -1350,24 +1359,21 @@ class Library(QObject):
         self.changed.emit()
         self._next()
 
-    def between(
-        self, job: Callable[[], object], then: Callable[[object], object], reload: bool = True
-    ) -> None:
+    def between(self, job: Callable[[], object], then: Callable[[object], object]) -> None:
         """A job that changes which files the library has (R2.11's Move to trash, R2.11.1's
         Ignore this folder), run on the scan's thread when no scan runs, so no scan meets its
         files half gone and takes them for missing (R2.10.1); `then` is given what it gave (or
-        the exception it raised, logged), here, once the lists are read again (`reload` False:
-        they aren't, `then` reads them when the job changed them)."""
-        self._jobs.append((job, then, reload))
+        the exception it raised, logged), here, once the lists are read again."""
+        self._jobs.append((job, then, True))
         self._next()
 
     def check_heads(self) -> None:
         """The background look at the songs the index had before it kept the kind their first
         bytes say (R2.3, db's version 20): a step of scanner.CHECKED songs at a time, on the scan's
-        thread between scans (`between`), their first bytes alone; those whose bytes are another
-        kind than their names say read again whole, kept as files to rename (R2.8), and the lists
-        read again. Each step waits for any scan due before it, and the look ends when no song is
-        left to look at; it runs once a whole scan has ended."""
+        thread once no other job, removal or scan is due (`_next`), their first bytes alone; those
+        whose bytes are another kind than their names say read again whole, kept as files to
+        rename (R2.8), and the lists read again. The look ends when no song is left to look at;
+        it runs once a whole scan has ended."""
         if self._checking or self._missing or self._closed:
             return
         self._checking = True
@@ -1386,10 +1392,11 @@ class Library(QObject):
             looked, wrong = result
             if wrong:
                 self.reload()
-            if looked:  # after the scan that may be due (`_next`, which runs after this)
-                QTimer.singleShot(0, self.check_heads)
+            if looked:  # its next step, after whatever is due first (`_next`)
+                self.check_heads()
 
-        self.between(job, then, reload=False)
+        self._idle = (job, then, False)
+        self._next()
 
     def read_again(self, path: str, then: Callable[[object], object] | None = None) -> None:
         """The file at `path` (under the root) read again now, whatever its size and time (R2.8's
@@ -1408,9 +1415,11 @@ class Library(QObject):
 
         self.between(job, then or (lambda _read: None))
 
-    def _start_job(self) -> None:
+    def _start_job(
+        self, queued: tuple[Callable[[], object], Callable[[object], object], bool]
+    ) -> None:
         self._busy = True
-        job, then, reload = self._jobs.pop(0)
+        job, then, reload = queued
         self._thread = threading.Thread(
             target=self._run_job, args=(job, then, reload), name="scan", daemon=True
         )
@@ -1619,6 +1628,7 @@ class Library(QObject):
         self._closed = True
         self._card.end()
         self._jobs = []  # what waited its turn never runs, and its callbacks are let go (A1.3)
+        self._idle = None
         self._presence.close()
         if self._watcher is not None:
             self._watcher.close()
@@ -1668,10 +1678,6 @@ class Library(QObject):
     def _get_attention_tip(self) -> str:
         """The badge's tooltip (R2.8): 14 problems across 427 songs; "" for none."""
         return attention_count_text(*self._attention.counted()) if self._attention.total() else ""
-
-    def _get_view_count_tip(self) -> str:
-        """The header's count's tooltip: Needs attention's problems by kind; "" elsewhere."""
-        return self._attention.count_tip() if self._view == "attention" else ""
 
     def _get_scanning(self) -> bool:
         return self._scanning
@@ -1734,8 +1740,8 @@ class Library(QObject):
     def _count_of(self, view: str) -> str:
         if view == "folders":
             return str(self._folders.property("count"))
-        if view == "attention":
-            return self._attention.count_text()
+        if view == "attention":  # its title alone; the chips count (#155 item 4)
+            return ""
         model = self._lists[view]
         return count_text(model.rowCount(), model.total(), NOUNS[view], model.filtered())
 
@@ -1904,7 +1910,6 @@ class Library(QObject):
 
     attentionCount = QtProperty(str, _get_attention_count, notify=changed)
     attentionTip = QtProperty(str, _get_attention_tip, notify=changed)
-    viewCountTip = QtProperty(str, _get_view_count_tip, notify=changed)
     scanning = QtProperty(bool, _get_scanning, notify=scanningChanged)
     line = QtProperty(str, _get_line, notify=lineChanged)
     progress = QtProperty(QObject, lambda self: self._card, constant=True)  # the card's bar (R2.3)

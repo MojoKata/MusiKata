@@ -630,7 +630,7 @@ Item {
         writeNote: view.library.writeNote  // its actions that change files (R1.5.2)
         text: view.folders.selectionText
         playKey: "playSelection"
-        playTip: qsTr("The songs selected, from the first")
+        playTip: qsTr("Play the songs selected, from the first")
         laterActions: view.folders.laterActions
         playlists: view.playlists
         playlistList: view.library.playlists

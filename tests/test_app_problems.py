@@ -250,10 +250,9 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
     assert [a["label"] for a in by[attention.COPIES]["actions"]] == ["Review…"]
     assert by[attention.PATH]["line"] == "The path says the year is 2021; the tag says 2012."
     assert [a["label"] for a in by[attention.PATH]["actions"]] == ["Infer…"]
-    assert (
-        by[attention.PATH]["actions"][0]["tip"]
-        == "Infer… · Offer suggestions on tags from the file's path"
-    )
+    assert by[attention.PATH]["actions"][0]["tip"] == "Choose the tags to take from the file's path"
+    assert by[attention.COPIES]["actions"][0]["tip"] == "Choose which of the 3 copies to keep"
+    assert by[attention.ENCODING]["actions"][0]["tip"] == "Choose the encoding of the tag's text"
     assert by[attention.ENCODING]["heading"] == "Wrong encoding"
     assert by[attention.ENCODING]["line"] == (
         'The tags read "Ñåâåðíûé"; as Cyrillic (Windows-1251), "Северный"'
@@ -262,6 +261,9 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
     broken = by[attention.UNREADABLE]
     assert (broken["tone"], broken["error"]) == ("err", "[Errno 13] Permission denied")
     assert [a["label"] for a in broken["actions"]] == ["Retry", "Show in folder", "Move to trash"]
+    assert [a["tip"] for a in broken["actions"]] == [
+        "Read the file again", "Show the file in its folder",
+        "Move the file to the trash"]  # fmt: skip
     assert broken["line"] == "File cannot be read. Check its permissions."  # slice 1's sentence
     assert broken["ignoreTip"] == "Ignore this problem until the file changes"
     small = by[attention.COVER_SMALL]
@@ -278,6 +280,7 @@ def test_each_card_has_its_heading_its_fixes_and_what_ignore_covers():
     assert [c["ignorable"] for c in cards] == [True] * 5 + [False] * 3 + [True]
     differs = by[attention.ALBUM_DIFFERS]
     assert [a["label"] for a in differs["actions"]] == ["Edit tags", "Look up…"]
+    assert differs["actions"][0]["tip"] == "Edit the tags of 4 songs"  # the album's, its spread
     assert (
         by[attention.COPIES]["ignoreTip"] == "Ignore for these 3 copies until one of them changes"
     )
@@ -659,6 +662,29 @@ def test_its_keys_open_the_panel_and_close_it_again_and_tooltips_name_them(lib, 
     )
 
 
+def test_needs_attentions_rows_open_the_panel_on_a_double_click_and_its_keys_too(lib, panel):
+    """R2.8, R2.8.1, #155 item 7: selecting a song on Needs attention doesn't open the panel; a
+    double click on its row does (openRow, as the QML calls it), and it then follows the page's
+    selection; Ctrl+I and F4 (toggleCurrent) close it and open it on the page's selection. The
+    page's rows carry no marks."""
+    lib.show("attention")
+    page = lib.property("attention")
+    rows = [r for r in range(page.rowCount()) if page.song_at(r) is not None]
+    page.click(rows[0], False, False)
+    assert not panel.property("opened")
+    panel.openRow(page, rows[1])
+    assert panel.property("opened") and panel.property("song") == page.song_at(rows[1])
+    page.click(rows[0], False, False)
+    assert panel.property("song") == page.song_at(rows[0])
+    panel.toggleCurrent()
+    assert not panel.property("opened")
+    panel.toggleCurrent()
+    assert panel.property("opened") and panel.property("song") == page.song_at(rows[0])
+    view = tree.qml("AttentionView.qml")
+    assert "ProblemMark" not in view and "openRow(view.model, row.index)" in view
+    assert "onDoubleTapped" in view[view.index('objectName: "attentionSong"') :]
+
+
 def test_a_rows_song_has_problems_for_the_menu_only_when_it_has_any(lib):
     songs = lib.property("songs")
     assert songs.problemsAt(row_of(songs, "LD/TT/04.flac"))
@@ -754,6 +780,54 @@ def test_the_panel_and_the_marks_load_in_the_window_with_no_qml_warning(shell, q
     QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
     assert not problems_panel.property("opened")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+    # a folder shown is a link (#155 item 1): a click opens Folders at the file, not selecting
+    # its row; Back returns
+    lib.show("attention")
+    page = lib.property("attention")
+    page.choose("unreadable")
+    settled(shell, qtbot)
+    (link,) = find(shell, "attentionFolder")
+    at = link.mapToScene(QPointF(link.width() / 2, link.height() / 2)).toPoint()
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
+    qtbot.waitUntil(lambda: lib.property("view") == "folders", timeout=WAIT)
+    folders_model = lib.property("folders").property("model")
+    assert folders_model.selected_songs() == [ids(shell.index)["MO/broken.mp3"]]
+    assert page.selected_songs() == []
+    shell.navigation.back()
+    qtbot.waitUntil(lambda: lib.property("view") == "attention", timeout=WAIT)
+    # an album whose songs differ: its heading's album a link to its page (#155 item 8)
+    page.choose("albums")
+    settled(shell, qtbot)
+    (album,) = find(shell, "headingAlbum")
+    assert album.property("text") == "Tide Tables"
+    at = album.mapToScene(QPointF(album.width() / 2, album.height() / 2)).toPoint()
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
+    qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
+    shell.navigation.back()
+    qtbot.waitUntil(lambda: lib.property("view") == "attention", timeout=WAIT)
+    assert find(shell, "attentionValues")  # its songs' own years in the album's place
+    settled(shell, qtbot)
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+    assert layout.faults(shell.window) == []
+    # Needs attention (#155 item 7): a double click on a song's row opens the panel on it, the
+    # current row with its ▶; F4 and Ctrl+I close and open it on the page's selection
+    page.choose("all")
+    settled(shell, qtbot)
+    row = find(shell, "attentionSong")[0]
+    at = row.mapToScene(QPointF(80, row.height() / 2)).toPoint()
+    QTest.mouseDClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at)
+    qtbot.waitUntil(lambda: problems_panel.property("opened"), timeout=WAIT)
+    assert page.last_song() is not None and problems_panel.property("song") == page.last_song()
+    settled(shell, qtbot)
+    assert len(find(shell, "playAttentionSong")) == 1  # the current row's, the pointer on it
+    QTest.keyClick(shell.window, Qt.Key.Key_F4)
+    qtbot.waitUntil(lambda: not problems_panel.property("opened"), timeout=WAIT)
+    QTest.keyClick(shell.window, Qt.Key.Key_I, Qt.KeyboardModifier.ControlModifier)
+    qtbot.waitUntil(lambda: problems_panel.property("opened"), timeout=WAIT)
+    assert problems_panel.property("song") == page.last_song()
+    settled(shell, qtbot)
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+    assert layout.faults(shell.window) == []
 
 
 def test_a_spellings_link_lists_only_its_own_songs_and_a_values_its_albums(index):
