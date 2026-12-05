@@ -126,7 +126,17 @@ Under each heading are the songs it is about, a row each with its checkbox, titl
 album or folder: the first few, then "…and N more", which lists the rest in place. A name spelled
 several ways shows one song of each spelling first. A song with two problems is listed under both.
 A row is made only as it scrolls into view, so a heading over thousands of songs opens as quickly
-as one over three.
+as one over three. A folder in a row is a link, drawn as the copies' folders in Review… (R2.12):
+underlined under the pointer, its full path in its tooltip; a click opens Folders with the file
+selected, and Back returns (R6.11). Under "Album's songs differ in …", the album's place holds the
+song's own values for the fields the album differs in, in the fields' order ("Various Artists ·
+2019 · Rock"), a small cover first when the cover differs, as `L36-attention-values` draws it. A
+value most of the album's songs don't share is amber, its tooltip saying what most of them say
+("Most of the album says 2021"), and the heading's album is a link to its page ("Go to this
+album"). Under "Tags differ from the path", the album's place holds the tag's value, then the
+path's ("2012 → 2021"). A double click on a song's row opens the Problems panel on it (R2.8.1). Its
+▶, at the row's right end under the pointer and on the current row, plays that song alone at once
+("Play this song"). The rows carry no marks (R2.8.2), and selecting a song doesn't open the panel.
 
 A song's own problem is one heading of its kind, its songs under it: every file that couldn't be
 read ("Couldn't be read · 50 files"), every song in the wrong encoding ("Wrong encoding · 12
@@ -138,10 +148,13 @@ Its Ignore ignores all of them, its tooltip saying how many ("Ignore all 50 file
 change"), and under Ignored its Restore brings them all back; a song's own card in the Problems
 panel ignores that song only (R2.8.1).
 
-The chips across the top, a word each, their counts in their tooltips, filter the page: **All**
-(the problems), **Copies**, **Names**, **Paths**, **Encoding**, **Unreadable**, **Unnamed** and
-**Albums**; then **Suggestions** and **Ignored**. Songs are selected as in Songs (R2.6), a song
-selected wherever it is listed, and the Problems panel follows the selection. A song's row opens
+The chips across the top filter the page, each a word and how many problems it lists ("All (57)",
+a chip at 0 its word alone), its tooltip saying what it lists: **All** (the problems), **Copies**,
+**Names**, **Paths**, **Encoding**, **Unreadable**, **Unnamed** and **Albums**; then
+**Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
+left to its tooltip. At their right end are the songs the chosen chip's problems are about ("212
+songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
+and the Problems panel, once open, follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
 (R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in
 folder, Album art… and Move to trash, for the row's song or the selection it is in (R7.2). The
@@ -152,9 +165,8 @@ covers… look up every album that lacks a cover.
 
 The sidebar's count is the problems, not their songs, the suggestions or the problems ignored,
 a kind's one heading counting as one problem across its songs; its
-tooltip and the page's header say "14 problems across 427 songs", and the header's tooltip splits
-them by kind. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
-listed under **Ignored** with **Restore** ("Restore: show this problem again"), which brings the
+tooltip says "14 problems across 427 songs", and the page's header is its title alone. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
+listed under **Ignored** with **Restore** ("Show this problem again"), which brings the
 problem and its marks back on every computer sharing the music folder. A playlist's entry whose
 file is missing is its playlist's (R8.7). Each problem's fix is reached from its songs too, in the
 Problems panel (R2.8.1), and a song with a problem is marked where the library lists it (R2.8.2).
@@ -164,9 +176,9 @@ where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` a
 `L34-problems-unreadable` draw it. One of the two shows at a time: opening one closes the other,
 Edit tags asking first when its changes aren't saved. It opens from a song's mark (R2.8.2), from
 **Problems** in a song's right-click menu when the song has a problem or a suggestion or belongs
-to a group problem, and with Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key
+to a group problem, from a double click on a song's row in Needs attention (R2.8), and with Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key
 named in the mark's and the menu entry's tooltips. It follows the selection in Folders, Songs, and an album's, an artist's and a
-genre's page; with several songs selected it shows the one clicked last and says how many are
+genre's page, and in Needs attention; with several songs selected it shows the one clicked last and says how many are
 selected.
 
 - **The song:** its cover, title, artist and file.
@@ -197,8 +209,9 @@ selected.
   select or copy (the copy icon inside its box), then **Retry**, which reads it again at once,
   **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
 - **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
-  reader says. A fix's tooltip is its name and what it does ("Merge… · Write one spelling into
-  every song that has another"): Infer… a wand, Album art… a picture, Find covers… a picture with a
+  reader says. A fix's tooltip says what it does, not its name, with the problem's numbers
+  ("Choose the spelling you want for all 415 songs", "Read 50 files again", "Read the file
+  again" for one): Infer… a wand, Album art… a picture, Find covers… a picture with a
   magnifier, Look up… a globe, Merge… git's merge glyph, Review… a wrench, Fix encoding… a hammer,
   Identify… a fingerprint, Edit tags a tag. Retry is a circular arrow, Show in folder a folder,
   Move to trash a trash can and Copy stacked sheets; Ignore, an ear with a slash through it, comes
@@ -281,7 +294,7 @@ R2.9.6. **Acting on a selection.** Folders and files are selected together, with
 Ctrl-click / Cmd-click, Shift-click, a drag box in the image modes, or the checkbox that appears on
 a cover under the pointer and on every row in List. A selected folder stands for every song
 beneath it. The selection bar counts both ("2 folders · 21 songs") and offers, each as an icon
-whose tooltip gives its name, what it does and its key:
+whose tooltip says what it does, then its key, its name what a screen reader says (R6.12):
 
 - **Play** and **Add to playlist** (R8.5);
 - **Edit tags**: the Edit tags panel (R4.2) for every song selected or beneath a selected folder,

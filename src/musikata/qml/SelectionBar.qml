@@ -3,8 +3,8 @@ import QtQuick.Controls.Basic
 import "."
 
 // The selection bar (R2.9.6, L06-folders-cards; L03-songs-bulk-edit), compact: what is selected,
-// "2 folders · 21 songs", "4 songs"; then its actions, each an icon alone whose tooltip gives its
-// name, what it does where the name doesn't say, and its key (R6.12): its first, Play in Folders
+// "2 folders · 21 songs", "4 songs"; then its actions, each an icon alone whose tooltip says what
+// it does, then its key, never its name, which a screen reader says (R6.12, #155): its first, Play in Folders
 // (the songs selected, from the first, R7.1; ▶) or Play next in Songs and a playlist's page (R7.2;
 // its own icon, `playIcon`: a short list with a small ▶ on its top line); Edit tags (R4.2) and
 // Infer… (R3.1), said by `act`, Edit tags left out while the panel already edits the selection
@@ -21,7 +21,7 @@ Rectangle {
     required property string text
     property string playLabel: qsTr("Play")
     property string playIcon: "play"   // Play next's own: a short list, a ▶ on its top line
-    property string playTip: ""        // what Play does, after its name and key
+    property string playTip: ""        // what Play does, before its key
     property string playKey: ""        // its key's name in Theme.tipKeys ("" for none)
     property string playObjectName: "playSelection"
     property var laterActions: []
@@ -55,8 +55,8 @@ Rectangle {
     Accessible.role: Accessible.ToolBar
     Accessible.name: bar.text
 
-    // an action: its icon alone, its name (`label`) said to a screen reader and in its tooltip
-    // with its key and what more it does (`tip`); faded, saying why, while it waits (`later`)
+    // an action: its icon alone, its name (`label`) said to a screen reader, its tooltip what it
+    // does and its key (`tip`); faded, saying why, while it waits (`later`)
     component BarAction: Rectangle {
         id: action
         signal clicked()
@@ -77,14 +77,14 @@ Rectangle {
         TapHandler { enabled: action.available; onTapped: action.clicked() }
         Ring { reachable: action.available; onActivated: action.clicked() }
         ToolTip.visible: actionHover.hovered
-        ToolTip.text: available ? tip : label + " · " + later
+        ToolTip.text: available ? tip : tip + " · " + later
         ToolTip.delay: 400
         Icon { anchors.centerIn: parent; name: action.icon; size: 16; color: Theme.accentHi }
     }
-    // an action's tooltip: its name, its key, then what more it does (R6.12)
-    function tipOf(label, key, more) {
-        const named = Theme.keyed(label, key || "")
-        return more ? named + " · " + more : named
+    // an action's tooltip: what it does, then its key ("Play the songs selected, from the first
+    // (Enter)", R6.12); its name only for an action that says nothing more
+    function tipOf(label, key, what) {
+        return Theme.keyed(what || label, key || "")
     }
 
     Row {

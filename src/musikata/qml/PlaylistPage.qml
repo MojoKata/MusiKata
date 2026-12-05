@@ -319,7 +319,7 @@ Item {
         text: page.songs.selectionText
         playLabel: qsTr("Play next")
         playIcon: "playNext"
-        playTip: qsTr("The songs selected, after the song playing")
+        playTip: qsTr("Play the songs selected after the song playing")
         playObjectName: "playNextSelection"
         laterActions: page.playlist.actions
         editing: page.edit !== null && page.edit.opened

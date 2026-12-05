@@ -125,8 +125,10 @@ open over the window, nor in the mini player, and no button on screen stands for
 R6.12. **Tooltips.** Labels stay brief, and tooltips carry the rest. Every control that is an
 icon alone, in the window and the mini player, has a tooltip that says what a click does, with its
 key after it in words where it has one, the platform's, as Next (Ctrl+Right), Cmd+Right on macOS;
-each button of the view-mode switch (R6.4) says its mode. A labelled button or menu entry says what
-it does in a word or two, three at most, as Move to trash. When there is more worth knowing (what
+each button of the view-mode switch (R6.4) says its mode. That tooltip doesn't repeat the
+control's name, which is what a screen reader says: a selection bar's Play says "Play the songs
+selected, from the first (Enter)", and a fix "Choose the spelling you want for all 415 songs". A
+labelled button or menu entry says what it does in a word or two, three at most, as Move to trash. When there is more worth knowing (what
 exactly it acts on, its scope, its key), its tooltip says it rather than a longer label, as Move
 the 2 copies checked to the trash; a menu entry's key is at its right end (R6.6). A labelled
 control whose word or two says it all has none. Rows, tiles and cards of a list (a click selects

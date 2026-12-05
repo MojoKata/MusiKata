@@ -148,7 +148,6 @@ def test_the_count_is_of_problems_and_the_songs_they_are_about_each_once():
                (attention.UNREADABLE, [8], True))  # fmt: skip
     assert headings.problem_count(hs) == (3, 5)
     assert headings.problem_count([]) == (0, 0)
-    assert headings.kind_counts(hs) == [("copies", 1), ("names", 1), ("paths", 1)]
     assert hs[0].key == (attention.COPIES, "0") and hs[0].problem and not hs[3].problem
 
 

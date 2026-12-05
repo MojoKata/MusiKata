@@ -1609,10 +1609,6 @@ class Library(QObject):
         """The badge's tooltip (R2.8): 14 problems across 427 songs; "" for none."""
         return attention_count_text(*self._attention.counted()) if self._attention.total() else ""
 
-    def _get_view_count_tip(self) -> str:
-        """The header's count's tooltip: Needs attention's problems by kind; "" elsewhere."""
-        return self._attention.count_tip() if self._view == "attention" else ""
-
     def _get_scanning(self) -> bool:
         return self._scanning
 
@@ -1674,8 +1670,8 @@ class Library(QObject):
     def _count_of(self, view: str) -> str:
         if view == "folders":
             return str(self._folders.property("count"))
-        if view == "attention":
-            return self._attention.count_text()
+        if view == "attention":  # its title alone; the chips count (#155 item 4)
+            return ""
         model = self._lists[view]
         return count_text(model.rowCount(), model.total(), NOUNS[view], model.filtered())
 
@@ -1844,7 +1840,6 @@ class Library(QObject):
 
     attentionCount = QtProperty(str, _get_attention_count, notify=changed)
     attentionTip = QtProperty(str, _get_attention_tip, notify=changed)
-    viewCountTip = QtProperty(str, _get_view_count_tip, notify=changed)
     scanning = QtProperty(bool, _get_scanning, notify=scanningChanged)
     line = QtProperty(str, _get_line, notify=lineChanged)
     progress = QtProperty(QObject, lambda self: self._card, constant=True)  # the card's bar (R2.3)

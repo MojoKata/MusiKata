@@ -101,11 +101,11 @@ def test_needs_attention_lists_a_song_in_the_wrong_encoding_as_read_with_fix_enc
     assert (row["title"], row["line"]) == ("Wrong encoding", "1 song")
     assert [(a["name"], a["icon"]) for a in row["actions"]] == [("fix", "hammer"),
                                                                ("ignore", "earOff")]  # fmt: skip
-    assert row["actions"][0]["tip"] == "Fix encoding… · Read the tags in the right encoding"
+    assert row["actions"][0]["tip"] == "Choose the encoding of the tag's text"
     song = song_row(e.kind, e.about, "Ìàÿê", "Ñåâåðíûé Âåòåð", None)
     assert (song["title"], song["where"]) == ("Ìàÿê", "SV/TG")
     assert {c["name"]: c["label"] for c in chips_of({"encoding": 2}, "all")}["encoding"] == (
-        "Encoding"
+        "Encoding (2)"
     )
 
 
