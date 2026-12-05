@@ -1,0 +1,6 @@
+PySide6-Essentials>=6.12
+PySide6-Addons>=6.12
+mutagen>=1.48
+numpy>=2.5
+av>=19
+truststore>=0.10

@@ -1,0 +1,2 @@
+[console_scripts]
+musikata = musikata.app:main

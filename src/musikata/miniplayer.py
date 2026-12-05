@@ -19,8 +19,9 @@ window above other windows, and All spaces, which puts it on every space (macOS)
 on X11) through musikata.allspaces, where the platform Qt runs on can (`spaces_can`); both on in
 the mini player and off at full size until switched. The pin steps through its four states on a
 click (`pin_after`, `pin_state`), only off and on top where all spaces can't be set, and its tooltip
-names the state (`pin_tip`); the menus have each half as a checkbox (the mini player's menu, ⋮ at
-full size). Each change to the window is made with the GIL let go (musikata.windows, A1.3).
+names the state (`pin_tip`). The mini player's pin is in its strip, its menu having each half as a
+checkbox; full size's is in its title bar on every platform (`cycleFullPin`, #159). Each change to
+the window is made with the GIL let go (musikata.windows, A1.3).
 
 In the mini mode the window is its rounded card with a margin around it that holds the card's
 shadow; a place is the card's, in the screen's pixels (`window_of`, `card_of`). It is moved by the
@@ -931,6 +932,17 @@ class MiniPlayer(QObject):
             self.toggleAllSpaces()
 
     @Slot()
+    def cycleFullPin(self) -> None:  # noqa: N802
+        """A click on full size's pin, in its title bar (R15.2, #159): full size's own Stay on top
+        and All spaces to the pin's next state (`pin_after`), the window with them while it is
+        full size, and each that changed kept."""
+        on_top, spaces = pin_after(self._full_on_top, self._full_spaces, self.can_spaces)
+        if on_top != self._full_on_top:
+            self.toggleFullStayOnTop()
+        if spaces != self._full_spaces:
+            self.toggleFullAllSpaces()
+
+    @Slot()
     def toggleStayOnTop(self) -> None:  # noqa: N802
         """The mini player's menu's On top (R15.2), and the pin's half: the mini player's flipped,
         the window's flags with it while it is the mini player, and kept."""
@@ -952,8 +964,8 @@ class MiniPlayer(QObject):
 
     @Slot()
     def toggleFullStayOnTop(self) -> None:  # noqa: N802
-        """⋮ › On top (R6.6, R15.2): full size's own flipped, the window's flags with it while it
-        is full size, and kept in the shared settings' `window`."""
+        """Full size's pin's half (R15.2): its own On top flipped, the window's flags with it
+        while it is full size, and kept in the shared settings' `window`."""
         self._full_on_top = not self._full_on_top
         self.changed.emit()
         if not self._opened:
@@ -962,8 +974,8 @@ class MiniPlayer(QObject):
 
     @Slot()
     def toggleFullAllSpaces(self) -> None:  # noqa: N802
-        """⋮ › All spaces (R6.6, R15.2): full size's own flipped, the window with it while it is
-        full size, and kept in the shared settings' `window`."""
+        """Full size's pin's other half (R15.2): its own All spaces flipped, the window with it
+        while it is full size, and kept in the shared settings' `window`."""
         self._full_spaces = not self._full_spaces
         self.changed.emit()
         if not self._opened:
@@ -1250,6 +1262,9 @@ class MiniPlayer(QObject):
     def _get_pin(self) -> str:
         return pin_state(self._on_top, self._spaces, self.can_spaces)
 
+    def _get_full_pin(self) -> str:
+        return pin_state(self._full_on_top, self._full_spaces, self.can_spaces)
+
     def _get_words(self) -> dict[str, Any]:
         return {k: v for k, v in self._words.items() if k not in ("song", "album")}
 
@@ -1271,6 +1286,12 @@ class MiniPlayer(QObject):
     pinIcon = QtProperty(str, lambda self: PIN_ICONS[self._get_pin()], notify=changed)
     pinTip = QtProperty(str, lambda self: pin_tip(self._get_pin(), spaces_word(self._qpa)),
                         notify=changed)  # fmt: skip
+    # full size's, in its title bar (#159)
+    fullPin = QtProperty(str, lambda self: self._get_full_pin(), notify=changed)
+    fullPinIcon = QtProperty(str, lambda self: PIN_ICONS[self._get_full_pin()], notify=changed)
+    fullPinTip = QtProperty(
+        str, lambda self: pin_tip(self._get_full_pin(), spaces_word(self._qpa)), notify=changed
+    )
     exposed = QtProperty(bool, lambda self: self._exposed, notify=changed)
     # Cover's and Analyzer's
     controls = QtProperty(bool, lambda self: self.rest.shown, notify=restChanged)

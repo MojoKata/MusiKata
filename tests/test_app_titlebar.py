@@ -16,7 +16,20 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
-from PySide6.QtCore import QCoreApplication, QEvent, QMargins, QPoint, QPointF, QRect, Qt, QUrl
+from PySide6.QtCore import (
+    Property,
+    QCoreApplication,
+    QEvent,
+    QMargins,
+    QObject,
+    QPoint,
+    QPointF,
+    QRect,
+    Qt,
+    QUrl,
+    Signal,
+    Slot,
+)
 from PySide6.QtGui import QAccessible, QEnterEvent, QWindow
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtTest import QTest
@@ -209,6 +222,7 @@ Window {
     id: win
     required property var bar
     required property var input
+    property var mini: null
     width: 800
     height: 500
     Binding { target: Theme; property: "keys"; value: win.input }
@@ -230,6 +244,7 @@ Window {
         objectName: "buttons"
         anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
         bar: win.bar
+        mini: win.mini
     }
 }
 """
@@ -241,7 +256,7 @@ def made(qapp):
     test's."""
     kept = []
 
-    def make(platform="linux", setting="Maximize"):
+    def make(platform="linux", setting="Maximize", mini=None):
         engine = QQmlEngine()
         c = QQmlComponent(engine)
         c.setData(QML, QUrl.fromLocalFile(app.QML))
@@ -252,7 +267,10 @@ def made(qapp):
             return actions["it"]
 
         bar = titlebar.TitleBar(platform, actions_of, lambda: setting)
-        window = c.createWithInitialProperties({"bar": bar, "input": lastinput.installed()})
+        props = {"bar": bar, "input": lastinput.installed()}
+        if mini is not None:
+            props["mini"] = mini
+        window = c.createWithInitialProperties(props)
         assert window is not None, c.errorString()
         bar.attach(window)
         lastinput.installed().watch(window)
@@ -296,10 +314,78 @@ def test_on_macos_the_systems_buttons_are_kept_and_none_of_its_own_drawn(made, q
     window, bar, _ = made("darwin")
     assert not window.flags() & W.FramelessWindowHint
     assert window.flags() & W.ExpandedClientAreaHint
-    assert not bar.property("own") and bar.property("room") == 0
+    assert not bar.property("own")
+    assert bar.property("room") == titlebar.BUTTONS_ROOM  # full size's pin's row (#159)
     assert not tree.one(window.contentItem(), "buttons").isVisible()
     assert bar.property("systemTop") >= titlebar.TITLE_BAR  # room above the sidebar's top
     assert bar.property("systemLeft") == titlebar.TRAFFIC_LIGHTS
+
+
+class Pin(QObject):
+    """Full size's pin as musikata.miniplayer.MiniPlayer gives it: its state, icon and tooltip,
+    and a click stepping it."""
+
+    changed = Signal()
+    STATES = ("off", "top", "top_spaces", "spaces")
+    TIPS = {"off": "Pin: off", "top": "Pin: on top", "top_spaces": "Pin: on top, all spaces",
+            "spaces": "Pin: all spaces"}  # fmt: skip
+
+    def __init__(self):
+        super().__init__()
+        self.state = "off"
+
+    @Slot()
+    def cycleFullPin(self):  # noqa: N802
+        self.state = self.STATES[(self.STATES.index(self.state) + 1) % 4]
+        self.changed.emit()
+
+    fullPin = Property(str, lambda self: self.state, notify=changed)
+    fullPinIcon = Property(str, lambda self: "pin" if self.state == "off" else "pinTop",
+                           notify=changed)  # fmt: skip
+    fullPinTip = Property(str, lambda self: self.TIPS[self.state], notify=changed)
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_full_sizes_pin_sits_in_the_title_bar_on_every_platform_and_steps_on_a_click(
+    made, qtbot, platform
+):
+    """#159: left of the window's own buttons on Linux and Windows; on macOS, whose own buttons
+    are at the window's left, alone at the top right. Named by its tooltip, which names its
+    state; a click, Enter or Space steps it."""
+    pin = Pin()
+    window, bar, actions = made(platform, mini=pin)
+    buttons = tree.one(window.contentItem(), "buttons")
+    button = tree.one(buttons, "fullPin")
+    assert buttons.isVisible() and button.isVisible() and name_of(button) == "Pin: off"
+    right = buttons.mapToScene(QPointF(buttons.width(), 0)).x()
+    assert right == pytest.approx(window.width() - 5)  # the row at the top right corner
+    own = [tree.one(buttons, n) for n in ("minimizeWindow", "maximizeWindow", "closeWindow")]
+    if platform == "linux":
+        assert all(b.isVisible() for b in own)
+        assert button.mapToScene(QPointF(0, 0)).x() < own[0].mapToScene(QPointF(0, 0)).x()
+    else:
+        assert not any(b.isVisible() for b in own)  # the system's own, at the left
+        assert button.mapToScene(QPointF(button.width(), 0)).x() == pytest.approx(right)
+    QTest.mouseClick(window, LEFT, PLAIN, centre(button))
+    assert pin.state == "top" and name_of(button) == "Pin: on top"
+    assert actions.done == []
+    window.requestActivate()
+    for _ in range(10):
+        QTest.keyClick(window, Qt.Key.Key_Tab)
+        if window.activeFocusItem() is button:
+            break
+    assert window.activeFocusItem() is button
+    QTest.keyClick(window, Qt.Key.Key_Space)
+    assert pin.state == "top_spaces"
+
+
+def test_without_a_mini_player_the_row_is_the_windows_own_alone(made, qtbot):
+    """The first start's window has no player, so no pin; on macOS no row at all."""
+    window, _, _ = made("linux")
+    buttons = tree.one(window.contentItem(), "buttons")
+    assert not tree.one(buttons, "fullPin").isVisible()
+    mac, _, _ = made("darwin")
+    assert not tree.one(mac.contentItem(), "buttons").isVisible()
 
 
 def test_each_button_calls_its_window_action(made, qtbot):

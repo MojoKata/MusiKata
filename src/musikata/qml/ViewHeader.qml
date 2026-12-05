@@ -9,11 +9,9 @@ import "."
 // path, a crumb per folder after the root's /, each opening its folder (the / the root); when they
 // don't fit, the middle ones become …, a menu of them (R2.9.1, L05, L08). Over a page (an album's, an artist's: L02-album, L11-artist)
 // the way back stands in the title's place, the count says what a search leaves of the page, and
-// the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order:
-// On top and All spaces (All desktops on Linux), after Mini-player mode and between lines, are
-// full size's own pin, each checked while on, All spaces only where the platform can (R15.2);
-// Sleep timer is a submenu of its choices (R7.10); then Settings… (R13.1) and Theme, a submenu of
-// Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4),
+// the search filters the page (R2.7). The ⋮ menu holds R6.6's items built so far, in its order
+// (full size's pin is in the title bar, WindowButtons, #159); Sleep timer is a submenu of its
+// choices (R7.10); then Settings… (R13.1) and Theme, a submenu of Match system, Dark and Light, the one chosen checked (R6.2, R13.8); then Show app log (R14.4),
 // Keyboard shortcuts (R6.9), About MusiKata, Check for updates… (R1.9) and Quit MusiKata
 // (musikata.about); the entries with a key show it at their right end (X07, `keyOf`). Its menus,
 // as every menu, are RaisedMenus, the mini player's look (M02).
@@ -30,7 +28,7 @@ Item {
     property var history: null
     property var organize: null        // Organize files (R12.2), in Folders and on an album's page
     property var removing: null        // in Folders: Ignore this folder and Move to trash (R2.11)
-    property var mini: null            // ⋮ › Mini-player mode (R15.1) and Stay on top (R15.2)
+    property var mini: null            // ⋮ › Mini-player mode (R15.1)
     property var equalizer: null       // ⋮ › Equalizer… (R19.2)
     property var sleep: null           // ⋮ › Sleep timer (R7.10)
     property var appLog: null          // ⋮ › Show app log (R14.4)
@@ -438,7 +436,7 @@ Item {
         }
 
         Rectangle {  // ⋮ (R6.6; Rescan library, R2.3, Change history, R4.9, Mini-player mode, R15.1,
-            // On top and All spaces, R15.2, Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
+            // Equalizer…, R19.2, and Sleep timer, R7.10, so far; Organize files…, R12.2, first in
             // Folders and on an album's page; in a folder of Folders, Ignore this folder and Move
             // to trash, R2.11.1, R2.11)
             id: moreButton
@@ -534,34 +532,6 @@ Item {
             visible: header.mini !== null
             height: visible ? implicitHeight : 0
             onTriggered: header.mini.open()
-        }
-        RaisedSeparator {
-            visible: header.mini !== null
-            height: visible ? implicitHeight : 0
-        }
-        RaisedItem {  // R15.2: full size's own pin, apart from the mini player's (X07)
-            objectName: "fullStayOnTop"
-            text: qsTr("On top")
-            mark: header.mini !== null && header.mini.fullStayOnTop ? "check" : ""
-            visible: header.mini !== null
-            height: visible ? implicitHeight : 0
-            Accessible.checkable: true
-            Accessible.checked: header.mini !== null && header.mini.fullStayOnTop
-            onTriggered: header.mini.toggleFullStayOnTop()
-        }
-        RaisedItem {
-            objectName: "fullAllSpaces"
-            text: header.mini !== null ? header.mini.allSpacesText : ""
-            mark: header.mini !== null && header.mini.fullAllSpaces ? "check" : ""
-            visible: header.mini !== null && header.mini.canAllSpaces
-            height: visible ? implicitHeight : 0
-            Accessible.checkable: true
-            Accessible.checked: header.mini !== null && header.mini.fullAllSpaces
-            onTriggered: header.mini.toggleFullAllSpaces()
-        }
-        RaisedSeparator {
-            visible: header.mini !== null
-            height: visible ? implicitHeight : 0
         }
         RaisedItem {
             objectName: "equalizerItem"
