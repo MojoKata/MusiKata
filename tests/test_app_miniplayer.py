@@ -303,6 +303,37 @@ def test_the_pin_steps_the_mini_players_own_and_keeps_each_half_that_changed(qap
     mini.detach()
 
 
+def test_the_title_bars_pin_steps_full_sizes_own_and_leaves_the_mini_players(qapp):
+    """#159: full size's pin, in its title bar, is the mini player's in its states, looks and
+    tooltip, over full size's own On top and All spaces, off as full size starts."""
+    mini, log = pinned("xcb")
+    window = QWindow()
+    mini.attach(window)
+    assert mini.property("fullPin") == "off" and mini.property("fullPinIcon") == "pin"
+    assert mini.property("fullPinTip") == "Pin: off"
+    mini.cycleFullPin()
+    assert mini.property("fullPin") == "top" and log["kept_window"] == [{"stay_on_top": True}]
+    assert window.flags() & Qt.WindowType.WindowStaysOnTopHint
+    assert mini.property("fullPinIcon") == "pinTop" and mini.property("fullPinTip") == "Pin: on top"
+    mini.cycleFullPin()
+    assert mini.property("fullPin") == "top_spaces" and log["kept_window"][-1] == {
+        "all_spaces": True
+    }
+    assert log["stuck"] == [True] and mini.property("fullPinTip") == "Pin: on top, all desktops"
+    mini.cycleFullPin()
+    assert mini.property("fullPin") == "spaces" and log["kept_window"][-1] == {"stay_on_top": False}
+    assert not window.flags() & Qt.WindowType.WindowStaysOnTopHint
+    mini.cycleFullPin()
+    assert mini.property("fullPin") == "off" and log["kept_window"][-1] == {"all_spaces": False}
+    assert log["kept"] == [] and mini.property("pin") == "top_spaces"  # the mini player's untouched
+    mini.detach()
+    two, _ = pinned("windows")  # where all spaces can't be set: off and on top
+    two.cycleFullPin()
+    assert two.property("fullPin") == "top"
+    two.cycleFullPin()
+    assert two.property("fullPin") == "off"
+
+
 def test_each_mode_puts_the_window_on_every_space_while_its_own_all_spaces_is_on(qapp):
     """The window asked onto every space as each mode's own says, at each switch and each change
     of its flags (which can make the system's window anew), and taken back once it goes off."""
@@ -1776,34 +1807,24 @@ def test_shuffle_and_repeat_on_over_a_cover_are_the_dark_themes_accent_in_the_li
 
 
 @pytest.mark.slow
-def test_the_more_menus_stay_on_top_is_full_sizes_own_and_each_mode_takes_its_own(shell, qtbot):
+def test_the_title_bars_pin_is_full_sizes_own_and_each_mode_takes_its_own(shell, qtbot):
+    """#159: full size's pin, first in the row at the window's top right, steps full size's own;
+    the mini player's pin its own; ⋮ has neither half."""
     window = shell.window
     settle(window, qtbot)
-    # right after Mini-player mode (R6.6, X07). Read from the source: the menu (a Popup) isn't
-    # touched from Python
     header = tree.qml("ViewHeader.qml")
     menu = header[header.index('objectName: "moreMenu"') :]
-    assert menu.index('"miniPlayerItem"') < menu.index('"fullStayOnTop"') < menu.index(
-        '"equalizerItem"'
-    )  # fmt: skip
-    entry = tree.qml_item(menu, "fullStayOnTop")
-    assert 'text: qsTr("On top")' in entry
-    assert 'header.mini.fullStayOnTop ? "check" : ""' in entry
-    assert "onTriggered: header.mini.toggleFullStayOnTop()" in entry
-    spaces = tree.qml_item(menu, "fullAllSpaces")
-    assert "header.mini.allSpacesText" in spaces and "header.mini.canAllSpaces" in spaces
-    assert 'header.mini.fullAllSpaces ? "check" : ""' in spaces
-    assert "onTriggered: header.mini.toggleFullAllSpaces()" in spaces
-    assert menu.index('"fullStayOnTop"') < menu.index('"fullAllSpaces"') < menu.index(
-        '"equalizerItem"'
-    )  # fmt: skip
-    assert find(window, "header").property("mini") is shell.mini
+    assert "fullStayOnTop" not in menu and "fullAllSpaces" not in menu
+    buttons = find(window, "windowButtons")
+    pin = find(window, "fullPin")
+    assert buttons.property("mini") is shell.mini and pin.isVisible()
+    assert pin.mapToScene(QPointF(0, 0)).x() > window.width() - 200  # at the top right
 
     def on_top():
         return bool(window.flags() & Qt.WindowType.WindowStaysOnTopHint)
 
-    assert not shell.mini.property("fullStayOnTop") and not on_top()  # off at full size
-    shell.mini.toggleFullStayOnTop()
+    assert shell.mini.property("fullPin") == "off" and not on_top()  # off at full size
+    click(window, pin)
     qtbot.waitUntil(on_top, timeout=WAIT)
     assert shell.kept_window[-1] == {"stay_on_top": True}
     assert shell.mini.property("stayOnTop") and not any("stay_on_top" in f for f in shell.kept)

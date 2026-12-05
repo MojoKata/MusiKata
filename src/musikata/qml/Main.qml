@@ -79,7 +79,8 @@ import "."
 // header's empty space and the sidebar's top move it, and its buttons (minimize, maximize, close)
 // sit at its top right corner, over the docked panel and Now Playing as L03 and N03 draw them, and
 // under a dialog's and the Equalizer panel's scrim as T01 and N05 do; on macOS the system's buttons
-// sit over the sidebar's top, which leaves them room.
+// sit over the sidebar's top, which leaves them room. Full size's pin (R15.2, #159) leads that row
+// at the top right on every platform, on macOS alone.
 Window {
     id: win
     required property var library
@@ -275,7 +276,7 @@ Window {
                 edit: win.edit
                 art: win.art
                 writeNote: win.library.writeNote
-                topRoom: win.titleBar !== null ? win.titleBar.room : 0
+                topRoom: win.titleBar !== null && windowButtons.shown ? win.titleBar.room : 0
             }
             ProblemsPanel {  // one of it and Edit tags at a time (R2.8.1)
                 objectName: "problemsPanel"
@@ -284,14 +285,14 @@ Window {
                 focus: visible
                 problems: win.problems
                 writeNote: win.library.writeNote
-                topRoom: win.titleBar !== null ? win.titleBar.room : 0
+                topRoom: win.titleBar !== null && windowButtons.shown ? win.titleBar.room : 0
             }
             ChangeHistoryPanel {
                 objectName: "historyPanel"
                 anchors.fill: parent
                 visible: win.history.opened
                 history: win.history
-                topRoom: win.titleBar !== null ? win.titleBar.room : 0
+                topRoom: win.titleBar !== null && windowButtons.shown ? win.titleBar.room : 0
             }
         }
         Column {
@@ -409,8 +410,9 @@ Window {
             objectName: "windowButtons"
             anchors { top: parent.top; right: parent.right; topMargin: 8; rightMargin: 5 }
             bar: win.titleBar
+            mini: win.mini  // full size's pin, first in the row on every platform (R15.2, #159)
             opacity: nowView.reveal  // at rest with Now Playing's 3D analyzer (R11.4.2)
-            visible: windowButtons.bar !== null && windowButtons.bar.own && opacity > 0
+            visible: windowButtons.shown && opacity > 0
             HoverHandler { id: buttonsHover }
         }
         // what else keeps Now Playing's controls shown (R11.4.2): the window's buttons under the

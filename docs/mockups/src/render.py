@@ -528,9 +528,17 @@ def window(p):
     rect(p, 0, 0, W, H, 0, "bg")
 
 
-def window_buttons(p, x_right=W):
+BUTTONS_W = 158  # the corner the row at the top right takes from the header: the pin and 3 buttons
+
+
+def window_buttons(p, x_right=W, pin_state="off"):
+    """The row at the window's top right (R6.4): full size's pin (R15.2, #159), off as full size
+    starts, then minimize, maximize and close, as on Linux. The first start's window has no
+    player, so no pin (`pin_state` None)."""
     for i, nm in enumerate(("close", "max", "min")):
         icon(p, nm, x_right - 22 - i * 34, 22, 14, "muted", 1.5)
+    if pin_state is not None:
+        pin(p, pin_state, x_right - 22 - 3 * 34, 22, 13)
 
 
 def fold_button(p, x, narrowed=False):
@@ -705,7 +713,7 @@ def header(p, title, sub, x0=SIDE_W, x1=W, search="Search the library", toggles=
         sub = None
     elif crumbs:  # Folders: the path under the root, never the root's name (R2.9.1)
         # the last cut with "…" where it would reach the header's tools
-        tools = (x1 - (124 if x1 == W else 16)) - 40 - (tw("Sort: " + sort, 12.5) + 50 if sort else 0) \
+        tools = (x1 - (BUTTONS_W if x1 == W else 16)) - 40 - (tw("Sort: " + sort, 12.5) + 50 if sort else 0) \
             - (36 * len(modes) + 14 if toggles else 0) - (32 if search and search_w <= 40 else search_w if search else 0)
         tx += text(p, tx, 14, "/", 22, "faint", 400) + 14   # the root, as the › between levels (#143)
         for i, c in enumerate(crumbs):
@@ -720,7 +728,7 @@ def header(p, title, sub, x0=SIDE_W, x1=W, search="Search the library", toggles=
         tx += text(p, tx, 14, title, 22, "text", 700)
     if sub:
         text(p, tx + 14, 20, sub, 12.5, "muted")
-    r = x1 - (124 if x1 == W else 16)   # leave the window buttons their corner
+    r = x1 - (BUTTONS_W if x1 == W else 16)   # leave the row at the top right its corner
     icon(p, "more", r - 14, 32, 18, "muted"); r -= 40
     if sort:
         sw = tw("Sort: " + sort, 12.5) + 40
@@ -836,7 +844,7 @@ def table_header(p, x, y, cols, w_total):
 # ------------------------------------------------------------------ screens
 def x01_first_run(p):
     window(p)
-    window_buttons(p)
+    window_buttons(p, pin_state=None)  # no player yet: no pin
     g = QRadialGradient(W / 2, 250, 520)
     g.setColorAt(0, col("accent", 0.16)); g.setColorAt(1, col("accent", 0.0))
     rect(p, 0, 0, W, H, 0, g)
@@ -1027,7 +1035,6 @@ def x05_about(p):
 
 MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts begins the items about MusiKata
     ("Rescan library", "F5"), ("Change history", None), ("Mini-player mode", "F6"),
-    ("PIN", None),  # full size's own pin (R15.2, #146): On top and All desktops, both off as it starts
     ("Equalizer…", None),
     ("Sleep timer", ">"), ("Settings…", "Ctrl+,"), ("Theme", ">"), ("Keyboard shortcuts", "F1"),
     ("Show app log", None), ("About MusiKata", None), ("Check for updates…", None), ("Quit MusiKata", "Ctrl+Q"),
@@ -1036,19 +1043,15 @@ MORE_MENU = (  # R6.6's order, with #143's names and keys; Keyboard shortcuts be
 
 def x07_more_menu(p):
     """The ⋮ menu open over Albums (R6.6), drawn as every ⋮ menu is (M02): Mini player is
-    Mini-player mode with F6, followed by full size's own pin (R15.2) as two checkboxes between
-    separators, On top and All desktops (Linux's word), both off as it starts (#146), and Keyboard
-    shortcuts (F1) is new, under the pointer (#143)."""
+    Mini-player mode with F6, full size's pin is in the title bar rather than here (#159), and
+    Keyboard shortcuts (F1) is new, under the pointer (#143)."""
     l01_albums(p)
-    mx0 = W - 124 - 14   # the header's ⋮
+    mx0 = W - BUTTONS_W - 14   # the header's ⋮
     rect(p, mx0 - 16, 16, 32, 32, 8, "hover")
     icon(p, "more", mx0, 32, 18, "text")
     items = []
     for lab, key in MORE_MENU:
-        if lab == "PIN":
-            items += [("-",)] + pin_items("off", "desktops") + [("-",)]  # drawn as on Linux
-        else:
-            items.append((lab, {"sub": True} if key == ">" else {"key": key} if key else {}))
+        items.append((lab, {"sub": True} if key == ">" else {"key": key} if key else {}))
     mw = 264
     menu(p, mx0 + 16 - mw, 54, mw, items, hover="Keyboard shortcuts")
 
@@ -3508,7 +3511,7 @@ def m04_pin_states(p):
     text(p, a, 752, "macOS's words. On Linux the pin says desktops: \"Pin: on top, all desktops\", "
          "\"Pin: all desktops\".", 12, "muted", w=1150, h=20)
     text(p, a, 772, "Windows and Linux on Wayland can't put a window on all spaces: there the pin has only 1 "
-         "and 2, a click switches between them, and the menus show On top alone.", 12, "muted", w=1150, h=20)
+         "and 2, a click switches between them, and the mini player's menu shows On top alone.", 12, "muted", w=1150, h=20)
 
 
 def drag_mark(p, x0, y0, x1, y1, label, side="above"):

@@ -22,11 +22,11 @@ resized from its edges within the limits of its layout, and snaps to the screen'
 has its own pin, kept, of two halves, **On top** keeping the window above other windows and **All
 spaces** putting it on every space on macOS, or on every desktop on Linux under X11, where it is
 called **All desktops**. The mini player's is its pin and its menu's (R15.4), both halves on by
-default, and full size's is two items of ⋮ (R6.6), both off by default. A click on the pin steps
+default, and full size's is its pin in the title bar (R6.4), both halves off by default. A click on the pin steps
 it through four states, each with its own look (`M04-pin-states`), off, on top, on top and on all
 spaces, all spaces, then off again, and its tooltip names the state, as "Pin: on top, all spaces"
 ("all desktops" on Linux). Windows and Wayland give an app no way to put a window on every space,
-so there the pin is off or on top and the menus show On top alone; on Wayland the compositor
+so there the pin is off or on top and the mini player's menu shows On top alone; on Wayland the compositor
 decides whether On top is honoured. Each mode keeps its own place: the mini player its
 position, and a size per layout; full size its own position and size, or maximized.
 

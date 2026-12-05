@@ -5,9 +5,11 @@ On Linux and Windows the window is frameless (`flags_for`). The header row is it
 dragging its empty space, or the sidebar's top, moves the window once past the drag distance, and a
 double click there maximizes or restores it (`WindowDrag.qml`, `moved_enough`, `maximize_action`);
 minimize, maximize or restore, and close sit at the window's top right, at the header's right end
-(`WindowButtons.qml`). The window is resized from its edges and corners (`edge_at`), seen by a
-filter on the window's own input before its items see it, so the margins are the window's pixels
-whatever the interface's scale (R18.3: `scaling.Zoom` scales the content, not the window). As the
+(`WindowButtons.qml`). Full size's pin (R15.2, #159) leads that row on every platform: on macOS,
+whose own buttons are at the window's left, it sits there alone. The window is resized from its
+edges and corners (`edge_at`), seen by a filter on the window's own input before its items see it,
+so the margins are the window's pixels whatever the interface's scale (R18.3: `scaling.Zoom` scales
+the content, not the window). As the
 pointer comes onto an edge, the items under it are told it has left them, so nothing stays
 highlighted where a press resizes; past the edge they are hovered again as before. The system does
 the move and the resize (`startSystemMove`, `startSystemResize`, as for the mini player, R15.2), so
@@ -65,7 +67,7 @@ log = logging.getLogger(__name__)
 
 EDGE = 6  # how near a window's edge it is resized from, in the window's pixels
 CORNER = 16  # how far along an edge from a corner it is resized both ways, in the window's pixels
-BUTTONS_ROOM = 32  # the room the window's own buttons take at the top right, in the content's
+BUTTONS_ROOM = 32  # the room the row of buttons at the top right takes, in the content's
 TITLE_BAR = 28  # macOS's title bar, when the window's safe area doesn't say
 TRAFFIC_LIGHTS = 78  # the room macOS's three buttons take from the window's left, in its pixels
 FILL_SLACK = 2  # how far a window's frame may be from the screen's free area and still fill it
@@ -598,7 +600,7 @@ class TitleBar(QObject):
         return self._state in ("maximized", "fullscreen")
 
     def _get_room(self) -> int:
-        return BUTTONS_ROOM if self._own else 0
+        return BUTTONS_ROOM  # full size's pin is in the row on every platform (#159)
 
     def _get_system_top(self) -> float:
         return self._room[0]
@@ -611,6 +613,6 @@ class TitleBar(QObject):
         str, lambda self: full_screen_key(self._platform), constant=True
     )
     maximized = QtProperty(bool, _get_maximized, notify=changed)
-    room = QtProperty(int, _get_room, constant=True)  # BUTTONS_ROOM where it draws its own
+    room = QtProperty(int, _get_room, constant=True)  # the row's, its own buttons or not
     systemTop = QtProperty(float, _get_system_top, notify=changed)  # macOS's title bar
     systemLeft = QtProperty(float, _get_system_left, notify=changed)  # macOS's traffic lights
