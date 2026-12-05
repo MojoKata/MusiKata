@@ -22,7 +22,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import tree
 from fakes import FakeClock, fill, wav
-from PySide6.QtCore import QObject, QPointF, Qt, Slot
+from PySide6.QtCore import QObject, QPoint, QPointF, Qt, Slot
+from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtTest import QTest
 
 from musikata import app, bridges, layout, tour
@@ -1366,6 +1367,65 @@ def test_needs_attention_loads_from_the_sidebar_and_its_merge_opens_with_no_qml_
     assert find(shell, "headingAction-retry") and find(shell, "headingAction-ignore")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
+
+
+@pytest.mark.slow
+def test_the_chips_stay_on_one_line_scrolled_across_the_songs_count_outside_at_the_end(
+    shell, qtbot, qtlog
+):
+    """R2.8, #156 item 3: at 200 % the chips don't fit; they stay on one line, a Flickable across
+    as Albums' genre chips are, clipped, the sideways wheel scrolling them to Ignored, while the
+    songs count stays at the bar's right end, outside what scrolls; no text drawn wrongly."""
+    shell.zoom.set_text_size(200)
+    qtbot.waitUntil(lambda: shell.window.contentItem().width() == pytest.approx(1280 / 2),
+                    timeout=WAIT)  # fmt: skip
+    shell.library.show("attention")
+    shell.attention.go({"view": "attention", "attention": "all"})
+    settled(shell, qtbot)
+    (chips,) = tree.named(shell.window.contentItem(), "attentionChips")
+    (covered,) = find(shell, "attentionCovered")
+    assert chips.property("clip") and chips.property("contentWidth") > chips.width()
+    each = [i for i in tree.walk(chips) if i.objectName().startswith("attentionChip-")]
+    assert len(each) == len(shell.library.property("attention").property("chips"))
+    assert len({round(c.mapToScene(QPointF(0, 0)).y()) for c in each}) == 1  # one line
+    end = chips.mapToScene(QPointF(chips.width(), 0)).x()
+    covered_x = covered.mapToScene(QPointF(0, 0)).x()
+    assert covered_x >= end and covered.parentItem() is chips.parentItem()  # outside the scroll
+    at = chips.mapToScene(QPointF(chips.width() / 2, chips.height() / 2))
+    most = chips.property("contentWidth") - chips.width()
+    for n in range(40):  # a touchpad's sideways scroll, a notch at a time, to the end
+        before = chips.property("contentX")
+        if before == pytest.approx(most):
+            break
+        event = QWheelEvent(at, shell.window.mapToGlobal(at), QPoint(0, 0), QPoint(-120, 0),
+                            Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+                            Qt.ScrollPhase.NoScrollPhase, False)  # fmt: skip
+        event.setTimestamp(1000 * (n + 1))  # apart, so each notch is its own
+        QGuiApplication.sendEvent(shell.window, event)
+        qtbot.waitUntil(lambda b=before: chips.property("contentX") > b, timeout=WAIT)
+        qtbot.waitUntil(lambda: not chips.property("moving"), timeout=WAIT)
+    assert chips.property("contentX") == pytest.approx(most)
+    assert covered.mapToScene(QPointF(0, 0)).x() == pytest.approx(covered_x)  # it stays put
+    settled(shell, qtbot)
+    assert layout.faults(shell.window) == []  # what is scrolled out of view isn't a fault
+
+    def shown(name):  # the chips laid out, and the chip `name` whole in their view
+        (c,) = [i for i in tree.walk(chips) if i.objectName() == f"attentionChip-{name}"]
+        (last,) = [i for i in tree.walk(chips) if i.objectName() == "attentionChip-ignored"]
+        if last.mapToItem(chips.property("contentItem"), QPointF(0, 0)).x() <= 0:
+            return False  # made anew as a chip is chosen, not laid out yet
+        left = c.mapToItem(chips, QPointF(0, 0)).x()
+        return left >= -0.5 and left + c.width() <= chips.width() + 0.5
+
+    # a chip chosen elsewhere (Back, a link, the tour) is scrolled into view
+    assert not shown("all")
+    shell.attention.go({"view": "attention", "attention": "copies"})
+    qtbot.waitUntil(lambda: shown("copies"), timeout=WAIT)
+    shell.attention.go({"view": "attention", "attention": "ignored"})
+    qtbot.waitUntil(lambda: shown("ignored"), timeout=WAIT)  # the last: scrolled to the end
+    assert chips.property("contentX") == pytest.approx(
+        chips.property("contentWidth") - chips.width())  # fmt: skip
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 
 @pytest.mark.slow

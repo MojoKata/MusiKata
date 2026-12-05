@@ -158,12 +158,13 @@ Its Ignore ignores all of them, its tooltip saying how many ("Ignore all 50 file
 change"), and under Ignored its Restore brings them all back; a song's own card in the Problems
 panel ignores that song only (R2.8.1).
 
-The chips across the top filter the page, each a word and how many problems it lists ("All (57)",
+The chips across the top, on one line that scrolls sideways as Albums' genre chips do, filter the
+page, each a word and how many problems it lists ("All (57)",
 a chip at 0 its word alone), its tooltip saying what it lists: **All** (the problems), **Copies**,
 **Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**;
 then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
-left to its tooltip. At their right end are the songs the chosen chip's problems are about ("212
-songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
+left to its tooltip. At the line's right end, outside what scrolls, are the songs the chosen chip's
+problems are about ("212 songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
 and the Problems panel, once open, follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
 (R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in

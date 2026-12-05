@@ -5,7 +5,8 @@ import "."
 // Needs attention (R2.8, L09-needs-attention, L36-attention-values): the chips across the top, a
 // word and its count each ("All (14)", a chip at 0 its word alone), what each lists in its tooltip:
 // All, Copies, Names, Paths, Encoding, Unreadable, Extensions, Unnamed, Albums; after a gap,
-// Suggestions and Ignored; at their right end, the songs the chip chosen covers ("427 songs"). Then each problem a
+// Suggestions and Ignored, on one line scrolled across as Albums' genre chips are; at the bar's right
+// end, outside that scroll, the songs the chip chosen covers ("427 songs"). Then each problem a
 // heading on a card: its glyph, its name and a short line (an album whose songs differ, its album a
 // link to its page), its fixes as icons at its right edge, Ignore last (Restore under Ignored);
 // under it the songs it is about, a row each with its checkbox, title, artist and album, folder or
@@ -74,42 +75,68 @@ Item {
             list.positionViewAtIndex(row, ListView.Contain)
     }
 
-    Flow {
+    Flickable {  // the chips on one line, scrolled across as Albums' genre chips are (#156)
         id: chips
         objectName: "attentionChips"
         x: 28
         y: 2
         width: view.width - 56 - (covered.visible ? covered.width + 16 : 0)
-        spacing: 8
-        Repeater {
-            model: view.model.chips
-            Row {
-                required property var modelData
-                spacing: 8
-                Rectangle {  // the gap before Suggestions: problems on its left, the rest on its right
-                    visible: modelData.gap
-                    width: 1
-                    height: 20
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.borderStrong
-                }
-                Chip {
-                    objectName: "attentionChip-" + modelData.name
-                    label: modelData.label
-                    tip: modelData.tip
-                    chosen: modelData.chosen
-                    onClicked: view.model.choose(modelData.name)
+        height: 34
+        contentWidth: chipRow.width
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        // the chip chosen scrolled into view, the least way: as it is chosen (a click, Back, the
+        // tour), as the chips are laid out again and as the room for them changes (the text size)
+        function reveal() {
+            for (const c of chipRow.children) {
+                if (c.chip === undefined || !c.chip.chosen)
+                    continue
+                const at = c.x + c.chip.x
+                const most = Math.max(0, chips.contentWidth - chips.width)
+                const near = Math.min(at, Math.max(chips.contentX, at + c.chip.width - chips.width))
+                const x = Math.min(most, Math.max(0, near))
+                if (Math.abs(x - chips.contentX) >= 0.5)  // only to move it: setting it ends a flick
+                    chips.contentX = x
+            }
+        }
+        onWidthChanged: Qt.callLater(chips.reveal)
+        Row {
+            id: chipRow
+            spacing: 8
+            onPositioningComplete: chips.reveal()
+            Repeater {
+                model: view.model.chips
+                Row {
+                    required property var modelData
+                    readonly property alias chip: chip
+                    spacing: 8
+                    Rectangle {  // the gap before Suggestions: problems on its left, the rest on its right
+                        visible: modelData.gap
+                        width: 1
+                        height: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.borderStrong
+                    }
+                    Chip {
+                        id: chip
+                        objectName: "attentionChip-" + modelData.name
+                        label: modelData.label
+                        tip: modelData.tip
+                        chosen: modelData.chosen
+                        onClicked: view.model.choose(modelData.name)
+                        onChosenChanged: if (chosen) Qt.callLater(chips.reveal)
+                    }
                 }
             }
         }
     }
 
-    Text {  // the songs the chip chosen covers, at the chips' right end (#155)
+    Text {  // the songs the chip chosen covers, at the bar's right end, outside the chips' scroll
         id: covered
         objectName: "attentionCovered"
         anchors.right: parent.right
         anchors.rightMargin: 28
-        y: chips.y + (32 - height) / 2  // beside the chips' first line
+        y: chips.y + (32 - height) / 2  // beside the chips
         visible: text !== ""
         text: view.model.coveredText
         color: Theme.muted
@@ -121,7 +148,7 @@ Item {
         objectName: "attentionList"
         SmoothWheel { }  // R6.13
         x: 28
-        y: chips.y + chips.height + 18
+        y: chips.y + chips.height + 16
         width: view.width - 56
         height: view.height - y
         clip: true
