@@ -145,7 +145,10 @@ value most of the album's songs don't share is amber, its tooltip saying what mo
 album"). Under "Tags differ from the path", the album's place holds the tag's value, then the
 path's ("2012 → 2021"). A double click on a song's row opens the Problems panel on it (R2.8.1). Its
 ▶, at the row's right end under the pointer and on the current row, plays that song alone at once
-("Play this song"). The rows carry no marks (R2.8.2), and selecting a song doesn't open the panel.
+("Play this song"). On a file that can't play, one that couldn't be read or has the wrong
+extension, the ▶ is faded and does nothing, its tooltip saying why ("Files that couldn't be read
+don't play", "Files with the wrong extension don't play until renamed"). The rows carry no marks
+(R2.8.2), and selecting a song doesn't open the panel.
 
 A song's own problem is one heading of its kind, its songs under it: every file that couldn't be
 read ("Couldn't be read · 50 files"), every file with the wrong extension ("Wrong extension · 12

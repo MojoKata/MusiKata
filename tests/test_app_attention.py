@@ -53,7 +53,7 @@ from musikata.attention import (
     words_of,
 )
 from musikata.history import ChangeHistory
-from musikata_core import attention, db, headings, rootfiles, scanner, settings, tags
+from musikata_core import attention, db, headings, misnamed, rootfiles, scanner, settings, tags
 from musikata_core.attention import Entry
 from musikata_core.clock import SystemClock
 from musikata_core.headings import Heading
@@ -473,8 +473,8 @@ def test_needs_attention_opens_from_the_sidebar_with_its_count_and_chips(lib, qt
 def test_a_songs_row_links_its_folder_shows_its_values_and_plays_alone(lib, index):
     """#155 items 1, 7 and 8 on the page: under an album whose songs differ, each song's own year
     in the album's place, the one most of the album doesn't share off; the heading's album a link
-    to its page; a folder shown a link to the file; ▶ plays the song alone, now; a file that
-    couldn't be read has none."""
+    to its page; a folder shown a link to the file; ▶ plays the song alone, now; on a file that
+    couldn't be read or has the wrong extension, it is faded, saying why (#156 item 6)."""
     model = lib.property("attention")
     head = model.row(3)
     assert (head["title"], head["line"], head["albumTitle"]) == (
@@ -493,9 +493,12 @@ def test_a_songs_row_links_its_folder_shows_its_values_and_plays_alone(lib, inde
     assert model.queue_from(4) == ([model.song_at(4)], "Needs attention")  # it alone, now
     assert model.queue_from(0) == ([], "Needs attention")
     fill(index, [{"path": "Loose/x.mp3", "title": "X", "artist": "lumen drift"},
-                 {"path": "Loose/broken.mp3"}])  # fmt: skip
+                 {"path": "Loose/broken.mp3"}, {"path": "Loose/odd.mp3"}])  # fmt: skip
     broke = "UPDATE song SET error = 'not audio' WHERE path = 'Loose/broken.mp3'"
     index.write(lambda c: c.execute(broke)).result()
+    odd = ("UPDATE song SET error = 'an M4A file', error_cause = ?, head_kind = 'm4a'"
+           " WHERE path = 'Loose/odd.mp3'")  # fmt: skip
+    index.write(lambda c: c.execute(odd, (misnamed.CAUSE,))).result()
     lib.reload()
     model.choose("all")
     rows = {model.row(i)["about"]: i for i in range(model.rowCount())
@@ -506,6 +509,12 @@ def test_a_songs_row_links_its_folder_shows_its_values_and_plays_alone(lib, inde
     assert (broken["where"], broken["link"], broken["playable"]) == (
         "Loose", "Loose/broken.mp3", False)  # fmt: skip
     assert model.queue_from(rows["Loose/broken.mp3"]) == ([], "Needs attention")
+    # a file that can't play: its ▶ faded, saying why (#156 item 6); one that plays says nothing
+    assert broken["playNote"] == "Files that couldn't be read don't play"
+    wrong = model.row(rows["Loose/odd.mp3"])
+    assert not wrong["playable"]
+    assert wrong["playNote"] == "Files with the wrong extension don't play until renamed"
+    assert loose["playable"] and loose["playNote"] == ""
     # a song whose tags differ from its path: the tag's value, then the path's
     differs = """[["year", "differs", "2021", "2019"]]"""
     index.write(lambda c: c.execute("UPDATE song SET path_diff = ? WHERE path = 'LD/GH/01.flac'",
@@ -527,8 +536,10 @@ def test_a_songs_row_links_its_folder_shows_its_values_and_plays_alone(lib, inde
     assert 'ToolTip.text: qsTr("Go to this album")' in album_link
     assert "view.library.openAlbum(row.albumId)" in album_link
     play = tree.qml_item(view, "playAttentionSong")
-    assert "visible: row.playable && (songHover.hovered || row.current)" in play
-    assert 'ToolTip.text: qsTr("Play this song")' in play
+    assert "visible: songHover.hovered || row.current" in play  # shown as the live ▶ is
+    assert 'ToolTip.text: row.playable ? qsTr("Play this song") : row.playNote' in play
+    assert "opacity: row.playable ? 1 : 0.45" in play  # faded as a bar's action waiting
+    assert "enabled: row.playable" in play and "Accessible.description: row.playNote" in play
     assert "view.player.playFrom(view.model, row.index)" in play
     assert "onDoubleTapped: if (view.problems !== null) view.problems.openRow(view.model," in view
     values = view[view.index('"attentionValues"') : view.index('objectName: "playAttentionSong"')]

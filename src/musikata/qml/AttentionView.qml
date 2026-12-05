@@ -18,7 +18,8 @@ import "."
 // Songs are selected as Songs' are (a click, Ctrl/Cmd-click, Shift-click, the checkbox, the keys,
 // Ctrl+A every song listed), all of it forwarded to the model, which decides; a double click opens
 // the Problems panel on the song, which then follows the selection; a song's ▶, at its row's end
-// under the pointer and on the current row, plays it alone. The compact selection bar counts the
+// under the pointer and on the current row, plays it alone, faded with its tooltip saying why on a
+// file that can't play (`playNote`). The compact selection bar counts the
 // selection, with the actions that fit it (musikata.attention's bar_actions) and ×. A song's row
 // has the right-click menu a song has in Songs or Folders (SongMenu: Problems, Edit tags, Infer…,
 // Album art…, Organize…, Show in folder, Move to trash, the queue and the playlists), the Menu key
@@ -176,6 +177,7 @@ Item {
             required property string link
             required property var parts
             required property bool playable
+            required property string playNote  // why a file that can't play doesn't (#156)
             required property int albumId
             required property string albumTitle
             readonly property bool head: row.type === "head"
@@ -412,20 +414,24 @@ Item {
                         }
                     }
                 }
-                Item {  // ▶ under the pointer and on the current row: the song alone, now (#155)
+                Item {  // ▶ under the pointer and on the current row: the song alone, now (#155);
+                    // on a file that can't play, faded and not clickable, its tooltip saying why (#156)
                     objectName: "playAttentionSong"
                     x: parent.width - 40
                     width: 32
                     height: 36
-                    visible: row.playable && (songHover.hovered || row.current)
+                    visible: songHover.hovered || row.current
+                    opacity: row.playable ? 1 : 0.45
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Play %1").arg(row.title)
-                    HoverHandler { id: playHover; cursorShape: Qt.PointingHandCursor }
+                    Accessible.description: row.playNote
+                    HoverHandler { id: playHover; cursorShape: row.playable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                     ToolTip.visible: playHover.hovered
-                    ToolTip.text: qsTr("Play this song")
+                    ToolTip.text: row.playable ? qsTr("Play this song") : row.playNote
                     ToolTip.delay: 400
-                    Icon { anchors.centerIn: parent; name: "play"; size: 14; color: playHover.hovered ? Theme.accentHi : Theme.accent }
+                    Icon { anchors.centerIn: parent; name: "play"; size: 14; color: playHover.hovered && row.playable ? Theme.accentHi : Theme.accent }
                     TapHandler {
+                        enabled: row.playable
                         gesturePolicy: TapHandler.ReleaseWithinBounds  // the ▶'s, not the row's
                         onTapped: if (view.player !== null) view.player.playFrom(view.model, row.index)
                     }
