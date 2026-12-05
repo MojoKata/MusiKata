@@ -65,6 +65,7 @@ ENCODING = "encoding"  # text in the wrong encoding written as Unicode (R4.10)
 INFER = "infer"  # tags filled or corrected from the files' paths (R3.8)
 ORGANIZE = "organize"  # files moved and renamed to match their tags (R12)
 TRASH = "trash"  # songs, folders and the files beside them moved to the trash (R2.11)
+RENAME = "rename"  # files given the extension of the kind their bytes say (R2.8's Rename)
 LYRICS = "lyrics"  # a song's lyrics edited or added (R17.5)
 LOOKUP = "look-up-tags"  # tags looked up on MusicBrainz (R16.5.1)
 IDENTIFY = "identify-by-sound"  # tags of the recordings files were found to be by sound (R16.6)
@@ -74,7 +75,8 @@ ACTIONS = {history.ACTION: "Edited tags", history.UNDO: "Undo", RATE: "Rated son
            COPIES: "Copies cleaned up", ENCODING: "Encoding fixed",
            INFER: "Tags from paths", ORGANIZE: "Organize files",
            TRASH: "Moved to the trash", LYRICS: "Lyrics",
-           LOOKUP: "Tags looked up", IDENTIFY: "Identified by sound"}  # fmt: skip  # an entry
+           LOOKUP: "Tags looked up", IDENTIFY: "Identified by sound",
+           RENAME: "Renamed files"}  # fmt: skip  # an entry
 # with no description, by its action
 
 

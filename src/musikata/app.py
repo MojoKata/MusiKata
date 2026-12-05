@@ -102,6 +102,7 @@ from .preferences import MISSING_LOCKED, Change, Hooks, Preferences, State, exam
 from .problems import ProblemsPanel
 from .ratings import Ratings, file_writer
 from .removing import Removing
+from .renaming import Renamer
 from .scaling import Zoom
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
@@ -1172,10 +1173,20 @@ def attend(
         saved=library.saved, available=lambda: bool(library.property("available")),
         repoint=store.repoint if store is not None else None,
     )  # fmt: skip
+
+    def renamed() -> None:
+        library.reload()
+        library.songsMoved.emit()  # this computer's plays file names them anew (A2.8)
+
+    # Rename (R2.8's Wrong extension): moves followed as Organize files' are (changes.follow)
+    rename = Renamer(root, changes, changes.follow, renamed,
+                     available=lambda: bool(library.property("available")))  # fmt: skip
     needs = Attention(root, index, model, clock, edit=edit, art=art, genres=genres, names=names,
                       history=changes, copies=copies, encoding=fix, infer=infer,
                       watching=not missing, online=online,
-                      lookup=lookup, identify=identify, retry=library.read_again)  # fmt: skip
+                      lookup=lookup, identify=identify, retry=library.read_again,
+                      rename=rename)  # fmt: skip
+    rename.setParent(needs)
     if not missing:
         needs.start()
     else:

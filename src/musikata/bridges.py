@@ -27,9 +27,19 @@ from dataclasses import replace
 from typing import Any, Protocol
 
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QObject, QUrl, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal, Slot
 
-from musikata_core import albums, db, genres, nowplaying, scanner, settings, watch, workers
+from musikata_core import (
+    albums,
+    db,
+    genres,
+    misnamed,
+    nowplaying,
+    scanner,
+    settings,
+    watch,
+    workers,
+)
 from musikata_core.audio import eq, gain, presets
 from musikata_core.audio.eq import Band, Tone
 from musikata_core.audio.played import Listening
@@ -701,7 +711,8 @@ class Library(QObject):
         self._kept: set[str] = set()  # songs gone the user said to keep, not asked about again
         self._removing: list[str] = []  # songs gone the user said to remove, waiting their turn
         # jobs that change which files the library has, waiting their turn (`between`)
-        self._jobs: list[tuple[Callable[[], object], Callable[[object], object]]] = []
+        self._jobs: list[tuple[Callable[[], object], Callable[[object], object], bool]] = []
+        self._checking = False  # the background look at the songs' first bytes runs (R2.3)
         self._taking: set[str] = set()  # those being taken out now
         self._unreadable: tuple[int, list[tuple[str, str]]] = (0, [])
         self._presence = watch.Presence(root, looking, look_every, self)
@@ -774,10 +785,14 @@ class Library(QObject):
         c = self._index.read()
         self._counts = counts(c)
         self._unreadable = (
-            c.execute("SELECT COUNT(*) FROM song WHERE error IS NOT NULL").fetchone()[0],
             c.execute(
-                "SELECT path, error FROM song WHERE error IS NOT NULL ORDER BY path LIMIT ?",
-                (SHOWN_UNREADABLE,),
+                "SELECT COUNT(*) FROM song WHERE error IS NOT NULL AND error_cause IS NOT ?",
+                (misnamed.CAUSE,),
+            ).fetchone()[0],
+            c.execute(
+                "SELECT path, error FROM song WHERE error IS NOT NULL AND error_cause IS NOT ?"
+                " ORDER BY path LIMIT ?",
+                (misnamed.CAUSE, SHOWN_UNREADABLE),
             ).fetchall(),
         )
         self._chips = genre_chips(c)
@@ -1217,6 +1232,8 @@ class Library(QObject):
         self.reload()
         if whole:
             self.scanningChanged.emit()
+            if isinstance(result, scanner.Result) and not result.missing:
+                self.check_heads()
         self._next()
 
     def _next(self) -> None:
@@ -1333,13 +1350,46 @@ class Library(QObject):
         self.changed.emit()
         self._next()
 
-    def between(self, job: Callable[[], object], then: Callable[[object], object]) -> None:
+    def between(
+        self, job: Callable[[], object], then: Callable[[object], object], reload: bool = True
+    ) -> None:
         """A job that changes which files the library has (R2.11's Move to trash, R2.11.1's
         Ignore this folder), run on the scan's thread when no scan runs, so no scan meets its
         files half gone and takes them for missing (R2.10.1); `then` is given what it gave (or
-        the exception it raised, logged), here, once the lists are read again."""
-        self._jobs.append((job, then))
+        the exception it raised, logged), here, once the lists are read again (`reload` False:
+        they aren't, `then` reads them when the job changed them)."""
+        self._jobs.append((job, then, reload))
         self._next()
+
+    def check_heads(self) -> None:
+        """The background look at the songs the index had before it kept the kind their first
+        bytes say (R2.3, db's version 20): a step of scanner.CHECKED songs at a time, on the scan's
+        thread between scans (`between`), their first bytes alone; those whose bytes are another
+        kind than their names say read again whole, kept as files to rename (R2.8), and the lists
+        read again. Each step waits for any scan due before it, and the look ends when no song is
+        left to look at; it runs once a whole scan has ended."""
+        if self._checking or self._missing or self._closed:
+            return
+        self._checking = True
+
+        def job() -> object:
+            try:
+                return scanner.check_heads(self._root, self._index, self.workers, scanner.CHECKED)
+            except BrokenExecutor:  # a worker process died: made anew when next asked
+                self.workers_broken()
+                raise
+
+        def then(result: object) -> None:
+            self._checking = False
+            if not isinstance(result, tuple):
+                return  # it failed, logged: the next whole scan looks again
+            looked, wrong = result
+            if wrong:
+                self.reload()
+            if looked:  # after the scan that may be due (`_next`, which runs after this)
+                QTimer.singleShot(0, self.check_heads)
+
+        self.between(job, then, reload=False)
 
     def read_again(self, path: str, then: Callable[[object], object] | None = None) -> None:
         """The file at `path` (under the root) read again now, whatever its size and time (R2.8's
@@ -1360,27 +1410,30 @@ class Library(QObject):
 
     def _start_job(self) -> None:
         self._busy = True
-        job, then = self._jobs.pop(0)
+        job, then, reload = self._jobs.pop(0)
         self._thread = threading.Thread(
-            target=self._run_job, args=(job, then), name="scan", daemon=True
+            target=self._run_job, args=(job, then, reload), name="scan", daemon=True
         )
         self._thread.start()
 
-    def _run_job(self, job: Callable[[], object], then: Callable[[object], object]) -> None:
+    def _run_job(
+        self, job: Callable[[], object], then: Callable[[object], object], reload: bool = True
+    ) -> None:
         result: object
         try:
             result = job()
         except Exception as e:  # noqa: BLE001  (logged; `then` says what wasn't done)
             log.exception("a change to the library's files failed")
             result = without_traceback(e)
-        self._ran.emit((then, result))
+        self._ran.emit((then, result, reload))
 
     @Slot(object)
-    def _on_ran(self, ran: tuple[Callable[[object], object], object]) -> None:
+    def _on_ran(self, ran: tuple[Callable[[object], object], object, bool]) -> None:
         self._busy = False
         if not self._closed:
-            self.reload()
-            then, result = ran
+            then, result, reload = ran
+            if reload:
+                self.reload()
             then(result)
         self._next()
 

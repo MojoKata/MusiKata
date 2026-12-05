@@ -39,6 +39,7 @@ from . import (
     duplicates,
     encodings,
     folders,
+    misnamed,
     playlists,
     ratings,
     rootfiles,
@@ -86,7 +87,10 @@ class Read:
     known (`cover_known` False: a save that didn't change it, whose row keeps what it has); and
     the encoding its Latin-1 text reads far better in (encodings.flag, A3.6), scored on the worker
     as it is read (NOT_SCORED: not yet, scored as it is written). A read that failed has its
-    `error`, exact, and its `cause` in words' terms (unreadable.CAUSES, R2.8)."""
+    `error`, exact, and its `cause` in words' terms (unreadable.CAUSES, R2.8), or
+    misnamed.CAUSE for a file whose first bytes are another kind than its name says, which isn't
+    read as that kind (R2.3); `head_kind`, the kind its first bytes say (misnamed.found_of; None:
+    not looked at, so the row keeps what it has)."""
 
     seen: Seen
     tags: Tags | None = None
@@ -97,6 +101,7 @@ class Read:
     cover_known: bool = True
     encoding: str | None = NOT_SCORED
     cause: str | None = None
+    head_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -488,20 +493,40 @@ def audio_hash(path: str, kind: str) -> str:
 
 def read_one(root: str, seen: Seen) -> Read:
     """A worker's job (docs/process/coding.md, "Jobs are plain functions"): one file's tags and
-    audio hash, or why they couldn't be read."""
+    audio hash, or why they couldn't be read. Its first bytes are looked at first (R2.3): a file
+    whose bytes are another kind than its name says isn't read as that kind, which might "read"
+    it wrongly, but kept as one to rename (`misread`)."""
     path = os.path.join(root, *seen.path.split("/"))
+    head = unreadable.head_of(path)
+    found = misnamed.found_of(head[0] if head is not None else None)
+    if found is not None and misnamed.wrong(seen.path, found):
+        return misread(seen, path, found)
     try:
         t, info = read_tags(path)
         cover = attention.cover_of(pictures(path)) if t.has_cover else None
         return Read(seen, t, info, audio_hash(path, info.kind), cover=cover,
-                    encoding=encodings.flag(t))  # fmt: skip
+                    encoding=encodings.flag(t), head_kind=found)  # fmt: skip
     except TagReadError as e:
-        return Read(seen, error=str(e), cause=unreadable.why(e, path))
+        return Read(seen, error=str(e), cause=unreadable.why(e, path), head_kind=found)
     except OSError as e:
-        return Read(seen, error=e.strerror or str(e), cause=unreadable.why(e, path))
+        return Read(seen, error=e.strerror or str(e), cause=unreadable.why(e, path),
+                    head_kind=found)  # fmt: skip
     except Exception as e:  # noqa: BLE001  (a file no reader expected: listed, and the scan goes on)
         log.exception("reading %s", path)
-        return Read(seen, error=f"{type(e).__name__}: {e}", cause=unreadable.OTHER)
+        return Read(seen, error=f"{type(e).__name__}: {e}", cause=unreadable.OTHER,
+                    head_kind=found)  # fmt: skip
+
+
+def misread(seen: Seen, path: str, found: str) -> Read:
+    """A file whose first bytes are the kind `found`, not the one its name says (R2.8's Wrong
+    extension): not read, kept as a file to rename (misnamed.CAUSE) with its audio hash as that
+    kind has it (A2.3), so a rename outside MusiKata is a move that keeps its row."""
+    try:
+        digest: str | None = audio_hash(path, found)
+    except OSError:
+        digest = None
+    return Read(seen, audio_hash=digest, error=misnamed.error_of(seen.path, found),
+                cause=misnamed.CAUSE, head_kind=found)  # fmt: skip
 
 
 def read_again(root: str, index: db.Index, workers: Executor, path: str) -> Read | None:
@@ -538,6 +563,36 @@ def read_again(root: str, index: db.Index, workers: Executor, path: str) -> Read
     return r if index.write(write).result() else None
 
 
+CHECKED = 1000  # songs whose first bytes one step of the background look reads (R2.3)
+
+
+def check_heads(
+    root: str,
+    index: db.Index,
+    workers: Callable[[], Executor],
+    limit: int = CHECKED,
+    head: Callable[[str], bytes | None] | None = None,
+) -> tuple[int, int]:
+    """One step of the background look at the songs an index had before it kept the kind their
+    first bytes say (db's version 20, R2.3): up to `limit` of them looked at, their first bytes
+    alone (misnamed.look; `head`, a stand-in for the reading of them), and the kinds kept; each
+    whose bytes are another kind than its name says read again whole (`read_again`, on
+    `workers()`, asked for only then), so it is kept as a file to rename (R2.8). How many were
+    looked at (0: none is left) and how many of those were read again."""
+    songs = misnamed.unchecked(index.read(), limit)
+    if not songs:
+        return 0, 0
+    found = misnamed.look(root, songs) if head is None else misnamed.look(root, songs, head)
+    index.write(lambda c: misnamed.keep_found(c, found)).result()
+    wrong = misnamed.misnamed_paths(index.read(), found)
+    for path in wrong:
+        read_again(root, index, workers(), path)
+    if wrong:
+        log.info("%d files whose first bytes are another kind than their names say: %s",
+                 len(wrong), ", ".join(wrong[:5]))  # fmt: skip
+    return len(songs), len(wrong)
+
+
 def _place(path: str) -> dict[str, object]:
     """A song's folder and its file name's sort key (R2.9.2), for the Folders view (A2.7)."""
     folder, _, name = path.rpartition("/")
@@ -565,6 +620,8 @@ def _values(r: Read) -> dict[str, object]:
     # text held as Latin-1, and the encoding that reads it far better (A3.6, R4.10)
     row["latin1"] = ",".join(t.latin1) or None
     row["encoding"] = encodings.flag(t) if r.encoding == NOT_SCORED else r.encoding
+    if r.head_kind is not None:
+        row["head_kind"] = r.head_kind
     if r.cover_known:
         key, width, height = r.cover if r.cover is not None else (None, None, None)
         row.update(cover_key=key, cover_width=width, cover_height=height)
@@ -613,7 +670,7 @@ def write_batch(
             )
             song_id = c.execute("SELECT last_insert_rowid()").fetchone()[0]
             res.added += 1
-        res.unreadable += r.error is not None
+        res.unreadable += r.error is not None and r.cause != misnamed.CAUSE
         c.execute("DELETE FROM song_genre WHERE song_id = ?", (song_id,))
         for n, g in enumerate(r.tags.genres if r.tags else ()):
             c.execute("INSERT INTO song_genre VALUES (?, ?, ?)", (song_id, n, g))
@@ -658,7 +715,7 @@ def wrote(c: sqlite3.Connection, root: str, written: Iterable[Written]) -> Resul
 ROW = ("size", "mtime_ns", "kind", "length", "bitrate", "sample_rate", "channels", "bits",
        "audio_hash", "error", "error_cause", *db.FIELDS, "file_rating", "artist_nk",
        "albumartist_nk", "album_nk", "cover_key", "cover_width", "cover_height", "cue", "copy_key",
-       "latin1", "encoding")  # fmt: skip
+       "latin1", "encoding", "head_kind")  # fmt: skip
 
 
 def take_over(c: sqlite3.Connection, old: str, new: str, touched: albums.Touched) -> bool:

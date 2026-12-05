@@ -73,6 +73,10 @@ folders a scan touched, so the count in the sidebar is always current without a 
   image's header once: an embedded one's as its song is read, a folder's image's as the walk finds
   it (by its path, size and modification time).
 - Text in the wrong encoding is flagged when it is read (A3.6).
+- A file with the wrong extension (R2.8) is caught as it is read: its first bytes are looked at
+  before the reader its name says, and the kind they say is kept on its row (`head_kind`). The
+  songs an index had before it kept that kind are looked at once, a thousand at a time between
+  scans, their first bytes alone, through a partial index of those not looked at yet.
 
 The groups are queries in `attention.py` over those columns rather than `CREATE VIEW`s, as a view
 made by a migration is fixed in time (A2.1) and the groups grow with the slices. A dismissed entry

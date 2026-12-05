@@ -22,8 +22,11 @@ R2.3. **Scanning.** On start, and when asked (⋮ › **Rescan library**), MusiK
 It reads a file's tags only when its size or modification time changed since the last scan, so
 a scan of an unchanged library of 10,000 songs takes seconds. A file that couldn't be read is read
 again by every scan, a whole one or a folder's, since what stopped it, such as its permissions, is
-often fixed without changing the file. A first scan shows its progress in
-the root's card and fills the views as it goes.
+often fixed without changing the file. Every file read is first looked at by its first bytes: one
+whose bytes are another of R2.2's kinds than its extension says isn't read as the kind its name
+says, but listed as a file with the wrong extension (R2.8). The songs a library had before it
+looked at them are looked at once, in the background between scans, by their first bytes alone.
+A first scan shows its progress in the root's card and fills the views as it goes.
 
 R2.3.1. Hidden files and folders (a leading `.` on Linux and macOS, the hidden attribute on
 Windows) are skipped, and so is any folder holding a file named `.musikataignore`. The root's
@@ -116,6 +119,12 @@ last. The problems and their fixes:
 - Files that couldn't be read: **Retry**, which reads the file again at once, **Show in folder**
   and **Move to trash** (R2.11); the Problems panel says what is wrong in a short sentence that
   names no program, over the exact error to select or copy (R2.8.1).
+- Files whose bytes are another kind than their extension says ("An M4A file named .mp3"):
+  **Rename**, which gives each its kind's extension (`.mp3`, `.flac`, `.m4a`, `.ogg`, `.opus`,
+  `.wav` or `.aiff`) as one change that Undo reverses; the song keeps its plays, rating and
+  playlists, and joins the library. A file whose new name another file has is left alone, its row
+  saying so in amber ("Signal Fires.m4a already exists"). While the music folder is read-only,
+  Rename waits, saying why.
 
 The suggestions are listed under their own chip only: no cover, or a cover smaller than 500 × 500
 (R5.6), with **Album art…** and **Find covers…** (R16.4.1); an album kept as one file with a
@@ -129,25 +138,27 @@ A row is made only as it scrolls into view, so a heading over thousands of songs
 as one over three.
 
 A song's own problem is one heading of its kind, its songs under it: every file that couldn't be
-read ("Couldn't be read · 50 files"), every song in the wrong encoding ("Wrong encoding · 12
+read ("Couldn't be read · 50 files"), every file with the wrong extension ("Wrong extension · 12
+files"), every song in the wrong encoding ("Wrong encoding · 12
 songs") and every file whose tags and path say nothing ("Tags and path say nothing · 7 files").
-The heading's fix acts on all of them: Retry reads every file again, Fix encoding… opens over all
-its songs, and Identify… on all its files; Show in folder and Move to trash are each file's own,
+The heading's fix acts on all of them: Retry reads every file again, Rename renames every file whose
+new name is free ("Rename 12 files to the correct extension for their format"), Fix encoding…
+opens over all its songs, and Identify… on all its files; Show in folder and Move to trash are each file's own,
 in its row's menu and the Problems panel.
 Its Ignore ignores all of them, its tooltip saying how many ("Ignore all 50 files until they
 change"), and under Ignored its Restore brings them all back; a song's own card in the Problems
 panel ignores that song only (R2.8.1).
 
 The chips across the top, a word each, their counts in their tooltips, filter the page: **All**
-(the problems), **Copies**, **Names**, **Paths**, **Encoding**, **Unreadable**, **Unnamed** and
-**Albums**; then **Suggestions** and **Ignored**. Songs are selected as in Songs (R2.6), a song
+(the problems), **Copies**, **Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**,
+**Unnamed** and **Albums**; then **Suggestions** and **Ignored**. Songs are selected as in Songs (R2.6), a song
 selected wherever it is listed, and the Problems panel follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
 (R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in
 folder, Album art… and Move to trash, for the row's song or the selection it is in (R7.2). The
 selection bar says how many songs, then the actions that fit them, each an icon: Play, Infer…,
 Edit tags, Album art…, Find covers… (for their albums), Retry (for files that couldn't be read),
-Identify… and Fix encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
+Rename (for files with the wrong extension), Identify… and Fix encoding…, then ×. A fix in bulk is a chip, Ctrl+A and the action: Suggestions, Ctrl+A and Find
 covers… look up every album that lacks a cover.
 
 The sidebar's count is the problems, not their songs, the suggestions or the problems ignored,
@@ -196,6 +207,10 @@ selected.
 - **A file that couldn't be read:** what is wrong in a sentence (R2.8) and its exact error, to
   select or copy (the copy icon inside its box), then **Retry**, which reads it again at once,
   **Show in folder**, **Move to trash** (R2.11) and **Ignore**.
+- **A file with the wrong extension:** what it is and what it is named ("An M4A file named .mp3"),
+  then **Rename** and **Ignore**. Rename's tooltip names the file it makes ("Rename to Signal
+  Fires.m4a"); where that name is taken the card says so ("Signal Fires.m4a already exists") and
+  Rename waits. Rename is a text field with a cursor through it, with no "…", as it asks nothing.
 - **Icons alone:** every button is an icon, its words in its tooltip, its name what a screen
   reader says. A fix's tooltip is its name and what it does ("Merge… · Write one spelling into
   every song that has another"): Infer… a wand, Album art… a picture, Find covers… a picture with a
@@ -206,10 +221,11 @@ selected.
   dialog's buttons do, Ignore rightmost, on Needs attention's entries too.
 
 R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
-(`L33-problem-marks`). Its problems are: a file that couldn't be read, the same song more than once,
-tags in the wrong encoding, tags that differ from the path, tags and path that say nothing, an album
-whose songs differ (for the songs off its most used value), and names that differ only in case or
-spacing (for the songs with a spelling other than the most used). The mark is amber, red for a file
+(`L33-problem-marks`). Its problems are: a file that couldn't be read, a file with the wrong
+extension, the same song more than once, tags in the wrong encoding, tags that differ from the
+path, tags and path that say nothing, an album whose songs differ (for the songs off its most used
+value), and names that differ only in case or spacing (for the songs with a spelling other than the
+most used). The mark is amber, red for a file
 that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in Folders'
 image modes, and in a narrow column of List, Songs and the songs of an album's, an artist's and a
 genre's page. Its tooltip lists the song's problems in words ("2 copies · tags differ from the

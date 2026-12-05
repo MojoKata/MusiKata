@@ -884,9 +884,9 @@ def test_a_file_read_again_that_still_fails_has_its_new_error(lib, monkeypatch, 
     wav(music / "A" / "1.flac", 1)  # rewritten, but a WAV named .flac
     with ThreadPoolExecutor(1) as pool:
         r = scanner.read_again(str(music), index, pool, "A/1.flac")
-    assert r is not None and r.cause == "format"
+    assert r is not None and r.cause == "misnamed"  # its bytes are another kind (R2.8)
     after = _rows(index)["A/1.flac"]
-    assert after[0] == before[0] and after[2] != before[2] and after[2].endswith("FLAC file")
+    assert after[0] == before[0] and after[2] != before[2] and after[2].endswith("a WAV file's")
     assert "couldn't read" in caplog.text and "again" in caplog.text
 
 

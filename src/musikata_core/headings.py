@@ -9,8 +9,9 @@ about under it, the chips that filter the headings, and the count the sidebar sh
   of its spellings, one of each spelling first, the most used first (`one_each`); a song's own
   entry its song. They come in the chips' order (CHIPS), the suggestions after the problems, each
   kind as the survey found them.
-- **A kind, one heading** (`SINGLES`, `gathered`): every file that couldn't be read, every song in
-  the wrong encoding and every file whose tags and path say nothing is one heading of its kind
+- **A kind, one heading** (`SINGLES`, `gathered`): every file that couldn't be read, every file
+  with the wrong extension, every song in the wrong encoding and every file whose tags and path
+  say nothing is one heading of its kind
   ("Couldn't be read · 50 files"), at the place of the first, its songs under it; those dismissed
   one more under Ignored. Its fix and its Ignore act on every entry under it, and it counts as one
   problem; the Problems panel still shows each song's own.
@@ -41,7 +42,7 @@ SHOWN = 3  # the songs a heading lists before "…and N more"
 CHUNK = 500
 ALL, SUGGESTIONS, IGNORED = "all", "suggestions", "ignored"
 # the problems' chips, in the page's order (L09): each a kind, or a kind's family
-CHIPS = ("copies", "names", "paths", "encoding", "unreadable", "unnamed", "albums")
+CHIPS = ("copies", "names", "paths", "encoding", "unreadable", "extensions", "unnamed", "albums")
 CHIP_OF = {
     attention.COPIES: "copies",
     attention.NAMES_ARTIST: "names",
@@ -50,6 +51,7 @@ CHIP_OF = {
     attention.PATH: "paths",
     attention.ENCODING: "encoding",
     attention.UNREADABLE: "unreadable",
+    attention.MISNAMED: "extensions",
     attention.UNNAMED: "unnamed",
     attention.ALBUM_DIFFERS: "albums",
     attention.COVER_NONE: SUGGESTIONS,
@@ -58,7 +60,7 @@ CHIP_OF = {
 }
 ORDER = (*CHIPS, SUGGESTIONS)
 # a song's own problems, one heading a kind (`gathered`; the owner, Dec 4)
-SINGLES = (attention.UNREADABLE, attention.ENCODING, attention.UNNAMED)
+SINGLES = (attention.UNREADABLE, attention.MISNAMED, attention.ENCODING, attention.UNNAMED)
 
 
 def chip_of(kind: str) -> str:

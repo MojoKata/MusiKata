@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import "."
 
 // Needs attention (R2.8, L09-needs-attention): the chips across the top, a word each, their counts in
-// their tooltips: All, Copies, Names, Paths, Encoding, Unreadable, Unnamed, Albums; after a gap,
+// their tooltips: All, Copies, Names, Paths, Encoding, Unreadable, Extensions, Unnamed, Albums; after a gap,
 // Suggestions and Ignored. Then each problem a heading on a card: its glyph, its name and a short
 // line, its fixes as icons at its right edge, Ignore last (Restore under Ignored); under it the
 // songs it is about, a row each with its checkbox, title, artist and album or folder, its first few
@@ -242,7 +242,12 @@ Item {
                     onToggled: view.model.toggle(row.index)
                 }
                 Cell { x: 52; width: parent.width * 0.3 - 8; text: row.title; color: Theme.text }
-                Cell { x: 52 + parent.width * 0.3; width: parent.width * 0.22 - 8; text: row.artist }
+                Cell {  // its artist; a file with the wrong extension, what it is, amber when its new name is taken
+                    x: 52 + parent.width * 0.3
+                    width: parent.width * 0.22 - 8
+                    text: row.artist
+                    color: row.tone === "warn" ? Theme.warn : Theme.cell
+                }
                 Cell { x: 52 + parent.width * 0.52; width: parent.width * 0.48 - 64; text: row.where; color: Theme.muted }
             }
 

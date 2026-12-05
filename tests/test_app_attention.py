@@ -182,12 +182,14 @@ def test_a_songs_row_says_its_title_artist_and_album_or_folder():
 
 
 def test_the_chips_are_a_word_each_their_counts_in_their_tooltips():
-    """Decision 7: All, Copies, Names, Paths, Encoding, Unreadable, Unnamed, Albums; a gap;
+    """Decision 7: All, Copies, Names, Paths, Encoding, Unreadable, Extensions (#155), Unnamed,
+    Albums; a gap;
     Suggestions and Ignored; the count in the tooltip, never on the chip."""
     chips = chips_of({"all": 14, "copies": 3, "names": 1, "suggestions": 2, "ignored": 1},
                      "names")  # fmt: skip
     assert [c["label"] for c in chips] == ["All", "Copies", "Names", "Paths", "Encoding",
-                                           "Unreadable", "Unnamed", "Albums", "Suggestions",
+                                           "Unreadable", "Extensions", "Unnamed", "Albums",
+                                           "Suggestions",
                                            "Ignored"]  # fmt: skip
     assert [c["name"] for c in chips if c["chosen"]] == ["names"]
     assert [c["name"] for c in chips if c["gap"]] == ["suggestions"]

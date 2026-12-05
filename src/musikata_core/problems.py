@@ -2,12 +2,13 @@
 (musikata_core.attention) say of each song, so a library view can mark a song and a folder, and the
 Problems panel list a song's own, with no query per row.
 
-- **Levels.** A problem marks a song (`PROBLEMS`): a file that couldn't be read, the same song more
-  than once, tags in the wrong encoding, tags that differ from the path, tags and path that say
-  nothing, an album whose songs differ, names that differ only in case or spacing. A suggestion
-  shows in the panel only (`SUGGESTIONS`): no cover, a small one, an album in one file. A playlist's
-  missing entry is neither: it is about a playlist, not a song. A song's mark is red for a file that
-  couldn't be read, amber for any other problem, none for suggestions alone (`mark_of`).
+- **Levels.** A problem marks a song (`PROBLEMS`): a file that couldn't be read, a file with the
+  wrong extension, the same song more than once, tags in the wrong encoding, tags that differ from
+  the path, tags and path that say nothing, an album whose songs differ, names that differ only
+  in case or spacing. A suggestion shows in the panel only (`SUGGESTIONS`): no cover, a small
+  one, an album in one file. A playlist's missing entry is neither: it is about a playlist, not a
+  song. A song's mark is red for a file that couldn't be read, amber for any other problem, none
+  for suggestions alone (`mark_of`).
 - **The songs an entry is about.** A song's own entry its song; a group of copies each of its
   copies; a folder whose tags differ from its paths each of its songs that differ; an album's
   covers every song of the album. A group problem (names that differ only in case or spacing, an
@@ -52,6 +53,7 @@ PROBLEMS = (
     attention.ALBUM_DIFFERS,
     attention.ENCODING,
     attention.UNNAMED,
+    attention.MISNAMED,
     attention.UNREADABLE,
 )
 SUGGESTIONS = (attention.COVER_NONE, attention.COVER_SMALL, attention.ONE_FILE)
@@ -347,7 +349,8 @@ def hits_of(
     for i, e in by_kind.get(attention.COPIES, []):
         for copy in e.copies:
             _add(out, paths, copy.song, copy.path, Hit(i))
-    for kind in (attention.ENCODING, attention.UNNAMED, attention.UNREADABLE, attention.ONE_FILE):
+    for kind in (attention.ENCODING, attention.UNNAMED, attention.UNREADABLE, attention.MISNAMED,
+                 attention.ONE_FILE):  # fmt: skip
         for i, e in by_kind.get(kind, []):
             if e.song is not None:
                 _add(out, paths, e.song, e.about, Hit(i))

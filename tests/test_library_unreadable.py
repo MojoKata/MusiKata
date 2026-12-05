@@ -13,7 +13,7 @@ import mutagen
 import pytest
 from fakes import wav
 
-from musikata_core import scanner, unreadable
+from musikata_core import misnamed, scanner, unreadable
 from musikata_core.tags import TagReadError
 
 
@@ -188,15 +188,20 @@ def test_a_read_that_fails_keeps_its_exact_error_and_its_cause(tmp_path):
     (tmp_path / "Junk.m4a").write_bytes(b"hello world\n" * 20)
     (tmp_path / "Tag only.mp3").write_bytes(_id3(10) + b"\0" * 10)
     wav(tmp_path / "Wave.flac", 1)
+    (tmp_path / "Speex.flac").write_bytes(b"OggS" + b"\0" * 24 + b"Speex   " + b"\0" * 40)
     cut = _read(tmp_path, "Cut.flac")
     assert cut.cause == unreadable.SHORT and cut.error and cut.tags is None
     assert _read(tmp_path, "Empty.ogg").cause == unreadable.SHORT
     assert _read(tmp_path, "Tag only.mp3").cause == unreadable.SHORT
     junk = _read(tmp_path, "Junk.m4a")
     assert (junk.error, junk.cause) == ("not a MP4 file", unreadable.FORMAT)
-    named = _read(tmp_path, "Wave.flac")
+    named = _read(tmp_path, "Speex.flac")  # an Ogg stream of no kind MusiKata plays
     assert named.cause == unreadable.FORMAT and named.error.endswith("is not a valid FLAC file")
-    assert unreadable.sentence(named.cause, "Wave.flac") == "Not a FLAC file, though named .flac."
+    assert unreadable.sentence(named.cause, "Speex.flac") == "Not a FLAC file, though named .flac."
+    # a WAV named .flac isn't read as a FLAC at all: its extension is wrong (R2.8)
+    wave = _read(tmp_path, "Wave.flac")
+    assert (wave.cause, wave.head_kind, wave.tags) == (misnamed.CAUSE, "wav", None)
+    assert wave.error == "named .flac, but its first bytes are a WAV file's" and wave.audio_hash
 
 
 def test_a_read_denied_or_gone_keeps_its_cause(tmp_path, monkeypatch):

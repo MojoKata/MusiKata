@@ -24,10 +24,12 @@ and the dots on folders, and the Problems panel.
   no mark. A file that couldn't be read
   (L34): what is wrong in a sentence (musikata_core.unreadable), its exact error to select or
   copy (the copy icon in its box), Retry (Library.read_again, through Needs attention's actions),
-  Show in folder, Move to trash and Ignore. Every button is an icon alone (the owner's decisions,
-  Dec 4), its tooltip its name and what it does ("Merge… · Write one spelling into every song that
-  has another"), its name what a screen reader says; Ignore, an ear with a slash through it, comes
-  last.
+  Show in folder, Move to trash and Ignore. A file with the wrong extension (#155): what it is and
+  what it is named ("An M4A file named .mp3"), and Rename ("Rename to Signal Fires.m4a",
+  `rename_action`), faded and saying why when that name is taken. Every button is an icon alone
+  (the owner's decisions, Dec 4), its tooltip its name and what it does ("Merge… · Write one
+  spelling into every song that has another"), its name what a screen reader says; Ignore, an ear
+  with a slash through it, comes last.
 
 What each says is decided here as plain data and text (`mark_tip`, `dot_tip`, `cards_of`, …),
 tested without a window; what needs attention, and which songs each entry is about, is
@@ -43,7 +45,7 @@ from typing import Any
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, Signal, Slot
 
-from musikata_core import attention, duplicates, encodings, folders, problems, unreadable
+from musikata_core import attention, duplicates, encodings, folders, misnamed, problems, unreadable
 from musikata_core.attention import Entry
 from musikata_core.online import identify as online_identify
 from musikata_core.problems import Hit, Spread, Survey
@@ -80,6 +82,7 @@ def kind_words(kind: str, e: Entry | None = None) -> str:
         attention.ENCODING: "tags in the wrong encoding",
         attention.UNNAMED: "tags and path say nothing",
         attention.UNREADABLE: "file couldn't be read",
+        attention.MISNAMED: "wrong extension",
     }.get(kind, kind)
 
 
@@ -122,6 +125,7 @@ DOT_WORDS = {
     attention.ALBUM_DIFFERS: "that differ from their album",
     attention.ENCODING: "in the wrong encoding",
     attention.UNNAMED: "whose tags and path say nothing",
+    attention.MISNAMED: "with the wrong extension",
 }
 
 
@@ -244,6 +248,23 @@ RETRY = _action("retry", "Retry", "Read the file again", writes=False, icon="ref
 FOLDER = _action("folder", "Show in folder", "Show in folder", writes=False, icon="folder")
 TRASH = _action("trash", "Move to trash", "Move to trash", icon="trash")
 IGNORE_ICON = "earOff"  # Ignore: an ear with a slash through it
+
+
+def rename_action(e: Entry) -> dict[str, Any]:
+    """Rename for a file with the wrong extension (#155), an icon alone with no "…" (it asks
+    nothing): its tooltip the name it gets, "Rename to Signal Fires.m4a"; faded, saying why, when
+    a file has that name already. It changes the root's files (`writes`)."""
+    new = misnamed.renamed(e.about, e.key).rpartition("/")[2] if e.key in misnamed.RIGHT else ""
+    later = misnamed.taken_text(e.taken) if e.taken else ""
+    return _action("rename", "Rename", f"Rename to {new}", later=later, icon="rename")
+
+
+def misnamed_line(e: Entry) -> str:
+    """A file with the wrong extension in a few words, and why it isn't renamed when its new
+    name is taken: An M4A file named .mp3; Signal Fires.m4a already exists."""
+    said = misnamed.line(e.about, e.key) if e.key in misnamed.RIGHT else ""
+    taken = misnamed.taken_text(e.taken) if e.taken else ""
+    return "; ".join(p for p in (said, taken) if p)
 
 
 def identify_action() -> dict[str, Any]:
@@ -397,6 +418,7 @@ HEADINGS = {
     attention.ENCODING: "Wrong encoding",
     attention.UNNAMED: "Tags and path say nothing",
     attention.UNREADABLE: "Couldn't be read",
+    attention.MISNAMED: "Wrong extension",
     attention.COVER_NONE: "No cover",
     attention.ONE_FILE: "Album in one file",
 }
@@ -415,7 +437,7 @@ def heading_of(e: Entry) -> str:
 def fixes_of(e: Entry) -> list[dict[str, Any]]:
     """A problem's or a suggestion's fixes, as its card and its heading on Needs attention's page
     offer them (L35, L09), Ignore aside: a file that couldn't be read's Retry, Show in folder and
-    Move to trash; an album in one file's none."""
+    Move to trash; a file with the wrong extension's Rename; an album in one file's none."""
     fixes: dict[str, list[dict[str, Any]]] = {
         attention.COPIES: [REVIEW],
         attention.PATH: [INFER],
@@ -430,6 +452,8 @@ def fixes_of(e: Entry) -> list[dict[str, Any]]:
     }
     if e.kind == attention.UNNAMED:
         return [identify_action()]
+    if e.kind == attention.MISNAMED:
+        return [rename_action(e)]
     return list(fixes.get(e.kind, []))
 
 
@@ -459,6 +483,8 @@ def card_of(
         line = "No artist, album or title in the tags, and the path gives none."
     elif e.kind == attention.UNREADABLE:  # what is wrong in a sentence, the exact error under it
         line, error = unreadable.sentence(e.cause, e.about), e.error
+    elif e.kind == attention.MISNAMED:
+        line = misnamed_line(e)
     elif e.kind == attention.COVER_SMALL:
         if e.width is not None and e.height is not None:
             line = f"{e.width:,} × {e.height:,}"

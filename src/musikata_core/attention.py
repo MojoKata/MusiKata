@@ -36,7 +36,12 @@ What each group holds:
   artist and album say nothing (none, or only what `says_nothing` passes by: "Track 01", "Unknown
   Artist") and whose file name says nothing either: what Identify by sound is for. Its folders
   aren't asked: they may say the album or the artist, never which song it is.
-- **Files that couldn't be read** (`UNREADABLE`): `song.error`.
+- **Files with the wrong extension** (`MISNAMED`, R2.8): a file whose first bytes are another of
+  R2.2's kinds than its name says (misnamed.CAUSE, kept as it is read, R2.3), an entry each, by
+  path, with the kind found (`key`) and, when the name it would be renamed to is another file's
+  in its folder already, that file's name (`taken`).
+- **Files that couldn't be read** (`UNREADABLE`): `song.error`, but those with the wrong
+  extension.
 
 **Ignore** (R2.8): an entry the user dismisses is kept in the root's `ignored.json`
 (rootfiles.Dismissal, A2.8) by its kind and what it is about (a song by its path and audio hash, an
@@ -60,7 +65,7 @@ from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from . import art, duplicates, encodings, folders, genres, patterns, rootfiles
+from . import art, duplicates, encodings, folders, genres, misnamed, patterns, rootfiles
 from .rootfiles import Dismissal
 from .tags import Picture, Tags
 from .tags.tools import Planned, Song
@@ -75,6 +80,7 @@ NAMES_ALBUM = "names-album"
 NAMES_GENRE = "names-genre"
 ONE_FILE = "album-in-one-file"
 UNREADABLE = "unreadable"
+MISNAMED = "wrong-extension"  # R2.8: its first bytes are another kind than its name says
 COPIES = "same-song"  # R2.12
 ENCODING = "wrong-encoding"  # R4.10
 PATH = "path-differs"  # R3.9
@@ -82,10 +88,10 @@ MISSING = "playlist-missing"  # R8.7
 UNNAMED = "says-nothing"  # R16.6: its tags and path say nothing of what it is
 # every kind this piece finds, in the order the view lists them
 KINDS = (PATH, COPIES, COVER_NONE, COVER_SMALL, NAMES_ARTIST, NAMES_ALBUM, NAMES_GENRE, ENCODING,
-         ALBUM_DIFFERS, ONE_FILE, MISSING, UNNAMED, UNREADABLE)  # fmt: skip
+         ALBUM_DIFFERS, ONE_FILE, MISSING, UNNAMED, UNREADABLE, MISNAMED)  # fmt: skip
 NAMES = (NAMES_ARTIST, NAMES_ALBUM, NAMES_GENRE)
 # kinds about a song (a group of copies: its first by path): dismissed by its path and audio hash
-BY_SONG = (ONE_FILE, UNREADABLE, COPIES, ENCODING, UNNAMED)
+BY_SONG = (ONE_FILE, UNREADABLE, COPIES, ENCODING, UNNAMED, MISNAMED)
 # kinds about an album or a folder: by the folder ("." for the root's own)
 BY_ALBUM = (ALBUM_DIFFERS, COVER_NONE, COVER_SMALL, PATH)
 # kinds about a playlist's entry: by the playlist and the place it names, and its file's time
@@ -349,7 +355,9 @@ class Entry:
     its copies, the one proposed to keep first, whether they are likely ones and why the first is
     kept (duplicates.Group); a song's text in the wrong encoding (R4.10), its title, artist and
     album as the encoding `key` names reads them, the fields it holds so (`fields`) and its
-    album's title as read (`album_title`). `hash` and `modified` (the audio hash; the file's
+    album's title as read (`album_title`); a file with the wrong extension, the kind its bytes
+    say (`key`) and the name of the file that has the name it would get (`taken`). `hash` and
+    `modified` (the audio hash; the file's
     modification time,
     in seconds, the newest of an album's songs or a group's copies) are what Ignore keeps, so a
     change brings it back."""
@@ -377,6 +385,7 @@ class Entry:
     likely: bool = False
     why: str = ""
     album_title: str = ""
+    taken: str = ""
 
 
 def _seconds(mtime_ns: int | None) -> float | None:
@@ -701,6 +710,30 @@ def unnamed(c: sqlite3.Connection) -> list[Entry]:
     return out
 
 
+def _misnamed(c: sqlite3.Connection) -> list[Entry]:
+    """Files whose first bytes are another kind than their names say (R2.8), by path: each named
+    by its file's name, with the kind found as its `key`, and the name of the file in its folder
+    that has the name it would be renamed to (misnamed.taken_by), if any."""
+    out = []
+    there: dict[str, list[str]] = {}
+    for i, path, kind, folder, error, h, m in c.execute(
+        "SELECT id, path, head_kind, folder, error, audio_hash, mtime_ns FROM song"
+        " WHERE error IS NOT NULL AND error_cause = ? ORDER BY path",
+        (misnamed.CAUSE,),
+    ):
+        taken = ""
+        if misnamed.wrong(path, kind):
+            folder = str(folder or "")
+            if folder not in there:
+                there[folder] = [str(p) for (p,) in c.execute(
+                    "SELECT path FROM song WHERE folder = ?", (folder,))]  # fmt: skip
+            taken = misnamed.taken_by(misnamed.renamed(path, kind), there[folder], path)
+        out.append(Entry(MISNAMED, path, path.rpartition("/")[2], song=i, key=kind or "",
+                         error=error, cause=misnamed.CAUSE, hash=h, modified=_seconds(m),
+                         taken=taken.rpartition("/")[2]))  # fmt: skip
+    return out
+
+
 def _unreadable(c: sqlite3.Connection) -> list[Entry]:
     return [
         Entry(
@@ -715,7 +748,8 @@ def _unreadable(c: sqlite3.Connection) -> list[Entry]:
         )  # fmt: skip
         for i, path, error, cause, h, m in c.execute(
             "SELECT id, path, error, error_cause, audio_hash, mtime_ns FROM song"
-            " WHERE error IS NOT NULL ORDER BY path"
+            " WHERE error IS NOT NULL AND error_cause IS NOT ? ORDER BY path",
+            (misnamed.CAUSE,),
         )
     ]
 
@@ -741,6 +775,7 @@ def found(
         MISSING: _missing(c),
         UNNAMED: unnamed(c),
         UNREADABLE: _unreadable(c),
+        MISNAMED: _misnamed(c),
     }
     return [e for kind in KINDS for e in by_kind[kind]]
 
