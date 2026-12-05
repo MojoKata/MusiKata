@@ -218,7 +218,7 @@ Item {
             text: view.songs.selectionText
             playLabel: qsTr("Play next")
             playIcon: "playNext"
-            playTip: qsTr("The songs selected, after the song playing")
+            playTip: qsTr("Play the songs selected after the song playing")
             playObjectName: "playNextSelection"
             laterActions: view.songs.laterActions
             playlists: view.playlists

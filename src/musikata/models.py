@@ -138,9 +138,9 @@ SONG_COLUMNS = (
 
 # the selection bar's actions after Play next (L03-songs-bulk-edit), each an icon alone: Add to
 # playlist (its menu of the playlists, R8), Edit tags (R4.2), Infer… (R3.1) and Organize… (R12.2),
-# by their `action`; each its name (`label`), and in its tooltip what it does where the name
-# doesn't say (`tip`) and its key (`key`, Theme.tipKeys' name: R6.12); those that change the
-# root's files `writes` (R1.5.2: disabled while it is read-only)
+# by their `action`; each its name (`label`), what a screen reader says, and in its tooltip what it
+# does (`tip`) and its key (`key`, Theme.tipKeys' name: R6.12, #155); those that change the root's
+# files `writes` (R1.5.2: disabled while it is read-only)
 ADD_TO_PLAYLIST: dict[str, object] = {
     "label": "Add to playlist",
     "icon": "playlist",
@@ -152,7 +152,7 @@ ADD_TO_PLAYLIST: dict[str, object] = {
 EDIT_TAGS: dict[str, object] = {
     "label": "Edit tags",
     "icon": "genre",
-    "tip": "",
+    "tip": "Edit the tags of the songs selected",
     "key": "edit",
     "later": "",
     "action": "edit",
@@ -161,7 +161,7 @@ EDIT_TAGS: dict[str, object] = {
 INFER: dict[str, object] = {
     "label": "Infer…",
     "icon": "wand",
-    "tip": "Offer suggestions on tags from the files' paths",
+    "tip": "Choose the tags to take from the paths of the songs selected",
     "key": "",
     "later": "",
     "action": "infer",

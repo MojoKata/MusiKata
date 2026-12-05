@@ -150,7 +150,10 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # the banner of the demo library's near duplicates (R9.5) and Electronic's ⋯ menu open, as its
 # mockup draws it. L09 is Needs attention (R2.8) under All, each problem a heading with its songs,
 # Signal Fires' exact copy selected under both of its problems, the selection bar over it and the
-# Problems panel on it, as its mockup draws it. L14 has no mockup: Move to trash's question (R2.11)
+# Problems panel on it, as its mockup draws it. L36 is Needs attention under Albums (#155 item 8):
+# under each album whose songs differ, each song's own values for the fields it differs in, those
+# most of the album doesn't share in amber, the heading's album a link, Spring Tide selected, its
+# ▶ at its row's end. L14 has no mockup: Move to trash's question (R2.11)
 # over Folders, about Mara Okafor's Kindling, drawn as L32's question is. L30 is the Review… dialog
 # of Signal Fires' copies (R2.12) over it, as its mockup draws it, and L32 Clean up's question over
 # L30, its worst copy set to Delete. T06 is Fix encoding… (R4.10) over it, on the demo
@@ -418,6 +421,14 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "attention": "all",
             "pick": ["_Incoming/new rips/Signal Fires.flac"],
             "problems": True,
+        },
+    ),
+    (
+        "L36-attention-values",
+        {
+            "view": "attention",
+            "attention": "albums",
+            "pick": ["Lumen Drift/Tide Tables/02 - Spring Tide.flac"],
         },
     ),
     # the marks and the Problems panel (R2.8.1, R2.8.2): Folders at the root, its dots; Signal
