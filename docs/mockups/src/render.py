@@ -393,7 +393,7 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         for xx in (7.5, 12.5):
             for yy in (5, 10, 15):
                 p.drawEllipse(P(xx, yy), 1.3, 1.3)
-    elif name == "wand":
+    elif name in ("wand", "rename"):   # Rename's icon is Infer…'s wand (#156's walk thru)
         p.drawLine(P(3.5, 16.5), P(12.5, 7.5))
         for a, b, c2, d2 in ((15, 2.5, 15, 6.5), (13, 4.5, 17, 4.5), (6, 3, 6, 5.5), (4.75, 4.25, 7.25, 4.25),
                              (16, 11, 16, 13.5), (14.75, 12.25, 17.25, 12.25)):
@@ -417,12 +417,6 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         a = QPainterPath(); a.addEllipse(P(10, 10), 7, 7)
         b = QPainterPath(); b.addEllipse(P(13.5, 6.5), 6, 6)
         path(a.subtracted(b))
-    elif name == "rename":   # Rename (#155 item 6): a text field, a text cursor through its end
-        p.drawPolyline(QPolygonF([P(10.8, 5.5), P(4.5, 5.5), P(2.5, 7.5), P(2.5, 12.5), P(4.5, 14.5), P(10.8, 14.5)]))
-        p.drawPolyline(QPolygonF([P(15.2, 5.5), P(15.5, 5.5), P(17.5, 7.5), P(17.5, 12.5), P(15.5, 14.5), P(15.2, 14.5)]))
-        p.drawLine(P(13, 2.5), P(13, 17.5))
-        p.drawLine(P(11, 2.5), P(15, 2.5)); p.drawLine(P(11, 17.5), P(15, 17.5))
-        p.drawLine(P(5.5, 10), P(8.5, 10))
     elif name == "refresh":
         d = QPainterPath(); d.arcMoveTo(QRectF(3.5, 3.5, 13, 13), 60); d.arcTo(QRectF(3.5, 3.5, 13, 13), 60, 270); path(d)
         p.drawPolyline(QPolygonF([P(13.2, 2.5), P(13.4, 5.6), P(16.4, 5.2)]))
@@ -2380,7 +2374,7 @@ def l35_problems_cards(p):
               "suggestions have no Ignore.",
               "Review… a wrench · Infer… the wand · Merge… git's merge wishbone · Edit tags the tag · Look up… the "
               "globe · Fix encoding… a hammer · Identify… a fingerprint · Album art… a picture · Find covers… a "
-              "picture with a magnifier · Rename a text field with a cursor (new, no \"…\").",
+              "picture with a magnifier · Rename the wand too, no \"…\" (#156); their tooltips tell the two apart.",
               "Wrong extension (#155 item 6): Rename's tooltip names the new file, \"Rename to Signal Fires.m4a\"; "
               "where that name is taken the card says so (\"Signal Fires.m4a already exists\") and the file is "
               "left alone.",
@@ -3999,29 +3993,32 @@ def chip_label(name, n):
 
 def attention_filters(p, x0, y, w, counts, chosen, songs):
     """Needs attention's filters (#155 item 4): each its word and how many problems it lists, then,
-    after a separator, Suggestions and Ignored; at the bar's right end the songs the chosen filter
-    covers. Returns where the list starts."""
+    after a separator, Suggestions and Ignored; on one line that scrolls sideways, as Albums' genre
+    chips do (#156's walk thru), cut short of the count with the rest out of view; at the bar's
+    right end the songs the chosen filter covers. Returns where the list starts."""
     sw = tw(songs, 12.5)
     text(p, x0 + w - sw - 2, y, songs, 12.5, "muted", w=sw + 4, h=28, align="right")
-    right = x0 + w - sw - 20   # the chips wrap short of the count
-    cx, cy = x0, y
-    sep = False
-    for name in list(ATTENTION_CHIPS) + ["|", "Suggestions", "Ignored"]:
-        if name == "|":   # the separator before Suggestions and Ignored, unless they start a line
-            sep = True
+    right = x0 + w - sw - 20   # the chips' row ends short of the count
+    names = list(ATTENTION_CHIPS) + ["|", "Suggestions", "Ignored"]
+
+    def chip_w(name):
+        return 14 if name == "|" else tw(chip_label(name, counts.get(name, 0)), 12, 600 if name == chosen else 500) + 26
+
+    end = x0 + sum(chip_w(n) for n in names[:names.index(chosen) + 1])   # the chosen chip's end, and its gap
+    p.save()
+    p.setClipRect(QRectF(x0, y - 2, right - x0, 32), Qt.IntersectClip)
+    cx = x0 - max(0, end - right + 24)   # scrolled sideways as far as the chosen chip needs to be in view
+    for name in names:
+        if name == "|":   # the separator before Suggestions and Ignored
+            line(p, cx + 2, y + 5, cx + 2, y + 23, "borderStrong")
+            cx += 14
             continue
         lab = chip_label(name, counts.get(name, 0))
         on = name == chosen
-        w_ = tw(lab, 12, 600 if on else 500) + 18
-        if cx + (14 if sep else 0) + w_ > right:   # no room left on the line: the next one
-            cx, cy = x0, cy + 36
-        elif sep:
-            line(p, cx + 2, cy + 5, cx + 2, cy + 23, "borderStrong")
-            cx += 14
-        sep = False
-        cx += chip(p, cx, cy, lab, "text" if on else "muted", "accentSoft" if on else "surface", 28,
+        cx += chip(p, cx, y, lab, "text" if on else "muted", "accentSoft" if on else "surface", 28,
                    border=None if on else "border", size=12, weight=600 if on else 500) + 8
-    return cy + 44
+    p.restore()
+    return y + 44
 
 
 def link_text(p, x, y, s, size, hovered, w=2000, h=30, weight=400):
@@ -4047,6 +4044,9 @@ def values_cell(p, x, y, w, values, cover=None):
         if i:
             x += text(p, x, y, " · ", 12.5, "faint", h=30)
         x += text(p, x, y, v, 12.5, "warn" if odd else "#c9cdd8", 600 if odd else 400, h=30)
+
+
+CANT_PLAY = ("Couldn't be read", "Wrong extension")   # headings whose files don't play (#156's walk thru)
 
 
 def attention_group(p, x0, y, cw, k, g, st, at):
@@ -4104,7 +4104,10 @@ def attention_group(p, x0, y, cw, k, g, st, at):
         else:
             text(p, wx, ry, where, 12.5, "muted", w=ww, h=30)
         if hov or st.get("current") == (k, i):   # ▶ under the pointer or on the current row (#155 item 7)
-            round_icon(p, x0 + cw - 30, ry + 15, "play", hover=hov, color="accentHi")
+            if head in CANT_PLAY:   # a file that can't play: its ▶ faded, its tooltip says why (#156's walk thru)
+                round_icon(p, x0 + cw - 30, ry + 15, "play", color=col("accentHi", 0.4))
+            else:
+                round_icon(p, x0 + cw - 30, ry + 15, "play", hover=hov, color="accentHi")
             at[("play", k, i)] = (x0 + cw - 30, ry + 15)
         ry += 32
     if more:
@@ -4205,7 +4208,7 @@ L36_GROUPS = [
      ("genre", "globe", "ear_off"),
      [("Neap Tide", "Lumen Drift", ([("2022", False), ("Electronic", False)],), "values", False),
       ("Spring Tide", "Lumen Drift", ([("2022", False), ("Electronic", False)],), "values", False),
-      ("Signal Fires", "Lumen Drift", ([("2019", True), ("Ambient", True)],), "values", True),
+      ("Signal Fires", "Lumen Drift", ([("2019", True), ("Ambient", True)],), "values", False),
       ("Ebb", "Lumen Drift", ([("2022", False), ("Ambient", True)],), "values", False)], "…and 5 more"),
     ("warn", "Album's songs differ in year, cover", [("Glass Harbor", True), (" · 10 songs", False)],
      ("genre", "globe", "image", "ear_off"),
@@ -4213,7 +4216,7 @@ L36_GROUPS = [
       ("Glass Harbor", "Lumen Drift", ([("2019", False)], (11, False)), "values", False),
       ("Small Hours", "Lumen Drift", ([("2018", True)], (211, True)), "values", False)], "…and 7 more"),
     ("err", "Couldn't be read", [("1 file", False)], ("refresh", "ear_off"),
-     [("03 - Slack Water.mp3", "", INCOMING, "folder", False)], None),
+     [("03 - Slack Water.mp3", "", INCOMING, "folder", True)], None),
 ]
 
 
@@ -4222,10 +4225,10 @@ def l36_attention_values(p):
     that couldn't be read (#155 item 8): under Tags differ from the path the tag's value and the
     path's; under an album's heading each song's own values for the fields the album differs in, a
     value most of the album doesn't share in amber, a thumbnail first when the cover differs; the
-    album's name in its heading a link, under the pointer with its tooltip; Signal Fires selected,
-    the current row, its ▶."""
+    album's name in its heading a link, under the pointer with its tooltip; the file that couldn't be
+    read selected, the current row, its ▶ faded as it doesn't play (#156's walk thru)."""
     at = attention_page(p, L36_COUNTS, "All", "22 songs", L36_GROUPS, "5", panel=False, st={
-        "hover": ("link", 1), "current": (1, 2)})
+        "hover": ("link", 1), "current": (3, 0)}, top=30)   # scrolled a little: the last row in view
     nowbar(p)
     tip_under(p, at[("link", 1)], "Go to this album")
 
@@ -4510,9 +4513,10 @@ def s01_settings(p):
 
 
 def s05_settings_appearance(p):
-    """Settings › Appearance (R13.8) with #155's two switches after Reduce motion, the motion row
-    Smooth scrolling sits beside: Smooth scrolling (item 2) and Open on double-click (item 3), both
-    on as they start; the pointer on Open on double-click's switch, its tooltip saying what off does.
+    """Settings › Appearance (R13.8) with #155's two switches above Reduce motion (#156's walk thru),
+    the motion row Smooth scrolling sits beside: Smooth scrolling (item 2) and Open on double-click
+    (item 3), both on as they start; the pointer on Open on double-click's switch, its tooltip saying
+    what off does.
     The group's rows are preferences.py's; the group's pill says which file they are in (R13.9)."""
     l01_albums(p)
     w, h = 900, 680
@@ -4575,13 +4579,13 @@ def s05_settings_appearance(p):
     _h = row(yy, "Tint views with the cover's colour",
              "An album's page, Now Playing and Folders' cards take their cover's colour.", switch, 36); yy += _h
     _h = row(yy, "Text size", "Scales the whole window.", lambda v: seg(v, sizes, 2), seg_w(sizes)); yy += _h
-    _h = row(yy, "Reduce motion", "Views change without sliding or fading, and the moving visualizations stand still.",
-             lambda v: seg(v, motion, 0), seg_w(motion), later=True); yy += _h
     _h = row(yy, "Smooth scrolling", "Glide when the wheel scrolls; faster when it turns quickly", switch, 36,
              new=True); yy += _h
     tip_y = yy
     _h = row(yy, "Open on double-click", "A click selects a folder, album, artist or genre; a double click opens it",
              switch, 36, new=True); yy += _h
+    _h = row(yy, "Reduce motion", "Views change without sliding or fading, and the moving visualizations stand still.",
+             lambda v: seg(v, motion, 0), seg_w(motion), later=True); yy += _h
     # the pointer on Open on double-click's switch: what off does
     sx, sy = cx + cw - 18, tip_y + 22
     words = "Off: a click opens a folder, album, artist or genre"
