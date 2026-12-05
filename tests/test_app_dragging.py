@@ -193,16 +193,56 @@ def test_an_album_an_artist_and_a_genre_carry_their_songs_in_order_named_on_the_
     album = c.execute("SELECT id FROM album WHERE title = 'Glass'").fetchone()[0]
     artist = c.execute("SELECT id FROM artist WHERE name = 'Lumen Drift'").fetchone()[0]
     alpha, beta = song_id(index, "Alpha"), song_id(index, "Beta")
-    bridge.carryAlbum(album)
+    albums = library.property("albums").property("picks")
+    bridge.carryPicked(albums, album)
     assert bridge._carried.songs == (alpha, beta)
     assert bridge.property("card")["names"] == "Glass · Lumen Drift"
-    bridge.carryArtist(artist)
+    bridge.carryPicked(library.property("artists").property("picks"), artist)
     assert bridge._carried.songs == (alpha, beta)
     assert bridge.property("card")["names"] == "Lumen Drift"
-    bridge.carryGenre("Jazz")
+    bridge.carryPicked(library.property("genreList").property("picks"), "Jazz")
     assert bridge._carried.songs == (alpha, beta) and bridge.property("card")["head"] == "2 songs"
-    bridge.carryAlbum(999)
+    bridge.carryPicked(albums, 999)
     assert bridge._carried.songs == () and bridge.property("card")["names"] == ""
+    bridge.carryPicked(library, album)  # not a selection's: nothing new carried
+    assert bridge._carried.songs == ()
+
+
+def test_a_selected_album_artist_or_genre_carries_the_whole_selection_else_itself(root, bridge):
+    """R6.10, #156 item 4: as Folders' drag (R2.9.6), dragging one that is selected carries every
+    one selected, in the list's order, the card naming them; one not selected, itself alone."""
+    music, index, library = root
+    alpha, beta, gamma = (song_id(index, t) for t in ("Alpha", "Beta", "Gamma"))
+    albums = library.property("albums")
+    albums.reload()
+    picks = albums.property("picks")
+    keys = [albums.row(i)["albumId"] for i in range(albums.property("count"))]
+    titles = [albums.row(i)["title"] for i in range(albums.property("count"))]
+    glass, tide = keys[titles.index("Glass")], keys[titles.index("Tide")]
+    picks.tap(titles.index("Glass"), False, False, True)
+    picks.tap(titles.index("Tide"), True, False, True)
+    bridge.carryPicked(picks, tide)
+    assert set(bridge._carried.songs) == {alpha, beta, gamma} and len(bridge._carried.songs) == 3
+    assert bridge.property("card")["head"] == "3 songs"
+    assert set(bridge.property("card")["names"].split(", ")) == {"Glass · Lumen Drift",
+                                                                   "Tide · Other"}  # fmt: skip
+    picks.tap(titles.index("Tide"), False, False, True)  # Tide alone selected
+    bridge.carryPicked(picks, glass)  # Glass, not selected: itself
+    assert bridge._carried.songs == (alpha, beta)
+    artists = library.property("artists")
+    artists.reload()
+    names = [artists.row(i)["name"] for i in range(artists.property("count"))]
+    who = artists.property("picks")
+    who.selectAll()
+    bridge.carryPicked(who, artists.row(names.index("Other"))["artistId"])
+    assert set(bridge._carried.songs) == {alpha, beta, gamma}
+    # every grid and list of them drags through its own selection: the views' and the pages'
+    for file, picks in [("AlbumsView.qml", "view.picks"), ("ArtistsView.qml", "view.picks"),
+                        ("GenresView.qml", "view.picks"),
+                        ("ArtistPage.qml", "page.artist.albums.picks"),
+                        ("GenrePage.qml", "page.genre.albums.picks")]:  # fmt: skip
+        text = tree.qml(file)
+        assert f"dragging.carryPicked({picks}, " in text and "onCarry" in text, file
 
 
 def test_folders_carry_the_songs_beneath_them_and_give_a_file_manager_the_folders(root, bridge):

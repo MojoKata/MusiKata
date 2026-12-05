@@ -98,10 +98,11 @@ view:
 - onto the queue, to play them next;
 - out of MusiKata, onto a file manager or another app, as the files themselves.
 
-Files and folders dropped onto MusiKata from outside are added to the library (R12.5), and an
-image dropped onto a cover sets it (R5.4). While dragging, the drag shows the cover and "3 songs",
-the target is highlighted and named ("Add to Evening Focus"), and an insertion line shows where a
-reorder lands (`P01-playlist-drag`).
+Dragged while it is selected, a song, folder, album, artist or genre carries the whole selection
+(R2.9.6, R6.12.2); one not selected carries only itself. Files and folders dropped onto MusiKata
+from outside are added to the library (R12.5), and an image dropped onto a cover sets it (R5.4).
+While dragging, the drag shows the cover and "3 songs", the target is highlighted and named ("Add to
+Evening Focus"), and an insertion line shows where a reorder lands (`P01-playlist-drag`).
 
 R6.11. **Back and Forward.** As in a browser, the window keeps one history of the places opened in
 it, while MusiKata runs (nothing of it is kept between runs), its last 50 steps. A step is each

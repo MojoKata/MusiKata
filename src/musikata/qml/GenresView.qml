@@ -104,7 +104,7 @@ Item {
                 readonly property bool asked: view.genres.menuFor === cell.name
                 onAskedChanged: if (asked) genreMenu.openFor(cell.name, tile, tile.width - 30, 36)
                 Component.onCompleted: if (asked) genreMenu.openFor(cell.name, tile, tile.width - 30, 36)
-                DragSource { dragging: view.dragging; onCarry: view.dragging.carryGenre(cell.name) }
+                DragSource { dragging: view.dragging; onCarry: view.dragging.carryPicked(view.picks, cell.name) }
                 Ring { reachable: false; presses: false; shown: cell.GridView.isCurrentItem && grid.activeFocus }
             }
         }

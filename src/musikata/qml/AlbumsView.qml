@@ -127,7 +127,7 @@ Item {
                 onToggled: view.picks.toggle(cell.index)
                 onPlay: view.player.playAlbum(cell.albumId)
                 onImageDropped: (urls) => { if (view.art) view.art.dropOnAlbum(cell.albumId, urls) }
-                DragSource { dragging: view.dragging; onCarry: view.dragging.carryAlbum(cell.albumId) }
+                DragSource { dragging: view.dragging; onCarry: view.dragging.carryPicked(view.picks, cell.albumId) }
                 Ring { reachable: false; presses: false; shown: cell.GridView.isCurrentItem && grid.activeFocus }
             }
         }
@@ -199,7 +199,7 @@ Item {
                 onActivated: view.picks.activate(albumRow.index)
                 onToggled: view.picks.toggle(albumRow.index)
                 onImageDropped: (urls) => { if (view.art) view.art.dropOnAlbum(albumId, urls) }
-                DragSource { dragging: view.dragging; onCarry: view.dragging.carryAlbum(albumId) }
+                DragSource { dragging: view.dragging; onCarry: view.dragging.carryPicked(view.picks, albumId) }
             }
             ScrollBar.vertical: ScrollBar { }
             ListKeys { view: rows; picks: view.picks; onActivated: (index) => view.picks.activate(index) }  // R6.9, R18.2

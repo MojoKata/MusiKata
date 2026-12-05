@@ -186,10 +186,23 @@ class Picks(QObject):
     def selected_songs(self) -> list[int]:
         """The songs of what is selected, in the list's order and each one's own, each once (a
         song can be in two genres, or on an artist's album and by them)."""
+        return self._of(self.selected())[0]
+
+    def carried(self, key: Hashable) -> tuple[list[int], list[str]]:
+        """What a drag of `key` carries (R6.10, #156), as Folders' drag does: the whole selection
+        when `key` is in it, its songs as `selected_songs` and the names of what is selected in
+        the list's order; else `key`'s own songs and name alone."""
+        return self._of(self.selected() if key in self._selection else [key])
+
+    def _of(self, keys: Sequence[Hashable]) -> tuple[list[int], list[str]]:
+        """The songs of `keys`, each once in their order, and their names."""
         out: dict[int, None] = {}
-        for key in self.selected():
-            out.update(dict.fromkeys(self._songs(key)[0]))
-        return list(out)
+        names = []
+        for key in keys:
+            songs, name = self._songs(key)
+            out.update(dict.fromkeys(songs))
+            names.append(name)
+        return list(out), names
 
     def queue_from_selection(self) -> tuple[list[int], str]:
         """What the selection bar's Play plays (R7.1): the songs of what is selected, from the

@@ -60,7 +60,7 @@ Item {
                 }
                 onActivated: view.picks.activate(cell.index)
                 onToggled: view.picks.toggle(cell.index)
-                DragSource { dragging: view.dragging; onCarry: view.dragging.carryArtist(cell.artistId) }
+                DragSource { dragging: view.dragging; onCarry: view.dragging.carryPicked(view.picks, cell.artistId) }
                 Ring { reachable: false; presses: false; shown: cell.GridView.isCurrentItem && grid.activeFocus }
             }
         }

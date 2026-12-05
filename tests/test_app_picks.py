@@ -192,6 +192,21 @@ def test_the_selection_is_its_songs_in_the_lists_order_each_once_and_plays_from_
     assert edittags.target_of(p) == ([31, 11, 12, 21], "4 songs")  # Add to playlist's
 
 
+def test_a_drag_carries_the_selection_when_the_one_dragged_is_in_it_else_that_one_alone():
+    """R6.10, #156 item 4, as Folders' drag: dragged while selected, an album carries every one
+    selected, their songs each once in the list's order and their names; one not selected
+    carries only itself, whatever else is selected."""
+    songs = {1: [11, 12], 2: [21, 12], 3: [31]}
+    p = a_list([3, 1, 2], songs)
+    assert p.carried(1) == ([11, 12], ["name 1"])  # nothing selected: itself
+    p.tap(2, False, False, True)
+    p.tap(0, True, False, True)
+    assert p.carried(2) == ([31, 21, 12], ["name 3", "name 2"])  # the list's order
+    assert p.carried(3) == p.carried(2)
+    assert p.carried(1) == ([11, 12], ["name 1"])  # not selected: itself alone
+    assert p.selected() == [3, 2]  # a drag leaves the selection as it is
+
+
 def test_what_is_gone_from_the_list_leaves_the_selection(qtbot):
     keys = [1, 2, 3]
     p = picks.Picks(lambda: keys, lambda k: ([], ""), "album", "albums")

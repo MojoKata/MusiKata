@@ -30,7 +30,7 @@ from __future__ import annotations
 import json
 import logging
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -43,8 +43,9 @@ from musikata_core import playlists as core
 
 from .edittags import target_at
 from .folders import FolderModel
-from .models import SongsModel, album_songs, artist_songs, genre_songs, plural
+from .models import SongsModel, plural
 from .nowplaying import read_songs
+from .picks import Picks
 from .playlists import OUTSIDE_NOT_ADDED, EntriesModel, is_smart, smart_text
 
 if TYPE_CHECKING:
@@ -309,21 +310,13 @@ class Dragging(QObject):
         elif isinstance(model, SongsModel):
             self._carry(model.songs_at(row))
 
-    @Slot(int)
-    def carryAlbum(self, album: int) -> None:  # noqa: N802
-        """An album dragged from the Albums grid or list, or an artist's or a genre's page."""
-        songs, name = album_songs(self._read(), album)
-        self._carry(songs, [name])
-
-    @Slot(int)
-    def carryArtist(self, artist: int) -> None:  # noqa: N802
-        songs, name = artist_songs(self._read(), artist)
-        self._carry(songs, [name])
-
-    @Slot(str)
-    def carryGenre(self, genre: str) -> None:  # noqa: N802
-        songs, name = genre_songs(self._read(), genre)
-        self._carry(songs, [name])
+    @Slot(QObject, "QVariant")
+    def carryPicked(self, picks: QObject, key: object) -> None:  # noqa: N802
+        """An album, artist or genre dragged (`key`: its id or name) from the grid or list whose
+        selection is `picks` (Albums, Artists, Genres, an artist's or a genre's page): the whole
+        selection when it is in it, as Folders' drag (#156), else itself (Picks.carried)."""
+        if isinstance(picks, Picks) and isinstance(key, Hashable):
+            self._carry(*picks.carried(key))
 
     # ---------- the platform's drag ----------
 
