@@ -19,7 +19,8 @@ folder first" in place of their rows.
 Text size (R13.8) scales the whole interface at once (musikata.scaling, R18.3); Reduce motion is
 kept and shown, its effect R18.5's, a later version's. Smooth scrolling (R6.13), a shared setting
 on by default, reaches every view at once through `scrolling` (musikata.scrolling), with Reduce
-motion making its glides instant; its row waits to be shown (`SHOWN_LATER`).
+motion making its glides instant. Open on double-click (R6.12.2), shared and on by default, reaches
+the views as `openOnDoubleClick`, which their clicks pass on to the models that decide.
 Online's switches (R13.10) are the gate every lookup passes (`online.http.Gate`, given each change
 at once); Check for updates weekly is read at the next start (musikata.updates, R1.9), and isn't a
 lookup's: GitHub is asked for MusiKata's latest release whether Allow online lookups is on or off.
@@ -71,11 +72,8 @@ NOTES = {
     "playlists": "Changes apply to playlists written from now on; the others are left as they are.",
 }
 LATER_TIP = "Kept now; it takes effect in a later version of MusiKata"
-# rows kept and changed as any other, not yet shown in the dialog: Smooth scrolling's waits on the
-# owner's OK of where it goes (#155); a line taken out of here shows it
-SHOWN_LATER = frozenset({
-    "appearance.smooth_scrolling",
-})  # fmt: skip
+# rows kept and changed as any other, not yet shown in the dialog: a key taken out shows its row
+SHOWN_LATER: frozenset[str] = frozenset()
 THEMES = (("system", "Match system"), ("dark", "Dark"), ("light", "Light"))  # R6.2, R6.6
 REPLAYGAIN = (("album", "Album"), ("track", "Track"), ("off", "Off"))  # R7.5
 SCALES = (("windows-media", "Windows Media"), ("musikata", "MusiKata"))  # R10.4.1
@@ -312,8 +310,12 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "still.", "choice", SHARED, value=look["reduce_motion"],
                  options=_options(MOTION), later=LATER_TIP),
             _row("appearance.smooth_scrolling", "Smooth scrolling",
-                 "The wheel glides lists to their place, and goes further when turned quickly.",
+                 "Glide when the wheel scrolls; faster when it turns quickly",
                  "switch", SHARED, value=bool(look.get("smooth_scrolling", True))),
+            _row("appearance.open_on_double_click", "Open on double-click",
+                 "A click selects a folder, album, artist or genre; a double click opens it",
+                 "switch", SHARED, value=bool(look.get("open_on_double_click", True)),
+                 tip="Off: a click opens a folder, album, artist or genre"),
         ]  # fmt: skip
     elif group == "online":
         services = online["services"]
@@ -913,3 +915,10 @@ class Preferences(QObject):
     themes = QtProperty(list, _get_themes, notify=changed)
     dark = QtProperty(bool, lambda self: self._dark, notify=darkChanged)
     scrolling = QtProperty(QObject, lambda self: self._scrolling, constant=True)  # R6.13
+    # R6.12.2: a click selects a folder, album, artist or genre and a double click opens it; off,
+    # a click opens it
+    openOnDoubleClick = QtProperty(
+        bool,
+        lambda self: bool(self.state.shared["appearance"].get("open_on_double_click", True)),
+        notify=changed,
+    )

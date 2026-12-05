@@ -59,9 +59,11 @@ from .models import (
     average_in,
     count_text,
     cover_url,
+    genre_songs,
     plural,
     tiles,
 )
+from .picks import Picks
 from .preview import Preview, failed_text, footer_text, progress_text, save_text
 
 log = logging.getLogger(__name__)
@@ -71,7 +73,7 @@ SORT_LABELS = {"songs": "Songs", "name": "Name"}  # R9.1's orders, as the header
 CHOICES = 24  # the genres Merge into… offers, the most used first, after the near duplicates
 GENRE_SONGS = "id IN (SELECT song_id FROM song_genre WHERE genre = ?)"  # a genre's page's songs
 NO_OTHER = "There's no other genre to merge it into"
-ROLES = ("name", "line", "covers", "tone", "songs")
+ROLES = ("name", "line", "covers", "tone", "songs", "selected")  # selected: GenresModel.picks'
 
 
 # ---------- what a tile and the banner say ----------
@@ -173,7 +175,7 @@ class GenresModel(QAbstractListModel):
     every genre, or those of the songs the header's search finds (R2.7), by number of songs or
     by name. It answers what
     Library asks of a list (models.PagedModel): its count and total, its search, whether its rows
-    are still to come."""
+    are still to come. `picks` holds the tiles' selection, by genre name (R6.12.2)."""
 
     countChanged = Signal()
 
@@ -194,6 +196,19 @@ class GenresModel(QAbstractListModel):
         self._shown = ""
         self._pending = False
         self._generation = 0
+        self._picks = Picks(
+            lambda: [r["name"] for r in self._rows],
+            lambda genre: genre_songs(read(), str(genre)),
+            "genre",
+            "genres",
+            self._selection_shown,
+            self,
+        )
+
+    def _selection_shown(self) -> None:
+        if self._rows:
+            selected = int(Qt.ItemDataRole.UserRole) + ROLES.index("selected")
+            self.dataChanged.emit(self.index(0), self.index(len(self._rows) - 1), [selected])
 
     def set_search(self, text: str) -> None:
         """Only the genres of the songs that what the user typed finds (R2.7)."""
@@ -255,6 +270,7 @@ class GenresModel(QAbstractListModel):
             self.beginResetModel()
             self._rows = rows
             self.endResetModel()
+        self._picks.keep()
         self.countChanged.emit()
 
     def name_at(self, row: int) -> str:
@@ -271,6 +287,8 @@ class GenresModel(QAbstractListModel):
         i = role - int(Qt.ItemDataRole.UserRole)
         if not 0 <= i < len(ROLES) or not 0 <= index.row() < len(self._rows):
             return None
+        if ROLES[i] == "selected":
+            return self._picks.has(self._rows[index.row()]["name"])
         return self._rows[index.row()][ROLES[i]]
 
     def total(self) -> int:
@@ -299,6 +317,7 @@ class GenresModel(QAbstractListModel):
         """A tile shows no ratings."""
 
     count = QtProperty(int, lambda self: len(self._rows), notify=countChanged)
+    picks = QtProperty(QObject, lambda self: self._picks, constant=True)  # R6.12.2
 
 
 def count_of(model: GenresModel) -> str:

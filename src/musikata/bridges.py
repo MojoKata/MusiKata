@@ -656,6 +656,13 @@ class Library(QObject):
         for page in self._pages.values():
             for model, _ in page.lists():
                 model.countChanged.connect(self.changed)
+        # a double click or Enter opens an album, an artist or a genre, and so does a click with
+        # Open on double-click off (R6.12.2): on their views and the pages' grids of albums
+        pages = (self._artist.property("albums"), self._genre_page.property("albums"))
+        for grid in (self._albums, *pages):
+            grid.property("picks").opened.connect(lambda album: self.openAlbum(int(album)))
+        self._artists.property("picks").opened.connect(lambda key: self.openArtist(int(key)))
+        self._genres.property("picks").opened.connect(lambda genre: self.openGenre(str(genre)))
         # the songs' marks and the folders' dots (R2.8.2), from Needs attention's survey
         self.marks = Marks()
         for model in self._marked():

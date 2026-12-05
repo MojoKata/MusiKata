@@ -49,6 +49,7 @@ from .models import (
     time_text,
     title_of,
 )
+from .picks import opens_on_click
 
 ROOT_TITLE = "Your music folders"  # the title at the root, whose own name is never shown (R2.9.1)
 SEARCH_HINT = "Search folders"
@@ -973,6 +974,21 @@ class FolderView(QObject):
         self._load()
 
     # ---------- acting on rows (R2.9.2, R2.9.6) ----------
+
+    @Slot(int, bool, bool, bool)
+    def tap(self, n: int, ctrl: bool, shift: bool, double_click: bool) -> None:
+        """A click on row n (R2.9.6, R6.12.2): a folder opens with Open on double-click off and
+        neither Ctrl nor Shift held; else the row is selected as FolderModel.click says. A file
+        is selected either way: it plays on a double click."""
+        row = self._model.row(n)
+        if (
+            row is not None
+            and row["kind"] == "folder"
+            and opens_on_click(double_click, ctrl, shift)
+        ):
+            self.open(row["path"])
+        else:
+            self._model.click(n, ctrl, shift)
 
     @Slot(int)
     def activate(self, n: int) -> None:

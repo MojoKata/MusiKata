@@ -450,17 +450,49 @@ def test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system(br
     assert seen.shared[-1] == ("playback", {"device": "pa:1"}) and seen.root == []
 
 
-def test_smooth_scrolling_is_a_shared_switch_on_to_start_its_row_kept_out_of_the_dialog_for_now():
-    """R6.13: Smooth scrolling is a switch in the shared settings (this computer's, as Appearance's
-    are), on to start; its row is made and changed as any other, and kept out of the dialog until
-    its place is settled (#155: SHOWN_LATER, a line to take out)."""
+def test_smooth_scrolling_and_open_on_double_click_are_shared_switches_on_to_start_in_appearance():
+    """R6.13, R6.12.2, R13.8 (S05): Smooth scrolling and Open on double-click are switches in the
+    shared settings (this computer's, as Appearance's are), on to start, last in Appearance in
+    that order, each with S05's line; Open on double-click's tooltip says what off does. Nothing
+    is kept out of the dialog now."""
+    rows = preferences.rows_of("appearance", state())
+    assert [r["key"] for r in rows][-2:] == [
+        "appearance.smooth_scrolling", "appearance.open_on_double_click"]  # fmt: skip
     r = row("appearance", "appearance.smooth_scrolling")
     assert (r["name"], r["kind"], r["file"], r["value"], r["later"]) == (
         "Smooth scrolling", "switch", SHARED, True, "")  # fmt: skip
+    assert r["about"] == "Glide when the wheel scrolls; faster when it turns quickly"
     assert preferences.change("appearance.smooth_scrolling", False, state()) == Change(
         SHARED, "appearance", {"smooth_scrolling": False})  # fmt: skip
     assert isinstance(preferences.change("appearance.smooth_scrolling", "off", state()), str)
-    assert set(preferences.SHOWN_LATER) == {"appearance.smooth_scrolling"}
+    r = row("appearance", "appearance.open_on_double_click")
+    assert (r["name"], r["kind"], r["file"], r["value"], r["later"]) == (
+        "Open on double-click", "switch", SHARED, True, "")  # fmt: skip
+    assert r["about"] == "A click selects a folder, album, artist or genre; a double click opens it"
+    assert r["tip"] == "Off: a click opens a folder, album, artist or genre"
+    assert preferences.change("appearance.open_on_double_click", False, state()) == Change(
+        SHARED, "appearance", {"open_on_double_click": False})  # fmt: skip
+    assert isinstance(preferences.change("appearance.open_on_double_click", 0, state()), str)
+    assert frozenset() == preferences.SHOWN_LATER
+
+
+def test_open_on_double_click_reaches_the_views_at_once(bridge, qtbot):
+    """R6.12.2: the bridge's `openOnDoubleClick`, which the views' clicks pass on, follows the
+    switch as it changes, kept in the shared settings; a bridge over a file that says off starts
+    off."""
+    b, seen = bridge()
+    b.choose("appearance")
+    assert "appearance.open_on_double_click" in [r["key"] for r in b.property("rows")]
+    assert b.property("openOnDoubleClick") is True
+    with qtbot.waitSignal(b.changed):
+        b.set("appearance.open_on_double_click", False)
+    assert b.property("openOnDoubleClick") is False
+    assert seen.shared[-1] == ("appearance", {"open_on_double_click": False})
+    shared = settings.shared_values(
+        settings.Shared(appearance=settings.Appearance(open_on_double_click=False))
+    )
+    b2, _ = bridge(replace(state(), shared=shared))
+    assert b2.property("openOnDoubleClick") is False
 
 
 def test_smooth_scrolling_and_reduce_motion_reach_the_views_at_once(bridge, qtbot):
@@ -469,7 +501,7 @@ def test_smooth_scrolling_and_reduce_motion_reach_the_views_at_once(bridge, qtbo
     file that says off starts off."""
     b, seen = bridge()
     b.choose("appearance")
-    assert "appearance.smooth_scrolling" not in [r["key"] for r in b.property("rows")]
+    assert "appearance.smooth_scrolling" in [r["key"] for r in b.property("rows")]
     wheel = b.property("scrolling")
     assert wheel.property("on") and not wheel.property("instant")
     with qtbot.waitSignal(wheel.changed):

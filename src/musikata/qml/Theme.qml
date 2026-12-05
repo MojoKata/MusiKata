@@ -60,6 +60,9 @@ QtObject {
     // Main.qml and FirstRun.qml), which every SmoothWheel asks (R6.13); none: Qt's own scrolling
     property var wheel: null
     property var wheels: new Map()  // each view's SmoothWheel, by its view, for a view inside to find
+    // Open on double-click (R6.12.2, the Settings bridge's, bound in Main.qml): what a view's click
+    // passes on to the model that decides whether it selects or opens
+    property bool openOnDoubleClick: true
     // a control's tooltip: what a click does, then its key in words where it has one ("Next
     // (Ctrl+Right)", R6.12)
     function keyed(words, name) {

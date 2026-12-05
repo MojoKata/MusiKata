@@ -43,7 +43,7 @@ from musikata_core import playlists as core
 
 from .edittags import target_at
 from .folders import FolderModel
-from .models import SongsModel, plural, song_order
+from .models import SongsModel, album_songs, artist_songs, genre_songs, plural
 from .nowplaying import read_songs
 from .playlists import OUTSIDE_NOT_ADDED, EntriesModel, is_smart, smart_text
 
@@ -215,35 +215,6 @@ def window_text(outside: int) -> str:
 
 
 # ---------- the songs of an album, an artist, a genre ----------
-
-
-def album_songs(c: sqlite3.Connection, album: int) -> tuple[list[int], str]:
-    """An album's songs by disc and track (as Play plays them), and its title and artist."""
-    ids = [int(i) for (i,) in c.execute(
-        f"SELECT id FROM song WHERE album_id = ? ORDER BY {song_order('tracks')}", (album,)
-    )]  # fmt: skip
-    r = c.execute("SELECT title, artist FROM album WHERE id = ?", (album,)).fetchone()
-    name = (f"{r[0]} · {r[1]}" if r[1] else str(r[0])) if r else ""
-    return ids, name
-
-
-def artist_songs(c: sqlite3.Connection, artist: int) -> tuple[list[int], str]:
-    """An artist's songs, on their albums and others', by album, disc and track; and the name."""
-    ids = [int(i) for (i,) in c.execute(
-        "SELECT id FROM song WHERE artist_id = ? OR album_id IN (SELECT id FROM album WHERE"
-        f" artist_id = ?) ORDER BY {song_order('artist')}", (artist, artist)
-    )]  # fmt: skip
-    r = c.execute("SELECT name FROM artist WHERE id = ?", (artist,)).fetchone()
-    return ids, str(r[0]) if r else ""
-
-
-def genre_songs(c: sqlite3.Connection, genre: str) -> tuple[list[int], str]:
-    """A genre's songs in its page's order (as Play all plays them), and its name."""
-    ids = [int(i) for (i,) in c.execute(
-        "SELECT id FROM song WHERE id IN (SELECT song_id FROM song_genre WHERE genre = ?)"
-        f" ORDER BY {song_order('artist')}", (genre,)
-    )]  # fmt: skip
-    return ids, genre
 
 
 # ---------- the bridge ----------

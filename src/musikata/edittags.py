@@ -76,6 +76,7 @@ from .folders import FolderModel, StripSongs
 from .history import LABELS, ChangeHistory
 from .infer import InferFromPath
 from .models import KINDS, Searcher, SongsModel, cover_url, plural, size_text, time_text, title_of
+from .picks import Picks
 from .preview import failed_text, progress_text
 
 log = logging.getLogger(__name__)
@@ -1090,7 +1091,8 @@ def target_of(model: QObject) -> tuple[list[int], str]:
     if isinstance(model, FolderModel):
         folders, files = model.selected()
         return model.selected_songs(), what_text(len(folders), len(files))
-    if isinstance(model, (SongsModel, StripSongs)):  # a folder of songs' strip: its songs (#143)
+    # a folder of songs' strip: its songs (#143); albums, artists or genres selected: theirs
+    if isinstance(model, (SongsModel, StripSongs, Picks)):
         ids = model.selected_songs()
         return ids, songs_text(len(ids))
     return [], ""
@@ -1098,7 +1100,8 @@ def target_of(model: QObject) -> tuple[list[int], str]:
 
 def target_at(model: QObject, row: int) -> tuple[list[int], str]:
     """What a right click on row `row` stands for (R2.9.6, R7.2): the selection when the row is
-    in it, else the row's song, or the songs beneath its folder."""
+    in it, else the row's song, the songs beneath its folder, or its album's, artist's or
+    genre's (Picks)."""
     if isinstance(model, FolderModel):
         if model.is_selected(row):
             return target_of(model)

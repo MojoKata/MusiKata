@@ -56,12 +56,12 @@ in case are shown as one and reported in Needs attention (R2.8).
 R2.6. **The library views,** chosen in the sidebar (R6.3):
 
 - **Albums** (`L01-albums`): a grid of covers with the title, artist and year under each, filter
-  chips for the most common genres, and a list mode. Clicking an album opens its page
-  (`L02-album`): the cover, title, artist, year, genre, number of songs, length and format; Play,
-  Shuffle, Edit tags, Album art; chips for the album's state (art embedded in all songs,
+  chips for the most common genres, and a list mode. A double click on an album (a click, with
+  Open on double-click off, R6.12.2) opens its page (`L02-album`): the cover, title, artist, year,
+  genre, number of songs, length and format; Play, Shuffle, Edit tags, Album art; chips for the album's state (art embedded in all songs,
   `cover.jpg` present, tags match the path); and its songs.
-- **Artists**: a grid of artists with a mosaic of their covers; an artist's page lists their
-  albums, then songs on others' albums.
+- **Artists**: a grid of artists with a mosaic of their covers; an artist's page, opened as an
+  album's is (R6.12.2), lists their albums, then songs on others' albums.
 - **Songs** (`L03-songs-bulk-edit`): every song in a table: track, title, artist, album, genre,
   year, rating, length; columns can be shown, hidden, resized and sorted. Rows are selected with
   a click, Ctrl-click / Cmd-click, Shift-click and their checkboxes.
@@ -240,7 +240,8 @@ R2.9.2. **What is listed.** The open folder's subfolders, then its own audio fil
 no audio file anywhere beneath it (a `Playlists` folder, a folder of scans) is not listed; hidden
 and ignored folders never are (R2.3.1). Names sort as people read them (case and leading
 punctuation ignored, numbers by value), so `_Incoming` sorts under I and `Disc 10` after `Disc 9`.
-Double-click or Enter opens a folder or plays a file. Search (R2.7) filters the open folder and
+Double-click or Enter opens a folder or plays a file; with Open on double-click off, a click
+opens a folder (R6.12.2). Search (R2.7) filters the open folder and
 everything beneath it, listing the matching folders and files with the path under the open folder
 beside each.
 
@@ -279,7 +280,8 @@ files beneath it too (R3.9), a chip ("Fixable", "Untagged", its tooltip saying h
 
 R2.9.6. **Acting on a selection.** Folders and files are selected together, with a click,
 Ctrl-click / Cmd-click, Shift-click, a drag box in the image modes, or the checkbox that appears on
-a cover under the pointer and on every row in List. A selected folder stands for every song
+a cover under the pointer and on every row in List; with Open on double-click off, a click on a
+folder opens it instead (R6.12.2). A selected folder stands for every song
 beneath it. The selection bar counts both ("2 folders · 21 songs") and offers, each as an icon
 whose tooltip gives its name, what it does and its key:
 

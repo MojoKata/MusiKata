@@ -26,6 +26,7 @@ from musikata_core import playlists
 WAIT = 10_000
 PLAIN = Qt.KeyboardModifier.NoModifier
 SHIFT = Qt.KeyboardModifier.ShiftModifier
+CTRL = Qt.KeyboardModifier.ControlModifier
 K = Qt.Key
 
 
@@ -159,9 +160,16 @@ def test_a_grid_of_albums_takes_the_arrows_and_enter_opens_the_current_one(shell
     grid = tree.one(shell.window.contentItem(), "albums")
     tab_to(shell, lambda item: within(item, grid))  # its current tile, which the grid focuses
     assert grid.property("currentIndex") == 0
-    press(shell.window, K.Key_Right)  # the next album, not a seek
+    press(shell.window, K.Key_Right)  # the next album, not a seek: selected (R6.12.2)
     qtbot.waitUntil(lambda: grid.property("currentIndex") == 1, timeout=WAIT)
-    title = lib.property("albums").row(1)["title"]
+    albums = lib.property("albums")
+    picks = albums.property("picks")
+    assert picks.selected() == [albums.row(1)["albumId"]]
+    press(shell.window, K.Key_A, CTRL)  # every album
+    qtbot.waitUntil(lambda: picks.property("count") == albums.count, timeout=WAIT)
+    press(shell.window, K.Key_Escape)  # none
+    qtbot.waitUntil(lambda: picks.property("count") == 0, timeout=WAIT)
+    title = albums.row(1)["title"]
     press(shell.window, K.Key_Return)
     qtbot.waitUntil(lambda: lib.property("view") == "album", timeout=WAIT)
     assert lib.property("album").property("title") == title

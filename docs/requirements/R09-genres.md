@@ -1,8 +1,9 @@
 # R9. Genres
 
 R9.1. **The Genres view** (`G01-genres`) shows each genre as a tile with its name, the number of
-songs and albums, and three of its covers, sorted by number of songs or by name. A tile opens the
-genre's albums and songs. The Albums view's chips (R2.6) filter by the most common genres.
+songs and albums, and three of its covers, sorted by number of songs or by name. A double click on a
+tile, or Enter, opens the genre's albums and songs, as R6.12.2 says. The Albums view's chips (R2.6)
+filter by the most common genres.
 
 R9.2. **Several genres per song.** A song can have more than one genre. They are stored as
 separate values where the file kind allows it (ID3v2.4, Vorbis comments, MP4) and joined with

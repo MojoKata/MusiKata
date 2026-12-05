@@ -63,8 +63,12 @@ NO_TIP = {
     # a list's empty space, a click there clearing the selection; not a control
     "backdrop": {
         "AboutDialog.qml:dialog/Rectangle",
+        "AlbumsView.qml:albumRows",
+        "AlbumsView.qml:albums",
+        "ArtistsView.qml:artists",
         "EqualizerPanel.qml:equalizerScrim",
         "FoldersView.qml:folderRows",
+        "GenresView.qml:genreTiles",
         "SettingsDialog.qml:dialog/Rectangle",
         "ShortcutsSheet.qml:dialog/Rectangle",
     },
@@ -99,7 +103,6 @@ NO_TIP = {
         "LookUpTagsDialog.qml:lookUpRelease",
         "OrganizeDialog.qml:radio",
         "Radio.qml:radio",
-        "SettingsDialog.qml:sw",
         "SettingsDialog.qml:group_",
         "SettingsDialog.qml:choice_",
         "SmartRuleDialog.qml:label",

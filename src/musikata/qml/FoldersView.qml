@@ -14,7 +14,8 @@ import "."
 //
 // A click selects (Ctrl/⌘-click adds, Shift-click takes the range), as does a cover's checkbox and
 // List's, and a drag box in the image modes (R2.9.6); a double click or Enter opens a folder or
-// plays a file and the files after it (R7.1); the arrows step across the grid's columns (R6.9); a
+// plays a file and the files after it (R7.1); with Open on double-click off a click opens a folder
+// (R6.12.2); the arrows step across the grid's columns (R6.9); a
 // right click on a tile, a card or a row of List opens its menu, Play next, Add to queue (R7.2),
 // Edit tags, Album art, Organize files… (R12.2) and Show in folder (R2.9.6); Alt+↑ (⌘↑ on
 // macOS) or Backspace
@@ -64,7 +65,8 @@ Item {
     function tapped(index, modifiers) {
         view.forceActiveFocus()
         view.current = index
-        view.rowsModel.click(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0)
+        // a folder opens instead with Open on double-click off (R6.12.2), as FolderView.tap decides
+        view.folders.tap(index, (modifiers & Qt.ControlModifier) !== 0, (modifiers & Qt.ShiftModifier) !== 0, Theme.openOnDoubleClick)
     }
     function step(key) {  // an arrow key (R6.9): across the grid's real columns, or List's rows
         const n = view.library.narrow.gridStep(view.current, key, view.gridMode ? rows.columns : 1, rows.count)

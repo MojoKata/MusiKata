@@ -54,6 +54,9 @@ Rectangle {
     property string playNote: ""  // why Play waits: the root isn't there (R2.10)
     Accessible.role: Accessible.ToolBar
     Accessible.name: bar.text
+    // a click on the bar is its own: never the list's under it, whose click on no row clears the
+    // selection (its actions take theirs alone too)
+    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds }
 
     // an action: its icon alone, its name (`label`) said to a screen reader and in its tooltip
     // with its key and what more it does (`tip`); faded, saying why, while it waits (`later`)
@@ -74,7 +77,7 @@ Rectangle {
         Accessible.name: label
         Accessible.description: later || tip
         HoverHandler { id: actionHover; cursorShape: action.available ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: action.available; onTapped: action.clicked() }
+        TapHandler { enabled: action.available; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: action.clicked() }
         Ring { reachable: action.available; onActivated: action.clicked() }
         ToolTip.visible: actionHover.hovered
         ToolTip.text: available ? tip : label + " · " + later
@@ -149,7 +152,7 @@ Rectangle {
             ToolTip.visible: clearHover.hovered
             ToolTip.text: Theme.keyed(qsTr("Clear the selection"), "close")
             ToolTip.delay: 400
-            TapHandler { onTapped: bar.clear() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: bar.clear() }
             Ring { onActivated: bar.clear() }
             Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
         }
