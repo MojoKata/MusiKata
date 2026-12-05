@@ -305,10 +305,6 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
             _row("appearance.text_size", "Text size", "Scales the whole window.", "choice",
                  SHARED, value=look["text_size"],
                  options=_options([(s, f"{s} %") for s in settings.TEXT_STEPS])),
-            _row("appearance.reduce_motion", "Reduce motion",
-                 "Views change without sliding or fading, and the moving visualizations stand "
-                 "still.", "choice", SHARED, value=look["reduce_motion"],
-                 options=_options(MOTION), later=LATER_TIP),
             _row("appearance.smooth_scrolling", "Smooth scrolling",
                  "Glide when the wheel scrolls; faster when it turns quickly",
                  "switch", SHARED, value=bool(look.get("smooth_scrolling", True))),
@@ -316,6 +312,10 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "A click selects a folder, album, artist or genre; a double click opens it",
                  "switch", SHARED, value=bool(look.get("open_on_double_click", True)),
                  tip="Off: a click opens a folder, album, artist or genre"),
+            _row("appearance.reduce_motion", "Reduce motion",
+                 "Views change without sliding or fading, and the moving visualizations stand "
+                 "still.", "choice", SHARED, value=look["reduce_motion"],
+                 options=_options(MOTION), later=LATER_TIP),
         ]  # fmt: skip
     elif group == "online":
         services = online["services"]
