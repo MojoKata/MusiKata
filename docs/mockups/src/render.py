@@ -4025,8 +4025,9 @@ def attention_filters(p, x0, y, w, counts, chosen, songs):
 
 
 def link_text(p, x, y, s, size, hovered, w=2000, h=30, weight=400):
-    """A link (#155 item 1, as L30's): plain at rest, underlined under the pointer; returns its width."""
-    fw = text(p, x, y, s, size, "accentHi" if hovered else "muted", weight, w=w, h=h, middle=True)
+    """A link (#155 item 1, as L30's): in the accent at rest, underlined under the pointer; returns
+    its width."""
+    fw = text(p, x, y, s, size, "accentHi", weight, w=w, h=h, middle=True)
     if hovered:
         line(p, x, y + h / 2 + size * 0.62, x + fw, y + h / 2 + size * 0.62, "accentHi", 1.1)
     return fw
