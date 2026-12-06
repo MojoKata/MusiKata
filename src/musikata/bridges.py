@@ -2006,7 +2006,8 @@ class Player(QObject):
     the spectrum's views read (spectrumitem.py).
 
     The queue is shown twice: in Up next (`upNext`, R7.2) and at full size in Now Playing with No
-    visualization (`queueList`, R11.4.3), the song played last above the one playing there. Each
+    visualization and with Waveform (`queueList`, R11.4.3), every song played above the one
+    playing there (#161). Each
     is changed through the slots that take it (`playRowOf`, `removeRowOf`, `moveRowOf`, …): a
     row's song played, taken out, or moved; and **Clear** takes out every song but the one
     playing (`clearQueue`).
@@ -2083,7 +2084,7 @@ class Player(QObject):
         self._cued_at = 0.0  # where play starts the cued song: its place kept across a restart
         self._begun_at = 0.0  # where the engine was asked to start the song it plays
         self._up_next = UpNextModel(read, self.queue, self)
-        self._queue_list = UpNextModel(read, self.queue, self, played_shown=1)  # R11.4.3
+        self._queue_list = UpNextModel(read, self.queue, self, played_above=True)  # R11.4.3
         self._up_next_open = False
         # the ring of what the device played (A4.3); an engine of a test's has none: one never fed
         found = getattr(self._engine, "analyzer", None)

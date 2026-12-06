@@ -2,6 +2,12 @@
 from the index by its id (`SongInfo`, `read_songs`), what the bar says of it, and `UpNextModel`,
 the panel the bar's queue button opens: the song playing, the songs to come (those the user added
 first, then the rest of the list the queue plays from), then the songs played, the latest first.
+Now Playing's queue (#161) puts every song played above the song playing, oldest first.
+
+Each run of rows under one heading is a group (`spans`). As the list scrolls, a group's heading
+stays in view within the room its group takes (`pinned_heading`, #161): its bottom edge is held
+between the top of the group's first row and the top of its last, so it leaves its place over the
+first row only to stay at the list's top, and goes with the last row.
 
 What every text says is decided here (docs/process/coding.md: QML only lays out and binds); the
 queue itself is musikata_core.audio.queue's, and the Player bridge (bridges.py) changes it."""
@@ -9,7 +15,8 @@ queue itself is musikata_core.audio.queue's, and the Player bridge (bridges.py) 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterable
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -139,6 +146,43 @@ def section_of(entry: Entry, kind: str, source: str) -> str:
     return f"Next from {source}" if source else "Next"
 
 
+def spans(sections: Sequence[str]) -> list[tuple[int, int, str]]:
+    """The groups of a queue's rows: each run of rows under one heading (`sections`, a row's),
+    as its first row, the row after its last, and its heading."""
+    out: list[tuple[int, int, str]] = []
+    for i, section in enumerate(sections):
+        if out and out[-1][2] == section:
+            out[-1] = (out[-1][0], i + 1, section)
+        else:
+            out.append((i, i + 1, section))
+    return out
+
+
+def pinned_heading(
+    groups: Sequence[tuple[int, int, str]], top_row: int, into: float, row: float, head: float
+) -> tuple[str, float] | None:
+    """The heading held at the list's top (#161), and its top edge, in the list's view: with the
+    view's top `into` the row `top_row`, each row `row` high and a group's first `head` higher
+    for its heading over it. The heading's bottom edge is held between the top of its group's
+    first row and the top of its last; None while it is in its own place over the first row,
+    wholly out of view, or the view's top isn't in a row."""
+    at = bisect_right([g[0] for g in groups], top_row) - 1
+    if top_row < 0 or at < 0 or top_row >= groups[at][1]:
+        return None
+    start, end, section = groups[at]
+    # the tops of the group's first row and of the row at the view's top, in the view
+    top_of_start = -into - ((top_row - start) * row + head if top_row > start else 0)
+    last = end - 1
+    top_of_last = -into + (last - top_row) * row + (head if top_row == start < last else 0)
+    first_body = top_of_start + head
+    last_body = top_of_last + (head if last == start else 0)
+    bottom = min(max(head, first_body), last_body)
+    top = bottom - head
+    if top <= top_of_start or top <= -head:
+        return None
+    return section, top
+
+
 ROLES = (
     "key", "kind", "section", "first", "title", "line", "time", "cover", "path", "selected",
     "current",
@@ -157,8 +201,10 @@ class UpNextModel(QAbstractListModel):
     selected, Delete takes them out of the queue (the Player bridge's `playSelected` and
     `removeSelected`).
 
-    Now Playing's queue at full size (R11.4.3, `played_shown`) puts the songs played last, that
-    many of them, above the song playing, in the order they played, and leaves the rest out."""
+    Now Playing's queue (R11.4.3, `played_above`, #161) puts every song played above the song
+    playing, in the order they played; it opens with the last of them just above the song
+    playing (`homeRow`). A group's heading is held at the list's top as it scrolls
+    (`pinnedAt`)."""
 
     changed = Signal()  # the line over the list
 
@@ -167,12 +213,13 @@ class UpNextModel(QAbstractListModel):
         read: Callable[[], sqlite3.Connection] | None,
         queue: Queue,
         parent: QObject | None,
-        played_shown: int = 0,
+        played_above: bool = False,
     ) -> None:
         super().__init__(parent)
         self._read, self._queue = read, queue
-        self._played_shown = played_shown
+        self._played_above = played_above
         self._rows: list[tuple[Entry, str]] = []
+        self._groups: list[tuple[int, int, str]] = []
         self._info: dict[int, SongInfo] = {}
         self._lengths: dict[int, float] = {}  # every queued song's length, for the line
         self._line = ""
@@ -191,11 +238,11 @@ class UpNextModel(QAbstractListModel):
         self.beginResetModel()
         now = [(current, "now")] if current is not None else []
         coming = [(e, "next") for e in q.upcoming]
-        if self._played_shown:
-            last = q.played[-self._played_shown :]
-            self._rows = [(e, "played") for e in last] + now + coming
+        if self._played_above:
+            self._rows = [(e, "played") for e in q.played] + now + coming
         else:
             self._rows = now + coming + [(e, "played") for e in reversed(q.played)]
+        self._groups = spans([section_of(e, kind, q.source) for e, kind in self._rows])
         self._info.clear()
         self._selection.keep(self._keys())
         self.endResetModel()
@@ -277,6 +324,13 @@ class UpNextModel(QAbstractListModel):
             self._selection_changed()
         return row
 
+    @Slot(int, float, float, float, result="QVariantMap")
+    def pinnedAt(self, top_row: int, into: float, row: float, head: float) -> dict[str, Any]:  # noqa: N802
+        """The heading held at the list's top (`pinned_heading`): its words and its top edge in
+        the list's view; no words while none is held."""
+        held = pinned_heading(self._groups, top_row, into, row, head)
+        return {"text": held[0], "y": held[1]} if held is not None else {"text": "", "y": 0.0}
+
     # ---------- QAbstractListModel ----------
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
@@ -302,6 +356,20 @@ class UpNextModel(QAbstractListModel):
     def _get_note(self) -> str:
         return self._note
 
+    def _get_home_row(self) -> int:
+        """The row the list opens with at its top: the last song played, where they are above
+        the song playing (#161); -1 for its first row."""
+        if not self._played_above:
+            return -1
+        return max((i for i, (_, kind) in enumerate(self._rows) if kind == "played"), default=-1)
+
+    def _get_now_key(self) -> int:
+        current = self._queue.current
+        return current.key if current is not None else -1
+
     line = QtProperty(str, _get_line, notify=changed)  # Playing from … · 7 up next · 33 min
     emptyText = QtProperty(str, _get_empty_text, notify=changed)  # what an empty Up next says
     note = QtProperty(str, _get_note, notify=changed)  # why they can't play now; "" when they can
+    homeRow = QtProperty(int, _get_home_row, notify=changed)  # where the list opens (#161)
+    nowKey = QtProperty(int, _get_now_key, notify=changed)  # the song playing's entry: -1 none
+    playedAbove = QtProperty(bool, lambda self: self._played_above, constant=True)

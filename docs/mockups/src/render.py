@@ -2807,17 +2807,18 @@ def n01_now_waveform(p):
     text(p, tx, 206, "Lumen Drift", 19, "text", 600)
     text(p, tx, 236, "Glass Harbor · 2019 · Electronic", 14, "muted")
     stars(p, tx, 280, 5, r=8, gap=21)
-    cx = tx
+    # the queue at full size in Up next's place (#161), down to just above the waveform; the chips
+    # wrap in the room left beside it
+    qw = 420
+    qx = W - 40 - qw
+    cx, cy = tx, 306
     for c in ("FLAC", "16-bit / 44.1 kHz", "912 kbps", "ReplayGain −6.2 dB"):
-        cx += chip(p, cx, 306, c, "muted", "raised", 24, size=11) + 8
-    # up next
-    qx = W - 300
-    text(p, qx, 92, "UP NEXT", 11, "faint", 700)
-    for i, t in enumerate(GLASS[4:9]):
-        yy = 116 + i * 52
-        art(p, qx, yy, 40, 11, 6)
-        text(p, qx + 52, yy + 2, t, 13, "text", 500, w=210, h=18)
-        text(p, qx + 52, yy + 20, "Lumen Drift · " + GLASS_LEN[i + 4], 11.5, "muted", w=210, h=18)
+        cw = tw(c, 11, 600) + 18
+        if cx > tx and cx + cw > qx - 32:
+            cx, cy = tx, cy + 32
+        cx += chip(p, cx, cy, c, "muted", "raised", 24, size=11) + 8
+    queue_panel(p, qx, 82, qw, 444 - 18 - 82, QUEUE, "Playing from Glass Harbor · 7 up next · 33 min",
+                hover=None)
     # the big linear waveform
     wy, wh = 470, 150
     wx, ww = 96, W - 192
@@ -2929,8 +2930,10 @@ def cover_spectrum(p, x, y, sz, pos, r=16, bars=32):
 
 
 QUEUE = [
-    # section, title, artist · album, time, cover seed
-    ("PLAYED", "Small Hours", "Lumen Drift · Glass Harbor", "3:47", 11),
+    # section, title, artist · album, time, cover seed; every song played, oldest first (#161)
+    ("PLAYED", "Tidewater", "Lumen Drift · Glass Harbor", "4:02", 11),
+    (None, "Glass Harbor", "Lumen Drift · Glass Harbor", "5:11", 11),
+    (None, "Small Hours", "Lumen Drift · Glass Harbor", "3:47", 11),
     ("NOW PLAYING", "Signal Fires", "Lumen Drift · Glass Harbor", "4:18", 11),
     ("NEXT · ADDED BY YOU", "Neap Tide", "Lumen Drift · Tide Tables", "4:31", 131),
     (None, "Lanternlight", "Mara Okafor · Salt & Ember", "5:06", 37),
@@ -2948,6 +2951,80 @@ QUEUE_OUTSIDE = [
     ("NEXT · OPENED WITH IT", "Tidewater", "Mara Okafor · Downloads", "3:38", 211),
     (None, "Low Beacon", "Mara Okafor · Downloads", "5:14", 211),
 ]
+
+
+QUEUE_HEAD, QUEUE_ROW, QUEUE_GAP = 22, 46, 6  # a heading, a row, and the room before a heading
+
+
+def queue_panel(p, qx, qy, qw, qh, rows, line, home=True, hover="Lanternlight"):
+    """Now Playing's queue at full size (R7.2, R11.4.3): its heading, line, Save as playlist… and
+    Clear, then its rows in their groups. `home`: scrolled as it opens (#161), the last song
+    played just under the heading Played, which is held at the list's top over the songs played
+    before it, the scroll bar saying there is more above."""
+    rect(p, qx, qy, qw, qh, 16, col("surface", 0.72), "border")
+    ix, iw = qx + 24, qw - 48
+    bx = qx + qw - 24
+    bx -= button(p, bx - 74, qy + 22, "Clear", "quiet", w=74, h=32, size=12.5)
+    button(p, bx - 168, qy + 22, "Save as playlist…", "ghost", "playlist", w=160, h=32, size=12.5)
+    text(p, ix, qy + 18, "Queue", 18, "text", 700)
+    text(p, ix, qy + 44, line, 12, "muted", w=bx - 168 - ix - 12)
+    # each row's place in the list and its group; each group's heading, first row and last row
+    places, of, groups, y = [], [], [], 0
+    for i, (sec, *_rest) in enumerate(rows):
+        if sec:
+            y += QUEUE_GAP if i else 0
+            groups.append([sec, y, y + QUEUE_HEAD, y + QUEUE_HEAD])
+            y += QUEUE_HEAD
+        groups[-1][3] = y
+        places.append(y)
+        of.append(groups[-1][0])
+        y += QUEUE_ROW
+    ly, lh = qy + 80, qh - 90
+    scroll = 0
+    if home and "PLAYED" in of:
+        last = max(i for i, g in enumerate(of) if g == "PLAYED")
+        scroll = max(0, min(y - lh, places[last] - QUEUE_HEAD))
+    # the heading held at the list's top (#161): its bottom edge between its group's first row's
+    # top and its last's; the rows go under it
+    held = None
+    for sec, head, first, last in groups:
+        bottom = min(max(scroll + QUEUE_HEAD, first), last)
+        if head < scroll and bottom - QUEUE_HEAD > head:
+            held = (sec, ly + bottom - QUEUE_HEAD - scroll)
+    p.save()
+    p.setClipRect(QRectF(qx, max(ly, held[1] + QUEUE_HEAD) if held else ly, qw, lh))
+    for sec, head, _first, _last in groups:
+        text(p, ix, ly + head - scroll, sec, 10.5, "faint", 700, h=20)
+    for i, (sec, title, sub_, length, seed) in enumerate(rows):
+        yy = ly + places[i] - scroll
+        now, played = of[i] == "NOW PLAYING", of[i] == "PLAYED"
+        hovered = title == hover
+        if now:
+            rect(p, ix - 10, yy, iw + 20, 44, 10, "accentSoft")
+        if hovered:
+            rect(p, ix - 10, yy, iw + 20, 44, 10, "hover")
+            icon(p, "drag", ix + 2, yy + 22, 14, "muted")
+        p.setOpacity(0.5 if played else 1.0)
+        art(p, ix + 18, yy + 5, 34, seed, 6)
+        if now:
+            rect(p, ix + 18, yy + 5, 34, 34, 6, col("#000000", 0.45))
+            for k, hh in enumerate((8, 14, 6)):
+                rect(p, ix + 27 + k * 5, yy + 29 - hh, 3, hh, 1, "#ffffff")
+        text(p, ix + 64, yy + 4, title, 13.5, "accentHi" if now else "text", 600 if now else 500, w=iw - 140, h=19)
+        text(p, ix + 64, yy + 23, sub_, 12, "muted", w=iw - 140, h=17)
+        text(p, ix + iw - 60, yy, length, 12.5, "muted", w=46, h=44, align="right", mono=True)
+        if hovered:
+            icon(p, "close", ix + iw - 2, yy + 22, 13, "muted")
+        p.setOpacity(1.0)
+    p.restore()
+    if held:
+        p.save()
+        p.setClipRect(QRectF(qx, ly, qw, lh))
+        text(p, ix, held[1], held[0], 10.5, "faint", 700, h=20)
+        p.restore()
+    if y > lh:  # the scroll bar: the list is longer than its room
+        th = lh * lh / y
+        rect(p, qx + qw - 9, ly + (lh - th) * scroll / (y - lh), 4, th, 2, col("text", 0.28))
 
 
 def n03_now_queue(p, outside=False):
@@ -2976,42 +3053,11 @@ def n03_now_queue(p, outside=False):
         text(p, cx, cy + sz + 110, "Glass Harbor · 2019 · Electronic", 13, "muted", w=sz)
         stars(p, cx, cy + sz + 150, 5, r=7, gap=19)
         chip(p, cx + 116, cy + sz + 139, "FLAC 16-bit / 44.1 kHz", "muted", "raised", 22, size=10.5)
-    # the queue, full size (R7.2)
+    # the queue, full size (R7.2), as it opens: the last song played just under Played (#161)
     qx, qy = 480, 82
-    qw, qh = W - qx - 40, H - BAR_H - qy - 22
-    rect(p, qx, qy, qw, qh, 16, col("surface", 0.72), "border")
-    ix, iw = qx + 24, qw - 48
-    text(p, ix, qy + 18, "Queue", 18, "text", 700)
-    text(p, ix, qy + 44, "Opened from Downloads · 2 up next · 9 min" if outside
-         else "Playing from Glass Harbor · 7 up next · 33 min", 12, "muted")
-    bx = qx + qw - 24
-    bx -= button(p, bx - 74, qy + 22, "Clear", "quiet", w=74, h=32, size=12.5)
-    button(p, bx - 168, qy + 22, "Save as playlist…", "ghost", "playlist", w=160, h=32, size=12.5)
-    y = qy + 80
-    for i, (sec, title, sub, length, seed) in enumerate(QUEUE_OUTSIDE if outside else QUEUE):
-        if sec:
-            y += 6 if i else 0
-            text(p, ix, y, sec, 10.5, "faint", 700, h=20)
-            y += 22
-        now, played, hover = sec == "NOW PLAYING", sec == "PLAYED", title == "Lanternlight" and not outside
-        if now:
-            rect(p, ix - 10, y, iw + 20, 44, 10, "accentSoft")
-        if hover:
-            rect(p, ix - 10, y, iw + 20, 44, 10, "hover")
-            icon(p, "drag", ix + 2, y + 22, 14, "muted")
-        p.setOpacity(0.5 if played else 1.0)
-        art(p, ix + 18, y + 5, 34, seed, 6)
-        if now:
-            rect(p, ix + 18, y + 5, 34, 34, 6, col("#000000", 0.45))
-            for k, hh in enumerate((8, 14, 6)):
-                rect(p, ix + 27 + k * 5, y + 29 - hh, 3, hh, 1, "#ffffff")
-        text(p, ix + 64, y + 4, title, 13.5, "accentHi" if now else "text", 600 if now else 500, w=iw - 200, h=19)
-        text(p, ix + 64, y + 23, sub, 12, "muted", w=iw - 200, h=17)
-        text(p, ix + iw - 60, y, length, 12.5, "muted", w=46, h=44, align="right", mono=True)
-        if hover:
-            icon(p, "close", ix + iw - 2, y + 22, 13, "muted")
-        p.setOpacity(1.0)
-        y += 46
+    queue_panel(p, qx, qy, W - qx - 40, H - BAR_H - qy - 22, QUEUE_OUTSIDE if outside else QUEUE,
+                "Opened from Downloads · 2 up next · 9 min" if outside
+                else "Playing from Glass Harbor · 7 up next · 33 min", home=not outside)
     if outside:
         nowbar(p, np_open=True, title="Harbor Lights", artist="Mara Okafor — not in your library", seed=211, pos=0.38)
     else:

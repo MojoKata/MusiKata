@@ -147,7 +147,7 @@ def settle(shell, qtbot):
 
 
 @pytest.mark.slow
-def test_the_song_playing_its_words_chips_and_up_next_as_the_queue_moves(shell, qtbot):
+def test_the_song_playing_its_words_and_chips_as_the_queue_moves(shell, qtbot):
     now, p = shell.now, shell.player
     p.go({"queue": "Glass Harbor", "at": 1})
     assert now.property("details") == {}  # closed: nothing read
@@ -157,12 +157,9 @@ def test_the_song_playing_its_words_chips_and_up_next_as_the_queue_moves(shell, 
     assert d["artist"] == "Lumen Drift" and d["line"] == "Glass Harbor · 2019 · Electronic"
     assert d["chips"] == ["FLAC", "16-bit / 44.1 kHz", "912 kbps", "ReplayGain −7.5 dB"]
     assert d["format"] == "FLAC 16-bit / 44.1 kHz"
-    assert [r["title"] for r in now.property("upNext")] == ["Song 3", "Song 4", "Song 5"]
-    assert now.property("upNext")[0]["line"] == "Lumen Drift · 3:23"
     assert now.property("emptyText") == ""
     p.next()
     qtbot.waitUntil(lambda: now.property("details")["title"] == "Song 3", timeout=WAIT)
-    assert [r["title"] for r in now.property("upNext")] == ["Song 4", "Song 5"]
     p.toggle()  # plays: the fake's 0:42 long
     qtbot.waitUntil(lambda: p.property("length") == 42, timeout=WAIT)
     assert [m["text"] for m in now.property("marks")] == ["0:00"]
@@ -174,7 +171,7 @@ def test_the_song_playing_its_words_chips_and_up_next_as_the_queue_moves(shell, 
 def test_nothing_playing_says_so(shell):
     shell.now.open()
     assert shell.now.property("emptyText") == nowplayingview.NOTHING
-    assert shell.now.property("details") == {} and shell.now.property("upNext") == []
+    assert shell.now.property("details") == {}
 
 
 @pytest.mark.slow
@@ -618,6 +615,120 @@ def test_the_queues_clear_and_save_as_playlist_act_on_the_queue(shell, qtbot):
     click(shell, find(shell, "clearQueue"))
     qtbot.waitUntil(lambda: len(p.queue) == 1, timeout=WAIT)
     assert p.property("queueList").rowCount() == 1
+
+
+def queue_rows(shell, panel):
+    """The ListView of Now Playing's queue `panel` ("waveQueue" or "nowQueue"), shown."""
+    return tree.one(find(shell, panel), "queueRows")
+
+
+def row_item(rows, i):
+    """Row `i` of the queue's `rows`, as its delegate draws it; None while it isn't made."""
+    content = rows.property("contentItem")
+    found = [
+        r
+        for r in tree.walk(rows)
+        if r.property("headed") is not None
+        and r.property("index") == i
+        and r.parentItem() is content
+    ]
+    return found[0] if found else None
+
+
+def placed(rows):
+    """Where `rows` is scrolled, from its top: its contentY past its originY."""
+    return rows.property("contentY") - rows.property("originY")
+
+
+@pytest.mark.slow
+def test_waveform_shows_the_whole_queue_as_no_visualization_does(shell, qtbot):
+    """#161: the queue at full size in N01's Up next's place, the same list as No
+    visualization's, every song played above the one playing."""
+    p, now = shell.player, shell.now
+    p.go({"queue": "Glass Harbor", "at": 3})
+    now.go({"nowPlaying": "waveform"})
+    settle(shell, qtbot)
+    queue = find(shell, "waveQueue")
+    assert queue.isVisible() and queue.property("model") is p.property("queueList")
+    assert tree.named(shell.window.contentItem(), "nowUpNext") == []  # N01's five songs gone
+    about = find(shell, "nowTitle")
+    assert about.mapToScene(QPointF(about.width(), 0)).x() < queue.mapToScene(QPointF(0, 0)).x()
+    cover, wave = find(shell, "nowCover"), find(shell, "nowWaveformPanel")
+    assert queue.height() > cover.height()  # a little taller than the cover
+    assert queue.mapToScene(QPointF(0, queue.height())).y() < wave.mapToScene(QPointF(0, 0)).y()
+    model = p.property("queueList")
+    kinds = [model.row_of(i)["kind"] for i in range(model.rowCount())]
+    assert kinds == ["played", "played", "played", "now", "next"]
+    p.go({})
+    p.clearQueue()
+
+
+@pytest.mark.slow
+def test_the_queue_opens_on_the_last_song_played_and_follows_the_song_unless_scrolled(shell, qtbot):
+    """#161: it opens with the last song played just above the one playing, the heading Played
+    held over it; a new song brings it back there, but not within 10 seconds of a scroll by
+    hand; the heading of the group at its top stays in view within its group's room."""
+    p, now = shell.player, shell.now
+    p.go({"queue": "Glass Harbor", "at": 3})
+    now.go({"nowPlaying": "waveform"})
+    settle(shell, qtbot)
+    queue = find(shell, "waveQueue")
+    rows = queue_rows(shell, "waveQueue")
+    model = p.property("queueList")
+
+    def home():
+        """Where the list's home is: the last song played's top a heading below the list's
+        top, as far as the list scrolls."""
+        last = row_item(rows, model.property("homeRow"))
+        most = max(0.0, rows.property("contentHeight") - rows.height())
+        want = last.y() - rows.property("originY") - (28 - last.property("headed"))
+        return max(0.0, min(most, want))
+
+    qtbot.waitUntil(lambda: placed(rows) == pytest.approx(home(), abs=1), timeout=WAIT)
+    assert placed(rows) > 0  # scrolled: the songs played before it out of view above
+    pinned = tree.one(queue, "queuePinned")
+    assert pinned.isVisible() and pinned.property("text") == "Played"
+    rows.setProperty("contentY", rows.property("originY"))  # scrolled to the top, by hand
+    qtbot.waitUntil(lambda: not pinned.isVisible(), timeout=WAIT)  # every heading in its place
+    p.next()  # within 10 seconds of the scroll: the list stays
+    qtbot.waitUntil(lambda: model.property("homeRow") == 3, timeout=WAIT)
+    qtbot.wait(100)
+    assert placed(rows) == pytest.approx(0, abs=1)
+    queue.setProperty("scrolledAt", queue.property("scrolledAt") - 11000)  # 11 seconds later
+    p.previous()
+    qtbot.waitUntil(lambda: model.property("homeRow") == 2, timeout=WAIT)
+    qtbot.waitUntil(lambda: placed(rows) == pytest.approx(home(), abs=1), timeout=WAIT)
+    now.close()
+    rows.setProperty("contentY", rows.property("originY"))
+    now.open()  # opened again: home, whatever the scroll
+    settle(shell, qtbot)
+    qtbot.waitUntil(lambda: placed(rows) == pytest.approx(home(), abs=1), timeout=WAIT)
+    p.go({})
+    p.clearQueue()
+
+
+@pytest.mark.slow
+def test_up_nexts_headings_stay_in_view_as_it_scrolls_its_order_kept(shell, qtbot):
+    """#161: the panel the bar's queue button opens keeps its order (the song playing first,
+    the songs played last), and its headings are held at its top as Now Playing's are."""
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 3, "upNext": True})
+    settle(shell, qtbot)
+    panel = find(shell, "upNext")
+    rows = tree.one(panel, "upNextRows")
+    model = p.property("upNext")
+    assert [model.row_of(i)["kind"] for i in range(model.rowCount())][:2] == ["now", "next"]
+    pinned = tree.one(panel, "upNextPinned")
+    assert not pinned.isVisible()
+    rows.setProperty("contentY", rows.property("originY") + 30)  # into Now playing's one row
+    qtbot.wait(50)
+    assert not pinned.isVisible()  # a group of one goes straight along
+    first_played = row_item(rows, 2)
+    rows.setProperty("contentY", first_played.y() + 40)  # into the first song played
+    qtbot.waitUntil(lambda: pinned.isVisible(), timeout=WAIT)
+    assert pinned.property("text") == "Played" and pinned.property("y") <= 0
+    p.go({})
+    p.clearQueue()
 
 
 @pytest.mark.slow

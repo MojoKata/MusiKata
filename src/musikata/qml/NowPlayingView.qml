@@ -15,8 +15,8 @@ import "."
 //
 // With Waveform (R11.4.1, N01-now-playing-waveform): the cover large on the left, then "Now playing ·
 // Track 4 of 10", the title, artist, album, year and genre, the rating (set by its stars, R10.2),
-// and the chips of the format, bit depth and sample rate, bit rate and ReplayGain; Up next on the
-// right; and across the bottom the song's waveform, large, with the play head and its time, and the
+// and the chips of the format, bit depth and sample rate, bit rate and ReplayGain; the queue at full
+// size on the right, as with No visualization (UpNext, `full`, #161); and across the bottom the song's waveform, large, with the play head and its time, and the
 // minute marks: clicking or dragging on it seeks there (R7.4).
 //
 // With No visualization (R11.4.3, N03-now-playing-queue): the cover with the song's spectrum over its
@@ -35,7 +35,7 @@ import "."
 // every text says is the bridges' (nowplayingview.py, bridges.py).
 //
 // The Lyrics switch on (R17.3, N04-now-playing-lyrics) shows the song's lyrics (LyricsPanel,
-// lyrics.py) in place of Up next with Waveform and of the queue with No visualization; with 3D
+// lyrics.py) in place of the queue with Waveform and with No visualization; with 3D
 // analyzer, the line sung and the next over the analyzer's lower part.
 Rectangle {
     id: np
@@ -569,7 +569,7 @@ Rectangle {
             id: about
             x: waveCover.x + waveCover.width + 50 * np.k
             y: waveCover.y + 28 * np.k
-            width: (np.words ? waveLyrics.x : upNext.x) - x - 32
+            width: (np.words ? waveLyrics.x : waveQueue.x) - x - 32
             spacing: 0
             Words { width: about.width; titleSize: 44; kicker: np.song.kicker || ""; title: np.song.title || np.player.title; artist: np.song.artist || ""; line: np.song.line || "" }
             Item { width: 1; height: 26 }
@@ -609,55 +609,26 @@ Rectangle {
                 }
             }
         }
-        Column {  // Up next (N01): the songs to come, first few
-            id: upNext
-            objectName: "nowUpNext"
-            x: parent.width - width - 40 * np.k
-            y: waveCover.y
-            width: 260
-            spacing: 12
+        UpNext {  // the queue at full size (R7.2, R11.4.1, #161), as with No visualization
+            id: waveQueue
+            objectName: "waveQueue"
             visible: !np.words
-            Text {
-                text: qsTr("Up next")
-                visible: np.now.upNext.length > 0
-                color: Theme.faint
-                font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4; capitalization: Font.AllUppercase }
-            }
-            Repeater {
-                model: np.now.upNext
-                Item {
-                    id: next
-                    required property var modelData
-                    width: upNext.width
-                    height: 40
-                    // only those above the waveform's panel: fewer on a short view (R18.3)
-                    visible: upNext.y + y + height + 12 <= wavePanel.y
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: next.modelData.title
-                    Cover { width: 40; height: 40; radius: 6; matte: np.matte; source: next.modelData.cover; sourceSide: 128; emptyText: "" }
-                    Text {
-                        x: 52
-                        y: 1
-                        width: next.width - x
-                        elide: Text.ElideRight
-                        text: next.modelData.title
-                        color: Theme.text
-                        font { family: Theme.sans; pixelSize: 13; weight: Font.Medium }
-                    }
-                    Text {
-                        x: 52
-                        y: 21
-                        width: next.width - x
-                        elide: Text.ElideRight
-                        text: next.modelData.line
-                        color: Theme.muted
-                        font { family: Theme.sans; pixelSize: 12 }
-                    }
-                }
-            }
+            x: parent.width - width - 40 * np.k
+            y: waveCover.y - 10
+            width: Math.max(320, 420 * np.k)
+            height: wavePanel.y - y - 18
+            full: true
+            dropIndex: 2
+            player: np.player
+            model: np.player.queueList
+            playlists: np.playlists
+            dragging: np.dragging
+            focus: waveMode.visible && np.visible && !np.words
+            onEscaped: np.now.close()
+            onSavedAsPlaylist: np.now.close()  // its name is edited in the sidebar (R8.3)
         }
 
-        LyricsPanel {  // the lyrics in Up next's place (R17.3)
+        LyricsPanel {  // the lyrics in the queue's place (R17.3)
             id: waveLyrics
             objectName: "waveLyrics"
             visible: np.words && np.lyrics !== null

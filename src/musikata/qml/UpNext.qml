@@ -13,10 +13,16 @@ import "."
 // selection, or with none closes it, as the × at the top does. Songs dragged onto it from the views,
 // or files from a file manager, play next (R6.10), the panel outlined and saying so while they are
 // over it; its own rows are still moved by their handles, within it.
-// `full`: the same queue at full size, as Now Playing shows it with No visualization (R11.4.3,
-// N03-now-playing-queue): headed Queue, the song played last above the one playing, and Save as
+// `full`: the same queue at full size, as Now Playing shows it with Waveform and No visualization
+// (R11.4.1, R11.4.3, N01, N03-now-playing-queue): headed Queue, and Save as
 // playlist… (a playlist of the queue's songs, its name then edited in the sidebar) and Clear (every
 // song out but the one playing) in place of the ×; Esc there closes Now Playing (`escaped`).
+// There every song played is above the one playing, oldest first (#161): the list opens with the
+// last of them just above the song playing (`home`), and goes back there when the song changes,
+// unless it was scrolled by hand in the last `holdMs` (`settle`).
+// In both, a group's heading is held at the list's top as it scrolls, within the room its group
+// takes (musikata.nowplaying.pinned_heading, #161): drawn over the rows (`pin`), on the panel's
+// colour as it shows over the window's background.
 Rectangle {
     id: panel
     required property var player
@@ -28,6 +34,63 @@ Rectangle {
     signal savedAsPlaylist()
     property int dropRow: -1           // where a dragged row would land, while one is dragged
     property var dragging: null        // songs dragged from the views onto it (musikata.dragging)
+    readonly property real rowHeight: 48
+    readonly property real headHeight: 28  // a group's heading, over its first row
+    property int holdMs: 10000         // a scroll by hand holds the list where it is this long (#161)
+    property real scrolledAt: -1e15    // when the list was last scrolled by hand (Date.now())
+    property bool placing: false       // the list moved by `home` or a reset, not by hand
+    property int nowKey: -1            // the song playing's entry, as last placed
+    property real keptY: 0             // where the list was before its rows were made anew
+    property var pin: ({ text: "", y: 0 })  // the heading held at the list's top
+
+    function pinNow() {
+        const top = rows.indexAt(10, rows.contentY)
+        const item = top >= 0 ? rows.itemAtIndex(top) : null
+        panel.pin = item !== null
+            ? panel.model.pinnedAt(top, rows.contentY - item.y, panel.rowHeight, panel.headHeight)
+            : ({ text: "", y: 0 })
+    }
+    function home() {  // the last song played just above the song playing, as far as the list goes
+        panel.placing = true
+        const r = panel.model.homeRow
+        if (r < 0) {
+            rows.positionViewAtBeginning()
+        } else {
+            rows.positionViewAtIndex(r, ListView.Beginning)
+            const item = rows.itemAtIndex(r)
+            if (item !== null) {
+                const most = rows.originY + Math.max(0, rows.contentHeight - rows.height)
+                rows.contentY = Math.max(rows.originY, Math.min(most, item.y - (panel.headHeight - item.headed)))
+            }
+        }
+        panel.nowKey = panel.model.nowKey
+        panel.placing = false
+        panel.pinNow()
+    }
+    function settle() {  // after the rows were made anew: back home if the song changed, else kept
+        if (panel.model.playedAbove) {
+            const moved = panel.model.nowKey !== panel.nowKey
+            if (moved && Date.now() - panel.scrolledAt >= panel.holdMs) {
+                panel.home()
+                return
+            }
+            panel.nowKey = panel.model.nowKey
+            const most = Math.max(0, rows.contentHeight - rows.height)
+            rows.contentY = rows.originY + Math.max(0, Math.min(most, panel.keptY))
+        }
+        panel.placing = false
+        panel.pinNow()
+    }
+    Connections {
+        target: panel.model
+        function onModelAboutToBeReset() {
+            panel.keptY = rows.contentY - rows.originY
+            panel.placing = true
+        }
+        function onChanged() { Qt.callLater(panel.settle) }
+    }
+    onVisibleChanged: if (visible && panel.model.playedAbove) Qt.callLater(panel.home)
+    Component.onCompleted: if (visible && panel.model.playedAbove) Qt.callLater(panel.home)
     radius: full ? 16 : 14
     color: full ? Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.72) : Theme.surface
     border.color: full ? Theme.border : Theme.borderStrong
@@ -128,6 +191,12 @@ Rectangle {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: panel.model
+        onContentYChanged: {
+            if (!panel.placing)
+                panel.scrolledAt = Date.now()
+            panel.pinNow()
+        }
+        onHeightChanged: panel.pinNow()
         delegate: Item {
             id: row
             required property int index
@@ -140,9 +209,9 @@ Rectangle {
             required property string cover
             required property bool selected
             required property bool current
-            readonly property real headed: first ? 28 : 0
+            readonly property real headed: first ? panel.headHeight : 0
             width: rows.width
-            height: headed + 48
+            height: headed + panel.rowHeight
             Accessible.role: Accessible.ListItem
             Accessible.name: row.title
             Accessible.selected: row.selected
@@ -273,6 +342,31 @@ Rectangle {
             }
         }
         ScrollBar.vertical: ScrollBar { }
+    }
+    Item {  // the heading held at the list's top as it scrolls (#161): over the rows, clicks to them
+        x: rows.x
+        y: rows.y
+        width: rows.width - 12  // the scroll bar's room
+        height: rows.height
+        clip: true
+        Rectangle {
+            objectName: panel.full ? "queuePinned" : "upNextPinned"
+            visible: panel.pin.text !== ""
+            y: panel.pin.y
+            width: parent.width
+            height: panel.headHeight
+            color: panel.full ? Qt.tint(Theme.bg, panel.color) : panel.color  // as the panel shows
+            property string text: panel.pin.text
+            Text {
+                x: 10
+                y: 8
+                width: parent.width - 20
+                elide: Text.ElideRight
+                text: parent.text
+                color: Theme.faint
+                font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4; capitalization: Font.AllUppercase }
+            }
+        }
     }
     Rectangle {  // where a dragged song lands
         visible: panel.dropRow >= 0
