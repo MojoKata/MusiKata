@@ -1,7 +1,13 @@
 """The now-playing bar's words and Up next's list (R6.5, R7.2), as QML sees them: a song's row read
 from the index by its id (`SongInfo`, `read_songs`), what the bar says of it, and `UpNextModel`,
-the panel the bar's queue button opens: the song playing, the songs to come (those the user added
-first, then the rest of the list the queue plays from), then the songs played, the latest first.
+the queue as the panel the bar's queue button opens and Now Playing list it (#161): every song
+played, oldest first, then the song playing, then the songs coming up (those the user added first,
+then the rest of the list the queue plays from), under three headings.
+
+Each run of rows under one heading is a group (`spans`). As the list scrolls, a group's heading
+stays in view within the room its group takes (`pinned_heading`, #161): its bottom edge is held
+between the top of the group's first row and the top of its last, so it leaves its place over the
+first row only to stay at the list's top, and goes with the last row.
 
 What every text says is decided here (docs/process/coding.md: QML only lays out and binds); the
 queue itself is musikata_core.audio.queue's, and the Player bridge (bridges.py) changes it."""
@@ -9,7 +15,8 @@ queue itself is musikata_core.audio.queue's, and the Player bridge (bridges.py) 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Iterable
+from bisect import bisect_right
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,7 +36,7 @@ from musikata_core.albums import ALBUM_ORDER
 from musikata_core.audio.gain import AlbumPlace, Loudness
 from musikata_core.audio.queue import ALL, ONE, Entry, Queue
 
-from .models import artist_text, cover_url, key_name, length_text, time_text, title_of
+from .models import artist_text, cover_url, key_name, plural, time_text, title_of
 from .selection import NOT_MINE, Selection
 
 CHUNK = 500  # ids looked up at a time
@@ -117,31 +124,65 @@ def row_line(info: SongInfo) -> str:
     return f"{artist} · {info.album}" if info.album else artist
 
 
-def queue_line(source: str, upcoming: int, seconds: float) -> str:
-    """Up next's line under its title: where the queue comes from, how many songs are left and
-    how long they take: Playing from Glass Harbor · 7 up next · 33 min."""
-    parts = [f"Playing from {source}"] if source else []
-    parts.append(f"{upcoming:,} up next" if upcoming else "Nothing up next")
-    if upcoming:
-        parts.append(length_text(seconds))
-    return " · ".join(parts)
+def section_of(kind: str) -> str:
+    """The heading a row of the queue falls under (#161): Played, Now playing, Coming up."""
+    return {"now": "Now playing", "played": "Played"}.get(kind, "Coming up")
 
 
-def section_of(entry: Entry, kind: str, source: str) -> str:
-    """The heading a row of Up next falls under: Now playing, Next · added by you, Next from
-    Glass Harbor (Next, when the queue's list has no name), Played."""
-    if kind == "now":
-        return "Now playing"
-    if kind == "played":
-        return "Played"
-    if entry.added:
-        return "Next · added by you"
-    return f"Next from {source}" if source else "Next"
+def span_text(seconds: float) -> str:
+    """How long a group of songs takes (#161): 13m, 4h 30m, 2h; under a minute, 1m."""
+    minutes = max(1, round(seconds / 60))
+    h, m = divmod(minutes, 60)
+    return f"{h}h {m}m" if h and m else f"{h}h" if h else f"{m}m"
+
+
+def group_words(count: int, seconds: float) -> str:
+    """What a group's heading says after its name (#161): (3 songs · 13m); (1 song) when none of
+    its songs' lengths is known."""
+    songs = plural(count, "song")
+    return f"({songs} · {span_text(seconds)})" if seconds > 0 else f"({songs})"
+
+
+def spans(sections: Sequence[str]) -> list[tuple[int, int, str]]:
+    """The groups of a queue's rows: each run of rows under one heading (`sections`, a row's),
+    as its first row, the row after its last, and its heading."""
+    out: list[tuple[int, int, str]] = []
+    for i, section in enumerate(sections):
+        if out and out[-1][2] == section:
+            out[-1] = (out[-1][0], i + 1, section)
+        else:
+            out.append((i, i + 1, section))
+    return out
+
+
+def pinned_heading(
+    groups: Sequence[tuple[int, int, str]], top_row: int, into: float, row: float, head: float
+) -> tuple[str, float] | None:
+    """The heading held at the list's top (#161), and its top edge, in the list's view: with the
+    view's top `into` the row `top_row`, each row `row` high and a group's first `head` higher
+    for its heading over it. The heading's bottom edge is held between the top of its group's
+    first row and the top of its last; None while it is in its own place over the first row,
+    wholly out of view, or the view's top isn't in a row."""
+    at = bisect_right([g[0] for g in groups], top_row) - 1
+    if top_row < 0 or at < 0 or top_row >= groups[at][1]:
+        return None
+    start, end, section = groups[at]
+    # the tops of the group's first row and of the row at the view's top, in the view
+    top_of_start = -into - ((top_row - start) * row + head if top_row > start else 0)
+    last = end - 1
+    top_of_last = -into + (last - top_row) * row + (head if top_row == start < last else 0)
+    first_body = top_of_start + head
+    last_body = top_of_last + (head if last == start else 0)
+    bottom = min(max(head, first_body), last_body)
+    top = bottom - head
+    if top <= top_of_start or top <= -head:
+        return None
+    return section, top
 
 
 ROLES = (
-    "key", "kind", "section", "first", "title", "line", "time", "cover", "path", "selected",
-    "current",
+    "key", "kind", "section", "count", "first", "title", "line", "time", "cover", "path",
+    "selected", "current",
 )  # fmt: skip
 
 
@@ -157,25 +198,27 @@ class UpNextModel(QAbstractListModel):
     selected, Delete takes them out of the queue (the Player bridge's `playSelected` and
     `removeSelected`).
 
-    Now Playing's queue at full size (R11.4.3, `played_shown`) puts the songs played last, that
-    many of them, above the song playing, in the order they played, and leaves the rest out."""
+    Both lists of the queue, Up next's and Now Playing's (R11.4.3, #161), are in its order: every
+    song played, oldest first, then the song playing, then the songs coming up, under three
+    headings (`section_of`), Played's and Coming up's with its songs' count and time
+    (`group_words`). Each opens with the last song played just above the song playing
+    (`homeRow`). A group's heading is held at the list's top as it scrolls (`pinnedAt`)."""
 
-    changed = Signal()  # the line over the list
+    changed = Signal()  # the rows made anew: the headings' counts, the song playing, where it opens
 
     def __init__(
         self,
         read: Callable[[], sqlite3.Connection] | None,
         queue: Queue,
         parent: QObject | None,
-        played_shown: int = 0,
     ) -> None:
         super().__init__(parent)
         self._read, self._queue = read, queue
-        self._played_shown = played_shown
         self._rows: list[tuple[Entry, str]] = []
+        self._groups: list[tuple[int, int, str]] = []
+        self._words: dict[str, str] = {}  # each group's count and time, by its heading
         self._info: dict[int, SongInfo] = {}
         self._lengths: dict[int, float] = {}  # every queued song's length, for the line
-        self._line = ""
         self._note = ""  # why the songs up next can't play now (R2.10)
         self._selection: Selection[int] = Selection()
 
@@ -191,21 +234,22 @@ class UpNextModel(QAbstractListModel):
         self.beginResetModel()
         now = [(current, "now")] if current is not None else []
         coming = [(e, "next") for e in q.upcoming]
-        if self._played_shown:
-            last = q.played[-self._played_shown :]
-            self._rows = [(e, "played") for e in last] + now + coming
-        else:
-            self._rows = now + coming + [(e, "played") for e in reversed(q.played)]
-        self._info.clear()
-        self._selection.keep(self._keys())
-        self.endResetModel()
-        upcoming = q.upcoming
-        missing = [e.song for e in upcoming if e.song not in self._lengths]
+        self._rows = [(e, "played") for e in q.played] + now + coming
+        self._groups = spans([section_of(kind) for _, kind in self._rows])
+        missing = [e.song for e, _ in self._rows if e.song not in self._lengths]
         if missing and self._read is not None:
             for song_id, info in read_songs(self._read(), missing).items():
                 self._lengths[song_id] = info.length or 0.0
-        seconds = sum(self._lengths.get(e.song, 0.0) for e in upcoming)
-        self._line = queue_line(q.source, len(upcoming), seconds) if current is not None else ""
+        self._words = {
+            section: group_words(
+                end - start, sum(self._lengths.get(e.song, 0.0) for e, _ in self._rows[start:end])
+            )
+            for start, end, section in self._groups
+            if section != "Now playing"
+        }
+        self._info.clear()
+        self._selection.keep(self._keys())
+        self.endResetModel()
         self.changed.emit()
 
     def first_next(self) -> int:
@@ -229,12 +273,13 @@ class UpNextModel(QAbstractListModel):
             page = [e.song for e, _ in self._rows[start : start + PAGE]]
             self._info.update(read_songs(self._read(), page))
             info = self._info.get(entry.song)
-        section = section_of(entry, kind, self._queue.source)
+        section = section_of(kind)
         before = self.entry(row - 1)
-        first = before is None or section_of(before[0], before[1], self._queue.source) != section
+        first = before is None or section_of(before[1]) != section
         shown = info or SongInfo("", "A song no longer in the library", "", "", None, 0, "")
         return {
-            "key": entry.key, "kind": kind, "section": section, "first": first,
+            "key": entry.key, "kind": kind, "section": section,
+            "count": self._words.get(section, "") if first else "", "first": first,
             "title": shown.title, "line": row_line(shown) if info else "",
             "time": time_text(shown.length), "cover": shown.cover, "path": shown.path,
             "selected": entry.key in self._selection,
@@ -277,6 +322,15 @@ class UpNextModel(QAbstractListModel):
             self._selection_changed()
         return row
 
+    @Slot(int, float, float, float, result="QVariantMap")
+    def pinnedAt(self, top_row: int, into: float, row: float, head: float) -> dict[str, Any]:  # noqa: N802
+        """The heading held at the list's top (`pinned_heading`): its words and its top edge in
+        the list's view; no words while none is held."""
+        held = pinned_heading(self._groups, top_row, into, row, head)
+        if held is None:
+            return {"text": "", "count": "", "y": 0.0}
+        return {"text": held[0], "count": self._words.get(held[0], ""), "y": held[1]}
+
     # ---------- QAbstractListModel ----------
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
@@ -293,15 +347,22 @@ class UpNextModel(QAbstractListModel):
         row = self.row_of(index.row())
         return None if row is None else row[ROLES[i]]
 
-    def _get_line(self) -> str:
-        return self._line
-
     def _get_empty_text(self) -> str:
         return "" if self._rows else EMPTY
 
     def _get_note(self) -> str:
         return self._note
 
-    line = QtProperty(str, _get_line, notify=changed)  # Playing from … · 7 up next · 33 min
+    def _get_home_row(self) -> int:
+        """The row the list opens with at its top: the last song played, where they are above
+        the song playing (#161); -1 for its first row."""
+        return max((i for i, (_, kind) in enumerate(self._rows) if kind == "played"), default=-1)
+
+    def _get_now_key(self) -> int:
+        current = self._queue.current
+        return current.key if current is not None else -1
+
     emptyText = QtProperty(str, _get_empty_text, notify=changed)  # what an empty Up next says
     note = QtProperty(str, _get_note, notify=changed)  # why they can't play now; "" when they can
+    homeRow = QtProperty(int, _get_home_row, notify=changed)  # where the list opens (#161)
+    nowKey = QtProperty(int, _get_now_key, notify=changed)  # the song playing's entry: -1 none

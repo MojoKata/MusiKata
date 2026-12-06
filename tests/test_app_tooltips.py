@@ -59,14 +59,15 @@ ACTS = re.compile(
 # name its objectName, else its id, else the component it is the root of, else its type after
 # its nearest named parent's
 NO_TIP = {
-    # a backdrop, exempt: the window dimmed behind a dialog or sheet, a click there closing it, or
-    # a list's empty space, a click there clearing the selection; not a control
+    # a backdrop, exempt: the window dimmed behind a dialog or sheet, a click there closing it; the
+    # views around the Up next popup, a click there closing it (#161); or a list's empty space, a
+    # click there clearing the selection; not a control
     "backdrop": {
         "AboutDialog.qml:dialog/Rectangle",
         "AlbumsView.qml:albumRows",
         "AlbumsView.qml:albums",
         "ArtistsView.qml:artists",
-        "EqualizerPanel.qml:equalizerScrim",
+        "Main.qml:upNextPlace",
         "FoldersView.qml:folderRows",
         "GenresView.qml:genreTiles",
         "SettingsDialog.qml:dialog/Rectangle",
@@ -140,6 +141,7 @@ USES = {
     "Btn": ("label", "tip", "later"),
     "MiniPlayer.qml:Button": ("tip",),
     "SelectionBar.qml:BarAction": ("tip",),  # the compact bar's actions, each an icon alone
+    "UpNext.qml:IconButton": ("tip",),  # Now Playing's queue's Save as playlist and Clear (#161)
 }
 
 
@@ -615,7 +617,7 @@ def test_a_label_ends_in_an_ellipsis_only_when_more_questions_follow():
     for at, label in SAID.items():
         file, name = at.split(":")
         item = tree.qml_item(tree.qml(file), name)
-        assert re.search(rf'(?:text|label): qsTr\("{re.escape(label)}"\)', item), at
+        assert re.search(rf'(?:text|label|name): qsTr\("{re.escape(label)}"\)', item), at
     tools = {name: label for name, label, _ in bulktools.TOOLS}
     assert tools == {"number": "Number tracks…", "replace": "Replace in field…",
                      "tidy": "Tidy case…", "copy": "Copy from…", "infer": "Infer…"}  # fmt: skip

@@ -496,7 +496,7 @@ def test_the_switch_shows_the_lyrics_in_each_mode_with_no_warning_and_text_in_it
     panel = {"none": "queueLyrics", "waveform": "waveLyrics"}.get(mode)
     if panel is not None:
         assert find(shell, panel).isVisible()
-        hidden = "nowQueue" if mode == "none" else "nowUpNext"
+        hidden = "nowQueue" if mode == "none" else "waveQueue"
         assert not find(shell, hidden).isVisible()
         assert find(shell, "findLyrics").property("later") == ""  # R17.4: it opens
     else:

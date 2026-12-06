@@ -808,11 +808,10 @@ def test_the_panel_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot,
 
 
 @pytest.mark.slow
-def test_now_playings_button_and_the_more_menu_open_it_and_esc_x_and_a_click_beside_close_it(
-    shell, qtbot
-):
+def test_now_playings_button_and_the_more_menu_open_it_and_esc_and_x_alone_close_it(shell, qtbot):
     """R19.2, R6.6: ⋮'s Equalizer… after Mini player, as R6.6 orders it (its order in the QML
-    file: a test never reaches a menu, testing.md)."""
+    file: a test never reaches a menu, testing.md). Only × and Esc close it (#161): not a click
+    beside it, nor one on it, its preset picker included."""
     eqp = shell.equalizer
     shell.player.go({"queue": "Glass Harbor"})
     shell.now.open()
@@ -847,7 +846,20 @@ def test_now_playings_button_and_the_more_menu_open_it_and_esc_x_and_a_click_bes
     settle(shell, qtbot)
     QTest.mouseClick(
         shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), QPoint(20, 300)
-    )
+    )  # beside it
+    QTest.mouseClick(
+        shell.window,
+        Qt.MouseButton.LeftButton,
+        Qt.KeyboardModifier(0),
+        at(shell, find(shell, "presetPicker")),
+    )  # its preset picker: its menu opens
+    qtbot.wait(100)
+    assert eqp.property("opened")
+    QTest.keyClick(shell.window, Qt.Key.Key_Escape)  # the menu closes
+    qtbot.wait(50)
+    assert eqp.property("opened")
+    click_close = at(shell, find(shell, "closeEqualizer"))
+    QTest.mouseClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), click_close)
     qtbot.waitUntil(lambda: not eqp.property("opened"), timeout=WAIT)
     with open(os.path.join(os.path.dirname(app.__file__), "qml", "ViewHeader.qml")) as f:
         qml = f.read()

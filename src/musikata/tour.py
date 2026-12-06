@@ -101,7 +101,7 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # (screen, what the window shows, as Library.go takes it): a screen is named for its mockup
 # (docs/mockups/README.md), L03 by its first word only (L03-songs, the name the README's screenshot
 # of the latest release has); one with no mockup takes the next number of its area (Artists, R2.6,
-# is L10; a search being typed, R2.7, is L12; Up next, R7.2, is N08). L03 and L07 show the Edit tags
+# is L10; a search being typed, R2.7, is L12). L03 and L07 show the Edit tags
 # panel (R4.2) as their mockups do, open on the songs selected with fields typed into it ("edit");
 # an album's page and an artist's show a search typed into the header over them, as their mockups do
 # (L02, L11, R2.7); an album's page and Folders' Cards are tinted by their covers' colours (R6.2.2),

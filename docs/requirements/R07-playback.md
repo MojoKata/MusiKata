@@ -4,9 +4,12 @@ R7.1. **Playing.** Double-clicking a song, or pressing Enter on a selection, pla
 rest of its list (the album, the playlist, the filtered Songs view) after it in the queue.
 **Play** on an album, artist, genre or playlist does the same from its first song.
 
-R7.2. **The queue.** The queue button in the now-playing bar opens **Up next**, a panel of the
-songs to come, then the songs played; Now Playing with **No visualization** shows the same queue
-at full size (R11.4.3). Songs can be reordered and removed there, and dropped onto
+R7.2. **The queue.** The queue button in the now-playing bar opens **Up next**
+(`N08-up-next`), a popup of the queue as Now Playing with **Waveform** and with **No
+visualization** shows it at full size, in the same groups and order, opened and scrolling as it
+does (R11.4.1, R11.4.3), without its buttons. It is centred over the queue button, with a point
+down to it, and kept inside the window. It has no ×: a click anywhere outside it closes it, as
+does Esc. Songs can be reordered and removed there, and dropped onto
 it (R6.10). Every song list's context menu has **Play next** and **Add to queue**. The queue is
 kept across restarts (R1.8).
 

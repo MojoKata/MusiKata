@@ -22,7 +22,8 @@ under the preamp ("−2.7 dB more, to keep from clipping").
 
 R19.2. **The Equalizer panel** opens from the **Equalizer** button in Now Playing's top row
 (R11.4), from ⋮ › **Equalizer…** (R6.6), and from Settings (R13.7). It floats over the view and
-stays open while the music plays: the on/off switch; the preset picker, the preset's kind
+stays open while the music plays, closed by its **×** or Esc alone, never by a click on it or
+beside it: the on/off switch; the preset picker, the preset's kind
 (**Parametric** or **Graphic**, R19.6) and its actions; the bands; and **Choose by genre**
 (R19.4). Every change is heard at once.
 

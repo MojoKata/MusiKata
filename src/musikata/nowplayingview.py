@@ -2,8 +2,8 @@
 Now Playing button, its cover, ‹ Library and Esc, R11.4.4), the visualization chosen in its picker
 and kept (R11.4.5), and what it says of the song playing: "Now playing · Track 4 of 10", the album
 line, the chips of its format, bit depth and sample rate, bit rate and ReplayGain (R11.4.1), the
-format N03 shows under its cover (R11.4.3), Up next's first songs (R11.4.1), and the waveform's
-minute marks.
+format N03 shows under its cover (R11.4.3), and the waveform's minute marks. The queue both
+Waveform and No visualization show is the Player bridge's `queueList` (#161).
 
 Now Playing is drawn over everything above the now-playing bar, the sidebar and the header
 included; the view it was opened from stays as it was underneath, so closing it goes back there.
@@ -40,13 +40,11 @@ from musikata_core.analysis.landscape import SECONDS
 from musikata_core.settings import ANALYZER_BANDS, ANALYZER_SPEEDS, VISUALIZATIONS
 
 from .models import KINDS, LOSSLESS, artist_text, cover_url, time_text
-from .nowplaying import read_songs
 from .resting import Rest
 
 # each choice of the picker (R11.4.5): its setting, its name and its icon (Icons.js)
 MODES = {"waveform": ("Waveform", "wave"), "analyzer": ("3D analyzer", "cube"),
          "none": ("No visualization", "nowave")}  # fmt: skip
-UP_NEXT_SHOWN = 5  # Up next's songs beside the cover with Waveform (N01)
 MARKS_AT_MOST = 12  # the waveform's minute marks, at most: longer songs mark every few minutes
 NOTHING = "Nothing is playing. Play a song, or press play on what's queued."
 MINUS = "−"  # the minus the mockups set before a negative gain
@@ -174,19 +172,6 @@ def details_of(c: sqlite3.Connection, song: int, mode: str) -> dict[str, Any]:
     }
 
 
-def up_next_rows(c: sqlite3.Connection, songs: list[int]) -> list[dict[str, str]]:
-    """Up next beside the cover (N01): each song's title, its artist and length, and its cover;
-    one gone from the index is left out."""
-    found = read_songs(c, songs)
-    rows = []
-    for song in songs:
-        info = found.get(song)
-        if info is not None:
-            line = " · ".join(p for p in (artist_text(info.artist), time_text(info.length)) if p)
-            rows.append({"title": info.title, "line": line, "cover": info.cover})
-    return rows
-
-
 class NowPlayingView(QObject):
     """Now Playing over the window (R11.4): open or not, its visualization, and the words of the
     song `player` (the Player bridge) shows, read through `read` with ReplayGain's `replaygain`
@@ -201,7 +186,7 @@ class NowPlayingView(QObject):
     # taking the focus as it opens (No visualization's queue) doesn't say `opened` changed in the
     # middle of QML's binding on it (a binding loop)
     restChanged = Signal()
-    songChanged = Signal()  # the song's words, its chips, Up next, the minute marks
+    songChanged = Signal()  # the song's words, its chips, the minute marks
     analyzerChanged = Signal()  # the analyzer's bands or speed
 
     def __init__(
@@ -225,13 +210,11 @@ class NowPlayingView(QObject):
         self._opened = False
         self._song: int | None = None
         self._details: dict[str, Any] = {}
-        self._up_next: list[dict[str, str]] = []
         self._marks: list[dict[str, Any]] = []
         self._length = 0.0
         self.rest = Rest(clock, motion, listening=self._rests, parent=self)
         self.rest.changed.connect(self.restChanged)
         player.changed.connect(self._song_changed)  # type: ignore[attr-defined]
-        player.queueChanged.connect(self._queue_changed)  # type: ignore[attr-defined]
 
     # ---------- open and closed (R11.4, R11.4.4) ----------
 
@@ -240,7 +223,6 @@ class NowPlayingView(QObject):
         if not self._opened:
             self._opened = True
             self._song_changed()
-            self._queue_changed()
             self._stir_as_it_rests()
             self.changed.emit()
             self.restChanged.emit()  # whether they rest at all
@@ -366,16 +348,6 @@ class NowPlayingView(QObject):
         self._song, self._details, self._length = song, details, length
         self.songChanged.emit()
 
-    def _queue_changed(self) -> None:
-        if not self._opened:
-            return
-        queue = getattr(self._player, "queue", None)
-        songs = [e.song for e in queue.upcoming[:UP_NEXT_SHOWN]] if queue is not None else []
-        rows = up_next_rows(self._read(), songs) if songs and self._read is not None else []
-        if rows != self._up_next:
-            self._up_next = rows
-            self.songChanged.emit()
-
     # ---------- what QML reads ----------
 
     def _get_opened(self) -> bool:
@@ -410,9 +382,6 @@ class NowPlayingView(QObject):
     def _get_details(self) -> dict[str, Any]:
         return self._details
 
-    def _get_up_next(self) -> list[dict[str, str]]:
-        return self._up_next
-
     def _get_marks(self) -> list[dict[str, Any]]:
         return self._marks
 
@@ -425,7 +394,6 @@ class NowPlayingView(QObject):
     modeName = QtProperty(str, _get_mode_name, notify=changed)  # Waveform
     modeIcon = QtProperty(str, _get_mode_icon, notify=changed)  # wave
     details = QtProperty(dict, _get_details, notify=songChanged)
-    upNext = QtProperty(list, _get_up_next, notify=songChanged)
     marks = QtProperty(list, _get_marks, notify=songChanged)  # [{at: 0.23, text: "1:00"}]
     emptyText = QtProperty(str, _get_empty_text, notify=songChanged)
     controls = QtProperty(  # its controls shown, or at rest (R11.4.2)

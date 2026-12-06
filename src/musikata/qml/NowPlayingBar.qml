@@ -18,6 +18,7 @@ import "."
 // with its menu open, it keeps Now Playing's controls from resting (`holding`, R11.4.2).
 Rectangle {
     id: bar
+    readonly property Item queueButton: queueButton  // where the Up next popup points (Main.qml)
     required property var player
     property var ratings: null  // a star clicked rates the song shown (R10.2)
     property var dragging: null  // songs dropped on the queue button play next (R6.10, R7.2)
@@ -360,6 +361,7 @@ Rectangle {
             ToolTip.delay: 600
         }
         BarButton {
+            id: queueButton
             objectName: "queueButton"
             icon: "queue"
             iconSize: 18
