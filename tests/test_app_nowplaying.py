@@ -23,7 +23,7 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
-from PySide6.QtCore import QPointF, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
@@ -140,12 +140,19 @@ def test_the_bars_line_and_up_nexts_name_the_artist_and_album():
     assert nowplaying.bar_line(alone) == nowplaying.row_line(alone) == "Unknown artist"
 
 
-def test_up_nexts_line_says_where_from_how_many_and_how_long():
-    assert nowplaying.queue_line("Glass Harbor", 7, 33 * 60) == (
-        "Playing from Glass Harbor · 7 up next · 33 min"
-    )
-    assert nowplaying.queue_line("", 1, 20) == "1 up next · 1 min"
-    assert nowplaying.queue_line("Songs", 0, 0) == "Playing from Songs · Nothing up next"
+def test_a_groups_heading_says_how_many_songs_and_how_long_they_take():
+    """#161: Played's and Coming up's headings: their songs' count and time, rounded to the
+    minute, in hours past an hour."""
+    words = nowplaying.group_words
+    assert words(3, 13 * 60 + 10) == "(3 songs · 13m)"
+    assert words(1, 20) == "(1 song · 1m)"  # under a minute: a minute
+    assert words(22, 4.5 * 3600) == "(22 songs · 4h 30m)"
+    assert words(30, 2 * 3600 + 20) == "(30 songs · 2h)"
+    assert words(1_200, 80 * 3600) == "(1,200 songs · 80h)"
+    assert words(2, 0) == "(2 songs)"  # no length known
+    assert [nowplaying.section_of(k) for k in ("played", "now", "next")] == [
+        "Played", "Now playing", "Coming up",
+    ]  # fmt: skip
 
 
 def test_the_volume_follows_the_ear_and_stays_between_nothing_and_full(qapp):
@@ -254,7 +261,7 @@ def test_up_nexts_rows_are_selected_and_enter_plays_and_delete_removes_them(made
     p.playSelected()
     wait_playing(qtbot, p, engine, 2)
     assert engine.played()[-1] == "Kindling.mp3"
-    assert marks()[0] == (True, True)  # its entry, now playing, still selected
+    assert marks()[1] == (True, True)  # its entry, now playing under Tidewater, still selected
 
 
 def test_a_song_that_ends_starts_the_next_until_the_queue_has_played_out(made, qtbot):
@@ -726,28 +733,37 @@ def test_play_next_and_add_to_queue_put_a_rows_songs_where_they_say(made, index,
     rows = [up.row_of(i) for i in range(up.rowCount())]
     assert [(r["kind"], r["section"], r["first"], r["title"]) for r in rows] == [
         ("now", "Now playing", True, "Tidewater"),
-        ("next", "Next · added by you", True, "03"),
-        ("next", "Next · added by you", False, "Kindling"),
-        ("next", "Next from Songs", True, "Glass Harbor"),
-        ("next", "Next from Songs", False, "03"),
-        ("next", "Next from Songs", False, "Kindling"),
+        ("next", "Coming up", True, "03"),  # the songs added first, under the one heading
+        ("next", "Coming up", False, "Kindling"),
+        ("next", "Coming up", False, "Glass Harbor"),
+        ("next", "Coming up", False, "03"),
+        ("next", "Coming up", False, "Kindling"),
     ]
     assert rows[0]["line"] == "Lumen Drift · Glass Harbor" and rows[0]["time"] == "3:20"
-    assert up.property("line") == "Playing from Songs · 5 up next · 7 min"
+    assert rows[0]["count"] == "" and rows[2]["count"] == ""  # Now playing's, and not a first
+    assert rows[1]["count"] == "(5 songs · 7m)"
     assert up.property("emptyText") == "" and up.row_of(99) is None
 
 
-def test_up_next_lists_the_songs_played_last_the_latest_first(made, index, qtbot):
+def test_up_next_lists_every_song_played_first_oldest_first_and_no_empty_group(made, index, qtbot):
     p, engine, songs = made
     p.cue(ids(index, "LD/GH/01.flac", "LD/GH/02.flac", "LD/GH/03.flac"), "Glass Harbor", at=2)
     up = p.property("upNext")
     assert [(up.row_of(i)["kind"], up.row_of(i)["title"]) for i in range(3)] == [
-        ("now", "03"), ("played", "Glass Harbor"), ("played", "Tidewater")
+        ("played", "Tidewater"), ("played", "Glass Harbor"), ("now", "03")
     ]  # fmt: skip
-    assert up.row_of(1)["section"] == "Played" and up.row_of(1)["first"] is True
-    assert up.property("line") == "Playing from Glass Harbor · Nothing up next"
+    assert up.row_of(0)["section"] == "Played" and up.row_of(0)["first"] is True
+    assert up.row_of(0)["count"].startswith("(2 songs · ")
+    assert up.property("homeRow") == 1
+    # nothing to come: no Coming up heading, as no Played one before anything played
+    assert [up.row_of(i)["section"] for i in range(up.rowCount())] == [
+        "Played", "Played", "Now playing",
+    ]  # fmt: skip
+    p.cue(ids(index, "LD/GH/01.flac", "LD/GH/02.flac"), "Glass Harbor", at=0)
+    assert [up.row_of(i)["section"] for i in range(up.rowCount())] == ["Now playing", "Coming up"]
+    assert up.property("homeRow") == -1
     role = {v.data().decode(): k for k, v in up.roleNames().items()}
-    assert up.data(up.index(0), role["title"]) == "03" and up.data(up.index(0), 0) is None
+    assert up.data(up.index(0), role["title"]) == "Tidewater" and up.data(up.index(0), 0) is None
     assert up.data(up.index(9), role["title"]) is None
 
 
@@ -775,7 +791,7 @@ def test_a_row_of_up_next_plays_moves_or_goes_at_a_click(made, index, qtbot):
     p.playRow(2)
     wait_playing(qtbot, p, engine, 2)
     assert engine.played()[-1] == "Kindling.mp3"
-    assert titles() == ["Kindling", "Glass Harbor", "Tidewater"]  # those skipped count as played
+    assert titles() == ["Tidewater", "Glass Harbor", "Kindling"]  # those skipped count as played
     p.playRow(99)
     assert len(engine.played()) == 2
 
@@ -803,7 +819,8 @@ def test_now_playings_queue_puts_every_song_played_above_the_one_playing(made, q
     ]  # every song played, oldest first (#161)
     assert full.row_of(0)["section"] == "Played" and full.row_of(2)["section"] == "Now playing"
     assert full.first_next() == 3 and full.property("homeRow") == 1  # the last song played
-    assert p.property("upNext").property("homeRow") == -1  # Up next opens at its first row
+    up = p.property("upNext")
+    assert [up.row_of(i)["title"] for i in range(up.rowCount())] == [r[1] for r in rows()]
     assert full.property("nowKey") == full.row_of(2)["key"]
     p.addToQueue(songs, 0)  # Tidewater again: added, so before the rest of the list (R7.2)
     assert [r[1] for r in rows()] == ["Tidewater", "Glass Harbor", "03", "Tidewater", "Kindling"]
@@ -851,7 +868,6 @@ def test_an_empty_up_next_says_so_and_a_song_gone_says_that(made, index):
     up = p.property("upNext")
     up.refresh()
     assert up.rowCount() == 0 and up.property("emptyText") == nowplaying.EMPTY
-    assert up.property("line") == ""
     p.cue([123456], "Songs")
     assert up.row_of(0)["title"] == "A song no longer in the library" and up.row_of(0)["line"] == ""
 
@@ -954,10 +970,13 @@ def test_the_bar_shows_the_song_and_its_buttons_play_it(shell, qtbot, qtlog):
     click(shell, find(shell, "queueButton"))
     qtbot.waitUntil(lambda: find(shell, "upNext").isVisible(), timeout=WAIT)
     shell.window.grabWindow()
-    assert find(shell, "upNextLine").property("text").startswith("Playing from Glass Harbor")
+    assert not find(shell, "upNextNote").isVisible()  # nothing to say: no line (#161)
+    assert tree.named(shell.window.contentItem(), "closeUpNext") == []  # no x: a click outside
     rows = find(shell, "upNextRows")
     qtbot.waitUntil(lambda: rows.property("count") == 3, timeout=WAIT)
-    click(shell, find(shell, "closeUpNext"))
+    QTest.mouseClick(
+        shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), QPoint(400, 300)
+    )
     qtbot.waitUntil(lambda: not find(shell, "upNext").isVisible(), timeout=WAIT)
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
@@ -984,7 +1003,7 @@ def test_a_root_gone_while_a_song_plays_greys_next_and_up_next_says_why(
     assert p.property("title") == "Tidewater" and p.property("playing")
     click(shell, find(shell, "queueButton"))
     qtbot.waitUntil(lambda: find(shell, "upNext").isVisible(), timeout=WAIT)
-    assert find(shell, "upNextLine").property("text") == why
+    assert find(shell, "upNextNote").property("text") == why
     shell.window.grabWindow()
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []

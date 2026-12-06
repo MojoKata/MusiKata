@@ -2084,7 +2084,7 @@ class Player(QObject):
         self._cued_at = 0.0  # where play starts the cued song: its place kept across a restart
         self._begun_at = 0.0  # where the engine was asked to start the song it plays
         self._up_next = UpNextModel(read, self.queue, self)
-        self._queue_list = UpNextModel(read, self.queue, self, played_above=True)  # R11.4.3
+        self._queue_list = UpNextModel(read, self.queue, self)  # R11.4.3
         self._up_next_open = False
         # the ring of what the device played (A4.3); an engine of a test's has none: one never fed
         found = getattr(self._engine, "analyzer", None)

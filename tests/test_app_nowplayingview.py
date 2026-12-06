@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, FakeEngine
-from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QObject, QPointF, Qt, Signal
+from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QWindow
 from PySide6.QtTest import QTest
 
@@ -708,25 +708,77 @@ def test_the_queue_opens_on_the_last_song_played_and_follows_the_song_unless_scr
 
 
 @pytest.mark.slow
-def test_up_nexts_headings_stay_in_view_as_it_scrolls_its_order_kept(shell, qtbot):
-    """#161: the panel the bar's queue button opens keeps its order (the song playing first,
-    the songs played last), and its headings are held at its top as Now Playing's are."""
+def test_up_next_is_the_queue_in_its_order_pointing_down_to_its_button_closed_by_a_click_outside(
+    shell, qtbot
+):
+    """#161: the popup the bar's queue button opens lists the queue as Now Playing does, every song
+    played first, its headings held at its top as it scrolls, each with its count and time; it is
+    centred over the queue button with a point down to it, has no x, and a click anywhere outside
+    it closes it, but not one inside it, nor the queue button's own, which closes it once."""
     p = shell.player
     p.go({"queue": "Glass Harbor", "at": 3, "upNext": True})
     settle(shell, qtbot)
     panel = find(shell, "upNext")
     rows = tree.one(panel, "upNextRows")
     model = p.property("upNext")
-    assert [model.row_of(i)["kind"] for i in range(model.rowCount())][:2] == ["now", "next"]
+    assert [model.row_of(i)["kind"] for i in range(model.rowCount())] == [
+        "played", "played", "played", "now", "next",
+    ]  # fmt: skip
+    button, point = find(shell, "queueButton"), find(shell, "upNextPoint")
+    centre = button.mapToScene(QPointF(button.width() / 2, 0))
+    middle = panel.mapToScene(QPointF(panel.width() / 2, panel.height()))
+    assert middle.x() == pytest.approx(centre.x(), abs=1) or panel.mapToScene(
+        QPointF(panel.width(), 0)
+    ).x() == pytest.approx(shell.window.width() - 16, abs=1)  # centred, or kept in the window
+    tip = point.mapToScene(QPointF(point.width() / 2, point.height() / 2))
+    assert tip.x() == pytest.approx(centre.x(), abs=1)
+    assert middle.y() < centre.y() and centre.y() - middle.y() < 20  # just above the button
+    assert tree.named(shell.window.contentItem(), "closeUpNext") == []
     pinned = tree.one(panel, "upNextPinned")
-    assert not pinned.isVisible()
-    rows.setProperty("contentY", rows.property("originY") + 30)  # into Now playing's one row
-    qtbot.wait(50)
-    assert not pinned.isVisible()  # a group of one goes straight along
-    first_played = row_item(rows, 2)
-    rows.setProperty("contentY", first_played.y() + 40)  # into the first song played
+    rows.setProperty("contentY", row_item(rows, 1).y() + 10)  # into the second song played
     qtbot.waitUntil(lambda: pinned.isVisible(), timeout=WAIT)
-    assert pinned.property("text") == "Played" and pinned.property("y") <= 0
+    assert pinned.property("text") == "Played" and pinned.property("count").startswith("(3 songs")
+    left = QTest.mouseClick
+    left(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0),
+         panel.mapToScene(QPointF(panel.width() / 2, panel.height() / 2)).toPoint())  # fmt: skip
+    qtbot.wait(50)
+    assert panel.isVisible()  # inside: it stays
+    click(shell, button)  # its button: closed, not opened again
+    qtbot.waitUntil(lambda: not panel.isVisible(), timeout=WAIT)
+    qtbot.wait(50)
+    assert not panel.isVisible()
+    click(shell, button)
+    qtbot.waitUntil(lambda: panel.isVisible(), timeout=WAIT)
+    left(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), QPoint(400, 300))
+    qtbot.waitUntil(lambda: not panel.isVisible(), timeout=WAIT)  # outside: closed
+    p.go({})
+    p.clearQueue()
+
+
+@pytest.mark.slow
+def test_now_playings_queue_has_no_title_its_buttons_icons_and_no_panel_nor_the_waveform(
+    shell, qtbot
+):
+    """#161: Save as playlist and Clear as icons, their tooltips saying what they do; no title,
+    and no panel behind the queue or the waveform: both on the view itself."""
+    p, now = shell.player, shell.now
+    p.go({"queue": "Glass Harbor", "at": 3})
+    now.go({"nowPlaying": "waveform"})
+    settle(shell, qtbot)
+    queue = find(shell, "waveQueue")
+    assert queue.property("color").alpha() == 0
+    assert (
+        "border.color"
+        not in tree.qml("UpNext.qml").split("Rectangle {\n    id: panel")[1].split("\n\n")[0]
+    )
+    assert find(shell, "nowWaveformPanel").property("color").alpha() == 0
+    save, clear = find(shell, "saveQueue"), find(shell, "clearQueue")
+    assert (save.property("tip"), clear.property("tip")) == (
+        "Save the queue as a playlist", "Take every song out but the one playing",
+    )  # fmt: skip
+    assert save.width() == save.height() == 32 and clear.property("icon") == "clearQueue"
+    words = [i.property("text") for i in tree.walk(queue) if i.property("text") is not None]
+    assert "Queue" not in words and not any(str(w).startswith("Playing from") for w in words)
     p.go({})
     p.clearQueue()
 

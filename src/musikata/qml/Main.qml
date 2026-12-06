@@ -426,16 +426,6 @@ Window {
             eq: win.equalizer
             onClosed: if (win.nowPlaying.opened) nowView.forceActiveFocus()
         }
-        UpNext {
-            enabled: !win.modal  // nothing behind a dialog takes a click
-            objectName: "upNext"
-            anchors { right: parent.right; bottom: bar.top; rightMargin: 16; bottomMargin: 12 }
-            width: Math.min(420, win.contentItem.width - sidebar.width - 32)
-            height: Math.max(200, bar.y - 12 - 76)
-            visible: win.player.upNextOpen
-            player: win.player
-            dragging: win.dragging
-        }
         MessageBar {
             enabled: !win.modal  // nothing behind a dialog takes a click
             objectName: "message"
@@ -474,6 +464,72 @@ Window {
                     GradientStop { position: 0.6; color: Theme.accent }
                     GradientStop { position: 1; color: Theme.pink }
                 }
+            }
+        }
+        // the Up next popup (R7.2, #161, N08-up-next), over the views and the bar's edge: centred over
+        // the bar's queue button and pointing down to it, kept in the window; a click anywhere
+        // outside it closes it, and goes on to what it was on
+        Item {
+            id: upNextPlace
+            readonly property var button: bar.queueButton
+            // the queue button's centre and top, in this item's parent: worked out again as it
+            // opens and as the window changes, the bar's buttons moving with it
+            property point at: Qt.point(0, 0)
+            function place() { upNextPlace.at = button.mapToItem(upNextPlace.parent, button.width / 2, 0) }
+            readonly property real point: 10  // how far the point reaches down from its foot
+            visible: win.player.upNextOpen
+            anchors.fill: parent
+            onVisibleChanged: if (visible) place()
+            onWidthChanged: Qt.callLater(place)
+            onHeightChanged: Qt.callLater(place)
+            TapHandler {  // passive: what was clicked takes the click too
+                objectName: "upNextOutside"
+                enabled: upNextPlace.visible && !win.modal
+                gesturePolicy: TapHandler.DragThreshold
+                onTapped: (point) => {
+                    const p = point.scenePosition
+                    const inside = (item) => {
+                        const q = item.mapFromItem(null, p.x, p.y)
+                        return q.x >= 0 && q.y >= 0 && q.x <= item.width && q.y <= item.height
+                    }
+                    if (!inside(upNext) && !inside(upNextPlace.button))
+                        win.player.closeUpNext()
+                }
+            }
+            Repeater {  // its shadow, as the mini player's: soft rings a little below it
+                model: 6
+                Rectangle {
+                    required property int index
+                    x: upNext.x - index * 2
+                    y: upNext.y - index * 2 + 3
+                    width: upNext.width + index * 4
+                    height: upNext.height + index * 4
+                    radius: upNext.radius + index * 2
+                    color: "transparent"
+                    border.width: 2
+                    border.color: Qt.rgba(0, 0, 0, 0.11 - index * 0.016)
+                }
+            }
+            Rectangle {  // the point down to the queue button, its upper half under the popup
+                objectName: "upNextPoint"
+                width: upNextPlace.point * Math.SQRT2
+                height: width
+                rotation: 45
+                x: upNextPlace.at.x - width / 2
+                y: upNext.y + upNext.height - height / 2
+                color: Theme.surface
+            }
+            UpNext {
+                id: upNext
+                enabled: !win.modal  // nothing behind a dialog takes a click
+                objectName: "upNext"
+                width: Math.min(420, win.contentItem.width - 32)
+                x: Math.max(16, Math.min(parent.width - width - 16, upNextPlace.at.x - width / 2))
+                y: 76
+                height: Math.max(200, upNextPlace.at.y - 4 - upNextPlace.point - y)
+                visible: win.player.upNextOpen
+                player: win.player
+                dragging: win.dragging
             }
         }
         ToolDialog {

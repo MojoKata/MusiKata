@@ -41,7 +41,8 @@ R11.4.1. With **Waveform** (`N01-now-playing-waveform`): the cover large on the 
 playing · Track 4 of 10", the title, artist, album, year and genre, the rating, and chips for the
 format, bit depth and sample rate, bit rate and ReplayGain; the queue at full size on the right, as
 with No visualization (R11.4.3), from the top down to just above the waveform; and across the
-bottom the song's waveform, large, with the play head, its time, and minute marks.
+bottom the song's waveform, large, with the play head, its time, and minute marks, with no panel
+behind it.
 
 R11.4.2. With **3D analyzer**: the analyzer fills the view, with a small card of the cover, title
 and artist in the top-left corner. Its controls rest, as a video player's do
@@ -67,16 +68,19 @@ queue on the right.
   very bottom edge a thin bright green line (`progress`, R6.2) showing how much of the song has
   played. Paused, the bars settle to nothing and the line stays. Under the cover: "Now playing ·
   Track 4 of 10", the title, artist, album, year and genre, the rating, and the format.
-- **The queue** (R7.2) at full size: every song played, dimmed, oldest first; the playing song, highlighted; the
-  songs added with **Play next** or **Add to queue** ("Next · added by you"); then the rest of
-  what is playing ("Next from Glass Harbor"), each with its cover, title, artist and album, and
-  length. Above it, where the queue comes from, how many songs are left and how long they take,
-  **Save as playlist…** (R8.3) and **Clear**. A row under the pointer shows its drag handle and
+- **The queue** (R7.2) at full size: just its songs, in three groups, with no title and no
+  panel behind them. **Played**: every song played, dimmed, oldest first; **Now playing**: the
+  playing song, highlighted; **Coming up**: the songs added with **Play next** or **Add to
+  queue**, then the rest of what is playing; each with its cover, title, artist and album, and
+  length. Played's and Coming up's headings give their songs' count and time, as "(22 songs ·
+  4h 30m)"; a group with no songs isn't shown. Above it, at its right, **Save as playlist…**
+  (R8.3) and **Clear** as icons, each with its tooltip. A row under the pointer shows its drag handle and
   **×**; rows are reordered by dragging, and songs dropped on it are added (R6.10). It opens with
   the last song played just above the song playing, and goes back there when the song changes,
   unless it was scrolled by hand in the last 10 seconds. As it scrolls, each group's heading
   stays in view while its group does: it leaves its place over the group's first row only to stay
-  at the top of the list, never the room its group takes, and goes with the group's last row.
+  at the top of the list, never the room its group takes, and goes with the group's last row; the
+  rows go out of sight under it.
 
 R11.4.4. **Esc**, **‹ Library**, or the **Now Playing** button again goes back to the view it was
 opened from.

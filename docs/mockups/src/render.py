@@ -378,6 +378,10 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         p.drawLine(P(3, 13.5), P(10, 13.5))
         p.setBrush(col(color)); p.setPen(Qt.NoPen)
         poly([(13, 11.5), (17.5, 14.5), (13, 17.5)], True)
+    elif name == "clear_queue":  # the queue's lines, an x in place of the last's end (#161)
+        for yy, x2 in ((4.5, 17), (9, 17), (13.5, 9)):
+            p.drawLine(P(3, yy), P(x2, yy))
+        p.drawLine(P(12.5, 11.5), P(17, 16)); p.drawLine(P(17, 11.5), P(12.5, 16))
     elif name == "gear":
         p.drawEllipse(P(10, 10), 2.6, 2.6)
         for i in range(8):
@@ -2817,12 +2821,11 @@ def n01_now_waveform(p):
         if cx > tx and cx + cw > qx - 32:
             cx, cy = tx, cy + 32
         cx += chip(p, cx, cy, c, "muted", "raised", 24, size=11) + 8
-    queue_panel(p, qx, 82, qw, 444 - 18 - 82, QUEUE, "Playing from Glass Harbor · 7 up next · 33 min",
-                hover=None)
+    queue_panel(p, qx, 82, qw, 444 - 18 - 82, QUEUE, hover=None)  # no panel: on the view (#161)
     # the big linear waveform
     wy, wh = 470, 150
     wx, ww = 96, W - 192
-    rect(p, wx - 16, wy - 26, ww + 32, wh + 60, 16, col("surface", 0.6), "border")
+    # no panel: the waveform and its marks on the view, as the queue is (#161)
     pos = 0.38
     waveform(p, wx, wy, ww, wh, pos, seed=11, bar=3, gap=1.6, dim="#2a2f3b")
     rect(p, wx + ww * pos - 1, wy - 12, 2, wh + 24, 1, "text")
@@ -2935,20 +2938,21 @@ QUEUE = [
     (None, "Glass Harbor", "Lumen Drift · Glass Harbor", "5:11", 11),
     (None, "Small Hours", "Lumen Drift · Glass Harbor", "3:47", 11),
     ("NOW PLAYING", "Signal Fires", "Lumen Drift · Glass Harbor", "4:18", 11),
-    ("NEXT · ADDED BY YOU", "Neap Tide", "Lumen Drift · Tide Tables", "4:31", 131),
+    ("COMING UP", "Neap Tide", "Lumen Drift · Tide Tables", "4:31", 131),
     (None, "Lanternlight", "Mara Okafor · Salt & Ember", "5:06", 37),
-    ("NEXT FROM GLASS HARBOR", "Undertow", "Lumen Drift · Glass Harbor", "6:03", 11),
+    (None, "Undertow", "Lumen Drift · Glass Harbor", "6:03", 11),
     (None, "Parallax", "Lumen Drift · Glass Harbor", "3:55", 11),
     (None, "Lowlight", "Lumen Drift · Glass Harbor", "4:40", 11),
     (None, "Salt in the Wires", "Lumen Drift · Glass Harbor", "5:26", 11),
     (None, "Breakers", "Lumen Drift · Glass Harbor", "3:12", 11),
+    (None, "Harbor Lights (Reprise)", "Lumen Drift · Glass Harbor", "2:58", 11),
 ]
 
 
 QUEUE_OUTSIDE = [
     # files opened from the system, outside the music root (R1.7.1)
     ("NOW PLAYING", "Harbor Lights", "Mara Okafor · Downloads", "4:52", 211),
-    ("NEXT · OPENED WITH IT", "Tidewater", "Mara Okafor · Downloads", "3:38", 211),
+    ("COMING UP", "Tidewater", "Mara Okafor · Downloads", "3:38", 211),
     (None, "Low Beacon", "Mara Okafor · Downloads", "5:14", 211),
 ]
 
@@ -2956,18 +2960,44 @@ QUEUE_OUTSIDE = [
 QUEUE_HEAD, QUEUE_ROW, QUEUE_GAP = 22, 46, 6  # a heading, a row, and the room before a heading
 
 
-def queue_panel(p, qx, qy, qw, qh, rows, line, home=True, hover="Lanternlight"):
-    """Now Playing's queue at full size (R7.2, R11.4.3): its heading, line, Save as playlist… and
-    Clear, then its rows in their groups. `home`: scrolled as it opens (#161), the last song
-    played just under the heading Played, which is held at the list's top over the songs played
-    before it, the scroll bar saying there is more above."""
-    rect(p, qx, qy, qw, qh, 16, col("surface", 0.72), "border")
+def group_words(rows):
+    """Each group's count and time, by its heading: "3 songs · 13m" (#161)."""
+    out, sec = {}, None
+    for r in rows:
+        sec = r[0] or sec
+        m, s_ = r[3].split(":")
+        n, t = out.get(sec, (0, 0))
+        out[sec] = (n + 1, t + int(m) * 60 + int(s_))
+    words = {}
+    for sec, (n, t) in out.items():
+        mins = round(t / 60)
+        span = f"{mins // 60}h {mins % 60}m" if mins >= 60 else f"{mins}m"
+        words[sec] = f"({n} song{'s' if n != 1 else ''} · {span})"
+    return words
+
+
+def queue_panel(p, qx, qy, qw, qh, rows, home=True, hover="Lanternlight", fill=None, tip=None, tools=True):
+    """The queue (R7.2, R11.4.3, #161): Save as playlist… and Clear as icons at its top right,
+    then its songs in three groups, Played, Now playing and Coming up, Played's and Coming up's
+    heading with its songs' count and time; no title, no border.
+    `home`: scrolled as it opens, the last song played just under the heading Played, which is
+    held at the list's top over the songs played before it, the scroll bar saying there is more
+    above. `fill` None: no panel, the rows on what is behind. `tip`: the button under the
+    pointer, its tooltip shown ("save" or "clear"). `tools` False: no buttons, the list from its
+    top (the Up next popup)."""
+    if fill is not None:
+        rect(p, qx, qy, qw, qh, 16, fill)
     ix, iw = qx + 24, qw - 48
-    bx = qx + qw - 24
-    bx -= button(p, bx - 74, qy + 22, "Clear", "quiet", w=74, h=32, size=12.5)
-    button(p, bx - 168, qy + 22, "Save as playlist…", "ghost", "playlist", w=160, h=32, size=12.5)
-    text(p, ix, qy + 18, "Queue", 18, "text", 700)
-    text(p, ix, qy + 44, line, 12, "muted", w=bx - 168 - ix - 12)
+    for k, (name, ic, words) in [] if not tools else enumerate((("clear", "clear_queue", "Take every song out but the one playing"),
+                                           ("save", "playlist", "Save the queue as a playlist"))):
+        bx = qx + qw - 24 - 32 - k * 40
+        if tip == name:
+            rect(p, bx, qy + 16, 32, 32, 8, "hover")
+        icon(p, ic, bx + 16, qy + 32, 17, "text" if tip == name else "muted")
+        if tip == name:
+            tooltip(p, bx + 32 - tw(words, 12) - 24, qy + 54, words)
+            pointer(p, bx + 18, qy + 34)
+    counted = group_words(rows)
     # each row's place in the list and its group; each group's heading, first row and last row
     places, of, groups, y = [], [], [], 0
     for i, (sec, *_rest) in enumerate(rows):
@@ -2979,7 +3009,7 @@ def queue_panel(p, qx, qy, qw, qh, rows, line, home=True, hover="Lanternlight"):
         places.append(y)
         of.append(groups[-1][0])
         y += QUEUE_ROW
-    ly, lh = qy + 80, qh - 90
+    ly, lh = (qy + 58, qh - 68) if tools else (qy + 14, qh - 24)
     scroll = 0
     if home and "PLAYED" in of:
         last = max(i for i, g in enumerate(of) if g == "PLAYED")
@@ -2992,9 +3022,15 @@ def queue_panel(p, qx, qy, qw, qh, rows, line, home=True, hover="Lanternlight"):
         if head < scroll and bottom - QUEUE_HEAD > head:
             held = (sec, ly + bottom - QUEUE_HEAD - scroll)
     p.save()
-    p.setClipRect(QRectF(qx, max(ly, held[1] + QUEUE_HEAD) if held else ly, qw, lh))
+    top = max(ly, held[1] + QUEUE_HEAD) if held else ly
+    p.setClipRect(QRectF(qx, top, qw, ly + lh - top))
+    def heading(sec, y_):
+        w_ = text(p, ix, y_, sec, 10.5, "faint", 700, h=20)
+        if sec != "NOW PLAYING":
+            text(p, ix + w_ + 6, y_, counted[sec], 11, "faint", 500, h=20)
+
     for sec, head, _first, _last in groups:
-        text(p, ix, ly + head - scroll, sec, 10.5, "faint", 700, h=20)
+        heading(sec, ly + head - scroll)
     for i, (sec, title, sub_, length, seed) in enumerate(rows):
         yy = ly + places[i] - scroll
         now, played = of[i] == "NOW PLAYING", of[i] == "PLAYED"
@@ -3020,7 +3056,7 @@ def queue_panel(p, qx, qy, qw, qh, rows, line, home=True, hover="Lanternlight"):
     if held:
         p.save()
         p.setClipRect(QRectF(qx, ly, qw, lh))
-        text(p, ix, held[1], held[0], 10.5, "faint", 700, h=20)
+        heading(held[0], held[1])
         p.restore()
     if y > lh:  # the scroll bar: the list is longer than its room
         th = lh * lh / y
@@ -3056,12 +3092,38 @@ def n03_now_queue(p, outside=False):
     # the queue, full size (R7.2), as it opens: the last song played just under Played (#161)
     qx, qy = 480, 82
     queue_panel(p, qx, qy, W - qx - 40, H - BAR_H - qy - 22, QUEUE_OUTSIDE if outside else QUEUE,
-                "Opened from Downloads · 2 up next · 9 min" if outside
-                else "Playing from Glass Harbor · 7 up next · 33 min", home=not outside)
+                home=not outside, tip=None if outside else "save")
     if outside:
         nowbar(p, np_open=True, title="Harbor Lights", artist="Mara Okafor — not in your library", seed=211, pos=0.38)
     else:
         nowbar(p, np_open=True, sleep="23:40")
+
+
+def n08_up_next(p):
+    """The Up next popup (R7.2, #161) over Albums, from the bar's queue button: the queue as Now
+    Playing has it, in the same order and opened on the song playing, without its buttons (Save
+    as playlist… and Clear are Now Playing's), on its own fill and shadow as it floats over the
+    view, centred over the button and pointing down to it, with no x: a click anywhere outside
+    it closes it."""
+    l01_albums(p)
+    bx, by = W - 280, H - BAR_H + 23  # the queue button: its centre, and its top
+    point = 10  # the point down to it, from the popup's foot
+    qw, qy = 420, 76
+    qx = min(W - 16 - qw, max(16, bx - qw / 2))  # centred over the button, kept in the window
+    qh = by - 4 - point - qy
+    shadow(p, qx, qy, qw, qh, 14, 26)
+    p.setPen(Qt.NoPen)
+    p.setBrush(col("surface"))
+    p.drawPolygon(QPolygonF([QPointF(bx - point - 2, qy + qh - 1), QPointF(bx + point + 2, qy + qh - 1),
+                             QPointF(bx, qy + qh + point)]))
+    earlier = [("PLAYED", t, "Lumen Drift · Tide Tables", n, 131)
+               for t, n in (("Slack Water", "3:58"), ("Spring Tide", "4:44"), ("Ebb & Flow", "5:02"))]
+    later = [(None, t, "Mara Okafor · Salt & Ember", n, 37)
+             for t, n in (("Ember Line", "4:12"), ("Salt Road", "3:49"), ("Low Fire", "5:20"))]
+    rows = earlier + [(None, *r[1:]) if r[0] == "PLAYED" else r for r in QUEUE] + later  # a longer evening
+    queue_panel(p, qx, qy, qw, qh, rows, hover="Parallax", fill=col("surface"), tools=False)
+    rect(p, W - 296, H - BAR_H + 23, 32, 36, 8, "hover")  # the queue button, lit while it is open
+    icon(p, "queue", W - 280, H - BAR_H + 41, 18, "text")
 
 
 def n07_now_not_in_library(p):
@@ -4866,6 +4928,7 @@ SCREENS = {
     "N05-equalizer": n05_equalizer,
     "N06-equalizer-graphic": n06_equalizer_graphic,
     "N07-now-playing-not-in-library": n07_now_not_in_library,
+    "N08-up-next": n08_up_next,
     "N11-now-playing-3d-analyzer-at-rest": n11_now_3d_at_rest,
     "S01-settings-tags": s01_settings,
     "S04-settings-first-start": s04_settings_first_start,

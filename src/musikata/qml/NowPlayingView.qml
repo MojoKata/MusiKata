@@ -13,11 +13,12 @@ import "."
 // Esc or ‹ Library closes it (R11.4.4), as the bar's Now Playing button does. Its background
 // is tinted with the cover's colour (R6.2.2).
 //
-// With Waveform (R11.4.1, N01-now-playing-waveform): the cover large on the left, then "Now playing ·
-// Track 4 of 10", the title, artist, album, year and genre, the rating (set by its stars, R10.2),
-// and the chips of the format, bit depth and sample rate, bit rate and ReplayGain; the queue at full
-// size on the right, as with No visualization (UpNext, `full`, #161); and across the bottom the song's waveform, large, with the play head and its time, and the
-// minute marks: clicking or dragging on it seeks there (R7.4).
+// With Waveform (R11.4.1, N01-now-playing-waveform): the cover large on the left, then "Now playing
+// · Track 4 of 10", the title, artist, album, year and genre, the rating (set by its stars, R10.2),
+// and the chips of the format, bit depth and sample rate, bit rate and ReplayGain; the queue at
+// full size on the right, as with No visualization (UpNext, `full`, #161); and across the bottom
+// the song's waveform, large, with the play head and its time, and the minute marks, on the view
+// itself, as the queue is (#161): clicking or dragging on it seeks there (R7.4).
 //
 // With No visualization (R11.4.3, N03-now-playing-queue): the cover with the song's spectrum over its
 // lower part (CoverSpectrum, A5.6) and the progress line along its foot; under it the song's words,
@@ -648,9 +649,7 @@ Rectangle {
             width: parent.width - 2 * x
             height: Math.max(120, 210 * np.k)
             y: Math.min(parent.height - height - 24, waveCover.y + waveCover.height + 24 * np.k)
-            radius: 16
-            color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.6)
-            border.color: Theme.border
+            color: "transparent"  // no panel: the waveform on the view itself (#161)
             Item {
                 id: bigWave
                 objectName: "nowSeek"

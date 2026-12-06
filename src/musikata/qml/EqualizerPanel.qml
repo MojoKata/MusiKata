@@ -5,15 +5,16 @@ import MusiKata
 import "."
 
 // The Equalizer panel (R19.2), floating over the view above the now-playing bar while the music
-// plays: opened from Now Playing's Equalizer button and ⋮ › Equalizer… (R6.6); ×, Esc or a click
-// beside it closes it. Drawn as N05-equalizer (parametric) and N06-equalizer-graphic draw it: the
-// on/off switch; the preset picker, its pill (one word, R19.4's words in its tooltip) and its menu
-// of presets and actions; the Parametric / Graphic switch (R19.6) and the preset's actions (R19.3,
-// R19.7); the graph with its numbered handles and the selected band in four columns, or the preamp
-// and ten sliders with the curve across them; the level held down under the preamp (R19.1); and
-// Choose by genre with Genres…'s table (R19.4). What every part says and does is the bridge's
-// (equalizer.py); the curve is one image (curveitem.py). No instructions for the mouse are shown:
-// every handle, slider and field takes the keyboard (R18.2), Tab moving between them.
+// plays: opened from Now Playing's Equalizer button and ⋮ › Equalizer… (R6.6); × or Esc closes it,
+// and nothing else: not a click on it, its preset picker included, nor one beside it (#161). Drawn
+// as N05-equalizer (parametric) and N06-equalizer-graphic draw it: the on/off switch; the preset
+// picker, its pill (one word, R19.4's words in its tooltip) and its menu of presets and actions;
+// the Parametric / Graphic switch (R19.6) and the preset's actions (R19.3, R19.7); the graph with
+// its numbered handles and the selected band in four columns, or the preamp and ten sliders with
+// the curve across them; the level held down under the preamp (R19.1); and Choose by genre with
+// Genres…'s table (R19.4). What every part says and does is the bridge's (equalizer.py); the curve
+// is one image (curveitem.py). No instructions for the mouse are shown: every handle, slider and
+// field takes the keyboard (R18.2), Tab moving between them.
 Item {
     id: panel
     required property var eq
@@ -23,11 +24,11 @@ Item {
 
     readonly property bool parametric: panel.eq.kind === "parametric"
 
-    Rectangle {  // the view behind, dimmed; a click there closes the panel
+    Rectangle {  // the view behind, dimmed; a click there reaches nothing and closes nothing (#161)
         objectName: "equalizerScrim"
         anchors.fill: parent
         color: Theme.scrim
-        TapHandler { onTapped: panel.eq.close() }
+        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
         WheelHandler { }
     }
 
