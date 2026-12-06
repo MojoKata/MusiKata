@@ -803,6 +803,7 @@ def test_now_playings_queue_puts_every_song_played_above_the_one_playing(made, q
     ]  # every song played, oldest first (#161)
     assert full.row_of(0)["section"] == "Played" and full.row_of(2)["section"] == "Now playing"
     assert full.first_next() == 3 and full.property("homeRow") == 1  # the last song played
+    assert p.property("upNext").property("homeRow") == -1  # Up next opens at its first row
     assert full.property("nowKey") == full.row_of(2)["key"]
     p.addToQueue(songs, 0)  # Tidewater again: added, so before the rest of the list (R7.2)
     assert [r[1] for r in rows()] == ["Tidewater", "Glass Harbor", "03", "Tidewater", "Kindling"]
