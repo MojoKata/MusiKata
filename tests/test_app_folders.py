@@ -189,6 +189,38 @@ def test_a_folders_songs_sort_by_disc_and_track_then_name_and_show_their_number(
         index.close()
 
 
+# an artist's folders of mixed years, a one-album artist whose songs share one, and a folder of
+# folders (#165)
+YEARS = [
+    {"path": "Artist/Alpha/01.flac", "year": 2020}, {"path": "Artist/Beta/01.flac", "year": 2001},
+    {"path": "Artist/Live/01.flac", "year": 2003}, {"path": "Artist/Live/02.flac", "year": 2004},
+    {"path": "Artist/Remixes/Glass/01.flac", "year": 1999},
+    {"path": "Zed/One/01.flac", "year": 1990},
+]  # fmt: skip
+
+
+def test_a_folders_albums_sort_by_year_then_name_and_its_other_folders_after_them(tmp_path, qapp):
+    """R2.9.2, #165: subfolders holding songs of their own (albums' folders) by the year their
+    songs share, then by name; the rest after them, by name: one of mixed years, a folder of
+    folders, and at the root an artist's folder though every song beneath it is of one year. A
+    search lists them by name."""
+    index = db.Index(str(tmp_path / "years.db"))
+    fill(index, YEARS)
+    view = folders.FolderView(index.read)
+    try:
+        assert rows(view) == [("folder", "Artist"), ("folder", "Zed")]
+        view.open("Artist")
+        assert rows(view) == [("folder", "Beta"), ("folder", "Alpha"), ("folder", "Live"),
+                              ("folder", "Remixes")]  # fmt: skip
+        m = view.property("model")
+        paths = dict(m._read().execute("SELECT id, path FROM song"))
+        first = [paths[i] for i in m.beneath()][:2]
+        assert first == ["Artist/Beta/01.flac", "Artist/Alpha/01.flac"]
+    finally:
+        view.property("model").wait()
+        index.close()
+
+
 def test_a_folders_list_row_shows_what_its_songs_share_and_their_total_time(view):
     view.open("Lumen Drift")
     glass = view.property("model").row(0)

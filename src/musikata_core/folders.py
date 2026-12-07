@@ -528,6 +528,16 @@ def beneath(column: str, path: str) -> tuple[str, tuple[str, ...]]:
     return f"({column} >= ? AND {column} < ?)", (path + "/", path + "0")
 
 
+def folder_order(
+    songs: int, year: int | None, name_key: str, path: str
+) -> tuple[bool, int, str, str]:
+    """Where a subfolder sorts among its others (R2.9.2, #165): one holding songs of its own (an
+    album's folder) by the year they share, then by name; the rest (an artist's folder, one of
+    mixed years) after them, by name."""
+    dated = year if songs > 0 else None
+    return (dated is None, dated or 0, name_key, path)
+
+
 def file_order(
     disc: int | None, track: int | None, name_key: str, path: str
 ) -> tuple[bool, int, bool, int, str, str]:
@@ -539,15 +549,15 @@ def file_order(
 
 def songs_beneath(c: sqlite3.Connection, path: str) -> list[int]:
     """The ids of the songs beneath a folder ("" for the root) in the order Folders lists them
-    (R2.9.2): its subfolders by name, each with what it holds, then its own files by disc and
-    track, those without one after, then by name (`file_order`). Two queries, whatever the depth:
-    what Play on a folder queues (R7.1)."""
+    (R2.9.2): its subfolders (`folder_order`), each with what it holds, then its own files by disc
+    and track, those without one after, then by name (`file_order`). Two queries, whatever the
+    depth: what Play on a folder queues (R7.1)."""
     where, params = beneath("path", path)
-    children: dict[str, list[tuple[str, str]]] = {}
-    for child, parent, key in c.execute(
-        f"SELECT path, parent, name_key FROM folder WHERE {where}", params
+    children: dict[str, list[tuple[tuple[object, ...], str]]] = {}
+    for child, parent, key, songs, year in c.execute(
+        f"SELECT path, parent, name_key, songs, year FROM folder WHERE {where}", params
     ):
-        children.setdefault(parent or "", []).append((key, child))
+        children.setdefault(parent or "", []).append((folder_order(songs, year, key, child), child))
     files: dict[str, list[tuple[tuple[object, ...], int]]] = {}
     song_where, song_params = ("1", ()) if not path else beneath("path", path)
     for song_id, song_path, folder, key, disc, track in c.execute(
@@ -558,7 +568,7 @@ def songs_beneath(c: sqlite3.Connection, path: str) -> list[int]:
     out: list[int] = []
 
     def walk(folder: str) -> None:
-        for _key, child in sorted(children.get(folder, [])):
+        for _order, child in sorted(children.get(folder, [])):
             walk(child)
         out.extend(song_id for _order, song_id in sorted(files.get(folder, [])))
 

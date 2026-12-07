@@ -389,7 +389,8 @@ FOLDER_COLUMNS = (
     "0 AS kind, id AS rid, id * 2 AS k, name_key AS nk, path, name, folders,"
     " songs_beneath AS songs, length, artist, album, year, thumb, mosaic, NULL AS title,"
     " NULL AS track, NULL AS rating, NULL AS genre, path_state AS state, path_fix AS fix,"
-    " NULL AS has_cover, NULL AS size, NULL AS mtime_ns, NULL AS disc"
+    " NULL AS has_cover, NULL AS size, NULL AS mtime_ns, NULL AS disc,"
+    " CASE WHEN folder.songs > 0 THEN folder.year END AS dated"
 )
 # a file's thumb is its album's cover when that is embedded, which its own embedded cover shows as
 # (covers.song_cover)
@@ -398,11 +399,12 @@ FILE_COLUMNS = (
     " (SELECT thumb FROM album WHERE album.id = song.album_id AND cover_kind = 'embedded'),"
     " NULL, title, track, rating,"
     " (SELECT group_concat(genre, '; ' ORDER BY position) FROM song_genre WHERE song_id = song.id),"
-    " path_state, path_diff, has_cover, size, mtime_ns, disc"
+    " path_state, path_diff, has_cover, size, mtime_ns, disc, NULL"
 )
-# folders by name, then files by disc and track, those without one after, then by name (R2.9.2,
-# #165); a search's folders and files, each by name
-ORDER = "kind, disc IS NULL, disc, track IS NULL, track, nk, path"
+# folders, those holding songs of their own by the year those share, the rest after, then by name;
+# then files by disc and track, those without one after, then by name (R2.9.2, #165); a search's
+# folders and files, each by name
+ORDER = "kind, dated IS NULL, dated, disc IS NULL, disc, track IS NULL, track, nk, path"
 SEARCH_ORDER = "kind, nk, path"
 
 
@@ -474,7 +476,7 @@ class FolderModel(PagedModel):
     def _row(self, r: tuple[Any, ...]) -> dict[str, Any]:
         kind, rid, k, _nk, path, name, folders, songs, length, artist, album, year = r[:12]
         thumb, mosaic, title, track, rating, genre = r[12:18]
-        state, more, has_cover, size, mtime_ns = r[18:23]  # r[23], the disc, is the order's alone
+        state, more, has_cover, size, mtime_ns = r[18:23]  # the disc and year: the order's
         where = where_text(path, self._folder) if self._query_of_search else ""
         if kind == 0:
             line = folder_line(folders, songs)

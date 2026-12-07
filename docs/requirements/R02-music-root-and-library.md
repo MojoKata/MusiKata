@@ -274,8 +274,11 @@ R2.9.2. **What is listed.** The open folder's subfolders, then its own audio fil
 no audio file anywhere beneath it (a `Playlists` folder, a folder of scans) is not listed; hidden
 and ignored folders never are (R2.3.1). Names sort as people read them (case and leading
 punctuation ignored, numbers by value), so `_Incoming` sorts under I and `Disc 10` after `Disc 9`.
-A folder's own files sort as an album's songs do: by disc, then track number, a file without one
-after those with it, then by name (#165); Play on a folder plays them in that order (R7.1).
+A folder's subfolders that hold songs of their own (albums' folders) sort by the year those songs
+share, then by name; the rest (an artist's folder, a folder of mixed years) follow them, by name
+(#165). A folder's own files sort as an album's songs do: by disc, then track number, a file
+without one after those with it, then by name (#165); Play on a folder plays them in that order
+(R7.1).
 Double-click or Enter opens a folder or plays a file; with Open on double-click off, a click
 opens a folder (R6.12.2). Search (R2.7) filters the open folder and
 everything beneath it, listing the matching folders and files with the path under the open folder
