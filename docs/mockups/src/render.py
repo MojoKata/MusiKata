@@ -1882,14 +1882,20 @@ def e_view(p, which, mode, tip=False, selected=(), hover=None, playing=None, x1=
     return at
 
 
+# the track numbers of the songs whose file names don't start with theirs (#165); one with none sorts last
+E_TRACKS = {"Ember (live take).mp3": "1", "Kindling (acoustic).m4a": "11"}
+
+
 def e_list(p, f, x0, cw, selected=()):
     """List: one table for the folders and songs, as L07's, with GENRE (a folder's "—": folders carry
     none) and the tag-checking column (FROM PATH), a folder's state chip in it, and the marks on
     values that differ from the rest of the folder; the line under the strip says how its own songs
-    differ from their path. Narrower than its columns, the table scrolls across, the checkbox and name pinned
-    (R18.3): its columns are cut at the view's edge, the bar across at its foot."""
+    differ from their path. # is a song's track number (#165), its disc unseen. Narrower than its columns, the
+    table scrolls across, the checkbox, # and name pinned (R18.3): its columns are cut at the view's edge, the
+    bar across at its foot."""
     has_folders = bool(f["folders"])
-    cols = [("", x0 + 6, 16, "left"), ("NAME", x0 + 30, 200, "left"), ("ARTIST", x0 + 290, 110, "left"),
+    cols = [("", x0 + 6, 16, "left"), ("#", x0 + 30, 22, "right"), ("NAME", x0 + 60, 170, "left"),
+            ("ARTIST", x0 + 290, 110, "left"),
             ("ALBUM", x0 + 410, 120, "left"), ("GENRE", x0 + 540, 90, "left"), ("YEAR", x0 + 640, 40, "left"),
             ("RATING", x0 + 690, 70, "left"), ("TIME", x0 + 770, 40, "right"), ("FROM PATH", x0 + 830, 150, "left")]
     p.save()
@@ -1902,9 +1908,9 @@ def e_list(p, f, x0, cw, selected=()):
         if name in selected:
             rect(p, x0, y + 1, max(cw, 980), 62, 8, "sel")
         checkbox(p, x0 + 6, y + 24, name in selected)
-        mosaic(p, x0 + 30, y + 4, 56, pics, 7)
-        text(p, x0 + 96, y + 9, name, 13.5, "text", 600, w=186, h=24)
-        text(p, x0 + 96, y + 33, sub, 12, "muted", h=22)
+        mosaic(p, x0 + 60, y + 4, 56, pics, 7)
+        text(p, x0 + 126, y + 9, name, 13.5, "text", 600, w=156, h=24)
+        text(p, x0 + 126, y + 33, sub, 12, "muted", h=22)
         for v, cx, w_ in ((artist, 290, 110), (album, 410, 120), ("", 540, 90), (year, 640, 40)):   # no genre
             text(p, x0 + cx, y, v or "—", 12.5, "#c9cdd8" if v else "faint", w=w_ - 4, h=64)
         text(p, x0 + 770, y, length, 12.5, "muted", w=40, h=64, align="right", mono=True)
@@ -1919,7 +1925,9 @@ def e_list(p, f, x0, cw, selected=()):
         if on:
             rect(p, x0, y + 1, max(cw, 980), 34, 8, "sel")
         checkbox(p, x0 + 6, y + 10, on)
-        nx = x0 + (96 if has_folders else 58)
+        number = E_TRACKS.get(fn, fn[:2].lstrip("0") if fn[:2].isdigit() else "")
+        text(p, x0 + 30, y, number, 12.5, "muted", w=22, h=36, align="right", mono=True)
+        nx = x0 + (126 if has_folders else 88)
         if seed:
             art(p, nx - 24, y + 8, 20, seed, 3, border=False)
         else:

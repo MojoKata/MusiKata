@@ -274,10 +274,12 @@ R2.9.2. **What is listed.** The open folder's subfolders, then its own audio fil
 no audio file anywhere beneath it (a `Playlists` folder, a folder of scans) is not listed; hidden
 and ignored folders never are (R2.3.1). Names sort as people read them (case and leading
 punctuation ignored, numbers by value), so `_Incoming` sorts under I and `Disc 10` after `Disc 9`.
+A folder's own files sort as an album's songs do: by disc, then track number, a file without one
+after those with it, then by name (#165); Play on a folder plays them in that order (R7.1).
 Double-click or Enter opens a folder or plays a file; with Open on double-click off, a click
 opens a folder (R6.12.2). Search (R2.7) filters the open folder and
 everything beneath it, listing the matching folders and files with the path under the open folder
-beside each.
+beside each, the files by name.
 
 R2.9.3. **Covers.** Each folder shows its own cover or a mosaic of the covers beneath it
 (R5.8), so an artist's folder looks like the artist and a folder of albums looks like an album.
@@ -298,9 +300,10 @@ untinted panel with its embedded cover set in it (its album's when the album's c
 else a note, and a note badge in its lower left corner; its name is in the regular weight, and its
 time is under it. In Cards a song's card is plain: untinted, its picture with the note badge, its
 name and its time. A song with a problem has its mark on its tile or card (R2.8.2). In List the
-songs are one-row entries of the same table, after the folders, whose columns are the name, artist,
-album, genre, year, rating, time and FROM PATH: a song's path-match chip, a folder's state chip, the
-values that differ from the rest of the folder marked (R2.9.7). A song's tile, card or row is
+songs are one-row entries of the same table, after the folders, whose columns are #, the name,
+artist, album, genre, year, rating, time and FROM PATH: a song's path-match chip, a folder's state
+chip, the values that differ from the rest of the folder marked (R2.9.7). Under # a song shows its
+track number, as an album's # does, its disc not shown; a folder shows none (#165). A song's tile, card or row is
 selected, played, dragged and given its menu as a folder's is (R2.9.6). Each mode's tiles keep their
 one size (R2.6.2).
 
