@@ -404,7 +404,7 @@ def test_a_preview_plays_on_an_engine_of_its_own_while_the_queues_song_waits_pau
         previews.toggle("review:b", b, "")
         qtbot.waitUntil(lambda: p.property("paused"), timeout=WAIT)
         place = p.property("position")
-        qtbot.waitUntil(lambda: previews.property("states") == {} and rings, timeout=WAIT)
+        qtbot.waitUntil(lambda: previews.property("states") == {} and bool(rings), timeout=WAIT)
         assert [os.path.basename(x) for x in short.opened] == ["b.flac"]
         assert any(r is not None and 0 < r < 1 for r in rings)  # its ring went round
         assert p.property("paused") and p.property("position") == place  # waited where it was
