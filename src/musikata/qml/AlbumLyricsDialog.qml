@@ -19,15 +19,7 @@ Item {
     visible: dialog.find.opened
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    Rectangle {  // the scrim: the window behind, dimmed and out of reach
-        anchors.fill: parent
-        color: Theme.scrim
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-            onWheel: (wheel) => { wheel.accepted = true }
-        }
-    }
+    Scrim { }  // the window behind, dimmed and out of reach
     FocusScope {
         id: card
         objectName: "albumLyricsDialog"

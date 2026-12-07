@@ -14,12 +14,7 @@ Item {
     visible: dialog.playlists.exportOpen
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.scrim
-        TapHandler { }
-        WheelHandler { }
-    }
+    Scrim { }  // the window behind, dimmed and out of reach
     FocusScope {
         id: card
         objectName: "exportDialog"

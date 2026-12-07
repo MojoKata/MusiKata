@@ -129,17 +129,9 @@ Item {
         }
     }
 
-    Rectangle {  // the scrim: the window behind, dimmed; a click on it closes the dialog
-        anchors.fill: parent
-        color: Theme.scrim
-        TapHandler {  // a tap on the card reaches this too: only one beside it closes
-            onTapped: (point) => {
-                const at = card.mapFromItem(null, point.scenePosition.x, point.scenePosition.y)
-                if (!card.contains(at))
-                    dialog.settings.close()
-            }
-        }
-        WheelHandler { }
+    Scrim {  // the window behind, dimmed and out of reach; a click on it closes the dialog
+        card: card
+        onBeside: dialog.settings.close()
     }
     FocusScope {
         id: card
@@ -665,18 +657,15 @@ Item {
 
         // ---------- Genre list › Edit list… (R9.6) ----------
 
-        Rectangle {
+        Scrim {  // the dialog behind the sheet, dimmed and out of reach
             objectName: "genreSheet"
-            anchors.fill: parent
             radius: 16
             visible: dialog.settings.genreSheet
-            color: Theme.scrim
             onVisibleChanged: if (visible) {
                 genreText.text = dialog.settings.genreText
                 sameText.text = dialog.settings.sameText
                 genreText.forceActiveFocus()
             }
-            TapHandler { }
             Rectangle {
                 width: Math.min(parent.width - 120, 560)
                 height: parent.height - 120

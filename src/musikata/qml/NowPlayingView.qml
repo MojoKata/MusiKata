@@ -85,7 +85,7 @@ Rectangle {
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Now Playing")
 
-    TapHandler { }  // a click on it stays in it
+    PointerStop { }  // what the pointer does on it stays in it, off the view behind (#163)
 
     // the cover's colour, from behind the cover outwards (R6.2.2)
     Shape {

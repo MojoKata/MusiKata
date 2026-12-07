@@ -63,15 +63,13 @@ NO_TIP = {
     # views around the Up next popup, a click there closing it (#161); or a list's empty space, a
     # click there clearing the selection; not a control
     "backdrop": {
-        "AboutDialog.qml:dialog/Rectangle",
         "AlbumsView.qml:albumRows",
         "AlbumsView.qml:albums",
         "ArtistsView.qml:artists",
         "Main.qml:upNextPlace",
+        "PointerStop.qml:stop",  # every dialog's scrim, Now Playing, Up next (#163)
         "FoldersView.qml:folderRows",
         "GenresView.qml:genreTiles",
-        "SettingsDialog.qml:dialog/Rectangle",
-        "ShortcutsSheet.qml:dialog/Rectangle",
     },
     # a row, a tile or a card of a list, exempt, its words naming what it holds: a click selects
     # it, a double click or Enter opens or plays it, as in every list (R2.6), and a tooltip over

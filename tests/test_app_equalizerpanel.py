@@ -870,6 +870,23 @@ def test_now_playings_button_and_the_more_menu_open_it_and_esc_and_x_alone_close
 
 
 @pytest.mark.slow
+def test_a_double_click_on_the_panel_or_beside_it_plays_nothing_in_the_view_behind(shell, qtbot):
+    """#163, R6.12.2: over Songs, a double click on the preset picker, the on/off switch or the
+    window dimmed beside the panel played the song row under it."""
+    shell.library.go({"view": "songs"})
+    shell.window.resize(1280, 800)
+    settle(shell, qtbot)
+    shell.equalizer.open()
+    settle(shell, qtbot)
+    for place in (at(shell, find(shell, "equalizerOn")), QPoint(260, 300),
+                  at(shell, find(shell, "presetPicker"))):  # fmt: skip
+        QTest.mouseDClick(shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), place)
+        qtbot.wait(100)  # nothing is to happen behind: a short wait, then a look
+        assert not shell.player.property("playing")
+    assert shell.equalizer.property("opened")
+
+
+@pytest.mark.slow
 def test_a_handle_takes_the_mouse_and_the_keyboard_and_tab_moves_between_bands(shell, qtbot):
     """R19.2, R18.2: dragged, wheeled, double-clicked; the arrows, Delete; Tab to the next."""
     eqp, choice = shell.equalizer, shell.player.equalizer

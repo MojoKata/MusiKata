@@ -17,12 +17,7 @@ Item {
     visible: dialog.copies.opened
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    Rectangle {  // the scrim: the window behind, dimmed and out of reach
-        anchors.fill: parent
-        color: Theme.scrim
-        TapHandler { }
-        WheelHandler { }
-    }
+    Scrim { }  // the window behind, dimmed and out of reach
     FocusScope {
         id: card
         objectName: "reviewDialog"
