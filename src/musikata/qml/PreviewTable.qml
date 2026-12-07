@@ -4,8 +4,8 @@ import "."
 
 // The preview of a change to many files' tags before it is saved (R3.7; T01-infer-from-path), as
 // the Edit tags panel's bulk tools show it (R4.5) and Infer from path does (R3): a row per file with
-// the columns the change fills, and what the change notes under its name ("Doesn't fit the pattern",
-// R3.4). A value that will change shows the old value struck through in red
+// the columns the change fills, ▶ to preview its song (R7.11), and what the change notes under its
+// name ("Doesn't fit the pattern", R3.4). A value that will change shows the old value struck through in red
 // above the new one in green, "(empty)" in grey for none; each changed file has a checkbox, on at
 // first, and unchecking it leaves the file alone; a file with no change is dimmed, unchecked. The
 // unchanged files after the last change end in "+ 3 more files, unchanged". A dialog's own last
@@ -16,16 +16,21 @@ import "."
 Rectangle {
     id: table
     required property var preview
+    property var previews: null  // the preview players (R7.11): a row's ▶
+    readonly property real fileX: 88  // the file's column: after the checkbox and ▶
+    // closed: its previews let go, one playing stopped (R7.11)
+    onVisibleChanged: if (!visible && table.previews !== null) table.previews.release("table")
+    Component.onDestruction: if (table.previews !== null) table.previews.release("table")
     readonly property real fileWidth: Math.max(160, width * 0.26)
     readonly property real narrowWidth: 120  // a number's or a year's column
     readonly property bool extraFirst: table.preview.extraFirst  // its pills after the file's column
     readonly property real extraWidth: table.preview.extraHeading === "" ? 0 : table.extraFirst ? 130 : 200  // the dialog's own
     readonly property int wide: table.preview.columns.filter(c => !c.narrow).length
-    readonly property real wideWidth: (table.width - 72 - table.fileWidth - table.extraWidth - table.narrowWidth * (table.preview.columns.length - table.wide)) / Math.max(1, table.wide)
+    readonly property real wideWidth: (table.width - table.fileX - 16 - table.fileWidth - table.extraWidth - table.narrowWidth * (table.preview.columns.length - table.wide)) / Math.max(1, table.wide)
     function columnWidth(c) { return c.narrow ? table.narrowWidth : Math.max(120, table.wideWidth) }
     // the rows' whole width: more than the table's when its columns can't all fit (many fields, a
     // narrow window or a large text size, R18.3), and the rows and their headings then scroll across
-    readonly property real rowWidth: Math.max(table.width, 56 + table.fileWidth + table.extraWidth + 16
+    readonly property real rowWidth: Math.max(table.width, table.fileX + table.fileWidth + table.extraWidth + 16
         + table.preview.columns.reduce((a, c) => a + table.columnWidth(c), 0))
     radius: 12
     color: Theme.surface
@@ -92,7 +97,7 @@ Rectangle {
             color: Theme.surface
             Row {  // the headings, across as the rows are
                 id: head
-                x: 56
+                x: table.fileX
                 height: 44
                 Text {
                     width: table.fileWidth
@@ -132,6 +137,7 @@ Rectangle {
             required property string extra
             required property var mark
             required property var lines
+            required property string path
             width: table.rowWidth
             height: 50
             Accessible.role: Accessible.Row
@@ -148,8 +154,19 @@ Rectangle {
                 Accessible.name: qsTr("Save %1").arg(row.file)
                 onToggled: table.preview.toggle(row.index)
             }
+            PreviewButton {  // ▶: the file previewed (R7.11)
+                objectName: "previewPlay"
+                x: 46
+                anchors.verticalCenter: parent.verticalCenter
+                // only on a row shown whole, as the checkbox: its ring, a Shape, isn't held by the clip
+                visible: row.y - list.contentY >= -1 && row.y - list.contentY + row.height <= list.height + 1
+                previews: table.previews
+                key: "table:" + row.index + ":" + row.path
+                path: row.path
+                name: row.file
+            }
             Row {
-                x: 56
+                x: table.fileX
                 height: parent.height
                 opacity: row.changed ? 1 : 0.55
                 Column {
@@ -238,8 +255,8 @@ Rectangle {
         }
         footer: Text {
             objectName: "previewMore"
-            x: 56
-            width: list.width - 72
+            x: table.fileX
+            width: list.width - table.fileX - 16
             height: visible ? 44 : 0
             visible: text !== ""
             verticalAlignment: Text.AlignVCenter

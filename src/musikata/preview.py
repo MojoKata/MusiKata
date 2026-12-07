@@ -45,7 +45,7 @@ EMPTY = "(empty)"  # R3.7: no value, before or after
 TAIL = 1  # the unchanged files listed after the last change, before "+ N more files, unchanged"
 NARROW = ("track", "tracktotal", "disc", "disctotal", "year", "compilation")  # the narrow columns
 COLUMN_LABELS = {**LABELS, "track": "#"}
-ROLES = ("file", "folder", "changed", "checked", "cells", "note", "extra", "mark", "lines")
+ROLES = ("file", "folder", "changed", "checked", "cells", "note", "extra", "mark", "lines", "path")
 
 
 def label_of(name: str) -> str:
@@ -76,10 +76,10 @@ def file_of(path: str, root: str) -> tuple[str, str]:
 
 
 def row_of(planned: Planned, i: int, checked: bool, root: str) -> dict[str, Any]:
-    """Song `i`'s row: its file and folder, whether it changes and is checked, a cell per column:
-    the old text and the new, each "(empty)" for none (and whether it is), and whether it
-    changes; and a line under the file for each of the planned change's `lines` it changes, its
-    field's name with the old and new values in its tooltip (`line_of`)."""
+    """Song `i`'s row: its file and folder, its whole path (its ▶'s, R7.11), whether it changes and
+    is checked, a cell per column: the old text and the new, each "(empty)" for none (and whether it
+    is), and whether it changes; and a line under the file for each of the planned change's `lines`
+    it changes, its field's name with the old and new values in its tooltip (`line_of`)."""
     song, new = planned.songs[i], planned.new[i]
     changed = planned.changed(i)
     name, folder = file_of(song.path, root)
@@ -88,7 +88,7 @@ def row_of(planned: Planned, i: int, checked: bool, root: str) -> dict[str, Any]
         old_text, new_text = text_of(c, song.tags), text_of(c, new)
         cells.append({"old": old_text or EMPTY, "new": new_text or EMPTY, "changed": c in changed,
                       "oldEmpty": not old_text, "newEmpty": not new_text})  # fmt: skip
-    return {"file": name, "folder": folder, "changed": bool(changed),
+    return {"file": name, "folder": folder, "path": song.path, "changed": bool(changed),
             "checked": checked and bool(changed), "cells": cells,
             "note": planned.note(i), "lines": [line_of(n, song.tags, new)
                                                for n in planned.lines if n in changed]}  # fmt: skip

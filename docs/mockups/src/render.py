@@ -1998,7 +1998,7 @@ def l07_folders_list(p):
     nowbar(p, seed=37, title="Lanternlight", artist="Mara Okafor — Salt & Ember", pos=0.55)
 
 
-def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
+def l08_folder_songs(p, selected=(), open_menu=None, tip=False, playing=True):
     """A folder of songs (R2.9.7) in Small images, the default: its strip, with the play button and a
     plain ⋮ (#143), then its songs as tiles (L26 draws the other modes). `selected`, the songs
     selected, by their place; `open_menu`, "play" (its long press) or "more" open; `tip`, the play
@@ -2006,7 +2006,8 @@ def l08_folder_songs(p, selected=(), open_menu=None, tip=False):
     f = E_FOLDERS["tide"]
     names = {f["songs"][i][0] for i in selected}
     tx, py = e_view(p, "tide", 1, selected=names)
-    nowbar(p, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables", pos=0.21)
+    nowbar(p, playing=playing, seed=131, title="Neap Tide", artist="Lumen Drift — Tide Tables",
+           pos=0.21)
     mx = tx + 104 + 10
     if open_menu == "more":   # the plain ⋮, pressed: its box while the menu is open
         rect(p, mx, py, 34, 34, 9, "hover")
@@ -2109,6 +2110,23 @@ COPIES = [   # the selected song's own row first (#152)
     ("Old rips/Lumen Drift", "Signal Fires.mp3", "Likely", False),
 ]
 COPY_TAGS = {"Keep": ("accentHi", "accentSoft"), "Exact": ("ok", "okSoft"), "Likely": ("warn", "warnSoft")}
+
+
+PREVIEW_ROW, PREVIEW_PLAYING = 1, 0.35  # T01's row previewed (R7.11), and how far through it is
+
+
+def preview_button(p, cx, cy, progress=None, r=12):
+    """A preview player (R7.11) centred at (cx, cy): ▶ at rest; ⏸ while it plays, a 2 px arc in the
+    accent round its circle from the top clockwise, `progress` of the way round (none at 0)."""
+    if progress is None:
+        icon(p, "play", cx, cy, 13, "accent")
+        return
+    rect(p, cx - r, cy - r, 2 * r, 2 * r, r, "hover")
+    icon(p, "pause", cx, cy, 13, "accentHi")
+    if progress > 0:
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(col("accentHi"), 2, Qt.SolidLine, Qt.FlatCap))
+        p.drawArc(QRectF(cx - r + 1, cy - r + 1, 2 * r - 2, 2 * r - 2), 90 * 16, int(-progress * 360 * 16))
 
 
 def icon_button(p, x, y, ic, h=30, hover=False, color="accentHi"):
@@ -2522,7 +2540,7 @@ def l32_review_confirm(p):
 
 
 def t01_infer(p):
-    l08_folder_songs(p)
+    l08_folder_songs(p, playing=False)  # the queue's song paused while a row is previewed (R7.11)
     w, h = 1040, 640
     x, y = dialog(p, w, h, "Infer tags from path",
                   "Read each file's path under ~/Music, and fill or correct its tags from it. Nothing is written until you save.")
@@ -2555,7 +2573,7 @@ def t01_infer(p):
     checkbox(p, ix + 720, oy + 2, True); text(p, ix + 744, oy, "Year from folder (2022)", 12.5, "#c9cdd8", h=20)
     # preview
     py = oy + 36
-    cols = [("", ix + 8, 16, "left"), ("FILE", ix + 34, 210, "left"), ("ARTIST", ix + 254, 180, "left"),
+    cols = [("", ix + 8, 16, "left"), ("FILE", ix + 62, 182, "left"), ("ARTIST", ix + 254, 180, "left"),
             ("ALBUM", ix + 444, 130, "left"), ("#", ix + 584, 30, "left"), ("TITLE", ix + 624, 150, "left"),
             ("YEAR", ix + 784, 70, "left"), ("GENRE", ix + 862, 120, "left")]
     rect(p, ix, py, iw, 316, 10, "bg", "border")
@@ -2572,7 +2590,8 @@ def t01_infer(p):
         yy = py + 36 + i * 37
         changed = any(len(v) == 2 for v in r[1:] if isinstance(v, tuple))
         checkbox(p, ix + 8, yy + 10, changed)
-        text(p, ix + 34, yy, r[0], 12, "muted" if not changed else "text", h=36, w=210, mono=False)
+        preview_button(p, ix + 44, yy + 18, PREVIEW_PLAYING if i == PREVIEW_ROW else None)  # R7.11
+        text(p, ix + 62, yy, r[0], 12, "muted" if not changed else "text", h=36, w=182, mono=False)
         for (cx, cw), v in zip(((ix + 254, 180), (ix + 444, 130), (ix + 584, 30), (ix + 624, 150), (ix + 784, 70),
                                  (ix + 862, 120)), r[1:]):
             if isinstance(v, str):
@@ -2589,7 +2608,7 @@ def t01_infer(p):
                 text(p, cx, yy + 17, new, 12.5, "ok", 600, h=18, w=cw)
         if i < len(rows) - 1:
             line(p, ix + 8, yy + 36.5, ix + iw - 8, yy + 36.5, "border")
-    text(p, ix + 34, py + 316 - 34, "+ 3 more files, unchanged", 11.5, "faint", h=20)
+    text(p, ix + 62, py + 316 - 34, "+ 3 more files, unchanged", 11.5, "faint", h=20)
     # footer
     fy = y + h - 62
     line(p, x, fy - 12, x + w, fy - 12, "border")

@@ -4,8 +4,9 @@ Review… dialog over one group, and Clean up.
 
 - **A group** (`copy_rows`, `heading_text`, `badge_text`, `badge_tip`): its kept copy's title and
   artist, its lengths, "Exact" or "Likely" (why, in its tooltip), and a row per copy, best first by
-  R2.12's rule: ▶, its folder (a link to it in Folders) and file, a pill (Keep on the copy that
-  takes the others' plays, duplicates.keeper; Exact or Likely on each other copy, against it), its
+  R2.12's rule: ▶ (a preview, R7.11), its folder (a link to it in Folders) and file, a pill (Keep
+  on the copy that takes the others' plays, duplicates.keeper; Exact or Likely on each other copy,
+  against it), its
   format and bit rate with its sample rate and length under them, its plays and rating, why it
   ranks where it does in a few words (`WHY`, from duplicates.reasons), and two toggles, Trash and
   Delete (duplicates.Choice: at most one on, neither keeping the copy; exact copies start on
@@ -610,8 +611,8 @@ class Duplicates(QObject):
     by `delete`, the plays given through `plays` (rootfiles.Keeping.change; None: none), the rows
     taken out by `remove`, the playlists naming them pointed at the copy kept by `repoint`
     (playlists.Store.repoint); then `done` is told (Library.reload) on this thread. `available`
-    says whether the root is there (R2.10). What the window gives it after: `play` plays a copy
-    (its ▶), `show` shows a file in Folders (its folder's link, Library.showFile) and `dismiss`
+    says whether the root is there (R2.10). What the window gives it after: `show` shows a
+    file in Folders (its folder's link, Library.showFile) and `dismiss`
     ignores a group (Attention.ignore)."""
 
     changed = Signal()
@@ -640,7 +641,6 @@ class Duplicates(QObject):
         self._changes, self._plays, self._trash = changes, plays, trash
         self._done, self._saved, self._available = done, saved, available
         self._executor = executor
-        self.play: Callable[[int], object] | None = None
         self.show: Callable[[str], object] | None = None
         self.dismiss: Callable[[Entry], object] | None = None
         self._about: str | None = None  # the group the dialog shows
@@ -677,12 +677,6 @@ class Duplicates(QObject):
         (duplicates.Choice.toggled)."""
         if self._about is not None and state in (TRASH, DELETE):
             self._model.toggle_copy(self._about, song, state)
-
-    @Slot(int)
-    def playCopy(self, song: int) -> None:  # noqa: N802
-        """A row's ▶: that copy plays."""
-        if self.play is not None:
-            self.play(song)
 
     @Slot(str)
     def showFile(self, path: str) -> None:  # noqa: N802
@@ -817,7 +811,7 @@ class Duplicates(QObject):
             self._executor.shutdown(wait=True)
             self._executor = None
         self._changes = self._saved = self._done = self._write = self._plays = None
-        self._repoint = self.play = self.show = self.dismiss = None
+        self._repoint = self.show = self.dismiss = None
         self._available = _gone
 
     # ---------- what QML reads ----------

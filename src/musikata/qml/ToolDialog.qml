@@ -15,6 +15,7 @@ import "."
 // come and Cancel stops it.
 Item {
     id: dialog
+    property var previews: null  // the preview players (R7.11): a row's ▶
     required property var tool
     property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property var options: dialog.tool.options
@@ -270,6 +271,7 @@ Item {
 
             PreviewTable {
                 objectName: "toolPreview"
+                previews: dialog.previews
                 x: dialog.pad
                 anchors.top: options.visible ? options.bottom : about.bottom
                 anchors.topMargin: options.visible ? 18 : 24

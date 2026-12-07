@@ -23,6 +23,9 @@ Rectangle {
     required property var problems
     property string writeNote: ""  // why the root's files can't be changed (Library.writeNote)
     property real topRoom: 0  // the room the window's own buttons take above its heading (R6.4)
+    property var previews: null  // the preview players (R7.11): a copy's ▶
+    // closed: its previews let go, one playing stopped (R7.11)
+    onVisibleChanged: if (!visible && panel.previews !== null) panel.previews.release("problems")
     readonly property real pad: 24
     readonly property real inner: width - 2 * pad
     color: Theme.side
@@ -326,21 +329,19 @@ Rectangle {
                         onTapped: panel.problems.showSongs(line.modelData.search)
                     }
                     Ring { reachable: line.link; onActivated: line.modelData.type === "copy" ? panel.problems.goToFile(line.modelData.path) : panel.problems.showSongs(line.modelData.search) }
-                    Item {  // ▶: that copy played (L29)
+                    PreviewButton {  // ▶: that copy previewed (L29, R7.11)
                         id: play
                         objectName: "playCopy"
                         x: parent.width - 32
+                        anchors.verticalCenter: parent.verticalCenter
                         width: line.modelData.type === "copy" ? 28 : 0
-                        height: parent.height
+                        height: 28
                         visible: line.modelData.type === "copy"
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Play this copy")
-                        HoverHandler { id: playHover; cursorShape: Qt.PointingHandCursor }
-                        ToolTip.visible: playHover.hovered
-                        ToolTip.text: qsTr("Play this copy")
-                        ToolTip.delay: 400
-                        Icon { anchors.centerIn: parent; name: "play"; size: 14; color: playHover.hovered ? Theme.accentHi : Theme.accent }
-                        TapHandler { onTapped: panel.problems.playCopy(line.modelData.song) }
+                        previews: panel.previews
+                        key: "problems:" + box.card.index + ":" + line.modelData.path
+                        song: line.modelData.song
+                        path: line.modelData.path
+                        name: line.modelData.text
                     }
                 }
             }

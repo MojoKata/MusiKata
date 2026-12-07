@@ -379,6 +379,44 @@ def test_songs_of_the_queue_join_in_one_stream_the_sink_never_stopped(queued, tm
     assert tone.closed == tone.opened
 
 
+def test_a_preview_plays_on_an_engine_of_its_own_while_the_queues_song_waits_paused(
+    tmp_path, null_output, qtbot
+):
+    """R7.11 with real sinks: a preview starting pauses the queue's song where it is, plays to its
+    end on a sink of its own, its ring moving, and is forgotten; Play resumes the queue's song from
+    its place, and closing ends both threads."""
+    from musikata_core import db
+
+    index = db.Index(str(tmp_path / "musikata.db"))
+    fill(index, [{"path": f"{n}.flac", "title": n} for n in "ab"])
+    a, b = [r[0] for r in index.read().execute("SELECT id FROM song ORDER BY path")]
+    song, short = Tone(4.0), Tone(0.6)
+    p = bridges.Player(str(tmp_path), player.Engine(song, null_output), read=index.read,
+                       preview=lambda: player.Engine(short, null_output))  # fmt: skip
+    try:
+        p.play_songs([a], "")
+        qtbot.waitUntil(lambda: p.property("position") > 0.2, timeout=WAIT)
+        previews = p.previews
+        rings = []
+        previews.changed.connect(
+            lambda: rings.append(previews.property("states").get("review:b", {}).get("progress"))
+        )
+        previews.toggle("review:b", b, "")
+        qtbot.waitUntil(lambda: p.property("paused"), timeout=WAIT)
+        place = p.property("position")
+        qtbot.waitUntil(lambda: previews.property("states") == {} and bool(rings), timeout=WAIT)
+        assert [os.path.basename(x) for x in short.opened] == ["b.flac"]
+        assert any(r is not None and 0 < r < 1 for r in rings)  # its ring went round
+        assert p.property("paused") and p.property("position") == place  # waited where it was
+        p.toggle()
+        qtbot.waitUntil(lambda: p.property("position") > place + 0.1, timeout=WAIT)
+        assert [os.path.basename(x) for x in song.opened] == ["a.flac"]  # resumed, not again
+    finally:
+        p.close()
+        index.close()
+    assert previews._thread is None and short.closed == short.opened
+
+
 @pytest.mark.slow
 def test_a_seek_moves_the_sound_and_the_position_follows_from_there(make, qtbot):
     p = make(Tone(4.0))

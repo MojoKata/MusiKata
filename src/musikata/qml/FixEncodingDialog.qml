@@ -12,6 +12,7 @@ import "."
 // saving nothing. What it shows and does is musikata.encodings'.
 Item {
     id: dialog
+    property var previews: null  // the preview players (R7.11): a row's ▶
     required property var fix
     property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property real pad: 28
@@ -229,6 +230,7 @@ Item {
                 }
                 PreviewTable {
                     objectName: "fixPreview"
+                    previews: dialog.previews
                     visible: dialog.fix.showFiles
                     anchors.fill: parent
                     preview: dialog.fix.preview

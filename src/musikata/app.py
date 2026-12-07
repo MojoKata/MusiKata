@@ -515,6 +515,7 @@ def load(
         playback=shared.playback,
         clock=clock,
         equalizer=shared.equalizer,
+        preview=playback,  # the preview players' own engine (R7.11)
     )
     player.nowPlaying.connect(library.show_playing)
     # the waveforms of the song shown and the next, on the worker processes (R11.1.1, A5.1)
@@ -683,13 +684,12 @@ def load(
     )  # fmt: skip
     # the Problems panel (R2.8.1): docked where Edit tags opens, its fixes Needs attention's
     problems_panel = ProblemsPanel(library, index.read, edit=edit, needs=needs, removing=removing,
-                                   player=player, parent=engine)  # fmt: skip
+                                   parent=engine)  # fmt: skip
     # the Settings dialog (R13), its changes given to what they change (`Live`)
     live.parts = Parts(library, index, changes, edit, fix, infer, names, genre_tools, panel, files,
                        store, tags_online, identify)  # fmt: skip
-    # Review…'s ▶ plays a copy, its folders show the file in Folders, and Ignore dismisses the
-    # group (R2.12)
-    copies.play = lambda song: player.play_songs([song], "Copies")
+    # Review…'s folders show the file in Folders, and Ignore dismisses the group (R2.12); its ▶
+    # previews a copy (R7.11)
     copies.show = library.showFile
     copies.dismiss = needs.ignore
     # Text size (R13.8) and the system's text size scale the whole interface (R18.3)

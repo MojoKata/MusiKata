@@ -17,7 +17,7 @@ and the dots on folders, and the Problems panel.
   two, its fix and **Ignore**, whose tooltip says what it covers; then the suggestions, quieter. A
   fix opens the dialog Needs attention opens (attention.Attention.act_on); only Ignore acts at once.
   The copies of a song (L29) a row each: Keep, Exact or Likely, the folder a link to the file
-  (Folders opens it with the file selected, a step Back returns from, R6.11), and ▶ to play that
+  (Folders opens it with the file selected, a step Back returns from, R6.11), and ▶ to hear that
   copy; a group problem's values (L31) a row each with its songs, each other than the song's own a
   link to its songs in Songs (`search_of`: a spelling exactly, a value whole); every song of the
   group has the card, the songs on its most used value too, which bear no mark. A file that couldn't
@@ -599,12 +599,11 @@ class ProblemsPanel(QObject):
         edit: QObject | None = None,
         needs: QObject | None = None,
         removing: QObject | None = None,
-        player: QObject | None = None,
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._library, self._read = library, read
-        self._edit, self._needs, self._removing, self._player = edit, needs, removing, player
+        self._edit, self._needs, self._removing = edit, needs, removing
         self._open = False
         self._source: QObject | None = None
         self._song: int | None = None
@@ -779,12 +778,6 @@ class ProblemsPanel(QObject):
             return
         self._needs.act_on(e, action)  # type: ignore[attr-defined]
 
-    @Slot(int)
-    def playCopy(self, song: int) -> None:  # noqa: N802
-        """A copy's ▶ (L29): that copy played."""
-        if self._player is not None:
-            self._player.play_songs([song], "Copies")  # type: ignore[attr-defined]
-
     @Slot(str)
     def goToFile(self, path: str) -> None:  # noqa: N802
         """A copy's folder (L29): Folders opens it with the file selected; Back returns."""
@@ -808,7 +801,7 @@ class ProblemsPanel(QObject):
         """For closing the window: nothing followed, nothing held (A1.3)."""
         self._open = False
         self._follow(None)
-        self._edit = self._needs = self._removing = self._player = None
+        self._edit = self._needs = self._removing = None
 
     def _get_empty(self) -> str:
         if not self._head:

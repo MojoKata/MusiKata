@@ -145,8 +145,8 @@ value most of the album's songs don't share is amber, its tooltip saying what mo
 ("Most of the album says 2021"), and the heading's album is a link to its page ("Go to this
 album"). Under "Tags differ from the path", the album's place holds the tag's value, then the
 path's ("2012 → 2021"). A double click on a song's row opens the Problems panel on it (R2.8.1). Its
-▶, at the row's right end under the pointer and on the current row, plays that song alone at once
-("Play this song"). On a file that can't play, one that couldn't be read or has the wrong
+▶, at the row's right end under the pointer, on the current row and while its preview plays or is
+paused partway, previews that song (R7.11). On a file that can't play, one that couldn't be read or has the wrong
 extension, the ▶ is faded and does nothing, its tooltip saying why ("Files that couldn't be read
 don't play", "Files with the wrong extension don't play until renamed"). The rows carry no marks
 (R2.8.2), and selecting a song doesn't open the panel.
@@ -209,7 +209,8 @@ selected.
   none.
 - **The same song more than once:** a row per file, the selected song's own first and highlighted
   only, then the copy that would be kept, then the others as R2.12 ranks them. Each has **Keep**,
-  **Exact** or **Likely**, its folder (cut in the middle when long) and ▶ to play that copy. The
+  **Exact** or **Likely**, its folder (cut in the middle when long) and ▶ to preview that copy
+  (R7.11). The
   folder is a link, its full path in its tooltip: Folders opens there with the file selected, and
   Back returns (R6.11). **Review…** and **Ignore** follow the rows.
 - **A problem many songs share** (an artist or an album spelled two ways, an album whose songs
@@ -394,7 +395,7 @@ folder, plays and rating.
 - MusiKata ranks the copies: lossless over lossy, then the higher bit rate, then the one whose
   path matches its tags (R3.9).
 - **Review…** opens a group in a dialog (`L30-review-copies`) with a row per copy, best first. A
-  row has ▶ to play that copy; its folder, a link to the file in Folders that Back returns from
+  row has ▶ to preview that copy (R7.11); its folder, a link to the file in Folders that Back returns from
   (R6.11), its full path in its tooltip, and the file's name under it; a pill, **Keep** on the
   copy that would be kept and **Exact** or **Likely** on each other copy; its format and bit rate,
   its sample rate and length under them; its plays and rating; why it ranks where it does, in a few

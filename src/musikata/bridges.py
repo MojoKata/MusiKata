@@ -97,6 +97,7 @@ from .nowplaying import (
 from .player import Engine, PlaybackThread, gain_of
 from .playlists import PlaylistList, PlaylistPage
 from .plays import PlayCounts
+from .previews import Found, Previews
 from .problems import Marks
 from .scanprogress import ScanProgress, card_tip, scanning_text
 from .sleeptimer import SleepTimer
@@ -2056,6 +2057,7 @@ class Player(QObject):
         playback: settings.Playback | None = None,
         clock: Clock | None = None,
         equalizer: settings.Equalizer | None = None,
+        preview: Callable[[], Engine] = Engine,
     ) -> None:
         super().__init__(parent)
         kept = equalizer if equalizer is not None else settings.Equalizer()
@@ -2131,6 +2133,9 @@ class Player(QObject):
         self._engine.stopped.connect(self._on_stopped)
         self._engine.failed.connect(self._on_failed)
         self.sleep_timer = SleepTimer(self, read, clock, self)  # R7.10
+        # the preview players (R7.11): an engine of their own, made by `preview` as one first plays
+        self.previews = Previews(preview, self._preview_of, self._quiet, self)
+        self.previews.choose_device(self._settings.device or "")
 
     def _under_root(self, path: str) -> str:
         return os.path.relpath(path, self._root).replace(os.sep, "/")
@@ -2315,6 +2320,7 @@ class Player(QObject):
         self._settings = replace(self._settings, **fields)  # type: ignore[arg-type]
         if "device" in fields:
             self._choose.emit(self._settings.device or "")
+            self.previews.choose_device(self._settings.device or "")
         self._remember(**fields)
 
     @property
@@ -2496,6 +2502,7 @@ class Player(QObject):
         if self._on and not self._paused:
             self._pause.emit()
         elif self._on:
+            self.previews.hush()
             self._resume.emit()
         elif self.queue.current is not None:
             self._start(self.queue.current, self._cued_at)
@@ -2548,6 +2555,7 @@ class Player(QObject):
         if level != self._volume:
             self._volume = level
             self._set_gain.emit(gain_of(level) * self._fade)
+            self.previews.set_gain(gain_of(level))
             self.volumeChanged.emit()
 
     def fade(self, gain: float) -> None:
@@ -2607,6 +2615,7 @@ class Player(QObject):
 
     @Slot()
     def resume(self) -> None:
+        self.previews.hush()
         self._resume.emit()
 
     @Slot()
@@ -2658,6 +2667,7 @@ class Player(QObject):
             self._keeping.close()
             self._keeping = None  # what the engine says as it stops changes nothing kept
         self._thread.close()
+        self.previews.close()
         self._refuse = None  # the Library: let go with its window (app.Shell.close)
 
     # ---------- playing the queue's songs ----------
@@ -2688,6 +2698,33 @@ class Player(QObject):
         level = self._replaygain(entry.song, before, after.song if after is not None else None)
         self._start_engine(self._whole(info.path), entry.key, level, at, entry.song)
         self._queue_changed()
+
+    # ---------- the preview players (R7.11) ----------
+
+    def _quiet(self) -> None:
+        """A preview starts: the queue's song pauses where it is, the queue as it was."""
+        if self._on and not self._paused:
+            self._pause.emit()
+
+    def _preview_of(self, song: int, path: str) -> Found | str:
+        """What a preview of the song `song` (-1: the one at `path`, whole or under the root)
+        plays: its whole path, its own ReplayGain (no album around it) and its equalizer's tone,
+        as the queue would play it; or why it can't play now (R2.10)."""
+        if song >= 0:
+            info = self._song(song)
+            under = info.path if info is not None else ""
+        else:
+            under = self._under_root(path) if os.path.isabs(path) else path
+            found = song_of_path(self._read(), under) if self._read is not None and under else None
+            song = found if found is not None else -1
+        if not under:
+            return "That song is no longer in the library"
+        why = self._refuse(under) if self._refuse is not None else ""
+        if why:
+            return why
+        known = song if song >= 0 else None
+        level = self._replaygain(known, None, None)
+        return Found(self._whole(under), level, self.equalizer.tone(self._genres_of(known), 0))
 
     def _cue(self) -> None:
         """The queue's current song shown, paused at its start, nothing playing."""
@@ -2733,6 +2770,7 @@ class Player(QObject):
         if not self._started:
             self._thread.start()
             self._started = True
+        self.previews.hush()  # R7.11: the queue's song plays, a preview pauses
         self._requested = next(self._tickets)
         self._playing(key)
         self._level = self._replaygain(None, None, None) if level is None else level
@@ -3214,6 +3252,7 @@ class Player(QObject):
     upNextOpen = QtProperty(bool, _get_up_next_open, notify=queueChanged)
     queueList = QtProperty(QObject, _get_queue_list, constant=True)  # Now Playing's (R11.4.3)
     sleepTimer = QtProperty(QObject, lambda self: self.sleep_timer, constant=True)  # R7.10
+    previewPlayers = QtProperty(QObject, lambda self: self.previews, constant=True)  # R7.11
     equalizerOn = QtProperty(bool, _get_equalizer_on, notify=equalizerChanged)  # R19.1
     equalizerPreset = QtProperty(str, _get_equalizer_preset, notify=equalizerChanged)  # playing
     # why it plays (R19.4): "chosen" in the panel, by its "genre", or for this "song"

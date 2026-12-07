@@ -535,12 +535,17 @@ def test_a_songs_row_links_its_folder_shows_its_values_and_plays_alone(lib, inde
     assert "color: Theme.accentHi" in album_link and "underline: albumHover.hovered" in album_link
     assert 'ToolTip.text: qsTr("Go to this album")' in album_link
     assert "view.library.openAlbum(row.albumId)" in album_link
+    # its ▶, a preview (R7.11): shown as the live ▶ is, and while its preview plays or is paused
+    # partway; faded with its tooltip saying why on a file that can't play (PreviewButton.qml)
     play = tree.qml_item(view, "playAttentionSong")
-    assert "visible: songHover.hovered || row.current" in play  # shown as the live ▶ is
-    assert 'ToolTip.text: row.playable ? qsTr("Play this song") : row.playNote' in play
-    assert "opacity: row.playable ? 1 : 0.45" in play  # faded as a bar's action waiting
-    assert "enabled: row.playable" in play and "Accessible.description: row.playNote" in play
-    assert "view.player.playFrom(view.model, row.index)" in play
+    assert "visible: songHover.hovered || row.current || held" in play
+    assert "playable: row.playable" in play and "note: row.playNote" in play
+    assert "song: row.song" in play and 'key: "attention:" + row.index' in play
+    button = tree.qml("PreviewButton.qml")
+    assert "ToolTip.text: !button.playable ? button.note :" in button
+    assert "opacity: button.playable ? 1 : 0.45" in button  # faded as a bar's action waiting
+    assert "enabled: button.playable" in button
+    assert 'Accessible.description: button.playable ? "" : button.note' in button
     assert "onDoubleTapped: if (view.problems !== null) view.problems.openRow(view.model," in view
     values = view[view.index('"attentionValues"') : view.index('objectName: "playAttentionSong"')]
     assert "color: modelData.off ? Theme.warn : Theme.cell" in values

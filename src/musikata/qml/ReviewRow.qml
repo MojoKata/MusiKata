@@ -2,20 +2,20 @@ import QtQuick
 import QtQuick.Controls.Basic
 import "."
 
-// A copy of a song in Review… (R2.12, L30-review-copies): ▶ to play it; its folder, a link
+// A copy of a song in Review… (R2.12, L30-review-copies): ▶ to preview it (R7.11); its folder, a link
 // underlined under the pointer, its full path in its tooltip, to show the file in Folders; the file
 // name under it; its pill (Keep on the copy that takes the others' plays and highest rating, Exact
 // or Likely on each other copy against it); its format and bit rate, its sample rate and length
 // under them; its plays and rating; why it ranks where it does ("Lossless"); and two icon toggles,
 // Trash (amber when on) and Delete (red when on), at most one on, neither keeping the copy. Where
 // each column sits is the dialog's (`cols`, so the heads line up); a narrow row (a large text size,
-// R18.3) puts why after the file name. What a click does is the bridge's (`play`, `show`,
-// `toggle`).
+// R18.3) puts why after the file name. What a click does is the bridge's (`show`, `toggle`;
+// ▶ the previews').
 Item {
     id: reviewRow
     required property var copy
     required property var cols
-    signal play()
+    property var previews: null  // the preview players (R7.11)
     signal show()
     signal toggle(string kind)
     height: 60
@@ -65,23 +65,17 @@ Item {
         color: Theme.border
         visible: reviewRow.y > 0
     }
-    Item {  // ▶
+    PreviewButton {  // ▶: the copy previewed (R7.11)
         id: playCopy
         objectName: "playCopy"
         x: 4
         anchors.verticalCenter: parent.verticalCenter
-        width: 32
-        height: 32
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Play %1").arg(reviewRow.copy.name)
-        Rectangle { anchors.fill: parent; radius: 16; color: playHover.hovered ? Theme.hover : "transparent" }
-        Icon { anchors.centerIn: parent; name: "play"; size: 12; color: Theme.accentHi }
-        HoverHandler { id: playHover; cursorShape: Qt.PointingHandCursor }
-        ToolTip.visible: playHover.hovered
-        ToolTip.text: qsTr("Play this copy")
-        ToolTip.delay: 400
-        TapHandler { onTapped: reviewRow.play() }
-        Ring { onActivated: reviewRow.play() }
+        iconSize: 12
+        previews: reviewRow.previews
+        key: "review:" + reviewRow.copy.path
+        song: reviewRow.copy.song
+        path: reviewRow.copy.path
+        name: reviewRow.copy.name
     }
     Text {  // its folder: a link to the file in Folders
         id: folder
