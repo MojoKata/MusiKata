@@ -316,7 +316,7 @@ def test_with_the_setting_off_a_click_opens_a_folder_and_selects_a_file(index, q
     view.tap(0, False, False, False)  # off, a click opens
     assert view.property("path") == "MO"
     first = model.row(0)["path"]
-    assert first == "MO/K1.mp3"
+    assert first == "MO/S1.mp3"  # its track 1 before K1, which has none (#165)
     view.tap(0, False, False, False)  # a file: selected either way
     assert model.is_selected(0) and view.property("path") == "MO"
     model.wait()

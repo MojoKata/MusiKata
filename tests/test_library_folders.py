@@ -327,6 +327,48 @@ def test_a_selection_of_folders_resolves_to_the_songs_beneath_them(index):
     assert c.execute(f"SELECT COUNT(*) FROM song WHERE {where}", params).fetchone()[0] == 5
 
 
+def test_a_folders_own_files_sort_by_disc_and_track_then_by_name():
+    """R2.9.2, #165: as an album's songs (albums.ALBUM_ORDER): by disc, then track, a file
+    without either after those with it, then by name and path."""
+    files = [
+        (None, None, "a", "a.mp3"), (2, 1, "b", "b.mp3"), (1, 2, "c", "c.mp3"),
+        (1, 1, "d", "d.mp3"), (None, 3, "e", "e.mp3"), (1, None, "f", "f.mp3"),
+        (None, None, "a", "A.mp3"), (0, 9, "g", "g.mp3"),
+    ]  # fmt: skip
+    assert [f[3] for f in sorted(files, key=lambda f: folders.file_order(*f))] == [
+        "g.mp3", "d.mp3", "c.mp3", "f.mp3", "b.mp3", "e.mp3", "A.mp3", "a.mp3"
+    ]  # fmt: skip
+
+
+def test_a_folder_of_songs_sorts_by_its_year_then_name_and_a_folder_of_folders_after_by_name():
+    """R2.9.2, #165: a subfolder holding songs of its own (an album's folder) by the year they
+    share, then by name; one of mixed or no years, or holding only folders (an artist's, though
+    every song beneath it shares a year), after them by name."""
+    folders_ = [
+        (10, 2020, "alpha", "A/Alpha"), (8, 2001, "beta", "A/Beta"), (5, None, "live", "A/Live"),
+        (0, 1999, "remixes", "A/Remixes"), (3, 2001, "aside", "A/Aside"),
+    ]  # fmt: skip
+    assert [f[3] for f in sorted(folders_, key=lambda f: folders.folder_order(*f))] == [
+        "A/Aside", "A/Beta", "A/Alpha", "A/Live", "A/Remixes"
+    ]  # fmt: skip
+
+
+def test_play_on_a_folder_takes_its_files_by_disc_and_track_after_its_folders(index):
+    """R7.1, #165: what Play on a folder queues follows Folders' order: its subfolders, those of
+    songs by their year, each whole, then its own files by disc and track, then by name."""
+    fill(index, [
+        {"path": "A/x.mp3", "track": 2}, {"path": "A/y.mp3", "track": 1},
+        {"path": "A/z.mp3"}, {"path": "A/B/2.mp3", "disc": 1, "track": 1},
+        {"path": "A/B/1.mp3", "disc": 2, "track": 1}, {"path": "A/C/1.mp3", "year": 1990},
+    ])  # fmt: skip
+    c = index.read()
+    paths = dict(c.execute("SELECT id, path FROM song"))
+    # C by its year before B, which has none
+    assert [paths[i] for i in folders.songs_beneath(c, "A")] == [
+        "A/C/1.mp3", "A/B/2.mp3", "A/B/1.mp3", "A/y.mp3", "A/x.mp3", "A/z.mp3"
+    ]  # fmt: skip
+
+
 def test_a_selection_is_one_album_only_when_every_song_it_stands_for_is_on_it(index):
     """R2.9.6: Album art is offered for a selection when its songs are one album."""
     fill(index, [

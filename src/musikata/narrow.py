@@ -185,12 +185,13 @@ TABLES = {
         pinned=3,
         squeezed=44 + 48,
     ),
-    # Folders' List (L07, L26, L27): its checkbox with a song's mark beside it (R2.8.2), name,
-    # artist, album (or folder), genre, year, rating, time, from path (a song's path-match chip, a
-    # folder's state chip; #148)
+    # Folders' List (L07, L26, L27): its checkbox with a song's mark beside it (R2.8.2), # (#165),
+    # name, artist, album (or folder), genre, year, rating, time, from path (a song's path-match
+    # chip, a folder's state chip; #148)
     "folderList": Table(
         (
             Column(22 + MARK),
+            Column(28),
             Column(share=0.36, least=TITLE),
             Column(share=0.22, least=TEXT),
             Column(share=0.24, least=TEXT),
@@ -202,6 +203,7 @@ TABLES = {
         ),
         lead=12,
         end=12,
+        pinned=3,
         squeezed=72 + 48,
     ),
 }

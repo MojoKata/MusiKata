@@ -162,7 +162,7 @@ def test_in_a_table_too_narrow_for_them_the_pinned_title_gives_way():
     tiny = narrow.columns(TABLES["songs"], 100)
     assert tiny["columns"][1][1] == TABLES["songs"].squeezed == 48
     folders = narrow.columns(TABLES["folderList"], 100)  # its name beside its cover: 120 at least
-    assert folders["columns"][1][1] == 120
+    assert folders["columns"][2][1] == 120  # after the checkbox and # (#165)
 
 
 def test_the_columns_scrolled_across_start_after_the_pinned_ones():

@@ -1004,14 +1004,15 @@ def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apa
     """R2.9.4, R2.9.7, #148 (L26, L27): in a folder of folders and songs the strip heads it, and
     the mode governs its songs: in the image modes each song is a tile of the folders' size after
     them in the one grid, untinted, its name in the regular weight, its time under it, its mark
-    (R2.8.2) naming its problems; in Cards a plain card; in List a row of the one
-    table, its path-match chip under FROM PATH. A song's tile is selected by a click, played by a
-    double click, outlined with the cover's bars while it plays, and has the menu a folder's has."""
+    (R2.8.2) naming its problems; in Cards a plain card; in List a row of the one table, its track
+    number under # (#165), its path-match chip under FROM PATH. A song's tile is selected by a
+    click, played by a double click, outlined with the cover's bars while it plays, and has the
+    menu a folder's has."""
     lib = shell.library
     f = lib.property("folders")
     m = f.property("model")
     song = [scanner.Read(scanner.Seen("Lumen Drift/Harbor Lights.flac", 10, 1),
-                         Tags(title="Harbor Lights", artist="Lumen Drift"),
+                         Tags(title="Harbor Lights", artist="Lumen Drift", track=7, disc=2),
                          AudioInfo("flac", 238.0, 900, 44100, 2), "harbor")]  # fmt: skip
     shell.index.write(lambda c: scanner.write_batch(c, song, {})).result()
     shell.index.write(lambda c: c.execute(
@@ -1057,5 +1058,14 @@ def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apa
     assert [r.property("isFolder") for r in rows] == [True, True, False]
     chip = [i for i in tree.walk(rows[2]) if i.objectName() == "pathChip"][0]
     assert visible(chip) and chip.property("label") == "Untagged"
+    # #165: # its track number alone, its disc unseen, before its name; a folder's empty
+    number = [i for i in tree.walk(rows[2]) if i.property("text") == "7" and visible(i)]
+    name = [i for i in tree.walk(rows[2]) if i.property("text") == "Harbor Lights.flac"]
+    assert len(number) == 1 and number[0].x() < name[0].x()
+    assert rows[0].property("track") == "" and not [
+        i for i in tree.walk(rows[2]) if str(i.property("text") or "").startswith("2")
+    ]  # fmt: skip
+    head = [i for i in tree.walk(one(shell, "selectAll").parentItem()) if i.property("text") == "#"]
+    assert len(head) == 1 and visible(head[0])
     assert layout.faults(shell.window) == []
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []

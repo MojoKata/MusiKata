@@ -3,8 +3,8 @@ import QtQuick.Controls.Basic
 import "."
 
 // A row of Folders' List mode (R2.9.4, L07-folders-list, L26, L27), the one table of a folder's
-// folders and songs: its checkbox; a folder two rows tall, its cover the row's full height, its
-// name over its counts, then the artist, album and year its songs share and their total time; a
+// folders and songs: its checkbox; # (#165), a song's track number as an album's # shows it, its
+// disc unseen; a folder two rows tall, its cover the row's full height, its name over its counts, then the artist, album and year its songs share and their total time; a
 // song one row tall with its icon (its embedded cover when it has one), its name, artist, album,
 // genre, year, rating and time, a value that differs from the rest of the folder marked (R2.9.7).
 // FROM PATH ends the row: a song's path-match chip (R3.9: Match, Fixable or Untagged, how in its
@@ -21,12 +21,13 @@ Rectangle {
     signal toggled()
     signal rated(int star)  // a star of a file's rating clicked (R10.2)
     signal problems()  // a song's mark clicked: the Problems panel on it (R2.8.1)
-    required property var columns       // [x, width]: check, name, artist, album, genre, year, rating, time, from path
+    required property var columns       // [x, width]: check, #, name, artist, album, genre, year, rating, time, from path
     property var layout: ({ width: width, pinned: width, scrolls: false })  // narrow.columns's
     property real shift: 0              // how far the table is scrolled across
     property string rateLater: ""      // why its rating waits (Ratings.rateNote, R1.5.2)
     required property bool isFolder
     required property string name
+    property string track: ""           // a song's track number (#165), as an album's # shows it
     required property string line
     required property string cover
     required property string artist
@@ -92,9 +93,10 @@ Rectangle {
         tip: row.problem
         onClicked: if (!row.isFolder) row.problems()
     }
+    Cell { column: 1; text: row.track; color: Theme.muted; horizontalAlignment: Text.AlignRight }  // #
     Cover {
         id: art
-        x: row.columns[1][0]
+        x: row.columns[2][0]
         y: 4
         width: row.isFolder ? 56 : 0
         height: 56
@@ -107,7 +109,7 @@ Rectangle {
         PlayingCover { coverBars: row.coverBars; playing: row.playing && row.isFolder; source: row.cover; radius: art.radius }
     }
     Icon {
-        x: row.columns[1][0] + 4
+        x: row.columns[2][0] + 4
         anchors.verticalCenter: parent.verticalCenter
         visible: !row.isFolder && row.cover === ""
         name: "file"
@@ -115,7 +117,7 @@ Rectangle {
         color: Theme.muted
     }
     Cover {  // a song's embedded cover, small, in its icon's place (L27)
-        x: row.columns[1][0]
+        x: row.columns[2][0]
         anchors.verticalCenter: parent.verticalCenter
         width: 20
         height: 20
@@ -127,9 +129,9 @@ Rectangle {
         emptyIcon: "song"
     }
     Text {
-        x: row.columns[1][0] + (row.isFolder ? 72 : 30)
+        x: row.columns[2][0] + (row.isFolder ? 72 : 30)
         y: row.isFolder ? 10 : 0
-        width: row.columns[1][1] - (row.isFolder ? 72 : 30)
+        width: row.columns[2][1] - (row.isFolder ? 72 : 30)
         height: row.isFolder ? 22 : row.height
         verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
@@ -139,9 +141,9 @@ Rectangle {
     }
     Text {
         id: counts
-        x: row.columns[1][0] + 72
+        x: row.columns[2][0] + 72
         y: 34
-        width: Math.max(0, Math.min(implicitWidth, row.columns[1][1] - 72))
+        width: Math.max(0, Math.min(implicitWidth, row.columns[2][1] - 72))
         height: 20
         verticalAlignment: Text.AlignVCenter
         visible: row.isFolder
@@ -154,23 +156,23 @@ Rectangle {
         layout: row.layout
         shift: row.shift
         Cell {
-            column: 2
+            column: 3
             text: row.artist || "—"
             color: row.odd.indexOf("artist") >= 0 ? Theme.err : (row.artist ? Theme.cell : Theme.faint)
         }
-        Cell { column: 3; text: row.album || "—"; color: row.album ? Theme.cell : Theme.faint }
+        Cell { column: 4; text: row.album || "—"; color: row.album ? Theme.cell : Theme.faint }
         Cell {
-            column: 4
+            column: 5
             text: row.genre || "—"
             color: row.odd.indexOf("genre") >= 0 ? Theme.warn : (row.genre ? Theme.cell : Theme.faint)
         }
         Cell {
-            column: 5
+            column: 6
             text: row.year || "—"
             color: row.odd.indexOf("year") >= 0 ? Theme.warn : (row.year ? Theme.cell : Theme.faint)
         }
         Stars {
-            x: row.columns[6][0]
+            x: row.columns[7][0]
             anchors.verticalCenter: parent.verticalCenter
             visible: !row.isFolder
             rating: row.rating
@@ -179,10 +181,10 @@ Rectangle {
             later: row.rateLater
             onClicked: (star) => row.rated(star)
         }
-        Cell { column: 7; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
+        Cell { column: 8; text: row.time; color: Theme.muted; horizontalAlignment: Text.AlignRight }
         Chip {  // FROM PATH: a song's path-match chip, a folder's state chip
             objectName: row.isFolder ? "stateChip" : "pathChip"
-            x: row.columns[8][0]
+            x: row.columns[9][0]
             anchors.verticalCenter: parent.verticalCenter
             visible: row.pathChip.text !== undefined
             label: row.pathChip.text || ""

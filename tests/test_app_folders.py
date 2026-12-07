@@ -150,6 +150,77 @@ def test_a_folder_lists_its_folders_then_its_files_with_their_crumbs_and_count(v
     assert view.property("crumbs")[1]["path"] == "Lumen Drift/Remixes"
 
 
+# a folder whose songs' names are in another order than their discs and tracks (#165)
+DISCS = [
+    {"path": "Two Discs/a.flac", "title": "Second disc's first", "disc": 2, "track": 1},
+    {"path": "Two Discs/b.flac", "title": "First disc's second", "disc": 1, "track": 2},
+    {"path": "Two Discs/c.flac", "title": "First disc's first", "disc": 1, "track": 1},
+    {"path": "Two Discs/d.flac", "title": "No number"},
+    {"path": "Two Discs/e.flac", "title": "Third, no disc", "track": 3},
+    {"path": "Two Discs/Bonus/01.flac", "title": "Bonus", "track": 1},
+]  # fmt: skip
+
+
+def test_a_folders_songs_sort_by_disc_and_track_then_name_and_show_their_number(tmp_path, qapp):
+    """R2.9.2, #165: a folder's own songs by disc, then track, as an album's are, those without
+    either after those with it, then by name, after its folders by name; a song's # its track
+    number alone (its disc unseen), a folder's none. Play on the folder, its strip's Play and a
+    selection's paths take them in the same order."""
+    index = db.Index(str(tmp_path / "discs.db"))
+    fill(index, DISCS)
+    view = folders.FolderView(index.read)
+    try:
+        view.open("Two Discs")
+        m = view.property("model")
+        assert rows(view, "kind", "name", "track") == [
+            ("folder", "Bonus", ""), ("file", "c.flac", "1"), ("file", "b.flac", "2"),
+            ("file", "a.flac", "1"), ("file", "e.flac", "3"), ("file", "d.flac", ""),
+        ]  # fmt: skip
+        paths = dict(m._read().execute("SELECT id, path FROM song"))
+        in_order = ["Two Discs/Bonus/01.flac", *(f"Two Discs/{n}.flac" for n in "cbaed")]
+        assert [paths[i] for i in view.property("strip").songs()] == in_order
+        assert [paths[i] for i in m.beneath()] == in_order
+        m.click(5, False, False)
+        m.click(1, True, False)
+        m.click(3, True, False)  # clicked out of order, listed in order
+        assert m.selected() == ([], ["Two Discs/c.flac", "Two Discs/a.flac", "Two Discs/d.flac"])
+    finally:
+        view.property("model").wait()
+        index.close()
+
+
+# an artist's folders of mixed years, a one-album artist whose songs share one, and a folder of
+# folders (#165)
+YEARS = [
+    {"path": "Artist/Alpha/01.flac", "year": 2020}, {"path": "Artist/Beta/01.flac", "year": 2001},
+    {"path": "Artist/Live/01.flac", "year": 2003}, {"path": "Artist/Live/02.flac", "year": 2004},
+    {"path": "Artist/Remixes/Glass/01.flac", "year": 1999},
+    {"path": "Zed/One/01.flac", "year": 1990},
+]  # fmt: skip
+
+
+def test_a_folders_albums_sort_by_year_then_name_and_its_other_folders_after_them(tmp_path, qapp):
+    """R2.9.2, #165: subfolders holding songs of their own (albums' folders) by the year their
+    songs share, then by name; the rest after them, by name: one of mixed years, a folder of
+    folders, and at the root an artist's folder though every song beneath it is of one year. A
+    search lists them by name."""
+    index = db.Index(str(tmp_path / "years.db"))
+    fill(index, YEARS)
+    view = folders.FolderView(index.read)
+    try:
+        assert rows(view) == [("folder", "Artist"), ("folder", "Zed")]
+        view.open("Artist")
+        assert rows(view) == [("folder", "Beta"), ("folder", "Alpha"), ("folder", "Live"),
+                              ("folder", "Remixes")]  # fmt: skip
+        m = view.property("model")
+        paths = dict(m._read().execute("SELECT id, path FROM song"))
+        first = [paths[i] for i in m.beneath()][:2]
+        assert first == ["Artist/Beta/01.flac", "Artist/Alpha/01.flac"]
+    finally:
+        view.property("model").wait()
+        index.close()
+
+
 def test_a_folders_list_row_shows_what_its_songs_share_and_their_total_time(view):
     view.open("Lumen Drift")
     glass = view.property("model").row(0)
@@ -241,8 +312,8 @@ def test_a_folder_of_songs_has_its_strip_and_marks_the_values_that_differ(view):
         {"text": "Missing", "tone": "warn", "tip": "No art, embedded or in the folder"},
         {"text": "Fixable", "tone": "warn", "tip": "Tags match path for 0 of 3 files"},
     ]  # fmt: skip
-    assert rows(view, "numbered", "odd") == [
-        ("1 · Neap Tide", []), ("2 · Spring Tide", ["genre"]), ("3 · Slack Water", ["artist"])
+    assert rows(view, "track", "title", "odd") == [
+        ("1", "Neap Tide", []), ("2", "Spring Tide", ["genre"]), ("3", "Slack Water", ["artist"])
     ]  # fmt: skip
     strip = view.property("strip")  # Play and ⋮ act on the whole folder: nothing selected
     assert strip.selected_songs() == strip.songs() == view.property("model").file_songs()

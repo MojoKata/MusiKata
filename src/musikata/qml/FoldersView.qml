@@ -237,8 +237,8 @@ Item {
     // ---------- the columns' headers ----------
 
     // [x, width] of each column of List's table, as musikata.narrow lays them out: narrow, its rows
-    // scroll across, the checkbox and name pinned (R18.3). Check, name, artist, album (or folder),
-    // genre, year, rating, time, from path
+    // scroll across, the checkbox, # and name pinned (R18.3). Check, # (#165), name, artist, album
+    // (or folder), genre, year, rating, time, from path
     readonly property var listLayout: view.library.narrow.columns("folderList", rows.width)
     readonly property var listColumns: listLayout.columns
 
@@ -260,7 +260,7 @@ Item {
         id: heads
         property var layout: ({ columns: [], width: 0, pinned: 0, scrolls: false })  // narrow's
         property var labels: []             // [label, column, at right, indent]
-        readonly property int pinned: 2     // the columns that stay as the rest scroll across
+        readonly property int pinned: 3     // the columns that stay as the rest scroll across
         height: 33
         Repeater {
             model: heads.labels.filter((l) => l[1] < heads.pinned)
@@ -295,8 +295,8 @@ Item {
         Heads {
             width: parent.width
             layout: view.listLayout
-            labels: [[qsTr("NAME"), 1], [qsTr("ARTIST"), 2], [view.folders.thirdLabel === "FOLDER" ? qsTr("FOLDER") : qsTr("ALBUM"), 3],
-                     [qsTr("GENRE"), 4], [qsTr("YEAR"), 5], [qsTr("RATING"), 6], [qsTr("TIME"), 7, true], [qsTr("FROM PATH"), 8]]
+            labels: [["#", 1, true], [qsTr("NAME"), 2], [qsTr("ARTIST"), 3], [view.folders.thirdLabel === "FOLDER" ? qsTr("FOLDER") : qsTr("ALBUM"), 4],
+                     [qsTr("GENRE"), 5], [qsTr("YEAR"), 6], [qsTr("RATING"), 7], [qsTr("TIME"), 8, true], [qsTr("FROM PATH"), 9]]
         }
     }
 
@@ -359,6 +359,7 @@ Item {
             required property string name
             required property string line
             required property string cover
+            required property string track
             required property string artist
             required property string album
             required property string genre
@@ -453,6 +454,7 @@ Item {
                     dimmed: cell.dimmed
                     onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
                     name: cell.name
+                    track: cell.track
                     line: cell.line
                     cover: cell.cover
                     artist: cell.artist

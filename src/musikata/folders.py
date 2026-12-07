@@ -389,7 +389,8 @@ FOLDER_COLUMNS = (
     "0 AS kind, id AS rid, id * 2 AS k, name_key AS nk, path, name, folders,"
     " songs_beneath AS songs, length, artist, album, year, thumb, mosaic, NULL AS title,"
     " NULL AS track, NULL AS rating, NULL AS genre, path_state AS state, path_fix AS fix,"
-    " NULL AS has_cover, NULL AS size, NULL AS mtime_ns"
+    " NULL AS has_cover, NULL AS size, NULL AS mtime_ns, NULL AS disc,"
+    " CASE WHEN folder.songs > 0 THEN folder.year END AS dated"
 )
 # a file's thumb is its album's cover when that is embedded, which its own embedded cover shows as
 # (covers.song_cover)
@@ -398,9 +399,13 @@ FILE_COLUMNS = (
     " (SELECT thumb FROM album WHERE album.id = song.album_id AND cover_kind = 'embedded'),"
     " NULL, title, track, rating,"
     " (SELECT group_concat(genre, '; ' ORDER BY position) FROM song_genre WHERE song_id = song.id),"
-    " path_state, path_diff, has_cover, size, mtime_ns"
+    " path_state, path_diff, has_cover, size, mtime_ns, disc, NULL"
 )
-ORDER = "kind, nk, path"  # folders, then files, each by name (R2.9.2)
+# folders, those holding songs of their own by the year those share, the rest after, then by name;
+# then files by disc and track, those without one after, then by name (R2.9.2, #165); a search's
+# folders and files, each by name
+ORDER = "kind, dated IS NULL, dated, disc IS NULL, disc, track IS NULL, track, nk, path"
+SEARCH_ORDER = "kind, nk, path"
 
 
 class FolderModel(PagedModel):
@@ -410,7 +415,7 @@ class FolderModel(PagedModel):
     the same one."""
 
     roles = (
-        "key", "kind", "path", "name", "line", "cover", "title", "numbered", "artist", "album",
+        "key", "kind", "path", "name", "line", "cover", "title", "track", "artist", "album",
         "genre", "year", "rating", "time", "third", "where", "odd", "playing", "selected",
         "dot", "pathChip", "problem", "mark", "dotTip", "dimmed",
     )  # fmt: skip
@@ -439,7 +444,7 @@ class FolderModel(PagedModel):
                 f"(SELECT {FOLDER_COLUMNS} FROM folder WHERE {fw}"
                 f" UNION ALL SELECT {FILE_COLUMNS} FROM song WHERE {sw})"
             )
-            return "*", table, "", (*fp, *sp), ORDER
+            return "*", table, "", (*fp, *sp), SEARCH_ORDER
         table = (
             f"(SELECT {FOLDER_COLUMNS} FROM folder WHERE parent = ?"
             f" UNION ALL SELECT {FILE_COLUMNS} FROM song WHERE folder = ?)"
@@ -470,14 +475,15 @@ class FolderModel(PagedModel):
 
     def _row(self, r: tuple[Any, ...]) -> dict[str, Any]:
         kind, rid, k, _nk, path, name, folders, songs, length, artist, album, year = r[:12]
-        thumb, mosaic, title, track, rating, genre, state, more, has_cover, size, mtime_ns = r[12:]
+        thumb, mosaic, title, track, rating, genre = r[12:18]
+        state, more, has_cover, size, mtime_ns = r[18:23]  # the disc and year: the order's
         where = where_text(path, self._folder) if self._query_of_search else ""
         if kind == 0:
             line = folder_line(folders, songs)
             return {
                 "key": k, "kind": "folder", "path": path, "name": name,
                 "line": f"{where} · {line}" if where else line,
-                "cover": picture_url(thumb, mosaic), "title": name, "numbered": name,
+                "cover": picture_url(thumb, mosaic), "title": name, "track": "",
                 "artist": artist or "", "album": album or "", "genre": "",
                 "year": str(year) if year else "", "rating": 0, "time": time_text(length),
                 "third": where if self._query_of_search else album or "", "where": where,
@@ -490,8 +496,7 @@ class FolderModel(PagedModel):
             "key": k, "kind": "file", "path": path, "name": index_folders.name_of(path),
             "line": song_line(time_text(length), where),
             "cover": song_cover(rid, path, size or 0, mtime_ns or 0, bool(has_cover), thumb),
-            "title": shown,
-            "numbered": f"{track} · {shown}" if track else shown, "artist": artist or "",
+            "title": shown, "track": str(track) if track else "", "artist": artist or "",
             "album": album or "", "genre": genre or "", "year": str(year) if year else "",
             "rating": rating or 0, "time": time_text(length),
             "third": where if self._query_of_search else album or "", "where": where,
@@ -758,15 +763,15 @@ class FolderModel(PagedModel):
         """The folders and files selected that are still there, each by its path, in the list's
         order."""
         c = self._read()
+        place = {k: n for n, k in enumerate(self._ids or [])}
         out: tuple[list[str], list[str]] = ([], [])
         for kind, table in ((0, "folder"), (1, "song")):
             ids = [k // 2 for k in self._selected if k % 2 == kind]
             if ids:
                 marks = ", ".join("?" * len(ids))
-                found = c.execute(
-                    f"SELECT path FROM {table} WHERE id IN ({marks}) ORDER BY name_key, path", ids
-                )
-                out[kind].extend(p for (p,) in found)
+                found = c.execute(f"SELECT id, path FROM {table} WHERE id IN ({marks})", ids)
+                at = sorted((place.get(i * 2 + kind, len(place)), p) for i, p in found)
+                out[kind].extend(p for _n, p in at)
         return out
 
     def selection_state(self) -> str:
