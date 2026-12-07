@@ -13,9 +13,15 @@ Item {
     id: dialog
     required property var copies
     property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
+    property var previews: null  // the preview players (R7.11): a copy's ▶
     readonly property real pad: 32
     visible: dialog.copies.opened
-    onVisibleChanged: if (visible) card.forceActiveFocus()
+    onVisibleChanged: {  // closed: its previews let go, one playing stopped (R7.11)
+        if (visible)
+            card.forceActiveFocus()
+        else if (dialog.previews !== null)
+            dialog.previews.release("review")
+    }
 
     Scrim { }  // the window behind, dimmed and out of reach
     FocusScope {
@@ -154,7 +160,7 @@ Item {
                     width: table.width
                     copy: modelData
                     cols: columns
-                    onPlay: dialog.copies.playCopy(modelData.song)
+                    previews: dialog.previews
                     onShow: dialog.copies.showFile(modelData.path)
                     onToggle: (kind) => dialog.copies.toggle(modelData.song, kind)
                 }

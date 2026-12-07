@@ -16,6 +16,7 @@ import "."
 // shows and does is musikata.tagsonline's.
 Item {
     id: dialog
+    property var previews: null  // the preview players (R7.11): a row's ▶
     required property var look
     property string writeNote: ""  // the music root read-only: Save waits (R1.5.2)
     readonly property bool loading: dialog.look.loading  // the tour waits while it looks up
@@ -306,6 +307,7 @@ Item {
 
             PreviewTable {
                 objectName: "lookUpPreview"
+                previews: dialog.previews
                 x: dialog.pad
                 anchors.top: upper.bottom
                 anchors.topMargin: 14

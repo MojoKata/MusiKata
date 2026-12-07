@@ -44,6 +44,10 @@ Item {
     property var playlists: null    // Add to playlist and New playlist (R8): a song's menu's
     readonly property var model: view.library.attention
     readonly property bool loading: view.model.loading
+    readonly property var previews: view.player !== null ? view.player.previewPlayers : null  // R7.11
+    // the page left: its previews let go, one playing stopped (R7.11)
+    onVisibleChanged: if (!visible && view.previews !== null) view.previews.release("attention")
+    Component.onDestruction: if (view.previews !== null) view.previews.release("attention")
     focus: true
     activeFocusOnTab: true  // Tab reaches the list, whose keys move and select its rows (R6.9)
 
@@ -414,27 +418,19 @@ Item {
                         }
                     }
                 }
-                Item {  // ▶ under the pointer and on the current row: the song alone, now (#155);
-                    // on a file that can't play, faded and not clickable, its tooltip saying why (#156)
+                PreviewButton {  // ▶ under the pointer and on the current row: the song alone, a preview
+                    // (R7.11), kept shown while it plays or is paused partway; on a file that can't
+                    // play, faded and not clickable, its tooltip saying why (#156)
                     objectName: "playAttentionSong"
                     x: parent.width - 40
-                    width: 32
-                    height: 36
-                    visible: songHover.hovered || row.current
-                    opacity: row.playable ? 1 : 0.45
-                    Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("Play %1").arg(row.title)
-                    Accessible.description: row.playNote
-                    HoverHandler { id: playHover; cursorShape: row.playable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    ToolTip.visible: playHover.hovered
-                    ToolTip.text: row.playable ? qsTr("Play this song") : row.playNote
-                    ToolTip.delay: 400
-                    Icon { anchors.centerIn: parent; name: "play"; size: 14; color: playHover.hovered && row.playable ? Theme.accentHi : Theme.accent }
-                    TapHandler {
-                        enabled: row.playable
-                        gesturePolicy: TapHandler.ReleaseWithinBounds  // the ▶'s, not the row's
-                        onTapped: if (view.player !== null) view.player.playFrom(view.model, row.index)
-                    }
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: songHover.hovered || row.current || held
+                    previews: view.previews
+                    key: "attention:" + row.index + ":" + row.about
+                    song: row.song
+                    name: row.title
+                    playable: row.playable
+                    note: row.playNote
                 }
             }
 

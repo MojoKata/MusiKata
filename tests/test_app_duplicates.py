@@ -816,21 +816,19 @@ def test_a_copy_that_cant_be_deleted_stays_and_says_why(root, tmp_path, qtbot):
         h.close()
 
 
-def test_reviews_play_folder_link_and_ignore_reach_the_window(root, tmp_path, qtbot):
-    """L30: ▶ plays that copy, a folder's link closes the dialog and shows the file in Folders,
-    and Ignore dismisses the group, closing the dialog; each does nothing without its part."""
+def test_reviews_folder_link_and_ignore_reach_the_window(root, tmp_path, qtbot):
+    """L30: a folder's link closes the dialog and shows the file in Folders, and Ignore dismisses
+    the group, closing the dialog; each does nothing without its part. (Its ▶ is a preview,
+    R7.11: test_app_previews.)"""
     music, index, paths, rel, ids = root
     d = make(music, index, tmp_path, qtbot)
-    played, shown, ignored = [], [], []
+    shown, ignored = [], []
     try:
         signal = d.model_.entry_titled("Signal Fires")
-        d.playCopy(ids[rel["rip"]])
         d.showFile(rel["rip"])
         d.ignore()  # nothing open: nothing
-        d.play, d.show, d.dismiss = played.append, shown.append, ignored.append
+        d.show, d.dismiss = shown.append, ignored.append
         d.open(signal)
-        d.playCopy(ids[rel["rip"]])
-        assert played == [ids[rel["rip"]]] and d.property("opened")
         d.showFile(rel["rip"])
         assert shown == [rel["rip"]] and not d.property("opened")
         d.open(signal)

@@ -280,6 +280,7 @@ Window {
             }
             ProblemsPanel {  // one of it and Edit tags at a time (R2.8.1)
                 objectName: "problemsPanel"
+                previews: win.player.previewPlayers  // R7.11
                 anchors.fill: parent
                 visible: win.problems.opened && !win.edit.opened && !win.history.opened
                 focus: visible
@@ -534,6 +535,7 @@ Window {
         }
         ToolDialog {
             objectName: "toolOverlay"
+            previews: win.player.previewPlayers  // R7.11
             anchors.fill: parent
             tool: win.genres.opened ? win.genres : win.names.opened ? win.names : win.edit.tool  // never two: each is modal
             writeNote: win.library.writeNote
@@ -552,12 +554,14 @@ Window {
         }
         LookUpTagsDialog {  // Look up tags (R16.5), from an album's page, the panel, Needs attention
             objectName: "lookUpOverlay"
+            previews: win.player.previewPlayers  // R7.11
             anchors.fill: parent
             look: win.tagsOnline
             writeNote: win.tagsOnline.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
         }
         IdentifyDialog {  // Identify by sound (R16.6), from Needs attention and the panel
             objectName: "identifyOverlay"
+            previews: win.player.previewPlayers  // R7.11
             anchors.fill: parent
             ident: win.identify
             writeNote: win.identify.shownWritable ? "" : win.library.writeNote  // the tour's: as writable
@@ -591,6 +595,7 @@ Window {
         }
         ReviewDialog {
             objectName: "reviewOverlay"
+            previews: win.player.previewPlayers  // R7.11
             anchors.fill: parent
             copies: win.copies
             writeNote: win.library.writeNote
@@ -602,12 +607,14 @@ Window {
         }
         FixEncodingDialog {
             objectName: "fixOverlay"
+            previews: win.player.previewPlayers  // R7.11
             anchors.fill: parent
             fix: win.encodings
             writeNote: win.library.writeNote
         }
         InferDialog {
             objectName: "inferOverlay"
+            previews: win.player.previewPlayers  // R7.11
             anchors.fill: parent
             infer: win.infer
             writeNote: win.library.writeNote

@@ -55,3 +55,19 @@ R7.10. **Sleep timer.** ⋮ › **Sleep timer** (R6.6) and the mini player's men
 - Over its last 30 seconds the volume fades to nothing; then playback pauses and the volume is put
   back where it was. Reduce motion (R18.5) doesn't change the fade, which is sound.
 - It is never saved: quitting MusiKata cancels it, and the next start has none.
+
+R7.11. **Previews.** A ▶ beside a song listed for a fix or a save plays that song by itself: a
+Needs attention song's (R2.8), a copy's in the Problems panel and in Review… (R2.8.1, R2.12), and
+each row's in the preview of the tools' dialogs (R3.7). A preview starting pauses the queue's song
+where it is, and the queue itself never changes; the bar, Now Playing, the mini player and the
+system's controls still show the queue's song, paused. Play, Space or a media key pauses the
+preview and resumes the queue's song from where it was, as does any song played. While a preview
+plays its ▶ is ⏸, and a ring round it, a thin arc in the accent from the top clockwise, shows how
+far through the song it is, with none at the start; the ring isn't clicked. Its tooltip says what
+a click does: "Preview this song", "Pause this song", or "Resume this song" for one paused
+partway. One preview plays at a time: starting another pauses the one playing, and each ▶ is a
+preview of its own, even for a file shown twice. A paused preview keeps its place until what it is
+in closes (its dialog, the Problems panel, or the Needs attention page when left), and one playing
+then stops; at its song's end a preview's ▶ is at rest again. A preview plays at the volume, on
+the output device and with the equalizer the queue's songs play with, at the ReplayGain of a song
+played alone (R7.5), and never counts as a play (R7.9).

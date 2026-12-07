@@ -461,20 +461,11 @@ class Removing(QObject):
         self.asked.append(path)
 
 
-class Player(QObject):
-    def __init__(self):
-        super().__init__()
-        self.played = []
-
-    def play_songs(self, songs, source):
-        self.played.append((songs, source))
-
-
 @pytest.fixture
 def panel(lib, index):
-    edit, needs, removing, player = Edit(), Needs(), Removing(), Player()
-    p = ProblemsPanel(lib, index.read, edit=edit, needs=needs, removing=removing, player=player)
-    p.edit_, p.needs_, p.removing_, p.player_ = edit, needs, removing, player
+    edit, needs, removing = Edit(), Needs(), Removing()
+    p = ProblemsPanel(lib, index.read, edit=edit, needs=needs, removing=removing)
+    p.edit_, p.needs_, p.removing_ = edit, needs, removing
     yield p
     p.close()
 
@@ -590,8 +581,6 @@ def test_a_cards_fix_opens_its_dialog_and_ignore_dismisses_it(lib, panel):
     panel.act(panel.property("problems")[0]["index"], "retry")
     assert panel.removing_.asked == ["MO/broken.mp3"]
     assert panel.needs_.acted[-1] == (attention.UNREADABLE, "retry")
-    panel.playCopy(7)
-    assert panel.player_.played == [([7], "Copies")]
 
 
 def test_one_of_the_panel_and_edit_tags_at_a_time(lib, panel):

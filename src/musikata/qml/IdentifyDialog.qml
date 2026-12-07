@@ -14,6 +14,7 @@ import "."
 // Save waits, saying why; identifying still works. What it shows and does is musikata.identify's.
 Item {
     id: dialog
+    property var previews: null  // the preview players (R7.11): a row's ▶
     required property var ident
     property string writeNote: ""  // the music root read-only: Save waits (R1.5.2)
     readonly property bool loading: dialog.ident.loading  // the tour waits while it identifies
@@ -235,6 +236,7 @@ Item {
 
             PreviewTable {
                 objectName: "identifyPreview"
+                previews: dialog.previews
                 x: dialog.pad
                 anchors.top: upper.bottom
                 anchors.topMargin: 14

@@ -13,6 +13,7 @@ import "."
 // is musikata.infer's.
 Item {
     id: dialog
+    property var previews: null  // the preview players (R7.11): a row's ▶
     required property var infer
     property string writeNote: ""  // the music root read-only: its action waits (R1.5.2)
     readonly property real pad: 32
@@ -275,6 +276,7 @@ Item {
 
             PreviewTable {
                 objectName: "inferPreview"
+                previews: dialog.previews
                 x: dialog.pad
                 anchors.top: options.bottom
                 anchors.topMargin: 18
