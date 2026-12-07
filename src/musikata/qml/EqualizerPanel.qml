@@ -24,12 +24,8 @@ Item {
 
     readonly property bool parametric: panel.eq.kind === "parametric"
 
-    Rectangle {  // the view behind, dimmed; a click there reaches nothing and closes nothing (#161)
+    Scrim {  // the view behind, dimmed; a click there reaches nothing and closes nothing (#161, #163)
         objectName: "equalizerScrim"
-        anchors.fill: parent
-        color: Theme.scrim
-        MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
-        WheelHandler { }
     }
 
     // ---------- the parts ----------
@@ -1170,14 +1166,12 @@ Item {
 
             // ---------- Save as new… and Rename… (R19.3) ----------
 
-            Rectangle {
+            Scrim {  // the panel behind the sheet, dimmed and out of reach
                 objectName: "nameSheetScrim"
-                anchors.fill: parent
                 z: 7
                 radius: 16
                 visible: panel.eq.sheet.what !== undefined
                 color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.6)
-                TapHandler { }
             }
             FocusScope {
                 id: nameSheet

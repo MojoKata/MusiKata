@@ -50,15 +50,7 @@ Item {
         }
     }
 
-    Rectangle {  // the scrim: the window behind, dimmed and out of reach
-        anchors.fill: parent
-        color: Theme.scrim
-        MouseArea {  // takes every click and turn of the wheel, so none reaches the window
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-            onWheel: (wheel) => { wheel.accepted = true }
-        }
-    }
+    Scrim { }  // the window behind, dimmed and out of reach
     Flickable {  // the card, scrolled when the window is too short for it (a large text size, R18.3)
         id: cardArea
         objectName: "artArea"

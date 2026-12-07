@@ -111,7 +111,7 @@ Rectangle {
             rows.positionViewAtIndex(row, ListView.Contain)
     }
 
-    TapHandler { }  // a click inside the panel stays in it
+    PointerStop { }  // what the pointer does in the panel stays in it, off the view behind (#163)
 
     component IconButton: Rectangle {  // an icon alone, its tooltip saying what it does (R6.12)
         id: iconButton

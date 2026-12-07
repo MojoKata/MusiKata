@@ -13,15 +13,9 @@ Item {
     visible: dialog.about.opened
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    Rectangle {  // the scrim: the window behind, dimmed and out of reach
-        anchors.fill: parent
-        color: Theme.scrim
-        MouseArea {
-            anchors.fill: parent
-            acceptedButtons: Qt.AllButtons
-            onWheel: (wheel) => { wheel.accepted = true }
-            onClicked: dialog.about.close()
-        }
+    Scrim {  // the window behind, dimmed and out of reach; a click on it closes the dialog
+        card: card
+        onBeside: dialog.about.close()
     }
     FocusScope {
         id: card

@@ -156,6 +156,10 @@ Add to playlist (R8.5) and ×; the right-click and ⋯ menus stay as they are. *
 double-click**, kept in this computer's shared settings (R13.9) and on to start, turns this off: a
 click then opens a folder, album, artist or genre, and they are selected with the checkbox,
 Ctrl-click / Cmd-click or Shift-click. A song plays on a double click either way (R7.1).
+What the pointer does over a dialog, a sheet, the Equalizer panel, Now Playing or Up next, or over
+the window dimmed behind a dialog, stays there, as in a browser: a click, a double click, any
+button's, a turn of the wheel and the pointer passing over reach nothing behind it, and the dialog's
+own controls take theirs as before.
 
 R6.13. **Scrolling.** The wheel scrolls every list, grid, page, panel and dialog as a browser does:
 each notch moves where the view is going a step further, 100 pixels, and the view glides there,

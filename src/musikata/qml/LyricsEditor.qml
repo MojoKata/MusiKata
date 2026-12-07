@@ -14,12 +14,7 @@ Item {
     visible: dialog.lyrics.editing
     onVisibleChanged: if (visible) { area.text = dialog.lyrics.editText; area.forceActiveFocus() }
 
-    Rectangle {
-        anchors.fill: parent
-        color: Theme.scrim
-        TapHandler { }
-        WheelHandler { }
-    }
+    Scrim { }  // the window behind, dimmed and out of reach
     FocusScope {
         id: card
         objectName: "lyricsEditor"

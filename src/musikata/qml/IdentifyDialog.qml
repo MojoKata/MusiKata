@@ -21,12 +21,7 @@ Item {
     visible: dialog.ident.opened
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    Rectangle {  // the scrim: the window behind, dimmed and out of reach
-        anchors.fill: parent
-        color: Theme.scrim
-        TapHandler { }
-        WheelHandler { }
-    }
+    Scrim { }  // the window behind, dimmed and out of reach
     Flickable {  // the card, scrolled when the window is too short for it (a large text size, R18.3)
         id: cardArea
         objectName: "identifyArea"

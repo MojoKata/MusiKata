@@ -811,3 +811,19 @@ def test_the_cover_of_now_playing_an_album_and_a_folders_card_tint_what_is_behin
         }
 
     qtbot.waitUntil(lambda: cards().get("Glass Harbor") == blue, timeout=WAIT)
+
+
+@pytest.mark.slow
+def test_a_double_click_on_now_playing_plays_nothing_in_the_view_behind_it(shell, qtbot):
+    """#163, R6.12.2: Now Playing covers the view it was opened from, and a double click on its
+    empty space played the song row under it."""
+    shell.library.go({"view": "songs"})
+    shell.window.resize(1280, 800)
+    settle(shell, qtbot)
+    shell.now.open()
+    settle(shell, qtbot)
+    QTest.mouseDClick(
+        shell.window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), QPoint(400, 140)
+    )
+    qtbot.wait(100)  # nothing is to happen behind: a short wait, then a look
+    assert not shell.player.property("playing")
