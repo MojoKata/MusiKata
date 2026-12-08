@@ -1,8 +1,9 @@
 # R11. Visualizations
 
-MusiKata has two visualizations, kept few on purpose: a linear waveform of the whole song, and a
-3D spectrum analyzer of what is playing now. Both use the gradient of the design tokens, cyan to
-violet to pink (R6.2). With no visualization, Now Playing shows the queue, and only a faint
+MusiKata's visualizations are kept few on purpose: a linear waveform of the whole song, a 3D
+spectrum analyzer of what is playing now, and four radial analyzers of it, the spectrum round a
+ring that moves with the sound (#170). All use the gradient of the design tokens, cyan to violet to
+pink (R6.2). With no visualization, Now Playing shows the queue, and only a faint
 spectrum on the cover (R11.4.3). The mini player (R15) carries small ones of its own.
 
 R11.1. **The waveform** is the loudness of the whole song from start to end, drawn as thin rounded
@@ -24,7 +25,7 @@ hide the ones behind them.
 
 R11.3.1. The bands are spaced by octave from 32 Hz to 16 kHz, labelled along the front. The
 number of bands (48, 96 or 128) and the speed (how many seconds the landscape holds) are set from
-the gear in its corner, and kept.
+the gear in its corner, and kept. The radial analyzers (R11.5) draw the same number of bands.
 
 R11.3.2. It draws at the display's refresh rate, up to 60 frames a second, and drops to 30 when
 the computer can't keep up. It stops drawing when Now Playing is hidden, the window is minimized,
@@ -45,7 +46,8 @@ bottom the song's waveform, large, with the play head, its time, and minute mark
 behind it.
 
 R11.4.2. With **3D analyzer**: the analyzer fills the view, with a small card of the cover, title
-and artist in the top-left corner. Its controls rest, as a video player's do
+and artist in the top-left corner. With a radial analyzer (R11.5) the same card, and all that
+follows here, holds as for the 3D analyzer. Its controls rest, as a video player's do
 (`N11-now-playing-3d-analyzer-at-rest`): 2 seconds after the mouse stops, the top row (‹ Library,
 the picker, Lyrics, Equalizer and the window buttons), the song's card, the gear's box and the
 octaves' labels fade out, and the now-playing bar slides down out of view, leaving the analyzer,
@@ -86,5 +88,38 @@ R11.4.4. **Esc**, **‹ Library**, or the **Now Playing** button again goes back
 opened from.
 
 R11.4.5. **The visualization picker** is a drop-down showing the current choice with its icon
-("3D analyzer ▾"). Its menu lists **Waveform**, **3D analyzer** and **No visualization**, each with
-its icon, the current one checked (`N02-now-playing-3d-analyzer`); the choice is kept.
+("3D analyzer ▾"). Its menu lists **Waveform**, **3D analyzer**, then between two thin lines
+**Radial breath**, **Radial wave**, **Radial scope** and **Radial ripple**, then **No
+visualization**, each with its icon, the current one checked (`N02-now-playing-3d-analyzer`,
+`N13-now-playing-radial-wave`); the choice is kept. A radial one's icon is its ring (R11.5.2) with
+short rays round it.
+
+R11.5. **The radial analyzers** (`N13-now-playing-radial-wave` to `N16-now-playing-radial-ripple`,
+#170) show the spectrum of what is playing now round a ring in the middle of the view: each band
+of R11.3.1 a ray out from just beyond the ring, low to high clockwise from the top, as the mini
+player's Disc's rays (R15.3), as long as its band's level, in its band's colour along the gradient
+at 75 %; a smooth curve through the rays' tips, each stretch of it in the colour of the rays it
+joins; a faint glow filling the room between the ring and the curve; and in the ring's middle,
+empty, a soft glow in the gradient's colours, the brighter the louder the music. There is no cover
+and no progress ring: the card (R11.4.2) names the song.
+
+R11.5.1. The ring at rest is a fifth of the window's shorter side across (160 px at 1280 × 800),
+centred in the view, and a full band's ray reaches near the view's edge. As the bar slides away at
+rest (R11.4.2) the ring keeps its size and its centre glides down with the view's middle
+(`N17-now-playing-radial-at-rest`).
+
+R11.5.2. Each moves its ring in its own way:
+
+- **Radial breath:** the ring is one circle in the gradient whose size follows the loudness, with
+  two faint echoes of the sizes just before fading behind it.
+- **Radial wave:** the ring ripples evenly all the way round, the ripples taller the louder the
+  music, over a fainter second wave of fewer ripples; both turn slowly.
+- **Radial scope:** the ring is the sound's own wave, its last few hundredths of a second, wrapped
+  round it and mirrored left to right.
+- **Radial ripple:** a ring starts at the centre when the low bands rise well above their average
+  over the last second, at most one every quarter second, and grows out to the rays, fading, over
+  about a second; music with no clear beat starts few or none, and only the middle's glow moves.
+
+R11.5.3. They draw, slow down and stop as the 3D analyzer does (R11.3.2), and with Reduce motion on
+are replaced as it is (R18.5). The gear's box says only the bands ("Bands: 96"): they have no
+speed.
