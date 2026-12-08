@@ -8,6 +8,7 @@ Why: Now Playing takes over the window; one that can't be closed, a picker whose
 the next start, chips that say another song's format, or a waveform that seeks elsewhere than it is
 clicked would each strand the user in it or mislead them about what they hear."""
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -58,6 +59,16 @@ def test_replaygains_chip_is_the_gain_its_mode_plays_at():
     shown = nowplayingview.gain_shown
     assert shown("album", -6.2, -7.0) == -7.0 and shown("album", -6.2, None) == -6.2
     assert shown("track", -6.2, -7.0) == -6.2 and shown("off", -6.2, -7.0) is None
+
+
+def test_a_radial_analyzers_gear_says_only_its_bands_and_its_kind_is_its_ring():
+    assert nowplayingview.gear_text("radial_wave", 96, 3.0) == "Bands: 96"  # R11.5.3
+    assert nowplayingview.gear_text("radial_ripple", 128, 6.0) == "Bands: 128"
+    assert nowplayingview.gear_text("analyzer", 96, 3.0) == "Bands: 96 · Speed: 1×"
+    assert [nowplayingview.radial_kind(m) for m in settings.RADIALS] == [
+        "breath", "wave", "scope", "ripple"
+    ]  # fmt: skip
+    assert nowplayingview.radial_kind("analyzer") == "" and nowplayingview.radial_kind("x") == ""
 
 
 def test_the_analyzers_gear_says_its_bands_and_speed():
@@ -175,14 +186,21 @@ def test_nothing_playing_says_so(shell):
 
 
 @pytest.mark.slow
-def test_the_picker_lists_its_three_choices_the_current_one_checked_and_kept(shell, qtbot):
+def test_the_picker_lists_its_seven_choices_the_current_one_checked_and_kept(shell, qtbot):
     now = shell.now
     assert now.property("mode") == "none"  # as the shared settings kept it (R11.4.5)
     modes = now.property("modes")
     assert [(m["name"], m["icon"], m["checked"]) for m in modes] == [
         ("Waveform", "wave", False), ("3D analyzer", "cube", False),
+        ("Radial breath", "radialBreath", False), ("Radial wave", "radialWave", False),
+        ("Radial scope", "radialScope", False), ("Radial ripple", "radialRipple", False),
         ("No visualization", "nowave", True),
     ]  # fmt: skip
+    icons = tree.qml("Icons.js")  # each in the app's set; a radial one its ring with short rays
+    assert all(f"\n    {m['icon']}: " in icons for m in modes)
+    for name in ("radialBreath", "radialWave", "radialScope", "radialRipple"):
+        drawn = re.search(rf"\n    {name}: (.*?)\n    \w+: ", icons, re.S)
+        assert drawn and "spokes(10, 10, 7.4, 9.3, 8)" in drawn.group(1), name
     kept = []
     view = nowplayingview.NowPlayingView(shell.player, None, keep=lambda **f: kept.append(f))
     view.setMode("analyzer")
@@ -190,6 +208,11 @@ def test_the_picker_lists_its_three_choices_the_current_one_checked_and_kept(she
     view.setMode("3d")  # not a choice
     assert kept == [{"visualization": "analyzer"}] and view.property("modeName") == "3D analyzer"
     assert view.property("modeIcon") == "cube" and view.property("mode") == "analyzer"
+    view.setMode("radial_scope")  # R11.5
+    assert (
+        kept[-1] == {"visualization": "radial_scope"} and view.property("modeIcon") == "radialScope"
+    )
+    assert view.property("radialKind") == "scope" and view.property("fills")
     assert (
         nowplayingview.NowPlayingView(shell.player, None, visualization="?").property("mode")
         == "waveform"
@@ -220,7 +243,7 @@ def test_the_choice_is_kept_in_the_shared_settings_on_the_keepers_thread(tmp_pat
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("mode", ["waveform", "none", "analyzer"])
+@pytest.mark.parametrize("mode", ["waveform", "none", "analyzer", *settings.RADIALS])
 @pytest.mark.slow
 def test_each_mode_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot, qtlog, mode):
     shell.player.go({"queue": "Glass Harbor", "at": 1})
@@ -274,10 +297,12 @@ def test_the_analyzer_and_the_covers_bars_draw_in_the_window_while_a_song_plays(
     p.toggle()
 
 
-def test_only_the_3d_analyzers_controls_rest_and_only_while_now_playing_is_open():
+def test_only_the_3d_or_a_radial_analyzers_controls_rest_and_only_while_now_playing_is_open():
     assert nowplayingview.rests(True, "analyzer")
+    assert all(nowplayingview.rests(True, radial) for radial in settings.RADIALS)  # R11.4.2
     assert not nowplayingview.rests(True, "waveform") and not nowplayingview.rests(True, "none")
     assert not nowplayingview.rests(False, "analyzer")
+    assert not nowplayingview.rests(False, "radial_wave")
 
 
 class Bridge(QObject):  # the Player bridge as Now Playing sees it: its song, by id
@@ -322,6 +347,18 @@ def test_its_controls_rest_as_the_analyzer_is_chosen_and_the_song_change_shows_t
     assert not view.property("controls")
     view.go({"nowPlaying": "analyzer"})  # N02: shown
     assert view.property("controls")
+
+
+def test_a_tours_step_opens_the_pickers_menu_only_where_it_says(qapp):
+    view = nowplayingview.NowPlayingView(Bridge(), None)
+    asked = []
+    view.pickerRequested.connect(asked.append)
+    view.go({"nowPlaying": "radial_wave", "nowPicker": True})  # N13's
+    view.go({"nowPlaying": "radial_wave", "nowRest": True})  # N17's: closed again
+    view.go({"nowPicker": True})  # Now Playing closed: nothing to open
+    assert asked == [True, False, False] and view.property("mode") == "radial_wave"
+    source = tree.qml("NowPlayingView.qml")
+    assert "function onPickerRequested(open) { if (open) pickerMenu.popup(picker, 0," in source
 
 
 def test_what_holds_or_stirs_its_controls_never_says_opened_changed(qapp):
@@ -511,15 +548,23 @@ def test_the_pickers_menu_chooses_a_visualization_and_the_later_ones_say_so(shel
     # shown checked, each setting it
     view = tree.qml("NowPlayingView.qml")
     assert "onTapped: pickerMenu.popup(picker, 0, picker.height + 6)" in view
-    for n, name in enumerate(("chooseWaveform", "chooseAnalyzer", "chooseNone")):
+    names = ("chooseWaveform", "chooseAnalyzer", "chooseRadialBreath", "chooseRadialWave",
+             "chooseRadialScope", "chooseRadialRipple", "chooseNone")  # fmt: skip
+    for n, name in enumerate(names):
         item = tree.qml_item(view, name)
         assert f"mode: np.now.modes[{n}]; onTriggered: np.now.setMode(mode.mode)" in item
+    # the radial ones between two thin lines (R11.4.5)
+    menu = view[view.index("id: pickerMenu") : view.index("Connections {  // the tour's picker")]
+    order = [menu.index(f'objectName: "{name}"') for name in names]
+    lines = [i for i in range(len(menu)) if menu.startswith("RaisedSeparator", i)]
+    assert order == sorted(order) and len(lines) == 2
+    assert order[1] < lines[0] < order[2] and order[5] < lines[1] < order[6]
     modes = now.property("modes")
-    assert [m["mode"] for m in modes] == ["waveform", "analyzer", "none"]
+    assert [m["mode"] for m in modes] == ["waveform", "analyzer", *settings.RADIALS, "none"]
     assert [m["mode"] for m in modes if m["checked"]] == [now.property("mode")]
     now.setMode(now.property("modes")[0]["mode"])
     qtbot.waitUntil(lambda: now.property("mode") == "waveform", timeout=WAIT)
-    assert [m["checked"] for m in now.property("modes")] == [True, False, False]
+    assert [m["checked"] for m in now.property("modes")] == [True] + [False] * 6
     assert find(shell, "waveformMode").isVisible() and not find(shell, "queueMode").isVisible()
     assert find(shell, "lyricsSwitch").property("later") == ""  # R17.3: built (lyrics.py)
     assert find(shell, "equalizerButton").property("later") == ""  # R19.2: built (equalizer.py)
@@ -560,7 +605,10 @@ def test_the_gear_lists_the_bands_and_speeds_the_current_ones_checked_and_kept(s
     # setting its value
     source = tree.qml("NowPlayingView.qml")
     assert "analyzerAgo" not in source and 'qsTr("now")' not in source  # no time words (#143)
-    assert "onTapped: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6)" in source
+    assert 'readonly property var menu: np.now.radialKind !== "" ? bandsMenu : gearMenu' in source
+    assert (
+        "onTapped: gear.menu.popup(gear, gear.width - gear.menu.width, gear.height + 6)" in source
+    )
     for n, name in enumerate(("bands48", "bands96", "bands128")):
         item = tree.qml_item(source, name)
         assert f"choice: np.now.bandChoices[{n}]" in item
@@ -575,6 +623,63 @@ def test_the_gear_lists_the_bands_and_speeds_the_current_ones_checked_and_kept(s
     qtbot.waitUntil(lambda: analyzer.property("seconds") == 6.0, timeout=WAIT)
     assert now.property("analyzerText") == "Bands: 128 · Speed: 0.5×"
     now.go({})
+
+
+@pytest.mark.slow
+def test_a_radial_analyzer_fills_the_view_as_the_3d_one_with_a_gear_of_only_its_bands(shell, qtbot):
+    """R11.4.2, R11.5 to R11.5.3: the card and the gear as the 3D analyzer's, the gear saying and
+    setting only the bands; the ring a fifth of the window's shorter side across, centred, kept as
+    the bar slides away at rest while its centre glides down with the view's middle; drawing
+    while a song plays, stopped when paused."""
+    now, p, window = shell.now, shell.player, shell.window
+    clock = [1000.0]
+    now.rest.clock = lambda: clock[0]
+    p.go({"queue": "Glass Harbor", "at": 1})
+    window.requestActivate()  # only an active window's controls rest and wake (#146)
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    now.setMode("radial_wave")
+    now.open()
+    settle(shell, qtbot)
+    radial, bar = find(shell, "radial"), find(shell, "nowPlayingBar")
+    assert radial.isVisible() and radial.property("kind") == "wave"
+    assert not find(shell, "analyzer").isVisible() and not find(shell, "analyzerLabels").isVisible()
+    assert find(shell, "analyzerCard").isVisible() and find(shell, "analyzerGear").isVisible()
+    assert not find(shell, "nowPlayingTint").isVisible()
+    assert now.property("gearText") == "Bands: 96" and radial.property("bands") == 96
+    now.setBands(48)  # the shared bands (R11.3.1)
+    qtbot.waitUntil(lambda: radial.property("bands") == 48, timeout=WAIT)
+    assert now.property("gearText") == "Bands: 48"
+    now.setMode("analyzer")
+    assert now.property("gearText") == "Bands: 48 · Speed: 1×"
+    now.setMode("radial_scope")
+    assert radial.property("kind") == "scope" and now.property("gearText") == "Bands: 48"
+    # its gear's menu (a Popup: read from NowPlayingView.qml) has the bands alone
+    source = tree.qml("NowPlayingView.qml")
+    menu = source[source.index("id: bandsMenu") :]
+    menu = menu[: menu.index("\n        }\n")]
+    for n, name in enumerate(("radialBands48", "radialBands96", "radialBands128")):
+        assert f'objectName: "{name}"; choice: np.now.bandChoices[{n}]' in menu
+    assert "speed" not in menu.lower()
+    # the ring: a fifth of the window's shorter side across, in the view's middle (R11.5.1)
+    lay = radial._parts.lay
+    side = min(window.width(), window.height())
+    assert lay.radius * 2 == pytest.approx(side / 5)
+    assert (lay.cx, lay.cy) == (radial.width() / 2, radial.height() / 2)
+    top = radial.mapToScene(QPointF(0, 0)).y()
+    height = radial.height()
+    clock[0] += resting.HOLD  # at rest: the bar slides away
+    now.rest.resting_in.timeout.emit()
+    qtbot.waitUntil(lambda: not bar.isVisible(), timeout=WAIT)
+    rested = radial._parts.lay
+    assert radial.height() == pytest.approx(height + bar.height())
+    assert rested.radius == lay.radius and radial.mapToScene(QPointF(0, 0)).y() == top
+    assert rested.cy == pytest.approx(lay.cy + bar.height() / 2)  # its centre glides down
+    p.toggle()  # plays: it draws
+    qtbot.waitUntil(lambda: radial.property("running") and p.analyzer.on, timeout=WAIT)
+    p.toggle()  # paused: it stops, its last frame kept
+    qtbot.waitUntil(lambda: not radial.property("running"), timeout=WAIT)
+    now.go({})
+    assert not radial.isVisible()
 
 
 @pytest.mark.slow

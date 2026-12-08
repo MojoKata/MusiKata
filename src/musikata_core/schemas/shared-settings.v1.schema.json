@@ -253,6 +253,10 @@
           "enum": [
             "waveform",
             "analyzer",
+            "radial_breath",
+            "radial_wave",
+            "radial_scope",
+            "radial_ripple",
             "none"
           ],
           "description": "Now Playing's visualization (R11.4.5)"

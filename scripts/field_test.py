@@ -122,7 +122,8 @@ CHECKS = [
     ),
     (
         "visuals",
-        "The waveform and the 3D analyzer move in step with the sound (R11.1, R11.3).",
+        "The waveform, the 3D analyzer and the four radial analyzers move in step with the "
+        "sound (R11.1, R11.3, R11.5).",
         None,
     ),
     (

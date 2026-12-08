@@ -314,9 +314,11 @@ def test_the_visualization_is_read_from_appearance_waveform_by_default():
     [
         ({"visualization": " Analyzer "}, "analyzer", ""),
         ({"visualization": "NONE"}, "none", ""),
-        ({"visualization": "3d"}, "waveform", "isn't waveform, analyzer or none"),
-        ({"visualization": 2}, "waveform", "isn't waveform, analyzer or none"),
-        ({"visualization": None}, "waveform", "isn't waveform, analyzer or none"),
+        ({"visualization": "Radial_Wave"}, "radial_wave", ""),  # R11.5, #170
+        ({"visualization": "radial"}, "waveform", "isn't waveform, analyzer, radial_breath"),
+        ({"visualization": "3d"}, "waveform", "isn't waveform, analyzer, radial_breath"),
+        ({"visualization": 2}, "waveform", "radial_ripple or none"),
+        ({"visualization": None}, "waveform", "radial_ripple or none"),
         ([], "waveform", "appearance isn't a group"),
     ],
 )
@@ -347,6 +349,21 @@ def test_the_visualization_set_keeps_the_rest_of_the_file_valid_under_its_schema
     newer = tmp_path / "newer.json"
     newer.write_text(json.dumps({"format": 2}))
     assert not settings.set_appearance(str(newer), HOME, "PC", visualization="none")
+
+
+@pytest.mark.parametrize("radial", settings.RADIALS)
+def test_each_radial_analyzer_is_kept_valid_under_the_schema_with_format_1(tmp_path, radial):
+    # added to format 1's values (A2.10): an older MusiKata reads one as a value it can't use and
+    # takes Waveform, as it does any other, and keeps the file's other fields
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"theme": "dark"}}))
+    assert settings.set_appearance(str(path), HOME, "Other", visualization=radial)
+    doc = json.loads(path.read_text())
+    assert doc["format"] == 1 and doc["appearance"]["visualization"] == radial
+    with open(SCHEMA, encoding="utf-8") as f:
+        jsonschema.validate(doc, json.load(f))
+    assert settings.load(str(path), HOME).appearance.visualization == radial
+    assert settings.VISUALIZATIONS.index(radial) in range(2, 6)  # the picker's order (R11.4.5)
 
 
 def test_the_analyzers_bands_and_seconds_are_read_from_appearance_96_and_3_by_default():

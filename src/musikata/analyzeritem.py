@@ -27,7 +27,10 @@ drawing starts, and after RETRY seconds at 30.
 Drawing stops (R11.3.2, A5.5) when the item isn't shown (Now Playing closed, another visualization
 chosen), the window is minimized, or playback is paused: the last landscape stays, and its time
 stands still until frames go on. While it draws it tells the analyzer's ring it wants its samples
-(`Recent.want`); otherwise the playback thread copies none for it."""
+(`Recent.want`); otherwise the playback thread copies none for it.
+
+All of that but the landscape is `Paced`'s, which the radial analyzers (radialitem.py, R11.5.3)
+share: they draw, slow down and stop as this one does."""
 
 from __future__ import annotations
 
@@ -211,20 +214,20 @@ def _colour(name: str, notify: Signal) -> Any:
     return QtProperty(QColor, get, set_, notify=notify)
 
 
-class Analyzer(QQuickItem):
-    """The 3D analyzer as QML places it (`Analyzer` of `import MusiKata`): the spectrum of what
-    `player` (the Player bridge, whose `analyzer` is the analyzer's ring) plays, drawn while
-    `playing` and shown, `bands` bands over the last `seconds` (R11.3.1), its slices from `front`
-    to `back` over `background`. `running` is whether it draws frames, `fps` how many a second;
-    `labels` are the octaves along its front, `horizon` the back slice's foot (y)."""
+class Paced(QQuickItem):
+    """What the 3D analyzer and the radial analyzers (radialitem.py) share, as QML places them:
+    the spectrum of what `player` (the Player bridge, whose `analyzer` is the analyzer's ring)
+    plays, `bands` bands (R11.3.1), drawn while `playing` and shown, at the display's rate
+    (`Pace`); `running` is whether it draws frames, `fps` how many a second. Each frame is
+    `_advance`'s, given the newest samples heard, and drawn by `_reshape`. A subclass's own
+    properties are notified by its own signals: one notified by a signal of this class crashed
+    QML as it made the item."""
 
     playerChanged = Signal()
     playingChanged = Signal()
-    shapeChanged = Signal()  # bands, seconds
-    lookChanged = Signal()
-    framed = Signal()  # a frame was drawn: the landscape moved
+    shapeChanged = Signal()  # the bands
+    framed = Signal()  # a frame was drawn
     runningChanged = Signal()
-    horizonChanged = Signal()
 
     clock: Callable[[], float] = time.monotonic
 
@@ -237,18 +240,8 @@ class Analyzer(QQuickItem):
         self._playing = False
         self._running = False
         self._wanted = False
-        self._bands, self._seconds = spectrum.BANDS, landscape.SECONDS
+        self._bands = spectrum.BANDS
         self._spectrum = spectrum.Spectrum(self._bands)
-        self._landscape = landscape.Landscape(self._bands, self._seconds)
-        self._colours = {
-            "front": QColor("#22d3ee"),
-            "back": QColor("#a78bfa"),
-            "background": QColor("#0e0d18"),
-        }
-        nothing = np.zeros(0, np.float32)
-        self._places = landscape.project(np.zeros((0, self._bands), np.float32), nothing, 1, 1)
-        self._depths = np.zeros(0, np.float32)
-        self._vertices = np.zeros(0, VERTEX)
         self._pace = Pace()
         self._watched = 0  # the window whose state is followed, by its C++ address
         self._timer = QTimer(self)
@@ -288,17 +281,8 @@ class Analyzer(QQuickItem):
             self._spectrum = spectrum.Spectrum(bands, self._spectrum.rate or 48_000)
             self._renew()
 
-    def _get_seconds(self) -> float:
-        return self._seconds
-
-    def _set_seconds(self, seconds: float) -> None:
-        if seconds != self._seconds and seconds > 0:
-            self._seconds = seconds
-            self._renew()
-
     def _renew(self) -> None:
-        """A new landscape, of the bands and seconds now: the old one's slices don't fit it."""
-        self._landscape = landscape.Landscape(self._bands, self._seconds)
+        """The bands changed: what is drawn made anew for them."""
         self.shapeChanged.emit()
         self._reshape()
 
@@ -308,20 +292,11 @@ class Analyzer(QQuickItem):
     def _get_fps(self) -> int:
         return self._pace.fps
 
-    def _get_horizon(self) -> float:
-        return float(landscape.feet(np.ones(1, np.float32), self.height())[0])
-
     player = QtProperty(QObject, _get_player, _set_player, notify=playerChanged)
     playing = QtProperty(bool, _get_playing, _set_playing, notify=playingChanged)
     bands = QtProperty(int, _get_bands, _set_bands, notify=shapeChanged)
-    seconds = QtProperty(float, _get_seconds, _set_seconds, notify=shapeChanged)
-    front = _colour("front", lookChanged)
-    back = _colour("back", lookChanged)
-    background = _colour("background", lookChanged)
     running = QtProperty(bool, _get_running, notify=runningChanged)
     fps = QtProperty(int, _get_fps, notify=runningChanged)
-    labels = QtProperty(list, lambda self: labels(), constant=True)
-    horizon = QtProperty(float, _get_horizon, notify=horizonChanged)
 
     # ---------- when it draws (R11.3.2, A5.5) ----------
 
@@ -340,7 +315,11 @@ class Analyzer(QQuickItem):
         if window is not None and Shiboken.getCppPointer(window)[0] != self._watched:
             window.visibilityChanged.connect(self._update)
             self._watched = Shiboken.getCppPointer(window)[0]
+            self._watch(window)
         self._update()
+
+    def _watch(self, window: QQuickWindow) -> None:
+        """A new window, watched: what else of it a kind follows."""
 
     def _state(self) -> tuple[bool, bool]:
         """Whether it is shown, and whether its window is minimized."""
@@ -377,7 +356,7 @@ class Analyzer(QQuickItem):
 
     @Slot()
     def _frame(self) -> None:
-        """One frame: the samples heard, their levels, the landscape moved on and projected; the
+        """One frame: the samples heard, their levels, what is drawn moved on (`_advance`); the
         frame rate changed when it should be (`Pace`)."""
         fps = self._pace.fps
         seconds = self._pace.tick(type(self).clock())
@@ -390,9 +369,79 @@ class Analyzer(QQuickItem):
             if recent.rate:
                 self._spectrum.set_rate(recent.rate)
             block = recent.newest(spectrum.SIZE)
-        self._landscape.advance(self._spectrum.frame(block, seconds), seconds)
+        self._advance(self._spectrum.frame(block, seconds), block, seconds)
         self._reshape()
         self.framed.emit()
+
+    def _advance(self, levels: NDArray[np.float32], block: NDArray[np.float32] | None,
+                 seconds: float) -> None:  # fmt: skip
+        """A frame `seconds` long: the bands' `levels`, and the `block` of samples heard (frames
+        × channels; None for none)."""
+
+    def _reshape(self) -> None:
+        """What is drawn made anew at the item's size, and `update` asked for: each kind's own."""
+
+    def geometryChange(self, new: QRectF | QRect, old: QRectF | QRect) -> None:  # noqa: N802
+        super().geometryChange(new, old)
+        if new.size() != old.size():
+            self._reshape()
+
+
+class Analyzer(Paced):
+    """The 3D analyzer as QML places it (`Analyzer` of `import MusiKata`): the spectrum (`Paced`)
+    over the last `seconds` (R11.3.1), its slices from `front` to `back` over `background`.
+    `labels` are the octaves along its front, `horizon` the back slice's foot (y)."""
+
+    secondsChanged = Signal()
+    lookChanged = Signal()
+    horizonChanged = Signal()
+
+    def __init__(self, parent: QQuickItem | None = None) -> None:
+        super().__init__(parent)
+        self._seconds = landscape.SECONDS
+        self._landscape = landscape.Landscape(self._bands, self._seconds)
+        self._colours = {
+            "front": QColor("#22d3ee"),
+            "back": QColor("#a78bfa"),
+            "background": QColor("#0e0d18"),
+        }
+        nothing = np.zeros(0, np.float32)
+        self._places = landscape.project(np.zeros((0, self._bands), np.float32), nothing, 1, 1)
+        self._depths = np.zeros(0, np.float32)
+        self._vertices = np.zeros(0, VERTEX)
+
+    # ---------- what QML sets ----------
+
+    def _get_seconds(self) -> float:
+        return self._seconds
+
+    def _set_seconds(self, seconds: float) -> None:
+        if seconds != self._seconds and seconds > 0:
+            self._seconds = seconds
+            self.secondsChanged.emit()
+            self._renew()
+
+    def _renew(self) -> None:
+        """A new landscape, of the bands and seconds now: the old one's slices don't fit it."""
+        self._landscape = landscape.Landscape(self._bands, self._seconds)
+        super()._renew()
+
+    def _get_horizon(self) -> float:
+        return float(landscape.feet(np.ones(1, np.float32), self.height())[0])
+
+    seconds = QtProperty(float, _get_seconds, _set_seconds, notify=secondsChanged)
+    front = _colour("front", lookChanged)
+    back = _colour("back", lookChanged)
+    background = _colour("background", lookChanged)
+    labels = QtProperty(list, lambda self: labels(), constant=True)
+    horizon = QtProperty(float, _get_horizon, notify=horizonChanged)
+
+    # ---------- a frame ----------
+
+    def _advance(self, levels: NDArray[np.float32], block: NDArray[np.float32] | None,
+                 seconds: float) -> None:  # fmt: skip
+        """The landscape moved on by the frame's time, its levels at the front."""
+        self._landscape.advance(levels, seconds)
 
     def go(self, step: dict[str, Any]) -> None:
         """A tour's step (A1.6): {"landscape": True} shows a landscape of generated spectra
@@ -404,7 +453,6 @@ class Analyzer(QQuickItem):
     def geometryChange(self, new: QRectF | QRect, old: QRectF | QRect) -> None:  # noqa: N802
         super().geometryChange(new, old)
         if new.size() != old.size():
-            self._reshape()
             self.horizonChanged.emit()
 
     def _reshape(self) -> None:

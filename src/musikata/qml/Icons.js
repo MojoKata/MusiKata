@@ -22,6 +22,15 @@ function spokes(cx, cy, r0, r1, n) {
     }
     return d
 }
+function polar(radius, n) {  // a closed line round (10, 10), `radius(a)` out at each of n angles
+    let d = ""
+    for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + i * 2 * Math.PI / n
+        const r = radius(a)
+        d += (i ? "L" : "M") + (10 + r * Math.cos(a)).toFixed(2) + " " + (10 + r * Math.sin(a)).toFixed(2)
+    }
+    return d + "Z"
+}
 function rounded(x, y, w, h, r) {
     return `M${x + r} ${y}H${x + w - r}Q${x + w} ${y} ${x + w} ${y + r}V${y + h - r}`
         + `Q${x + w} ${y + h} ${x + w - r} ${y + h}H${x + r}Q${x} ${y + h} ${x} ${y + h - r}`
@@ -102,6 +111,13 @@ const STROKE = {
     // Now Playing's (R11.4): the picker's 3D analyzer and No visualization, Lyrics, Equalizer
     cube: "M10 2.5L17 6.3V13.7L10 17.5L3 13.7V6.3Z M3 6.3L10 10L17 6.3 M10 10V17.5",
     nowave: "M3 8V12M5.8 5.5V14.5M8.6 3.5V16.5M11.4 6.5V13.5M14.2 4.5V15.5M17 7.5V12.5 M3 17L17 3",
+    // the radial analyzers' (R11.4.5): each its ring (R11.5.2) with short rays round it: a plain
+    // circle, a wavy one, a jagged one, and circles inside circles
+    radialBreath: ellipse(10, 10, 4.6, 4.6) + spokes(10, 10, 7.4, 9.3, 8),
+    radialWave: polar(a => 4.5 + 1.4 * Math.cos(4 * a), 64) + spokes(10, 10, 7.4, 9.3, 8),
+    radialScope: polar(a => Math.round((a + Math.PI / 2) * 12 / (2 * Math.PI)) % 2 ? 3.3 : 5.9, 12)
+        + spokes(10, 10, 7.4, 9.3, 8),
+    radialRipple: ellipse(10, 10, 1.4, 1.4) + ellipse(10, 10, 4.8, 4.8) + spokes(10, 10, 7.4, 9.3, 8),
     lyrics: "M4.5 3H15.5Q17.5 3 17.5 5V11.5Q17.5 13.5 15.5 13.5H8L4.5 17V13.5Q2.5 13.5 2.5 11.5V5"
         + "Q2.5 3 4.5 3Z M6 6.8H14 M6 9.8H11.5",
     eq: "M5 3V17M10 3V17M15 3V17",

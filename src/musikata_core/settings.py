@@ -79,7 +79,11 @@ class Playback:
     resume: bool = True
 
 
-VISUALIZATIONS = ("waveform", "analyzer", "none")  # R11.4.5: Waveform the default
+# R11.4.5: the picker's choices, in its order, Waveform the default; the radial analyzers (R11.5)
+# came after `format` 1's first values, so an older MusiKata reads one as a value it can't use
+# and takes the default (A2.10)
+RADIALS = ("radial_breath", "radial_wave", "radial_scope", "radial_ripple")
+VISUALIZATIONS = ("waveform", "analyzer", *RADIALS, "none")
 ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
@@ -307,7 +311,8 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
         shown = shown.strip().lower()  # "Waveform", as a person writes it
     else:
         problems.append(
-            f"appearance.visualization isn't waveform, analyzer or none: {shown!r}; waveform"
+            f"appearance.visualization isn't {', '.join(VISUALIZATIONS[:-1])} or"
+            f" {VISUALIZATIONS[-1]}: {shown!r}; waveform"
         )
         shown = default.visualization
     bands = _number(value.get("analyzer_bands", default.analyzer_bands))

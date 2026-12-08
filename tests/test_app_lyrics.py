@@ -477,12 +477,12 @@ def settle(shell, qtbot):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("mode", ["none", "waveform", "analyzer"])
+@pytest.mark.parametrize("mode", ["none", "waveform", "analyzer", "radial_wave"])
 def test_the_switch_shows_the_lyrics_in_each_mode_with_no_warning_and_text_in_its_boxes(
     shell, qtbot, qtlog, mode
 ):
     """R17.3, N04: the lyrics in the queue's place with No visualization, in Up next's with
-    Waveform, the line sung and the next over the analyzer with 3D analyzer."""
+    Waveform, the line sung and the next over the analyzer with 3D analyzer or a radial one."""
     words = shell.lyrics
     shell.player.go({"queue": "Glass Harbor"})
     shell.now.go({"nowPlaying": mode})
@@ -500,8 +500,11 @@ def test_the_switch_shows_the_lyrics_in_each_mode_with_no_warning_and_text_in_it
         assert not find(shell, hidden).isVisible()
         assert find(shell, "findLyrics").property("later") == ""  # R17.4: it opens
     else:
-        assert find(shell, "analyzerLyrics").isVisible()
+        line = find(shell, "analyzerLyrics")
+        assert line.isVisible()
         assert find(shell, "analyzerNextLine").property("text") == "Lanterns on the water line"
+        view = find(shell, "nowPlaying")
+        assert line.mapToItem(view, 0, 0).y() > view.height() / 2  # over the view's lower part
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert layout.faults(shell.window) == []
     click(shell, switch)

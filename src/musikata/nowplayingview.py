@@ -14,16 +14,17 @@ genres; the queue is the Player bridge's (bridges.py). What every text says is d
 The choice of visualization is kept in the shared settings' `appearance` (A2.10): it belongs to
 this computer and this person, as Appearance does (R13.9), not to the root; so are the 3D
 analyzer's bands and speed, set from its gear (R11.3.1), and what its gear and its labels say is
-decided here too. The Lyrics switch (R17.3) is lyrics.py's; the Equalizer button (R19.2) opens
-equalizer.py's panel.
+decided here too. The radial analyzers (R11.5) draw the same bands; their gear says and sets only
+those, as they have no speed (`gear_text`), and the ring each draws is `radialKind`. The Lyrics
+switch (R17.3) is lyrics.py's; the Equalizer button (R19.2) opens equalizer.py's panel.
 
-With 3D analyzer (R11.4.2), its controls rest as a video player's do (musikata.resting, as the mini
-player's Cover and Analyzer): the top row, the song's card, the gear and the octaves' labels fade
-out, and the now-playing bar slides away, 2 seconds after the mouse stops, leaving the analyzer;
-a mouse move over the window or a key press shows them again, and the song's change for a moment,
-while the window is active; a control under the pointer or tabbed to, or an open menu, keeps them;
-the pointer leaving the window or another window becoming active rests them at once. Waveform
-and No visualization keep them shown (`rests`)."""
+With 3D analyzer or a radial analyzer (R11.4.2, R11.5), its controls rest as a video player's do
+(musikata.resting, as the mini player's Cover and Analyzer): the top row, the song's card, the
+gear and the octaves' labels fade out, and the now-playing bar slides away, 2 seconds after the
+mouse stops, leaving the analyzer; a mouse move over the window or a key press shows them again,
+and the song's change for a moment, while the window is active; a control under the pointer or
+tabbed to, or an open menu, keeps them; the pointer leaving the window or another window becoming
+active rests them at once. Waveform and No visualization keep them shown (`rests`)."""
 
 from __future__ import annotations
 
@@ -37,14 +38,19 @@ from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QWindow
 
 from musikata_core.analysis.landscape import SECONDS
-from musikata_core.settings import ANALYZER_BANDS, ANALYZER_SPEEDS, VISUALIZATIONS
+from musikata_core.settings import ANALYZER_BANDS, ANALYZER_SPEEDS, RADIALS, VISUALIZATIONS
 
 from .models import KINDS, LOSSLESS, artist_text, cover_url, time_text
 from .resting import Rest
 
-# each choice of the picker (R11.4.5): its setting, its name and its icon (Icons.js)
+# each choice of the picker (R11.4.5), in its order: its setting, its name and its icon (Icons.js)
 MODES = {"waveform": ("Waveform", "wave"), "analyzer": ("3D analyzer", "cube"),
+         "radial_breath": ("Radial breath", "radialBreath"),
+         "radial_wave": ("Radial wave", "radialWave"),
+         "radial_scope": ("Radial scope", "radialScope"),
+         "radial_ripple": ("Radial ripple", "radialRipple"),
          "none": ("No visualization", "nowave")}  # fmt: skip
+FILLING = ("analyzer", *RADIALS)  # the visualizations that fill the view, and rest (R11.4.2)
 MARKS_AT_MOST = 12  # the waveform's minute marks, at most: longer songs mark every few minutes
 NOTHING = "Nothing is playing. Play a song, or press play on what's queued."
 MINUS = "−"  # the minus the mockups set before a negative gain
@@ -126,10 +132,22 @@ def analyzer_text(bands: int, seconds: float) -> str:
     return f"Bands: {bands} · Speed: {speed_text(seconds)}"
 
 
+def gear_text(mode: str, bands: int, seconds: float) -> str:
+    """What the gear says with `mode`: the 3D analyzer's bands and speed; a radial analyzer's
+    bands alone, as it has no speed (R11.5.3): Bands: 96."""
+    return f"Bands: {bands}" if mode in RADIALS else analyzer_text(bands, seconds)
+
+
+def radial_kind(mode: str) -> str:
+    """The ring a radial analyzer draws (R11.5.2: breath, wave, scope or ripple); "" for
+    another visualization."""
+    return mode.removeprefix("radial_") if mode in RADIALS else ""
+
+
 def rests(opened: bool, mode: str) -> bool:
-    """Whether Now Playing's controls rest (R11.4.2): open, with 3D analyzer; with Waveform and No
-    visualization they stay shown."""
-    return opened and mode == "analyzer"
+    """Whether Now Playing's controls rest (R11.4.2): open, with 3D analyzer or a radial analyzer;
+    with Waveform and No visualization they stay shown."""
+    return opened and mode in FILLING
 
 
 def minute_marks(length: float) -> list[dict[str, Any]]:
@@ -187,7 +205,8 @@ class NowPlayingView(QObject):
     # middle of QML's binding on it (a binding loop)
     restChanged = Signal()
     songChanged = Signal()  # the song's words, its chips, the minute marks
-    analyzerChanged = Signal()  # the analyzer's bands or speed
+    analyzerChanged = Signal()  # the analyzer's bands or speed, or what its gear says
+    pickerRequested = Signal(bool)  # the tour opens the picker's menu (N02, N13), or closes it
 
     def __init__(
         self,
@@ -254,6 +273,7 @@ class NowPlayingView(QObject):
             self._stir_as_it_rests()
             self.changed.emit()
             self.restChanged.emit()
+            self.analyzerChanged.emit()  # the gear says the bands alone, or the speed too
             if self._keep is not None:
                 self._keep(visualization=mode)
 
@@ -313,7 +333,7 @@ class NowPlayingView(QObject):
     def go(self, step: dict[str, Any]) -> None:
         """A tour's step (A1.6): {"nowPlaying": "none"} opens Now Playing with that visualization
         (not kept: the tour keeps nothing), its controls shown, or with "nowRest" at rest, and
-        still; closed otherwise."""
+        still, and with "nowPicker" the picker's menu open (N02, N13); closed otherwise."""
         mode = step.get("nowPlaying")
         if mode in VISUALIZATIONS:
             keep, self._keep = self._keep, None
@@ -323,6 +343,7 @@ class NowPlayingView(QObject):
             self.rest.still(not step.get("nowRest"))
         else:
             self.close()
+        self.pickerRequested.emit(bool(step.get("nowPicker")) and self._opened)
 
     # ---------- the song ----------
 
@@ -389,7 +410,10 @@ class NowPlayingView(QObject):
         return "" if self._details or self._player.property("path") else NOTHING
 
     opened = QtProperty(bool, _get_opened, notify=changed)
-    mode = QtProperty(str, _get_mode, notify=changed)  # waveform, analyzer, none
+    mode = QtProperty(str, _get_mode, notify=changed)  # waveform, analyzer, radial_wave, none
+    # the 3D analyzer or a radial one: it fills the view under the song's card and the gear
+    fills = QtProperty(bool, lambda self: self._mode in FILLING, notify=changed)
+    radialKind = QtProperty(str, lambda self: radial_kind(self._mode), notify=changed)  # wave
     modes = QtProperty(list, _get_modes, notify=changed)  # the picker's menu
     modeName = QtProperty(str, _get_mode_name, notify=changed)  # Waveform
     modeIcon = QtProperty(str, _get_mode_icon, notify=changed)  # wave
@@ -405,5 +429,8 @@ class NowPlayingView(QObject):
     analyzerText = QtProperty(
         str, lambda self: analyzer_text(self._bands, self._seconds), notify=analyzerChanged
     )  # Bands: 96 · Speed: 1×
+    gearText = QtProperty(
+        str, lambda self: gear_text(self._mode, self._bands, self._seconds), notify=analyzerChanged
+    )  # the analyzer's, or a radial one's: Bands: 96
     bandChoices = QtProperty(list, _get_band_choices, notify=analyzerChanged)  # the gear's menu
     speedChoices = QtProperty(list, _get_speed_choices, notify=analyzerChanged)

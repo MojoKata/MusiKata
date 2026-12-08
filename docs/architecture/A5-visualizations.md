@@ -44,9 +44,11 @@ modules to every download (A6.3), their look would need much undoing to match R6
 landscape's "3D" is a projection of 2D lines that the scene graph draws directly. The mockup
 `N02-now-playing-3d-analyzer` is drawn with the same projection.
 
-A5.5. **When nothing is shown** (R11.3.2), neither the analyzer nor the cover's spectrum (A5.6) on
-screen, in Now Playing or the mini player (R15.5), they stop requesting frames, and the playback
-thread stops copying blocks into the analyzer's ring buffer (A4.3) until one is shown again.
+A5.5. **When nothing is shown** (R11.3.2, R11.5.3), neither the 3D analyzer, a radial analyzer
+(A5.7) nor the cover's spectrum (A5.6) on screen, in Now Playing or the mini player (R15.5), they
+stop requesting frames, and the playback thread stops copying blocks into the analyzer's ring
+buffer (A4.3) until one is shown again. The 3D and radial analyzers share how (analyzeritem.py's
+`Paced`): each stops when hidden, its window minimized or playback paused, its last frame kept.
 
 A5.6. **The cover's spectrum** (R11.4.3) is the spectrum of A5.2 gathered into 32 bands, drawn as
 one translucent geometry node over the cover image and updated at 30 frames a second, which is
@@ -63,3 +65,50 @@ from the cover's thumbnail with its colour (R6.2.2), off the GUI thread and kept
 bar over a halo a pixel wide in the other shade; where Qt Quick renders in software they are
 rectangle nodes made at its first draw, enough for every bar and its halo, since a node added
 later is placed without the item's place.
+
+A5.7. **The radial analyzers** (R11.5) are one Qt Quick item, `Radial` (radialitem.py), whose
+`kind` picks the ring: breath, wave, scope or ripple (R11.5.2). Its arithmetic is plain NumPy in
+`musikata_core.analysis.radial`, laid out each frame from the item's size and the ring's.
+
+- **What is drawn,** back to front: the middle's glow, a fan of triangles from the gradient's
+  middle colour at the centre out to nothing at the ring, its brightness from the loudness; a faint
+  glow from the ring out to the curve, a pair of triangles a stretch of the curve, each in its
+  band's colour, fading outwards; the rays, a band each from just beyond the ring, low to high
+  clockwise from the top as the Disc's, in its colour along the gradient at 75 %; the curve, a
+  Catmull-Rom spline through the rays' distances from the centre, about 384 points round, never
+  inside the rays' starts, each stretch coloured from one ray's colour to the next's and drawn as
+  a band of triangles (the scene graph draws lines one pixel wide at most); and the ring's lines,
+  coloured round the ring from cyan at the top to pink at the foot, alike on both sides, so it has
+  no seam. At 96 bands a frame is about 2,700 to 3,000 triangles, and its arithmetic about a
+  millisecond (measured in tests/test_analysis_radial.py).
+- **The ring's size** is a fifth of the window's shorter side across (R11.5.1), in the
+  interface's pixels so it is the same share at any Text size (R18.3), followed as the window is
+  resized, or given (the mini player's); it is centred in the item, which fills Now
+  Playing's view, so as the bar slides away the centre glides down with the view's middle while
+  the ring keeps its size, and a full band's ray reaches 6 % of the view's shorter side from its
+  nearer edge.
+- **The loudness** is the RMS of the newest 2,048 samples, in dB below full scale, the 42 dB under
+  it mapped to 0 to 1, followed so that it rises most of the way in 0.05 seconds and falls at 0.8
+  a second, as the bands rise at once and fall at a set rate (A5.2): breath's ring and the
+  middle's glow don't jitter with every frame. Breath's ring is 72 % to 98 % of the ring's radius
+  from silence to full loudness, its two echoes its sizes 0.12 and 0.24 seconds before; wave's
+  eight ripples and its fainter five turn at 0.25 and 0.15 radians a second, their height from
+  the loudness.
+- **The scope's samples** are the last 0.04 seconds of the same block the spectrum takes, mixed
+  to mono and resampled to 240 points, wrapped down the right half from the top and mirrored onto
+  the left, pinched to the ring at the top and the foot so the halves meet.
+- **The onset detector** (`Onsets`) is fed each frame the mean level of the bands under 150 Hz
+  and the time; a ripple starts when that level is at least 0.15 and 0.1 (6 dB) above its
+  average over the last second, and the last started 0.25 seconds ago or more. Each ring grows from
+  the centre out to the rays' starts, easing out, and fades over a second, then is dropped. Music
+  with no clear beat stays near its average and starts few rings or none, leaving only the
+  middle's glow moving.
+- **One node.** As the Disc's (A5.3), everything is one geometry node of triangles coloured per
+  vertex, its vertices worked out on the GUI thread each frame; where Qt Quick renders in software
+  the same parts are painted with `QPainter` into an image shown by one image node made at the
+  first render: the middle's glow as a radial gradient, the glow out to the curve as a polygon a
+  band, the rays with round ends, the curve a line a band, each ring in 32 lines of its colours.
+- **Frames** are the 3D analyzer's (R11.3.2, A5.5): the display's rate up to 60 a second, 30 when
+  frames come late, nothing while hidden, minimized or paused. The tour's screens show a still
+  moment of each ring round generated levels (`Motion.hold`), as nothing is heard while they are
+  taken.
