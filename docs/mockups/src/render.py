@@ -2992,11 +2992,11 @@ def scope_wave(t):
 
 
 def ring_polar(p, cx, cy, fn, width, alpha=1.0, steps=360):
-    """A closed curve r = fn(t), t clockwise from the top, each part in the colour of the bands
-    round it: low to high clockwise from the top (R11.5)."""
+    """A closed curve r = fn(t), t clockwise from the top, coloured mirrored as the app draws it
+    (radial.py): cyan at the top to pink at the foot down both sides, so the ring has no seam."""
     for k in range(steps):
         t0, t1 = k / steps * 2 * math.pi, (k + 1) / steps * 2 * math.pi
-        c = theme_colour((k + 0.5) / steps)
+        c = theme_colour(min(k + 0.5, steps - k - 0.5) / (steps / 2))
         c.setAlphaF(alpha)
         p.setPen(QPen(c, width, Qt.SolidLine, Qt.RoundCap))
         r0, r1 = fn(t0), fn(t1)

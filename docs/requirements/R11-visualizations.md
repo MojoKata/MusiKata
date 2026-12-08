@@ -94,8 +94,8 @@ visualization**, each with its icon, the current one checked (`N02-now-playing-3
 `N13-now-playing-radial-wave`); the choice is kept. A radial one's icon is its ring (R11.5.2) with
 short rays round it.
 
-R11.5. **The radial analyzers** (`N13-now-playing-radial-wave` to `N16-now-playing-radial-ripple`,
-#170) show the spectrum of what is playing now round a ring in the middle of the view: each band
+R11.5. **The radial analyzers** (#170, `N13-now-playing-radial-wave` to
+`N16-now-playing-radial-ripple`) show the spectrum of what is playing now round a ring in the middle of the view: each band
 of R11.3.1 a ray out from just beyond the ring, low to high clockwise from the top, as the mini
 player's Disc's rays (R15.3), as long as its band's level, in its band's colour along the gradient
 at 75 %; a smooth curve through the rays' tips, each stretch of it in the colour of the rays it
