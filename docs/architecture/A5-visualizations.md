@@ -115,3 +115,50 @@ A5.7. **The radial analyzers** (R11.5) are one Qt Quick item, `Radial` (radialit
   frames come late, nothing while hidden, minimized or paused. The tour's screens show a still
   moment of each ring round generated levels (`Motion.hold`), as nothing is heard while they are
   taken.
+
+A5.8. **Cymatic** (R11.6) is sand on a shaken round plate. Its arithmetic is plain NumPy in
+`musikata_core.analysis.cymatic`, built from the drafts' plate model (#172), as the mockups N18,
+N19 and M06 are drawn.
+
+- **The figure** (R11.6.1). Each frame the newest 4,096 samples the spectrum takes (A5.2) go
+  through the same Hann window and FFT, and each bin's energy from 60 Hz to 4 kHz is added to the
+  pitch class its frequency is nearest; the class with 16 % of the energy or more leads (an even
+  spread, as noise's, gives each about 8 %), none in silence. A class leading a quarter of a
+  second without a break moves the figure to its own; a frame where nothing leads starts the count
+  again, and the figure holds. Each of the twelve figures is two of a free round plate's modes
+  mixed, J_n(k r) cos(n θ) with k a little under J_n's m-th zero: Bessel's functions by their
+  integral, their zeros by a scan and bisection, each mode's values out from the centre made once.
+- **The field** of a figure is its motion on a grid a hundredth of the plate's radius apart (241
+  across the mini player's disc), made when the figure is first wanted at a size, in about 7 ms
+  (15 ms the first time a mode is used), and the last three kept: one frame's hitch at a figure
+  change, none after. Now Playing's has no rim: the modes are carried on past the plate's edge to
+  the window's, multiplied by sqrt(r) from 0.6 of the radius out, so the outer rings are as strong
+  as the inner. Each cell keeps the motion's size and the slope of its square, which the sand
+  slides down; a grain reads the cell it is in (`take`, which is many times quicker than indexing
+  by an array).
+- **The sand** (R11.6.2) is the draft's: each step a grain slides down the slope towards a still
+  line, pulled harder where the plate moves, and hops at random, harder where it moves more; 15 %
+  of the grains hop three times as hard, so the lines stay sandy, with strays. The steps are 60 a
+  second whatever the frame rate: a frame takes its time's steps, two at a time at most, the slide
+  scaled with them and the hop with their square root, so the sand settles alike at 30 frames a
+  second and at 60. A hop is from 0.005 of the plate's radius in silence to 0.015 at full
+  loudness (radial's loudness, followed, A5.7); a bass onset (radial's `Onsets`) makes it two and
+  a half times as hard, the kick fading to a third in 0.15 seconds, and a figure change one and
+  three quarters; on the mini player's plate it is three quarters as hard. Its hops are drawn uniform with a normal's spread, as many steps add up to a normal's
+  and uniform numbers cost a quarter as much. A new figure moves nothing at once: the sand slides
+  to its lines in about a second.
+- **The grains.** Now Playing's plate is 3/8 of the window's shorter side in radius, centred in
+  the view; its sand lives in a box the window's size round that centre, so as the bar slides away
+  at rest (R11.4.2) the view grows over sand already there, and the grains are as many as the
+  window's area asks at the sand's density, 0.085, 0.053 or 0.03 a square pixel for Fine, Medium
+  and Coarse (54,000 at Medium in 1280 × 800, 48,000 of them in the view over the bar), their
+  sides 1.2, 1.5 or 2 pixels, each grain one of three sizes and brightnesses mixed. Grains added as
+  the window grows, and the first, are placed near the lines at once (the nearer the likelier,
+  12 % anywhere) and shaken a few steps, so nothing waits for scattered sand to gather. The mini
+  player's plate is a disc with its rim, 2,000 grains.
+- **A frame's cost**, measured (tests/test_analysis_cymatic.py, best of three runs of 20 frames on
+  the development machine): the spectrum, the figure, the sand shaken and its triangles take about
+  2.9 ms at 48,000 grains, 3.1 ms at 54,000 and 6.5 ms at 120,000. So the grains are 120,000 at
+  most (`MOST`): a full-screen 1920 × 1080 window at Medium asks 110,000, at Fine 176,000, and the
+  frame must leave room for the copy into the scene graph and the rest of the app. Past the cap
+  the sand is thinner than its density. The test holds 48,000 under 8 ms and 120,000 under 16.
