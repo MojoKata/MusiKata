@@ -3921,7 +3921,7 @@ def m05_mini_player_radial(p):
 RADIAL_WHOLE = 96   # the radial layouts' whole radius: the ring 45, the gap 8, the rays to 39 (M05)
 
 
-def radial_cymatic_disc(p, cx, cy, k=1.0, note="D♯"):
+def radial_cymatic_disc(p, cx, cy, note="D♯"):
     """Radial cymatic's disc (R15.3, #172): the sand plate half the whole's radius, its faint disc
     and thin rim, in the ring's place, the radial layouts' 72 rays round it."""
     rp, gap = RADIAL_WHOLE * 0.5, 6
@@ -3950,20 +3950,16 @@ def mini_radial_cymatic(p, x, y, w=264, h=320):
 
 
 def m06_mini_player_radial_cymatic(p):
-    """Radial cymatic (R15.3, #172) beside Radial wave at the same size, and its disc at twice the
-    size, on the desktop."""
+    """Radial cymatic (R15.3, #172) beside Radial wave at the same size, on the desktop, centred
+    as M05 lays out its layouts."""
     desktop(p)
-    x1, x2, x3, y0 = 96, 400, 744, 200
-    mini_label(p, x1, y0 - 28, None, "Radial wave", "for comparison (M05)", 264)
-    mini_radial(p, x1, y0, "wave")
-    mini_label(p, x2, y0 - 28, None, "Radial cymatic", "sand in the ring, rays round it", 264)
-    mini_radial_cymatic(p, x2, y0)
-    mini_label(p, x3, y0 - 28, None, "Radial cymatic", "its disc at twice the size", 440)
-    rect(p, x3, y0, 440, 440, 22, "side", "border")
-    p.save()
-    p.translate(x3 + 220, y0 + 220); p.scale(2, 2)
-    radial_cymatic_disc(p, 0, 0)
-    p.restore()
+    gap = 40
+    x0 = (W - 2 * 264 - gap) / 2
+    mini_label(p, x0, 212, None, "Radial wave", "for comparison (M05)", 264)
+    mini_radial(p, x0, 240, "wave")
+    x1 = x0 + 264 + gap
+    mini_label(p, x1, 212, None, "Radial cymatic", "sand in the ring, rays round it", 264)
+    mini_radial_cymatic(p, x1, 240)
 
 
 def menu_h(items):
