@@ -5096,10 +5096,10 @@ def s05_settings_appearance(p):
     """Settings › Appearance (R13.8) with #155's two switches above Reduce motion (#156's walk thru),
     the motion row Smooth scrolling sits beside: Smooth scrolling (item 2) and Open on double-click
     (item 3), both on as they start; the pointer on Open on double-click's switch, its tooltip saying
-    what off does.
+    what off does; Cymatic sand (R11.6.3, #172) under Analyzer speed, Medium as it starts.
     The group's rows are preferences.py's; the group's pill says which file they are in (R13.9)."""
     l01_albums(p)
-    w, h = 900, 680
+    w, h = 900, 744
     x, y = dialog(p, w, h, "Settings")
     nx = x + 16
     for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
@@ -5147,6 +5147,7 @@ def s05_settings_appearance(p):
         toggle(p, cx + cw - 36, v + 12, True)
 
     themes, bands, speeds = ["Match system", "Dark", "Light"], ["48", "96", "128"], ["0.5×", "1×", "2×"]
+    sands = ["Fine", "Medium", "Coarse"]   # Cymatic's sand (R11.6.3)
     sizes = ["80 %", "90 %", "100 %", "110 %", "125 %", "150 %", "175 %", "200 %"]   # TEXT_STEPS
     motion = ["Match system", "On", "Off"]
     yy = y + 110
@@ -5156,6 +5157,8 @@ def s05_settings_appearance(p):
              lambda v: seg(v, bands, 1), seg_w(bands)); yy += _h
     _h = row(yy, "Analyzer speed", "How fast the analyzer's landscape moves back.", lambda v: seg(v, speeds, 1),
              seg_w(speeds)); yy += _h
+    _h = row(yy, "Cymatic sand", "Fine is more grains and smaller; Coarse fewer and larger.",
+             lambda v: seg(v, sands, 1), seg_w(sands)); yy += _h
     _h = row(yy, "Tint views with the cover's colour",
              "An album's page, Now Playing and Folders' cards take their cover's colour.", switch, 36); yy += _h
     _h = row(yy, "Text size", "Scales the whole window.", lambda v: seg(v, sizes, 2), seg_w(sizes)); yy += _h

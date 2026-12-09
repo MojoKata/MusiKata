@@ -110,6 +110,37 @@ def test_text_sizes_row_offers_its_steps():
     assert not isinstance(preferences.change("appearance.text_size", 175, state()), str)
 
 
+def test_cymatic_sand_is_a_row_under_analyzer_speed_offering_the_three_its_gear_does(qapp):
+    """R13.8, R11.6.3 (S05): Cymatic sand, Fine, Medium or Coarse, Medium to start, under Analyzer
+    speed, its tooltip saying it is Now Playing's Cymatic's; kept in the shared settings'
+    appearance as the gear keeps it; a change made elsewhere (the gear) shown in it, not kept
+    again."""
+    rows = preferences.rows_of("appearance", state())
+    keys = [r["key"] for r in rows]
+    assert keys.index("appearance.cymatic_sand") == keys.index("appearance.analyzer_seconds") + 1
+    r = row("appearance", "appearance.cymatic_sand")
+    assert (r["name"], r["kind"], r["file"], r["value"], r["later"]) == (
+        "Cymatic sand", "choice", SHARED, "medium", "")  # fmt: skip
+    assert [(o["value"], o["label"]) for o in r["options"]] == [
+        ("fine", "Fine"), ("medium", "Medium"), ("coarse", "Coarse")]  # fmt: skip
+    assert [o["value"] for o in r["options"]] == list(settings.CYMATIC_SANDS)
+    assert "Now Playing's Cymatic" in r["tip"]
+    assert preferences.change("appearance.cymatic_sand", "coarse", state()) == Change(
+        SHARED, "appearance", {"cymatic_sand": "coarse"})  # fmt: skip
+    assert preferences.change("appearance.cymatic_sand", "gravel", state()) == (
+        "One of Fine, Medium, Coarse")  # fmt: skip
+    seen = []
+    prefs = Preferences(state(), Hooks(shared_changed=lambda g, f: seen.append((g, dict(f)))))
+    prefs.follow("appearance", {"cymatic_sand": "fine", "analyzer_bands": 96})
+    shown = {x["key"]: x for x in preferences.rows_of("appearance", prefs.state)}
+    assert shown["appearance.cymatic_sand"]["value"] == "fine" and seen == []  # not kept again
+    prefs.follow("appearance", {"cymatic_sand": "fine"})  # the same: nothing
+    prefs.set("appearance.cymatic_sand", "coarse")
+    assert seen == [("appearance", {"cymatic_sand": "coarse"})]
+    choice = tree.qml("SettingsDialog.qml")
+    assert 'ToolTip.text: row.modelData.tip || ""' in choice[choice.index('"choice_" + row') :]
+
+
 def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why():
     """R1.5.2, A2.10."""
     assert "can't be written" in preferences.locked_text("~/usb", False, False)
@@ -937,6 +968,16 @@ def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
     prefs.set("appearance.analyzer_seconds", 1.5)
     assert shell.now.property("analyzerBands") == 48
     assert shell.now.property("analyzerSeconds") == 1.5
+    prefs.set("appearance.cymatic_sand", "fine")  # R11.6.3, R13.8: the gear says it at once
+    assert shell.now.property("sand") == "fine"
+    shell.now.setMode("cymatic")
+    assert shell.now.property("gearText") == "Sand: Fine"
+    shell.now.setSand("coarse")  # and back: the gear's choice shown in Settings' row
+    shown = {r["key"]: r for r in preferences.rows_of("appearance", prefs.state)}
+    assert shown["appearance.cymatic_sand"]["value"] == "coarse"
+    shell.now.setBands(128)  # the gear's bands too
+    shown = {r["key"]: r for r in preferences.rows_of("appearance", prefs.state)}
+    assert shown["appearance.analyzer_bands"]["value"] == 128
     prefs.set("library.watch", True)
     assert shell.library.watching
     prefs.open()

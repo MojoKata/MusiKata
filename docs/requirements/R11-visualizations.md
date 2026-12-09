@@ -150,7 +150,9 @@ When the figure changes no grain jumps: the sand slides from the old lines to th
 R11.6.3. Its gear sets the sand, **Fine**, **Medium** or **Coarse**, Medium by default, and its box
 says only that ("Sand: Medium"): Fine is more grains and smaller, Coarse fewer and larger, and
 cheaper to draw. There are as many grains as the window's size asks at that density, about 48,000
-in the view at Medium at 1280 × 800. The sand chosen is kept.
+in the view at Medium at 1280 × 800. The sand chosen is kept, and Settings' Cymatic sand (R13.8) is
+the same setting. It is Now Playing's alone: the mini player's Radial cymatic keeps its own 2,000
+grains (R15.3).
 
 R11.6.4. It draws, slows down and stops as the 3D analyzer does (R11.3.2), and with Reduce motion on
 is replaced as it is (R18.5).

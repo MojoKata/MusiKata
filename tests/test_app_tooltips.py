@@ -103,7 +103,6 @@ NO_TIP = {
         "OrganizeDialog.qml:radio",
         "Radio.qml:radio",
         "SettingsDialog.qml:group_",
-        "SettingsDialog.qml:choice_",
         "SmartRuleDialog.qml:label",
     },
     # a slider or a handle, exempt, dragged; its value shown beside it or said by a screen reader

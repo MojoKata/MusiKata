@@ -997,6 +997,9 @@ def preferences_of(
         if group == "appearance" and "analyzer_seconds" in given:
             now.setSeconds(float(given["analyzer_seconds"]))  # type: ignore[arg-type]
             return
+        if group == "appearance" and "cymatic_sand" in given:  # Cymatic's gear keeps it (R11.6.3)
+            now.setSand(str(given["cymatic_sand"]))
+            return
         if group == "appearance" and "tint" in given:
             tints.set_on(bool(given["tint"]))
         if group == "appearance" and "reduce_motion" in given:
@@ -1015,7 +1018,7 @@ def preferences_of(
     values = settings.shared_values(shared)
     values["appearance"].update(
         analyzer_bands=now.property("analyzerBands"), analyzer_seconds=now.property(
-            "analyzerSeconds"))  # fmt: skip
+            "analyzerSeconds"), cymatic_sand=now.property("sand"))  # fmt: skip
 
     def locked() -> str:  # R1.5.2: the root read-only as Library knows it (at start, or later)
         if missing:
@@ -1032,6 +1035,12 @@ def preferences_of(
         clear_cache=lookup_cache.clear,
     )  # fmt: skip
     prefs = Preferences(state, hooks, system_scheme)
+    # the gear's bands, speed and sand (R11.3.1, R11.6.3) shown in their rows as it sets them
+    now.analyzerChanged.connect(lambda: prefs.follow("appearance", {
+        "analyzer_bands": now.property("analyzerBands"),
+        "analyzer_seconds": now.property("analyzerSeconds"),
+        "cymatic_sand": now.property("sand"),
+    }))  # fmt: skip
     library.writableChanged.connect(lambda: prefs.set_locked(locked()))  # a refused save (R4.9)
     QGuiApplication.styleHints().colorSchemeChanged.connect(prefs.systemChanged)
     return prefs
