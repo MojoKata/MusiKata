@@ -18,6 +18,7 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import numpy as np  # noqa: E402
 from PIL import Image  # noqa: E402
 from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import (  # noqa: E402
@@ -382,6 +383,11 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
                 (30, lambda t: 5.0 + 1.9 * scope_wave(t))
             ts = [k / n * 2 * math.pi for k in range(n)]   # from the top, clockwise
             p.drawPolygon(QPolygonF([P(10 + f(t) * math.sin(t), 10 - f(t) * math.cos(t)) for t in ts]))
+    elif name == "cymatic":   # Cymatic (R11.4.5, #172): a plate's rim, a four-lobed figure inside
+        p.drawEllipse(P(10, 10), 8.6, 8.6)
+        ts = [k / 64 * 2 * math.pi for k in range(64)]
+        p.drawPolygon(QPolygonF([P(10 + (4.3 + 1.3 * math.cos(4 * t)) * math.sin(t),
+                                   10 - (4.3 + 1.3 * math.cos(4 * t)) * math.cos(t)) for t in ts]))
     elif name == "playnext":   # Play next (#152): a short list, a small play mark on its top line
         p.setBrush(col(color)); p.setPen(Qt.NoPen)
         poly([(3, 3), (8, 6), (3, 9)], True)
@@ -1110,7 +1116,7 @@ KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" mar
         ("Quit MusiKata", ("Ctrl+Q",)),
         ("Close Now Playing", ("Esc",)),
         ("Mini-player mode or full size", ("F6", "~or", "Ctrl+Shift+M")),
-        ("Step through full size and the eleven layouts", ("Ctrl+F6",)),
+        ("Step through full size and the twelve layouts", ("Ctrl+F6",)),
         ("Full screen", ("F11",)),
         ("Minimize", ("Ctrl+M",)),
         ("Larger / smaller text and interface", ("Ctrl++", "~/", "Ctrl+-")),
@@ -2795,9 +2801,9 @@ def g01_genres(p):
     nowbar(p)
 
 
-VIZ = (("Waveform", "wave"), ("3D analyzer", "cube"), None,   # the picker's menu (R11.4.5), None a thin line
-       ("Radial breath", "radial_breath"), ("Radial wave", "radial_wave"), ("Radial scope", "radial_scope"),
-       ("Radial ripple", "radial_ripple"), None, ("No visualization", "nowave"))
+VIZ = (("3D analyzer", "cube"), ("Cymatic", "cymatic"), ("Radial breath", "radial_breath"),   # the picker's
+       ("Radial ripple", "radial_ripple"), ("Radial scope", "radial_scope"), ("Radial wave", "radial_wave"),
+       ("Waveform", "wave"))   # menu (R11.4.5, #172): alphabetical, no lines between
 VIZ_ICON = dict(v for v in VIZ if v)
 
 
@@ -2807,13 +2813,17 @@ DD_X = W / 2 - (DD_W + 10 + LY_W + 10 + EQ_W) / 2   # the picker, the Lyrics swi
 
 def np_top(p, lab, menu=False, lyrics=False, eq=False):
     """Now Playing's own top row: back to the library, the visualization picker showing `lab` and
-    the Lyrics switch (R11.4)."""
+    the Lyrics switch (R11.4). The picker shows its choice's icon and name and the × that clears it
+    left of its chevron; cleared (`lab` None), "Visualization" muted, no icon and no × (R11.4.5)."""
     text(p, 28, 18, "‹  Library", 13, "muted", 500)
-    ic = VIZ_ICON[lab]
     dx, dw = DD_X, DD_W
     rect(p, dx, 16, dw, 34, 10, "accentSoft" if menu else "surface", "accent" if menu else "border")
-    icon(p, ic, dx + 22, 33, 15, "accentHi")
-    text(p, dx + 40, 16, lab, 13, "text", 600, h=34, w=dw - 70)
+    if lab is None:
+        text(p, dx + 16, 16, "Visualization", 13, "muted", 400, h=34, w=dw - 50)
+    else:
+        icon(p, VIZ_ICON[lab], dx + 22, 33, 15, "accentHi")
+        text(p, dx + 40, 16, lab, 13, "text", 600, h=34, w=dw - 96)
+        icon(p, "close", dx + dw - 46, 33, 12, "muted")
     icon(p, "chev_down", dx + dw - 20, 33, 14, "muted")
     lx = dx + dw + 10
     rect(p, lx, 16, LY_W, 34, 10, "accentSoft" if lyrics else "surface", "accent" if lyrics else "border")
@@ -2946,7 +2956,7 @@ def n02_now_3d(p):
         text(p, x - 30, base + 10, lab, 11, "faint", w=60, align="center")
     np_song_card(p)
     np_gear_box(p, "Bands: 96 · Speed: 1×", 200)
-    viz_menu(p, "3D analyzer", hover="No visualization")
+    viz_menu(p, "3D analyzer", hover="Cymatic")
     nowbar(p, np_open=True)
 
 
@@ -3127,6 +3137,168 @@ def n17_now_radial_at_rest(p):
     rest_progress(p)
 
 
+# ---------- Cymatic (R11.6, #172) ----------
+# Sand on a round plate shaken by the music, gathering on the still lines of one of twelve figures
+# (#172's walk thru): the plate's modes are Bessel functions, two mixed a figure, and the sand is
+# settled on them by many small steps, as musikata_core.analysis.cymatic does frame by frame.
+
+BESSEL_T = None
+
+
+def bessel(n, x):
+    """Bessel J_n(x) by its integral form, for any shape of x."""
+    global BESSEL_T
+    if BESSEL_T is None:
+        BESSEL_T = np.linspace(0, np.pi, 257)
+    v = np.cos(n * BESSEL_T - np.asarray(x, float)[..., None] * np.sin(BESSEL_T))
+    return np.trapezoid(v, BESSEL_T, axis=-1) / np.pi
+
+
+def bessel_zero(n, m):
+    """The m-th zero of J_n."""
+    xs = np.arange(0.05, 60, 0.01)
+    j = bessel(n, xs)
+    return xs[np.nonzero(np.sign(j[:-1]) != np.sign(j[1:]))[0]][m - 1]
+
+
+# the twelve figures, one a pitch class, simplest at C: (n, m, weight, phase) a mode, n the lines
+# through the middle, m the rings
+FIG = {
+    "C": [(0, 2, 1, 0), (4, 1, 0.8, 0)], "C♯": [(3, 1, 1, 0), (0, 2, 0.6, 0)],
+    "D": [(4, 1, 1, 0), (1, 2, 0.5, 0.2)], "D♯": [(2, 2, 1, 0), (5, 1, 0.8, 0)],
+    "E": [(2, 1, 1, 0), (6, 1, 0.6, 0)], "F": [(6, 1, 1, 0), (2, 2, 0.6, 0)],
+    "F♯": [(3, 2, 1, 0), (7, 1, 0.7, 0)], "G": [(0, 3, 1, 0), (6, 1, 0.9, 0)],
+    "G♯": [(1, 3, 1, 0), (9, 1, 0.6, 0)], "A": [(5, 2, 1, 0), (1, 3, 0.6, 0)],
+    "A♯": [(6, 2, 1, 0), (2, 3, 0.7, 0)], "B": [(3, 3, 1, 0), (7, 2, 0.8, 0)],
+}
+CYM_UNIT = 300      # the figure's own radius in a 1280 x 800 window (R11.6): 3/8 of its shorter side
+CYM_DENSITY = 0.053  # grains a square pixel at Medium (R11.6.3)
+GRAINS = ((0.75, 0.55), (1.0, 0.9), (1.35, 0.8))   # each kind's size and brightness, mixed as sand is
+_sand = {}
+
+
+def plate_field(parts, ax, ay, cols, rows, rim):
+    """A figure over [-ax, ax] x [-ay, ay] in the plate's units: in a disc with its rim (`rim`),
+    or with no rim, its rings carried on out and the outer ones evened up (Bessel waves fade as
+    1/sqrt(r))."""
+    xx, yy = np.meshgrid(np.linspace(-ax, ax, cols), np.linspace(-ay, ay, rows))
+    r = np.hypot(xx, yy)
+    t = np.arctan2(xx, -yy)
+    rs = np.linspace(0, float(r.max()) + 0.01, 2001)
+    z = 0
+    for n, m, w, ph in parts:
+        k = bessel_zero(n, m) * 0.96
+        z = z + w * np.interp(np.minimum(r, 1.0) if rim else r, rs, bessel(n, k * rs)) * np.cos(n * t + ph)
+    if not rim:
+        z = z * np.sqrt(np.maximum(r, 0.6))
+    return z / np.abs(z[r <= 1] if rim else z).max()
+
+
+def settle(pts, z, steps, rng, box, rim, jitter=0.012, rate=0.008, floor=0.8, loose=0.15):
+    """Sand on the shaken plate: each grain slides down the plate's motion (z squared) toward the
+    still lines and hops at random, harder where the plate moves more, a share of `loose` grains
+    three times as hard, so the lines stay sandy with strays across the plate."""
+    pts = pts.copy()
+    kick = np.where(np.random.default_rng(11).random(len(pts)) < loose, 3.0, 1.0)
+    rows, cols = z.shape
+    ax, ay = box
+    gy, gx = np.gradient(z * z, 2 * ay / (rows - 1), 2 * ax / (cols - 1))
+    for _ in range(steps):
+        ci = np.clip(((pts[:, 0] + ax) / (2 * ax) * (cols - 1)).round().astype(int), 0, cols - 1)
+        ri = np.clip(((pts[:, 1] + ay) / (2 * ay) * (rows - 1)).round().astype(int), 0, rows - 1)
+        a = np.abs(z[ri, ci])
+        g = np.c_[gx[ri, ci], gy[ri, ci]]
+        n = np.hypot(g[:, 0], g[:, 1])[:, None] + 1e-6
+        pts += -rate * g / np.maximum(n, 1.0) * 0.5 - 0.004 * g / n * (a[:, None] > 0.02)
+        pts += rng.normal(0, 1, pts.shape) * (jitter * kick * (floor + a))[:, None]
+        if rim:
+            r = np.hypot(pts[:, 0], pts[:, 1])
+            out = r > 0.99
+            pts[out] *= (0.99 / r[out])[:, None]
+        else:
+            pts[:, 0] = np.clip(pts[:, 0], -ax, ax)
+            pts[:, 1] = np.clip(pts[:, 1], -ay, ay)
+    return pts
+
+
+def open_sand(note, vw, vh, seed=4):
+    """Cymatic's rimless figure over a view vw x vh, as many grains as Medium's density asks."""
+    key = ("open", note, vw, vh)
+    if key not in _sand:
+        ax, ay = vw / 2 / CYM_UNIT, vh / 2 / CYM_UNIT
+        rows = 241
+        z = plate_field(FIG[note], ax, ay, int(rows * ax / ay), rows, False)
+        rng = np.random.default_rng(seed)
+        count = int(CYM_DENSITY * vw * vh)
+        start = np.c_[rng.uniform(-ax, ax, count), rng.uniform(-ay, ay, count)]
+        _sand[key] = settle(start, z, 500, rng, (ax, ay), False)
+    return _sand[key]
+
+
+def disc_sand(note, count, seed=4):
+    """A figure's sand inside a disc of radius 1, tighter than full size's (R15.3's Radial cymatic)."""
+    key = ("disc", note, count)
+    if key not in _sand:
+        rng = np.random.default_rng(seed)
+        z = plate_field(FIG[note], 1, 1, 241, 241, True)
+        a = rng.uniform(0, 2 * np.pi, count)
+        r = np.sqrt(rng.uniform(0, 1, count)) * 0.99
+        _sand[key] = settle(np.c_[r * np.sin(a), -r * np.cos(a)], z, 500, rng, (1, 1), True, jitter=0.009)
+    return _sand[key]
+
+
+def draw_sand(p, cx, cy, rad, pts, size=1.5, buckets=36):
+    """The grains, `rad` pixels a plate unit, each coloured by its angle round the centre,
+    mirrored: cyan at the top to pink at the foot down both sides, as the radial rings are."""
+    t = np.abs(np.arctan2(pts[:, 0], -pts[:, 1])) / math.pi
+    b = np.minimum((t * buckets).astype(int), buckets - 1)
+    kind = np.arange(len(pts)) % len(GRAINS)
+    for k in range(buckets):
+        for g, (gs, ga) in enumerate(GRAINS):
+            sel = pts[(b == k) & (kind == g)]
+            if not len(sel):
+                continue
+            c = theme_colour((k + 0.5) / buckets)
+            c.setAlphaF(ga)
+            p.setPen(QPen(c, size * gs, Qt.SolidLine, Qt.RoundCap))
+            p.drawPoints(QPolygonF([QPointF(cx + x * rad, cy + y * rad) for x, y in sel]))
+
+
+def cymatic_backdrop(p, cx, cy, reach):
+    g = QRadialGradient(cx, cy, reach)
+    g.setColorAt(0, col("accent", 0.09)); g.setColorAt(1, col("accent", 0.0))
+    p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(QPointF(cx, cy), reach, reach)
+
+
+def n18_now_cymatic(p):
+    """Now Playing with Cymatic (R11.6, #172), the picker open on it: the round figure with no rim
+    in the middle of the view, its rings carried out to the view's edges; the song's card and the
+    gear's box, saying only the sand, over it."""
+    window(p)
+    vh = H - BAR_H
+    radial_backdrop(p, vh)
+    cymatic_backdrop(p, W / 2, vh / 2, vh * 0.75)
+    p.save(); p.setClipRect(QRectF(0, 0, W, vh))
+    draw_sand(p, W / 2, vh / 2, CYM_UNIT, open_sand("A", W, vh))
+    p.restore()
+    window_buttons(p)
+    np_top(p, "Cymatic", menu=True)
+    np_song_card(p)
+    np_gear_box(p, "Sand: Medium", tw("Sand: Medium", 12) + 62)
+    viz_menu(p, "Cymatic", hover="Radial ripple")
+    nowbar(p, np_open=True)
+
+
+def n19_now_cymatic_at_rest(p):
+    """N18 at rest, as N17 is N13's: only the sand, the bar slid away, the figure its size at the
+    window's middle, the sand filling the window; the thin progress line along its foot."""
+    window(p)
+    radial_backdrop(p, H)
+    cymatic_backdrop(p, W / 2, H / 2, H)
+    draw_sand(p, W / 2, H / 2, CYM_UNIT, open_sand("G", W, H))
+    rest_progress(p)
+
+
 def cover_spectrum(p, x, y, sz, pos, r=16, bars=32):
     """Off mode's cover (R11.4.3): faint spectrum bars over its lower part, a thin progress line at its foot."""
     p.save()
@@ -3290,7 +3462,7 @@ def n03_now_queue(p, outside=False):
     g.setColorAt(0, col("#0f3b57", 0.85)); g.setColorAt(0.6, col("#2b2450", 0.35)); g.setColorAt(1, col("bg", 0))
     rect(p, 0, 0, W, H - BAR_H, 0, g)
     window_buttons(p)
-    np_top(p, "No visualization")
+    np_top(p, None)
     # the song: its cover with the spectrum and the progress line
     cx, cy, sz = 80, 82, 340
     shadow(p, cx, cy, sz, sz, 16, 30)
@@ -3703,8 +3875,8 @@ def desktop(p):
         rect(p, 0, 0, W, H, 0, g)
 
 
-MINI_LAYOUTS = ("Analyzer", "Card", "Cover", "Details", "Disc", "Radial breath", "Radial ripple", "Radial scope",
-                "Radial wave", "Remote", "Strip")   # by name, in alphabetical order, as its menu lists them (R15.4)
+MINI_LAYOUTS = ("Analyzer", "Card", "Cover", "Details", "Disc", "Radial breath", "Radial cymatic", "Radial ripple",
+                "Radial scope", "Radial wave", "Remote", "Strip")   # by name, in alphabetical order, as its menu lists them (R15.4)
 
 
 def mini_label(p, x, y, n, name, what, w):
@@ -3744,6 +3916,54 @@ def m05_mini_player_radial(p):
         x = x0 + i * (264 + gap)
         mini_label(p, x, 212, None, f"Radial {kind}", what, 264)
         mini_radial(p, x, 240, kind)
+
+
+RADIAL_WHOLE = 96   # the radial layouts' whole radius: the ring 45, the gap 8, the rays to 39 (M05)
+
+
+def radial_cymatic_disc(p, cx, cy, k=1.0, note="D♯"):
+    """Radial cymatic's disc (R15.3, #172): the sand plate half the whole's radius, its faint disc
+    and thin rim, in the ring's place, the radial layouts' 72 rays round it."""
+    rp, gap = RADIAL_WHOLE * 0.5, 6
+    keep = globals()["inner_ring"]
+    globals()["inner_ring"] = lambda *a, **kw: None
+    radial_analyzer(p, cx, cy, rp, RADIAL_WHOLE - rp - gap - 3, "wave", bands=72, gap=gap, k=0.75)
+    globals()["inner_ring"] = keep
+    g = QRadialGradient(cx, cy, rp - 1)
+    g.setColorAt(0, col("accent", 0.10)); g.setColorAt(0.7, col("accent", 0.05)); g.setColorAt(1, col("cyan", 0.03))
+    p.setPen(QPen(col("#ffffff", 0.07), 1)); p.setBrush(g); p.drawEllipse(QPointF(cx, cy), rp - 1, rp - 1)
+    draw_sand(p, cx, cy, rp - 1, disc_sand(note, 2000), 0.8)
+
+
+def mini_radial_cymatic(p, x, y, w=264, h=320):
+    """The Radial cymatic layout (R15.3, #172), laid out as the other radial layouts (M05)."""
+    mini_window(p, x, y, w, h, 22, "side")
+    cx = x + w / 2
+    radial_cymatic_disc(p, cx, y + 108)
+    mini_chrome(p, x, y, w)
+    text(p, x, y + 208, "Signal Fires", 16, "text", 700, w=w, align="center")
+    text(p, x, y + 232, "Lumen Drift · Glass Harbor", 12, "muted", w=w, align="center")
+    lx, lw = x + 28, w - 56
+    rect(p, lx, y + 261, lw, 2, 1, "borderStrong")
+    rect(p, lx, y + 261, lw * 0.38, 2, 1, grad(lx, 0, lx + lw * 0.38, 0, [(0, "cyan"), (0.6, "accent"), (1, "pink")]))
+    mini_controls(p, y + 290, (cx - 76, cx - 40, cx, cx + 40, cx + 76, cx + 110), r=18)
+
+
+def m06_mini_player_radial_cymatic(p):
+    """Radial cymatic (R15.3, #172) beside Radial wave at the same size, and its disc at twice the
+    size, on the desktop."""
+    desktop(p)
+    x1, x2, x3, y0 = 96, 400, 744, 200
+    mini_label(p, x1, y0 - 28, None, "Radial wave", "for comparison (M05)", 264)
+    mini_radial(p, x1, y0, "wave")
+    mini_label(p, x2, y0 - 28, None, "Radial cymatic", "sand in the ring, rays round it", 264)
+    mini_radial_cymatic(p, x2, y0)
+    mini_label(p, x3, y0 - 28, None, "Radial cymatic", "its disc at twice the size", 440)
+    rect(p, x3, y0, 440, 440, 22, "side", "border")
+    p.save()
+    p.translate(x3 + 220, y0 + 220); p.scale(2, 2)
+    radial_cymatic_disc(p, 0, 0)
+    p.restore()
 
 
 def menu_h(items):
@@ -4111,7 +4331,7 @@ def n04_now_lyrics(p):
     g.setColorAt(0, col("#0f3b57", 0.85)); g.setColorAt(0.6, col("#2b2450", 0.35)); g.setColorAt(1, col("bg", 0))
     rect(p, 0, 0, W, H - BAR_H, 0, g)
     window_buttons(p)
-    np_top(p, "No visualization", lyrics=True)
+    np_top(p, None, lyrics=True)
     cx, cy, sz = 80, 82, 340
     shadow(p, cx, cy, sz, sz, 16, 30)
     art(p, cx, cy, sz, 11, 16)
@@ -5188,6 +5408,8 @@ SCREENS = {
     "N15-now-playing-radial-scope": n15_now_radial_scope,
     "N16-now-playing-radial-ripple": n16_now_radial_ripple,
     "N17-now-playing-radial-at-rest": n17_now_radial_at_rest,
+    "N18-now-playing-cymatic": n18_now_cymatic,
+    "N19-now-playing-cymatic-at-rest": n19_now_cymatic_at_rest,
     "S01-settings-tags": s01_settings,
     "S04-settings-first-start": s04_settings_first_start,
     "S05-settings-appearance": s05_settings_appearance,
@@ -5196,6 +5418,7 @@ SCREENS = {
     "M03-mini-player-states": m03_mini_player_states,
     "M04-pin-states": m04_pin_states,
     "M05-mini-player-radial": m05_mini_player_radial,
+    "M06-mini-player-radial-cymatic": m06_mini_player_radial_cymatic,
 }
 
 
