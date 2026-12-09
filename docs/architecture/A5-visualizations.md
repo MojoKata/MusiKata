@@ -150,8 +150,9 @@ N19 and M06 are drawn.
   second and at 60. A hop is from 0.005 of the plate's radius in silence to 0.015 at full
   loudness (radial's loudness, followed, A5.7); a bass onset (radial's `Onsets`) makes it two and
   a half times as hard, the kick fading to a third in 0.15 seconds, and a figure change one and
-  three quarters; on the mini player's plate it is three quarters as hard. Its hops are drawn uniform with a normal's spread, as many steps add up to a normal's
-  and uniform numbers cost a quarter as much. A new figure moves nothing at once: the sand slides
+  three quarters; on the mini player's plate it is three quarters as hard. Its hops are drawn
+  uniform with a normal's spread, as many steps add up to a normal's and uniform numbers cost a
+  quarter as much. A new figure moves nothing at once: the sand slides
   to its lines in about a second.
 - **The grains.** Now Playing's plate is 3/8 of the window's shorter side in radius, centred in
   the view; its sand lives in a box the window's size round that centre, so as the bar slides away
@@ -178,8 +179,8 @@ N19 and M06 are drawn.
   grain a square, two triangles, coloured by its angle round the centre, mirrored, from a palette
   of 64 shades a kind. The core writes the vertices in the node's own layout, x and y as floats and
   the colour as one 32-bit word, premultiplied, so the item copies them in as they are: building a
-  frame's 54,000 squares that way takes about a millisecond, where coloured rows filled field by
-  field took several. Where Qt Quick renders in software the glow is painted with `QPainter` and
+  frame's 54,000 squares that way takes about a millisecond, where squares and colours made apart
+  and joined took half as long again. Where Qt Quick renders in software the glow is painted with `QPainter` and
   the grains are put into the image's pixels by the core (`splat`), each a square of whole pixels,
   as drawing 50,000 points one by one with `QPainter` from Python would take most of a second; the
   tour's screens are that image. The tour's still moment (`Plate.hold`) places the sand on a

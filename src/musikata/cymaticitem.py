@@ -118,6 +118,8 @@ class Cymatic(Paced):
         self._colours = list(STOPS)
         self._plate = cymatic.Plate()
         self._vertices: NDArray[np.void] = np.zeros(0, cymatic.VERTEX)
+        self.visibleChanged.connect(self._resized)  # laid out only once it is shown
+        self.windowChanged.connect(self._let_go)
 
     # ---------- what QML sets ----------
 
@@ -158,6 +160,14 @@ class Cymatic(Paced):
     def _resized(self) -> None:
         self._reshape()
 
+    @Slot(QQuickWindow)
+    def _let_go(self, window: QQuickWindow | None) -> None:
+        """Its window gone: its sand and fields let go, as the item itself is kept as a husk while
+        PySide keeps its wrapper (A1.3), a few megabytes each."""
+        if window is None:
+            self._plate = cymatic.Plate(rim=self._disc)
+            self._vertices = np.zeros(0, cymatic.VERTEX)
+
     def _advance(self, levels: NDArray[np.float32], block: NDArray[np.float32] | None,
                  seconds: float) -> None:  # fmt: skip
         """The figure, the loudness and the sand moved on by the frame's time and what was
@@ -189,8 +199,11 @@ class Cymatic(Paced):
 
     def _reshape(self) -> None:
         """The plate laid out at the item's size (its sand made as many grains as it holds), and
-        its vertices."""
+        its vertices, while it is shown; hidden (another visualization chosen, another layout),
+        nothing, till it is shown again."""
         if not hasattr(self, "_plate"):  # Paced's own making, before this one's
+            return
+        if not self.isVisible():  # nothing is worked out for a plate no one sees (A5.5)
             return
         where = self._place()
         if where != self._plate.place:

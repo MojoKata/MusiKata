@@ -186,3 +186,28 @@ def test_the_tours_still_moment_and_its_geometry_node(view, qtbot):
     raw = ctypes.string_at(int(geometry.vertexData()), item._vertices.nbytes)
     assert raw == item._vertices.tobytes()
     assert item._geometry_node(node) is node
+
+
+def test_hidden_it_works_nothing_out_and_its_window_gone_it_lets_go_of_its_sand(view, qtbot):
+    # every window has Now Playing's Cymatic made, hidden till it is chosen (A5.5): it lays out
+    # no sand till then, and a closed window's husk keeps none (A1.3)
+    view.engine().rootContext().setContextProperty("thePlayer", Playing())
+    qml = (
+        "import QtQuick\nimport MusiKata\nRectangle { width: 500; height: 400\n"
+        "  Cymatic { objectName: 'c'; anchors.fill: parent; visible: false; player: thePlayer } }"
+    )
+    view.setSource(QUrl("data:text/plain," + qml))
+    view.show()
+    qtbot.waitExposed(view)
+    item = view.rootObject().findChild(cymaticitem.Cymatic, "c")
+    view.resize(600, 450)
+    qtbot.waitUntil(lambda: view.width() == 600, timeout=WAIT)  # the window resized
+    assert item._plate.place is None and len(item._plate.sand) == 0
+    item.setVisible(True)  # chosen: laid out at once
+    assert item._plate.place is not None and len(item._plate.sand) == cymatic.grain_count(600, 450)
+    assert item._plate.place.cx == 250.0  # its own width, the window's for its sand
+    item._let_go(view)  # still its window: kept
+    assert len(item._plate.sand)
+    item.setParentItem(None)  # out of the window, as when the window goes
+    qtbot.waitUntil(lambda: item._plate.place is None, timeout=WAIT)
+    assert len(item._vertices) == 0
