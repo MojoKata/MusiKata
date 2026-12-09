@@ -69,7 +69,7 @@ some Linux setups send for the mouse's side buttons; they act in a text box too.
 | Quit MusiKata | Ctrl+Q | Cmd+Q |
 | Close Now Playing | Esc | Esc |
 | Mini-player mode or full size | F6 or Ctrl+Shift+M | F6 or Shift+Cmd+M |
-| Step through full size and the seven mini-player layouts | Ctrl+F6 | Cmd+F6 |
+| Step through full size and the eleven mini-player layouts | Ctrl+F6 | Cmd+F6 |
 | Full screen | F11 | Ctrl+Cmd+F |
 | Minimize | Ctrl+M | Cmd+M |
 | Larger / smaller text and interface | Ctrl++ / Ctrl+- | Cmd++ / Cmd+- |
@@ -80,7 +80,8 @@ Text size steps through 80, 90, 100, 110, 125, 150, 175 and 200 %. Ctrl+= is Ctr
 without Shift), and the keypad's + and - work too.
 
 F6 switches between full size and the mini-player layout last used. Ctrl+F6 steps through full
-size, Strip, Cover, Card, Analyzer, Disc, Details and Remote, then back to full size. F11 (Ctrl+Cmd+F
+size, Analyzer, Card, Cover, Details, Disc, Radial breath, Radial ripple, Radial scope, Radial wave,
+Remote and Strip, as the mini player's menu lists them, then back to full size. F11 (Ctrl+Cmd+F
 on a Mac) fills the screen with the full-size window, and takes it back as it was, maximized or
 not; the mini player is never full screen. Ctrl+M minimizes the window in either mode.
 
@@ -93,7 +94,6 @@ size.
 
 | Action | Linux and Windows | macOS |
 |---|---|---|
-| Choose a layout | 1 to 7 | 1 to 7 |
 | Open its menu (as its ⋮ button and a right-click do) | Menu key or Shift+F10 | Shift+F10 |
 | After its menu's Move or Size: move or resize it | Arrow keys or Shift+arrow keys | Arrow keys or Shift+arrow keys |
 | End moving or resizing | Enter or Esc | Return or Esc |

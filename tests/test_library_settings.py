@@ -314,9 +314,11 @@ def test_the_visualization_is_read_from_appearance_waveform_by_default():
     [
         ({"visualization": " Analyzer "}, "analyzer", ""),
         ({"visualization": "NONE"}, "none", ""),
-        ({"visualization": "3d"}, "waveform", "isn't waveform, analyzer or none"),
-        ({"visualization": 2}, "waveform", "isn't waveform, analyzer or none"),
-        ({"visualization": None}, "waveform", "isn't waveform, analyzer or none"),
+        ({"visualization": "Radial_Wave"}, "radial_wave", ""),  # R11.5, #170
+        ({"visualization": "radial"}, "waveform", "isn't waveform, analyzer, radial_breath"),
+        ({"visualization": "3d"}, "waveform", "isn't waveform, analyzer, radial_breath"),
+        ({"visualization": 2}, "waveform", "radial_ripple or none"),
+        ({"visualization": None}, "waveform", "radial_ripple or none"),
         ([], "waveform", "appearance isn't a group"),
     ],
 )
@@ -347,6 +349,21 @@ def test_the_visualization_set_keeps_the_rest_of_the_file_valid_under_its_schema
     newer = tmp_path / "newer.json"
     newer.write_text(json.dumps({"format": 2}))
     assert not settings.set_appearance(str(newer), HOME, "PC", visualization="none")
+
+
+@pytest.mark.parametrize("radial", settings.RADIALS)
+def test_each_radial_analyzer_is_kept_valid_under_the_schema_with_format_1(tmp_path, radial):
+    # added to format 1's values (A2.10): an older MusiKata reads one as a value it can't use and
+    # takes Waveform, as it does any other, and keeps the file's other fields
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"theme": "dark"}}))
+    assert settings.set_appearance(str(path), HOME, "Other", visualization=radial)
+    doc = json.loads(path.read_text())
+    assert doc["format"] == 1 and doc["appearance"]["visualization"] == radial
+    with open(SCHEMA, encoding="utf-8") as f:
+        jsonschema.validate(doc, json.load(f))
+    assert settings.load(str(path), HOME).appearance.visualization == radial
+    assert settings.VISUALIZATIONS.index(radial) in range(2, 6)  # the picker's order (R11.4.5)
 
 
 def test_the_analyzers_bands_and_seconds_are_read_from_appearance_96_and_3_by_default():
@@ -833,6 +850,8 @@ def test_the_mini_player_is_read_from_its_group_card_and_on_top_by_default():
     "group, layout, on_top, places, problem",
     [
         ({"layout": " Disc "}, "disc", True, {}, ""),  # as a person writes it
+        ({"layout": "Radial_Wave"}, "radial_wave", True, {}, ""),  # #170's
+        ({"layout": "radial"}, "card", True, {}, "isn't one of analyzer, card, cover, details"),
         ({"layout": "mini"}, "card", True, {}, "mini_player.layout isn't one of"),
         ({"layout": 3}, "card", True, {}, "mini_player.layout isn't one of"),
         ({"layout": None}, "card", True, {}, "mini_player.layout isn't one of"),
@@ -935,6 +954,30 @@ def test_the_mini_player_set_keeps_its_other_places_and_the_file_valid_under_its
     newer = tmp_path / "newer.json"
     newer.write_text(json.dumps({"format": 2}))
     assert not settings.set_mini_player(str(newer), HOME, "PC", layout="disc")
+
+
+@pytest.mark.parametrize("name", settings.MINI_LAYOUTS[5:9])
+def test_each_radial_layout_is_kept_valid_under_the_schema_with_format_1(tmp_path, name):
+    # added to format 1's values (A2.10, #170): an older MusiKata reads one as a value it can't
+    # use and takes Card, and leaves its place in the file unread, as a newer layout's; the
+    # file's other fields and the seven older layouts' places are kept
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({
+        "format": 1, "appearance": {"theme": "dark"},
+        "mini_player": {"layout": "strip",
+                        "places": {"strip": {"x": 9, "y": 8, "w": 576, "h": 76}}},
+    }))  # fmt: skip
+    place = {"x": 40, "y": 50, "w": 264, "h": 320}
+    assert settings.set_mini_player(str(path), HOME, "PC", layout=name, places={name: place})
+    doc = json.loads(path.read_text())
+    assert doc["format"] == 1 and doc["appearance"] == {"theme": "dark"}
+    assert doc["mini_player"]["layout"] == name
+    with open(SCHEMA, encoding="utf-8") as f:
+        jsonschema.validate(doc, json.load(f))
+    kept = settings.load(str(path), HOME).mini_player
+    assert kept.layout == name and kept.places["strip"] == (9, 8, 576, 76)
+    assert kept.places[name] == (40, 50, 264, 320) and name.startswith("radial_")
+    assert list(settings.MINI_LAYOUTS) == sorted(settings.MINI_LAYOUTS)  # R15.3's order
 
 
 # ---------- the equalizer (R19.5) ----------

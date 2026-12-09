@@ -66,6 +66,7 @@ from . import (
     garbage,
     lastinput,
     media,
+    radialitem,
     scaling,
     spectrumitem,
     waveitem,
@@ -760,6 +761,7 @@ def load(
     spectrumitem.register()
     analyzeritem.register()
     discitem.register()
+    radialitem.register()
     curveitem.register()
     engine.load(QUrl.fromLocalFile(QML))
     objects = engine.rootObjects()

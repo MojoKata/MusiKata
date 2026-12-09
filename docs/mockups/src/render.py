@@ -367,6 +367,21 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
     elif name == "cube":
         poly([(10, 2.5), (17, 6.3), (17, 13.7), (10, 17.5), (3, 13.7), (3, 6.3)])
         p.drawPolyline(QPolygonF([P(3, 6.3), P(10, 10), P(17, 6.3)])); p.drawLine(P(10, 10), P(10, 17.5))
+    elif name.startswith("radial_"):   # the radial analyzers (R11.4.5, #170): each its own ring, short rays round it
+        for k in range(8):
+            a = k * math.pi / 4
+            p.drawLine(P(10 + 7.9 * math.cos(a), 10 + 7.9 * math.sin(a)), P(10 + 9.7 * math.cos(a), 10 + 9.7 * math.sin(a)))
+        kind = name[7:]
+        if kind == "breath":
+            p.drawEllipse(P(10, 10), 5.2, 5.2)
+        elif kind == "ripple":
+            p.drawEllipse(P(10, 10), 5.4, 5.4)
+            p.drawEllipse(P(10, 10), 2.4, 2.4)
+        else:   # wave: a smooth ripple round it; scope: a jagged one, the sound's wave (scope_wave)
+            n, f = (72, lambda t: 5.0 + 0.9 * math.cos(6 * t)) if kind == "wave" else \
+                (30, lambda t: 5.0 + 1.9 * scope_wave(t))
+            ts = [k / n * 2 * math.pi for k in range(n)]   # from the top, clockwise
+            p.drawPolygon(QPolygonF([P(10 + f(t) * math.sin(t), 10 - f(t) * math.cos(t)) for t in ts]))
     elif name == "playnext":   # Play next (#152): a short list, a small play mark on its top line
         p.setBrush(col(color)); p.setPen(Qt.NoPen)
         poly([(3, 3), (8, 6), (3, 9)], True)
@@ -1095,7 +1110,7 @@ KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" mar
         ("Quit MusiKata", ("Ctrl+Q",)),
         ("Close Now Playing", ("Esc",)),
         ("Mini-player mode or full size", ("F6", "~or", "Ctrl+Shift+M")),
-        ("Step through full size and the seven layouts", ("Ctrl+F6",)),
+        ("Step through full size and the eleven layouts", ("Ctrl+F6",)),
         ("Full screen", ("F11",)),
         ("Minimize", ("Ctrl+M",)),
         ("Larger / smaller text and interface", ("Ctrl++", "~/", "Ctrl+-")),
@@ -1104,7 +1119,6 @@ KEYS = (  # docs/keyboard-shortcuts.md's "MusiKata's keys", with #143's; "~" mar
     )),
     ("IN THE MINI PLAYER", ("Space, Right / Left and Ctrl+Right / Ctrl+Left work as in the window,",
                             "and the scroll wheel over it changes the volume."), (
-        ("Choose a layout", ("1", "~to", "7")),
         ("Open its menu", ("Menu key", "~or", "Shift+F10")),
         ("Move or resize, from its menu", ("Arrow keys", "~or", "Shift+arrow keys")),
         ("End moving or resizing", ("Enter", "~or", "Esc")),
@@ -2781,17 +2795,21 @@ def g01_genres(p):
     nowbar(p)
 
 
-VIZ = (("Waveform", "wave"), ("3D analyzer", "cube"), ("No visualization", "nowave"))
+VIZ = (("Waveform", "wave"), ("3D analyzer", "cube"), None,   # the picker's menu (R11.4.5), None a thin line
+       ("Radial breath", "radial_breath"), ("Radial wave", "radial_wave"), ("Radial scope", "radial_scope"),
+       ("Radial ripple", "radial_ripple"), None, ("No visualization", "nowave"))
+VIZ_ICON = dict(v for v in VIZ if v)
 
 
 DD_W, LY_W, EQ_W = 236, 100, 40
 DD_X = W / 2 - (DD_W + 10 + LY_W + 10 + EQ_W) / 2   # the picker, the Lyrics switch and Equalizer, centred together
 
 
-def np_top(p, on, menu=False, lyrics=False, eq=False):
-    """Now Playing's own top row: back to the library, the visualization picker and the Lyrics switch (R11.4)."""
+def np_top(p, lab, menu=False, lyrics=False, eq=False):
+    """Now Playing's own top row: back to the library, the visualization picker showing `lab` and
+    the Lyrics switch (R11.4)."""
     text(p, 28, 18, "‹  Library", 13, "muted", 500)
-    lab, ic = VIZ[on]
+    ic = VIZ_ICON[lab]
     dx, dw = DD_X, DD_W
     rect(p, dx, 16, dw, 34, 10, "accentSoft" if menu else "surface", "accent" if menu else "border")
     icon(p, ic, dx + 22, 33, 15, "accentHi")
@@ -2806,20 +2824,24 @@ def np_top(p, on, menu=False, lyrics=False, eq=False):
     icon(p, "eq", ex + EQ_W / 2, 33, 16, "accentHi" if eq else "muted")
 
 
-def viz_menu(p, on):
-    """The drop-down's menu, open; drawn last so it lies over the view."""
+def viz_menu(p, on, hover=None):
+    """The drop-down's menu, open, `on` checked; drawn last so it lies over the view."""
     dx, dw = DD_X, DD_W
-    mh = 16 + 3 * 36
+    mh = 16 + sum(36 if v else 9 for v in VIZ)
     shadow(p, dx, 56, dw, mh, 10, 14)
     rect(p, dx, 56, dw, mh, 10, "raised", "borderStrong")
-    for i, (l2, i2) in enumerate(VIZ):
-        yy = 64 + i * 36
-        if i == 2:
+    yy = 64
+    for v in VIZ:
+        if not v:
+            line(p, dx + 8, yy + 4.5, dx + dw - 8, yy + 4.5, "borderStrong"); yy += 9; continue
+        l2, i2 = v
+        if l2 == hover:
             rect(p, dx + 6, yy, dw - 12, 34, 7, "hover")
-        icon(p, i2, dx + 24, yy + 17, 15, "accentHi" if i == on else "muted")
-        text(p, dx + 44, yy, l2, 13, "text", 600 if i == on else 400, h=34)
-        if i == on:
+        icon(p, i2, dx + 24, yy + 17, 15, "accentHi" if l2 == on else "muted")
+        text(p, dx + 44, yy, l2, 13, "text", 600 if l2 == on else 400, h=34)
+        if l2 == on:
             icon(p, "check", dx + dw - 24, yy + 17, 13, "accentHi", 2)
+        yy += 36
 
 
 def n01_now_waveform(p):
@@ -2829,7 +2851,7 @@ def n01_now_waveform(p):
     g = QRadialGradient(330, 300, 700)
     g.setColorAt(0, col("#0f3b57", 0.85)); g.setColorAt(0.6, col("#2b2450", 0.35)); g.setColorAt(1, col("bg", 0))
     rect(p, 0, 0, W, H - BAR_H, 0, g)
-    np_top(p, 0)
+    np_top(p, "Waveform")
     shadow(p, 96, 92, 330, 330, 16, 30)
     art(p, 96, 92, 330, 11, 16)
     tx = 476
@@ -2897,25 +2919,34 @@ def analyzer_3d(p, base, horizon, amp):
 N02_TOP, N02_BASE, N02_HORIZON, N02_AMP = 70, H - BAR_H - 70, 150, 210   # the analyzer's box, as the view lays it out
 
 
+def np_song_card(p):
+    """The song's small card at the view's top left (R11.4.2)."""
+    rect(p, 28, 64, 300, 70, 12, col("surface", 0.75), "border")
+    art(p, 40, 76, 46, 11, 6)
+    text(p, 98, 78, "Signal Fires", 14, "text", 600, w=220)
+    text(p, 98, 100, "Lumen Drift · Glass Harbor", 12, "muted", w=220)
+
+
+def np_gear_box(p, words, w):
+    """The gear's box at the view's top right, saying what it sets (R11.3.1, R11.5.3)."""
+    rect(p, W - 28 - w, 64, w, 34, 10, col("surface", 0.75), "border")
+    text(p, W - 16 - w, 64, words, 12, "muted", h=34)
+    icon(p, "gear", W - 46, 81, 15, "muted")
+
+
 def n02_now_3d(p):
     window(p)
     window_buttons(p)
     rect(p, 0, 0, W, H - BAR_H, 0, grad(0, 0, 0, H - BAR_H, [(0, "#0b0c12"), (1, "#141027")]))
-    np_top(p, 1, menu=True)
+    np_top(p, "3D analyzer", menu=True)
     analyzer_3d(p, N02_BASE, N02_HORIZON, N02_AMP)
     cx, base = W / 2, N02_BASE
     for k, lab in enumerate(("32 Hz", "125", "500", "2 k", "8 k", "16 kHz")):   # the octaves along the front
         x = cx - (W - 140) / 2 + k / 5 * (W - 140)
         text(p, x - 30, base + 10, lab, 11, "faint", w=60, align="center")
-    # little overlay with the song
-    rect(p, 28, 64, 300, 70, 12, col("surface", 0.75), "border")
-    art(p, 40, 76, 46, 11, 6)
-    text(p, 98, 78, "Signal Fires", 14, "text", 600, w=220)
-    text(p, 98, 100, "Lumen Drift · Glass Harbor", 12, "muted", w=220)
-    rect(p, W - 228, 64, 200, 34, 10, col("surface", 0.75), "border")
-    text(p, W - 216, 64, "Bands: 96 · Speed: 1×", 12, "muted", h=34)
-    icon(p, "gear", W - 46, 81, 15, "muted")
-    viz_menu(p, 1)
+    np_song_card(p)
+    np_gear_box(p, "Bands: 96 · Speed: 1×", 200)
+    viz_menu(p, "3D analyzer", hover="No visualization")
     nowbar(p, np_open=True)
 
 
@@ -2929,8 +2960,171 @@ def n11_now_3d_at_rest(p):
     base = H - 70
     k = (base - N02_TOP) / (N02_BASE - N02_TOP)   # the box's growth, the drawing scaled with it
     analyzer_3d(p, base, N02_TOP + (N02_HORIZON - N02_TOP) * k, N02_AMP * k)
+    rest_progress(p)
+
+
+def rest_progress(p):
+    """At rest (R11.4.2): the thin gradient progress line along the window's bottom edge."""
     rect(p, 0, H - 3, W, 3, 0, col("#000000", 0.4))
     rect(p, 0, H - 3, W * 0.38, 3, 0, grad(0, 0, W * 0.38, 0, [(0, "cyan"), (0.6, "accent"), (1, "pink")]))
+
+
+def closed_curve(pts):
+    """A smooth closed curve through `pts` (Catmull-Rom), one cubic per pair of neighbours: the
+    segments, so each can take its own colour."""
+    n = len(pts)
+    segs = []
+    for i in range(n):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[(i + 1) % n], pts[(i + 2) % n]
+        c1 = QPointF(p1.x() + (p2.x() - p0.x()) / 6, p1.y() + (p2.y() - p0.y()) / 6)
+        c2 = QPointF(p2.x() - (p3.x() - p1.x()) / 6, p2.y() - (p3.y() - p1.y()) / 6)
+        seg = QPainterPath(p1)
+        seg.cubicTo(c1, c2, p2)
+        segs.append(seg)
+    return segs
+
+
+def scope_wave(t):
+    """Radial scope's ring (R11.5.2): a made-up sound wave, -1 to 1, at `t` radians clockwise from
+    the top, mirrored left to right."""
+    t = abs(((t + math.pi) % (2 * math.pi)) - math.pi)
+    return (0.55 * math.sin(7 * t) + 0.3 * math.sin(19 * t + 1) + 0.15 * math.sin(41 * t + 2)) * math.sin(t) ** 0.3
+
+
+def ring_polar(p, cx, cy, fn, width, alpha=1.0, steps=360):
+    """A closed curve r = fn(t), t clockwise from the top, coloured mirrored as the app draws it
+    (radial.py): cyan at the top to pink at the foot down both sides, so the ring has no seam."""
+    for k in range(steps):
+        t0, t1 = k / steps * 2 * math.pi, (k + 1) / steps * 2 * math.pi
+        c = theme_colour(min(k + 0.5, steps - k - 0.5) / (steps / 2))
+        c.setAlphaF(alpha)
+        p.setPen(QPen(c, width, Qt.SolidLine, Qt.RoundCap))
+        r0, r1 = fn(t0), fn(t1)
+        p.drawLine(QPointF(cx + r0 * math.sin(t0), cy - r0 * math.cos(t0)),
+                   QPointF(cx + r1 * math.sin(t1), cy - r1 * math.cos(t1)))
+
+
+def middle_glow(p, cx, cy, r, a):
+    """The soft glow in the ring's middle, in the gradient's colours (R11.5)."""
+    g = QRadialGradient(cx, cy, r)
+    g.setColorAt(0, col("accent", a)); g.setColorAt(0.7, col("cyan", a * 0.35)); g.setColorAt(1, col("cyan", 0.0))
+    p.setPen(Qt.NoPen); p.setBrush(g); p.drawEllipse(QPointF(cx, cy), r, r)
+
+
+def inner_ring(p, kind, cx, cy, R, k=1.0):
+    """Each radial analyzer's ring of radius `R` (R11.5.2), as #170's sketch draws it; `k` scales
+    the lines (the mini player's)."""
+    if kind == "breath":     # one circle, its size the loudness, two echoes fading behind it
+        middle_glow(p, cx, cy, R * 1.05, 0.18)
+        for s, a in ((0.80, 0.25), (0.88, 0.5), (0.96, 1.0)):
+            ring_polar(p, cx, cy, lambda t, s=s: R * s, (3 if a == 1 else 1.5) * k, a)
+    elif kind == "wave":     # even ripples, over a fainter wave of fewer
+        middle_glow(p, cx, cy, R * 1.05, 0.18)
+        ring_polar(p, cx, cy, lambda t: R * (0.86 + 0.07 * math.cos(6 * t)), 1.5 * k, 0.45)
+        ring_polar(p, cx, cy, lambda t: R * (0.88 + 0.09 * math.cos(8 * t)), 3 * k)
+    elif kind == "scope":    # the sound's own wave wrapped round, mirrored
+        middle_glow(p, cx, cy, R * 0.9, 0.12)
+        ring_polar(p, cx, cy, lambda t: R * (0.82 + 0.14 * scope_wave(t)), 2.2 * k, 1.0, 720)
+    else:                    # ripple: rings started on beats, growing out to the rays and fading
+        for s, a in ((0.98, 0.15), (0.74, 0.4), (0.5, 0.75)):
+            ring_polar(p, cx, cy, lambda t, s=s: R * s, 2 * k, a)
+        middle_glow(p, cx, cy, R * 0.42, 0.5)
+
+
+RADIAL_R = 0.2 * min(W, H) / 2   # the ring at rest: a fifth of the window's shorter side across (R11.5.1)
+RADIAL_GAP = 14                  # from the ring to the rays' start
+
+
+def radial_analyzer(p, cx, cy, R, reach, kind, bands=96, gap=RADIAL_GAP, k=1.0, seed=12):
+    """A radial analyzer (R11.5, #170): round its ring of radius `R`, the spectrum as rays from
+    `gap` beyond it, low to high clockwise from the top, so the lowest and highest bands meet at
+    12 o'clock; each ray at 75 % in its band's colour, a full one `reach` long; a smooth curve
+    through the tips, each stretch in the colours of the rays it joins; a faint glow between the
+    ring and the curve; then the ring of `kind` and the middle's glow. `k` scales the lines."""
+    # the Disc's spectrum made fuller: at this length its quiet high bands would leave a side bare
+    vals = [0.15 + 0.7 * v ** 0.75 for v in spectrum_values(bands, seed)]
+    n = len(vals)
+    r0 = R + gap
+    ang = [-math.pi / 2 + (i + 0.5) / n * 2 * math.pi for i in range(n)]
+    tips = [QPointF(cx + (r0 + 4 * k + v * reach) * math.cos(a), cy + (r0 + 4 * k + v * reach) * math.sin(a))
+            for v, a in zip(vals, ang)]
+    segs = closed_curve(tips)
+    whole = QPainterPath(tips[0])
+    for seg in segs:
+        whole.connectPath(seg)
+    whole.closeSubpath()
+    hole = QPainterPath()
+    hole.addEllipse(QPointF(cx, cy), R, R)
+    g = QRadialGradient(cx, cy, r0 + reach)
+    g.setColorAt(0, col("accent", 0.0)); g.setColorAt(R / (r0 + reach), col("accent", 0.13))
+    g.setColorAt(1, col("cyan", 0.03))
+    p.setPen(Qt.NoPen); p.setBrush(g); p.drawPath(whole.subtracted(hole))
+    for i in range(n):
+        c = theme_colour(i / (n - 1))
+        c.setAlphaF(0.75)
+        p.setPen(QPen(c, 2.2 * k, Qt.SolidLine, Qt.RoundCap))
+        p.drawLine(QPointF(cx + r0 * math.cos(ang[i]), cy + r0 * math.sin(ang[i])), tips[i])
+    p.setBrush(Qt.NoBrush)
+    for i, seg in enumerate(segs):
+        a, b = tips[i], tips[(i + 1) % n]
+        lg = QLinearGradient(a, b)
+        lg.setColorAt(0, theme_colour(i / (n - 1))); lg.setColorAt(1, theme_colour(((i + 1) % n) / (n - 1)))
+        p.setPen(QPen(QBrush(lg), 2.6 * k, Qt.SolidLine, Qt.RoundCap))
+        p.drawPath(seg)
+    inner_ring(p, kind, cx, cy, R, k)
+
+
+def radial_reach(view_h):
+    """A full band's ray: from just beyond the ring to near the view's edge (R11.5.1)."""
+    return view_h / 2 - RADIAL_R - RADIAL_GAP - 4 - 22
+
+
+def radial_backdrop(p, h):
+    rect(p, 0, 0, W, h, 0, grad(0, 0, 0, h, [(0, "#0b0c12"), (1, "#141027")]))
+
+
+def now_radial(p, kind, menu=False):
+    """Now Playing with a radial analyzer (R11.5, #170): the ring in the middle of the view, the
+    song's card and the gear's box as the 3D analyzer's (R11.4.2), the gear setting only Bands;
+    `menu`, the picker open on it."""
+    window(p)
+    vh = H - BAR_H
+    radial_backdrop(p, vh)
+    radial_analyzer(p, W / 2, vh / 2, RADIAL_R, radial_reach(vh), kind)
+    window_buttons(p)
+    lab = f"Radial {kind}"
+    np_top(p, lab, menu=menu)
+    np_song_card(p)
+    np_gear_box(p, "Bands: 96", tw("Bands: 96", 12) + 62)
+    if menu:
+        viz_menu(p, lab)
+    nowbar(p, np_open=True)
+
+
+def n13_now_radial_wave(p):
+    now_radial(p, "wave", menu=True)
+
+
+def n14_now_radial_breath(p):
+    now_radial(p, "breath")
+
+
+def n15_now_radial_scope(p):
+    now_radial(p, "scope")
+
+
+def n16_now_radial_ripple(p):
+    now_radial(p, "ripple")
+
+
+def n17_now_radial_at_rest(p):
+    """N13 at rest, as N11 is N02's: only the analyzer; the bar slid away, the view reaching the
+    window's foot, the ring its size, its centre at the grown view's middle, the rays' reach grown
+    with the view (R11.5.1); the thin gradient progress line along the bottom edge."""
+    window(p)
+    radial_backdrop(p, H)
+    radial_analyzer(p, W / 2, H / 2, RADIAL_R, radial_reach(H), "wave")
+    rest_progress(p)
 
 
 def cover_spectrum(p, x, y, sz, pos, r=16, bars=32):
@@ -3096,7 +3290,7 @@ def n03_now_queue(p, outside=False):
     g.setColorAt(0, col("#0f3b57", 0.85)); g.setColorAt(0.6, col("#2b2450", 0.35)); g.setColorAt(1, col("bg", 0))
     rect(p, 0, 0, W, H - BAR_H, 0, g)
     window_buttons(p)
-    np_top(p, 2)
+    np_top(p, "No visualization")
     # the song: its cover with the spectrum and the progress line
     cx, cy, sz = 80, 82, 340
     shadow(p, cx, cy, sz, sz, 16, 30)
@@ -3485,6 +3679,22 @@ def mini_disc(p, x, y, w=264, h=320, hover_at=None):
         pointer(p, hx, hy)
 
 
+def mini_radial(p, x, y, kind, w=264, h=320):
+    """A radial layout (R15.3, #170), laid out as the Disc: in the disc's place a small radial
+    analyzer of `kind` with 72 rays, then the titles as the Disc's, the progress as a thin
+    gradient line as Analyzer's (it doesn't seek), then the controls, ⋮, × and the pin."""
+    mini_window(p, x, y, w, h, 22, "side")
+    cx, cy = x + w / 2, y + 108
+    radial_analyzer(p, cx, cy, 45, 39, kind, bands=72, gap=8, k=0.75)
+    mini_chrome(p, x, y, w)
+    text(p, x, y + 208, "Signal Fires", 16, "text", 700, w=w, align="center")
+    text(p, x, y + 232, "Lumen Drift · Glass Harbor", 12, "muted", w=w, align="center")
+    lx, lw = x + 28, w - 56
+    rect(p, lx, y + 261, lw, 2, 1, "borderStrong")
+    rect(p, lx, y + 261, lw * 0.38, 2, 1, grad(lx, 0, lx + lw * 0.38, 0, [(0, "cyan"), (0.6, "accent"), (1, "pink")]))
+    mini_controls(p, y + 290, (cx - 76, cx - 40, cx, cx + 40, cx + 76, cx + 110), r=18)
+
+
 def desktop(p):
     """The desktop a mini player floats on, MusiKata's own window minimized."""
     rect(p, 0, 0, W, H, 0, grad(0, 0, W, H, [(0, "#161b2b"), (1, "#0a0c12")]))
@@ -3493,7 +3703,8 @@ def desktop(p):
         rect(p, 0, 0, W, H, 0, g)
 
 
-MINI_LAYOUTS = ("Strip", "Cover", "Card", "Analyzer", "Disc", "Details", "Remote")
+MINI_LAYOUTS = ("Analyzer", "Card", "Cover", "Details", "Disc", "Radial breath", "Radial ripple", "Radial scope",
+                "Radial wave", "Remote", "Strip")   # by name, in alphabetical order, as its menu lists them (R15.4)
 
 
 def mini_label(p, x, y, n, name, what, w):
@@ -3504,20 +3715,35 @@ def mini_label(p, x, y, n, name, what, w):
 def m01_mini_players(p):
     desktop(p)
     a, b, c = 64, 388, 712
-    mini_label(p, a, 28, 3, "Card", "the cover edge to edge", 300)
+    mini_label(p, a, 28, None, "Card", "the cover edge to edge", 300)
     mini_card(p, a, 56)
-    mini_label(p, b, 28, 2, "Cover", "shown: the song and its controls", 300)
+    mini_label(p, b, 28, None, "Cover", "shown: the song and its controls", 300)
     mini_cover(p, b, 56)
-    mini_label(p, b, 384, 6, "Details", "the Card without art", 300)
+    mini_label(p, b, 384, None, "Details", "the Card without art", 300)
     mini_card(p, b, 412, cover=False)
-    mini_label(p, c, 28, 4, "Analyzer", "shown: the song over it, its controls", 496)
+    mini_label(p, c, 28, None, "Analyzer", "shown: the song over it, its controls", 496)
     mini_analyzer(p, c, 56)
-    mini_label(p, c + (496 - 264) / 2, 254, 5, "Disc", "progress ring, spectrum rays", 264)
+    mini_label(p, c + (496 - 264) / 2, 254, None, "Disc", "progress ring, spectrum rays", 264)
     mini_disc(p, c + (496 - 264) / 2, 282)
-    mini_label(p, a, 676, 1, "Strip", "the smallest: one row, a tiny spectrum, the progress under it", STRIP_W)
+    mini_label(p, a, 676, None, "Strip", "the smallest: one row, a tiny spectrum, the progress under it", STRIP_W)
     mini_strip(p, a, 704)
-    mini_label(p, a + STRIP_W + 24, 676, 7, "Remote", "the Strip's right half", STRIP_W - REMOTE_CUT)
+    mini_label(p, a + STRIP_W + 24, 676, None, "Remote", "the Strip's right half", STRIP_W - REMOTE_CUT)
     mini_remote(p, a + STRIP_W + 24, 704)
+
+
+RADIAL_MINI = (("breath", "its size, the loudness"), ("wave", "ripples round, turning"),
+               ("scope", "the sound's own wave"), ("ripple", "rings out on the beats"))
+
+
+def m05_mini_player_radial(p):
+    """The four radial layouts (R15.3, #170) on the desktop, as M01 draws the others."""
+    desktop(p)
+    gap = 40
+    x0 = (W - 4 * 264 - 3 * gap) / 2
+    for i, (kind, what) in enumerate(RADIAL_MINI):
+        x = x0 + i * (264 + gap)
+        mini_label(p, x, 212, None, f"Radial {kind}", what, 264)
+        mini_radial(p, x, 240, kind)
 
 
 def menu_h(items):
@@ -3583,7 +3809,7 @@ def m02_mini_player_menu(p):
     rx, ry = W - 24 - rw, H - 24 - 76
     mini_remote(p, rx, ry, menu=True)
     mw = 264
-    items = [("^LAYOUT",)] + [(n, {"check": n == "Remote", "num": str(i + 1)}) for i, n in enumerate(MINI_LAYOUTS)] + \
+    items = [("^LAYOUT",)] + [(n, {"check": n == "Remote"}) for n in MINI_LAYOUTS] + \
         [("-",), ("Sleep timer", {"icon": "moon", "value": "23:40", "sub": True}),
          ("Move", {"icon": "move4"}), ("Size", {"icon": "resize"}), ("-",)] + pin_items(PIN_MINI) + \
         [("-",), ("Full-size mode", {"key": "F6"})]
@@ -3667,11 +3893,11 @@ def m03_mini_player_states(p):
     """What M01 can't show (#143): Cover and Analyzer at rest, Disc with the pointer on its ring,
     and the strips the window is moved by."""
     desktop(p)
-    mini_label(p, 64, 28, 2, "Cover", "at rest: the art, the spectrum, the progress", 300)
+    mini_label(p, 64, 28, None, "Cover", "at rest: the art, the spectrum, the progress", 300)
     mini_cover(p, 64, 56, hover=False)
-    mini_label(p, 388, 28, 4, "Analyzer", "at rest: the analyzer and the progress", 496)
+    mini_label(p, 388, 28, None, "Analyzer", "at rest: the analyzer and the progress", 496)
     mini_analyzer(p, 388, 56, hover=False)
-    mini_label(p, 940, 28, 5, "Disc", "the pointer on its ring", 290)
+    mini_label(p, 940, 28, None, "Disc", "the pointer on its ring", 290)
     mini_disc(p, 940, 56, hover_at=170 / 258)
     # the drag strips: along the top, and at the right end of Strip's and Remote's one row
     mini_label(p, 64, 404, None, "Moving the window",
@@ -3885,7 +4111,7 @@ def n04_now_lyrics(p):
     g.setColorAt(0, col("#0f3b57", 0.85)); g.setColorAt(0.6, col("#2b2450", 0.35)); g.setColorAt(1, col("bg", 0))
     rect(p, 0, 0, W, H - BAR_H, 0, g)
     window_buttons(p)
-    np_top(p, 2, lyrics=True)
+    np_top(p, "No visualization", lyrics=True)
     cx, cy, sz = 80, 82, 340
     shadow(p, cx, cy, sz, sz, 16, 30)
     art(p, cx, cy, sz, 11, 16)
@@ -3973,7 +4199,7 @@ def eq_panel(p, pw, ph, preset, note, note_fg, kind, actions):
     """The Equalizer panel's frame, preset row and Choose by genre (R19.2, R19.4); returns its box."""
     n01_now_waveform(p)
     rect(p, 0, 0, W, H - BAR_H, 0, col("scrim", 0.45))
-    np_top(p, 0, eq=True)
+    np_top(p, "Waveform", eq=True)
     px, py = (W - pw) / 2, 56
     shadow(p, px, py, pw, ph, 16, 28)
     rect(p, px, py, pw, ph, 16, "surface", "borderStrong")
@@ -4957,6 +5183,11 @@ SCREENS = {
     "N07-now-playing-not-in-library": n07_now_not_in_library,
     "N08-up-next": n08_up_next,
     "N11-now-playing-3d-analyzer-at-rest": n11_now_3d_at_rest,
+    "N13-now-playing-radial-wave": n13_now_radial_wave,
+    "N14-now-playing-radial-breath": n14_now_radial_breath,
+    "N15-now-playing-radial-scope": n15_now_radial_scope,
+    "N16-now-playing-radial-ripple": n16_now_radial_ripple,
+    "N17-now-playing-radial-at-rest": n17_now_radial_at_rest,
     "S01-settings-tags": s01_settings,
     "S04-settings-first-start": s04_settings_first_start,
     "S05-settings-appearance": s05_settings_appearance,
@@ -4964,6 +5195,7 @@ SCREENS = {
     "M02-mini-player-menu": m02_mini_player_menu,
     "M03-mini-player-states": m03_mini_player_states,
     "M04-pin-states": m04_pin_states,
+    "M05-mini-player-radial": m05_mini_player_radial,
 }
 
 

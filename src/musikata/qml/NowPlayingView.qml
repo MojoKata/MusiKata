@@ -27,7 +27,10 @@ import "."
 // With 3D analyzer (R11.4.2, N02-now-playing-3d-analyzer): the analyzer fills the view (Analyzer,
 // analyzeritem.py), its octaves along the front; the song's card in the top-left corner, and the
 // gear in the top-right that sets its bands and speed (R11.3.1). Its background is N02's, not the
-// cover's colour: each slice's fill must be the colour behind it to hide the slices behind. Its
+// cover's colour: each slice's fill must be the colour behind it to hide the slices behind. With a
+// radial analyzer (R11.5, N13-now-playing-radial-wave to N16) the same, the spectrum round a ring
+// in the middle of the view (Radial, radialitem.py) in the analyzer's place, its gear saying and
+// setting only the bands (R11.5.3). Their
 // controls rest (N11-now-playing-3d-analyzer-at-rest): the top row, the card, the gear and the
 // octaves fade out (`reveal`, as nowplayingview's `controls` and `fade` say) and Main.qml slides
 // the now-playing bar away, the view's foot following it, so the analyzer grows into its room
@@ -37,7 +40,7 @@ import "."
 //
 // The Lyrics switch on (R17.3, N04-now-playing-lyrics) shows the song's lyrics (LyricsPanel,
 // lyrics.py) in place of the queue with Waveform and with No visualization; with 3D
-// analyzer, the line sung and the next over the analyzer's lower part.
+// analyzer or a radial one, the line sung and the next over the view's lower part.
 Rectangle {
     id: np
     required property var now          // nowplayingview.NowPlayingView
@@ -70,7 +73,7 @@ Rectangle {
                                     || (Theme.keyboard && np.focused === Theme.tabbed && np.focused !== np
                                         && np.within(np.focused))
     onHoldingChanged: np.now.hold(holding)
-    readonly property bool menuOpen: pickerMenu.visible || gearMenu.visible
+    readonly property bool menuOpen: pickerMenu.visible || gearMenu.visible || bandsMenu.visible
     onMenuOpenChanged: np.now.menuHold(menuOpen)
     function within(item) {
         for (let at = item; at !== null && at !== undefined; at = at.parent)
@@ -92,7 +95,7 @@ Rectangle {
         id: backdrop
         objectName: "nowPlayingTint"
         anchors.fill: parent
-        visible: np.tintName !== "" && np.now.mode !== "analyzer"
+        visible: np.tintName !== "" && !np.now.fills
         readonly property real cx: np.now.mode === "none" ? noneCover.x + noneCover.width / 2 : waveCover.x + waveCover.width / 2
         readonly property real cy: np.now.mode === "none" ? noneCover.y + noneCover.height / 2 : waveCover.y + waveCover.height / 2
         ShapePath {
@@ -107,13 +110,14 @@ Rectangle {
             PathRectangle { x: 0; y: 0; width: backdrop.width; height: backdrop.height }
         }
     }
-    // ---------- 3D analyzer (R11.4.2, N02): under the top row, which it fills the view behind ----------
+    // ---------- 3D analyzer (R11.4.2, N02) and the radial analyzers (R11.5, N13): under the top
+    // row, which they fill the view behind ----------
 
     Item {
         id: analyzerMode
         objectName: "analyzerMode"
         anchors.fill: parent
-        visible: np.now.mode === "analyzer"
+        visible: np.now.fills
         // N02's background, darkest at the top; the slices' fills take its middle
         readonly property color ground: Qt.tint(Theme.bg, Qt.rgba(Theme.accentSoft.r, Theme.accentSoft.g, Theme.accentSoft.b, 0.12))
         Rectangle {
@@ -126,6 +130,7 @@ Rectangle {
         Analyzer {  // the landscape (R11.3)
             id: analyzer
             objectName: "analyzer"
+            visible: np.now.mode === "analyzer"
             x: 70 * np.k
             y: 70 * np.k
             width: parent.width - 2 * x
@@ -140,11 +145,23 @@ Rectangle {
             Accessible.role: Accessible.Animation
             Accessible.name: qsTr("3D analyzer")
         }
+        Radial {  // the spectrum round a ring in the view's middle, the ring its kind's (R11.5)
+            objectName: "radial"
+            anchors.fill: parent
+            visible: np.now.radialKind !== ""
+            kind: np.now.radialKind || "breath"
+            player: np.player
+            playing: np.player.playing
+            bands: np.now.analyzerBands
+            colours: [Theme.cyan, Theme.accent, Theme.pink]
+            Accessible.role: Accessible.Animation
+            Accessible.name: np.now.modeName
+        }
         Item {  // the octaves along the front (R11.3.1), at rest faded out
             objectName: "analyzerLabels"
             anchors.fill: parent
             opacity: np.reveal
-            visible: opacity > 0
+            visible: opacity > 0 && analyzer.visible
             Repeater {
                 model: analyzer.labels
                 Text {
@@ -190,7 +207,7 @@ Rectangle {
                 font { family: Theme.sans; pixelSize: 12 }
             }
         }
-        Rectangle {  // the gear: its bands and speed, and the menu that sets them (R11.3.1)
+        Rectangle {  // the gear: the bands and speed (a radial one's bands), and the menu that sets them
             id: gear
             objectName: "analyzerGear"
             x: parent.width - width - 28
@@ -200,23 +217,25 @@ Rectangle {
             radius: 10
             opacity: np.reveal
             visible: opacity > 0
-            color: gearMenu.visible ? Theme.accentSoft : (gearHover.hovered ? Theme.hover : Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.75))
-            border.color: gearMenu.visible ? Theme.accent : Theme.border
+            color: gear.menu.visible ? Theme.accentSoft : (gearHover.hovered ? Theme.hover : Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0.75))
+            border.color: gear.menu.visible ? Theme.accent : Theme.border
             Accessible.role: Accessible.ButtonMenu
-            Accessible.name: qsTr("Analyzer settings: %1").arg(np.now.analyzerText)
+            Accessible.name: qsTr("Analyzer settings: %1").arg(np.now.gearText)
+            // a radial analyzer's menu has only the bands (R11.5.3)
+            readonly property var menu: np.now.radialKind !== "" ? bandsMenu : gearMenu
             HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
             ToolTip.visible: gearHover.hovered
             ToolTip.text: qsTr("Analyzer settings")
             ToolTip.delay: 400
-            TapHandler { onTapped: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6) }
-            Ring { onActivated: gearMenu.popup(gear, gear.width - gearMenu.width, gear.height + 6) }
+            TapHandler { onTapped: gear.menu.popup(gear, gear.width - gear.menu.width, gear.height + 6) }
+            Ring { onActivated: gear.menu.popup(gear, gear.width - gear.menu.width, gear.height + 6) }
             Text {
                 id: gearText
                 x: 12
                 width: parent.width - 52
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
-                text: np.now.analyzerText
+                text: np.now.gearText
                 color: Theme.muted
                 font { family: Theme.sans; pixelSize: 12 }
             }
@@ -276,7 +295,19 @@ Rectangle {
             Setting { objectName: "speedNormal"; choice: np.now.speedChoices[1]; onTriggered: np.now.setSeconds(choice.value) }
             Setting { objectName: "speedFast"; choice: np.now.speedChoices[2]; onTriggered: np.now.setSeconds(choice.value) }
         }
-        Column {  // the line sung and the next, over the analyzer's lower part (R17.3)
+        Menu {  // a radial analyzer's gear: only the bands, as it has no speed (R11.5.3)
+            id: bandsMenu
+            objectName: "radialMenu"
+            width: 200
+            topPadding: 8
+            bottomPadding: 8
+            background: Rectangle { radius: 10; color: Theme.raised; border.color: Theme.borderStrong }
+            Heading { label: qsTr("Bands") }
+            Setting { objectName: "radialBands48"; choice: np.now.bandChoices[0]; onTriggered: np.now.setBands(choice.value) }
+            Setting { objectName: "radialBands96"; choice: np.now.bandChoices[1]; onTriggered: np.now.setBands(choice.value) }
+            Setting { objectName: "radialBands128"; choice: np.now.bandChoices[2]; onTriggered: np.now.setBands(choice.value) }
+        }
+        Column {  // the line sung and the next, over the view's lower part (R17.3)
             objectName: "analyzerLyrics"
             x: analyzer.x + 40
             width: analyzer.width - 80
@@ -489,7 +520,17 @@ Rectangle {
         }
         Choice { objectName: "chooseWaveform"; mode: np.now.modes[0]; onTriggered: np.now.setMode(mode.mode) }
         Choice { objectName: "chooseAnalyzer"; mode: np.now.modes[1]; onTriggered: np.now.setMode(mode.mode) }
-        Choice { objectName: "chooseNone"; mode: np.now.modes[2]; onTriggered: np.now.setMode(mode.mode) }
+        RaisedSeparator { }  // the radial analyzers between two thin lines (R11.4.5)
+        Choice { objectName: "chooseRadialBreath"; mode: np.now.modes[2]; onTriggered: np.now.setMode(mode.mode) }
+        Choice { objectName: "chooseRadialWave"; mode: np.now.modes[3]; onTriggered: np.now.setMode(mode.mode) }
+        Choice { objectName: "chooseRadialScope"; mode: np.now.modes[4]; onTriggered: np.now.setMode(mode.mode) }
+        Choice { objectName: "chooseRadialRipple"; mode: np.now.modes[5]; onTriggered: np.now.setMode(mode.mode) }
+        RaisedSeparator { }
+        Choice { objectName: "chooseNone"; mode: np.now.modes[6]; onTriggered: np.now.setMode(mode.mode) }
+    }
+    Connections {  // the tour's picker open (N02, N13), or closed again
+        target: np.now
+        function onPickerRequested(open) { if (open) pickerMenu.popup(picker, 0, picker.height + 6); else pickerMenu.close() }
     }
 
     Text {  // nothing playing or cued

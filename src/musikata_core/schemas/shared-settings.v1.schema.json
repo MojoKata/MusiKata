@@ -253,6 +253,10 @@
           "enum": [
             "waveform",
             "analyzer",
+            "radial_breath",
+            "radial_wave",
+            "radial_scope",
+            "radial_ripple",
             "none"
           ],
           "description": "Now Playing's visualization (R11.4.5)"
@@ -375,14 +379,19 @@
       "properties": {
         "layout": {
           "enum": [
-            "strip",
-            "cover",
-            "card",
             "analyzer",
-            "disc",
+            "card",
+            "cover",
             "details",
-            "remote"
-          ]
+            "disc",
+            "radial_breath",
+            "radial_ripple",
+            "radial_scope",
+            "radial_wave",
+            "remote",
+            "strip"
+          ],
+          "description": "The mini player's layout (R15.3)"
         },
         "stay_on_top": {
           "type": "boolean",

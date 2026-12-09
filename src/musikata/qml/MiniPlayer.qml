@@ -4,25 +4,26 @@ import QtQuick.Shapes
 import MusiKata
 import "."
 
-// The mini player (R15, M01-mini-players, M02-mini-player-menu): MusiKata's one window in
-// mini-player mode (A1.8), shown in place of the full-size content, bound to the same Player bridge
-// and models. The window is frameless then, its rounded card drawn inside a margin that holds its
-// own shadow, in the design tokens of R6.2; the layout chosen (R15.3) is a component loaded into
-// it. It is moved by dragging the strip where × and the pin sit, nothing marking it
+// The mini player (R15, M01-mini-players, M02-mini-player-menu, M05-mini-player-radial): MusiKata's
+// one window in mini-player mode (A1.8), shown in place of the full-size content, bound to the same
+// Player bridge and models. The window is frameless then, its rounded card drawn inside a margin
+// that holds its own shadow, in the design tokens of R6.2; the layout chosen (R15.3) is a component
+// loaded into it. It is moved by dragging the strip where × and the pin sit, nothing marking it
 // (miniplayer.drag_strip: startSystemMove), and resized from its edges (startSystemResize) within
 // its layout's limits; its menu's Move and Size do the same by the arrow keys (R18.2); Stay on top
 // is its pin (R15.2). Its menus, windows of their own, take their sizes at the interface's scale.
 // Every layout has shuffle, previous, play/pause, next, repeat and ⋮ (its menu, as a right-click
 // opens it), × (which closes MusiKata, as in full size) and the pin; no MusiKata icon: its menu, F6
 // and Ctrl+Shift+M turn it back to full size. Cover's and Analyzer's, and their song, rest out of
-// sight until the mouse moves or a key is pressed (R15.4, Fading). Disc's ring seeks (R11.2). The
-// wheel over it changes the volume; Space, ← / → and Ctrl+→ / Ctrl+← work while it has focus (the
-// window's F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q too, Main.qml's), and 1 to 7 choose a layout, as
-// its right-click menu numbers them. Songs dropped onto it are added to the queue to play next, as
-// on the bar's queue button (R7.2, R6.10). Its visuals are the full-size window's items at a
-// smaller size (R15.5): they stop when it is hidden, minimized, covered as far as Qt can tell
-// (`mini.exposed`), or paused. What every text says, where it is and what it keeps are
-// miniplayer.py's.
+// sight until the mouse moves or a key is pressed (R15.4, Fading). Disc's ring seeks (R11.2); the
+// radial layouts, laid out as the Disc, have a radial analyzer in its place (R11.5) and a thin
+// progress line that doesn't seek. The wheel over it changes the volume; Space, ← / → and Ctrl+→ /
+// Ctrl+← work while it has focus (the window's F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q too,
+// Main.qml's); no key chooses a layout, its menu and Ctrl+F6 do. Songs dropped onto it are added to
+// the queue to play next, as on the bar's queue button (R7.2, R6.10). Its visuals are the full-size
+// window's items at a smaller size (R15.5): they stop when it is hidden, minimized, covered as far
+// as Qt can tell (`mini.exposed`), or paused. What every text says, where it is and what it keeps
+// are miniplayer.py's.
 Item {
     id: miniWin
     objectName: "miniPlayer"
@@ -122,14 +123,16 @@ Item {
             onDropped: (drop) => { if (miniWin.dragging.drop("queue", 1, drop.getDataAsString(miniWin.dragging.mime), drop.urls)) drop.accept(Qt.CopyAction) }
         }
         // each layout made the first time it is chosen and kept, shown while it is the one chosen:
-        // a QML item of a Python type (the spectrum, the Disc, the waveform, the analyzer) is never
-        // destroyed while its window lives, since PySide keeps its wrapper (A1.3)
+        // a QML item of a Python type (the spectrum, the Disc, the waveform, the analyzers) is
+        // never destroyed while its window lives, since PySide keeps its wrapper (A1.3)
         Repeater {
             model: [
-                { name: "strip", layout: strip }, { name: "cover", layout: coverLayout },
-                { name: "card", layout: cardLayout }, { name: "analyzer", layout: analyzerLayout },
-                { name: "disc", layout: disc }, { name: "details", layout: details },
-                { name: "remote", layout: remote }
+                { name: "analyzer", layout: analyzerLayout }, { name: "card", layout: cardLayout },
+                { name: "cover", layout: coverLayout }, { name: "details", layout: details },
+                { name: "disc", layout: disc }, { name: "radial_breath", layout: radialBreath },
+                { name: "radial_ripple", layout: radialRipple }, { name: "radial_scope", layout: radialScope },
+                { name: "radial_wave", layout: radialWave }, { name: "remote", layout: remote },
+                { name: "strip", layout: strip }
             ]
             Loader {
                 id: layoutLoader
@@ -516,7 +519,7 @@ Item {
         Close { anchors.verticalCenter: parent.verticalCenter; x: 42 - width / 2; tint: Theme.picture }
     }
 
-    // ---------- the right half of the Strip, and the Remote (R15.3: 1, 7) ----------
+    // ---------- the right half of the Strip, and the Remote (R15.3) ----------
 
     component RightHalf: Item {
         width: 330
@@ -556,7 +559,7 @@ Item {
         }
     }
 
-    // ---------- Cover (R15.3: 2) ----------
+    // ---------- Cover (R15.3) ----------
 
     Component {
         id: coverLayout
@@ -632,7 +635,7 @@ Item {
         }
     }
 
-    // ---------- Card and Details (R15.3: 3, 6) ----------
+    // ---------- Card and Details (R15.3) ----------
 
     component Upright: Item {
         id: upright
@@ -774,7 +777,7 @@ Item {
     Component { id: cardLayout; Upright { objectName: "miniCardLayout" } }
     Component { id: details; Upright { objectName: "miniDetailsLayout"; art: false } }
 
-    // ---------- Analyzer (R15.3: 4) ----------
+    // ---------- Analyzer (R15.3) ----------
 
     Component {
         id: analyzerLayout
@@ -855,7 +858,7 @@ Item {
         }
     }
 
-    // ---------- Disc (R15.3: 5) ----------
+    // ---------- Disc (R15.3) ----------
 
     Component {
         id: disc
@@ -971,6 +974,91 @@ Item {
         }
     }
 
+    // ---------- Radial breath, ripple, scope and wave (R15.3, M05) ----------
+
+    // laid out as the Disc: in its place the radial analyzer of `kind` (R11.5) with 72 rays, its
+    // ring 90 across in M05's 264 × 320 and its rays ending as the item's own rule has them (a
+    // share of its square's side from its edge), all scaled to the card as the Disc's are; then
+    // the title and its line, a thin progress line in the gradient (it doesn't seek), and the
+    // controls, ⋮, × and the pin
+    component RadialLayout: Item {
+        id: radialLayout
+        property string kind
+        property string title  // the analyzer's name, for a screen reader
+        Item {  // M05's 264 × 320, scaled to the card
+            width: 264
+            height: 320
+            scale: Math.min(parent.width / 264, parent.height / 320)
+            transformOrigin: Item.Top
+            x: (parent.width - width) / 2
+            Radial {
+                objectName: "miniRadial"
+                x: 132 - 106
+                y: 108 - 106
+                width: 212
+                height: 212
+                kind: radialLayout.kind
+                across: 90
+                bands: 72
+                player: miniWin.player
+                playing: miniWin.drawing
+                colours: [Theme.cyan, Theme.accent, Theme.pink]
+                Accessible.role: Accessible.Animation
+                Accessible.name: radialLayout.title
+            }
+            Pin { x: 264 - 46 - width / 2; y: 19 - height / 2 }
+            Close { x: 264 - 20 - width / 2; y: 19 - height / 2 }
+            Text {
+                objectName: "miniTitle"
+                x: 12
+                y: 204
+                width: 240
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: miniWin.words.title || ""
+                color: Theme.text
+                font { family: Theme.sans; pixelSize: 16; weight: Font.Bold }
+            }
+            Text {
+                objectName: "miniLine"
+                x: 12
+                y: 230
+                width: 240
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: miniWin.words.line || ""
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 12 }
+            }
+            Rectangle {  // the progress, a thin line in the gradient as Analyzer's (M05)
+                objectName: "miniProgressLine"
+                x: 28
+                y: 261
+                width: 208
+                height: 2
+                radius: 1
+                color: Theme.borderStrong
+                Rectangle {
+                    objectName: "miniProgressDone"
+                    width: parent.width * miniWin.player.progress
+                    height: parent.height
+                    radius: 1
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: Theme.cyan }
+                        GradientStop { position: 0.6; color: Theme.accent }
+                        GradientStop { position: 1; color: Theme.pink }
+                    }
+                }
+            }
+            Controls { y: 290 - height / 2; xs: [56, 92, 132, 172, 208, 242]; play: 36 }
+        }
+    }
+    Component { id: radialBreath; RadialLayout { objectName: "miniRadialLayout"; kind: "breath"; title: qsTr("Radial breath") } }
+    Component { id: radialRipple; RadialLayout { objectName: "miniRadialLayout"; kind: "ripple"; title: qsTr("Radial ripple") } }
+    Component { id: radialScope; RadialLayout { objectName: "miniRadialLayout"; kind: "scope"; title: qsTr("Radial scope") } }
+    Component { id: radialWave; RadialLayout { objectName: "miniRadialLayout"; kind: "wave"; title: qsTr("Radial wave") } }
+
     // ---------- the right-click menu (R15.4, M02) ----------
 
     RaisedMenu {  // M02's look, which every menu takes; a window of its own, its sizes at the scale
@@ -986,82 +1074,21 @@ Item {
         popupType: Popup.Window
         sizes: miniWin.sizes
         RaisedItem { heading: true; text: qsTr("Layout") }
-        RaisedItem {
-            readonly property var layout: miniWin.mini.layouts[0]
-            objectName: "miniLayout_" + layout.name
-            text: layout.title
-            note: layout.number
-            mono: true
-            mark: layout.checked ? "check" : ""
-            Accessible.checkable: true
-            Accessible.checked: layout.checked
-            onTriggered: miniWin.mini.setLayout(layout.name)
-        }
-        RaisedItem {
-            readonly property var layout: miniWin.mini.layouts[1]
-            objectName: "miniLayout_" + layout.name
-            text: layout.title
-            note: layout.number
-            mono: true
-            mark: layout.checked ? "check" : ""
-            Accessible.checkable: true
-            Accessible.checked: layout.checked
-            onTriggered: miniWin.mini.setLayout(layout.name)
-        }
-        RaisedItem {
-            readonly property var layout: miniWin.mini.layouts[2]
-            objectName: "miniLayout_" + layout.name
-            text: layout.title
-            note: layout.number
-            mono: true
-            mark: layout.checked ? "check" : ""
-            Accessible.checkable: true
-            Accessible.checked: layout.checked
-            onTriggered: miniWin.mini.setLayout(layout.name)
-        }
-        RaisedItem {
-            readonly property var layout: miniWin.mini.layouts[3]
-            objectName: "miniLayout_" + layout.name
-            text: layout.title
-            note: layout.number
-            mono: true
-            mark: layout.checked ? "check" : ""
-            Accessible.checkable: true
-            Accessible.checked: layout.checked
-            onTriggered: miniWin.mini.setLayout(layout.name)
-        }
-        RaisedItem {
-            readonly property var layout: miniWin.mini.layouts[4]
-            objectName: "miniLayout_" + layout.name
-            text: layout.title
-            note: layout.number
-            mono: true
-            mark: layout.checked ? "check" : ""
-            Accessible.checkable: true
-            Accessible.checked: layout.checked
-            onTriggered: miniWin.mini.setLayout(layout.name)
-        }
-        RaisedItem {
-            readonly property var layout: miniWin.mini.layouts[5]
-            objectName: "miniLayout_" + layout.name
-            text: layout.title
-            note: layout.number
-            mono: true
-            mark: layout.checked ? "check" : ""
-            Accessible.checkable: true
-            Accessible.checked: layout.checked
-            onTriggered: miniWin.mini.setLayout(layout.name)
-        }
-        RaisedItem {
-            readonly property var layout: miniWin.mini.layouts[6]
-            objectName: "miniLayout_" + layout.name
-            text: layout.title
-            note: layout.number
-            mono: true
-            mark: layout.checked ? "check" : ""
-            Accessible.checkable: true
-            Accessible.checked: layout.checked
-            onTriggered: miniWin.mini.setLayout(layout.name)
+        Instantiator {  // the layouts by name, in R15.3's order, the current one checked
+            model: miniWin.mini.layouts.length
+            delegate: RaisedItem {
+                required property int index
+                readonly property var layout: miniWin.mini.layouts[index]
+                objectName: "miniLayout_" + layout.name
+                text: layout.title
+                mark: layout.checked ? "check" : ""
+                Accessible.checkable: true
+                Accessible.checked: layout.checked
+                onTriggered: miniWin.mini.setLayout(layout.name)
+            }
+            // after the heading
+            onObjectAdded: (index, object) => menu.insertItem(index + 1, object)
+            onObjectRemoved: (index, object) => menu.removeItem(object)
         }
         RaisedSeparator { k: miniWin.mini.scale }
         RaisedItem {  // R7.10: the time left while one runs, and its choices beside the menu
@@ -1209,12 +1236,4 @@ Item {
     Shortcut { sequence: "Right"; enabled: miniWin.visible && miniWin.mini.keying === ""; onActivated: miniWin.player.seekAhead() }
     // the Menu key or Shift+F10: its right-click menu, as from the grip (R15.4, R18.2)
     Shortcut { sequences: Theme.keys !== null ? Theme.keys.menuSequences : []; enabled: miniWin.visible; onActivated: miniWin.mini.menuRequested() }
-    Repeater {
-        model: 7
-        Item {
-            id: layoutKey
-            required property int index
-            Shortcut { sequence: String(layoutKey.index + 1); enabled: miniWin.visible; onActivated: miniWin.mini.setLayoutNumber(layoutKey.index + 1) }
-        }
-    }
 }

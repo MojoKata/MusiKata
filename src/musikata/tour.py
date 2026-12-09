@@ -63,6 +63,7 @@ from .nowplayingview import NowPlayingView
 from .organize import OrganizeFiles
 from .preferences import Preferences
 from .problems import ProblemsPanel
+from .radialitem import Radial
 from .removing import Removing
 from .scaling import Zoom, least_size
 from .shortcuts import Sheet
@@ -109,9 +110,14 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # Harbor's page, cued at Signal Fires with two songs added, with Waveform (R11.4.1), 3D analyzer
 # (R11.4.2) and No visualization (R11.4.3): paused, as every screen is, so the cover's spectrum has
 # settled to nothing, and the analyzer shows a still landscape of generated spectra, as the mockup
-# draws one (analyzeritem.generated: with nothing heard it would be flat), its controls shown; N11
-# is N02 at rest (R11.4.2): only the analyzer, grown into the room of the bar slid away, and the
-# progress line along the window's foot, still, as every screen is. N04 is N03 with the
+# draws one (analyzeritem.generated: with nothing heard it would be flat), its controls shown, and
+# the picker's menu open on its seven choices, as N02's mockup draws it (NowPlayingView.go's
+# "nowPicker"); N11 is N02 at rest (R11.4.2): only the analyzer, grown into the room of the bar
+# slid away, and the progress line along the window's foot, still, as every screen is. N13 to N16
+# are the radial analyzers (R11.5) the same way: Radial wave with the picker open on it, then
+# Radial breath, scope and ripple, each a still moment of its ring round generated levels, as the
+# sketch of #170 draws them (Radial.go: "radial"); N17 is N13 at rest, the ring its size and its
+# centre lower with the view's middle (R11.5.1). N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
 # 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
@@ -164,16 +170,18 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # offscreen, no platform drag can be held, so the targets' state is set directly). P02 has no
 # mockup: Four stars and up's page, a smart playlist (R8.9) drawn after P01, its kicker saying so,
 # its rule in words under its line, Edit rule beside Export… and its rows without drag handles; P03
-# is its Edit rule dialog over it, drawn after Export…'s. M01 is the mini player's seven layouts
-# (R15.3), a screen each (M01-mini-1-strip …), over Glass Harbor cued at Signal Fires as N01 is:
+# is its Edit rule dialog over it, drawn after Export…'s. M01 is seven of the mini player's layouts
+# (R15.3), a screen each (M01-mini-analyzer …), over Glass Harbor cued at Signal Fires as N01 is:
 # Cover's and Analyzer's song and controls shown, as the mockup draws them, and Analyzer's
 # landscape the generated one N02's is; M02 is the Remote with its right-click menu open (R15.4)
 # and a sleep timer running, 23:40 left beside its item, as the mockup draws it; M03 is Cover and
-# Analyzer at rest, only the art and its spectrum or the analyzer, and the progress. Each is the
-# window as the mini player (and its menu's own window) on a plain desktop, at its layout's
-# default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen, Qt has no
-# all spaces), so the pin is on top and on all spaces and the menu has All spaces, as M01 and M02
-# draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
+# Analyzer at rest, only the art and its spectrum or the analyzer, and the progress; M05 is the
+# four radial layouts, in M05's order, each round the still moment N13 to N16's are (Radial.go),
+# taken before M02 opens its menu.
+# Each is the window as the mini player (and its menu's own window) on a plain desktop, at its
+# layout's default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen,
+# Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
+# M01 and M02 draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
 # its Path patterns, with the demo library's song as the layout's example, and its Library, whose
 # rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
@@ -318,6 +326,69 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "added": ["Neap Tide", "Moonpull"],
             "nowPlaying": "analyzer",
             "landscape": True,
+            "nowPicker": True,
+        },
+    ),
+    (
+        "N13-now-playing-radial-wave",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "radial_wave",
+            "radial": True,
+            "nowPicker": True,
+        },
+    ),
+    (
+        "N14-now-playing-radial-breath",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "radial_breath",
+            "radial": True,
+        },
+    ),
+    (
+        "N15-now-playing-radial-scope",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "radial_scope",
+            "radial": True,
+        },
+    ),
+    (
+        "N16-now-playing-radial-ripple",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "radial_ripple",
+            "radial": True,
+        },
+    ),
+    (
+        "N17-now-playing-radial-at-rest",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "radial_wave",
+            "radial": True,
+            "nowRest": True,
         },
     ),
     (
@@ -390,16 +461,20 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         "N06-equalizer-graphic",
         {**MINI, "nowPlaying": "waveform", "equalizer": "graphic"},
     ),
-    ("M01-mini-1-strip", {**MINI, "mini": "strip"}),
-    ("M01-mini-2-cover", {**MINI, "mini": "cover", "miniHover": True}),
-    ("M01-mini-3-card", {**MINI, "mini": "card"}),
-    ("M01-mini-4-analyzer", {**MINI, "mini": "analyzer", "miniHover": True, "landscape": True}),
-    ("M01-mini-5-disc", {**MINI, "mini": "disc"}),
-    ("M01-mini-6-details", {**MINI, "mini": "details"}),
-    ("M01-mini-7-remote", {**MINI, "mini": "remote"}),
+    ("M01-mini-analyzer", {**MINI, "mini": "analyzer", "miniHover": True, "landscape": True}),
+    ("M01-mini-card", {**MINI, "mini": "card"}),
+    ("M01-mini-cover", {**MINI, "mini": "cover", "miniHover": True}),
+    ("M01-mini-details", {**MINI, "mini": "details"}),
+    ("M01-mini-disc", {**MINI, "mini": "disc"}),
+    ("M01-mini-remote", {**MINI, "mini": "remote"}),
+    ("M01-mini-strip", {**MINI, "mini": "strip"}),
+    ("M05-mini-radial-breath", {**MINI, "mini": "radial_breath", "radial": True}),
+    ("M05-mini-radial-wave", {**MINI, "mini": "radial_wave", "radial": True}),
+    ("M05-mini-radial-scope", {**MINI, "mini": "radial_scope", "radial": True}),
+    ("M05-mini-radial-ripple", {**MINI, "mini": "radial_ripple", "radial": True}),
     ("M02-mini-player-menu", {**MINI, "mini": "remote", "miniMenu": True, "sleep": 1420}),
-    ("M03-mini-2-cover-at-rest", {**MINI, "mini": "cover"}),
-    ("M03-mini-4-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
+    ("M03-mini-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
+    ("M03-mini-cover-at-rest", {**MINI, "mini": "cover"}),
     ("T02-album-art", {"view": "album", "album": "Glass Harbor", "art": True}),
     (
         "T04-find-cover-online",
@@ -525,6 +600,14 @@ def analyzers(item: QQuickItem) -> list[Analyzer]:
     found = [item] if isinstance(item, Analyzer) else []
     for child in item.childItems():
         found.extend(analyzers(child))
+    return found
+
+
+def radials(item: QQuickItem) -> list[Radial]:
+    """The radial analyzers under `item`, shown or not."""
+    found = [item] if isinstance(item, Radial) else []
+    for child in item.childItems():
+        found.extend(radials(child))
     return found
 
 
@@ -731,6 +814,8 @@ class Tour(QObject):
             for window in self._windows():
                 for analyzer in analyzers(window.contentItem()):
                     analyzer.go(step)
+                for ring in radials(window.contentItem()):
+                    ring.go(step)
                 for spectrum in spectrums(window.contentItem()):
                     spectrum.go(step)
         self._size = 0

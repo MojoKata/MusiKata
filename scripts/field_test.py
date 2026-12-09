@@ -122,13 +122,20 @@ CHECKS = [
     ),
     (
         "visuals",
-        "The waveform and the 3D analyzer move in step with the sound (R11.1, R11.3).",
+        "The waveform, the 3D analyzer and the four radial analyzers move in step with the "
+        "sound (R11.1, R11.3, R11.5).",
         None,
     ),
     (
         "mini-player",
         "The mini player moves, resizes and stays on top of other windows (R15; on "
         "Wayland, staying on top is the compositor's to allow, R15.2).",
+        None,
+    ),
+    (
+        "mini-radial",
+        "The mini player's Radial breath, ripple, scope and wave layouts move with the sound "
+        "and stand still while paused (R15.3, R15.5).",
         None,
     ),
     ("screen-reader", "{reader} reads every view's controls by name (R18.1).", None),
