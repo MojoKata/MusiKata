@@ -55,18 +55,19 @@ SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right
 # ---------- the layouts (R15.3) ----------
 
 
-def test_the_eleven_layouts_in_r15_3s_order_at_their_default_sizes():
+def test_the_twelve_layouts_in_r15_3s_order_at_their_default_sizes():
     # by name, in alphabetical order, with no numbers (#170)
     assert [(lay.title, lay.size) for lay in LAYOUTS] == [
         ("Analyzer", (496, 170)), ("Card", (300, 512)), ("Cover", (300, 300)),
         ("Details", (300, 240)), ("Disc", (264, 320)), ("Radial breath", (264, 320)),
-        ("Radial ripple", (264, 320)), ("Radial scope", (264, 320)), ("Radial wave", (264, 320)),
+        ("Radial cymatic", (264, 320)), ("Radial ripple", (264, 320)),
+        ("Radial scope", (264, 320)), ("Radial wave", (264, 320)),
         ("Remote", (346, 76)), ("Strip", (576, 76)),
     ]  # fmt: skip
     assert [lay.name for lay in LAYOUTS] == list(settings.MINI_LAYOUTS)
-    # the radial ones laid out as the Disc: its sizes, its limits and its corners (R15.3, M05)
+    # the radial ones laid out as the Disc: its sizes, its limits and its corners (R15.3, M05, M06)
     disc = layout_named("disc")
-    for name in settings.MINI_LAYOUTS[5:9]:
+    for name in settings.MINI_LAYOUTS[5:10]:
         lay = layout_named(name)
         assert name.startswith("radial_") and (lay.least, lay.most, lay.radius) == (
             disc.least, disc.most, disc.radius)  # fmt: skip
@@ -435,7 +436,7 @@ def test_full_size_opens_at_its_kept_place_or_in_the_middle_of_the_primary_scree
     assert miniplayer.full_place(None, []) == (0, 0, 1280, 800)
 
 
-def test_ctrl_f6_steps_from_full_size_through_the_eleven_layouts_and_back():
+def test_ctrl_f6_steps_from_full_size_through_the_twelve_layouts_and_back():
     # in the menu's order (R15.1): from full size to Analyzer, and from Strip back to full size
     steps, at = [], (False, "card")
     for _ in range(len(LAYOUTS) + 2):
@@ -444,6 +445,7 @@ def test_ctrl_f6_steps_from_full_size_through_the_eleven_layouts_and_back():
     assert steps == [lay.name for lay in LAYOUTS] + ["full", "analyzer"]
     assert steps[:6] == ["analyzer", "card", "cover", "details", "disc", "radial_breath"]
     assert miniplayer.cycled(True, "card") == (True, "cover")
+    assert miniplayer.cycled(True, "radial_breath") == (True, "radial_cymatic")
     assert miniplayer.cycled(True, "radial_wave") == (True, "remote")
     assert miniplayer.cycled(True, "strip") == (False, "strip")  # its layout kept
 
@@ -575,11 +577,11 @@ def test_the_wheel_turns_the_volume_a_step_a_notch_held_from_0_to_1():
     assert after(0.5, 60) == pytest.approx(0.525)  # half a notch: a touchpad's
 
 
-def test_the_menu_lists_the_eleven_layouts_by_name_in_order_the_current_one_checked():
+def test_the_menu_lists_the_twelve_layouts_by_name_in_order_the_current_one_checked():
     items = miniplayer.menu_layouts("remote")
     assert [i["title"] for i in items] == [
-        "Analyzer", "Card", "Cover", "Details", "Disc", "Radial breath", "Radial ripple",
-        "Radial scope", "Radial wave", "Remote", "Strip",
+        "Analyzer", "Card", "Cover", "Details", "Disc", "Radial breath", "Radial cymatic",
+        "Radial ripple", "Radial scope", "Radial wave", "Remote", "Strip",
     ]  # fmt: skip
     assert all(set(i) == {"name", "title", "checked"} for i in items)  # no numbers (#170)
     assert [i["name"] for i in items if i["checked"]] == ["remote"]
@@ -752,12 +754,12 @@ def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_pa
     left, main, right = (-1920, 0, 1920, 1080), (0, 25, 1920, 1055), (1920, 0, 2560, 1440)
     cases = [
         ("strip", (-1500, 0, 576, 76), "more", left),  # near the left screen's top: below it
-        ("strip", (-1500, 700, 576, 76), "more", left),  # above it (the menu's eleven layouts)
+        ("strip", (-1500, 700, 576, 76), "more", left),  # above it (the menu's twelve layouts)
         ("card", (-1920, 300, 300, 572), "more", left),  # at its left edge
         ("remote", (100, 25, 346, 76), "more", main),  # under the main screen's menu bar
         ("strip", (1920 + 2560 - 576, 1440 - 76, 576, 76), "more", right),  # at the right's corner
         ("cover", (-300, 1080 - 300, 300, 300), "click", left),  # a right-click near the foot
-        ("remote", (-1200, 600, 346, 76), "key", left),  # the Menu key: over the card's right end
+        ("remote", (-1200, 640, 346, 76), "key", left),  # the Menu key: over the card's right end
         ("strip", (-1500, 0, 576, 76), "tip:miniPin", left),  # the pin's, at the top: below it
         ("strip", (-1500, 1080 - 76, 576, 76), "tip:miniPin", left),  # at the foot: above it
         ("remote", (-1920, 0, 346, 76), "tip:miniRemote", left),  # no room left of it: right
@@ -1679,6 +1681,43 @@ def test_each_radial_layout_has_its_analyzer_in_the_discs_place_then_a_thin_prog
     assert (centre.x(), centre.y()) == pytest.approx((210, 108 * k), abs=0.5)
     edge = ring.mapToItem(card, QPointF(lay.cx + lay.radius, lay.cy))
     assert edge.x() - centre.x() == pytest.approx(45 * k, abs=0.5)
+
+
+@pytest.mark.slow
+def test_radial_cymatic_has_a_sand_plate_in_the_rings_place_and_the_rays_round_it(shell, qtbot):
+    """R15.3, M06: laid out as the other radial layouts, the rays of a radial analyzer with no
+    ring and no middle glow, its ring 96 across so they start round the plate; in the ring's
+    place the mini player's sand plate, a disc with its rim half the whole's radius, 2,000 grains;
+    both drawing while it plays and stopping when paused."""
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 0})
+    shell.mini.go({"mini": "radial_cymatic"})
+    window = shell.window
+    settle(window, qtbot)
+    ring = the_radial(window)
+    assert ring.property("kind") == "plate" and ring.property("across") == 96
+    assert ring.property("bands") == 72 and ring._parts.strokes == [] and ring._parts.middle == 0
+    plates = tree.named(window.contentItem(), "miniCymatic", visible=True)
+    assert len(plates) == 1
+    plate = plates[0]
+    assert plate.property("disc") and len(plate._plate.sand) == 2000
+    card = find(window, "miniCard")
+    where = plate._plate.place
+    centre = plate.mapToItem(card, QPointF(where.cx, where.cy))
+    assert (centre.x(), centre.y()) == pytest.approx((132, 108))  # the ring's place
+    lay = ring._parts.lay
+    whole = lay.start + lay.stub + lay.reach  # a full ray's end
+    assert where.unit == pytest.approx(47) and where.unit < lay.radius < lay.start
+    assert where.unit == pytest.approx(whole / 2, abs=1.5)  # half the whole's radius
+    p.toggle()
+    qtbot.waitUntil(lambda: plate.property("running") and ring.property("running"), timeout=WAIT)
+    p.toggle()
+    qtbot.waitUntil(lambda: not plate.property("running"), timeout=WAIT)
+    others = tree.named(window.contentItem(), "miniCymatic")
+    shell.mini.go({"mini": "radial_wave"})  # the other radial layouts have no plate
+    settle(window, qtbot)
+    assert the_radial(window).property("kind") == "wave"
+    assert tree.named(window.contentItem(), "miniCymatic") == others
 
 
 @pytest.mark.slow

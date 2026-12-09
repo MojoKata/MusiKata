@@ -69,7 +69,7 @@ some Linux setups send for the mouse's side buttons; they act in a text box too.
 | Quit MusiKata | Ctrl+Q | Cmd+Q |
 | Close Now Playing | Esc | Esc |
 | Mini-player mode or full size | F6 or Ctrl+Shift+M | F6 or Shift+Cmd+M |
-| Step through full size and the eleven mini-player layouts | Ctrl+F6 | Cmd+F6 |
+| Step through full size and the twelve mini-player layouts | Ctrl+F6 | Cmd+F6 |
 | Full screen | F11 | Ctrl+Cmd+F |
 | Minimize | Ctrl+M | Cmd+M |
 | Larger / smaller text and interface | Ctrl++ / Ctrl+- | Cmd++ / Cmd+- |

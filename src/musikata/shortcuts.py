@@ -127,10 +127,10 @@ GROUPS: tuple[Group, ...] = (
             Row("Close Now Playing", "Esc"),
             Row("Mini-player mode or full size", "F6 or Ctrl+Shift+M", "F6 or Shift+Cmd+M"),
             Row(
-                "Step through full size and the eleven mini-player layouts",
+                "Step through full size and the twelve mini-player layouts",
                 "Ctrl+F6",
                 "Cmd+F6",
-                "Step through full size and the eleven layouts",
+                "Step through full size and the twelve layouts",
             ),
             Row("Full screen", "F11", "Ctrl+Cmd+F"),
             Row("Minimize", "Ctrl+M", "Cmd+M"),

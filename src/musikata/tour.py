@@ -181,7 +181,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # and a sleep timer running, 23:40 left beside its item, as the mockup draws it; M03 is Cover and
 # Analyzer at rest, only the art and its spectrum or the analyzer, and the progress; M05 is the
 # four radial layouts, in M05's order, each round the still moment N13 to N16's are (Radial.go),
-# taken before M02 opens its menu.
+# and M06 Radial cymatic, its rays round the sand settled on D♯'s figure (Cymatic.go), taken before
+# M02 opens its menu.
 # Each is the window as the mini player (and its menu's own window) on a plain desktop, at its
 # layout's default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen,
 # Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
@@ -502,6 +503,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("M05-mini-radial-wave", {**MINI, "mini": "radial_wave", "radial": True}),
     ("M05-mini-radial-scope", {**MINI, "mini": "radial_scope", "radial": True}),
     ("M05-mini-radial-ripple", {**MINI, "mini": "radial_ripple", "radial": True}),
+    ("M06-mini-radial-cymatic", {**MINI, "mini": "radial_cymatic", "radial": True, "cymatic": 3}),
     ("M02-mini-player-menu", {**MINI, "mini": "remote", "miniMenu": True, "sleep": 1420}),
     ("M03-mini-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
     ("M03-mini-cover-at-rest", {**MINI, "mini": "cover"}),

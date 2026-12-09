@@ -398,3 +398,15 @@ def test_a_frame_of_128_bands_leaves_most_of_a_16_ms_frame():
     for kind in radial.KINDS:
         best = min(frames(kind) for _ in range(3))
         assert best < 4e-3, f"{kind}: {best * 1e3:.3f} ms a frame"
+
+
+def test_the_plate_kind_draws_the_rays_with_no_ring_and_no_middle_glow():
+    # Radial cymatic's rays (R15.3): the sand plate takes the ring's place and is its middle
+    m = radial.Motion(radial.PLATE)
+    m.hold()
+    assert m.kind == "plate" and radial.PLATE not in radial.KINDS
+    frame = radial.parts(flat(72, 0.5), m, radial.place(212.0, 212.0, 96.0))
+    assert frame.strokes == [] and frame.middle == 0.0 and len(frame.rays) == 72
+    xy, rgba = radial.vertices(frame, STOPS)
+    glow = 3 * (radial.STEPS // 2) + 6 * (radial.STEPS // 2)  # the middle's: all of it clear
+    assert not rgba[:glow, 3].any() and rgba[glow:, 3].any()

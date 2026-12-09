@@ -37,6 +37,9 @@ from numpy.typing import NDArray
 from .spectrum import HIGH, LOW, mono
 
 KINDS = ("breath", "wave", "scope", "ripple")  # R11.5.2's four rings
+# no ring and no middle glow: the rays round Radial cymatic's sand plate, which takes the ring's
+# place (R15.3, cymaticitem.py)
+PLATE = "plate"
 RING_SHARE = 0.2  # R11.5.1: the ring is a fifth of the window's shorter side across
 DESIGN = 80.0  # the sketch's ring radius: every length below is at it
 GAP = 14.0  # the rays start this far beyond the ring
@@ -333,7 +336,7 @@ class Motion:
     and radial ripple's onsets and the rings they started. `kind` is which ring is drawn."""
 
     def __init__(self, kind: str = "breath") -> None:
-        self.kind = kind if kind in KINDS else KINDS[0]
+        self.kind = kind if kind in (*KINDS, PLATE) else KINDS[0]
         self.time = 0.0
         self.follower = Follower()
         self._past: deque[tuple[float, float]] = deque()
@@ -405,6 +408,8 @@ class Motion:
             return out
         if self.kind == "scope":
             return [scope_stroke(lay, self.wave)]
+        if self.kind == PLATE:
+            return []
         return [
             ring_stroke(lay, r * RIPPLE_FROM + (lay.start - r * RIPPLE_FROM) * (1 - (1 - age) ** 2),
                         RIPPLE_ALPHA * (1 - age), RIPPLE_WIDTH * k)
@@ -453,6 +458,8 @@ def parts(levels: NDArray[np.float32], motion: Motion, lay: Layout) -> Parts:
     """A frame of the bands at `levels` round the ring `motion` moves, laid out as `lay`."""
     points, places = curve(levels, lay)
     middle = MIDDLE_QUIET + (MIDDLE_LOUD - MIDDLE_QUIET) * motion.loud
+    if motion.kind == PLATE:  # the plate's own disc is its middle
+        middle = 0.0
     return Parts(lay, middle, rays(levels, lay), band_places(len(levels)),
                  ray_width(len(levels), lay), points, places, motion.strokes(lay))  # fmt: skip
 

@@ -814,7 +814,7 @@ Window {
         sequences: ["F6", "Ctrl+Shift+M"]
         onActivated: win.mini.toggle()
     }
-    Shortcut {  // full size and the eleven layouts in turn (R15.1, R6.9): ⌘F6 on macOS
+    Shortcut {  // full size and the twelve layouts in turn (R15.1, R6.9): ⌘F6 on macOS
         objectName: "cycleKey"
         sequence: "Ctrl+F6"
         onActivated: win.mini.cycle()

@@ -1,11 +1,11 @@
 """The mini player (R15), as QML sees it: a mode of MusiKata's one window (A1.8). In mini-player
 mode the window's full-size content is hidden and MiniPlayer.qml's shown in its place, bound to the
-same Player bridge and models, its eleven layouts (R15.3) each a component loaded into it; Full-size
+same Player bridge and models, its twelve layouts (R15.3) each a component loaded into it; Full-size
 mode turns it back.
 
 Mini-player mode comes from the bar's pop-out button, ⋮ › Mini-player mode, F6 and Ctrl+Shift+M
 (R15.1); Full-size mode from its menu, F6 and Ctrl+Shift+M again; Ctrl+F6 steps through full size
-and the eleven layouts in turn, in its menu's order (`cycled`). Neither touches the player:
+and the twelve layouts in turn, in its menu's order (`cycled`). Neither touches the player:
 playback never stops. The window's × closes MusiKata in either mode, and MusiKata opens again in
 the mode, and the layout, it closed in (`show`), each kept in the shared settings' `window` and
 `mini_player` (A2.10).
@@ -56,11 +56,11 @@ playing it shows the last one, paused (R15.5), and play plays it again. The scro
 changes the volume (`volume_after`, R15.4).
 
 Its visuals (R15.5) are the full-size window's items (spectrumitem, analyzeritem, waveitem,
-discitem, radialitem), each stopping when it is hidden, its window minimized or playback paused;
-`exposed` adds the window being covered, as far as Qt can tell: it follows the window's expose
-events, which macOS sends when a window is wholly covered (by a full-screen window among others);
-on X11, Wayland and Windows Qt reports a window hidden or minimized, never covered, so there it
-draws on.
+discitem, radialitem, cymaticitem), each stopping when it is hidden, its window minimized or
+playback paused; `exposed` adds the window being covered, as far as Qt can tell: it follows the
+window's expose events, which macOS sends when a window is wholly covered (by a full-screen window
+among others); on X11, Wayland and Windows Qt reports a window hidden or minimized, never covered,
+so there it draws on.
 
 Everything decided is a plain function of plain data (docs/process/coding.md); the class is the
 glue."""
@@ -127,7 +127,8 @@ class Layout:
 
 
 def disc_like(name: str, title: str) -> Layout:
-    """The Disc, and the radial layouts laid out as it is (R15.3, M05): its sizes and corners."""
+    """The Disc, and the radial layouts laid out as it is (R15.3, M05, M06): its sizes and
+    corners."""
     return Layout(name, title, (264, 320), (264, 320), (420, 510), radius=22)
 
 
@@ -138,6 +139,7 @@ LAYOUTS = (
     Layout("details", "Details", (300, 240), (300, 240), (520, 280), radius=18),
     disc_like("disc", "Disc"),
     disc_like("radial_breath", "Radial breath"),
+    disc_like("radial_cymatic", "Radial cymatic"),
     disc_like("radial_ripple", "Radial ripple"),
     disc_like("radial_scope", "Radial scope"),
     disc_like("radial_wave", "Radial wave"),

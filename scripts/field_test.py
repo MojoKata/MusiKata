@@ -123,7 +123,8 @@ CHECKS = [
     (
         "visuals",
         "The waveform, the 3D analyzer and the four radial analyzers move in step with the "
-        "sound (R11.1, R11.3, R11.5).",
+        "sound, and Cymatic's sand changes its figure with the chords (R11.1, R11.3, R11.5, "
+        "R11.6).",
         None,
     ),
     (
@@ -134,8 +135,8 @@ CHECKS = [
     ),
     (
         "mini-radial",
-        "The mini player's Radial breath, ripple, scope and wave layouts move with the sound "
-        "and stand still while paused (R15.3, R15.5).",
+        "The mini player's Radial breath, cymatic, ripple, scope and wave layouts move with the "
+        "sound and stand still while paused (R15.3, R15.5).",
         None,
     ),
     ("screen-reader", "{reader} reads every view's controls by name (R18.1).", None),

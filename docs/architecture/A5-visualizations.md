@@ -89,7 +89,13 @@ A5.7. **The radial analyzers** (R11.5) are one Qt Quick item, `Radial` (radialit
   the ring keeps its size, and a full band's ray reaches 6 % of the view's shorter side from its
   nearer edge. The mini player's four radial layouts (R15.3, M05) give it 72 bands and a square
   212 px across where the Disc's ring and rays are, its ring 90 px across, the rays ending by the
-  same 6 % rule, in the layout's 264 × 320 drawn at the card's size as the Disc's is.
+  same 6 % rule, in the layout's 264 × 320 drawn at the card's size as the Disc's is. Radial
+  cymatic (R15.3, M06) lays out a fifth the same way: its `Radial` is of the kind `plate`, with no
+  ring and no middle glow, its ring 96 px across so its rays start round a `Cymatic` with `disc` on
+  (A5.8), 94 px across in the ring's place: the sand plate is half the whole's radius. Two items,
+  not one: each stays one geometry node with its own arithmetic, the rays' laid out as the other
+  radial layouts' are and the sand's as Now Playing's, and the second spectrum a frame they cost
+  between them is well under a millisecond (A5.2). The Cymatic is made only for that layout.
 - **The loudness** is the RMS of the newest 2,048 samples, in dB below full scale, the 42 dB under
   it mapped to 0 to 1, followed so that it rises most of the way in 0.05 seconds and falls at 0.8
   a second, as the bands rise at once and fall at a set rate (A5.2): breath's ring and the
