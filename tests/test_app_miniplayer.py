@@ -55,19 +55,27 @@ SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right
 # ---------- the layouts (R15.3) ----------
 
 
-def test_the_seven_layouts_in_r15_3s_order_at_their_default_sizes():
-    assert [(lay.number, lay.title, lay.size) for lay in LAYOUTS] == [
-        (1, "Strip", (576, 76)), (2, "Cover", (300, 300)), (3, "Card", (300, 512)),
-        (4, "Analyzer", (496, 170)), (5, "Disc", (264, 320)), (6, "Details", (300, 240)),
-        (7, "Remote", (346, 76)),
+def test_the_eleven_layouts_in_r15_3s_order_at_their_default_sizes():
+    # by name, in alphabetical order, with no numbers (#170)
+    assert [(lay.title, lay.size) for lay in LAYOUTS] == [
+        ("Analyzer", (496, 170)), ("Card", (300, 512)), ("Cover", (300, 300)),
+        ("Details", (300, 240)), ("Disc", (264, 320)), ("Radial breath", (264, 320)),
+        ("Radial ripple", (264, 320)), ("Radial scope", (264, 320)), ("Radial wave", (264, 320)),
+        ("Remote", (346, 76)), ("Strip", (576, 76)),
     ]  # fmt: skip
     assert [lay.name for lay in LAYOUTS] == list(settings.MINI_LAYOUTS)
+    # the radial ones laid out as the Disc: its sizes, its limits and its corners (R15.3, M05)
+    disc = layout_named("disc")
+    for name in settings.MINI_LAYOUTS[5:9]:
+        lay = layout_named(name)
+        assert name.startswith("radial_") and (lay.least, lay.most, lay.radius) == (
+            disc.least, disc.most, disc.radius)  # fmt: skip
     for lay in LAYOUTS:
         assert lay.least[0] <= lay.size[0] <= lay.most[0]
         assert lay.least[1] <= lay.size[1] <= lay.most[1]
     # Cover's and Analyzer's song and controls fade out at rest (R15.4)
-    assert [lay.name for lay in LAYOUTS if lay.fades] == ["cover", "analyzer"]
-    assert layout_named("nonesuch").name == "card" and layout_named("disc").number == 5
+    assert [lay.name for lay in LAYOUTS if lay.fades] == ["analyzer", "cover"]
+    assert layout_named("nonesuch").name == "card" and layout_named("disc") is disc
 
 
 def test_a_size_is_held_within_its_layouts_limits():
@@ -427,13 +435,17 @@ def test_full_size_opens_at_its_kept_place_or_in_the_middle_of_the_primary_scree
     assert miniplayer.full_place(None, []) == (0, 0, 1280, 800)
 
 
-def test_ctrl_f6_steps_from_full_size_through_the_seven_layouts_and_back():
+def test_ctrl_f6_steps_from_full_size_through_the_eleven_layouts_and_back():
+    # in the menu's order (R15.1): from full size to Analyzer, and from Strip back to full size
     steps, at = [], (False, "card")
     for _ in range(len(LAYOUTS) + 2):
         at = miniplayer.cycled(*at)
         steps.append(at[1] if at[0] else "full")
-    assert steps == [lay.name for lay in LAYOUTS] + ["full", "strip"]
-    assert miniplayer.cycled(True, "card") == (True, "analyzer")
+    assert steps == [lay.name for lay in LAYOUTS] + ["full", "analyzer"]
+    assert steps[:6] == ["analyzer", "card", "cover", "details", "disc", "radial_breath"]
+    assert miniplayer.cycled(True, "card") == (True, "cover")
+    assert miniplayer.cycled(True, "radial_wave") == (True, "remote")
+    assert miniplayer.cycled(True, "strip") == (False, "strip")  # its layout kept
 
 
 LEFT = (-1920, 0, 1920, 1050)  # a screen left of the primary one: x below 0 (#148)
@@ -465,10 +477,11 @@ def test_a_layout_opened_at_the_mini_players_position_takes_its_own_size_there()
 
 def test_f6_and_ctrl_f6_bring_it_back_where_it_was_on_a_screen_left_of_the_primary_one(qapp):
     """#148: the mini player on the screen left of the primary one, stepped to full size and on
-    to Strip by Ctrl+F6, came back at the primary screen's bottom right; F6 there and back too."""
+    to Strip by Ctrl+F6, came back at the primary screen's bottom right; F6 there and back too.
+    Here from Strip, the last layout since #170, through full size to Analyzer, the first."""
     log = {"kept": [], "kept_window": []}
     mini = miniplayer.MiniPlayer(
-        Bridge(), kept=settings.MiniPlayer(layout="remote"), window_kept=settings.Window(),
+        Bridge(), kept=settings.MiniPlayer(layout="strip"), window_kept=settings.Window(),
         keep=lambda **f: log["kept"].append(f),
         keep_window=lambda **f: log["kept_window"].append(f),
         areas=lambda: [SCREEN, LEFT, RIGHT], qpa="offscreen",
@@ -476,19 +489,19 @@ def test_f6_and_ctrl_f6_bring_it_back_where_it_was_on_a_screen_left_of_the_prima
     window = QWindow()
     mini.attach(window)
     mini.open()
-    remote = (-1920 + 400, 1050 - 76, 346, 76)
-    mini._place(remote)  # dragged onto the left screen
+    strip = (-1920 + 400, 1050 - 76, 576, 76)
+    mini._place(strip)  # dragged onto the left screen
     mini._settled()
-    assert mini._card() == remote
+    assert mini._card() == strip
     mini.toggle()  # F6: full size, and back where it was
     assert not mini.property("opened")
     mini.toggle()
-    assert mini._card() == remote
-    mini.cycle()  # Ctrl+F6 from Remote: full size
+    assert mini._card() == strip
+    mini.cycle()  # Ctrl+F6 from Strip: full size
     assert not mini.property("opened")
-    mini.cycle()  # and on to Strip, where Remote was
-    assert mini.property("layout") == "strip"
-    assert mini._card() == (-1920 + 400, 1050 - 76, *layout_named("strip").size)
+    mini.cycle()  # and on to Analyzer, where Strip was, its foot kept on the screen's
+    assert mini.property("layout") == "analyzer"
+    assert mini._card() == (-1920 + 400, 1050 - 170, *layout_named("analyzer").size)
     mini.detach()
 
 
@@ -562,9 +575,13 @@ def test_the_wheel_turns_the_volume_a_step_a_notch_held_from_0_to_1():
     assert after(0.5, 60) == pytest.approx(0.525)  # half a notch: a touchpad's
 
 
-def test_the_menu_lists_the_layouts_by_name_and_number_the_current_one_checked():
+def test_the_menu_lists_the_eleven_layouts_by_name_in_order_the_current_one_checked():
     items = miniplayer.menu_layouts("remote")
-    assert [(i["title"], i["number"]) for i in items][:2] == [("Strip", 1), ("Cover", 2)]
+    assert [i["title"] for i in items] == [
+        "Analyzer", "Card", "Cover", "Details", "Disc", "Radial breath", "Radial ripple",
+        "Radial scope", "Radial wave", "Remote", "Strip",
+    ]  # fmt: skip
+    assert all(set(i) == {"name", "title", "checked"} for i in items)  # no numbers (#170)
     assert [i["name"] for i in items if i["checked"]] == ["remote"]
 
 
@@ -735,7 +752,7 @@ def test_its_menu_opens_next_to_its_button_on_the_screen_the_window_is_on(tmp_pa
     left, main, right = (-1920, 0, 1920, 1080), (0, 25, 1920, 1055), (1920, 0, 2560, 1440)
     cases = [
         ("strip", (-1500, 0, 576, 76), "more", left),  # near the left screen's top: below it
-        ("strip", (-1500, 500, 576, 76), "more", left),  # above it
+        ("strip", (-1500, 700, 576, 76), "more", left),  # above it (the menu's eleven layouts)
         ("card", (-1920, 300, 300, 572), "more", left),  # at its left edge
         ("remote", (100, 25, 346, 76), "more", main),  # under the main screen's menu bar
         ("strip", (1920 + 2560 - 576, 1440 - 76, 576, 76), "more", right),  # at the right's corner
@@ -1116,7 +1133,7 @@ def test_each_layout_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("name", ["strip", "card", "disc", "details", "remote"])
+@pytest.mark.parametrize("name", ["strip", "card", "disc", "details", "remote", "radial_wave"])
 def test_after_repeat_its_more_button_is_as_far_from_it_as_the_controls_are_apart(
     shell, qtbot, name
 ):
@@ -1290,7 +1307,7 @@ def test_with_no_song_playing_it_shows_the_last_one_paused_and_play_plays_it(she
 
 
 @pytest.mark.slow
-def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_and_kept(
+def test_a_layout_chosen_from_the_menu_is_shown_at_its_kept_size_and_kept_no_key_chooses_one(
     shell, qtbot
 ):
     shell.player.go({"queue": "Glass Harbor", "at": 1})
@@ -1298,12 +1315,17 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     shell.mini.open()
     window = shell.window
     settle(window, qtbot)
-    # the menu's layouts (a Popup: read from MiniPlayer.qml) are the bridge's, each setting its own
+    # the menu's layouts (a Popup: read from MiniPlayer.qml) are the bridge's, an item each after
+    # the heading, each setting its own, by name alone (no number beside it, #170)
     source = tree.qml("MiniPlayer.qml")
-    for n in range(len(LAYOUTS)):
-        assert f"readonly property var layout: miniWin.mini.layouts[{n}]" in source
+    menu = source[source.index('objectName: "miniMenu"') :]
+    made = menu[menu.index("Instantiator {") : menu.index('objectName: "miniLayout_"')]
+    assert "model: miniWin.mini.layouts.length" in made
+    assert "readonly property var layout: miniWin.mini.layouts[index]" in made
+    assert "onObjectAdded: (index, object) => menu.insertItem(index + 1, object)" in menu
+    assert menu.index('heading: true; text: qsTr("Layout")') < menu.index("Instantiator {")
     entry = tree.qml_item(source, "miniLayout_")
-    assert "text: layout.title" in entry
+    assert "text: layout.title" in entry and "note:" not in entry
     assert "onTriggered: miniWin.mini.setLayout(layout.name)" in entry
     strip = next(i for i in shell.mini.property("layouts") if i["name"] == "strip")
     assert strip["title"] == "Strip"
@@ -1313,17 +1335,21 @@ def test_a_layout_chosen_from_the_menu_or_its_number_is_shown_at_its_kept_size_a
     assert {"layout": "strip"} in shell.kept
     checked = [i["name"] for i in shell.mini.property("layouts") if i["checked"]]
     assert checked == ["strip"]
-    shell.mini.setLayoutNumber(3)  # the key 3 while it has focus
+    shell.mini.setLayout("card")
     assert shell.mini.property("layout") == "card"
     assert (window.width(), window.height()) == (320 + 2 * MARGIN, 600 + 2 * MARGIN)
-    shell.mini.setLayoutNumber(9)  # no such layout: nothing
     shell.mini.setLayout("card")  # the current one: nothing
     shell.mini.setLayout("nonesuch")
     assert shell.mini.property("layout") == "card"
+    assert not hasattr(shell.mini, "setLayoutNumber")
+    # the number keys choose no layout (#170): the menu and Ctrl+F6 do
     window.requestActivate()
     qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
-    QTest.keyClick(window, Qt.Key.Key_7)
-    qtbot.waitUntil(lambda: shell.mini.property("layout") == "remote", timeout=WAIT)
+    for key in (Qt.Key.Key_1, Qt.Key.Key_3, Qt.Key.Key_7):
+        QTest.keyClick(window, key)
+    QCoreApplication.processEvents()
+    assert shell.mini.property("layout") == "card"
+    assert "setLayoutNumber" not in source
 
 
 def card_point(window, x, y):
@@ -1589,6 +1615,96 @@ def test_discs_ring_seeks_where_it_is_clicked_and_dragged_and_shows_the_time_the
 def keys_for(window, mode):
     """The menu's Move or Size, as its item calls it (`miniWin.keysFor`): the menu is a Popup."""
     QMetaObject.invokeMethod(find(window, "miniPlayer"), "keysFor", Q_ARG("QVariant", mode))
+
+
+RADIALS = ["radial_breath", "radial_ripple", "radial_scope", "radial_wave"]
+
+
+def the_radial(window):
+    """The radial layout's analyzer shown (each radial layout made keeps its own)."""
+    shown = tree.named(window.contentItem(), "miniRadial", visible=True)
+    assert len(shown) == 1, shown
+    return shown[0]
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("name", RADIALS)
+def test_each_radial_layout_has_its_analyzer_in_the_discs_place_then_a_thin_progress_line(
+    shell, qtbot, name
+):
+    """R15.3, M05: laid out as the Disc, the radial analyzer of the layout's kind (R11.5.2) with
+    72 rays where the disc is, its ring 90 across at 264 × 320 and its rays ending inside its
+    square; under the title and its line, the progress as a thin line in the gradient, then the
+    controls; all of it scaled with the card as the Disc's is."""
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 0})
+    shell.mini.go({"mini": name})
+    window = shell.window
+    settle(window, qtbot)
+    p.toggle()
+    qtbot.waitUntil(lambda: p.property("seekable"), timeout=WAIT)
+    p.toggle()  # paused: the position stays where it is put
+    qtbot.waitUntil(lambda: not p.property("playing"), timeout=WAIT)
+    ring = the_radial(window)
+    assert ring.property("kind") == name.removeprefix("radial_")
+    assert ring.property("bands") == 72 and ring.property("across") == 90
+    lay = ring._parts.lay
+    assert lay.radius == 45 and len(ring._parts.rays) == 72
+    card = find(window, "miniCard")
+    centre = ring.mapToItem(card, QPointF(lay.cx, lay.cy))
+    assert (centre.x(), centre.y()) == pytest.approx((132, 108))  # M05's, the Disc's middle
+    assert (ring.width(), ring.height()) == (212, 212)  # the disc's place: its ring and rays
+    # a full ray ends inside it, by the item's own rule: 6 % of its side from its edge
+    assert lay.start + lay.stub + lay.reach == pytest.approx(106 - 0.06 * 212)
+    title, line = on_card(window, "miniTitle"), on_card(window, "miniLine")
+    bar, play = on_card(window, "miniProgressLine"), on_card(window, "miniPlayPause")
+    tips = lay.start + lay.stub + lay.reach  # a full ray's end, from the centre
+    assert ring.mapToItem(card, QPointF(lay.cx, lay.cy + tips)).y() <= title.top()
+    assert title.bottom() <= line.top() + 4 and line.bottom() <= bar.top() < play.top()
+    assert (bar.left(), bar.width(), bar.height()) == (28, 208, 2)
+    done = find(window, "miniProgressDone")
+    assert done.width() == pytest.approx(0, abs=0.5)
+    p.seekTo(0.38)
+    qtbot.waitUntil(lambda: done.width() == pytest.approx(208 * 0.38, abs=1), timeout=WAIT)
+    # it doesn't seek: a click on it is the card's
+    position = p.property("position")
+    click(window, done)
+    click(window, find(window, "miniProgressLine"))
+    QCoreApplication.processEvents()
+    assert p.property("position") == position
+    # at its largest, scaled with the card as the Disc's is
+    sized(shell, qtbot, 420, 510)
+    k = min(420 / 264, 510 / 320)
+    centre = ring.mapToItem(card, QPointF(lay.cx, lay.cy))
+    assert (centre.x(), centre.y()) == pytest.approx((210, 108 * k), abs=0.5)
+    edge = ring.mapToItem(card, QPointF(lay.cx + lay.radius, lay.cy))
+    assert edge.x() - centre.x() == pytest.approx(45 * k, abs=0.5)
+
+
+@pytest.mark.slow
+def test_a_radial_layout_draws_only_while_it_is_exposed_and_playing(shell, qtbot):
+    """R15.5: as the other layouts' visuals, the radial one stops when the window is hidden or
+    minimized, or playback paused, and draws again once it can be seen and plays."""
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "at": 1})
+    shell.mini.go({"mini": "radial_scope"})
+    window = shell.window
+    settle(window, qtbot)
+    qtbot.waitUntil(lambda: shell.mini.property("exposed"), timeout=WAIT)
+    ring = the_radial(window)
+    assert not ring.property("running")  # paused
+    p.toggle()
+    qtbot.waitUntil(lambda: ring.property("running"), timeout=WAIT)
+    window.showMinimized()
+    qtbot.waitUntil(lambda: not ring.property("running"), timeout=WAIT)
+    window.showNormal()
+    qtbot.waitUntil(lambda: ring.property("running"), timeout=WAIT)
+    shell.mini.setLayout("disc")  # another layout: this one hidden
+    qtbot.waitUntil(lambda: not ring.property("running"), timeout=WAIT)
+    shell.mini.setLayout("radial_scope")
+    qtbot.waitUntil(lambda: ring.property("running"), timeout=WAIT)
+    p.toggle()
+    qtbot.waitUntil(lambda: not ring.property("running"), timeout=WAIT)
 
 
 @pytest.mark.slow
@@ -2016,6 +2132,7 @@ def test_opened_again_as_the_mini_player_the_layout_it_opens_in_draws_what_is_he
         recent.start(48_000, 2)
         for layout, name in (("cover", "miniCoverSpectrum"), ("disc", "miniDisc"),
                              ("strip", "miniSpectrum"), ("analyzer", "miniAnalyzer"),
+                             ("radial_wave", "miniRadial"),
                              ("cover", "miniCoverSpectrum")):  # fmt: skip
             s.mini.setLayout(layout)
             item = find(window, name)
@@ -2026,9 +2143,10 @@ def test_opened_again_as_the_mini_player_the_layout_it_opens_in_draws_what_is_he
             if name == "miniAnalyzer":  # a landscape, not levels
                 continue
 
-            def risen(item=item):
+            def risen(item=item, name=name):
                 heard(recent)
-                return max(item.property("levels")) > 0.8
+                levels = item._levels if name == "miniRadial" else item.property("levels")
+                return max(levels) > 0.8
 
             qtbot.waitUntil(risen, timeout=WAIT)
     finally:

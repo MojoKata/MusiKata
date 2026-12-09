@@ -178,7 +178,8 @@ Schema in `src/musikata_core/schemas/`, which the tests hold every example below
   rest of the file is kept. A new value of a field a version knows is added the same way, within
   the same `format`: an older MusiKata reads it as a value it can't use and takes the default
   (`appearance.visualization`'s radial analyzers, R11.5, read as Waveform by a version before
-  them).
+  them, and `mini_player.layout`'s radial layouts, R15.3, read as Card, their places left in the
+  file unread).
 - **Paths** are under the root, with `/` between folders, on every platform. **Times** are UTC, in
   ISO 8601. **Hashes** are the audio hash of A2.3, as 64 hexadecimal digits.
 - **Who writes it:** `<id>/plays.json` and `<id>/now-playing.json` only its computer; `ratings.json` and `ignored.json` any

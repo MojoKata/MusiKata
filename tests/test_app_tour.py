@@ -127,9 +127,9 @@ def test_the_tour_saves_each_screen_and_passes_when_nothing_runs_past_its_box(tm
 def test_the_mini_players_screens_are_its_own_window_and_its_menu_on_a_desktop(tmp_path):
     """M01, M02 (R15): taken of the window as the mini player at its layout's size, the menu's
     window beside it, and their texts checked against their boxes too."""
-    ran = alone(tmp_path, only="M01-mini-1-strip,M02-mini-player-menu", mini=True)
+    ran = alone(tmp_path, only="M01-mini-strip,M02-mini-player-menu", mini=True)
     assert ran["code"] == [0] and ran["faults"] == []
-    assert ran["saved"] == both("M01-mini-1-strip", "M02-mini-player-menu")
+    assert ran["saved"] == both("M01-mini-strip", "M02-mini-player-menu")
     strip, large, largest, menu, _, _ = (QImage(str(tmp_path / "tour" / p)) for p in ran["saved"])
     assert largest.width() > large.width() > strip.width()  # the window at 150 % and 200 %
     room = 2 * tour.ROOM

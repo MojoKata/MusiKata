@@ -1,13 +1,14 @@
 """The mini player (R15), as QML sees it: a mode of MusiKata's one window (A1.8). In mini-player
 mode the window's full-size content is hidden and MiniPlayer.qml's shown in its place, bound to the
-same Player bridge and models, its seven layouts (R15.3) each a component loaded into it; Full-size
+same Player bridge and models, its eleven layouts (R15.3) each a component loaded into it; Full-size
 mode turns it back.
 
 Mini-player mode comes from the bar's pop-out button, ⋮ › Mini-player mode, F6 and Ctrl+Shift+M
 (R15.1); Full-size mode from its menu, F6 and Ctrl+Shift+M again; Ctrl+F6 steps through full size
-and the seven layouts in turn (`cycled`). Neither touches the player: playback never stops. The
-window's × closes MusiKata in either mode, and MusiKata opens again in the mode, and the layout, it
-closed in (`show`), each kept in the shared settings' `window` and `mini_player` (A2.10).
+and the eleven layouts in turn, in its menu's order (`cycled`). Neither touches the player:
+playback never stops. The window's × closes MusiKata in either mode, and MusiKata opens again in
+the mode, and the layout, it closed in (`show`), each kept in the shared settings' `window` and
+`mini_player` (A2.10).
 
 Each mode has its own place (R15.2). Full size keeps its size and place as last left unmaximized,
 and whether it was maximized (`full_place`); the mini mode a place per layout, of which only the
@@ -55,10 +56,11 @@ playing it shows the last one, paused (R15.5), and play plays it again. The scro
 changes the volume (`volume_after`, R15.4).
 
 Its visuals (R15.5) are the full-size window's items (spectrumitem, analyzeritem, waveitem,
-discitem), each stopping when it is hidden, its window minimized or playback paused; `exposed` adds
-the window being covered, as far as Qt can tell: it follows the window's expose events, which macOS
-sends when a window is wholly covered (by a full-screen window among others); on X11, Wayland and
-Windows Qt reports a window hidden or minimized, never covered, so there it draws on.
+discitem, radialitem), each stopping when it is hidden, its window minimized or playback paused;
+`exposed` adds the window being covered, as far as Qt can tell: it follows the window's expose
+events, which macOS sends when a window is wholly covered (by a full-screen window among others);
+on X11, Wayland and Windows Qt reports a window hidden or minimized, never covered, so there it
+draws on.
 
 Everything decided is a plain function of plain data (docs/process/coding.md); the class is the
 glue."""
@@ -111,13 +113,12 @@ MENU = {"width": 236, "sleepWidth": 210, "row": 30, "heading": 22, "pad": 8, "si
 
 @dataclass(frozen=True)
 class Layout:
-    """One of R15.3's layouts: its setting's name, the name the menu shows, its number, its
-    default size, the smallest and largest it can be resized to, whether its song and controls
-    fade out at rest (Cover, Analyzer: R15.4), and its corners' radius (M01)."""
+    """One of R15.3's layouts: its setting's name, the name the menu shows, its default size, the
+    smallest and largest it can be resized to, whether its song and controls fade out at rest
+    (Cover, Analyzer: R15.4), and its corners' radius (M01, M05)."""
 
     name: str
     title: str
-    number: int
     size: tuple[int, int]
     least: tuple[int, int]
     most: tuple[int, int]
@@ -125,16 +126,27 @@ class Layout:
     radius: int = 14
 
 
+def disc_like(name: str, title: str) -> Layout:
+    """The Disc, and the radial layouts laid out as it is (R15.3, M05): its sizes and corners."""
+    return Layout(name, title, (264, 320), (264, 320), (420, 510), radius=22)
+
+
 LAYOUTS = (
-    Layout("strip", "Strip", 1, (576, 76), (480, 76), (1000, 76)),
-    Layout("cover", "Cover", 2, (300, 300), (200, 200), (640, 640), fades=True, radius=16),
-    Layout("card", "Card", 3, (300, 512), (300, 460), (420, 660), radius=18),
-    Layout("analyzer", "Analyzer", 4, (496, 170), (360, 140), (1000, 420), fades=True),
-    Layout("disc", "Disc", 5, (264, 320), (264, 320), (420, 510), radius=22),
-    Layout("details", "Details", 6, (300, 240), (300, 240), (520, 280), radius=18),
-    Layout("remote", "Remote", 7, (346, 76), (346, 76), (500, 76)),
+    Layout("analyzer", "Analyzer", (496, 170), (360, 140), (1000, 420), fades=True),
+    Layout("card", "Card", (300, 512), (300, 460), (420, 660), radius=18),
+    Layout("cover", "Cover", (300, 300), (200, 200), (640, 640), fades=True, radius=16),
+    Layout("details", "Details", (300, 240), (300, 240), (520, 280), radius=18),
+    disc_like("disc", "Disc"),
+    disc_like("radial_breath", "Radial breath"),
+    disc_like("radial_ripple", "Radial ripple"),
+    disc_like("radial_scope", "Radial scope"),
+    disc_like("radial_wave", "Radial wave"),
+    Layout("remote", "Remote", (346, 76), (346, 76), (500, 76)),
+    Layout("strip", "Strip", (576, 76), (480, 76), (1000, 76)),
 )
-assert tuple(lay.name for lay in LAYOUTS) == MINI_LAYOUTS  # the settings' names, in R15.3's order
+# the settings' names, in R15.3's order: its titles' alphabetical order, as its menu lists them
+assert tuple(lay.name for lay in LAYOUTS) == MINI_LAYOUTS
+assert [lay.title for lay in LAYOUTS] == sorted(lay.title for lay in LAYOUTS)
 
 
 def layout_named(name: str) -> Layout:
@@ -376,14 +388,15 @@ def full_place(kept: Place | None, areas: Sequence[Rect]) -> Rect:
 
 
 def cycled(mini: bool, layout: str) -> tuple[bool, str]:
-    """Where Ctrl+F6 goes from the window's mode and the mini player's layout: full size to the
-    first layout, each layout to the next, the last back to full size (its layout kept)."""
+    """Where Ctrl+F6 goes from the window's mode and the mini player's layout (R15.1): full size to
+    the first layout, each layout to the next in its menu's order, the last back to full size (its
+    layout kept)."""
     if not mini:
         return True, LAYOUTS[0].name
-    number = layout_named(layout).number
-    if number >= len(LAYOUTS):
+    following = LAYOUTS.index(layout_named(layout)) + 1
+    if following >= len(LAYOUTS):
         return False, layout
-    return True, LAYOUTS[number].name
+    return True, LAYOUTS[following].name
 
 
 def drag_strip(layout: str, width: float, height: float) -> Rect:
@@ -518,11 +531,10 @@ def volume_after(volume: float, delta: int) -> float:
 
 
 def menu_layouts(current: str) -> list[dict[str, Any]]:
-    """The right-click menu's layouts (M02): each its name, title, number, and whether it is the
-    current one, checked."""
+    """The right-click menu's layouts (M02), by name in R15.3's order: each its name, title, and
+    whether it is the current one, checked."""
     return [
-        {"name": lay.name, "title": lay.title, "number": lay.number, "checked": lay.name == current}
-        for lay in LAYOUTS
+        {"name": lay.name, "title": lay.title, "checked": lay.name == current} for lay in LAYOUTS
     ]
 
 
@@ -913,12 +925,6 @@ class MiniPlayer(QObject):
         self._remember(layout=name)
         if self._opened:
             self._keep_place()
-
-    @Slot(int)
-    def setLayoutNumber(self, number: int) -> None:  # noqa: N802
-        """A layout by its number (M02's, the keys 1 to 7 while it has focus)."""
-        if 1 <= number <= len(LAYOUTS):
-            self.setLayout(LAYOUTS[number - 1].name)
 
     @Slot()
     def cyclePin(self) -> None:  # noqa: N802

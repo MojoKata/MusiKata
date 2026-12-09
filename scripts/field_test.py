@@ -132,6 +132,12 @@ CHECKS = [
         "Wayland, staying on top is the compositor's to allow, R15.2).",
         None,
     ),
+    (
+        "mini-radial",
+        "The mini player's Radial breath, ripple, scope and wave layouts move with the sound "
+        "and stand still while paused (R15.3, R15.5).",
+        None,
+    ),
     ("screen-reader", "{reader} reads every view's controls by name (R18.1).", None),
     (
         "drive",

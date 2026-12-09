@@ -137,7 +137,13 @@ class Online:
     updates_checked: str | None = None
 
 
-MINI_LAYOUTS = ("strip", "cover", "card", "analyzer", "disc", "details", "remote")  # R15.3's order
+# R15.3's layouts, in its order (its titles' alphabetical order, as its menu lists them); the radial
+# ones (#170) came after `format` 1's first values, so an older MusiKata reads one as a value it
+# can't use and takes Card, and leaves their places in the file unread (A2.10)
+MINI_LAYOUTS = (
+    "analyzer", "card", "cover", "details", "disc", "radial_breath", "radial_ripple",
+    "radial_scope", "radial_wave", "remote", "strip",
+)  # fmt: skip
 MINI_LAYOUT = "card"  # the mini player's layout until one is chosen (A2.10's example)
 Place = tuple[int, int, int, int]  # a mini player layout's place and size: x, y, width, height
 

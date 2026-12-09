@@ -170,16 +170,18 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # offscreen, no platform drag can be held, so the targets' state is set directly). P02 has no
 # mockup: Four stars and up's page, a smart playlist (R8.9) drawn after P01, its kicker saying so,
 # its rule in words under its line, Edit rule beside Export… and its rows without drag handles; P03
-# is its Edit rule dialog over it, drawn after Export…'s. M01 is the mini player's seven layouts
-# (R15.3), a screen each (M01-mini-1-strip …), over Glass Harbor cued at Signal Fires as N01 is:
+# is its Edit rule dialog over it, drawn after Export…'s. M01 is seven of the mini player's layouts
+# (R15.3), a screen each (M01-mini-analyzer …), over Glass Harbor cued at Signal Fires as N01 is:
 # Cover's and Analyzer's song and controls shown, as the mockup draws them, and Analyzer's
 # landscape the generated one N02's is; M02 is the Remote with its right-click menu open (R15.4)
 # and a sleep timer running, 23:40 left beside its item, as the mockup draws it; M03 is Cover and
-# Analyzer at rest, only the art and its spectrum or the analyzer, and the progress. Each is the
-# window as the mini player (and its menu's own window) on a plain desktop, at its layout's
-# default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen, Qt has no
-# all spaces), so the pin is on top and on all spaces and the menu has All spaces, as M01 and M02
-# draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
+# Analyzer at rest, only the art and its spectrum or the analyzer, and the progress; M05 is the
+# four radial layouts, in M05's order, each round the still moment N13 to N16's are (Radial.go),
+# taken before M02 opens its menu.
+# Each is the window as the mini player (and its menu's own window) on a plain desktop, at its
+# layout's default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen,
+# Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
+# M01 and M02 draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
 # its Path patterns, with the demo library's song as the layout's example, and its Library, whose
 # rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
@@ -459,16 +461,20 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         "N06-equalizer-graphic",
         {**MINI, "nowPlaying": "waveform", "equalizer": "graphic"},
     ),
-    ("M01-mini-1-strip", {**MINI, "mini": "strip"}),
-    ("M01-mini-2-cover", {**MINI, "mini": "cover", "miniHover": True}),
-    ("M01-mini-3-card", {**MINI, "mini": "card"}),
-    ("M01-mini-4-analyzer", {**MINI, "mini": "analyzer", "miniHover": True, "landscape": True}),
-    ("M01-mini-5-disc", {**MINI, "mini": "disc"}),
-    ("M01-mini-6-details", {**MINI, "mini": "details"}),
-    ("M01-mini-7-remote", {**MINI, "mini": "remote"}),
+    ("M01-mini-analyzer", {**MINI, "mini": "analyzer", "miniHover": True, "landscape": True}),
+    ("M01-mini-card", {**MINI, "mini": "card"}),
+    ("M01-mini-cover", {**MINI, "mini": "cover", "miniHover": True}),
+    ("M01-mini-details", {**MINI, "mini": "details"}),
+    ("M01-mini-disc", {**MINI, "mini": "disc"}),
+    ("M01-mini-remote", {**MINI, "mini": "remote"}),
+    ("M01-mini-strip", {**MINI, "mini": "strip"}),
+    ("M05-mini-radial-breath", {**MINI, "mini": "radial_breath", "radial": True}),
+    ("M05-mini-radial-wave", {**MINI, "mini": "radial_wave", "radial": True}),
+    ("M05-mini-radial-scope", {**MINI, "mini": "radial_scope", "radial": True}),
+    ("M05-mini-radial-ripple", {**MINI, "mini": "radial_ripple", "radial": True}),
     ("M02-mini-player-menu", {**MINI, "mini": "remote", "miniMenu": True, "sleep": 1420}),
-    ("M03-mini-2-cover-at-rest", {**MINI, "mini": "cover"}),
-    ("M03-mini-4-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
+    ("M03-mini-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
+    ("M03-mini-cover-at-rest", {**MINI, "mini": "cover"}),
     ("T02-album-art", {"view": "album", "album": "Glass Harbor", "art": True}),
     (
         "T04-find-cover-online",

@@ -45,7 +45,8 @@ landscape's "3D" is a projection of 2D lines that the scene graph draws directly
 `N02-now-playing-3d-analyzer` is drawn with the same projection.
 
 A5.5. **When nothing is shown** (R11.3.2, R11.5.3), neither the 3D analyzer, a radial analyzer
-(A5.7) nor the cover's spectrum (A5.6) on screen, in Now Playing or the mini player (R15.5), they
+(A5.7) nor the cover's spectrum (A5.6) on screen, in Now Playing or the mini player (R15.5: its
+Analyzer, its radial layouts and its spectrums), they
 stop requesting frames, and the playback thread stops copying blocks into the analyzer's ring
 buffer (A4.3) until one is shown again. The 3D and radial analyzers share how (analyzeritem.py's
 `Paced`): each stops when hidden, its window minimized or playback paused, its last frame kept.
@@ -86,7 +87,9 @@ A5.7. **The radial analyzers** (R11.5) are one Qt Quick item, `Radial` (radialit
   resized, or given (the mini player's); it is centred in the item, which fills Now
   Playing's view, so as the bar slides away the centre glides down with the view's middle while
   the ring keeps its size, and a full band's ray reaches 6 % of the view's shorter side from its
-  nearer edge.
+  nearer edge. The mini player's four radial layouts (R15.3, M05) give it 72 bands and a square
+  212 px across where the Disc's ring and rays are, its ring 90 px across, the rays ending by the
+  same 6 % rule, in the layout's 264 × 320 drawn at the card's size as the Disc's is.
 - **The loudness** is the RMS of the newest 2,048 samples, in dB below full scale, the 42 dB under
   it mapped to 0 to 1, followed so that it rises most of the way in 0.05 seconds and falls at 0.8
   a second, as the bands rise at once and fall at a set rate (A5.2): breath's ring and the
