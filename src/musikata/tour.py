@@ -121,7 +121,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # sketch of #170 draws them (Radial.go: "radial"); N17 is N13 at rest, the ring its size and its
 # centre lower with the view's middle (R11.5.1). N18 is Cymatic (R11.6) with the picker open on
 # it, the sand settled on A's figure as the mockup draws it (Cymatic.go: "cymatic", a figure),
-# and N19 is it at rest, the sand on G's filling the window. N04 is N03 with the
+# taken after N02 (a screen at rest after one with the menu open would find it held by the menu),
+# and N19, after N17, is it at rest, the sand on G's filling the window. N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
 # 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
@@ -335,6 +336,19 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     (
+        "N18-now-playing-cymatic",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "cymatic",
+            "cymatic": 9,
+            "nowPicker": True,
+        },
+    ),
+    (
         "N13-now-playing-radial-wave",
         {
             "view": "album",
@@ -394,19 +408,6 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "nowPlaying": "radial_wave",
             "radial": True,
             "nowRest": True,
-        },
-    ),
-    (
-        "N18-now-playing-cymatic",
-        {
-            "view": "album",
-            "album": "Glass Harbor",
-            "queue": "Glass Harbor",
-            "at": 3,
-            "added": ["Neap Tide", "Moonpull"],
-            "nowPlaying": "cymatic",
-            "cymatic": 9,
-            "nowPicker": True,
         },
     ),
     (
