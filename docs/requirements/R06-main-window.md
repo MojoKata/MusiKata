@@ -49,8 +49,8 @@ song's waveform as its seek bar (R11.2) with the time played and the length. Rig
 timer's moon and time left while one runs (R7.10), the queue (R7.2), the volume, the pop-out button
 that turns the window into the mini player (R15.1), and at the far end the **Now Playing**
 button (R11.4): it opens Now Playing over the whole window above the bar, is highlighted while it is
-open, and closes it again. While Now Playing's 3D analyzer or a radial analyzer rests, the bar
-slides down out of view (R11.4.2).
+open, and closes it again. While Now Playing's 3D analyzer, a radial analyzer or Cymatic rests,
+the bar slides down out of view (R11.4.2).
 
 R6.6. **The ⋮ menu,** in this order: **Rescan library** (R2.3), **Change history** (R4.9),
 **Mini-player mode** (R15.1), **Equalizer…** (R19), **Sleep timer** (R7.10), **Settings…** (R13), the theme (Match

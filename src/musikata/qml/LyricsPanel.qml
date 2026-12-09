@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import "."
 
 // The song's lyrics in Now Playing (R17.2, R17.3, N04-now-playing-lyrics), in place of Up next with
-// Waveform and of the queue with No visualization: "Lyrics" and where they come from ("Timed · from
+// Waveform and of the queue with the picker cleared: "Lyrics" and where they come from ("Timed · from
 // 04 - Signal Fires.lrc"), Find online… (R17.4: its dialog, FindLyricsDialog) and Edit…; timed lyrics
 // followed as the song plays, the lines sung dimmed, the current one large and bright, the next ones
 // muted, scrolled smoothly to keep the current line a third of the way down, a line under the pointer

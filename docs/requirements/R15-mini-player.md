@@ -1,15 +1,15 @@
 # R15. Mini player
 
 A mode of MusiKata's one window: the window turned into a small player that plays on while the
-rest of MusiKata is out of the way. It has eleven layouts, each a different balance of art, visuals
+rest of MusiKata is out of the way. It has twelve layouts, each a different balance of art, visuals
 and detail; the user picks one, and can switch at any time. Mockups: `M01-mini-players`,
-`M02-mini-player-menu`, `M03-mini-player-states`, `M05-mini-player-radial`.
+`M02-mini-player-menu`, `M03-mini-player-states`, `M05-mini-player-radial`, `M06-mini-player-radial-cymatic`.
 
 R15.1. **Two modes.** MusiKata has one window. **Mini-player mode** turns it into the mini player,
 in the layout last used: from the pop-out button in the now-playing bar, just left of the Now
 Playing button (R6.5), from ⋮ › **Mini-player mode** (R6.6), or with F6 or Ctrl+Shift+M (Shift+Cmd+M
 on macOS). **Full-size mode** turns it back: from its menu (R15.4), or F6 or Ctrl+Shift+M again.
-Ctrl+F6 (Cmd+F6 on macOS) steps through full size and the eleven layouts in turn, in their menu's
+Ctrl+F6 (Cmd+F6 on macOS) steps through full size and the twelve layouts in turn, in their menu's
 order (R15.4), from full size to Analyzer and from Strip back to full size. Playback never stops on a switch. Its **×** closes
 MusiKata, as the full-size window's does (R1.8), and MusiKata opens again in the mode, and the
 layout, it closed in.
@@ -40,6 +40,7 @@ R15.3. **Layouts,** chosen from its right-click menu (R15.4) and kept:
 | **Details** | The Card without the cover: track, title, rating, artist, year and genre, the waveform seek bar with the times, and the controls | 300 × 240 |
 | **Disc** | The cover as a round disc, a progress ring around it in the `progress` colour that seeks as the waveform seek bar does (R11.2: a click jumps there, a drag scrubs round it, the time under the pointer in a tip, the ring a little thicker under it), the spectrum as short rays around the ring, then title, artist and album, and the controls | 264 × 320 |
 | **Radial breath** | Laid out as the Disc: in the disc's place its radial analyzer (R11.5) with 72 rays, its ring moving as R11.5.2 says; then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |
+| **Radial cymatic** | Laid out as the Disc: in the disc's place a round sand plate, its faint disc and thin rim, half as wide as the whole, its sand as Cymatic's (R11.6.1, R11.6.2) in tighter lines, and round it the 72 rays of a radial analyzer (R11.5); then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |
 | **Radial ripple** | Laid out as the Disc: in the disc's place its radial analyzer (R11.5) with 72 rays, its ring moving as R11.5.2 says; then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |
 | **Radial scope** | Laid out as the Disc: in the disc's place its radial analyzer (R11.5) with 72 rays, its ring moving as R11.5.2 says; then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |
 | **Radial wave** | Laid out as the Disc: in the disc's place its radial analyzer (R11.5) with 72 rays, its ring moving as R11.5.2 says; then title, artist and album, the progress as a thin gradient line, as Analyzer's (it doesn't seek), and the controls | 264 × 320 |
@@ -57,7 +58,7 @@ show for a moment when the song changes. As Now Playing's do (R11.4.2), they sho
 window is the active one, never for a modifier key pressed alone, and go to rest at once when the
 pointer leaves the window or another app or window becomes the active one. They fade in over about 0.2 seconds and out over 0.4, at once with Reduce motion on
 (R18.5). The scroll wheel over it changes the volume; Space, ← / → and Ctrl+→ / Ctrl+← work as in
-full size (R6.9) while it has focus. Its right-click menu (`M02-mini-player-menu`) lists the eleven
+full size (R6.9) while it has focus. Its right-click menu (`M02-mini-player-menu`) lists the twelve
 layouts by name, in alphabetical order as R15.3 does, the current one checked, then **Sleep timer** (R7.10), **Move** and
 **Size** (R18.2), the pin's **On top** and **All spaces** (R15.2), and **Full-size mode** with its key, F6. Dropping songs onto it
 adds them to the queue (R7.2).

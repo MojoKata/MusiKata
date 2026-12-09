@@ -177,9 +177,10 @@ Schema in `src/musikata_core/schemas/`, which the tests hold every example below
 - **Values it can't use** are reported in the App log and replaced by their defaults (R13.9); the
   rest of the file is kept. A new value of a field a version knows is added the same way, within
   the same `format`: an older MusiKata reads it as a value it can't use and takes the default
-  (`appearance.visualization`'s radial analyzers, R11.5, read as Waveform by a version before
-  them, and `mini_player.layout`'s radial layouts, R15.3, read as Card, their places left in the
-  file unread).
+  (`appearance.visualization`'s radial analyzers, R11.5, and Cymatic, R11.6, read as Waveform by
+  a version before them, and `mini_player.layout`'s radial layouts and Radial cymatic, R15.3, read
+  as Card, their places left in the file unread). A new field is added the same way: an older
+  MusiKata doesn't read it, and keeps it (`appearance.cymatic_sand`).
 - **Paths** are under the root, with `/` between folders, on every platform. **Times** are UTC, in
   ISO 8601. **Hashes** are the audio hash of A2.3, as 64 hexadecimal digits.
 - **Who writes it:** `<id>/plays.json` and `<id>/now-playing.json` only its computer; `ratings.json` and `ignored.json` any
@@ -219,10 +220,12 @@ merge whatever its spellings, as names that differ only in case are; both are ed
 The shared `settings.json` (`shared-settings.v1.schema.json`). A custom preset is parametric, with
 its bands, or graphic, with its ten gains (R19.1); a graphic one fitted from parametric bands keeps
 them as `from_bands` until a slider changes (R19.6). `appearance` keeps Now Playing's visualization
-(R11.4.5: `waveform`, `analyzer`, `radial_breath`, `radial_wave`, `radial_scope`, `radial_ripple` or
-`none`), its Lyrics switch (`lyrics`, R17.3) and the 3D analyzer's bands, which the radial analyzers
-draw too, and the seconds its landscape holds, set from its gear (R11.3.1): the gear offers 6, 3 and
-1.5 seconds as speeds 0.5×, 1× and 2×, and a hand-edited file may give any from 1 to 12.
+(R11.4.5: `waveform`, `analyzer`, `radial_breath`, `radial_wave`, `radial_scope`, `radial_ripple`,
+`cymatic`, or `none` for the picker cleared, which an older version wrote for No visualization and
+shows as it did, R11.4.3), its Lyrics switch (`lyrics`, R17.3), the 3D analyzer's bands, which the
+radial analyzers draw too, and the seconds its landscape holds, set from its gear (R11.3.1): the
+gear offers 6, 3 and 1.5 seconds as speeds 0.5×, 1× and 2×, and a hand-edited file may give any
+from 1 to 12; and Cymatic's sand (`cymatic_sand`: `fine`, `medium` or `coarse`, R11.6.3).
 `mini_player` keeps the mini player's layout, its own pin, Stay on top and All spaces (`all_spaces`:
 on every space on macOS, every desktop on Linux; both on by default), and each layout's place and
 size as last left, in the screen's pixels, its rounded card without its shadow (R15.2, R15.3).

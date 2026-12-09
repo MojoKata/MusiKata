@@ -138,7 +138,8 @@ def painted(frame: radial.Parts, stops: list[QColor], size: tuple[int, int],
 
 class Radial(Paced):
     """A radial analyzer as QML places it (`Radial` of `import MusiKata`): the spectrum (`Paced`)
-    round a ring of its `kind` (R11.5.2), `across` pixels across or a fifth of its window's
+    round a ring of its `kind` (R11.5.2; "plate", no ring, round Radial cymatic's sand plate,
+    R15.3), `across` pixels across or a fifth of its window's
     shorter side when 0 (R11.5.1), its full rays `edge` pixels from the item's edge or a share of
     its shorter side when negative, in the gradient of `colours` (R6.2's cyan, violet and pink)."""
 
@@ -158,7 +159,7 @@ class Radial(Paced):
     # ---------- what QML sets ----------
 
     def _set_kind(self, kind: str) -> None:
-        if kind in radial.KINDS and kind != self._motion.kind:
+        if kind in (*radial.KINDS, radial.PLATE) and kind != self._motion.kind:
             self._motion.kind = kind
             self.kindChanged.emit()
             self._reshape()

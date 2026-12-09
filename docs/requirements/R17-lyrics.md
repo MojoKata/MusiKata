@@ -20,8 +20,8 @@ Plain lyrics are shown as text that scrolls by hand. Lyrics marked instrumental 
 
 R17.3. **In Now Playing** (`N04-now-playing-lyrics`). The **Lyrics** switch beside the
 visualization picker (R11.4) shows the lyrics in place of what is on the right: Up next with
-**Waveform**, the queue with **No visualization**; with **3D analyzer** or a radial analyzer
-(R11.5), the current and next lines sit over the analyzer's lower part. Above the lyrics: where they come from ("Timed · from
+**Waveform**, the queue with the picker cleared; with **3D analyzer**, a radial analyzer (R11.5)
+or **Cymatic** (R11.6), the current and next lines sit over the visualization's lower part. Above the lyrics: where they come from ("Timed · from
 04 - Signal Fires.lrc"), **Find online…** and **Edit…**. The switch is kept.
 
 R17.3.1. A song without lyrics shows "No lyrics for this song" with **Find online…** and **Add…**.

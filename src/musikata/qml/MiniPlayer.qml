@@ -4,7 +4,7 @@ import QtQuick.Shapes
 import MusiKata
 import "."
 
-// The mini player (R15, M01-mini-players, M02-mini-player-menu, M05-mini-player-radial): MusiKata's
+// The mini player (R15, M01-mini-players, M02-mini-player-menu, M05-mini-player-radial, M06): MusiKata's
 // one window in mini-player mode (A1.8), shown in place of the full-size content, bound to the same
 // Player bridge and models. The window is frameless then, its rounded card drawn inside a margin
 // that holds its own shadow, in the design tokens of R6.2; the layout chosen (R15.3) is a component
@@ -16,7 +16,8 @@ import "."
 // opens it), × (which closes MusiKata, as in full size) and the pin; no MusiKata icon: its menu, F6
 // and Ctrl+Shift+M turn it back to full size. Cover's and Analyzer's, and their song, rest out of
 // sight until the mouse moves or a key is pressed (R15.4, Fading). Disc's ring seeks (R11.2); the
-// radial layouts, laid out as the Disc, have a radial analyzer in its place (R11.5) and a thin
+// radial layouts, laid out as the Disc, have a radial analyzer in its place (R11.5; Radial cymatic
+// a sand plate in the ring's place, its rays round it, R11.6) and a thin
 // progress line that doesn't seek. The wheel over it changes the volume; Space, ← / → and Ctrl+→ /
 // Ctrl+← work while it has focus (the window's F6, Ctrl+Shift+M, Ctrl+F6 and Ctrl+Q too,
 // Main.qml's); no key chooses a layout, its menu and Ctrl+F6 do. Songs dropped onto it are added to
@@ -130,7 +131,7 @@ Item {
                 { name: "analyzer", layout: analyzerLayout }, { name: "card", layout: cardLayout },
                 { name: "cover", layout: coverLayout }, { name: "details", layout: details },
                 { name: "disc", layout: disc }, { name: "radial_breath", layout: radialBreath },
-                { name: "radial_ripple", layout: radialRipple }, { name: "radial_scope", layout: radialScope },
+                { name: "radial_cymatic", layout: radialCymatic }, { name: "radial_ripple", layout: radialRipple }, { name: "radial_scope", layout: radialScope },
                 { name: "radial_wave", layout: radialWave }, { name: "remote", layout: remote },
                 { name: "strip", layout: strip }
             ]
@@ -974,16 +975,19 @@ Item {
         }
     }
 
-    // ---------- Radial breath, ripple, scope and wave (R15.3, M05) ----------
+    // ---------- Radial breath, cymatic, ripple, scope and wave (R15.3, M05, M06) ----------
 
     // laid out as the Disc: in its place the radial analyzer of `kind` (R11.5) with 72 rays, its
     // ring 90 across in M05's 264 × 320 and its rays ending as the item's own rule has them (a
     // share of its square's side from its edge), all scaled to the card as the Disc's are; then
     // the title and its line, a thin progress line in the gradient (it doesn't seek), and the
-    // controls, ⋮, × and the pin
+    // controls, ⋮, × and the pin. Radial cymatic's (`plate`, M06) has no ring: in its place a sand
+    // plate (Cymatic, cymaticitem.py, its disc and rim) half the whole's radius, its ring 96 across
+    // so the rays start round the plate
     component RadialLayout: Item {
         id: radialLayout
         property string kind
+        property bool plate: false
         property string title  // the analyzer's name, for a screen reader
         Item {  // M05's 264 × 320, scaled to the card
             width: 264
@@ -997,14 +1001,29 @@ Item {
                 y: 108 - 106
                 width: 212
                 height: 212
-                kind: radialLayout.kind
-                across: 90
+                kind: radialLayout.plate ? "plate" : radialLayout.kind
+                across: radialLayout.plate ? 96 : 90
                 bands: 72
                 player: miniWin.player
                 playing: miniWin.drawing
                 colours: [Theme.cyan, Theme.accent, Theme.pink]
                 Accessible.role: Accessible.Animation
                 Accessible.name: radialLayout.title
+            }
+            Loader {  // Radial cymatic's sand plate, in the ring's place (made only for it)
+                x: 132 - 47
+                y: 108 - 47
+                width: 94
+                height: 94
+                active: radialLayout.plate
+                sourceComponent: Cymatic {
+                    objectName: "miniCymatic"
+                    disc: true
+                    player: miniWin.player
+                    playing: miniWin.drawing
+                    colours: [Theme.cyan, Theme.accent, Theme.pink]
+                    Accessible.ignored: true  // the analyzer above names the layout
+                }
             }
             Pin { x: 264 - 46 - width / 2; y: 19 - height / 2 }
             Close { x: 264 - 20 - width / 2; y: 19 - height / 2 }
@@ -1055,6 +1074,7 @@ Item {
         }
     }
     Component { id: radialBreath; RadialLayout { objectName: "miniRadialLayout"; kind: "breath"; title: qsTr("Radial breath") } }
+    Component { id: radialCymatic; RadialLayout { objectName: "miniRadialLayout"; kind: "plate"; plate: true; title: qsTr("Radial cymatic") } }
     Component { id: radialRipple; RadialLayout { objectName: "miniRadialLayout"; kind: "ripple"; title: qsTr("Radial ripple") } }
     Component { id: radialScope; RadialLayout { objectName: "miniRadialLayout"; kind: "scope"; title: qsTr("Radial scope") } }
     Component { id: radialWave; RadialLayout { objectName: "miniRadialLayout"; kind: "wave"; title: qsTr("Radial wave") } }

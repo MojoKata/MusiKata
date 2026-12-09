@@ -317,8 +317,9 @@ def test_the_visualization_is_read_from_appearance_waveform_by_default():
         ({"visualization": "Radial_Wave"}, "radial_wave", ""),  # R11.5, #170
         ({"visualization": "radial"}, "waveform", "isn't waveform, analyzer, radial_breath"),
         ({"visualization": "3d"}, "waveform", "isn't waveform, analyzer, radial_breath"),
-        ({"visualization": 2}, "waveform", "radial_ripple or none"),
-        ({"visualization": None}, "waveform", "radial_ripple or none"),
+        ({"visualization": " Cymatic"}, "cymatic", ""),  # R11.6, #172
+        ({"visualization": 2}, "waveform", "cymatic or none"),
+        ({"visualization": None}, "waveform", "cymatic or none"),
         ([], "waveform", "appearance isn't a group"),
     ],
 )
@@ -351,7 +352,7 @@ def test_the_visualization_set_keeps_the_rest_of_the_file_valid_under_its_schema
     assert not settings.set_appearance(str(newer), HOME, "PC", visualization="none")
 
 
-@pytest.mark.parametrize("radial", settings.RADIALS)
+@pytest.mark.parametrize("radial", [*settings.RADIALS, "cymatic"])
 def test_each_radial_analyzer_is_kept_valid_under_the_schema_with_format_1(tmp_path, radial):
     # added to format 1's values (A2.10): an older MusiKata reads one as a value it can't use and
     # takes Waveform, as it does any other, and keeps the file's other fields
@@ -363,7 +364,44 @@ def test_each_radial_analyzer_is_kept_valid_under_the_schema_with_format_1(tmp_p
     with open(SCHEMA, encoding="utf-8") as f:
         jsonschema.validate(doc, json.load(f))
     assert settings.load(str(path), HOME).appearance.visualization == radial
-    assert settings.VISUALIZATIONS.index(radial) in range(2, 6)  # the picker's order (R11.4.5)
+    assert (
+        radial in settings.VISUALIZATIONS[:-1] and settings.VISUALIZATIONS[-1] == settings.CLEARED
+    )
+
+
+@pytest.mark.parametrize(
+    "appearance, want, problem",
+    [
+        ({}, "medium", ""),
+        ({"cymatic_sand": " Fine"}, "fine", ""),
+        ({"cymatic_sand": "coarse"}, "coarse", ""),
+        (
+            {"cymatic_sand": "sandy"},
+            "medium",
+            "appearance.cymatic_sand isn't fine or medium or coarse",
+        ),
+        ({"cymatic_sand": 3}, "medium", "appearance.cymatic_sand isn't"),
+    ],
+)
+def test_cymatics_sand_is_read_from_appearance_medium_by_default(appearance, want, problem):
+    got = parse({"format": 1, "appearance": appearance})
+    assert got.appearance.cymatic_sand == want
+    assert (problem in got.problems[0]) if problem else got.problems == ()
+    assert settings.shared_values(got)["appearance"]["cymatic_sand"] == want
+
+
+def test_cymatics_sand_set_is_kept_valid_under_the_schema_with_format_1(tmp_path):
+    # a field added within format 1 (A2.10): an older MusiKata doesn't read it, and keeps it
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"theme": "dark", "later": 1}}))
+    assert settings.set_appearance(str(path), HOME, "Other", cymatic_sand="coarse")
+    doc = json.loads(path.read_text())
+    assert doc["format"] == 1
+    assert doc["appearance"] == {"theme": "dark", "later": 1, "cymatic_sand": "coarse"}
+    with open(SCHEMA, encoding="utf-8") as f:
+        jsonschema.validate(doc, json.load(f))
+    assert settings.load(str(path), HOME).appearance.cymatic_sand == "coarse"
+    assert settings.CYMATIC_SANDS == ("fine", "medium", "coarse")
 
 
 def test_the_analyzers_bands_and_seconds_are_read_from_appearance_96_and_3_by_default():
@@ -956,10 +994,10 @@ def test_the_mini_player_set_keeps_its_other_places_and_the_file_valid_under_its
     assert not settings.set_mini_player(str(newer), HOME, "PC", layout="disc")
 
 
-@pytest.mark.parametrize("name", settings.MINI_LAYOUTS[5:9])
+@pytest.mark.parametrize("name", settings.MINI_LAYOUTS[5:10])
 def test_each_radial_layout_is_kept_valid_under_the_schema_with_format_1(tmp_path, name):
-    # added to format 1's values (A2.10, #170): an older MusiKata reads one as a value it can't
-    # use and takes Card, and leaves its place in the file unread, as a newer layout's; the
+    # added to format 1's values (A2.10, #170, #172): an older MusiKata reads one as a value it
+    # can't use and takes Card, and leaves its place in the file unread, as a newer layout's; the
     # file's other fields and the seven older layouts' places are kept
     path = tmp_path / "settings.json"
     path.write_text(json.dumps({

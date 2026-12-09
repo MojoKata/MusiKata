@@ -47,6 +47,7 @@ from .analyzeritem import Analyzer
 from .attention import Attention
 from .bridges import Library, Player
 from .coversonline import FindCovers
+from .cymaticitem import Cymatic
 from .dragging import Dragging
 from .duplicates import Duplicates
 from .edittags import EditTags
@@ -108,16 +109,20 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # (L02, L11, R2.7); an album's page and Folders' Cards are tinted by their covers' colours (R6.2.2),
 # which are waited for as the covers are. N01, N02 and N03 are Now Playing (R11.4) over Glass
 # Harbor's page, cued at Signal Fires with two songs added, with Waveform (R11.4.1), 3D analyzer
-# (R11.4.2) and No visualization (R11.4.3): paused, as every screen is, so the cover's spectrum has
-# settled to nothing, and the analyzer shows a still landscape of generated spectra, as the mockup
-# draws one (analyzeritem.generated: with nothing heard it would be flat), its controls shown, and
-# the picker's menu open on its seven choices, as N02's mockup draws it (NowPlayingView.go's
-# "nowPicker"); N11 is N02 at rest (R11.4.2): only the analyzer, grown into the room of the bar
-# slid away, and the progress line along the window's foot, still, as every screen is. N13 to N16
+# (R11.4.2) and the picker cleared (R11.4.3): paused, as every screen is, so the cover's spectrum
+# has settled to nothing, and the analyzer shows a still landscape of generated spectra, as the
+# mockup draws one (analyzeritem.generated: with nothing heard it would be flat), its controls
+# shown, and the picker's menu open on its seven choices in alphabetical order, as N02's mockup
+# draws it (NowPlayingView.go's "nowPicker"); N11 is N02 at rest (R11.4.2): only the analyzer,
+# grown into the room of the bar slid away, and the progress line along the window's foot, still,
+# as every screen is. N13 to N16
 # are the radial analyzers (R11.5) the same way: Radial wave with the picker open on it, then
 # Radial breath, scope and ripple, each a still moment of its ring round generated levels, as the
 # sketch of #170 draws them (Radial.go: "radial"); N17 is N13 at rest, the ring its size and its
-# centre lower with the view's middle (R11.5.1). N04 is N03 with the
+# centre lower with the view's middle (R11.5.1). N18 is Cymatic (R11.6) with the picker open on
+# it, the sand settled on A's figure as the mockup draws it (Cymatic.go: "cymatic", a figure),
+# taken after N02 (a screen at rest after one with the menu open would find it held by the menu),
+# and N19, after N17, is it at rest, the sand on G's filling the window. N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
 # 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
@@ -177,7 +182,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # and a sleep timer running, 23:40 left beside its item, as the mockup draws it; M03 is Cover and
 # Analyzer at rest, only the art and its spectrum or the analyzer, and the progress; M05 is the
 # four radial layouts, in M05's order, each round the still moment N13 to N16's are (Radial.go),
-# taken before M02 opens its menu.
+# and M06 Radial cymatic, its rays round the sand settled on D♯'s figure (Cymatic.go), taken before
+# M02 opens its menu.
 # Each is the window as the mini player (and its menu's own window) on a plain desktop, at its
 # layout's default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen,
 # Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
@@ -330,6 +336,19 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     (
+        "N18-now-playing-cymatic",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "cymatic",
+            "cymatic": 9,
+            "nowPicker": True,
+        },
+    ),
+    (
         "N13-now-playing-radial-wave",
         {
             "view": "album",
@@ -388,6 +407,19 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "added": ["Neap Tide", "Moonpull"],
             "nowPlaying": "radial_wave",
             "radial": True,
+            "nowRest": True,
+        },
+    ),
+    (
+        "N19-now-playing-cymatic-at-rest",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "cymatic",
+            "cymatic": 7,
             "nowRest": True,
         },
     ),
@@ -472,6 +504,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("M05-mini-radial-wave", {**MINI, "mini": "radial_wave", "radial": True}),
     ("M05-mini-radial-scope", {**MINI, "mini": "radial_scope", "radial": True}),
     ("M05-mini-radial-ripple", {**MINI, "mini": "radial_ripple", "radial": True}),
+    ("M06-mini-radial-cymatic", {**MINI, "mini": "radial_cymatic", "radial": True, "cymatic": 3}),
     ("M02-mini-player-menu", {**MINI, "mini": "remote", "miniMenu": True, "sleep": 1420}),
     ("M03-mini-analyzer-at-rest", {**MINI, "mini": "analyzer", "landscape": True}),
     ("M03-mini-cover-at-rest", {**MINI, "mini": "cover"}),
@@ -608,6 +641,14 @@ def radials(item: QQuickItem) -> list[Radial]:
     found = [item] if isinstance(item, Radial) else []
     for child in item.childItems():
         found.extend(radials(child))
+    return found
+
+
+def cymatics(item: QQuickItem) -> list[Cymatic]:
+    """The Cymatic items under `item`, shown or not."""
+    found = [item] if isinstance(item, Cymatic) else []
+    for child in item.childItems():
+        found.extend(cymatics(child))
     return found
 
 
@@ -816,6 +857,8 @@ class Tour(QObject):
                     analyzer.go(step)
                 for ring in radials(window.contentItem()):
                     ring.go(step)
+                for plate in cymatics(window.contentItem()):
+                    plate.go(step)
                 for spectrum in spectrums(window.contentItem()):
                     spectrum.go(step)
         self._size = 0

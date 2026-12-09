@@ -405,6 +405,11 @@ Item {
                                             Accessible.name: modelData.label
                                             Accessible.checkable: true
                                             Accessible.checked: chosen
+                                            Accessible.description: row.modelData.tip || ""
+                                            // a row's tip, where it has one (Cymatic sand's: whose it is)
+                                            ToolTip.visible: segmentHover.hovered && (row.modelData.tip || "") !== ""
+                                            ToolTip.text: row.modelData.tip || ""
+                                            ToolTip.delay: 400
                                             function pick() { dialog.focusKey = row.modelData.key; dialog.settings.set(row.modelData.key, segment.modelData.value) }
                                             Keys.onSpacePressed: pick()
                                             HoverHandler { id: segmentHover; cursorShape: Qt.PointingHandCursor }

@@ -78,6 +78,7 @@ THEMES = (("system", "Match system"), ("dark", "Dark"), ("light", "Light"))  # R
 REPLAYGAIN = (("album", "Album"), ("track", "Track"), ("off", "Off"))  # R7.5
 SCALES = (("windows-media", "Windows Media"), ("musikata", "MusiKata"))  # R10.4.1
 SPEEDS = ((6.0, "0.5×"), (3.0, "1×"), (1.5, "2×"))  # the 3D analyzer's gear's (R11.3.1)
+SANDS = (("fine", "Fine"), ("medium", "Medium"), ("coarse", "Coarse"))  # Cymatic's gear's (R11.6.3)
 MOTION = (("system", "Match system"), ("on", "On"), ("off", "Off"))  # R18.5
 LYRICS = (("lrc", "Beside the song as .lrc"), ("tags", "In the song's tags"), ("both", "Both"))
 KINDS = (("m3u8", ".m3u8 (UTF-8)"), ("m3u", ".m3u (for old players)"))  # R13.6
@@ -299,6 +300,10 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
             _row("appearance.analyzer_seconds", "Analyzer speed",
                  "How fast the analyzer's landscape moves back.", "choice", SHARED,
                  value=look["analyzer_seconds"], options=_options(SPEEDS)),
+            _row("appearance.cymatic_sand", "Cymatic sand",
+                 "Fine is more grains and smaller; Coarse fewer and larger.", "choice", SHARED,
+                 value=look.get("cymatic_sand", "medium"), options=_options(SANDS),
+                 tip="The sand of Now Playing's Cymatic, as its gear sets it"),
             _row("appearance.tint", "Tint views with the cover's colour",
                  "An album's page, Now Playing and Folders' cards take their cover's colour.",
                  "switch", SHARED, value=look["tint"]),
@@ -765,6 +770,14 @@ class Preferences(QObject):
             self._look()
         self._redo()
         return True
+
+    def follow(self, group: str, fields: Mapping[str, object]) -> None:
+        """Shared values changed and kept elsewhere (Now Playing's gear: the bands, speed and sand,
+        R11.3.1, R11.6.3): shown in their rows, not kept again."""
+        mine = self.state.shared.get(group, {})
+        if any(mine.get(k) != v for k, v in fields.items()):
+            self.state = applied(self.state, Change(SHARED, group, dict(fields)))
+            self._redo()
 
     @Slot(str, "QVariant")
     def set(self, key: str, value: object) -> None:
