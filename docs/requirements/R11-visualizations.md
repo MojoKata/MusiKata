@@ -1,10 +1,11 @@
 # R11. Visualizations
 
 MusiKata's visualizations are kept few on purpose: a linear waveform of the whole song, a 3D
-spectrum analyzer of what is playing now, and four radial analyzers of it, the spectrum round a
-ring that moves with the sound (#170). All use the gradient of the design tokens, cyan to violet to
-pink (R6.2). With no visualization, Now Playing shows the queue, and only a faint
-spectrum on the cover (R11.4.3). The mini player (R15) carries small ones of its own.
+spectrum analyzer of what is playing now, four radial analyzers of it, the spectrum round a ring
+that moves with the sound (#170), and Cymatic, sand on a shaken plate gathering on its still lines
+(#172). All use the gradient of the design tokens, cyan to violet to pink (R6.2). With the picker
+cleared, Now Playing shows the queue, and only a faint spectrum on the cover (R11.4.3). The mini
+player (R15) carries small ones of its own.
 
 R11.1. **The waveform** is the loudness of the whole song from start to end, drawn as thin rounded
 bars mirrored about a centre line. The part already played is drawn in the gradient, the rest in
@@ -41,13 +42,13 @@ buttons on the right.
 R11.4.1. With **Waveform** (`N01-now-playing-waveform`): the cover large on the left, then "Now
 playing · Track 4 of 10", the title, artist, album, year and genre, the rating, and chips for the
 format, bit depth and sample rate, bit rate and ReplayGain; the queue at full size on the right, as
-with No visualization (R11.4.3), from the top down to just above the waveform; and across the
+with the picker cleared (R11.4.3), from the top down to just above the waveform; and across the
 bottom the song's waveform, large, with the play head, its time, and minute marks, with no panel
 behind it.
 
 R11.4.2. With **3D analyzer**: the analyzer fills the view, with a small card of the cover, title
-and artist in the top-left corner. With a radial analyzer (R11.5) the same card, and all that
-follows here, holds as for the 3D analyzer. Its controls rest, as a video player's do
+and artist in the top-left corner. With a radial analyzer (R11.5) or Cymatic (R11.6) the same card,
+and all that follows here, holds as for the 3D analyzer. Its controls rest, as a video player's do
 (`N11-now-playing-3d-analyzer-at-rest`): 2 seconds after the mouse stops, the top row (‹ Library,
 the picker, Lyrics, Equalizer and the window buttons), the song's card, the gear's box and the
 octaves' labels fade out, and the now-playing bar slides down out of view, leaving the analyzer,
@@ -60,9 +61,9 @@ while the pointer is over a control or the bar, a control was given the focus by
 nothing holding them, when the pointer leaves the window (other than into a menu of its own) or
 another app or window becomes the active one; the window becoming active again doesn't show them.
 They fade in over about 0.2 seconds and out over 0.4, the bar sliding with them, at once with
-Reduce motion on (R18.5). With Waveform and No visualization they stay shown.
+Reduce motion on (R18.5). With Waveform, and with the picker cleared, they stay shown.
 
-R11.4.3. With **No visualization** (`N03-now-playing-queue`): the playing song on the left and the
+R11.4.3. With **the picker cleared** (`N03-now-playing-queue`): the playing song on the left and the
 queue on the right.
 
 - **The cover**, large, with the song's spectrum drawn over its lower part as 32 translucent white
@@ -88,11 +89,14 @@ R11.4.4. **Esc**, **‹ Library**, or the **Now Playing** button again goes back
 opened from.
 
 R11.4.5. **The visualization picker** is a drop-down showing the current choice with its icon
-("3D analyzer ▾"). Its menu lists **Waveform**, **3D analyzer**, then between two thin lines
-**Radial breath**, **Radial wave**, **Radial scope** and **Radial ripple**, then **No
-visualization**, each with its icon, the current one checked (`N02-now-playing-3d-analyzer`,
-`N13-now-playing-radial-wave`); the choice is kept. A radial one's icon is its ring (R11.5.2) with
-short rays round it.
+("3D analyzer ▾"). Its menu lists, in alphabetical order with no lines between them, **3D
+analyzer**, **Cymatic**, **Radial breath**, **Radial ripple**, **Radial scope**, **Radial wave** and
+**Waveform**, each with its icon, the current one checked (`N02-now-playing-3d-analyzer`,
+`N18-now-playing-cymatic`); the choice is kept. A radial one's icon is its ring (R11.5.2) with
+short rays round it; Cymatic's is a plate's rim with a four-lobed figure inside. A click on the
+checked one clears the picker, and so does its **×**, left of its chevron, whose tooltip is
+"Clear". Cleared, it shows "Visualization" in the muted colour, with no icon and no ×, and Now
+Playing shows the song and the queue (R11.4.3); that is kept too.
 
 R11.5. **The radial analyzers** (#170, `N13-now-playing-radial-wave` to
 `N16-now-playing-radial-ripple`) show the spectrum of what is playing now round a ring in the middle of the view: each band
@@ -123,3 +127,30 @@ R11.5.2. Each moves its ring in its own way:
 R11.5.3. They draw, slow down and stop as the 3D analyzer does (R11.3.2), and with Reduce motion on
 are replaced as it is (R18.5). The gear's box says only the bands ("Bands: 96"): they have no
 speed.
+
+R11.6. **Cymatic** (#172, `N18-now-playing-cymatic`) shows sand on a round plate shaken by the
+music, gathering on the lines of the plate's figure that stay still, as on a Chladni plate. The
+plate has no rim: the figure, its radius three eighths of the window's shorter side (300 px at
+1280 × 800), is in the middle of the view, and its rings carry on out to the view's edges, the
+outer ones as strong as the inner. Each grain is coloured by its angle round the centre, cyan at
+the top to pink at the foot, alike on both sides, as the radial analyzers' rings are (R11.5.2).
+The card and the gear sit over it as R11.4.2 says, and at rest the sand fills the window
+(`N19-now-playing-cymatic-at-rest`).
+
+R11.6.1. **The figure** is one of twelve, one a pitch class, the simplest at C: the strongest pitch
+class in what is heard (the spectrum's energy, A5.2, gathered into the twelve) picks it. A new
+pitch class must lead for about a quarter of a second before the figure changes, and when nothing
+has a clear pitch (drums, noise, silence) the last figure holds.
+
+R11.6.2. **The sand** follows the loudness: quiet music gathers it in tight, fine lines, and loud
+music shakes it looser, towards a cloud round them; each beat in the low bands (as radial ripple's,
+R11.5.2) gives it a brief kick. Even settled, some grains stay loose, hopping clear of the lines.
+When the figure changes no grain jumps: the sand slides from the old lines to the new.
+
+R11.6.3. Its gear sets the sand, **Fine**, **Medium** or **Coarse**, Medium by default, and its box
+says only that ("Sand: Medium"): Fine is more grains and smaller, Coarse fewer and larger, and
+cheaper to draw. There are as many grains as the window's size asks at that density, about 48,000
+in the view at Medium at 1280 × 800. The sand chosen is kept.
+
+R11.6.4. It draws, slows down and stops as the 3D analyzer does (R11.3.2), and with Reduce motion on
+is replaced as it is (R18.5).
