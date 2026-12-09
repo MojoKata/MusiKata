@@ -477,12 +477,13 @@ def settle(shell, qtbot):
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("mode", ["none", "waveform", "analyzer", "radial_wave"])
+@pytest.mark.parametrize("mode", ["none", "waveform", "analyzer", "radial_wave", "cymatic"])
 def test_the_switch_shows_the_lyrics_in_each_mode_with_no_warning_and_text_in_its_boxes(
     shell, qtbot, qtlog, mode
 ):
-    """R17.3, N04: the lyrics in the queue's place with No visualization, in Up next's with
-    Waveform, the line sung and the next over the analyzer with 3D analyzer or a radial one."""
+    """R17.3, N04: the lyrics in the queue's place with the picker cleared, in Up next's with
+    Waveform, the line sung and the next over the visualization with 3D analyzer, a radial one or
+    Cymatic."""
     words = shell.lyrics
     shell.player.go({"queue": "Glass Harbor"})
     shell.now.go({"nowPlaying": mode})

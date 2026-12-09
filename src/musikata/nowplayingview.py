@@ -3,7 +3,13 @@ Now Playing button, its cover, ‹ Library and Esc, R11.4.4), the visualization 
 and kept (R11.4.5), and what it says of the song playing: "Now playing · Track 4 of 10", the album
 line, the chips of its format, bit depth and sample rate, bit rate and ReplayGain (R11.4.1), the
 format N03 shows under its cover (R11.4.3), and the waveform's minute marks. The queue both
-Waveform and No visualization show is the Player bridge's `queueList` (#161).
+Waveform and the picker cleared show is the Player bridge's `queueList` (#161).
+
+The picker (R11.4.5) lists its seven choices by name in alphabetical order (`MODES`), the current
+one checked; a choice clicked is shown and kept (`choose`), and the checked one clicked, or the
+picker's ×, clears it (`clear`): cleared, it says "Visualization" with no icon and no ×, and Now
+Playing shows the song and the queue (R11.4.3), kept as "none", the value No visualization was
+kept as before #172, so a file reads the same both ways.
 
 Now Playing is drawn over everything above the now-playing bar, the sidebar and the header
 included; the view it was opened from stays as it was underneath, so closing it goes back there.
@@ -15,16 +21,18 @@ The choice of visualization is kept in the shared settings' `appearance` (A2.10)
 this computer and this person, as Appearance does (R13.9), not to the root; so are the 3D
 analyzer's bands and speed, set from its gear (R11.3.1), and what its gear and its labels say is
 decided here too. The radial analyzers (R11.5) draw the same bands; their gear says and sets only
-those, as they have no speed (`gear_text`), and the ring each draws is `radialKind`. The Lyrics
+those, as they have no speed (`gear_text`), and the ring each draws is `radialKind`; Cymatic's
+(R11.6.3) says and sets only its sand. The Lyrics
 switch (R17.3) is lyrics.py's; the Equalizer button (R19.2) opens equalizer.py's panel.
 
-With 3D analyzer or a radial analyzer (R11.4.2, R11.5), its controls rest as a video player's do
-(musikata.resting, as the mini player's Cover and Analyzer): the top row, the song's card, the
-gear and the octaves' labels fade out, and the now-playing bar slides away, 2 seconds after the
-mouse stops, leaving the analyzer; a mouse move over the window or a key press shows them again,
-and the song's change for a moment, while the window is active; a control under the pointer or
-tabbed to, or an open menu, keeps them; the pointer leaving the window or another window becoming
-active rests them at once. Waveform and No visualization keep them shown (`rests`)."""
+With 3D analyzer, a radial analyzer or Cymatic (R11.4.2, R11.5, R11.6), its controls rest as a
+video player's do (musikata.resting, as the mini player's Cover and Analyzer): the top row, the
+song's card, the gear and the octaves' labels fade out, and the now-playing bar slides away, 2
+seconds after the mouse stops, leaving the visualization; a mouse move over the window or a key
+press shows them again, and the song's change for a moment, while the window is active; a control
+under the pointer or tabbed to, or an open menu, keeps them; the pointer leaving the window or
+another window becoming active rests them at once. Waveform and the picker cleared keep them shown
+(`rests`)."""
 
 from __future__ import annotations
 
@@ -38,19 +46,33 @@ from PySide6.QtCore import QObject, Signal, Slot
 from PySide6.QtGui import QWindow
 
 from musikata_core.analysis.landscape import SECONDS
-from musikata_core.settings import ANALYZER_BANDS, ANALYZER_SPEEDS, RADIALS, VISUALIZATIONS
+from musikata_core.settings import (
+    ANALYZER_BANDS,
+    ANALYZER_SPEEDS,
+    CLEARED,
+    CYMATIC_SANDS,
+    RADIALS,
+    VISUALIZATIONS,
+)
 
 from .models import KINDS, LOSSLESS, artist_text, cover_url, time_text
 from .resting import Rest
 
-# each choice of the picker (R11.4.5), in its order: its setting, its name and its icon (Icons.js)
-MODES = {"waveform": ("Waveform", "wave"), "analyzer": ("3D analyzer", "cube"),
+# each choice of the picker (R11.4.5), in its order, its names' alphabetical order: its setting,
+# its name and its icon (Icons.js)
+MODES = {"analyzer": ("3D analyzer", "cube"), "cymatic": ("Cymatic", "cymatic"),
          "radial_breath": ("Radial breath", "radialBreath"),
-         "radial_wave": ("Radial wave", "radialWave"),
-         "radial_scope": ("Radial scope", "radialScope"),
          "radial_ripple": ("Radial ripple", "radialRipple"),
-         "none": ("No visualization", "nowave")}  # fmt: skip
-FILLING = ("analyzer", *RADIALS)  # the visualizations that fill the view, and rest (R11.4.2)
+         "radial_scope": ("Radial scope", "radialScope"),
+         "radial_wave": ("Radial wave", "radialWave"),
+         "waveform": ("Waveform", "wave")}  # fmt: skip
+assert [name for name, _ in MODES.values()] == sorted(name for name, _ in MODES.values())
+assert set(MODES) | {CLEARED} == set(VISUALIZATIONS)
+UNCHOSEN = "Visualization"  # what the picker says cleared (R11.4.5)
+# the visualizations that fill the view, and rest (R11.4.2)
+FILLING = ("analyzer", *RADIALS, "cymatic")
+SAND_NAMES = {"fine": "Fine", "medium": "Medium", "coarse": "Coarse"}  # Cymatic's sand (R11.6.3)
+assert tuple(SAND_NAMES) == CYMATIC_SANDS
 MARKS_AT_MOST = 12  # the waveform's minute marks, at most: longer songs mark every few minutes
 NOTHING = "Nothing is playing. Play a song, or press play on what's queued."
 MINUS = "−"  # the minus the mockups set before a negative gain
@@ -132,10 +154,19 @@ def analyzer_text(bands: int, seconds: float) -> str:
     return f"Bands: {bands} · Speed: {speed_text(seconds)}"
 
 
-def gear_text(mode: str, bands: int, seconds: float) -> str:
+def gear_text(mode: str, bands: int, seconds: float, sand: str = "medium") -> str:
     """What the gear says with `mode`: the 3D analyzer's bands and speed; a radial analyzer's
-    bands alone, as it has no speed (R11.5.3): Bands: 96."""
+    bands alone, as it has no speed (R11.5.3): Bands: 96; Cymatic's sand alone (R11.6.3): Sand:
+    Medium."""
+    if mode == "cymatic":
+        return f"Sand: {SAND_NAMES.get(sand, SAND_NAMES['medium'])}"
     return f"Bands: {bands}" if mode in RADIALS else analyzer_text(bands, seconds)
+
+
+def picked(current: str, clicked: str) -> str:
+    """What the picker shows after `clicked` is clicked in its menu with `current` shown (R11.4.5):
+    the choice clicked, or cleared when it was the one checked already."""
+    return CLEARED if clicked == current else clicked
 
 
 def radial_kind(mode: str) -> str:
@@ -145,8 +176,8 @@ def radial_kind(mode: str) -> str:
 
 
 def rests(opened: bool, mode: str) -> bool:
-    """Whether Now Playing's controls rest (R11.4.2): open, with 3D analyzer or a radial analyzer;
-    with Waveform and No visualization they stay shown."""
+    """Whether Now Playing's controls rest (R11.4.2): open, with 3D analyzer, a radial analyzer or
+    Cymatic; with Waveform and the picker cleared they stay shown."""
     return opened and mode in FILLING
 
 
@@ -194,14 +225,15 @@ class NowPlayingView(QObject):
     """Now Playing over the window (R11.4): open or not, its visualization, and the words of the
     song `player` (the Player bridge) shows, read through `read` with ReplayGain's `replaygain`
     mode (R7.5). `visualization` is the one kept (settings.Appearance), with the analyzer's `bands`
-    and `seconds` (R11.3.1); `keep` keeps a new one, given as the appearance group's fields
-    (Player.remember_appearance: on its thread). `controls` is whether its controls show, `fade`
+    and `seconds` (R11.3.1) and Cymatic's `sand` (R11.6.3); `keep` keeps a new one, given as the
+    appearance group's fields (Player.remember_appearance: on its thread). `controls` is whether
+    its controls show, `fade`
     their fade in and out, at Reduce motion's `motion` (R18.5); `rest` is what rests them, on
     `clock`."""
 
     changed = Signal()  # open, the visualization
     # its controls shown or at rest, and their fade: apart from `changed`, so that a control
-    # taking the focus as it opens (No visualization's queue) doesn't say `opened` changed in the
+    # taking the focus as it opens (the cleared picker's queue) doesn't say `opened` changed in the
     # middle of QML's binding on it (a binding loop)
     restChanged = Signal()
     songChanged = Signal()  # the song's words, its chips, the minute marks
@@ -217,6 +249,7 @@ class NowPlayingView(QObject):
         keep: Callable[..., object] | None = None,
         bands: int = 96,
         seconds: float = SECONDS,
+        sand: str = "medium",
         clock: Callable[[], float] = time.monotonic,
         motion: str = "system",
         parent: QObject | None = None,
@@ -226,6 +259,7 @@ class NowPlayingView(QObject):
         self._mode = visualization if visualization in VISUALIZATIONS else VISUALIZATIONS[0]
         self._bands = bands if bands in ANALYZER_BANDS else 96
         self._seconds = seconds if seconds > 0 else SECONDS
+        self._sand = sand if sand in CYMATIC_SANDS else "medium"
         self._opened = False
         self._song: int | None = None
         self._details: dict[str, Any] = {}
@@ -266,8 +300,20 @@ class NowPlayingView(QObject):
     # ---------- the picker (R11.4.5) ----------
 
     @Slot(str)
+    def choose(self, mode: str) -> None:
+        """A choice clicked in the picker's menu (R11.4.5): shown and kept, or the picker cleared
+        when it was the one checked."""
+        if mode in MODES:
+            self.setMode(picked(self._mode, mode))
+
+    @Slot()
+    def clear(self) -> None:
+        """The picker's ×: cleared, Now Playing showing the song and the queue (R11.4.5)."""
+        self.setMode(CLEARED)
+
+    @Slot(str)
     def setMode(self, mode: str) -> None:  # noqa: N802
-        """A choice of the picker: shown, and kept (R11.4.5)."""
+        """A visualization, or the picker cleared ("none"): shown, and kept (R11.4.5)."""
         if mode in VISUALIZATIONS and mode != self._mode:
             self._mode = mode
             self._stir_as_it_rests()
@@ -296,6 +342,15 @@ class NowPlayingView(QObject):
             self.analyzerChanged.emit()
             if self._keep is not None:
                 self._keep(analyzer_seconds=seconds)
+
+    @Slot(str)
+    def setSand(self, sand: str) -> None:  # noqa: N802
+        """Cymatic's sand chosen from its gear (R11.6.3): shown, and kept."""
+        if sand in CYMATIC_SANDS and sand != self._sand:
+            self._sand = sand
+            self.analyzerChanged.emit()
+            if self._keep is not None:
+                self._keep(cymatic_sand=sand)
 
     # ---------- its rest (R11.4.2) ----------
 
@@ -377,6 +432,11 @@ class NowPlayingView(QObject):
     def _get_mode(self) -> str:
         return self._mode
 
+    def _get_sand_choices(self) -> list[dict[str, Any]]:
+        return [
+            {"value": s, "text": name, "checked": s == self._sand} for s, name in SAND_NAMES.items()
+        ]
+
     def _get_modes(self) -> list[dict[str, Any]]:
         return [
             {"mode": m, "name": name, "icon": icon, "checked": m == self._mode}
@@ -384,10 +444,14 @@ class NowPlayingView(QObject):
         ]
 
     def _get_mode_name(self) -> str:
-        return MODES[self._mode][0]
+        return MODES[self._mode][0] if self._mode in MODES else UNCHOSEN
 
     def _get_mode_icon(self) -> str:
-        return MODES[self._mode][1]
+        return MODES[self._mode][1] if self._mode in MODES else ""
+
+    def _get_picker_name(self) -> str:
+        """The picker's name for a screen reader: Visualization: Cymatic; Visualization, cleared."""
+        return f"{UNCHOSEN}: {MODES[self._mode][0]}" if self._mode in MODES else UNCHOSEN
 
     def _get_band_choices(self) -> list[dict[str, Any]]:
         return [
@@ -410,13 +474,16 @@ class NowPlayingView(QObject):
         return "" if self._details or self._player.property("path") else NOTHING
 
     opened = QtProperty(bool, _get_opened, notify=changed)
-    mode = QtProperty(str, _get_mode, notify=changed)  # waveform, analyzer, radial_wave, none
+    mode = QtProperty(str, _get_mode, notify=changed)  # waveform, analyzer, cymatic, none
+    cleared = QtProperty(bool, lambda self: self._mode == CLEARED, notify=changed)  # R11.4.5
+    cymatic = QtProperty(bool, lambda self: self._mode == "cymatic", notify=changed)  # R11.6
     # the 3D analyzer or a radial one: it fills the view under the song's card and the gear
     fills = QtProperty(bool, lambda self: self._mode in FILLING, notify=changed)
     radialKind = QtProperty(str, lambda self: radial_kind(self._mode), notify=changed)  # wave
     modes = QtProperty(list, _get_modes, notify=changed)  # the picker's menu
     modeName = QtProperty(str, _get_mode_name, notify=changed)  # Waveform
-    modeIcon = QtProperty(str, _get_mode_icon, notify=changed)  # wave
+    modeIcon = QtProperty(str, _get_mode_icon, notify=changed)  # wave; "" cleared
+    pickerName = QtProperty(str, _get_picker_name, notify=changed)
     details = QtProperty(dict, _get_details, notify=songChanged)
     marks = QtProperty(list, _get_marks, notify=songChanged)  # [{at: 0.23, text: "1:00"}]
     emptyText = QtProperty(str, _get_empty_text, notify=songChanged)
@@ -430,7 +497,11 @@ class NowPlayingView(QObject):
         str, lambda self: analyzer_text(self._bands, self._seconds), notify=analyzerChanged
     )  # Bands: 96 · Speed: 1×
     gearText = QtProperty(
-        str, lambda self: gear_text(self._mode, self._bands, self._seconds), notify=analyzerChanged
-    )  # the analyzer's, or a radial one's: Bands: 96
+        str,
+        lambda self: gear_text(self._mode, self._bands, self._seconds, self._sand),
+        notify=analyzerChanged,
+    )  # the analyzer's, a radial one's (Bands: 96) or Cymatic's (Sand: Medium)
+    sand = QtProperty(str, lambda self: self._sand, notify=analyzerChanged)  # Cymatic's (R11.6.3)
+    sandChoices = QtProperty(list, _get_sand_choices, notify=analyzerChanged)
     bandChoices = QtProperty(list, _get_band_choices, notify=analyzerChanged)  # the gear's menu
     speedChoices = QtProperty(list, _get_speed_choices, notify=analyzerChanged)

@@ -79,11 +79,14 @@ class Playback:
     resume: bool = True
 
 
-# R11.4.5: the picker's choices, in its order, Waveform the default; the radial analyzers (R11.5)
-# came after `format` 1's first values, so an older MusiKata reads one as a value it can't use
-# and takes the default (A2.10)
+# R11.4.5: the picker's choices (its menu lists them by name, nowplayingview.MODES), Waveform the
+# default, and "none" for the picker cleared (R11.4.3); the radial analyzers (R11.5) and Cymatic
+# (R11.6) came after `format` 1's first values, so an older MusiKata reads one as a value it can't
+# use and takes the default (A2.10)
 RADIALS = ("radial_breath", "radial_wave", "radial_scope", "radial_ripple")
-VISUALIZATIONS = ("waveform", "analyzer", *RADIALS, "none")
+VISUALIZATIONS = ("waveform", "analyzer", *RADIALS, "cymatic", "none")
+CLEARED = "none"  # the picker cleared: Now Playing shows the queue (R11.4.3, R11.4.5)
+CYMATIC_SANDS = ("fine", "medium", "coarse")  # R11.6.3: Cymatic's sand, Medium the default
 ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
@@ -101,7 +104,8 @@ class Appearance:
     """R13.8's Appearance as read, as far as it is built: Now Playing's visualization, one of
     VISUALIZATIONS, chosen in its picker and kept (R11.4.5); and the 3D analyzer's bands, one of
     ANALYZER_BANDS, and the seconds its landscape holds (its speed), set from its gear and kept
-    (R11.3.1); and its Lyrics switch, on or off (R17.3); and Smooth scrolling (R6.13) and Open on
+    (R11.3.1); Cymatic's sand, one of CYMATIC_SANDS, set from its gear and kept (R11.6.3); and its
+    Lyrics switch, on or off (R17.3); and Smooth scrolling (R6.13) and Open on
     double-click (R6.12.2), each on or off, on by default. An older version's `minimize_for_mini`
     (Minimize MusiKata when the mini player opens, gone with the second window, #143) is no longer
     read, and stays in the file for that version, as any field this one doesn't know does
@@ -117,6 +121,7 @@ class Appearance:
     reduce_motion: str = "system"
     smooth_scrolling: bool = True
     open_on_double_click: bool = True
+    cymatic_sand: str = "medium"
 
 
 SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, each its own switch
@@ -356,9 +361,11 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
     double = _flag(
         value, "open_on_double_click", default.open_on_double_click, problems, "appearance"
     )
-    return Appearance(
-        shown, int(bands), float(seconds), lyrics, theme, tint, size, motion, smooth, double
+    sand = _choice(
+        value, "cymatic_sand", CYMATIC_SANDS, default.cymatic_sand, problems, "appearance"
     )
+    look = (lyrics, theme, tint, size, motion, smooth, double, sand)
+    return Appearance(shown, int(bands), float(seconds), *look)
 
 
 def _online(value: object, problems: list[str]) -> Online:
@@ -783,6 +790,7 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
             "analyzer_bands": a.analyzer_bands, "analyzer_seconds": a.analyzer_seconds,
             "tint": a.tint, "text_size": a.text_size, "reduce_motion": a.reduce_motion,
             "smooth_scrolling": a.smooth_scrolling, "open_on_double_click": a.open_on_double_click,
+            "cymatic_sand": a.cymatic_sand,
         },
         "online": {
             "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,

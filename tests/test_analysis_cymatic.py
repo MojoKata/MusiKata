@@ -16,6 +16,7 @@ import time
 import numpy as np
 import pytest
 
+from musikata_core import settings
 from musikata_core.analysis import cymatic, spectrum
 
 STOPS = [(0x22, 0xD3, 0xEE), (0xA7, 0x8B, 0xFA), (0xF4, 0x72, 0xB6)]
@@ -180,6 +181,8 @@ def test_the_fields_are_kept_for_a_size_and_made_anew_for_another():
         fields.of(figure, (2.1, 1.3))
     assert fields.of(3, (2.1, 1.3)) is not first  # only the last few are kept
     assert fields.of(3, (3.0, 1.3)).half_x == 3.0  # another size
+    tiny = fields.of(3, (0.0, 0.0))  # an item not yet sized: a field a step across all the same
+    assert (tiny.half_x, tiny.half_y) == (0.25, 0.25)
     disc = fields.of(3, None)
     assert disc.half_x == 1.0 and fields.of(3, None) is disc
 
@@ -205,6 +208,7 @@ def test_the_grains_follow_the_windows_area_at_the_sands_density_and_are_capped(
     assert fine > medium > coarse
     assert cymatic.GRAIN["fine"] < cymatic.GRAIN["medium"] < cymatic.GRAIN["coarse"]
     assert cymatic.grain_count(1280, 800, "lumpy") == medium
+    assert cymatic.SANDS == settings.CYMATIC_SANDS  # the setting's (R11.6.3, A2.10)
     assert cymatic.grain_count(3840, 2160) == cymatic.MOST
     assert cymatic.grain_count(-10, 800) == 0
     assert cymatic.place(1280, 712, 1280, 800, "coarse").grain == cymatic.GRAIN["coarse"]

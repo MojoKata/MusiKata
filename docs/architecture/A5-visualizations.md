@@ -44,12 +44,12 @@ modules to every download (A6.3), their look would need much undoing to match R6
 landscape's "3D" is a projection of 2D lines that the scene graph draws directly. The mockup
 `N02-now-playing-3d-analyzer` is drawn with the same projection.
 
-A5.5. **When nothing is shown** (R11.3.2, R11.5.3), neither the 3D analyzer, a radial analyzer
-(A5.7) nor the cover's spectrum (A5.6) on screen, in Now Playing or the mini player (R15.5: its
+A5.5. **When nothing is shown** (R11.3.2, R11.5.3, R11.6.4), neither the 3D analyzer, a radial
+analyzer (A5.7), Cymatic (A5.8) nor the cover's spectrum (A5.6) on screen, in Now Playing or the mini player (R15.5: its
 Analyzer, its radial layouts and its spectrums), they
 stop requesting frames, and the playback thread stops copying blocks into the analyzer's ring
-buffer (A4.3) until one is shown again. The 3D and radial analyzers share how (analyzeritem.py's
-`Paced`): each stops when hidden, its window minimized or playback paused, its last frame kept.
+buffer (A4.3) until one is shown again. The 3D and radial analyzers and Cymatic share how
+(analyzeritem.py's `Paced`): each stops when hidden, its window minimized or playback paused, its last frame kept.
 
 A5.6. **The cover's spectrum** (R11.4.3) is the spectrum of A5.2 gathered into 32 bands, drawn as
 one translucent geometry node over the cover image and updated at 30 frames a second, which is
@@ -162,3 +162,23 @@ N19 and M06 are drawn.
   most (`MOST`): a full-screen 1920 × 1080 window at Medium asks 110,000, at Fine 176,000, and the
   frame must leave room for the copy into the scene graph and the rest of the app. Past the cap
   the sand is thinner than its density. The test holds 48,000 under 8 ms and 120,000 under 16.
+- **The item**, `Cymatic` (cymaticitem.py), is the radial analyzers' twin (A5.7): `Paced` feeds it,
+  so it draws, slows down and stops as the 3D analyzer does (R11.6.4), and Now Playing's fills the
+  view under the card and the gear, as theirs does. Its plate's radius and its grains come from its
+  window's size in the interface's pixels (R18.3), its centre is the item's middle, and it clips
+  what it draws to itself, since its sand's box is the window's. Everything is one geometry node of
+  triangles coloured per vertex: the plate's glow (a fan in the gradient's middle colour fading out
+  to three quarters of the view's height, or the mini player's faint disc and its rim) and each
+  grain a square, two triangles, coloured by its angle round the centre, mirrored, from a palette
+  of 64 shades a kind. The core writes the vertices in the node's own layout, x and y as floats and
+  the colour as one 32-bit word, premultiplied, so the item copies them in as they are: building a
+  frame's 54,000 squares that way takes about a millisecond, where coloured rows filled field by
+  field took several. Where Qt Quick renders in software the glow is painted with `QPainter` and
+  the grains are put into the image's pixels by the core (`splat`), each a square of whole pixels,
+  as drawing 50,000 points one by one with `QPainter` from Python would take most of a second; the
+  tour's screens are that image. The tour's still moment (`Plate.hold`) places the sand on a
+  figure's lines and settles it at a moderate loudness, as N18, N19 and M06 draw it.
+- **The picker** lists its seven choices by name in alphabetical order with no lines; a click on
+  the checked one, or the ×, clears it (R11.4.5), decided in nowplayingview.py (`picked`). Cleared
+  is kept as `none`, the value No visualization had, so a file is read the same by MusiKata before
+  and after #172 (A2.10).

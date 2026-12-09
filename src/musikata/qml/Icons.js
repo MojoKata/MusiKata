@@ -108,9 +108,8 @@ const STROKE = {
     popout: "M9 4H4V16H16V11 M10 10L16.5 3.5 M11.5 3.5H16.5V8.5",
     expand: "M3.5 8V3.5H8 M16.5 8V3.5H12 M3.5 12V16.5H8 M16.5 12V16.5H12",
     undo: "M5 8H12.5C17.5 8 17.5 16 12.5 16H8 M8 4.8L4.8 8L8 11.2",
-    // Now Playing's (R11.4): the picker's 3D analyzer and No visualization, Lyrics, Equalizer
+    // Now Playing's (R11.4): the picker's 3D analyzer, Lyrics, Equalizer
     cube: "M10 2.5L17 6.3V13.7L10 17.5L3 13.7V6.3Z M3 6.3L10 10L17 6.3 M10 10V17.5",
-    nowave: "M3 8V12M5.8 5.5V14.5M8.6 3.5V16.5M11.4 6.5V13.5M14.2 4.5V15.5M17 7.5V12.5 M3 17L17 3",
     // the radial analyzers' (R11.4.5): each its ring (R11.5.2) with short rays round it: a plain
     // circle, a wavy one, a jagged one, and circles inside circles
     radialBreath: ellipse(10, 10, 4.6, 4.6) + spokes(10, 10, 7.4, 9.3, 8),
@@ -118,6 +117,8 @@ const STROKE = {
     radialScope: polar(a => Math.round((a + Math.PI / 2) * 12 / (2 * Math.PI)) % 2 ? 3.3 : 5.9, 12)
         + spokes(10, 10, 7.4, 9.3, 8),
     radialRipple: ellipse(10, 10, 1.4, 1.4) + ellipse(10, 10, 4.8, 4.8) + spokes(10, 10, 7.4, 9.3, 8),
+    // Cymatic's (R11.4.5, R11.6): a plate's rim, a four-lobed figure inside
+    cymatic: ellipse(10, 10, 8.6, 8.6) + polar(a => 4.3 + 1.3 * Math.cos(4 * a), 64),
     lyrics: "M4.5 3H15.5Q17.5 3 17.5 5V11.5Q17.5 13.5 15.5 13.5H8L4.5 17V13.5Q2.5 13.5 2.5 11.5V5"
         + "Q2.5 3 4.5 3Z M6 6.8H14 M6 9.8H11.5",
     eq: "M5 3V17M10 3V17M15 3V17",

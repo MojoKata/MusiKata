@@ -47,6 +47,7 @@ from .analyzeritem import Analyzer
 from .attention import Attention
 from .bridges import Library, Player
 from .coversonline import FindCovers
+from .cymaticitem import Cymatic
 from .dragging import Dragging
 from .duplicates import Duplicates
 from .edittags import EditTags
@@ -108,16 +109,19 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # (L02, L11, R2.7); an album's page and Folders' Cards are tinted by their covers' colours (R6.2.2),
 # which are waited for as the covers are. N01, N02 and N03 are Now Playing (R11.4) over Glass
 # Harbor's page, cued at Signal Fires with two songs added, with Waveform (R11.4.1), 3D analyzer
-# (R11.4.2) and No visualization (R11.4.3): paused, as every screen is, so the cover's spectrum has
-# settled to nothing, and the analyzer shows a still landscape of generated spectra, as the mockup
-# draws one (analyzeritem.generated: with nothing heard it would be flat), its controls shown, and
-# the picker's menu open on its seven choices, as N02's mockup draws it (NowPlayingView.go's
-# "nowPicker"); N11 is N02 at rest (R11.4.2): only the analyzer, grown into the room of the bar
-# slid away, and the progress line along the window's foot, still, as every screen is. N13 to N16
+# (R11.4.2) and the picker cleared (R11.4.3): paused, as every screen is, so the cover's spectrum
+# has settled to nothing, and the analyzer shows a still landscape of generated spectra, as the
+# mockup draws one (analyzeritem.generated: with nothing heard it would be flat), its controls
+# shown, and the picker's menu open on its seven choices in alphabetical order, as N02's mockup
+# draws it (NowPlayingView.go's "nowPicker"); N11 is N02 at rest (R11.4.2): only the analyzer,
+# grown into the room of the bar slid away, and the progress line along the window's foot, still,
+# as every screen is. N13 to N16
 # are the radial analyzers (R11.5) the same way: Radial wave with the picker open on it, then
 # Radial breath, scope and ripple, each a still moment of its ring round generated levels, as the
 # sketch of #170 draws them (Radial.go: "radial"); N17 is N13 at rest, the ring its size and its
-# centre lower with the view's middle (R11.5.1). N04 is N03 with the
+# centre lower with the view's middle (R11.5.1). N18 is Cymatic (R11.6) with the picker open on
+# it, the sand settled on A's figure as the mockup draws it (Cymatic.go: "cymatic", a figure),
+# and N19 is it at rest, the sand on G's filling the window. N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
 # 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
@@ -392,6 +396,32 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
         },
     ),
     (
+        "N18-now-playing-cymatic",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "cymatic",
+            "cymatic": 9,
+            "nowPicker": True,
+        },
+    ),
+    (
+        "N19-now-playing-cymatic-at-rest",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "cymatic",
+            "cymatic": 7,
+            "nowRest": True,
+        },
+    ),
+    (
         "N11-now-playing-3d-analyzer-at-rest",
         {
             "view": "album",
@@ -611,6 +641,14 @@ def radials(item: QQuickItem) -> list[Radial]:
     return found
 
 
+def cymatics(item: QQuickItem) -> list[Cymatic]:
+    """The Cymatic items under `item`, shown or not."""
+    found = [item] if isinstance(item, Cymatic) else []
+    for child in item.childItems():
+        found.extend(cymatics(child))
+    return found
+
+
 def spectrums(item: QQuickItem) -> list[CoverSpectrum]:
     """The covers' spectrums under `item`, shown or not."""
     found = [item] if isinstance(item, CoverSpectrum) else []
@@ -816,6 +854,8 @@ class Tour(QObject):
                     analyzer.go(step)
                 for ring in radials(window.contentItem()):
                     ring.go(step)
+                for plate in cymatics(window.contentItem()):
+                    plate.go(step)
                 for spectrum in spectrums(window.contentItem()):
                     spectrum.go(step)
         self._size = 0

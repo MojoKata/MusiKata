@@ -257,9 +257,18 @@
             "radial_wave",
             "radial_scope",
             "radial_ripple",
+            "cymatic",
             "none"
           ],
-          "description": "Now Playing's visualization (R11.4.5)"
+          "description": "Now Playing's visualization (R11.4.5): none is the picker cleared, which shows the queue (R11.4.3)"
+        },
+        "cymatic_sand": {
+          "enum": [
+            "fine",
+            "medium",
+            "coarse"
+          ],
+          "description": "Cymatic's sand, set from its gear (R11.6.3)"
         },
         "analyzer_bands": {
           "enum": [

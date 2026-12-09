@@ -16,11 +16,11 @@ import "."
 // With Waveform (R11.4.1, N01-now-playing-waveform): the cover large on the left, then "Now playing
 // · Track 4 of 10", the title, artist, album, year and genre, the rating (set by its stars, R10.2),
 // and the chips of the format, bit depth and sample rate, bit rate and ReplayGain; the queue at
-// full size on the right, as with No visualization (UpNext, `full`, #161); and across the bottom
+// full size on the right, as with the picker cleared (UpNext, `full`, #161); and across the bottom
 // the song's waveform, large, with the play head and its time, and the minute marks, on the view
 // itself, as the queue is (#161): clicking or dragging on it seeks there (R7.4).
 //
-// With No visualization (R11.4.3, N03-now-playing-queue): the cover with the song's spectrum over its
+// With the picker cleared (R11.4.3, R11.4.5, N03-now-playing-queue): the cover with the song's spectrum over its
 // lower part (CoverSpectrum, A5.6) and the progress line along its foot; under it the song's words,
 // rating and format; and the queue at full size on the right (UpNext, `full`).
 //
@@ -30,7 +30,8 @@ import "."
 // cover's colour: each slice's fill must be the colour behind it to hide the slices behind. With a
 // radial analyzer (R11.5, N13-now-playing-radial-wave to N16) the same, the spectrum round a ring
 // in the middle of the view (Radial, radialitem.py) in the analyzer's place, its gear saying and
-// setting only the bands (R11.5.3). Their
+// setting only the bands (R11.5.3); with Cymatic (R11.6, N18-now-playing-cymatic) the sand on its
+// plate (Cymatic, cymaticitem.py), its gear saying and setting only the sand (R11.6.3). Their
 // controls rest (N11-now-playing-3d-analyzer-at-rest): the top row, the card, the gear and the
 // octaves fade out (`reveal`, as nowplayingview's `controls` and `fade` say) and Main.qml slides
 // the now-playing bar away, the view's foot following it, so the analyzer grows into its room
@@ -39,8 +40,8 @@ import "."
 // every text says is the bridges' (nowplayingview.py, bridges.py).
 //
 // The Lyrics switch on (R17.3, N04-now-playing-lyrics) shows the song's lyrics (LyricsPanel,
-// lyrics.py) in place of the queue with Waveform and with No visualization; with 3D
-// analyzer or a radial one, the line sung and the next over the view's lower part.
+// lyrics.py) in place of the queue with Waveform and with the picker cleared; with 3D
+// analyzer, a radial one or Cymatic, the line sung and the next over the view's lower part.
 Rectangle {
     id: np
     required property var now          // nowplayingview.NowPlayingView
@@ -73,7 +74,7 @@ Rectangle {
                                     || (Theme.keyboard && np.focused === Theme.tabbed && np.focused !== np
                                         && np.within(np.focused))
     onHoldingChanged: np.now.hold(holding)
-    readonly property bool menuOpen: pickerMenu.visible || gearMenu.visible || bandsMenu.visible
+    readonly property bool menuOpen: pickerMenu.visible || gearMenu.visible || bandsMenu.visible || sandMenu.visible
     onMenuOpenChanged: np.now.menuHold(menuOpen)
     function within(item) {
         for (let at = item; at !== null && at !== undefined; at = at.parent)
@@ -96,8 +97,8 @@ Rectangle {
         objectName: "nowPlayingTint"
         anchors.fill: parent
         visible: np.tintName !== "" && !np.now.fills
-        readonly property real cx: np.now.mode === "none" ? noneCover.x + noneCover.width / 2 : waveCover.x + waveCover.width / 2
-        readonly property real cy: np.now.mode === "none" ? noneCover.y + noneCover.height / 2 : waveCover.y + waveCover.height / 2
+        readonly property real cx: np.now.cleared ? noneCover.x + noneCover.width / 2 : waveCover.x + waveCover.width / 2
+        readonly property real cy: np.now.cleared ? noneCover.y + noneCover.height / 2 : waveCover.y + waveCover.height / 2
         ShapePath {
             strokeColor: "transparent"
             fillGradient: RadialGradient {
@@ -110,8 +111,8 @@ Rectangle {
             PathRectangle { x: 0; y: 0; width: backdrop.width; height: backdrop.height }
         }
     }
-    // ---------- 3D analyzer (R11.4.2, N02) and the radial analyzers (R11.5, N13): under the top
-    // row, which they fill the view behind ----------
+    // ---------- 3D analyzer (R11.4.2, N02), the radial analyzers (R11.5, N13) and Cymatic (R11.6,
+    // N18): under the top row, which they fill the view behind ----------
 
     Item {
         id: analyzerMode
@@ -150,6 +151,18 @@ Rectangle {
             anchors.fill: parent
             visible: np.now.radialKind !== ""
             kind: np.now.radialKind || "breath"
+            player: np.player
+            playing: np.player.playing
+            bands: np.now.analyzerBands
+            colours: [Theme.cyan, Theme.accent, Theme.pink]
+            Accessible.role: Accessible.Animation
+            Accessible.name: np.now.modeName
+        }
+        Cymatic {  // the sand on its plate, its figure in the view's middle (R11.6)
+            objectName: "cymatic"
+            anchors.fill: parent
+            visible: np.now.cymatic
+            sand: np.now.sand
             player: np.player
             playing: np.player.playing
             bands: np.now.analyzerBands
@@ -207,7 +220,7 @@ Rectangle {
                 font { family: Theme.sans; pixelSize: 12 }
             }
         }
-        Rectangle {  // the gear: the bands and speed (a radial one's bands), and the menu that sets them
+        Rectangle {  // the gear: the bands and speed (a radial one's bands, Cymatic's sand), and its menu
             id: gear
             objectName: "analyzerGear"
             x: parent.width - width - 28
@@ -221,8 +234,8 @@ Rectangle {
             border.color: gear.menu.visible ? Theme.accent : Theme.border
             Accessible.role: Accessible.ButtonMenu
             Accessible.name: qsTr("Analyzer settings: %1").arg(np.now.gearText)
-            // a radial analyzer's menu has only the bands (R11.5.3)
-            readonly property var menu: np.now.radialKind !== "" ? bandsMenu : gearMenu
+            // a radial analyzer's menu has only the bands (R11.5.3), Cymatic's only the sand (R11.6.3)
+            readonly property var menu: np.now.cymatic ? sandMenu : np.now.radialKind !== "" ? bandsMenu : gearMenu
             HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
             ToolTip.visible: gearHover.hovered
             ToolTip.text: qsTr("Analyzer settings")
@@ -306,6 +319,18 @@ Rectangle {
             Setting { objectName: "radialBands48"; choice: np.now.bandChoices[0]; onTriggered: np.now.setBands(choice.value) }
             Setting { objectName: "radialBands96"; choice: np.now.bandChoices[1]; onTriggered: np.now.setBands(choice.value) }
             Setting { objectName: "radialBands128"; choice: np.now.bandChoices[2]; onTriggered: np.now.setBands(choice.value) }
+        }
+        Menu {  // Cymatic's gear: only the sand (R11.6.3)
+            id: sandMenu
+            objectName: "sandMenu"
+            width: 200
+            topPadding: 8
+            bottomPadding: 8
+            background: Rectangle { radius: 10; color: Theme.raised; border.color: Theme.borderStrong }
+            Heading { label: qsTr("Sand") }
+            Setting { objectName: "sandFine"; choice: np.now.sandChoices[0]; onTriggered: np.now.setSand(choice.value) }
+            Setting { objectName: "sandMedium"; choice: np.now.sandChoices[1]; onTriggered: np.now.setSand(choice.value) }
+            Setting { objectName: "sandCoarse"; choice: np.now.sandChoices[2]; onTriggered: np.now.setSand(choice.value) }
         }
         Column {  // the line sung and the next, over the view's lower part (R17.3)
             objectName: "analyzerLyrics"
@@ -431,7 +456,8 @@ Rectangle {
         spacing: 10
         opacity: np.reveal
         visible: opacity > 0
-        Rectangle {  // the visualization picker (R11.4.5): its choice and icon, its menu below
+        Rectangle {  // the visualization picker (R11.4.5): its choice and icon, the × that clears it,
+            // its menu below; cleared, "Visualization" muted with no icon and no ×
             id: picker
             objectName: "visualizationPicker"
             width: 236
@@ -440,22 +466,43 @@ Rectangle {
             color: pickerMenu.visible ? Theme.accentSoft : (pickerHover.hovered ? Theme.hover : Theme.surface)
             border.color: pickerMenu.visible ? Theme.accent : Theme.border
             Accessible.role: Accessible.ComboBox
-            Accessible.name: qsTr("Visualization: %1").arg(np.now.modeName)
+            Accessible.name: np.now.pickerName
             HoverHandler { id: pickerHover; cursorShape: Qt.PointingHandCursor }
-            ToolTip.visible: pickerHover.hovered
+            ToolTip.visible: pickerHover.hovered && !clearHover.hovered
             ToolTip.text: qsTr("Choose a visualization")
             ToolTip.delay: 400
-            TapHandler { onTapped: pickerMenu.popup(picker, 0, picker.height + 6) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pickerMenu.popup(picker, 0, picker.height + 6) }
             Ring { onActivated: pickerMenu.popup(picker, 0, picker.height + 6) }
-            Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; name: np.now.modeIcon; size: 15; color: Theme.accentHi }
+            Icon { x: 14; anchors.verticalCenter: parent.verticalCenter; visible: !np.now.cleared; name: np.now.modeIcon; size: 15; color: Theme.accentHi }
             Text {
-                x: 40
-                width: parent.width - 70
+                objectName: "pickerText"
+                x: np.now.cleared ? 16 : 40
+                width: parent.width - x - (np.now.cleared ? 36 : 62)
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight
                 text: np.now.modeName
-                color: Theme.text
-                font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
+                color: np.now.cleared ? Theme.muted : Theme.text
+                font { family: Theme.sans; pixelSize: 13; weight: np.now.cleared ? Font.Normal : Font.DemiBold }
+            }
+            Rectangle {  // the × that clears it (R11.4.5)
+                id: clearButton
+                objectName: "pickerClear"
+                x: parent.width - 58
+                anchors.verticalCenter: parent.verticalCenter
+                width: 24
+                height: 24
+                radius: 6
+                visible: !np.now.cleared
+                color: clearHover.hovered ? Theme.hover : "transparent"
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Clear")
+                HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+                ToolTip.visible: clearHover.hovered
+                ToolTip.text: qsTr("Clear")
+                ToolTip.delay: 400
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: np.now.clear() }
+                Ring { onActivated: np.now.clear() }
+                Icon { anchors.centerIn: parent; name: "close"; size: 12; color: Theme.muted }
             }
             Icon { x: parent.width - 27; anchors.verticalCenter: parent.verticalCenter; name: "chevDown"; size: 14; color: Theme.muted }
         }
@@ -518,15 +565,14 @@ Rectangle {
             }
             background: Rectangle { x: 6; width: choice.width - 12; radius: 7; color: choice.highlighted ? Theme.hover : "transparent" }
         }
-        Choice { objectName: "chooseWaveform"; mode: np.now.modes[0]; onTriggered: np.now.setMode(mode.mode) }
-        Choice { objectName: "chooseAnalyzer"; mode: np.now.modes[1]; onTriggered: np.now.setMode(mode.mode) }
-        RaisedSeparator { }  // the radial analyzers between two thin lines (R11.4.5)
-        Choice { objectName: "chooseRadialBreath"; mode: np.now.modes[2]; onTriggered: np.now.setMode(mode.mode) }
-        Choice { objectName: "chooseRadialWave"; mode: np.now.modes[3]; onTriggered: np.now.setMode(mode.mode) }
-        Choice { objectName: "chooseRadialScope"; mode: np.now.modes[4]; onTriggered: np.now.setMode(mode.mode) }
-        Choice { objectName: "chooseRadialRipple"; mode: np.now.modes[5]; onTriggered: np.now.setMode(mode.mode) }
-        RaisedSeparator { }
-        Choice { objectName: "chooseNone"; mode: np.now.modes[6]; onTriggered: np.now.setMode(mode.mode) }
+        // the seven by name in alphabetical order (R11.4.5); the checked one clicked clears it
+        Choice { objectName: "chooseAnalyzer"; mode: np.now.modes[0]; onTriggered: np.now.choose(mode.mode) }
+        Choice { objectName: "chooseCymatic"; mode: np.now.modes[1]; onTriggered: np.now.choose(mode.mode) }
+        Choice { objectName: "chooseRadialBreath"; mode: np.now.modes[2]; onTriggered: np.now.choose(mode.mode) }
+        Choice { objectName: "chooseRadialRipple"; mode: np.now.modes[3]; onTriggered: np.now.choose(mode.mode) }
+        Choice { objectName: "chooseRadialScope"; mode: np.now.modes[4]; onTriggered: np.now.choose(mode.mode) }
+        Choice { objectName: "chooseRadialWave"; mode: np.now.modes[5]; onTriggered: np.now.choose(mode.mode) }
+        Choice { objectName: "chooseWaveform"; mode: np.now.modes[6]; onTriggered: np.now.choose(mode.mode) }
     }
     Connections {  // the tour's picker open (N02, N13), or closed again
         target: np.now
@@ -651,7 +697,7 @@ Rectangle {
                 }
             }
         }
-        UpNext {  // the queue at full size (R7.2, R11.4.1, #161), as with No visualization
+        UpNext {  // the queue at full size (R7.2, R11.4.1, #161), as with the picker cleared
             id: waveQueue
             objectName: "waveQueue"
             visible: !np.words
@@ -771,13 +817,13 @@ Rectangle {
         }
     }
 
-    // ---------- No visualization (R11.4.3, N03) ----------
+    // ---------- the picker cleared (R11.4.3, N03) ----------
 
     Item {
         id: noneMode
         objectName: "queueMode"
         anchors.fill: parent
-        visible: np.now.mode === "none"
+        visible: np.now.cleared
 
         Cover {
             id: noneCover

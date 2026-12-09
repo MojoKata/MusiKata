@@ -71,6 +71,25 @@ def test_a_radial_analyzers_gear_says_only_its_bands_and_its_kind_is_its_ring():
     assert nowplayingview.radial_kind("analyzer") == "" and nowplayingview.radial_kind("x") == ""
 
 
+def test_cymatics_gear_says_only_its_sand():
+    assert nowplayingview.gear_text("cymatic", 96, 3.0) == "Sand: Medium"  # R11.6.3
+    assert nowplayingview.gear_text("cymatic", 128, 6.0, "fine") == "Sand: Fine"
+    assert nowplayingview.gear_text("cymatic", 96, 3.0, "coarse") == "Sand: Coarse"
+    assert nowplayingview.gear_text("cymatic", 96, 3.0, "?") == "Sand: Medium"
+    assert nowplayingview.gear_text("radial_wave", 96, 3.0, "fine") == "Bands: 96"
+    assert nowplayingview.radial_kind("cymatic") == ""
+
+
+def test_a_click_on_a_choice_shows_it_and_on_the_checked_one_clears_the_picker():
+    assert nowplayingview.picked("waveform", "cymatic") == "cymatic"  # R11.4.5
+    assert nowplayingview.picked("cymatic", "cymatic") == "none"  # the checked one: cleared
+    assert nowplayingview.picked("none", "analyzer") == "analyzer"
+    assert list(nowplayingview.MODES) == [
+        "analyzer", "cymatic", "radial_breath", "radial_ripple", "radial_scope", "radial_wave",
+        "waveform",
+    ]  # fmt: skip
+
+
 def test_the_analyzers_gear_says_its_bands_and_speed():
     assert nowplayingview.analyzer_text(96, 3.0) == "Bands: 96 · Speed: 1×"  # N02's
     assert nowplayingview.analyzer_text(128, 1.5) == "Bands: 128 · Speed: 2×"
@@ -188,19 +207,25 @@ def test_nothing_playing_says_so(shell):
 @pytest.mark.slow
 def test_the_picker_lists_its_seven_choices_the_current_one_checked_and_kept(shell, qtbot):
     now = shell.now
-    assert now.property("mode") == "none"  # as the shared settings kept it (R11.4.5)
+    assert now.property("mode") == "none"  # cleared, as the shared settings kept it (R11.4.5)
+    assert now.property("cleared") and now.property("modeName") == "Visualization"
+    assert now.property("modeIcon") == "" and now.property("pickerName") == "Visualization"
     modes = now.property("modes")
     assert [(m["name"], m["icon"], m["checked"]) for m in modes] == [
-        ("Waveform", "wave", False), ("3D analyzer", "cube", False),
-        ("Radial breath", "radialBreath", False), ("Radial wave", "radialWave", False),
-        ("Radial scope", "radialScope", False), ("Radial ripple", "radialRipple", False),
-        ("No visualization", "nowave", True),
+        ("3D analyzer", "cube", False), ("Cymatic", "cymatic", False),
+        ("Radial breath", "radialBreath", False), ("Radial ripple", "radialRipple", False),
+        ("Radial scope", "radialScope", False), ("Radial wave", "radialWave", False),
+        ("Waveform", "wave", False),
     ]  # fmt: skip
     icons = tree.qml("Icons.js")  # each in the app's set; a radial one its ring with short rays
     assert all(f"\n    {m['icon']}: " in icons for m in modes)
     for name in ("radialBreath", "radialWave", "radialScope", "radialRipple"):
         drawn = re.search(rf"\n    {name}: (.*?)\n    \w+: ", icons, re.S)
         assert drawn and "spokes(10, 10, 7.4, 9.3, 8)" in drawn.group(1), name
+    drawn = re.search(r"\n    cymatic: (.*?)\n", icons)  # a plate's rim, a four-lobed figure
+    assert (
+        drawn and "ellipse(10, 10, 8.6, 8.6)" in drawn.group(1) and "cos(4 * a)" in drawn.group(1)
+    )
     kept = []
     view = nowplayingview.NowPlayingView(shell.player, None, keep=lambda **f: kept.append(f))
     view.setMode("analyzer")
@@ -213,6 +238,19 @@ def test_the_picker_lists_its_seven_choices_the_current_one_checked_and_kept(she
         kept[-1] == {"visualization": "radial_scope"} and view.property("modeIcon") == "radialScope"
     )
     assert view.property("radialKind") == "scope" and view.property("fills")
+    assert view.property("pickerName") == "Visualization: Radial scope"
+    view.choose("cymatic")  # R11.6
+    assert kept[-1] == {"visualization": "cymatic"} and view.property("cymatic")
+    assert view.property("fills") and view.property("radialKind") == ""
+    view.choose("cymatic")  # the checked one again: cleared, and kept so
+    assert kept[-1] == {"visualization": "none"} and view.property("cleared")
+    assert not view.property("fills") and view.property("modeName") == "Visualization"
+    view.choose("none")  # not a choice of its menu
+    view.choose("waveform")
+    view.clear()  # its ×
+    assert [k["visualization"] for k in kept[-2:]] == ["waveform", "none"]
+    view.clear()  # cleared already: nothing more
+    assert kept[-1] == {"visualization": "none"} and len(kept) == 6
     assert (
         nowplayingview.NowPlayingView(shell.player, None, visualization="?").property("mode")
         == "waveform"
@@ -243,7 +281,7 @@ def test_the_choice_is_kept_in_the_shared_settings_on_the_keepers_thread(tmp_pat
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("mode", ["waveform", "none", "analyzer", *settings.RADIALS])
+@pytest.mark.parametrize("mode", ["waveform", "none", "analyzer", *settings.RADIALS, "cymatic"])
 @pytest.mark.slow
 def test_each_mode_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbot, qtlog, mode):
     shell.player.go({"queue": "Glass Harbor", "at": 1})
@@ -300,6 +338,7 @@ def test_the_analyzer_and_the_covers_bars_draw_in_the_window_while_a_song_plays(
 def test_only_the_3d_or_a_radial_analyzers_controls_rest_and_only_while_now_playing_is_open():
     assert nowplayingview.rests(True, "analyzer")
     assert all(nowplayingview.rests(True, radial) for radial in settings.RADIALS)  # R11.4.2
+    assert nowplayingview.rests(True, "cymatic") and not nowplayingview.rests(False, "cymatic")
     assert not nowplayingview.rests(True, "waveform") and not nowplayingview.rests(True, "none")
     assert not nowplayingview.rests(False, "analyzer")
     assert not nowplayingview.rests(False, "radial_wave")
@@ -548,23 +587,21 @@ def test_the_pickers_menu_chooses_a_visualization_and_the_later_ones_say_so(shel
     # shown checked, each setting it
     view = tree.qml("NowPlayingView.qml")
     assert "onTapped: pickerMenu.popup(picker, 0, picker.height + 6)" in view
-    names = ("chooseWaveform", "chooseAnalyzer", "chooseRadialBreath", "chooseRadialWave",
-             "chooseRadialScope", "chooseRadialRipple", "chooseNone")  # fmt: skip
+    names = ("chooseAnalyzer", "chooseCymatic", "chooseRadialBreath", "chooseRadialRipple",
+             "chooseRadialScope", "chooseRadialWave", "chooseWaveform")  # fmt: skip
     for n, name in enumerate(names):
         item = tree.qml_item(view, name)
-        assert f"mode: np.now.modes[{n}]; onTriggered: np.now.setMode(mode.mode)" in item
-    # the radial ones between two thin lines (R11.4.5)
+        assert f"mode: np.now.modes[{n}]; onTriggered: np.now.choose(mode.mode)" in item
+    # by name in alphabetical order, with no lines between them (R11.4.5)
     menu = view[view.index("id: pickerMenu") : view.index("Connections {  // the tour's picker")]
     order = [menu.index(f'objectName: "{name}"') for name in names]
-    lines = [i for i in range(len(menu)) if menu.startswith("RaisedSeparator", i)]
-    assert order == sorted(order) and len(lines) == 2
-    assert order[1] < lines[0] < order[2] and order[5] < lines[1] < order[6]
+    assert order == sorted(order) and "RaisedSeparator" not in menu and "chooseNone" not in view
     modes = now.property("modes")
-    assert [m["mode"] for m in modes] == ["waveform", "analyzer", *settings.RADIALS, "none"]
-    assert [m["mode"] for m in modes if m["checked"]] == [now.property("mode")]
-    now.setMode(now.property("modes")[0]["mode"])
+    assert [m["mode"] for m in modes] == list(nowplayingview.MODES)
+    assert now.property("mode") == "none" and not any(m["checked"] for m in modes)  # cleared
+    now.choose(now.property("modes")[6]["mode"])
     qtbot.waitUntil(lambda: now.property("mode") == "waveform", timeout=WAIT)
-    assert [m["checked"] for m in now.property("modes")] == [True] + [False] * 6
+    assert [m["checked"] for m in now.property("modes")] == [False] * 6 + [True]
     assert find(shell, "waveformMode").isVisible() and not find(shell, "queueMode").isVisible()
     assert find(shell, "lyricsSwitch").property("later") == ""  # R17.3: built (lyrics.py)
     assert find(shell, "equalizerButton").property("later") == ""  # R19.2: built (equalizer.py)
@@ -605,7 +642,10 @@ def test_the_gear_lists_the_bands_and_speeds_the_current_ones_checked_and_kept(s
     # setting its value
     source = tree.qml("NowPlayingView.qml")
     assert "analyzerAgo" not in source and 'qsTr("now")' not in source  # no time words (#143)
-    assert 'readonly property var menu: np.now.radialKind !== "" ? bandsMenu : gearMenu' in source
+    assert (
+        'readonly property var menu: np.now.cymatic ? sandMenu : np.now.radialKind !== "" ?'
+        " bandsMenu : gearMenu" in source
+    )
     assert (
         "onTapped: gear.menu.popup(gear, gear.width - gear.menu.width, gear.height + 6)" in source
     )
@@ -680,6 +720,105 @@ def test_a_radial_analyzer_fills_the_view_as_the_3d_one_with_a_gear_of_only_its_
     qtbot.waitUntil(lambda: not radial.property("running"), timeout=WAIT)
     now.go({})
     assert not radial.isVisible()
+
+
+@pytest.mark.slow
+def test_the_pickers_x_clears_it_and_cleared_it_says_visualization_muted(shell, qtbot):
+    """R11.4.5: the × left of the chevron clears the picker, not opening its menu; cleared, it
+    says "Visualization" in the muted colour with no icon and no ×, and the song and the queue
+    show (R11.4.3)."""
+    now = shell.now
+    shell.player.go({"queue": "Glass Harbor", "at": 1})
+    now.go({"nowPlaying": "cymatic"})
+    settle(shell, qtbot)
+    picker, x = find(shell, "visualizationPicker"), find(shell, "pickerClear")
+    text = find(shell, "pickerText")
+    assert x.isVisible() and text.property("text") == "Cymatic"
+    chosen = QColor(text.property("color"))
+    source = tree.qml("NowPlayingView.qml")
+    clear = tree.qml_item(source, "pickerClear")
+    assert 'ToolTip.text: qsTr("Clear")' in clear and "onTapped: np.now.clear()" in clear
+    assert x.mapToScene(QPointF(0, 0)).x() < picker.mapToScene(QPointF(picker.width() - 27, 0)).x()
+    click(shell, x)
+    qtbot.waitUntil(lambda: now.property("cleared"), timeout=WAIT)
+    settle(shell, qtbot)
+    view = find(shell, "nowPlaying")
+    assert not view.property("menuOpen")  # the × doesn't open the menu
+    assert not x.isVisible() and text.property("text") == "Visualization"
+    assert QColor(text.property("color")) != chosen  # muted
+    assert text.property("font").weight() < 600  # not bold
+    assert find(shell, "queueMode").isVisible() and not find(shell, "analyzerMode").isVisible()
+    click(shell, picker)  # the picker itself opens its menu
+    qtbot.waitUntil(lambda: view.property("menuOpen"), timeout=WAIT)
+    now.pickerRequested.emit(False)  # closed again
+    now.go({})
+
+
+@pytest.mark.slow
+def test_cymatic_fills_the_view_as_the_3d_analyzer_with_a_gear_of_only_its_sand(shell, qtbot):
+    """R11.4.2, R11.6 to R11.6.4: the card and the gear as the 3D analyzer's, the gear saying and
+    setting only the sand, kept; the figure three eighths of the window's shorter side in radius,
+    in the view's middle, its sand kept as the bar slides away at rest while the centre glides
+    down with the view's middle; drawing while a song plays, stopped when paused."""
+    now, p, window = shell.now, shell.player, shell.window
+    clock = [1000.0]
+    now.rest.clock = lambda: clock[0]
+    p.go({"queue": "Glass Harbor", "at": 1})
+    window.requestActivate()
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
+    now.setMode("cymatic")
+    now.open()
+    settle(shell, qtbot)
+    sand, bar = find(shell, "cymatic"), find(shell, "nowPlayingBar")
+    assert sand.isVisible() and not find(shell, "radial").isVisible()
+    assert find(shell, "analyzerCard").isVisible() and find(shell, "analyzerGear").isVisible()
+    assert (
+        not find(shell, "nowPlayingTint").isVisible()
+        and not find(shell, "analyzerLabels").isVisible()
+    )
+    assert now.property("gearText") == "Sand: Medium" and sand.property("sand") == "medium"
+    assert [(c["text"], c["checked"]) for c in now.property("sandChoices")] == [
+        ("Fine", False), ("Medium", True), ("Coarse", False),
+    ]  # fmt: skip
+    source = tree.qml("NowPlayingView.qml")
+    menu = source[source.index("id: sandMenu") :]
+    menu = menu[: menu.index("\n        }\n")]
+    for n, name in enumerate(("sandFine", "sandMedium", "sandCoarse")):
+        assert f'objectName: "{name}"; choice: np.now.sandChoices[{n}]' in menu
+    assert "onTriggered: np.now.setSand(choice.value)" in menu and "band" not in menu.lower()
+    medium = sand.property("grains")
+    now.setSand("coarse")
+    qtbot.waitUntil(lambda: sand.property("sand") == "coarse", timeout=WAIT)
+    assert now.property("gearText") == "Sand: Coarse" and sand.property("grains") < medium
+    # the figure: 3/8 of the window's shorter side in radius, in the view's middle (R11.6)
+    where = sand._plate.place
+    assert where.unit == pytest.approx(0.375 * min(window.width(), window.height()))
+    assert (where.cx, where.cy) == (sand.width() / 2, sand.height() / 2)
+    count = len(sand._plate.sand)
+    clock[0] += resting.HOLD  # at rest: the bar slides away, the sand stays
+    now.rest.resting_in.timeout.emit()
+    qtbot.waitUntil(lambda: not bar.isVisible(), timeout=WAIT)
+    rested = sand._plate.place
+    assert rested.unit == where.unit and len(sand._plate.sand) == count
+    assert rested.cy == pytest.approx(where.cy + bar.height() / 2)
+    p.toggle()  # plays: it draws
+    qtbot.waitUntil(lambda: sand.property("running") and p.analyzer.on, timeout=WAIT)
+    p.toggle()  # paused: it stops, its last frame kept
+    qtbot.waitUntil(lambda: not sand.property("running"), timeout=WAIT)
+    now.go({})
+    assert not sand.isVisible()
+
+
+def test_cymatics_sand_is_set_from_its_gear_and_kept(qapp):
+    kept = []
+    view = nowplayingview.NowPlayingView(Bridge(), None, keep=lambda **f: kept.append(f), sand="?")
+    assert view.property("sand") == "medium"
+    view.setSand("fine")
+    view.setSand("fine")  # again: nothing more
+    view.setSand("lumpy")  # not a choice
+    assert kept == [{"cymatic_sand": "fine"}] and view.property("sand") == "fine"
+    assert [c["checked"] for c in view.property("sandChoices")] == [True, False, False]
+    assert nowplayingview.NowPlayingView(Bridge(), None, sand="coarse").property("sand") == "coarse"
 
 
 @pytest.mark.slow

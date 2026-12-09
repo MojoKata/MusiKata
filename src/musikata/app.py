@@ -62,6 +62,7 @@ from . import (
     analyzeritem,
     applog,
     curveitem,
+    cymaticitem,
     discitem,
     garbage,
     lastinput,
@@ -588,7 +589,7 @@ def load(
     now = NowPlayingView(
         player, index.read, shared.playback.replaygain, look.visualization,
         keep=player.remember_appearance, bands=look.analyzer_bands, seconds=look.analyzer_seconds,
-        motion=look.reduce_motion,
+        sand=look.cymatic_sand, motion=look.reduce_motion,
     )  # fmt: skip
     # the lyrics of the song shown (R17), the switch kept as the visualization is, saved where the
     # root's settings say (R13.11) through the batch and the change history
@@ -762,6 +763,7 @@ def load(
     analyzeritem.register()
     discitem.register()
     radialitem.register()
+    cymaticitem.register()
     curveitem.register()
     engine.load(QUrl.fromLocalFile(QML))
     objects = engine.rootObjects()

@@ -331,7 +331,9 @@ class Fields:
 
     def of(self, figure: int, box: tuple[float, float] | None) -> Field:
         """`figure`'s field for the plate `box` (the sand's halves) or the disc (None)."""
-        rounded = None if box is None else tuple(math.ceil(h / BOX_STEP) * BOX_STEP for h in box)
+        rounded = None
+        if box is not None:  # never none across: an item not yet sized has a field to read
+            rounded = tuple(max(1, math.ceil(h / BOX_STEP)) * BOX_STEP for h in box)
         if (rounded is None) != self._disc or rounded != self._box:
             self._kept.clear()
             self._box, self._disc = rounded, rounded is None  # type: ignore[assignment]
