@@ -16,6 +16,11 @@
 # container's /tmp, where each test's folder and home are, is in memory (a tmpfs): on a disk, the
 # fsyncs of the index's and the safe writes' tests made most of a run's time.
 #
+# MUSIKATA_CPUS=N limits the container to N cores' worth of time (docker's --cpus; unset, or 0,
+# no limit, the default), so a run here can be as pressed as CI's 4-core runner, or more:
+# MUSIKATA_CPUS=2 with MUSIKATA_WORKERS=4 finds the tests that wait on the wrong thing before CI
+# does (docs/process/testing.md, "In parallel"). `auto` counts the machine's cores, not the limit.
+#
 # A run that takes over 15 minutes (a whole run takes a few) is ended with SIGABRT, sent to pytest
 # and its workers alike (timeout signals its process group), on which faulthandler (pytest's)
 # prints every thread's stack in each, and fails (124): a deadlock never stalls it.
@@ -54,7 +59,7 @@ mkdir -p "$OUT"
 # clock is moved and ended with the container. norewinds: without it the null sink sleeps up to two
 # seconds before each new stream plays. The container's user is named first (lib-tier1.sh: dbus-daemon
 # needs a name for its uid).
-exec docker run --rm --tmpfs /tmp:exec,mode=1777 --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 \
+exec docker run --rm --cpus="${MUSIKATA_CPUS:-0}" --tmpfs /tmp:exec,mode=1777 --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 \
     -e MUSIKATA_SKIPS="${MUSIKATA_SKIPS-tier1}" -e FAKETIME -e MUSIKATA_TZ -e MUSIKATA_COVERAGE -e MUSIKATA_WORKERS \
     -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$OUT:/out" "$IMG" sh -c \
     'id -un >/dev/null 2>&1 || echo "tier1:x:$(id -u):$(id -g):tier 1:$HOME:/bin/sh" >> /etc/passwd

@@ -103,13 +103,19 @@ def test_a_window_without_its_optional_parts_closes_the_rest_in_order_and_delete
     assert not any(Shiboken.isValid(o) for o in (player, counts, library))
 
 
-def run(*args, **more):
+# what a run of MusiKata in a process of its own may take before the test fails: a hang's limit,
+# never reached by a run that works. The whole tour takes a minute alone, and more than two beside
+# three busy workers on CI's four cores (it was ended at 120 s there), so it has ten.
+RUN, TOUR = 120, 600
+
+
+def run(*args, budget=RUN, **more):
     path = os.pathsep.join(
         p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p
     )
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=path, **more)
     return subprocess.run([sys.executable, "-m", "musikata", *args], env=env, cwd=ROOT,
-                          capture_output=True, text=True, timeout=120)  # fmt: skip
+                          capture_output=True, text=True, timeout=budget)  # fmt: skip
 
 
 def test_the_version():
@@ -121,7 +127,7 @@ def test_the_version():
 def test_a_whole_run_scans_the_root_and_tours_it(tmp_path):
     (tmp_path / "Music").mkdir()
     (tmp_path / "Music" / "Undertow.flac").write_bytes(b"not audio")
-    r = run("--root", str(tmp_path / "Music"), "--tour", str(tmp_path / "tour"))
+    r = run("--root", str(tmp_path / "Music"), "--tour", str(tmp_path / "tour"), budget=TOUR)
     assert r.returncode == 0, r.stdout + r.stderr
     assert (
         "added=1" in r.stderr
@@ -391,7 +397,7 @@ def test_a_closed_windows_objects_are_deleted_at_its_close_and_gone_without_a_co
     assert [r() for r in gone] == [None] * 7
 
 
-def test_the_first_starts_window_that_doesnt_load_says_so(tmp_path, monkeypatch):
+def test_the_first_starts_window_that_doesnt_load_says_so(tmp_path, monkeypatch, qapp):
     monkeypatch.setattr(app, "FIRST_QML", str(tmp_path / "Missing.qml"))
     with pytest.raises(RuntimeError, match="didn't load"):
         app.first_start({"HOME": str(tmp_path)})

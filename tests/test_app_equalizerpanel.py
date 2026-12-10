@@ -356,6 +356,7 @@ def test_a_handle_dragged_sets_its_frequency_and_gain_heard_at_once_and_shown_ch
     panel.choose("Bass boost")  # chosen again: as saved
     assert panel.property("name") == "Bass boost" and heard(engine, qtbot, 9) == presets.tone(
         presets.find("Bass boost", ()))  # fmt: skip
+    qtbot.waitUntil(lambda: kept.calls != [], timeout=WAIT)  # kept on a thread of its own
     assert kept.calls == [{"preset": "Bass boost"}]  # bands set are never kept unsaved
 
 

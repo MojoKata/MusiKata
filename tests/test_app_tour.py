@@ -104,7 +104,8 @@ def alone(tmp_path, only="", mini=False):
     src = os.pathsep.join(p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p)
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=src)
     argv = [sys.executable, "-c", ALONE, str(tmp_path), ROOT, only, "mini" if mini else ""]
-    done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=300)
+    # a hang's limit: the whole tour takes a minute alone, two beside busy workers on CI's cores
+    done = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=600)
     assert done.returncode == 0, done.stderr[-3000:]
     return json.loads(done.stdout.strip().splitlines()[-1])
 

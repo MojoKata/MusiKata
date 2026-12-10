@@ -47,8 +47,17 @@ environment leaves this list, and R1.1, together.
   with other workers is slower in every thread, so a test that counts what the GUI thread showed
   of each step of a thread's work holds that work to the GUI thread's pace (`fakes.Paced`): the
   first scan's views counted at each batch saw two batches at once when the GUI thread fell a
-  batch behind. Tests that truly can't run apart would be marked `xdist_group`, with the reason,
-  and the runs moved to `--dist loadgroup`, which keeps a group on one worker; none needs it.
+  batch behind. For the same reason a test that leaves a view it has just scrolled waits for QML
+  to finish the rows it makes in the background (`incubatingObjectCount`), or Qt says it dropped
+  them; a run of MusiKata in a process of its own has a budget that holds beside three busy
+  workers (the whole tour: ten minutes, for a minute's work); and a test that times arithmetic
+  (the analyzers' frames) times the process's CPU, not the wall clock a busy machine stretches.
+  A test that needs Qt's application (an engine, a window) asks for it (`qapp`, or `qtbot`): run
+  first on a worker, one that leaned on an earlier test's made the worker abort.
+  `scripts/test-tier1.sh` with `MUSIKATA_CPUS=2 MUSIKATA_WORKERS=4` presses a run harder than CI
+  does, to find such tests first. Tests that truly can't run apart would be marked `xdist_group`,
+  with the reason, and the runs moved to `--dist loadgroup`, which keeps a group on one worker;
+  none needs it.
   The tests' temporary files are in memory, tier 1's on a tmpfs over its container's `/tmp`, and
   `check.sh`'s and `test-changed.sh`'s in `/dev/shm` where the system has one (the last run's
   kept): on a disk, the fsyncs of the index's and the safe writes' tests made most of a run's

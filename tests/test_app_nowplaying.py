@@ -1266,7 +1266,7 @@ def test_a_song_moved_is_found_by_its_hash_and_one_gone_leaves_the_queue(tmp_pat
 
 
 @pytest.mark.slow
-def test_a_kept_file_broken_by_a_sync_starts_an_empty_queue_and_says_so(tmp_path, caplog):
+def test_a_kept_file_broken_by_a_sync_starts_an_empty_queue_and_says_so(tmp_path, caplog, qapp):
     shell = reload(tmp_path, tmp_path / "Music", SONGS)
     shell.player.go({"queue": "Glass Harbor"})
     shell.close()
