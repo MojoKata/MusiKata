@@ -4,10 +4,8 @@ the queue as the panel the bar's queue button opens and Now Playing list it (#16
 played, oldest first, then the song playing, then the songs coming up (those the user added first,
 then the rest of the list the queue plays from), under three headings.
 
-Each run of rows under one heading is a group (`spans`). As the list scrolls, a group's heading
-stays in view within the room its group takes (`pinned_heading`, #161): its bottom edge is held
-between the top of the group's first row and the top of its last, so it leaves its place over the
-first row only to stay at the list's top, and goes with the last row.
+Each run of rows under one heading is a group, and as the list scrolls a group's heading stays in
+view within the room its group takes (#161), as listgroups works out for every list grouped so.
 
 What every text says is decided here (docs/process/coding.md: QML only lays out and binds); the
 queue itself is musikata_core.audio.queue's, and the Player bridge (bridges.py) changes it."""
@@ -15,8 +13,7 @@ queue itself is musikata_core.audio.queue's, and the Player bridge (bridges.py) 
 from __future__ import annotations
 
 import sqlite3
-from bisect import bisect_right
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -36,6 +33,7 @@ from musikata_core.albums import ALBUM_ORDER
 from musikata_core.audio.gain import AlbumPlace, Loudness
 from musikata_core.audio.queue import ALL, ONE, Entry, Queue
 
+from .listgroups import pinned_heading, spans
 from .models import artist_text, cover_url, key_name, plural, time_text, title_of
 from .selection import NOT_MINE, Selection
 
@@ -141,43 +139,6 @@ def group_words(count: int, seconds: float) -> str:
     its songs' lengths is known."""
     songs = plural(count, "song")
     return f"({songs} · {span_text(seconds)})" if seconds > 0 else f"({songs})"
-
-
-def spans(sections: Sequence[str]) -> list[tuple[int, int, str]]:
-    """The groups of a queue's rows: each run of rows under one heading (`sections`, a row's),
-    as its first row, the row after its last, and its heading."""
-    out: list[tuple[int, int, str]] = []
-    for i, section in enumerate(sections):
-        if out and out[-1][2] == section:
-            out[-1] = (out[-1][0], i + 1, section)
-        else:
-            out.append((i, i + 1, section))
-    return out
-
-
-def pinned_heading(
-    groups: Sequence[tuple[int, int, str]], top_row: int, into: float, row: float, head: float
-) -> tuple[str, float] | None:
-    """The heading held at the list's top (#161), and its top edge, in the list's view: with the
-    view's top `into` the row `top_row`, each row `row` high and a group's first `head` higher
-    for its heading over it. The heading's bottom edge is held between the top of its group's
-    first row and the top of its last; None while it is in its own place over the first row,
-    wholly out of view, or the view's top isn't in a row."""
-    at = bisect_right([g[0] for g in groups], top_row) - 1
-    if top_row < 0 or at < 0 or top_row >= groups[at][1]:
-        return None
-    start, end, section = groups[at]
-    # the tops of the group's first row and of the row at the view's top, in the view
-    top_of_start = -into - ((top_row - start) * row + head if top_row > start else 0)
-    last = end - 1
-    top_of_last = -into + (last - top_row) * row + (head if top_row == start < last else 0)
-    first_body = top_of_start + head
-    last_body = top_of_last + (head if last == start else 0)
-    bottom = min(max(head, first_body), last_body)
-    top = bottom - head
-    if top <= top_of_start or top <= -head:
-        return None
-    return section, top
 
 
 ROLES = (
