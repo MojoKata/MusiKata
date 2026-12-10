@@ -40,7 +40,12 @@ holding the file, the root scanned, and the file played to its end, then it quit
 well; and `musikata --fingerprint` on a generated tone, which runs the fpcalc the build carries
 beside its packages (A7.3) and fails when it can't be found or run. Each writes `build/release/`
 with a `.sha256` beside the build; CI's jobs `appimage`, `windows`, `macos-arm64` and
-`macos-x86_64` build, start and keep each, and `ci` needs them.
+`macos-x86_64` build, start and keep each, and `ci` needs them. A pull request skips `macos-x86_64`:
+under Rosetta it takes 6 to 7 minutes, which alone would break the run's time budget (ci.md, "Time
+budget"), so the Intel `.dmg` is built on each push to master (and so in the `dev` builds) and on
+each tag. A native Intel runner (`macos-15-intel`) built it in under 3 minutes in a trial on Dec 10
+2026, but another run waited 16 minutes and failed to get one, and GitHub is retiring them, so it
+isn't used. A `dev-<PR>` draft (a pull request's builds) has no Intel `.dmg`.
 
 Each `.dmg` opens to its own window (R1.4.1, A6.5.3), 600 × 450 with its title bar: `MusiKata.app`,
 an arrow with "Drag" above it and the link to Applications on a background picture of one grey, with

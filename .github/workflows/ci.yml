@@ -3,8 +3,8 @@
 # coverage report against the floors and the 80 % each module of src/ needs, the tour on the demo
 # library with its layout check, and the Pages site with the tour's screens, which a push to master
 # publishes. The builds (docs/process/build-and-release.md, "The builds"): the AppImage, the Windows
-# installer and the two .dmgs, each started once and kept with its .sha256, unsigned (signing is the
-# release's). A v* tag: its version checked against __version__, and once everything passed and the
+# installer and the two .dmgs (the Intel one on master and tags only), each started once and kept with
+# its .sha256, unsigned (signing is the release's). A v* tag: its version checked against __version__, and once everything passed and the
 # owner approved the release environment, the AppImage signed (`sign`) and the draft release made
 # with the nine files (`release`; docs/process/release.md). A push to master, once everything
 # passed: its four builds as the draft pre-release `dev`, replacing the last one, unsigned and never
@@ -308,7 +308,11 @@ jobs:
           path: build/release/MusiKata-*-arm64.dmg*
           if-no-files-found: error
 
+  # Not on a pull request: under Rosetta it takes 6 to 7 minutes, which alone breaks the run's time
+  # budget (docs/process/ci.md), and GitHub's Intel runners can fail to start at all; master and
+  # tags build it, so every merge and release is checked (build-and-release.md, "The builds")
   macos-x86_64:
+    if: github.event_name != 'pull_request'
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -374,10 +378,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci_times.py --gate
       - env:
+          EVENT: ${{ github.event_name }}
           RESULTS: ${{ needs.tier1.result }} ${{ needs.coverage.result }} ${{ needs.tour.result }} ${{ needs.appimage.result }} ${{ needs.windows.result }} ${{ needs.macos-arm64.result }} ${{ needs.macos-x86_64.result }}
         run: |
           echo "tier1, coverage, tour, appimage, windows, macos-arm64, macos-x86_64: $RESULTS"
-          test "$RESULTS" = "success success success success success success success"
+          want="success success success success success success success"
+          # a pull request doesn't build the Intel .dmg (macos-x86_64)
+          [ "$EVENT" != pull_request ] || want="success success success success success success skipped"
+          test "$RESULTS" = "$want"
 
   # a v* tag, once `ci` passed and the owner approved the run's release environment
   # (genesis.md, 8): the AppImage's .asc, made by the release key's signing subkey, the environment's
