@@ -10,8 +10,9 @@
 # The demo library (scripts/demo_library.py) is made in build/demo when it isn't there, or has no
 # change history (R4.9), root's settings (R9.5's same genres, R3.3's pattern of the user's own),
 # album in one file (R2.8), copy of Signal Fires (R2.12) or its lyrics (R17.1), album in the wrong
-# encoding (R4.10), P01's playlists (R8) or P02's smart playlist (R8.9) yet. It is the home's Music folder in the
-# container, so the screens show ~/Music, as on a new user's computer. The tour runs three times,
+# encoding (R4.10), P01's playlists (R8), P02's smart playlist (R8.9) or two-disc album (R2.6.3)
+# yet. It is the home's Music folder in the container, so the screens show ~/Music, as on a new
+# user's computer. The tour runs three times,
 # once in each state it has screens for (src/musikata/tour.py): the library; the same root
 # unmounted (X02, R2.10); a first start with nothing configured (X01, R2.1).
 # A crash prints every thread's stack (PYTHONFAULTHANDLER), and a run that fails its exit code.
@@ -32,9 +33,10 @@ if [ ! -d "$DEMO/Music/.musikata/history" ] ||
     [ ! -f "$DEMO/Music/Lumen Drift/2019 - Glass Harbor/04 - Signal Fires.lrc" ] ||
     [ ! -d "$DEMO/Music/Ñåâåðíûé Âåòåð/Òèõàÿ Ãàâàíü" ] ||
     [ ! -f "$DEMO/Music/Playlists/Evening Focus.m3u8" ] ||
-    [ ! -f "$DEMO/Music/Playlists/Four stars and up.m3u8" ]; then
+    [ ! -f "$DEMO/Music/Playlists/Four stars and up.m3u8" ] ||
+    [ ! -f "$DEMO/Music/Ironwood Choir/Hymns for Machines/2-01 - Harbor Night.flac" ]; then
     # made before it had its history, its settings, its album in one file, its copies, its
-    # lyrics, its tags in the wrong encoding or its playlists: anew
+    # lyrics, its tags in the wrong encoding, its playlists or its two discs: anew
     echo "== the demo library, in $DEMO" >&2
     docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e PYTHONDONTWRITEBYTECODE=1 \
         -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$DEMO:/demo" "$IMG" sh -c \

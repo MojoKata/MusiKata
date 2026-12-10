@@ -7,19 +7,21 @@ is narrow, and its sort and ⋮ menu do what they say.
 Why: a QML view is only checked by loading it; a binding to a role that isn't there, or a cover
 whose provider fails, shows only as a warning in the log and an empty tile."""
 
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 import tree
 from fakes import FakeClock
-from PySide6.QtCore import QBuffer, QPointF, Qt, QUrl
+from PySide6.QtCore import Q_ARG, QBuffer, QMetaObject, QPointF, Qt, QUrl
 from PySide6.QtGui import QAccessible, QColor, QImage
 from PySide6.QtMultimedia import QAudioDevice
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
 
 from musikata import app, layout, player, tour
+from musikata import dragging as dnd
 from musikata_core import art, patterns, scanner
 from musikata_core.tags import AudioInfo, Tags
 
@@ -1068,4 +1070,180 @@ def test_a_folders_songs_follow_its_folders_in_every_mode_at_their_size_told_apa
     head = [i for i in tree.walk(one(shell, "selectAll").parentItem()) if i.property("text") == "#"]
     assert len(head) == 1 and visible(head[0])
     assert layout.faults(shell.window) == []
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+# ---------- disc headings (R2.6.3, #166) ----------
+
+HYMNS = "Ironwood Choir/Hymns for Machines"
+
+
+@pytest.fixture
+def discs(tmp_path, qapp):
+    """An album on two discs of 12 songs in its one folder, "1-01.flac" to "2-12.flac", the Disc
+    total tagged on the first disc's alone; and a folder of bonus songs inside it."""
+    root = tmp_path / "Music"
+    root.mkdir()
+    s = app.load(str(root), {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)},
+                 FakeClock(), lambda: ThreadPoolExecutor(1),
+                 lambda: player.Engine(output=QAudioDevice))  # fmt: skip
+    batch, info = [], AudioInfo("flac", 200.0, 900, 44100, 2)
+    for disc in (1, 2):
+        for t in range(1, 13):
+            tags = Tags(title=f"Hymn {disc}.{t}", artist="Ironwood Choir",
+                        album="Hymns for Machines", track=t, disc=disc,
+                        disctotal=2 if disc == 1 else None)  # fmt: skip
+            path = f"{HYMNS}/{disc}-{t:02d}.flac"
+            batch.append(scanner.Read(scanner.Seen(path, 10, 1), tags, info, path))
+    bonus = Tags(title="Bonus", artist="Ironwood Choir", album="Hymns Bonus", track=1)
+    path = f"{HYMNS}/Bonus/01.flac"
+    batch.append(scanner.Read(scanner.Seen(path, 10, 1), bonus, info, path))
+    s.index.write(lambda c: scanner.write_batch(c, batch, {})).result()
+    s.library.reload()
+    s.window.show()
+    yield s
+    s.close()
+
+
+def row_at(rows, i):
+    """Row `i` of the list `rows` as its delegate draws it; None while it isn't made."""
+    content = rows.property("contentItem")
+    found = [r for r in content.childItems() if r.property("index") == i
+             and r.property("headed") is not None and r.isVisible()]  # fmt: skip
+    return found[0] if found else None
+
+
+def scroll_to(rows, qtbot, i, into):
+    """`rows` scrolled so its top is `into` row `i`'s top (its heading's, when it has one)."""
+    QMetaObject.invokeMethod(rows, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 0))
+    qtbot.waitUntil(lambda: row_at(rows, i) is not None, timeout=WAIT)
+    rows.setProperty("contentY", row_at(rows, i).y() + into)
+
+
+def scene_y(item, y=0.0):
+    return item.mapToScene(QPointF(0, y)).y()
+
+
+@pytest.mark.slow
+def test_an_albums_page_heads_each_disc_and_holds_its_heading_at_the_top_as_it_scrolls(
+    discs, qtbot, qtlog
+):
+    """R2.6.3, as R11.4.3: "Disc 1 of 2" over the first disc's first song, "Disc 2 of 2" over the
+    second's (its Disc total untagged, the first disc's says 2); scrolled, the heading of the disc
+    at the top stays there, the rows going out of sight under it, until it goes with the disc's
+    last row."""
+    discs.library.go({"view": "album", "album": "Hymns for Machines"})
+    settle(discs, qtbot)
+    songs = one(discs, "albumSongs")
+    tracks = discs.library.property("album").property("songs")
+    qtbot.waitUntil(lambda: row_at(songs, 0) is not None, timeout=WAIT)
+    assert row_at(songs, 0).property("heading") == "Disc 1 of 2"
+    assert row_at(songs, 1).property("heading") == "" and row_at(songs, 1).property("headed") == 0
+    assert tracks.group_of(12) == ("Disc 2 of 2", True)
+    pinned = tree.one(discs.window.contentItem(), "albumPinned")
+    assert not pinned.isVisible()  # every heading in its place
+    scroll_to(songs, qtbot, 3, 10)  # into the first disc: its heading held at the top
+    qtbot.waitUntil(lambda: pinned.isVisible(), timeout=WAIT)
+    assert pinned.property("text") == "Disc 1 of 2" and pinned.property("y") == 0
+    top = scene_y(songs.parentItem())  # the list's top, clipped away to the heading's foot
+    assert top == pytest.approx(scene_y(pinned, 28), abs=1)
+    assert layout.faults(discs.window) == []
+    scroll_to(songs, qtbot, 11, -10)  # its last row's top 10 under the list's top: they go together
+    qtbot.waitUntil(lambda: pinned.property("y") == pytest.approx(-18, abs=1), timeout=WAIT)
+    assert pinned.property("text") == "Disc 1 of 2"
+    scroll_to(songs, qtbot, 12, 40)  # into the second disc
+    qtbot.waitUntil(lambda: pinned.property("text") == "Disc 2 of 2", timeout=WAIT)
+    assert row_at(songs, 12).property("heading") == "Disc 2 of 2"
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
+def test_the_keys_clicks_and_drags_on_an_albums_page_go_over_its_disc_headings(discs, qtbot):
+    """R2.6.3: a heading is no row: Shift+arrow, Shift-click and Ctrl+A select across discs, a
+    click on a heading selects nothing, the arrows bring a row into view clear of the heading held
+    at the top, and a drag carries the selection across discs, never from a heading."""
+    lib = discs.library
+    lib.go({"view": "album", "album": "Hymns for Machines"})
+    settle(discs, qtbot)
+    songs = one(discs, "albumSongs")
+    tracks = lib.property("album").property("songs")
+    scroll_to(songs, qtbot, 10, 0)
+    qtbot.waitUntil(lambda: row_at(songs, 13) is not None, timeout=WAIT)
+    click_row(discs, row_at(songs, 11))  # the first disc's last song
+    qtbot.waitUntil(lambda: tracks.property("selectionCount") == 1, timeout=WAIT)
+    press(discs, Qt.Key.Key_Down, Qt.KeyboardModifier.ShiftModifier)  # and the second's first
+    qtbot.waitUntil(lambda: tracks.property("selectionCount") == 2, timeout=WAIT)
+    chosen = set(tracks.selected_songs())
+    assert [tracks.row(i)["title"] for i in range(24) if tracks.song_at(i) in chosen] == [
+        "Hymn 1.12", "Hymn 2.1"]  # fmt: skip
+    click_row(discs, row_at(songs, 13), Qt.KeyboardModifier.ShiftModifier)
+    qtbot.waitUntil(lambda: tracks.property("selectionCount") == 3, timeout=WAIT)
+    heading = row_at(songs, 12)
+    QTest.mouseClick(discs.window, Qt.MouseButton.LeftButton, PLAIN,
+                     heading.mapToScene(QPointF(300, 14)).toPoint())  # fmt: skip
+    qtbot.wait(100)  # nothing happens
+    assert tracks.property("selectionCount") == 3
+    ran = []  # a drag from a selected row carries the selection, across the discs
+    discs.dragging._run = lambda drag: ran.append(json.loads(bytes(drag.mimeData().data(dnd.MIME))))
+    start = row_at(songs, 12).mapToScene(QPointF(300, 28 + 20)).toPoint()
+    QTest.mousePress(discs.window, Qt.MouseButton.LeftButton, PLAIN, start)
+    for n in range(1, 8):
+        QTest.mouseMove(discs.window, start + QPointF(n * 2, n * 6).toPoint())
+    qtbot.waitUntil(lambda: ran != [], timeout=WAIT)
+    QTest.mouseRelease(discs.window, Qt.MouseButton.LeftButton, PLAIN, start)
+    assert ran[0]["songs"] == tracks.selected_songs() and len(ran[0]["songs"]) == 3
+    press(discs, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)  # every song, both discs
+    qtbot.waitUntil(lambda: tracks.property("selectionCount") == 24, timeout=WAIT)
+    scroll_to(songs, qtbot, 5, 10)  # the first disc's heading held over row 5's top
+    pinned = tree.one(discs.window.contentItem(), "albumPinned")
+    qtbot.waitUntil(lambda: pinned.isVisible(), timeout=WAIT)
+    click_row(discs, row_at(songs, 7))
+    press(discs, Qt.Key.Key_Up)
+    press(discs, Qt.Key.Key_Up)  # row 5, under the heading: brought down clear of it
+    qtbot.waitUntil(lambda: tracks.currentRow() == 5, timeout=WAIT)
+    row = row_at(songs, 5)
+    qtbot.waitUntil(lambda: scene_y(row) >= scene_y(pinned, 28) - 1, timeout=WAIT)
+    assert pinned.isVisible() and pinned.property("text") == "Disc 1 of 2"
+
+
+@pytest.mark.slow
+def test_folders_list_heads_each_disc_after_its_folders_and_the_image_modes_do_not(
+    discs, qtbot, qtlog
+):
+    """R2.6.3, R2.9.4: in List, after the folder of bonus songs, "Disc 1 of 2" and "Disc 2 of 2"
+    over each disc's first song, held at the list's top as it scrolls by the rows' own heights;
+    the arrows and a Shift-click go across the discs. Small images has no heading."""
+    lib = discs.library
+    lib.go({"view": "folders", "folder": HYMNS, "mode": "list"})
+    settle(discs, qtbot)
+    rows = one(discs, "folderRows")
+    model = lib.property("folders").property("model")
+    qtbot.waitUntil(lambda: row_at(rows, 1) is not None, timeout=WAIT)
+    assert row_at(rows, 0).property("headed") == 0  # the folder: under none
+    assert row_at(rows, 1).property("headed") == 28 and row_at(rows, 2).property("headed") == 0
+    assert model.group_of(13) == ("Disc 2 of 2", True)
+    pinned = tree.one(discs.window.contentItem(), "folderPinned")
+    assert not pinned.isVisible()
+    scroll_to(rows, qtbot, 0, 40)  # the folder going: no heading held
+    discs.window.grabWindow()
+    assert not pinned.isVisible()
+    scroll_to(rows, qtbot, 3, 10)
+    qtbot.waitUntil(lambda: pinned.isVisible(), timeout=WAIT)
+    assert pinned.property("text") == "Disc 1 of 2" and pinned.property("y") == 0
+    assert scene_y(rows.parentItem()) == pytest.approx(scene_y(pinned, 28), abs=1)
+    assert layout.faults(discs.window) == []
+    scroll_to(rows, qtbot, 10, 0)
+    qtbot.waitUntil(lambda: row_at(rows, 14) is not None, timeout=WAIT)
+    click_row(discs, row_at(rows, 12))  # the first disc's last song
+    press(discs, Qt.Key.Key_Down)  # the second's first, selected
+    qtbot.waitUntil(lambda: model.selected()[1] == [f"{HYMNS}/2-01.flac"], timeout=WAIT)
+    click_row(discs, row_at(rows, 11), Qt.KeyboardModifier.ShiftModifier)
+    qtbot.waitUntil(lambda: len(model.selected()[1]) == 3, timeout=WAIT)
+    lib.go({"view": "folders", "folder": HYMNS, "mode": "small"})
+    settle(discs, qtbot)
+    assert {model.group_of(i) for i in range(model.rowCount())} == {("", False)}
+    cells = [
+        r for r in rows.property("contentItem").childItems() if r.property("headed") is not None
+    ]
+    assert cells and {c.property("headed") for c in cells} == {0}
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []

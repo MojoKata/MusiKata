@@ -39,7 +39,8 @@ KINDS = {
 }
 
 # the mockups' albums (docs/mockups/src/render.py, ALBUMS; tests/test_scripts_demo_library.py
-# holds the two together): artist, album, year, genre, cover seed, songs, kind, folder, what's odd
+# holds the two together): artist, album, year, genre, cover seed, songs, kind, folder, what's odd;
+# Hymns for Machines is on two discs, its files named "1-01 - …" in one folder (R2.6.3's headings)
 ALBUMS = [
     (
         "Lumen Drift",
@@ -61,7 +62,17 @@ ALBUMS = [
     ("Hollow Coast", "Breakwater", 2023, "Alternative", 83, 11, "wav", "", ""),
     ("Nadia Reyes Trio", "Blue Hour Sessions", 2015, "Jazz", 97, 7, "aiff", "", ""),
     ("Static Bloom", "Neon Fieldwork", 2024, "Electronic", 101, 12, "mp3", "", "genres-in-one"),
-    ("Ironwood Choir", "Hymns for Machines", 2019, "Classical", 113, 14, "flac", "", "embedded"),
+    (
+        "Ironwood Choir",
+        "Hymns for Machines",
+        2019,
+        "Classical",
+        113,
+        14,
+        "flac",
+        "",
+        "embedded two-discs",
+    ),
     ("Ghost Meridian", "Afterlight", 2021, "Post-Rock", 127, 6, "mp3", "", "id3v1-too"),
     ("Lumen Drift", "Tide Tables", 2022, "Electronic", 131, 9, "flac", "Tide Tables", "tide"),
     ("Saffron Avenue", "Paper Moons", 2014, "Pop", 139, 12, "aac", "", ""),
@@ -270,16 +281,19 @@ def _album(row, rng: random.Random, lib: Library) -> None:
         for _ in titles[:count]:  # the ratings its tracks would have had: the albums after it
             rng.choice((0, 0, 3, 4, 5))  # are as they were
         return
+    discs = 2 if "two-discs" in odd else 1
+    per_disc = -(-count // discs)
     for n, title in enumerate(titles[:count], 1):
+        disc, track = divmod(n - 1, per_disc)
         tags: dict[str, object] = {
             "title": title,
             "artist": artist,
             "album": album,
             "albumartist": artist,
-            "track": n,
-            "tracktotal": count,
-            "disc": 1,
-            "disctotal": 1,
+            "track": track + 1,
+            "tracktotal": min(per_disc, count - disc * per_disc),
+            "disc": disc + 1,
+            "disctotal": discs,
             "year": None if "no-year" in odd else year,
             "genre": [] if genre is None else [genre],
             "rating": rng.choice((0, 0, 3, 4, 5)),
@@ -295,9 +309,10 @@ def _album(row, rng: random.Random, lib: Library) -> None:
             tags["artist"] = "lumen drift" if n == 4 else artist
         if "genres-in-one" in odd:
             tags["genre"] = [f"{genre}; Ambient"]
+        number = f"{disc + 1}-{track + 1:02d}" if discs > 1 else f"{n:02d}"
         lib.songs.append(
             Song(
-                f"{folder}/{n:02d} - {named(title)}.{ext}",
+                f"{folder}/{number} - {named(title)}.{ext}",
                 kind,
                 tags,
                 odd & {"id3v23", "id3v1-too", "track-04", "lower-keys", "cp1251"},

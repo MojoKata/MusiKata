@@ -37,6 +37,7 @@ from PySide6.QtCore import (
 
 from musikata_core import albums, folders, search
 
+from .listgroups import disc_sections, firsts, pinned_heading, spans
 from .picks import Picks
 from .selection import NOT_MINE, Selection, selection_text
 
@@ -321,6 +322,20 @@ def row_of(r: tuple[Any, ...]) -> dict[str, Any]:
         "time": time_text(length),
         "path": path,
     }
+
+
+def disc_tags(c: sqlite3.Connection, ids: Sequence[int]) -> list[tuple[int | None, int | None]]:
+    """The disc number and Disc total tag of the songs with these ids, in their order (R2.6.3); a
+    song gone from the index has neither."""
+    found: dict[int, tuple[int | None, int | None]] = {}
+    for i in range(0, len(ids), 500):
+        chunk = list(ids[i : i + 500])
+        marks = ", ".join("?" * len(chunk))
+        for song, disc, total in c.execute(
+            f"SELECT id, disc, disctotal FROM song WHERE id IN ({marks})", chunk
+        ):
+            found[int(song)] = (disc, total)
+    return [found.get(i, (None, None)) for i in ids]
 
 
 def average_of(total: int | None, rated: int) -> dict[str, object]:
@@ -687,9 +702,15 @@ class SongsModel(PagedModel):
     leaves the list leaves it; each row says whether it is selected and whether it is the current
     row the arrow keys move. `selection` is the songs selected, in the list's order: what Enter
     plays (R7.1), the right-click menu queues (R7.2) and the Edit tags panel and ratings act on
-    (R4.2, R10)."""
+    (R4.2, R10).
 
-    roles: tuple[str, ...] = (*COLUMNS, "playing", "selected", "current", *SONG_MARKS)
+    An album's songs (`discs`) are grouped by disc (R2.6.3, listgroups.disc_sections), as the
+    queue's are (R11.4.3): each row says which heading it is under ("Disc 1 of 2"; "" for none,
+    every song of a one-disc album's) and whether it is the first under it."""
+
+    roles: tuple[str, ...] = (
+        *COLUMNS, "playing", "selected", "current", *SONG_MARKS, "section", "first",
+    )  # fmt: skip
     key = "song.id"
     selectionChanged = Signal()
     revealRow = Signal(int)  # a selection the tour made: its first row, for the view to show
@@ -702,9 +723,14 @@ class SongsModel(PagedModel):
         where: str = "",
         params: tuple[Any, ...] = (),
         searcher: Searcher | None = None,
+        discs: bool = False,
     ) -> None:
         super().__init__(read, parent, searcher)
         song_order(sort)  # one that exists
+        self._discs = discs  # its songs grouped by disc (R2.6.3)
+        self._sections: list[str] = []  # each row's heading, for its rows found
+        self._firsts: list[bool] = []
+        self._groups: list[tuple[int, int, str]] = []  # its runs of rows under one heading
         self._sort, self._descending = sort, False
         self._where, self._params = where, params
         self._playing = ""  # the path of the song playing
@@ -728,6 +754,8 @@ class SongsModel(PagedModel):
         i = role - int(Qt.ItemDataRole.UserRole)
         if 0 <= i < len(self.roles) and self.roles[i] in SONG_MARKS:
             return self.mark_of(self._id_at(index.row()), self.roles[i])
+        if 0 <= i < len(self.roles) and self.roles[i] in ("section", "first"):
+            return self.group_of(index.row())[self.roles[i] == "first"]
         if 0 <= i < len(self.roles) and self.roles[i] in ("selected", "current"):
             song = self._id_at(index.row())
             if song is None:
@@ -740,6 +768,20 @@ class SongsModel(PagedModel):
     def _id_at(self, row: int) -> int | None:
         ids = self._ids or []
         return ids[row] if 0 <= row < min(self._count, len(ids)) else None
+
+    def group_of(self, row: int) -> tuple[str, bool]:
+        """The heading row `row` is under ("" for none) and whether it is the first under it."""
+        if 0 <= row < len(self._sections):
+            return self._sections[row], self._firsts[row]
+        return "", False
+
+    @Slot(int, float, float, float, result="QVariantMap")
+    def pinnedAt(self, top_row: int, into: float, row: float, head: float) -> dict[str, Any]:  # noqa: N802
+        """The disc heading held at the list's top (listgroups.pinned_heading): its words and its
+        top edge in the list's view; no words while none is held."""
+        held = pinned_heading(self._groups, top_row, into, row, head)
+        return {"text": "", "count": "", "y": 0.0} if held is None else {
+            "text": held[0], "count": "", "y": held[1]}  # fmt: skip
 
     @Slot(result=int)
     def currentRow(self) -> int:  # noqa: N802
@@ -845,6 +887,9 @@ class SongsModel(PagedModel):
         self._selection_changed()
 
     def _rows_found(self) -> None:
+        ids = self._ids or []
+        self._sections = disc_sections(disc_tags(self._read(), ids)) if self._discs else []
+        self._firsts, self._groups = firsts(self._sections), spans(self._sections)
         if self._restoring is not None:
             self._selection.restore(self._ids or [], self._restoring)
             self._restoring = None

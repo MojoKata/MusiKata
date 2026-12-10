@@ -80,10 +80,69 @@ def test_the_roles_give_each_field_as_text_genres_joined_in_their_order(index):
                    "genre": "Electronic; Ambient", "year": "2022", "track": "7", "rating": 4,
                    "plays": "", "time": "4:18", "path": "a.flac", "playing": False,
                    "selected": False, "current": False, "mark": "", "problem": "",
-                   "dimmed": False}  # fmt: skip
+                   "dimmed": False, "section": "", "first": False}  # fmt: skip
     assert m.data(at, int(Qt.ItemDataRole.DisplayRole)) is None
     assert m.data(m.index(5, 0), names["title"]) is None
     assert m.rowCount(at) == 0 and m.row(-1) is None
+
+
+# an album on two discs, its songs filled out of order (R2.6.3, #166)
+TWO_DISCS = [
+    {"path": "H/2-01.flac", "title": "Two one", "disc": 2, "track": 1, "disctotal": 2},
+    {"path": "H/1-02.flac", "title": "One two", "disc": 1, "track": 2},
+    {"path": "H/1-01.flac", "title": "One one", "disc": 1, "track": 1, "disctotal": 2},
+    {"path": "H/2-02.flac", "title": "Two two", "disc": 2, "track": 2, "disctotal": 2},
+]  # fmt: skip
+
+
+def album_songs(index, discs=True):
+    fill(index, [{**s, "album": "Hymns", "artist": "Choir"} for s in TWO_DISCS])
+    (album,) = index.read().execute("SELECT id FROM album").fetchone()
+    m = models.SongsModel(index.read, "tracks", where="album_id = ?", params=(album,), discs=discs)
+    m.reload()
+    return m
+
+
+def groups_of(m):
+    roles = {bytes(v).decode(): k for k, v in m.roleNames().items()}
+    return [(m.row(i)["title"], m.data(m.index(i), roles["section"]),
+             m.data(m.index(i), roles["first"])) for i in range(m.rowCount())]  # fmt: skip
+
+
+def test_an_albums_songs_on_two_discs_are_each_under_its_discs_heading(index, qtbot):
+    """R2.6.3: by disc and track, "Disc 1 of 2" over the first disc's first song and "Disc 2 of 2"
+    over the second's, each row saying which heading it is under, as the queue's rows do."""
+    m = album_songs(index)
+    assert groups_of(m) == [
+        ("One one", "Disc 1 of 2", True), ("One two", "Disc 1 of 2", False),
+        ("Two one", "Disc 2 of 2", True), ("Two two", "Disc 2 of 2", False),
+    ]  # fmt: skip
+    assert m.group_of(4) == ("", False)  # past the rows
+    with qtbot.waitSignal(m.countChanged, timeout=5000):
+        m.set_search("title:two")  # a search's songs: still by disc, "of 2" from the tag
+    assert [g[1:] for g in groups_of(m)] == [
+        ("Disc 1 of 2", True), ("Disc 2 of 2", True), ("Disc 2 of 2", False)]  # fmt: skip
+    with qtbot.waitSignal(m.countChanged, timeout=5000):
+        m.set_search('title="two two"')  # those of one disc: none
+    assert [g[1:] for g in groups_of(m)] == [("", False)]
+    m.wait()
+
+
+def test_a_list_of_songs_not_an_albums_page_has_no_disc_headings(index):
+    """R2.6.3: Songs, an artist's page, a genre's page and playlists have none."""
+    m = album_songs(index, discs=False)
+    assert {g[1:] for g in groups_of(m)} == {("", False)}
+    assert m.pinnedAt(1, 4.0, 42.0, 28.0) == {"text": "", "count": "", "y": 0.0}
+
+
+def test_an_albums_page_holds_the_heading_of_the_disc_at_its_top(index):
+    """R2.6.3, as R11.4.3: rows 42 apart, the heading 28 high over each disc's first."""
+    m = album_songs(index)
+    assert m.pinnedAt(0, 0.0, 42.0, 28.0)["text"] == ""  # in its place
+    assert m.pinnedAt(0, 20.0, 42.0, 28.0) == {"text": "Disc 1 of 2", "count": "", "y": 0.0}
+    assert m.pinnedAt(0, 50.0, 42.0, 28.0) == {"text": "Disc 1 of 2", "count": "", "y": -8.0}
+    assert m.pinnedAt(2, 40.0, 42.0, 28.0) == {"text": "Disc 2 of 2", "count": "", "y": 0.0}
+    assert m.pinnedAt(3, 10.0, 42.0, 28.0)["text"] == ""  # gone with its last row
 
 
 def test_rows_are_read_a_page_at_a_time_and_only_so_many_pages_are_held(index, monkeypatch):
