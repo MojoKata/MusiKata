@@ -11,7 +11,10 @@ many grains as the window's area asks at the `sand` chosen (Fine, Medium or Coar
 as the view grows into the room of the bar slid away (R11.4.2) it grows over sand already there.
 The item clips what it draws to itself. With `disc`, the mini player's Radial cymatic (R15.3), the
 plate is a disc filling the item's square, with its faint disc and thin rim, 2,000 grains shaken
-tighter.
+tighter. With `cycle` (Cycle pattern, R11.6.5) its figures take turns, each held `cycleSeconds`,
+counted from the frames it draws, starting at the figure on screen; unchecked, the music picks it
+again (`cymatic.Plate.set_cycle`). Now Playing's and the mini player's are bound to the same
+setting (NowPlayingView's `cycle` and `cycleSeconds`), each its own plate and count.
 
 It builds its geometry for the scene graph as the radial analyzers do (radialitem.py): one geometry
 node of triangles coloured per vertex (A5.3), the plate's glow then each grain a square, the
@@ -104,9 +107,11 @@ class Cymatic(Paced):
     """Cymatic as QML places it (`Cymatic` of `import MusiKata`): the sand (`Paced` feeding it what
     is heard) on a plate with no rim, or with `disc` the mini player's disc with its rim, its
     grains at the `sand` chosen (fine, medium or coarse), in the gradient of `colours` (R6.2's
-    cyan, violet and pink). `figure` is the figure drawn, its pitch class (0 C to 11 B)."""
+    cyan, violet and pink). `figure` is the figure drawn, its pitch class (0 C to 11 B); with
+    `cycle` the figures take turns, each `cycleSeconds` (R11.6.5)."""
 
     sandChanged = Signal()
+    cycleChanged = Signal()  # cycle, cycleSeconds
     lookChanged = Signal()  # disc, colours
     figureChanged = Signal()
 
@@ -116,6 +121,8 @@ class Cymatic(Paced):
         self._disc = False
         self._sand = cymatic.SAND
         self._colours = list(STOPS)
+        self._cycle = False
+        self._every = cymatic.CYCLE
         self._plate = cymatic.Plate()
         self._vertices: NDArray[np.void] = np.zeros(0, cymatic.VERTEX)
         self.visibleChanged.connect(self._resized)  # laid out only once it is shown
@@ -129,10 +136,27 @@ class Cymatic(Paced):
             self.sandChanged.emit()
             self._reshape()
 
+    def _set_cycle(self, on: bool) -> None:
+        if on != self._cycle:
+            self._cycle = on
+            self._plate.set_cycle(on, self._every)
+            self.cycleChanged.emit()
+
+    def _set_every(self, seconds: float) -> None:
+        if seconds > 0 and seconds != self._every:
+            self._every = float(seconds)
+            self._plate.set_cycle(self._cycle, self._every)
+            self.cycleChanged.emit()
+
+    def _new_plate(self) -> cymatic.Plate:
+        plate = cymatic.Plate(rim=self._disc)
+        plate.set_cycle(self._cycle, self._every)
+        return plate
+
     def _set_disc(self, disc: bool) -> None:
         if disc != self._disc:
             self._disc = disc
-            self._plate = cymatic.Plate(rim=disc)
+            self._plate = self._new_plate()
             self.lookChanged.emit()
             self._reshape()
 
@@ -146,6 +170,8 @@ class Cymatic(Paced):
     sand = QtProperty(str, lambda self: self._sand, _set_sand, notify=sandChanged)
     disc = QtProperty(bool, lambda self: self._disc, _set_disc, notify=lookChanged)
     colours = QtProperty(list, lambda self: self._colours, _set_colours, notify=lookChanged)
+    cycle = QtProperty(bool, lambda self: self._cycle, _set_cycle, notify=cycleChanged)
+    cycleSeconds = QtProperty(float, lambda self: self._every, _set_every, notify=cycleChanged)
     figure = QtProperty(int, lambda self: self._plate.figure, notify=figureChanged)
     grains = QtProperty(int, lambda self: len(self._plate.sand), notify=figureChanged)
 
@@ -165,7 +191,7 @@ class Cymatic(Paced):
         """Its window gone: its sand and fields let go, as the item itself is kept as a husk while
         PySide keeps its wrapper (A1.3), a few megabytes each."""
         if window is None:
-            self._plate = cymatic.Plate(rim=self._disc)
+            self._plate = self._new_plate()
             self._vertices = np.zeros(0, cymatic.VERTEX)
 
     def _advance(self, levels: NDArray[np.float32], block: NDArray[np.float32] | None,

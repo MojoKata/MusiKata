@@ -589,7 +589,8 @@ def load(
     now = NowPlayingView(
         player, index.read, shared.playback.replaygain, look.visualization,
         keep=player.remember_appearance, bands=look.analyzer_bands, seconds=look.analyzer_seconds,
-        sand=look.cymatic_sand, motion=look.reduce_motion,
+        sand=look.cymatic_sand, cycle=look.cymatic_cycle, every=look.cymatic_cycle_seconds,
+        motion=look.reduce_motion,
     )  # fmt: skip
     # the lyrics of the song shown (R17), the switch kept as the visualization is, saved where the
     # root's settings say (R13.11) through the batch and the change history
@@ -1000,6 +1001,12 @@ def preferences_of(
         if group == "appearance" and "cymatic_sand" in given:  # Cymatic's gear keeps it (R11.6.3)
             now.setSand(str(given["cymatic_sand"]))
             return
+        if group == "appearance" and "cymatic_cycle" in given:  # its gear's too (R11.6.5)
+            now.setCycle(bool(given["cymatic_cycle"]))
+            return
+        if group == "appearance" and "cymatic_cycle_seconds" in given:  # Now Playing keeps it
+            now.set_cycle_seconds(int(given["cymatic_cycle_seconds"]))  # type: ignore[call-overload]
+            return
         if group == "appearance" and "tint" in given:
             tints.set_on(bool(given["tint"]))
         if group == "appearance" and "reduce_motion" in given:
@@ -1018,7 +1025,8 @@ def preferences_of(
     values = settings.shared_values(shared)
     values["appearance"].update(
         analyzer_bands=now.property("analyzerBands"), analyzer_seconds=now.property(
-            "analyzerSeconds"), cymatic_sand=now.property("sand"))  # fmt: skip
+            "analyzerSeconds"), cymatic_sand=now.property("sand"), cymatic_cycle=now.property(
+            "cycle"), cymatic_cycle_seconds=now.property("cycleSeconds"))  # fmt: skip
 
     def locked() -> str:  # R1.5.2: the root read-only as Library knows it (at start, or later)
         if missing:
@@ -1035,11 +1043,14 @@ def preferences_of(
         clear_cache=lookup_cache.clear,
     )  # fmt: skip
     prefs = Preferences(state, hooks, system_scheme)
-    # the gear's bands, speed and sand (R11.3.1, R11.6.3) shown in their rows as it sets them
+    # the gear's bands, speed, sand and Cycle pattern (R11.3.1, R11.6.3, R11.6.5) shown in their
+    # rows as it sets them
     now.analyzerChanged.connect(lambda: prefs.follow("appearance", {
         "analyzer_bands": now.property("analyzerBands"),
         "analyzer_seconds": now.property("analyzerSeconds"),
         "cymatic_sand": now.property("sand"),
+        "cymatic_cycle": now.property("cycle"),
+        "cymatic_cycle_seconds": now.property("cycleSeconds"),
     }))  # fmt: skip
     library.writableChanged.connect(lambda: prefs.set_locked(locked()))  # a refused save (R4.9)
     QGuiApplication.styleHints().colorSchemeChanged.connect(prefs.systemChanged)

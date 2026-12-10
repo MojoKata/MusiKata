@@ -140,7 +140,8 @@ The card and the gear sit over it as R11.4.2 says, and at rest the sand fills th
 R11.6.1. **The figure** is one of twelve, one a pitch class, the simplest at C: the strongest pitch
 class in what is heard (the spectrum's energy, A5.2, gathered into the twelve) picks it. A new
 pitch class must lead for about a quarter of a second before the figure changes, and when nothing
-has a clear pitch (drums, noise, silence) the last figure holds.
+has a clear pitch (drums, noise, silence) the last figure holds. With Cycle pattern checked the
+figures take turns instead (R11.6.5).
 
 R11.6.2. **The sand** follows the loudness: quiet music gathers it in tight, fine lines, and loud
 music shakes it looser, towards a cloud round them; each beat in the low bands (as radial ripple's,
@@ -156,3 +157,13 @@ grains (R15.3).
 
 R11.6.4. It draws, slows down and stops as the 3D analyzer does (R11.3.2), and with Reduce motion on
 is replaced as it is (R18.5).
+
+R11.6.5. **Cycle pattern** (#174), a check item in its gear under the sand, with the tooltip "Cycle
+the patterns instead of follow the music", unchecked by default, has the figures take turns in
+place of the music picking them: from C up to B, then back down to C, and up again, each held for
+Settings' Cymatic cycle (R13.8), 10, 15, 30 or 60 seconds, 15 by default. Only the time it draws
+counts: the count stops while it doesn't draw (R11.6.4) and carries on across songs. Checked, the
+cycle starts at the figure on screen, changing one interval later to the next one up (down from B).
+The sand follows the loudness and slides from one figure to the next as R11.6.2 says. The choice
+is kept, Settings' Cycle pattern (R13.8) is the same setting, and the mini player's Radial cymatic
+cycles too, in the same order and at the same interval (R15.3).

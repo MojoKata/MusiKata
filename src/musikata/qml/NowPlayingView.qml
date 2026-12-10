@@ -31,7 +31,8 @@ import "."
 // radial analyzer (R11.5, N13-now-playing-radial-wave to N16) the same, the spectrum round a ring
 // in the middle of the view (Radial, radialitem.py) in the analyzer's place, its gear saying and
 // setting only the bands (R11.5.3); with Cymatic (R11.6, N18-now-playing-cymatic) the sand on its
-// plate (Cymatic, cymaticitem.py), its gear saying and setting only the sand (R11.6.3). Their
+// plate (Cymatic, cymaticitem.py), its gear saying only the sand (R11.6.3) and setting the sand and
+// Cycle pattern (R11.6.5). Their
 // controls rest (N11-now-playing-3d-analyzer-at-rest): the top row, the card, the gear and the
 // octaves fade out (`reveal`, as nowplayingview's `controls` and `fade` say) and Main.qml slides
 // the now-playing bar away, the view's foot following it, so the analyzer grows into its room
@@ -163,6 +164,8 @@ Rectangle {
             anchors.fill: parent
             visible: np.now.cymatic
             sand: np.now.sand
+            cycle: np.now.cycle  // R11.6.5: the figures take turns, each Settings' Cymatic cycle
+            cycleSeconds: np.now.cycleSeconds
             player: np.player
             playing: np.player.playing
             bands: np.now.analyzerBands
@@ -277,13 +280,16 @@ Rectangle {
             }
             component Setting: MenuItem {
                 id: setting
-                property var choice: ({})     // a choice of nowplayingview's bandChoices or speedChoices
+                property var choice: ({})     // nowplayingview's: a band, speed or sand choice, or cycleChoice
+                // what its word or two leave out (R6.12), from its choice; "" for none
+                readonly property string tip: setting.choice.tip || ""
                 text: setting.choice.text || ""
                 implicitHeight: 34
                 leftPadding: 18
                 rightPadding: 18
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: setting.choice.text || ""
+                Accessible.description: setting.tip
                 Accessible.checked: setting.choice.checked === true
                 contentItem: Item {
                     implicitHeight: 34
@@ -298,6 +304,10 @@ Rectangle {
                     Icon { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; visible: setting.choice.checked === true; name: "check"; size: 13; color: Theme.accentHi; lineWidth: 2 }
                 }
                 background: Rectangle { x: 6; width: setting.width - 12; radius: 7; color: setting.highlighted ? Theme.hover : "transparent" }
+                HoverHandler { id: settingHover; enabled: setting.tip !== "" }
+                ToolTip.visible: settingHover.hovered
+                ToolTip.text: setting.tip
+                ToolTip.delay: 400
             }
             Heading { label: qsTr("Bands") }
             Setting { objectName: "bands48"; choice: np.now.bandChoices[0]; onTriggered: np.now.setBands(choice.value) }
@@ -320,7 +330,7 @@ Rectangle {
             Setting { objectName: "radialBands96"; choice: np.now.bandChoices[1]; onTriggered: np.now.setBands(choice.value) }
             Setting { objectName: "radialBands128"; choice: np.now.bandChoices[2]; onTriggered: np.now.setBands(choice.value) }
         }
-        Menu {  // Cymatic's gear: only the sand (R11.6.3)
+        Menu {  // Cymatic's gear: the sand (R11.6.3), then Cycle pattern (R11.6.5)
             id: sandMenu
             objectName: "sandMenu"
             width: 200
@@ -331,6 +341,12 @@ Rectangle {
             Setting { objectName: "sandFine"; choice: np.now.sandChoices[0]; onTriggered: np.now.setSand(choice.value) }
             Setting { objectName: "sandMedium"; choice: np.now.sandChoices[1]; onTriggered: np.now.setSand(choice.value) }
             Setting { objectName: "sandCoarse"; choice: np.now.sandChoices[2]; onTriggered: np.now.setSand(choice.value) }
+            MenuSeparator {
+                topPadding: 6
+                bottomPadding: 6
+                contentItem: Rectangle { implicitHeight: 1; color: Theme.border }
+            }
+            Setting { objectName: "cyclePattern"; choice: np.now.cycleChoice; Accessible.checkable: true; onTriggered: np.now.toggleCycle() }
         }
         Column {  // the line sung and the next, over the view's lower part (R17.3)
             objectName: "analyzerLyrics"

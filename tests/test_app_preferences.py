@@ -141,6 +141,43 @@ def test_cymatic_sand_is_a_row_under_analyzer_speed_offering_the_three_its_gear_
     assert 'ToolTip.text: row.modelData.tip || ""' in choice[choice.index('"choice_" + row') :]
 
 
+def test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand(qapp):
+    """R13.8, R11.6.5: Cycle pattern, a switch, off to start, the same setting as Cymatic's gear's
+    check item; then Cymatic cycle, 10, 15, 30 or 60 seconds, 15 to start, set only here; both
+    kept in the shared settings' appearance; a change made on the gear shown, not kept again."""
+    keys = [r["key"] for r in preferences.rows_of("appearance", state())]
+    sand = keys.index("appearance.cymatic_sand")
+    assert keys[sand + 1 : sand + 3] == [
+        "appearance.cymatic_cycle", "appearance.cymatic_cycle_seconds"]  # fmt: skip
+    r = row("appearance", "appearance.cymatic_cycle")
+    assert (r["name"], r["kind"], r["file"], r["value"], r["later"]) == (
+        "Cycle pattern", "switch", SHARED, False, "")  # fmt: skip
+    assert "gear" in r["tip"] and "Radial cymatic" in r["tip"]
+    every = row("appearance", "appearance.cymatic_cycle_seconds")
+    assert (every["name"], every["kind"], every["file"], every["value"], every["later"]) == (
+        "Cymatic cycle", "choice", SHARED, 15, "")  # fmt: skip
+    assert [(o["value"], o["label"]) for o in every["options"]] == [
+        (10, "10 s"), (15, "15 s"), (30, "30 s"), (60, "60 s")]  # fmt: skip
+    assert len(r["name"].split()) <= 2 and len(every["name"].split()) <= 2
+    assert "MusiKata" not in r["about"] + r["tip"] + every["about"]
+    assert preferences.change("appearance.cymatic_cycle", True, state()) == Change(
+        SHARED, "appearance", {"cymatic_cycle": True})  # fmt: skip
+    assert preferences.change("appearance.cymatic_cycle", "on", state()) == "On or off"
+    assert preferences.change("appearance.cymatic_cycle_seconds", 30.0, state()) == Change(
+        SHARED, "appearance", {"cymatic_cycle_seconds": 30})  # fmt: skip
+    assert preferences.change("appearance.cymatic_cycle_seconds", 20, state()) == (
+        "One of 10 s, 15 s, 30 s, 60 s")  # fmt: skip
+    seen = []
+    prefs = Preferences(state(), Hooks(shared_changed=lambda g, f: seen.append((g, dict(f)))))
+    prefs.follow("appearance", {"cymatic_cycle": True, "cymatic_cycle_seconds": 15})
+    shown = {x["key"]: x for x in preferences.rows_of("appearance", prefs.state)}
+    assert shown["appearance.cymatic_cycle"]["value"] is True and seen == []  # not kept again
+    prefs.set("appearance.cymatic_cycle_seconds", 60)
+    prefs.set("appearance.cymatic_cycle", False)
+    assert seen == [("appearance", {"cymatic_cycle_seconds": 60}),
+                    ("appearance", {"cymatic_cycle": False})]  # fmt: skip
+
+
 def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why():
     """R1.5.2, A2.10."""
     assert "can't be written" in preferences.locked_text("~/usb", False, False)
@@ -942,7 +979,7 @@ def test_root_changes_reach_what_writes_with_them_at_once(shell, qtbot):
 
 
 @pytest.mark.slow
-def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
+def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot, tmp_path):
     """R13.2, R13.7, R13.8: Watch, the device and ReplayGain, the tints, minimizing, the
     analyzer; the shared settings.json says them, written on the keeping thread."""
     prefs = shell.prefs
@@ -975,6 +1012,22 @@ def test_shared_changes_reach_what_plays_and_shows_at_once(shell, qtbot):
     shell.now.setSand("coarse")  # and back: the gear's choice shown in Settings' row
     shown = {r["key"]: r for r in preferences.rows_of("appearance", prefs.state)}
     assert shown["appearance.cymatic_sand"]["value"] == "coarse"
+    # R11.6.5, R13.8: Cycle pattern and Cymatic cycle reach Now Playing at once, and the gear's
+    # check item is shown in Settings' row
+    prefs.set("appearance.cymatic_cycle", True)
+    prefs.set("appearance.cymatic_cycle_seconds", 30)
+    assert shell.now.property("cycle") and shell.now.property("cycleSeconds") == 30
+    assert shell.now.property("gearText") == "Sand: Coarse"  # its box says only the sand
+    shell.now.toggleCycle()
+    shown = {r["key"]: r for r in preferences.rows_of("appearance", prefs.state)}
+    assert shown["appearance.cymatic_cycle"]["value"] is False
+    assert shown["appearance.cymatic_cycle_seconds"]["value"] == 30
+
+    def cycle_kept():
+        look = settings.load(settings.shared_path(shell_env(tmp_path)), str(tmp_path)).appearance
+        return (look.cymatic_cycle, look.cymatic_cycle_seconds) == (False, 30)
+
+    qtbot.waitUntil(cycle_kept, timeout=WAIT)  # written on the keeping thread
     shell.now.setBands(128)  # the gear's bands too
     shown = {r["key"]: r for r in preferences.rows_of("appearance", prefs.state)}
     assert shown["appearance.analyzer_bands"]["value"] == 128

@@ -79,6 +79,7 @@ REPLAYGAIN = (("album", "Album"), ("track", "Track"), ("off", "Off"))  # R7.5
 SCALES = (("windows-media", "Windows Media"), ("musikata", "MusiKata"))  # R10.4.1
 SPEEDS = ((6.0, "0.5×"), (3.0, "1×"), (1.5, "2×"))  # the 3D analyzer's gear's (R11.3.1)
 SANDS = (("fine", "Fine"), ("medium", "Medium"), ("coarse", "Coarse"))  # Cymatic's gear's (R11.6.3)
+CYCLES = tuple((s, f"{s} s") for s in settings.CYMATIC_CYCLES)  # Cymatic cycle's (R11.6.5)
 MOTION = (("system", "Match system"), ("on", "On"), ("off", "Off"))  # R18.5
 LYRICS = (("lrc", "Beside the song as .lrc"), ("tags", "In the song's tags"), ("both", "Both"))
 KINDS = (("m3u8", ".m3u8 (UTF-8)"), ("m3u", ".m3u (for old players)"))  # R13.6
@@ -304,6 +305,13 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "Fine is more grains and smaller; Coarse fewer and larger.", "choice", SHARED,
                  value=look.get("cymatic_sand", "medium"), options=_options(SANDS),
                  tip="The sand of Now Playing's Cymatic, as its gear sets it"),
+            _row("appearance.cymatic_cycle", "Cycle pattern",
+                 "Cymatic's patterns take turns, C up to B and back, instead of following the "
+                 "music.", "switch", SHARED, value=bool(look.get("cymatic_cycle", False)),
+                 tip="As Cymatic's gear sets it, for the mini player's Radial cymatic too"),
+            _row("appearance.cymatic_cycle_seconds", "Cymatic cycle",
+                 "How long each pattern holds while Cycle pattern is on.", "choice", SHARED,
+                 value=look.get("cymatic_cycle_seconds", 15), options=_options(CYCLES)),
             _row("appearance.tint", "Tint views with the cover's colour",
                  "An album's page, Now Playing and Folders' cards take their cover's colour.",
                  "switch", SHARED, value=look["tint"]),
