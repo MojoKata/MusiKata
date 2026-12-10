@@ -94,6 +94,15 @@ rows wrap to fit the window, as many tiles to a row as fit, and the room left ov
 row's end rather than stretching the tiles. The arrow keys step across the columns the grid has
 (R6.9).
 
+R2.6.3. **Disc headings** (#166). Where an album's songs are listed by disc and track, on its
+page and among a folder's songs in Folders' List (R2.9.4), a heading **"Disc 1 of 2"** sits over
+each disc's songs when they are on more than one disc. A song with no disc number counts as disc 1.
+The "of 2" is the Disc total tag, else the highest disc number among them. Each heading stays in
+view while its disc's songs do, as the queue's headings do (R11.4.3): it leaves its place over the
+disc's first row only to stay at the top of the list, never the room its disc takes, and goes with
+the disc's last row. Folders' image modes, an artist's page, Songs, a genre's page and playlists
+have no disc headings.
+
 R2.7. **Search.** The header's search box (`/` to focus it) filters the current view as the user
 types, matching title, artist, album, album artist, genre, year and file name, ignoring case and
 accents. A field narrows a term three ways: with `:` the field contains it, ignoring case and
@@ -307,7 +316,8 @@ name and its time. A song with a problem has its mark on its tile or card (R2.8.
 songs are one-row entries of the same table, after the folders, whose columns are #, the name,
 artist, album, genre, year, rating, time and FROM PATH: a song's path-match chip, a folder's state
 chip, the values that differ from the rest of the folder marked (R2.9.7). Under # a song shows its
-track number, as an album's # does, its disc not shown; a folder shows none (#165). A song's tile, card or row is
+track number, as an album's # does, its disc shown by the disc headings over its songs
+(R2.6.3); a folder shows none (#165). A song's tile, card or row is
 selected, played, dragged and given its menu as a folder's is (R2.9.6). Each mode's tiles keep their
 one size (R2.6.2).
 
