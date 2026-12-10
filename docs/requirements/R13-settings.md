@@ -7,7 +7,8 @@ start (R2.1), before a music folder is chosen, Ctrl+, / Cmd+, opens it too (`S04
 with Playback, Appearance and Online working and kept in the shared settings, so the window that
 opens once a folder is chosen has them. The music folder's groups (Library, Tags, Path patterns,
 Album art, Playlists, Lyrics) say "Choose your music folder first" in place of their rows, and
-Playback's Equalizer… waits for it too.
+Playback's Equalizer… waits for it too. Sync (R13.12) says "Choose your music folder first" as
+well, as a cluster is one library (R20.9).
 
 R13.2. **Library**: the music root (R2.1), with **Change…** and **Rescan**; **Watch for changes**
 (R2.4, on); the folders to skip (R2.3.1), those excluded among them (R2.11.1).

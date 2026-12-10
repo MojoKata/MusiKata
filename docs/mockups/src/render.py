@@ -5104,17 +5104,7 @@ def s01_settings(p):
     l01_albums(p)
     w, h = 900, 620
     x, y = dialog(p, w, h, "Settings")
-    # nav
-    nx = x + 16
-    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
-                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
-                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
-        yy = y + 70 + i * 38
-        if i == 1:
-            rect(p, nx, yy, 180, 34, 8, "accentSoft")
-        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 1 else "muted")
-        text(p, nx + 38, yy, lab, 13, "text" if i == 1 else "#c9cdd8", 600 if i == 1 else 400, h=34)
-    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    settings_nav(p, x, y, h, "Tags")
     cx = x + 236
     cw = w - 236 - 28
     text(p, cx, y + 70, "Tags", 17, "text", 700)
@@ -5164,16 +5154,7 @@ def s05_settings_appearance(p):
     l01_albums(p)
     w, h = 900, 784
     x, y = dialog(p, w, h, "Settings")
-    nx = x + 16
-    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
-                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
-                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
-        yy = y + 70 + i * 38
-        if i == 6:
-            rect(p, nx, yy, 180, 34, 8, "accentSoft")
-        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 6 else "muted")
-        text(p, nx + 38, yy, lab, 13, "text" if i == 6 else "#c9cdd8", 600 if i == 6 else 400, h=34)
-    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    settings_nav(p, x, y, h, "Appearance")
     cx = x + 236
     cw = w - 236 - 28
     tx = text(p, cx, y + 70, "Appearance", 17, "text", 700)
@@ -5249,20 +5230,11 @@ def s05_settings_appearance(p):
 
 def s04_settings_first_start(p):
     """Settings over the first start's window (R13.1): Library chosen, which, as the root's own
-    groups do, waits for a music folder; Playback, Appearance and Online have their rows."""
+    groups and Sync do, waits for a music folder; Playback, Appearance and Online have their rows."""
     x01_first_run(p)
     w, h = 900, 620
     x, y = dialog(p, w, h, "Settings")
-    nx = x + 16
-    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
-                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
-                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
-        yy = y + 70 + i * 38
-        if i == 0:
-            rect(p, nx, yy, 180, 34, 8, "accentSoft")
-        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 0 else "muted")
-        text(p, nx + 38, yy, lab, 13, "text" if i == 0 else "#c9cdd8", 600 if i == 0 else 400, h=34)
-    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    settings_nav(p, x, y, h, "Library")
     cx = x + 236
     text(p, cx, y + 70, "Library", 17, "text", 700)
     text(p, cx, y + 110, "Choose your music folder first", 14, "muted", w=w - 236 - 28)
