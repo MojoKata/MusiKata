@@ -669,6 +669,8 @@ def _tag_id3(path: str, song: Song) -> None:
     if t.get("track"):
         track = f"{t['track']:02d}" if "track-04" in song.shape else f"{t['track']}/{total}"
         tags.add(id3.TRCK(encoding=3, text=track))
+    if (t.get("disctotal") or 0) > 1:  # a set's disc, as a ripper writes it (R2.6.3)
+        tags.add(id3.TPOS(encoding=3, text=f"{t['disc']}/{t['disctotal']}"))
     if t.get("year"):
         tags.add((id3.TYER if v23 else id3.TDRC)(encoding=3, text=str(t["year"])))
     if t.get("genre"):
@@ -706,6 +708,9 @@ def _tag_vorbis(path: str, song: Song) -> None:
         ("ALBUMARTIST", t.get("albumartist")),
         ("TRACKNUMBER", t.get("track")),
         ("TRACKTOTAL", t.get("tracktotal")),
+        # a set's disc, as a ripper writes it (R2.6.3); a single disc's isn't written
+        ("DISCNUMBER", t.get("disc") if (t.get("disctotal") or 0) > 1 else None),
+        ("DISCTOTAL", t.get("disctotal") if (t.get("disctotal") or 0) > 1 else None),
         ("DATE", t.get("year")),
         ("COMPILATION", "1" if t.get("compilation") else None),
     ):
@@ -757,6 +762,8 @@ def _tag_mp4(path: str, song: Song) -> None:
         audio["\xa9gen"] = [str(g) for g in t["genre"]]  # type: ignore[union-attr]
     if t.get("track"):
         audio["trkn"] = [(int(t["track"]), int(t.get("tracktotal") or 0))]  # type: ignore[call-overload]
+    if (t.get("disctotal") or 0) > 1:  # a set's disc (R2.6.3)
+        audio["disk"] = [(int(t["disc"]), int(t["disctotal"]))]  # type: ignore[call-overload]
     if t.get("compilation"):
         audio["cpil"] = True
     if t.get("rating"):  # R10.4: 20 … 100

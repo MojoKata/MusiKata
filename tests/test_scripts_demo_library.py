@@ -112,6 +112,24 @@ def test_hymns_for_machines_is_on_two_discs_in_one_folder():
     assert [os.path.basename(s.path)[:5] for s in songs[6:8]] == ["1-07 ", "2-01 "]
 
 
+@pytest.mark.slow
+def test_a_sets_disc_is_written_by_every_kind_and_a_single_discs_is_not(tmp_path):
+    """R2.6.3: Hymns for Machines' discs reach the index; one disc's "1 of 1" is left unwritten,
+    as a ripper leaves it."""
+    pytest.importorskip("mutagen")
+    from musikata_core.tags import read
+
+    for kind in demo.KINDS:
+        for disc, total, want in ((2, 2, (2, 2)), (1, 1, (None, None))):
+            tags = {"title": "Harbor Night", "track": 1, "disc": disc, "disctotal": total}
+            song = demo.Song(f"x{disc}.{demo.KINDS[kind][0]}", kind, tags)
+            path = str(tmp_path / song.path)
+            demo.encode(path, kind, 0.2, 440)
+            demo.tag(path, song)
+            got, _ = read(path)
+            assert (got.disc, got.disctotal) == want, (kind, disc)
+
+
 def test_the_folders_have_every_shape_of_folder_cover():
     """R5.8: artists with one, two, three and five albums, and albums a level further down."""
     folders = {os.path.dirname(s.path) for s in demo.plan().songs}

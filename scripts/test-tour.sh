@@ -34,7 +34,7 @@ if [ ! -d "$DEMO/Music/.musikata/history" ] ||
     [ ! -d "$DEMO/Music/Ñåâåðíûé Âåòåð/Òèõàÿ Ãàâàíü" ] ||
     [ ! -f "$DEMO/Music/Playlists/Evening Focus.m3u8" ] ||
     [ ! -f "$DEMO/Music/Playlists/Four stars and up.m3u8" ] ||
-    [ ! -f "$DEMO/Music/Ironwood Choir/Hymns for Machines/2-01 - Harbor Night.flac" ]; then
+    ! grep -aqs DISCNUMBER "$DEMO/Music/Ironwood Choir/Hymns for Machines/2-01 - Harbor Night.flac"; then
     # made before it had its history, its settings, its album in one file, its copies, its
     # lyrics, its tags in the wrong encoding, its playlists or its two discs: anew
     echo "== the demo library, in $DEMO" >&2
