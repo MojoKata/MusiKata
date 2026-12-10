@@ -733,6 +733,7 @@ def test_and_n_more_lists_the_rest_in_place_and_ctrl_a_takes_them_unseen(index, 
     assert model.rowCount() == 10
 
 
+@pytest.mark.speed
 def test_a_heading_over_thousands_of_songs_reads_only_the_rows_it_shows(index, qapp, qtbot):
     """The page lists thousands of songs under a big name problem without slowing: a song's title,
     artist and album are read as its row is shown, a page of rows at a time, never the

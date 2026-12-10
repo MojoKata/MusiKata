@@ -206,6 +206,7 @@ def test_no_slices_or_a_slice_of_one_band_make_a_strip_or_none():
 # ---------- the cost (A5.2, A5.3) ----------
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_a_frame_of_128_bands_over_6_seconds_leaves_most_of_a_16_ms_frame():
     """The arithmetic of a frame at the most bands and the longest speed, measured: the spectrum

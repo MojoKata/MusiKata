@@ -616,6 +616,7 @@ def test_the_selection_bars_and_menus_name_organize():
     assert folders.selection_actions(True)[-1] == organize_action
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_a_checkbox_over_50000_moves_answers_within_a_frame(qapp, tmp_path):
     """R12.2: the plan is made once, on the thread; a checkbox changed recounts what it touches

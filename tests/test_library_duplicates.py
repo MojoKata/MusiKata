@@ -373,6 +373,7 @@ def test_a_group_is_a_needs_attention_entry_about_its_first_copy(index):
     assert attention.copies_entry(Group((copy(1, "b"), copy(2, "a")), True)).modified is None
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_fifty_thousand_songs_are_grouped_in_well_under_a_second_or_two(index):
     """A2.6 at R1.11's 50,000 songs: 2,000 exact pairs and 2,000 likely ones among them, found

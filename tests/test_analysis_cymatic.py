@@ -530,6 +530,7 @@ def test_splatted_for_the_software_renderer_each_grain_sets_its_pixels():
     assert not cymatic.splat(cymatic.Plate(), (4, 4), 1.0, STOPS).any()
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_a_frame_takes_under_half_of_16_ms_and_at_most_grains_under_a_whole_one():
     """The arithmetic of a frame, measured: the spectrum of 4,096 stereo samples, the figure, the

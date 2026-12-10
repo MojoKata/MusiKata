@@ -72,7 +72,10 @@ disallow_untyped_defs = true       # the Qt bridge's looseness is allowed, and n
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-markers = ["slow: over 100 ms; left out of the fast set (docs/process/testing.md, \"Speed\")"]
+markers = [
+    "slow: over 100 ms; left out of the fast set (docs/process/testing.md, \"Speed\")",
+    "speed: asserts how long its work takes; run alone, after the rest (docs/process/testing.md)",
+]
 
 [tool.coverage.run]
 source = ["src", "scripts"]

@@ -375,6 +375,7 @@ def test_colours_run_along_the_stops_at_each_alpha():
     assert radial.colours(np.zeros(0, np.float32), 1.0, STOPS).shape == (0, 4)
 
 
+@pytest.mark.speed
 def test_a_frame_of_128_bands_leaves_most_of_a_16_ms_frame():
     """The arithmetic of a frame at the most bands, measured: the spectrum of 4,096 stereo
     samples, the ring moved on, the frame laid out and made triangles. The best of three runs of

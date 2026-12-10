@@ -278,6 +278,7 @@ def test_a_song_that_couldnt_be_read_is_never_picked(index):
     assert EPS not in picked(index, Rule())
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_fifty_thousand_songs_are_picked_in_well_under_a_second(tmp_path):
     """R1.11's 50,000 songs, a tenth of them rated, played and recent: each kind of rule's query
