@@ -36,7 +36,7 @@ R13.7. **Playback**: the output device (R7.7); **Equalizer…** (R19); ReplayGai
 (R7.5), and the pre-amp for songs without it; **Resume where I left off** (on) (R1.8).
 
 R13.8. **Appearance**: the theme (Match system, Dark, Light) (R6.2); the visualization's bands and
-speed (R11.3.1) and **Cymatic sand** (R11.6.3), each as its gear in Now Playing sets it; **Tint views with the cover's colour** (on) (R6.2.2); **Text size**, 80 % to 200 %
+speed (R11.3.1), **Cymatic sand** (R11.6.3) and **Cycle pattern** (R11.6.5), each as its gear in Now Playing sets it; **Cymatic cycle**, 10, 15, 30 or 60 seconds, 15 by default, set only here (R11.6.5); **Tint views with the cover's colour** (on) (R6.2.2); **Text size**, 80 % to 200 %
 in a browser's steps, 80, 90, 100, 110, 125, 150, 175 and 200 % (R18.3); **Smooth scrolling** (on)
 glides a view where the wheel sends it (R6.13), and **Open on double-click** (on) has a click select
 a folder, album, artist or genre and a double click open it (R6.12.2); **Reduce motion**: Match
