@@ -15,11 +15,11 @@ import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
+from waits import WAIT
 
 from musikata import discitem
 from musikata_core.audio.stream import Recent
 
-WAIT = 5_000
 SIDE = discitem.DESIGN  # the mockup's size: its lengths as they are
 
 
@@ -155,7 +155,7 @@ def shown(view, qtbot, player):
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     return view.rootObject().findChild(discitem.Disc, "d")
 
 

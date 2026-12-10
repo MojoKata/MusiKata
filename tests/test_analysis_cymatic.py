@@ -543,12 +543,14 @@ def test_a_frame_takes_under_half_of_16_ms_and_at_most_grains_under_a_whole_one(
     def frames(count, n=20):
         plate = cymatic.Plate()
         plate.set_place(cymatic.Place(640, 356, 300, (640 / 300, 400 / 300), count, 1.5))
-        start = time.perf_counter()
+        # the process's CPU time, every thread's: the arithmetic's cost, which a machine busy
+        # with other tests doesn't stretch as it does the wall clock's
+        start = time.process_time()
         for _ in range(n):
             levels = s.frame(block, 1 / 60)
             plate.advance(levels, block, RATE, 1 / 60)
             cymatic.vertices(plate, 712.0, STOPS)
-        return (time.perf_counter() - start) / n
+        return (time.process_time() - start) / n
 
     for count, most in ((48_000, 8e-3), (cymatic.MOST, 16e-3)):
         best = min(frames(count) for _ in range(3))

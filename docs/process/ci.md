@@ -8,10 +8,12 @@ each run happens is [`testing.md`](testing.md) ("CI"); the builds and their sign
 
 Tier 1 runs its tests under coverage.py (`MUSIKATA_COVERAGE=1`, `scripts/test-tier1.sh`; the pin is
 `COVERAGE` in `packaging/versions.env`, the settings `[tool.coverage.*]` in `pyproject.toml`): lines
-and branches of `src/` and `scripts/`, in pytest's process, in the worker processes (`concurrency =
-["thread", "multiprocessing"]`, A1.3) and in every Python process the tests start that inherits its
-environment (`patch = ["subprocess"]`). A process started with an environment of its own isn't
-measured.
+and branches of `src/` and `scripts/`, in pytest's process and pytest-xdist's workers, which run
+the tests in parallel ([`testing.md`](testing.md), "In parallel"), in the worker processes
+(`concurrency = ["thread", "multiprocessing"]`, A1.3) and in every Python process the tests start
+that inherits its environment (`patch = ["subprocess"]`, which is how the xdist workers are
+measured too). A process started with an environment of its own isn't measured. Each process
+writes its own data file, and the `coverage` job combines them.
 
 The `coverage` job combines the data and runs `scripts/coverage_report.py report --check`:
 
@@ -109,6 +111,31 @@ the draft pre-release `dev`, replacing the one the last merge made (`scripts/rel
 and `release` are the only jobs that write to the repository. The draft is unsigned, never
 published and not a release; [`build-and-release.md`](build-and-release.md), "Dev builds", says
 where it is and how its builds are started.
+
+## Time budget
+
+A pull request's run stays under **7 minutes**, measured from the run's start to the `ci` gate's
+end. This line is where the number lives: `scripts/ci_times.py` reads it from here. Once runs settle
+around 5 minutes, it may come down to 6.
+
+- **Measured on every run.** The `ci` job's first step (`ci_times.py --gate`) writes a table to the
+  run's summary: each job's wait for a runner and its run time, slowest first, the run's wall time
+  against the budget, the slowest job and the longest wait. It reads the run's jobs with the job's
+  own token (`actions: read`, which a fork's pull request has too), and a failure to read them never
+  fails the gate.
+- **Over the budget** the step emits a warning naming the budget. A run over it is a regression to
+  raise with the owner at once, with the table, unless its longest wait for a runner accounts for
+  the excess (the wall time less that wait is within): the runners' queue isn't ours to fix, and the
+  warning says so; a pattern of such waits is raised all the same. A job that never got a runner
+  (none named, no step run) waited all its time, even one GitHub shows started and then
+  cancelled: the table says "cancelled, no runner".
+- **The trend:** `scripts/ci_times.py --last 10` (with `--event pull_request` for pull requests'
+  runs), or run ids, prints the same table for each run and a line per run: its wall time, its
+  verdict, its slowest job and its longest wait. It goes through `gh api`, as the user `gh` is
+  signed in as.
+
+Tier 1 is the longest job, so most of the budget is its: its tests run in parallel, one worker per
+core ([`testing.md`](testing.md), "In parallel").
 
 ## When a step fails
 

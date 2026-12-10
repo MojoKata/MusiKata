@@ -8,8 +8,22 @@
 # writes its data to build/tier1/coverage/, for scripts/coverage_report.py (docs/process/ci.md,
 # "Coverage").
 #
-# A run that takes over 15 minutes (a whole run takes a few) is ended with SIGABRT, on which
-# faulthandler (pytest's) prints every thread's stack, and fails (124): a deadlock never stalls it.
+# The tests run in parallel (pytest-xdist, docs/process/testing.md, "Speed"): MUSIKATA_WORKERS
+# processes, `auto` (the default) one per core, a number that many, 0 all in pytest's own process,
+# one after another. The tests share nothing but the sound device, which mixes their streams, so
+# any test may go to any worker, and a worker that runs out takes tests queued for a busy one
+# (--dist worksteal): the run doesn't end on one worker's queue behind a long test. The
+# container's /tmp, where each test's folder and home are, is in memory (a tmpfs): on a disk, the
+# fsyncs of the index's and the safe writes' tests made most of a run's time.
+#
+# MUSIKATA_CPUS=N limits the container to N cores' worth of time (docker's --cpus; unset, or 0,
+# no limit, the default), so a run here can be as pressed as CI's 4-core runner, or more:
+# MUSIKATA_CPUS=2 with MUSIKATA_WORKERS=4 finds the tests that wait on the wrong thing before CI
+# does (docs/process/testing.md, "In parallel"). `auto` counts the machine's cores, not the limit.
+#
+# A run that takes over 15 minutes (a whole run takes a few) is ended with SIGABRT, sent to pytest
+# and its workers alike (timeout signals its process group), on which faulthandler (pytest's)
+# prints every thread's stack in each, and fails (124): a deadlock never stalls it.
 # The limit is inside the container because a `timeout` around this script can't end it: the docker
 # client waits for the container, whose first process ignores SIGTERM.
 #
@@ -35,7 +49,7 @@ if [ -n "${MUSIKATA_CLOCK:-}" ]; then
     FAKETIME=+$((to - now))
     echo "== the clock at $(date -u -d "@$to" '+%Y-%m-%d %H:%M') UTC${MUSIKATA_TZ:+, TZ=$MUSIKATA_TZ}" >&2
 fi
-export FAKETIME MUSIKATA_TZ="${MUSIKATA_TZ:-}" MUSIKATA_COVERAGE="${MUSIKATA_COVERAGE:-}"
+export FAKETIME MUSIKATA_TZ="${MUSIKATA_TZ:-}" MUSIKATA_COVERAGE="${MUSIKATA_COVERAGE:-}" MUSIKATA_WORKERS="${MUSIKATA_WORKERS:-auto}"
 # what a measured run writes, in build/tier1/ (/out in the container)
 OUT="$HERE/build/tier1"
 mkdir -p "$OUT"
@@ -45,8 +59,8 @@ mkdir -p "$OUT"
 # clock is moved and ended with the container. norewinds: without it the null sink sleeps up to two
 # seconds before each new stream plays. The container's user is named first (lib-tier1.sh: dbus-daemon
 # needs a name for its uid).
-exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 \
-    -e MUSIKATA_SKIPS="${MUSIKATA_SKIPS-tier1}" -e FAKETIME -e MUSIKATA_TZ -e MUSIKATA_COVERAGE \
+exec docker run --rm --cpus="${MUSIKATA_CPUS:-0}" --tmpfs /tmp:exec,mode=1777 --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 \
+    -e MUSIKATA_SKIPS="${MUSIKATA_SKIPS-tier1}" -e FAKETIME -e MUSIKATA_TZ -e MUSIKATA_COVERAGE -e MUSIKATA_WORKERS \
     -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$OUT:/out" "$IMG" sh -c \
     'id -un >/dev/null 2>&1 || echo "tier1:x:$(id -u):$(id -g):tier 1:$HOME:/bin/sh" >> /etc/passwd
     export XDG_RUNTIME_DIR="$(mktemp -d)" && pulseaudio --daemonize=yes -n --exit-idle-time=-1 --use-pid-file=no --log-level=error \
@@ -55,4 +69,4 @@ exec docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e QT_QPA_PLAT
     if [ -n "$MUSIKATA_TZ" ]; then export TZ="$MUSIKATA_TZ"; fi
     run="-m pytest"
     if [ -n "$MUSIKATA_COVERAGE" ]; then run="-m coverage run -m pytest" && export COVERAGE_FILE=/out/coverage/.coverage; fi
-    mkdir -p "$HOME" && cd /src && echo "Python $('"$CPY"' -c "import sys; print(sys.version.split()[0])"), PySide6 $(PYTHONPATH=/site '"$CPY"' -c "import PySide6; print(PySide6.__version__)")${MUSIKATA_COVERAGE:+, measured}" && PYTHONPATH=/src/src:/site exec timeout -s ABRT -k 30 15m '"$CPY"' $run -q -p no:cacheprovider --durations=15 tests/ "$@"' sh "$@"
+    mkdir -p "$HOME" && cd /src && echo "Python $('"$CPY"' -c "import sys; print(sys.version.split()[0])"), PySide6 $(PYTHONPATH=/site '"$CPY"' -c "import PySide6; print(PySide6.__version__)")${MUSIKATA_COVERAGE:+, measured}" && PYTHONPATH=/src/src:/site exec timeout -s ABRT -k 30 15m '"$CPY"' $run -q -p no:cacheprovider -n "$MUSIKATA_WORKERS" --dist worksteal --durations=15 tests/ "$@"' sh "$@"

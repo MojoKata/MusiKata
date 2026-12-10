@@ -17,13 +17,11 @@ from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import QBuffer, QCoreApplication, QEvent, QObject, QPoint, QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QWindow
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, nowplayingview, resting, tints, tour
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
-
-WAIT = 5_000
-
 
 # ---------- what it says (plain) ----------
 

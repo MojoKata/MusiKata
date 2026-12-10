@@ -20,14 +20,12 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QAccessible, QGuiApplication, QWheelEvent
 from PySide6.QtMultimedia import QAudioDevice
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, narrow, player, tour
 from musikata.narrow import TABLES, Choice
 from musikata_core import playlists, scanner
 from musikata_core.tags import AudioInfo, Tags
-
-WAIT = 10_000
-
 
 # ---------- the sidebar (R6.3) ----------
 
@@ -71,7 +69,7 @@ def test_the_root_card_takes_one_line_while_the_sidebar_is_short(height, lines):
 def test_the_bridge_follows_the_width_presses_and_holds_open_while_a_name_is_edited(qtbot):
     fold = narrow.Narrow()
     assert not fold.property("collapsed") and fold.property("sideWidth") == narrow.SIDEBAR
-    with qtbot.waitSignal(fold.changed):
+    with qtbot.waitSignal(fold.changed, timeout=WAIT):
         fold.lay_out(853)
     assert fold.property("collapsed") and fold.property("sideWidth") == narrow.ICONS
     fold.press()

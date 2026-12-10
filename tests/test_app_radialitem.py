@@ -18,12 +18,12 @@ import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
+from waits import WAIT
 
 from musikata import radialitem, scaling
 from musikata_core.analysis import radial, spectrum
 from musikata_core.audio.stream import Recent
 
-WAIT = 5_000
 GROUND = QColor("#0e0d18")
 STOPS = list(radialitem.STOPS)
 
@@ -109,7 +109,7 @@ def shown(view, qtbot, player, kind="wave"):
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     return view.rootObject().findChild(radialitem.Radial, "r")
 
 
@@ -169,11 +169,11 @@ def test_playing_it_draws_what_is_heard_and_paused_it_stops_its_last_frame_kept(
 
 def test_its_kind_bands_and_the_tours_still_moment_and_its_geometry_node(view, qtbot):
     item = shown(view, qtbot, Playing())
-    with qtbot.waitSignal(item.kindChanged):
+    with qtbot.waitSignal(item.kindChanged, timeout=WAIT):
         item.setProperty("kind", "scope")
     item.setProperty("kind", "spiral")  # not a kind: kept as it was
     assert item.property("kind") == "scope" and item._motion.kind == "scope"
-    with qtbot.waitSignal(item.shapeChanged):
+    with qtbot.waitSignal(item.shapeChanged, timeout=WAIT):
         item.setProperty("bands", 128)
     assert len(item._levels) == 128 and item._spectrum.count == 128
     assert len(item._parts.rays) == 128

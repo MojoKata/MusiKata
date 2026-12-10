@@ -21,6 +21,7 @@ import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, equalizer, layout, tour
 from musikata.equalizer import EqualizerPanel
@@ -29,7 +30,6 @@ from musikata_core.audio import eq, presets
 from musikata_core.audio.eq import Band
 from musikata_core.audio.presets import Imported, Pick, Preset
 
-WAIT = 10_000
 SONGS = [
     {"path": "a.flac", "title": "Signal Fires", "genres": ("Electronic",)},
     {"path": "b.flac", "title": "Moonpull", "genres": ("Synthwave", "Classical")},
@@ -356,6 +356,7 @@ def test_a_handle_dragged_sets_its_frequency_and_gain_heard_at_once_and_shown_ch
     panel.choose("Bass boost")  # chosen again: as saved
     assert panel.property("name") == "Bass boost" and heard(engine, qtbot, 9) == presets.tone(
         presets.find("Bass boost", ()))  # fmt: skip
+    qtbot.waitUntil(lambda: kept.calls != [], timeout=WAIT)  # kept on a thread of its own
     assert kept.calls == [{"preset": "Bass boost"}]  # bands set are never kept unsaved
 
 

@@ -19,13 +19,11 @@ import tree
 from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import QBuffer
 from PySide6.QtGui import QColor, QImage
+from waits import WAIT
 
 from musikata import app, playingcovers, spectrumitem, tour
 from musikata_core import art, scanner
 from musikata_core.tags import AudioInfo, Tags
-
-WAIT = 10_000
-
 
 # ---------- the shape (L20) ----------
 

@@ -27,15 +27,49 @@ release carries, which a script fetches, with every package at its pin (`packagi
     "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME \
     $PYTEST $COVERAGE $RUFF $MYPY $HYPOTHESIS $JSONSCHEMA)
 .venv/bin/musikata                     # or: .venv/bin/python -m musikata
-.venv/bin/python -m pytest -m "not slow"   # the fast set, under 30 seconds: on every save
+scripts/test-changed.sh                # the tests of what you changed ("Running the tests")
 .venv/bin/ruff format && .venv/bin/ruff check && .venv/bin/mypy
-.venv/bin/python -m pytest             # all of tier 1's tests
 ```
 
 `MUSIKATA_DATA` points the database, the caches, the shared settings and the App log (its `logs`)
 at another folder, so a development copy never touches the real library's index, changes the
 configured root (R2.1) or writes the real log (R14.3); `MUSIKATA_DEBUG=1` adds debug lines to the
 log (R14.5).
+
+## Running the tests
+
+No run runs more tests than its moment needs, and none runs them one after another when they can
+run side by side. Each test runs in parallel with the others, in pytest-xdist's workers, one per
+core: `MUSIKATA_WORKERS` sets how many (a number, `auto` for one per core, the default, or `0` for
+all in pytest's own process, one after another), in each of the scripts below and in tier 1
+([`testing.md`](testing.md), "Speed"). The rules, which agents keep as people do (their briefs
+point here):
+
+1. **While working,** run the tests of what you touched, and nothing more:
+
+   ```sh
+   scripts/test-changed.sh                       # the test files of what changed since master
+   scripts/test-changed.sh tests/test_tags_read.py -x   # these files instead
+   scripts/test-changed.sh -k seek               # the tests whose names match, in every file
+   scripts/test-changed.sh -m "not slow"         # args go to pytest
+   ```
+
+   With no test file or `-k`, it takes what changed since the branch left master, committed or
+   not (`MUSIKATA_BASE` names another branch), and runs the test files `scripts/changed_tests.py`
+   gives: every test file of each area a changed file is in (`scripts/areas.py`; a QML file is in
+   `app`, a document in `docs`, a shell script, workflow or packaging file in `scripts`), and every
+   test file that names a changed file, by its file name or its import (`tests/fakes.py` runs the
+   tests that import it). A change to what every test runs on (`tests/conftest.py`,
+   `pyproject.toml`, `packaging/versions.env`) runs them all.
+2. **Before each commit,** `scripts/check.sh` ("Before each commit", below), whose fast tests run in
+   parallel too.
+3. **The whole suite is CI's,** which is the gate: tier 1 runs on every push of a pull request.
+   Run it locally (`scripts/test-tier1.sh`, under 2 minutes on 8 cores) only when a change is
+   broad, touching `tests/conftest.py`, a fixture many tests share, the tooling the tests run on or
+   a pinned dependency, or to reproduce a failure CI found; and never twice without a change
+   between the runs. A change that adds or reworks Qt tests runs it once squeezed
+   (`MUSIKATA_CPUS=2 MUSIKATA_WORKERS=4`) before its pull request ([`testing.md`](testing.md),
+   "In parallel").
 
 ## Before each commit
 
@@ -47,8 +81,8 @@ scripts/check.sh --install-hook   # once per clone, if you want git to run it be
 It runs what tier 1 would fail on that can be checked in seconds: `ruff format --check` and `ruff
 check` (their settings are `pyproject.toml`'s), mypy on `src/`, `scripts/doccheck.py`, the
 private-names check over every file git tracks or would add, and the fast tests (`pytest -m "not
-slow"`). It uses `.venv`, or the environment `MUSIKATA_VENV` names. The hook is opt-in, per clone;
-`git commit --no-verify` skips it.
+slow"`), in parallel, their temporary folders in `/dev/shm`. It uses `.venv`, or the environment `MUSIKATA_VENV` names. The hook is
+opt-in, per clone; `git commit --no-verify` skips it.
 
 ## The demo library
 

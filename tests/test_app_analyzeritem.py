@@ -20,12 +20,12 @@ from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
+from waits import WAIT
 
 from musikata import analyzeritem
 from musikata_core.analysis import landscape, spectrum
 from musikata_core.audio.stream import Recent
 
-WAIT = 5_000
 GROUND = QColor("#0e0d18")
 
 
@@ -188,7 +188,7 @@ def shown(view, qtbot, player):
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     return view.rootObject().findChild(analyzeritem.Analyzer, "a")
 
 
@@ -266,7 +266,7 @@ def test_in_a_window_qml_made_it_draws_while_shown_and_stops_as_the_window_hides
         b" playing: w.on } }"
     )
     window = engine.rootObjects()[0]
-    qtbot.waitExposed(window)
+    qtbot.waitExposed(window, timeout=WAIT)
     item = window.findChild(analyzeritem.Analyzer, "a")
     window.setProperty("on", True)
     assert item.property("running") and player.analyzer.on
@@ -283,7 +283,7 @@ def test_bands_and_seconds_make_a_new_landscape_and_its_vertices_reach_the_geome
     view, qtbot
 ):
     item = shown(view, qtbot, Playing())
-    with qtbot.waitSignal(item.shapeChanged):
+    with qtbot.waitSignal(item.shapeChanged, timeout=WAIT):
         item.setProperty("bands", 128)
     assert item._landscape.bands == 128 and item._spectrum.count == 128
     item.setProperty("seconds", 6.0)

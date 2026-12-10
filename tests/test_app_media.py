@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import pytest
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtGui import QWindow
+from waits import WAIT
 
 from musikata import bridges, media
 from musikata.media import controls, mpris, nowplaying_mac, smtc
@@ -46,7 +47,6 @@ from musikata.media.controls import (
 )
 from musikata_core import db
 
-WAIT = 5_000
 SONGS = [
     {"path": "LD/GH/01.flac", "title": "Tidewater", "artist": "Lumen Drift",
      "album": "Glass Harbor", "track": 1, "length": 200.0},

@@ -33,13 +33,13 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QAccessible, QEnterEvent, QWindow
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, lastinput, layout, scaling, titlebar, windows
 
 W = Qt.WindowType
 LEFT = Qt.MouseButton.LeftButton
 PLAIN = Qt.KeyboardModifier.NoModifier
-WAIT = 10_000
 
 
 @pytest.mark.parametrize(

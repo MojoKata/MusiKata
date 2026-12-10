@@ -9,6 +9,7 @@ import threading
 import pytest
 from fakes import fill, played
 from PySide6.QtCore import QModelIndex, Qt
+from waits import WAIT, WAIT_S
 
 from musikata import models
 from musikata_core import db
@@ -118,11 +119,11 @@ def test_an_albums_songs_on_two_discs_are_each_under_its_discs_heading(index, qt
         ("Two one", "Disc 2 of 2", True), ("Two two", "Disc 2 of 2", False),
     ]  # fmt: skip
     assert m.group_of(4) == ("", False)  # past the rows
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("title:two")  # a search's songs: still by disc, "of 2" from the tag
     assert [g[1:] for g in groups_of(m)] == [
         ("Disc 1 of 2", True), ("Disc 2 of 2", True), ("Disc 2 of 2", False)]  # fmt: skip
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search('title="two two"')  # those of one disc: none
     assert [g[1:] for g in groups_of(m)] == [("", False)]
     m.wait()
@@ -169,7 +170,7 @@ def test_a_reload_after_a_scan_drops_the_pages_and_tells_the_view(index, qtbot):
     m.reload()
     assert m.rowCount(QModelIndex()) == 0
     fill(index, [{"path": "a.flac"}])
-    with qtbot.waitSignals([m.countChanged, m.modelReset]):
+    with qtbot.waitSignals([m.countChanged, m.modelReset], timeout=WAIT):
         m.reload()
     assert m.count == 1 and m.row(0)["title"] == os.path.splitext("a.flac")[0]
 
@@ -208,15 +209,15 @@ def test_a_refresh_after_a_watched_change_reads_the_rows_again_where_they_are(in
 def test_a_refresh_keeps_the_search_and_its_rows_come_in_place(index, qtbot):
     fill(index, [{"path": f"{n}.flac", "title": f"Tide {n}"} for n in range(3)])
     m = models.SongsModel(index.read, "title")
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("tide")
     seen = _signals(m)
     fill(index, [{"path": "x.flac", "title": "Tide 9"}, {"path": "y.flac", "title": "Other"}])
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.refresh()
     assert seen == [("inserted", 3, 3), ("changed", 0, 3)]
     assert m.count == 4 and m.total() == 5 and m.shown_search() == "tide"
-    with qtbot.waitSignal(m.countChanged, timeout=5000):  # a new search shows its rows anew
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):  # a new search shows its rows anew
         m.set_search("other")
         m.refresh()
     assert "reset" in seen and m.count == 1
@@ -301,7 +302,7 @@ def test_the_album_playing_is_marked(index, qtbot):
     m = models.AlbumsModel(index.read)
     m.reload()
     target = m.row(1)["albumId"]
-    with qtbot.waitSignal(m.dataChanged):
+    with qtbot.waitSignal(m.dataChanged, timeout=WAIT):
         m.set_playing(target)
     m.set_playing(target)  # again: nothing
     assert [roles(m, i)["playing"] for i in range(m.count)] == [False, True, False, False]
@@ -431,7 +432,7 @@ def test_a_views_count_says_how_many_a_search_shows_of_how_many():
 
 def searched(model, qtbot, text):
     """Sets the model's search and waits for its rows (never a set time)."""
-    with qtbot.waitSignal(model.countChanged, timeout=5000):
+    with qtbot.waitSignal(model.countChanged, timeout=WAIT):
         model.set_search(text)
 
 
@@ -446,7 +447,7 @@ def test_a_search_finds_its_rows_off_the_gui_thread_and_they_come_with_count_cha
     m = models.SongsModel(read)
     m.reload()
     threads.clear()
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("mara")
         assert m.count == 6 and m.pending()  # nothing read here: the rows are still to come
         assert m.searching() and not m.filtered()
@@ -469,7 +470,7 @@ def test_a_long_lists_rows_are_found_off_the_gui_thread_and_each_page_read_by_id
     fill(index, [{"path": f"{n}.flac", "title": f"Song {n}"} for n in range(5)])
     m = models.SongsModel(index.read, "title")
     monkeypatch.setattr(models, "SHORT", 4, raising=False)
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.reload()
         assert m.count == 0 and m.pending() and not m.searching()
     assert m.count == m.total() == 5 and not m.pending() and not m.filtered()
@@ -482,7 +483,7 @@ def test_a_long_lists_rows_are_found_off_the_gui_thread_and_each_page_read_by_id
     assert len(asked) == 3 and all(q.endswith(")") and "OFFSET" not in q for q in asked)
     seen = _signals(m)
     fill(index, [{"path": "a.flac", "title": "A first"}])
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.refresh()
         assert m.count == 5 and m.row(0)["title"] == "Song 0"  # the rows shown stay till then
     assert seen == [("inserted", 5, 5), ("changed", 0, 5)] and m.row(0)["title"] == "A first"
@@ -499,7 +500,7 @@ def test_a_newer_search_replaces_one_still_running_and_its_rows_win(index, qtbot
     def read():
         if threading.current_thread() is not threading.main_thread() and not started.is_set():
             started.set()
-            release.wait(5)
+            release.wait(WAIT_S)
         return index.read()
 
     m = models.SongsModel(read)
@@ -507,10 +508,10 @@ def test_a_newer_search_replaces_one_still_running_and_its_rows_win(index, qtbot
     counts = []
     m.countChanged.connect(lambda: counts.append(m.count))
     m.set_search("mara")
-    assert started.wait(5)  # the first search runs, held
+    assert started.wait(WAIT_S)  # the first search runs, held
     m.set_search("ferr")
     m.set_search("ferry")  # replaces "ferr", which never runs
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         release.set()
     m.wait()
     qtbot.wait(20)  # nothing more comes: the first search's rows were dropped
@@ -529,7 +530,7 @@ def test_a_searchs_rows_are_paged_by_id_in_the_lists_order(index, qtbot, monkeyp
         "Song 000", "Song 009", "Song 010", "Song 034"
     ]  # fmt: skip
     assert m.pages_read == 3 and m.row(35) is None
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.sort_by("title", descending=True)  # a new order: the search runs again
     assert m.row(0)["title"] == "Song 034"
 
@@ -540,7 +541,7 @@ def test_albums_and_artists_a_search_finds_are_those_of_the_songs_it_finds(index
     searched(albums, qtbot, "iron")  # a song's artist on a compilation
     assert [albums.row(i)["title"] for i in range(albums.count)] == ["Night Ferry"]
     albums.filter_genre("Soul")
-    qtbot.waitUntil(lambda: not albums.pending(), timeout=5000)
+    qtbot.waitUntil(lambda: not albums.pending(), timeout=WAIT)
     assert albums.count == 0 and albums.total() == 2
     artists = models.ArtistsModel(index.read)
     searched(artists, qtbot, "ferry")  # the album's artist, and its songs' artists
@@ -577,7 +578,7 @@ def test_a_rows_roles_say_whether_it_is_selected_and_the_current_row(index, qtbo
     fill(index, [{"path": f"{n}.flac", "title": f"Song {n}"} for n in range(3)])
     m = models.SongsModel(index.read, "title")
     m.reload()
-    with qtbot.waitSignal(m.selectionChanged):
+    with qtbot.waitSignal(m.selectionChanged, timeout=WAIT):
         m.click(1, False, False)
     m.click(2, True, False)
     assert [(roles(m, n)["selected"], roles(m, n)["current"]) for n in range(3)] == [
@@ -651,7 +652,7 @@ def test_the_selection_stays_with_its_songs_through_paging_sorting_and_a_rescan(
     fill(index, [{"path": "aa.flac", "title": "Song 99"}])  # a scan adds a song at the top
     m.refresh()
     assert chosen_titles(m, index) == ["Song 17", "Song 02"] and roles(m, 3)["selected"]
-    with qtbot.waitSignal(m.selectionChanged):  # a scan takes a selected song away
+    with qtbot.waitSignal(m.selectionChanged, timeout=WAIT):  # a scan takes a selected song away
         index.write(lambda c: c.execute("DELETE FROM song WHERE path = '17.flac'")).result()
         m.refresh()
     assert chosen_titles(m, index) == ["Song 02"] and m.property("selectionCount") == 1
@@ -698,7 +699,7 @@ def test_songs_chosen_to_show_selected_wait_for_a_searchs_rows(index, qtbot):
     m = models.SongsModel(index.read, "title")
     m.reload()
     wanted = [i for (i,) in index.read().execute("SELECT id FROM song WHERE title != 'Tide 1'")]
-    with qtbot.waitSignal(m.countChanged, timeout=5000):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("tide")
         m.select_songs(wanted)
         assert m.property("selectionCount") == 0  # not yet: the rows are still to come

@@ -27,6 +27,7 @@ from PySide6.QtGui import (
     QGuiApplication,
 )
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, layout, tour
 from musikata import dragging as dnd
@@ -35,7 +36,6 @@ from musikata.playlists import OUTSIDE_NOT_ADDED, Playlists
 from musikata_core import playlists
 from musikata_core.playlists import Store
 
-WAIT = 10_000
 SONGS = [
     {"path": "A/01 Alpha.flac", "title": "Alpha", "artist": "Lumen Drift", "album": "Glass",
      "track": 1, "genres": ("Jazz",)},

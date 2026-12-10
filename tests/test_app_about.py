@@ -13,11 +13,11 @@ from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import about, app, layout, windows
 from musikata_core import MUSIKATA_REPO, __version__, update
 
-WAIT = 10_000
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 FPR = "ABCD 1234 ABCD 1234 ABCD  1234 ABCD 1234 ABCD 1234"
 

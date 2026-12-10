@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 
 import pytest
 from fakes import FakeClock, FakeSleep, Recorded, recorded
+from waits import WAIT_S
 
 from musikata_core import __version__
 from musikata_core.online import http
@@ -142,20 +143,20 @@ def test_a_host_is_asked_one_request_at_a_time():
     def held(url):
         seen.append(url)
         started.set()
-        release.wait(10)
+        release.wait(WAIT_S)
         return OK
 
     c = client(Recorded(("first", held), ("", OK)))
     first = threading.Thread(target=c.get, args=(http.Request("lrclib", "/first"),))
     first.start()
-    assert started.wait(10)
+    assert started.wait(WAIT_S)
     second = threading.Thread(target=c.get, args=(http.Request("lrclib", "/second"),))
     second.start()
     time.sleep(0.1)  # the one fixed wait: to show the second isn't asked meanwhile
     assert seen == ["https://lrclib.net/first"]
     release.set()
-    first.join(10)
-    second.join(10)
+    first.join(WAIT_S)
+    second.join(WAIT_S)
     assert not first.is_alive() and not second.is_alive()
 
 
@@ -215,7 +216,7 @@ def test_cancel_ends_a_wait_for_an_answer_at_once():
 
     def hangs(url):
         asked.set()
-        never.wait(10)
+        never.wait(WAIT_S)
         return OK
 
     cancel = http.Cancel()
@@ -223,9 +224,9 @@ def test_cancel_ends_a_wait_for_an_answer_at_once():
     c = client(Recorded(("", hangs)))
     t = threading.Thread(target=lambda: out.append(c.get(LRC, cancel)))
     t.start()
-    assert asked.wait(10)
+    assert asked.wait(WAIT_S)
     cancel.set()
-    t.join(5)
+    t.join(WAIT_S)
     never.set()
     assert not t.is_alive() and out[0].failure.kind == http.CANCELLED
     assert out[0].failure.text == "Cancelled."

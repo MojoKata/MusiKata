@@ -23,6 +23,7 @@ import pytest
 from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
 from hypothesis import given, settings
 from hypothesis import strategies as st
+from waits import WAIT
 
 from musikata import app, tour, updates
 from musikata.updates import Then, Updates
@@ -30,7 +31,6 @@ from musikata_core import settings as core_settings
 from musikata_core import update
 from musikata_core.online import http
 
-WAIT = 10_000
 LATEST = "api.github.com/repos/MojoKata/MusiKata/releases/latest"
 V = "0.2.0"
 APPIMAGE = f"MusiKata-{V}-x86_64.AppImage"

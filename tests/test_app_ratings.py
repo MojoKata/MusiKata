@@ -22,6 +22,7 @@ import tree
 from fakes import FakeClock, wav
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, tour
 from musikata.history import ChangeHistory
@@ -43,7 +44,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import demo_library as demo  # noqa: E402
 
-WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 NOW = datetime(2026, 11, 26, 21, 0, tzinfo=UTC)
 

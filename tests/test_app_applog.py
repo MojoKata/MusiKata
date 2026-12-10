@@ -21,13 +21,13 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, wav
+from waits import WAIT
 
 from musikata import app, applog
 from musikata.ratings import file_writer
 from musikata_core import art, db, history, playlists, roots, scanner, settings
 from musikata_core.tags import Batch, Job
 
-WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 # R14.5's line: the local time to the millisecond, the level, the logger, the message
 LINE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3} (DEBUG|INFO|WARN|ERROR) \S+: ")

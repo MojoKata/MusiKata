@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import tree
 from fakes import FakeClock, wav
+from waits import WAIT
 
 from musikata import bridges
 from musikata_core import db
@@ -42,9 +43,9 @@ def library(index, music, tmp_path, **kw):
 
 
 def scanned(lib, qtbot):
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
 
 
 def songs(index):
@@ -178,7 +179,7 @@ def test_a_root_not_there_at_start_keeps_its_library_and_says_so(index, music, t
     assert lib.unplayable("A/1.wav") == lib.property("playNote")
     lib.show("songs")
     lib.setSearch("song 2")  # browsing and search still work
-    qtbot.waitUntil(lambda: lib.property("songs").rowCount() == 1, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("songs").rowCount() == 1, timeout=WAIT)
     lib.close()
 
 
@@ -196,8 +197,8 @@ def test_a_root_that_goes_while_it_runs_is_found_gone_kept_and_rescanned_when_ba
     assert lib.property("available") is False and len(songs(index)) == 4
     assert reach == [False]  # the player hears it: the song playing is the last (R2.10)
     shutil.copytree(tmp_path / "copy", music)  # plugged back: a look finds it, and rescans
-    qtbot.waitUntil(lambda: lib.property("available"), timeout=10_000)
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("available"), timeout=WAIT)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
     assert lib.property("banner") == {} and lib.property("dot") == "ok"
     assert lib.watcher.known() and lib.unplayable("A/1.wav") == ""
     assert len(songs(index)) == 4 and reach == [False, True]
@@ -212,7 +213,7 @@ def test_try_again_looks_now_and_a_root_still_gone_keeps_the_banner(index, music
         return False, frozenset()
 
     lib = library(index, music, tmp_path, missing=True, looking=looking)
-    with qtbot.waitSignal(lib._presence.found):
+    with qtbot.waitSignal(lib._presence.found, timeout=WAIT):
         lib.retry()
     assert answers and lib.property("available") is False and lib.property("banner")
     lib.close()
@@ -224,11 +225,11 @@ def test_a_look_that_finds_the_root_gone_while_it_runs_keeps_the_library(
     there = [True]
     lib = library(index, music, tmp_path, looking=lambda root, links: (there[0], frozenset()))
     scanned(lib, qtbot)
-    with qtbot.waitSignal(lib._presence.found):
+    with qtbot.waitSignal(lib._presence.found, timeout=WAIT):
         lib.window_active(True)  # gaining focus looks: still there
     assert lib.property("available") is True
     there[0] = False
-    with qtbot.waitSignal(lib._presence.found):
+    with qtbot.waitSignal(lib._presence.found, timeout=WAIT):
         lib.window_active(True)
     assert lib.property("available") is False and len(songs(index)) == 4
     lib.window_active(False)
@@ -255,8 +256,8 @@ def test_a_linked_folder_out_of_reach_makes_only_its_songs_unavailable(
     assert lib.unplayable("Live/1.wav") == f"{live} isn't available, so its songs can't play"
     assert lib.unplayable("A/1.wav") == "" and lib.property("playNote") == ""
     shutil.move(tmp_path / "unplugged", usb)  # back: a look finds it, and rescans
-    qtbot.waitUntil(lambda: lib.property("banner") == {}, timeout=10_000)
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("banner") == {}, timeout=WAIT)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
     assert lib.property("dot") == "ok" and reach == [False, True]
     lib.close()
 
@@ -322,8 +323,8 @@ def test_remove_takes_the_songs_gone_out(index, music, tmp_path, qtbot):
     assert lib.property("question")["text"].startswith("21 songs are missing")
     lib.removeMissing()
     assert lib.property("question") == {}
-    qtbot.waitUntil(lambda: len(songs(index)) == 4, timeout=10_000)
-    qtbot.waitUntil(lambda: lib.property("line").startswith("4 songs"), timeout=10_000)
+    qtbot.waitUntil(lambda: len(songs(index)) == 4, timeout=WAIT)
+    qtbot.waitUntil(lambda: lib.property("line").startswith("4 songs"), timeout=WAIT)
     lib.close()
 
 
@@ -335,7 +336,7 @@ def test_a_remove_asked_for_while_a_scan_runs_waits_its_turn(index, music, tmp_p
     scanned(lib, qtbot)
     lib.rescan()
     lib.removeMissing()  # while the scan runs: after it
-    qtbot.waitUntil(lambda: len(songs(index)) == 4, timeout=10_000)
+    qtbot.waitUntil(lambda: len(songs(index)) == 4, timeout=WAIT)
     lib.close()
 
 
@@ -376,10 +377,12 @@ def test_the_window_of_a_root_not_there_shows_its_banner_and_red_card(tmp_path, 
         s.window.setWidth(w)
         s.window.setHeight(h)
         item = s.window.contentItem()
-        qtbot.waitUntil(lambda w=w, h=h, item=item: (item.width(), item.height()) == (w, h))
+        qtbot.waitUntil(
+            lambda w=w, h=h, item=item: (item.width(), item.height()) == (w, h), timeout=WAIT
+        )
         s.window.grabWindow()
         assert layout.faults(s.window) == [], (w, h)
-    with qtbot.waitSignal(s.library._presence.found):
+    with qtbot.waitSignal(s.library._presence.found, timeout=WAIT):
         click(s.window, find(s.window, "tryAgain"))
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     s.close()
@@ -403,6 +406,6 @@ def test_the_question_of_songs_gone_is_answered_in_the_window(tmp_path, qtbot):
     assert question.isVisible() and not find(s.window, "rootBanner").isVisible()
     s.window.grabWindow()
     click(s.window, find(s.window, "removeMissing"))
-    qtbot.waitUntil(lambda: len(songs(s.index)) == 4, timeout=10_000)
+    qtbot.waitUntil(lambda: len(songs(s.index)) == 4, timeout=WAIT)
     assert not question.isVisible()
     s.close()

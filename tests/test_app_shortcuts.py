@@ -18,10 +18,10 @@ from PySide6.QtCore import QCoreApplication, QEvent, Qt, QUrl
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, shortcuts, titlebar
 
-WAIT = 10_000
 PAGE = os.path.join(os.path.dirname(__file__), "..", "docs", "keyboard-shortcuts.md")
 CTRL = Qt.KeyboardModifier.ControlModifier
 PLAIN = Qt.KeyboardModifier.NoModifier

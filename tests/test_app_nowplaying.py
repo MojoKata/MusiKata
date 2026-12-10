@@ -26,13 +26,12 @@ from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, layout, models, nowplaying, player, tour
 from musikata_core import db, settings
 from musikata_core import nowplaying as nowplaying_core
 from musikata_core.audio.queue import ALL, ONE
-
-WAIT = 5_000
 
 SONGS = [
     {"path": "LD/GH/01.flac", "title": "Tidewater", "artist": "Lumen Drift",
@@ -902,7 +901,7 @@ def click(shell, item, button=Qt.MouseButton.LeftButton):
 def test_the_bar_shows_the_song_and_its_buttons_play_it(shell, qtbot, qtlog):
     p = shell.player
     p.go({"queue": "Glass Harbor"})
-    qtbot.waitExposed(shell.window)
+    qtbot.waitExposed(shell.window, timeout=WAIT)
     shell.window.grabWindow()
     assert find(shell, "barTitle").property("text") == "Tidewater"
     assert find(shell, "barLine").property("text") == "Lumen Drift — Glass Harbor"
@@ -943,7 +942,7 @@ def test_a_root_gone_while_a_song_plays_greys_next_and_up_next_says_why(
 ):
     p, engine, lib = shell.player, shell.engine_, shell.library
     p.go({"queue": "Glass Harbor"})
-    qtbot.waitExposed(shell.window)
+    qtbot.waitExposed(shell.window, timeout=WAIT)
     click(shell, find(shell, "playPause"))
     qtbot.waitUntil(lambda: p.property("playing") and engine.told == ["02.flac"], timeout=WAIT)
     nxt = find(shell, "next")
@@ -968,7 +967,7 @@ def test_a_root_gone_while_a_song_plays_greys_next_and_up_next_says_why(
 def test_the_seek_bar_seeks_where_it_is_clicked_and_dragged(shell, qtbot):
     p, engine = shell.player, shell.engine_
     p.go({"queue": "Glass Harbor"})
-    qtbot.waitExposed(shell.window)
+    qtbot.waitExposed(shell.window, timeout=WAIT)
     bar = find(shell, "seekBar")
     assert bar.property("enabled") is False  # cued: nothing to seek in
     click(shell, find(shell, "playPause"))
@@ -995,7 +994,7 @@ def test_left_and_right_seek_five_seconds_unless_a_list_or_box_uses_them(shell, 
     p, engine = shell.player, shell.engine_
     p.go({"queue": "Glass Harbor"})
     shell.library.show("songs")
-    qtbot.waitExposed(shell.window)
+    qtbot.waitExposed(shell.window, timeout=WAIT)
     click(shell, find(shell, "playPause"))
     qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_Right)
@@ -1021,7 +1020,7 @@ def test_left_and_right_seek_five_seconds_unless_a_list_or_box_uses_them(shell, 
 def test_a_right_click_on_a_song_offers_play_next_and_add_to_queue(shell, qtbot):
     p = shell.player
     shell.library.show("songs")
-    qtbot.waitExposed(shell.window)
+    qtbot.waitExposed(shell.window, timeout=WAIT)
     rows = find(shell, "songs")
 
     def row(title):
@@ -1266,7 +1265,7 @@ def test_a_song_moved_is_found_by_its_hash_and_one_gone_leaves_the_queue(tmp_pat
 
 
 @pytest.mark.slow
-def test_a_kept_file_broken_by_a_sync_starts_an_empty_queue_and_says_so(tmp_path, caplog):
+def test_a_kept_file_broken_by_a_sync_starts_an_empty_queue_and_says_so(tmp_path, caplog, qapp):
     shell = reload(tmp_path, tmp_path / "Music", SONGS)
     shell.player.go({"queue": "Glass Harbor"})
     shell.close()

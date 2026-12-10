@@ -9,6 +9,7 @@ import pytest
 import tree
 from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QWheelEvent
+from waits import WAIT
 
 from musikata import scrolling
 from musikata.scrolling import (
@@ -30,7 +31,6 @@ from musikata.scrolling import (
     ticked,
 )
 
-WAIT = 10_000
 ROOM = Bounds(0.0, 5000.0)
 DOWN, UP = -120, 120  # a notch down the list and up, as Qt's angleDelta.y gives them
 
@@ -303,7 +303,7 @@ def views(qapp, qtbot):
     bridge = Scrolling(clock=clock)
     w.setProperty("wheel", bridge)
     w.show()
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     yield w, bridge, clock
     w.close()
     w.deleteLater()
@@ -444,7 +444,7 @@ def test_a_text_boxs_scroll_view_glides_by_the_wheel_and_keeps_its_contents_size
     w.setProperty("wheel", bridge)
     try:
         w.show()
-        qtbot.waitExposed(w)
+        qtbot.waitExposed(w, timeout=WAIT)
         qtbot.waitUntil(lambda: item(w, "boxWheel").property("enabled"), timeout=WAIT)
         assert w.property("tall") > 1000
         wheel(w, DOWN, at=QPointF(150, 100))

@@ -19,13 +19,12 @@ from PySide6.QtGui import QAccessible, QColor, QImage
 from PySide6.QtMultimedia import QAudioDevice
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, player, tour
 from musikata import dragging as dnd
 from musikata_core import art, patterns, scanner
 from musikata_core.tags import AudioInfo, Tags
-
-WAIT = 10_000
 
 
 def png(color):

@@ -13,6 +13,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QKeyEvent, QMouseEvent, QWindow
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import lastinput
 from musikata.lastinput import (
@@ -79,7 +80,7 @@ def test_one_filter_serves_the_whole_app_and_hears_its_windows_keys_and_clicks(q
     seen.watch(target)
     qapp.sendEvent(target, press())
     assert seen.property("keyboard") is False
-    with qtbot.waitSignal(seen.keyboardChanged):
+    with qtbot.waitSignal(seen.keyboardChanged, timeout=WAIT):
         qapp.sendEvent(target, key())
     assert seen.property("keyboard") is True
     qapp.sendEvent(target, press())
@@ -213,7 +214,7 @@ def test_the_item_tab_gave_the_focus_is_kept_until_a_click_or_coming_back_moves_
     seen.watch(window)
     window.show()
     window.requestActivate()
-    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=5000)
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is window, timeout=WAIT)
     assert seen.property("tabbed") is None  # focused as it loaded
     QTest.keyClick(window, Qt.Key.Key_Tab)
     assert window.activeFocusItem() is found["b"] and seen.property("tabbed") is found["b"]
@@ -227,16 +228,16 @@ def test_the_item_tab_gave_the_focus_is_kept_until_a_click_or_coming_back_moves_
     other.resize(50, 50)
     other.show()
     other.requestActivate()  # another window active: the focus gone from it
-    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is other, timeout=5000)
+    qtbot.waitUntil(lambda: QGuiApplication.focusWindow() is other, timeout=WAIT)
     assert seen.property("tabbed") is None
     window.requestActivate()  # back: its focus back, but not by Tab
-    qtbot.waitUntil(lambda: window.activeFocusItem() is found["a"], timeout=5000)
+    qtbot.waitUntil(lambda: window.activeFocusItem() is found["a"], timeout=WAIT)
     assert seen.property("tabbed") is None
     QTest.keyClick(window, Qt.Key.Key_Tab)
     gone = found["b"]
     assert seen.property("tabbed") is gone
     gone.deleteLater()  # the item tabbed to deleted: none
-    qtbot.waitUntil(lambda: seen.property("tabbed") is None, timeout=5000)
+    qtbot.waitUntil(lambda: seen.property("tabbed") is None, timeout=WAIT)
     other.close()
     window.close()
     window.deleteLater()

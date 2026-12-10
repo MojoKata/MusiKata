@@ -12,6 +12,7 @@ import os
 
 import pytest
 from fakes import fill
+from waits import WAIT
 
 from musikata import app, bridges, folders
 from musikata_core import art, db
@@ -223,7 +224,7 @@ def test_a_folders_songs_on_two_discs_are_under_disc_headings_in_list_alone(tmp_
             assert {r[1:] for r in groups()} == {("", False)}, mode
             assert m.pinnedAt(1, 10.0, 66.0, 38.0, 28.0)["text"] == ""
         view.setMode("list")
-        with qtbot.waitSignal(m.countChanged, timeout=5000):
+        with qtbot.waitSignal(m.countChanged, timeout=WAIT):
             m.set_search("disc")  # by name: none
         assert {r[1:] for r in groups()} == {("", False)}
     finally:
@@ -386,7 +387,7 @@ def test_a_folder_of_folders_and_songs_has_the_strip_too_its_play_all_beneath_it
     assert (
         strip.selected_songs() == [m.file_songs()[1]] and strip.property("note") == "(1 selected)"
     )
-    with qtbot.waitSignal(m.countChanged):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("glass")
     assert not view.property("stripShown")
 
@@ -433,7 +434,7 @@ def test_a_songs_tile_has_its_time_its_embedded_cover_and_its_tag_problem(view, 
     assert rows(view, "cover")[0] == (f"image://covers/song/{song}/{art.thumb_id(path, 5, 7)}",)
     m = view.property("model")
     view.open("Lumen Drift")
-    with qtbot.waitSignal(m.countChanged):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("neap")
     assert rows(view, "kind", "line") == [("file", "Tide Tables · 1:00")]
 
@@ -465,7 +466,7 @@ def test_the_strip_acts_on_the_songs_selected_else_on_the_whole_folder(view, qtb
     view.play.connect(lambda songs, source: played.append((songs, source)))
     view.playStrip()
     assert played == [(every, "Tide Tables")]
-    with qtbot.waitSignal(strip.selectionChanged, timeout=1000):
+    with qtbot.waitSignal(strip.selectionChanged, timeout=WAIT):
         m.click(2, False, False)
     m.click(1, True, False)
     assert strip.selected_songs() == strip.songs() == every[1:]
@@ -492,7 +493,7 @@ def test_the_tour_opens_a_strips_menu_until_the_next_step(view):
 def test_a_search_lists_the_folders_and_files_beneath_that_match_with_where_they_are(view, qtbot):
     m = view.property("model")
     view.open("Lumen Drift")
-    with qtbot.waitSignal(m.countChanged):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("glass")
     assert rows(view, "kind", "name", "where") == [
         ("folder", "2019 - Glass Harbor", ""),
@@ -505,7 +506,7 @@ def test_a_search_lists_the_folders_and_files_beneath_that_match_with_where_they
     assert view.property("count") == "2 folders · 3 songs found"
     assert view.property("thirdLabel") == "FOLDER"
     assert view.property("folderRows") == 2 and not view.property("stripShown")
-    with qtbot.waitSignal(m.countChanged):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("rating:>=4")  # asks about songs: no folder's name matches it
     assert rows(view) == [("file", "Lumen Drift - Harbor Lights.flac")]
     view.open("Lumen Drift/Remixes")  # opening a folder ends the search
@@ -555,7 +556,7 @@ def test_a_drag_box_selects_its_rows_and_a_selection_survives_a_mode_change(view
 
 def test_a_folder_and_a_file_inside_it_count_its_songs_once(view, qtbot):
     m = view.property("model")
-    with qtbot.waitSignal(m.countChanged):
+    with qtbot.waitSignal(m.countChanged, timeout=WAIT):
         m.set_search("glass")
     m.selectAll()  # Glass Harbor, Glass, and their songs found too
     assert view.property("selectionText") == "2 folders · 3 files · 3 songs"
@@ -675,7 +676,7 @@ def test_folders_in_the_header_its_crumbs_count_modes_sort_and_search_hint(lib, 
     assert lib.property("mode") == "large"
     lib.property("folders").open("Lumen Drift")
     assert lib.property("crumbs") == [{"name": "Lumen Drift", "path": "Lumen Drift"}]
-    with qtbot.waitSignal(lib.property("folders").property("model").countChanged):
+    with qtbot.waitSignal(lib.property("folders").property("model").countChanged, timeout=WAIT):
         lib.setSearch("zebra")
     assert lib.property("emptyText") == "No folders or songs match “zebra”"
     lib.property("folders").up()  # another folder: its search is gone
@@ -777,18 +778,20 @@ def test_a_chips_tooltip_shows_on_hover_and_with_the_focus_and_a_screen_reader_r
     assert w is not None, component.errorString()
     try:
         w.show()
-        qtbot.waitExposed(w)
+        qtbot.waitExposed(w, timeout=WAIT)
         chip = w.findChild(QQuickItem, "chip")
         assert not w.property("shown") and w.property("shows") == "Year missing"
         assert w.property("described") == "Year missing"
         qtbot.mouseMove(w, QPoint(250, 10))  # into the window, then onto the chip
         qtbot.mouseMove(w, QPoint(30, 30))
-        qtbot.waitUntil(lambda: w.property("shown"))  # after the app's tooltips' delay
+        qtbot.waitUntil(
+            lambda: w.property("shown"), timeout=WAIT
+        )  # after the app's tooltips' delay
         qtbot.mouseMove(w, QPoint(30, 80))  # over the chip with no tip
-        qtbot.waitUntil(lambda: not w.property("shown"))
+        qtbot.waitUntil(lambda: not w.property("shown"), timeout=WAIT)
         assert not w.property("plainShown")
         chip.forceActiveFocus()
-        qtbot.waitUntil(lambda: w.property("shown"))
+        qtbot.waitUntil(lambda: w.property("shown"), timeout=WAIT)
         chip.setProperty("tip", "")
         assert not w.property("shown")
     finally:

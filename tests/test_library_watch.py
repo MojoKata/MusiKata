@@ -14,6 +14,7 @@ from datetime import timedelta
 
 import pytest
 from fakes import FakeClock
+from waits import WAIT, WAIT_S
 
 from musikata_core import scanner, watch
 
@@ -100,7 +101,7 @@ def test_a_change_in_a_watched_folder_is_gathered_and_ready_when_due(tree, qtbot
     w = watch.Watcher(str(root), watch.Gatherer(FakeClock(), wait=0))
     w.watch(folders)
     assert w.known() == folders and w.why == ""
-    with qtbot.waitSignal(w.ready, timeout=5000):
+    with qtbot.waitSignal(w.ready, timeout=WAIT):
         (root / "B" / "Deep" / "1.flac").write_bytes(b"x")
     assert w.due() and w.take() == {"B/Deep"}
     (root / "B" / "Deep" / "New").mkdir()
@@ -156,7 +157,7 @@ def test_a_ready_that_comes_early_waits_on_until_the_clock_says_so(tree, qtbot):
 def test_a_folder_the_system_refuses_stops_watching_and_the_log_says_why(tree, qtbot, caplog):
     root, folders = tree
     w = watch.Watcher(str(root), watch.Gatherer(FakeClock(), wait=0), add=lambda paths: paths[-1:])
-    with qtbot.waitSignal(w.stopped) as stopped:
+    with qtbot.waitSignal(w.stopped, timeout=WAIT) as stopped:
         w.watch(folders)
     assert w.why and stopped.args == [w.why] and w.known() == {}
     assert "stopped watching" in caplog.text and "window gains focus" in caplog.text
@@ -230,10 +231,10 @@ def test_a_look_finds_the_root_and_the_linked_folders_still_out_of_reach(tmp_pat
 def test_presence_looks_off_the_gui_thread_and_says_what_it_found(qtbot):
     answers = [(False, frozenset()), (True, frozenset({"Archive"}))]
     p = watch.Presence("/m", lambda root, links: answers.pop(0))
-    with qtbot.waitSignal(p.found) as found:
+    with qtbot.waitSignal(p.found, timeout=WAIT) as found:
         p.look()
     assert found.args == [False, frozenset()]
-    with qtbot.waitSignal(p.found) as found:
+    with qtbot.waitSignal(p.found, timeout=WAIT) as found:
         p.look()
     assert found.args == [True, frozenset({"Archive"})]
     p.close()
@@ -248,7 +249,7 @@ def test_presence_looks_again_and_again_while_it_runs_and_not_once_stopped(qtbot
     p.start()
     p.start()
     assert p.running()
-    qtbot.waitUntil(lambda: len(looks) >= 3, timeout=5000)
+    qtbot.waitUntil(lambda: len(looks) >= 3, timeout=WAIT)
     assert looks[0] == {"Live"}
     p.stop()
     assert not p.running()
@@ -261,7 +262,7 @@ def test_a_look_that_fails_finds_nothing_there_and_the_log_says_so(qtbot, caplog
 
     p = watch.Presence("/m", broken)
     caplog.set_level(logging.WARNING)
-    with qtbot.waitSignal(p.found) as found:
+    with qtbot.waitSignal(p.found, timeout=WAIT) as found:
         p.look()
     assert found.args == [False, frozenset()] and "couldn't look" in caplog.text
     p.close()
@@ -274,11 +275,11 @@ def test_a_look_asked_for_while_one_runs_is_that_one(qtbot):
 
     def slow(root, links):
         looks.append(1)
-        gate.wait(5)
+        gate.wait(WAIT_S)
         return True, frozenset()
 
     p = watch.Presence("/m", slow)
-    with qtbot.waitSignal(p.found):
+    with qtbot.waitSignal(p.found, timeout=WAIT):
         p.look()
         p.look()  # while the first runs
         gate.set()

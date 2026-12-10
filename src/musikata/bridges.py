@@ -1369,6 +1369,12 @@ class Library(QObject):
         self._jobs.append((job, then, True))
         self._next()
 
+    @property
+    def checking(self) -> bool:
+        """Whether the background look at the songs' first bytes runs (`check_heads`): a step of
+        it running or due; False once its last step found none left."""
+        return self._checking
+
     def check_heads(self) -> None:
         """The background look at the songs the index had before it kept the kind their first
         bytes say (R2.3, db's version 20): a step of scanner.CHECKED songs at a time, on the scan's

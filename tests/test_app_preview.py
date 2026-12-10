@@ -7,6 +7,7 @@ shows a change the save won't make, a file unchecked that is saved anyway, or a 
 match what Save writes would make the look worthless."""
 
 from PySide6.QtCore import Qt
+from waits import WAIT
 
 from musikata.preview import (
     Preview,
@@ -109,7 +110,7 @@ def test_the_preview_checks_every_changed_file_and_unchecking_leaves_it_out(qapp
     """R3.7, R3.8: each changed file checked at first; unchecked, it isn't saved or counted."""
     p = Preview(ROOT)
     planned = replace_in_field(songs(), "genres", "^electronica?$", "Electronic", regex=True)
-    with qtbot.waitSignal(p.changed):
+    with qtbot.waitSignal(p.changed, timeout=WAIT):
         p.show(planned)
     assert p.property("footer") == (
         "2 files · 2 changes · the old tags are kept, and Undo puts them back")  # fmt: skip
@@ -123,7 +124,7 @@ def test_the_preview_checks_every_changed_file_and_unchecking_leaves_it_out(qapp
     assert rows.data(rows.index(2, 0), roles["checked"]) is False
     assert rows.data(rows.index(9, 0), roles["file"]) is None
     assert rows.data(rows.index(0, 0), int(Qt.ItemDataRole.DisplayRole)) is None
-    with qtbot.waitSignal(rows.dataChanged):
+    with qtbot.waitSignal(rows.dataChanged, timeout=WAIT):
         p.toggle(0)
     assert p.chosen() == [1] and p.counts() == (1, 1) and p.fields() == ["genres"]
     assert p.jobs() == [Job(f"{ROOT}/Lumen Drift/Tide Tables/{NAMES[1]}",

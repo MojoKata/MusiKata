@@ -26,6 +26,7 @@ def test_it_runs_each_quick_check_of_tier_1():
         "scripts/doccheck.py",
         "scripts/public_text.py check",
         '-m "not slow"',
+        '-n "${MUSIKATA_WORKERS:-auto}"',  # in parallel (testing.md, "Speed")
     ):
         assert check in text, check
 

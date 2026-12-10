@@ -18,6 +18,7 @@ import tree
 from PySide6.QtCore import QUrl
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
+from waits import WAIT
 
 QML = """
 import QtQuick
@@ -49,8 +50,8 @@ def window(qapp, qtbot):
     w = component.create()
     assert isinstance(w, QQuickWindow), component.errorString()
     w.show()
-    qtbot.waitExposed(w)
-    qtbot.waitUntil(lambda: w.property("popupOpen") is True, timeout=10_000)
+    qtbot.waitExposed(w, timeout=WAIT)
+    qtbot.waitUntil(lambda: w.property("popupOpen") is True, timeout=WAIT)
     yield w
     w.close()
     engine.deleteLater()

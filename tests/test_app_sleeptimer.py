@@ -23,6 +23,7 @@ import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, layout, sleeptimer, tour
 from musikata.player import gain_of
@@ -30,8 +31,6 @@ from musikata_core import db
 from musikata_core.audio import sleep
 from musikata_core.audio.queue import ONE
 from musikata_core.audio.sleep import ALBUM, SONG, TIMED, Choice
-
-WAIT = 5_000
 
 SONGS = [
     {"path": "LD/GH/01.flac", "title": "Tidewater", "artist": "Lumen Drift",

@@ -8,6 +8,7 @@ doesn't reach the plan, an expression that crashes instead of saying why, or a s
 the wrong tool in the history leaves the user unable to trust or find what was done."""
 
 import pytest
+from waits import WAIT
 
 from musikata.bulktools import (
     SAVING,
@@ -75,7 +76,7 @@ def test_the_fields_and_songs_offered_are_named_as_the_user_knows_them():
 
 def opened(qtbot, tool, options=None, undoable=True):
     b = BulkTool(ROOT)
-    with qtbot.waitSignal(b.changed):
+    with qtbot.waitSignal(b.changed, timeout=WAIT):
         b.open(tool, songs(), options, undoable)
     return b
 
@@ -89,7 +90,7 @@ def test_number_tracks_opens_on_its_preview(qapp, qtbot):
     p = b.property("preview")
     assert p.property("saveLabel") == "Save 4 files"
     assert p.property("footer").startswith("4 files · 4 changes")
-    with qtbot.waitSignal(b.saved) as sent:
+    with qtbot.waitSignal(b.saved, timeout=WAIT) as sent:
         b.save()
     jobs, description = sent.args
     assert description == "Number tracks: Track total on 4 songs"
@@ -121,7 +122,7 @@ def test_replace_plans_again_as_its_options_change_and_an_invalid_expression_say
     b.setOption("by", "Lumen Drift")
     b.setOption("field", "artist")
     assert b.property("problem") == "" and p.property("saveLabel") == "Save 1 file"
-    with qtbot.waitSignal(b.saved) as sent:
+    with qtbot.waitSignal(b.saved, timeout=WAIT) as sent:
         b.save()
     assert sent.args == [[Job(f"{ROOT}/LD/TT/04.flac", {"artist": "Lumen Drift"})],
                          "Replace in field: Artist on 1 song"]  # fmt: skip
@@ -142,7 +143,7 @@ def test_tidy_case_tidies_the_fields_chosen(qapp, qtbot):
     b.toggleField("year")  # not a field Tidy case works on: nothing
     b.toggleField("comment")
     assert "comment" in [f["name"] for f in b.property("options")["fields"] if f["chosen"]]
-    with qtbot.waitSignal(b.saved) as sent:
+    with qtbot.waitSignal(b.saved, timeout=WAIT) as sent:
         b.save()
     assert sent.args[1] == "Tidy case: Artist and Genre on 2 songs"
     b.open("tidy", songs(), {"tidied": ["genres"]})  # opened with its fields chosen (a tour's)
@@ -165,7 +166,7 @@ def test_copy_from_copies_from_the_song_chosen(qapp, qtbot):
     b.toggleField("title")  # not a field Copy from… copies: nothing
     b.toggleField("year")
     b.setOption("source", 0)
-    with qtbot.waitSignal(b.saved) as sent:
+    with qtbot.waitSignal(b.saved, timeout=WAIT) as sent:
         b.save()
     assert sent.args[1] == "Copy from: Genre on 3 songs"
 
@@ -173,7 +174,7 @@ def test_copy_from_copies_from_the_song_chosen(qapp, qtbot):
 def test_closing_saves_nothing_and_options_or_tools_that_dont_exist_are_refused(qapp, qtbot):
     b = opened(qtbot, "number", undoable=False)
     assert "history is off" in b.property("preview").property("footer")
-    with qtbot.waitSignal(b.changed):
+    with qtbot.waitSignal(b.changed, timeout=WAIT):
         b.close()
     assert not b.property("opened") and b.property("preview").property("total") == 0
     b.close()  # closed already: nothing

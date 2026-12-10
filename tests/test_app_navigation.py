@@ -17,12 +17,12 @@ from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QPointF, Qt, Signal, Slot
 from PySide6.QtGui import QMouseEvent, QNativeGestureEvent, QPointingDevice
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, navigation, shortcuts
 from musikata.navigation import MOST, History, Kept, Navigation, Place
 from musikata.selection import Selection
 
-WAIT = 10_000
 ALBUMS = Place("albums")
 SONGS = Place("songs")
 GLASS = Place("album", 7, trail=(("albums", -1, ""),))
@@ -522,6 +522,13 @@ def scrolled(flick):
     return flick.property("contentY") - (flick.property("originY") - flick.property("topMargin"))
 
 
+def made(shell):
+    """Whether QML has made every item it was making in the background (the rows a list keeps
+    ready past its edge): a view left while they are made drops them, and Qt says so ("Object or
+    context destroyed during incubation"), which on a busy machine came after a scroll."""
+    return shell.engine.incubationController().incubatingObjectCount() == 0
+
+
 @pytest.mark.slow
 def test_a_place_comes_back_scrolled_and_selected_as_it_was_left(shell, qtbot, qtlog):
     lib = shell.library
@@ -532,21 +539,26 @@ def test_a_place_comes_back_scrolled_and_selected_as_it_was_left(shell, qtbot, q
     qtbot.waitUntil(lambda: rows.property("contentHeight") > 3000, timeout=WAIT)
     rows.setProperty("contentY", rows.property("originY") + 2400)
     songs.click(70, False, False)
+    qtbot.waitUntil(lambda: made(shell), timeout=WAIT)
     lib.openAlbum(album_id(lib, "Album 40"))
     qtbot.waitUntil(lambda: not shown(shell, "songs") or shown(shell, "songs")[0] != rows,
                     timeout=WAIT)  # fmt: skip
+    qtbot.waitUntil(lambda: made(shell), timeout=WAIT)
     key(shell, Qt.Key.Key_Left)
     qtbot.waitUntil(lambda: lib.property("view") == "songs", timeout=WAIT)
     back = tree.one(shell.window.contentItem(), "songs")
     qtbot.waitUntil(lambda: abs(scrolled(back) - 2400) < 1, timeout=WAIT)
     assert songs.selected_songs() == [songs.song_at(70)] and songs.currentRow() == 70
+    qtbot.waitUntil(lambda: made(shell), timeout=WAIT)
     lib.show("albums")
     grid = tree.one(shell.window.contentItem(), "albums")
     qtbot.waitUntil(lambda: grid.property("contentHeight") > 1500, timeout=WAIT)
     grid.setProperty("contentY", grid.property("originY") + 900)
     grid.setProperty("currentIndex", 33)
     grid.setProperty("contentY", grid.property("originY") + 900)
+    qtbot.waitUntil(lambda: made(shell), timeout=WAIT)
     lib.openAlbum(album_id(lib, "Album 07"))
+    qtbot.waitUntil(lambda: lib.property("view") == "album" and made(shell), timeout=WAIT)
     key(shell, Qt.Key.Key_Left)
     qtbot.waitUntil(lambda: lib.property("view") == "albums", timeout=WAIT)
     again = tree.one(shell.window.contentItem(), "albums")

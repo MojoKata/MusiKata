@@ -15,6 +15,7 @@ import threading
 import numpy as np
 import pytest
 from fakes import FakeClock, FakeEngine, fill
+from waits import WAIT
 
 from musikata import bridges, player
 from musikata_core import db, nowplaying, settings
@@ -25,7 +26,6 @@ SONGS = [
     {"path": "b.flac", "title": "B", "genres": ("Electronic",)},
     {"path": "c.flac", "title": "C", "genres": ()},
 ]
-WAIT = 10_000
 
 
 @pytest.fixture

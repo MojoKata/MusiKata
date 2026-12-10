@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtCore import QEvent, QObject, QRect
 from PySide6.QtGui import QWindow
 from PySide6.QtQuick import QQuickWindow
+from waits import WAIT
 
 from musikata import windows
 
@@ -25,7 +26,7 @@ class Closes(QObject):
 def test_a_window_is_hidden_closed_and_shown_as_asked(qtbot):
     window = QQuickWindow()
     window.show()
-    qtbot.waitExposed(window)
+    qtbot.waitExposed(window, timeout=WAIT)
     windows.hide(window)
     assert not window.isVisible()
     for visibility in (V.Maximized, V.Windowed, V.FullScreen, V.Minimized, V.AutomaticVisibility):

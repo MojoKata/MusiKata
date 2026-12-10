@@ -10,7 +10,8 @@ redrawn for every batch of a fast disk would each mislead or cost more than it t
 import math
 
 import pytest
-from fakes import FakeClock, wav
+from fakes import FakeClock, Paced, wav
+from waits import WAIT
 
 from musikata import bridges, scanprogress
 from musikata.scanprogress import ScanProgress, estimate
@@ -230,7 +231,7 @@ def test_the_end_lets_go_of_the_bar_and_a_held_report(qtbot):
     card.start(first=True)
     card.report(200, 1_000)
     card.report(400, 1_000)  # held
-    with qtbot.waitSignal(card.changed):
+    with qtbot.waitSignal(card.changed, timeout=WAIT):
         card.end()
     assert not card.on and card.property("bar") == "" and card.property("detail") == ""
     assert not card.timer.isActive()
@@ -282,10 +283,10 @@ def scan(lib, qtbot):
 
     card.changed.connect(note)
     lib.lineChanged.connect(note)
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
     note()
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
     card.changed.disconnect(note)
     lib.lineChanged.disconnect(note)
     return seen
@@ -299,8 +300,8 @@ def test_a_first_scans_card_counts_then_fills_at_its_pace_as_the_views_fill_each
         wav(root / f"{n}.wav", n)
     monkeypatch.setattr(scanner, "BATCH", 1)
     clock = FakeClock()  # never moved: the card's turn never comes again after its first update
-    lib = bridges.Library(str(root), index, str(tmp_path), threads, clock=clock)
     rows = []
+    lib = bridges.Library(str(root), index, str(tmp_path), lambda: Paced(rows), clock=clock)
     lib.changed.connect(
         lambda: lib.property("scanning") and rows.append(lib.property("songs").rowCount())
     )

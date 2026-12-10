@@ -13,6 +13,7 @@ import sys
 
 import pytest
 from fakes import FakeClock
+from waits import WAIT
 
 from musikata_core import inotify, watch
 
@@ -232,7 +233,7 @@ def test_a_file_rewritten_in_place_is_reported(folders, qtbot):
     with open(song, "r+b") as f:
         f.seek(4)
         f.write(b"retagged")
-    qtbot.waitUntil(lambda: str(root / "A") in changed, timeout=5000)
+    qtbot.waitUntil(lambda: str(root / "A") in changed, timeout=WAIT)
     assert str(root) not in changed
 
 
@@ -243,7 +244,7 @@ def test_a_files_permission_changed_is_reported(folders, qtbot):
     root, song, n, changed = folders
     n.add([str(root), str(root / "A")])
     os.chmod(song, 0o600)
-    qtbot.waitUntil(lambda: str(root / "A") in changed, timeout=5000)
+    qtbot.waitUntil(lambda: str(root / "A") in changed, timeout=WAIT)
     assert str(root) not in changed
 
 
@@ -251,11 +252,11 @@ def test_a_file_added_renamed_or_removed_and_a_folder_gone_are_reported(folders,
     root, song, n, changed = folders
     n.add([str(root), str(root / "A")])
     os.rename(song, root / "A" / "2.flac")
-    qtbot.waitUntil(lambda: str(root / "A") in changed, timeout=5000)
+    qtbot.waitUntil(lambda: str(root / "A") in changed, timeout=WAIT)
     assert str(root) not in changed
     os.remove(root / "A" / "2.flac")
     os.rmdir(root / "A")
-    qtbot.waitUntil(lambda: str(root) in changed, timeout=5000)  # its parent's list changed
+    qtbot.waitUntil(lambda: str(root) in changed, timeout=WAIT)  # its parent's list changed
     assert changed.count(str(root / "A")) >= 2  # and the folder itself went
     assert n.add([str(root / "A"), str(root / "missing")]) == [
         str(root / "A"),
@@ -276,7 +277,7 @@ def test_the_watcher_on_linux_watches_with_inotify_and_hears_a_rewrite(tmp_path,
     w = watch.Watcher(str(root), watch.Gatherer(FakeClock(), wait=0))
     assert isinstance(w._folders, inotify.Inotify)
     w.watch({"": str(root), "A": str(root / "A")})
-    with qtbot.waitSignal(w.ready, timeout=5000), open(song, "r+b") as f:
+    with qtbot.waitSignal(w.ready, timeout=WAIT), open(song, "r+b") as f:
         f.write(b"fLaC retagged")
     assert w.take() == {"A"}
     w.close()

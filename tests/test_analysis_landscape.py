@@ -222,14 +222,16 @@ def test_a_frame_of_128_bands_over_6_seconds_leaves_most_of_a_16_ms_frame():
     assert len(land.slices()[1]) >= 6.0 / landscape.SLICE
 
     def frames(n=30):
-        start = time.perf_counter()
+        # the process's CPU time, every thread's: the arithmetic's cost, which a machine busy
+        # with other tests doesn't stretch as it does the wall clock's
+        start = time.process_time()
         for _ in range(n):
             land.advance(s.frame(block, 1 / 60), 1 / 60)
             levels, depths = land.slices()
             places = landscape.project(levels, depths, 1800.0, 760.0)
             line, fill = landscape.colours(depths)
             landscape.strip(places, landscape.line_widths(depths), line, fill)
-        return (time.perf_counter() - start) / n
+        return (time.process_time() - start) / n
 
     best = min(frames() for _ in range(3))
     assert best < 4e-3, f"{best * 1e3:.3f} ms a frame"

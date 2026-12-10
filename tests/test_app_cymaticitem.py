@@ -20,12 +20,12 @@ import pytest
 from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
+from waits import WAIT
 
 from musikata import cymaticitem, radialitem, scaling
 from musikata_core.analysis import cymatic
 from musikata_core.audio.stream import Recent
 
-WAIT = 5_000
 GROUND = QColor("#0e0d18")
 STOPS = list(radialitem.STOPS)
 
@@ -103,7 +103,7 @@ def shown(view, qtbot, player, disc=False):
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     return view.rootObject().findChild(cymaticitem.Cymatic, "c")
 
 
@@ -120,7 +120,7 @@ def test_its_figure_follows_its_windows_shorter_side_and_its_sand_the_windows_ar
     view.resize(800, 601)
     qtbot.waitUntil(lambda: item._plate.place.unit == pytest.approx(0.375 * 601 / 2), timeout=WAIT)
     view.contentItem().setProperty(scaling.SCALE, 1.0)
-    with qtbot.waitSignal(item.sandChanged):
+    with qtbot.waitSignal(item.sandChanged, timeout=WAIT):
         item.setProperty("sand", "fine")
     item.setProperty("sand", "gravel")  # not a sand: kept as it was
     assert item.property("sand") == "fine"
@@ -178,10 +178,10 @@ def test_cycling_its_figures_take_turns_from_the_one_on_screen_as_it_draws(view,
     item = shown(view, qtbot, player)
     item.go({"cymatic": 4})  # the figure on screen: E
     assert not item.property("cycle") and item.property("cycleSeconds") == cymatic.CYCLE
-    with qtbot.waitSignal(item.cycleChanged):
+    with qtbot.waitSignal(item.cycleChanged, timeout=WAIT):
         item.setProperty("cycleSeconds", 0.2)
     item.setProperty("cycleSeconds", 0)  # no interval: kept as it was
-    with qtbot.waitSignal(item.cycleChanged):
+    with qtbot.waitSignal(item.cycleChanged, timeout=WAIT):
         item.setProperty("cycle", True)
     assert item._plate.cycle.figure == 4 and item._plate.cycle.interval == 0.2
     view.rootObject().setProperty("on", True)
@@ -218,7 +218,7 @@ def test_the_tours_still_moment_and_its_geometry_node(view, qtbot):
     item.go({})  # another step: left as it is
     item.go({"cymatic": True})  # not a figure: left as it is
     assert item.property("figure") == 0
-    with qtbot.waitSignal(item.figureChanged):
+    with qtbot.waitSignal(item.figureChanged, timeout=WAIT):
         item.go({"cymatic": 7})  # the tour's (A1.6): the sand settled on G's lines
     assert item.property("figure") == 7 and item._plate.loud == pytest.approx(0.7)
     image = view.grabWindow()  # offscreen: the software renderer's image of it
@@ -243,7 +243,7 @@ def test_hidden_it_works_nothing_out_and_its_window_gone_it_lets_go_of_its_sand(
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     item = view.rootObject().findChild(cymaticitem.Cymatic, "c")
     view.resize(600, 450)
     qtbot.waitUntil(lambda: view.width() == 600, timeout=WAIT)  # the window resized

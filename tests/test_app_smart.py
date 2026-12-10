@@ -17,6 +17,7 @@ import tree
 from fakes import FakeClock, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, dragging, layout, tour
 from musikata import smart as smart_app
@@ -27,7 +28,6 @@ from musikata_core import playlists, smart
 from musikata_core.playlists import Store
 from musikata_core.smart import Rule
 
-WAIT = 10_000
 NOW = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 LD = "Lumen Drift"
 

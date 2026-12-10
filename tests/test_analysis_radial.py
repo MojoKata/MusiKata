@@ -388,12 +388,14 @@ def test_a_frame_of_128_bands_leaves_most_of_a_16_ms_frame():
 
     def frames(kind, n=20):
         m = radial.Motion(kind)
-        start = time.perf_counter()
+        # the process's CPU time, every thread's: the arithmetic's cost, which a machine busy
+        # with other tests doesn't stretch as it does the wall clock's
+        start = time.process_time()
         for _ in range(n):
             levels = s.frame(block, 1 / 60)
             m.advance(levels, block, rate, 1 / 60)
             radial.vertices(radial.parts(levels, m, lay), STOPS)
-        return (time.perf_counter() - start) / n
+        return (time.process_time() - start) / n
 
     for kind in radial.KINDS:
         best = min(frames(kind) for _ in range(3))

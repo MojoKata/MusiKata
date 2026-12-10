@@ -29,9 +29,48 @@ environment leaves this list, and R1.1, together.
   returns a falsy value until the state comes and never raises on the way: the equalizer panel's
   `Kept.last` raised `StopIteration` before the first value was kept, and failed a wait that
   polled early.
+- **Timeouts are generous ceilings.** A false failure costs far more than a slow pass, and a wait
+  on a condition returns the moment its condition holds, so a passing run never pays for its
+  ceiling. Every such wait has the one ceiling of `tests/waits.py`: `WAIT`, 30 seconds (in ms, as
+  Qt's waits take it; `WAIT_S` in seconds, for threading's and the like), and `PROCESS_S`, two
+  minutes, for a program a test runs to its end in a process of its own (the whole tour has ten).
+  Speed is never checked through a test's timeout; it will be checked apart, with care for the
+  machine's load. The fixed waits are only those that show nothing happens, above; a timeout that
+  is itself what a test checks (a debounce, a hold on the fake clock) is the code's, not a ceiling.
 - **Speed.** A unit test runs in under 100 ms, or is marked `slow`. The rest, run by
   `pytest -m "not slow"`, take under 30 seconds, so they can run on every save; the whole of tier 1
-  runs in under 5 minutes. Every run lists its slowest tests.
+  runs in under 5 minutes, and its tests in under 3.5 on CI's four cores. Every run lists its
+  slowest tests. Which tests to run when, and how, is [`development.md`](development.md), "Running
+  the tests".
+- **In parallel.** The tests run side by side in pytest-xdist's workers, one process per core
+  (`MUSIKATA_WORKERS`: a number, `auto`, the default, or `0` for pytest's own process alone):
+  tier 1, `scripts/check.sh` and `scripts/test-changed.sh` alike. Any test may go to any worker,
+  and a worker that runs out takes the tests queued for a busy one (`--dist worksteal`), so a run
+  doesn't end waiting on one worker's queue behind a long test; a test never leans on another
+  having run before it, in its process or beside it. What a test writes is under its own
+  temporary folder, its home included (`own_home`), and pytest gives each worker folders of its
+  own; no test opens a fixed port or path. The one thing the workers share is tier 1's
+  PulseAudio: its null sink mixes the streams played into it, so a playback test checks its own
+  stream, never the device's, and a sink a test loads is named for its worker. A machine busy
+  with other workers is slower in every thread, so a test that counts what the GUI thread showed
+  of each step of a thread's work holds that work to the GUI thread's pace (`fakes.Paced`): the
+  first scan's views counted at each batch saw two batches at once when the GUI thread fell a
+  batch behind. For the same reason a test that leaves a view it has just scrolled waits for QML
+  to finish the rows it makes in the background (`incubatingObjectCount`), or Qt says it dropped
+  them; a run of MusiKata in a process of its own has a budget that holds beside three busy
+  workers (the whole tour: ten minutes, for a minute's work); and a test that times arithmetic
+  (the analyzers' frames) times the process's CPU, not the wall clock a busy machine stretches.
+  A test that needs Qt's application (an engine, a window) asks for it (`qapp`, or `qtbot`): run
+  first on a worker, one that leaned on an earlier test's made the worker abort.
+  `scripts/test-tier1.sh` with `MUSIKATA_CPUS=2 MUSIKATA_WORKERS=4` presses a run harder than CI
+  does, to find such tests first: a change that adds or reworks Qt tests runs it so once before
+  its pull request. Tests that truly can't run apart would be marked `xdist_group`,
+  with the reason, and the runs moved to `--dist loadgroup`, which keeps a group on one worker;
+  none needs it.
+  The tests' temporary files are in memory, tier 1's on a tmpfs over its container's `/tmp`, and
+  `check.sh`'s and `test-changed.sh`'s in `/dev/shm` where the system has one (the last run's
+  kept): on a disk, the fsyncs of the index's and the safe writes' tests made most of a run's
+  time, two thirds of the fast set's.
 - **A bug fix starts with its test,** seen failing because of the bug, and both land in the same
   commit. **New code comes with its tests** and its trace rows in the same change, written before or
   after it as the piece suits.

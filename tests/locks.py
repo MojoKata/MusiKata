@@ -33,6 +33,8 @@ import os
 import subprocess
 import sys
 
+from waits import PROCESS_S
+
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 
 HOLD = """
@@ -110,7 +112,9 @@ def keep_holding():
 """
 
 
-def run(script: str, *args: str, timeout: float = 30) -> subprocess.CompletedProcess[str] | None:
+def run(
+    script: str, *args: str, timeout: float = PROCESS_S
+) -> subprocess.CompletedProcess[str] | None:
     """`script` run in a process of its own, offscreen, with `HOLD` before it; None when it didn't
     end in `timeout` seconds (a deadlock)."""
     src = os.pathsep.join(p for p in (os.path.join(ROOT, "src"), os.environ.get("PYTHONPATH")) if p)

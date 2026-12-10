@@ -20,6 +20,7 @@ import tree
 from fakes import FakeClock, played, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, layout, tour
 from musikata.history import IN_TRASH, ChangeHistory
@@ -42,7 +43,6 @@ from musikata_core.tags import Failed, Job, Outcome
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
 import demo_library as demo  # noqa: E402
 
-WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 NOW = datetime(2026, 11, 27, 16, 0, tzinfo=UTC)
 
