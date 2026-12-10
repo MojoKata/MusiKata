@@ -135,7 +135,10 @@ around 5 minutes, it may come down to 6.
   signed in as.
 
 Tier 1 is the longest job, so most of the budget is its: its tests run in parallel, one worker per
-core ([`testing.md`](testing.md), "In parallel").
+core ([`testing.md`](testing.md), "In parallel"). Its container image, which the tour runs in too,
+is kept between runs: `MUSIKATA_IMAGE_CACHE` names a folder `scripts/lib-tier1.sh` loads the image
+from, and saves it to once built, and both jobs cache that folder under a key of the image's recipe
+and the pins, so a runner loads it in seconds instead of building it with apt-get.
 
 ## When a step fails
 

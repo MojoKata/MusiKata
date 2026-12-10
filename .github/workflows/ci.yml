@@ -35,6 +35,8 @@ jobs:
     timeout-minutes: 30
     env:
       MUSIKATA_COVERAGE: 1
+      # tier 1's image, kept between runs (scripts/lib-tier1.sh): loaded, not built; a tag builds it
+      MUSIKATA_IMAGE_CACHE: ${{ github.ref_type != 'tag' && format('{0}/build/image-cache', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -47,6 +49,12 @@ jobs:
             build/python-cache
             build/site-packages-*
           key: tier1-${{ hashFiles('packaging/versions.env') }}
+      # the image's recipe is lib-tier1.sh's, on versions.env's NOBLE_IMAGE: the tour's key too
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        if: github.ref_type != 'tag'
+        with:
+          path: build/image-cache
+          key: tier1-image-${{ hashFiles('scripts/lib-tier1.sh', 'packaging/versions.env') }}
       - run: COWORKER_UNATTENDED=1 coworker/bin/coworker status --no-network   # the coworker protocol, unattended
       - name: the checks
         run: |
@@ -116,6 +124,9 @@ jobs:
   tour:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # tier 1's image, kept between runs as the tier1 job keeps it, under the same key
+      MUSIKATA_IMAGE_CACHE: ${{ github.ref_type != 'tag' && format('{0}/build/image-cache', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -128,6 +139,11 @@ jobs:
             build/python-cache
             build/site-packages-*
           key: tour-${{ hashFiles('packaging/versions.env') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        if: github.ref_type != 'tag'
+        with:
+          path: build/image-cache
+          key: tier1-image-${{ hashFiles('scripts/lib-tier1.sh', 'packaging/versions.env') }}
       # the demo library, on tags too: it isn't a release input
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
