@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fakes import fill
 from PySide6.QtCore import Qt
+from waits import WAIT
 
 from musikata import bridges, edittags, models, picks
 from musikata.folders import FolderView
@@ -100,7 +101,7 @@ def test_a_click_selects_one_ctrl_click_adds_shift_click_takes_the_range_and_the
 ):
     p = a_list([10, 11, 12, 13, 14])
     opened = opened_of(p)
-    with qtbot.waitSignal(p.selectionChanged):
+    with qtbot.waitSignal(p.selectionChanged, timeout=WAIT):
         p.tap(1, False, False, True)
     assert p.selected() == [11] and p.has(11) and not p.has(10)
     p.tap(3, True, False, True)  # Ctrl: added
@@ -220,7 +221,7 @@ def test_what_is_gone_from_the_list_leaves_the_selection(qtbot):
     p.selectAll()
     p.keep()  # read again, the same: nothing said
     keys[:] = [3, 1]
-    with qtbot.waitSignal(p.selectionChanged):
+    with qtbot.waitSignal(p.selectionChanged, timeout=WAIT):
         p.keep()
     assert p.selected() == [3, 1] and not p.has(2)
 
@@ -239,7 +240,7 @@ def test_albums_say_which_are_selected_and_stand_for_their_songs_by_disc_and_tra
     p = m.property("picks")
     assert [m.row(i)["title"] for i in range(m.count)] == [
         "Kindling", "Salt & Ember", "Northbound Static"]  # fmt: skip
-    with qtbot.waitSignal(m.dataChanged):
+    with qtbot.waitSignal(m.dataChanged, timeout=WAIT):
         p.tap(1, False, False, True)
     assert [roles(m, i)["selected"] for i in range(3)] == [False, True, False]
     assert p.selected_songs() == [song(index, "MO/S1.mp3"), song(index, "MO/S2.mp3")]
@@ -269,7 +270,7 @@ def test_genres_say_which_are_selected_and_a_song_of_two_is_played_once(index, q
     m.sort_by("name")
     assert [m.name_at(i) for i in range(m.rowCount())] == ["Folk", "Indie Rock", "Soul"]
     p = m.property("picks")
-    with qtbot.waitSignal(m.dataChanged):
+    with qtbot.waitSignal(m.dataChanged, timeout=WAIT):
         p.tap(0, False, False, True)
     p.tap(2, True, False, True)
     assert [roles(m, i)["selected"] for i in range(3)] == [True, False, True]

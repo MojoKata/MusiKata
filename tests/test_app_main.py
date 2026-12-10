@@ -14,6 +14,7 @@ import pytest
 from fakes import FakeClock
 from PySide6.QtCore import QObject, QUrl
 from shiboken6 import Shiboken
+from waits import WAIT
 
 from musikata import app, media, scaling, tour
 from musikata_core import __version__, roots, settings
@@ -261,7 +262,7 @@ def test_at_start_roots_not_opened_for_180_days_go_off_the_gui_thread_but_the_on
     s = app.Session(env, clock, False, lambda: ThreadPoolExecutor(1), controls=media.start)
     s.start(str(music))
     gone = long_ago[old]
-    qtbot.waitUntil(lambda: not os.path.exists(gone.folder), timeout=10_000)
+    qtbot.waitUntil(lambda: not os.path.exists(gone.folder), timeout=WAIT)
     s.close()
     assert not os.path.exists(os.path.join(caches, gone.key))
     for found in (long_ago[music], kept):
@@ -279,7 +280,7 @@ def test_the_first_start_asks_and_the_folder_chosen_becomes_the_configured_root(
     s.window.show()
     music = tmp_path / "Tunes"
     music.mkdir()
-    with qtbot.waitSignal(s.opened):
+    with qtbot.waitSignal(s.opened, timeout=WAIT):
         s.first.first.choose(QUrl.fromLocalFile(str(music)).toString())
     assert s.first is None and s.library is not None
     assert s.library.property("root") == os.path.join("~", "Tunes")
@@ -287,7 +288,7 @@ def test_the_first_start_asks_and_the_folder_chosen_becomes_the_configured_root(
     assert (s.window.width(), s.window.height()) == (1100, 700) and s.window.isVisible()
     path = settings.shared_path(env)
     assert settings.load(path, str(tmp_path)).root == str(music)
-    qtbot.waitUntil(lambda: not s.library.scanning, timeout=10_000)
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
     s.close()
 
 
@@ -307,12 +308,12 @@ def test_settings_changed_on_the_first_start_are_the_main_windows_once_a_folder_
         prefs.set(key, value)
     assert prefs.property("message") == ""
     path = settings.shared_path(env)
-    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).online.allowed, timeout=10_000)
+    qtbot.waitUntil(lambda: settings.load(path, str(tmp_path)).online.allowed, timeout=WAIT)
     s.window.show()
     music = tmp_path / "Tunes"
     music.mkdir()
     prefs.set("appearance.reduce_motion", "off")  # written as the root is chosen
-    with qtbot.waitSignal(s.opened):
+    with qtbot.waitSignal(s.opened, timeout=WAIT):
         s.first.first.choose(str(music))
     shell = s.shell
     assert not shell.prefs.property("dark") and shell.zoom.text_size == 125
@@ -322,7 +323,7 @@ def test_settings_changed_on_the_first_start_are_the_main_windows_once_a_folder_
     assert kept.playback.replaygain == "track" and kept.online.allowed
     assert not kept.appearance.tint and kept.appearance.reduce_motion == "off"
     assert shell.prefs.state.shared["playback"]["replaygain"] == "track"
-    qtbot.waitUntil(lambda: not s.library.scanning, timeout=10_000)
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
     s.close()
 
 
@@ -335,13 +336,13 @@ def test_choose_another_folder_opens_it_in_the_windows_place_and_keeps_it(tmp_pa
     other = tmp_path / "Other"
     other.mkdir()
     old = s.shell
-    with qtbot.waitSignal(s.opened):
+    with qtbot.waitSignal(s.opened, timeout=WAIT):
         s.library.chooseRoot(str(other))
     assert s.shell is not old and s.library.property("root") == os.path.join("~", "Other")
     assert settings.load(settings.shared_path(env), str(tmp_path)).root == str(other)
     # the system's controls let go before the new window's take them (MPRIS has one name)
     assert events[:3] == [("started", 0), ("closed", 0), ("started", 2)]
-    qtbot.waitUntil(lambda: not s.library.scanning, timeout=10_000)
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
     s.close()
 
 
@@ -353,11 +354,11 @@ def test_a_root_given_for_the_run_is_named_in_the_title_and_never_kept(tmp_path,
     assert s.window.title() == f"MusiKata — {os.path.join('~', 'usb')}"
     other = tmp_path / "Other"
     other.mkdir()
-    with qtbot.waitSignal(s.opened):
+    with qtbot.waitSignal(s.opened, timeout=WAIT):
         s.library.chooseRoot(str(other))
     assert s.window.title() == f"MusiKata — {os.path.join('~', 'Other')}"
     assert not os.path.exists(settings.shared_path(env))
-    qtbot.waitUntil(lambda: not s.library.scanning, timeout=10_000)
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
     s.close()
 
 
@@ -374,17 +375,17 @@ def test_a_closed_windows_objects_are_deleted_at_its_close_and_gone_without_a_co
     for name in ("usb", "Other"):
         (tmp_path / name).mkdir()
     s.start(str(tmp_path / "usb"))
-    qtbot.waitUntil(lambda: not s.library.scanning, timeout=10_000)
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
     old = s.shell
     held = [old.library, old.player, old.counts, old.controls]  # what a stray reference keeps
     gone = [weakref.ref(o) for o in (old.library, old.player, old.counts, old.controls)]
-    with qtbot.waitSignal(s.opened):
+    with qtbot.waitSignal(s.opened, timeout=WAIT):
         s.library.chooseRoot(str(tmp_path / "Other"))
     assert not any(Shiboken.isValid(o) for o in held)
     assert len(collected) == 1  # a whole collection asked for, for what else made cycles
     del old, held
     assert [r() for r in gone] == [None] * 4
-    qtbot.waitUntil(lambda: not s.library.scanning, timeout=10_000)
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
     shell = s.shell
     kept = (shell.library, shell.player, shell.counts, shell.controls, shell.waveforms, shell.now,
             shell.tints)  # fmt: skip

@@ -10,6 +10,7 @@ from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 
 import pytest
 from fakes import FakeClock, Paced, fill, wav
+from waits import WAIT, WAIT_S
 
 from musikata import bridges
 from musikata_core import db, scanner, tags, watch
@@ -80,12 +81,12 @@ def test_a_scan_reports_progress_then_fills_the_list_and_the_card(index, tmp_pat
     assert lib.property("emptyText") == "No songs in " + os.path.join("~", "Music")
     lines = []
     lib.changed.connect(lambda: lines.append(lib.property("line")))
-    with qtbot.waitSignal(lib.scanningChanged) as started:
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT) as started:
         lib.rescan()
     assert started.signal_triggered and lib.property("scanning") is True
     assert lib.property("emptyText") == "Reading your music…"
     lib.rescan()  # one at a time: a second while one runs does nothing
-    with qtbot.waitSignal(lib.scanningChanged, timeout=10_000):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         pass
     lib.wait()
     assert lib.property("scanning") is False
@@ -101,9 +102,9 @@ def test_a_scan_that_fails_is_kept_and_logged_and_the_library_goes_on(
         raise OSError("no worker processes today")
 
     lib = bridges.Library(str(tmp_path / "Music"), index, str(tmp_path), broken)
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
-    with qtbot.waitSignal(lib.scanningChanged, timeout=10_000):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         pass
     lib.wait()
     assert isinstance(lib.last, OSError) and "the scan of" in caplog.text
@@ -207,7 +208,7 @@ def test_the_genre_chips_are_the_most_common_and_more_holds_the_rest(index):
 def test_a_genre_chip_filters_albums_and_more_shows_the_genre_chosen_from_it(lib, qtbot):
     assert lib.property("genres") == ["Electronic", "Soundtrack"]
     assert lib.property("moreGenres") == [] and lib.property("albumCountText") == "2 albums"
-    with qtbot.waitSignal(lib.changed):
+    with qtbot.waitSignal(lib.changed, timeout=WAIT):
         lib.setGenre("Soundtrack")
     assert lib.property("albumCountText") == "1 album" and lib.property("genre") == "Soundtrack"
     assert lib.property("moreText") == "More…" and not lib.property("moreChosen")
@@ -228,7 +229,7 @@ def test_a_genre_that_went_with_a_scan_shows_every_album_again(lib, index):
 
 def test_the_albums_view_switches_between_grid_and_list(lib, qtbot):
     assert lib.property("albumsMode") == "grid"
-    with qtbot.waitSignal(lib.viewChanged):
+    with qtbot.waitSignal(lib.viewChanged, timeout=WAIT):
         lib.setAlbumsMode("list")
     assert lib.property("albumsMode") == "list"
     with pytest.raises(ValueError):
@@ -274,7 +275,7 @@ def test_an_artists_page_lists_their_albums_then_their_other_songs(lib):
 
 
 def test_pages_go_back_the_way_they_came(lib, qtbot):
-    with qtbot.waitSignal(lib.viewChanged):
+    with qtbot.waitSignal(lib.viewChanged, timeout=WAIT):
         lib.show("artists")
     glass = album_id(lib, "Glass Harbor")
     lib.openAlbum(glass)
@@ -400,7 +401,7 @@ def test_the_sorts_order_albums_and_a_songs_column_turns_the_other_way_on_a_seco
 def search(lib, qtbot, text):
     """Types `text` into the search box and waits for the view's rows (never a set time)."""
     with qtbot.waitSignal(lib.changed, check_params_cb=lambda: not lib.property("searching"),
-                          timeout=5000):  # fmt: skip
+                          timeout=WAIT):  # fmt: skip
         lib.setSearch(text)
 
 
@@ -486,12 +487,16 @@ def test_a_pages_search_is_kept_going_back_to_it_and_cleared_opening_it_anew(lib
     lib.openAlbum(album_id(lib, "Night Ferry"))  # another album: whole
     songs = lib.property("album").property("songs")
     assert lib.property("search") == "" and songs.count == 2
-    with qtbot.waitSignal(lib.changed, check_params_cb=lambda: not lib.property("searching")):
+    with qtbot.waitSignal(
+        lib.changed, check_params_cb=lambda: not lib.property("searching"), timeout=WAIT
+    ):
         lib.back()  # the artist, with their search
     assert lib.property("search") == "ferry" and lib.property("viewCount") == (
         "0 of 1 album · 1 of 2 other songs"
     )
-    with qtbot.waitSignal(lib.changed, check_params_cb=lambda: not lib.property("searching")):
+    with qtbot.waitSignal(
+        lib.changed, check_params_cb=lambda: not lib.property("searching"), timeout=WAIT
+    ):
         lib.back()  # Glass Harbor, with its search
     assert lib.property("search") == "tide" and lib.property("viewCount") == "1 of 2 songs"
     assert [songs.row(i)["title"] for i in range(songs.count)] == ["Tidewater"]
@@ -514,10 +519,10 @@ def test_a_page_whose_album_went_goes_back_to_its_view_without_the_pages_search(
 def test_the_tour_opens_a_page_with_a_search_typed(lib, qtbot):
     lib.go({"view": "album", "album": "Glass Harbor", "search": "tide"})
     assert lib.property("search") == "tide"
-    qtbot.waitUntil(lambda: lib.property("viewCount") == "1 of 2 songs", timeout=5000)
+    qtbot.waitUntil(lambda: lib.property("viewCount") == "1 of 2 songs", timeout=WAIT)
     lib.go({"view": "artist", "artist": "Lumen Drift", "search": "ebb"})
     qtbot.waitUntil(
-        lambda: lib.property("viewCount") == "0 of 1 album · 1 of 2 other songs", timeout=5000
+        lambda: lib.property("viewCount") == "0 of 1 album · 1 of 2 other songs", timeout=WAIT
     )
 
 
@@ -536,7 +541,7 @@ def test_a_scan_while_searching_finds_the_search_again(lib, index, qtbot):
     search(lib, qtbot, "lumen")
     assert lib.property("viewCount") == "2 of 2 albums"
     fill(index, [{"path": "LD/new.flac", "title": "New", "artist": "Lumen Drift", "album": "Dawn"}])
-    with qtbot.waitSignal(lib.property("albums").countChanged, timeout=5000):
+    with qtbot.waitSignal(lib.property("albums").countChanged, timeout=WAIT):
         lib.reload()
     assert lib.property("viewCount") == "3 of 3 albums"
     lib.wait()
@@ -562,7 +567,7 @@ def test_a_page_read_again_after_a_scan_keeps_its_search(lib, index, qtbot):
     search(lib, qtbot, "tide")
     songs = lib.property("album").property("songs")
     fill(index, [{**SONGS[0], "path": "LD/GH/03.flac", "title": "Tidal Lock", "track": 3}])
-    with qtbot.waitSignal(songs.countChanged, timeout=5000):
+    with qtbot.waitSignal(songs.countChanged, timeout=WAIT):
         lib.reload()
     assert lib.property("search") == "tide" and lib.property("viewCount") == "1 of 3 songs"
 
@@ -581,7 +586,7 @@ class Held:
         self._pool.shutdown(wait)
 
     def map(self, fn, *args):
-        assert self._gate.wait(10)
+        assert self._gate.wait(WAIT_S)
         return self._pool.map(fn, *args)
 
 
@@ -599,9 +604,9 @@ def scopes_of(monkeypatch):
 
 def scanned(lib, qtbot):
     """Scans the root and waits for the scan's end."""
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
 
 
 def report(lib, clock, *folders):
@@ -641,7 +646,7 @@ def test_a_file_rewritten_in_place_is_rescanned_while_it_runs(index, music, tmp_
     with open(music / "A" / "1.wav", "r+b") as f:
         f.write(retagged.read_bytes())
         f.truncate()
-    qtbot.waitUntil(lambda: title() == "Signal Fires (Remastered)", timeout=10_000)
+    qtbot.waitUntil(lambda: title() == "Signal Fires (Remastered)", timeout=WAIT)
     lib.close()
 
 
@@ -660,7 +665,7 @@ def test_a_watched_change_rescans_its_folder_only_and_the_list_keeps_its_place(
     lib.scanningChanged.connect(lambda: turning.append(lib.property("scanning")))
     wav(music / "A" / "3.wav", 3, "Neap Tide")
     report(lib, clock, "A")
-    qtbot.waitUntil(lambda: songs.rowCount() == 3, timeout=10_000)
+    qtbot.waitUntil(lambda: songs.rowCount() == 3, timeout=WAIT)
     lib.wait()
     assert scopes == [None, {"A"}] and lib.last.added == 1 and lib.last.unchanged == 1
     assert seen == ["inserted"] and turning == []  # no reset; the card's dot didn't turn
@@ -683,26 +688,26 @@ def test_one_scan_at_a_time_what_comes_meanwhile_waits_for_the_scan_to_end(
     gate.clear()
     wav(music / "A" / "3.wav", 3)
     report(lib, clock, "A")  # a partial scan, held reading
-    qtbot.waitUntil(lambda: len(scopes) == 2)
+    qtbot.waitUntil(lambda: len(scopes) == 2, timeout=WAIT)
     report(lib, clock, "")  # gathered while it runs
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()  # asked for while it runs: next, and the dot turns at once
     assert lib.property("scanning") and len(scopes) == 2
     gate.set()
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
     assert scopes == [None, {"A"}, None]  # the root's scan covers what was gathered
     gate.clear()
     wav(music / "B" / "4.wav", 4)
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()  # held reading B/4.wav
-    qtbot.waitUntil(lambda: len(scopes) == 4)
+    qtbot.waitUntil(lambda: len(scopes) == 4, timeout=WAIT)
     wav(music / "A" / "5.wav", 5)
     report(lib, clock, "A")
     gate.set()
-    qtbot.waitUntil(lambda: lib.property("songs").rowCount() == 5, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("songs").rowCount() == 5, timeout=WAIT)
     # the root's scan walks before its reads are held, so on a busy machine it can find A/5.wav
     # itself, and the songs are all there before the scan of what was reported has started
-    qtbot.waitUntil(lambda: len(scopes) == 5, timeout=10_000)
+    qtbot.waitUntil(lambda: len(scopes) == 5, timeout=WAIT)
     lib.wait()
     # after the root's scan, what was reported while it ran (the system's watcher saw B change too)
     assert scopes[:4] == [None, {"A"}, None, None] and "A" in scopes[4] and len(scopes) == 5
@@ -739,7 +744,7 @@ def test_a_change_made_while_the_first_scan_goes_on_is_rescanned_after_it(
     assert lib.last.added == 2
     clock.advance(seconds=1)
     lib.watcher.ready.emit()
-    qtbot.waitUntil(lambda: lib.property("songs").rowCount() == 3, timeout=5000)
+    qtbot.waitUntil(lambda: lib.property("songs").rowCount() == 3, timeout=WAIT)
     lib.wait()
     assert scopes == [None, {"A"}]
     lib.close()
@@ -761,7 +766,7 @@ def test_the_worker_processes_start_once_when_first_needed_and_end_with_the_libr
     first = lib.last
     wav(music / "A" / "3.wav", 3)
     report(lib, clock, "A")
-    qtbot.waitUntil(lambda: lib.last is not first, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.last is not first, timeout=WAIT)
     lib.wait()
     assert lib.last.added == 1 and len(made) == 1
     lib.close()
@@ -809,9 +814,9 @@ def test_where_watching_stopped_gaining_focus_rescans_and_the_log_says_so(
     assert lib.watcher.why and "rescanning when the window gains focus" in caplog.text
     lib.window_active(False)
     assert not lib.property("scanning")
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.window_active(True)
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
     lib.close()
 
 
@@ -826,7 +831,7 @@ def test_a_write_musikata_made_itself_isnt_read_again_by_the_rescan_its_change_s
     st = os.stat(music / "A" / "1.wav")
     lib.wrote("A/1.wav", st.st_size, st.st_mtime_ns)
     report(lib, clock, "A")
-    qtbot.waitUntil(lambda: lib.last is not first, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.last is not first, timeout=WAIT)
     lib.wait()
     assert lib.last.read == [] and lib.last.unchanged == 1
     lib.close()
@@ -849,11 +854,11 @@ def test_a_file_saved_takes_its_row_from_the_write_and_the_rescan_its_change_sta
     written = tags.save(
         str(music / "A" / "1.wav"), {"title": "Tidewater"}, audio_hash=scanner.audio_hash
     )
-    with qtbot.waitSignal(lib.changed, timeout=10_000):
+    with qtbot.waitSignal(lib.changed, timeout=WAIT):
         lib.saved([written])
     assert _title(index, "A/1.wav") == "Tidewater"
     report(lib, clock, "A")
-    qtbot.waitUntil(lambda: lib.last is not first, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.last is not first, timeout=WAIT)
     lib.wait()
     assert lib.last.read == [] and lib.last.unchanged == 1
     lib.close()
@@ -872,7 +877,7 @@ def test_rows_of_a_save_that_cant_be_written_to_the_index_are_logged(
         raise sqlite3.OperationalError("database is locked")
 
     monkeypatch.setattr(scanner, "wrote", broken)
-    with qtbot.waitSignal(lib.changed, timeout=10_000):
+    with qtbot.waitSignal(lib.changed, timeout=WAIT):
         lib.saved([written])
     assert "couldn't index the files written" in caplog.text
     assert _title(index, "B/2.wav") == "Undertow"
@@ -912,23 +917,23 @@ def test_files_added_changed_moved_and_removed_under_the_root_appear_while_it_ru
         return rows
 
     wav(music / "A" / "3.wav", 3, "Neap Tide")  # added
-    qtbot.waitUntil(lambda: "A/3.wav" in songs(), timeout=10_000)
+    qtbot.waitUntil(lambda: "A/3.wav" in songs(), timeout=WAIT)
     ids = dict(rows)
     tmp = music / "B" / ".2.wav.part"  # changed, as a safe write does: written aside, put in place
     wav(tmp, 2, "Undertow (Live)")
     os.replace(tmp, music / "B" / "2.wav")
-    qtbot.waitUntil(lambda: songs().get("B/2.wav", (0, ""))[1] == "Undertow (Live)", timeout=10_000)
+    qtbot.waitUntil(lambda: songs().get("B/2.wav", (0, ""))[1] == "Undertow (Live)", timeout=WAIT)
     os.rename(music / "A" / "3.wav", music / "B" / "3.wav")  # moved between folders
-    qtbot.waitUntil(lambda: "B/3.wav" in songs() and "A/3.wav" not in rows, timeout=10_000)
+    qtbot.waitUntil(lambda: "B/3.wav" in songs() and "A/3.wav" not in rows, timeout=WAIT)
     assert rows["B/3.wav"][0] == ids["A/3.wav"][0]
     (music / "C").mkdir()  # a folder made, then filled: watched once rescanned
-    qtbot.waitUntil(lambda: "C" in lib.watcher.known(), timeout=10_000)
+    qtbot.waitUntil(lambda: "C" in lib.watcher.known(), timeout=WAIT)
     wav(music / "C" / "4.wav", 4)
-    qtbot.waitUntil(lambda: "C/4.wav" in songs(), timeout=10_000)
+    qtbot.waitUntil(lambda: "C/4.wav" in songs(), timeout=WAIT)
     os.remove(music / "A" / "1.wav")  # removed
-    qtbot.waitUntil(lambda: "A/1.wav" not in songs(), timeout=10_000)
+    qtbot.waitUntil(lambda: "A/1.wav" not in songs(), timeout=WAIT)
     # the card's line follows the scan's commit by a queued signal: waited for, not raced
-    qtbot.waitUntil(lambda: lib.property("line").startswith("3 songs"), timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("line").startswith("3 songs"), timeout=WAIT)
     lib.close()
 
 
@@ -950,21 +955,21 @@ def test_a_file_read_again_now_reads_on_a_worker_and_the_lists_follow(
 
     monkeypatch.setattr(scanner, "read_tags", denied)
     lib = bridges.Library(str(root), index, str(tmp_path), threads)
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
     found = lib.property("attention").chip_counts()
     assert {k: n for k, n in found.items() if n} == {"all": 1, "unreadable": 1}
     gave = []
     lib.read_again("A/1.wav", gave.append)  # still denied: its new error
-    qtbot.waitUntil(lambda: len(gave) == 1, timeout=10_000)
+    qtbot.waitUntil(lambda: len(gave) == 1, timeout=WAIT)
     assert gave[0].cause == "permission"
     monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
-    with qtbot.waitSignal(lib.reloaded, timeout=10_000):
+    with qtbot.waitSignal(lib.reloaded, timeout=WAIT):
         lib.read_again("A/1.wav")
-    qtbot.waitUntil(lambda: lib.property("songs").count == 1, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("songs").count == 1, timeout=WAIT)
     assert lib.property("songs").row(0)["title"] == "One"
-    qtbot.waitUntil(lambda: lib.property("attention").total() == 0, timeout=10_000)
+    qtbot.waitUntil(lambda: lib.property("attention").total() == 0, timeout=WAIT)
     lib.wait()
 
 
@@ -980,18 +985,18 @@ def test_after_a_scan_the_songs_first_bytes_are_looked_at_a_step_at_a_time_in_th
         wav(root / f"{n}.wav", n)
     wav(root / "Signal Fires.mp3", 9)
     lib = bridges.Library(str(root), index, str(tmp_path), threads)
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
-    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
     c = index.read()
 
     def unchecked():
         return c.execute("SELECT COUNT(*) FROM song WHERE head_kind IS NULL").fetchone()[0]
 
-    qtbot.waitUntil(lambda: unchecked() == 0, timeout=10_000)
+    qtbot.waitUntil(lambda: unchecked() == 0, timeout=WAIT)
     # and the look has ended, its last step finding none left: a step still to come would take
     # the songs made unchecked below, at the default step's size, and count in `steps`
-    qtbot.waitUntil(lambda: not lib.checking, timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.checking, timeout=WAIT)
     assert lib.property("attention").chip_counts()["extensions"] == 1
     assert lib.property("dot") == "ok"  # not a file that couldn't be read
     # an older index: no kind kept, the misnamed file read as a song by the reader its name says
@@ -999,17 +1004,17 @@ def test_after_a_scan_the_songs_first_bytes_are_looked_at_a_step_at_a_time_in_th
                                     " error_cause = NULL")).result()  # fmt: skip
     lib.reload()
     qtbot.waitUntil(lambda: lib.property("attention").chip_counts()["extensions"] == 0,
-                    timeout=10_000)  # fmt: skip
+                    timeout=WAIT)  # fmt: skip
     monkeypatch.setattr(scanner, "CHECKED", 2)
     steps = []
     real = scanner.check_heads
     monkeypatch.setattr(scanner, "check_heads", lambda *a: steps.append(a[3]) or real(*a))
-    with qtbot.waitSignal(lib.scanningChanged):
+    with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
-    qtbot.waitUntil(lambda: unchecked() == 0, timeout=10_000)
+    qtbot.waitUntil(lambda: unchecked() == 0, timeout=WAIT)
     qtbot.waitUntil(lambda: lib.property("attention").chip_counts()["extensions"] == 1,
-                    timeout=10_000)  # fmt: skip
-    qtbot.waitUntil(lambda: len(steps) == 4, timeout=10_000)  # 2, 2, 2, then none left
+                    timeout=WAIT)  # fmt: skip
+    qtbot.waitUntil(lambda: len(steps) == 4, timeout=WAIT)  # 2, 2, 2, then none left
     assert steps == [2, 2, 2, 2]
     lib.close()
 
@@ -1030,9 +1035,9 @@ def test_a_file_read_again_when_a_worker_died_makes_them_anew(index, tmp_path, q
     lib = bridges.Library(str(root), index, str(tmp_path), pool)
     gave = []
     lib.read_again("1.wav", gave.append)
-    qtbot.waitUntil(lambda: len(gave) == 1, timeout=10_000)
+    qtbot.waitUntil(lambda: len(gave) == 1, timeout=WAIT)
     assert isinstance(gave[0], BrokenExecutor)
     lib.read_again("1.wav", gave.append)
-    qtbot.waitUntil(lambda: len(gave) == 2, timeout=10_000)
+    qtbot.waitUntil(lambda: len(gave) == 2, timeout=WAIT)
     assert len(made) == 2  # the pool let go of, and made anew when next asked for
     lib.wait()

@@ -40,13 +40,13 @@ from PySide6.QtCore import (
 )
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QWheelEvent, QWindow
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, miniplayer, resting, scaling, titlebar, tour, windows
 from musikata.miniplayer import LAYOUTS, MARGIN, layout_named
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
 
-WAIT = 5_000
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SCREEN = (0, 0, 1920, 1040)  # a screen's area, its panel left out
 SECOND = (1920, 0, 1280, 1024)  # a second screen, to its right

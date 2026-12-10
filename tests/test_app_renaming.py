@@ -18,6 +18,7 @@ import pytest
 import tree
 from fakes import FakeClock, played, wav
 from PySide6.QtCore import QObject
+from waits import WAIT
 
 from musikata import attention as app_attention
 from musikata import problems as panel
@@ -39,7 +40,6 @@ from musikata_core.headings import Heading
 from musikata_core.organize import Followed
 from musikata_core.tags import Failed, Job, Outcome
 
-WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 NOW = datetime(2026, 12, 4, 18, 0, tzinfo=UTC)
 

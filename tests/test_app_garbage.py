@@ -5,6 +5,7 @@ import gc
 
 from fakes import FakeClock
 from PySide6.QtCore import QObject
+from waits import WAIT
 
 from musikata import garbage
 
@@ -77,7 +78,7 @@ def test_started_python_collects_no_more_on_its_own_and_the_timer_looks(qtbot, m
     try:
         c = garbage.start(parent, FakeClock(), every=0.001)
         assert not gc.isenabled()
-        qtbot.waitUntil(lambda: len(looked) >= 2, timeout=5_000)
+        qtbot.waitUntil(lambda: len(looked) >= 2, timeout=WAIT)
         assert looked[0] is c
     finally:
         gc.disable()  # as the suite runs (tests/conftest.py)

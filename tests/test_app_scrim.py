@@ -17,8 +17,8 @@ from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
+from waits import WAIT
 
-WAIT = 10_000
 LEFT, RIGHT, MIDDLE = (
     Qt.MouseButton.LeftButton,
     Qt.MouseButton.RightButton,
@@ -106,7 +106,7 @@ def scene(qapp, qtbot):
     w = component.create()
     assert w is not None, component.errorString()
     w.show()
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     yield w
     w.close()
     w.deleteLater()

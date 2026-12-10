@@ -10,6 +10,7 @@ import pytest
 import tree
 from PySide6.QtCore import QRectF, QUrl
 from PySide6.QtQml import QQmlComponent, QQmlEngine
+from waits import WAIT
 
 from musikata import layout
 
@@ -73,7 +74,7 @@ def window(engine, long="fits", button="OK"):
 
 def test_texts_inside_their_boxes_pass_and_those_past_them_or_cut_off_say_how_far(engine, qtbot):
     w = window(engine)
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     found = layout.faults(w)
     assert [f["text"] for f in found] == [
         "past the window", "past its card, a clip above it hiding it",
@@ -87,7 +88,7 @@ def test_texts_inside_their_boxes_pass_and_those_past_them_or_cut_off_say_how_fa
 
 def test_a_long_text_in_a_card_and_in_a_controls_background_is_found(engine, qtbot):
     w = window(engine, long="a title much longer than its card can hold", button="Save to 4 files")
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     found = {f["text"]: f["line"] for f in layout.faults(w)}
     assert "runs past card: right by" in found["a title much longer than its card can hold"]
     assert "runs past chip: right by" in found["Save to 4 files"]
@@ -145,7 +146,7 @@ def layered(engine, over="Fires"):
 
 def test_two_texts_drawn_over_each_other_overlap_unless_a_card_hides_one(engine, qtbot):
     w = layered(engine, over="over the title")
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     lines = [f["line"] for f in layout.faults(w)]
     assert "'Signal Fires' overlaps 'over the title'" in lines
     assert "'seen through' overlaps 'behind it'" in lines
@@ -160,7 +161,7 @@ def test_two_texts_drawn_over_each_other_overlap_unless_a_card_hides_one(engine,
 
 def test_texts_apart_overlap_nothing(engine, qtbot):
     w = layered(engine, over="")
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     lines = [f["line"] for f in layout.faults(w)]
     assert not any(line.startswith("'Signal Fires'") for line in lines)
     assert tree.one(w.contentItem(), "dialog").isVisible()
@@ -195,7 +196,7 @@ Window {
 """, QUrl())  # fmt: skip
     w = c.create()
     w.show()
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     rows = tree.one(w.contentItem(), "rows").property("contentItem").childItems()
     assert layout.faults(w) == []
     second = next(r for r in rows if r.property("text") == "Tuesday")
@@ -258,7 +259,7 @@ def test_icons_the_software_renderer_draws_past_their_clip_are_found_unless_a_la
     card drawn after it shows nowhere; a layer, which cuts what is drawn in it to its size, leaves
     none; another renderer clips them itself."""
     w = shapes_window(engine, layer=False)
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     w.grabWindow()
     assert layout.software(w)  # offscreen
     lines = [f["line"] for f in layout.faults(w)]
@@ -269,7 +270,7 @@ def test_icons_the_software_renderer_draws_past_their_clip_are_found_unless_a_la
     assert layout.faults(w, soft=False) == []
     w.close()
     w = shapes_window(engine, layer=True)
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     assert layout.faults(w) == []
     w.close()
 
@@ -316,7 +317,7 @@ def test_a_tables_columns_scrolled_across_are_hidden_not_cut_but_a_cut_down_stil
     c.setData((ACROSS % {"across": "true"}).encode(), QUrl())
     w = c.create()
     w.show()
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     assert [f["text"] for f in layout.faults(w)] == ["cut short down"]
     w.close()
     c = QQmlComponent(engine)
@@ -324,7 +325,7 @@ def test_a_tables_columns_scrolled_across_are_hidden_not_cut_but_a_cut_down_stil
     c.setData((ACROSS % {"across": "false"}).encode(), QUrl())
     w = c.create()
     w.show()
-    qtbot.waitExposed(w)
+    qtbot.waitExposed(w, timeout=WAIT)
     # without it, the half shown is cut off, and the chip its clip hides wholly too (its own
     # background its box); a text wholly hidden by what it is drawn in is never judged
     assert [f["text"] for f in layout.faults(w)] == [

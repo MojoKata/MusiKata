@@ -23,6 +23,7 @@ import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, preferences, scaling, tour
 from musikata.miniplayer import MARGIN
@@ -30,8 +31,6 @@ from musikata.preferences import ROOT, SHARED, Change, Hooks, Preferences, State
 from musikata_core import albums, db, nowplaying, settings
 from musikata_core import folders as index_folders
 from musikata_core.genres import BUILT_IN as BUILT_IN_GENRES
-
-WAIT = 10_000
 
 
 def state(**root_groups):
@@ -484,7 +483,7 @@ def test_it_opens_at_tags_finding_the_outputs_and_the_folders_ignored(bridge, qt
 def test_a_root_change_is_given_to_its_consumers_and_kept_in_its_file_at_once(bridge, qtbot):
     """R13.1: no Save button."""
     b, seen = bridge()
-    with qtbot.waitSignal(b.changed):
+    with qtbot.waitSignal(b.changed, timeout=WAIT):
         b.set("tags.id3_version", "2.3")
     assert [r.tags.id3_version for r in seen.root] == ["2.3"]
     assert seen.kept == [Change(ROOT, "tags", {"id3_version": "2.3"})]
@@ -503,14 +502,14 @@ def test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system(br
     b, seen = bridge(system=lambda: scheme[0])
     assert b.property("dark")
     assert [t["checked"] for t in b.property("themes")] == [True, False, False]
-    with qtbot.waitSignal(b.darkChanged):
+    with qtbot.waitSignal(b.darkChanged, timeout=WAIT):
         b.setTheme("light")
     assert not b.property("dark") and seen.shared == [("appearance", {"theme": "light"})]
     assert [t["key"] for t in b.property("themes") if t["checked"]] == ["light"]
     b.setTheme("system")
     assert b.property("dark")
     scheme[0] = "light"
-    with qtbot.waitSignal(b.darkChanged):
+    with qtbot.waitSignal(b.darkChanged, timeout=WAIT):
         b.systemChanged()
     assert not b.property("dark")
     b.open()
@@ -553,7 +552,7 @@ def test_open_on_double_click_reaches_the_views_at_once(bridge, qtbot):
     b.choose("appearance")
     assert "appearance.open_on_double_click" in [r["key"] for r in b.property("rows")]
     assert b.property("openOnDoubleClick") is True
-    with qtbot.waitSignal(b.changed):
+    with qtbot.waitSignal(b.changed, timeout=WAIT):
         b.set("appearance.open_on_double_click", False)
     assert b.property("openOnDoubleClick") is False
     assert seen.shared[-1] == ("appearance", {"open_on_double_click": False})
@@ -573,11 +572,11 @@ def test_smooth_scrolling_and_reduce_motion_reach_the_views_at_once(bridge, qtbo
     assert "appearance.smooth_scrolling" in [r["key"] for r in b.property("rows")]
     wheel = b.property("scrolling")
     assert wheel.property("on") and not wheel.property("instant")
-    with qtbot.waitSignal(wheel.changed):
+    with qtbot.waitSignal(wheel.changed, timeout=WAIT):
         b.set("appearance.smooth_scrolling", False)
     assert not wheel.property("on")
     assert seen.shared[-1] == ("appearance", {"smooth_scrolling": False})
-    with qtbot.waitSignal(wheel.changed):
+    with qtbot.waitSignal(wheel.changed, timeout=WAIT):
         b.set("appearance.reduce_motion", "on")
     assert wheel.property("instant") and not wheel.property("on")
     shared = settings.shared_values(settings.Shared(appearance=settings.Appearance(
@@ -602,7 +601,7 @@ def test_lists_buttons_and_the_genre_sheet_act(bridge, qtbot):
     b.act("skip", "remove", 0, "")  # _Incoming, skipped by the settings
     assert b.state.root.skip == () and seen.kept[-1] == Change(ROOT, "", {"skip": ()})
     b.act("library.root", "rescan")
-    with qtbot.waitSignal(b.pickRoot):
+    with qtbot.waitSignal(b.pickRoot, timeout=WAIT):
         b.act("library.root", "change")
     assert not b.property("opened")
     b.open()

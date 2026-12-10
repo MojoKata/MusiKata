@@ -29,6 +29,14 @@ environment leaves this list, and R1.1, together.
   returns a falsy value until the state comes and never raises on the way: the equalizer panel's
   `Kept.last` raised `StopIteration` before the first value was kept, and failed a wait that
   polled early.
+- **Timeouts are generous ceilings.** A false failure costs far more than a slow pass, and a wait
+  on a condition returns the moment its condition holds, so a passing run never pays for its
+  ceiling. Every such wait has the one ceiling of `tests/waits.py`: `WAIT`, 30 seconds (in ms, as
+  Qt's waits take it; `WAIT_S` in seconds, for threading's and the like), and `PROCESS_S`, two
+  minutes, for a program a test runs to its end in a process of its own (the whole tour has ten).
+  Speed is never checked through a test's timeout; it will be checked apart, with care for the
+  machine's load. The fixed waits are only those that show nothing happens, above; a timeout that
+  is itself what a test checks (a debounce, a hold on the fake clock) is the code's, not a ceiling.
 - **Speed.** A unit test runs in under 100 ms, or is marked `slow`. The rest, run by
   `pytest -m "not slow"`, take under 30 seconds, so they can run on every save; the whole of tier 1
   runs in under 5 minutes, and its tests in under 3.5 on CI's four cores. Every run lists its
@@ -55,7 +63,8 @@ environment leaves this list, and R1.1, together.
   A test that needs Qt's application (an engine, a window) asks for it (`qapp`, or `qtbot`): run
   first on a worker, one that leaned on an earlier test's made the worker abort.
   `scripts/test-tier1.sh` with `MUSIKATA_CPUS=2 MUSIKATA_WORKERS=4` presses a run harder than CI
-  does, to find such tests first. Tests that truly can't run apart would be marked `xdist_group`,
+  does, to find such tests first: a change that adds or reworks Qt tests runs it so once before
+  its pull request. Tests that truly can't run apart would be marked `xdist_group`,
   with the reason, and the runs moved to `--dist loadgroup`, which keeps a group on one worker;
   none needs it.
   The tests' temporary files are in memory, tier 1's on a tmpfs over its container's `/tmp`, and

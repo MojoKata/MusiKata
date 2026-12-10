@@ -11,6 +11,8 @@ import hashlib
 import os
 import subprocess
 
+from waits import PROCESS_S
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = os.path.join(HERE, "..", "scripts", "lib-python.sh")
 GNU = "/usr/bin/sha256sum"
@@ -34,7 +36,7 @@ def ok(tmp_path, tools, pin, name="fpcalc.tar.gz"):
     env = {"PATH": str(bin_)}
     run = subprocess.run(
         ["/bin/sh", "-c", f'. "{LIB}" && sha256_ok "$0" "$1"', pin, str(tmp_path / name)],
-        env=env, timeout=10,
+        env=env, timeout=PROCESS_S,
     )  # fmt: skip
     return run.returncode == 0
 

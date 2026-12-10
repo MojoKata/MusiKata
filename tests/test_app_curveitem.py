@@ -12,6 +12,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
+from waits import WAIT
 
 from musikata import curveitem
 
@@ -67,7 +68,7 @@ def test_the_item_paints_once_per_change_and_its_image_is_what_the_window_shows(
     assert window is not None, component.errors()
     try:
         item = window.findChild(curveitem.Curve, "curve")
-        qtbot.waitUntil(lambda: item.width() == 240, timeout=5000)
+        qtbot.waitUntil(lambda: item.width() == 240, timeout=WAIT)
         before = item.paints
         item.setProperty("values", [0.0, 12.0, 0.0])
         item.setProperty("values", [0.0, 12.0, 0.0])  # the same: not painted again

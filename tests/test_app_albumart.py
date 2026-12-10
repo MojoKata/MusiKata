@@ -24,6 +24,7 @@ from fakes import FakeClock, FakeSleep, Recorded, recorded, varied
 from PySide6.QtCore import QBuffer, QMimeData, QPointF, Qt, QUrl
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
+from waits import PROCESS_S, WAIT
 
 from musikata import albumart, app, layout, tour
 from musikata.albumart import AlbumArt, ArtError, ArtImages, Target, forms_of, prepare
@@ -36,7 +37,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import demo_library as demo  # noqa: E402
 
-WAIT = 10_000
 NOW = datetime(2026, 11, 25, 20, 45, 12, tzinfo=UTC)
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 
@@ -164,7 +164,7 @@ def test_an_image_decoded_while_a_cover_is_decoded_on_another_thread_never_deadl
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen", PYTHONPATH=src)
     try:
         done = subprocess.run([sys.executable, "-c", CROSSED, str(path)], env=env,
-                              capture_output=True, text=True, timeout=30)  # fmt: skip
+                              capture_output=True, text=True, timeout=PROCESS_S)  # fmt: skip
     except subprocess.TimeoutExpired:
         pytest.fail("the two decodes deadlocked")
     assert done.returncode == 0, done.stderr

@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from PySide6.QtCore import QCoreApplication, QObject, Signal, Slot
+from waits import WAIT_S
 
 
 class FakeClock:
@@ -298,7 +299,7 @@ class Paced:
         self._pool.shutdown(wait)
 
     def map(self, fn, *args):
-        until = time.monotonic() + 10  # a failure's: the test then fails on what it shows
+        until = time.monotonic() + WAIT_S  # a failure's: the test then fails on what it shows
         while self._batches and self._batches not in self._shown and time.monotonic() < until:
             time.sleep(0.005)  # on the scan's thread, while the GUI thread shows the batch before
         self._batches += 1

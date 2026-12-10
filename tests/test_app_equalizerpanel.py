@@ -21,6 +21,7 @@ import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPoint, QPointF, Qt, QUrl
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, equalizer, layout, tour
 from musikata.equalizer import EqualizerPanel
@@ -29,7 +30,6 @@ from musikata_core.audio import eq, presets
 from musikata_core.audio.eq import Band
 from musikata_core.audio.presets import Imported, Pick, Preset
 
-WAIT = 10_000
 SONGS = [
     {"path": "a.flac", "title": "Signal Fires", "genres": ("Electronic",)},
     {"path": "b.flac", "title": "Moonpull", "genres": ("Synthwave", "Classical")},

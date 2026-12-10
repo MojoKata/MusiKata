@@ -19,6 +19,7 @@ import pytest
 from fakes import FakeClock, fill, wav
 from PySide6.QtCore import QBuffer, QSize
 from PySide6.QtGui import QColor, QImage
+from waits import PROCESS_S, WAIT
 
 from musikata import bridges, covers
 from musikata_core import albums, art, db, scanner
@@ -113,7 +114,7 @@ def test_a_cover_decoded_while_another_thread_holds_qts_lock_and_waits_on_the_gi
     script = HELD.replace("{decode}", decode)
     try:
         done = subprocess.run([sys.executable, "-c", script, str(path)], env=env,
-                              capture_output=True, text=True, timeout=30)  # fmt: skip
+                              capture_output=True, text=True, timeout=PROCESS_S)  # fmt: skip
     except subprocess.TimeoutExpired:
         pytest.fail(f"{decode} deadlocked with the thread holding Qt's lock")
     assert done.returncode == 0, done.stderr
@@ -539,9 +540,9 @@ def test_after_each_scan_the_cache_is_trimmed_on_the_scans_thread(tmp_path, inde
         return covers.trim_cache(str(cache), c)
 
     def scanned(lib):
-        with qtbot.waitSignal(lib.scanningChanged):
+        with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
             lib.rescan()
-        qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=10_000)
+        qtbot.waitUntil(lambda: not lib.property("scanning"), timeout=WAIT)
 
     lib = bridges.Library(str(music), index, str(tmp_path), lambda: ThreadPoolExecutor(1),
                           clock=FakeClock(), trim=trim)  # fmt: skip

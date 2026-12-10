@@ -19,11 +19,11 @@ from PySide6.QtCore import QPointF, Qt, QUrl
 from PySide6.QtGui import QAccessible
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app
 from musikata_core import playlists
 
-WAIT = 10_000
 PLAIN = Qt.KeyboardModifier.NoModifier
 SHIFT = Qt.KeyboardModifier.ShiftModifier
 CTRL = Qt.KeyboardModifier.ControlModifier

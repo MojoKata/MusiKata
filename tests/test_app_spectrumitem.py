@@ -19,12 +19,11 @@ from PySide6.QtCore import QObject, QUrl
 from PySide6.QtGui import QColor
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
+from waits import WAIT
 
 from musikata import spectrumitem
 from musikata_core.analysis import spectrum
 from musikata_core.audio.stream import Recent
-
-WAIT = 5_000
 
 
 @pytest.mark.parametrize(
@@ -112,7 +111,7 @@ def shown(view, qtbot, player):
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     return view.rootObject().findChild(spectrumitem.CoverSpectrum, "s")
 
 
@@ -179,7 +178,7 @@ def test_in_a_window_qml_made_it_draws_while_shown_and_stops_as_the_window_hides
         b" playing: w.on } }"
     )
     window = engine.rootObjects()[0]
-    qtbot.waitExposed(window)
+    qtbot.waitExposed(window, timeout=WAIT)
     item = window.findChild(spectrumitem.CoverSpectrum, "s")
     window.setProperty("on", True)
     assert item.property("running") and player.analyzer.on
@@ -250,7 +249,7 @@ def test_the_ten_bars_shaped_in_qml_are_drawn_in_their_colours(view, qtbot):
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     item = view.rootObject().findChild(spectrumitem.CoverSpectrum, "s")
     assert item.property("bars") == 10 and len(item.property("levels")) == 10
     assert (item.property("pad"), item.property("gap"), item.property("least")) == (0, 2, 4)
@@ -303,7 +302,7 @@ def test_shaded_bars_with_a_least_height_settle_into_stubs_and_draw_in_their_sha
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     item = view.rootObject().findChild(spectrumitem.CoverSpectrum, "s")
     assert item.property("bars") == 28 and item.property("shade") == "black"
     player.sound()

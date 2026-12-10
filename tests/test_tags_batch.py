@@ -9,6 +9,8 @@ nothing, in milliseconds."""
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+from waits import WAIT_S
+
 from musikata_core.tags import Batch, Job, WriteError
 
 JOBS = [Job(f"A/{n}.flac", {"title": f"Song {n}"}) for n in range(1, 6)]
@@ -69,16 +71,16 @@ def test_it_runs_off_the_calling_thread_and_a_cancel_from_another_stops_it():
         threads.add(threading.current_thread())
         if job.path == "A/1.flac":
             started.set()
-            assert go_on.wait(10)
+            assert go_on.wait(WAIT_S)
         return job.path
 
     batch = Batch(JOBS, write)
     with ThreadPoolExecutor(1) as pool:
         future = pool.submit(batch.run)
-        assert started.wait(10)
+        assert started.wait(WAIT_S)
         batch.cancel()
         go_on.set()
-        out = future.result(10)
+        out = future.result(WAIT_S)
     assert threading.current_thread() not in threads
     assert out.saved == ["A/1.flac"] and out.cancelled and out.left == JOBS[1:]
 

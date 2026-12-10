@@ -15,6 +15,7 @@ import tree
 from fakes import FakeClock
 from PySide6.QtCore import Property, QObject, QPointF, Qt, Signal, Slot
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, layout, tour
 from musikata.problems import (
@@ -42,7 +43,6 @@ from musikata_core.duplicates import Copy
 from musikata_core.problems import Hit, Spread, Survey
 from musikata_core.tags import AudioInfo, Tags
 
-WAIT = 10_000
 H1 = "1" * 64
 
 # ---------- what a mark and a dot say (L33) ----------

@@ -27,6 +27,7 @@ from PySide6.QtMultimedia import QAudioDevice, QAudioFormat, QMediaDevices
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 from shiboken6 import Shiboken
+from waits import WAIT
 
 from musikata import app, bridges, models, player
 from musikata_core import nowplaying, settings
@@ -38,7 +39,6 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import demo_library as demo  # noqa: E402
 
 NULL = b"musikata_null"  # the null sink scripts/test-tier1.sh starts
-WAIT = 10_000  # ms: only a failure reaches it
 
 
 @pytest.fixture
@@ -844,7 +844,7 @@ def test_double_clicking_a_song_plays_it_and_marks_its_row(tmp_path, qtbot, null
         shell.library.songs.reload()
         shell.library.show("songs")
         shell.window.show()
-        qtbot.waitExposed(shell.window)
+        qtbot.waitExposed(shell.window, timeout=WAIT)
         rows = shell.window.findChild(QQuickItem, "songs")
 
         def drawn():  # the rows' delegates, made as the list is laid out

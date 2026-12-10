@@ -17,6 +17,7 @@ from PySide6.QtCore import QUrl
 from PySide6.QtGui import QImage
 from PySide6.QtQml import QQmlComponent
 from PySide6.QtQuick import QQuickItem
+from waits import WAIT
 
 from musikata import app, tour
 from musikata.miniplayer import MARGIN
@@ -39,7 +40,7 @@ def run(shell, out, qtbot, only="", start=None, mini=None):
     t = tour.Tour(shell.window, shell.library, str(out), only, codes.append, mini=mini,
                   zoom=shell.zoom)  # fmt: skip
     (start or t.start)()
-    qtbot.waitUntil(lambda: bool(codes), timeout=20_000)
+    qtbot.waitUntil(lambda: bool(codes), timeout=WAIT)
     return t, codes[0]
 
 
@@ -147,7 +148,7 @@ def test_it_waits_for_the_scan_and_fails_on_a_text_past_its_box(shell, tmp_path,
     text = c.create()
     text.setParentItem(card)
     (tmp_path / "Music" / "Undertow.flac").write_bytes(b"not audio")
-    with qtbot.waitSignal(shell.library.scanningChanged):
+    with qtbot.waitSignal(shell.library.scanningChanged, timeout=WAIT):
         shell.library.rescan()  # the scan adds its row (unreadable) before the shot
     t, code = run(shell, tmp_path / "tour", qtbot, only="L03-songs")
     assert code == 1
@@ -202,7 +203,7 @@ def test_a_first_start_tours_its_window_alone(tmp_path, qtbot, qapp):
     t = tour.Tour(first.window, None, str(tmp_path / "tour"), "", codes.append, zoom=first.zoom,
                   prefs=first.prefs)  # fmt: skip
     t.start()
-    qtbot.waitUntil(lambda: bool(codes), timeout=20_000)
+    qtbot.waitUntil(lambda: bool(codes), timeout=WAIT)
     assert codes == [0] and t.faults == []
     assert shots(t) == both("X01-first-run", "S04-settings-first-start")
     first.close()

@@ -12,6 +12,7 @@ import pytest
 import tree
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, firstrun, layout, preferences, scaling
 from musikata_core import settings
@@ -89,7 +90,9 @@ def test_the_first_starts_window_loads_with_its_text_in_its_boxes(tmp_path, qtbo
         shell.window.setWidth(w)
         shell.window.setHeight(h)
         item = shell.window.contentItem()
-        qtbot.waitUntil(lambda w=w, h=h, item=item: (item.width(), item.height()) == (w, h))
+        qtbot.waitUntil(
+            lambda w=w, h=h, item=item: (item.width(), item.height()) == (w, h), timeout=WAIT
+        )
         shell.window.grabWindow()
         assert layout.faults(shell.window) == [], (w, h)
     shell.first.drop([])  # a drop with nothing in it: the error under the box
@@ -112,7 +115,7 @@ def test_the_first_starts_zoom_keys_set_its_text_size_and_keep_it_for_the_main_w
     window, path = shell.window, settings.shared_path(env)
     window.show()
     window.requestActivate()
-    qtbot.waitUntil(lambda: window.isActive(), timeout=10_000)
+    qtbot.waitUntil(lambda: window.isActive(), timeout=WAIT)
     ctrl = Qt.KeyboardModifier.ControlModifier
     for key, size in ((Qt.Key.Key_Equal, 110), (Qt.Key.Key_Plus, 125), (Qt.Key.Key_Minus, 110),
                       (Qt.Key.Key_0, 100), (Qt.Key.Key_Minus, 90), (Qt.Key.Key_Minus, 80),
@@ -121,7 +124,8 @@ def test_the_first_starts_zoom_keys_set_its_text_size_and_keep_it_for_the_main_w
         assert scaling.scale_of(window) == size / 100 and shell.zoom.text_size == size
         assert shell.prefs.state.shared["appearance"]["text_size"] == size  # Settings' row's
         qtbot.waitUntil(  # kept on the first start's keeping thread
-            lambda s=size: settings.load(path, str(tmp_path)).appearance.text_size == s
+            lambda s=size: settings.load(path, str(tmp_path)).appearance.text_size == s,
+            timeout=WAIT,
         )
     shell.close()
 
@@ -143,21 +147,21 @@ def test_ctrl_comma_opens_settings_over_the_first_start_its_folders_groups_waiti
     window, prefs = shell.window, shell.prefs
     window.show()
     window.requestActivate()
-    qtbot.waitUntil(lambda: window.isActive(), timeout=10_000)
+    qtbot.waitUntil(lambda: window.isActive(), timeout=WAIT)
     QTest.keyClick(window, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
-    qtbot.waitUntil(lambda: prefs.property("opened"), timeout=10_000)
+    qtbot.waitUntil(lambda: prefs.property("opened"), timeout=WAIT)
     assert prefs.property("group") == "appearance" and find(window, "settingsDialog").isVisible()
     assert not find(window, "dropArea").isEnabled()  # nothing is dropped behind it
     waiting = find(window, "settingsWaiting")
     assert not waiting.isVisible() and find(window, "row_appearance.theme").isVisible()
     dark = window.color()
     prefs.setTheme("light")
-    qtbot.waitUntil(lambda: window.color() != dark, timeout=10_000)
+    qtbot.waitUntil(lambda: window.color() != dark, timeout=WAIT)
     prefs.set("appearance.text_size", 125)
     assert scaling.scale_of(window) == 1.25
     prefs.set("appearance.text_size", 100)
     prefs.choose("library")
-    qtbot.waitUntil(lambda: waiting.isVisible(), timeout=10_000)
+    qtbot.waitUntil(lambda: waiting.isVisible(), timeout=WAIT)
     assert waiting.property("text") == "Choose your music folder first"
     assert tree.named(window.contentItem(), "row_library.root", visible=True) == []
     for theme in ("dark", "light"):
@@ -166,13 +170,15 @@ def test_ctrl_comma_opens_settings_over_the_first_start_its_folders_groups_waiti
             window.setWidth(w)
             window.setHeight(h)
             item = window.contentItem()
-            qtbot.waitUntil(lambda w=w, h=h, item=item: (item.width(), item.height()) == (w, h))
+            qtbot.waitUntil(
+                lambda w=w, h=h, item=item: (item.width(), item.height()) == (w, h), timeout=WAIT
+            )
             for group, _, _ in preferences.GROUPS:
                 prefs.choose(group)
                 window.grabWindow()
                 assert layout.faults(window) == [], (theme, w, h, group)
     QTest.keyClick(window, Qt.Key.Key_Escape)
-    qtbot.waitUntil(lambda: not prefs.property("opened"), timeout=10_000)
+    qtbot.waitUntil(lambda: not prefs.property("opened"), timeout=WAIT)
     assert find(window, "dropArea").isEnabled()
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     shell.close()

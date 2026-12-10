@@ -20,6 +20,7 @@ import tree
 from fakes import FakeClock, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, tour
 from musikata.attention import AttentionModel, chips_of, heading_row, song_row
@@ -42,7 +43,6 @@ from musikata_core.attention import Entry
 from musikata_core.headings import Heading
 from musikata_core.tags import Tags
 
-WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 NOW = datetime(2026, 11, 26, 21, 0, tzinfo=UTC)
 

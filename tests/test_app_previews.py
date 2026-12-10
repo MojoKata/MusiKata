@@ -20,6 +20,7 @@ import tree
 from fakes import FakeEngine, fill
 from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 from PySide6.QtQml import QQmlComponent, QQmlEngine
+from waits import WAIT
 
 from musikata import bridges, preview, previews
 from musikata.player import gain_of
@@ -27,8 +28,6 @@ from musikata.previews import PAUSE, PREVIEW, RESUME, Found, Held
 from musikata_core import db, settings
 from musikata_core.tags import Tags
 from musikata_core.tags.tools import Planned, Song
-
-WAIT = 5_000
 
 SONGS = [
     {"path": f"LD/GH/0{n}.flac", "title": t, "artist": "Lumen Drift", "album": "Glass Harbor",

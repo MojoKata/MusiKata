@@ -17,6 +17,7 @@ from fakes import FakeClock, FakeEngine
 from PySide6.QtCore import Property as QtProperty
 from PySide6.QtCore import QObject, QPointF, Qt, Signal, Slot
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, layout, lyrics, tour
 from musikata_core import lyrics as core
@@ -27,7 +28,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import demo_library as demo  # noqa: E402
 
-WAIT = 5_000
 LRC = "[ar:Lumen Drift]\n[00:10.00]Lanterns on the water line\n[00:20.00]\n[00:30.00]counting ships"
 
 
@@ -216,7 +216,7 @@ def test_the_line_sung_follows_the_song_and_a_line_clicked_seeks_to_it(music, qt
         shown(qtbot, bridge, lyrics.TIMED)
         assert bridge.property("current") == -1
         assert bridge.property("nextText") == "Lanterns on the water line"
-        with qtbot.waitSignal(bridge.lineChanged):
+        with qtbot.waitSignal(bridge.lineChanged, timeout=WAIT):
             player.at(12.0)
         assert bridge.property("current") == 0
         assert bridge.property("currentText") == "Lanterns on the water line"

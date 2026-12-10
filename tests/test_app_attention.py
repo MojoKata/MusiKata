@@ -25,6 +25,7 @@ from fakes import FakeClock, fill, wav
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt, Slot
 from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, layout, tour
 from musikata import attention as attention_app
@@ -59,7 +60,6 @@ from musikata_core.clock import SystemClock
 from musikata_core.headings import Heading
 from musikata_core.problems import Spread
 
-WAIT = 10_000
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
 NOW = datetime(2026, 11, 26, 21, 0, tzinfo=UTC)
 H1 = "1" * 64

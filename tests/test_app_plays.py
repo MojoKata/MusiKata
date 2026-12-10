@@ -22,6 +22,7 @@ import tree
 from fakes import FakeClock, FakeEngine, fill, played
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges
 from musikata.plays import PlayCounts
@@ -30,7 +31,6 @@ from musikata_core.audio.played import Play
 from musikata_core.audio.queue import ONE
 from musikata_core.clock import SystemClock
 
-WAIT = 5_000
 H1, H2 = "1" * 64, "2" * 64
 SONGS = [
     {"path": "LD/GH/01.flac", "title": "Tidewater", "album": "Glass Harbor", "track": 1},
@@ -290,7 +290,7 @@ def test_a_song_played_shows_its_plays_the_songs_view_sorts_by_them_and_quitting
         shell.engine_.moved.emit(i * 0.25)
     qtbot.waitUntil(lambda: lib.property("songs").row(0)["plays"] == "1", timeout=WAIT)
     assert [lib.property("songs").row(i)["plays"] for i in range(2)] == ["1", "1"]
-    qtbot.waitExposed(shell.window)
+    qtbot.waitExposed(shell.window, timeout=WAIT)
     qtbot.waitUntil(lambda: len(find_all(shell, "songs")) == 1, timeout=WAIT)
     head = find_all(shell, "head-plays")
     assert len(head) == 1

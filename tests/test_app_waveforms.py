@@ -18,6 +18,7 @@ from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 import numpy as np
 import pytest
 from fakes import FakeEngine, fill
+from waits import WAIT
 
 from musikata import bridges
 from musikata.waveforms import Waveforms
@@ -25,7 +26,6 @@ from musikata_core import db
 from musikata_core.analysis import peaks, waveform
 from musikata_core.audio.decode import DecodeError
 
-WAIT = 5_000
 SONGS = [
     {"path": "a.flac", "title": "A", "album": "X", "track": 1},
     {"path": "b.flac", "title": "B", "album": "X", "track": 2},

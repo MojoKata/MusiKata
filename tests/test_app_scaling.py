@@ -17,6 +17,7 @@ from PySide6.QtDBus import QDBusMessage, QDBusVariant
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import portal, scaling
 
@@ -218,12 +219,12 @@ def window(qapp):
 
 
 def test_a_window_is_scaled_at_once_and_follows_its_resizes(window, qtbot):
-    qtbot.waitExposed(window)
+    qtbot.waitExposed(window, timeout=WAIT)
     zoom = scaling.Zoom(100)
     zoom.attach(window)
     root, page = window.contentItem(), tree.one(window.contentItem(), "page")
     assert scaling.scale_of(window) == 1 and (root.width(), root.height()) == (600, 400)
-    with qtbot.waitSignal(zoom.scaleChanged):
+    with qtbot.waitSignal(zoom.scaleChanged, timeout=WAIT):
         zoom.set_text_size(150)
     assert zoom.factor == 1.5 and zoom.property("scale") == 1.5 and zoom.text_size == 150
     assert scaling.scale_of(window) == 1.5 and (root.width(), root.height()) == (400, 400 / 1.5)
@@ -232,7 +233,7 @@ def test_a_window_is_scaled_at_once_and_follows_its_resizes(window, qtbot):
     corner = tree.one(root, "corner")  # its right edge still at the window's
     assert corner.mapRectToScene(corner.boundingRect()).right() == pytest.approx(600)
     window.setWidth(900)
-    qtbot.waitUntil(lambda: root.width() == 600)
+    qtbot.waitUntil(lambda: root.width() == 600, timeout=WAIT)
     assert scaling.ratio_of(window) == pytest.approx(window.effectiveDevicePixelRatio() * 1.5)
     zoom.set_text_size(150)  # no change: nothing redone
     zoom.set_system(1.0)
@@ -245,13 +246,13 @@ def test_a_window_is_scaled_at_once_and_follows_its_resizes(window, qtbot):
 def test_the_popups_overlay_stays_at_the_contents_corner(window, qtbot):
     """Qt centres the overlay on the window's size, which a scaled content no longer has: popups
     would open off the window."""
-    qtbot.waitExposed(window)
+    qtbot.waitExposed(window, timeout=WAIT)
     zoom = scaling.Zoom(150)
     zoom.attach(window)
     probe = tree.one(window.contentItem(), "probe")
     assert probe.property("overlay").getRect() == (0, 0, 400, pytest.approx(400 / 1.5))
     window.setHeight(500)  # Qt places it again as the window resizes
-    qtbot.waitUntil(lambda: window.contentItem().height() == pytest.approx(500 / 1.5))
+    qtbot.waitUntil(lambda: window.contentItem().height() == pytest.approx(500 / 1.5), timeout=WAIT)
     assert probe.property("overlay").getRect() == (0, 0, 400, pytest.approx(500 / 1.5))
     zoom.detach()
 
@@ -270,7 +271,7 @@ def test_what_the_pointer_hovers_and_clicks_is_what_is_drawn_under_it(qapp, qtbo
     zoom.attach(window)
     window.show()
     window.requestActivate()
-    qtbot.waitUntil(window.isActive)
+    qtbot.waitUntil(window.isActive, timeout=WAIT)
     scale = text_size / 100
 
     def at(x, y):  # a point of the content, in the window's pixels
@@ -282,16 +283,16 @@ def test_what_the_pointer_hovers_and_clicks_is_what_is_drawn_under_it(qapp, qtbo
     try:
         for cell, (x, y) in ((5, (150, 150)), (1, (170, 60)), (6, (260, 130)), (0, (20, 20))):
             QTest.mouseMove(window, at(x, y))
-            qtbot.waitUntil(lambda c=cell: hovered() == f"hover {c}, area {c}")
+            qtbot.waitUntil(lambda c=cell: hovered() == f"hover {c}, area {c}", timeout=WAIT)
             QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at(x, y))
             assert window.property("last") == f"click {cell}"
         QTest.mouseMove(window, at(50, 320))
-        qtbot.waitUntil(lambda: hovered() == "button")
+        qtbot.waitUntil(lambda: hovered() == "button", timeout=WAIT)
         QMetaObject.invokeMethod(window, "openMenu")
         QTest.mouseMove(window, at(130, 300 + 40 + 20))  # the second item, 40 high
-        qtbot.waitUntil(lambda: hovered() == "item 1")
+        qtbot.waitUntil(lambda: hovered() == "item 1", timeout=WAIT)
         QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier(0), at(130, 360))
-        qtbot.waitUntil(lambda: window.property("last") == "chose b")
+        qtbot.waitUntil(lambda: window.property("last") == "chose b", timeout=WAIT)
     finally:
         zoom.detach()
         window.close()
@@ -395,7 +396,8 @@ def test_gnomes_text_size_is_followed_as_it_changes_and_rescales_at_once(qtbot, 
     bus = Signals()
     zoom = scaling.Zoom(100, 1.5)
     zoom.follow(portal.Watch(*TEXT, bus=bus, parent=zoom))
-    with qtbot.waitSignal(zoom.scaleChanged):  # from 150 % (1.5 at start) to the new one
+    # from 150 % (1.5 at start) to the new one
+    with qtbot.waitSignal(zoom.scaleChanged, timeout=WAIT):
         bus.send(*TEXT, said)
     assert zoom.factor == scale
     zoom.detach()  # let go of: the portal no longer heard

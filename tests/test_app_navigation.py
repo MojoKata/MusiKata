@@ -17,12 +17,12 @@ from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import Property, QCoreApplication, QEvent, QObject, QPointF, Qt, Signal, Slot
 from PySide6.QtGui import QMouseEvent, QNativeGestureEvent, QPointingDevice
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, navigation, shortcuts
 from musikata.navigation import MOST, History, Kept, Navigation, Place
 from musikata.selection import Selection
 
-WAIT = 10_000
 ALBUMS = Place("albums")
 SONGS = Place("songs")
 GLASS = Place("album", 7, trail=(("albums", -1, ""),))

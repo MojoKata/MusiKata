@@ -27,6 +27,7 @@ from PySide6.QtCore import QObject
 from PySide6.QtDBus import QDBusConnection
 from PySide6.QtGui import QWindow
 from shiboken6 import Shiboken
+from waits import PROCESS_S, WAIT, WAIT_S
 
 from musikata import bridges, media
 from musikata.media import controls, mpris
@@ -40,7 +41,6 @@ pytestmark = [
     ),
 ]
 
-WAIT = 10_000
 SONGS = [
     {"path": "LD/GH/01.flac", "title": "Tidewater", "artist": "Lumen Drift",
      "album": "Glass Harbor", "track": 1, "length": 200.0},
@@ -54,7 +54,7 @@ def bus():
     """A session bus of the test's own: its address. The daemon is killed by its PID."""
     out = subprocess.run(
         ["dbus-daemon", "--session", "--fork", "--print-address=1", "--print-pid=1"],
-        capture_output=True, text=True, timeout=30, check=True,
+        capture_output=True, text=True, timeout=PROCESS_S, check=True,
     ).stdout.split()  # fmt: skip
     address, pid = out[0], int(out[1])
     yield address
@@ -105,7 +105,7 @@ class Desktop:
 
     def close(self):
         self._monitor.terminate()
-        self._monitor.wait(timeout=10)
+        self._monitor.wait(timeout=WAIT_S)
 
 
 @pytest.fixture

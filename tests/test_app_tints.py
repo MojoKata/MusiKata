@@ -14,6 +14,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from PySide6.QtGui import QColor, QImage
+from waits import WAIT
 
 from musikata import covers, tints
 
@@ -166,7 +167,7 @@ def test_a_colour_is_picked_off_the_gui_thread_kept_in_the_cache_and_read_from_t
     make, pictures, cache = made
     t = make()
     assert t.of(url(BLUE)) == "" and t.property("revision") == 0  # being picked
-    with qtbot.waitSignal(t.changed, timeout=5_000):
+    with qtbot.waitSignal(t.changed, timeout=WAIT):
         pass
     tint = t.of(url(BLUE))
     assert tint == tints.tint_of((0x22, 0x55, 0xCC)) and t.property("revision") == 1
@@ -176,7 +177,7 @@ def test_a_colour_is_picked_off_the_gui_thread_kept_in_the_cache_and_read_from_t
     again = make()
     again.of(url(BLUE))
     again.wait()
-    qtbot.waitUntil(lambda: again.of(url(BLUE)) == tint, timeout=5_000)
+    qtbot.waitUntil(lambda: again.of(url(BLUE)) == tint, timeout=WAIT)
     assert pictures.asked == [(BLUE, tints.SIDE)]  # kept: not picked again
     assert not again.busy
 
@@ -189,7 +190,7 @@ def test_greys_are_kept_as_none_and_a_cover_not_shown_or_broken_as_nothing(made,
     t.of("")
     t.of(url(GREY))  # asked again while it is picked: once
     t.wait()
-    qtbot.waitUntil(lambda: all(url(n) in t._known for n in (GREY, NONE, BROKEN)), timeout=5_000)
+    qtbot.waitUntil(lambda: all(url(n) in t._known for n in (GREY, NONE, BROKEN)), timeout=WAIT)
     assert [t.of(url(n)) for n in (GREY, NONE, BROKEN)] == ["", "", ""]
     assert (cache / (GREY + "-colour")).read_text().strip() == "none"
     assert not (cache / (NONE + "-colour")).exists()  # no cover yet: picked when one is found
@@ -207,7 +208,7 @@ def test_a_covers_shade_is_picked_with_its_colour_kept_beside_it_and_shown_with_
     t = make()
     t.set_on(False)  # Tint views with the cover's colour off (R13.8): the shade still comes
     assert t.shade(url(BLUE)) == "" and t.of(url(BLUE)) == ""
-    with qtbot.waitSignal(t.changed, timeout=5_000):
+    with qtbot.waitSignal(t.changed, timeout=WAIT):
         pass
     assert t.shade(url(BLUE)) == "white" and t.of(url(BLUE)) == ""
     assert (cache / (BLUE + "-shade")).read_text().strip() == "white"
@@ -215,7 +216,7 @@ def test_a_covers_shade_is_picked_with_its_colour_kept_beside_it_and_shown_with_
     again = make()
     again.shade(url(BLUE))
     again.wait()
-    qtbot.waitUntil(lambda: again.shade(url(BLUE)) == "white", timeout=5_000)
+    qtbot.waitUntil(lambda: again.shade(url(BLUE)) == "white", timeout=WAIT)
     assert pictures.asked == [(BLUE, tints.SIDE)]  # kept: not picked again
 
 
@@ -225,7 +226,7 @@ def test_a_colour_kept_before_shades_were_has_its_shade_picked_and_its_colour_re
     (cache / (BLUE + "-colour")).write_text("#123456\n")  # an older MusiKata's cache
     t = make()
     t.of(url(BLUE))
-    with qtbot.waitSignal(t.changed, timeout=5_000):
+    with qtbot.waitSignal(t.changed, timeout=WAIT):
         pass
     assert t.of(url(BLUE)) == "#123456" and t.shade(url(BLUE)) == "white"
     assert (cache / (BLUE + "-colour")).read_text().strip() == "#123456"  # kept as it was
@@ -248,7 +249,7 @@ def test_a_kept_colour_that_isnt_one_is_picked_again(made, qtbot, caplog):
     (cache / (BLUE + "-colour")).write_text("blue\n")
     t = make()
     t.of(url(BLUE))
-    with qtbot.waitSignal(t.changed, timeout=5_000):
+    with qtbot.waitSignal(t.changed, timeout=WAIT):
         pass
     assert t.of(url(BLUE)).startswith("#") and "isn't a colour" in caplog.text
     assert (cache / (BLUE + "-colour")).read_text().strip() == t.of(url(BLUE))
@@ -259,7 +260,7 @@ def test_a_cache_that_cant_be_written_costs_only_time(made, qtbot, caplog, tmp_p
     cache.write_text("a file where the folder would be")
     t = make()
     t.of(url(BLUE))
-    with qtbot.waitSignal(t.changed, timeout=5_000):
+    with qtbot.waitSignal(t.changed, timeout=WAIT):
         pass
     assert t.of(url(BLUE)).startswith("#") and "couldn't be kept" in caplog.text
     assert tints._read(str(cache / "x-colour")) is None  # nothing there: none kept

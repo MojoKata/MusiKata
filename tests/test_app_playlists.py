@@ -18,6 +18,7 @@ import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QObject, QPointF, Qt
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, bridges, layout, tour
 from musikata import playlists as lists_app
@@ -39,8 +40,6 @@ from musikata.playlists import (
 )
 from musikata_core import attention, headings, playlists
 from musikata_core.playlists import Candidate, ExportDone, Store
-
-WAIT = 10_000
 
 SONGS = [
     {"path": "A/01 Alpha.flac", "title": "Alpha", "artist": "Lumen Drift", "album": "Glass",

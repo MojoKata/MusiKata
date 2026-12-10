@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 
 import pytest
 from fakes import FakeClock, FakeSleep
+from waits import WAIT
 
 from musikata import identify as identify_app
 from musikata import tour
@@ -41,7 +42,6 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 import demo_library as demo  # noqa: E402
 
-WAIT = 10_000
 KEY = "the-tests-key"
 NOW = datetime(2026, 11, 25, 20, 45, 12, tzinfo=UTC)
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"

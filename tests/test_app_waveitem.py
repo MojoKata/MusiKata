@@ -22,12 +22,10 @@ from PySide6.QtCore import QObject, QPointF, QUrl, Signal
 from PySide6.QtGui import QColor
 from PySide6.QtQuick import QQuickView, QSGGeometryNode
 from PySide6.QtTest import QTest
+from waits import WAIT
 
 from musikata import app, waveitem
 from musikata_core.analysis import peaks
-
-WAIT = 5_000
-
 
 # ---------- the arithmetic ----------
 
@@ -118,7 +116,7 @@ def shown(view, qtbot, source, progress):
     )
     view.setSource(QUrl("data:text/plain," + qml))
     view.show()
-    qtbot.waitExposed(view)
+    qtbot.waitExposed(view, timeout=WAIT)
     return view.rootObject().findChild(waveitem.Waveform, "w")
 
 
@@ -252,7 +250,7 @@ def find(shell, name):
 def test_the_seek_bar_is_the_songs_waveform_and_shows_the_time_under_the_pointer(shell, qtbot):
     p = shell.player
     p.go({"queue": "Glass Harbor"})
-    qtbot.waitExposed(shell.window)
+    qtbot.waitExposed(shell.window, timeout=WAIT)
     seek, hover = find(shell, "seekBar"), find(shell, "hoverTime")
     wave = find(shell, "waveform")
     assert wave.property("source") is shell.waveforms
