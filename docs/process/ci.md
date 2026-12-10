@@ -8,10 +8,12 @@ each run happens is [`testing.md`](testing.md) ("CI"); the builds and their sign
 
 Tier 1 runs its tests under coverage.py (`MUSIKATA_COVERAGE=1`, `scripts/test-tier1.sh`; the pin is
 `COVERAGE` in `packaging/versions.env`, the settings `[tool.coverage.*]` in `pyproject.toml`): lines
-and branches of `src/` and `scripts/`, in pytest's process, in the worker processes (`concurrency =
-["thread", "multiprocessing"]`, A1.3) and in every Python process the tests start that inherits its
-environment (`patch = ["subprocess"]`). A process started with an environment of its own isn't
-measured.
+and branches of `src/` and `scripts/`, in pytest's process and pytest-xdist's workers, which run
+the tests in parallel ([`testing.md`](testing.md), "In parallel"), in the worker processes
+(`concurrency = ["thread", "multiprocessing"]`, A1.3) and in every Python process the tests start
+that inherits its environment (`patch = ["subprocess"]`, which is how the xdist workers are
+measured too). A process started with an environment of its own isn't measured. Each process
+writes its own data file, and the `coverage` job combines them.
 
 The `coverage` job combines the data and runs `scripts/coverage_report.py report --check`:
 

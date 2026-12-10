@@ -110,16 +110,27 @@ def pytest_itemcollected(item):
 _modules = []  # each module skipped whole, which no test report carries, that the list doesn't name
 
 
-@pytest.hookimpl(hookwrapper=True)
-def pytest_make_collect_report(collector):
-    report = (yield).get_result()
+def pytest_collectreport(report):
+    """A module skipped whole. In a parallel run (pytest-xdist) each worker collects every module,
+    and the controller, which prints the summary and sets the run's result, hears of a skip once,
+    through this hook; a run in one process, as each collector reports."""
     name = os.environ.get("MUSIKATA_SKIPS")
-    if name and report.skipped and isinstance(collector, pytest.Module):
-        module = os.path.relpath(str(collector.path), ROOT).replace(os.sep, "/")
-        why = " ".join(re.sub(r"^Skipped: ", "", report.longrepr[2]).split())
-        failed = verdict(name, module, True, why, False)
-        if failed:
-            _modules.append(failed)
+    path, _, inner = report.nodeid.partition("::")
+    if not (name and report.skipped and path.endswith(".py") and not inner):
+        return
+    module = os.path.relpath(os.path.join(_root, path), ROOT).replace(os.sep, "/")
+    why = " ".join(re.sub(r"^Skipped: ", "", report.longrepr[2]).split())
+    failed = verdict(name, module, True, why, False)
+    if failed and failed not in _modules:
+        _modules.append(failed)
+
+
+_root = ROOT  # the folder test ids are relative to: pytest's rootdir (pytest_configure)
+
+
+def pytest_configure(config):
+    global _root
+    _root = str(config.rootpath)
 
 
 def pytest_sessionfinish(session, exitstatus):

@@ -10,7 +10,7 @@ redrawn for every batch of a fast disk would each mislead or cost more than it t
 import math
 
 import pytest
-from fakes import FakeClock, wav
+from fakes import FakeClock, Paced, wav
 
 from musikata import bridges, scanprogress
 from musikata.scanprogress import ScanProgress, estimate
@@ -299,8 +299,8 @@ def test_a_first_scans_card_counts_then_fills_at_its_pace_as_the_views_fill_each
         wav(root / f"{n}.wav", n)
     monkeypatch.setattr(scanner, "BATCH", 1)
     clock = FakeClock()  # never moved: the card's turn never comes again after its first update
-    lib = bridges.Library(str(root), index, str(tmp_path), threads, clock=clock)
     rows = []
+    lib = bridges.Library(str(root), index, str(tmp_path), lambda: Paced(rows), clock=clock)
     lib.changed.connect(
         lambda: lib.property("scanning") and rows.append(lib.property("songs").rowCount())
     )

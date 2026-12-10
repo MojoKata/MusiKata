@@ -31,7 +31,26 @@ environment leaves this list, and R1.1, together.
   polled early.
 - **Speed.** A unit test runs in under 100 ms, or is marked `slow`. The rest, run by
   `pytest -m "not slow"`, take under 30 seconds, so they can run on every save; the whole of tier 1
-  runs in under 5 minutes. Every run lists its slowest tests.
+  runs in under 5 minutes, and its tests in under 3.5 on CI's four cores. Every run lists its
+  slowest tests.
+- **In parallel.** The tests run side by side in pytest-xdist's workers, one process per core
+  (`MUSIKATA_WORKERS`: a number, `auto`, the default, or `0` for pytest's own process alone):
+  tier 1 and `scripts/check.sh` alike. Any test may go to any worker,
+  and a worker that runs out takes the tests queued for a busy one (`--dist worksteal`), so a run
+  doesn't end waiting on one worker's queue behind a long test; a test never leans on another
+  having run before it, in its process or beside it. What a test writes is under its own
+  temporary folder, its home included (`own_home`), and pytest gives each worker folders of its
+  own; no test opens a fixed port or path. The one thing the workers share is tier 1's
+  PulseAudio: its null sink mixes the streams played into it, so a playback test checks its own
+  stream, never the device's, and a sink a test loads is named for its worker. A machine busy
+  with other workers is slower in every thread, so a test that counts what the GUI thread showed
+  of each step of a thread's work holds that work to the GUI thread's pace (`fakes.Paced`): the
+  first scan's views counted at each batch saw two batches at once when the GUI thread fell a
+  batch behind. Tests that truly can't run apart would be marked `xdist_group`, with the reason,
+  and the runs moved to `--dist loadgroup`, which keeps a group on one worker; none needs it.
+  The tests' temporary files are in memory, tier 1's on a tmpfs over its container's `/tmp`, and
+  `check.sh`'s in `/dev/shm` where the system has one (the last run's kept): on a disk, the fsyncs of the index's and the safe writes' tests made most of a run's
+  time, two thirds of the fast set's.
 - **A bug fix starts with its test,** seen failing because of the bug, and both land in the same
   commit. **New code comes with its tests** and its trace rows in the same change, written before or
   after it as the piece suits.

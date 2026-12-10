@@ -556,7 +556,7 @@ def second_output(qtbot, null_output):
     default sink, which plays it on at 44.1 kHz: at 48 it would switch to 48 for it.)"""
     if shutil.which("pactl") is None:
         pytest.skip("no pactl: tier 1's container has it")
-    r = subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=musikata_second",
+    r = subprocess.run(["pactl", "load-module", "module-null-sink", f"sink_name={SECOND.decode()}",
                         "rate=22050", "norewinds=1"], capture_output=True, text=True)  # fmt: skip
     if r.returncode != 0:
         pytest.skip(f"couldn't load a second null sink: {r.stderr.strip()}")
@@ -583,7 +583,9 @@ def second_output(qtbot, null_output):
         unload()
 
 
-SECOND = b"musikata_second"
+# the second sink's name, each pytest-xdist worker's own: the workers share tier 1's PulseAudio, and
+# a name two of them loaded at once would fail the second load and be unloaded from under the first
+SECOND = f"musikata_second_{os.environ.get('PYTEST_XDIST_WORKER', 'main')}".encode()
 
 
 def test_the_device_chosen_is_played_on_when_it_is_there_else_the_default(null_output):
@@ -596,11 +598,11 @@ def test_the_device_chosen_is_played_on_when_it_is_there_else_the_default(null_o
 @pytest.mark.slow
 def test_the_engine_plays_on_the_device_chosen_in_settings(tmp_path, qtbot, second_output):
     engine = player.Engine(Tone(5.0))
-    p = bridges.Player(str(tmp_path), engine, playback=settings.Playback(device="musikata_second"))
+    p = bridges.Player(str(tmp_path), engine, playback=settings.Playback(device=SECOND.decode()))
     try:
         p.play("a.flac")
         qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
-        assert player.device_id(engine._device) == "musikata_second"
+        assert player.device_id(engine._device) == SECOND.decode()
         assert engine._feed.stream.rate == 22_050
     finally:
         p.close()

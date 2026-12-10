@@ -1,6 +1,8 @@
 """Fakes for the edges the core is given (docs/process/coding.md, "Thin edges, passed in")."""
 
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 from PySide6.QtCore import QCoreApplication, QObject, Signal, Slot
@@ -281,3 +283,23 @@ class FakeSleep:
             cancel.set()
         self.clock.advance(seconds=seconds)
         return cancel.is_set()
+
+
+class Paced:
+    """Worker processes (A1.3) that read a scan's batch only once the views show every batch
+    before it, `shown` holding the row counts the views showed: a scan at the pace of the GUI
+    thread, which on a busy machine (tests in parallel) could otherwise fall a batch behind and
+    show two batches written at once."""
+
+    def __init__(self, shown):
+        self._shown, self._pool, self._batches = shown, ThreadPoolExecutor(1), 0
+
+    def shutdown(self, wait=True, *, cancel_futures=False):
+        self._pool.shutdown(wait)
+
+    def map(self, fn, *args):
+        until = time.monotonic() + 10  # a failure's: the test then fails on what it shows
+        while self._batches and self._batches not in self._shown and time.monotonic() < until:
+            time.sleep(0.005)  # on the scan's thread, while the GUI thread shows the batch before
+        self._batches += 1
+        return self._pool.map(fn, *args)

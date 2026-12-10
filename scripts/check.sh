@@ -7,7 +7,10 @@
 #   scripts/check.sh --install-hook   make it this clone's git pre-commit hook (opt-in, per clone)
 #
 # The tools come from the development environment, .venv by default (development.md, "Running from
-# source"); MUSIKATA_VENV names another.
+# source"); MUSIKATA_VENV names another. The fast tests run in parallel, in MUSIKATA_WORKERS
+# processes (pytest-xdist): `auto`, the default, one per core; a number; 0 in pytest's own. Their
+# temporary folders are in memory where the system has /dev/shm and TMPDIR isn't set (on a disk,
+# their fsyncs take most of the time), and only the last run's are kept.
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 cd "$HERE"
@@ -45,5 +48,7 @@ private_names() {   # every file git tracks or would add, through public_text.py
         xargs -0 python3 scripts/public_text.py check
 }
 step "private names" private_names
-step "the fast tests" "$PY" -m pytest -q -m "not slow" -p no:cacheprovider
+if [ -z "${TMPDIR:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then export TMPDIR=/dev/shm; fi
+step "the fast tests" "$PY" -m pytest -q -m "not slow" -p no:cacheprovider -n "${MUSIKATA_WORKERS:-auto}" \
+    --dist worksteal -o tmp_path_retention_count=1
 echo "check.sh: all clean" >&2

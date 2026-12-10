@@ -9,7 +9,7 @@ import threading
 from concurrent.futures import BrokenExecutor, ThreadPoolExecutor
 
 import pytest
-from fakes import FakeClock, fill, wav
+from fakes import FakeClock, Paced, fill, wav
 
 from musikata import bridges
 from musikata_core import db, scanner, tags, watch
@@ -700,6 +700,9 @@ def test_one_scan_at_a_time_what_comes_meanwhile_waits_for_the_scan_to_end(
     report(lib, clock, "A")
     gate.set()
     qtbot.waitUntil(lambda: lib.property("songs").rowCount() == 5, timeout=10_000)
+    # the root's scan walks before its reads are held, so on a busy machine it can find A/5.wav
+    # itself, and the songs are all there before the scan of what was reported has started
+    qtbot.waitUntil(lambda: len(scopes) == 5, timeout=10_000)
     lib.wait()
     # after the root's scan, what was reported while it ran (the system's watcher saw B change too)
     assert scopes[:4] == [None, {"A"}, None, None] and "A" in scopes[4] and len(scopes) == 5
@@ -881,8 +884,8 @@ def test_a_first_scan_fills_the_views_as_it_goes(index, tmp_path, qtbot, monkeyp
     for n in range(3):
         wav(root / f"{n}.wav", n)
     monkeypatch.setattr(scanner, "BATCH", 1)
-    lib = bridges.Library(str(root), index, str(tmp_path), threads)
     shown = []
+    lib = bridges.Library(str(root), index, str(tmp_path), lambda: Paced(shown))
     lib.changed.connect(
         lambda: lib.property("scanning") and shown.append(lib.property("songs").rowCount())
     )
