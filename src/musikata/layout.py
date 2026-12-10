@@ -272,6 +272,20 @@ def _picture(item: QQuickItem) -> str:
     return f"the {name} icon" if isinstance(name, str) and name else _name(item)
 
 
+def where_texts_are(window: QQuickWindow) -> list[tuple[str, int, int, int, int]]:
+    """Each visible text of `window` and the scene rect it paints, rounded to the pixel, in the
+    order they are drawn: what the layout check reads, so two looks that agree say the screen held
+    still between them (scripts' tour, `Tour._settle`)."""
+    out = []
+    for t in _painted(window.contentItem()):
+        if _is_text(t):
+            r = _drawn(t)
+            out.append(
+                (_text_of(t), round(r.x()), round(r.y()), round(r.width()), round(r.height()))
+            )
+    return out
+
+
 def faults(window: QQuickWindow, soft: bool | None = None) -> list[dict[str, str]]:
     """Each visible text drawn wrongly: {"text": the text, "line": what is wrong}. Past its box,
     cut off, then the pairs that overlap and show: not where one is under the opaque card the
