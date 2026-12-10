@@ -100,6 +100,31 @@ def pytest_runtest_makereport(item, call):
         report.outcome, report.longrepr = "failed", failed
 
 
+# ---- speed tests, run alone ----
+# A test that asserts how long its work takes is marked `speed` (docs/process/testing.md, "Speed
+# tests run alone"): beside busy workers its time is theirs as much as its own.
+# MUSIKATA_SPEED=apart leaves them out of a run (the parallel one), MUSIKATA_SPEED=only keeps them
+# alone (the one after it, one test at a time); unset, a run takes them with the rest. Whatever -m
+# or -k a run was given still chooses among what is kept.
+SPEED = ("apart", "only")
+
+
+def speed_split(items, mode):
+    """(kept, left out) of `items` for MUSIKATA_SPEED=`mode`; everything kept for any other."""
+    if mode not in SPEED:
+        return list(items), []
+    timed = [i for i in items if i.get_closest_marker("speed") is not None]
+    rest = [i for i in items if i.get_closest_marker("speed") is None]
+    return (rest, timed) if mode == "apart" else (timed, rest)
+
+
+def pytest_collection_modifyitems(config, items):
+    kept, left = speed_split(items, os.environ.get("MUSIKATA_SPEED", ""))
+    if left:
+        config.hook.pytest_deselected(items=left)
+        items[:] = kept
+
+
 collected = set()  # every test id this run collected (tests/test_skip_lists.py)
 
 

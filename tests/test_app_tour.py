@@ -15,7 +15,7 @@ import pytest
 from fakes import FakeClock, fill
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QImage
-from PySide6.QtQml import QQmlComponent
+from PySide6.QtQml import QQmlComponent, QQmlIncubator
 from PySide6.QtQuick import QQuickItem
 from waits import WAIT
 
@@ -177,6 +177,56 @@ def test_a_screen_whose_covers_never_load_is_taken_anyway_and_fails(
     t, code = run(shell, tmp_path / "tour", qtbot, only="L01-albums")
     assert code == 1 and t.faults == ["L01-albums: covers still loading after 0 s"] * 4
     assert shots(t) == both("L01-albums")
+
+
+def test_a_screen_whose_rows_are_never_made_is_taken_anyway_and_fails(
+    shell, tmp_path, qtbot, monkeypatch
+):
+    monkeypatch.setattr(tour, "making", lambda window: True)
+    monkeypatch.setattr(tour, "PATIENCE", 60)
+    t, code = run(shell, tmp_path / "tour", qtbot, only="L01-albums")
+    assert code == 1 and t.faults == ["L01-albums: QML still making items after 0 s"] * 4
+
+
+def test_a_screen_whose_texts_keep_moving_is_taken_anyway_and_fails(
+    shell, tmp_path, qtbot, monkeypatch
+):
+    looks = iter(range(1_000_000))
+    monkeypatch.setattr(
+        tour.layout, "where_texts_are", lambda window: [("x", next(looks), 0, 1, 1)]
+    )
+    monkeypatch.setattr(tour, "PATIENCE", 60)
+    t, code = run(shell, tmp_path / "tour", qtbot, only="L01-albums")
+    assert code == 1 and t.faults == ["L01-albums: texts still moving after 0 s"] * 4
+
+
+def test_a_screen_is_taken_once_two_looks_find_its_texts_where_they_were(
+    shell, tmp_path, qtbot, monkeypatch
+):
+    """A row laid out anew for a frame (its values over each other, L09 once on CI) is a passing
+    state: the shot waits until the texts hold still, then the check runs as ever."""
+    looks = []
+
+    def where(window):
+        looks.append(1)
+        return [("x", min(len(looks), 3), 0, 1, 1)]  # moves twice, then holds
+
+    monkeypatch.setattr(tour.layout, "where_texts_are", where)
+    t, code = run(shell, tmp_path / "tour", qtbot, only="L01-albums")
+    assert code == 0 and t.faults == [] and len(looks) >= 4
+
+
+def test_what_qml_is_making_is_what_its_engine_still_incubates(shell, qtbot):
+    """A list's rows past its edge are made a few each frame, asynchronously: a Row half made lays
+    its texts over each other until it is complete, as L09's did on CI."""
+    assert tour.making(shell.window) is False
+    c = QQmlComponent(shell.engine)
+    c.setData(b"import QtQuick\nRow { Repeater { model: 200; Text { text: index } } }", QUrl())
+    made = QQmlIncubator(QQmlIncubator.IncubationMode.Asynchronous)
+    c.create(made)
+    assert tour.making(shell.window) is True
+    qtbot.waitUntil(lambda: not tour.making(shell.window), timeout=WAIT)
+    assert made.status() == QQmlIncubator.Status.Ready
 
 
 def test_what_is_loading_is_what_a_visible_item_says(shell):

@@ -236,6 +236,7 @@ def test_checking_recounts_what_a_checkbox_touches_as_the_whole_plan_would(found
         assert all(checking.ready(m.old) == m.ready for m in want.moves)
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_checking_a_library_of_50000_songs_answers_a_click_at_once():
     """R12.2: a checkbox recounts in well under a frame, the plan made once."""

@@ -116,7 +116,9 @@ def test_git_is_run_in_the_repository_and_its_output_returned(monkeypatch):
 
 # test-changed.sh: a venv whose python says how it was called, and what changed_tests.py prints
 PYTHON = """#!/bin/sh
-if [ "$1" = scripts/changed_tests.py ]; then printf '%s' "$CHANGED"; else echo "$@"; fi
+if [ "$1" = scripts/changed_tests.py ]; then printf '%s' "$CHANGED"; exit 0; fi
+echo "$MUSIKATA_SPEED $*"
+eval "exit \${PYTEST_EXIT_$MUSIKATA_SPEED:-0}"
 """
 
 
@@ -143,27 +145,37 @@ def changed(venv, *args, files="", **env):
     return run
 
 
-def test_the_script_runs_what_changed_in_parallel_with_the_args_given(venv):
+def test_the_script_runs_what_changed_in_parallel_then_its_speed_tests_alone(venv):
     run = changed(venv, "-x", files="tests/test_a.py\ntests/test_b.py\n")
-    pytest = "-m pytest -q -p no:cacheprovider -n auto --dist worksteal"
-    kept = "-o tmp_path_retention_count=1"
-    assert run.stdout.split() == [
-        *f"{pytest} {kept}".split(),
-        "tests/test_a.py",
-        "tests/test_b.py",
-        "-x",
-    ]
+    parallel, alone = run.stdout.splitlines()
+    kept = "-o tmp_path_retention_count=1 tests/test_a.py tests/test_b.py -x"
+    assert parallel.split() == (
+        f"apart -m pytest -q -p no:cacheprovider -n auto --dist worksteal {kept}".split()
+    )
+    assert alone.split() == f"only -m pytest -q -p no:cacheprovider -n 0 {kept}".split()
     assert "2 test files" in run.stderr
     assert "-n 3 " in changed(venv, files="tests/test_a.py\n", MUSIKATA_WORKERS="3").stdout
 
 
 def test_the_script_runs_the_test_files_or_names_given_instead(venv):
     named = changed(venv, "tests/test_c.py", files="tests/test_a.py\n").stdout
-    assert named.split()[-1] == "tests/test_c.py" and "test_a" not in named
-    assert changed(venv, "-k", "seek", files="tests/test_a.py\n").stdout.split()[-2:] == [
-        "-k",
-        "seek",
-    ]
+    assert named.splitlines()[0].split()[-1] == "tests/test_c.py" and "test_a" not in named
+    kept = changed(venv, "-k", "seek", files="tests/test_a.py\n").stdout.splitlines()
+    assert all(line.split()[-2:] == ["-k", "seek"] for line in kept)
+
+
+def test_a_run_with_no_test_of_one_kind_passes_and_a_failure_fails(venv):
+    """pytest's 5 (no test collected) when the files chosen hold no speed test, or only them."""
+    script = os.path.join(ROOT, "scripts", "test-changed.sh")
+
+    def code(apart, only):
+        env = dict(OWN_ENV, MUSIKATA_VENV=venv, CHANGED="tests/test_a.py\n",
+                   PYTEST_EXIT_apart=apart, PYTEST_EXIT_only=only)  # fmt: skip
+        return subprocess.run(["sh", script], capture_output=True, env=env).returncode
+
+    assert code("0", "5") == 0 and code("5", "0") == 0  # one kind only: it passes
+    assert code("5", "5") == 5  # neither run found a test
+    assert code("1", "0") == 1 and code("0", "1") == 1 and code("2", "1") == 2
 
 
 def test_the_script_runs_nothing_when_no_test_covers_what_changed(venv):

@@ -403,3 +403,19 @@ def test_text_cut_off_or_past_its_box_inside_an_open_popup_is_found():
     assert any("'A tooltip past its box' runs past" in x for x in lines), lines
     assert any("'A popup text its clip cuts' is cut off" in x for x in lines), lines
     assert not any("elided" in x for x in lines), lines
+
+
+def test_where_texts_are_is_each_visible_texts_rect_and_changes_as_one_moves(engine, qtbot):
+    """What the tour compares from one look to the next, to take a screen once it holds still."""
+    w = layered(engine, over="")
+    qtbot.waitExposed(w, timeout=WAIT)
+    before = layout.where_texts_are(w)
+    title = next(t for t in before if t[0] == "Signal Fires")
+    assert len(title) == 5 and all(isinstance(n, int) for n in title[1:]) and title[3] > 0
+    assert layout.where_texts_are(w) == before  # nothing moved
+    item = next(i for i in tree.walk(w.contentItem()) if i.property("text") == "Signal Fires")
+    item.setX(item.x() + 7)
+    after = layout.where_texts_are(w)
+    moved = next(t for t in after if t[0] == "Signal Fires")
+    assert after != before and moved[1] == title[1] + 7
+    w.close()

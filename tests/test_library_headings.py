@@ -279,6 +279,7 @@ def test_restore_brings_a_dismissed_entry_back_on_every_computer(library):
     assert name not in attention.dismissed(found, [back[1], again])
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_a_name_on_thousands_of_songs_is_listed_in_well_under_a_second(index):
     """The page with a name spelled two ways on 12,000 songs: its songs found through the index's

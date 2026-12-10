@@ -115,9 +115,11 @@ scripts/test-tour.sh       # the same in tier 1's container, as CI runs it; make
 drives the real app through each screen of the mockups and saves `build/tour/<screen>.png` at the
 mockups' 1280 × 800, offscreen, so it runs over SSH and in containers (A1.6). It checks every
 visible text against the box it is drawn in, at that size and at the design point (R6.2.1), and
-fails on text that runs past it, naming each in `build/tour/layout.txt`. `--tour-only L03-songs`
-takes the screens named. In the container the demo library is the home's `Music`, so the screens
-show `~/Music`, as CI's and the site's do.
+fails on text that runs past it, naming each in `build/tour/layout.txt`. Each screen is taken once
+it is settled: its covers loaded, the items QML makes in the background made, and every text where
+it was at the look before, so a row caught mid-layout for a frame never fails it.
+`--tour-only L03-songs` takes the screens named. In the container the demo library is the home's
+`Music`, so the screens show `~/Music`, as CI's and the site's do.
 
 A run takes the screens of the state MusiKata started in (`src/musikata/tour.py`): the library, a
 first start (`X01-first-run`: no `--root`, and nothing configured in an empty `MUSIKATA_DATA`) or a

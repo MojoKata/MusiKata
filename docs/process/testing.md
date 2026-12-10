@@ -37,6 +37,13 @@ environment leaves this list, and R1.1, together.
   Speed is never checked through a test's timeout; it will be checked apart, with care for the
   machine's load. The fixed waits are only those that show nothing happens, above; a timeout that
   is itself what a test checks (a debounce, a hold on the fake clock) is the code's, not a ceiling.
+- **Speed tests run alone.** A test that asserts how long its work takes is marked `speed`: the
+  analyzers' frames, which count the process's CPU time, and the queries and clicks over tens of
+  thousands of songs. Beside busy workers its time is theirs as much as its own, so tier 1,
+  `scripts/check.sh` and `scripts/test-changed.sh` leave them out of the parallel run and run them
+  alone after it, one at a time, in the same container and under the same coverage
+  (`MUSIKATA_SPEED`, `tests/conftest.py`; `scripts/tier1-pytest.sh`). Their limits are as they
+  were. So it stays until speed's tolerances get a level of their own.
 - **Speed.** A unit test runs in under 100 ms, or is marked `slow`. The rest, run by
   `pytest -m "not slow"`, take under 30 seconds, so they can run on every save; the whole of tier 1
   runs in under 5 minutes, and its tests in under 3.5 on CI's four cores. Every run lists its
@@ -58,8 +65,8 @@ environment leaves this list, and R1.1, together.
   batch behind. For the same reason a test that leaves a view it has just scrolled waits for QML
   to finish the rows it makes in the background (`incubatingObjectCount`), or Qt says it dropped
   them; a run of MusiKata in a process of its own has a budget that holds beside three busy
-  workers (the whole tour: ten minutes, for a minute's work); and a test that times arithmetic
-  (the analyzers' frames) times the process's CPU, not the wall clock a busy machine stretches.
+  workers (the whole tour: ten minutes, for a minute's work); and a test that times its work is a
+  speed test, run alone ("Speed tests run alone", above).
   A test that needs Qt's application (an engine, a window) asks for it (`qapp`, or `qtbot`): run
   first on a worker, one that leaned on an earlier test's made the worker abort.
   `scripts/test-tier1.sh` with `MUSIKATA_CPUS=2 MUSIKATA_WORKERS=4` presses a run harder than CI

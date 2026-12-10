@@ -8,7 +8,8 @@
 #   scripts/test-changed.sh -k EXPR [ARGS]   the tests whose names match, in every file
 #
 # Other args go to pytest (-m "not slow", -x, --lf). The tests run in MUSIKATA_WORKERS processes
-# (pytest-xdist): `auto`, the default, one per core; a number; 0 in pytest's own. MUSIKATA_BASE
+# (pytest-xdist): `auto`, the default, one per core; a number; 0 in pytest's own; the speed tests
+# among them alone after the rest. MUSIKATA_BASE
 # names the branch the change is from (master). The tools come from .venv, or the environment
 # MUSIKATA_VENV names, and the tests' temporary folders are in memory, as check.sh's.
 set -eu
@@ -33,5 +34,15 @@ if [ -z "$chosen" ]; then
     set -- $files "$@"
 fi
 if [ -z "${TMPDIR:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then export TMPDIR=/dev/shm; fi
-exec "$PY" -m pytest -q -p no:cacheprovider -n "${MUSIKATA_WORKERS:-auto}" --dist worksteal \
-    -o tmp_path_retention_count=1 "$@"
+# in parallel, then the speed tests among them alone (docs/process/testing.md, "Speed tests run
+# alone"); a run that chose no test of one kind (5) passes when the other ran
+parallel=0
+MUSIKATA_SPEED=apart "$PY" -m pytest -q -p no:cacheprovider -n "${MUSIKATA_WORKERS:-auto}" \
+    --dist worksteal -o tmp_path_retention_count=1 "$@" || parallel=$?
+alone=0
+MUSIKATA_SPEED=only "$PY" -m pytest -q -p no:cacheprovider -n 0 -o tmp_path_retention_count=1 "$@" ||
+    alone=$?
+if [ "$parallel" = 5 ] && [ "$alone" = 5 ]; then exit 5; fi
+[ "$parallel" = 0 ] || [ "$parallel" = 5 ] || exit "$parallel"
+[ "$alone" = 5 ] && exit 0
+exit "$alone"

@@ -2,6 +2,47 @@
 # and the release's Python, PySide6 and the packages MusiKata carries, for it
 # (packaging/versions.env), made once. Sets IMG, SITE (PySide6 and the rest, for PYTHONPATH) and PYT (the Python, a path under
 # HERE).
+#
+# MUSIKATA_IMAGE_CACHE=DIR (unset by default) keeps the image as DIR/<tag>.tar: loaded from there
+# when the image isn't here, saved there when it was built (tier1_image). CI caches DIR for the
+# tier1 and tour jobs (docs/process/ci.md, "Time budget"): a runner loads the image in a few
+# seconds instead of building it with apt-get.
+
+# tier1_image IMG RECIPE: the image IMG here, from MUSIKATA_IMAGE_CACHE's <tag>.tar if it is there
+# and loads, else built from RECIPE (a Dockerfile's text) and saved there. A file that doesn't load
+# is built over; a save that fails is said and the run goes on. The build is quiet but bounded: a
+# build takes a minute at most, so ten fail it (apt-get can stall on a runner and leave a job
+# silent until its own limit), and a failure shows the build's own output (which mirror, which
+# package).
+tier1_image() {
+    docker image inspect "$1" >/dev/null 2>&1 && return 0
+    _tar=
+    [ -z "${MUSIKATA_IMAGE_CACHE:-}" ] || _tar="$MUSIKATA_IMAGE_CACHE/${1#*:}.tar"
+    if [ -n "$_tar" ] && [ -f "$_tar" ]; then
+        if timeout 600 docker load -q -i "$_tar" >/dev/null 2>&1 && docker image inspect "$1" >/dev/null 2>&1; then
+            return 0
+        fi
+        echo "tier1: $_tar didn't load $1: building it" >&2
+    fi
+    _log=$(mktemp)
+    if ! printf '%s\n' "$2" | timeout 600 docker build --progress=plain -t "$1" - >"$_log" 2>&1; then
+        echo "tier1: building $1 failed or took over 10 minutes; docker build said:" >&2
+        cat "$_log" >&2
+        rm -f "$_log"
+        return 1
+    fi
+    rm -f "$_log"
+    if [ -n "$_tar" ]; then
+        if mkdir -p "$MUSIKATA_IMAGE_CACHE" && timeout 600 docker save -o "$_tar.part" "$1" && mv "$_tar.part" "$_tar"; then
+            :
+        else
+            echo "tier1: couldn't save $1 to $_tar: the next run builds it again" >&2
+            rm -f "$_tar.part"
+        fi
+    fi
+    return 0
+}
+
 tier1_setup() {
     . "$1/packaging/versions.env"
     PYT=$(sh "$1/scripts/python-standalone.sh")
@@ -20,19 +61,7 @@ RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq 
 RUN printf "<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"fonts.dtd\"><fontconfig><alias><family>sans-serif</family><prefer><family>Noto Sans</family></prefer></alias></fontconfig>\n" > /etc/fonts/local.conf && fc-match sans-serif | grep -q "Noto Sans"
 RUN chmod 666 /etc/passwd'
     IMG=musikata-tier1:$(printf '%s' "$_df" | sha256sum | cut -c1-12)
-    # The build is quiet but bounded: a build takes a minute at most, so ten fail it (apt-get can
-    # stall on a runner and leave a job silent until its own limit), and a failure shows the
-    # build's own output (which mirror, which package).
-    if ! docker image inspect "$IMG" >/dev/null 2>&1; then
-        _log=$(mktemp)
-        if ! printf '%s\n' "$_df" | timeout 600 docker build --progress=plain -t "$IMG" - >"$_log" 2>&1; then
-            echo "tier1: building $IMG failed or took over 10 minutes; docker build said:" >&2
-            cat "$_log" >&2
-            rm -f "$_log"
-            return 1
-        fi
-        rm -f "$_log"
-    fi
+    tier1_image "$IMG" "$_df" || return 1
     # PySide6 (Essentials and Addons: Qt Multimedia is in Addons, A6.2) and what MusiKata carries
     # (RUNTIME: Mutagen, NumPy, PyAV, truststore), for the release's Python; the folder's name
     # follows the pins, so a pin moved makes a new one.

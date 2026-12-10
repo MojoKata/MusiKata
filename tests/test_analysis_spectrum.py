@@ -115,6 +115,7 @@ def test_more_bands_than_bins_leave_the_empty_ones_at_the_floor():
     assert got.tolist() == [1.0, 0.0, 4.0]
 
 
+@pytest.mark.speed
 def test_a_frame_costs_well_under_a_millisecond():
     """A5.2's promise, measured: the best of three runs of 50 frames, a 96-band frame of stereo
     samples; generous, so a busy machine passes, yet far over what NumPy takes."""

@@ -8,7 +8,8 @@
 #
 # The tools come from the development environment, .venv by default (development.md, "Running from
 # source"); MUSIKATA_VENV names another. The fast tests run in parallel, in MUSIKATA_WORKERS
-# processes (pytest-xdist): `auto`, the default, one per core; a number; 0 in pytest's own. Their
+# processes (pytest-xdist): `auto`, the default, one per core; a number; 0 in pytest's own; the
+# speed tests among them run alone after the rest. Their
 # temporary folders are in memory where the system has /dev/shm and TMPDIR isn't set (on a disk,
 # their fsyncs take most of the time), and only the last run's are kept.
 set -eu
@@ -49,6 +50,9 @@ private_names() {   # every file git tracks or would add, through public_text.py
 }
 step "private names" private_names
 if [ -z "${TMPDIR:-}" ] && [ -d /dev/shm ] && [ -w /dev/shm ]; then export TMPDIR=/dev/shm; fi
-step "the fast tests" "$PY" -m pytest -q -m "not slow" -p no:cacheprovider -n "${MUSIKATA_WORKERS:-auto}" \
-    --dist worksteal -o tmp_path_retention_count=1
+step "the fast tests" env MUSIKATA_SPEED=apart "$PY" -m pytest -q -m "not slow" -p no:cacheprovider \
+    -n "${MUSIKATA_WORKERS:-auto}" --dist worksteal -o tmp_path_retention_count=1
+# the fast speed tests, alone after them (testing.md, "Speed tests run alone")
+step "the speed tests" env MUSIKATA_SPEED=only "$PY" -m pytest -q -m "not slow" -p no:cacheprovider \
+    -n 0 -o tmp_path_retention_count=1
 echo "check.sh: all clean" >&2

@@ -1,12 +1,14 @@
 """A pull request's test coverage impact (docs/process/ci.md, "Coverage"): each area's line and
-branch coverage before and after, from the per-area table CI's `coverage` job prints
-(coverage_report.py), as the table a pull request's description ends with.
+branch coverage before and after, from the per-area table CI's tier1 job prints
+(coverage_report.py; a `coverage` job of its own printed it in master's older runs), as the table a
+pull request's description ends with.
 
     coverage_impact.py --pr N              master's last green run against the PR's
     coverage_impact.py BASE_RUN HEAD_RUN   two runs of ci.yml, by id
 
 Before is master's last CI run whose coverage job passed, After the pull request's on its head
-commit (a run counts by its coverage job, so a deploy that failed after it doesn't hide it). A row
+commit (a run counts by its coverage job, so a deploy that failed after it doesn't hide it). A
+run's coverage job is its `coverage` job when it has one, else tier1 (JOBS). A row
 is an area that moved by MOVE points or more, in lines or in branches; the total, `all`, is always
 there. Each After figure carries its band's mark (BANDS), and a Legend line under the table says
 what they mean. The figures are worked out from the counts, unrounded."""
@@ -23,7 +25,7 @@ from dataclasses import dataclass
 
 REPO = "MojoKata/MusiKata"
 WORKFLOW = "ci.yml"
-JOB = "coverage"
+JOBS = ("coverage", "tier1")  # the job that prints the table: its own in older runs, else tier1's
 LOOK_BACK = 10  # runs looked through for one whose coverage job passed
 MOVE = 0.5  # points, in lines or in branches, for an area's row
 TOTAL = "all"
@@ -117,12 +119,21 @@ def gh(args: list[str]) -> str:
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
 
 
-def _coverage_job(gh: Gh, run: int | str) -> str | None:
-    """The id of the run's coverage job when it passed: what the table needs, whatever else
-    failed (a Pages deploy GitHub couldn't finish, a build that never got a runner)."""
+def measuring(jobs: list[dict]) -> dict | None:
+    """The job of a run's list that printed its per-area table, when it passed: the run's
+    `coverage` job when it has one (master's runs before tier1 printed it), else tier1. What the
+    table needs, whatever else failed (a Pages deploy GitHub couldn't finish, a build that never got
+    a runner); None when that job didn't pass."""
+    named = {j["name"]: j for j in jobs}
+    job = next((named[n] for n in JOBS if n in named), None)
+    return job if job is not None and job["conclusion"] == "success" else None
+
+
+def _coverage_job(gh: Gh, run: int | str) -> tuple[str, str] | None:
+    """The id and name of the run's coverage job (`measuring`) when it passed."""
     jobs = json.loads(gh(["run", "view", str(run), "--repo", REPO, "--json", "jobs"]))["jobs"]
-    passed = [j for j in jobs if j["name"] == JOB and j["conclusion"] == "success"]
-    return str(passed[0]["databaseId"]) if passed else None
+    job = measuring(jobs)
+    return (str(job["databaseId"]), job["name"]) if job else None
 
 
 def _measured(gh: Gh, run: int) -> bool:
@@ -154,7 +165,8 @@ def _green(gh: Gh, filters: list[str]) -> dict[str, str]:
         if _measured(gh, run["databaseId"]):
             return {"id": str(run["databaseId"]), "sha": run["headSha"]}
     raise SystemExit(
-        f"coverage_impact: no {WORKFLOW} run for {' '.join(filters)} whose {JOB} job passed"
+        f"coverage_impact: no {WORKFLOW} run for {' '.join(filters)} whose coverage job"
+        f" ({' or '.join(JOBS)}) passed"
     )
 
 
@@ -172,11 +184,14 @@ def run_areas(gh: Gh, run: str) -> dict[str, Area]:
     can't be had while one of its jobs has none, as one cancelled before it started)."""
     job = _coverage_job(gh, run)
     if job is None:
-        raise SystemExit(f"coverage_impact: run {run}'s {JOB} job didn't pass")
-    log = gh(["run", "view", "--job", job, "--repo", REPO, "--log"])
-    found = areas("\n".join(line for line in log.splitlines() if line.startswith(JOB + "\t")))
+        raise SystemExit(
+            f"coverage_impact: run {run}'s coverage job ({' or '.join(JOBS)}) didn't pass"
+        )
+    job_id, name = job
+    log = gh(["run", "view", "--job", job_id, "--repo", REPO, "--log"])
+    found = areas("\n".join(line for line in log.splitlines() if line.startswith(name + "\t")))
     if not found:
-        raise SystemExit(f"coverage_impact: run {run} has no coverage table in its {JOB} job")
+        raise SystemExit(f"coverage_impact: run {run} has no coverage table in its {name} job")
     return found
 
 

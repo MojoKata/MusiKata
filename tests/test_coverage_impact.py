@@ -1,5 +1,6 @@
 """A pull request's test coverage impact (scripts/coverage_impact.py): the table its description
-ends with, from the per-area tables two CI runs' coverage jobs printed.
+ends with, from the per-area tables two CI runs' coverage jobs printed: tier1 since it measures its
+own coverage, a `coverage` job of its own in master's older runs.
 
 Why: the coverage job's summary sits in the Actions run, where a reviewer doesn't look; the table
 puts what a change did to each area's coverage in the pull request, worked out the same way each
@@ -17,6 +18,7 @@ import coverage_impact as ci  # noqa: E402
 
 # as coverage_report.py prints it, in the coverage job's log: job, step, time, then the row
 PREFIX = "coverage\tRun echo\t2026-11-26T14:47:46.0317050Z "
+TIER1 = "tier1\tthe coverage\t2026-12-10T20:47:46.0317050Z "  # since tier1 measures its own
 MASTER = """
 | Area | Files | Lines | Lines reached | Branches | Branches reached | Floor (lines / branches) |
 |---|---:|---:|---:|---:|---:|---|
@@ -38,8 +40,8 @@ BRANCH = """
 """
 
 
-def log(table):
-    return "\n".join(PREFIX + line for line in table.strip().splitlines())
+def log(table, prefix=PREFIX):
+    return "\n".join(prefix + line for line in table.strip().splitlines())
 
 
 def test_a_jobs_log_gives_each_measured_area_and_the_total_from_its_counts():
@@ -84,12 +86,13 @@ def test_an_area_new_or_gone_has_a_row_with_a_dash_for_the_side_it_isnt_on():
 class Gh:
     """`gh` as the script calls it, answering from canned output."""
 
-    def __init__(self, master_runs=None, unmeasured=()):
+    def __init__(self, master_runs=None, unmeasured=(), tier1=()):
         self.calls = []
         self.master_runs = (
             [{"databaseId": 1, "headSha": "a" * 40}] if master_runs is None else (master_runs)
         )
         self.unmeasured = set(unmeasured)  # runs whose coverage job didn't pass
+        self.tier1 = set(tier1)  # runs whose tier1 job measured coverage, with no coverage job
 
     def __call__(self, args):
         self.calls.append(args)
@@ -100,15 +103,20 @@ class Gh:
                 return json.dumps(self.master_runs)
             return json.dumps([{"databaseId": 2, "headSha": "b" * 40}])
         if args[:2] == ["run", "view"] and "--json" in args:
-            coverage = "failure" if int(args[2]) in self.unmeasured else "success"
+            run = int(args[2])
+            coverage = "failure" if run in self.unmeasured else "success"
+            name = "tier1" if run in self.tier1 else "coverage"
             jobs = [
                 {"name": "pages", "conclusion": "failure", "databaseId": 90},
-                {"name": "coverage", "conclusion": coverage, "databaseId": 100 + int(args[2])},
+                {"name": name, "conclusion": coverage, "databaseId": 100 + run},
             ]
+            if name == "coverage":  # an older run: tier1 ran too, its log no table
+                jobs.append({"name": "tier1", "conclusion": "success", "databaseId": 200 + run})
             return json.dumps({"jobs": jobs})
         if args[:3] == ["run", "view", "--job"]:  # the coverage job's log alone
-            body = MASTER if args[3] == "101" else BRANCH
-            return log(body)
+            run = int(args[3]) - 100
+            body = MASTER if run == 1 else BRANCH
+            return log(body, TIER1 if run in self.tier1 else PREFIX)
         raise AssertionError(args)
 
 
@@ -144,14 +152,14 @@ def test_two_runs_by_id_are_compared_as_given(capsys):
 
 
 def test_no_green_run_or_no_table_stops_it_saying_why():
-    with pytest.raises(SystemExit, match="whose coverage job passed"):
+    with pytest.raises(SystemExit, match=r"whose coverage job \(coverage or tier1\) passed"):
         ci.main(["--pr", "44"], gh=Gh(master_runs=[]))
-    with pytest.raises(SystemExit, match="whose coverage job passed"):
+    with pytest.raises(SystemExit, match=r"whose coverage job \(coverage or tier1\) passed"):
         ci.main(["--pr", "44"], gh=Gh(unmeasured={1}))
     fake = Gh()
     with pytest.raises(SystemExit, match="no coverage table"):
         ci.run_areas(lambda a: fake(a) if "--json" in a else "coverage\tRun\tt none\n", "3")
-    with pytest.raises(SystemExit, match="coverage job didn't pass"):
+    with pytest.raises(SystemExit, match=r"coverage job \(coverage or tier1\) didn't pass"):
         ci.main(["1", "2"], gh=Gh(unmeasured={2}))  # a run given by id whose job failed
 
 
@@ -169,3 +177,37 @@ def test_gh_is_run_and_its_output_returned(monkeypatch):
 
     monkeypatch.setattr(ci.subprocess, "run", lambda cmd, **kw: seen.append(cmd) or Done())
     assert ci.gh(["run", "list"]) == "out" and seen == [["gh", "run", "list"]]
+
+
+def test_a_runs_coverage_job_is_its_coverage_job_when_it_has_one_else_tier1():
+    """Master's runs before tier1 measured its own coverage have a `coverage` job, whose log holds
+    the table (tier1's holds none); the runs since have tier1 alone. A run counts when that job
+    passed."""
+    old = [
+        {"name": "tier1", "conclusion": "success"},
+        {"name": "coverage", "conclusion": "success"},
+    ]
+    assert ci.measuring(old)["name"] == "coverage"
+    old[1]["conclusion"] = "failure"
+    assert ci.measuring(old) is None  # not tier1's instead: its log has no table
+    new = [{"name": "tour", "conclusion": "failure"}, {"name": "tier1", "conclusion": "success"}]
+    assert ci.measuring(new)["name"] == "tier1"
+    new[1]["conclusion"] = "failure"
+    assert ci.measuring(new) is None and ci.measuring([{"name": "site"}]) is None
+
+
+def test_a_pr_measured_by_tier1_is_compared_with_an_older_master_run_measured_by_coverage(capsys):
+    fake = Gh(tier1={2})
+    assert ci.main(["--pr", "44"], gh=fake) == 0
+    out = capsys.readouterr().out
+    assert "| library | 97.2% / 93.2% | ⭐ 99.2% / ⭐ 97.0% |" in out  # MASTER's, then BRANCH's
+    logs = [c[3] for c in fake.calls if c[:3] == ["run", "view", "--job"]]
+    assert logs == ["101", "102"]  # master's coverage job, the PR's tier1
+
+
+def test_only_the_coverage_jobs_own_lines_are_read():
+    fake = Gh(tier1={3})
+    assert ci.run_areas(fake, "3")["all"].lines == 5354  # tier1's lines
+    stray = lambda a: fake(a) if "--json" in a else log(BRANCH)  # noqa: E731  (coverage's prefix)
+    with pytest.raises(SystemExit, match="no coverage table in its tier1 job"):
+        ci.run_areas(stray, "3")

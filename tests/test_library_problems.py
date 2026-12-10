@@ -318,6 +318,7 @@ def test_each_album_counts_its_songs_problems(library):
     assert song["MO/broken.mp3"] not in s.albums  # on no album
 
 
+@pytest.mark.speed
 @pytest.mark.slow
 def test_twelve_thousand_songs_are_surveyed_in_under_a_second(index):
     """R2.8.2: the marks of a library of 12,000 songs, 600 of them with something to look at,

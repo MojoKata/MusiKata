@@ -12,7 +12,8 @@
 # processes, `auto` (the default) one per core, a number that many, 0 all in pytest's own process,
 # one after another. The tests share nothing but the sound device, which mixes their streams, so
 # any test may go to any worker, and a worker that runs out takes tests queued for a busy one
-# (--dist worksteal): the run doesn't end on one worker's queue behind a long test. The
+# (--dist worksteal): the run doesn't end on one worker's queue behind a long test. The speed
+# tests are left out of it and run alone after it, one at a time (scripts/tier1-pytest.sh). The
 # container's /tmp, where each test's folder and home are, is in memory (a tmpfs): on a disk, the
 # fsyncs of the index's and the safe writes' tests made most of a run's time.
 #
@@ -67,6 +68,5 @@ exec docker run --rm --cpus="${MUSIKATA_CPUS:-0}" --tmpfs /tmp:exec,mode=1777 --
         --load=module-native-protocol-unix --load="module-null-sink sink_name=musikata_null norewinds=1" || exit 1
     if [ -n "$FAKETIME" ]; then export LD_PRELOAD=/usr/lib/x86_64-linux-gnu/faketime/libfaketime.so.1; else unset FAKETIME; fi
     if [ -n "$MUSIKATA_TZ" ]; then export TZ="$MUSIKATA_TZ"; fi
-    run="-m pytest"
-    if [ -n "$MUSIKATA_COVERAGE" ]; then run="-m coverage run -m pytest" && export COVERAGE_FILE=/out/coverage/.coverage; fi
-    mkdir -p "$HOME" && cd /src && echo "Python $('"$CPY"' -c "import sys; print(sys.version.split()[0])"), PySide6 $(PYTHONPATH=/site '"$CPY"' -c "import PySide6; print(PySide6.__version__)")${MUSIKATA_COVERAGE:+, measured}" && PYTHONPATH=/src/src:/site exec timeout -s ABRT -k 30 15m '"$CPY"' $run -q -p no:cacheprovider -n "$MUSIKATA_WORKERS" --dist worksteal --durations=15 tests/ "$@"' sh "$@"
+    if [ -n "$MUSIKATA_COVERAGE" ]; then export COVERAGE_FILE=/out/coverage/.coverage; fi
+    mkdir -p "$HOME" && cd /src && echo "Python $('"$CPY"' -c "import sys; print(sys.version.split()[0])"), PySide6 $(PYTHONPATH=/site '"$CPY"' -c "import PySide6; print(PySide6.__version__)")${MUSIKATA_COVERAGE:+, measured}" && PYTHONPATH=/src/src:/site exec timeout -s ABRT -k 30 15m sh scripts/tier1-pytest.sh '"$CPY"' "$@"' sh "$@"

@@ -35,6 +35,7 @@ from typing import Any
 
 from PySide6.QtCore import QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QLinearGradient, QPainter, QWindow
+from PySide6.QtQml import qmlEngine
 from PySide6.QtQuick import QQuickItem, QQuickWindow
 
 from musikata_core import __version__, settings, update
@@ -632,6 +633,15 @@ def loading(item: QQuickItem) -> bool:
     return any(loading(child) for child in item.childItems())
 
 
+def making(window: QQuickWindow) -> bool:
+    """Whether QML is still making items for `window` in the background (its engine's incubating
+    objects): a list's rows past its edge, made a few each frame. The screen isn't settled until
+    they are made and laid out (`Tour._settle`)."""
+    engine = qmlEngine(window)
+    controller = engine.incubationController() if engine is not None else None
+    return controller is not None and controller.incubatingObjectCount() > 0
+
+
 def analyzers(item: QQuickItem) -> list[Analyzer]:
     """The 3D analyzers under `item`, shown or not."""
     found = [item] if isinstance(item, Analyzer) else []
@@ -775,6 +785,7 @@ class Tour(QObject):
         self._size = 0
         self._waiting: Callable[[], None] | None = None
         self._waited = 0
+        self._texts: list[list[tuple[str, int, int, int, int]]] | None = None
 
     def start(self) -> None:
         """Shows the window at the mockups' size, then steps through once no scan runs."""
@@ -914,24 +925,52 @@ class Tour(QObject):
 
     def _shot(self) -> None:
         """Renders the step once, so its views make their rows and ask for their covers, then
-        waits for the covers."""
+        waits for the covers, for the rows QML makes in the background (`making`), and for the
+        texts to hold still from one look to the next (`_still`)."""
         self._target().grabWindow()
         self._waited = 0
+        self._texts = None
         self._settle()
+
+    def _still(self) -> bool:
+        """Whether every text of the screen is where it was at the last look, frames drawn
+        between them. A row caught while it is laid out anew can have its texts over each other
+        for a frame: L09's check once found a row's values so, in rows its shot, taken at the same
+        moment, didn't show. A screen two looks agree on is past that."""
+        now = [layout.where_texts_are(w) for w in self._shown()]
+        still, self._texts = now == self._texts, now
+        return still
 
     def _settle(self) -> None:
         name = self.steps[self._i][0]
-        if loading(self._target().contentItem()) or (self.tints is not None and self.tints.busy):
+        covers = loading(self._target().contentItem()) or (
+            self.tints is not None and self.tints.busy
+        )
+        rows = making(self._target())
+        moving = not covers and not rows and not self._still()
+        if covers or rows or moving:
             if self._waited < PATIENCE:
-                if self._waited % 2000 == 0:
+                if self._waited % 2000 == 0 and covers:
                     _waiting_on(
                         self._target().contentItem(), self.tints is not None and self.tints.busy
                     )
                 self._waited += POLL
                 QTimer.singleShot(POLL, self._settle)
                 return
-            self.faults.append(f"{name}: covers still loading after {PATIENCE // 1000} s")
+            what = (
+                "covers still loading"
+                if covers
+                else "QML still making items"
+                if rows
+                else "texts still moving"
+            )
+            self.faults.append(f"{name}: {what} after {PATIENCE // 1000} s")
         QTimer.singleShot(0, self._take)
+
+    def _shown(self) -> list[QQuickWindow]:
+        """The windows the screen is: the main window, or the mini player and its popups."""
+        target = self._target()
+        return [target, *popups([target])] if self._mini() else [target]
 
     def _take(self) -> None:
         name = self.steps[self._i][0]
@@ -939,7 +978,7 @@ class Tour(QObject):
         passes = self._passes()
         size, text = passes[self._size]
         w, h = size or (target.width(), target.height())
-        shown = [target, *popups([target])] if self._mini() else [target]
+        shown = self._shown()
         if not self._mini():
             image = target.grabWindow()
         else:
