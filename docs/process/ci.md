@@ -117,7 +117,7 @@ where it is and how its builds are started.
 
 ## Time budget
 
-A pull request's run stays under **7 minutes**, measured from the run's start to the `ci` gate's
+A pull request's run stays under **6.5 minutes**, measured from the run's start to the `ci` gate's
 end. This line is where the number lives: `scripts/ci_times.py` reads it from here. Once runs settle
 around 5 minutes, it may come down to 6.
 
