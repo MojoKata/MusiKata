@@ -112,6 +112,29 @@ and `release` are the only jobs that write to the repository. The draft is unsig
 published and not a release; [`build-and-release.md`](build-and-release.md), "Dev builds", says
 where it is and how its builds are started.
 
+## Time budget
+
+A pull request's run stays under **7 minutes**, measured from the run's start to the `ci` gate's
+end. This line is where the number lives: `scripts/ci_times.py` reads it from here. Once runs settle
+around 5 minutes, it may come down to 6.
+
+- **Measured on every run.** The `ci` job's first step (`ci_times.py --gate`) writes a table to the
+  run's summary: each job's wait for a runner and its run time, slowest first, the run's wall time
+  against the budget, the slowest job and the longest wait. It reads the run's jobs with the job's
+  own token (`actions: read`, which a fork's pull request has too), and a failure to read them never
+  fails the gate.
+- **Over the budget** the step emits a warning naming the budget. A run over it is a regression to
+  raise with the owner at once, with the table, unless its longest wait for a runner accounts for
+  the excess (the wall time less that wait is within): the runners' queue isn't ours to fix, and the
+  warning says so; a pattern of such waits is raised all the same.
+- **The trend:** `scripts/ci_times.py --last 10` (with `--event pull_request` for pull requests'
+  runs), or run ids, prints the same table for each run and a line per run: its wall time, its
+  verdict, its slowest job and its longest wait. It goes through `gh api`, as the user `gh` is
+  signed in as.
+
+Tier 1 is the longest job, so most of the budget is its: its tests run in parallel, one worker per
+core ([`testing.md`](testing.md), "In parallel").
+
 ## When a step fails
 
 Each script step tees its output to `build/ci-<job>.log`, and when it fails, `scripts/ci-tail.sh`
