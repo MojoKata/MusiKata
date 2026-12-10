@@ -87,12 +87,18 @@ class Run:
 
 def job(api: dict, now: float) -> Job | None:
     """A job of the API's list, or None for one skipped (it never asked for a runner). One still
-    waiting or running counts to now."""
+    waiting or running counts to now. A job that never got a runner (no runner named, no step run)
+    waited all its time, whatever GitHub says of its start: one cancelled after 15 minutes of
+    asking for a macOS runner shows a start at once and an end, and ran nothing."""
     if api.get("conclusion") == "skipped":
         return None
     created = seconds(api["created_at"])
-    started = seconds(api["started_at"]) if api.get("started_at") else None
     done = seconds(api["completed_at"]) if api.get("completed_at") else None
+    if not api.get("runner_name") or not api.get("steps"):
+        result = api.get("conclusion") or api.get("status") or ""
+        return Job(api["name"], (done if done is not None else now) - created, None,
+                   f"{result}, no runner" if done is not None else result)  # fmt: skip
+    started = seconds(api["started_at"]) if api.get("started_at") else None
     if started is not None and started < created:  # skipped jobs and the odd clock: no wait
         started = created
     queued = (started if started is not None else now) - created

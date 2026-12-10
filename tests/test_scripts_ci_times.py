@@ -25,6 +25,8 @@ def at(s):
 
 
 def api_job(name, created, started=None, done=None, conclusion="success", status="completed"):
+    """A job as the API lists it: one started has a runner and its steps."""
+    ran = started is not None and conclusion != "skipped"
     return {
         "name": name,
         "created_at": at(created),
@@ -32,6 +34,8 @@ def api_job(name, created, started=None, done=None, conclusion="success", status
         "completed_at": at(done) if done is not None else None,
         "conclusion": conclusion if done is not None else None,
         "status": status if done is not None else status,
+        "runner_name": "GitHub Actions 1000019184" if ran else None,
+        "steps": [{"name": "Set up job", "conclusion": "success"}] if ran else [],
     }
 
 
@@ -73,6 +77,31 @@ def test_a_job_still_waiting_or_running_counts_to_now():
     assert ct.job(running, now) == ct.Job("ci", 10, 80, "in_progress")
     odd = api_job("x", 10, 8, 30)  # started before it was made: GitHub's clocks, no wait
     assert ct.job(odd, now).queued == 0
+
+
+def test_a_job_that_never_got_a_runner_waited_all_its_time_and_ran_nothing():
+    """Run 48616306692's macos-arm64: GitHub couldn't find a macOS runner, and cancelled the job
+    after 15 minutes; it shows a start at once, an empty runner name, runner 0 and no steps. It is a
+    wait for a runner, so the run is over the budget by the queue, not by a job of ours."""
+    stuck = dict(api_job("macos-arm64", 35, 35, 936, conclusion="cancelled"))
+    stuck.update(runner_name="", runner_id=0, steps=[])
+    assert ct.job(stuck, now=0) == ct.Job("macos-arm64", 901, None, "cancelled, no runner")
+    asking = dict(api_job("macos-arm64", 35, 35, status="queued"), runner_name=None, steps=[])
+    assert ct.job(asking, now=ct.seconds(at(100))) == ct.Job("macos-arm64", 65, None, "queued")
+    run = ct.run_of(
+        RUN,
+        [
+            api_job("tour", 35, 37, 214),
+            api_job("tier1", 35, 37, 448, conclusion="failure"),
+            stuck,
+            api_job("ci", 936, 938, 946, conclusion="failure"),
+        ],
+        now=0,
+    )
+    assert run.wall == 946 and run.longest_queue == 901 and run.slowest.name == "tier1"
+    assert ct.verdict(run, 7) == "queue"
+    assert "by waiting for runners (the longest wait 15m 01s)" in ct.warning(run, 7)
+    assert "| macos-arm64 | 15m 01s | — | cancelled, no runner |" in ct.table(run, 7)
 
 
 def test_a_runs_wall_time_runs_from_its_start_to_the_gates_end():

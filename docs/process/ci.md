@@ -126,7 +126,9 @@ around 5 minutes, it may come down to 6.
 - **Over the budget** the step emits a warning naming the budget. A run over it is a regression to
   raise with the owner at once, with the table, unless its longest wait for a runner accounts for
   the excess (the wall time less that wait is within): the runners' queue isn't ours to fix, and the
-  warning says so; a pattern of such waits is raised all the same.
+  warning says so; a pattern of such waits is raised all the same. A job that never got a runner
+  (none named, no step run) waited all its time, even one GitHub shows started and then
+  cancelled: the table says "cancelled, no runner".
 - **The trend:** `scripts/ci_times.py --last 10` (with `--event pull_request` for pull requests'
   runs), or run ids, prints the same table for each run and a line per run: its wall time, its
   verdict, its slowest job and its longest wait. It goes through `gh api`, as the user `gh` is
