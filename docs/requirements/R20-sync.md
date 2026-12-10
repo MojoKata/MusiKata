@@ -1,0 +1,341 @@
+# R20. Sync
+
+One person's music is often one collection copied to several computers. **Sync** keeps those
+copies in step: MusiKata on each computer finds the other copies of the same library, trusts only
+the ones paired with it, and brings them into step whenever they can reach each other. A song
+added on one, a tag fixed, a rating set or a cover changed reaches the others without anything
+copied by hand. The design behind it is A8.
+
+R20.1. **What sync is.** A **copy** is a music root (R2.1) on one computer. Copies of one library
+share the library's id (`root.json`, A2.9), and only they sync with each other. Every copy holds the
+whole library. Sync is off until the user turns it on (R20.6), and copies talk only to each other,
+with no account, no cloud and no server or relay of MusiKata's (Principle 4). Nothing about the
+library goes anywhere but to the copies paired with it. A root that can't be written (R1.5.2)
+doesn't sync: the Sync page says "Music root is readonly" with **Find computers** disabled, and its
+card shows no sync icon.
+
+## Transport
+
+R20.2. **Each computer's key.** On its first start, each computer makes a key pair and a
+certificate for it (A8). The private key stays in the shared settings folder (R1.5),
+never in a music folder. The computer's id stays the one it has (A2.8), and wherever a copy
+trusts it, the key's fingerprint is kept beside that id. A computer whose key is lost or replaced
+while its settings stay makes a new key under the same id (R20.12). A computer whose shared
+settings folder is lost loses its id too, and comes back as a new computer.
+
+R20.3. **Finding each other.**
+
+- **On the local network** a copy announces only that a MusiKata is there, with mDNS / DNS-SD,
+  under a name that is random on each start. The announcement holds no library id, computer id or
+  display name.
+- **Paired copies recognize each other by their keys** once connected, and connect on their own
+  whenever one hears the other.
+- **Find computers** (R20.10) connects to each MusiKata it hears and asks its display name. A copy
+  gives an unpaired caller its display name and nothing more.
+- **Add by address…** reaches a copy by host and port, over a VPN or on a network that blocks
+  mDNS. An address added is tried again while it can't be reached.
+
+R20.4. **The port and the connection.**
+
+- **A fixed port** (A8 names it), which the Sync page can change. If it is in use when sync turns
+  on, the Sync page says so ("Port 22718 is in use by another app") and offers to change it;
+  MusiKata never moves to another port on its own. The page shows this computer's address, ready
+  to type on another one ("This computer: 192.168.1.20:22718").
+- **Nothing listens or announces until sync is turned on,** and turning it off closes the port and
+  stops the announcement.
+- **Every connection is TLS,** each side's key checked against the fingerprint kept for it.
+- **Coming and going.** An announcement heard starts a connection, and the connection and its
+  heartbeat keep each copy's state: Online, or "Last seen Dec 9". A laptop that sleeps or changes
+  network connects again on its own.
+- **Clocks.** Copies compare clocks on connecting. Sync with a copy whose clock is more than 5
+  minutes off this one's pauses, and the list of copies says "Laptop's clock is 3 hours off"
+  (R20.12), since settling a conflict by the latest change relies on them (R20.21).
+- **Versions.** Each side states the log format it writes on connecting (R20.13).
+
+R20.5. **The firewall.**
+
+- **Before sync is first turned on,** a line says "Your system may ask whether MusiKata can accept
+  connections. Allow it on private networks so your other computers can reach this one."
+- **While this computer has never been reached,** the Sync page says a firewall may be blocking
+  MusiKata's port and mDNS's (UDP 5353), and so does the list of copies for a paired copy that
+  can't connect.
+- **On Linux** the help detects ufw or firewalld by its service and shows its command as text to
+  copy; with neither, it names the ports to open. **On Windows** it adds that a home network marked
+  Public should be changed to Private in Windows' network settings. MusiKata never changes the
+  firewall itself.
+
+## The Sync page, the card and running without a window
+
+R20.6. **The Sync page,** a group of Settings (R13.12, `S06-settings-sync`), holds, in order:
+**Sync** on or off; this computer's display name and address, and the port; **Find computers** and
+**Add by address…**; the list of copies (R20.12); **Pause sync** / **Resume** and the speed limit
+(R20.19); **Keep running when no window is open** and **Start at login** (R20.8); and the firewall
+help (R20.5). The line before sync is first turned on (R20.5) shows under **Sync** until then.
+
+R20.7. **The card's sync icon** (R2.1.1, `L39-sync-card`). Once the library is paired, the music
+folder's card in the sidebar always shows a sync icon, and clicking it opens the Sync page. Its
+tooltip gives the state, and a count of what needs a look when there is one (R20.23): "Fully
+synced", "Fully synced · 3 to look at", "Receiving from Desktop: 1,204 of 8,310 songs · 41 GB to
+go", "Sending to Laptop: 12 songs", "Paused", "Stopped: disk nearly full. 18 GB more needed.",
+"Synced by Studio-PC" (R20.20), "Update MusiKata here to keep syncing with Desktop" (R20.13), or
+"No other computer reachable". A green progress line runs along the card's bottom edge only while
+songs are sent or received.
+
+R20.8. **Running without a window.**
+
+- **Keep running when no window is open** (off by default). With it on, closing the window leaves
+  MusiKata running and syncing, with its window released to keep memory low, and a tray icon
+  (Windows, Linux) or menu bar icon (macOS) is always shown, window open or not: the sync icon,
+  with the card's tooltip (R20.7), and a menu of **Open**, **Pause sync** / **Resume** and **Quit**.
+  With it off there is no icon, and closing the window quits (R1.8). Where the desktop has no tray
+  (GNOME without AppIndicator), starting MusiKata again brings the window back (R1.6).
+- **Start at login** (off by default) starts MusiKata at login without its window.
+
+## Trust
+
+R20.9. **The cluster.** The copies of a library paired with each other are its **cluster**: one
+person's library on their own computers, not a share with friends.
+
+- **A cluster is one library.** Trust belongs to the library, the key to the computer. A computer
+  with two libraries (a USB drive's, say) pairs each one apart, and pairing for one gives no access
+  to the other.
+- **One cluster, not pairs.** Pairing a computer with any copy joins it to all of them, and
+  unpairing it on any copy removes it from all of them. The list of copies is the same on each.
+- **Joins and removals** travel in the log (R20.13), so every copy applies them in the same order.
+  They are kept in a form every MusiKata version reads, and applied even while a copy holds entries
+  it can't read.
+  - An introduction is a note signed by the copy that paired the newcomer, which the newcomer
+    carries and shows to any other copy.
+  - A removal names the computer's key, not its id. A removed computer makes a new key when it is
+    paired again, so an old removal never catches the new pairing.
+  - Two removals made without seeing each other both stand. The copies then agree, and the user
+    pairs the wanted one again.
+  - A removal voids the introductions by the removed computer that the remover hadn't seen. Its
+    changes to the music stand.
+- **Only a library with a different id joins a cluster as new.** A copy of a library in another
+  cluster is unpaired there first. A copy of this library that was restored or long away is
+  compared back in (R20.14), not joined.
+
+R20.10. **Pairing.**
+
+- **Find computers** on the Sync page lists the MusiKata copies found, by display name and address
+  ("Desktop · 192.168.1.37"), and marks those already in this library's cluster "Paired". A copy
+  elsewhere is reached with **Add by address…**.
+- **The user picks one.** Both computers then show the same **three words** from EFF's short word
+  list, English on every computer whatever its language (R1.10). They are made by commit, then
+  reveal (A8), so a machine in the middle gets one blind guess. The user compares the words and
+  presses **Pair** on both.
+- **The request** comes up on the other computer as a dialog over whatever is open, at any time
+  (`X09-pair-request`): "Pair with 'Desktop' at 192.168.1.37? It gets your whole library and can
+  change it on every computer.", with the three words, **Pair** and **Cancel**.
+  - **Cancel** is the default button, and it ignores further requests from that sender for 30
+    minutes.
+  - If a paired copy already has that name, the dialog adds "You already have a computer named
+    Desktop. Is this a new one?"
+  - One request at a time. A request unanswered for a minute closes, and pressing **Find
+    computers** on this computer replaces a request from another.
+- **An unpaired computer learns only the other's display name** before the words are confirmed;
+  the library's size and counts come after.
+- **The first start** picks the music folder as R2.1 says, and its last step asks "Have MusiKata on
+  another computer? Pair with it to keep your library in step.", with **Find computers** and **Not
+  now** (`X10-first-run-pair`). It is the Sync page's pairing, and turns sync on.
+
+R20.11. **What pairing does, by what the folder holds.**
+
+- **An empty folder** takes the other copy's library id and fills with its library (R20.18).
+  Before it starts, pairing's last step shows the size needed beside the free space ("212 GB
+  needed, 640 GB free"), and it won't start unless the room rule (R20.19) would still hold
+  afterwards.
+- **A copy of the same library** (the same id) is checked against its song record (R20.14), then
+  synced or compared back in.
+- **A folder holding a different library** is the first pairing of R20.22.
+
+R20.12. **The list of copies, and keys.**
+
+- **The Sync page lists the cluster's copies:** each one's name, Online or "Last seen Dec 9", how
+  far behind it is ("12 songs to send"), and **Unpair**. A copy's line also says when its clock is
+  off (R20.4), when a firewall may be blocking it (R20.5), when it is too far behind and being
+  compared back in (R20.14), and when it writes a newer log format (R20.13). The page says that
+  unpairing doesn't take the music off that computer.
+- **A known computer with a new key** is refused, and its line says "Laptop has a new key. Pair it
+  again." Pairing it again replaces the key in place, keeping its id, plays and history.
+- **A computer whose shared settings folder was lost** comes back as a new computer, and its old
+  line stays until it is unpaired.
+- **Unpair** removes the computer from the cluster on every copy as each hears of it, and works
+  while that computer is away.
+
+## Syncing
+
+R20.13. **The log.** Each library keeps a **sync log** while it is paired, apart from the change
+history (R4.9).
+
+- **Every change is an entry,** numbered in order per log identity (R20.14): saves made in
+  MusiKata, changes a scan finds (another program's edits, files added, moved or removed by hand),
+  playlist changes, ratings, dismissals (R20.24), the folder's settings and its exclusions, joins
+  and removals (R20.9), and choices made on listings (R20.23). `ratings.json`, `ignored.json` and
+  the root's `settings.json` travel as entries, never as files.
+- **A save is logged once it has finished,** with only what it actually wrote. Its change history
+  entry is still written first, for Undo (A3.5).
+- **Copies tell each other how far they have seen each log** ("Desktop's up to 1,204, Laptop's up
+  to 57"), with a fingerprint of the last entry seen, and send what is missing.
+- **Each entry notes how far its copy had seen the others,** so two changes made without seeing
+  each other are known for sure (R20.21).
+- **Entries are kept until every paired copy has seen them,** for at most a year. A copy away
+  longer is too far behind, and is compared back in (R20.14).
+- **Only the log travels.** The change history's own entries are never copied from one copy to
+  another, so no change shows twice.
+- **Versions.** A copy that meets entries in a log format it can't read holds that computer's
+  changes unseen, and its line in the list of copies and the card's tooltip say "Update MusiKata
+  here to keep syncing with Desktop". Joins and removals are read by every version.
+- **Changes a scan finds** show in Change history ("Found on Desktop: 3 songs added"), undoable
+  where an old value is known.
+
+R20.14. **The song record.** Each music folder keeps a **song record** in its own `.musikata`
+(R1.5): per song, its path, its audio hash (A2.3) and a fingerprint of everything in the file that
+isn't sound; and with them the folder's entry counter, its log identity, and how far it has seen
+each copy. It belongs to the folder, not the computer: a shared folder's goes with its claim
+(R20.20), and two copies of one library on one computer each keep their own.
+
+- **Before logging what a scan finds, a copy checks its record** against what the other copies
+  hold of it. A record that is missing, behind what the others hold, or shared by two running copies
+  (their last-entry fingerprints disagree), and a folder never synced on this computer, log nothing
+  from the scan. The folder takes a fresh log identity and is compared song by song with another
+  copy, as the first pairing does (R20.22), with no question and no id step, and its line in the list
+  of copies says why. This covers a folder restored from a backup, a cloned computer and a copied
+  folder. A shared folder taken over by its claim (R20.20) is not "never synced".
+- **A library's id changes only by pairing** (A2.9).
+- **The record is written** whole, as the root's own files are (A2.8), at most once a minute and
+  never on the window's thread.
+
+R20.15. **What moves.**
+
+| Change | How it travels |
+|---|---|
+| A new file (a song, cover, lyrics, cue sheet, booklet or playlist: every file under the folder the scan doesn't skip, R2.3.1) | Whole, once it has stood unchanged for a minute; resumable; checked by a hash of the whole file |
+| A tag edit, a rating written into the file included | Only the fields changed, written into the file there |
+| A change outside MusiKata's fields (ReplayGain, another program's private frames) | The file is made to match the sender's, sending only the part that isn't sound where it can; fields edited on this copy that the sender hadn't seen are then written again |
+| The audio replaced at one path (a better rip) | The new file is sent, and each copy moves its old one to its trash |
+| A move or rename | Found by the audio hash and done as a move, never sent again |
+| **Move to trash** in MusiKata (R2.11) | A delete: each copy moves the file to its own trash (Principle 5) |
+| A song or file a scan finds missing | Not a delete: listed on every copy (R20.23), with **Move to trash** (on every copy) and **Send back** |
+| **Exclude** (R2.11.1) | The exclusion travels, and no file is touched |
+| A smart playlist (R8.9) | Its rule only; each copy works out its songs. A song's added time travels with it, so "added in the last 30 days" means the same everywhere |
+| An ordinary playlist (R8.1) | Its changes (songs added, removed or moved) as entries, merged entry by entry |
+| A computer's own files, `<computer id>/` (plays, what was playing) | Copied whole: each has one writer |
+
+R20.16. **Applying what arrives.**
+
+- **Changes apply as they come, without a preview** (Principle 2): a change previewed on the copy
+  where it was made isn't previewed again on the others.
+- **Each batch received is one change history entry** on the copy that received it ("From Laptop:
+  tags of 12 songs, 3 songs added"), shown only there.
+- **Undo.** Ctrl+Z / Cmd+Z undoes only this computer's own latest save (R4.9). A received batch is
+  undone from Change history, and undoing one that added songs asks first, saying it removes them
+  on every copy. An undo is itself a change, and syncs.
+- **Many deletes.** When one computer's deletes waiting to be applied here pass 20 songs, they wait,
+  listed once (R20.23: "Laptop removed 1,204 songs") with **Move to trash** and **Keep them**,
+  settled once on any copy. **Keep them** sends the songs back to every copy.
+- **Receiving a file.** What has arrived of a file waits beside its place under a name the scan
+  and A3.4's cleanup of leftovers skip, and is checked whole before it is moved into place. The
+  batch's own record is written first, so a crash never leaves the scan taking sync's writes for the
+  user's. A file that changed on the sender while it was being sent is sent again. Changes are
+  applied only between scans, through the same writer as saves (A3.4).
+- **A change that can't be applied** (the file is playing on Windows, is read-only, is on a drive
+  with no trash, or has a name this folder can't hold) is set aside in the folder's `.musikata`,
+  and the rest flows on. Later changes to the same song wait behind it. It is tried again when the
+  song stops playing, after a scan and at each start, and after a day it is listed (R20.23:
+  "Couldn't apply: 2 changes from Laptop"), saying why, with **Retry** and, for a name, **Rename
+  everywhere**. A delete is never done on a drive with no trash.
+- **The folder must be there.** Sync writes nothing unless the folder's `root.json` with the paired
+  library id can be read, checked before each batch, so an empty mount point is never filled
+  (R2.10).
+
+R20.17. **File names.**
+
+- **Each music folder's filesystem is probed** when it opens and whenever it is found at another
+  path, and so is each linked folder's (R2.3.2): whether names that differ only in case are
+  different files, which Unicode form it keeps, and which characters it refuses. The probe writes
+  its files in `.musikata`, or for a linked folder inside it under a name the scan skips, and
+  removes them after.
+- **Each copy tells the others what its folders allow,** and the strictest rule in the cluster
+  applies. Only if every copy tells case apart do `ABBA/` and `Abba/` live side by side.
+- **Paths are compared in one Unicode form,** and each copy writes the form its filesystem returns.
+- **A song some copy can't name** is set aside there (R20.16) and listed (R20.23: "Can't be named
+  on Laptop: 14 songs") with **Rename everywhere**, which renames with R12.1.1's replacements as an
+  ordinary rename that syncs. A stricter copy joining has its clashes listed when it pairs.
+
+R20.18. **Filling an empty folder.** Songs show up as they arrive and play at once. They come a
+whole album at a time, in the sender's folder order, and the card's tooltip and progress line show
+how far it has got (R20.7).
+
+R20.19. **Room, pause and speed.**
+
+- **The room rule.** Sync never fills a disk past 10 % free, or 5 GB if that is less, checked before
+  each file. At that floor it stops, the card's tooltip says how much more room is needed ("Stopped:
+  disk nearly full. 18 GB more needed."), and it carries on by itself once there is room.
+- **Pause sync** / **Resume**, on the Sync page and in the tray or menu bar menu (R20.8), stop and
+  restart sending and receiving. The tooltip then says "Paused", and a pause lasts across restarts.
+- **A speed limit** on the Sync page (off by default), such as 5 MB/s.
+
+R20.20. **A folder shared by two computers** (A2.8).
+
+- **One computer syncs a shared folder at a time.** It claims the folder in its `.musikata` with
+  its computer id, renews the claim while it runs, and reads it again before each batch.
+- **The other shows "Synced by Studio-PC"** in its sync icon's tooltip and sends and receives
+  nothing itself. Its change history entries in the shared folder count as its changes, so its
+  **Move to trash** stays a delete.
+- **A claim unrenewed for 10 minutes,** timed on the taker's own clock, can be taken over by a
+  paired computer sharing the folder, and **Sync from this computer** on the Sync page takes it at
+  once. The song record and log identity go with the claim.
+
+## Conflicts
+
+R20.21. **Changes made without seeing each other** are settled at once, the same way on every copy,
+and what a person might want back is listed (R20.23). "Latest" is by the copies' clocks, which R20.4
+keeps within 5 minutes of each other.
+
+| Disagreement | Settled as | Listed as, with |
+|---|---|---|
+| Different fields of one song changed on two copies | Both land, field by field | Not listed |
+| The same field set two ways (a rating too) | The latest change wins everywhere | "Changed on two computers", with both values: **Keep**, or the other value |
+| Two different files at one path | Both kept; the later renamed with its computer's name ("01 Glass Harbor (Laptop).flac") | "Two files for one song": **Keep this one**, **Keep the other** (the other to the trash everywhere), **Keep both** |
+| Moved or renamed two ways | The latest move wins everywhere | "Moved on two computers": **Keep**, **Use the other place** |
+| Moved to the trash on one, changed on another | The change wins; the song stays, and goes back to the copy that removed it, with the change (Principle 5) | "Deleted on Desktop, edited on Laptop": **Keep**, **Move to trash** (everywhere) |
+
+Each listing holds both values itself, so the value that lost is never kept only in the change
+history, which may be off or expired (R4.9, R13.3).
+
+R20.22. **The first pairing of different libraries.** Two folders holding different libraries
+(copies made before MusiKata, copied without `.musikata`, or set up apart on each computer) become
+one library when paired, which is likely a user's first use of sync. The same comparison brings
+back a copy whose song record can't be trusted (R20.14).
+
+- **For different libraries, it starts with a question naming both** ("Desktop's library: 8,310
+  songs. This one: 8,122. Make them one library?"), and the two then share one library id.
+- **What agrees, and the songs missing on either side** (matched by path and audio hash), sync at
+  once, under the room rule (R20.19). Nothing is deleted and nothing is overwritten.
+- **Each song that differs,** in its tags or its place, is listed (R20.23, `L41-attention-differs`:
+  "Differs between Desktop and Laptop"), with the differing fields or places side by side. It is
+  settled per field, per song, or for all of a kind: **Use Desktop's for all 214** / **Use Laptop's
+  for all 214**.
+- **Until a song is settled,** each copy keeps its own version, and that song doesn't sync.
+
+R20.23. **The Sync group in Needs attention** (R2.8, `L40-attention-sync`), on every copy, lists
+the conflicts of R20.21, the differing songs of R20.22, songs missing (R20.15), many deletes
+(R20.16), changes that couldn't be applied (R20.16) and names a copy can't hold (R20.17), each
+with its choices and the choices for all of a kind.
+
+- **Settling a listing on any copy settles it everywhere,** as the choice travels in the log. So
+  does fixing it by hand, such as a third title typed in Edit tags. Settled two ways on two copies
+  while apart, the later choice wins, and it is listed again as "Changed on two computers".
+- **Each choice is a change history entry,** so it can be undone.
+- The card's tooltip counts them (R20.7).
+
+R20.24. **Dismissals on every copy.** A problem dismissed in Needs attention (R2.8) is dismissed
+on every copy. A dismissal names the song by its audio hash and a fingerprint of its tags, not the
+file's modification time, which differs on every copy; a real change to the tags still brings the
+problem back. A file with no audio hash or no tags (one that can't be read, or with the wrong
+extension) is named by its size and a hash of the whole file, and a cover problem's fingerprint
+includes the cover.
+
+**Not now:** a copy that holds only part of the library.

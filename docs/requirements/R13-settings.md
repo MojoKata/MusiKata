@@ -17,7 +17,8 @@ R13.3. **Tags**:
 - **ID3 version for MP3**: 2.3 or 2.4 (the default) (R4.7.2).
 - **Write ratings into the files** (on) (R10.3).
 - **Rating scale in files**: Windows Media (the default) or MusiKata (R10.4.1).
-- **Keep a history of tag changes** (on), and for how many days (90) (R4.9).
+- **Keep a history of tag changes** (on), and for how many days (90) (R4.9). It governs only what
+  Change history lists for Undo; a paired library's sync log is kept regardless (R20.13).
 - **Genre list**: **Edit list…** (R9.6).
 - **Articles skipped when sorting**: The, A, An, with **Add** and remove (R2.13).
 - **Leave file modification times alone** (off) (R4.7.1).
@@ -55,8 +56,8 @@ and its default used.
   Playlists (R13.6), Lyrics (R13.11), and the folders to skip (R13.2).
 - **Shared,** in the shared settings folder: what belongs to this computer and this person: the
   configured root and **Watch for changes** (R13.2), Playback and the equalizer (R13.7, R19),
-  Appearance (R13.8), Online (R13.10), the mini player's layouts and places, and the mode the
-  window closed in and its full-size place (R15).
+  Appearance (R13.8), Online (R13.10), Sync (R13.12), the mini player's layouts and places, and
+  the mode the window closed in and its full-size place (R15).
 
 R13.9.1. A root opened for the first time, without a `settings.json` of its own, starts with a
 copy of the configured root's own settings, so a second root (a USB drive, say) is tagged and named
@@ -69,3 +70,9 @@ cache**, with its size; **Check for updates weekly** (off) (R1.9).
 
 R13.11. **Lyrics**: where saved lyrics go: **Beside the song as .lrc** (the default), **In the
 song's tags**, or **Both** (R17.4).
+
+R13.12. **Sync** (`S06-settings-sync`): sync on or off, this computer's name, address and port,
+**Find computers** and **Add by address…**, the list of copies with **Unpair**, **Pause sync**,
+the speed limit, **Keep running when no window is open** and **Start at login**, and the firewall
+help, as R20.6 lists them. A root that can't be written shows "Music root is readonly" here, with
+**Find computers** disabled (R20.1).

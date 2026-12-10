@@ -4,7 +4,8 @@ R2.1. **The music root.** MusiKata's library is one folder and everything under 
 start (mockup `X01-first-run`) the user drops a folder onto the window, chooses one, or takes the
 platform's music folder (`~/Music`, `%USERPROFILE%\Music`). Settings opens there too, its shared
 groups working (R13.1). That folder is the configured root, changed in Settings (R13.2); changing
-it opens the other root's library, with its own `.musikata` folder (R1.5), and scans it.
+it opens the other root's library, with its own `.musikata` folder (R1.5), and scans it. The first
+start's last step asks whether MusiKata is on another computer, to pair with it (R20.10).
 
 R2.1.2. **A root for one run.** `musikata --root PATH` makes PATH the music root for that run
 only, and leaves the setting as it is. The window's title then names the root ("MusiKata —
@@ -12,7 +13,9 @@ only, and leaves the setting as it is. The window's title then names the root ("
 
 R2.1.1. The root's card at the bottom of the sidebar shows its path, the number of songs and
 albums, the space they take and a dot: green when the library is up to date, turning while a
-scan runs, amber when something couldn't be read (its tooltip says what, and links to R14).
+scan runs, amber when something couldn't be read (its tooltip says what, and links to R14). Once
+the library is paired, it also shows a sync icon, with its state in its tooltip, and a green line
+along its bottom while syncing (R20.7).
 
 R2.2. **File kinds.** MusiKata plays and tags MP3, FLAC, M4A (AAC and ALAC), Ogg Vorbis, Opus,
 WAV and AIFF. WAV files are played but their tags are limited to what their RIFF `INFO` and ID3
@@ -174,8 +177,8 @@ panel ignores that song only (R2.8.1).
 The chips across the top, on one line that scrolls sideways as Albums' genre chips do, filter the
 page, each a word and how many problems it lists ("All (57)",
 a chip at 0 its word alone), its tooltip saying what it lists: **All** (the problems), **Copies**,
-**Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**;
-then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
+**Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**,
+and **Sync** while the library is paired (R20.23); then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
 left to its tooltip. At the line's right end, outside what scrolls, are the songs the chosen chip's
 problems are about ("212 songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
 and the Problems panel, once open, follows the selection. A song's row opens
@@ -191,7 +194,9 @@ The sidebar's count is the problems, not their songs, the suggestions or the pro
 a kind's one heading counting as one problem across its songs; its
 tooltip says "14 problems across 427 songs", and the page's header is its title alone. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
 listed under **Ignored** with **Restore** ("Show this problem again"), which brings the
-problem and its marks back on every computer sharing the music folder. A playlist's entry whose
+problem and its marks back on every computer sharing the music folder. A paired library's
+dismissals and restores reach every copy, each naming its song by sound and tags, not by the
+file's modification time (R20.24). A playlist's entry whose
 file is missing is its playlist's (R8.7). Each problem's fix is reached from its songs too, in the
 Problems panel (R2.8.1), and a song with a problem is marked where the library lists it (R2.8.2).
 
@@ -381,7 +386,9 @@ the banner names it.
 R2.10.1. A scan that finds the root but more than a quarter of its songs, and more than 20, gone
 asks before taking them out of the library ("12,040 songs are missing from ~/Music. Remove them
 from the library?", **Keep them** / **Remove**), since a folder renamed or a share half mounted
-looks the same as songs deleted; fewer are taken out without asking.
+looks the same as songs deleted; fewer are taken out without asking. In a paired library,
+**Remove** takes them out of this computer's index only, and they are listed as missing, never
+removed from another copy (R20.15).
 
 R2.11. **Removing songs.** **Move to trash** in the ⋯ and right-click menus of songs, albums and
 folders, and Delete in the library views, moves the files to the system's trash after asking,
@@ -394,7 +401,8 @@ so. Nothing is deleted for good but by Review…'s Delete (R2.12), and only afte
 R2.11.1. A folder under the root can be kept out of the library without removing anything:
 **Exclude** in its right-click menu, or **Exclude this folder** in the header's ⋮ while it is open,
 writes the `.musikataignore` of R2.3.1, and Settings lists the folders excluded among the folders
-to skip (R13.2).
+to skip (R13.2). In a paired library the exclusion reaches every copy, and no file is touched
+(R20.15).
 
 R2.12. **The same song more than once.** Needs attention's group "Same song more than once", and
 the Problems panel for each copy (R2.8.1), list exact copies (the same audio, by its hash, A2.3)
