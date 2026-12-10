@@ -29,7 +29,9 @@ concurrency:
 
 jobs:
   # ruff, mypy, the documents and the private names (development.md, "Before each commit"), then
-  # tier 1 in its container, measured (testing.md, "Tiers")
+  # tier 1 in its container, measured (testing.md, "Tiers"), and its coverage: totals by area
+  # against tests/coverage-floor.json, every module of src/ at 80 %, and the changed lines no test
+  # reaches, as notices on them (scripts/coverage_report.py; docs/process/ci.md, "Coverage")
   tier1:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -42,6 +44,7 @@ jobs:
         with:
           persist-credentials: false
           submodules: true      # coworker/, agents/
+          fetch-depth: 2        # the commit before: the changed lines count from it
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         if: github.ref_type != 'tag'
         with:
@@ -75,37 +78,10 @@ jobs:
       - run: sh scripts/test-tier1.sh 2>&1 | tee build/ci-tier1.log
       - if: failure()
         run: sh scripts/ci-tail.sh build/ci-tier1.log test-tier1.sh
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: coverage-data
-          path: build/tier1/coverage/
-          include-hidden-files: true
-          if-no-files-found: error
-          retention-days: 1
-
-  # tier 1's coverage: totals by area against tests/coverage-floor.json, every module of src/ at
-  # 80 %, and the changed lines no test reaches, as notices on them (scripts/coverage_report.py)
-  coverage:
-    needs: [tier1]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2        # the commit before: the changed lines count from it
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        if: github.ref_type != 'tag'
-        with:
-          path: build/python-cache
-          key: coverage-${{ hashFiles('packaging/versions.env') }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: coverage-data
-          path: build/coverage-data
-      - run: |
-          echo "$(ls -A build/coverage-data | wc -l) data files"
-          "$(sh scripts/python-standalone.sh)" scripts/coverage_report.py report --check --data build/coverage-data 2>&1 | tee build/ci-coverage.log
+      - name: the coverage
+        run: |
+          echo "$(ls -A build/tier1/coverage | wc -l) data files"
+          "$(sh scripts/python-standalone.sh)" scripts/coverage_report.py report --check --data build/tier1/coverage 2>&1 | tee build/ci-coverage.log
       - if: failure()
         run: sh scripts/ci-tail.sh build/ci-coverage.log coverage_report.py
       # the report as HTML and as data: totals.json is what scripts/coverage_report.py floor reads
@@ -168,7 +144,7 @@ jobs:
   # repository's issues, and the screenshots (this run's tour as master's), kept as the `site`
   # artifact; `pages` publishes master's
   site:
-    needs: [coverage, tour]
+    needs: [tier1, tour]
     if: ${{ !github.event.repository.fork }}   # a fork's push builds no site: it would carry the fork's name
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -373,7 +349,7 @@ jobs:
   # time in the run's summary, and a warning when it's over; a failure to read them (GitHub's API)
   # never fails the gate
   ci:
-    needs: [tier1, coverage, tour, appimage, windows, macos-arm64, macos-x86_64]
+    needs: [tier1, tour, appimage, windows, macos-arm64, macos-x86_64]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -395,12 +371,12 @@ jobs:
         run: python3 scripts/ci_times.py --gate
       - env:
           EVENT: ${{ github.event_name }}
-          RESULTS: ${{ needs.tier1.result }} ${{ needs.coverage.result }} ${{ needs.tour.result }} ${{ needs.appimage.result }} ${{ needs.windows.result }} ${{ needs.macos-arm64.result }} ${{ needs.macos-x86_64.result }}
+          RESULTS: ${{ needs.tier1.result }} ${{ needs.tour.result }} ${{ needs.appimage.result }} ${{ needs.windows.result }} ${{ needs.macos-arm64.result }} ${{ needs.macos-x86_64.result }}
         run: |
-          echo "tier1, coverage, tour, appimage, windows, macos-arm64, macos-x86_64: $RESULTS"
-          want="success success success success success success success"
+          echo "tier1, tour, appimage, windows, macos-arm64, macos-x86_64: $RESULTS"
+          want="success success success success success success"
           # a pull request doesn't build the Intel .dmg (macos-x86_64)
-          [ "$EVENT" != pull_request ] || want="success success success success success success skipped"
+          [ "$EVENT" != pull_request ] || want="success success success success success skipped"
           test "$RESULTS" = "$want"
 
   # a v* tag, once `ci` passed and the owner approved the run's release environment

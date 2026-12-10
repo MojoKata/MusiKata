@@ -13,12 +13,15 @@ the tests in parallel ([`testing.md`](testing.md), "In parallel"), in the worker
 (`concurrency = ["thread", "multiprocessing"]`, A1.3) and in every Python process the tests start
 that inherits its environment (`patch = ["subprocess"]`, which is how the xdist workers are
 measured too). A process started with an environment of its own isn't measured. Each process
-writes its own data file, and the `coverage` job combines them.
+writes its own data file.
 
-The `coverage` job combines the data and runs `scripts/coverage_report.py report --check`:
+Once the tests pass, the `tier1` job combines the data and runs `scripts/coverage_report.py report
+--check` itself, from the checkout its tests ran on (two commits deep, for the changed lines), and
+keeps what it reports as the `coverage` artifact, failed or not. (Older runs did this in a
+`coverage` job of their own, after `tier1`; `coverage_impact.py` reads either.)
 
 - **By area:** line and branch coverage of each area's code (`scripts/areas.py`, the same areas as
-  the `area:` labels), in the job's summary and in `summary.md`.
+  the `area:` labels), in tier1's summary and in `summary.md`.
 - **A floor per area,** in `tests/coverage-floor.json`: an area below its floor in lines or branches
   fails the job. `coverage_report.py floor` raises each floor to a run's measure less **3 lines and
   3 branches**, rounded down to a tenth of a point, so run-to-run jitter doesn't fail a small area;
@@ -46,7 +49,7 @@ counts) and coverage.py's own `coverage.json`.
 The repository's GitHub Pages site, https://mojokata.github.io/MusiKata/, is built by
 `scripts/coverage_site.py` and published on each push to `master`. It has three pages:
 
-- **Coverage** (`index.html`, the site's front page): the `coverage` job's figures by area against
+- **Coverage** (`index.html`, the site's front page): tier1's coverage figures by area against
   their floors, each area's files linked to their line-by-line report (`report/`), and each area's
   line and branch coverage over the pushes, with the sums *App* (every area but the scripts') and
   *Overall*. Beside it are `history.json`, a point per push (its commit, pull request, totals by
@@ -66,7 +69,7 @@ The repository's GitHub Pages site, https://mojokata.github.io/MusiKata/, is bui
   kept; all listed in `screenshots/index.json`. `screenshots/latest/` is a copy of the newest
   release's tour, or `master`'s while there is no release, made afresh by each build.
 
-The `site` job builds it on every run, a pull request's included, after `coverage` and the tour: it
+The `site` job builds it on every run, a pull request's included, after `tier1` and the tour: it
 downloads their artifacts, brings in each published release's tour the site doesn't hold yet
 (`coverage_site.py release-tours DIR`, from CI's passing run of its tag, while GitHub keeps that
 artifact, 90 days), reads the issues with the job's token, runs `scripts/public_text.py check` on
@@ -135,10 +138,11 @@ around 5 minutes, it may come down to 6.
   signed in as.
 
 Tier 1 is the longest job, so most of the budget is its: its tests run in parallel, one worker per
-core ([`testing.md`](testing.md), "In parallel"). Its container image, which the tour runs in too,
-is kept between runs: `MUSIKATA_IMAGE_CACHE` names a folder `scripts/lib-tier1.sh` loads the image
-from, and saves it to once built, and both jobs cache that folder under a key of the image's recipe
-and the pins, so a runner loads it in seconds instead of building it with apt-get.
+core ([`testing.md`](testing.md), "In parallel"), and it measures its own coverage rather than
+hand its data to a job after it. Its container image, which the tour runs in too, is kept between
+runs: `MUSIKATA_IMAGE_CACHE` names a folder `scripts/lib-tier1.sh` loads the image from, and saves
+it to once built, and both jobs cache that folder under a key of the image's recipe and the pins,
+so a runner loads it in seconds instead of building it with apt-get.
 
 ## When a step fails
 
