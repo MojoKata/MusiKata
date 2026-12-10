@@ -143,6 +143,13 @@ apart instead:
   root kept in sync uploads it seldom, and two computers working out the same songs from the same
   files write the same file.
 - The change history is one file per entry (A3.5), never rewritten, so there is nothing to merge.
+- **Sync's files** (A8), while the library is paired, are in `.musikata/sync/`: the log, a file per
+  entry written once and never changed, as the history's are (A8.10); and the song record, the
+  cluster, the listings, the changes set aside, the batch being applied and the claim (A8.9 to
+  A8.18), each written whole by the computer that syncs the folder. In a folder two computers share,
+  that is the one holding its claim (A8.18), so no two computers write them. In a paired library
+  `ratings.json`, `ignored.json` and the root's `settings.json` are never sent as files: a change to
+  one is logged (A8.10), and each copy writes it into its own file as the merge says (A8.11).
 - When `.musikata` can't be written (R1.5.2), the same data is kept in the index only, and the
   root's settings are read and never written; `now-playing.json` is kept as a file beside the
   index (A2.9), and at start the root's copy is read instead when it is there and the newer (its
@@ -151,13 +158,17 @@ apart instead:
 A2.9. **Finding a root's index.** Each root has an id, made when it is first opened and kept in
 `<root>/.musikata/root.json`, apart from the root's settings, which a new root copies (R13.9). Its
 index and caches (R1.5) are kept under that id, with the path the root was last opened at, so a
-drive given another letter or mount point keeps its index:
+drive given another letter or mount point keeps its index; a paired root's index also keeps the log
+identity its folder had when this computer last synced it (A8.12):
 
 - Opened at its last path, the root uses its index.
 - Opened at another path, while the last path no longer holds a root with its id, the root has
   moved: the index is used and its path updated.
-- Opened at another path while the last path still holds a root with its id, the root is a copy: it
-  gets a new id and an index of its own, and is scanned.
+- Opened at another path while the last path still holds a root with its id, the root is a second
+  copy of that library on this computer: it keeps its id, gets an index of its own, kept under the
+  id with its path, and is scanned. A library's id changes only by pairing (R20.11, R20.22), never
+  because a copy was found, so two copies of one library sync as one once paired, and unpaired
+  neither touches the other.
 - A root whose `.musikata` can't be written (R1.5.2), so that it has no id of its own, is kept under
   a hash of its path instead.
 
@@ -165,8 +176,9 @@ At start, the index and caches of every root not opened for 180 days are removed
 names each. A root that comes back after that is scanned again, which loses only time (R1.5.1).
 
 A2.10. **The formats.** The files another computer, or another version of MusiKata, reads: the
-root's own files (A2.8), the shared settings (R13.9) and a smart playlist's rule (R8.9). Each is JSON in UTF-8, and each has a JSON
-Schema in `src/musikata_core/schemas/`, which the tests hold every example below to.
+root's own files (A2.8), the shared settings (R13.9), a smart playlist's rule (R8.9), and sync's
+files and messages (A8). Each is JSON in UTF-8, and each has a JSON Schema in
+`src/musikata_core/schemas/`, which the tests hold every example below to.
 
 - **A version in each file.** Each carries `"format": 1`. Within a version a change only adds
   fields, and every MusiKata keeps the fields it doesn't know when it rewrites a file, so an older
@@ -186,9 +198,24 @@ Schema in `src/musikata_core/schemas/`, which the tests hold every example below
   ISO 8601. **Hashes** are the audio hash of A2.3, as 64 hexadecimal digits.
 - **Who writes it:** `<id>/plays.json` and `<id>/now-playing.json` only its computer; `ratings.json` and `ignored.json` any
   computer, merged entry by entry with the newest `changed` winning (A2.8); a history entry is
-  written once and never changed (A3.5); `root.json` once, when the root is first opened (A2.9); a
-  smart playlist's rule any computer, when Edit rule saves it, and its songs any computer that
-  finds them changed (A2.8).
+  written once and never changed (A3.5); `root.json` once, when the root is first opened (A2.9),
+  and again only when pairing gives the root the library id it is to share, its index moving with
+  it (R20.11, R20.22); a smart playlist's rule any computer, when Edit rule saves it, and its songs
+  any computer that finds them changed (A2.8); a sync log entry the computer that made it, once,
+  every other copy keeping its bytes as they came (A8.10); the folder's other sync files the
+  computer that syncs it (A2.8, A8.18); a sync message, each side its own.
+- **Sync's formats** (A8), each with its schema, written with the code that writes its file: a log
+  entry (`sync-entry.v1.schema.json`, A8.10's example), and in it an introduction
+  (`sync-introduction.v1.schema.json`, A8.9); the song record (`sync-record.v1.schema.json`), the
+  cluster (`sync-cluster.v1.schema.json`), the listings (`sync-listings.v1.schema.json`), the changes
+  set aside (`sync-aside.v1.schema.json`), the batch being applied (`sync-batch.v1.schema.json`) and
+  the claim (`sync-claim.v1.schema.json`), in `.musikata/sync/` (A8.11 to A8.18); and the messages
+  between copies (`sync-message.v1.schema.json`, A8.6). The shared `settings.json` gains a `sync`
+  group (R13.12: on or off, the port, the addresses added, paused, the speed limit, the two
+  switches of R20.8, whether this computer has been reached); `ignored.json` entries gain `tags`,
+  and `size` and `sha256` for a file with neither audio hash nor tags (R20.24, below); and a history
+  entry gains `from`, the computer a received batch came from (A3.5). Each is added within `format`
+  1, as above. The cluster's entries never change form, so every version reads them (A8.9).
 
 `root.json` (`root.v1.schema.json`):
 
@@ -335,7 +362,10 @@ a rating cleared, kept so the clearing wins over an older rating from another co
 `ignored.json` (`ignored.v1.schema.json`), Needs attention's dismissals (R2.8). `about` is the file
 or folder an entry is about (an album's, its folder), or for names that differ only in case, the
 name; `modified` is the file's modification time when it was dismissed (an album's, the newest of
-its songs'), so a change to the file brings the entry back:
+its songs'), so a change to the file brings the entry back. In a paired library, where a file's
+modification time differs on every copy, an entry also holds `tags`, a fingerprint of the song's
+tags (with its cover, for a cover problem), and matches by the audio hash and it; a file with
+neither is matched by `size` and `sha256`, its whole file's (R20.24):
 
 ```json
 {
