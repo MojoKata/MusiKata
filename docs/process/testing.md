@@ -32,10 +32,11 @@ environment leaves this list, and R1.1, together.
 - **Speed.** A unit test runs in under 100 ms, or is marked `slow`. The rest, run by
   `pytest -m "not slow"`, take under 30 seconds, so they can run on every save; the whole of tier 1
   runs in under 5 minutes, and its tests in under 3.5 on CI's four cores. Every run lists its
-  slowest tests.
+  slowest tests. Which tests to run when, and how, is [`development.md`](development.md), "Running
+  the tests".
 - **In parallel.** The tests run side by side in pytest-xdist's workers, one process per core
   (`MUSIKATA_WORKERS`: a number, `auto`, the default, or `0` for pytest's own process alone):
-  tier 1 and `scripts/check.sh` alike. Any test may go to any worker,
+  tier 1, `scripts/check.sh` and `scripts/test-changed.sh` alike. Any test may go to any worker,
   and a worker that runs out takes the tests queued for a busy one (`--dist worksteal`), so a run
   doesn't end waiting on one worker's queue behind a long test; a test never leans on another
   having run before it, in its process or beside it. What a test writes is under its own
@@ -49,7 +50,8 @@ environment leaves this list, and R1.1, together.
   batch behind. Tests that truly can't run apart would be marked `xdist_group`, with the reason,
   and the runs moved to `--dist loadgroup`, which keeps a group on one worker; none needs it.
   The tests' temporary files are in memory, tier 1's on a tmpfs over its container's `/tmp`, and
-  `check.sh`'s in `/dev/shm` where the system has one (the last run's kept): on a disk, the fsyncs of the index's and the safe writes' tests made most of a run's
+  `check.sh`'s and `test-changed.sh`'s in `/dev/shm` where the system has one (the last run's
+  kept): on a disk, the fsyncs of the index's and the safe writes' tests made most of a run's
   time, two thirds of the fast set's.
 - **A bug fix starts with its test,** seen failing because of the bug, and both land in the same
   commit. **New code comes with its tests** and its trace rows in the same change, written before or
