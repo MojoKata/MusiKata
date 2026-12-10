@@ -9,7 +9,9 @@ class picks it: each frame the spectrum's 4,096 samples (A5.2) are taken through
 bin's energy between PITCH_LOW and PITCH_HIGH gathered into the pitch class its frequency is
 nearest (`chroma`), and the class with CLEAR of the energy or more leads (`leading`); none leads
 in silence, noise or drums. A class must lead HOLD seconds before the figure changes (`Leader`),
-and with none leading the last figure holds.
+and with none leading the last figure holds. With Cycle pattern checked (R11.6.5) the figures take
+turns instead (`Cycle`): C up to B and back down, each held for the interval chosen, counting only
+the frames' time, so the count stops while nothing is drawn and a new song resets nothing.
 
 A figure's still lines are where its motion `z` is zero. The sand (`Sand`) slides down `z²`
 towards them and hops at random, harder where the plate moves more: the draft's model
@@ -77,6 +79,8 @@ PITCH_LOW, PITCH_HIGH = 60.0, 4000.0  # Hz: the bins gathered
 PITCH_FLOOR = 1e-6  # the energy under which nothing leads (about 60 dB under full scale)
 CLEAR = 0.16  # the leader's share of the energy, at least (an even spread is 1/12)
 HOLD = 0.25  # seconds a new class leads before the figure changes
+CYCLE = 15.0  # R11.6.5: the seconds each figure holds with Cycle pattern checked, by default
+ROUND = 22  # its changes a round: C up to B and back down to C
 # where it is drawn
 UNIT_SHARE = 0.375  # R11.6: the figure's radius, a share of the window's shorter side
 GRID_STEP = 0.01  # the rimless field's grid, in the plate's radius
@@ -185,6 +189,36 @@ class Leader:
         if self._held >= HOLD - 1e-9:
             self.figure, self._candidate, self._held = found, None, 0.0
         return self.figure
+
+
+class Cycle:
+    """The figure drawn with Cycle pattern checked (R11.6.5): fed each frame's time, the figures
+    take turns from C up to B, then back down to C, and up again, each held `interval` seconds;
+    started at `figure`, going up (down from B), its first change `interval` seconds on. Only the
+    time fed counts: the frames drawn, so nothing counts while it doesn't draw."""
+
+    def __init__(self, figure: int = 0, interval: float = CYCLE) -> None:
+        self.figure = figure % 12
+        self.interval = interval if interval > 0 else CYCLE
+        self._up = self.figure < 11
+        self._held = 0.0
+
+    def feed(self, seconds: float) -> int:
+        """The figure after a frame `seconds` long."""
+        self._held += max(0.0, seconds)
+        turns = int((self._held + 1e-9) // self.interval)
+        if turns:
+            self._held = max(0.0, self._held - turns * self.interval)
+            for _ in range(turns % ROUND):
+                self._turn()
+        return self.figure
+
+    def _turn(self) -> None:
+        if self._up and self.figure == 11:
+            self._up = False
+        elif not self._up and self.figure == 0:
+            self._up = True
+        self.figure += 1 if self._up else -1
 
 
 # ---------- the figures' fields ----------
@@ -523,13 +557,15 @@ class Sand:
 
 
 class Plate:
-    """What a Cymatic view keeps from frame to frame (R11.6): the figure (`Leader`), the loudness
-    followed (radial's `Follower`), the bass onsets and their kick, the fields (`Fields`) and the
-    sand on them (`Sand`), on a plate with its rim (`rim`, the mini player's) or none."""
+    """What a Cymatic view keeps from frame to frame (R11.6): the figure (`Leader`, or `Cycle`
+    while `cycle` isn't None, R11.6.5), the loudness followed (radial's `Follower`), the bass
+    onsets and their kick, the fields (`Fields`) and the sand on them (`Sand`), on a plate with its
+    rim (`rim`, the mini player's) or none."""
 
     def __init__(self, rim: bool = False, seed: int = 7) -> None:
         self.rim = rim
         self.leader = Leader()
+        self.cycle: Cycle | None = None
         self.follower = Follower()
         self.onsets = Onsets()
         self.kick = 0.0
@@ -541,7 +577,20 @@ class Plate:
 
     @property
     def figure(self) -> int:
-        return self.leader.figure
+        return self.cycle.figure if self.cycle is not None else self.leader.figure
+
+    def set_cycle(self, on: bool, interval: float = CYCLE) -> None:
+        """Cycle pattern checked or not (R11.6.5), each figure held `interval` seconds: checked,
+        the cycle starts at the figure on screen (an interval already running keeps its count,
+        each turn now `interval` long); unchecked, the music picks the figure again from the one
+        on screen."""
+        if on and self.cycle is None:
+            self.cycle = Cycle(self.figure, interval)
+        elif on and self.cycle is not None:
+            self.cycle.interval = interval if interval > 0 else CYCLE
+        elif not on and self.cycle is not None:
+            self.leader = Leader(self.cycle.figure)
+            self.cycle = None
 
     @property
     def loud(self) -> float:
@@ -565,11 +614,15 @@ class Plate:
                 rate: int, seconds: float) -> None:  # fmt: skip
         """A frame `seconds` after the last: the bands at `levels` (A5.2), `samples` heard (frames
         × channels) at `rate` Hz, or None for silence. The figure follows the leading pitch class,
-        the loudness and the kick move on, and the sand is shaken for the frame's time."""
+        or the cycle (R11.6.5), the loudness and the kick move on, and the sand is shaken for the
+        frame's time."""
         seconds = max(0.0, seconds)
         self.time += seconds
         before = self.figure
-        self.leader.feed(leading(chroma(samples, rate)), seconds)
+        if self.cycle is not None:
+            self.cycle.feed(seconds)
+        else:
+            self.leader.feed(leading(chroma(samples, rate)), seconds)
         self.follower.follow(loudness(samples), seconds)
         self.kick *= math.exp(-seconds * math.log(3) / KICK_FADE)
         if self.onsets.feed(bass(levels), self.time):
@@ -581,8 +634,11 @@ class Plate:
 
     def hold(self, figure: int, loud: float = 0.7) -> None:
         """A still moment, for the tour (A1.6): the sand placed afresh on `figure`'s lines and
-        settled at `loud`ness, as the mockups draw it (its screens are paused: nothing is heard)."""
+        settled at `loud`ness, as the mockups draw it (its screens are paused: nothing is heard);
+        a cycle running starts again from it."""
         self.leader = Leader(figure % 12)
+        if self.cycle is not None:
+            self.cycle = Cycle(figure, self.cycle.interval)
         self.follower.value = loud
         self.kick = 0.0
         if self.place is not None:

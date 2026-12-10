@@ -1019,6 +1019,9 @@ Item {
                 sourceComponent: Cymatic {
                     objectName: "miniCymatic"
                     disc: true
+                    // Now Playing's Cycle pattern and Settings' Cymatic cycle (R11.6.5)
+                    cycle: miniWin.now !== null && miniWin.now.cycle
+                    cycleSeconds: miniWin.now !== null ? miniWin.now.cycleSeconds : 15
                     player: miniWin.player
                     playing: miniWin.drawing
                     colours: [Theme.cyan, Theme.accent, Theme.pink]

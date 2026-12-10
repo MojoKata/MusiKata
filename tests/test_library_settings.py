@@ -404,6 +404,58 @@ def test_cymatics_sand_set_is_kept_valid_under_the_schema_with_format_1(tmp_path
     assert settings.CYMATIC_SANDS == ("fine", "medium", "coarse")
 
 
+@pytest.mark.parametrize(
+    "appearance, cycle, seconds, problem",
+    [
+        ({}, False, 15, ""),
+        ({"cymatic_cycle": True, "cymatic_cycle_seconds": 60}, True, 60, ""),
+        ({"cymatic_cycle_seconds": "30"}, False, 30, ""),  # as a person may write it
+        ({"cymatic_cycle_seconds": 10.0}, False, 10, ""),
+        ({"cymatic_cycle": "yes"}, False, 15, "appearance.cymatic_cycle isn't true or false"),
+        (
+            {"cymatic_cycle_seconds": 20},
+            False,
+            15,
+            "appearance.cymatic_cycle_seconds isn't 10, 15, 30 or 60 seconds: 20; 15",
+        ),
+        ({"cymatic_cycle_seconds": True}, False, 15, "appearance.cymatic_cycle_seconds isn't"),
+        ({"cymatic_cycle_seconds": "15 s"}, False, 15, "appearance.cymatic_cycle_seconds isn't"),
+        ({"cymatic_cycle_seconds": None}, False, 15, "appearance.cymatic_cycle_seconds isn't"),
+    ],
+)
+def test_cymatics_cycle_is_read_from_appearance_off_and_15_seconds_by_default(
+    appearance, cycle, seconds, problem
+):
+    got = parse({"format": 1, "appearance": appearance})
+    assert (got.appearance.cymatic_cycle, got.appearance.cymatic_cycle_seconds) == (cycle, seconds)
+    assert type(got.appearance.cymatic_cycle_seconds) is int
+    assert (problem in got.problems[0]) if problem else got.problems == ()
+    values = settings.shared_values(got)["appearance"]
+    assert (values["cymatic_cycle"], values["cymatic_cycle_seconds"]) == (cycle, seconds)
+
+
+def test_cymatics_cycle_set_is_kept_valid_under_the_schema_with_format_1(tmp_path):
+    # fields added within format 1 (A2.10): an older MusiKata doesn't read them, and keeps them
+    path = tmp_path / "settings.json"
+    path.write_text(json.dumps({"format": 1, "appearance": {"theme": "dark", "later": 1}}))
+    assert settings.set_appearance(str(path), HOME, "Other", cymatic_cycle=True)
+    assert settings.set_appearance(str(path), HOME, "Other", cymatic_cycle_seconds=30)
+    doc = json.loads(path.read_text())
+    assert doc["format"] == 1
+    assert doc["appearance"] == {
+        "theme": "dark", "later": 1, "cymatic_cycle": True, "cymatic_cycle_seconds": 30,
+    }  # fmt: skip
+    with open(SCHEMA, encoding="utf-8") as f:
+        schema = json.load(f)
+    jsonschema.validate(doc, schema)
+    doc["appearance"]["cymatic_cycle_seconds"] = 20
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(doc, schema)
+    got = settings.load(str(path), HOME).appearance
+    assert (got.cymatic_cycle, got.cymatic_cycle_seconds) == (True, 30)
+    assert settings.CYMATIC_CYCLES == (10, 15, 30, 60)
+
+
 def test_the_analyzers_bands_and_seconds_are_read_from_appearance_96_and_3_by_default():
     got = parse({"format": 1, "appearance": {"analyzer_bands": 128, "analyzer_seconds": 6}})
     assert got.appearance == settings.Appearance("waveform", 128, 6.0) and got.problems == ()

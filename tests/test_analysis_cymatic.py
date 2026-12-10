@@ -1,9 +1,10 @@
-"""Cymatic's arithmetic (src/musikata_core/analysis/cymatic.py; R11.6 to R11.6.4, R15.3, A5.8):
-the pitch classes and the figure they pick, held a quarter of a second and kept through what has no
-clear pitch; the plate's modes and their fields, rimless or in a disc; where the plate is drawn and
-how many grains it holds; the sand gathering on the still lines, looser when loud, kicked on a
-beat, sliding from one figure to the next at any frame rate; the triangles and pixels of a frame,
-coloured round the centre; and what a frame costs.
+"""Cymatic's arithmetic (src/musikata_core/analysis/cymatic.py; R11.6 to R11.6.4, R15.3, A5.8): the
+pitch classes and the figure they pick, held a quarter of a second and kept through what has no
+clear pitch, or the figures taking turns with Cycle pattern checked (R11.6.5); the plate's modes and
+their fields, rimless or in a disc; where the plate is drawn and how many grains it holds; the sand
+gathering on the still lines, looser when loud, kicked on a beat, sliding from one figure to the
+next at any frame rate; the triangles and pixels of a frame, coloured round the centre; and what a
+frame costs.
 
 Why: what R11.6 promises the user sees is this arithmetic. A figure that flickers with every note
 or changes on a drum, sand that jumps, looks different at 30 frames a second, or never settles,
@@ -117,6 +118,89 @@ def test_a_break_starts_the_count_again_and_no_pitch_holds_the_figure():
         assert leader.feed(None, 1 / 60) == 7
     assert leader.feed(7, 1 / 60) == 7  # its own class leading changes nothing
     assert leader.feed(3, -1.0) == 7  # a frame of no time counts none
+
+
+# ---------- Cycle pattern (R11.6.5) ----------
+
+
+def test_the_cycle_goes_from_c_up_to_b_and_back_down_each_held_its_interval():
+    cycle = cymatic.Cycle(0, 15.0)
+    seen = [cycle.figure]
+    for _ in range(2 * cymatic.ROUND):
+        for _ in range(15 * 60):  # 15 seconds at 60 frames a second
+            cycle.feed(1 / 60)
+        seen.append(cycle.figure)
+    there = list(range(12))
+    back = list(range(10, 0, -1))
+    assert seen == there + back + there + back + [0]
+    assert cymatic.ROUND == 22 == len(there + back)
+
+
+def test_the_cycle_changes_one_interval_after_it_starts_up_from_its_figure_down_from_b():
+    for interval in (10.0, 15.0, 30.0, 60.0):
+        cycle = cymatic.Cycle(4, interval)
+        assert cycle.feed(interval - 0.01) == 4  # not yet
+        assert cycle.feed(0.01) == 5  # one interval on: the next one up
+        assert cycle.feed(interval - 0.01) == 5
+    top = cymatic.Cycle(11, 10.0)
+    assert top.feed(10.0) == 10 and top.feed(10.0) == 9  # from B: down
+    assert cymatic.Cycle(23).figure == 11 and cymatic.Cycle().interval == cymatic.CYCLE == 15.0
+    assert cymatic.Cycle(0, 0.0).interval == cymatic.CYCLE  # no interval: the default
+
+
+def test_the_cycle_counts_only_the_time_it_is_fed_whatever_the_frame_rate():
+    at_30, at_60 = cymatic.Cycle(2, 10.0), cymatic.Cycle(2, 10.0)
+    for _ in range(299):
+        at_30.feed(1 / 30)
+    for _ in range(599):
+        at_60.feed(1 / 60)
+    assert at_30.figure == at_60.figure == 2  # a frame short of 10 seconds
+    assert at_30.feed(1 / 30) == at_60.feed(1 / 60) == 3
+    at_30.feed(-5.0)  # a clock gone back: no time
+    at_30.feed(0.0)
+    assert at_30.feed(9.9) == 3
+    long = cymatic.Cycle(0, 10.0)
+    assert long.feed(10.0 * (cymatic.ROUND * 1000 + 3)) == 3  # many rounds in one: no wait
+
+
+@pytest.mark.slow  # about 0.1 s: three figures' fields made
+def test_checked_the_plate_cycles_from_the_figure_on_screen_and_unchecked_follows_the_music():
+    plate = small_plate(7, size=(120, 80))
+    s = spectrum.Spectrum(96, RATE)
+    tone = note(0)  # A leads: the music would pick 9
+    plate.set_cycle(True, 0.5)  # half a second, so the test is quick
+    assert plate.cycle is not None and plate.figure == 7
+    for _ in range(29):
+        plate.advance(s.frame(tone, 1 / 60), tone, RATE, 1 / 60)
+    assert plate.figure == 7  # the cycle's, not the music's
+    plate.advance(s.frame(tone, 1 / 60), tone, RATE, 1 / 60)
+    assert plate.figure == 8 and plate.kick >= cymatic.CHANGE_KICK * 0.9  # the next one up
+    assert plate.loud > 0.5  # the sand follows the loudness all the same (R11.6.2)
+    plate.set_cycle(True, 30.0)  # the interval changed: the count carries on, each turn longer
+    assert plate.cycle.interval == 30.0 and plate.figure == 8
+    plate.set_cycle(True, 0.0)  # no interval: the default
+    assert plate.cycle.interval == cymatic.CYCLE
+    plate.set_cycle(False)
+    assert plate.cycle is None and plate.figure == 8  # handed back from the figure on screen
+    for _ in range(14):
+        plate.advance(s.frame(tone, 1 / 60), tone, RATE, 1 / 60)
+    assert plate.figure == 8
+    plate.advance(s.frame(tone, 1 / 60), tone, RATE, 1 / 60)
+    assert plate.figure == 9  # the music picks it again
+    plate.set_cycle(False)  # unchecked again: nothing
+    assert plate.figure == 9 and plate.cycle is None
+
+
+def test_cycling_the_tours_still_moment_starts_the_cycle_at_its_figure():
+    plate = small_plate(2, size=(120, 80))
+    plate.set_cycle(True, 1.0)
+    plate.advance(np.zeros(96, np.float32), None, RATE, 0.9)
+    plate.hold(5)
+    assert plate.figure == 5 and plate.cycle.interval == 1.0
+    plate.advance(np.zeros(96, np.float32), None, RATE, 0.9)
+    assert plate.figure == 5  # its count started again
+    plate.advance(np.zeros(96, np.float32), None, RATE, 0.1)
+    assert plate.figure == 6
 
 
 # ---------- the plate's modes and fields ----------

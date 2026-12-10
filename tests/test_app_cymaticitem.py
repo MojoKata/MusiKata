@@ -1,8 +1,9 @@
-"""Cymatic's item (src/musikata/cymaticitem.py; R11.6 to R11.6.4, R15.3, A5.3, A5.5, A5.8): a
-frame painted for the software renderer, and the item in a window: its figure 3/8 of the window's
-shorter side in radius and following it, its sand from the window's area at the sand chosen,
-drawing what is heard, the figure following the pitch, stopping when paused with the last frame
-kept, and when hidden; the mini player's disc; the tour's still moment and the geometry node.
+"""Cymatic's item (src/musikata/cymaticitem.py; R11.6 to R11.6.4, R15.3, A5.3, A5.5, A5.8): a frame
+painted for the software renderer, and the item in a window: its figure 3/8 of the window's shorter
+side in radius and following it, its sand from the window's area at the sand chosen, drawing what is
+heard, the figure following the pitch, or taking turns with Cycle pattern (R11.6.5), stopping when
+paused with the last frame kept, and when hidden; the mini player's disc; the tour's still moment
+and the geometry node.
 
 The arithmetic is musikata_core.analysis.cymatic's (tests/test_analysis_cymatic.py); here the item
 is drawn offscreen, where Qt Quick renders in software and the item gives an image node, and its
@@ -166,6 +167,50 @@ def test_playing_it_draws_what_is_heard_and_paused_it_stops_its_last_frame_kept(
     item.setVisible(True)
     assert item.property("running")
     view.rootObject().setProperty("on", False)
+
+
+@pytest.mark.slow
+def test_cycling_its_figures_take_turns_from_the_one_on_screen_as_it_draws(view, qtbot):
+    """R11.6.5: checked, the figures take turns from the one on screen, up, each held its
+    interval, whatever is heard; paused, the count stops; unchecked, the music picks it again from
+    the figure on screen; a new plate (the disc, a window gone) keeps the choice."""
+    player = Playing(440.0)  # A heard: the music would pick 9
+    item = shown(view, qtbot, player)
+    item.go({"cymatic": 4})  # the figure on screen: E
+    assert not item.property("cycle") and item.property("cycleSeconds") == cymatic.CYCLE
+    with qtbot.waitSignal(item.cycleChanged):
+        item.setProperty("cycleSeconds", 0.2)
+    item.setProperty("cycleSeconds", 0)  # no interval: kept as it was
+    with qtbot.waitSignal(item.cycleChanged):
+        item.setProperty("cycle", True)
+    assert item._plate.cycle.figure == 4 and item._plate.cycle.interval == 0.2
+    view.rootObject().setProperty("on", True)
+    seen = [4]
+
+    def turned():
+        player.sound()
+        figure = item.property("figure")
+        if figure != seen[-1]:
+            seen.append(figure)
+        return len(seen) >= 3
+
+    qtbot.waitUntil(turned, timeout=WAIT)
+    assert seen[:3] == [4, 5, 6]  # up from E, a turn each interval, not the A heard
+    view.rootObject().setProperty("on", False)  # paused: the count stops
+    figure = item.property("figure")
+    with qtbot.assertNotEmitted(item.figureChanged, wait=300):  # longer than an interval
+        pass
+    assert item.property("figure") == figure
+    item.setProperty("cycleSeconds", 10)  # a new interval: the cycle keeps its figure
+    assert item._plate.cycle.interval == 10.0 and item.property("figure") == figure
+    item.setProperty("cycle", False)  # unchecked: the music picks it, from the figure on screen
+    assert item._plate.cycle is None and item._plate.leader.figure == figure
+    item.setProperty("cycle", True)
+    item.setProperty("disc", True)  # the mini player's plate: cycling too, at the same interval
+    assert item._plate.rim and item._plate.cycle.interval == 10.0
+    item.setParentItem(None)  # its window gone: the new plate keeps the choice
+    qtbot.waitUntil(lambda: item._plate.place is None, timeout=WAIT)
+    assert item._plate.cycle is not None and item._plate.cycle.interval == 10.0
 
 
 def test_the_tours_still_moment_and_its_geometry_node(view, qtbot):

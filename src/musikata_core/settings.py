@@ -87,6 +87,7 @@ RADIALS = ("radial_breath", "radial_wave", "radial_scope", "radial_ripple")
 VISUALIZATIONS = ("waveform", "analyzer", *RADIALS, "cymatic", "none")
 CLEARED = "none"  # the picker cleared: Now Playing shows the queue (R11.4.3, R11.4.5)
 CYMATIC_SANDS = ("fine", "medium", "coarse")  # R11.6.3: Cymatic's sand, Medium the default
+CYMATIC_CYCLES = (10, 15, 30, 60)  # R11.6.5, R13.8: Cymatic cycle's seconds, 15 the default
 ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
@@ -104,7 +105,9 @@ class Appearance:
     """R13.8's Appearance as read, as far as it is built: Now Playing's visualization, one of
     VISUALIZATIONS, chosen in its picker and kept (R11.4.5); and the 3D analyzer's bands, one of
     ANALYZER_BANDS, and the seconds its landscape holds (its speed), set from its gear and kept
-    (R11.3.1); Cymatic's sand, one of CYMATIC_SANDS, set from its gear and kept (R11.6.3); and its
+    (R11.3.1); Cymatic's sand, one of CYMATIC_SANDS, set from its gear and kept (R11.6.3), its
+    Cycle pattern, on or off (off by default), set from its gear or Settings, and the seconds each
+    figure holds while it cycles, one of CYMATIC_CYCLES, set only in Settings (R11.6.5); and its
     Lyrics switch, on or off (R17.3); and Smooth scrolling (R6.13) and Open on
     double-click (R6.12.2), each on or off, on by default. An older version's `minimize_for_mini`
     (Minimize MusiKata when the mini player opens, gone with the second window, #143) is no longer
@@ -122,6 +125,8 @@ class Appearance:
     smooth_scrolling: bool = True
     open_on_double_click: bool = True
     cymatic_sand: str = "medium"
+    cymatic_cycle: bool = False
+    cymatic_cycle_seconds: int = 15
 
 
 SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, each its own switch
@@ -365,7 +370,16 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
     sand = _choice(
         value, "cymatic_sand", CYMATIC_SANDS, default.cymatic_sand, problems, "appearance"
     )
-    look = (lyrics, theme, tint, size, motion, smooth, double, sand)
+    cycle = _flag(value, "cymatic_cycle", default.cymatic_cycle, problems, "appearance")
+    found = value.get("cymatic_cycle_seconds", default.cymatic_cycle_seconds)
+    every = _number(found)
+    if isinstance(found, bool) or every is None or every not in CYMATIC_CYCLES:
+        problems.append(
+            f"appearance.cymatic_cycle_seconds isn't {', '.join(map(str, CYMATIC_CYCLES[:-1]))}"
+            f" or {CYMATIC_CYCLES[-1]} seconds: {found!r}; {default.cymatic_cycle_seconds}"
+        )
+        every = default.cymatic_cycle_seconds
+    look = (lyrics, theme, tint, size, motion, smooth, double, sand, cycle, int(every))
     return Appearance(shown, int(bands), float(seconds), *look)
 
 
@@ -791,7 +805,8 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
             "analyzer_bands": a.analyzer_bands, "analyzer_seconds": a.analyzer_seconds,
             "tint": a.tint, "text_size": a.text_size, "reduce_motion": a.reduce_motion,
             "smooth_scrolling": a.smooth_scrolling, "open_on_double_click": a.open_on_double_click,
-            "cymatic_sand": a.cymatic_sand,
+            "cymatic_sand": a.cymatic_sand, "cymatic_cycle": a.cymatic_cycle,
+            "cymatic_cycle_seconds": a.cymatic_cycle_seconds,
         },
         "online": {
             "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,
@@ -911,7 +926,7 @@ def set_playback(path: str, home: str, computer_name: str, **fields: object) -> 
 
 def set_appearance(path: str, home: str, computer_name: str, **fields: object) -> bool:
     """Keeps `fields` (the visualization, R11.4.5; the analyzer's bands and seconds, R11.3.1; the
-    Lyrics switch, R17.3) in
+    Lyrics switch, R17.3; Cymatic's sand, R11.6.3, and its cycle, R11.6.5) in
     the appearance group of the shared settings at `path`, the rest as it was; False, logged, when
     they can't be written (`_writable`)."""
     what = ", ".join(f"{k} {v}" for k, v in fields.items())

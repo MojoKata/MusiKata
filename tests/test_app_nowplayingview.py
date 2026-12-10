@@ -809,6 +809,94 @@ def test_cymatic_fills_the_view_as_the_3d_analyzer_with_a_gear_of_only_its_sand(
     assert not sand.isVisible()
 
 
+def test_cymatics_cycle_pattern_is_checked_from_its_gear_and_kept(qapp):
+    """R11.6.5: the gear's Cycle pattern, unchecked to start, its tooltip saying what it does,
+    checked and unchecked by a click and kept; the gear's box still says only the sand; Settings'
+    Cymatic cycle, 15 seconds to start, kept when it is one of 10, 15, 30 and 60."""
+    kept = []
+    view = nowplayingview.NowPlayingView(Bridge(), None, keep=lambda **f: kept.append(f))
+    assert not view.property("cycle") and view.property("cycleSeconds") == 15
+    assert view.property("cycleChoice") == {
+        "text": "Cycle pattern", "tip": "Cycle the patterns instead of follow the music",
+        "checked": False,
+    }  # fmt: skip
+    view.toggleCycle()
+    assert view.property("cycle") and view.property("cycleChoice")["checked"]
+    view.setCycle(True)  # again: nothing more
+    view.setMode("cymatic")
+    assert view.property("gearText") == "Sand: Medium"  # its box says only the sand
+    view.toggleCycle()
+    assert not view.property("cycle")
+    view.set_cycle_seconds(60)
+    view.set_cycle_seconds(60)  # again: nothing more
+    for wrong in (20, 0, True):  # not one of Settings' choices
+        view.set_cycle_seconds(wrong)
+    assert view.property("cycleSeconds") == 60
+    assert kept == [
+        {"cymatic_cycle": True}, {"visualization": "cymatic"}, {"cymatic_cycle": False},
+        {"cymatic_cycle_seconds": 60},
+    ]  # fmt: skip
+    read = nowplayingview.NowPlayingView(Bridge(), None, cycle=True, every=30)
+    assert read.property("cycle") and read.property("cycleSeconds") == 30
+    wrong = nowplayingview.NowPlayingView(Bridge(), None, cycle="yes", every=20)
+    assert not wrong.property("cycle") and wrong.property("cycleSeconds") == 15
+
+
+def test_cymatics_gear_has_cycle_pattern_under_the_sand_with_its_tooltip():
+    """R11.6.5, R6.12: the gear's check item under the sand's choices, after a line, a click
+    toggling it, its label from the view and its tooltip its choice's; Now Playing's Cymatic and
+    the mini player's bound to the same setting and interval."""
+    source = tree.qml("NowPlayingView.qml")
+    menu = source[source.index("id: sandMenu") :]
+    menu = menu[: menu.index("\n        }\n")]
+    assert menu.index('"sandCoarse"') < menu.index("MenuSeparator") < menu.index('"cyclePattern"')
+    item = menu[menu.index('"cyclePattern"') :].splitlines()[0]
+    assert "choice: np.now.cycleChoice" in item and "onTriggered: np.now.toggleCycle()" in item
+    assert "Accessible.checkable: true" in item
+    setting = source[source.index("component Setting: MenuItem") :]
+    setting = setting[: setting.index('Heading { label: qsTr("Bands") }')]
+    assert "readonly property string tip: setting.choice.tip" in setting
+    assert (
+        "ToolTip.text: setting.tip" in setting and "Accessible.description: setting.tip" in setting
+    )
+    cymatic = source[source.index("Cymatic {  // the sand") :]
+    cymatic = cymatic[: cymatic.index("\n        }\n")]
+    assert "cycle: np.now.cycle" in cymatic and "cycleSeconds: np.now.cycleSeconds" in cymatic
+    mini = tree.qml("MiniPlayer.qml")
+    plate = mini[mini.index('objectName: "miniCymatic"') :]
+    plate = plate[: plate.index("Accessible.ignored")]
+    assert "cycle: miniWin.now !== null && miniWin.now.cycle" in plate
+    assert "cycleSeconds: miniWin.now !== null ? miniWin.now.cycleSeconds : 15" in plate
+
+
+@pytest.mark.slow
+def test_cymatics_cycle_reaches_its_plate_and_carries_on_across_songs(shell, qtbot):
+    """R11.6.5: the gear's Cycle pattern reaches Now Playing's Cymatic at once, starting at the
+    figure on screen at Settings' interval; a new song resets nothing; unchecked, the music picks
+    the figure again."""
+    now, p = shell.now, shell.player
+    p.go({"queue": "Glass Harbor", "at": 1})
+    now.setMode("cymatic")
+    now.open()
+    settle(shell, qtbot)
+    sand = find(shell, "cymatic")
+    sand.go({"cymatic": 3})  # the figure on screen: D sharp
+    now.set_cycle_seconds(10)
+    now.toggleCycle()
+    qtbot.waitUntil(lambda: sand.property("cycle"), timeout=WAIT)
+    cycle = sand._plate.cycle
+    assert cycle.figure == 3 and cycle.interval == 10.0 and sand.property("cycleSeconds") == 10
+    cycle.feed(4.0)  # four seconds drawn
+    first = p.song_id()
+    p.go({"queue": "Glass Harbor", "at": 2})  # the next song: the cycle carries on
+    qtbot.waitUntil(lambda: p.song_id() not in (None, first), timeout=WAIT)
+    assert sand._plate.cycle is cycle and cycle.feed(6.0) == 4  # its first turn, ten seconds in
+    now.toggleCycle()
+    qtbot.waitUntil(lambda: not sand.property("cycle"), timeout=WAIT)
+    assert sand._plate.cycle is None and sand._plate.leader.figure == 4
+    now.go({})
+
+
 def test_cymatics_sand_is_set_from_its_gear_and_kept(qapp):
     kept = []
     view = nowplayingview.NowPlayingView(Bridge(), None, keep=lambda **f: kept.append(f), sand="?")

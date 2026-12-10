@@ -1701,6 +1701,14 @@ def test_radial_cymatic_has_a_sand_plate_in_the_rings_place_and_the_rays_round_i
     assert len(plates) == 1
     plate = plates[0]
     assert plate.property("disc") and len(plate._plate.sand) == 2000
+    assert not plate.property("cycle") and plate.property("cycleSeconds") == 15
+    shell.now.setCycle(True)  # R11.6.5: Now Playing's Cycle pattern, and Settings' interval
+    shell.now.set_cycle_seconds(30)
+    qtbot.waitUntil(lambda: plate.property("cycleSeconds") == 30, timeout=WAIT)
+    assert plate.property("cycle") and plate._plate.cycle.interval == 30.0
+    shell.now.setCycle(False)
+    qtbot.waitUntil(lambda: not plate.property("cycle"), timeout=WAIT)
+    assert plate._plate.cycle is None
     card = find(window, "miniCard")
     where = plate._plate.place
     centre = plate.mapToItem(card, QPointF(where.cx, where.cy))

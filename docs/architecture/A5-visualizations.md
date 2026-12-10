@@ -134,6 +134,15 @@ N19 and M06 are drawn.
   again, and the figure holds. Each of the twelve figures is two of a free round plate's modes
   mixed, J_n(k r) cos(n θ) with k a little under J_n's m-th zero: Bessel's functions by their
   integral, their zeros by a scan and bisection, each mode's values out from the centre made once.
+- **Cycle pattern** (R11.6.5). Checked, the plate's figure is a `Cycle`'s instead of the music's:
+  fed each frame's time, it moves C up to B and back down, 22 turns a round, each held Settings'
+  Cymatic cycle (10, 15, 30 or 60 seconds), and the pitch classes aren't worked out at all. Its
+  only clock is the frames' time, so the count stops with the frames (A5.5: hidden, minimized or
+  paused) and carries on across songs; the first frame after a stop counts one frame's time, as
+  `Pace` gives it. Checked, it starts at the figure on screen, its first turn an interval on;
+  unchecked, a new `Leader` starts from the figure on screen. Now Playing's item and the mini
+  player's are bound to the same setting through Now Playing's view; each has its own plate, so
+  its own count.
 - **The field** of a figure is its motion on a grid a hundredth of the plate's radius apart (241
   across the mini player's disc), made when the figure is first wanted at a size, in about 7 ms
   (15 ms the first time a mode is used), and the last three kept: one frame's hitch at a figure

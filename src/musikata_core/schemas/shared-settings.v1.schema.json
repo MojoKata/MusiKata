@@ -270,6 +270,19 @@
           ],
           "description": "Cymatic's sand, set from its gear (R11.6.3)"
         },
+        "cymatic_cycle": {
+          "type": "boolean",
+          "description": "Cymatic's Cycle pattern, set from its gear or Settings (R11.6.5): the figures take turns instead of the music picking them"
+        },
+        "cymatic_cycle_seconds": {
+          "enum": [
+            10,
+            15,
+            30,
+            60
+          ],
+          "description": "The seconds each of Cymatic's figures holds with Cycle pattern checked, set in Settings (R11.6.5, R13.8)"
+        },
         "analyzer_bands": {
           "enum": [
             48,

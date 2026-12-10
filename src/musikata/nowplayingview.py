@@ -22,8 +22,9 @@ this computer and this person, as Appearance does (R13.9), not to the root; so a
 analyzer's bands and speed, set from its gear (R11.3.1), and what its gear and its labels say is
 decided here too. The radial analyzers (R11.5) draw the same bands; their gear says and sets only
 those, as they have no speed (`gear_text`), and the ring each draws is `radialKind`; Cymatic's
-(R11.6.3) says and sets only its sand. The Lyrics
-switch (R17.3) is lyrics.py's; the Equalizer button (R19.2) opens equalizer.py's panel.
+(R11.6.3) says only its sand, and sets the sand and Cycle pattern (R11.6.5), whose figures take
+turns at Settings' Cymatic cycle (`cycleSeconds`), the mini player's Radial cymatic's too. The
+Lyrics switch (R17.3) is lyrics.py's; the Equalizer button (R19.2) opens equalizer.py's panel.
 
 With 3D analyzer, a radial analyzer or Cymatic (R11.4.2, R11.5, R11.6), its controls rest as a
 video player's do (musikata.resting, as the mini player's Cover and Analyzer): the top row, the
@@ -50,6 +51,7 @@ from musikata_core.settings import (
     ANALYZER_BANDS,
     ANALYZER_SPEEDS,
     CLEARED,
+    CYMATIC_CYCLES,
     CYMATIC_SANDS,
     RADIALS,
     VISUALIZATIONS,
@@ -73,6 +75,9 @@ UNCHOSEN = "Visualization"  # what the picker says cleared (R11.4.5)
 FILLING = ("analyzer", *RADIALS, "cymatic")
 SAND_NAMES = {"fine": "Fine", "medium": "Medium", "coarse": "Coarse"}  # Cymatic's sand (R11.6.3)
 assert tuple(SAND_NAMES) == CYMATIC_SANDS
+# Cymatic's gear's check item under the sand (R11.6.5): its label, and its tooltip
+CYCLE = ("Cycle pattern", "Cycle the patterns instead of follow the music")
+CYCLE_SECONDS = 15  # R11.6.5: the seconds each figure holds, by default
 MARKS_AT_MOST = 12  # the waveform's minute marks, at most: longer songs mark every few minutes
 NOTHING = "Nothing is playing. Play a song, or press play on what's queued."
 MINUS = "−"  # the minus the mockups set before a negative gain
@@ -225,7 +230,8 @@ class NowPlayingView(QObject):
     """Now Playing over the window (R11.4): open or not, its visualization, and the words of the
     song `player` (the Player bridge) shows, read through `read` with ReplayGain's `replaygain`
     mode (R7.5). `visualization` is the one kept (settings.Appearance), with the analyzer's `bands`
-    and `seconds` (R11.3.1) and Cymatic's `sand` (R11.6.3); `keep` keeps a new one, given as the
+    and `seconds` (R11.3.1) and Cymatic's `sand` (R11.6.3), its `cycle` and the seconds each figure
+    holds while it cycles, `every` (R11.6.5); `keep` keeps a new one, given as the
     appearance group's fields (Player.remember_appearance: on its thread). `controls` is whether
     its controls show, `fade`
     their fade in and out, at Reduce motion's `motion` (R18.5); `rest` is what rests them, on
@@ -250,6 +256,8 @@ class NowPlayingView(QObject):
         bands: int = 96,
         seconds: float = SECONDS,
         sand: str = "medium",
+        cycle: bool = False,
+        every: int = CYCLE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         motion: str = "system",
         parent: QObject | None = None,
@@ -260,6 +268,8 @@ class NowPlayingView(QObject):
         self._bands = bands if bands in ANALYZER_BANDS else 96
         self._seconds = seconds if seconds > 0 else SECONDS
         self._sand = sand if sand in CYMATIC_SANDS else "medium"
+        self._cycle = cycle is True
+        self._every = every if every in CYMATIC_CYCLES else CYCLE_SECONDS
         self._opened = False
         self._song: int | None = None
         self._details: dict[str, Any] = {}
@@ -352,6 +362,30 @@ class NowPlayingView(QObject):
             if self._keep is not None:
                 self._keep(cymatic_sand=sand)
 
+    @Slot(bool)
+    def setCycle(self, on: bool) -> None:  # noqa: N802
+        """Cycle pattern checked or unchecked, on Cymatic's gear or in Settings (R11.6.5): shown,
+        and kept."""
+        if isinstance(on, bool) and on != self._cycle:
+            self._cycle = on
+            self.analyzerChanged.emit()
+            if self._keep is not None:
+                self._keep(cymatic_cycle=on)
+
+    @Slot()
+    def toggleCycle(self) -> None:  # noqa: N802
+        """The gear's Cycle pattern clicked: checked if it wasn't, unchecked if it was."""
+        self.setCycle(not self._cycle)
+
+    def set_cycle_seconds(self, every: int) -> None:
+        """Settings' Cymatic cycle (R13.8, R11.6.5): the seconds each figure holds while it cycles,
+        in Now Playing and the mini player at once, and kept."""
+        if every in CYMATIC_CYCLES and not isinstance(every, bool) and every != self._every:
+            self._every = int(every)
+            self.analyzerChanged.emit()
+            if self._keep is not None:
+                self._keep(cymatic_cycle_seconds=self._every)
+
     # ---------- its rest (R11.4.2) ----------
 
     def _rests(self) -> bool:
@@ -437,6 +471,9 @@ class NowPlayingView(QObject):
             {"value": s, "text": name, "checked": s == self._sand} for s, name in SAND_NAMES.items()
         ]
 
+    def _get_cycle_choice(self) -> dict[str, Any]:
+        return {"text": CYCLE[0], "tip": CYCLE[1], "checked": self._cycle}
+
     def _get_modes(self) -> list[dict[str, Any]]:
         return [
             {"mode": m, "name": name, "icon": icon, "checked": m == self._mode}
@@ -503,5 +540,8 @@ class NowPlayingView(QObject):
     )  # the analyzer's, a radial one's (Bands: 96) or Cymatic's (Sand: Medium)
     sand = QtProperty(str, lambda self: self._sand, notify=analyzerChanged)  # Cymatic's (R11.6.3)
     sandChoices = QtProperty(list, _get_sand_choices, notify=analyzerChanged)
+    cycle = QtProperty(bool, lambda self: self._cycle, notify=analyzerChanged)  # R11.6.5
+    cycleChoice = QtProperty(dict, _get_cycle_choice, notify=analyzerChanged)  # the gear's item
+    cycleSeconds = QtProperty(int, lambda self: self._every, notify=analyzerChanged)  # R13.8
     bandChoices = QtProperty(list, _get_band_choices, notify=analyzerChanged)  # the gear's menu
     speedChoices = QtProperty(list, _get_speed_choices, notify=analyzerChanged)
