@@ -21,9 +21,9 @@ import "."
 // the one playing) as icons at its top right. The list opens with the last song played just above
 // the song playing (`home`), and goes back there when the song changes, unless it was scrolled by
 // hand in the last `holdMs` (`settle`). A group's heading is held at the list's top as it scrolls,
-// within the room its group takes (musikata.nowplaying.pinned_heading, #161): drawn over the list
-// (`pin`), the rows going out of sight under it (`cut`, the list's top clipped away to its bottom
-// edge).
+// within the room its group takes (musikata.listgroups.pinned_heading, #161): drawn over the list
+// (PinnedHeading), the rows going out of sight under it (`cut`, the list's top clipped away to its
+// bottom edge).
 Rectangle {
     id: panel
     required property var player
@@ -42,17 +42,10 @@ Rectangle {
     property bool placing: false       // the list moved by `home` or a reset, not by hand
     property int nowKey: -1            // the song playing's entry, as last placed
     property real keptY: 0             // where the list was before its rows were made anew
-    property var pin: ({ text: "", count: "", y: 0 })  // the heading held at the list's top
     // the list's top hidden under the heading held there, to its bottom edge
-    readonly property real cut: pin.text !== "" ? Math.max(0, pin.y + headHeight) : 0
+    readonly property real cut: pinned.cut
 
-    function pinNow() {
-        const top = rows.indexAt(10, rows.contentY)
-        const item = top >= 0 ? rows.itemAtIndex(top) : null
-        panel.pin = item !== null
-            ? panel.model.pinnedAt(top, rows.contentY - item.y, panel.rowHeight, panel.headHeight)
-            : ({ text: "", count: "", y: 0 })
-    }
+    function pinNow() { pinned.pinNow() }
     function home() {  // the last song played just above the song playing, as far as the list goes
         panel.placing = true
         const r = panel.model.homeRow
@@ -197,12 +190,7 @@ Rectangle {
             height: listArea.height
             boundsBehavior: Flickable.StopAtBounds
             model: panel.model
-            onContentYChanged: {
-                if (!panel.placing)
-                    panel.scrolledAt = Date.now()
-                panel.pinNow()
-            }
-            onHeightChanged: panel.pinNow()
+            onContentYChanged: if (!panel.placing) panel.scrolledAt = Date.now()  // its heading: PinnedHeading's
             delegate: Item {
                 id: row
                 required property int index
@@ -223,7 +211,7 @@ Rectangle {
                 Accessible.name: row.title
                 Accessible.selected: row.selected
 
-                Heading { visible: row.first; width: row.width; text: row.section; count: row.count }
+                Heading { visible: row.first; width: row.width; height: panel.headHeight; text: row.section; count: row.count }
                 Rectangle {
                     id: body
                     y: row.headed
@@ -347,62 +335,18 @@ Rectangle {
             }
         }
     }
-    component Heading: Item {  // a group's heading: its name, then its songs' count and time (#161)
-        property string text
-        property string count
-        height: panel.headHeight
-        Text {
-            id: headName
-            x: 10
-            y: 8
-            width: Math.min(implicitWidth, parent.width - 20)
-            elide: Text.ElideRight
-            text: parent.text
-            color: Theme.faint
-            font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4; capitalization: Font.AllUppercase }
-        }
-        Text {
-            x: headName.x + headName.width + 6
-            y: 7
-            width: Math.max(0, parent.width - x - 10)
-            elide: Text.ElideRight
-            text: parent.count
-            color: Theme.faint
-            font { family: Theme.sans; pixelSize: 11; weight: Font.Medium }
-        }
-    }
-    Item {  // the strip a heading held at the list's top hides: its wheel still scrolls the list
+    PinnedHeading {  // the heading held at the list's top as it scrolls (#161): over the list
+        id: pinned
         x: listArea.x
         y: listArea.y
         width: listArea.width
-        height: panel.cut
-        WheelHandler {
-            acceptedModifiers: Qt.NoModifier
-            onWheel: (event) => {
-                const smooth = Theme.wheels.get(rows)
-                if (smooth !== undefined && smooth.enabled) {
-                    smooth.take(event.angleDelta.y, event.pixelDelta.y, event.phase)
-                } else {
-                    const most = rows.originY + Math.max(0, rows.contentHeight - rows.height)
-                    rows.contentY = Math.max(rows.originY, Math.min(most, rows.contentY - event.angleDelta.y / 120 * 3 * panel.rowHeight))
-                }
-            }
-        }
-    }
-    Item {  // the heading held at the list's top as it scrolls (#161): over the list, clicks to it
-        x: listArea.x
-        y: listArea.y
-        width: listArea.width - 12  // the scroll bar's room
         height: listArea.height
-        clip: true
-        Heading {
-            objectName: panel.full ? "queuePinned" : "upNextPinned"
-            visible: panel.pin.text !== ""
-            y: panel.pin.y
-            width: parent.width
-            text: panel.pin.text
-            count: panel.pin.count
-        }
+        list: rows
+        ask: (top, into) => panel.model.pinnedAt(top, into, panel.rowHeight, panel.headHeight)
+        headHeight: panel.headHeight
+        reserve: 12  // the scroll bar's room
+        wheelStep: 3 * panel.rowHeight
+        headingName: panel.full ? "queuePinned" : "upNextPinned"
     }
     Rectangle {  // where a dragged song lands
         visible: panel.dropRow >= 0

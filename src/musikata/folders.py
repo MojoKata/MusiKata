@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import Property as QtProperty
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QModelIndex, QObject, QPersistentModelIndex, Qt, Signal, Slot
 
 from musikata_core import folders as index_folders
 from musikata_core import patterns
@@ -33,6 +33,7 @@ from musikata_core.tags.tools import text_of
 
 from .covers import mosaic_id, song_cover
 from .history import LABELS
+from .listgroups import disc_sections, firsts, pinned_heading, spans
 from .models import (
     ADD_TO_PLAYLIST,
     COVERS,
@@ -43,6 +44,7 @@ from .models import (
     PagedModel,
     Searcher,
     cover_url,
+    disc_tags,
     format_text,
     plural,
     size_text,
@@ -412,12 +414,17 @@ class FolderModel(PagedModel):
     """The open folder's subfolders, then its files (R2.9.2); while a search filters it, the
     folders and files beneath it that match (R2.7), each with where it is. Each row's key is even
     for a folder and odd for a file. It holds the selection (R2.9.6), by key, so every mode shows
-    the same one."""
+    the same one.
+
+    In List (`show_discs`), its songs are grouped by disc as an album's page groups them (R2.6.3,
+    listgroups.disc_sections): each row says which heading it is under ("Disc 1 of 2"; "" for a
+    folder's row, every row in the image modes or a search's, and every song of a folder whose
+    songs are on one disc) and whether it is the first under it."""
 
     roles = (
         "key", "kind", "path", "name", "line", "cover", "title", "track", "artist", "album",
         "genre", "year", "rating", "time", "third", "where", "odd", "playing", "selected",
-        "dot", "pathChip", "problem", "mark", "dotTip", "dimmed",
+        "dot", "pathChip", "problem", "mark", "dotTip", "dimmed", "section", "first",
     )  # fmt: skip
     key = "k"
     selectionChanged = Signal()
@@ -435,6 +442,11 @@ class FolderModel(PagedModel):
         self._anchor = -1
         self._restoring: tuple[frozenset[int], int] | None = None  # once the rows come
         self._common: dict[str, list[object]] = {}
+        self._discs = False  # its songs grouped by disc: List's (R2.6.3)
+        self._sections: list[str] = []  # each row's heading, for its rows found
+        self._firsts: list[bool] = []
+        self._groups: list[tuple[int, int, str]] = []
+        self._heights: tuple[tuple[float, float], list[float]] = ((0.0, 0.0), [])
 
     def _query(self) -> tuple[str, str, str, tuple[Any, ...], str]:
         if self._query_of_search:
@@ -521,6 +533,54 @@ class FolderModel(PagedModel):
             song = int(row["key"]) // 2 if row["kind"] == "file" else None
             return self.mark_of(song, name)
         return row[name]
+
+    def data(self, index: QModelIndex | QPersistentModelIndex, role: int = 0) -> Any:
+        i = role - int(Qt.ItemDataRole.UserRole)
+        if 0 <= i < len(self.roles) and self.roles[i] in ("section", "first"):
+            return self.group_of(index.row())[self.roles[i] == "first"]
+        return super().data(index, role)
+
+    # ---------- its songs' discs (R2.6.3) ----------
+
+    def show_discs(self, on: bool) -> None:
+        """Its songs grouped by disc, or not: List's, not the image modes' (R2.6.3)."""
+        if on != self._discs:
+            self._discs = on
+            self._find_sections()
+            self._changed("section")
+            self._changed("first")
+
+    def _find_sections(self) -> None:
+        """Each row's disc heading: none for a folder's row, nor while a search lists the rows by
+        name (R2.9.2)."""
+        ids = self._ids or []
+        songs = [k // 2 for k in ids if k % 2]
+        grouped = self._discs and not self._shown
+        of_songs = iter(disc_sections(disc_tags(self._read(), songs)) if grouped else [])
+        self._sections = [next(of_songs, "") if k % 2 else "" for k in ids]
+        self._firsts, self._groups = firsts(self._sections), spans(self._sections)
+        self._heights = ((0.0, 0.0), [])
+
+    def group_of(self, row: int) -> tuple[str, bool]:
+        """The heading row `row` is under ("" for none) and whether it is the first under it."""
+        if 0 <= row < len(self._sections):
+            return self._sections[row], self._firsts[row]
+        return "", False
+
+    @Slot(int, float, float, float, float, result="QVariantMap")
+    def pinnedAt(  # noqa: N802
+        self, top_row: int, into: float, folder_row: float, song_row: float, head: float
+    ) -> dict[str, Any]:
+        """The disc heading held at List's top (listgroups.pinned_heading), a folder's row
+        `folder_row` high and a song's `song_row`: its words and its top edge in the list's view;
+        no words while none is held."""
+        sizes = (folder_row, song_row)
+        if self._heights[0] != sizes:
+            ids = self._ids or []
+            self._heights = (sizes, [song_row if k % 2 else folder_row for k in ids])
+        held = pinned_heading(self._groups, top_row, into, self._heights[1], head)
+        return {"text": "", "count": "", "y": 0.0} if held is None else {
+            "text": held[0], "count": "", "y": held[1]}  # fmt: skip
 
     # ---------- what it lists ----------
 
@@ -735,6 +795,7 @@ class FolderModel(PagedModel):
         self._anchor = anchor if anchor < len(ids) else -1
 
     def _rows_found(self) -> None:
+        self._find_sections()
         if self._restoring is not None:
             self._restore(self._restoring)
             self._restoring = None
@@ -869,6 +930,7 @@ class FolderView(QObject):
             if self._remembered.mode in {m["mode"] for m in MODES}
             else DEFAULT_MODE
         )
+        self._model.show_discs(self._mode == "list")  # List's disc headings (R2.6.3)
         self._model.open(self._there(self._remembered.folder))
         self._load()
 
@@ -1037,6 +1099,7 @@ class FolderView(QObject):
         if mode != self._remembered.mode:
             self._mode = self._remembered.mode = mode
             self._remembered.changed()
+        self._model.show_discs(mode == "list")
         self.modeChanged.emit()
 
     @Slot(list, float, float, float, result=int)

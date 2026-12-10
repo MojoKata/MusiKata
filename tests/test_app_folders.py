@@ -189,6 +189,48 @@ def test_a_folders_songs_sort_by_disc_and_track_then_name_and_show_their_number(
         index.close()
 
 
+def test_a_folders_songs_on_two_discs_are_under_disc_headings_in_list_alone(tmp_path, qtbot):
+    """R2.6.3: in List, after its folders (under none), each disc's songs under "Disc 1 of 2" or
+    "Disc 2 of 2", a song with no disc number on disc 1, the "of 2" the highest disc number with
+    no Disc total tag; songs with no disc number listed after disc 2's (R2.9.2) are under disc
+    1's heading again. Not in the image modes, nor while a search lists the rows by name."""
+    index = db.Index(str(tmp_path / "discs.db"))
+    fill(index, DISCS)
+    view = folders.FolderView(index.read)
+    try:
+        view.open("Two Discs")
+        m = view.property("model")
+        view.setMode("list")
+        role = {bytes(v).decode(): k for k, v in m.roleNames().items()}
+
+        def groups():
+            return [tuple(m.data(m.index(n), role[r]) for r in ("name", "section", "first"))
+                    for n in range(m.rowCount())]  # fmt: skip
+
+        assert groups() == [
+            ("Bonus", "", False), ("c.flac", "Disc 1 of 2", True),
+            ("b.flac", "Disc 1 of 2", False), ("a.flac", "Disc 2 of 2", True),
+            ("e.flac", "Disc 1 of 2", True), ("d.flac", "Disc 1 of 2", False),
+        ]  # fmt: skip
+        assert m.data(m.index(6), role["first"]) is False  # past the rows
+        # a folder's row 66 high, a song's 38, each disc's first 28 higher for its heading
+        assert m.pinnedAt(0, 30.0, 66.0, 38.0, 28.0)["text"] == ""  # the folder: under none
+        assert m.pinnedAt(1, 10.0, 66.0, 38.0, 28.0) == {"text": "Disc 1 of 2", "count": "",
+                                                          "y": 0.0}  # fmt: skip
+        assert m.pinnedAt(1, 50.0, 66.0, 38.0, 28.0)["y"] == -12.0  # going with b.flac
+        for mode in ("small", "large", "cards"):
+            view.setMode(mode)
+            assert {r[1:] for r in groups()} == {("", False)}, mode
+            assert m.pinnedAt(1, 10.0, 66.0, 38.0, 28.0)["text"] == ""
+        view.setMode("list")
+        with qtbot.waitSignal(m.countChanged, timeout=5000):
+            m.set_search("disc")  # by name: none
+        assert {r[1:] for r in groups()} == {("", False)}
+    finally:
+        view.property("model").wait()
+        index.close()
+
+
 # an artist's folders of mixed years, a one-album artist whose songs share one, and a folder of
 # folders (#165)
 YEARS = [

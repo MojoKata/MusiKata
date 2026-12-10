@@ -4,7 +4,7 @@ import "."
 
 // A row of Folders' List mode (R2.9.4, L07-folders-list, L26, L27), the one table of a folder's
 // folders and songs: its checkbox; # (#165), a song's track number as an album's # shows it, its
-// disc unseen; a folder two rows tall, its cover the row's full height, its name over its counts, then the artist, album and year its songs share and their total time; a
+// disc the heading over its disc's songs (R2.6.3, FoldersView); a folder two rows tall, its cover the row's full height, its name over its counts, then the artist, album and year its songs share and their total time; a
 // song one row tall with its icon (its embedded cover when it has one), its name, artist, album,
 // genre, year, rating and time, a value that differs from the rest of the folder marked (R2.9.7).
 // FROM PATH ends the row: a song's path-match chip (R3.9: Match, Fixable or Untagged, how in its

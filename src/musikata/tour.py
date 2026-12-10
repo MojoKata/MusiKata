@@ -106,7 +106,9 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # is L10; a search being typed, R2.7, is L12). L03 and L07 show the Edit tags
 # panel (R4.2) as their mockups do, open on the songs selected with fields typed into it ("edit");
 # an album's page and an artist's show a search typed into the header over them, as their mockups do
-# (L02, L11, R2.7); an album's page and Folders' Cards are tinted by their covers' colours (R6.2.2),
+# (L02, L11, R2.7); L02's album, Hymns for Machines, is on two discs, its songs under a heading for
+# each (R2.6.3), as L38 lists its folder's in Folders' List (R2.9.4); an album's page and Folders'
+# Cards are tinted by their covers' colours (R6.2.2),
 # which are waited for as the covers are. N01, N02 and N03 are Now Playing (R11.4) over Glass
 # Harbor's page, cued at Signal Fires with two songs added, with Waveform (R11.4.1), 3D analyzer
 # (R11.4.2) and the picker cleared (R11.4.3): paused, as every screen is, so the cover's spectrum
@@ -207,11 +209,12 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # first song played (Player.go) and its tile's spectrum standing still at generated levels, as the
 # mockup draws them (CoverSpectrum.go: nothing is heard); every other screen is paused, so a
 # playing cover there shows its bars as stubs (R2.6.1).
+HYMNS = "Ironwood Choir/Hymns for Machines"  # the demo library's album on two discs (R2.6.3)
 MINI = {"view": "album", "album": "Glass Harbor", "queue": "Glass Harbor", "at": 3,
         "added": ["Neap Tide", "Moonpull"], "spaces": "cocoa"}  # fmt: skip
 STEPS: list[tuple[str, dict[str, Any]]] = [
     ("L01-albums", {"view": "albums", "queue": "Glass Harbor"}),
-    ("L02-album", {"view": "album", "album": "Glass Harbor", "search": "rating:>=4"}),
+    ("L02-album", {"view": "album", "album": "Hymns for Machines", "search": "rating:>=4"}),
     ("L10-artists", {"view": "artists"}),
     ("L17-sidebar-icons", {"view": "albums", "queue": "Glass Harbor", "sidebar": "icons"}),
     ("L18-first-scan", {"view": "albums", "scan": {"done": 4_800, "of": 12_000, "rate": 120.0}}),
@@ -263,6 +266,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("L26-songs-cards", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "cards"}),
     ("L26-songs-list", {"view": "folders", "folder": "Lumen Drift/Tide Tables", "mode": "list"}),
     ("L27-songs-mixed", {"view": "folders", "folder": "Mara Okafor", "mode": "small"}),
+    ("L38-folder-discs", {"view": "folders", "folder": HYMNS, "mode": "list"}),
     (
         "L19-folder-menus",
         {

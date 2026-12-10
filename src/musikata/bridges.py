@@ -315,7 +315,8 @@ class AlbumPage(QObject):
         self._id = -1
         self._playing = -1  # the id of the album playing
         self._values: dict[str, object] = {}
-        self._songs = SongsModel(read, "tracks", self, "album_id = ?", (-1,), searcher)
+        # its songs under a heading for each disc (R2.6.3)
+        self._songs = SongsModel(read, "tracks", self, "album_id = ?", (-1,), searcher, discs=True)
 
     def load(self, album_id: int, search: str | None = None) -> bool:
         """Shows the album with that id, its songs filtered by `search` (R2.7; None: the search

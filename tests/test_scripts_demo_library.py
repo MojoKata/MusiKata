@@ -98,6 +98,38 @@ def test_glass_harbor_has_t02s_art_its_cover_embedded_and_in_the_folder_and_back
     assert demo.cover_png(311, 32)[:8] == b"\x89PNG\r\n\x1a\n"
 
 
+def test_hymns_for_machines_is_on_two_discs_in_one_folder():
+    """R2.6.3 (L02-album, L38-folder-discs): seven songs a disc, each numbered from 1 on its disc,
+    the Disc total 2, the files named "1-01 - …" as a ripper names a set's, in the album's one
+    folder."""
+    songs = [
+        s for s in demo.plan().songs if s.path.startswith("Ironwood Choir/Hymns for Machines/")
+    ]
+    assert [(s.tags["disc"], s.tags["track"]) for s in songs] == [
+        (d, t) for d in (1, 2) for t in range(1, 8)
+    ]
+    assert {(s.tags["disctotal"], s.tags["tracktotal"]) for s in songs} == {(2, 7)}
+    assert [os.path.basename(s.path)[:5] for s in songs[6:8]] == ["1-07 ", "2-01 "]
+
+
+@pytest.mark.slow
+def test_a_sets_disc_is_written_by_every_kind_and_a_single_discs_is_not(tmp_path):
+    """R2.6.3: Hymns for Machines' discs reach the index; one disc's "1 of 1" is left unwritten,
+    as a ripper leaves it."""
+    pytest.importorskip("mutagen")
+    from musikata_core.tags import read
+
+    for kind in demo.KINDS:
+        for disc, total, want in ((2, 2, (2, 2)), (1, 1, (None, None))):
+            tags = {"title": "Harbor Night", "track": 1, "disc": disc, "disctotal": total}
+            song = demo.Song(f"x{disc}.{demo.KINDS[kind][0]}", kind, tags)
+            path = str(tmp_path / song.path)
+            demo.encode(path, kind, 0.2, 440)
+            demo.tag(path, song)
+            got, _ = read(path)
+            assert (got.disc, got.disctotal) == want, (kind, disc)
+
+
 def test_the_folders_have_every_shape_of_folder_cover():
     """R5.8: artists with one, two, three and five albums, and albums a level further down."""
     folders = {os.path.dirname(s.path) for s in demo.plan().songs}

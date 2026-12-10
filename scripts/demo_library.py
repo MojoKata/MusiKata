@@ -39,7 +39,8 @@ KINDS = {
 }
 
 # the mockups' albums (docs/mockups/src/render.py, ALBUMS; tests/test_scripts_demo_library.py
-# holds the two together): artist, album, year, genre, cover seed, songs, kind, folder, what's odd
+# holds the two together): artist, album, year, genre, cover seed, songs, kind, folder, what's odd;
+# Hymns for Machines is on two discs, its files named "1-01 - …" in one folder (R2.6.3's headings)
 ALBUMS = [
     (
         "Lumen Drift",
@@ -61,7 +62,17 @@ ALBUMS = [
     ("Hollow Coast", "Breakwater", 2023, "Alternative", 83, 11, "wav", "", ""),
     ("Nadia Reyes Trio", "Blue Hour Sessions", 2015, "Jazz", 97, 7, "aiff", "", ""),
     ("Static Bloom", "Neon Fieldwork", 2024, "Electronic", 101, 12, "mp3", "", "genres-in-one"),
-    ("Ironwood Choir", "Hymns for Machines", 2019, "Classical", 113, 14, "flac", "", "embedded"),
+    (
+        "Ironwood Choir",
+        "Hymns for Machines",
+        2019,
+        "Classical",
+        113,
+        14,
+        "flac",
+        "",
+        "embedded two-discs",
+    ),
     ("Ghost Meridian", "Afterlight", 2021, "Post-Rock", 127, 6, "mp3", "", "id3v1-too"),
     ("Lumen Drift", "Tide Tables", 2022, "Electronic", 131, 9, "flac", "Tide Tables", "tide"),
     ("Saffron Avenue", "Paper Moons", 2014, "Pop", 139, 12, "aac", "", ""),
@@ -270,16 +281,19 @@ def _album(row, rng: random.Random, lib: Library) -> None:
         for _ in titles[:count]:  # the ratings its tracks would have had: the albums after it
             rng.choice((0, 0, 3, 4, 5))  # are as they were
         return
+    discs = 2 if "two-discs" in odd else 1
+    per_disc = -(-count // discs)
     for n, title in enumerate(titles[:count], 1):
+        disc, track = divmod(n - 1, per_disc)
         tags: dict[str, object] = {
             "title": title,
             "artist": artist,
             "album": album,
             "albumartist": artist,
-            "track": n,
-            "tracktotal": count,
-            "disc": 1,
-            "disctotal": 1,
+            "track": track + 1,
+            "tracktotal": min(per_disc, count - disc * per_disc),
+            "disc": disc + 1,
+            "disctotal": discs,
             "year": None if "no-year" in odd else year,
             "genre": [] if genre is None else [genre],
             "rating": rng.choice((0, 0, 3, 4, 5)),
@@ -295,9 +309,10 @@ def _album(row, rng: random.Random, lib: Library) -> None:
             tags["artist"] = "lumen drift" if n == 4 else artist
         if "genres-in-one" in odd:
             tags["genre"] = [f"{genre}; Ambient"]
+        number = f"{disc + 1}-{track + 1:02d}" if discs > 1 else f"{n:02d}"
         lib.songs.append(
             Song(
-                f"{folder}/{n:02d} - {named(title)}.{ext}",
+                f"{folder}/{number} - {named(title)}.{ext}",
                 kind,
                 tags,
                 odd & {"id3v23", "id3v1-too", "track-04", "lower-keys", "cp1251"},
@@ -654,6 +669,8 @@ def _tag_id3(path: str, song: Song) -> None:
     if t.get("track"):
         track = f"{t['track']:02d}" if "track-04" in song.shape else f"{t['track']}/{total}"
         tags.add(id3.TRCK(encoding=3, text=track))
+    if (t.get("disctotal") or 0) > 1:  # a set's disc, as a ripper writes it (R2.6.3)
+        tags.add(id3.TPOS(encoding=3, text=f"{t['disc']}/{t['disctotal']}"))
     if t.get("year"):
         tags.add((id3.TYER if v23 else id3.TDRC)(encoding=3, text=str(t["year"])))
     if t.get("genre"):
@@ -691,6 +708,9 @@ def _tag_vorbis(path: str, song: Song) -> None:
         ("ALBUMARTIST", t.get("albumartist")),
         ("TRACKNUMBER", t.get("track")),
         ("TRACKTOTAL", t.get("tracktotal")),
+        # a set's disc, as a ripper writes it (R2.6.3); a single disc's isn't written
+        ("DISCNUMBER", t.get("disc") if (t.get("disctotal") or 0) > 1 else None),
+        ("DISCTOTAL", t.get("disctotal") if (t.get("disctotal") or 0) > 1 else None),
         ("DATE", t.get("year")),
         ("COMPILATION", "1" if t.get("compilation") else None),
     ):
@@ -742,6 +762,8 @@ def _tag_mp4(path: str, song: Song) -> None:
         audio["\xa9gen"] = [str(g) for g in t["genre"]]  # type: ignore[union-attr]
     if t.get("track"):
         audio["trkn"] = [(int(t["track"]), int(t.get("tracktotal") or 0))]  # type: ignore[call-overload]
+    if (t.get("disctotal") or 0) > 1:  # a set's disc (R2.6.3)
+        audio["disk"] = [(int(t["disc"]), int(t["disctotal"]))]  # type: ignore[call-overload]
     if t.get("compilation"):
         audio["cpil"] = True
     if t.get("rating"):  # R10.4: 20 … 100

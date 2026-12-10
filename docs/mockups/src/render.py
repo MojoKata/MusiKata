@@ -92,6 +92,22 @@ GLASS = ["Tidewater", "Glass Harbor", "Small Hours", "Signal Fires", "Undertow",
          "Lowlight", "Salt in the Wires", "Breakers", "Harbor Lights (Reprise)"]
 GLASS_LEN = ["4:02", "5:11", "3:47", "4:18", "6:03", "3:55", "4:40", "5:26", "3:12", "2:58"]
 GLASS_RATE = [4, 5, 3, 5, 4, 3, 0, 4, 3, 4]
+# Hymns for Machines, on two discs of seven (R2.6.3), as the demo library has it: disc, track, title,
+# rating, time
+HYMNS = [(1 + i // 7, 1 + i % 7, title, rate, length) for i, (title, rate, length) in enumerate([
+    ("Fern Drift", 5, "4:12"), ("Static Fern", 4, "3:58"), ("Iron Fern", 0, "5:20"), ("Dawn Silver", 3, "4:44"),
+    ("Quiet Meridian", 0, "6:31"), ("Lantern Tide", 5, "3:27"), ("Night Dawn", 5, "4:05"),
+    ("Harbor Night", 4, "5:02"), ("Atlas Arc", 3, "3:49"), ("Amber Meridian", 3, "4:36"),
+    ("Night Static", 0, "3:15"), ("Salt Night", 5, "4:58"), ("Salt Cinder", 0, "3:41"),
+    ("Cinder Night", 3, "5:17")])]
+HYMNS_PLAYS = [12, 9, 4, 7, 3, 15, 11, 8, 5, 6, 2, 10, 1, 4]
+
+
+def disc_heading(p, x, y, words):
+    """A disc's heading over its first song (R2.6.3), as the queue's group headings (#161): its words
+    in the faint small capitals, 28 high."""
+    text(p, x + 10, y + 7, words.upper(), 11, "faint", 700, h=16)
+    return 28
 
 
 # ------------------------------------------------------------------ painting helpers
@@ -1252,23 +1268,23 @@ GLASS_PLAYS = [31, 44, 18, 52, 27, 15, 9, 22, 13, 11]
 
 def l02_album(p):
     """An album's page with the header (R6.4) and a search typed into it (R2.7): rating:>=4 leaves
-    the songs of four stars and up, 6 of 10, each with its own track number."""
+    the songs of four stars and up, 6 of 14, each with its own track number, under the heading of
+    its disc, the album being on two (R2.6.3): four of the first disc's, then two of the second's."""
     window(p)
     sidebar(p, "Albums")
     x0 = SIDE_W + 28
     g = QLinearGradient(0, 0, 0, 346)
-    g.setColorAt(0, col("#0f3b57", 0.9)); g.setColorAt(1, col("bg", 0.0))
+    g.setColorAt(0, col(art_colour(113), 0.5)); g.setColorAt(1, col("bg", 0.0))
     rect(p, SIDE_W, 0, W - SIDE_W, 346, 0, g)
-    header(p, None, "6 of 10 songs", back="Albums", typed="rating:>=4", toggles=False, sort=None)
+    header(p, None, "6 of 14 songs", back="Albums", typed="rating:>=4", toggles=False, sort=None)
     window_buttons(p)
     shadow(p, x0, 72, 220, 220, 12, 22)
-    art(p, x0, 72, 220, 11, 12)
-    playing_cover(p, x0, 72, 220, 12)
+    art(p, x0, 72, 220, 113, 12)
     tx = x0 + 248
-    text(p, tx, 86, "ALBUM · 2019 · ELECTRONIC", 11, "#b9e6f2", 700)
-    text(p, tx, 108, "Glass Harbor", 40, "text", 800)
-    text(p, tx, 166, "Lumen Drift", 17, "text", 600)
-    text(p, tx, 194, "10 songs · 44 min · FLAC 16-bit/44.1 kHz", 12.5, "muted")
+    text(p, tx, 86, "ALBUM · 2019 · CLASSICAL", 11, "#d9dde8", 700)
+    text(p, tx, 108, "Hymns for Machines", 40, "text", 800)
+    text(p, tx, 166, "Ironwood Choir", 17, "text", 600)
+    text(p, tx, 194, "14 songs · 1 h 3 min · FLAC 16-bit/44.1 kHz", 12.5, "muted")
     bx = tx
     bx += button(p, bx, 236, "Play", "primary", "play", w=104) + 10
     bx += button(p, bx, 236, "Shuffle", "ghost", "shuffle") + 10
@@ -1277,35 +1293,34 @@ def l02_album(p):
     rect(p, bx, 236, 34, 34, 9, "surface", "borderStrong")
     icon(p, "more", bx + 17, 253, 16, "muted")
     cx = tx
-    cx += chip(p, cx, 284, "Art embedded in 10 of 10", "ok", "okSoft", ic="check") + 8
-    cx += chip(p, cx, 284, "cover.jpg in folder", "muted", "raised", ic="image") + 8
+    cx += chip(p, cx, 284, "Art embedded in 14 of 14", "ok", "okSoft", ic="check") + 8
     chip(p, cx, 284, "Tags match path", "ok", "okSoft", ic="check")
-    # the tracks the search leaves, each with its own number
+    # the tracks the search leaves, each with its own number, under its disc's heading
     ty = 332
     tw_total = W - SIDE_W - 56
     cols = [("#", x0 + 4, 26, "right"), ("TITLE", x0 + 48, 380, "left"), ("RATING", x0 + 560, 90, "left"),
             ("PLAYS", x0 + 690, 60, "right"), ("TIME", x0 + tw_total - 70, 60, "right")]
     table_header(p, x0, ty, cols, tw_total)
-    shown = [i for i, r in enumerate(GLASS_RATE) if r >= 4]
-    for row, i in enumerate(shown):
-        y = ty + 34 + row * 40
-        cur, hover = i == 3, i == 7
-        if cur:
-            rect(p, x0 - 8, y, tw_total + 16, 38, 8, "accentSoft")
+    y, disc = ty + 34, 0
+    for i, (d, track, title, rate, length) in enumerate(HYMNS):
+        if rate < 4:
+            continue
+        if d != disc:   # the first of its disc listed: its heading over it
+            disc = d
+            y += disc_heading(p, x0 - 8, y, f"Disc {d} of 2")
+        hover = i == 7
         if hover:
             rect(p, x0 - 8, y, tw_total + 16, 38, 8, "hover")
             icon(p, "play", x0 + 22, y + 19, 13, "text")
-        elif cur:
-            for k, hh in enumerate((8, 13, 6)):
-                rect(p, x0 + 15 + k * 5, y + 26 - hh, 3, hh, 1, "accentHi")
         else:
-            text(p, x0 + 4, y, str(i + 1), 13, "muted", w=26, h=38, align="right")
-        text(p, x0 + 48, y, GLASS[i], 13.5, "accentHi" if cur else "text", 600 if cur else 400, h=38, w=380)
-        stars(p, x0 + 560, y + 19, GLASS_RATE[i], r=5, gap=13)
-        text(p, x0 + 690, y, str(GLASS_PLAYS[i]), 12.5, "muted", w=60, h=38, align="right")
+            text(p, x0 + 4, y, str(track), 13, "muted", w=26, h=38, align="right")
+        text(p, x0 + 48, y, title, 13.5, "text", 400, h=38, w=380)
+        stars(p, x0 + 560, y + 19, rate, r=5, gap=13)
+        text(p, x0 + 690, y, str(HYMNS_PLAYS[i]), 12.5, "muted", w=60, h=38, align="right")
         if hover:
             icon(p, "more", x0 + tw_total - 92, y + 19, 15, "muted")
-        text(p, x0 + tw_total - 70, y, GLASS_LEN[i], 12.5, "muted", w=60, h=38, align="right", mono=True)
+        text(p, x0 + tw_total - 70, y, length, 12.5, "muted", w=60, h=38, align="right", mono=True)
+        y += 40
     nowbar(p)
 
 
@@ -1752,6 +1767,20 @@ E_FOLDERS = {
 }
 
 
+E_FOLDERS["hymns"] = {   # an album's folder of two discs, its files named 1-01 to 2-07 (R2.6.3)
+    "crumbs": ["Ironwood Choir", "Hymns for Machines"], "sub": "14 songs", "pics": [113],
+    "name": "Hymns for Machines", "over": "FOLDER · 14 SONGS · 418 MB · FLAC", "art": "Cover embedded in 14 of 14",
+    "chips": [("Embedded", "ok", "okSoft", "image"), ("Match", "ok", "okSoft", "check")],
+    "line": None,
+    "folders": [],
+    "songs": [(f"{d}-{t:02d} - {title}.flac", "Ironwood Choir", "Hymns for Machines", "Classical", "2019", rate,
+               length, 113, ("ok", "Match")) for d, t, title, rate, length in HYMNS],
+    "tip": None,
+    "common": "Classical",
+    "discs": 2,
+}
+
+
 def folder_strip(p, f, x0, cw):
     """The strip heading a folder that holds songs (R2.9.7), as L08 draws it; returns where its Play
     button is."""
@@ -1766,9 +1795,10 @@ def folder_strip(p, f, x0, cw):
     cx = tx + 114 + 34 + 16
     for label, fg, bg, ic in f["chips"]:
         cx += chip(p, cx, 180, label, fg, bg, ic=ic) + 8
-    rect(p, x0, 236, cw, 42, 10, "warnSoft")
-    icon(p, "attention", x0 + 22, 257, 16, "warn")
-    text(p, x0 + 40, 236, f["line"], 12.5, "warn", h=42, w=cw - 60)
+    if f["line"]:   # how its files differ from their path; none when they all match
+        rect(p, x0, 236, cw, 42, 10, "warnSoft")
+        icon(p, "attention", x0 + 22, 257, 16, "warn")
+        text(p, x0 + 40, 236, f["line"], 12.5, "warn", h=42, w=cw - 60)
     return tx, 174
 
 
@@ -1910,9 +1940,10 @@ def e_list(p, f, x0, cw, selected=()):
     """List: one table for the folders and songs, as L07's, with GENRE (a folder's "—": folders carry
     none) and the tag-checking column (FROM PATH), a folder's state chip in it, and the marks on
     values that differ from the rest of the folder; the line under the strip says how its own songs
-    differ from their path. # is a song's track number (#165), its disc unseen. Narrower than its columns, the
-    table scrolls across, the checkbox, # and name pinned (R18.3): its columns are cut at the view's edge, the
-    bar across at its foot."""
+    differ from their path. # is a song's track number (#165), its disc shown by the heading over each disc's
+    songs when they are on more than one (R2.6.3, `discs`). Narrower than its columns, the table scrolls
+    across, the checkbox, # and name pinned (R18.3): its columns are cut at the view's edge, the bar across at
+    its foot."""
     has_folders = bool(f["folders"])
     cols = [("", x0 + 6, 16, "left"), ("#", x0 + 30, 22, "right"), ("NAME", x0 + 60, 170, "left"),
             ("ARTIST", x0 + 290, 110, "left"),
@@ -1920,7 +1951,7 @@ def e_list(p, f, x0, cw, selected=()):
             ("RATING", x0 + 690, 70, "left"), ("TIME", x0 + 770, 40, "right"), ("FROM PATH", x0 + 830, 150, "left")]
     p.save()
     p.setClipRect(QRectF(x0 - 8, 0, cw + 16, H - BAR_H), Qt.IntersectClip)
-    ty = 292
+    ty = 292 if f["line"] else 236
     table_header(p, x0, ty, cols, max(cw, 980))
     checkbox(p, x0 + 6, ty + 8, False, partial=bool(selected))
     y = ty + 34
@@ -1938,7 +1969,11 @@ def e_list(p, f, x0, cw, selected=()):
             chip(p, x0 + 830, y + 21, st[1], st[0], st[0] + "Soft", 22, ic="attention", size=11)
         y += 64
         line(p, x0, y - 0.5, x0 + max(cw, 980), y - 0.5, "border")
+    disc = ""
     for fn, artist, album, genre, year, rating, length, seed, st in f["songs"]:
+        if f.get("discs") and fn[0] != disc:   # a disc's first song: its heading over it (R2.6.3)
+            disc = fn[0]
+            y += disc_heading(p, x0, y, f"Disc {disc} of {f['discs']}")
         if y > H - BAR_H - 36:
             break
         on = fn in selected
@@ -1946,6 +1981,8 @@ def e_list(p, f, x0, cw, selected=()):
             rect(p, x0, y + 1, max(cw, 980), 34, 8, "sel")
         checkbox(p, x0 + 6, y + 10, on)
         number = E_TRACKS.get(fn, fn[:2].lstrip("0") if fn[:2].isdigit() else "")
+        if f.get("discs"):   # 1-07: the track alone, its disc the heading's
+            number = fn[2:4].lstrip("0")
         text(p, x0 + 30, y, number, 12.5, "muted", w=22, h=36, align="right", mono=True)
         nx = x0 + (126 if has_folders else 88)
         if seed:
@@ -1976,6 +2013,14 @@ def l05_folders_large(p):
     """Inside Lumen Drift in Large images: the strip at its head, the folder holding songs of its own;
     then its folders and its songs in one grid of Large's tiles."""
     e_view(p, "lumen", 0, hover="Remixes", playing="2019 - Glass Harbor")
+    nowbar(p)
+
+
+def l38_folder_discs(p):
+    """Inside Hymns for Machines in List: an album's folder on two discs, its songs under a heading
+    for each disc (R2.6.3), "Disc 1 of 2" over the first disc's seven, "Disc 2 of 2" over the
+    second's, # each song's track on its disc."""
+    e_view(p, "hymns", 3)
     nowbar(p)
 
 
@@ -5385,6 +5430,7 @@ SCREENS = {
     "L20-playing-covers": l20_playing_covers,
     "L26-songs-folder-e-songs": l26_songs_folder_e_songs,
     "L27-songs-folder-e-mixed": l27_songs_folder_e_mixed,
+    "L38-folder-discs": l38_folder_discs,
     "L29-problems-copies-b": l29_problems_copies_b,
     "L30-review-copies": l30_review_copies,
     "L31-problems-group": l31_problems_group,

@@ -67,7 +67,11 @@ a scan takes. The database is never ahead of the files, so it can always be rebu
 
 A1.5. **List models.** The Songs view of a 50,000-song library is a `QAbstractListModel` that
 pages rows from SQLite as they scroll into view; QML never holds the whole library. Sorting and
-filtering are SQL, not proxy models.
+filtering are SQL, not proxy models. A list whose rows are grouped under headings (the queue's
+groups, R11.4.3; an album's discs, R2.6.3) has each row say which heading it is under and whether
+it is the first; where the heading held at the list's top goes is asked of the model from the row
+at the top and the rows' heights (`musikata.listgroups`), as a view makes delegates only for the
+rows in sight and can't measure a group from them.
 
 A1.6. **The tour.** `--tour DIR` drives the real app through every screen of the mockups on a demo
 library and saves `DIR/<screen>.png`, offscreen, as AppKata's does. It is how the screenshots are
@@ -183,6 +187,7 @@ on a module this table doesn't name, or one whose area isn't the table's.
 | `musikata.covers` | app | Covers' thumbnails, folders' mosaics and a song's own embedded cover (Folders' song tiles, #148), made off the GUI thread and cached, as QML loads them (R5.1, R5.8, A2.1, A2.7), with their corners rounded for the mini player (R15.2), and how an image is decoded off the GUI thread (`decoded`, which the Album art dialog uses too), Qt's image threads started on the GUI thread (`start_image_threads`) |
 | `musikata.player` | app | The playback thread and the sound device, its sinks made on the GUI thread (A4.1, A4.6) |
 | `musikata.nowplaying` | app | The now-playing bar's words and Up next's list (R6.5, R7.2) |
+| `musikata.listgroups` | app | A list's rows in groups under headings, each held at the list's top as it scrolls within the room its group takes, by the rows' own heights: the queue's three groups (R11.4.3) and an album's discs, "Disc 1 of 2", on its page and in Folders' List (R2.6.3); the plain functions every such list's model asks, and PinnedHeading.qml and Heading.qml the one look and placing they share |
 | `musikata.waveforms` | app | Waveforms in the running app: the shown song's and the next one's, found in the index or worked out on the worker processes off the GUI thread, a flat line filling in as the parts come, kept once whole (R11.1.1, A5.1) |
 | `musikata.waveitem` | app | The waveform's Qt Quick item: its bars as scene-graph geometry, the played part in the gradient, painted into an image where Qt Quick renders in software (R11.1, A5.3) |
 | `musikata.analyzeritem` | app | The 3D analyzer's Qt Quick item: the landscape of the last seconds' spectra from the analyzer's ring as one scene-graph geometry node (one painted image node where Qt Quick renders in software), its frame rate (up to 60, 30 when frames come late), and when it draws and wants samples, the last shared with the radial analyzers (`Paced`) (R11.3 to R11.3.2, R11.5.3, A5.3, A5.5) |

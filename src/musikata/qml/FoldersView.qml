@@ -35,6 +35,10 @@ import "."
 // says how in a line under its strip (R2.9.7).
 // A folder or file dragged, in every mode, carries its songs, or the selection's when it is in
 // it, and gives a file manager the folders and files themselves (R2.9.6, R6.10).
+// In List, a folder's songs on more than one disc are under a heading for each disc, "Disc 1 of 2"
+// (R2.6.3), after its folders, held at the list's top as it scrolls as the queue's are
+// (PinnedHeading, R11.4.3), the rows going out of sight under it; a heading is no row: the keys,
+// clicks and drags go over it. The image modes have none (FolderModel.show_discs).
 Item {
     id: view
     required property var library
@@ -74,7 +78,7 @@ Item {
             return
         view.current = n
         view.rowsModel.click(n, false, false)
-        rows.positionViewAtIndex(n, ListView.Contain)
+        held.reveal(n)  // clear of a disc's heading held at the top
     }
 
     // not behind a modal dialog (Main's `modal`)
@@ -281,7 +285,7 @@ Item {
     Item {  // List's header, with the checkbox that selects every row or none
         id: listHead
         visible: view.listMode
-        x: rows.x
+        x: rowsArea.x
         y: view.stripShown ? strip.y + strip.height + 8 : 0
         width: rows.width
         height: visible ? 34 : 0
@@ -302,211 +306,237 @@ Item {
 
     // ---------- the rows, in every mode ----------
 
-    ListView {
-        id: rows
-        objectName: "folderRows"
-        readonly property bool large: view.mode === "large"
-        readonly property bool cards: view.mode === "cards"
-        // the grid of the image modes: the mode's one tile size, as many to a row as fit, the room
-        // left at the row's end (musikata.narrow.grid, #148); columns, each cell's size, the tile
-        readonly property var layout: view.library.narrow.grid(cards ? "cards" : large ? "large" : "small", width)
-        readonly property int columns: layout.columns
-        readonly property real cellWidth: layout.cellWidth
-        readonly property real tile: layout.tileWidth
-        readonly property real cellHeight: layout.cellHeight
-        readonly property real gridTop: 8
+    Item {  // where the rows are: their top hidden under a disc's heading held there (List)
+        id: rowsArea
+        readonly property real listTop: view.listMode ? listHead.y + listHead.height : (view.stripShown ? strip.y + strip.height + 8 : 0)
         x: view.gridMode ? 28 : 20
-        y: view.listMode ? listHead.y + listHead.height : (view.stripShown ? strip.y + strip.height + 8 : 0)
+        y: listTop + held.cut
         width: view.width - x - (view.gridMode ? 10 : 16)
         height: view.height - y
         clip: true
-        interactive: false          // a drag draws the selection box; the wheel and the bar scroll
-        boundsBehavior: Flickable.StopAtBounds
-        topMargin: view.gridMode ? gridTop : 0
-        bottomMargin: 80            // room above the selection bar
-        // a line's tiles after its first are rows of no height at its foot: with the view's foot
-        // across the line they lie past it, and a list draws no row past its edge, so the line
-        // showed its first tile alone. The rows a line's height past the foot are drawn too (the
-        // clip hides what of them lies past it).
-        displayMarginEnd: view.gridMode ? rows.cellHeight : 0
-        model: view.rowsModel
-        ScrollBar.vertical: ScrollBar { }
-        // Smooth scrolling on (R6.13): the wheel glides the rows, any key held while there is no
-        // table to scroll across; Shift+wheel, and a touchpad's sideways, scroll a table's columns
-        // across
-        readonly property bool smooth: Theme.wheel !== null && Theme.wheel.on
-        SmoothWheel { acceptedModifiers: across.visible ? Qt.NoModifier : Qt.KeyboardModifierMask }
-        WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
-        WheelHandler { target: null; orientation: Qt.Horizontal; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
-        WheelHandler {  // off: Folders' own steps, as before
-            enabled: !rows.smooth
-            onWheel: (event) => {
-                // Shift+wheel, and a touchpad's sideways, scroll a table's columns across
-                if (across.visible && ((event.modifiers & Qt.ShiftModifier) || event.angleDelta.y === 0)) {
-                    across.by(event.angleDelta.y || event.angleDelta.x)
-                    return
+        ListView {
+            id: rows
+            objectName: "folderRows"
+            readonly property bool large: view.mode === "large"
+            readonly property bool cards: view.mode === "cards"
+            // the grid of the image modes: the mode's one tile size, as many to a row as fit, the room
+            // left at the row's end (musikata.narrow.grid, #148); columns, each cell's size, the tile
+            readonly property var layout: view.library.narrow.grid(cards ? "cards" : large ? "large" : "small", width)
+            readonly property int columns: layout.columns
+            readonly property real cellWidth: layout.cellWidth
+            readonly property real tile: layout.tileWidth
+            readonly property real cellHeight: layout.cellHeight
+            readonly property real gridTop: 8
+            readonly property real folderRow: 66  // List's rows: a folder's two rows tall, a song's one
+            readonly property real songRow: 38
+            y: -held.cut
+            width: rowsArea.width
+            height: view.height - rowsArea.listTop
+            clip: true
+            interactive: false          // a drag draws the selection box; the wheel and the bar scroll
+            boundsBehavior: Flickable.StopAtBounds
+            topMargin: view.gridMode ? gridTop : 0
+            bottomMargin: 80            // room above the selection bar
+            // a line's tiles after its first are rows of no height at its foot: with the view's foot
+            // across the line they lie past it, and a list draws no row past its edge, so the line
+            // showed its first tile alone. The rows a line's height past the foot are drawn too (the
+            // clip hides what of them lies past it).
+            displayMarginEnd: view.gridMode ? rows.cellHeight : 0
+            model: view.rowsModel
+            ScrollBar.vertical: ScrollBar { }
+            // Smooth scrolling on (R6.13): the wheel glides the rows, any key held while there is no
+            // table to scroll across; Shift+wheel, and a touchpad's sideways, scroll a table's columns
+            // across
+            readonly property bool smooth: Theme.wheel !== null && Theme.wheel.on
+            SmoothWheel { acceptedModifiers: across.visible ? Qt.NoModifier : Qt.KeyboardModifierMask }
+            WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+            WheelHandler { target: null; orientation: Qt.Horizontal; enabled: rows.smooth && across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+            WheelHandler {  // off: Folders' own steps, as before
+                enabled: !rows.smooth
+                onWheel: (event) => {
+                    // Shift+wheel, and a touchpad's sideways, scroll a table's columns across
+                    if (across.visible && ((event.modifiers & Qt.ShiftModifier) || event.angleDelta.y === 0)) {
+                        across.by(event.angleDelta.y || event.angleDelta.x)
+                        return
+                    }
+                    const most = Math.max(rows.originY - rows.topMargin, rows.contentHeight + rows.originY + rows.bottomMargin - rows.height)
+                    rows.contentY = Math.max(rows.originY - rows.topMargin, Math.min(most, rows.contentY - event.angleDelta.y))
                 }
-                const most = Math.max(rows.originY - rows.topMargin, rows.contentHeight + rows.originY + rows.bottomMargin - rows.height)
-                rows.contentY = Math.max(rows.originY - rows.topMargin, Math.min(most, rows.contentY - event.angleDelta.y))
+            }
+            TapHandler { onTapped: view.rowsModel.clearSelection() }
+
+            delegate: Item {
+                id: cell
+                required property int index
+                required property string kind
+                required property string name
+                required property string line
+                required property string cover
+                required property string track
+                required property string artist
+                required property string album
+                required property string genre
+                required property string year
+                required property int rating
+                required property string time
+                required property string third
+                required property var odd
+                required property bool playing
+                required property bool selected
+                required property string dot
+                required property string dotTip
+                required property var pathChip
+                required property string problem
+                required property string mark
+                required property bool dimmed
+                required property string section
+                required property bool first
+                readonly property bool isFolder: kind === "folder"
+                readonly property bool inGrid: view.gridMode  // folders, then songs, in one grid (#148)
+                readonly property int column: inGrid ? index % rows.columns : 0
+                // its disc's heading over it, the first of its disc (R2.6.3): List's alone
+                readonly property real headed: !inGrid && first ? held.headHeight : 0
+                width: rows.width
+                height: inGrid ? (column === 0 ? rows.cellHeight : 0) : headed + (isFolder ? rows.folderRow : rows.songRow)
+                z: inGrid ? 1 : 0
+
+                Heading { visible: cell.headed > 0; width: cell.width; height: cell.headed; text: cell.section }
+                Loader {
+                    x: cell.inGrid ? cell.column * rows.cellWidth + (rows.cards ? 0 : 4) : 0
+                    y: cell.inGrid && cell.column > 0 ? -rows.cellHeight : cell.headed
+                    width: cell.inGrid ? rows.tile : rows.width
+                    sourceComponent: view.listMode ? listRow : (rows.cards ? card : tile)
+                    // the current one's ring while the keys are in use (R18.2)
+                    Ring { reachable: false; presses: false; radius: 10; shown: cell.index === view.current && view.activeFocus }
+                }
+                Component {
+                    id: tile
+                    FolderTile {
+                        large: rows.large
+                        song: !cell.isFolder
+                        problem: cell.problem
+                        mark: cell.mark
+                        dimmed: cell.dimmed
+                        onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
+                        coverBars: view.coverBars
+                        dot: cell.dot
+                        dotTip: cell.dotTip
+                        name: cell.name
+                        line: cell.line
+                        cover: cell.cover
+                        playing: cell.playing
+                        selected: cell.selected
+                        onTapped: (modifiers) => view.tapped(cell.index, modifiers)
+                        onActivated: view.folders.activate(cell.index)
+                        onToggled: view.rowsModel.toggle(cell.index)
+                        onPlay: view.folders.playRow(cell.index)
+                        onMenu: songMenu.openFor(view.rowsModel, cell.index)
+                        DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
+                    }
+                }
+                Component {
+                    id: card
+                    FolderCard {
+                        song: !cell.isFolder
+                        mark: cell.isFolder ? cell.dot : cell.mark
+                        problem: cell.isFolder ? cell.dotTip : cell.problem
+                        dimmed: cell.dimmed
+                        onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
+                        tints: view.tints
+                        coverBars: view.coverBars
+                        pathChip: cell.pathChip
+                        name: cell.name
+                        line: cell.line
+                        cover: cell.cover
+                        playing: cell.playing
+                        selected: cell.selected
+                        onTapped: (modifiers) => view.tapped(cell.index, modifiers)
+                        onActivated: view.folders.activate(cell.index)
+                        onToggled: view.rowsModel.toggle(cell.index)
+                        onMenu: songMenu.openFor(view.rowsModel, cell.index)
+                        DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
+                    }
+                }
+                Component {
+                    id: listRow
+                    FolderListRow {
+                        objectName: "folderListRow"
+                        coverBars: view.coverBars
+                        columns: view.listColumns
+                        layout: view.listLayout
+                        shift: across.shift
+                        isFolder: cell.isFolder
+                        pathChip: cell.pathChip
+                        mark: cell.isFolder ? cell.dot : cell.mark
+                        problem: cell.isFolder ? cell.dotTip : cell.problem
+                        dimmed: cell.dimmed
+                        onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
+                        name: cell.name
+                        track: cell.track
+                        line: cell.line
+                        cover: cell.cover
+                        artist: cell.artist
+                        album: view.folders.thirdLabel === "FOLDER" ? cell.third : cell.album
+                        genre: cell.genre
+                        odd: cell.odd
+                        year: cell.year
+                        rating: cell.rating
+                        time: cell.time
+                        playing: cell.playing
+                        selected: cell.selected
+                        onTapped: (modifiers) => view.tapped(cell.index, modifiers)
+                        onActivated: view.folders.activate(cell.index)
+                        onToggled: view.rowsModel.toggle(cell.index)
+                        onMenu: songMenu.openFor(view.rowsModel, cell.index)
+                        rateLater: view.ratings !== null ? view.ratings.rateNote : ""
+                        onRated: (star) => { if (view.ratings) view.ratings.rateRow(view.rowsModel, cell.index, star) }
+                        DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
+                    }
+                }
+            }
+
+            // the drag box (R2.9.6): the rows it covers, worked out from the grid's geometry
+            DragHandler {
+                id: band
+                target: null
+                enabled: view.gridMode
+                property real startY: 0
+                onActiveChanged: {
+                    if (active) {
+                        startY = centroid.pressPosition.y + rows.contentY
+                        view.forceActiveFocus()
+                    }
+                }
+                onCentroidChanged: if (active) view.rowsModel.selectRows(view.covered(), (centroid.modifiers & Qt.ControlModifier) !== 0)
             }
         }
-        TapHandler { onTapped: view.rowsModel.clearSelection() }
-
-        delegate: Item {
-            id: cell
-            required property int index
-            required property string kind
-            required property string name
-            required property string line
-            required property string cover
-            required property string track
-            required property string artist
-            required property string album
-            required property string genre
-            required property string year
-            required property int rating
-            required property string time
-            required property string third
-            required property var odd
-            required property bool playing
-            required property bool selected
-            required property string dot
-            required property string dotTip
-            required property var pathChip
-            required property string problem
-            required property string mark
-            required property bool dimmed
-            readonly property bool isFolder: kind === "folder"
-            readonly property bool inGrid: view.gridMode  // folders, then songs, in one grid (#148)
-            readonly property int column: inGrid ? index % rows.columns : 0
-            width: rows.width
-            height: inGrid ? (column === 0 ? rows.cellHeight : 0) : (isFolder ? 66 : 38)
-            z: inGrid ? 1 : 0
-
-            Loader {
-                x: cell.inGrid ? cell.column * rows.cellWidth + (rows.cards ? 0 : 4) : 0
-                y: cell.inGrid && cell.column > 0 ? -rows.cellHeight : 0
-                width: cell.inGrid ? rows.tile : rows.width
-                sourceComponent: view.listMode ? listRow : (rows.cards ? card : tile)
-                // the current one's ring while the keys are in use (R18.2)
-                Ring { reachable: false; presses: false; radius: 10; shown: cell.index === view.current && view.activeFocus }
-            }
-            Component {
-                id: tile
-                FolderTile {
-                    large: rows.large
-                    song: !cell.isFolder
-                    problem: cell.problem
-                    mark: cell.mark
-                    dimmed: cell.dimmed
-                    onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
-                    coverBars: view.coverBars
-                    dot: cell.dot
-                    dotTip: cell.dotTip
-                    name: cell.name
-                    line: cell.line
-                    cover: cell.cover
-                    playing: cell.playing
-                    selected: cell.selected
-                    onTapped: (modifiers) => view.tapped(cell.index, modifiers)
-                    onActivated: view.folders.activate(cell.index)
-                    onToggled: view.rowsModel.toggle(cell.index)
-                    onPlay: view.folders.playRow(cell.index)
-                    onMenu: songMenu.openFor(view.rowsModel, cell.index)
-                    DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
-                }
-            }
-            Component {
-                id: card
-                FolderCard {
-                    song: !cell.isFolder
-                    mark: cell.isFolder ? cell.dot : cell.mark
-                    problem: cell.isFolder ? cell.dotTip : cell.problem
-                    dimmed: cell.dimmed
-                    onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
-                    tints: view.tints
-                    coverBars: view.coverBars
-                    pathChip: cell.pathChip
-                    name: cell.name
-                    line: cell.line
-                    cover: cell.cover
-                    playing: cell.playing
-                    selected: cell.selected
-                    onTapped: (modifiers) => view.tapped(cell.index, modifiers)
-                    onActivated: view.folders.activate(cell.index)
-                    onToggled: view.rowsModel.toggle(cell.index)
-                    onMenu: songMenu.openFor(view.rowsModel, cell.index)
-                    DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
-                }
-            }
-            Component {
-                id: listRow
-                FolderListRow {
-                    objectName: "folderListRow"
-                    coverBars: view.coverBars
-                    columns: view.listColumns
-                    layout: view.listLayout
-                    shift: across.shift
-                    isFolder: cell.isFolder
-                    pathChip: cell.pathChip
-                    mark: cell.isFolder ? cell.dot : cell.mark
-                    problem: cell.isFolder ? cell.dotTip : cell.problem
-                    dimmed: cell.dimmed
-                    onProblems: if (view.problems !== null) view.problems.openRow(view.rowsModel, cell.index)
-                    name: cell.name
-                    track: cell.track
-                    line: cell.line
-                    cover: cell.cover
-                    artist: cell.artist
-                    album: view.folders.thirdLabel === "FOLDER" ? cell.third : cell.album
-                    genre: cell.genre
-                    odd: cell.odd
-                    year: cell.year
-                    rating: cell.rating
-                    time: cell.time
-                    playing: cell.playing
-                    selected: cell.selected
-                    onTapped: (modifiers) => view.tapped(cell.index, modifiers)
-                    onActivated: view.folders.activate(cell.index)
-                    onToggled: view.rowsModel.toggle(cell.index)
-                    onMenu: songMenu.openFor(view.rowsModel, cell.index)
-                    rateLater: view.ratings !== null ? view.ratings.rateNote : ""
-                    onRated: (star) => { if (view.ratings) view.ratings.rateRow(view.rowsModel, cell.index, star) }
-                    DragSource { dragging: view.dragging; onCarry: view.dragging.carry(view.rowsModel, cell.index) }
-                }
-            }
-        }
-
-        // the drag box (R2.9.6): the rows it covers, worked out from the grid's geometry
-        DragHandler {
-            id: band
-            target: null
-            enabled: view.gridMode
-            property real startY: 0
-            onActiveChanged: {
-                if (active) {
-                    startY = centroid.pressPosition.y + rows.contentY
-                    view.forceActiveFocus()
-                }
-            }
-            onCentroidChanged: if (active) view.rowsModel.selectRows(view.covered(), (centroid.modifiers & Qt.ControlModifier) !== 0)
-        }
+    }
+    PinnedHeading {  // a disc's heading held at List's top (R2.6.3)
+        id: held
+        x: rowsArea.x
+        y: rowsArea.listTop
+        width: rowsArea.width
+        height: view.height - y
+        list: rows
+        ask: (top, into) => view.rowsModel.pinnedAt(top, into, rows.folderRow, rows.songRow, held.headHeight)
+        reserve: 12  // the scroll bar's room
+        headingName: "folderPinned"
     }
     AcrossBar {  // List's columns scrolled across
         id: across
         layout: view.listLayout
         span: rows.width
         visible: view.listLayout.scrolls && view.listMode
-        x: rows.x + view.listLayout.pinned
+        x: rowsArea.x + view.listLayout.pinned
         width: rows.width - view.listLayout.pinned - 10
-        anchors.bottom: rows.bottom
+        anchors.bottom: rowsArea.bottom
     }
     Rectangle {  // the drag box itself
         visible: band.active
         readonly property real x0: Math.min(band.centroid.pressPosition.x, band.centroid.position.x)
         readonly property real y0: Math.min(band.startY - rows.contentY, band.centroid.position.y)
-        x: rows.x + x0
-        y: rows.y + y0
+        x: rowsArea.x + x0
+        y: rowsArea.y + y0
         width: Math.abs(band.centroid.position.x - band.centroid.pressPosition.x)
         height: Math.abs(band.centroid.position.y + rows.contentY - band.startY)
         color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.12)

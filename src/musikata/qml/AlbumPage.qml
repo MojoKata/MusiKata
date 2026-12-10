@@ -17,6 +17,9 @@ import "."
 // it (R7.1), and the menu acts on the selection when the row is in it.
 // A song dragged carries it, or the selection when it is in it (R6.10, DragSource). While the music
 // root is read-only (R1.5.2, Library.writeNote), what would change its files waits, saying why.
+// On more than one disc, its songs are under a heading for each disc, "Disc 1 of 2" (R2.6.3), held
+// at the list's top as it scrolls as the queue's are (PinnedHeading, R11.4.3), the rows going out
+// of sight under it; a heading is no row: the keys, clicks and drags go over it.
 Item {
     id: page
     required property var library
@@ -62,7 +65,7 @@ Item {
         const row = page.tracks.press(event.key, event.modifiers, Math.max(1, Math.floor(songs.height / 42)))
         event.accepted = row !== -2
         if (row >= 0)
-            songs.positionViewAtIndex(row, ListView.Contain)
+            held.reveal(row)  // clear of a disc's heading held at the top
     }
     Connections {  // a song selected from outside (Ctrl+L, the tour): its row shown, once it has come
         target: page.tracks
@@ -270,6 +273,7 @@ Item {
         // lays them out ("album"): narrow, the rows scroll across, # and the title pinned (R18.3)
         readonly property var layout: page.library.narrow.columns("album", width)
         readonly property var columns: layout.columns
+        readonly property real listTop: 38  // the songs' top, under the columns' heads
 
         Item {
             width: table.width
@@ -289,50 +293,71 @@ Item {
         }
         Rectangle { y: 32; width: table.width; height: 1; color: Theme.border }
 
-        ListView {
-            id: songs
-            objectName: "albumSongs"
-            SmoothWheel { }  // R6.13
-            y: 38
+        Item {  // where the songs are: their top hidden under a disc's heading held there
+            id: songsArea
+            y: table.listTop + held.cut
             width: table.width
             height: table.height - y
             clip: true
-            reuseItems: true
-            spacing: 2
-            boundsBehavior: Flickable.StopAtBounds
-            model: page.album.songs
-            delegate: TrackRow {
-                required property int index
-                width: songs.width
-                columns: table.columns
-                layout: table.layout
-                shift: across.shift
-                focused: page.activeFocus
-                rateLater: page.ratings !== null ? page.ratings.rateNote : ""
-                onTapped: (modifiers) => page.tapped(index, modifiers)
-                onActivated: page.player.playFrom(page.tracks, index)
-                onMenu: songMenu.openFor(page.tracks, index)
-                onProblems: if (page.problems !== null) page.problems.openRow(page.tracks, index)
-                onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.tracks, index, star) }
-                DragSource { dragging: page.dragging; onCarry: page.dragging.carry(page.tracks, index) }
+            ListView {
+                id: songs
+                objectName: "albumSongs"
+                SmoothWheel { }  // R6.13
+                y: -held.cut
+                width: table.width
+                height: table.height - table.listTop
+                clip: true
+                reuseItems: true
+                spacing: 2
+                boundsBehavior: Flickable.StopAtBounds
+                model: page.album.songs
+                delegate: TrackRow {
+                    required property int index
+                    required property string section
+                    required property bool first
+                    width: songs.width
+                    heading: first ? section : ""  // its disc's heading (R2.6.3)
+                    columns: table.columns
+                    layout: table.layout
+                    shift: across.shift
+                    focused: page.activeFocus
+                    rateLater: page.ratings !== null ? page.ratings.rateNote : ""
+                    onTapped: (modifiers) => page.tapped(index, modifiers)
+                    onActivated: page.player.playFrom(page.tracks, index)
+                    onMenu: songMenu.openFor(page.tracks, index)
+                    onProblems: if (page.problems !== null) page.problems.openRow(page.tracks, index)
+                    onRated: (star) => { if (page.ratings) page.ratings.rateRow(page.tracks, index, star) }
+                    dragging: page.dragging  // the row, not its heading (R6.10)
+                    onCarry: page.dragging.carry(page.tracks, index)
+                }
+                ScrollBar.vertical: ScrollBar { }
+                bottomMargin: across.visible ? across.height : 0  // the last row clear of the bar across
+                WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
+                WheelHandler { target: null; orientation: Qt.Horizontal; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
             }
-            ScrollBar.vertical: ScrollBar { }
-            bottomMargin: across.visible ? across.height : 0  // the last row clear of the bar across
-            WheelHandler { target: null; acceptedModifiers: Qt.ShiftModifier; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.y || event.angleDelta.x) }
-            WheelHandler { target: null; orientation: Qt.Horizontal; enabled: across.visible; onWheel: (event) => across.by(event.angleDelta.x) }
+        }
+        PinnedHeading {  // a disc's heading held at the list's top (R2.6.3)
+            id: held
+            y: table.listTop
+            width: table.width
+            height: table.height - y
+            list: songs
+            ask: (top, into) => page.tracks.pinnedAt(top, into, 40 + songs.spacing, held.headHeight)
+            reserve: 12  // the scroll bar's room
+            headingName: "albumPinned"
         }
         AcrossBar {
             id: across
             layout: table.layout
             span: songs.width
-            x: songs.x + table.layout.pinned
+            x: table.layout.pinned
             width: songs.width - table.layout.pinned - 10
-            anchors.bottom: songs.bottom
+            anchors.bottom: songsArea.bottom
         }
         Text {  // a search that found none of its songs (R2.7)
             objectName: "empty"
             anchors.horizontalCenter: parent.horizontalCenter
-            y: songs.y + 40
+            y: table.listTop + 40
             width: Math.min(implicitWidth, table.width - 56)
             elide: Text.ElideRight
             visible: text !== ""

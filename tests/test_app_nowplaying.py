@@ -83,51 +83,6 @@ def wait_playing(qtbot, p, engine, n):
     )
 
 
-# ---------- the queue's sticky headings (#161, plain functions) ----------
-
-ROW, HEAD = 48, 28  # UpNext.qml's: a row, and the heading over a group's first row
-SECTIONS = ["Played"] * 3 + ["Now playing"] + ["Next"] * 4
-# laid out: rows 0-2 Played (0-76 with its heading, 76-124, 124-172), row 3 Now playing
-# (172-248, its heading 172-200), rows 4-7 Next (248-324, its heading 248-276, then 324, 372, 420)
-
-
-def pinned(view_top, tops=None):
-    """The heading pinned with the list scrolled to `view_top`: the row there and how far into
-    it the view's top is, as UpNext.qml reads them from its rows."""
-    tops = tops or [0, 76, 124, 172, 248, 324, 372, 420, 468]
-    row = max(i for i, t in enumerate(tops[:-1]) if t <= view_top) if view_top >= 0 else -1
-    into = view_top - tops[row] if row >= 0 else 0
-    return nowplaying.pinned_heading(nowplaying.spans(SECTIONS), row, into, ROW, HEAD)
-
-
-def test_a_queues_groups_are_its_runs_of_rows_under_one_heading():
-    assert nowplaying.spans(SECTIONS) == [(0, 3, "Played"), (3, 4, "Now playing"),
-                                          (4, 8, "Next")]  # fmt: skip
-    assert nowplaying.spans(["Now playing", "Next", "Played", "Played"]) == [
-        (0, 1, "Now playing"), (1, 2, "Next"), (2, 4, "Played"),
-    ]  # fmt: skip
-    assert nowplaying.spans([]) == []
-
-
-def test_a_heading_stays_in_view_within_the_room_its_group_takes():
-    """#161: a heading leaves its place over its group's first row only to stay in view, and
-    never the space its group takes: its bottom edge is between the top of the group's first
-    row and the top of its last. None while it is in its own place, or wholly out of view."""
-    assert pinned(0) is None  # every heading in its place
-    assert pinned(20) == ("Played", 0)  # its first row going: held at the top
-    assert pinned(50) == ("Played", 0)
-    assert pinned(96) == ("Played", 0)  # its last row's top meets its bottom edge
-    assert pinned(110) == ("Played", -14)  # then they go together
-    assert pinned(124) is None  # gone with its last row
-    assert pinned(180) is None  # Now playing, one row: straight along, in its own place
-    assert pinned(300) == ("Next", 0)  # Next held as its rows go by
-    assert pinned(392) == ("Next", 0)
-    assert pinned(400) == ("Next", -8)
-    assert pinned(-6) is None  # pulled past the top
-    assert nowplaying.pinned_heading([], 0, 0, ROW, HEAD) is None
-    assert nowplaying.pinned_heading(nowplaying.spans(SECTIONS), 99, 0, ROW, HEAD) is None
-
-
 # ---------- the words (plain functions) ----------
 
 
