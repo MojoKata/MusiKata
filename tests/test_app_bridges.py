@@ -991,7 +991,7 @@ def test_after_a_scan_the_songs_first_bytes_are_looked_at_a_step_at_a_time_in_th
     qtbot.waitUntil(lambda: unchecked() == 0, timeout=10_000)
     # and the look has ended, its last step finding none left: a step still to come would take
     # the songs made unchecked below, at the default step's size, and count in `steps`
-    qtbot.waitUntil(lambda: not lib._checking, timeout=10_000)
+    qtbot.waitUntil(lambda: not lib.checking, timeout=10_000)
     assert lib.property("attention").chip_counts()["extensions"] == 1
     assert lib.property("dot") == "ok"  # not a file that couldn't be read
     # an older index: no kind kept, the misnamed file read as a song by the reader its name says
