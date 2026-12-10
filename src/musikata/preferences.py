@@ -306,11 +306,11 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  value=look.get("cymatic_sand", "medium"), options=_options(SANDS),
                  tip="The sand of Now Playing's Cymatic, as its gear sets it"),
             _row("appearance.cymatic_cycle", "Cycle pattern",
-                 "Cymatic's figures take turns, C up to B and back, instead of following the "
+                 "Cymatic's patterns take turns, C up to B and back, instead of following the "
                  "music.", "switch", SHARED, value=bool(look.get("cymatic_cycle", False)),
                  tip="As Cymatic's gear sets it, for the mini player's Radial cymatic too"),
             _row("appearance.cymatic_cycle_seconds", "Cymatic cycle",
-                 "How long each figure holds while Cycle pattern cycles them.", "choice", SHARED,
+                 "How long each pattern holds while Cycle pattern is on.", "choice", SHARED,
                  value=look.get("cymatic_cycle_seconds", 15), options=_options(CYCLES)),
             _row("appearance.tint", "Tint views with the cover's colour",
                  "An album's page, Now Playing and Folders' cards take their cover's colour.",
