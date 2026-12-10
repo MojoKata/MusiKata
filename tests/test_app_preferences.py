@@ -959,10 +959,12 @@ def test_root_changes_reach_what_writes_with_them_at_once(shell, qtbot):
     assert shell.library.property("attention").same == [("Electronic", "Electronica")]
     qtbot.waitUntil(lambda: os.path.isfile(settings.root_path(root)), timeout=WAIT)
 
-    def kept():
+    def kept():  # the last two changes written: the pattern, then the genres saved after it
         with open(settings.root_path(root), encoding="utf-8") as f:
             doc = json.load(f)
-        return doc.get("patterns", {}).get("user") == ["{artist}/{album}/{track} - {title}"]
+        return doc.get("patterns", {}).get("user") == ["{artist}/{album}/{track} - {title}"] and (
+            doc.get("tags", {}).get("same_genres") == [["Electronic", "Electronica"]]
+        )
 
     qtbot.waitUntil(kept, timeout=WAIT)
     with open(settings.root_path(root), encoding="utf-8") as f:
