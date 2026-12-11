@@ -226,8 +226,10 @@ selected.
   covers ("Ignore for all 415 songs with these spellings"). The suggestions (no cover, a cover
   under 500 × 500, an album in one file) follow under their heading, drawn quieter, with no Ignore.
 - **A sync problem** of the song (R20.23) is a card of one line, the problem in words ("Year
-  changed on two computers"), with **Settle…**, which opens that problem's sync panel in the
-  Problems panel's place, and has no **Ignore**, as the grid's rows have none.
+  changed on two computers"; for a row that holds many songs, "Laptop removed 1,204 songs, this one
+  among them"), with **Settle…**, the sync glyph, its words in its tooltip as every fix's are,
+  which opens that problem's sync panel in the Problems panel's place; it has no **Ignore**, as the
+  grid's rows have none.
 - **A fix** opens the dialog its Needs attention entry opens, with its preview; nothing is written
   in one click; only Ignore and a file's Retry act at once. Infer…, Fix encoding…, Identify… and Merge… open
   theirs, Review… the copies' dialog; an album whose songs differ has Edit tags (the Edit tags panel
@@ -271,7 +273,8 @@ R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
 extension, the same song more than once, tags in the wrong encoding, tags that differ from the
 path, tags and path that say nothing, an album whose songs differ (for the songs off its most used
 value), names that differ only in case or spacing (for the songs with a spelling other than the
-most used), and a sync problem (R20.23). The mark is amber, red for a file
+most used), and a sync problem (R20.23), each song of a row that holds many songs ("Laptop
+removed 1,204 songs") included. The mark is amber, red for a file
 that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in Folders'
 image modes, and in a narrow column of List, Songs and the songs of an album's, an artist's and a
 genre's page. Its tooltip lists the song's problems in words ("2 copies · tags differ from the
