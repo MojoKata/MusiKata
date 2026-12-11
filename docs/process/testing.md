@@ -90,10 +90,10 @@ environment leaves this list, and R1.1, together.
   release (`DEVELOP.md`) is in it by that release.
 - **Coverage.** Tier 1 runs under coverage.py, lines and branches, the worker processes included
   (`concurrency = ["thread", "multiprocessing"]`). Each area of `scripts/areas.py` (the core's
-  `library`, `tags`, `files`, `playback`, `analysis` and `online`, the `app`, the `scripts`) has a
-  floor in `tests/coverage-floor.json` that may only rise: a change that drops an area below its
-  floor fails tier 1, and one that raises it moves the floor up in the same change, squashed into
-  one commit ([`ci.md`](ci.md), "Coverage").
+  `library`, `tags`, `files`, `playback`, `analysis`, `online` and `sync`, the `app`, the
+  `scripts`) has a floor in `tests/coverage-floor.json` that may only rise: a change that drops an
+  area below its floor fails tier 1, and one that raises it moves the floor up in the same change,
+  squashed into one commit ([`ci.md`](ci.md), "Coverage").
 - **Each module at 80 % before it is ready.** A module of `src/` isn't ready, and its pull request
   doesn't merge, until its tests reach 80 % of it, its lines and branches counted together as
   coverage.py counts them. An area's floor only stops it sliding back, and a new module could
@@ -336,9 +336,9 @@ publishes the Pages site, and a failed step posts why ([`ci.md`](ci.md)).
 `<=`, a string emptied, a call's argument dropped) and runs the tests on each change. A change some
 test fails on is **killed**; one every test passes with **survives**, and shows code the tests run
 but don't check. It complements coverage, which says only that a line ran. The sweep is
-`musikata_core`'s areas (`library`, `tags`, `files`, `playback`, `analysis`, `online`); mutmut can't
-change QML, and the app's bridge code is mostly Qt's to run. The first sweep comes once a first pass
-of the code is written, never as each piece is written.
+`musikata_core`'s areas (`library`, `tags`, `files`, `playback`, `analysis`, `online`, `sync`);
+mutmut can't change QML, and the app's bridge code is mostly Qt's to run. The first sweep comes once
+a first pass of the code is written, never as each piece is written.
 
 `scripts/mutate.py` holds the tools. mutmut changes the code it tests, so a run never touches the
 checkout: it works in a copy (`MUSIKATA_MUTATE_WORK`, `build/mutate` unless set) with `src/`,
