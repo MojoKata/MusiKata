@@ -1319,19 +1319,59 @@ A table row is traced whole, its cells as written.
 | R20.2 | A computer whose key is lost or replaced while its settings stay makes a new key under the same id (R20.12) | later: #178 |
 | R20.2 | A computer whose shared settings folder is lost loses its id too, and comes back as a new computer | later: #177 |
 
+## 20.3. Finding each other
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.3 | Finding each other. - On the local network a copy announces only that a MusiKata is there | test_nothing_listens_or_announces_until_sync_is_on_and_turning_off_takes_both_back, later: #178 |
+| R20.3 | The announcement holds no library id, computer id or display name | test_a_paired_copy_heard_is_connected_to_at_once, test_this_computers_own_announcement_heard_is_passed_by, test_a_copy_heard_gone_and_heard_again_is_tried_at_once_each_time_heard, test_a_target_found_to_be_this_computer_or_not_ours_is_never_tried_again, test_name_gives_the_display_name_and_both_close, later: #178 |
+| R20.3 | A copy gives an unpaired caller its display name and nothing more | test_an_unpaired_caller_is_told_nothing_of_the_library_or_the_listener, test_name_gives_the_display_name_and_both_close, test_a_target_moves_as_its_table_says, later: #178 |
+| R20.3 | An address added is tried again while it can't be reached | test_a_target_that_cant_be_reached_is_tried_at_once_then_at_each_wait, test_a_target_reached_starts_its_waits_over, test_a_target_moves_as_its_table_says, test_waits_are_kept_by_the_monotonic_clock_not_the_utc_one |
+
 ## 20.4. The port and the connection
 
 | Item | Sentence starts | Shown by |
 |---|---|---|
-| R20.4 | The port and the connection. - A fixed port (A8 names it), which the Sync page can change | later: #178 |
-| R20.4 | If it is in use when sync turns on, the Sync page says so | later: #178 |
-| R20.4 | MusiKata never moves to another port on its own | later: #178 |
-| R20.4 | The page shows this computer's address, ready to type on another one | later: #178 |
-| R20.4 | The page shows this computer's address, ready to type on another one ("This computer: 192.168.1.20:22718"). - Nothing listens or announces until sync is turned on | later: #178 |
+| R20.4 | The port and the connection. - A fixed port (A8 names it), which the Sync page can change | test_the_port_moves_as_its_table_says, test_the_address_line_follows_the_addresses_fed_in_and_the_port, test_port_0_announces_the_port_the_system_chose, later: #178 |
+| R20.4 | If it is in use when sync turns on, the Sync page says so | test_the_port_moves_as_its_table_says, test_the_ports_line_says_in_use_or_refused_and_nothing_else, test_a_refusal_keeps_what_the_system_said_and_an_in_use_says_nothing_more, later: #178 |
+| R20.4 | MusiKata never moves to another port on its own | test_a_port_in_use_is_tried_again_each_minute_and_never_another_port, test_the_port_moves_as_its_table_says |
+| R20.4 | The page shows this computer's address, ready to type on another one | test_the_address_line_shows_the_address_to_type_on_another_computer, test_the_address_line_follows_the_addresses_fed_in_and_the_port, later: #178 |
+| R20.4 | The page shows this computer's address, ready to type on another one ("This computer: 192.168.1.20:22718"). - Nothing listens or announces until sync is turned on | test_nothing_listens_or_announces_until_sync_is_on_and_turning_off_takes_both_back, test_the_port_moves_as_its_table_says, later: #178 |
 | R20.4 | The page shows this computer's address, ready to type on another one ("This computer: 192.168.1.20:22718"). - Nothing listens or announces until sync is turned on, and turning it off closes the port and stops the announcement. - Every connection is TLS, each side's key checked against the fingerprint kept for it | test_a_whole_session_runs_over_tls_13_between_two_keys, test_every_purpose_standing_versions_and_clock_ends_as_a8_6_says, test_every_failed_proof_tells_the_caller_only_not_accepted, test_a_proof_that_doesnt_check_out_is_refused_before_anything_is_said, test_the_signature_is_checked_before_anything_the_proof_claims, test_a_machine_in_the_middle_relaying_the_proof_to_another_listener_fails, test_a_proof_replayed_from_an_earlier_connection_fails, test_a_known_id_with_a_new_key_is_refused_naming_the_computer, test_a_proof_claiming_the_listeners_own_key_or_id_is_refused_never_naming_it, later: #178 |
-| R20.4 | An announcement heard starts a connection, and the connection and its heartbeat keep each copy's state | test_a_ping_goes_after_30_seconds_of_saying_nothing, test_once_proved_a_slow_file_never_times_out, test_before_the_proof_a_slow_frame_closes_at_the_greetings_90_seconds, test_heard_pings_keep_a_connection_open_for_hours, test_90_seconds_of_silence_ends_the_connection_last_heard_then, test_a_connection_cut_after_any_delivery_closes_both_as_lost, later: #178 |
-| R20.4 | Online, or "Last seen Dec 9" | test_90_seconds_of_silence_ends_the_connection_last_heard_then, later: #178 |
-| R20.4 | A laptop that sleeps or changes network connects again on its own | test_a_tick_long_after_the_last_closes_for_silence_with_no_ping_first, test_a_sleep_the_monotonic_clock_doesnt_count_leaves_the_timers_where_they_were, later: #178 |
+| R20.4 | An announcement heard starts a connection, and the connection and its heartbeat keep each copy's state | test_a_ping_goes_after_30_seconds_of_saying_nothing, test_once_proved_a_slow_file_never_times_out, test_before_the_proof_a_slow_frame_closes_at_the_greetings_90_seconds, test_heard_pings_keep_a_connection_open_for_hours, test_90_seconds_of_silence_ends_the_connection_last_heard_then, test_a_connection_cut_after_any_delivery_closes_both_as_lost, test_a_paired_copy_heard_is_connected_to_at_once, test_a_copy_is_online_while_its_connection_is_ready_and_last_seen_at_the_last_thing_heard, test_several_copies_at_once_each_its_own_line_in_name_order, test_two_copies_calling_each_other_at_once_keep_the_same_connection, later: #178 |
+| R20.4 | Online, or "Last seen Dec 9" | test_90_seconds_of_silence_ends_the_connection_last_heard_then, test_a_copy_is_online_while_its_connection_is_ready_and_last_seen_at_the_last_thing_heard, test_last_seen_is_a_time_today_yesterday_or_a_date_with_its_year_when_another, test_last_seen_across_new_year_and_daylight_saving, test_last_seen_is_english_whatever_the_systems_time_locale, later: #178 |
+| R20.4 | A laptop that sleeps or changes network connects again on its own | test_a_tick_long_after_the_last_closes_for_silence_with_no_ping_first, test_a_sleep_the_monotonic_clock_doesnt_count_leaves_the_timers_where_they_were, test_a_sleep_is_a_gap_past_a_tick_of_30_seconds_on_either_clock, test_a_sleep_seen_by_any_call_reconnects_everything_at_once, test_a_network_change_reconnects_everything_at_once_last_seen_now, later: #178 |
 | R20.4 | Copies compare clocks on connecting | test_every_purpose_standing_versions_and_clock_ends_as_a8_6_says, test_a_clock_ask_never_answered_is_asked_again_every_10_minutes, test_the_clock_offset_is_within_half_the_round_trips_lopsidedness, test_the_offset_is_the_others_time_less_half_the_trip |
-| R20.4 | Sync with a copy whose clock is more than 5 minutes off this one's pauses | test_clocks_further_apart_than_5_minutes_are_off, test_every_purpose_standing_versions_and_clock_ends_as_a8_6_says, test_the_clocks_are_compared_again_every_10_minutes_and_a_jump_shows, later: #178 |
+| R20.4 | Sync with a copy whose clock is more than 5 minutes off this one's pauses | test_clocks_further_apart_than_5_minutes_are_off, test_every_purpose_standing_versions_and_clock_ends_as_a8_6_says, test_the_clocks_are_compared_again_every_10_minutes_and_a_jump_shows, test_a_copys_clock_is_off_past_5_minutes_either_way, test_a_clock_off_and_back_and_forgotten_once_offline, test_a_copys_clock_waits_until_its_first_comparison, test_a_copys_clock_line_names_it, test_how_far_off_a_clock_is_in_minutes_hours_or_days, later: #178 |
 | R20.4 | Each side states the log format it writes on connecting (R20.13) | test_versions_and_the_log_format_are_said_whatever_comes_of_them, test_a_hello_with_fields_it_doesnt_know_and_a_newer_log_format_is_read |
+
+## 20.5. The firewall
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.5 | The firewall. - Before sync is first turned on, a line says | test_the_line_before_sync_is_first_turned_on_is_r20_5s, later: #178 |
+| R20.5 | Allow them on private networks so your other computers can reach this one | test_never_reached_says_a_firewall_may_be_blocking_both_ports, test_the_first_connection_accepted_clears_never_reached_and_saves_it_once, test_a_computer_reached_before_says_nothing_to_save, test_a_copy_that_cant_be_connected_to_may_be_blocked_by_a_firewall, test_a_copy_that_cant_connect_says_its_firewall_may_be_blocking_it, test_every_platform_and_firewalls_found_give_their_help_at_the_default_port, test_a_changed_port_is_named_in_place_of_the_default_and_mdns_stays_5353, test_every_pair_of_systemctl_answers_finds_the_active_ones, test_systemctls_output_in_every_shape_it_comes_in, later: #178 |
+| R20.5 | On Windows it adds that a home network marked Public should be changed to Private | test_the_windows_note_says_public_to_private_and_only_windows_has_it, test_every_platform_and_firewalls_found_give_their_help_at_the_default_port |
+| R20.5 | MusiKata never changes the firewall itself | test_the_help_only_says_what_to_do_and_runs_nothing |
+
+## 20.7. The card's sync icon
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.7 | The card's sync icon (R2.1.1, L39-sync-card) | later: #178 |
+| R20.7 | Once the library is paired, the music folder's card in the sidebar always shows a sync icon | later: #178 |
+| R20.7 | Its tooltip gives the state, and a count of what needs a look when there is one | later: #180 |
+| R20.7 | "Fully synced", "Fully synced · 3 to look at" | test_a_copy_writing_a_newer_log_format_says_update_here_until_it_doesnt, later: #179 |
+| R20.7 | Update here to keep syncing." (R20.13), or "No other computer reachable" | test_a_copy_writing_a_newer_log_format_says_update_here_until_it_doesnt, test_several_copies_at_once_each_its_own_line_in_name_order, later: #179 |
+| R20.7 | A green progress line runs along the card's bottom edge only while songs are sent or received | later: #179 |
+
+## 20.12. The list of copies, and keys
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.12 | The list of copies, and keys. - The Sync page lists the cluster's copies | test_several_copies_at_once_each_its_own_line_in_name_order, test_the_members_names_follow_the_cluster_and_an_unpaired_copy_is_dropped, test_last_seen_is_a_time_today_yesterday_or_a_date_with_its_year_when_another, later: #178, later: #179 |
+| R20.12 | A copy's line also says when its clock is off (R20.4), when a firewall may be blocking it (R20.5) | test_a_copys_clock_is_off_past_5_minutes_either_way, test_a_copys_clock_line_names_it, test_a_copy_that_cant_be_connected_to_may_be_blocked_by_a_firewall, test_a_copy_writing_a_newer_log_format_says_update_here_until_it_doesnt, test_a_copy_speaking_only_newer_versions_says_update_here_too, later: #178, later: #179 |
+| R20.12 | The page says that unpairing doesn't take the music off that computer | test_a_known_computer_with_a_new_key_says_so_until_it_connects_again, test_a_known_id_with_a_new_key_is_refused_naming_the_computer, later: #178 |
+| R20.12 | Pair it again." Pairing it again replaces the key in place | later: #177 |
+| R20.12 | Each copy's line has a colour swatch | later: #177 |
+| R20.12 | By default each computer has a colour of its own | later: #177 |
