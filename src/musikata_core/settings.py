@@ -189,6 +189,16 @@ class Window:
 
 
 @dataclass(frozen=True)
+class Sync:
+    """Sync as kept (R13.12, R20.8): for now the two switches Settings shows under General
+    (R13.2), **Keep running when no window is open** and **Start at login**, both off by
+    default."""
+
+    keep_running: bool = False
+    start_at_login: bool = False
+
+
+@dataclass(frozen=True)
 class Equalizer:
     """The equalizer as kept (R19.5): whether it is on (off by default), the preset chosen, by
     name (Flat by default), Choose by genre (off), the custom presets (R19.3), and the genre table
@@ -209,7 +219,8 @@ class Shared:
     a rewrite keeps; `newer`, a newer MusiKata's format, never written; and what couldn't be used,
     for the log. `playback` is R13.7's (`Playback`), `appearance` R13.8's (`Appearance`),
     `mini_player` the mini player's (`MiniPlayer`, R15), `window` the window's mode and full-size
-    place (`Window`, R15.1, R15.2), `equalizer` the equalizer's (`Equalizer`, R19.5)."""
+    place (`Window`, R15.1, R15.2), `equalizer` the equalizer's (`Equalizer`, R19.5), `sync`
+    sync's (`Sync`, R20.8)."""
 
     root: str | None = None
     watch: bool = True
@@ -224,6 +235,7 @@ class Shared:
     problems: tuple[str, ...] = ()
     online: Online = field(default_factory=Online)
     window: Window = field(default_factory=Window)
+    sync: Sync = field(default_factory=Sync)
 
 
 def _flag(
@@ -492,6 +504,18 @@ def _window(value: object, problems: list[str]) -> Window:
     return Window(mode, place, maximized, on_top, spaces)
 
 
+def _sync(value: object, problems: list[str]) -> Sync:
+    """sync: what of it can be used, the rest its defaults (R13.9): Keep running when no window
+    is open and Start at login (R20.8)."""
+    if not isinstance(value, dict):
+        problems.append(f"sync isn't a group: {value!r}")
+        return Sync()
+    default = Sync()
+    keep = _flag(value, "keep_running", default.keep_running, problems, "sync")
+    login = _flag(value, "start_at_login", default.start_at_login, problems, "sync")
+    return Sync(keep, login)
+
+
 def _switch(group: Mapping[str, object], key: str, default: bool, problems: list[str]) -> bool:
     value = group.get(key, default)
     if isinstance(value, bool):
@@ -640,6 +664,7 @@ def parse(text: str, home: str) -> Shared:
     equalizer = _equalizer(data.get("equalizer", {}), problems)
     online = _online(data.get("online", {}), problems)
     window = _window(data.get("window", {}), problems)
+    sync = _sync(data.get("sync", {}), problems)
     return Shared(
         root=root,
         watch=watch,
@@ -654,6 +679,7 @@ def parse(text: str, home: str) -> Shared:
         problems=tuple(problems),
         online=online,
         window=window,
+        sync=sync,
     )
 
 
@@ -817,6 +843,8 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
                         "all_spaces": m.all_spaces},
         "window": {"mode": w.mode, "maximized": w.maximized, "stay_on_top": w.stay_on_top,
                    "all_spaces": w.all_spaces},
+        "sync": {"keep_running": shared.sync.keep_running,
+                 "start_at_login": shared.sync.start_at_login},
     }  # fmt: skip
 
 

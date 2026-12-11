@@ -455,6 +455,20 @@
         }
       },
       "description": "R15"
+    },
+    "sync": {
+      "type": "object",
+      "properties": {
+        "keep_running": {
+          "type": "boolean",
+          "description": "Keep running when no window is open (R20.8), off by default: closing the window leaves MusiKata running, with its tray or menu bar icon"
+        },
+        "start_at_login": {
+          "type": "boolean",
+          "description": "Start at login (R20.8), off by default: MusiKata starts at login without its window; what the system has registered is what Settings shows"
+        }
+      },
+      "description": "R13.12, R20.8: shown under Settings › General (R13.2)"
     }
   },
   "required": [

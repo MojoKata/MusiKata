@@ -48,7 +48,7 @@ def row(group, key, s=None):
 
 def test_the_groups_are_s01s_in_its_order_and_each_row_has_a_name_a_line_and_a_control():
     assert [n for _, n, _ in preferences.GROUPS] == [
-        "Library", "Tags", "Path patterns", "Album art", "Playlists", "Playback", "Appearance",
+        "General", "Tags", "Path patterns", "Album art", "Playlists", "Playback", "Appearance",
         "Online", "Lyrics",
     ]  # fmt: skip
     kinds = {"choice", "switch", "number", "text", "list", "buttons", "menu"}
@@ -79,16 +79,19 @@ def test_tags_are_s01s_rows_with_r13_3s_defaults():
     assert row("tags", "tags.history", off)["about"].endswith("for 30 days.")
 
 
-def test_every_group_says_which_file_its_rows_are_in_and_library_says_it_row_by_row():
-    """R13.9: Library holds the configured root and Watch (shared) beside the folders to skip
-    (the root's own); every other group is one file's."""
+def test_every_group_says_which_file_its_rows_are_in_and_general_says_it_row_by_row():
+    """R13.9: General holds the configured root and Watch (shared) beside the folders to skip
+    (the root's own), then the two switches of R20.8 (shared); every other group is one file's.
+    With no music folder General still says it row by row, as S04 draws it."""
     s = state()
     files = {g: preferences.file_of(g, s) for g, _, _ in preferences.GROUPS}
     assert files == {
-        "library": "", "tags": ROOT, "patterns": ROOT, "art": ROOT, "playlists": ROOT,
+        "general": "", "tags": ROOT, "patterns": ROOT, "art": ROOT, "playlists": ROOT,
         "playback": SHARED, "appearance": SHARED, "online": SHARED, "lyrics": ROOT,
     }  # fmt: skip
-    assert [r["file"] for r in preferences.rows_of("library", s)] == [SHARED, SHARED, ROOT]
+    assert [r["file"] for r in preferences.rows_of("general", s)] == [
+        SHARED, SHARED, ROOT, SHARED, SHARED]  # fmt: skip
+    assert preferences.file_of("general", no_folder()) == ""
     assert preferences.pill_of(ROOT) == {"label": "Root", "tip": preferences.PILLS[ROOT][1],
                                          "tone": "quiet"}  # fmt: skip
     assert preferences.pill_of(SHARED)["label"] == "Shared"
@@ -470,12 +473,12 @@ def test_it_opens_at_tags_finding_the_outputs_and_the_folders_ignored(bridge, qt
     assert b.state.example == "e.g. default"
     assert [g["chosen"] for g in b.property("groups")][:2] == [False, True]
     assert b.property("pill")["label"] == "Root" and b.property("note").startswith("Changes")
-    b.choose("library")
-    assert b.property("title") == "Library" and b.property("pill")["label"] == ""
+    b.choose("general")
+    assert b.property("title") == "General" and b.property("pill")["label"] == ""
     assert b.property("rows")[0]["about"] == "~/Music"  # the root's path, as its card shows it
     assert b.property("rowPills")[SHARED]["label"] == "Shared"
     b.choose("nothing")
-    assert b.property("group") == "library"
+    assert b.property("group") == "general"
     b.close()
     assert not b.property("opened")
 
@@ -646,14 +649,20 @@ def no_folder():
 
 def test_with_no_music_folder_the_folders_groups_wait_and_the_shared_ones_have_their_rows():
     """R13.1: on the first start's window Playback, Appearance and Online work as in the main
-    window; every group with a row of the root's settings, and Library, whose rows act on the
-    folder (Change…, Rescan), says "Choose your music folder first" in place of its rows."""
+    window; every group with a row of the root's settings says "Choose your music folder first"
+    in place of its rows, and General says it in place of its folder's rows (Change…, Rescan,
+    Watch, the folders to skip), its two switches of R20.8 working."""
     for group, _, _ in preferences.GROUPS:
         with_folder = preferences.rows_of(group, state())
         has_root_row = any(r["file"] == ROOT for r in with_folder)
         rows = preferences.rows_of(group, no_folder())
         if group in preferences.FOLDER_GROUPS:
             assert rows == [] and preferences.file_of(group, no_folder()) == ""
+            assert preferences.waiting_of(group, no_folder()) == "Choose your music folder first"
+        elif group == "general":
+            assert [r["key"] for r in rows] == ["sync.keep_running", "sync.start_at_login"]
+            assert [r["key"] for r in with_folder][:3] == list(preferences.FOLDER_ROWS)
+            assert {r["file"] for r in rows} == {SHARED} and all(r["enabled"] for r in rows)
             assert preferences.waiting_of(group, no_folder()) == "Choose your music folder first"
         else:
             assert not has_root_row, group  # a group with a root's row waits for the folder
@@ -662,7 +671,7 @@ def test_with_no_music_folder_the_folders_groups_wait_and_the_shared_ones_have_t
             assert preferences.waiting_of(group, no_folder()) == ""
         assert preferences.waiting_of(group, state()) == ""
     assert [g for g, _, _ in preferences.GROUPS if g not in preferences.FOLDER_GROUPS] == [
-        "playback", "appearance", "online"]  # fmt: skip
+        "general", "playback", "appearance", "online"]  # fmt: skip
     # the Equalizer panel is over what plays: shown, faded, saying when it opens
     eq = row("playback", "playback.equalizer", no_folder())
     assert not eq["enabled"] and eq["about"] == preferences.NO_EQUALIZER
@@ -675,12 +684,17 @@ def test_with_no_music_folder_the_folders_groups_wait_and_the_shared_ones_have_t
 def test_with_no_music_folder_a_folders_setting_says_it_waits_and_a_shared_one_is_written():
     s = no_folder()
     for key, value in (("tags.id3_version", "2.3"), ("lyrics.save", "both"),
-                       ("library.watch", False), ("patterns.organize", "{title}")):  # fmt: skip
+                       ("library.watch", False), ("patterns.organize", "{title}"),
+                       ("skip", ["a"])):  # fmt: skip
         assert preferences.change(key, value, s) == preferences.FOLDER_FIRST, key
     assert preferences.listed("tags.articles", "add", -1, "Die", s) == preferences.FOLDER_FIRST
     assert preferences.change("nothing.here", 1, s) == "no such setting: nothing.here"
     assert preferences.change("appearance.theme", "light", s) == Change(
         SHARED, "appearance", {"theme": "light"})  # fmt: skip
+    assert preferences.change("sync.keep_running", True, s) == Change(
+        SHARED, "sync", {"keep_running": True})  # fmt: skip
+    assert preferences.change("sync.start_at_login", True, s) == Change(
+        SHARED, "sync", {"start_at_login": True})  # fmt: skip
     assert preferences.change("appearance.text_size", 125, s) == Change(
         SHARED, "appearance", {"text_size": 125})  # fmt: skip
     assert preferences.change("playback.device", "pa:1", replace(s, devices=(("pa:1", "S"),))) \
@@ -690,17 +704,25 @@ def test_with_no_music_folder_a_folders_setting_says_it_waits_and_a_shared_one_i
     )
 
 
-def test_with_no_music_folder_it_opens_at_appearance_and_acts_only_on_the_shared_settings(
+def test_with_no_music_folder_it_opens_at_general_and_acts_only_on_the_shared_settings(
     bridge, qtbot
 ):
-    """R13.1, R13.10: the folder's groups wait, their note too; the equalizer and the genre
+    """R13.1, R13.10: it opens at General, as S04 draws it, its folder's rows waiting and its
+    two switches working; the folder's groups wait, their note too; the equalizer and the genre
     sheet do nothing; Clear lookup cache says there is nothing to clear (no folder, no cache);
     a shared change is given to the app as in the main window."""
     b, seen = bridge(no_folder())
-    assert b.property("group") == "appearance" and b.property("waiting") == ""
+    assert b.property("group") == "general"
+    assert b.property("waiting") == preferences.FOLDER_FIRST
     b.open()
     assert b.property("opened") and b.state.devices == (("pa:1", "Speakers"),)
-    assert [r["key"] for r in b.property("rows")][0] == "appearance.theme"
+    assert [r["key"] for r in b.property("rows")] == ["sync.keep_running", "sync.start_at_login"]
+    assert b.property("pill")["label"] == ""  # each row says Shared, as S04 draws it
+    b.set("sync.keep_running", True)
+    b.set("sync.start_at_login", True)
+    assert seen.shared == [("sync", {"keep_running": True}), ("sync", {"start_at_login": True})]
+    assert [r["value"] for r in b.property("rows")] == [True, True]
+    seen.shared.clear()
     b.choose("tags")
     assert b.property("waiting") == preferences.FOLDER_FIRST and b.property("rows") == []
     assert b.property("note") == "" and b.property("pill")["label"] == ""

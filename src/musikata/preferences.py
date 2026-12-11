@@ -9,7 +9,7 @@ each change to the app (`Hooks`): the root's own settings (R13.9) to the consume
 with them and to the root's settings.json, the shared ones to what plays and shows and to the
 shared settings.json, each file written on the thread that keeps the shared settings (A1.3). A row
 says which file it is in: a pill beside the group's title, or on each row of a group whose rows are
-in both (Library), one word with the detail in its tooltip (Chip.qml's `tip`). A root whose
+in both (General), one word with the detail in its tooltip (Chip.qml's `tip`). A root whose
 `.musikata` can't be written, or whose settings a newer MusiKata wrote, shows its rows unchanged
 and says why (R1.5.2, A2.10). On the first start's window (R2.1, X01-first-run), before a music
 folder is chosen, Ctrl+, opens it too over a State with no folder (`State.folder`): the shared
@@ -50,7 +50,7 @@ log = logging.getLogger(__name__)
 ROOT, SHARED = "root", "shared"  # the two settings.json of R13.9
 # (key, name, icon): S01's groups, in its order
 GROUPS: tuple[tuple[str, str, str], ...] = (
-    ("library", "Library", "folder"),
+    ("general", "General", "home"),
     ("tags", "Tags", "genre"),
     ("patterns", "Path patterns", "wand"),
     ("art", "Album art", "image"),
@@ -89,9 +89,11 @@ SERVICES = (
     ("acoustid", "AcoustID", "Naming a file by its sound"),
     ("lrclib", "LRCLIB", "Lyrics"),
 )  # R16.1's
-# the groups that wait for a music folder at the first start (R13.1): the root's own settings, and
-# Library, whose rows are the folder's (its path, Change…, Rescan, what to skip under it)
-FOLDER_GROUPS = ("library", "tags", "patterns", "art", "playlists", "lyrics")
+# the groups that wait for a music folder at the first start (R13.1): the root's own settings; and
+# General's rows of the folder (its path, Change…, Rescan, what to skip under it) say they wait too,
+# while its two switches of R20.8 work
+FOLDER_GROUPS = ("tags", "patterns", "art", "playlists", "lyrics")
+FOLDER_ROWS = ("library.root", "library.watch", "skip")  # General's, the folder's own
 FOLDER_FIRST = "Choose your music folder first"
 # the Equalizer panel is over what plays (R19.2): there is nothing to play before a folder is chosen
 NO_EQUALIZER = "Bands and presets, and a preset for each genre, once your music folder is chosen."
@@ -178,7 +180,7 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
     look, play, online = sh["appearance"], sh["playback"], sh["online"]
     root_on = not state.locked
     rows: list[dict[str, Any]] = []
-    if group == "library":
+    if group == "general":
         rows = [
             _row("library.root", "Music folder", shown_path(state.music, state.home), "buttons",
                  SHARED, actions=_options([("change", "Change…"), ("rescan", "Rescan")])),
@@ -190,6 +192,14 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "adds one.", "list", ROOT, items=skipped_items(state),
                  placeholder="A folder under the music folder, such as _Incoming/Unsorted",
                  add="Add", reorder=False, enabled=root_on),
+        ] if state.folder else []  # fmt: skip
+        rows += [
+            _row("sync.keep_running", "Keep running when no window is open",
+                 "Closing the window keeps sync running, with an icon in the tray (the menu bar "
+                 "on macOS).", "switch", SHARED, value=bool(sh["sync"]["keep_running"])),
+            _row("sync.start_at_login", "Start at login",
+                 "MusiKata starts when you log in, without its window, and syncs from the start.",
+                 "switch", SHARED, value=bool(sh["sync"]["start_at_login"])),
         ]  # fmt: skip
     elif group == "tags":
         rows = [
@@ -367,12 +377,16 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
 def waiting_of(group: str, state: State) -> str:
     """What `group` shows in place of its rows: "Choose your music folder first" for the folder's
     groups on the first start's window (R13.1), else ""."""
-    return FOLDER_FIRST if not state.folder and group in FOLDER_GROUPS else ""
+    waits = group in FOLDER_GROUPS or group == "general"  # General: its folder's rows (R13.1)
+    return FOLDER_FIRST if not state.folder and waits else ""
 
 
 def file_of(group: str, state: State) -> str:
-    """The file every row of `group` is in, ROOT or SHARED; "" when its rows are in both."""
-    files = {r["file"] for r in rows_of(group, state)}
+    """The file every row of `group` is in, ROOT or SHARED; "" when its rows are in both, as
+    with a music folder open, General's are (R13.9), whose rows then each say theirs."""
+    files = {
+        r["file"] for r in rows_of(group, replace(state, folder=group == "general" or state.folder))
+    }
     return files.pop() if len(files) == 1 else ""
 
 
@@ -474,7 +488,9 @@ def change(key: str, value: object, state: State) -> Change | str:
     row = next((r for g, _, _ in GROUPS for r in rows_of(g, state) if r["key"] == key), None)
     if row is None:
         opened = replace(state, folder=True)
-        if any(r["key"] == key for g in FOLDER_GROUPS for r in rows_of(g, opened)):
+        if key in FOLDER_ROWS or any(
+            r["key"] == key for g in FOLDER_GROUPS for r in rows_of(g, opened)
+        ):
             return FOLDER_FIRST
         return f"no such setting: {key}"
     if not row["enabled"] and not key.startswith("online.services."):
@@ -646,7 +662,7 @@ class Preferences(QObject):
     the pill saying which file (R13.9) and the group's note, the Genre list's sheet (R9.6), and
     the theme shown (`dark`, R6.2) with ⋮'s theme items (R6.6). `system` says the system's
     colour scheme ("dark", "light" or "": unknown), read again when `systemChanged` is called.
-    With no music folder (the first start's, R13.1) it opens at Appearance, and a folder's group
+    With no music folder (the first start's, R13.1) it opens at General, and a folder's group
     says it waits for one (`waiting`)."""
 
     changed = Signal()  # open or not, the group, its rows, the sheet
@@ -663,9 +679,9 @@ class Preferences(QObject):
         super().__init__(parent)
         self.state, self.hooks, self._system = state, hooks or Hooks(), system
         self._open = False
-        # Tags, as S01 draws it, until one is chosen; Appearance, whose rows the first start's
-        # window shows at once, while there is no music folder (R13.1)
-        self._group = GROUPS[1][0] if state.folder else "appearance"
+        # Tags, as S01 draws it, until one is chosen; General, first, while there is no music
+        # folder, its switches working as S04 draws it (R13.1)
+        self._group = GROUPS[1][0] if state.folder else GROUPS[0][0]
         self._sheet = False
         self._message = ""
         self._dark = self._work_out_dark()
@@ -804,7 +820,7 @@ class Preferences(QObject):
     def act(self, key: str, action: str, index: int = -1, text: str = "") -> None:
         """A row's button or a list's Add, ↑, ↓ or ×; with no music folder (R13.1), only Clear
         lookup cache's, the one shown that can act."""
-        if not self.state.folder and key != "online.cache":
+        if not self.state.folder and key != "online.cache":  # General's switches are set()s
             self._do(FOLDER_FIRST)
             return
         if key == "library.root":

@@ -47,6 +47,7 @@ const STROKE = {
     artist: ellipse(10, 7, 3.4, 3.4) + "M3.8 17C4.5 11.5 15.5 11.5 16.2 17",
     genre: "M3 3H10.5L17 9.5L9.5 17L3 10.5Z" + ellipse(7, 7, 1.2, 1.2),
     folder: "M2.5 6V15.5H17.5V7H9.5L8 4.5H3.5Z",
+    home: "M2.5 10L10 3.5L17.5 10 M4.8 8.2V16.5H15.2V8.2 M8.4 16.5V12H11.6V16.5",  // Settings' General (R13.1)
     // the Problems panel's fixes, icons alone (R2.8.1): Edit tags' tag, Find covers' picture with a
     // magnifier, Review's wrench (its dialog for the details), Fix encoding's hammer, Identify's
     // fingerprint
