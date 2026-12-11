@@ -56,9 +56,10 @@ environment leaves this list, and R1.1, together.
   doesn't end waiting on one worker's queue behind a long test; a test never leans on another
   having run before it, in its process or beside it. What a test writes is under its own
   temporary folder, its home included (`own_home`), and pytest gives each worker folders of its
-  own; no test opens a fixed port or path. The one thing the workers share is tier 1's
-  PulseAudio: its null sink mixes the streams played into it, so a playback test checks its own
-  stream, never the device's, and a sink a test loads is named for its worker. A machine busy
+  own; no test opens a fixed port or path (but mDNS's, shared as mDNS shares it: "What tier 1
+  covers", Sync). The one thing the workers share is tier 1's PulseAudio: its null sink mixes the
+  streams played into it, so a playback test checks its own stream, never the device's, and a sink
+  a test loads is named for its worker. A machine busy
   with other workers is slower in every thread, so a test that counts what the GUI thread showed
   of each step of a thread's work holds that work to the GUI thread's pace (`fakes.Paced`): the
   first scan's views counted at each batch saw two batches at once when the GUI thread fell a
