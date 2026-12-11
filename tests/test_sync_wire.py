@@ -271,9 +271,27 @@ def test_a_file_named_before_the_last_ones_data_is_in_breaks_the_stream():
 
 
 @pytest.mark.parametrize("size", [-1, 1.0, True, "3", None, [], 2**53 + 1])
-def test_data_that_isnt_a_size_breaks_the_stream(size):
+def test_data_that_isnt_a_size_breaks_the_stream_and_isnt_written(size):
     """Shapes: `data` negative, a fraction, a bool, as text, `null`, a list, past exact integers."""
-    assert feed_all([wire.encode({"type": "f", "data": size})]) == [Broken("data not a size")]
+    body = json.dumps({"type": "f", "data": size}).encode()
+    assert feed_all([json_frame(body)]) == [Broken("data not a size")]
+    with pytest.raises(ValueError, match="data is a size from 0 to 9007199254740992"):
+        wire.encode({"type": "f", "data": size})
+
+
+def test_data_of_0_and_of_2_to_the_53_are_sizes():
+    assert wire.MAX_FILE == 9007199254740992 == 2**53
+    for size in (0, 2**53):
+        reader = Reader()
+        assert reader.feed(wire.encode({"type": "f", "data": size})) == [
+            {"type": "f", "data": size}
+        ]
+        assert reader.owed == size
+
+
+def test_a_file_of_no_data_named_while_another_is_owed_breaks_the_stream_too():
+    stream = wire.encode({"type": "f", "data": 2}) + wire.encode({"type": "g", "data": 0})
+    assert feed_all([stream])[-1] == Broken("a file named before the last one's data was in")
 
 
 def test_a_file_is_written_as_its_message_and_frames_of_256_kib():
@@ -309,6 +327,7 @@ def test_a_file_is_written_as_its_message_and_frames_of_256_kib():
         (b"{'type':'a'}", "not JSON"),
         (b" ", "not JSON"),
         (b'{"type":"a","x":' + b"[" * 100_000 + b"]" * 100_000 + b"}", "nested too deep"),
+        (b'{"type":"a","x":' + b"[" * 100_000, "nested too deep"),  # deep and cut short
         (b'{"type":"a","type":"b"}', "a field twice"),
         (b'{"type":"a","o":{"k":1,"k":2}}', "a field twice"),
         (b"[]", "not an object"),
@@ -329,9 +348,60 @@ def test_a_body_that_isnt_a_message_breaks_the_stream_saying_why(body, reason):
     assert feed_all([json_frame(body)]) == [Broken(reason)]
 
 
-def test_a_message_nested_a_little_is_read():
-    deep = b'{"type":"a","x":' + b"[" * 100 + b"]" * 100 + b"}"
-    assert feed_all([json_frame(deep)])[0]["type"] == "a"
+def nested(levels: int, kind: str = "[") -> bytes:
+    """A message whose objects and lists go `levels` deep, its own object counted."""
+    inner = levels - 1
+    if kind == "[":
+        return b'{"type":"a","x":' + b"[" * inner + b"]" * inner + b"}"
+    if kind == "{":
+        return b'{"type":"a","x":' + b'{"k":' * inner + b"1" + b"}" * inner + b"}"
+    mixed = b"".join(b'{"k":' if i % 2 else b"[" for i in range(inner))
+    closing = b"".join(b"}" if i % 2 else b"]" for i in reversed(range(inner)))
+    return b'{"type":"a","x":' + mixed + b"1" + closing + b"}"
+
+
+@pytest.mark.parametrize("kind", ["[", "{", "mixed"])
+def test_a_message_nested_32_deep_is_read_and_33_isnt(kind):
+    """A fixed depth, 32 (the message's own object counted; none of ours goes past 4), checked by
+    the reader before it parses."""
+    assert wire.MAX_DEPTH == 32
+    assert wire.depth(nested(32, kind).decode()) == 32
+    assert isinstance(wire.load(nested(32, kind)), dict)
+    assert wire.load(nested(33, kind)) == Broken("nested too deep")
+
+
+def test_lists_and_objects_side_by_side_are_as_deep_as_one():
+    wide = {"type": "a", "x": [[], {}, [[]], {"k": []}] * 100}
+    assert wire.depth(json.dumps(wide)) == 4
+    assert wire.read_all(wire.encode(wide)) == [wide]
+
+
+def test_brackets_inside_strings_dont_count_as_nesting():
+    text = json.dumps({"type": "a", "s": "[{" * 100 + '\\"[[', "t": "\\", "u": "]]}"})
+    assert '\\\\\\"[[' in text  # a backslash, then a quote, both escaped
+    assert wire.depth(text) == 1
+    assert wire.load(text.encode())["s"].endswith('\\"[[')
+
+
+def test_the_depth_is_the_same_on_a_thread_with_a_small_stack():
+    """The limit is the reader's own, not Python's recursion's, so a thread with a small stack (the
+    sync thread's loop could be one) reads and refuses alike."""
+    import threading
+
+    results = []
+
+    def read():
+        results.append([wire.load(nested(n, k)) for n in (32, 33, 5000) for k in ("[", "{")])
+
+    old = threading.stack_size(64 * 1024)
+    try:
+        thread = threading.Thread(target=read)
+        thread.start()
+        thread.join()
+    finally:
+        threading.stack_size(old)
+    (got,) = results
+    assert [isinstance(r, dict) for r in got] == [True, True, False, False, False, False]
 
 
 def test_what_cant_be_sent_isnt_written():
@@ -340,6 +410,43 @@ def test_what_cant_be_sent_isnt_written():
             wire.encode(message)
     with pytest.raises(ValueError):
         wire.encode({"type": "a", "n": float("nan")})
+    with pytest.raises(ValueError):
+        wire.encode({"type": "a", "s": "\ud800"})
+    deep: dict = {"k": 1}
+    for _ in range(31):
+        deep = {"k": deep}
+    with pytest.raises(ValueError, match="nested past 32"):
+        wire.encode({"type": "a", "x": deep})
+    assert wire.encode({"type": "a", "x": deep["k"]})
+
+
+def test_text_is_written_as_utf_8_not_escaped():
+    assert wire.encode({"type": "é", "s": "音"}) == b"\x00\x00\x00\x17\x01" + (
+        '{"type":"é","s":"音"}'.encode()
+    )
+
+
+def test_a_broken_reader_keeps_nothing_of_what_follows():
+    reader = Reader()
+    reader.feed(wire.encode({"type": "p"})[:3])
+    assert reader.pending == 3
+    reader.feed(b"\x00\x00\x09" + b"x" * 100)
+    assert reader.pending == 0
+    reader.feed(b"y" * 1000)
+    assert reader.pending == 0
+
+
+@pytest.mark.parametrize(
+    ("header", "reason"),
+    [
+        (frame(9, b"", 0), "unknown kind 9"),
+        (frame(9, b"", 2**32 - 1), "unknown kind 9"),
+        (frame(wire.JSON, b"", 0), "empty"),
+        (frame(wire.DATA, b"", 2**32 - 1), "too long"),
+    ],
+)
+def test_a_header_is_read_kind_first_then_length(header, reason):
+    assert Reader().feed(header) == [Broken(reason)]
 
 
 # ---------- the session's kinds
@@ -460,6 +567,89 @@ def test_hex_is_read_in_either_case_and_written_in_lower_case():
     assert set(string.hexdigits) >= set(proof.to_wire()["signature"])
 
 
-def test_a_bye_or_unknown_too_long_to_read_back_is_cut_to_what_reads():
-    assert wire.parse(wire.Bye("r" * 500).to_wire()) == wire.Bye("r" * wire.MAX_REASON)
-    assert wire.parse(wire.Unknown("t" * 500).to_wire()) == wire.Unknown("t" * wire.MAX_REASON)
+def test_a_name_bye_or_unknown_too_long_to_read_back_is_cut_to_what_reads():
+    assert wire.parse(wire.Bye("r" * 500).to_wire()) == wire.Bye("r" * 200)
+    assert wire.parse(wire.Unknown("t" * 500).to_wire()) == wire.Unknown("t" * 200)
+    assert wire.parse(wire.Name("n" * 500).to_wire()) == wire.Name("n" * 255)
+
+
+UNSAFE = ["\x00", "\n", "\t", "\x1b", "\x7f", "\x85", "\u061c", "\u200e", "\u200f"]
+UNSAFE += ["\u202a", "\u202e", "\u2066", "\u2069"]
+TEXT_FIELDS = [
+    ("hello", "why"),
+    ("name", "name"),
+    ("proof", "computer"),
+    ("proof", "library"),
+    ("welcome", "computer"),
+    ("welcome", "library"),
+    ("bye", "reason"),
+    ("unknown", "of"),
+]
+
+
+@pytest.mark.parametrize(("kind", "field"), TEXT_FIELDS)
+@pytest.mark.parametrize("char", UNSAFE, ids=lambda c: f"U+{ord(c):04X}")
+def test_text_holding_a_control_or_bidi_character_is_refused(kind, field, char):
+    """Shapes: a name, id, reason or type holding a control character or a mark that reorders
+    what is shown (a name that would read as another's)."""
+    whole = next(k.to_wire() for k in EVERY_KIND if k.type == kind and field in k.to_wire())
+    whole[field] = "Studio" + char + "PC"
+    with pytest.raises(MessageError, match=f"{kind}: {field} holds a control or bidi character"):
+        wire.parse(whole)
+
+
+@pytest.mark.parametrize("char", UNSAFE, ids=lambda c: f"U+{ord(c):04X}")
+def test_what_is_written_from_what_was_told_is_cleaned_so_it_reads_back(char):
+    for kind in (wire.Name, wire.Bye, wire.Unknown):
+        written = kind("a" + char + "b").to_wire()
+        assert wire.parse(written) == kind("ab")
+    assert wire.clean("x" * 300 + char, 200) == "x" * 200
+    assert wire.clean("é — 音楽 ‘ok’", 200) == "é — 音楽 ‘ok’"  # what isn't a control stays
+
+
+@pytest.mark.parametrize(
+    ("kind", "field", "most"),
+    [
+        ("hello", "why", 200),
+        ("name", "name", 255),
+        ("proof", "computer", 100),
+        ("proof", "library", 100),
+        ("welcome", "computer", 100),
+        ("welcome", "library", 100),
+        ("bye", "reason", 200),
+        ("unknown", "of", 200),
+    ],
+)
+def test_each_text_fields_limit_is_read_and_one_past_it_isnt(kind, field, most):
+    whole = next(k.to_wire() for k in EVERY_KIND if k.type == kind and field in k.to_wire())
+    whole[field] = "é" * most
+    assert getattr(wire.parse(whole), field) == "é" * most
+    whole[field] = "é" * (most + 1)
+    with pytest.raises(MessageError, match=f"{kind}: {field} not text of 1 to {most} characters"):
+        wire.parse(whole)
+
+
+def test_each_numbers_limits_are_read_and_one_past_them_isnt():
+    hello = wire.Hello((1,), 1, 0, why="sync").to_wire()
+    edges = [
+        ("versions", list(range(1, 65)), [*range(1, 65), 1]),
+        ("versions", [65535], [65536]),
+        ("log_format", 65535, 65536),
+        ("log_format", 1, 0),
+        ("time", 253402300799999, 253402300800000),
+        ("time", 0, -1),
+    ]
+    for field, good, bad in edges:
+        assert wire.parse({**hello, field: good})
+        with pytest.raises(MessageError):
+            wire.parse({**hello, field: bad})
+    assert wire.parse({"type": "clock-reply", "time": 253402300799999}).time == 253402300799999
+    with pytest.raises(MessageError, match="clock-reply: time not a number from 0 to"):
+        wire.parse({"type": "clock-reply", "time": 253402300800000})
+
+
+@pytest.mark.parametrize("field", ["why", "nonce"])
+def test_a_hellos_why_or_nonce_as_null_is_refused_not_taken_as_missing(field):
+    """Shapes: `null` where a field may be left out: present, so it must be what it says."""
+    with pytest.raises(MessageError, match=f"hello: {field} not"):
+        wire.parse({**wire.Hello((1,), 1, 0).to_wire(), field: None})
