@@ -1831,3 +1831,16 @@ def test_the_deadline_is_the_pairings_minute_when_it_comes_first():
     assert listener.deadline == begun + 60
     listener.clock.advance(10)
     assert of(listener.tick().events, Closed)[0].reason == "unanswered"
+
+
+def test_before_the_proof_the_greeting_ends_90_seconds_after_the_start_not_the_last_message():
+    """A hello heard 10 s in: the greeting still ends at 90 s from the start, and the connection
+    was last heard at that hello."""
+    listener = a_listener()
+    started = listener.clock.monotonic()
+    listener.clock.advance(10)
+    drive(listener, HELLO_SYNC)
+    assert listener.deadline == started + 90
+    listener.clock.advance(80)
+    (closed,) = of(listener.tick().events, Closed)
+    assert (closed.detail, closed.heard) == ("greeting", started + 10)
