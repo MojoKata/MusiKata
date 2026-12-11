@@ -242,6 +242,23 @@ def test_sync_off_closes_the_port_takes_the_announcement_back_and_ends_each_conn
         socket.create_connection(("127.0.0.1", port), timeout=WAIT_S).close()
 
 
+def test_a_port_changed_while_on_moves_the_listener_and_the_announcement(make):
+    """R20.4: the Sync page changes the port; the old one closes, the new one is announced."""
+    mdns = Mdns()
+    studio = make("Studio", finder=FakeFinder(mdns), instance=lambda: "0" * 16)
+    old = port_of(studio)
+    assert wait_until(lambda: mdns.announced.get("0" * 16) == old)
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        new = s.getsockname()[1]
+    studio.set_port(new)
+    assert wait_until(lambda: studio.state().port == new and mdns.announced.get("0" * 16) == new)
+    with pytest.raises(OSError):
+        socket.create_connection(("127.0.0.1", old), timeout=WAIT_S).close()
+    laptop = make("Laptop")
+    assert laptop.wait(lambda: laptop.net.ask_name("127.0.0.1", new)) == "Studio"
+
+
 def test_a_copy_that_restarts_is_reconnected_to_on_its_own(make):
     """R20.4: a copy gone is last seen, tried again after 5 seconds, and online once it is back."""
     studio = make("Studio")
@@ -318,6 +335,12 @@ def test_a_network_change_connects_again_at_once(make):
     laptop.network_changed()
     assert wait_until(lambda: first.closed)
     assert wait_until(lambda: online(laptop, "Studio") and online(studio, "Laptop"))
+
+
+def test_a_display_name_with_nothing_to_show_is_said_as_musikata(make):
+    studio = make("Studio", config=Config(on=True, port=0, name="\u202e\x00 "))
+    laptop = make("Laptop")
+    assert laptop.wait(lambda: laptop.net.ask_name("127.0.0.1", port_of(studio))) == "MusiKata"
 
 
 def test_a_name_asked_of_no_musikata_is_none(make):
@@ -663,3 +686,39 @@ def test_zeroconf_announces_browses_resolves_and_takes_back_on_loopback():
         assert await a.resolve(instance) is None
 
     asyncio.run(run())
+
+
+def test_two_engines_find_each_other_by_real_mdns_on_loopback(tmp_path):
+    """R20.3, A8.5: copies announcing on mDNS are heard, connected to and known by their keys.
+    Keys and ids of this test alone: other workers' engines may be announcing on loopback too."""
+    import uuid
+
+    pair = {n: (str(uuid.uuid4()), keys.new_key()) for n in ("Studio", "Laptop")}
+    cluster = session.Cluster(
+        str(uuid.uuid4()), {c: keys.fingerprint(k.public) for c, k in pair.values()}
+    )
+    names = {c: n for n, (c, _) in pair.items()}
+    engines = []
+    try:
+        for n, (c, k) in pair.items():
+            folder = tmp_path / n
+            store.load_key(str(folder), new_key=lambda k=k: k)
+            e = Engine(
+                str(folder), c, Config(on=True, port=0, name=n), cluster, names,
+                finder=net.ZeroconfFinder(["127.0.0.1"]), host="127.0.0.1",
+                addresses=lambda: ["127.0.0.1"], ask_firewall=lambda: None,
+            )  # fmt: skip
+            engines.append(e)
+            e.start()
+
+        def both_online():
+            return all(
+                any(cp.presence is Presence.ONLINE for cp in e.state().peers.copies)
+                for e in engines
+            )
+
+        assert wait_until(both_online)
+        assert all(not e.state().mdns_error for e in engines)
+    finally:
+        for e in engines:
+            e.close()

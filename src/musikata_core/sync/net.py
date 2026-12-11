@@ -346,6 +346,7 @@ class Net:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._wake = asyncio.Event()
         self._finding = False
+        self._mdns = asyncio.Lock()  # announcements made and taken back in the order asked
 
     # ----- peers' actions
 
@@ -420,9 +421,12 @@ class Net:
         self._hold(link)
         try:
             await writer.start_tls(self._server_ctx, ssl_handshake_timeout=HANDSHAKE_S)
-        except OSError, ssl.SSLError, TimeoutError, asyncio.CancelledError:
+        except OSError, ssl.SSLError, TimeoutError:
             self._shut(link)
             return
+        except asyncio.CancelledError:
+            self._shut(link)
+            raise
         if link.closed:
             return
         link.session = Session(
@@ -649,17 +653,18 @@ class Net:
 
     async def _announce(self, port: int | None, instance: str) -> None:
         """The announcement made on this port (None: taken back)."""
-        if self.finder is None or not self._finding or self.mdns_error:
-            return
-        try:
-            if port is None:
-                await self.finder.unannounce()
-            else:
-                await self.finder.announce(port, instance)
-        except OSError as e:
-            self.mdns_error = e.strerror or str(e)
-            log.warning("mDNS can't be used: %s", self.mdns_error)
-            self._changed()
+        async with self._mdns:
+            if self.finder is None or not self._finding or self.mdns_error:
+                return
+            try:
+                if port is None:
+                    await self.finder.unannounce()
+                else:
+                    await self.finder.announce(port, instance)
+            except OSError as e:
+                self.mdns_error = e.strerror or str(e)
+                log.warning("mDNS can't be used: %s", self.mdns_error)
+                self._changed()
 
     # ----- the end
 

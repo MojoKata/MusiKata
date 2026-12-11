@@ -179,7 +179,10 @@ class Engine:
             log.warning("sync can't run: %s", e)
             return
         self._fingerprint = keys.fingerprint(found.key.public)
-        me = Me(self.computer, self.config.name, found.key)
+        try:
+            me = Me(self.computer, self.config.name, found.key)
+        except ValueError:  # a name with nothing to show once cleaned: the app's own
+            me = Me(self.computer, Config.name, found.key)
         self.peers = peers.Peers(
             self.computer,
             self._members(),
