@@ -171,6 +171,7 @@ class MiniPlayer:
     all_spaces: bool = True
 
 
+SYNC_PORT = 22718  # sync's port until one is set (A8.6; musikata_core.sync.peers.PORT)
 MODES = ("full", "mini")  # the window's (R15.1): full size, the default, or the mini player
 
 
@@ -190,12 +191,18 @@ class Window:
 
 @dataclass(frozen=True)
 class Sync:
-    """Sync as kept (R13.12, R20.8): for now the two switches Settings shows under General
-    (R13.2), **Keep running when no window is open** and **Start at login**, both off by
-    default."""
+    """Sync as kept (R13.12, R20.8, A8.19): the two switches Settings shows under General (R13.2),
+    **Keep running when no window is open** and **Start at login**, both off by default; and the
+    Sync page's: sync on or off (off), the port (22718), the addresses added (host and port, in
+    the order added), and A8.7's "never reached" (until the first connection accepted). This
+    computer's display name is the `computer` group's (A2.8)."""
 
     keep_running: bool = False
     start_at_login: bool = False
+    on: bool = False
+    port: int = SYNC_PORT
+    addresses: tuple[tuple[str, int], ...] = ()
+    never_reached: bool = True
 
 
 @dataclass(frozen=True)
@@ -513,7 +520,33 @@ def _sync(value: object, problems: list[str]) -> Sync:
     default = Sync()
     keep = _flag(value, "keep_running", default.keep_running, problems, "sync")
     login = _flag(value, "start_at_login", default.start_at_login, problems, "sync")
-    return Sync(keep, login)
+    on = _flag(value, "on", default.on, problems, "sync")
+    port = value.get("port", default.port)
+    if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:
+        problems.append(f"sync.port isn't a port from 1 to 65535: {port!r}; {default.port}")
+        port = default.port
+    reached = _flag(value, "never_reached", default.never_reached, problems, "sync")
+    return Sync(keep, login, on, port, _addresses(value.get("addresses", []), problems), reached)
+
+
+def _addresses(value: object, problems: list[str]) -> tuple[tuple[str, int], ...]:
+    """sync.addresses: each a host (a name or an address, as typed) and a port, in the order
+    added, each once; an entry that isn't one is left out and named. A host the engine can't try
+    is kept as typed: the Sync page lists it with why (A8.5)."""
+    if not isinstance(value, list):
+        problems.append(f"sync.addresses isn't a list: {value!r}; none")
+        return ()
+    found: list[tuple[str, int]] = []
+    for entry in value:
+        host = entry.get("host") if isinstance(entry, dict) else None
+        port = entry.get("port") if isinstance(entry, dict) else None
+        if (not isinstance(host, str) or not host.strip() or isinstance(port, bool)
+                or not isinstance(port, int)):  # fmt: skip
+            problems.append(f"sync.addresses holds what isn't a host and port: {entry!r}")
+            continue
+        if (host.strip(), port) not in found:
+            found.append((host.strip(), port))
+    return tuple(found)
 
 
 def _switch(group: Mapping[str, object], key: str, default: bool, problems: list[str]) -> bool:
@@ -844,7 +877,10 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
         "window": {"mode": w.mode, "maximized": w.maximized, "stay_on_top": w.stay_on_top,
                    "all_spaces": w.all_spaces},
         "sync": {"keep_running": shared.sync.keep_running,
-                 "start_at_login": shared.sync.start_at_login},
+                 "start_at_login": shared.sync.start_at_login, "on": shared.sync.on,
+                 "port": shared.sync.port,
+                 "addresses": [{"host": h, "port": n} for h, n in shared.sync.addresses],
+                 "never_reached": shared.sync.never_reached},
     }  # fmt: skip
 
 
@@ -998,6 +1034,19 @@ def set_shared(path: str, home: str, computer_name: str, group: str, **fields: o
     return shared is not None and save(
         path, _with_group(shared, computer_name, group, fields, _new_id), what
     )
+
+
+def set_computer_name(path: str, home: str, name: str) -> bool:
+    """Keeps `name` as this computer's display name (A2.8, R20.6: the Sync page's Name), its id
+    made when it has none; False, logged, when it can't be written."""
+    shared = _writable(path, home, "this computer's name")
+    if shared is None:
+        return False
+    data = _with_computer(shared, name, _new_id)
+    computer = data["computer"]
+    assert isinstance(computer, dict)
+    computer["name"] = name
+    return save(path, data, "this computer's name")
 
 
 def computer_id(path: str, home: str, computer_name: str) -> str | None:
