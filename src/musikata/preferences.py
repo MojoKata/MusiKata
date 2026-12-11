@@ -196,10 +196,12 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
         ] if state.folder else []  # fmt: skip
         rows += [
             _row("sync.keep_running", "Keep running when no window is open",
-                 "Closing the window keeps sync running, with an icon in the tray (the menu bar "
-                 "on macOS).", "switch", SHARED, value=bool(sh["sync"]["keep_running"])),
+                 "Closing the window keeps the music playing and sync running, with an icon in "
+                 "the tray (the menu bar on macOS).", "switch", SHARED,
+                 value=bool(sh["sync"]["keep_running"])),
             _row("sync.start_at_login", "Start at login",
-                 "MusiKata starts when you log in, without its window, and syncs from the start.",
+                 "Starts when you log in: to the tray with Keep running on, with its window "
+                 "otherwise.",
                  "switch", SHARED, value=bool(sh["sync"]["start_at_login"])),
         ]  # fmt: skip
     elif group == "tags":
