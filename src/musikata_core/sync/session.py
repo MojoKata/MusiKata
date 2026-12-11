@@ -19,22 +19,30 @@ The steps, the listener's side and the caller's:
 3. `sync`: the caller checks the listener's key (from TLS, passed in) against the cluster, and
    only when it is a member's sends its proof: its id, the library id, its public key, and its
    signature as `keys.PROOF` over the listener's fingerprint, the library id and the nonce. The
-   listener checks the proof, then the key against the cluster: a member's, and it answers
-   `welcome` with its own id; a known id with another key, "new key"; a removed key, "removed";
-   else "not in the cluster".
+   listener checks the signature first, and only then what the proof claims: this computer's own
+   key, "this computer"; its own id, "not in the cluster" (never naming it); another library,
+   "another library"; then the key against the cluster: a member's, and it answers `welcome` with
+   its own id; a known id with another key, "new key"; a removed key, "removed"; else "not in the
+   cluster". Computer and library ids are compared exactly as written (A2.8: lower-case UUIDs).
 4. `pair`: the caller proves its key over no library (""), and both hand the connection to the
    pairing (A8.8), behind the Pairing interface; its messages go to it, and only in this step.
 5. Once welcomed, both are ready: the messages of the types `passes` names (the log's, the
-   transfer's) and their files' data go up as events; the clocks are compared again every 10
-   minutes, and further apart than 5 minutes the copy's sync pauses (`peers`), the connection kept.
+   transfer's) and their files' data go up as events. The listener asks the caller's clock at
+   once (until it is answered the offset is unknown: no ClockCompared yet, and `peers` waits); each
+   side asks again 10 minutes after its last comparison or its last ask, an ask never answered
+   being asked again. Further apart than 5 minutes, the copy's sync pauses (`peers`), the
+   connection kept.
 
 Throughout: a `ping` after 30 seconds of saying nothing; the connection closed after 90 seconds of
 hearing nothing, or when it isn't ready (or pairing) 90 seconds after it started; a type no one here
 knows answered `unknown` and passed by, with any data it names; a known message out of its step,
-malformed, or a broken stream closes the connection, with a `bye` saying why."""
+malformed, or a broken stream closes the connection, with a `bye` saying why: its reason, then
+": " and a detail where there is one. Once closed, nothing more is read. Nothing runs before
+`start`."""
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
@@ -95,6 +103,10 @@ class Me:
     key: keys.Key
     versions: tuple[int, ...] = PROTOCOL_VERSIONS
     log_format: int = LOG_FORMAT
+
+    def __post_init__(self) -> None:
+        if not wire.clean(self.name, wire.MAX_NAME).strip():
+            raise ValueError(f"a display name with something to show: {self.name!r}")
 
 
 @dataclass(frozen=True)
@@ -261,15 +273,16 @@ def clock_off(offset_ms: int) -> bool:
 def kept(own: str, other: str, own_called: bool) -> bool:
     """Two copies that called each other at once keep the connection the lower computer id made
     (A8.6): whether this side keeps the one it called (`own_called`) or the one it answered. Ids
-    are compared case aside, so both sides choose the same."""
+    are compared exactly as written, as everywhere (A2.8 writes them as lower-case UUIDs), so both
+    sides choose the same."""
     caller = own if own_called else other
-    return caller.lower() == min(own.lower(), other.lower())
+    return caller == min(own, other)
 
 
 # ---------- the session
 
 _START, _HELLO, _NAME, _PROOF, _WELCOME, _PAIRING, _READY, _CLOSED = range(8)
-_GREETING = (_START, _HELLO, _NAME, _PROOF, _WELCOME)  # the steps before ready or pairing
+_GREETING = (_HELLO, _NAME, _PROOF, _WELCOME)  # the steps before ready or pairing (a role's own)
 
 
 class Session:
@@ -291,6 +304,8 @@ class Session:
     ) -> None:
         if role is Role.CALLER and (not why or other_key is None or len(other_key) != 32):
             raise ValueError("a caller is given why it calls and the listener's 32-byte key")
+        if role is Role.CALLER and why not in PURPOSES:
+            raise ValueError(f"a caller calls for {', '.join(PURPOSES)}, not {why!r}")
         if role is Role.CALLER and why == PAIR and pairing is None:
             raise ValueError("a caller asking to pair needs a pairing")
         if role is Role.LISTENER and (nonce is None or len(nonce) != 32):
@@ -311,7 +326,7 @@ class Session:
         self._heard = self._said = self._started = now
         self._hello_at = now
         self._compared: float | None = None  # when the clocks were last compared
-        self._asked: float | None = None  # when the clock was asked, its answer still to come
+        self._asks: deque[float] = deque()  # when the clock was asked, each answer still to come
         self._data_up = False  # whether the data of the file last named goes up, or is passed by
 
     @property
@@ -324,34 +339,53 @@ class Session:
 
     @property
     def deadline(self) -> float | None:
-        """When `tick` is next wanted, on the monotonic clock; None once closed."""
-        if self.closed:
+        """When `tick` is next wanted, on the monotonic clock; None before start and once closed.
+        A tick at this time always does something (tick compares against these same sums)."""
+        if self._step in (_START, _CLOSED):
             return None
-        times = [self._heard + SILENT_FOR, self._said + PING_AFTER]
-        if self._step in _GREETING:
-            times.append(self._started + SILENT_FOR)
-        if self.ready and self._asked is None and self._compared is not None:
-            times.append(self._compared + CLOCK_EVERY)
+        times = [self._silent_at(), self._ping_at()]
+        greeting, clock = self._greeting_at(), self._clock_at()
+        times += [t for t in (greeting, clock) if t is not None]
         return min(times)
+
+    def _silent_at(self) -> float:
+        return self._heard + SILENT_FOR
+
+    def _ping_at(self) -> float:
+        return self._said + PING_AFTER
+
+    def _greeting_at(self) -> float | None:
+        return self._started + SILENT_FOR if self._step in _GREETING else None
+
+    def _clock_at(self) -> float | None:
+        """When the clock is next asked: 10 minutes after the last comparison or the last ask,
+        whichever came later, an ask never answered being asked again."""
+        if not self.ready:
+            return None
+        asked = self._asks[-1] if self._asks else None
+        return max(t for t in (asked, self._compared) if t is not None) + CLOCK_EVERY
 
     # ----- what the edge calls
 
     def start(self) -> Step:
-        """The connection is up (TLS done): the caller says hello, the listener waits for it."""
+        """The connection is up (TLS done): every timer starts now; the caller says hello, the
+        listener waits for it."""
         step = Step()
         if self._step != _START:
             return step
         self._step = _HELLO
-        self._started = self.clock.monotonic()
+        now = self.clock.monotonic()
+        self._heard = self._said = self._started = self._hello_at = now
         if self.role is Role.CALLER:
-            self._hello_at = self.clock.monotonic()
             hello = wire.Hello(self.me.versions, self.me.log_format, self._utc(), why=self.why)
             self._send(step, hello.to_wire())
         return step
 
     def receive(self, data: bytes) -> Step:
-        """Bytes read from the connection, in any chunking."""
+        """Bytes read from the connection, in any chunking; once closed, nothing is read or kept."""
         step = Step()
+        if self.closed:
+            return step
         for item in self._reader.feed(data):
             if self.closed:
                 break
@@ -374,19 +408,19 @@ class Session:
         """Time passed: the connection closed after 90 seconds of silence, the clocks compared
         every 10 minutes, a ping after 30 seconds of saying nothing."""
         step = Step()
-        if self.closed:
+        if self._step in (_START, _CLOSED):
             return step
         now = self.clock.monotonic()
-        if now - self._heard >= SILENT_FOR:
+        if now >= self._silent_at():
             self._close(step, TIMED_OUT)
             return step
-        if self._step in _GREETING and now - self._started >= SILENT_FOR:
+        greeting, clock = self._greeting_at(), self._clock_at()
+        if greeting is not None and now >= greeting:
             self._close(step, TIMED_OUT, "greeting")
             return step
-        due = self._compared is not None and now - self._compared >= CLOCK_EVERY
-        if self.ready and self._asked is None and due:
+        if clock is not None and now >= clock:
             self._ask_clock(step)
-        if now - self._said >= PING_AFTER:
+        if now >= self._ping_at():
             self._send(step, wire.Ping().to_wire())
         return step
 
@@ -431,7 +465,8 @@ class Session:
         elif isinstance(kind, wire.Unknown):
             step.events.append(NotUnderstood(kind.of))
         elif isinstance(kind, wire.Bye):
-            self._close(step, kind.reason, by_other=True, say=False)
+            reason, _, detail = kind.reason.partition(": ")
+            self._close(step, reason, detail, by_other=True, say=False)
         elif not self._known(step, kind):
             self._close(step, OUT_OF_STEP, kind.type)
 
@@ -440,16 +475,16 @@ class Session:
         caller, at = self.role is Role.CALLER, self._step
         if isinstance(kind, wire.Hello) and at == _HELLO:
             (self._caller_hello if caller else self._listener_hello)(step, kind)
-        elif isinstance(kind, wire.Name) and caller and at == _NAME:
+        elif isinstance(kind, wire.Name) and at == _NAME:
             step.events.append(Named(kind.name))
             self._close(step, DONE)
-        elif isinstance(kind, wire.Welcome) and caller and at == _WELCOME:
+        elif isinstance(kind, wire.Welcome) and at == _WELCOME:
             self._welcome(step, kind)
-        elif isinstance(kind, wire.Proof) and not caller and at == _PROOF:
+        elif isinstance(kind, wire.Proof) and at == _PROOF:
             self._proof(step, kind)
         elif isinstance(kind, wire.Clock) and at == _READY:
             self._send(step, wire.ClockReply(self._utc()).to_wire())
-        elif isinstance(kind, wire.ClockReply) and at == _READY and self._asked is not None:
+        elif isinstance(kind, wire.ClockReply) and at == _READY and self._asks:
             self._clock_reply(step, kind)
         else:
             return False
@@ -538,16 +573,19 @@ class Session:
 
     def _proof(self, step: Step, proof: wire.Proof) -> None:
         assert self._nonce is not None
-        expected = "" if self.why == PAIR else self.cluster.library
-        if proof.key == self.me.key.public:
-            self._close(step, THIS_COMPUTER)
-            return
-        if proof.library != expected:
-            self._close(step, ANOTHER_LIBRARY)
-            return
         signed = proof_message(self.me.key.public, proof.library, self._nonce)
         if not keys.verify(proof.key, keys.PROOF, signed, proof.signature):
             self._close(step, BAD_PROOF)
+            return
+        # proved: the key is the caller's own; only now is anything said of what it claims
+        if proof.key == self.me.key.public:
+            self._close(step, THIS_COMPUTER)
+            return
+        if proof.computer == self.me.computer:  # never named: it isn't the computer it claims
+            self._close(step, NOT_IN_CLUSTER)
+            return
+        if proof.library != ("" if self.why == PAIR else self.cluster.library):
+            self._close(step, ANOTHER_LIBRARY)
             return
         self.other_key = proof.key
         if self.why == PAIR:
@@ -598,14 +636,13 @@ class Session:
             self._send(step, message)
 
     def _clock_reply(self, step: Step, reply: wire.ClockReply) -> None:
-        assert self._asked is not None
         now = self.clock.monotonic()
-        self.offset_ms = clock_offset(reply.time, now - self._asked, self._utc())
-        self._compared, self._asked = now, None
+        self.offset_ms = clock_offset(reply.time, now - self._asks.popleft(), self._utc())
+        self._compared = now
         step.events.append(ClockCompared(self.offset_ms, clock_off(self.offset_ms)))
 
     def _ask_clock(self, step: Step) -> None:
-        self._asked = self.clock.monotonic()
+        self._asks.append(self.clock.monotonic())
         self._send(step, wire.Clock().to_wire())
 
     # ----- what goes out
