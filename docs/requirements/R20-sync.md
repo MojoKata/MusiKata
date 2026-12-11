@@ -54,8 +54,8 @@ R20.4. **The port and the connection.**
 
 R20.5. **The firewall.**
 
-- **Before sync is first turned on,** a line says "Your system may ask whether MusiKata can accept
-  connections. Allow it on private networks so your other computers can reach this one."
+- **Before sync is first turned on,** a line says "Your system may ask whether to allow incoming
+  connections. Allow them on private networks so your other computers can reach this one."
 - **While this computer has never been reached,** the Sync page says a firewall may be blocking
   MusiKata's port and mDNS's (UDP 5353), and so does the list of copies for a paired copy that
   can't connect.
@@ -78,9 +78,9 @@ folder's card in the sidebar always shows a sync icon, and clicking it opens the
 tooltip gives the state, and a count of what needs a look when there is one (R20.23): "Fully
 synced", "Fully synced · 3 to look at", "Receiving from Desktop: 1,204 of 8,310 songs · 41 GB to
 go", "Sending to Laptop: 12 songs", "Paused", "Stopped: disk nearly full. 18 GB more needed.",
-"Synced by Studio-PC" (R20.20), "Update MusiKata here to keep syncing with Desktop" (R20.13), or
-"No other computer reachable". A green progress line runs along the card's bottom edge only while
-songs are sent or received.
+"Synced by Studio-PC" (R20.20), "Desktop has a newer version. Update here to keep syncing."
+(R20.13), or "No other computer reachable". A green progress line runs along the card's bottom edge
+only while songs are sent or received.
 
 R20.8. **Running without a window,** two rows of Settings › General (R13.2).
 
@@ -190,8 +190,8 @@ history (R4.9).
 - **Only the log travels.** The change history's own entries are never copied from one copy to
   another, so no change shows twice.
 - **Versions.** A copy that meets entries in a log format it can't read holds that computer's
-  changes unseen, and its line in the list of copies and the card's tooltip say "Update MusiKata
-  here to keep syncing with Desktop". Joins and removals are read by every version.
+  changes unseen, and its line in the list of copies and the card's tooltip say "Desktop has a
+  newer version. Update here to keep syncing." Joins and removals are read by every version.
 - **Changes a scan finds** show in Change history ("Found on Desktop: 3 songs added"), undoable
   where an old value is known.
 
