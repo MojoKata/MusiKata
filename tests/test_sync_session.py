@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 
 import nacl.signing
 import pytest
-from hypothesis import example, given
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from test_sync_keys import calling, listening
 
@@ -943,6 +943,9 @@ WELL_FORMED = st.one_of(
 )
 
 
+# a slow runner took 1.5 s over one example of eleven optional fields (run 48825798565): the
+# health check measures the runner, not the property
+@settings(suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large])
 @given(st.lists(WELL_FORMED, max_size=8))
 def test_any_well_formed_frames_fed_to_a_listener_never_raise_or_tell_the_library(messages):
     """The same, with whole frames of the kinds it knows and fields of any value (a property),
