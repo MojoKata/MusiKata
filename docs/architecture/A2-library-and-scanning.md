@@ -270,6 +270,9 @@ starts off. An older version had no All spaces: a mini player that was on top is
 as a new one starts, one that wasn't stays off, and full size's starts off. An older version's
 `appearance.minimize_for_mini` (Minimize MusiKata when the mini player opens, gone with the second
 window) is a field this version doesn't know: it is no longer read, and kept.
+`sync` keeps, for now, the two switches of R20.8 that Settings shows under General (R13.2):
+`keep_running` and `start_at_login`, both off by default; Start at login's is what the system has
+registered, read at each start (A8.19).
 `online.updates_checked` is when GitHub last answered a check for updates, asked or weekly, which
 Check for updates weekly goes by (R1.9, R13.10):
 
@@ -300,7 +303,8 @@ Check for updates weekly goes by (R1.9, R13.10):
   "mini_player": {"layout": "card", "stay_on_top": true, "all_spaces": true,
                   "places": {"card": {"x": 1600, "y": 80, "w": 300, "h": 582}}},
   "window": {"mode": "full", "x": 120, "y": 80, "w": 1280, "h": 800, "maximized": false,
-             "stay_on_top": false, "all_spaces": false}
+             "stay_on_top": false, "all_spaces": false},
+  "sync": {"keep_running": true, "start_at_login": false}
 }
 ```
 

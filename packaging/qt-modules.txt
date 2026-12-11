@@ -14,8 +14,10 @@
 # that uses it; Qt Multimedia's FFmpeg plugin and libraries never do, as PyAV carries the FFmpeg
 # that decodes (A4.1).
 
-# The modules the code imports (src/musikata: QtCore, QtGui, QtQml, QtQuick, QtMultimedia, and
-# QtDBus for MPRIS on Linux, A4.5), and those they and the QML modules below link
+# The modules the code imports (src/musikata: QtCore, QtGui, QtQml, QtQuick, QtMultimedia, QtNetwork
+# for one MusiKata at a time, R1.6, and QtDBus for MPRIS on Linux, A4.5), and those they and the QML
+# modules below link: Qt Labs Platform's tray icon (A8.19) links Qt Widgets, which it uses only
+# with a QApplication, never made
 module Concurrent
 module Core
 module Gui
@@ -37,13 +39,16 @@ module QuickDialogs2QuickImpl
 module QuickDialogs2Utils
 module QuickLayouts
 module Multimedia
+module LabsPlatform
+module Widgets
 module DBus             linux macos
 module XcbQpa           linux
 module WaylandClient    linux
 module WlShellIntegration linux
 
-# The QML modules the views import (QtQuick, QtQuick.Controls.Basic, QtQuick.Shapes, and
-# QtQuick.Dialogs for the folder dialog of R2.1 and R2.10), with those they import
+# The QML modules the views import (QtQuick, QtQuick.Controls.Basic, QtQuick.Shapes, QtQuick.Dialogs
+# for the folder dialog of R2.1 and R2.10, and Qt.labs.platform for the tray icon of R20.8), with
+# those they import
 qml QtQml
 qml QtQml/Models
 qml QtQml/WorkerScript
@@ -57,6 +62,7 @@ qml QtQuick/Shapes
 qml QtQuick/Dialogs
 qml QtQuick/Dialogs/quickimpl
 qml QtQuick/Layouts
+qml Qt/labs/platform
 
 # Each desktop's own platform, and offscreen, which the tests and the tour draw on
 plugin platforms/qoffscreen

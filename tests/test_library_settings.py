@@ -1651,3 +1651,43 @@ def test_what_cant_be_the_cover_files_name_or_a_skipped_folder():
     assert ".jpg" in settings.cover_name_problem("cover.webp")
     assert settings.skip_folder(" _Incoming\\Unsorted/ ") == "_Incoming/Unsorted"
     assert settings.skip_folder("a/./b") is None and settings.skip_folder("") is None
+
+
+@pytest.mark.parametrize(
+    "group, problem",
+    [
+        ([], "sync isn't a group"),
+        ("on", "sync isn't a group"),
+        ({"keep_running": "yes"}, "sync.keep_running isn't true or false"),
+        ({"keep_running": 1}, "sync.keep_running isn't true or false"),
+        ({"start_at_login": None}, "sync.start_at_login isn't true or false"),
+        ({"start_at_login": "true"}, "sync.start_at_login isn't true or false"),
+    ],
+)
+def test_sync_broken_in_another_type_takes_its_defaults_off(group, problem):
+    """R20.8, R13.9: Keep running when no window is open and Start at login, off by default; a
+    value that can't be used is named and read as off."""
+    got = parse({"format": 1, "sync": group})
+    assert any(problem in p for p in got.problems), got.problems
+    assert got.sync == settings.Sync(keep_running=False, start_at_login=False)
+
+
+def test_the_two_switches_of_r20_8_are_off_until_kept_then_read_and_written_back(tmp_path):
+    """R13.2, R13.9, R20.8: both switches are the shared settings' `sync` group, off in a file
+    without it (an older version's), and kept beside what the group holds that this version
+    doesn't know (A2.10)."""
+    assert parse(SHARED_EXAMPLE).sync == settings.Sync()
+    assert settings.shared_values(settings.Shared())["sync"] == {
+        "keep_running": False, "start_at_login": False}  # fmt: skip
+    on = parse({"format": 1, "sync": {"keep_running": True, "start_at_login": True, "port": 1}})
+    assert on.problems == () and on.sync == settings.Sync(True, True)
+    path = str(tmp_path / "settings.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "sync": {"port": 22718}}, f)
+    assert settings.set_shared(path, str(tmp_path), "pc", "sync", keep_running=True)
+    assert settings.set_shared(path, str(tmp_path), "pc", "sync", start_at_login=True)
+    kept = settings.load(path, str(tmp_path))
+    assert kept.problems == () and kept.sync == settings.Sync(True, True)
+    assert kept.data["sync"] == {"port": 22718, "keep_running": True, "start_at_login": True}
+    with open(path, encoding="utf-8") as f:
+        validate(json.load(f), SCHEMA)

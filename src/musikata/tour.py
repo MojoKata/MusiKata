@@ -191,12 +191,13 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # layout's default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen,
 # Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
 # M01 and M02 draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
-# S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 and S03 have no mockup:
-# its Path patterns, with the demo library's song as the layout's example, and its Library, whose
-# rows are in both settings files and say which (R13.9) (Preferences.go: nothing is kept, and the
-# rows are shown as a root that can be written shows them, the demo library being mounted
-# read-only). S04 is Settings on the first start's window (R13.1), as its mockup draws it: over
-# X01, Library chosen, which waits for a music folder, while the shared groups have their rows.
+# S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 has no mockup: its Path
+# patterns, with the demo library's song as the layout's example. S07 is its General, whose rows
+# are in both settings files and say which (R13.9), the folder's then the two switches of R20.8
+# (Preferences.go: nothing is kept, and the rows are shown as a root that can be written shows
+# them, the demo library being mounted read-only). S04 is Settings on the first start's window
+# (R13.1), as its mockup draws it: over X01, General chosen, its folder's rows waiting for a music
+# folder and its two switches working, while the shared groups have their rows.
 # X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
 # (`Services`, `release_of`): the next minor version after this one is out, its notes shown with
 # Release page, Later and Update. X05 is ⋮ › About MusiKata (R6.6) over Albums, as its mockup draws
@@ -589,7 +590,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("X03-change-history", {"view": "songs", "select": [], "history": True}),
     ("S01-settings-tags", {"view": "albums", "settings": "tags"}),
     ("S02-settings-patterns", {"view": "albums", "settings": "patterns"}),
-    ("S03-settings-library", {"view": "albums", "settings": "library"}),
+    ("S07-settings-general", {"view": "albums", "settings": "general"}),
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X05-about", {"view": "albums", "about": True}),
     (
@@ -602,7 +603,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ),
     ("X08-keyboard-shortcuts", {"view": "albums", "shortcuts": True}),
     ("X01-first-run", {"state": "first-run"}),
-    ("S04-settings-first-start", {"state": "first-run", "settings": "library"}),
+    ("S04-settings-first-start", {"state": "first-run", "settings": "general"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
 ]
 POLL = 20  # ms between looks at whether the covers have loaded

@@ -138,10 +138,11 @@ def find(window, name):
 def test_ctrl_comma_opens_settings_over_the_first_start_its_folders_groups_waiting(
     tmp_path, qtbot, qtlog
 ):
-    """R13.1, R6.9 (⌘, on macOS, Qt's Ctrl): Settings opens at Appearance, whose Theme and Text
-    size change the window at once (R6.2, R18.3); a group of the music folder's says it waits for
-    one in place of its rows; every group's text is in its boxes, in both themes, at the mockups'
-    size and the design point; and Esc closes it."""
+    """R13.1, R6.9 (⌘, on macOS, Qt's Ctrl): Settings opens at General, as S04 draws it, its
+    folder's rows saying they wait for one and its two switches of R20.8 shown; Appearance's
+    Theme and Text size change the window at once (R6.2, R18.3); a group of the music folder's
+    says it waits for one in place of its rows; every group's text is in its boxes, in both
+    themes, at the mockups' size and the design point; and Esc closes it."""
     env = {"HOME": str(tmp_path)}
     shell = app.first_start(env)
     window, prefs = shell.window, shell.prefs
@@ -150,20 +151,27 @@ def test_ctrl_comma_opens_settings_over_the_first_start_its_folders_groups_waiti
     qtbot.waitUntil(lambda: window.isActive(), timeout=WAIT)
     QTest.keyClick(window, Qt.Key.Key_Comma, Qt.KeyboardModifier.ControlModifier)
     qtbot.waitUntil(lambda: prefs.property("opened"), timeout=WAIT)
-    assert prefs.property("group") == "appearance" and find(window, "settingsDialog").isVisible()
+    assert prefs.property("group") == "general" and find(window, "settingsDialog").isVisible()
     assert not find(window, "dropArea").isEnabled()  # nothing is dropped behind it
     waiting = find(window, "settingsWaiting")
-    assert not waiting.isVisible() and find(window, "row_appearance.theme").isVisible()
+    qtbot.waitUntil(lambda: find(window, "row_sync.start_at_login").isVisible(), timeout=WAIT)
+    assert waiting.isVisible() and waiting.property("text") == "Choose your music folder first"
+    assert find(window, "row_sync.keep_running").isVisible()
+    assert find(window, "pill_sync.keep_running").property("label") == "Shared"
+    assert tree.named(window.contentItem(), "row_library.root", visible=True) == []
+    prefs.choose("appearance")
+    qtbot.waitUntil(lambda: find(window, "row_appearance.theme").isVisible(), timeout=WAIT)
+    assert not waiting.isVisible()
     dark = window.color()
     prefs.setTheme("light")
     qtbot.waitUntil(lambda: window.color() != dark, timeout=WAIT)
     prefs.set("appearance.text_size", 125)
     assert scaling.scale_of(window) == 1.25
     prefs.set("appearance.text_size", 100)
-    prefs.choose("library")
+    prefs.choose("tags")
     qtbot.waitUntil(lambda: waiting.isVisible(), timeout=WAIT)
     assert waiting.property("text") == "Choose your music folder first"
-    assert tree.named(window.contentItem(), "row_library.root", visible=True) == []
+    assert tree.named(window.contentItem(), "row_tags.id3_version", visible=True) == []
     for theme in ("dark", "light"):
         prefs.setTheme(theme)
         for w, h in ((1280, 800), (1920, 1040)):

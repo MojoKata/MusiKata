@@ -288,9 +288,17 @@ Item {
                     visible: dialog.settings.waiting !== ""
                     wrapMode: Text.WordWrap
                     topPadding: 13
+                    bottomPadding: dialog.settings.rows.length > 0 ? 13 : 0
                     text: dialog.settings.waiting
                     color: Theme.muted
                     font { family: Theme.sans; pixelSize: 15 }
+                    Rectangle {  // the line under it, over General's rows that work (S04)
+                        anchors.bottom: parent.bottom
+                        width: parent.width
+                        height: 1
+                        color: Theme.border
+                        visible: dialog.settings.rows.length > 0
+                    }
                 }
                 Repeater {
                     model: dialog.settings.rows
