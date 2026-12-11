@@ -1091,6 +1091,7 @@ def test_a_greeting_that_stalls_ends_after_90_seconds_though_bytes_come(at):
     step = s.tick()
     assert of(step.events, Closed)[0].reason == TIMED_OUT
     assert of(step.events, Closed)[0].detail == "greeting"
+    assert of(step.events, Closed)[0].heard == started  # bytes of no whole message aren't heard
 
 
 def test_pairing_waits_on_people_with_pings_past_the_greetings_90_seconds_once_answered():
@@ -1818,3 +1819,15 @@ def test_before_the_proof_file_data_closes_the_connection_even_after_a_message_n
     sent, events = drive(listener, b"".join(frames))
     assert [m["type"] for m in sent] == ["hello", "bye"]
     assert sent[-1] == {"type": "bye", "reason": f"{OUT_OF_STEP}: data"}
+
+
+def test_the_deadline_is_the_pairings_minute_when_it_comes_first():
+    listener = a_listener()
+    drive(listener, HELLO_PAIR, proof(library=""))
+    begun = listener.clock.monotonic()
+    listener.clock.advance(50)
+    listener.receive(wire.encode({"type": "commit"}))
+    listener.tick()  # its ping at 50 s: the next at 80, the minute at 60
+    assert listener.deadline == begun + 60
+    listener.clock.advance(10)
+    assert of(listener.tick().events, Closed)[0].reason == "unanswered"
