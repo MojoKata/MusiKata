@@ -6099,15 +6099,56 @@ SYNC_KINDS = {"Changed": "Changed", "Files": "Two files", "Moved": "Moved", "Tra
               "Missing": "Missing", "Removed": "Removed", "Differs": "Differ"}   # the Sync chip's menu
 
 
+def sync_section_head(p, x0, y, n):
+    """Sync's section under All (R2.8, R20.23): its heading, "Sync · 8", over the grid's rows."""
+    icon(p, "sync", x0 + 10, y + 16, 15, "accentHi", 1.8)
+    tx = x0 + 28 + text(p, x0 + 28, y + 3, "Sync", 14, "text", 700, h=28) + 10
+    text(p, tx, y + 3, f"· {n:,}", 12.5, "muted", h=28)
+    return 36
+
+
+L40_ALL_W, L40_ALL_H = 700, 488   # the inset's page: All chosen, scrolled to its end
+
+
+def l40_all(p):
+    """Needs attention with All chosen, scrolled to its end (#176's Dec 11 decisions): the library's
+    last heading, then the Sync section, in the chips' order: "Sync · 8" over the grid's first five
+    rows, then "…and 3 more", as a heading's songs show."""
+    rect(p, 0, 0, L40_ALL_W, L40_ALL_H, 0, "bg")
+    w = L40_ALL_W - 36
+    counts = {"All": 14, "Names": 3, "Albums": 3, "Sync": len(L40_ROWS), "Suggestions": 31, "Ignored": 4}
+    y0 = attention_filters(p, 14, 12, w, counts, "All", "427 songs", chips=("All", "Names", "Albums", "Sync"))
+    p.save()
+    p.setClipRect(QRectF(0, y0 - 4, L40_ALL_W, L40_ALL_H - y0 + 4), Qt.IntersectClip)
+    y = y0 + 26   # scrolled: the end of the heading before it shows above
+    rect(p, 14, y - 62, w, 52, 12, "surface", "border")
+    text(p, 58, y - 42, "…and 4 more", 12.5, "accentHi", 600, h=26)
+    year = ("warn", "Album's songs differ in year", [("Glass Harbor", True), (" · 1 album", False)],
+            ("genre", "globe", "ear_off"),
+            [("Small Hours", "Lumen Drift", ([("2018", True)],), "values", False)], "…and 8 more")
+    y += attention_group(p, 14, y, w, 0, year, {}, {}) + 10
+    y += sync_section_head(p, 14, y, len(L40_ROWS))
+    sync_grid(p, 14, y, w, L40_ROWS[:5], None, len(L40_ROWS) - 5)
+    p.restore()
+    view = L40_ALL_H - y0
+    th = view * view / (view * 3.2)   # the page's whole list, about three views long, scrolled to its end
+    rect(p, L40_ALL_W - 14, L40_ALL_H - th - 2, 4, th, 2, col("text", 0.3))
+
+
 def l40_attention_sync(p):
     """Needs attention with Sync chosen (R2.8, R20.23) on Laptop, as #176 decided: the chips with
     their counts, the Sync chip's menu open (All and each kind, with counts); the grid, one problem a
     row in words, the pills of the computers involved at its right; Neap Tide's year selected, its
     panel docked at the right: Laptop lost, so the pin (Laptop's own 2022) and the check (Desktop's
     2021, held now) are on different rows, pinned first, then held now, then the rest; "Also:" its
-    genre. Below, smaller, the panel had Two files for one song been selected."""
+    genre. Below, smaller, the panel had Two files for one song been selected, and beside it All
+    chosen instead, scrolled to its end: the library's last heading, then the Sync section."""
     x0, gw, gy, (cx, cw) = sync_window(p, L40_ROWS, L40_YEAR, "Laptop", len(L40_ROWS))
-    inset_panel(p, x0, gy + 14, "HAD TWO FILES FOR ONE SONG BEEN SELECTED, ITS PANEL", L40_FILES, "Laptop")
+    inset_panel(p, x0, gy + 14, "HAD TWO FILES BEEN SELECTED, ITS PANEL", L40_FILES, "Laptop")
+    ax = x0 + SYNC_PW * 0.72 + 20
+    k = (x0 + gw - ax) / L40_ALL_W
+    text(p, ax + 2, gy + 14, "UNDER ALL, AFTER THE LIBRARY'S HEADINGS", 10.5, "faint", 700, h=18)
+    zoomed(p, ax, gy + 36, (0, 0, L40_ALL_W, L40_ALL_H), l40_all, k)
     kinds = {}
     for P in L40_ROWS:
         kinds[P["kind"]] = kinds.get(P["kind"], 0) + 1

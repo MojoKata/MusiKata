@@ -182,9 +182,13 @@ and **Sync** while the library is paired (R20.23); then **Suggestions** and **Ig
 left to its tooltip. **Sync**, clicked, also opens a menu of All and each kind of sync's problems,
 each with its count, and then names the kind chosen, with its count, as every chip keeps its count
 (R20.23). Under **Sync** the problems are a grid, a row each, and a row opens its panel on the right
-in place of the Problems panel, as R20.23 says, not headings with their songs. At the line's right
+in place of the Problems panel, as R20.23 says, not headings with their songs. Under **All**, the
+library's headings come first, then a **Sync** section, in the chips' order: its heading ("Sync ·
+8") over the grid's first few rows, then "…and N more", which lists the rest in place, as a
+heading's songs do (`L40-attention-sync`'s inset). At the line's right
 end, outside what scrolls, are the songs the chosen chip's
-problems are about ("212 songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
+problems are about ("212 songs", "1 song"); under **Sync** narrowed by the search box or the kind
+menu, how many rows are left of all ("24 of 1,214", R20.23). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
 and the Problems panel, once open, follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
 (R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in
@@ -195,7 +199,8 @@ Rename (for files with the wrong extension), Identify… and Fix encoding…, th
 covers… look up every album that lacks a cover.
 
 The sidebar's count is the problems, not their songs, the suggestions or the problems ignored,
-a kind's one heading counting as one problem across its songs; its
+a kind's one heading counting as one problem across its songs, and each sync row as one, as in
+the chips and the Sync chip's menu (R20.23); its
 tooltip says "14 problems across 427 songs", and the page's header is its title alone. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
 listed under **Ignored** with **Restore** ("Show this problem again"), which brings the
 problem and its marks back on every computer sharing the music folder. A paired library's
@@ -206,8 +211,9 @@ Problems panel (R2.8.1), and a song with a problem is marked where the library l
 
 R2.8.1. **The Problems panel.** What needs attention in a song shows in a panel docked on the right
 where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` and
-`L34-problems-unreadable` draw it. One of the two shows at a time: opening one closes the other,
-Edit tags asking first when its changes aren't saved. It opens from a song's mark (R2.8.2), from
+`L34-problems-unreadable` draw it. One panel shows there at a time, this one, Edit tags or a sync
+problem's panel (R20.23): opening one closes the one open, Edit tags asking first when its changes
+aren't saved. It opens from a song's mark (R2.8.2), from
 **Problems** in a song's right-click menu when the song has a problem or a suggestion or belongs
 to a group problem, from a double click on a song's row in Needs attention (R2.8), and with Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key
 named in the mark's and the menu entry's tooltips. It follows the selection in Folders, Songs, and an album's, an artist's and a
@@ -219,6 +225,11 @@ selected.
   couldn't be read), a heading, a line or two, its fixes and **Ignore**, whose tooltip says what it
   covers ("Ignore for all 415 songs with these spellings"). The suggestions (no cover, a cover
   under 500 × 500, an album in one file) follow under their heading, drawn quieter, with no Ignore.
+- **A sync problem** of the song (R20.23) is a card of one line, the problem in words ("Year
+  changed on two computers"; for a row that holds many songs, "Laptop removed 1,204 songs, this one
+  among them"), with **Settle…**, the sync glyph, its words in its tooltip as every fix's are,
+  which opens that problem's sync panel in the Problems panel's place; it has no **Ignore**, as the
+  grid's rows have none.
 - **A fix** opens the dialog its Needs attention entry opens, with its preview; nothing is written
   in one click; only Ignore and a file's Retry act at once. Infer…, Fix encoding…, Identify… and Merge… open
   theirs, Review… the copies' dialog; an album whose songs differ has Edit tags (the Edit tags panel
@@ -261,8 +272,9 @@ R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
 (`L33-problem-marks`). Its problems are: a file that couldn't be read, a file with the wrong
 extension, the same song more than once, tags in the wrong encoding, tags that differ from the
 path, tags and path that say nothing, an album whose songs differ (for the songs off its most used
-value), and names that differ only in case or spacing (for the songs with a spelling other than the
-most used). The mark is amber, red for a file
+value), names that differ only in case or spacing (for the songs with a spelling other than the
+most used), and a sync problem (R20.23), each song of a row that holds many songs ("Laptop
+removed 1,204 songs") included. The mark is amber, red for a file
 that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in Folders'
 image modes, and in a narrow column of List, Songs and the songs of an album's, an artist's and a
 genre's page. Its tooltip lists the song's problems in words ("2 copies · tags differ from the
