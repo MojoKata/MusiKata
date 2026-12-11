@@ -1,0 +1,341 @@
+"""Sync's files (src/musikata_core/sync/store.py; A8.4, R20.2, A2.8, A2.10): this computer's key
+file in every state a disk, a person or another program can leave it; the certificate's file that
+TLS loads, gone once loaded; and sync's JSON files read in their shapes and written whole.
+
+Why: the key is this computer's identity to every copy it is paired with. A key made again while a
+good one is there unpairs it everywhere; a key file another user can read lets them be this
+computer; a broken one never replaced stops sync for good (testing.md, "Shapes": `sync-key.pem` and
+`sync.store`)."""
+
+import json
+import os
+import ssl
+import stat
+import sys
+
+import pytest
+
+from musikata_core.sync import keys, store
+from musikata_core.sync.store import (
+    BROKEN,
+    KEY_FILE,
+    MISSING,
+    NEWER,
+    OK,
+    UNREADABLE,
+    KeyStoreError,
+    load_identity,
+    load_key,
+    parse_json,
+    read_json,
+    write_json,
+)
+
+POSIX = pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+SEED = bytes(range(32))
+
+
+def made():
+    return keys.key_from_seed(SEED)
+
+
+def mode(path):
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+# ---------- the key file
+
+
+def test_a_missing_key_is_made_written_private_and_read_back_the_same(tmp_path):
+    """R20.2: made on the first start, kept in the shared settings folder, readable by its user
+    only; the next start reads the same key."""
+    folder = tmp_path / "settings"
+    found = load_key(str(folder), new_key=made)
+    assert found == store.KeyFound(made(), made=True)
+    path = folder / KEY_FILE
+    assert keys.key_from_pem(path.read_bytes()) == made()
+    if os.name == "posix":
+        assert mode(path) == 0o600
+    assert load_key(str(folder), new_key=keys.new_key) == store.KeyFound(made())
+    assert sorted(p.name for p in folder.iterdir()) == [KEY_FILE]  # no temporary file left
+
+
+def test_a_key_lost_while_the_settings_stay_is_made_again(tmp_path):
+    """R20.2: a key lost is made again, a new one (the computer keeps its id, its settings')."""
+    first = load_key(str(tmp_path)).key
+    (tmp_path / KEY_FILE).unlink()
+    again = load_key(str(tmp_path))
+    assert again.made and again.key != first
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"", b"-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2Vw", b"not PEM at all", b"\x00\xff" * 40],
+    ids=["empty", "cut short", "not PEM", "bytes"],
+)
+def test_a_key_file_that_isnt_a_key_is_set_aside_and_a_new_one_made(tmp_path, content):
+    """What it holds isn't a key: the key is lost, so a new one is made; the old file is kept beside
+    it, never written over."""
+    (tmp_path / KEY_FILE).write_bytes(content)
+    found = load_key(str(tmp_path), new_key=made)
+    assert found == store.KeyFound(made(), made=True, mended="set aside as sync-key.pem.broken")
+    assert (tmp_path / (KEY_FILE + ".broken")).read_bytes() == content
+    assert keys.key_from_pem((tmp_path / KEY_FILE).read_bytes()) == made()
+
+
+def test_another_kind_of_key_is_set_aside_too(tmp_path):
+    """An RSA key's PEM (another program's) is no key of ours: set aside, a new one made."""
+    rsa = (
+        b"-----BEGIN PRIVATE KEY-----\n"
+        + b"MIIBVQIBADANBgkqhkiG9w0BAQEFAASCAT8wggE7AgEAAkEA"
+        + b"\n"
+    )
+    (tmp_path / KEY_FILE).write_bytes(rsa + b"-----END PRIVATE KEY-----\n")
+    assert load_key(str(tmp_path), new_key=made).made
+
+
+def test_a_key_with_crlf_a_bom_and_spaces_is_read_as_it_is(tmp_path):
+    """keys' shapes: an editor's line ends and BOM leave the key as it is, and the file too."""
+    data = b"\xef\xbb\xbf  " + keys.private_pem(made()).replace(b"\n", b"\r\n") + b"  "
+    (tmp_path / KEY_FILE).write_bytes(data)
+    os.chmod(tmp_path / KEY_FILE, 0o600)
+    assert load_key(str(tmp_path), new_key=keys.new_key) == store.KeyFound(made())
+    assert (tmp_path / KEY_FILE).read_bytes() == data
+
+
+@POSIX
+@pytest.mark.parametrize("perm", [0o644, 0o640, 0o604, 0o660, 0o606, 0o777])
+def test_a_key_others_can_read_or_write_is_made_private_again_and_used(tmp_path, perm):
+    path = tmp_path / KEY_FILE
+    path.write_bytes(keys.private_pem(made()))
+    os.chmod(path, perm)
+    found = load_key(str(tmp_path), new_key=keys.new_key)
+    assert found == store.KeyFound(made(), mended="made private again")
+    assert mode(path) == 0o600
+
+
+@POSIX
+def test_a_key_its_user_alone_can_read_is_left_as_it_is(tmp_path):
+    path = tmp_path / KEY_FILE
+    path.write_bytes(keys.private_pem(made()))
+    os.chmod(path, 0o400)
+    assert load_key(str(tmp_path), new_key=keys.new_key) == store.KeyFound(made())
+    assert mode(path) == 0o400
+
+
+def test_on_windows_the_files_rights_are_the_profiles_and_not_looked_at(tmp_path):
+    path = tmp_path / KEY_FILE
+    path.write_bytes(keys.private_pem(made()))
+    os.chmod(path, 0o644)
+    assert load_key(str(tmp_path), posix=False) == store.KeyFound(made())
+
+
+def test_a_folder_in_the_keys_place_stops_sync_and_is_left_alone(tmp_path):
+    (tmp_path / KEY_FILE).mkdir()
+    (tmp_path / KEY_FILE / "a file of theirs").write_text("x")
+    with pytest.raises(KeyStoreError, match="a folder is where the key belongs"):
+        load_key(str(tmp_path))
+    assert (tmp_path / KEY_FILE / "a file of theirs").read_text() == "x"
+
+
+@POSIX
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads anything")
+def test_a_key_that_cant_be_read_stops_sync_and_is_never_made_again(tmp_path):
+    path = tmp_path / KEY_FILE
+    path.write_bytes(keys.private_pem(made()))
+    os.chmod(path, 0o000)
+    try:
+        with pytest.raises(KeyStoreError, match="can't be read"):
+            load_key(str(tmp_path))
+        assert sorted(p.name for p in tmp_path.iterdir()) == [KEY_FILE]
+    finally:
+        os.chmod(path, 0o600)
+    assert load_key(str(tmp_path)).key == made()
+
+
+def test_a_key_that_cant_be_made_private_stops_sync(tmp_path, monkeypatch):
+    """Not its user's file (another user's, on a share): it can't be made private, so it isn't
+    used."""
+    path = tmp_path / KEY_FILE
+    path.write_bytes(keys.private_pem(made()))
+    os.chmod(path, 0o644)
+
+    def refuse(p, m):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "chmod", refuse)
+    with pytest.raises(KeyStoreError, match="can be read by others and can't be made private"):
+        load_key(str(tmp_path), posix=True)
+
+
+def test_a_folder_that_cant_be_written_stops_sync_when_the_key_is_missing(tmp_path, monkeypatch):
+    def refuse(*a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(store.tempfile, "mkstemp", refuse)
+    with pytest.raises(KeyStoreError, match="can't be written: Permission denied"):
+        load_key(str(tmp_path))
+    assert not (tmp_path / KEY_FILE).exists()
+
+
+def test_a_broken_key_that_cant_be_set_aside_stops_sync(tmp_path, monkeypatch):
+    (tmp_path / KEY_FILE).write_bytes(b"")
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(KeyStoreError, match="can't be set aside"):
+        load_key(str(tmp_path))
+    assert (tmp_path / KEY_FILE).read_bytes() == b""
+
+
+def test_a_folder_that_cant_be_looked_in_stops_sync(tmp_path, monkeypatch):
+    def refuse(p, *a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "stat", refuse)
+    with pytest.raises(KeyStoreError, match="can't be read: Permission denied"):
+        load_key(str(tmp_path))
+
+
+def test_a_crash_while_writing_the_key_leaves_no_file_behind(tmp_path, monkeypatch):
+    def crash(a, b):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", crash)
+    with pytest.raises(KeyStoreError, match="No space left"):
+        load_key(str(tmp_path))
+    assert list(tmp_path.iterdir()) == []
+
+
+# ---------- the certificate's file
+
+
+def test_the_identity_loads_into_tls_and_its_file_is_gone_at_once(tmp_path, monkeypatch):
+    """A8.4: the certificate and key loaded from a private file beside the key, deleted at once."""
+    seen = []
+    real = ssl.SSLContext.load_cert_chain
+
+    def watch(self, certfile, *a, **k):
+        seen.append((certfile, mode(certfile) if os.name == "posix" else None))
+        return real(self, certfile, *a, **k)
+
+    monkeypatch.setattr(ssl.SSLContext, "load_cert_chain", watch)
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    load_identity(ctx, str(tmp_path), made())
+    [(path, perm)] = seen
+    assert os.path.dirname(path) == str(tmp_path)
+    assert perm in (0o600, None)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_identity_that_wont_load_leaves_no_file_behind(tmp_path, monkeypatch):
+    monkeypatch.setattr(keys, "certificate_pem", lambda key: b"not a certificate\n")
+    with pytest.raises(ssl.SSLError):
+        load_identity(ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER), str(tmp_path), made())
+    assert list(tmp_path.iterdir()) == []
+
+
+# ---------- sync's JSON files
+
+
+def test_the_sync_folder_is_in_the_roots_musikata(tmp_path):
+    assert store.sync_dir(str(tmp_path)) == os.path.join(str(tmp_path), ".musikata", "sync")
+
+
+@pytest.mark.parametrize(
+    "text, state",
+    [
+        ("", BROKEN),
+        ('{"format": 1, "members": [', BROKEN),
+        ("not JSON", BROKEN),
+        ("[1, 2]", BROKEN),
+        ('"text"', BROKEN),
+        ("null", BROKEN),
+        ('{"format": 1}', OK),
+        ('﻿{"format": 1}', OK),
+        ('{"a": 1}', OK),
+        ('{"format": 2, "a": 1}', NEWER),
+    ],
+    ids=[
+        "empty",
+        "cut short",
+        "not JSON",
+        "a list",
+        "text",
+        "null",
+        "ok",
+        "BOM",
+        "no format",
+        "newer",
+    ],
+)
+def test_a_sync_file_is_read_in_each_shape(text, state):
+    found = parse_json(text, 1)
+    assert found.state == state
+    assert found.writable == (state == OK)
+    assert (found.data is None) == (state == BROKEN)
+
+
+@pytest.mark.parametrize("fmt", ['"1"', "true", "1.5", "null", "[]"])
+def test_a_format_not_a_whole_number_is_read_as_this_versions(fmt):
+    found = parse_json(f'{{"format": {fmt}, "a": 1}}', 1)
+    assert found.state == OK and found.data is not None and found.data["a"] == 1
+    assert found.problems == (
+        () if fmt == "null" else (f"format isn't a number: {json.loads(fmt)!r}; read as 1",)
+    )
+
+
+def test_a_missing_file_reads_missing_and_may_be_written(tmp_path):
+    found = read_json(str(tmp_path / "cluster.json"), 1)
+    assert found == store.Read(None, MISSING) and found.writable
+
+
+@POSIX
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads anything")
+def test_a_file_that_cant_be_read_is_never_written_over(tmp_path):
+    path = tmp_path / "cluster.json"
+    path.write_text('{"format": 1}')
+    os.chmod(path, 0)
+    try:
+        found = read_json(str(path), 1)
+    finally:
+        os.chmod(path, 0o600)
+    assert found.state == UNREADABLE and not found.writable
+
+
+def test_a_file_not_utf8_is_read_as_far_as_it_can_be(tmp_path):
+    path = tmp_path / "x.json"
+    path.write_bytes(b'{"format": 1, "name": "\xff"}')
+    found = read_json(str(path), 1)
+    assert found.state == OK and found.data == {"format": 1, "name": "�"}
+
+
+def test_a_file_is_written_whole_with_its_format_and_every_field_kept(tmp_path):
+    """A2.8, A2.10: written whole, the fields a newer version added kept, the format this one's."""
+    path = tmp_path / ".musikata" / "sync" / "cluster.json"
+    data = {"format": 0, "members": [{"id": "a"}], "from_a_newer_one": {"x": [1, 2]}, "ü": "é"}
+    assert write_json(str(path), data, 1)
+    assert read_json(str(path), 1) == store.Read({**data, "format": 1}, OK)
+    assert sorted(p.name for p in path.parent.iterdir()) == ["cluster.json"]
+    assert "é" in path.read_text(encoding="utf-8")  # UTF-8, as A2.10 says, not escaped
+
+
+def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(tmp_path, monkeypatch):
+    path = tmp_path / "cluster.json"
+    path.write_text('{"format": 1, "old": true}')
+
+    def crash(a, b):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", crash)
+    assert not write_json(str(path), {"new": True}, 1)
+    assert json.loads(path.read_text()) == {"format": 1, "old": True}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["cluster.json"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a file where the folder goes")
+def test_a_write_into_a_folder_that_cant_be_made_says_no(tmp_path):
+    (tmp_path / ".musikata").write_text("a file, not a folder")
+    assert not write_json(str(tmp_path / ".musikata" / "sync" / "x.json"), {}, 1)
