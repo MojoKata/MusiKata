@@ -19,8 +19,11 @@ than was named, or a message naming a file before the last one's data is in, bre
 
 What breaks a stream closes the connection (A8.6): a frame cut short at the end, a length past its
 kind's limit or of 0, a kind byte it doesn't know, a body that isn't UTF-8 (a lone surrogate
-escaped included), isn't JSON (a BOM, NaN, a number out of range), nests too deep, names a field
-twice, isn't an object, or has no `type`, one not text or blank; and the data rules above.
+escaped included), isn't JSON (a BOM, NaN, a number out of range), nests objects and lists more
+than 32 deep (its own object counted; checked before parsing, so the same on every thread), names a
+field twice, isn't an object, or has no `type`, one not text or blank; and the data rules above.
+Text fields refuse control characters and the marks that reorder text (bidi); what this MusiKata
+writes from what it was told is cleaned of them first (`clean`).
 
 The kinds of message the session speaks are dataclasses below, each read from a message by `parse`
 (MessageError when its fields aren't what the kind needs; fields it doesn't know are ignored, so a
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import string
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -43,9 +47,14 @@ MAX_JSON = 1 << 20  # 1 MiB: a JSON message's body at most
 MAX_DATA = 1 << 18  # 256 KiB: a data frame's body at most
 _MAX_LENGTH = {JSON: MAX_JSON, DATA: MAX_DATA}
 MAX_FILE = 1 << 53  # the most data one message may name: JSON's exact integers
+MAX_DEPTH = 32  # objects and lists inside each other, the message's own object counted
 
 Message = dict[str, Any]  # a JSON object with a `type`, as read and as sent
 _HEX = frozenset(string.hexdigits)
+_STRING = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"')
+_NOT_BRACKET = re.compile(r"[^\[\]{}]+")
+# what no text field may hold: control characters, and the marks that reorder text shown (bidi)
+_UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 @dataclass(frozen=True)
@@ -85,9 +94,15 @@ class Reader:
             at += used
             if isinstance(item, Broken):
                 self._broken = item
-                break
+                self._buffer.clear()
+                return out
         del self._buffer[:at]
         return out
+
+    @property
+    def pending(self) -> int:
+        """Bytes kept of a frame not yet whole (none once broken: nothing more is kept)."""
+        return len(self._buffer)
 
     def end(self) -> Broken | None:
         """The connection ended: Broken when a frame was cut short (a file's data still owed
@@ -157,20 +172,36 @@ def _float(text: str) -> float:
     return value
 
 
+def depth(text: str) -> int:
+    """How deep a JSON text's objects and lists go, outside its strings, counted up to one past
+    MAX_DEPTH: the reader checks it before parsing, so no parse goes deeper, on any thread."""
+    level = deepest = 0
+    for c in _NOT_BRACKET.sub("", _STRING.sub("", text)):
+        if c in "[{":
+            level += 1
+            if level > deepest:
+                deepest = level
+                if deepest > MAX_DEPTH:
+                    break
+        else:
+            level -= 1
+    return deepest
+
+
 def load(body: bytes) -> Message | Broken:
     """One JSON frame's body as a message, or what is wrong with it."""
     try:
         text = body.decode("utf-8")
     except UnicodeDecodeError:
         return Broken("not UTF-8")
+    if depth(text) > MAX_DEPTH:
+        return Broken("nested too deep")
     try:
         value = json.loads(
             text, object_pairs_hook=_object, parse_constant=_constant, parse_float=_float
         )
         if "\\u" in text:  # a lone surrogate escaped is no text UTF-8 can carry
             json.dumps(value, ensure_ascii=False).encode()
-    except RecursionError:
-        return Broken("nested too deep")
     except _Twice:
         return Broken("a field twice")
     except UnicodeEncodeError:
@@ -193,11 +224,19 @@ def load(body: bytes) -> Message | Broken:
 
 def encode(message: Mapping[str, Any]) -> bytes:
     """A JSON message's frame. ValueError when it couldn't be read back as one (no `type`, a value
-    JSON hasn't, past 1 MiB): MusiKata's own mistake."""
+    JSON hasn't, a lone surrogate, nested past MAX_DEPTH, a `data` that isn't a size, past 1 MiB):
+    MusiKata's own mistake."""
     kind = message.get("type")
     if not isinstance(kind, str) or not kind.strip():
         raise ValueError(f"a message needs a type: {message!r:.80}")
-    body = json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+    if "data" in message:
+        size = message["data"]
+        if type(size) is not int or not 0 <= size <= MAX_FILE:
+            raise ValueError(f"a {kind} message's data is a size from 0 to {MAX_FILE}")
+    text = json.dumps(message, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    if depth(text) > MAX_DEPTH:
+        raise ValueError(f"a {kind} message nested past {MAX_DEPTH}")
+    body = text.encode()
     if len(body) > MAX_JSON:
         raise ValueError(f"a {kind} message of {len(body)} bytes, past {MAX_JSON}")
     return _frame(JSON, body)
@@ -253,7 +292,16 @@ def _text(message: Message, name: str, most: int, blank: bool = False) -> str:
     value = _field(message, name)
     if not isinstance(value, str) or len(value) > most or not (blank or value.strip()):
         raise MessageError(f"{message['type']}: {name} not text of 1 to {most} characters")
+    if _UNSAFE.search(value):
+        raise MessageError(f"{message['type']}: {name} holds a control or bidi character")
     return value
+
+
+def clean(text: str, most: int) -> str:
+    """Text as a field may carry it: its control and bidi characters taken out, cut to `most`
+    characters. What this MusiKata writes from what it was told (a type it doesn't know, a reason)
+    goes through it, so the other side never refuses it."""
+    return _UNSAFE.sub("", text)[:most]
 
 
 def _hex(message: Message, name: str, size: int) -> bytes:
@@ -313,7 +361,7 @@ class Name:
         return cls(_text(message, "name", MAX_NAME))
 
     def to_wire(self) -> Message:
-        return {"type": self.type, "name": self.name}
+        return {"type": self.type, "name": clean(self.name, MAX_NAME)}
 
 
 @dataclass(frozen=True)
@@ -375,7 +423,7 @@ class Bye:
         return cls(_text(message, "reason", MAX_REASON))
 
     def to_wire(self) -> Message:
-        return {"type": self.type, "reason": self.reason[:MAX_REASON]}
+        return {"type": self.type, "reason": clean(self.reason, MAX_REASON)}
 
 
 @dataclass(frozen=True)
@@ -433,7 +481,7 @@ class Unknown:
         return cls(_text(message, "of", MAX_REASON, blank=True))
 
     def to_wire(self) -> Message:
-        return {"type": self.type, "of": self.of[:MAX_REASON]}
+        return {"type": self.type, "of": clean(self.of, MAX_REASON)}
 
 
 @dataclass(frozen=True)

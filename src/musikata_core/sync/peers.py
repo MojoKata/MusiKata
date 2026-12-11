@@ -23,10 +23,10 @@ What it keeps:
 - **Copies,** the cluster's other members: Online while a connection to it is ready, else "Last
   seen" at the last thing heard from it; connecting or reconnecting (and in how long) on the target
   it was last reached on; its clock's offset and whether it is off (further apart than 5 minutes:
-  its sync pauses); a newer log format (R20.13); a new key (R20.12); and whether a firewall may be
-  blocking it (its target failing three tries in a row).
-- **Two connections to one copy:** the one the lower computer id made is kept (`session.kept`), so
-  both sides drop the same one.
+  its sync pauses, as it waits until the first comparison); a newer log format (R20.13); a new key
+  (R20.12); and whether a firewall may be blocking it (its target failing three tries in a row).
+- **Two connections to one copy:** the one the lower computer id made is kept (`session.kept`, ids
+  compared exactly as written), so both sides drop the same one.
 - **A sleep or a network change:** the monotonic clock jumping past a tick by 30 seconds or more,
   or the UTC clock running that far ahead of it (some systems' monotonic clock stops while they
   sleep), or the network's change fed in: every connection is dropped and every target tried again
@@ -189,8 +189,9 @@ class Copy:
     presence: Presence
     last_seen: datetime | None  # UTC; None while never seen
     retry_in: float | None  # seconds until the next try, reconnecting
-    offset_ms: int | None  # its clock less this one's, while online
-    clock_off: bool
+    offset_ms: int | None  # its clock less this one's, while online and compared
+    clock_off: bool  # compared, and further apart than 5 minutes: its line says so
+    clock_ok: bool  # online and compared within 5 minutes: until then its sync waits (A8.6)
     newer_format: bool
     new_key: bool
     blocked: bool  # a firewall may be blocking it
@@ -762,8 +763,9 @@ class Peers:
             presence, retry = Presence.AWAY, None
         offset = c.offset_ms if computer in online else None
         off = offset is not None and session.clock_off(offset)
+        ok = offset is not None and not off
         blocked = computer not in online and any(t.blocked for t in mine)
         return Copy(
-            computer, c.name, presence, c.last_seen, retry, offset, off, c.newer, c.new_key,
+            computer, c.name, presence, c.last_seen, retry, offset, off, ok, c.newer, c.new_key,
             blocked,
         )  # fmt: skip

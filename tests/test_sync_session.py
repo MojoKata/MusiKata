@@ -18,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 
 import nacl.signing
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 from test_sync_keys import calling, listening
 
@@ -546,10 +546,50 @@ def test_a_machine_in_the_middle_relaying_the_proof_to_another_listener_fails(wh
     assert not of(relayed.events, Ready) and not of(relayed.events, PairingBegun)
 
 
-def test_a_proof_by_this_computers_own_key_or_to_it_is_this_computer():
-    """A8.5: an instance that turns out to be this computer is dropped, by either side."""
-    _, events = drive(a_listener(), HELLO_SYNC, proof(key=LISTENER_KEY))
-    assert of(events, Closed)[0].reason == THIS_COMPUTER
+@pytest.mark.parametrize("why", [SYNC, PAIR])
+@pytest.mark.parametrize(
+    ("key", "computer", "reason"),
+    [
+        (LISTENER_KEY, LISTENER_ID, THIS_COMPUTER),
+        (LISTENER_KEY, CALLER_ID, THIS_COMPUTER),
+        (STRANGER_KEY, LISTENER_ID, NOT_IN_CLUSTER),
+        (CALLER_KEY, LISTENER_ID, NOT_IN_CLUSTER),  # a member's key claiming the listener's id
+    ],
+)
+def test_a_proof_claiming_the_listeners_own_key_or_id_is_refused_never_naming_it(
+    why, key, computer, reason
+):
+    """A8.5: an instance that turns out to be this computer is dropped; one claiming its id with
+    another key is refused, and never named (no "Studio-PC has a new key" on its own line)."""
+    library = LIBRARY if why == SYNC else ""
+    hello = HELLO_SYNC if why == SYNC else HELLO_PAIR
+    sent, events = drive(a_listener(), hello, proof(key=key, computer=computer, library=library))
+    (closed,) = of(events, Closed)
+    assert (closed.reason, closed.computer) == (reason, None)
+    assert sent[-1] == {"type": "bye", "reason": reason}
+    assert not of(events, PairingBegun)
+
+
+def test_the_signature_is_checked_before_anything_the_proof_claims():
+    """A garbage signature is a bad proof whatever it claims: the library, this computer's key or
+    id, a member's id; a paired and an unpaired listener answer alike."""
+    garbage = bytes(64)
+    claims = [
+        proof(sign=lambda k, m: garbage),
+        proof(sign=lambda k, m: garbage, library="not this library"),
+        proof(sign=lambda k, m: garbage, library=""),
+        proof(sign=lambda k, m: garbage, key=LISTENER_KEY),
+        proof(sign=lambda k, m: garbage, computer=LISTENER_ID),
+        proof(sign=lambda k, m: garbage, key=STRANGER_KEY, computer=CALLER_ID),
+    ]
+    for cluster in (PAIRED, Cluster()):
+        for claim in claims:
+            sent, events = drive(a_listener(cluster), HELLO_SYNC, claim)
+            assert sent[-1] == {"type": "bye", "reason": BAD_PROOF}, claim
+            assert of(events, Closed)[0].computer is None
+
+
+def test_a_caller_given_its_own_key_as_the_listeners_is_this_computer():
     caller = a_caller(other=CALLER_KEY)
     caller.start()
     step = caller.receive(wire.encode(wire.Hello((1,), 1, 0, nonce=NONCE).to_wire()))
@@ -828,6 +868,64 @@ def test_any_bytes_fed_to_a_listener_never_raise_and_never_tell_the_library(data
     assert LIBRARY not in text and LISTENER_ID not in text and CALLER_ID not in text
 
 
+WELL_FORMED = st.one_of(
+    st.sampled_from(
+        [
+            HELLO_SYNC,
+            HELLO_PAIR,
+            {"type": "ping"},
+            {"type": "clock"},
+            {"type": "have"},
+            {"type": "welcome", "computer": CALLER_ID, "library": LIBRARY},
+            {"type": "name", "name": "x"},
+            {"type": "clock-reply", "time": 5},
+            {"type": "unknown", "of": "y"},
+            {"type": "commit"},
+            {**HELLO_SYNC, "why": "mirror"},
+            {"type": "hello", "versions": [9], "log_format": 1, "time": 0, "why": "sync"},
+            proof(computer=LISTENER_ID),
+            proof(library=OTHER_LIBRARY),
+        ]
+    ),  # fmt: skip
+    st.fixed_dictionaries(
+        {"type": st.sampled_from(["hello", "proof", "welcome", "bye", "x", "clock-reply"])},
+        optional={
+            k: st.one_of(st.text(max_size=8), st.integers(-2, 2**40), st.none(), st.booleans())
+            for k in (
+                "versions",
+                "log_format",
+                "time",
+                "why",
+                "nonce",
+                "computer",
+                "library",
+                "key",
+                "signature",
+                "reason",
+                "data",
+            )
+        },  # fmt: skip
+    ),
+)
+
+
+@given(st.lists(WELL_FORMED, max_size=8))
+def test_any_well_formed_frames_fed_to_a_listener_never_raise_or_tell_the_library(messages):
+    """The same, with whole frames of the kinds it knows and fields of any value (a property),
+    so the session's steps, not only the reader, are what is tried."""
+    listener = a_listener()
+    stream = b""
+    for m in messages:
+        try:
+            stream += wire.encode(m)
+        except ValueError:  # a data that isn't a size: the reader's own test has those
+            continue
+    step = listener.receive(stream)
+    text = repr(step.send)
+    assert LIBRARY not in text and LISTENER_ID not in text and THIRD_ID not in text
+    assert {m["type"] for m in step.send} <= {"hello", "bye", "unknown", "commit"}
+
+
 @given(st.lists(st.sampled_from([HELLO_SYNC, HELLO_PAIR, proof(), proof(library=""),
                                  {"type": "have"}, {"type": "ping"}, {"type": "clock"},
                                  {"type": "commit"}, {"type": "x"}]), max_size=6))  # fmt: skip
@@ -887,13 +985,27 @@ def test_90_seconds_of_silence_ends_the_connection_last_heard_then(silent, close
 
 
 @pytest.mark.parametrize("gap", [95.0, 3600.0, 3 * 86400.0])
-def test_a_sleep_longer_than_the_silence_ends_the_connection_at_the_next_tick(gap):
-    """Shapes: a gap in the clock (the computer slept): one tick after it closes, no ping first."""
+def test_a_tick_long_after_the_last_closes_for_silence_with_no_ping_first(gap):
+    """Shapes: a gap in the monotonic clock (Windows' runs while the computer sleeps): the next
+    tick closes the connection, once, with nothing else said."""
     link = ready_link()
     link.advance_clocks(gap)
     step = link.caller.tick()
     assert [m["type"] for m in step.send] == ["bye"]
     assert of(step.events, Closed)[0].reason == TIMED_OUT
+    assert link.caller.tick().send == [] and link.caller.deadline is None
+
+
+@pytest.mark.parametrize("gap", [95.0, 3600.0, 3 * 86400.0])
+def test_a_sleep_the_monotonic_clock_doesnt_count_leaves_the_timers_where_they_were(gap):
+    """Shapes: a sleep on Linux or macOS, whose monotonic clock stops in it: only the UTC clock
+    moved, so the session's timers see no gap (`peers` sees the sleep, A8.6, and reconnects); the
+    clock comparison isn't hurried by it either."""
+    link = ready_link()
+    caller = link.caller
+    deadline = caller.deadline
+    caller.clock.wall += timedelta(seconds=gap)
+    assert caller.tick().send == [] and caller.deadline == deadline and not caller.closed
 
 
 def test_a_gap_shorter_than_the_silence_sends_one_ping_not_one_per_30_seconds():
@@ -905,19 +1017,44 @@ def test_a_gap_shorter_than_the_silence_sends_one_ping_not_one_per_30_seconds():
     assert [m["type"] for m in caller.tick().send] == ["ping"]
 
 
-@pytest.mark.parametrize("why", [SYNC, NAME])
-def test_a_greeting_that_stalls_ends_after_90_seconds_though_pings_come(why):
-    """A dropped step (a proof that never comes) can't hold a connection open on pings."""
-    listener = a_listener()
-    drive(listener, wire.Hello((1,), 1, 0, why=why).to_wire() if why == SYNC else HELLO_SYNC)
+def stalled(at):
+    """A session waiting at one step of the greeting, and the time it started."""
+    if at == "listener waiting for hello":
+        return a_listener()
+    if at == "listener waiting for the proof":
+        listener = a_listener()
+        drive(listener, HELLO_SYNC)
+        return listener
+    caller = a_caller(NAME if at == "caller waiting for the name" else SYNC)
+    caller.start()
+    if at != "caller waiting for hello":
+        caller.receive(wire.encode(wire.Hello((1,), 1, 0, nonce=NONCE).to_wire()))
+    return caller
+
+
+@pytest.mark.parametrize(
+    "at",
+    [
+        "listener waiting for hello",
+        "listener waiting for the proof",
+        "caller waiting for hello",
+        "caller waiting for the name",
+        "caller waiting for the welcome",
+    ],
+)
+def test_a_greeting_that_stalls_ends_after_90_seconds_though_pings_come(at):
+    """A dropped step can't hold a connection open on pings: at each step of the greeting."""
+    s = stalled(at)
+    started = s.clock.monotonic()
     for _ in range(8):
-        listener.clock.advance(11)
-        listener.receive(wire.encode({"type": "ping"}))
-        step = listener.tick()
-    assert not listener.closed
-    listener.clock.advance(2)
-    step = listener.tick()
-    assert of(step.events, Closed)[0] == Closed(TIMED_OUT, False, "greeting", None, 1088.0)
+        s.clock.advance(11)
+        s.receive(wire.encode({"type": "ping"}))
+        s.tick()
+    assert not s.closed and s.deadline == started + 90
+    s.clock.advance(2)
+    step = s.tick()
+    assert of(step.events, Closed)[0].reason == TIMED_OUT
+    assert of(step.events, Closed)[0].detail == "greeting"
 
 
 def test_pairing_waits_on_people_with_pings_past_the_greetings_90_seconds():
@@ -1087,12 +1224,13 @@ def test_a_session_is_given_what_its_side_needs():
         ("b", "a", True, False),
         ("b", "a", False, True),
         ("A", "b", True, True),
-        ("a", "B", False, False),
-        ("B", "a", False, True),
+        ("a", "B", False, True),  # exactly as written: "B" sorts before "a"
+        ("B", "a", False, False),
+        (CALLER_ID, LISTENER_ID, True, True),
     ],
 )
 def test_two_copies_calling_each_other_keep_the_lower_ids_connection(own, other, own_called, keeps):
-    """A8.6: both sides choose the same connection, ids compared case aside."""
+    """A8.6: both sides choose the same connection, ids compared exactly as written."""
     assert session.kept(own, other, own_called) is keeps
     assert session.kept(other, own, not own_called) is keeps
 
@@ -1151,3 +1289,325 @@ def test_a_whole_session_runs_over_tls_13_between_two_keys(tmp_path):
     assert of(events["caller"], Ready) == [Ready(LISTENER_ID, LISTENER_KEY.public, 1, 1)]
     assert of(events["listener"], Ready) == [Ready(CALLER_ID, CALLER_KEY.public, 1, 1)]
     assert len(of(events["listener"], ClockCompared)) == 1
+
+
+# ---------- the review's cases: each step, each side
+
+
+def test_a_welcome_naming_another_members_id_is_refused_naming_it():
+    """The welcome's id must be the member whose key TLS showed, not any member's."""
+    cluster = members(
+        (CALLER_ID, fp(CALLER_KEY)), (LISTENER_ID, fp(LISTENER_KEY)), (THIRD_ID, fp(THIRD_KEY))
+    )
+    caller = a_caller(cluster=cluster)
+    caller.start()
+    caller.receive(wire.encode(wire.Hello((1,), 1, 0, nonce=NONCE).to_wire()))
+    step = caller.receive(wire.encode(wire.Welcome(THIRD_ID, LIBRARY).to_wire()))
+    (closed,) = of(step.events, Closed)
+    assert (closed.reason, closed.computer) == (NOT_IN_CLUSTER, THIRD_ID)
+
+
+@pytest.mark.parametrize(
+    ("hello", "library", "reason"),
+    [
+        (HELLO_PAIR, LIBRARY, ANOTHER_LIBRARY),  # pair proves over no library
+        (HELLO_SYNC, LIBRARY.upper(), ANOTHER_LIBRARY),  # ids exactly as written
+        (HELLO_SYNC, "", ANOTHER_LIBRARY),
+    ],
+)
+def test_a_proof_over_a_library_not_this_steps_is_another_library(hello, library, reason):
+    sent, events = drive(a_listener(), hello, proof(library=library))
+    assert of(events, Closed)[0].reason == reason
+    assert not of(events, PairingBegun) and not of(events, Ready)
+
+
+def test_a_members_id_in_another_case_is_another_id():
+    """Computer ids are compared exactly as written (A2.8 writes lower-case UUIDs), here as in
+    `kept`: a member's id in capitals is no member's, and a member listed in capitals isn't the
+    one its key proves in lower case."""
+    _, events = drive(a_listener(), HELLO_SYNC, proof(computer=CALLER_ID.upper()))
+    assert of(events, Closed)[0].reason == NOT_IN_CLUSTER
+    upper = members((CALLER_ID.upper(), fp(CALLER_KEY)), (LISTENER_ID, fp(LISTENER_KEY)))
+    _, events = drive(a_listener(upper), HELLO_SYNC, proof())
+    assert of(events, Closed)[0].reason == NOT_IN_CLUSTER
+
+
+def at_step(side, step):
+    """A session of `side` brought to `step`."""
+    if side == "listener":
+        s = a_listener()
+        before = {
+            "hello": [],
+            "proof": [HELLO_SYNC],
+            "pairing": [HELLO_PAIR, proof(library="")],
+            "ready": [HELLO_SYNC, proof()],
+        }[step]
+        drive(s, *before)
+        return s
+    s = a_caller(PAIR if step == "pairing" else NAME if step == "name" else SYNC)
+    s.start()
+    if step != "hello":
+        s.receive(wire.encode(wire.Hello((1,), 1, 0, nonce=NONCE).to_wire()))
+    if step == "ready":
+        s.receive(wire.encode(wire.Welcome(LISTENER_ID, LIBRARY).to_wire()))
+    return s
+
+
+EVERY_MESSAGE = {
+    "hello": HELLO_SYNC,
+    "proof": proof(),
+    "welcome": {"type": "welcome", "computer": LISTENER_ID, "library": LIBRARY},
+    "name": {"type": "name", "name": "Studio-PC"},
+    "clock": {"type": "clock"},
+    "clock-reply": {"type": "clock-reply", "time": 0},
+    "have": {"type": "have"},
+    "commit": {"type": "commit"},
+}
+# what each side takes at each step; every other message closes it, out of step
+TAKES = {
+    ("listener", "hello"): {"hello"},
+    ("listener", "proof"): {"proof"},
+    ("listener", "pairing"): {"commit"},
+    ("listener", "ready"): {"clock", "clock-reply", "have"},  # it asked the clock at welcome
+    ("caller", "hello"): {"hello"},  # taken, then refused as malformed: a caller's has no nonce
+    ("caller", "name"): {"name"},
+    ("caller", "welcome"): {"welcome"},
+    ("caller", "pairing"): {"commit"},
+    ("caller", "ready"): {"clock", "have"},  # it asked no clock yet
+}
+
+
+@pytest.mark.parametrize(("side", "step"), list(TAKES))
+@pytest.mark.parametrize("message", list(EVERY_MESSAGE))
+def test_each_side_takes_only_its_steps_messages(side, step, message):
+    """Shapes: messages out of order, on either side, at every step."""
+    s = at_step(side, step)
+    assert not s.closed
+    result = s.receive(wire.encode(EVERY_MESSAGE[message]))
+    refused = [e for e in result.events if isinstance(e, Closed)]
+    if message in TAKES[(side, step)]:
+        assert not refused or refused[0].reason != OUT_OF_STEP, result
+    else:
+        assert refused and refused[0].reason == OUT_OF_STEP, (side, step, message, result)
+        assert result.send[-1] == {"type": "bye", "reason": f"{OUT_OF_STEP}: {message}"}
+
+
+@pytest.mark.parametrize(("side", "step"), list(TAKES))
+def test_an_unknown_type_is_answered_at_every_step_on_both_sides(side, step):
+    s = at_step(side, step)
+    file = wire.encode_file({"type": "thumbnail"}, b"\x00" * 10)
+    result = s.receive(b"".join(file) + wire.encode({"type": "x\x1b[31m"}))
+    assert result.send == [
+        {"type": "unknown", "of": "thumbnail"},
+        {"type": "unknown", "of": "x[31m"},
+    ]
+    assert not result.events and not s.closed
+
+
+@pytest.mark.parametrize(("side", "step"), list(TAKES))
+def test_a_bye_closes_at_every_step_and_is_never_answered(side, step):
+    s = at_step(side, step)
+    result = s.receive(wire.encode({"type": "bye", "reason": "sync turned off"}))
+    assert result.send == []
+    assert of(result.events, Closed)[0].by_other
+
+
+def test_the_pairings_bye_ends_what_it_says_and_nothing_after_it_is_sent():
+    class Ending(FakePairing):
+        def receive(self, message):
+            return [{"type": "bye", "reason": "cancelled"}, {"type": "reveal"}]
+
+    listener = a_listener(pairing=Ending())
+    drive(listener, HELLO_PAIR, proof(library=""))
+    sent, events = drive(listener, {"type": "commit"})
+    assert sent == [{"type": "bye", "reason": "cancelled"}]
+    assert of(events, Closed)[0].reason == "cancelled"
+
+
+def test_the_layer_above_sends_only_once_ready_not_while_pairing():
+    with pytest.raises(ValueError, match="only once ready"):
+        at_step("listener", "pairing").send({"type": "have"})
+
+
+def newer_listener():
+    s = Session(
+        Role.LISTENER, Me(LISTENER_ID, "S", LISTENER_KEY, (2, 3)), PAIRED, Clock(), nonce=NONCE
+    )
+    s.start()
+    return s
+
+
+@pytest.mark.parametrize(
+    ("reason", "detail", "make"),
+    [
+        (
+            MALFORMED,
+            "hello: no why",
+            lambda: drive(a_listener(), {k: v for k, v in HELLO_SYNC.items() if k != "why"}),
+        ),
+        (OUT_OF_STEP, "have", lambda: drive(a_listener(), {"type": "have"})),
+        (BROKEN, "empty", lambda: drive(a_listener(), b"\x00\x00\x00\x00\x01")),
+        (UNKNOWN_PURPOSE, "mirror", lambda: drive(a_listener(), {**HELLO_SYNC, "why": "mirror"})),
+        (NEWER, "9", lambda: drive(a_listener(), {**HELLO_SYNC, "versions": [9]})),
+        (OLDER, "1", lambda: drive(newer_listener(), HELLO_SYNC)),
+    ],
+)
+def test_a_bye_with_a_detail_is_its_reasons_constant_on_the_other_side(reason, detail, make):
+    """Closed.reason is one of the constants whichever side closed; the detail is apart."""
+    sent, _ = make()
+    caller = a_caller()
+    caller.start()
+    (closed,) = of(caller.receive(wire.encode(sent[-1])).events, Closed)
+    assert (closed.reason, closed.detail, closed.by_other) == (reason, detail, True)
+
+
+def test_a_closed_session_reads_nothing_more_and_keeps_nothing():
+    """Messages that would act (a hello, a proof, a clock) after the close do nothing."""
+    listener = a_listener()
+    drive(listener, {"type": "bye", "reason": "done"})
+    for later in (HELLO_SYNC, proof(), {"type": "clock"}, {"type": "x"}):
+        step = listener.receive(wire.encode(later))
+        assert step.send == [] and step.events == []
+    listener.receive(b"\x00\x00")
+    assert listener._reader.pending == 0
+    sent, events = drive(listener, HELLO_SYNC)
+    assert sent == events == []
+
+
+def test_nothing_runs_before_start_and_start_sets_every_timer():
+    """A session made long before its connection is up: no tick acts until start, and start
+    times the silence, the ping, the greeting and the caller's round trip from then."""
+    listener = Session(
+        Role.LISTENER, Me(LISTENER_ID, "S", LISTENER_KEY), PAIRED, Clock(), nonce=NONCE
+    )
+    listener.clock.advance(95)
+    assert listener.tick().send == [] and listener.deadline is None
+    started = listener.clock.monotonic()
+    listener.start()
+    assert listener.deadline == started + 30
+    listener.clock.advance(89)
+    assert listener.tick().events == []
+    caller = a_caller(clock=Clock(skew_ms=0))
+    caller.clock.advance(100)
+    caller.start()
+    caller.clock.advance(0.2)
+    caller.receive(wire.encode(wire.Hello((1,), 1, caller._utc(), nonce=NONCE).to_wire()))
+    assert caller.offset_ms == 100  # half the 0.2 s trip, not half of 100 s
+
+
+def test_a_caller_calls_only_for_a_purpose_there_is():
+    for why in ("mirror", "Sync", "sync "):
+        with pytest.raises(ValueError, match="a caller calls for name, pair, sync"):
+            Session(
+                Role.CALLER, Me(CALLER_ID, "L", CALLER_KEY), PAIRED, Clock(), why=why,
+                other_key=LISTENER_KEY.public,
+            )  # fmt: skip
+
+
+def test_a_display_name_with_nothing_to_show_is_refused():
+    for name in ("", "  ", "\x1b‮", "\n"):
+        with pytest.raises(ValueError, match="a display name with something to show"):
+            Me(LISTENER_ID, name, LISTENER_KEY)
+    assert Me(LISTENER_ID, "Studio‮PC", LISTENER_KEY)  # cleaned when said
+
+
+# ---------- the deadline's terms, and the clock asked again
+
+
+def test_the_deadline_is_the_greetings_end_when_it_comes_first():
+    listener = a_listener()
+    drive(listener, HELLO_SYNC)
+    started = listener._started
+    listener.clock.advance(80)
+    listener.receive(wire.encode({"type": "ping"}))
+    listener.tick()  # its ping: silence and ping both pushed past the greeting's end
+    assert listener.deadline == started + 90
+
+
+def test_the_deadline_is_the_silences_end_when_it_comes_first():
+    caller = ready_link().caller
+    heard = caller._heard
+    caller.clock.advance(80)
+    caller.send({"type": "have"})
+    assert caller.deadline == heard + 90
+
+
+def test_the_deadline_is_the_clocks_next_ask_when_it_comes_first():
+    link = ready_link()
+    caller = link.caller
+    compared = caller._compared
+    caller.clock.advance(590)
+    caller.receive(wire.encode({"type": "ping"}))
+    caller.send({"type": "have"})
+    assert caller.deadline == compared + 600
+    caller.clock.advance(10)
+    assert caller.tick().send == [{"type": "clock"}]
+
+
+def test_a_clock_ask_never_answered_is_asked_again_every_10_minutes():
+    """Until a first answer the listener's offset is unknown (no ClockCompared: peers waits); a
+    late answer is matched to the ask it answers, oldest first."""
+    listener = a_listener()
+    sent, events = drive(listener, HELLO_SYNC, proof())
+    assert sent[-1] == {"type": "clock"} and not of(events, ClockCompared)
+    assert listener.offset_ms is None
+    asks = []
+    for _ in range(25):
+        listener.clock.advance(60)
+        listener.receive(wire.encode({"type": "ping"}))
+        asks += [m for m in listener.tick().send if m["type"] == "clock"]
+    assert len(asks) == 2 and not listener.closed  # at 10 and 20 minutes
+    caller_time = listener._utc() + 7_000
+    step = listener.receive(wire.encode({"type": "clock-reply", "time": caller_time}))
+    (compared,) = of(step.events, ClockCompared)
+    assert compared.offset_ms == 7_000 + 25 * 60 * 500  # half of the oldest ask's 25 minutes
+    step = listener.receive(wire.encode({"type": "clock-reply", "time": listener._utc()}))
+    assert of(step.events, ClockCompared)[0].offset_ms == 15 * 60 * 500
+    step = listener.receive(wire.encode({"type": "clock-reply", "time": listener._utc()}))
+    assert of(step.events, ClockCompared)[0].offset_ms == 5 * 60 * 500
+    step = listener.receive(wire.encode({"type": "clock-reply", "time": 0}))
+    assert of(step.events, Closed)[0].reason == OUT_OF_STEP
+
+
+def test_a_tick_at_its_own_deadline_pings_whatever_the_start_time():
+    """The review's probe: 234.43537133582825 + 30 - 234.43537133582825 is 29.99999999999997, so a
+    tick comparing a difference did nothing at the deadline it gave."""
+    for start in (234.43537133582825, 0.1, 1e9 + 0.3):
+        clock = Clock()
+        clock.mono = start
+        caller = a_caller(clock=clock)
+        caller.start()
+        clock.mono = caller.deadline
+        assert caller.tick().send == [{"type": "ping"}], start
+
+
+@given(
+    st.floats(0, 1e9, allow_nan=False),
+    st.sampled_from([0.0, 0.1, 1.7, 29.999]),
+    st.integers(5, 60),
+)
+@example(234.43537133582825, 0.0, 5)
+def test_a_tick_at_the_deadline_always_acts(start, trip, steps):
+    """`deadline` and `tick` use the same sums, so stepping a connection from deadline to deadline
+    never stalls: at each (or later, when a slow trip made it late), the due side says something,
+    closes, or its deadline moves on. Exactly at it too: start times whose sums round (a probe of
+    the review's found tick doing nothing at its own deadline)."""
+    link = Link(trip=(trip, trip))
+    for clock in link.clocks.values():
+        clock.mono = start
+    link.start()
+    for _ in range(steps):
+        due = {side: s.deadline for side, s in link.sides.items() if s.deadline is not None}
+        if not due:
+            break
+        side = min(due, key=due.get)
+        gap = due[side] - link.clocks[side].mono  # below 0 when a slow trip made it late
+        if gap > 0:
+            link.advance_clocks(gap)
+            link.clocks[side].mono = due[side]
+        before = due[side]
+        step = link.sides[side].tick()
+        acted = step.send or step.events or link.sides[side].deadline != before
+        assert acted, (side, before)
+        link.out(side, step)
+        link.run()

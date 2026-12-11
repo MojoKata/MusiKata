@@ -941,7 +941,34 @@ def test_a_copys_clock_is_off_past_5_minutes_either_way(offset_ms, off, sign):
     call(p, HOST, "c1", LAPTOP)
     p.event("c1", ClockCompared(sign * offset_ms, session.clock_off(sign * offset_ms)))
     line = copy(p, LAPTOP)
-    assert (line.offset_ms, line.clock_off) == (sign * offset_ms, off)
+    assert (line.offset_ms, line.clock_off, line.clock_ok) == (sign * offset_ms, off, not off)
+
+
+def test_a_copys_clock_waits_until_its_first_comparison():
+    """Until its first comparison a copy's clock is unknown, and its sync waits as for a clock
+    off (A8.6): ready is not enough."""
+    p, clock = started()
+    assert not copy(p, LAPTOP).clock_ok  # away
+    call(p, HOST, "c1", LAPTOP)
+    line = copy(p, LAPTOP)
+    assert (line.presence, line.offset_ms, line.clock_off, line.clock_ok) == (
+        Presence.ONLINE,
+        None,
+        False,
+        False,
+    )
+    p.event("c1", ClockCompared(5 * MINUTE, False))
+    assert copy(p, LAPTOP).clock_ok
+    p.event("c1", ClockCompared(-5 * MINUTE - 1, True))
+    line = copy(p, LAPTOP)
+    assert (line.clock_off, line.clock_ok) == (True, False)
+    p.event("c1", ClockCompared(0, False))
+    p.event("c1", closed(heard=clock.monotonic()))
+    p.accepted("in1")
+    p.event("in1", ready(LAPTOP))  # connected again: unknown again until compared
+    assert not copy(p, LAPTOP).clock_ok
+    p.event("in1", ClockCompared(-4 * MINUTE, False))
+    assert copy(p, LAPTOP).clock_ok
 
 
 def test_a_clock_off_and_back_and_forgotten_once_offline():
@@ -1094,12 +1121,15 @@ def test_nothing_is_blocked_or_reconnecting_while_sync_is_off():
 
 
 @pytest.mark.parametrize(
-    ("a_id", "b_id"),
+    ("a_id", "b_id", "kept"),
     [
-        (LAPTOP, ME),
-        (ME, LAPTOP),
-        (LAPTOP.upper(), ME),  # ids in another case
-        (ME.upper(), LAPTOP),
+        (LAPTOP, ME, "a→b"),
+        (ME, LAPTOP, "b→a"),
+        # ids are compared exactly as written (A2.8 writes lower case): an id in capitals sorts
+        # before every lower-case one, so both sides still choose the same
+        (LAPTOP.upper(), ME, "a→b"),
+        (ME.upper(), LAPTOP, "a→b"),
+        (ME, LAPTOP.upper(), "b→a"),
     ],
 )
 @pytest.mark.parametrize(
@@ -1111,7 +1141,7 @@ def test_nothing_is_blocked_or_reconnecting_while_sync_is_off():
         ("b in", "a in", "b out", "a out"),
     ],
 )
-def test_two_copies_calling_each_other_at_once_keep_the_same_connection(a_id, b_id, order):
+def test_two_copies_calling_each_other_at_once_keep_the_same_connection(a_id, b_id, kept, order):
     """A calls B on "a→b" and B calls A on "b→a"; each side sees both ready, in any order, and
     both drop the one the higher id made."""
     a, _ = started(me=a_id, members={b_id: "B"})
@@ -1132,8 +1162,7 @@ def test_two_copies_calling_each_other_at_once_keep_the_same_connection(a_id, b_
             else ("b→a" if way == "out" else "a→b")
         )
         dropped[side] += [d.conn for d in drops(p.event(conn, ready(other)))]
-    lower_calls = "a→b" if a_id.lower() < b_id.lower() else "b→a"
-    other_one = "b→a" if lower_calls == "a→b" else "a→b"
+    other_one = "b→a" if kept == "a→b" else "a→b"
     assert dropped == {"a": [other_one], "b": [other_one]}
     for p in (a, b):
         assert [c.presence for c in p.snapshot().copies] == [Presence.ONLINE]
@@ -1454,5 +1483,6 @@ def test_any_sequence_of_calls_keeps_one_connection_per_copy_and_tries_only_what
         for line in snap.copies:
             assert (line.presence is Presence.ONLINE) == (line.computer in ready_to)
             assert line.offset_ms is None or line.presence is Presence.ONLINE
+            assert not line.clock_ok or line.offset_ms is not None
         for s in snap.targets:
             assert s.retry_in is None or s.retry_in >= 0
