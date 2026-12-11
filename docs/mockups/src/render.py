@@ -5527,25 +5527,38 @@ def runs(p, x, y, parts, size=12, h=None, w=2000):
     return x - x0
 
 
-COPIES_LIST = (   # the cluster's other copies (R20.12): its state, its name, the rest of its line
-    ("ok", "Laptop", [(" · Online · 12 songs to send", "muted")]),
-    ("faint", "Desktop", [(" · Last seen Dec 9", "muted")]),
+COPIES_LIST = (   # the cluster's other copies (R20.12) on Studio-PC: its state, its name, the rest of its line
+    ("warn", "Laptop", [(" · Last seen yesterday · ", "muted"), ("Laptop has a new key. Pair it again.", "warn")]),
+    ("faint", "Desktop", [(" · Last seen Dec 9 · 12 songs to send", "muted")]),
     ("warn", "Media-PC", [(" · Online · ", "muted"), ("Media-PC's clock is 3 hours off", "warn")]),
 )
+# the keys Studio-PC refused (A8.6, R20.12, #178's walk thru of Dec 11, item 1), latest first: the
+# line, its tries, Pair again (only for a new key), and Explain's time left when it is explaining
+REFUSALS_LIST = (
+    ("A computer at 192.168.1.52 tried to connect as Kitchen-PC, which was unpaired", "2 tries, last 10:44 AM",
+     False, "Explaining · 8 min left"),
+    ("A computer at 192.168.1.41 tried to connect as Laptop, with a new key", "3 tries, last 10:42 AM",
+     True, None),
+)
+# Laptop's copies (S08): Laptop has a new key, so the copies it reaches refuse it
+COPIES_REFUSED = (
+    ("warn", "Desktop", [(" · ", "muted"), ("Desktop refused this computer", "warn")]),
+    ("warn", "Studio-PC", [(" · ", "muted"), ("Studio-PC refused this computer", "warn")]),
+    ("faint", "Media-PC", [(" · Last seen yesterday", "muted")]),
+)
+EXPLAIN_TIP = "Tell that computer why for the next 10 minutes"
 
 
-def s06_settings_sync(p):
-    """Settings › Sync (R13.12, R20.6), paired, its rows in R20.6's order: Sync on; this computer's
-    name, address and port; Find computers and Add by address…; the list of copies, each with
-    Unpair, one of them in amber; the note on unpairing; Pause sync and the speed limit; the firewall
-    help, ufw's command. Each computer's colour swatch, this one's beside its name, the copies' on
-    their lines (#176): the colour of its pill in Sync's listings, the pointer on Laptop's, its tooltip.
-    Keep running when no window is open and Start at login are General's (S07)."""
+def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIST, refusals=(), h=680):
+    """Settings › Sync on `me` (R13.12, R20.6), paired, its rows in R20.6's order; returns the
+    content's left and width, and where things were drawn for a tooltip: {"swatch": {name: (x, y)},
+    "explain": [(x, y), …], "copy": {name: (y, h)}}."""
     l01_albums(p, sync="synced")
-    w, h = 900, 680
+    w = 900
     x, y = dialog(p, w, h, "Settings")
     settings_nav(p, x, y, h, "Sync")
     cx, cw = x + 236, w - 236 - 28
+    at = {"swatch": {}, "explain": [], "copy": {}}
     tx = text(p, cx, y + 70, "Sync", 17, "text", 700)
     chip(p, cx + tx + 12, y + 73, "Shared", "muted", "raised", 22)   # in the shared settings (R13.9)
 
@@ -5565,6 +5578,7 @@ def s06_settings_sync(p):
 
     def swatch(sx, sy, comp):   # the computer's colour in Sync's listings: a click picks another
         rect(p, sx, sy, 14, 14, 4, CCOL[comp], col("#ffffff", 0.25))
+        at["swatch"][comp] = (sx + 7, sy + 7)
 
     def dropdown(v, words, bw=110):
         rect(p, cx + cw - bw, v + 6, bw, 32, 8, "surface", "border")
@@ -5577,33 +5591,51 @@ def s06_settings_sync(p):
     def name_port(v):
         box(cx + cw, v, 82, "22718", mono=True)
         text(p, cx + cw - 82 - 44, v + 6, "Port", 12, "muted", h=32, w=36, align="right")
-        box(cx + cw - 82 - 52, v, 150, "Studio-PC")
-        swatch(cx + cw - 82 - 52 - 150 - 22, v + 15, "Studio-PC")
-    yy += row(yy, "Name and port", [("This computer: ", "muted"), ("192.168.1.20:22718", "text")], name_port, 330)
+        box(cx + cw - 82 - 52, v, 150, me)
+        swatch(cx + cw - 82 - 52 - 150 - 22, v + 15, me)
+    yy += row(yy, "Name and port", [("This computer: ", "muted"), (address, "text")], name_port, 330)
     bw = button(p, cx, yy + 2, "Find computers", "primary", "search", h=34, size=12.5)
     button(p, cx + bw + 10, yy + 2, "Add by address…", "ghost", "plus", h=34, size=12.5)
     yy += 50
     text(p, cx, yy, "COPIES", 10.5, "faint", 700, h=18)
     yy += 22
-    lh = 38
-    rect(p, cx, yy, cw, lh * len(COPIES_LIST), 10, "surface", "border")
-    for i, (tone, name, rest) in enumerate(COPIES_LIST):
+    lh = 36
+    rect(p, cx, yy, cw, lh * len(copies), 10, "surface", "border")
+    for i, (tone, name, rest) in enumerate(copies):
         ly = yy + i * lh
         if i:
             line(p, cx + 12, ly, cx + cw - 12, ly, "border")
-        if tone == "warn":   # a line that needs a look (R20.4, R20.12): the warning glyph in place of the dot
-            icon(p, "attention", cx + 20, ly + lh / 2, 14, "warn", 1.7)
-        else:
-            rect(p, cx + 16, ly + lh / 2 - 4, 8, 8, 4, tone)
-        swatch(cx + 34, ly + lh / 2 - 7, name)
-        if name == "Laptop":
-            tip_at = (cx + 41, ly + lh / 2)
-        nw = text(p, cx + 56, ly, name, 13, "text", 600, h=lh)
-        runs(p, cx + 56 + nw, ly, rest, 12.5, h=lh, w=cw - 56 - nw - 100)
-        button(p, cx + cw - 10 - 78, ly + 6, "Unpair", "ghost", h=26, w=78, size=12)
-    yy += lh * len(COPIES_LIST) + 6
+        copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch)
+        at["copy"][name] = (ly, lh)
+    yy += lh * len(copies) + 6
     text(p, cx, yy, "Unpairing doesn't take the music off that computer.", 12, "faint", h=20, w=cw)
     yy += 30
+    if refusals:   # shown only while there are any (A8.6)
+        text(p, cx, yy - 4, "REFUSED", 10.5, "faint", 700, h=18)
+        yy += 18
+        rh = 48
+        rect(p, cx, yy, cw, rh * len(refusals), 10, "surface", "border")
+        for i, (words, tries, pair_again, explaining) in enumerate(refusals):
+            ry = yy + i * rh
+            if i:
+                line(p, cx + 12, ry, cx + cw - 12, ry, "border")
+            text(p, cx + 16, ry + 5, words, 12.5, "text", h=20, w=cw - 32)
+            text(p, cx + 16, ry + 25, tries, 11.5, "muted", h=18, w=200)
+            bx = cx + cw - 10
+            bx -= button(p, bx - tw("Dismiss", 11.5, 600) - 32, ry + 23, "Dismiss", "ghost", h=22, size=11.5)
+            if explaining:
+                ew = tw(explaining, 11.5, 600) + 20
+                bx -= ew + 8
+                rect(p, bx, ry + 23, ew, 22, 11, "accentSoft")
+                text(p, bx + 10, ry + 23, explaining, 11.5, "accentHi", 600, h=22)
+            else:
+                bx -= tw("Explain", 11.5, 600) + 32 + 8
+                button(p, bx, ry + 23, "Explain", "ghost", h=22, size=11.5)
+                at["explain"].append((bx + tw("Explain", 11.5, 600) + 22, ry + 38))
+            if pair_again:
+                bx -= tw("Pair again", 11.5, 600) + 32 + 8
+                button(p, bx, ry + 23, "Pair again", "ghost", h=22, size=11.5)
+        yy += rh * len(refusals) + 16
     line(p, cx, yy - 4, cx + cw, yy - 4, "border")
     pw = tw("Pause sync", 12.5, 600) + 54
     yy += row(yy, "Sending and receiving", "A pause lasts until you resume, across restarts.",
@@ -5618,8 +5650,83 @@ def s06_settings_sync(p):
     text(p, cx + 12, cy_, "sudo ufw allow 22718/tcp && sudo ufw allow 5353/udp", 12.5, "text", h=34, w=cw - 60,
          mono=True)
     icon(p, "copy", cx + cw - 20, cy_ + 17, 15, "muted")
-    tooltip(p, tip_at[0] + 14, tip_at[1] - 44, "Colour in Sync's listings")
-    pointer(p, tip_at[0] + 2, tip_at[1] + 2)
+    at["end"] = cy_ + 34
+    return cx, cw, at
+
+
+def copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch=None, buttons=("Unpair",)):
+    """One copy's line in the list (R20.12): its dot, or the warning glyph for a line that needs a
+    look (R20.4), its colour swatch, its name and the rest, and its buttons at the right end."""
+    if tone == "warn":
+        icon(p, "attention", cx + 20, ly + lh / 2, 14, "warn", 1.7)
+    else:
+        rect(p, cx + 16, ly + lh / 2 - 4, 8, 8, 4, tone)
+    if swatch:
+        swatch(cx + 34, ly + lh / 2 - 7, name)
+    else:
+        rect(p, cx + 34, ly + lh / 2 - 7, 14, 14, 4, CCOL[name], col("#ffffff", 0.25))
+    nw = text(p, cx + 56, ly, name, 13, "text", 600, h=lh)
+    bx, used = cx + cw - 10, 0
+    for b in reversed(buttons):
+        bw = tw(b, 12, 600) + 32
+        bx -= bw
+        button(p, bx, ly + (lh - 26) / 2, b, "ghost", h=26, w=bw, size=12)
+        bx -= 8
+    runs(p, cx + 56 + nw, ly, rest, 12.5, h=lh, w=bx - (cx + 56 + nw) - 8)
+
+
+def s06_settings_sync(p):
+    """Settings › Sync (R13.12, R20.6) on Studio-PC, paired, its rows in R20.6's order: Sync on; this
+    computer's name, address and port; Find computers and Add by address…; the list of copies, each
+    with Unpair, Laptop's and Media-PC's in amber; the note on unpairing; the keys refused (A8.6,
+    #178's walk thru of Dec 11, item 1), one line each with Pair again (a new key only), Explain and
+    Dismiss, one explaining, the pointer on Laptop's Explain and its tooltip; Pause sync and the speed
+    limit; the firewall help, ufw's command. Each computer's colour swatch, this one's beside its name,
+    the copies' on their lines (#176). Keep running when no window is open and Start at login are
+    General's (S07)."""
+    cx, cw, at = sync_page(p, refusals=REFUSALS_LIST, h=764)
+    px, py = at["explain"][0]
+    pw = tw("Pause sync", 12.5, 600) + 54   # the tooltip below, left of Pause sync
+    tooltip(p, cx + cw - pw - 12 - tw(EXPLAIN_TIP, 12) - 24, py + 16, EXPLAIN_TIP)
+    pointer(p, px, py)
+
+
+def s08_sync_refused(p):
+    """Settings › Sync on Laptop, which has a new key, refused by the copies it reached (A8.6, R20.12,
+    #178's walk thru of Dec 11, item 1): "Desktop refused this computer", in amber, as told with no
+    reason; the pointer on Laptop's swatch, its tooltip. Inset over the rows below, the same line once
+    Desktop's owner pressed Explain: the reason, and Pair, which starts pairing with Desktop again
+    (R20.10)."""
+    cx, cw, at = sync_page(p, me="Laptop", address="192.168.1.41:22718", copies=COPIES_REFUSED)
+    sx, sy = at["swatch"]["Laptop"]
+    ly, lh = at["copy"]["Desktop"]
+    # inset: Desktop's line explained, over the rows under the list
+    iy = ly + lh * len(COPIES_REFUSED) + 40
+    ih = at["end"] + 10 - iy
+    shadow(p, cx - 8, iy, cw + 16, ih, 12, 18)
+    rect(p, cx - 8, iy, cw + 16, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
+    text(p, cx + 4, iy + 8, "DESKTOP'S LINE WHEN DESKTOP EXPLAINS (ITS EXPLAIN, FOR 10 MINUTES)", 10, "faint",
+         700, h=20)
+    bh = 62
+    rect(p, cx + 4, iy + 36, cw - 8, bh, 10, "surface", "border")
+    icon(p, "attention", cx + 24, iy + 36 + 20, 14, "warn", 1.7)
+    rect(p, cx + 38, iy + 36 + 13, 14, 14, 4, CCOL["Desktop"], col("#ffffff", 0.25))
+    nw = text(p, cx + 60, iy + 36 + 10, "Desktop", 13, "text", 600, h=20)
+    bx = cx + cw - 14
+    for b in ("Unpair", "Pair"):
+        bw = tw(b, 12, 600) + 32
+        bx -= bw
+        button(p, bx, iy + 36 + 18, b, "ghost", h=26, w=bw, size=12)
+        bx -= 8
+    runs(p, cx + 60 + nw, iy + 36 + 10, [(" · ", "muted"), ("Desktop refused this computer: it knows this", "warn")],
+         12.5, h=20, w=bx - cx - 60 - nw)
+    text(p, cx + 60, iy + 36 + 31, "computer by another key. Pair it again.", 12.5, "warn", h=20, w=bx - cx - 68)
+    para(p, cx + 4, iy + 36 + bh + 14, cw - 8, "Pair opens the pairing request with Desktop, the same three words on "
+         "both (R20.10); Desktop takes this computer's new key in place, keeping its plays and history (R20.12). "
+         "Once Explain's 10 minutes are up, the next refusal reads \"Desktop refused this computer\" again.", 12,
+         "faint")
+    tooltip(p, sx + 14, sy - 44, "Colour in Sync's listings")
+    pointer(p, sx + 2, sy + 2)
 
 
 PAIR_W, PAIR_H = 540, 276
@@ -6260,6 +6367,7 @@ SCREENS = {
     "S05-settings-appearance": s05_settings_appearance,
     "S06-settings-sync": s06_settings_sync,
     "S07-settings-general": s07_settings_general,
+    "S08-sync-refused": s08_sync_refused,
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
     "M03-mini-player-states": m03_mini_player_states,
