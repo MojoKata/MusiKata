@@ -651,7 +651,9 @@ def test_choose_by_genre_and_its_table_change_what_plays_and_are_kept(make, inde
     panel.removeGenre("Nothing")
     panel.setGenrePreset("Jazz", "No such preset")
     # None until the first table is kept, which is still on its way off the GUI thread
-    qtbot.waitUntil(lambda: "Electronic" not in (kept.last("genres") or {"Electronic": ""}), timeout=WAIT)
+    qtbot.waitUntil(
+        lambda: "Electronic" not in (kept.last("genres") or {"Electronic": ""}), timeout=WAIT
+    )
     assert kept.last("genres")["Synthwave"] == "Pop"
     panel.closeGenres()
     assert not panel.property("genresOpen")
