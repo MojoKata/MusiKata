@@ -24,8 +24,12 @@ The steps, the listener's side and the caller's:
    "another library"; then the key against the cluster: a member's, and it answers `welcome` with
    its own id; a known id with another key, "new key"; a removed key, "removed"; else "not in the
    cluster". Computer and library ids are compared exactly as written (A2.8: lower-case UUIDs).
+   Whatever the reason, the caller is told only "not accepted" (a `bye`), unless its key is one
+   Explain was pressed for, which is told the reason too; the listener's Closed keeps it, with the
+   id claimed and the key's fingerprint. A caller refusing the listener's key says the same.
 4. `pair`: the caller proves its key over no library (""), and both hand the connection to the
-   pairing (A8.8), behind the Pairing interface; its messages go to it, and only in this step.
+   pairing (A8.8), behind the Pairing interface; its messages go to it, and only in this step, and
+   the connection closes when its request ends (unanswered for a minute, refused, cancelled).
 5. Once welcomed, both are ready: the messages of the types `passes` names (the log's, the
    transfer's) and their files' data go up as events. The listener asks the caller's clock at
    once (until it is answered the offset is unknown: no ClockCompared yet, and `peers` waits); each
@@ -33,12 +37,14 @@ The steps, the listener's side and the caller's:
    being asked again. Further apart than 5 minutes, the copy's sync pauses (`peers`), the
    connection kept.
 
-Throughout: a `ping` after 30 seconds of saying nothing; the connection closed after 90 seconds of
-hearing nothing, or when it isn't ready (or pairing) 90 seconds after it started; a type no one here
-knows answered `unknown` and passed by, with any data it names; a known message out of its step,
-malformed, or a broken stream closes the connection, with a `bye` saying why: its reason, then
-": " and a detail where there is one. Once closed, nothing more is read. Nothing runs before
-`start`."""
+Until the other has proved itself (ready, or pairing) the session is strict: only the next step's
+message is taken (and a `bye`); anything else, a ping or a type it doesn't know included, closes
+the connection, and the greeting must be done 90 seconds after it started, whatever arrives. Once
+proved: a `ping` after 30 seconds of saying nothing; any bytes arriving count as hearing from it,
+and 90 seconds of hearing nothing closes the connection; a type no one here knows is answered
+`unknown` (once ready) and passed by, with any data it names. A message out of its step, malformed,
+or a broken stream closes the connection with a `bye` saying why: its reason, then ": " and a
+detail where there is one. Once closed, nothing more is read. Nothing runs before `start`."""
 
 from __future__ import annotations
 
@@ -79,6 +85,7 @@ REMOVED = "removed"
 NEW_KEY = "new key"
 ANOTHER_LIBRARY = "another library"
 BAD_PROOF = "bad proof"
+NOT_ACCEPTED = "not accepted"  # what a caller is told of any failed proof, unless explained
 NOT_PAIRING = "not pairing"  # a listener given no pairing asked to pair
 
 
@@ -145,13 +152,25 @@ class Cluster:
 
 class Pairing(Protocol):
     """The pairing's steps (A8.8, `pairing`'s), which the session hands a `pair` connection to once
-    the caller's key is proved. A `bye` among the messages it gives closes the connection."""
+    the caller's key is proved. It gives the messages to send; once its request is over (unanswered
+    for a minute, refused, cancelled, or paired) `ended` says why, and the session closes with that
+    reason. Its own timer (the minute) is its `deadline`, on the session's clock; the session's
+    tick calls its tick. What is done to it from outside (Pair or Cancel pressed) is followed by a
+    session tick, which sends what it then has to say and closes if it ended."""
 
     types: frozenset[str]  # the types of message it takes
+
+    @property
+    def ended(self) -> str | None: ...
+
+    @property
+    def deadline(self) -> float | None: ...
 
     def begin(self, calling: bool, own: keys.Key, other: bytes) -> list[Message]: ...
 
     def receive(self, message: Message) -> list[Message]: ...
+
+    def tick(self) -> list[Message]: ...
 
 
 # ---------- events
@@ -215,14 +234,17 @@ class NotUnderstood:
 
 @dataclass(frozen=True)
 class Closed:
-    """The connection is over: why, said by which side, with what detail, the other's id when it
-    said one, and when it was last heard (the monotonic clock: "Last seen")."""
+    """The connection is over: why (the precise reason, whatever the other was told), said by which
+    side, with what detail, the other's id when it said one (never this computer's), when it was
+    last heard (the monotonic clock: "Last seen"), and the key refused, for the Sync page's listing
+    and its Explain."""
 
     reason: str
     by_other: bool = False
     detail: str = ""
     computer: str | None = None
     heard: float = 0.0
+    fingerprint: str | None = None  # the other's key, when a proof or its key was refused
 
 
 Event = Greeted | Named | PairingBegun | Ready | ClockCompared | Received | NotUnderstood | Closed
@@ -283,11 +305,14 @@ def kept(own: str, other: str, own_called: bool) -> bool:
 
 _START, _HELLO, _NAME, _PROOF, _WELCOME, _PAIRING, _READY, _CLOSED = range(8)
 _GREETING = (_HELLO, _NAME, _PROOF, _WELCOME)  # the steps before ready or pairing (a role's own)
+_PROVED = (_PAIRING, _READY)  # the other has proved itself: any bytes from it count as heard
 
 
 class Session:
     """One connection, either side of it. The caller is given why it called and the listener's key
-    as TLS showed it; the listener, its 32 random bytes. A `pair` connection needs a Pairing."""
+    as TLS showed it; the listener, its 32 random bytes, and the fingerprints of the keys whose
+    refusals are explained (Explain pressed on the Sync page; their 10 minutes are the caller of
+    the session's to keep). A `pair` connection needs a Pairing."""
 
     def __init__(
         self,
@@ -301,6 +326,7 @@ class Session:
         nonce: bytes | None = None,
         pairing: Pairing | None = None,
         passes: frozenset[str] = frozenset(),
+        explain: frozenset[str] = frozenset(),
     ) -> None:
         if role is Role.CALLER and (not why or other_key is None or len(other_key) != 32):
             raise ValueError("a caller is given why it calls and the listener's 32-byte key")
@@ -320,6 +346,7 @@ class Session:
         self._nonce = nonce
         self._pairing = pairing
         self._passes = passes
+        self._explain = explain  # fingerprints a refusal is explained to (Explain, A8.6)
         self._reader = wire.Reader()
         self._step = _START
         now = clock.monotonic()
@@ -343,16 +370,21 @@ class Session:
         A tick at this time always does something (tick compares against these same sums)."""
         if self._step in (_START, _CLOSED):
             return None
-        times = [self._silent_at(), self._ping_at()]
-        greeting, clock = self._greeting_at(), self._clock_at()
-        times += [t for t in (greeting, clock) if t is not None]
+        times = [self._silent_at()]
+        times += [
+            t for t in (self._greeting_at(), self._clock_at(), self._ping_at()) if t is not None
+        ]
+        if self._step == _PAIRING:
+            assert self._pairing is not None
+            times += [t for t in (self._pairing.deadline,) if t is not None]
         return min(times)
 
     def _silent_at(self) -> float:
         return self._heard + SILENT_FOR
 
-    def _ping_at(self) -> float:
-        return self._said + PING_AFTER
+    def _ping_at(self) -> float | None:
+        """Pings only once the other has proved itself: before, the greeting's 90 s alone apply."""
+        return self._said + PING_AFTER if self._step in _PROVED else None
 
     def _greeting_at(self) -> float | None:
         return self._started + SILENT_FOR if self._step in _GREETING else None
@@ -382,14 +414,20 @@ class Session:
         return step
 
     def receive(self, data: bytes) -> Step:
-        """Bytes read from the connection, in any chunking; once closed, nothing is read or kept."""
+        """Bytes read from the connection, in any chunking; once closed, nothing is read or kept.
+        Once the other has proved itself any bytes count as hearing from it, a frame not yet whole
+        too (a slow file never times out); before, only whole messages are heard, and they never
+        stretch the greeting's 90 seconds."""
         step = Step()
         if self.closed:
             return step
+        now = self.clock.monotonic()
+        if data and self._step in _PROVED:
+            self._heard = now
         for item in self._reader.feed(data):
             if self.closed:
                 break
-            self._heard = self.clock.monotonic()
+            self._heard = now
             self._item(step, item)
         return step
 
@@ -411,16 +449,21 @@ class Session:
         if self._step in (_START, _CLOSED):
             return step
         now = self.clock.monotonic()
+        greeting, clock, ping = self._greeting_at(), self._clock_at(), self._ping_at()
+        if greeting is not None and now >= greeting:  # before the proof, its 90 s alone count
+            self._close(step, TIMED_OUT, "greeting")
+            return step
         if now >= self._silent_at():
             self._close(step, TIMED_OUT)
             return step
-        greeting, clock = self._greeting_at(), self._clock_at()
-        if greeting is not None and now >= greeting:
-            self._close(step, TIMED_OUT, "greeting")
-            return step
+        if self._step == _PAIRING:
+            assert self._pairing is not None
+            self._from_pairing(step, self._pairing.tick())
+            if self.closed:
+                return step
         if clock is not None and now >= clock:
             self._ask_clock(step)
-        if now >= self._ping_at():
+        if ping is not None and now >= ping:
             self._send(step, wire.Ping().to_wire())
         return step
 
@@ -445,7 +488,9 @@ class Session:
         if isinstance(item, wire.Broken):
             self._close(step, BROKEN, item.reason)
         elif isinstance(item, Data):
-            if self._data_up:
+            if self._step not in _PROVED:
+                self._close(step, OUT_OF_STEP, "data")
+            elif self._data_up:
                 step.events.append(Received(item))
         else:
             if "data" in item:  # a file named: its data goes where this message goes
@@ -458,15 +503,17 @@ class Session:
         except wire.MessageError as e:
             self._close(step, MALFORMED, str(e))
             return
-        if isinstance(kind, wire.Unrecognized):
+        if isinstance(kind, wire.Bye):
+            reason, _, detail = kind.reason.partition(": ")
+            self._close(step, reason, detail, by_other=True, say=False)
+        elif isinstance(kind, wire.Unrecognized):
             self._other_type(step, message)
+        elif self._step not in _PROVED and isinstance(kind, wire.Ping | wire.Unknown):
+            self._close(step, OUT_OF_STEP, kind.type)  # strict until proved: the next step only
         elif isinstance(kind, wire.Ping):
             pass
         elif isinstance(kind, wire.Unknown):
             step.events.append(NotUnderstood(kind.of))
-        elif isinstance(kind, wire.Bye):
-            reason, _, detail = kind.reason.partition(": ")
-            self._close(step, reason, detail, by_other=True, say=False)
         elif not self._known(step, kind):
             self._close(step, OUT_OF_STEP, kind.type)
 
@@ -504,6 +551,8 @@ class Session:
                 return
             step.events.append(Received(message))
             self._data_up = self._data_up or "data" in message
+        elif self._step != _READY:  # unknown answers only once ready: strict until then
+            self._close(step, OUT_OF_STEP, type_)
         else:
             self._send(step, wire.Unknown(type_).to_wire())
 
@@ -518,7 +567,7 @@ class Session:
             return
         assert self.other_key is not None
         if self.other_key == self.me.key.public:
-            self._close(step, THIS_COMPUTER)
+            self._refuse(step, THIS_COMPUTER, None, self.other_key)
         elif self.why == NAME:
             self._step = _NAME
         elif self.why == PAIR:
@@ -528,7 +577,7 @@ class Session:
             member = self.cluster.member_of(keys.fingerprint(self.other_key))
             if member is None:
                 removed = self.cluster.has_removed(keys.fingerprint(self.other_key))
-                self._close(step, REMOVED if removed else NOT_IN_CLUSTER)
+                self._refuse(step, REMOVED if removed else NOT_IN_CLUSTER, None, self.other_key)
                 return
             self._prove(step, self.cluster.library, hello.nonce)
             self._step = _WELCOME
@@ -575,17 +624,17 @@ class Session:
         assert self._nonce is not None
         signed = proof_message(self.me.key.public, proof.library, self._nonce)
         if not keys.verify(proof.key, keys.PROOF, signed, proof.signature):
-            self._close(step, BAD_PROOF)
+            self._refuse(step, BAD_PROOF, None, None)  # nothing it claims is proved: none named
             return
         # proved: the key is the caller's own; only now is anything said of what it claims
         if proof.key == self.me.key.public:
-            self._close(step, THIS_COMPUTER)
+            self._refuse(step, THIS_COMPUTER, None, proof.key)
             return
         if proof.computer == self.me.computer:  # never named: it isn't the computer it claims
-            self._close(step, NOT_IN_CLUSTER)
+            self._refuse(step, NOT_IN_CLUSTER, None, proof.key)
             return
         if proof.library != ("" if self.why == PAIR else self.cluster.library):
-            self._close(step, ANOTHER_LIBRARY)
+            self._refuse(step, ANOTHER_LIBRARY, proof.computer, proof.key)
             return
         self.other_key = proof.key
         if self.why == PAIR:
@@ -594,7 +643,7 @@ class Session:
         standing = self.cluster.standing(proof.computer, keys.fingerprint(proof.key))
         if standing is not Standing.MEMBER:
             reason = {Standing.NEW_KEY: NEW_KEY, Standing.REMOVED: REMOVED}
-            self._close(step, reason.get(standing, NOT_IN_CLUSTER), computer=proof.computer)
+            self._refuse(step, reason.get(standing, NOT_IN_CLUSTER), proof.computer, proof.key)
             return
         self.other = proof.computer
         self._send(step, wire.Welcome(self.me.computer, self.cluster.library).to_wire())
@@ -604,10 +653,10 @@ class Session:
     def _welcome(self, step: Step, welcome: wire.Welcome) -> None:
         assert self.other_key is not None and self.offset_ms is not None
         if welcome.computer != self.cluster.member_of(keys.fingerprint(self.other_key)):
-            self._close(step, NOT_IN_CLUSTER, computer=welcome.computer)
+            self._refuse(step, NOT_IN_CLUSTER, welcome.computer, self.other_key)
             return
         if welcome.library != self.cluster.library:
-            self._close(step, ANOTHER_LIBRARY)
+            self._refuse(step, ANOTHER_LIBRARY, welcome.computer, self.other_key)
             return
         self.other = welcome.computer
         self._ready(step)
@@ -629,11 +678,12 @@ class Session:
         self._from_pairing(step, self._pairing.begin(calling, self.me.key, self.other_key))
 
     def _from_pairing(self, step: Step, messages: list[Message]) -> None:
+        """The pairing's messages sent; once its request is over, the connection closes with it."""
+        assert self._pairing is not None
         for message in messages:
-            if message.get("type") == wire.Bye.type:
-                self._close(step, str(message.get("reason", DONE)))
-                return
             self._send(step, message)
+        if self._pairing.ended is not None:
+            self._close(step, self._pairing.ended)
 
     def _clock_reply(self, step: Step, reply: wire.ClockReply) -> None:
         now = self.clock.monotonic()
@@ -650,6 +700,20 @@ class Session:
     def _send(self, step: Step, message: Message) -> None:
         step.send.append(message)
         self._said = self.clock.monotonic()
+
+    def _refuse(self, step: Step, reason: str, computer: str | None, key: bytes | None) -> None:
+        """A proof, or the other's key, refused: the other is told only NOT_ACCEPTED, unless its
+        key is one Explain was pressed for (A8.6); this side's Closed keeps the precise reason, the
+        id claimed and the key's fingerprint."""
+        fingerprint = None if key is None else keys.fingerprint(key)
+        explained = fingerprint is not None and any(
+            keys.same_fingerprint(fingerprint, f) for f in self._explain
+        )
+        self._send(
+            step, wire.Bye(f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED).to_wire()
+        )
+        self._step = _CLOSED
+        step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint))
 
     def _close(
         self,
