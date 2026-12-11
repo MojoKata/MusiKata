@@ -365,6 +365,12 @@ class Session:
         return self._step == _READY
 
     @property
+    def proved(self) -> bool:
+        """Whether the other has proved itself (ready, or pairing): until then the edge counts the
+        connection among the unproved it caps (A8.6, "At the edge")."""
+        return self._step in _PROVED
+
+    @property
     def deadline(self) -> float | None:
         """When `tick` is next wanted, on the monotonic clock; None before start and once closed.
         A tick at this time always does something (tick compares against these same sums)."""

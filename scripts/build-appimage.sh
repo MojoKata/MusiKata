@@ -58,6 +58,13 @@ SITE="$APPDIR/usr/python/lib/python$PY_SERIES/site-packages"
 # shellcheck disable=SC2086 # RUNTIME is a list of pip specs
 "$PY" -m pip install --quiet --no-compile --no-deps --disable-pip-version-check --cache-dir "$CACHE/pip" \
     "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME
+# python-zeroconf from its pinned source, as pure Python, its build backend pinned (versions.env)
+# shellcheck disable=SC2086 # ZEROCONF_BUILD and ZEROCONF are lists of pip specs
+rm -rf "$HERE/build/zeroconf-build"
+"$PY" -m pip install --quiet --no-deps --disable-pip-version-check --target "$HERE/build/zeroconf-build" $ZEROCONF_BUILD
+# shellcheck disable=SC2086
+SKIP_CYTHON=1 PYTHONPATH="$HERE/build/zeroconf-build" "$PY" -m pip install --quiet --no-compile --no-deps \
+    --disable-pip-version-check --no-cache-dir --no-binary zeroconf --no-build-isolation $ZEROCONF
 # Qt trimmed to packaging/qt-modules.txt (A6.2)
 "$PY" "$HERE/scripts/qt_trim.py" apply linux "$SITE/PySide6"
 # Qt's X11 plugin needs five xcb-util libraries no Debian-family desktop installs, libxcb-cursor

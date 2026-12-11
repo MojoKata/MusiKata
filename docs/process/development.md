@@ -25,7 +25,10 @@ release carries, which a script fetches, with every package at its pin (`packagi
 "$(scripts/python-standalone.sh)" -m venv .venv
 (. packaging/versions.env && .venv/bin/pip install --no-deps -e . \
     "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME \
-    $PYTEST $COVERAGE $RUFF $MYPY $HYPOTHESIS $JSONSCHEMA)
+    $PYTEST $COVERAGE $RUFF $MYPY $HYPOTHESIS $JSONSCHEMA &&
+ .venv/bin/pip install --no-deps --target build/zeroconf-build $ZEROCONF_BUILD &&
+ SKIP_CYTHON=1 PYTHONPATH=build/zeroconf-build .venv/bin/pip install --no-deps \
+    --no-cache-dir --no-binary zeroconf --no-build-isolation $ZEROCONF)   # pure Python (A8.3)
 .venv/bin/musikata                     # or: .venv/bin/python -m musikata
 scripts/test-changed.sh                # the tests of what you changed ("Running the tests")
 .venv/bin/ruff format && .venv/bin/ruff check && .venv/bin/mypy

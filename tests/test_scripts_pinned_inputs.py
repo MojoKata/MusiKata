@@ -64,6 +64,7 @@ DOCKER_VALUED = {
 }
 PIP_VALUED = {
     "--cache-dir",
+    "--no-binary",
     "--target",
     "-t",
     "--prefix",

@@ -40,7 +40,9 @@ holding the file, the root scanned, and the file played to its end, then it quit
 well; `musikata --fingerprint` on a generated tone, which runs the fpcalc the build carries beside
 its packages (A7.3) and fails when it can't be found or run; and `musikata --keys-check`, which
 makes a sync key, signs and checks with it, reads its certificate back and loads both into TLS, and
-fails when the PyNaCl, cffi or OpenSSL the build carries can't (A8.4). Each writes `build/release/`
+makes an mDNS responder on loopback, and fails when the PyNaCl, cffi, OpenSSL or python-zeroconf
+the build carries can't, or python-zeroconf isn't the pure Python every build installs (A8.3,
+A8.4). Each writes `build/release/`
 with a `.sha256` beside the build; CI's jobs `appimage`, `windows`, `macos-arm64` and `macos-x86_64`
 build, start and keep each, and `ci` needs them. A pull request skips `macos-x86_64`: under Rosetta
 it takes 6 to 7 minutes, which alone would break the run's time budget (ci.md, "Time budget"), so

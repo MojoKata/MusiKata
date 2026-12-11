@@ -6,3 +6,5 @@ tests/test_app_mpris.py::*  # MPRIS is Linux's (A4.5): there is no D-Bus daemon 
 tests/test_library_inotify.py::*  # inotify is Linux's (A2.4): QFileSystemWatcher watches here, and its tests are tests/test_library_watch.py's
 tests/test_app_bridges.py::test_a_file_rewritten_in_place_is_rescanned_while_it_runs  # inotify is Linux's (A2.4); a retag here is tier 3's (R2.4)
 tests/test_online_fingerprint.py::test_the_real_fpcalc_fingerprints_a_tone  # the real fpcalc is fetched for tier 1 only (scripts/python-standalone.sh, build/fpcalc/); each build's own is run by its test script (--fingerprint, A7.3)
+tests/test_sync_net.py::test_every_address_an_instance_gives_is_tried_until_one_answers  # macOS's loopback has 127.0.0.1 alone; the order of tries is tested apart
+tests/test_sync_net.py::test_an_address_that_is_this_computer_is_passed_by_while_others_remain  # macOS's loopback has 127.0.0.1 alone, and the test needs two addresses
