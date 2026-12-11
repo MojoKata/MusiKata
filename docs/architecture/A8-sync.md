@@ -91,14 +91,23 @@ on a start that finds it gone), kept in the shared settings folder as `sync-key.
 readable by its user only; never in a music folder). Its **fingerprint** is the SHA-256 of the
 32-byte public key, in hexadecimal; it is what a copy keeps beside a computer's id (A8.9), what a
 removal names, and what a connection is checked against. The **certificate** TLS needs is made from
-the key whenever it is wanted, never kept: X.509 v3, issuer and subject `CN=MusiKata`, no
-extensions, valid from 1970 to 9999-12-31 (RFC 5280's "no well-defined expiration"), its serial from
-the fingerprint, self-signed. Ed25519's signatures are deterministic, so one key always gives the
-same certificate, byte for byte. A certificate a peer presents is read only as far as its public
-key: anything but this layout around an Ed25519 key is refused. Ed25519 in TLS needs TLS 1.3, which
-both ends speak: they are MusiKata, on the OpenSSL of the Python it carries (OpenSSL 3.5, checked in
-a handshake through Python's `ssl` with an Ed25519 certificate). Ed25519 over ECDSA P-256: no nonce
-to get wrong, keys of 32 bytes, and the signing PyNaCl gives.
+the key whenever it is wanted, never kept as a file of its own: X.509 v3, issuer and subject
+`CN=MusiKata`, no extensions, valid from 1970 to 9999-12-31 (RFC 5280's "no well-defined
+expiration"), its serial from the fingerprint, self-signed. Ed25519's signatures are deterministic,
+so one key always gives the same certificate, byte for byte. A certificate a peer presents is read
+only as far as its public key: anything but this layout around an Ed25519 key, signed by that key,
+is refused, and so is no certificate at all. Ed25519 in TLS needs TLS 1.3, which both ends speak:
+they are MusiKata, on the OpenSSL of the Python it carries (OpenSSL 3.5, checked in a handshake
+through Python's `ssl` with an Ed25519 certificate). Ed25519 over ECDSA P-256: no nonce to get
+wrong, keys of 32 bytes, and the signing PyNaCl gives.
+
+Python's `ssl` loads a certificate only from a file, so the listener (A8.6) writes it to a new
+temporary file beside the key, readable by its user only, loads both and deletes it at once; nothing
+is read back or trusted from it. **Every other signature names its purpose:** what else the key
+signs (the caller's proof, A8.6; introductions and removals, A8.9; any kind to come) is signed after
+a fixed context, `MusiKata <kind> v1` and a NUL (`MusiKata proof v1\0`), and checked against that
+context alone, so no signature can pass for another kind's, nor for a certificate's (DER, starting
+0x30). The slice that first signs one makes `keys` take the context.
 
 A8.5. **Finding each other** (R20.3).
 

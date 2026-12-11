@@ -1313,7 +1313,7 @@ A table row is traced whole, its cells as written.
 | Item | Sentence starts | Shown by |
 |---|---|---|
 | R20.2 | On its first start, each computer makes a key pair and a certificate for it (A8) | test_a_key_is_its_seed_and_public_key_each_32_bytes_and_hides_its_seed, test_one_key_gives_the_same_certificate_byte_for_byte, test_the_certificate_holds_each_field_a8_4_names, test_a_tls_13_handshake_gives_the_caller_the_listeners_key_from_its_certificate, test_each_of_several_listeners_gives_one_caller_its_own_fingerprint, later: #178 |
-| R20.2 | The private key stays in the shared settings folder (R1.5), never in a music folder | test_the_key_file_is_openssls_pkcs8_byte_for_byte, later: #178 |
+| R20.2 | The private key stays in the shared settings folder (R1.5), never in a music folder | later: #178 |
 | R20.2 | The computer's id stays the one it has (A2.8), and wherever a copy trusts it, the key's fingerprint is kept beside that id | test_the_fingerprint_is_the_sha256_of_the_public_key_in_lower_case_hex, test_any_keys_certificate_gives_back_its_key_and_fingerprint, later: #177 |
 | R20.2 | A computer whose key is lost or replaced while its settings stay makes a new key under the same id (R20.12) | later: #178 |
 | R20.2 | A computer whose shared settings folder is lost loses its id too, and comes back as a new computer | later: #177 |
