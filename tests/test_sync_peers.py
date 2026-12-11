@@ -595,6 +595,7 @@ TARGET_TABLE = {
         **_still,
         "opened": ("this computer", [DS]),
         "sync off": ("due", []),  # sync turned on again starts over
+        "network changed": ("trying", [C]),  # its address may be another's now
         "removed": (None, []),
     },
     "not ours": {
@@ -680,6 +681,50 @@ def test_a_paired_copy_heard_is_connected_to_at_once():
     assert p.opened(c.attempt, "c1") == []
     assert p.event("c1", ready(LAPTOP)) == []
     assert copy(p, LAPTOP).presence is Presence.ONLINE
+
+
+def test_a_target_found_to_be_this_computer_is_tried_again_after_a_network_change():
+    """Its address may be another's on the next network (a VPN, a container's bridge)."""
+    p, clock = started()
+    (c,) = connects(p.heard("5b1c5b1c5b1c5b1c"))
+    p.opened(c.attempt, "c1")
+    p.event("c1", closed(session.THIS_COMPUTER))
+    assert target(p, Instance("5b1c5b1c5b1c5b1c")).state is Try.MINE
+    assert [x.target for x in connects(p.network_changed())] == [Instance("5b1c5b1c5b1c5b1c")]
+    assert p.addresses(["10.0.0.2"]) == []  # nothing else brings it back
+    p2, _ = started()
+    (c,) = connects(p2.heard("5b1c5b1c5b1c5b1c"))
+    p2.opened(c.attempt, "c1")
+    p2.event("c1", closed(session.REMOVED))
+    assert connects(p2.network_changed()) == []  # not ours stays not ours
+
+
+def test_at_most_64_instances_heard_are_kept_the_oldest_unpaired_forgotten_first():
+    """A stranger announcing instances by the thousand keeps no more than 64 targets; a copy's
+    target, and one being tried or connected, is kept over a stranger's."""
+    p, clock = started()
+    names = [f"{i:016x}" for i in range(peers.MOST_HEARD + 40)]
+    (first,) = connects(p.heard(names[0]))
+    p.opened(first.attempt, "c1")
+    p.event("c1", ready(LAPTOP))  # the first heard is a copy, connected
+    for n in names[1:]:
+        acts = p.heard(n)
+        for c in connects(acts):
+            p.failed(c.attempt)  # nothing answers: waiting their turn
+    kept = [t.target.name for t in p.snapshot().targets if isinstance(t.target, Instance)]
+    assert len(kept) == peers.MOST_HEARD
+    assert names[0] in kept  # the copy's
+    assert kept[1:] == names[-(peers.MOST_HEARD - 1) :]  # the newest strangers
+
+
+def test_when_every_instance_kept_is_a_copys_the_newest_heard_is_forgotten():
+    p, clock = started()
+    for i in range(peers.MOST_HEARD):
+        (c,) = connects(p.heard(f"{i:016x}"))
+        p.opened(c.attempt, f"c{i}")  # each being tried
+    assert connects(p.heard("f" * 16)) == []
+    kept = [t.target.name for t in p.snapshot().targets if isinstance(t.target, Instance)]
+    assert len(kept) == peers.MOST_HEARD and "f" * 16 not in kept
 
 
 def test_this_computers_own_announcement_heard_is_passed_by():

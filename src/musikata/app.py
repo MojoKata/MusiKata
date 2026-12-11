@@ -208,16 +208,18 @@ def keys_check(say: Callable[[str], object] = print) -> int:
     """`--keys-check`, a build's test that the PyNaCl, cffi, OpenSSL and python-zeroconf it carries
     work for sync (A8.3, A8.4): a key made, a signature made and checked and one over other bytes
     refused, the key's certificate read back, and the key file and certificate loaded by Python's
-    `ssl` from a private temporary folder, as a listener loads them; and python-zeroconf imported,
-    pure Python as built (A8.3), and a Zeroconf made on loopback and closed; a line saying so, or
-    what failed; 0 when all did."""
+    `ssl` from a private temporary folder, as a listener loads them; and python-zeroconf imported
+    (its asyncio part, and sync's network edge with it), pure Python as built (A8.3), and a Zeroconf
+    made on loopback and closed; a line saying so, or what failed; 0 when all did."""
     try:
         import ssl
         import tempfile
 
         import nacl
         import zeroconf
+        import zeroconf.asyncio  # what sync.net uses, which a frozen build must carry too
 
+        import musikata_core.sync.net  # noqa: F401
         from musikata_core.sync import keys
 
         key = keys.new_key()

@@ -63,6 +63,7 @@ EXPLAIN_FOR = 600.0  # seconds a key's refusals are explained to it after Explai
 TICK = 5.0  # the longest `deadline` lets pass while sync is on
 SLEEP_GAP = 30.0  # a gap past a tick this long means the computer slept
 BLOCKED_AFTER = 3  # failures in a row before a firewall may be blocking a copy
+MOST_HEARD = 64  # instances heard kept at once: beyond, the oldest not a copy's is forgotten
 
 # why peers drops a connection
 SYNC_OFF = "sync off"
@@ -552,12 +553,22 @@ class Peers:
         return acts
 
     def heard(self, name: str) -> list[Action]:
-        """An instance heard announcing (A8.5): tried at once. This computer's own is passed by."""
+        """An instance heard announcing (A8.5): tried at once. This computer's own is passed by.
+        At most MOST_HEARD are kept: beyond, the oldest heard that isn't being tried, isn't
+        connected and was never reached as one of the cluster's copies is forgotten (the newest
+        itself when every other is one of those)."""
         acts = self._look()
         if not self.on or name == self.instance or Instance(name) in self._targets:
             return acts
         self._targets[Instance(name)] = _Target(at=self.clock.monotonic())
+        heard = [k for k in self._targets if isinstance(k, Instance)]
+        if len(heard) > MOST_HEARD:
+            spare = (k for k in heard if self._forgettable(self._targets[k]))
+            del self._targets[next(spare, Instance(name))]
         return acts + self._due()
+
+    def _forgettable(self, t: _Target) -> bool:
+        return t.state not in (Try.TRYING, Try.REACHED) and t.computer not in self._copies
 
     def gone(self, name: str) -> list[Action]:
         """An instance no longer heard (its goodbye, or its time out): no more tries. A connection
@@ -654,9 +665,13 @@ class Peers:
         return acts
 
     def network_changed(self) -> list[Action]:
-        """The network changed (the app's QNetworkInformation): connect again, at once."""
+        """The network changed (the app's QNetworkInformation): connect again, at once; a target
+        found to be this computer is tried again too, as its address may be another's now."""
         acts = self._look()
         if self.on:
+            for t in self._targets.values():
+                if t.state is Try.MINE:
+                    t.state = Try.DUE
             self._again(acts, NETWORK, self.clock.now())
         return acts
 

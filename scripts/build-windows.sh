@@ -46,7 +46,7 @@ docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e MUSIKATA_ICON='Z:\src\build\wind
   rm -rf /tmp/zeroconf-build
   wine python -m pip install -q --no-deps --disable-pip-version-check --target Z:/tmp/zeroconf-build $ZEROCONF_BUILD
   SKIP_CYTHON=1 PYTHONPATH=Z:/tmp/zeroconf-build wine python -m pip install -q --no-deps --disable-pip-version-check \
-      --cache-dir Z:/cache/pip --no-binary zeroconf --no-build-isolation $ZEROCONF
+      --no-cache-dir --no-binary zeroconf --no-build-isolation $ZEROCONF
   wine python scripts/app_icon.py ico build/windows/musikata.ico
   wine python scripts/qt_trim.py apply windows C:/Python/Lib/site-packages/PySide6
   wine python -m PyInstaller --noconfirm --clean --log-level WARN --distpath Z:/src/build/windows/dist \

@@ -28,7 +28,7 @@ release carries, which a script fetches, with every package at its pin (`packagi
     $PYTEST $COVERAGE $RUFF $MYPY $HYPOTHESIS $JSONSCHEMA &&
  .venv/bin/pip install --no-deps --target build/zeroconf-build $ZEROCONF_BUILD &&
  SKIP_CYTHON=1 PYTHONPATH=build/zeroconf-build .venv/bin/pip install --no-deps \
-    --no-binary zeroconf --no-build-isolation $ZEROCONF)   # python-zeroconf as pure Python (A8.3)
+    --no-cache-dir --no-binary zeroconf --no-build-isolation $ZEROCONF)   # pure Python (A8.3)
 .venv/bin/musikata                     # or: .venv/bin/python -m musikata
 scripts/test-changed.sh                # the tests of what you changed ("Running the tests")
 .venv/bin/ruff format && .venv/bin/ruff check && .venv/bin/mypy

@@ -79,7 +79,7 @@ RUN chmod 666 /etc/passwd'
                 "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME
             "$PYT" -m pip install -q --no-deps --disable-pip-version-check --target /tmp/zeroconf-build $ZEROCONF_BUILD
             SKIP_CYTHON=1 PYTHONPATH=/tmp/zeroconf-build "$PYT" -m pip install -q --no-deps --disable-pip-version-check \
-                --target /site --no-binary zeroconf --no-build-isolation $ZEROCONF'
+                --no-cache-dir --target /site --no-binary zeroconf --no-build-isolation $ZEROCONF'
         rm -rf "$SITE" && mv "$SITE.part" "$SITE"
     fi
 }

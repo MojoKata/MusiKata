@@ -59,7 +59,7 @@ run "$PY" -m pip install -q --no-deps --disable-pip-version-check --target "$W/z
 (
     export SKIP_CYTHON=1 PYTHONPATH="$W/zeroconf-build"     # exported: `run` is a function
     run "$PY" -m pip install -q --no-deps --disable-pip-version-check \
-        --cache-dir "$CACHE/pip" --no-binary zeroconf --no-build-isolation $ZEROCONF
+        --no-cache-dir --no-binary zeroconf --no-build-isolation $ZEROCONF
 )
 # the license files, from what was just installed (A6.6), the icon, the .dmg window's pictures
 # (drawn with Qt offscreen, so before it is trimmed), and Qt trimmed (A6.2)

@@ -64,7 +64,7 @@ rm -rf "$HERE/build/zeroconf-build"
 "$PY" -m pip install --quiet --no-deps --disable-pip-version-check --target "$HERE/build/zeroconf-build" $ZEROCONF_BUILD
 # shellcheck disable=SC2086
 SKIP_CYTHON=1 PYTHONPATH="$HERE/build/zeroconf-build" "$PY" -m pip install --quiet --no-compile --no-deps \
-    --disable-pip-version-check --cache-dir "$CACHE/pip" --no-binary zeroconf --no-build-isolation $ZEROCONF
+    --disable-pip-version-check --no-cache-dir --no-binary zeroconf --no-build-isolation $ZEROCONF
 # Qt trimmed to packaging/qt-modules.txt (A6.2)
 "$PY" "$HERE/scripts/qt_trim.py" apply linux "$SITE/PySide6"
 # Qt's X11 plugin needs five xcb-util libraries no Debian-family desktop installs, libxcb-cursor
