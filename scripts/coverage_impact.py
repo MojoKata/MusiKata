@@ -10,18 +10,31 @@ Before is master's last CI run whose coverage job passed, After the pull request
 commit (a run counts by its coverage job, so a deploy that failed after it doesn't hide it). A
 run's coverage job is its `coverage` job when it has one, else tier1 (JOBS). A row
 is an area that moved by MOVE points or more, in lines or in branches; the total, `all`, is always
-there. Each After figure carries its band's mark (BANDS), and a Legend line under the table says
-what they mean. The figures are worked out from the counts, unrounded."""
+there. With the pull request named, each area its changed files are in (its code or its tests,
+scripts/areas.py) has a row too, however little it moved: the owner's ask of Dec 11, so a reader
+sees every area a change touches. Each After figure carries its band's mark (BANDS), and a Legend
+line under the table says what they mean. The figures are worked out from the counts, unrounded.
+
+    coverage_impact.py --pr N BASE_RUN HEAD_RUN   those runs, the pull request's areas"""
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
+
+_spec = importlib.util.spec_from_file_location(
+    "musikata_areas", Path(__file__).resolve().parent / "areas.py"
+)
+assert _spec is not None and _spec.loader is not None
+area_map = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(area_map)
 
 REPO = "MojoKata/MusiKata"
 WORKFLOW = "ci.yml"
@@ -89,9 +102,18 @@ def _moved(a: float | None, b: float | None) -> bool:
     return (a is None) != (b is None) or (a is not None and b is not None and abs(b - a) >= MOVE)
 
 
-def table(before: dict[str, Area], after: dict[str, Area]) -> str:
-    """The impact table: an area that moved by MOVE points or more, a new or gone area, and the
-    total always, total last; then the Legend line."""
+def touched(paths: Iterable[str]) -> set[str]:
+    """The areas files changed are in: a source file's or script's, a test's (scripts/areas.py);
+    none for what is neither."""
+    found = {area_map.area_of_code(p) or area_map.area_of_test(p) for p in paths}
+    return {a for a in found if a is not None}
+
+
+def table(before: dict[str, Area], after: dict[str, Area], touches: Iterable[str] = ()) -> str:
+    """The impact table: an area the change `touches`, any other that moved by MOVE points or
+    more, a new or gone area, and the total always, total last; then the Legend line. An area
+    touched that neither run measured (QML) has no row."""
+    touches = set(touches)
     names = [n for n in after if n != TOTAL] + [n for n in before if n not in after]
     rows = [
         "| Area | Before (lines / branches) | After (lines / branches) | Gain (lines / branches) |",
@@ -101,7 +123,7 @@ def table(before: dict[str, Area], after: dict[str, Area]) -> str:
         a, b = before.get(name), after.get(name)
         al, ab = (a.line_pct, a.branch_pct) if a else (None, None)
         bl, bb = (b.line_pct, b.branch_pct) if b else (None, None)
-        if name != TOTAL and not (_moved(al, bl) or _moved(ab, bb)):
+        if name != TOTAL and name not in touches and not (_moved(al, bl) or _moved(ab, bb)):
             continue
         label = f"**{name}**" if name == TOTAL else name
         rows.append(
@@ -179,6 +201,12 @@ def runs_for_pr(gh: Gh, pr: int) -> tuple[dict[str, str], dict[str, str]]:
     )
 
 
+def pr_files(gh: Gh, pr: int) -> list[str]:
+    """The paths the pull request changes."""
+    found = json.loads(gh(["pr", "view", str(pr), "--repo", REPO, "--json", "files"]))
+    return [f["path"] for f in found["files"]]
+
+
 def run_areas(gh: Gh, run: str) -> dict[str, Area]:
     """The areas the run's coverage job measured, from that job's log alone (a run's whole log
     can't be had while one of its jobs has none, as one cancelled before it started)."""
@@ -195,30 +223,35 @@ def run_areas(gh: Gh, run: str) -> dict[str, Area]:
     return found
 
 
-def report(gh: Gh, base: dict[str, str], head: dict[str, str]) -> str:
+def report(gh: Gh, base: dict[str, str], head: dict[str, str], touches: Iterable[str] = ()) -> str:
     """The section a pull request's description ends with: where the figures come from, the
-    table, the legend."""
+    table (with a row for each area in `touches`), the legend."""
 
     def name(r: dict[str, str]) -> str:
         return f"{r['sha'][:8]} (run {r['id']})" if r.get("sha") else f"run {r['id']}"
 
     return f"Before: master at {name(base)}. After: this branch at {name(head)}.\n\n" + table(
-        run_areas(gh, base["id"]), run_areas(gh, head["id"])
+        run_areas(gh, base["id"]), run_areas(gh, head["id"]), touches
     )
 
 
 def main(argv: list[str] | None = None, gh: Gh = gh) -> int:
     p = argparse.ArgumentParser(prog="coverage_impact.py", description=__doc__.split("\n\n")[0])
     p.add_argument("runs", nargs="*", metavar="RUN", help="the base run and the head run, by id")
-    p.add_argument("--pr", type=int, help="the pull request: master's last green run against its")
+    p.add_argument(
+        "--pr",
+        type=int,
+        help="the pull request: its areas, and master's last green run against its",
+    )
     a = p.parse_args(argv)
     if a.pr is not None and not a.runs:
         base, head = runs_for_pr(gh, a.pr)
-    elif a.pr is None and len(a.runs) == 2:
+    elif len(a.runs) == 2:
         base, head = {"id": a.runs[0]}, {"id": a.runs[1]}
     else:
-        p.error("give --pr N, or the base run and the head run")
-    sys.stdout.write(report(gh, base, head))
+        p.error("give --pr N, the base run and the head run, or both")
+    touches = touched(pr_files(gh, a.pr)) if a.pr is not None else set()
+    sys.stdout.write(report(gh, base, head, touches))
     return 0
 
 
