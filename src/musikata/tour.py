@@ -126,7 +126,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # it, the sand settled on A's figure as the mockup draws it (Cymatic.go: "cymatic", a figure),
 # taken after N02 (a screen at rest after one with the menu open would find it held by the menu),
 # and N19, after N17, is it at rest, the sand on G's filling the window; N20, with no mockup, is
-# N18 with the menu closed and its controls showing, the root README's picture. N04 is N03 with the
+# N18 with the menu closed and its controls showing, playing 1:38 into 4:18, the sand shaken as by
+# music heard: the root README's picture. N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
 # 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
@@ -438,8 +439,12 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "queue": "Glass Harbor",
             "at": 3,
             "added": ["Neap Tide", "Moonpull"],
+            "length": 258.0,
+            "played": 0.38,
+            "playing": True,
             "nowPlaying": "cymatic",
             "cymatic": 9,
+            "cymaticHeard": True,
         },
     ),
     (

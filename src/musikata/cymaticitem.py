@@ -205,11 +205,12 @@ class Cymatic(Paced):
 
     def go(self, step: dict[str, Any]) -> None:
         """A tour's step (A1.6): {"cymatic": 9} shows the sand settled on that figure (A's), as
-        the mockups draw it, as a paused one stays."""
+        the mockups draw it, as a paused one stays; with "cymaticHeard", shaken as by music
+        heard (N20: cymatic.HEARD)."""
         figure = step.get("cymatic")
         if isinstance(figure, int) and not isinstance(figure, bool):
             self._reshape()
-            self._plate.hold(figure)
+            self._plate.hold(figure, *(cymatic.HEARD if step.get("cymaticHeard") is True else ()))
             self.figureChanged.emit()
             self._reshape()
 

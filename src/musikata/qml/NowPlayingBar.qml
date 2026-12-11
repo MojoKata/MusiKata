@@ -171,18 +171,18 @@ Rectangle {
             color: Theme.text
             opacity: bar.hasSong ? 1 : 0.4
             Accessible.role: Accessible.Button
-            Accessible.name: bar.player.playing ? qsTr("Pause") : qsTr("Play")
+            Accessible.name: bar.player.playingShown ? qsTr("Pause") : qsTr("Play")
             Icon {
                 anchors.centerIn: parent
-                anchors.horizontalCenterOffset: bar.player.playing ? 0 : 1
-                name: bar.player.playing ? "pause" : "play"
+                anchors.horizontalCenterOffset: bar.player.playingShown ? 0 : 1
+                name: bar.player.playingShown ? "pause" : "play"
                 size: 16
                 color: Theme.bar
             }
             HoverHandler { id: playHover; cursorShape: bar.hasSong ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: bar.hasSong; onTapped: bar.player.toggle() }
             ToolTip.visible: playHover.hovered
-            ToolTip.text: Theme.keyed(bar.player.playing ? qsTr("Pause") : qsTr("Play"), "play")
+            ToolTip.text: Theme.keyed(bar.player.playingShown ? qsTr("Pause") : qsTr("Play"), "play")
             ToolTip.delay: 600
             Ring { reachable: bar.hasSong; onActivated: bar.player.toggle() }
         }

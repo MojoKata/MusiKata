@@ -446,6 +446,17 @@ def test_the_tours_still_moment_is_the_figure_settled():
     assert on_lines(plate) < 0.2
 
 
+def test_the_tours_moment_of_music_heard_is_the_figure_shaken_looser():
+    """N20, the root README's picture: as at a loud moment just after a beat (HEARD), the sand
+    still on the figure's lines but shaken off them more than a paused plate's."""
+    settled = small_plate(9)
+    heard = cymatic.Plate(seed=3)
+    heard.set_place(cymatic.place(320, 200, 320, 200))
+    heard.hold(9, *cymatic.HEARD)
+    assert heard.figure == 9 and (heard.loud, heard.kick) == cymatic.HEARD
+    assert on_lines(settled) < on_lines(heard) < 0.3
+
+
 # ---------- a frame ----------
 
 
