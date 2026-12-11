@@ -68,6 +68,8 @@ import re
 import secrets
 import socket
 import ssl
+import subprocess
+import sys
 import threading
 from collections import deque
 from collections.abc import Callable, Coroutine, Hashable, Iterable
@@ -76,7 +78,7 @@ from enum import Enum
 from typing import Any, Protocol
 
 from musikata_core.clock import Clock
-from musikata_core.sync import keys, peers, session, store, wire
+from musikata_core.sync import keys, lan, peers, session, store, wire
 from musikata_core.sync.peers import (
     Action,
     Address,
@@ -141,6 +143,128 @@ def own_addresses() -> list[str]:
             if address not in found:
                 found.append(address)
     return found
+
+
+# ---------- the local network, as the system has it (lan's plain functions decide)
+
+Run = Callable[[list[str], float], str | None]
+ASK_S = 3.0  # seconds a system tool has to answer about the network
+
+
+def run(command: list[str], timeout: float = ASK_S) -> str | None:
+    """A system tool's output, or None when it is missing, fails or is late (never a window on
+    Windows)."""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        done = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout, check=False,
+            creationflags=flags,
+        )  # fmt: skip
+    except OSError, subprocess.SubprocessError, ValueError:
+        return None
+    return done.stdout if done.returncode == 0 else None
+
+
+def interfaces() -> list[lan.Interface]:
+    """This computer's interfaces and their addresses now (ifaddr), IPv6 ones with their scope."""
+    import ifaddr
+
+    found = []
+    for adapter in ifaddr.get_adapters():
+        addresses = []
+        for ip in adapter.ips:
+            a = ip.ip if isinstance(ip.ip, str) else ip.ip[0]
+            if a not in addresses:
+                addresses.append(a)
+        found.append(
+            lan.Interface(adapter.name, tuple(addresses), adapter.index, adapter.nice_name)
+        )
+    return found
+
+
+def _read(path: str) -> str | None:
+    try:
+        with open(path, encoding="ascii", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def default_route(platform: str = sys.platform, run: Run = run) -> set[str | int]:
+    """The interfaces that carry the default route: Linux's /proc tables (by name), macOS's
+    `route -n get default` (by name), Windows' GetBestInterface towards a public address (by
+    index; no packet is sent). Nothing when the system can't say."""
+    if platform.startswith("linux"):
+        return set(lan.linux_routes(_read("/proc/net/route"), _read("/proc/net/ipv6_route")))
+    if platform == "darwin":
+        v4 = lan.macos_route(run(["route", "-n", "get", "default"], ASK_S))
+        v6 = lan.macos_route(run(["route", "-n", "get", "-inet6", "default"], ASK_S))
+        return set(v4 | v6)
+    if platform == "win32":
+        return _windows_route()
+    return set()
+
+
+def _windows_route() -> set[str | int]:  # pragma: no cover - Windows' own, measured there
+    import ctypes
+
+    index = ctypes.c_ulong(0)
+    towards = int.from_bytes(socket.inet_aton("1.1.1.1"), "little")  # an IPAddr: network order
+    try:
+        windll = ctypes.windll  # type: ignore[attr-defined]
+        if windll.iphlpapi.GetBestInterface(ctypes.c_ulong(towards), ctypes.byref(index)) != 0:
+            return set()
+    except AttributeError, OSError:
+        return set()
+    return {int(index.value)}
+
+
+def announced_addresses(platform: str = sys.platform, run: Run = run) -> list[str]:
+    """What the announcement carries now (`lan.announced`), from the interfaces and the default
+    route as the system has them."""
+    try:
+        return lan.announced(interfaces(), default_route(platform, run))
+    except Exception:
+        log.exception("this computer's addresses couldn't be found")
+        return []
+
+
+_PROFILES = (
+    'Get-NetConnectionProfile | ForEach-Object { "$($_.InterfaceIndex) $($_.NetworkCategory)" }'
+)
+
+
+def ask_public(platform: str = sys.platform, run: Run = run) -> lan.Verdict:
+    """Whether the system calls this network Public (`lan.is_public`): Windows' connection
+    profiles from PowerShell; Linux's firewalld zone of the default route's device, from
+    NetworkManager, else firewalld; macOS, unknown. Each tool under ASK_S; missing or failing,
+    unknown."""
+    try:
+        if platform == "win32":
+            routed = ",".join(str(r) for r in default_route(platform, run))
+            profiles = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", _PROFILES],
+                           ASK_S)  # fmt: skip
+            return lan.is_public(platform, {"profiles": profiles, "routed": routed})
+        if platform.startswith("linux"):
+            for device in sorted(str(d) for d in default_route(platform, run)):
+                return lan.is_public(platform, {"zone": _linux_zone(device, run)})
+        return lan.UNKNOWN
+    except Exception:
+        log.exception("whether this network is Public couldn't be found")
+        return lan.UNKNOWN
+
+
+def _linux_zone(device: str, run: Run) -> str | None:
+    devices = run(["nmcli", "-t", "-f", "DEVICE,CONNECTION", "device"], ASK_S)
+    connection = lan.nmcli_connection(devices, device)
+    if connection is not None:
+        zone = run(
+            ["nmcli", "-g", "connection.zone", "connection", "show", "id", connection], ASK_S
+        )
+        if zone is not None and zone.strip():
+            return zone.strip()
+    zone = run(["firewall-cmd", f"--get-zone-of-interface={device}"], ASK_S)
+    return zone.strip() if zone is not None else None
 
 
 _PRIVATE = tuple(
@@ -332,7 +456,8 @@ class Finder(Protocol):
 class ZeroconfFinder:
     """mDNS by python-zeroconf: `interfaces` all of this computer's (None) or those addresses
     alone (tests: loopback); `addresses` this computer's, which the announcement's records give
-    (None: those of `interfaces`, or every address but loopback's)."""
+    (None: those of `interfaces`, or the local ones of the default route's interfaces, looked at
+    again at each announcement and network change: `announced_addresses`)."""
 
     def __init__(
         self,
@@ -382,19 +507,23 @@ class ZeroconfFinder:
         )
 
     async def announce(self, port: int, instance: str) -> None:
+        """Announced on this port, under this name, with this computer's local addresses; with
+        none (no private address on the default route), kept to be announced once there are."""
         if self._zc is None:
             return
         await self.unannounce()
-        self._info = self._info_for(port, instance)
         self._announced = (port, instance)
-        await self._zc.async_register_service(self._info)
+        info = self._info_for(port, instance)
+        if info.parsed_addresses():
+            self._info = info
+            await self._zc.async_register_service(info)
 
     def _own_addresses(self) -> list[str]:
         if self._addresses is not None:
             return self._addresses()
         if self.interfaces is not None:
             return list(self.interfaces)
-        return [a for a in own_addresses() if not ipaddress.ip_address(a.split("%")[0]).is_loopback]
+        return announced_addresses()
 
     async def unannounce(self) -> None:
         info, self._info, self._announced = self._info, None, None
@@ -419,10 +548,19 @@ class ZeroconfFinder:
         if self._zc is None:
             return
         await self._zc.async_update_interfaces()
-        if self._announced is not None and self._info is not None:
-            port, instance = self._announced
-            self._info = self._info_for(port, instance)
-            await self._zc.async_update_service(self._info)
+        if self._announced is None:
+            return
+        port, instance = self._announced
+        info = self._info_for(port, instance)
+        if self._info is not None and info.parsed_addresses():
+            self._info = info
+            await self._zc.async_update_service(info)
+        elif self._info is not None:  # no local address left: taken back until there is one
+            old, self._info = self._info, None
+            await self._zc.async_unregister_service(old)
+        elif info.parsed_addresses():
+            self._info = info
+            await self._zc.async_register_service(info)
 
     async def stop(self) -> None:
         zc, self._zc = self._zc, None
@@ -472,6 +610,13 @@ async def lookup(host: str, port: int, timeout: float = RESOLVE_S) -> list[tuple
 
 
 # ---------- connections
+
+
+class _Door:
+    """Whether a server's connections are still taken: shut when its port closes."""
+
+    def __init__(self) -> None:
+        self.open = True
 
 
 class Link(asyncio.Protocol):
@@ -586,6 +731,10 @@ class Net:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._wake = asyncio.Event()
         self._finding = False
+        self._ending = False  # closing for good: whatever is accepted now is let go
+        self._servers: list[asyncio.Server] = []  # closed, their clients to abort at the end
+        self._closing: set[asyncio.Task[None]] = set()  # servers being shut (never cancelled)
+        self._door = _Door()
         self._mdns = asyncio.Lock()  # announcements made and taken back in the order asked
 
     # ----- peers' actions
@@ -650,9 +799,10 @@ class Net:
 
     async def _listen(self, port: int) -> None:
         loop = asyncio.get_running_loop()
+        door = _Door()
         try:
             server = await loop.create_server(
-                self._incoming,
+                lambda: self._incoming(door),
                 self.host or None,
                 port,
                 start_serving=False,  # kept before anything can be cancelled, then served
@@ -660,7 +810,7 @@ class Net:
         except OSError as e:
             self.act(self.peers.bind_failed(in_use(e), "" if in_use(e) else (e.strerror or str(e))))
             return
-        self._server = server
+        self._server, self._door = server, door
         await server.start_serving()
         self.port = server.sockets[0].getsockname()[1]
         self.act(self.peers.bound(self.port))
@@ -672,14 +822,37 @@ class Net:
             self._listening.cancel()
         self._listening = None
         if self._server is not None:
-            self._server.close()
+            self._door.open = False
+            self._servers.append(self._server)
+            shutting = asyncio.get_running_loop().create_task(self._shut(self._server))
+            self._closing.add(shutting)
+            shutting.add_done_callback(self._closing.discard)
             self._server = None
         self.port = None
         for link in [lk for lk in self.links if not lk.calling and lk.session is None]:
             self._close(link, abort=True)
 
-    def _incoming(self) -> Link:
+    async def _shut(self, server: asyncio.Server) -> None:
+        """A server closed in two steps: nothing more accepted at once, then closed a few turns
+        later, once the connections accepted just before have been made (and let go: its door is
+        shut). Closed at once, those would be made on a closed server, which asyncio can't do."""
+        loop = asyncio.get_running_loop()
+        try:
+            for sock in server.sockets:
+                loop.remove_reader(sock.fileno())
+            for _ in range(3):
+                await asyncio.sleep(0)
+        except NotImplementedError:  # pragma: no cover - Windows' proactor: closed at once
+            pass
+        finally:
+            server.close()
+            server.abort_clients()
+
+    def _incoming(self, door: _Door) -> Link:
         link = Link(self, False, "", self.clock.monotonic())
+        if self._ending or not door.open:  # accepted as its port closes: let go once made
+            link.closed = True
+            return link
         self.links.add(link)
         for old in self.ledger.add(link, Way.IN, Stage.TLS, link.started):
             self._evict(old)
@@ -695,7 +868,11 @@ class Net:
         self._close(link, abort=True)
 
     async def _accepted(self, link: Link) -> None:
-        await asyncio.sleep(0)  # connection_made has run: the raw transport is the link's
+        try:
+            await asyncio.sleep(0)  # connection_made has run: the raw transport is the link's
+        except asyncio.CancelledError:
+            self._close(link, abort=True)
+            raise
         raw = link.transport
         if raw is None or link.closed:
             self._close(link, abort=True)
@@ -1038,13 +1215,13 @@ class Net:
         """Ticks at the earliest deadline, looked at again after any change, until cancelled; what
         a tick raises is logged and kept, and the ticks go on."""
         while True:
+            self._wake.clear()  # before the deadline is worked out: a change after it wakes
             try:
                 due = self.deadline()
             except Exception as e:
                 self._failed("working out the next tick", e)
                 due = self.clock.monotonic() + 1.0
             wait = None if due is None else max(0.0, due - self.clock.monotonic())
-            self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), wait)
             try:
@@ -1118,6 +1295,7 @@ class Net:
     async def close(self) -> None:
         """Everything closed: the port, every connection (each told why, then aborted: nothing
         waits on a goodbye at quit), mDNS, the tasks."""
+        self._ending = True
         self._stop_listening()
         self._calls.clear()
         for link in list(self.links):
@@ -1126,16 +1304,36 @@ class Net:
             else:
                 self._close(link, abort=True)
         await self.stop_finding()  # meanwhile the byes go out; what is left is aborted below
-        for link in list(self.links):
-            if link.transport is not None:
-                link.transport.abort()
+        self.abort_all()
         tasks = [t for t in self._tasks if t is not asyncio.current_task()]
         for t in tasks:
             t.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        await asyncio.sleep(0)  # the aborted transports' connection_lost
+        await self.drain()
         for link in list(self.links):
             self._lost(link)
+
+    async def drain(self) -> None:
+        """Every socket aborted, and again for a few turns of the loop: a connection accepted
+        just before the port closed is made a turn or two later, and its socket is closed only by
+        the callbacks the abort schedules."""
+        for _ in range(8):
+            self.abort_all()
+            await asyncio.sleep(0)
+        await asyncio.gather(*self._closing, return_exceptions=True)
+        self.abort_all()
+
+    def abort_all(self) -> None:
+        """Every socket aborted at once, whatever its stage: what quitting does last, so none is
+        left for the garbage collector to find open."""
+        self._ending = True
+        if self._server is not None:
+            self._stop_listening()
+        for server in self._servers:  # every connection a server accepted, even one whose
+            server.abort_clients()  # protocol hasn't heard of it yet
+        for link in list(self.links):
+            if link.transport is not None:
+                link.transport.abort()
 
 
 def _settle[T](future: asyncio.Future[T], value: T) -> None:

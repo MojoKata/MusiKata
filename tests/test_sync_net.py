@@ -31,7 +31,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from waits import WAIT_S
 
-from musikata_core.sync import engine, firewall, keys, net, peers, session, store, wire
+from musikata_core.sync import engine, firewall, keys, lan, net, peers, session, store, wire
 from musikata_core.sync.engine import Config, Engine
 from musikata_core.sync.net import Ledger, Stage, Way
 from musikata_core.sync.peers import Announce, Listen, Presence, StopListening, Unannounce
@@ -278,6 +278,166 @@ def test_a_lookup_that_never_answers_gives_nothing_and_holds_nothing(monkeypatch
     release.set()
 
 
+# ---------- the local network, as the system has it
+
+
+class Tools:
+    """System tools' answers by command, a missing one None; each command asked kept."""
+
+    def __init__(self, answers):
+        self.answers, self.asked = answers, []
+
+    def __call__(self, command, timeout):
+        self.asked.append(command)
+        assert timeout <= net.ASK_S
+        for prefix, answer in self.answers.items():
+            if tuple(command[: len(prefix)]) == prefix:
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer
+        return None
+
+
+def test_linux_default_route_is_read_from_proc(monkeypatch):
+    files = {
+        "/proc/net/route": "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+        "wlan0\t00000000\t0101A8C0\t0003\t0\t0\t600\t00000000\n",
+        "/proc/net/ipv6_route": None,
+    }
+    monkeypatch.setattr(net, "_read", files.get)
+    assert net.default_route("linux") == {"wlan0"}
+    assert net._read("/no/such/file") is None
+
+
+def test_macos_default_route_asks_route_both_ways():
+    tools = Tools({("route", "-n", "get", "default"): "  interface: en0\n",
+                   ("route", "-n", "get", "-inet6"): "  interface: en1\n"})  # fmt: skip
+    assert net.default_route("darwin", tools) == {"en0", "en1"}
+    assert net.default_route("darwin", Tools({})) == set()
+    assert net.default_route("freebsd14", tools) == set()
+
+
+def test_announced_addresses_join_the_interfaces_and_the_default_route(monkeypatch):
+    found = [lan.Interface("wlan0", ("192.168.1.20",)), lan.Interface("docker0", ("172.17.0.1",))]
+    monkeypatch.setattr(net, "interfaces", lambda: found)
+    monkeypatch.setattr(net, "default_route", lambda platform, run: {"wlan0", "docker0"})
+    assert net.announced_addresses("linux") == ["192.168.1.20"]
+
+    def broken():
+        raise OSError(19, "No such device")
+
+    monkeypatch.setattr(net, "interfaces", broken)
+    assert net.announced_addresses("linux") == []  # never fatal: nothing announced
+
+
+def test_this_computers_interfaces_are_ifaddrs():
+    found = net.interfaces()
+    assert any("127.0.0.1" in i.addresses for i in found)
+    assert all(isinstance(i, lan.Interface) for i in found)
+
+
+PROFILES = ("powershell", "-NoProfile")
+
+
+@pytest.mark.parametrize(
+    "platform, answers, public",
+    [
+        ("win32", {PROFILES: "12 Public\r\n"}, True),
+        ("win32", {PROFILES: "12 Private\r\n"}, False),
+        ("win32", {PROFILES: None}, None),  # PowerShell missing, failing or late
+        ("win32", {PROFILES: OSError(2, "No such file")}, None),
+        ("linux", {("nmcli", "-t"): "wlan0:Home\n", ("nmcli", "-g"): "public\n"}, True),
+        ("linux", {("nmcli", "-t"): "wlan0:Home\n", ("nmcli", "-g"): "home\n"}, False),
+        (
+            "linux",
+            {("nmcli", "-t"): "wlan0:Home\n", ("nmcli", "-g"): "\n", ("firewall-cmd",): "public\n"},
+            True,
+        ),  # fmt: skip
+        ("linux", {("nmcli", "-t"): None, ("firewall-cmd",): "FedoraWorkstation\n"}, False),
+        ("linux", {("nmcli", "-t"): None, ("firewall-cmd",): None}, None),  # neither there
+        ("linux", {}, None),
+        ("darwin", {PROFILES: "12 Public\r\n"}, None),
+    ],
+)
+def test_whether_the_network_is_public_is_asked_of_each_systems_tools(
+    monkeypatch, platform, answers, public
+):
+    monkeypatch.setattr(net, "default_route", lambda platform, run: {"wlan0"} if
+                        platform.startswith("linux") else {12})  # fmt: skip
+    tools = Tools(answers)
+    assert net.ask_public(platform, tools).public is public
+    if platform == "darwin":
+        assert tools.asked == []  # macOS has no such category: nothing asked
+
+
+def test_whether_public_with_no_default_route_is_unknown_and_a_failure_too(monkeypatch):
+    monkeypatch.setattr(net, "default_route", lambda platform, run: set())
+    assert net.ask_public("linux", Tools({("firewall-cmd",): "public"})) == lan.UNKNOWN
+
+    def broken(platform, run):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(net, "default_route", broken)
+    assert net.ask_public("win32", Tools({})) == lan.UNKNOWN
+
+
+def test_a_system_tool_missing_failing_or_late_answers_none():
+    assert net.run(["/no/such/tool"], 1.0) is None
+    assert net.run(["sh", "-c", "exit 3"], 1.0) is None
+    assert net.run(["sh", "-c", "sleep 5"], 0.1) is None
+    assert net.run(["sh", "-c", "echo public"], 1.0) == "public\n"
+
+
+class Zeroconf:
+    """python-zeroconf's AsyncZeroconf as the finder uses it, its calls kept."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def async_register_service(self, info):
+        self.calls.append(("register", tuple(info.parsed_addresses())))
+
+    async def async_unregister_service(self, info):
+        self.calls.append(("unregister",))
+
+    async def async_update_service(self, info):
+        self.calls.append(("update", tuple(info.parsed_addresses())))
+
+    async def async_update_interfaces(self):
+        self.calls.append(("interfaces",))
+
+
+def test_the_announcement_carries_the_addresses_now_and_none_means_not_announced():
+    """Re-evaluated at each network change: no local address on the default route, the
+    announcement is taken back until there is one again."""
+    addresses = ["192.168.1.20"]
+
+    async def run():
+        finder = net.ZeroconfFinder(addresses=lambda: list(addresses))
+        zc = finder._zc = Zeroconf()
+        await finder.announce(22718, "a" * 16)
+        addresses[:] = ["192.168.1.20", "fd12::20"]
+        await finder.refresh()
+        addresses[:] = []
+        await finder.refresh()
+        await finder.refresh()
+        addresses[:] = ["10.0.0.5"]
+        await finder.refresh()
+        await finder.unannounce()
+        addresses[:] = []
+        await finder.announce(22718, "a" * 16)  # nothing to announce: nothing registered
+        return zc.calls
+
+    assert asyncio.run(run()) == [
+        ("register", ("192.168.1.20",)),
+        ("interfaces",), ("update", ("192.168.1.20", "fd12::20")),
+        ("interfaces",), ("unregister",),
+        ("interfaces",),
+        ("interfaces",), ("register", ("10.0.0.5",)),
+        ("unregister",),
+    ]  # fmt: skip
+
+
 # ---------- the edge on a loop of its own
 
 
@@ -353,43 +513,55 @@ def refused(port):
     return False
 
 
-@slow
+def recording(loop):
+    """The servers the loop makes, kept to look at (no port is guessed at, so none is raced)."""
+    made, real = [], loop.create_server
+
+    async def create_server(*a, **k):
+        server = await real(*a, **k)
+        made.append(server)
+        return server
+
+    loop.create_server = create_server
+    return made
+
+
+def left_open(servers):
+    return [s for s in servers if s.is_serving() or s.sockets]
+
+
 @pytest.mark.parametrize("turns", range(9))
 def test_listening_stopped_at_any_turn_after_asked_leaves_no_port_open(turns):
     """create_server has turns of its own; StopListening at any of them closes what it made."""
 
     async def run():
+        made = recording(asyncio.get_running_loop())
         n, p = edge()
-        s, port = held_port()
-        s.close()
-        n.act([Listen(port)])
+        n.act([Listen(0)])
         for _ in range(turns):
             await asyncio.sleep(0)
         n.act([StopListening()])
-        await asyncio.sleep(0.05)
+        for _ in range(5):
+            await asyncio.sleep(0)
         assert n.port is None and n._server is None
-        assert await asyncio.to_thread(refused, port)
+        assert left_open(made) == []
         await n.close()
 
     asyncio.run(run())
 
 
-@slow
 def test_listening_asked_twice_keeps_the_last_alone():
     async def run():
+        made = recording(asyncio.get_running_loop())
         n, p = edge()
-        a, first = held_port()
-        b, second = held_port()
-        a.close()
-        b.close()
-        n.act([Listen(first)])
+        n.act([Listen(0)])
         await asyncio.sleep(0)
-        n.act([Listen(second)])
+        n.act([Listen(0)])
         for _ in range(20):
-            await asyncio.sleep(0.01)
-        assert n.port in (second, None)
-        assert await asyncio.to_thread(refused, first)
+            await asyncio.sleep(0)
+        assert n.port is not None and left_open(made) == [n._server]
         await n.close()
+        assert left_open(made) == []
 
     asyncio.run(run())
 
@@ -602,6 +774,7 @@ def make(tmp_path):
         folder = tmp_path / who / str(len(made))
         store.load_key(str(folder), new_key=lambda: KEYS[who])
         kw.setdefault("ask_firewall", lambda: "inactive\ninactive\n")
+        kw.setdefault("ask_public", lambda: lan.UNKNOWN)
         kw.setdefault("host", "127.0.0.1")
         e = Engine(
             str(folder),
@@ -1127,7 +1300,12 @@ def test_replies_queued_past_the_cap_close_a_real_connection(make):
         out = caller.receive(tls.recv(65536)).bytes()
         if out:
             tls.sendall(out)
-    batch = wire.encode({"type": "zz", "pad": "y" * 900}) * 64
+    small = lambda: [  # noqa: E731  the listener's socket buffer small: the cap comes soon
+        lk.transport.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        for lk in studio.net.links
+    ]
+    studio.call(small)
+    batch = wire.encode({"type": "zz"}) * 512  # each answered "unknown", a longer reply
     cut = False
     end = time.monotonic() + WAIT_S
     try:
@@ -1283,6 +1461,7 @@ def test_turning_on_failing_and_a_tick_failing_are_said_and_ticks_go_on(make):
     studio.net.tick = tick
     studio.call(lambda: studio.net._wake.set())
     assert wait_until(lambda: "a bug in a tick" in studio.state().error)
+    studio.clock.offset += peers.TICK + 1  # peers' tick due: the timer must come to it
     studio.call(lambda: studio.net._wake.set())
     assert wait_until(lambda: len(ticks) >= 2)
     laptop = make("Laptop")
@@ -1402,6 +1581,41 @@ def test_a_question_on_a_daemon_thread_answers_none_when_late_or_failing():
 
 
 @slow
+def test_on_a_public_network_this_computer_isnt_announced_and_the_state_says_why(make):
+    """A8.5 (owner's decision, Dec 11): Public, not announced (browsing goes on: it still finds
+    and reaches the others); asked again when the network changes, and announced once it isn't."""
+    mdns = Mdns()
+    verdicts = [lan.Verdict(True, "Windows has this network marked Public")]
+    finder = NetFinder(mdns)
+    studio = make("Studio", finder=finder, instance=lambda: "0" * 16,
+                  ask_public=lambda: verdicts[-1])  # fmt: skip
+    assert wait_until(lambda: studio.state().network_public is True)
+    assert studio.state().public_reason == "Windows has this network marked Public"
+    assert wait_until(lambda: not studio.state().peers.announced and "0" * 16 not in mdns.announced)
+    laptop = make("Laptop", finder=NetFinder(mdns), instance=lambda: "1" * 16)
+    assert wait_until(lambda: online(studio, "Laptop"))  # it found the laptop all the same
+    verdicts.append(lan.Verdict(False, "Windows has this network marked Private"))
+    studio.network_changed()
+    assert wait_until(lambda: studio.state().network_public is False)
+    assert wait_until(lambda: "0" * 16 in mdns.announced and studio.state().peers.announced)
+    verdicts.append(lan.UNKNOWN)
+    studio.network_changed()
+    assert wait_until(lambda: studio.state().network_public is None)
+    assert studio.state().peers.announced  # unknown never stops the announcement
+    assert laptop.state().network_public is None
+
+
+@slow
+def test_whether_public_raising_or_hanging_is_unknown(make):
+    def broken():
+        raise RuntimeError("a bug")
+
+    studio = make("Studio", ask_public=broken)
+    assert wait_until(lambda: studio.state().public_reason == lan.UNKNOWN.reason)
+    assert studio.state().network_public is None
+
+
+@slow
 def test_the_state_reaches_the_app_after_each_change(make):
     seen = []
     studio = make("Studio", on_state=seen.append)
@@ -1490,6 +1704,7 @@ def test_two_engines_find_each_other_by_real_mdns_on_loopback(tmp_path):
                 str(folder), c, Config(on=True, port=0, name=n), cluster, names,
                 finder=net.ZeroconfFinder(["127.0.0.1"]), host="127.0.0.1",
                 addresses=lambda: ["127.0.0.1"], ask_firewall=lambda: None,
+                ask_public=lambda: lan.UNKNOWN,
             )  # fmt: skip
             engines.append(e)
             e.start()

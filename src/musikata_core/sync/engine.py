@@ -26,6 +26,9 @@ What it joins, and what is still to come:
 - **The network** (`net`), `peers` and the sessions; this computer's addresses from its interfaces,
   looked at when sync turns on and when the network changes (`network_changed`, from the app's
   QNetworkInformation), which also makes the mDNS announcement anew.
+- **A Public network** (`lan`, A8.5): whether the system calls it Public is asked as sync turns on
+  and again when the network changes, on a daemon thread; while it is, this computer isn't
+  announced, and the State says so and why (`network_public`, `public_reason`).
 
 **Never stuck, never dead.** `start` returns once the key is read and the edge made, before sync
 turns on. Whatever raises on the sync thread (the edge's making, turning on, a tick, a task) is
@@ -50,7 +53,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from musikata_core.clock import Clock, SystemClock
-from musikata_core.sync import firewall, keys, net, peers, store
+from musikata_core.sync import firewall, keys, lan, net, peers, store
 from musikata_core.sync.session import Cluster, Me
 
 log = logging.getLogger(__name__)
@@ -89,6 +92,8 @@ class State:
     fingerprint: str = ""
     error: str = ""
     bad_addresses: tuple[tuple[str, int, str], ...] = ()
+    network_public: bool | None = None  # the system calls this network Public: not announced
+    public_reason: str = ""  # why, for the Sync page ("Windows has this network marked Public")
 
 
 def systemctl(timeout: float = SYSTEMCTL_S) -> str | None:
@@ -149,6 +154,7 @@ class Engine:
         ask_firewall: Callable[[], str | None] = systemctl,
         platform: str = sys.platform,
         instance: Callable[[], str] = net.instance_name,
+        ask_public: Callable[[], lan.Verdict] | None = None,
         net_options: Mapping[str, Any] | None = None,
     ) -> None:
         self.folder, self.computer, self.config = folder, computer, config
@@ -158,6 +164,8 @@ class Engine:
         self.on_state, self.on_reached = on_state, on_reached
         self._addresses, self._ask_firewall, self.platform = addresses, ask_firewall, platform
         self._instance = instance
+        self._ask_public = ask_public or (lambda: net.ask_public(platform))
+        self._public = lan.UNKNOWN
         self._net_options = dict(net_options or {})
         self._loop: asyncio.AbstractEventLoop | None = None
         self._thread: threading.Thread | None = None
@@ -218,12 +226,14 @@ class Engine:
         self._ready.set()
         await self._stop.wait()
         try:
-            await asyncio.wait_for(self._end(), STOP_S - 0.5)
+            await asyncio.wait_for(self._end(), STOP_S - 1)
         except Exception as e:
             log.warning("sync didn't stop cleanly: %s", e)
         for t in [*self._tasks, self._timer]:
             if t is not None:
                 t.cancel()
+        if self.net is not None:
+            await self.net.drain()  # whatever the end got to, no socket is left open
 
     async def _end(self) -> None:
         if self.net is not None and self.peers is not None:
@@ -429,6 +439,8 @@ class Engine:
                 self.net.network_changed()
             self._act(lambda p: p.addresses(self._addresses()))
             self._act(lambda p: p.network_changed())
+            if self.peers is not None and self.peers.on:
+                self._spawn(self._check_public(), "asking whether the network is Public")
 
         self._later(change)
 
@@ -455,6 +467,15 @@ class Engine:
         self._changed()
         if self.platform.startswith(firewall.LINUX):
             self._spawn(self._firewall(), "asking about the firewall")
+        self._spawn(self._check_public(), "asking whether the network is Public")
+
+    async def _check_public(self) -> None:
+        """The system asked, on a daemon thread, whether this network is Public; peers announces
+        or not by its answer (A8.5)."""
+        verdict = await on_daemon(self._ask_public, net.ASK_S * 3 + 1)
+        self._public = verdict if isinstance(verdict, lan.Verdict) else lan.UNKNOWN
+        self._act(lambda p: p.set_public(self._public.public))
+        self._changed()
 
     async def _firewall(self) -> None:
         """systemctl asked on a daemon thread; its answer, when it comes, makes the help."""
@@ -496,6 +517,8 @@ class Engine:
             self._fingerprint,
             self._error,
             tuple((h, p, why) for (h, p), why in self._bad.items()),
+            self._public.public,
+            self._public.reason,
         )
         with self._lock:
             self._state = state

@@ -243,6 +243,8 @@ class Snapshot:
     copies: tuple[Copy, ...]  # the cluster's other members, by name
     targets: tuple[TargetState, ...]
     refusals: tuple[Refusal, ...] = ()  # latest first
+    public: bool | None = None  # the system calls this network Public: not announced (A8.5)
+    announced: bool = False  # the announcement made now
 
     @property
     def any_online(self) -> bool:
@@ -435,6 +437,7 @@ class _Port:
     retry_at: float | None = None
     announced: bool = False
     listening: bool = False
+    bound: int | None = None  # the port bound, which the announcement names
 
 
 class Peers:
@@ -457,6 +460,7 @@ class Peers:
         self.never_reached = never_reached
         self.log_format = log_format
         self.on = False
+        self.public: bool | None = None
         self._port = _Port(number=port)
         self._addresses: tuple[str, ...] = ()
         self._copies: dict[str, _Copy] = {}
@@ -518,9 +522,29 @@ class Peers:
         if self._port.state is not PortState.OPENING:
             return acts
         self._port.state, self._port.listening, self._port.detail = PortState.LISTENING, True, ""
-        self._port.announced = True
-        acts.append(Announce(port, self.instance))
+        self._port.bound = port
+        self._announce(acts)
         return acts
+
+    def set_public(self, public: bool | None) -> list[Action]:
+        """Whether the system calls this network Public (A8.5): while it does, this computer isn't
+        announced (it still finds others); unknown or not, it is, while listening."""
+        acts = self._look()
+        self.public = public
+        if public is True and self._port.announced:
+            self._port.announced = False
+            acts.append(Unannounce())
+        else:
+            self._announce(acts)
+        return acts
+
+    def _announce(self, acts: list[Action]) -> None:
+        port = self._port
+        ready = self.on and port.listening and port.bound is not None and not port.announced
+        if ready and self.public is not True:
+            assert port.bound is not None
+            port.announced = True
+            acts.append(Announce(port.bound, self.instance))
 
     def bind_failed(self, in_use: bool, detail: str = "") -> list[Action]:
         """The port couldn't be opened: in use by another app, or refused (`detail` says why). The
@@ -723,7 +747,7 @@ class Peers:
         )
         return Snapshot(
             self.on, port, address_line(self._addresses, self._port.number),
-            self.never_reached, copies, targets, refusals,
+            self.never_reached, copies, targets, refusals, self.public, self._port.announced,
         )  # fmt: skip
 
     # ----- the inside
@@ -759,6 +783,7 @@ class Peers:
         if self._port.listening or self._port.state is PortState.OPENING:
             acts.append(StopListening())
         self._port.announced = self._port.listening = False
+        self._port.bound = None
 
     def _drop_all(self, acts: list[Action], reason: str, seen: datetime) -> None:
         for computer in self._online():

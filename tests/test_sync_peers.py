@@ -295,6 +295,43 @@ def test_port_0_announces_the_port_the_system_chose():
     assert p.bound(54321) == [Announce(54321, INSTANCE)]
 
 
+@pytest.mark.parametrize("when", ["off", "opening", "listening"])
+@pytest.mark.parametrize("public", [True, False, None])
+def test_a_public_network_is_never_announced_on_and_the_rest_is(when, public):
+    """A8.5 (owner's decision, Dec 11): where the system calls the network Public, this computer
+    isn't announced; known not to be, or unknown, it is. Told at any point of turning on."""
+    p, _ = make(port=0)
+    if when != "off":
+        p.turn_on()
+    if when == "listening":
+        assert p.bound(54321) == [Announce(54321, INSTANCE)]
+    acts = p.set_public(public)
+    if when == "listening" and public is True:
+        assert acts == [Unannounce()] and not p.snapshot().announced
+    else:
+        assert acts == []
+    if when == "off":
+        p.turn_on()
+    if when != "listening":
+        assert p.bound(54321) == ([] if public is True else [Announce(54321, INSTANCE)])
+    assert p.snapshot().public is public
+    assert p.snapshot().announced is (public is not True)
+
+
+def test_a_network_no_longer_public_is_announced_again_and_a_moved_port_stays_quiet():
+    p, _ = make(port=0)
+    p.turn_on()
+    p.bound(54321)
+    assert p.set_public(True) == [Unannounce()]
+    assert p.set_public(True) == []
+    assert p.set_port(22719) == [StopListening(), Listen(22719)]  # nothing to take back
+    assert p.bound(22719) == []
+    assert p.set_public(None) == [Announce(22719, INSTANCE)]
+    assert p.set_public(False) == []
+    assert p.turn_off() == [Unannounce(), StopListening()]
+    assert p.set_public(False) == []  # off: nothing announced
+
+
 @pytest.mark.parametrize("bad", [-1, 65536, 100000])
 def test_a_port_out_of_range_is_refused(bad):
     p, _ = make()
