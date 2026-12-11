@@ -59,6 +59,7 @@ GROUPS: tuple[tuple[str, str, str], ...] = (
     ("appearance", "Appearance", "sun"),
     ("online", "Online", "globe"),
     ("lyrics", "Lyrics", "lyrics"),
+    ("sync", "Sync", "sync"),  # its page is musikata.sync's (R13.12, S06), the last group
 )
 # the pill saying which file a row is in (R13.9): one word, the detail in its tooltip
 PILLS = {
@@ -92,7 +93,7 @@ SERVICES = (
 # the groups that wait for a music folder at the first start (R13.1): the root's own settings; and
 # General's rows of the folder (its path, Change…, Rescan, what to skip under it) say they wait too,
 # while its two switches of R20.8 work
-FOLDER_GROUPS = ("tags", "patterns", "art", "playlists", "lyrics")
+FOLDER_GROUPS = ("tags", "patterns", "art", "playlists", "lyrics", "sync")  # Sync: R13.1, R20.9
 FOLDER_ROWS = ("library.root", "library.watch", "skip")  # General's, the folder's own
 FOLDER_FIRST = "Choose your music folder first"
 # the Equalizer panel is over what plays (R19.2): there is nothing to play before a folder is chosen
@@ -384,6 +385,8 @@ def waiting_of(group: str, state: State) -> str:
 def file_of(group: str, state: State) -> str:
     """The file every row of `group` is in, ROOT or SHARED; "" when its rows are in both, as
     with a music folder open, General's are (R13.9), whose rows then each say theirs."""
+    if group == "sync":  # its page is musikata.sync's, every field of it shared (R13.9)
+        return SHARED if state.folder else ""
     files = {
         r["file"] for r in rows_of(group, replace(state, folder=group == "general" or state.folder))
     }
@@ -678,9 +681,11 @@ class Preferences(QObject):
         hooks: Hooks | None = None,
         system: Callable[[], str] = lambda: "",
         parent: QObject | None = None,
+        sync: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self.state, self.hooks, self._system = state, hooks or Hooks(), system
+        self._sync = sync  # the Sync page's bridge (musikata.sync), with a music folder open
         self._open = False
         # Tags, as S01 draws it, until one is chosen; General, first, while there is no music
         # folder, its switches working as S04 draws it (R13.1)
@@ -956,6 +961,7 @@ class Preferences(QObject):
     themes = QtProperty(list, _get_themes, notify=changed)
     dark = QtProperty(bool, lambda self: self._dark, notify=darkChanged)
     scrolling = QtProperty(QObject, lambda self: self._scrolling, constant=True)  # R6.13
+    sync = QtProperty(QObject, lambda self: self._sync, constant=True)  # R13.12
     # R6.12.2: a click selects a folder, album, artist or genre and a double click opens it; off,
     # a click opens it
     openOnDoubleClick = QtProperty(

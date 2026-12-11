@@ -49,12 +49,12 @@ def row(group, key, s=None):
 def test_the_groups_are_s01s_in_its_order_and_each_row_has_a_name_a_line_and_a_control():
     assert [n for _, n, _ in preferences.GROUPS] == [
         "General", "Tags", "Path patterns", "Album art", "Playlists", "Playback", "Appearance",
-        "Online", "Lyrics",
+        "Online", "Lyrics", "Sync",
     ]  # fmt: skip
     kinds = {"choice", "switch", "number", "text", "list", "buttons", "menu"}
     for group, _, _ in preferences.GROUPS:
         rows = preferences.rows_of(group, state())
-        assert rows, group
+        assert rows or group == "sync", group  # Sync's page is its own (musikata.sync)
         for r in rows:
             assert r["name"] and r["about"] and r["kind"] in kinds and r["file"] in (ROOT, SHARED)
 
@@ -88,6 +88,7 @@ def test_every_group_says_which_file_its_rows_are_in_and_general_says_it_row_by_
     assert files == {
         "general": "", "tags": ROOT, "patterns": ROOT, "art": ROOT, "playlists": ROOT,
         "playback": SHARED, "appearance": SHARED, "online": SHARED, "lyrics": ROOT,
+        "sync": SHARED,
     }  # fmt: skip
     assert [r["file"] for r in preferences.rows_of("general", s)] == [
         SHARED, SHARED, ROOT, SHARED, SHARED]  # fmt: skip

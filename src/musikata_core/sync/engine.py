@@ -416,6 +416,18 @@ class Engine:
 
         self._later(change)
 
+    def set_name(self, name: str) -> None:
+        """This computer's display name changed (R20.6): what a caller asking it is told from now
+        on; one with nothing to show once cleaned is left as it was."""
+        self.config = replace(self.config, name=name)
+
+        def change() -> None:
+            if self.net is not None:
+                with contextlib.suppress(ValueError):
+                    self.net.me = replace(self.net.me, name=name)
+
+        self._later(change)
+
     def add_address(self, host: str, port: int) -> None:
         """Add by address… (R20.3): tried at once while sync is on, and again while it can't be
         reached; refused, with why, when it can't be an address."""

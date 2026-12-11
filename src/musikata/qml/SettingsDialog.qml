@@ -645,6 +645,14 @@ Item {
                         }
                     }
                 }
+                Loader {  // Sync's page (R13.12, S06), its own bridge's (musikata.sync)
+                    objectName: "syncPage"
+                    active: dialog.settings.opened && dialog.settings.group === "sync"
+                            && dialog.settings.waiting === "" && dialog.settings.sync !== null
+                    visible: active
+                    width: rows.width
+                    sourceComponent: SyncPage { width: rows.width; sync: dialog.settings.sync }
+                }
                 Text {  // what a change can't do, or the group's note
                     objectName: "settingsMessage"
                     width: rows.width
