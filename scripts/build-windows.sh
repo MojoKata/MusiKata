@@ -35,7 +35,7 @@ V=$(docker run --rm "$PYWINE_IMAGE" sh -c "wine python -c 'import platform; prin
 echo "== PyInstaller (Wine)"
 # Wine's own chatter (fixme, err) is left out of what's shown; the log keeps it
 LOG="$W/pyinstaller.log"
-# shellcheck disable=SC2086 # PYINSTALLER, RUNTIME and MEDIA_WINDOWS are lists of pip specs
+# shellcheck disable=SC2086 # PYINSTALLER, RUNTIME, MEDIA_WINDOWS and ZEROCONF's are lists of pip specs
 docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e MUSIKATA_ICON='Z:\src\build\windows\musikata.ico' \
     -e MUSIKATA_FPCALC="Z:/src${FPCALC#"$HERE"}" \
     -v "$HERE:/src" -v "$HERE/build/wine-cache:/cache" -w /src "$PYWINE_IMAGE" sh -c "
@@ -43,6 +43,10 @@ docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e MUSIKATA_ICON='Z:\src\build\wind
   cp /cache/$ICU \$WINEPREFIX/drive_c/windows/system32/icuuc.dll
   wine python -m pip install -q --no-deps --disable-pip-version-check --cache-dir Z:/cache/pip \
       $PYINSTALLER PySide6-Essentials==$PYSIDE PySide6-Addons==$PYSIDE shiboken6==$PYSIDE $RUNTIME $MEDIA_WINDOWS
+  rm -rf /tmp/zeroconf-build
+  wine python -m pip install -q --no-deps --disable-pip-version-check --target Z:/tmp/zeroconf-build $ZEROCONF_BUILD
+  SKIP_CYTHON=1 PYTHONPATH=Z:/tmp/zeroconf-build wine python -m pip install -q --no-deps --disable-pip-version-check \
+      --cache-dir Z:/cache/pip --no-binary zeroconf --no-build-isolation $ZEROCONF
   wine python scripts/app_icon.py ico build/windows/musikata.ico
   wine python scripts/qt_trim.py apply windows C:/Python/Lib/site-packages/PySide6
   wine python -m PyInstaller --noconfirm --clean --log-level WARN --distpath Z:/src/build/windows/dist \

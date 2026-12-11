@@ -19,6 +19,8 @@ import third_party_notices as tpn  # noqa: E402
 ENV = """
 : "${PYSIDE:=6.12.0}"
 RUNTIME="mutagen==1.48.1 av==19.0.2"   # what runs
+ZEROCONF="zeroconf==0.154.0"
+ZEROCONF_BUILD="poetry-core==2.5.0 setuptools==84.2.1"
 PYINSTALLER="pyinstaller==6.22.3 altgraph==0.17.5"
 MEDIA_WINDOWS="winrt-runtime==4.1.0 winrt-Windows.Media==4!10.0.28000.2957"
 MEDIA_MACOS="pyobjc-core==13.0 pyobjc-framework-MediaPlayer==13.0"
@@ -43,13 +45,16 @@ def dist(tmp_path, name, version, files, meta=""):
 
 
 def test_the_packages_carried_are_pysides_runtimes_and_pyinstaller_when_frozen():
+    """python-zeroconf, built from its source (A8.3), is carried; its build backend isn't."""
     assert tpn.carried(ENV, on="linux") == {
         "pyside6-essentials": "6.12.0",
         "pyside6-addons": "6.12.0",
         "shiboken6": "6.12.0",
         "mutagen": "1.48.1",
         "av": "19.0.2",
+        "zeroconf": "0.154.0",
     }
+    assert "poetry-core" not in tpn.carried(ENV, frozen=True)
     assert tpn.carried(ENV, frozen=True)["pyinstaller"] == "6.22.3"
     assert "altgraph" not in tpn.carried(ENV, frozen=True)  # it builds, isn't carried
     assert tpn.assigned(ENV, "MISSING") == ""

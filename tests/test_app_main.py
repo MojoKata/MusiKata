@@ -430,9 +430,10 @@ def test_fingerprint_says_whether_the_fpcalc_found_fingerprinted_the_file():
 
 
 def test_keys_check_says_whether_sync_keys_work_with_what_the_build_carries(monkeypatch):
-    """A8.4: a build's test (scripts/test-appimage.sh, test-windows.sh, test-macos.sh) runs
+    """A8.3, A8.4: a build's test (scripts/test-appimage.sh, test-windows.sh, test-macos.sh) runs
     --keys-check, which makes a key, signs and checks, reads its certificate back and loads both
-    into TLS, without a window: PyNaCl's compiled binding, cffi's backend and OpenSSL, frozen."""
+    into TLS, and makes a Zeroconf on loopback, without a window: PyNaCl's compiled binding,
+    cffi's backend, OpenSSL and python-zeroconf as pure Python, frozen."""
     import ssl
 
     from musikata_core.sync import keys
@@ -440,7 +441,9 @@ def test_keys_check_says_whether_sync_keys_work_with_what_the_build_carries(monk
     said = []
     assert app.keys_check(said.append) == 0
     assert said[-1].startswith("keys: signed and checked with PyNaCl 1.")
-    assert said[-1].endswith(f"the certificate loaded by {ssl.OPENSSL_VERSION}")
+    assert (
+        f"the certificate loaded by {ssl.OPENSSL_VERSION}, mDNS by python-zeroconf 0." in said[-1]
+    )
     assert app.options(["--keys-check"], {}).keys_check
     assert not app.options([], {}).keys_check
     assert app.main(["--keys-check"]) == 0  # no window: never a Qt app
@@ -451,3 +454,9 @@ def test_keys_check_says_whether_sync_keys_work_with_what_the_build_carries(monk
     monkeypatch.setattr(keys, "verify", lambda public, kind, message, sig: message != b"-")
     assert app.keys_check(said.append) == 1
     assert said[-1].startswith("keys: failed: SSLError: ")
+    monkeypatch.undo()
+    monkeypatch.setattr(app, "_compiled", lambda folder: True)  # a Cython build's modules
+    assert app.keys_check(said.append) == 1
+    assert (
+        said[-1] == "keys: failed: ValueError: python-zeroconf isn't the pure Python it is built as"
+    )

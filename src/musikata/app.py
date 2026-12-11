@@ -3,7 +3,8 @@ chosen at the first start), its index (A2.9), the window, the first scan; `--tou
 through the screens instead (A1.6), and `--play FILE` plays one file to its end and quits, which is
 how each build is started once to test it (build-and-release.md, "The builds"), as `--fingerprint
 FILE` shows the fpcalc it carries is found and runs (A7.3), and `--keys-check` that sync's keys work
-with the PyNaCl and OpenSSL it carries (A8.4), without a window. One MusiKata at a
+with the PyNaCl and OpenSSL it carries (A8.4) and its mDNS with python-zeroconf (A8.3), without a
+window. One MusiKata at a
 time and opening files (R1.6, R1.7) come with the slices that need them (DEVELOP.md).
 
 A run is a `Session`: the first start's window (firstrun.py) until a root is chosen, then the
@@ -168,7 +169,8 @@ def options(argv: Sequence[str], env: Mapping[str, str]) -> Options:
         "--keys-check",
         action="store_true",
         help="make a sync key, sign and check with it, make its certificate and load both into"
-        " TLS (A8.4), say how it went and quit: 0 when it could",
+        " TLS (A8.4), make an mDNS responder on loopback (A8.3), say how it went and quit: 0 when"
+        " it could",
     )
     ap.add_argument(
         "--background",
@@ -203,15 +205,18 @@ def fingerprint_check(
 
 
 def keys_check(say: Callable[[str], object] = print) -> int:
-    """`--keys-check`, a build's test that the PyNaCl, cffi and OpenSSL it carries work for sync
-    (A8.4): a key made, a signature made and checked and one over other bytes refused, the key's
-    certificate read back, and the key file and certificate loaded by Python's `ssl` from a private
-    temporary folder, as a listener loads them; a line saying so, or what failed; 0 when all did."""
+    """`--keys-check`, a build's test that the PyNaCl, cffi, OpenSSL and python-zeroconf it carries
+    work for sync (A8.3, A8.4): a key made, a signature made and checked and one over other bytes
+    refused, the key's certificate read back, and the key file and certificate loaded by Python's
+    `ssl` from a private temporary folder, as a listener loads them; and python-zeroconf imported,
+    pure Python as built (A8.3), and a Zeroconf made on loopback and closed; a line saying so, or
+    what failed; 0 when all did."""
     try:
         import ssl
         import tempfile
 
         import nacl
+        import zeroconf
 
         from musikata_core.sync import keys
 
@@ -231,12 +236,21 @@ def keys_check(say: Callable[[str], object] = print) -> int:
             listener = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             listener.minimum_version = ssl.TLSVersion.TLSv1_3
             listener.load_cert_chain(cert, pem)
-    except Exception as e:  # what failed is the answer: an import, PyNaCl, OpenSSL
+        if _compiled(zeroconf.__file__ or ""):
+            raise ValueError("python-zeroconf isn't the pure Python it is built as")
+        zeroconf.Zeroconf(interfaces=["127.0.0.1"], ip_version=zeroconf.IPVersion.V4Only).close()
+    except Exception as e:  # what failed is the answer: an import, PyNaCl, OpenSSL, zeroconf
         say(f"keys: failed: {type(e).__name__}: {e}")
         return 1
     say(f"keys: signed and checked with PyNaCl {nacl.__version__}, the certificate loaded by"
-        f" {ssl.OPENSSL_VERSION}")  # fmt: skip
+        f" {ssl.OPENSSL_VERSION}, mDNS by python-zeroconf {zeroconf.__version__}")  # fmt: skip
     return 0
+
+
+def _compiled(package_file: str) -> bool:
+    """Whether a package's folder holds a compiled module (a Cython build's)."""
+    folder = os.path.dirname(package_file)
+    return any(name.endswith((".so", ".pyd")) for _, _, names in os.walk(folder) for name in names)
 
 
 def root_for(opts: Options, configured: str | None) -> tuple[str | None, bool]:

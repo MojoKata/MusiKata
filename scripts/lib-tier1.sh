@@ -63,16 +63,23 @@ RUN chmod 666 /etc/passwd'
     IMG=musikata-tier1:$(printf '%s' "$_df" | sha256sum | cut -c1-12)
     tier1_image "$IMG" "$_df" || return 1
     # PySide6 (Essentials and Addons: Qt Multimedia is in Addons, A6.2) and what MusiKata carries
-    # (RUNTIME: Mutagen, NumPy, PyAV, truststore, PyNaCl), for the release's Python; the folder's name
-    # follows the pins, so a pin moved makes a new one.
-    SITE="$1/build/site-packages-$(printf '%s %s %s' "$PY_SERIES" "$PYSIDE" "$RUNTIME" | sha256sum | cut -c1-12)"
+    # (RUNTIME: Mutagen, NumPy, PyAV, truststore, PyNaCl; and python-zeroconf built as pure Python,
+    # ZEROCONF), for the release's Python; the folder's name follows the pins, so a pin moved makes a
+    # new one.
+    SITE="$1/build/site-packages-$(printf '%s %s %s %s %s' "$PY_SERIES" "$PYSIDE" "$RUNTIME" "$ZEROCONF" "$ZEROCONF_BUILD" | sha256sum | cut -c1-12)"
     if [ ! -d "$SITE/PySide6" ]; then
-        echo "== PySide6 $PYSIDE and $RUNTIME for Python $PY_SERIES" >&2
+        echo "== PySide6 $PYSIDE, $RUNTIME and $ZEROCONF for Python $PY_SERIES" >&2
         rm -rf "$SITE.part" && mkdir -p "$SITE.part"
-        # shellcheck disable=SC2086 # RUNTIME is a list of pip specs
-        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$1:$1:ro" -v "$SITE.part:/site" "$IMG" \
+        # shellcheck disable=SC2016 # expanded by the container's shell
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$1:$1:ro" -v "$SITE.part:/site" \
+            -e PYT="$PYT" -e PYSIDE="$PYSIDE" -e RUNTIME="$RUNTIME" -e ZEROCONF="$ZEROCONF" \
+            -e ZEROCONF_BUILD="$ZEROCONF_BUILD" "$IMG" sh -c '
+            set -e
             "$PYT" -m pip install -q --no-deps --disable-pip-version-check --target /site \
-            "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME
+                "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME
+            "$PYT" -m pip install -q --no-deps --disable-pip-version-check --target /tmp/zeroconf-build $ZEROCONF_BUILD
+            SKIP_CYTHON=1 PYTHONPATH=/tmp/zeroconf-build "$PYT" -m pip install -q --no-deps --disable-pip-version-check \
+                --target /site --no-binary zeroconf --no-build-isolation $ZEROCONF'
         rm -rf "$SITE" && mv "$SITE.part" "$SITE"
     fi
 }

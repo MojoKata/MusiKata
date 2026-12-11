@@ -84,6 +84,13 @@ ADDED = {
         "https://github.com/pyca/pynacl (v{version}), libsodium's in its src/libsodium.",
         [],
     ),
+    "zeroconf": (
+        "python-zeroconf is carried as pure Python, built from its source without its optional "
+        "compiled modules (SKIP_CYTHON=1), under the GNU LGPL version 2.1 or later (its text "
+        "below, as its wheel carries it). Source: "
+        "https://github.com/python-zeroconf/python-zeroconf (v{version}).",
+        [],
+    ),
     "av": (
         "PyAV's wheel carries FFmpeg's libraries, built by PyAV ({ffmpeg}), with the codec "
         "libraries listed above; FFmpeg's source and its build: "
@@ -110,11 +117,11 @@ def assigned(text: str, var: str) -> str:
 
 def carried(env: str, frozen: bool = False, on: str = sys.platform) -> dict[str, str]:
     """The packages a build carries, by name (lower case, `-` for `_`), each with its pinned
-    version: PySide6's three at PYSIDE, the RUNTIME specs, the media controls of the platform `on`
-    (a sys.platform), and PyInstaller for a frozen build."""
+    version: PySide6's three at PYSIDE, the RUNTIME specs and ZEROCONF's, the media controls of the
+    platform `on` (a sys.platform), and PyInstaller for a frozen build."""
     pyside = assigned(env, "PYSIDE")
     out = {n: pyside for n in ("pyside6-essentials", "pyside6-addons", "shiboken6")}
-    specs = assigned(env, "RUNTIME").split()
+    specs = assigned(env, "RUNTIME").split() + assigned(env, "ZEROCONF").split()
     if on in MEDIA:
         specs += assigned(env, MEDIA[on]).split()
     if frozen:  # PyInstaller's own line, not the dependencies it builds with

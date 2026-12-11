@@ -51,6 +51,13 @@ echo "== Python $(run "$PY" -c 'import platform; print(platform.python_version()
 run "$PY" -m pip install -q --no-deps --disable-pip-version-check --cache-dir "$CACHE/pip" \
     $PYINSTALLER "PySide6-Essentials==$PYSIDE" "PySide6-Addons==$PYSIDE" "shiboken6==$PYSIDE" $RUNTIME \
     $MEDIA_MACOS $DMGBUILD
+# python-zeroconf from its pinned source, as pure Python, its build backend pinned (versions.env)
+rm -rf "$W/zeroconf-build"
+# shellcheck disable=SC2086 # ZEROCONF_BUILD and ZEROCONF are lists of pip specs
+run "$PY" -m pip install -q --no-deps --disable-pip-version-check --target "$W/zeroconf-build" $ZEROCONF_BUILD
+# shellcheck disable=SC2086
+SKIP_CYTHON=1 PYTHONPATH="$W/zeroconf-build" run "$PY" -m pip install -q --no-deps --disable-pip-version-check \
+    --cache-dir "$CACHE/pip" --no-binary zeroconf --no-build-isolation $ZEROCONF
 # the license files, from what was just installed (A6.6), the icon, the .dmg window's pictures
 # (drawn with Qt offscreen, so before it is trimmed), and Qt trimmed (A6.2)
 run "$PY" "$HERE/scripts/third_party_notices.py" write "$W/licenses" --frozen
