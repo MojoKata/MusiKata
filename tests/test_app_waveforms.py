@@ -119,6 +119,8 @@ def test_the_next_song_is_worked_out_ahead_and_found_at_once_when_shown(
     w.show("a.flac")
     w.ahead("b.flac")
     qtbot.waitUntil(lambda: waveform.stored(index.read(), "b.flac") is not None, timeout=WAIT)
+    # the shown song's peaks reach the bar through the event loop, which may not have run yet
+    qtbot.waitUntil(lambda: not w.property("loading"), timeout=WAIT)
     assert job.calls == [("a.flac", 0), ("b.flac", 0), ("b.flac", 1)]  # the shown one first
     assert np.allclose(w.peaks[:, 0], 0.3)  # the next song's never reached the bar
     w.show("b.flac")

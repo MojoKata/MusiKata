@@ -17,6 +17,9 @@ with open(os.path.join(SRC, "musikata_core", "__init__.py"), encoding="utf-8") a
 # every module of both packages, as some are imported inside functions (the tour); the QML and the
 # schemas as data
 hidden = collect_submodules("musikata") + collect_submodules("musikata_core")
+# cffi's backend, which PyNaCl's libsodium binding (nacl._sodium, A8.3) imports from C, where
+# PyInstaller doesn't look; its hook for nacl doesn't name it, and without it nacl can't be imported
+hidden += ["_cffi_backend"]
 # the license files, inside the macOS bundle (Windows' go beside musikata.exe, after PyInstaller)
 LICENSES = os.environ.get("MUSIKATA_LICENSES", "")
 licenses = [(os.path.join(LICENSES, f), ".") for f in ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt")]

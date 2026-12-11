@@ -24,6 +24,7 @@ AREAS = (
     "playback",
     "analysis",
     "online",
+    "sync",
     "app",
     "qml",
     "scripts",
@@ -79,6 +80,8 @@ CODE = {
     "analysis": _core("analysis"),
     # A7: the HTTP client and each service
     "online": _core("online", "update"),
+    # A8: sync, its logic and its edges (musikata_core.sync)
+    "sync": _core("sync"),
     # the app's Python: models, bridges, the sound device and media controls (A4.5), the tour
     "app": ["src/musikata/*.py"],
     # QML, which coverage.py doesn't measure: the area holds its files, without a figure

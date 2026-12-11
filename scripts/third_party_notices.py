@@ -78,6 +78,12 @@ ADDED = {
         )
         for name in PYOBJC_WITHOUT_LICENSE
     },
+    "pynacl": (
+        "PyNaCl's wheel carries libsodium built into it (nacl/_sodium), under the ISC license "
+        "(its text below, licenses/LICENSE.libsodium.txt, as the wheel carries it). Source: "
+        "https://github.com/pyca/pynacl (v{version}), libsodium's in its src/libsodium.",
+        [],
+    ),
     "av": (
         "PyAV's wheel carries FFmpeg's libraries, built by PyAV ({ffmpeg}), with the codec "
         "libraries listed above; FFmpeg's source and its build: "

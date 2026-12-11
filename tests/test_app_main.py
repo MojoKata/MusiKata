@@ -427,3 +427,27 @@ def test_fingerprint_says_whether_the_fpcalc_found_fingerprinted_the_file():
     assert app.fingerprint_check("/t/tone.flac", None, run, said.append) == 1
     assert said[-1] == f"tone.flac: not fingerprinted: {fingerprint.MISSING}"
     assert app.main(["--fingerprint", "/no/such/tone.flac"]) == 1  # no window: never a Qt app
+
+
+def test_keys_check_says_whether_sync_keys_work_with_what_the_build_carries(monkeypatch):
+    """A8.4: a build's test (scripts/test-appimage.sh, test-windows.sh, test-macos.sh) runs
+    --keys-check, which makes a key, signs and checks, reads its certificate back and loads both
+    into TLS, without a window: PyNaCl's compiled binding, cffi's backend and OpenSSL, frozen."""
+    import ssl
+
+    from musikata_core.sync import keys
+
+    said = []
+    assert app.keys_check(said.append) == 0
+    assert said[-1].startswith("keys: signed and checked with PyNaCl 1.")
+    assert said[-1].endswith(f"the certificate loaded by {ssl.OPENSSL_VERSION}")
+    assert app.options(["--keys-check"], {}).keys_check
+    assert not app.options([], {}).keys_check
+    assert app.main(["--keys-check"]) == 0  # no window: never a Qt app
+    monkeypatch.setattr(keys, "verify", lambda *a: True)
+    assert app.keys_check(said.append) == 1
+    assert said[-1] == "keys: failed: ValueError: a signature didn't check as it should"
+    monkeypatch.setattr(keys, "certificate_pem", lambda key: b"not a certificate")
+    monkeypatch.setattr(keys, "verify", lambda public, message, sig: message != b"-")
+    assert app.keys_check(said.append) == 1
+    assert said[-1].startswith("keys: failed: SSLError: ")

@@ -6,7 +6,9 @@
 # sink as the sound device, which Wine's audio driver plays into (as in tier 1,
 # scripts/test-tier1.sh). So a part of Qt trimmed by mistake (A6.2), a module PyInstaller left out,
 # or a decoder PyAV's FFmpeg lacks fails it. musikata.exe --fingerprint then fingerprints a tone
-# with the fpcalc.exe it carries, so a build that can't find or run it fails too (A7.3).
+# with the fpcalc.exe it carries, so a build that can't find or run it fails too (A7.3), and
+# musikata.exe --keys-check makes a sync key, signs and checks with it and loads its certificate
+# into TLS, so a PyNaCl, cffi or OpenSSL the build lacks fails it (A8.4).
 #
 # Wine stands in for Windows here: Windows itself is tier 3's (docs/process/testing.md). Qt's Windows
 # audio finds no device under Wine 11 (it passes over each endpoint Wine gives, which has no
@@ -52,6 +54,12 @@ docker run --rm -v "$SETUP:/r/setup.exe:ro" -v "$HERE/scripts:/scripts:ro" -v "$
         echo "test-windows.sh: musikata.exe --fingerprint ended $st: the fpcalc.exe it carries did not fingerprint a tone; Wine said:" >&2
         grep -vE "fixme:" /tmp/out/fp.log | tail -n 20 >&2; exit 1
     fi
+    timeout 120 wine "$APP/musikata.exe" --keys-check > /tmp/out/keys.log 2>&1 && st=0 || st=$?
+    grep -E "^keys: " /tmp/out/keys.log | tr -d "\r"
+    if [ "$st" != 0 ] || ! grep -q "^keys: signed and checked with PyNaCl " /tmp/out/keys.log; then
+        echo "test-windows.sh: musikata.exe --keys-check ended $st: the sync keys did not work with the PyNaCl and OpenSSL it carries; Wine said:" >&2
+        grep -vE "fixme:" /tmp/out/keys.log | tail -n 20 >&2; exit 1
+    fi
     # each kind under OpenWithProgids, and no default taken (the value of the extension itself)
     wine python -c "
 import sys, winreg
@@ -77,6 +85,6 @@ for ext, prog in ((\".mp3\", \"MusiKata.Audio\"), (\".flac\", \"MusiKata.Audio\"
         echo "test-windows.sh: musikata.exe --play ended $st, or its scan did not run; Wine said:" >&2
         grep -vE "fixme:" /tmp/out/play.log | tail -n 30 >&2; exit 1
     fi'
-echo "test-windows.sh: the installed MusiKata started under Wine, fingerprinted a tone with its fpcalc.exe,"
+echo "test-windows.sh: the installed MusiKata started under Wine, fingerprinted a tone with its fpcalc.exe, made and used a sync key,"
 echo "scanned its root, and played the demo file to its end, or, where Qt finds no sound device under"
 echo "Wine, decoded it to its end (--play's 3)"

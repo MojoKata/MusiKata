@@ -63,7 +63,7 @@ RUN chmod 666 /etc/passwd'
     IMG=musikata-tier1:$(printf '%s' "$_df" | sha256sum | cut -c1-12)
     tier1_image "$IMG" "$_df" || return 1
     # PySide6 (Essentials and Addons: Qt Multimedia is in Addons, A6.2) and what MusiKata carries
-    # (RUNTIME: Mutagen, NumPy, PyAV, truststore), for the release's Python; the folder's name
+    # (RUNTIME: Mutagen, NumPy, PyAV, truststore, PyNaCl), for the release's Python; the folder's name
     # follows the pins, so a pin moved makes a new one.
     SITE="$1/build/site-packages-$(printf '%s %s %s' "$PY_SERIES" "$PYSIDE" "$RUNTIME" | sha256sum | cut -c1-12)"
     if [ ! -d "$SITE/PySide6" ]; then

@@ -50,6 +50,6 @@ fingerprints, matching a release, covers, lyrics, the cache, and testing without
 
 # 8. Sync
 
-[A8](A8-sync.md): the modules and libraries, each computer's key, finding each other, the port and
+[A8](A8-sync/README.md): the modules and libraries, each computer's key, finding each other, the port and
 the connection, pairing by commit and reveal, the cluster, the log and the merge, the song record,
 applying a batch, names across filesystems, room, shared folders, and how it is tested.
