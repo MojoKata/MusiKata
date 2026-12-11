@@ -67,6 +67,15 @@ index (A2.1) lists the entries for the Change history view. Undo is another writ
 through A3.4, and is itself an entry, so it can be redone. Entries past their age (R4.9) are
 removed by whichever computer starts first.
 
+In a paired library the history is apart from the sync log (A8.10): the history's setting and age
+decide only what Change history lists, and the log is kept whatever they say (R13.3). A batch
+received from another copy is one entry on the copy that received it, written first as a save's
+is (A8.13), naming the computer it came from (`from`); it is never sent, as only the log travels.
+Ctrl+Z undoes this computer's own latest save, never an entry with `from`; a received batch is
+undone from Change history, and undoing one that added songs asks first (R20.16). An Undo, like any
+save, is logged, and so syncs. In a folder two computers share, the one syncing it logs the other's
+saves from their entries (A8.18).
+
 A3.6. **Text encodings.** Tags are read as Mutagen decodes them. An ID3v2.3 frame marked Latin-1
 is checked as it is read: its bytes are decoded under each candidate of R4.10 and scored by how
 much of the result is letters of one script, in the pairs that script uses; when another

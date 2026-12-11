@@ -46,14 +46,19 @@ def span(s: float | None) -> str:
     return f"{s // 60}m {s % 60:02d}s"
 
 
-def budget(text: str) -> int:
+def budget(text: str) -> float:
     """The budget in minutes, from ci.md's text: the "under **N minutes**" of its Time budget
-    section."""
+    section, N whole (7) or with a decimal point (6.5)."""
     part = text.partition(SECTION)[2].split("\n## ")[0]
-    m = re.search(r"under \*\*(\d+) minutes\*\*", part)
+    m = re.search(r"under \*\*(\d+(?:\.\d+)?) minutes\*\*", part)
     if not m:
         raise ValueError(f'ci.md\'s "{SECTION[3:]}" names no "under **N minutes**"')
-    return int(m.group(1))
+    return float(m.group(1))
+
+
+def amount(minutes: float) -> str:
+    """The budget as written: "7" for a whole number of minutes, "6.5" otherwise."""
+    return f"{minutes:g}"
 
 
 @dataclass(frozen=True)
@@ -129,7 +134,7 @@ def run_of(api_run: dict, api_jobs: list[dict], now: float) -> Run:
     return Run(int(api_run["id"]), title, jobs, wall)
 
 
-def verdict(run: Run, minutes: int) -> str:
+def verdict(run: Run, minutes: float) -> str:
     """ "within" the budget; over it only by the runners' "queue" (the wall time less the longest
     wait is within); or "over"."""
     limit = minutes * 60
@@ -143,7 +148,7 @@ def _slowest(run: Run) -> str:
     return f"{slow.name} {span(slow.ran)}" if slow else "—"
 
 
-def table(run: Run, minutes: int) -> str:
+def table(run: Run, minutes: float) -> str:
     """A run's jobs, slowest first, then its wall time against the budget, as Markdown."""
     rows = [
         f"Run {run.id} ({run.title})",
@@ -154,14 +159,14 @@ def table(run: Run, minutes: int) -> str:
     rows += [f"| {j.name} | {span(j.queued)} | {span(j.ran)} | {j.result} |" for j in run.jobs]
     rows += [
         "",
-        f"Wall time {span(run.wall)}, against a budget of {minutes} minutes: "
+        f"Wall time {span(run.wall)}, against a budget of {amount(minutes)} minutes: "
         f"{verdict(run, minutes)}. Slowest job: {_slowest(run)}; "
         f"longest wait for a runner {span(run.longest_queue)}.",
     ]
     return "\n".join(rows) + "\n"
 
 
-def trend(runs: list[Run], minutes: int) -> str:
+def trend(runs: list[Run], minutes: float) -> str:
     """A row per run: its wall time, its verdict, its slowest job and its longest wait."""
     rows = [
         "| Run | For | Wall | Budget | Slowest job | Longest wait |",
@@ -175,14 +180,14 @@ def trend(runs: list[Run], minutes: int) -> str:
     return "\n".join(rows) + "\n"
 
 
-def warning(run: Run, minutes: int) -> str | None:
+def warning(run: Run, minutes: float) -> str | None:
     """The `::warning` a run over the budget gets, or None."""
     v = verdict(run, minutes)
     if v == "within":
         return None
     head = (
         f"::warning title=CI time budget::This run took {span(run.wall)}, over the budget of "
-        f'{minutes} minutes (docs/process/ci.md, "Time budget")'
+        f'{amount(minutes)} minutes (docs/process/ci.md, "Time budget")'
     )
     if v == "queue":
         return (

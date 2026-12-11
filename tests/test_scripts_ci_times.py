@@ -57,11 +57,40 @@ def test_a_time_of_githubs_is_read_and_a_span_written_in_minutes_and_seconds():
 
 def test_the_budget_is_read_from_its_section_of_ci_md():
     with open(ct.DOC, encoding="utf-8") as f:
-        assert ct.budget(f.read()) == 7  # docs/process/ci.md, "Time budget": the one place
+        assert ct.budget(f.read()) == 6.5  # docs/process/ci.md, "Time budget": the one place
     doc = "## Coverage\n\nunder **3 minutes**\n\n## Time budget\n\nstays under **6 minutes**.\n"
     assert ct.budget(doc) == 6
     with pytest.raises(ValueError, match="names no"):
         ct.budget("## Time budget\n\nsoon\n\n## Other\n\nunder **6 minutes**\n")
+
+
+def test_a_budget_is_whole_minutes_or_a_decimal_and_is_written_as_it_was():
+    assert ct.budget("## Time budget\n\nunder **6.5 minutes**, from the start\n") == 6.5
+    assert ct.budget("## Time budget\n\nunder **10 minutes**\n") == 10.0
+    assert ct.budget("## Time budget\n\nunder **6.25 minutes**\n") == 6.25
+    for half_written in ("under **6. minutes**", "under **.5 minutes**", "under **6,5 minutes**"):
+        with pytest.raises(ValueError, match="names no"):
+            ct.budget(f"## Time budget\n\n{half_written}\n")
+    assert ct.amount(6.5) == "6.5" and ct.amount(7.0) == "7" and ct.amount(7) == "7"
+    run = ct.Run(1, "", [ct.Job("tier1", 2, 500, "success")], 502)
+    assert "against a budget of 6.5 minutes: over." in ct.table(run, 6.5)
+    assert "against a budget of 7 minutes: over." in ct.table(run, 7.0)
+    assert "over the budget of 6.5 minutes (docs/process/ci.md" in ct.warning(run, 6.5)
+    assert "over the budget of 7 minutes (docs" in ct.warning(run, 7.0)
+
+
+def test_at_6_5_minutes_a_run_of_390_seconds_is_within_and_a_second_more_is_over():
+    def run(wall, queued=2):
+        return ct.Run(1, "", [ct.Job("tier1", queued, wall - queued, "success")], wall)
+
+    assert ct.verdict(run(389), 6.5) == "within"
+    assert ct.verdict(run(390), 6.5) == "within"  # 6.5 minutes exactly: not over
+    assert ct.verdict(run(390.4), 6.5) == "queue"  # its 2 s wait covers the 0.4 s over
+    assert ct.verdict(run(392), 6.5) == "queue"
+    assert ct.verdict(run(393), 6.5) == "over"
+    assert ct.verdict(run(391, queued=0), 6.5) == "over"
+    assert ct.verdict(run(420), 7) == "within" and ct.verdict(run(420), 6.5) == "over"
+    assert ct.warning(run(390), 6.5) is None
 
 
 def test_a_jobs_wait_and_run_time_are_its_start_less_its_creation_and_its_end_less_its_start():

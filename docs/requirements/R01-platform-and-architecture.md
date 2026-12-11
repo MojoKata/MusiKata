@@ -22,7 +22,8 @@ architecture.
 
 R1.3. MusiKata runs as the desktop user, with no service and no administrator rights: one app, whose
 worker processes (A1.3) are its own and end when it quits. It reads and writes only the music root
-(R2.1), its own data folders (R1.5) and the files the user hands it.
+(R2.1), its own data folders (R1.5) and the files the user hands it. With sync on, it listens on
+one port and talks only to the copies of its library paired with it (R20.4).
 
 R1.4. Distribution:
 
@@ -50,11 +51,18 @@ R1.5. **Local data,** in three places:
 - **The root's own folder,** `<root>/.musikata/`: what belongs to the library and goes with it to
   any computer: the root's settings (`settings.json`), play counts (`<computer id>/plays.json`, a
   file per computer, R7.9), what was playing (`<computer id>/now-playing.json`, R1.8), ratings that can't go in a file (`ratings.json`, R10.3), Needs attention dismissals
-  (`ignored.json`, R2.8) and the change history (`history/`, R4.9). Plain files, each replaced whole
-  when it changes, so two computers sharing a root never hold a lock and neither loses the other's
-  changes (A2.8).
+  (`ignored.json`, R2.8), the change history (`history/`, R4.9), and while the library is paired,
+  its sync log, song record, claim and the changes set aside (R20.13, R20.14, R20.16, R20.20), the
+  cluster (`sync/cluster.json`: the paired computers, their names, public keys and colours, R20.9,
+  R20.12), the listings (`sync/listings.json`: Sync's problems waiting for a choice, each with its
+  values, R20.23), the log file of each computer sharing the folder without syncing it
+  (`sync/shared/<computer id>.json`, R20.20), and, for a moment, a batch's record while it is
+  applied (`sync/batch.json`, R20.16) and the probe's test files while the drive is checked
+  (`sync/probe/`, R20.17).
+  Plain files, each replaced whole when it changes, so two computers sharing a root never hold a
+  lock and neither loses the other's changes (A2.8).
 - **The shared settings** (`settings.json`), the same for every root (which settings are which:
-  R13.9): `~/.musikata/` on Linux, `%USERPROFILE%\.musikata\` on Windows, `~/Library/Application
+  R13.9), and this computer's sync key (R20.2): `~/.musikata/` on Linux, `%USERPROFILE%\.musikata\` on Windows, `~/Library/Application
   Support/MusiKata/` on macOS.
 - **This computer's index and caches,** one set per root: the library index, a SQLite database
   (`musikata.db`) whose schema is versioned and migrated at start, and the caches (cover thumbnails,
@@ -97,8 +105,8 @@ such a song "Not in your library" and offers **Add to library…**, which is R12
 Their plays aren't counted (R7.9), as play counts belong to a root; a rating set on one is written
 into its file (R10.3).
 
-R1.8. **Closing.** Closing the window quits MusiKata, in either of its modes (R15.1); there is no
-tray icon. The queue, the position in the current song and the window's layout are saved and
+R1.8. **Closing.** Closing the window quits MusiKata, in either of its modes (R15.1), and there is
+no tray icon, unless **Keep running when no window is open** is on (R20.8). The queue, the position in the current song and the window's layout are saved and
 restored at the next start, paused.
 
 R1.9. **Updates.** MusiKata looks for a new release only when asked: ⋮ › **Check for updates…**
@@ -112,7 +120,8 @@ pressing **Update**.
 R1.10. **Language.** MusiKata's own words are English, and every one goes through Qt's
 translations (`qsTr`), so a translation is a file added, not a change to the code. Dates, times,
 numbers and sizes follow the system's locale. Tags in any script are shown, sorted and searched
-(R2.7), right-to-left text included.
+(R2.7), right-to-left text included. The one exception is sync's three pairing words (R20.10),
+English on every computer so two computers in different languages show the same words.
 
 R1.11. **Size and speed,** on the reference machine (four cores, 8 GB of memory, an SSD, at most
 five years old):

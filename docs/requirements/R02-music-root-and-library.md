@@ -4,7 +4,8 @@ R2.1. **The music root.** MusiKata's library is one folder and everything under 
 start (mockup `X01-first-run`) the user drops a folder onto the window, chooses one, or takes the
 platform's music folder (`~/Music`, `%USERPROFILE%\Music`). Settings opens there too, its shared
 groups working (R13.1). That folder is the configured root, changed in Settings (R13.2); changing
-it opens the other root's library, with its own `.musikata` folder (R1.5), and scans it.
+it opens the other root's library, with its own `.musikata` folder (R1.5), and scans it. The first
+start's last step asks whether MusiKata is on another computer, to pair with it (R20.10).
 
 R2.1.2. **A root for one run.** `musikata --root PATH` makes PATH the music root for that run
 only, and leaves the setting as it is. The window's title then names the root ("MusiKata —
@@ -12,7 +13,9 @@ only, and leaves the setting as it is. The window's title then names the root ("
 
 R2.1.1. The root's card at the bottom of the sidebar shows its path, the number of songs and
 albums, the space they take and a dot: green when the library is up to date, turning while a
-scan runs, amber when something couldn't be read (its tooltip says what, and links to R14).
+scan runs, amber when something couldn't be read (its tooltip says what, and links to R14). Once
+the library is paired, it also shows a sync icon, with its state in its tooltip, and a green line
+along its bottom while syncing (R20.7).
 
 R2.2. **File kinds.** MusiKata plays and tags MP3, FLAC, M4A (AAC and ALAC), Ogg Vorbis, Opus,
 WAV and AIFF. WAV files are played but their tags are limited to what their RIFF `INFO` and ID3
@@ -174,10 +177,18 @@ panel ignores that song only (R2.8.1).
 The chips across the top, on one line that scrolls sideways as Albums' genre chips do, filter the
 page, each a word and how many problems it lists ("All (57)",
 a chip at 0 its word alone), its tooltip saying what it lists: **All** (the problems), **Copies**,
-**Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**;
-then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
-left to its tooltip. At the line's right end, outside what scrolls, are the songs the chosen chip's
-problems are about ("212 songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
+**Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**,
+and **Sync** while the library is paired (R20.23); then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
+left to its tooltip. **Sync**, clicked, also opens a menu of All and each kind of sync's problems,
+each with its count, and then names the kind chosen, with its count, as every chip keeps its count
+(R20.23). Under **Sync** the problems are a grid, a row each, and a row opens its panel on the right
+in place of the Problems panel, as R20.23 says, not headings with their songs. Under **All**, the
+library's headings come first, then a **Sync** section, in the chips' order: its heading ("Sync ·
+8") over the grid's first few rows, then "…and N more", which lists the rest in place, as a
+heading's songs do (`L40-attention-sync`'s inset). At the line's right
+end, outside what scrolls, are the songs the chosen chip's
+problems are about ("212 songs", "1 song"); under **Sync** narrowed by the search box or the kind
+menu, how many rows are left of all ("24 of 1,214", R20.23). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
 and the Problems panel, once open, follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row
 (R18.2): Play next, Add to queue, the playlists, Edit tags, Problems, Infer…, Organize…, Show in
@@ -188,17 +199,21 @@ Rename (for files with the wrong extension), Identify… and Fix encoding…, th
 covers… look up every album that lacks a cover.
 
 The sidebar's count is the problems, not their songs, the suggestions or the problems ignored,
-a kind's one heading counting as one problem across its songs; its
+a kind's one heading counting as one problem across its songs, and each sync row as one, as in
+the chips and the Sync chip's menu (R20.23); its
 tooltip says "14 problems across 427 songs", and the page's header is its title alone. A problem the user dismisses (**Ignore**) stays dismissed until the file changes,
 listed under **Ignored** with **Restore** ("Show this problem again"), which brings the
-problem and its marks back on every computer sharing the music folder. A playlist's entry whose
+problem and its marks back on every computer sharing the music folder. A paired library's
+dismissals and restores reach every copy, each naming its song by sound and tags, not by the
+file's modification time (R20.24). A playlist's entry whose
 file is missing is its playlist's (R8.7). Each problem's fix is reached from its songs too, in the
 Problems panel (R2.8.1), and a song with a problem is marked where the library lists it (R2.8.2).
 
 R2.8.1. **The Problems panel.** What needs attention in a song shows in a panel docked on the right
 where Edit tags opens (R4.2), as `L29-problems-copies-b`, `L31-problems-group` and
-`L34-problems-unreadable` draw it. One of the two shows at a time: opening one closes the other,
-Edit tags asking first when its changes aren't saved. It opens from a song's mark (R2.8.2), from
+`L34-problems-unreadable` draw it. One panel shows there at a time, this one, Edit tags or a sync
+problem's panel (R20.23): opening one closes the one open, Edit tags asking first when its changes
+aren't saved. It opens from a song's mark (R2.8.2), from
 **Problems** in a song's right-click menu when the song has a problem or a suggestion or belongs
 to a group problem, from a double click on a song's row in Needs attention (R2.8), and with Ctrl+I (Cmd+I on macOS) or F4, which close it again too, their key
 named in the mark's and the menu entry's tooltips. It follows the selection in Folders, Songs, and an album's, an artist's and a
@@ -210,6 +225,11 @@ selected.
   couldn't be read), a heading, a line or two, its fixes and **Ignore**, whose tooltip says what it
   covers ("Ignore for all 415 songs with these spellings"). The suggestions (no cover, a cover
   under 500 × 500, an album in one file) follow under their heading, drawn quieter, with no Ignore.
+- **A sync problem** of the song (R20.23) is a card of one line, the problem in words ("Year
+  changed on two computers"; for a row that holds many songs, "Laptop removed 1,204 songs, this one
+  among them"), with **Settle…**, the sync glyph, its words in its tooltip as every fix's are,
+  which opens that problem's sync panel in the Problems panel's place; it has no **Ignore**, as the
+  grid's rows have none.
 - **A fix** opens the dialog its Needs attention entry opens, with its preview; nothing is written
   in one click; only Ignore and a file's Retry act at once. Infer…, Fix encoding…, Identify… and Merge… open
   theirs, Review… the copies' dialog; an album whose songs differ has Edit tags (the Edit tags panel
@@ -252,8 +272,9 @@ R2.8.2. **Marks.** A song with a problem is marked wherever the library lists it
 (`L33-problem-marks`). Its problems are: a file that couldn't be read, a file with the wrong
 extension, the same song more than once, tags in the wrong encoding, tags that differ from the
 path, tags and path that say nothing, an album whose songs differ (for the songs off its most used
-value), and names that differ only in case or spacing (for the songs with a spelling other than the
-most used). The mark is amber, red for a file
+value), names that differ only in case or spacing (for the songs with a spelling other than the
+most used), and a sync problem (R20.23), each song of a row that holds many songs ("Laptop
+removed 1,204 songs") included. The mark is amber, red for a file
 that couldn't be read; suggestions mark nothing. It shows on a song's tile and card in Folders'
 image modes, and in a narrow column of List, Songs and the songs of an album's, an artist's and a
 genre's page. Its tooltip lists the song's problems in words ("2 copies · tags differ from the
@@ -381,7 +402,9 @@ the banner names it.
 R2.10.1. A scan that finds the root but more than a quarter of its songs, and more than 20, gone
 asks before taking them out of the library ("12,040 songs are missing from ~/Music. Remove them
 from the library?", **Keep them** / **Remove**), since a folder renamed or a share half mounted
-looks the same as songs deleted; fewer are taken out without asking.
+looks the same as songs deleted; fewer are taken out without asking. In a paired library,
+**Remove** takes them out of this computer's index only, and they are listed as missing, never
+removed from another copy (R20.15).
 
 R2.11. **Removing songs.** **Move to trash** in the ⋯ and right-click menus of songs, albums and
 folders, and Delete in the library views, moves the files to the system's trash after asking,
@@ -394,7 +417,8 @@ so. Nothing is deleted for good but by Review…'s Delete (R2.12), and only afte
 R2.11.1. A folder under the root can be kept out of the library without removing anything:
 **Exclude** in its right-click menu, or **Exclude this folder** in the header's ⋮ while it is open,
 writes the `.musikataignore` of R2.3.1, and Settings lists the folders excluded among the folders
-to skip (R13.2).
+to skip (R13.2). In a paired library the exclusion reaches every copy, and no file is touched
+(R20.15).
 
 R2.12. **The same song more than once.** Needs attention's group "Same song more than once", and
 the Problems panel for each copy (R2.8.1), list exact copies (the same audio, by its hash, A2.3)

@@ -72,10 +72,13 @@ rate, sample rate, size and the tags MusiKata keeps without showing (R4.1.1), re
 R4.9. **The change history and Undo.** Every save (from the panel, R3, R5, R9, R10, R12) is one
 entry in the change history, holding each file's old values. The entry is kept before the files
 are changed, and a change whose entry can't be kept isn't made. Ctrl+Z / Cmd+Z, or **Undo** in the
-message that follows a save, puts back the most recent entry; ⋮ › **Change history** lists the
+message that follows a save, puts back this computer's most recent save; ⋮ › **Change history** lists the
 entries by day, each with the files it touched and the computer that saved it, and undoes any of
 them file by file. The history is kept in the root's `.musikata/history/` (R1.5), so a save made on
-one computer can be undone on another. Entries are kept for 90 days, a setting (R13).
+one computer can be undone on another. Entries are kept for 90 days, a setting (R13). In a
+paired library, each batch of changes received from another copy is one entry on this computer
+only ("From Laptop: tags of 12 songs"), undone from Change history (R20.16); the sync log is kept
+apart, whatever this setting says (R20.13).
 
 R4.9.1. Undoing a file that has changed since (by MusiKata or anything else) asks first, and
 shows what would be lost.

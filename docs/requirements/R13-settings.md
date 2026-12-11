@@ -5,19 +5,24 @@ the chosen group's rows on the right (`S01-settings-tags`). Each row has a name,
 what it does, and its control. Changes take effect at once; there is no Save button. On the first
 start (R2.1), before a music folder is chosen, Ctrl+, / Cmd+, opens it too (`S04-settings-first-start`),
 with Playback, Appearance and Online working and kept in the shared settings, so the window that
-opens once a folder is chosen has them. The music folder's groups (Library, Tags, Path patterns,
-Album art, Playlists, Lyrics) say "Choose your music folder first" in place of their rows, and
-Playback's Equalizer… waits for it too.
+opens once a folder is chosen has them. The music folder's groups (Tags, Path patterns, Album art,
+Playlists, Lyrics) say "Choose your music folder first" in place of their rows, and Playback's
+Equalizer… waits for it too. In General, the music folder's rows say it too, while **Keep running
+when no window is open** and **Start at login** work, kept in the shared settings. Sync (R13.12)
+says "Choose your music folder first" as well, as a cluster is one library (R20.9).
 
-R13.2. **Library**: the music root (R2.1), with **Change…** and **Rescan**; **Watch for changes**
-(R2.4, on); the folders to skip (R2.3.1), those excluded among them (R2.11.1).
+R13.2. **General**, the first group (`S07-settings-general`): the music root (R2.1), with
+**Change…** and **Rescan**; **Watch for changes** (R2.4, on); the folders to skip (R2.3.1), those
+excluded among them (R2.11.1); then **Keep running when no window is open** (off) and **Start at
+login** (off) (R20.8).
 
 R13.3. **Tags**:
 
 - **ID3 version for MP3**: 2.3 or 2.4 (the default) (R4.7.2).
 - **Write ratings into the files** (on) (R10.3).
 - **Rating scale in files**: Windows Media (the default) or MusiKata (R10.4.1).
-- **Keep a history of tag changes** (on), and for how many days (90) (R4.9).
+- **Keep a history of tag changes** (on), and for how many days (90) (R4.9). It governs only what
+  Change history lists for Undo; a paired library's sync log is kept regardless (R20.13).
 - **Genre list**: **Edit list…** (R9.6).
 - **Articles skipped when sorting**: The, A, An, with **Add** and remove (R2.13).
 - **Leave file modification times alone** (off) (R4.7.1).
@@ -54,9 +59,10 @@ and its default used.
   (R2.1.2): Tags (R13.3), Path patterns and the Organize layout (R13.4), Album art (R13.5),
   Playlists (R13.6), Lyrics (R13.11), and the folders to skip (R13.2).
 - **Shared,** in the shared settings folder: what belongs to this computer and this person: the
-  configured root and **Watch for changes** (R13.2), Playback and the equalizer (R13.7, R19),
-  Appearance (R13.8), Online (R13.10), the mini player's layouts and places, and the mode the
-  window closed in and its full-size place (R15).
+  configured root, **Watch for changes**, **Keep running when no window is open** and **Start at
+  login** (R13.2), Playback and the equalizer (R13.7, R19),
+  Appearance (R13.8), Online (R13.10), Sync (R13.12), the mini player's layouts and places, and
+  the mode the window closed in and its full-size place (R15).
 
 R13.9.1. A root opened for the first time, without a `settings.json` of its own, starts with a
 copy of the configured root's own settings, so a second root (a USB drive, say) is tagged and named
@@ -69,3 +75,8 @@ cache**, with its size; **Check for updates weekly** (off) (R1.9).
 
 R13.11. **Lyrics**: where saved lyrics go: **Beside the song as .lrc** (the default), **In the
 song's tags**, or **Both** (R17.4).
+
+R13.12. **Sync** (`S06-settings-sync`): sync on or off, this computer's name, address and port,
+**Find computers** and **Add by address…**, the list of copies with each one's colour and
+**Unpair**, **Pause sync**, the speed limit, and the firewall help, as R20.6 lists them. A root that
+can't be written shows "Music root is readonly" here, with **Find computers** disabled (R20.1).

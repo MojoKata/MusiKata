@@ -7,7 +7,7 @@ and the evidence behind them.
 They are laid out as the requirements are, with A in place of R: each section has a file of its own,
 `AN-name.md`, or a folder, `AN-name/README.md`, once it passes 500 lines, with a file per
 first-level item named by its id. Names are zero-padded as the requirements' are, to the width of
-the largest number among their siblings (with seven sections, none needs a zero). `A3.4` is item 4
+the largest number among their siblings (with eight sections, none needs a zero). `A3.4` is item 4
 of the tags design. Ids are never renumbered or reused. Like the requirements, they are written in
 the present tense and carry no dates or status; git holds the history.
 
@@ -47,3 +47,9 @@ pinned inputs, and the licenses carried.
 
 [A7](A7-online-lookups.md): the HTTP client and its certificates, keeping to each service's pace,
 fingerprints, matching a release, covers, lyrics, the cache, and testing without a network.
+
+# 8. Sync
+
+[A8](A8-sync.md): the modules and libraries, each computer's key, finding each other, the port and
+the connection, pairing by commit and reveal, the cluster, the log and the merge, the song record,
+applying a batch, names across filesystems, room, shared folders, and how it is tested.

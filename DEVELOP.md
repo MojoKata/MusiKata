@@ -10,10 +10,11 @@ free software under the GPL, version 3 or later ([`LICENSE`](LICENSE)).
 
 | Area | State |
 |---|---|
-| Requirements R1 to R19, architecture A1 to A7, process | Written; no open questions |
+| Requirements R1 to R20, architecture A1 to A8, process | Written; no open questions |
 | Mockups of every screen of the first release | Drawn ([`docs/mockups/`](docs/mockups/README.md)) |
 | Tooling, from AppKata: the documents and private-names checks, areas, skip lists, the clock harness, coverage floors, the Pages site, mutation testing, releases | Written; runs once `packaging/versions.env` and the first code exist |
 | Code and its tests, builds | Slices 1 to 11, tooling, the skeleton, the library, playback, editing, tidying, files, Now Playing, sound and settings, online and the release, done ([#28](https://github.com/MojoKata/MusiKata/issues/28)); the first release's field test next |
+| Sync ([#176](https://github.com/MojoKata/MusiKata/issues/176)) | Requirements R20 and architecture A8 written; built in the order [#178](https://github.com/MojoKata/MusiKata/issues/178) (transport), [#177](https://github.com/MojoKata/MusiKata/issues/177) (trust), [#179](https://github.com/MojoKata/MusiKata/issues/179) (syncing), [#180](https://github.com/MojoKata/MusiKata/issues/180) (conflicts), as small pull requests to `master`; the first release (0.1.0) waits until #180 is merged |
 
 ## The build order
 
@@ -49,6 +50,7 @@ commits to `docs/requirements/`; this list changes with them.
 | **In** | R1 to R15, R18 and R19 whole but what [#123](https://github.com/MojoKata/MusiKata/issues/123) holds (below): gapless playback through MusiKata's own audio pipeline, the parametric and graphic equalizer with presets, presets by genre and Equalizer APO import, duplicates, **Fix encoding…**, updates when asked, a root per run |
 | **In** | R16 Online lookups: covers and tags, off until turned on |
 | **In** | R17 Lyrics: from `.lrc` files and tags, found online, edited as text |
+| **In** | R20 Sync: copies of one library on several computers kept in step, off until turned on; the release waits for it ([#180](https://github.com/MojoKata/MusiKata/issues/180)) |
 
 ## Later
 

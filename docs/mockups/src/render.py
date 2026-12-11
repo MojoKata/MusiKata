@@ -458,6 +458,22 @@ def icon(p, name, cx, cy, size=18, color="muted", sw=1.7):
         a = QPainterPath(); a.addEllipse(P(10, 10), 7, 7)
         b = QPainterPath(); b.addEllipse(P(13.5, 6.5), 6, 6)
         path(a.subtracted(b))
+    elif name == "sync":   # sync (R20.7): two arrows chasing each other round a circle
+        box = QRectF(3.5, 3.5, 13, 13)
+        for a0 in (35, 215):
+            d = QPainterPath(); d.arcMoveTo(box, a0); d.arcTo(box, a0, 125); path(d)
+            e = math.radians(a0 + 125)
+            tx, ty = 10 + 6.5 * math.cos(e), 10 - 6.5 * math.sin(e)
+            back = math.atan2(-math.cos(e), -math.sin(e)) + math.pi   # against the way the arc runs at its end
+            for s_ in (0.65, -0.65):
+                p.drawLine(P(tx, ty), P(tx + 3.4 * math.cos(back + s_), ty + 3.4 * math.sin(back + s_)))
+    elif name == "computer":   # a computer (R20.10): a screen on its stand
+        p.drawRoundedRect(QRectF(2.5, 3.5, 15, 10), 1.6, 1.6)
+        p.drawLine(P(10, 13.5), P(10, 16.5)); p.drawLine(P(6.5, 16.5), P(13.5, 16.5))
+    elif name == "home":   # Settings' General (R13.1): a house
+        p.drawPolyline(QPolygonF([P(2.5, 10), P(10, 3.5), P(17.5, 10)]))
+        p.drawPolyline(QPolygonF([P(4.8, 8.2), P(4.8, 16.5), P(15.2, 16.5), P(15.2, 8.2)]))
+        p.drawPolyline(QPolygonF([P(8.4, 16.5), P(8.4, 12), P(11.6, 12), P(11.6, 16.5)]))
     elif name == "refresh":
         d = QPainterPath(); d.arcMoveTo(QRectF(3.5, 3.5, 13, 13), 60); d.arcTo(QRectF(3.5, 3.5, 13, 13), 60, 270); path(d)
         p.drawPolyline(QPolygonF([P(13.2, 2.5), P(13.4, 5.6), P(16.4, 5.2)]))
@@ -590,7 +606,9 @@ def fold_button(p, x, narrowed=False):
 
 
 def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False, fold=False, scanning=None,
-            attention="23"):
+            attention="23", sync=None, said=None):
+    """The sidebar (R6.3); `sync`, once the library is paired, the root card's sync state, or (state,
+    how far) while songs are sent or received (R20.7); `said`, the card's line in place of its own."""
     rect(p, 0, 0, SIDE_W, H - BAR_H, 0, "side")
     line(p, SIDE_W - 0.5, 0, SIDE_W - 0.5, H - BAR_H, "border")
     # logo: a soft gradient tile with a waveform glyph
@@ -640,7 +658,7 @@ def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False
     rect(p, 12, y0, SIDE_W - 24, 62, 10, "errSoft" if root_missing else "surface", col("err", 0.5) if root_missing else "border")
     icon(p, "folder", 32, y0 + 20, 16, "err" if root_missing else "accentHi")
     text(p, 48, y0 + 10, "~/Music", 13, "text", 600)
-    said = "1,412 songs · 128 albums · 9.8 GB"
+    said = said or "1,412 songs · 128 albums · 9.8 GB"
     if scanning:  # a first scan under way (R2.3): files read, of those to read
         said = f"Scanning… {scanning[0]:,} of {scanning[1]:,}"
     text(p, 24, y0 + 34, "Not available" if root_missing else said, 11,
@@ -652,6 +670,8 @@ def sidebar(p, active="Albums", active_pl=None, drop_on=None, root_missing=False
         rect(p, 24, y0 + 54, (SIDE_W - 48) * scanning[0] / scanning[1], 3, 1.5, "accent")
     else:
         rect(p, SIDE_W - 40, y0 + 15, 8, 8, 4, "err" if root_missing else "ok")
+    if sync:
+        card_sync(p, y0, *(sync if isinstance(sync, tuple) else (sync,)))
     if fold:
         fold_button(p, SIDE_W)
 
@@ -922,13 +942,13 @@ ALBUMS_SELECTED = ("Northbound Static", "Low Orbit")   # L01's selection (#155 i
 ALBUM_HOVER = "Salt & Ember"
 
 
-def l01_albums(p, missing=False, select=False):
+def l01_albums(p, missing=False, select=False, sync=None):
     """Albums (R2.6); `select`, two albums selected and the pointer on a third (#155 item 3): a
     selected tile outlined in the accent with its checkbox ticked, as Folders' are; the one under
     the pointer with its checkbox and its Play at the cover's bottom right, Folders' size; the
     selection bar."""
     window(p)
-    sidebar(p, "Albums", root_missing=missing, fold=not missing)
+    sidebar(p, "Albums", root_missing=missing, fold=not missing, sync=sync)
     header(p, "Albums", "128 albums")
     window_buttons(p)
     x0, y0 = SIDE_W + 28, 76
@@ -4616,15 +4636,16 @@ def chip_label(name, n):
     return f"{name} ({n:,})" if n else name
 
 
-def attention_filters(p, x0, y, w, counts, chosen, songs):
+def attention_filters(p, x0, y, w, counts, chosen, songs, chips=ATTENTION_CHIPS):
     """Needs attention's filters (#155 item 4): each its word and how many problems it lists, then,
     after a separator, Suggestions and Ignored; on one line that scrolls sideways, as Albums' genre
     chips do (#156's walk thru), cut short of the count with the rest out of view; at the bar's
-    right end the songs the chosen filter covers. Returns where the list starts."""
+    right end the songs the chosen filter covers; `chips`, the kinds', Sync after Albums while the
+    library is paired (R2.8, R20.23). Returns where the list starts."""
     sw = tw(songs, 12.5)
     text(p, x0 + w - sw - 2, y, songs, 12.5, "muted", w=sw + 4, h=28, align="right")
     right = x0 + w - sw - 20   # the chips' row ends short of the count
-    names = list(ATTENTION_CHIPS) + ["|", "Suggestions", "Ignored"]
+    names = list(chips) + ["|", "Suggestions", "Ignored"]
 
     def chip_w(name):
         return 14 if name == "|" else tw(chip_label(name, counts.get(name, 0)), 12, 600 if name == chosen else 500) + 26
@@ -5087,17 +5108,7 @@ def s01_settings(p):
     l01_albums(p)
     w, h = 900, 620
     x, y = dialog(p, w, h, "Settings")
-    # nav
-    nx = x + 16
-    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
-                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
-                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
-        yy = y + 70 + i * 38
-        if i == 1:
-            rect(p, nx, yy, 180, 34, 8, "accentSoft")
-        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 1 else "muted")
-        text(p, nx + 38, yy, lab, 13, "text" if i == 1 else "#c9cdd8", 600 if i == 1 else 400, h=34)
-    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    settings_nav(p, x, y, h, "Tags")
     cx = x + 236
     cw = w - 236 - 28
     text(p, cx, y + 70, "Tags", 17, "text", 700)
@@ -5147,16 +5158,7 @@ def s05_settings_appearance(p):
     l01_albums(p)
     w, h = 900, 784
     x, y = dialog(p, w, h, "Settings")
-    nx = x + 16
-    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
-                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
-                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
-        yy = y + 70 + i * 38
-        if i == 6:
-            rect(p, nx, yy, 180, 34, 8, "accentSoft")
-        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 6 else "muted")
-        text(p, nx + 38, yy, lab, 13, "text" if i == 6 else "#c9cdd8", 600 if i == 6 else 400, h=34)
-    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    settings_nav(p, x, y, h, "Appearance")
     cx = x + 236
     cw = w - 236 - 28
     tx = text(p, cx, y + 70, "Appearance", 17, "text", 700)
@@ -5230,25 +5232,97 @@ def s05_settings_appearance(p):
     pointer(p, sx + 4, sy + 4)
 
 
+def general_rows(p, cx, cw, yy, first=False):
+    """Settings › General's rows (R13.2, R20.8), each with the pill of the file it is in (R13.9), from
+    `yy`: the music folder, Watch for changes and the folders to skip, or, at the first start
+    (`first`), "Choose your music folder first" in their place; then Keep running when no window is
+    open and Start at login, both off. Returns where they end."""
+
+    def row(yy, head, sub, ctl, ctl_w, where="Shared"):
+        hw = text(p, cx, yy, head, 13.5, "text", 600, w=cw - ctl_w - 24)
+        chip(p, cx + hw + 10, yy + 1, where, "muted", "raised", 20, size=10.5)
+        sh = para(p, cx, yy + 22, cw - ctl_w - 24, sub, 12, "muted")
+        rh = max(54, 22 + sh + 12)
+        ctl(yy + (rh - 54) / 2)
+        line(p, cx, yy + rh, cx + cw, yy + rh, "border")
+        return rh + 8
+
+    def switch(on):
+        return lambda v: toggle(p, cx + cw - 36, v + 12, on)
+
+    if first:
+        text(p, cx, yy, "Choose your music folder first", 14, "muted", w=cw, h=24)
+        yy += 34
+        line(p, cx, yy, cx + cw, yy, "border")
+        yy += 14
+    else:
+        def folder(v):
+            rw = tw("Rescan", 12.5, 600) + 32
+            cw_ = tw("Change…", 12.5, 600) + 32
+            button(p, cx + cw - rw, v + 6, "Rescan", "ghost", h=32, w=rw, size=12.5)
+            button(p, cx + cw - rw - 8 - cw_, v + 6, "Change…", "ghost", h=32, w=cw_, size=12.5)
+        yy += row(yy, "Music folder", "~/Music", folder, 200)
+        yy += row(yy, "Watch for changes", "Files added, changed or removed by other programs appear within seconds.",
+                  switch(True), 36)
+        hw = text(p, cx, yy, "Folders to skip", 13.5, "text", 600)
+        chip(p, cx + hw + 10, yy + 1, "Root", "muted", "raised", 20, size=10.5)
+        text(p, cx, yy + 22, "Kept out of the library, their files left as they are. Exclude, in Folders, adds one.",
+             12, "muted", w=cw, h=18)
+        ly, lh = yy + 48, 34
+        skip = (("_Incoming/Unsorted", None), ("Audiobooks", "Excluded"))   # R2.3.1, then R2.11.1's
+        rect(p, cx, ly, cw, lh * len(skip), 8, "surface", "border")
+        for i, (f, mark) in enumerate(skip):
+            fy = ly + i * lh
+            if i:
+                line(p, cx + 10, fy, cx + cw - 10, fy, "border")
+            icon(p, "folder", cx + 20, fy + lh / 2, 14, "muted")
+            fw = text(p, cx + 36, fy, f, 12.5, "text", h=lh)
+            if mark:   # a .musikataignore keeps it out
+                chip(p, cx + 36 + fw + 10, fy + 7, mark, "muted", "raised", 20, size=10.5)
+            icon(p, "close", cx + cw - 20, fy + lh / 2, 12, "faint")
+        ay = ly + lh * len(skip) + 8
+        aw = tw("Add", 12.5, 600) + 32
+        rect(p, cx, ay, cw - aw - 8, 32, 8, "input", "border")
+        text(p, cx + 12, ay, "A folder under the music folder, such as _Incoming/Unsorted", 12.5, "faint", h=32,
+             w=cw - aw - 32)
+        button(p, cx + cw - aw, ay, "Add", "ghost", h=32, w=aw, size=12.5)
+        yy = ay + 32 + 14
+        line(p, cx, yy, cx + cw, yy, "border")
+        yy += 14
+    yy += row(yy, "Keep running when no window is open",
+              "Closing the window keeps sync running, with an icon in the tray (the menu bar on macOS).",
+              switch(False), 36)
+    yy += row(yy, "Start at login", "MusiKata starts when you log in, without its window, and syncs from the start.",
+              switch(False), 36)
+    return yy
+
+
 def s04_settings_first_start(p):
-    """Settings over the first start's window (R13.1): Library chosen, which, as the root's own
-    groups do, waits for a music folder; Playback, Appearance and Online have their rows."""
+    """Settings over the first start's window (R13.1): General chosen, first in the list: its music
+    folder rows wait for one ("Choose your music folder first", as the root's own groups and Sync
+    do), Keep running when no window is open and Start at login below it working; Playback,
+    Appearance and Online have their rows."""
     x01_first_run(p)
     w, h = 900, 620
     x, y = dialog(p, w, h, "Settings")
-    nx = x + 16
-    for i, (lab, ic) in enumerate((("Library", "folder"), ("Tags", "genre"), ("Path patterns", "wand"),
-                                   ("Album art", "image"), ("Playlists", "playlist"), ("Playback", "play"),
-                                   ("Appearance", "gear"), ("Online", "globe"), ("Lyrics", "lyrics"))):
-        yy = y + 70 + i * 38
-        if i == 0:
-            rect(p, nx, yy, 180, 34, 8, "accentSoft")
-        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if i == 0 else "muted")
-        text(p, nx + 38, yy, lab, 13, "text" if i == 0 else "#c9cdd8", 600 if i == 0 else 400, h=34)
-    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+    settings_nav(p, x, y, h, "General")
     cx = x + 236
-    text(p, cx, y + 70, "Library", 17, "text", 700)
-    text(p, cx, y + 110, "Choose your music folder first", 14, "muted", w=w - 236 - 28)
+    text(p, cx, y + 70, "General", 17, "text", 700)
+    general_rows(p, cx, w - 236 - 28, y + 110, first=True)
+
+
+def s07_settings_general(p):
+    """Settings › General (R13.1), first in the list, in Library's place: the music folder with
+    Change… and Rescan, Watch for changes and the folders to skip, one of them excluded (R13.2), then
+    Keep running when no window is open and Start at login, both off (R20.8); each row's pill says
+    which file it is in (R13.9)."""
+    l01_albums(p)
+    w, h = 900, 590
+    x, y = dialog(p, w, h, "Settings")
+    settings_nav(p, x, y, h, "General")
+    cx = x + 236
+    text(p, cx, y + 70, "General", 17, "text", 700)
+    general_rows(p, cx, w - 236 - 28, y + 110)
 
 
 def t03_organize(p):
@@ -5407,6 +5481,718 @@ def x06_dmg_window(p):
     dmg_window(p, b, 188, small, True)
 
 
+# ------------------------------------------------------------------ sync (R20)
+# the sync icon's colour on the root's card, by its state (R20.7): bright while songs move, amber when
+# stopped, faint while paused or while another computer syncs a shared folder
+SYNC_ICON = {"receiving": "accentHi", "sending": "accentHi", "synced": "muted", "look": "muted",
+             "paused": "faint", "stopped": "warn", "shared": "faint"}
+CARD = (12, H - BAR_H - 76, SIDE_W - 24, 62)   # the root's card in the sidebar: x, y, w, h
+
+
+def card_sync(p, y0, state, progress=None):
+    """The root's card once the library is paired (R2.1.1, R20.7): its sync icon left of its dot,
+    and the green line along its bottom edge, inside its corners, while songs are sent or received
+    (`progress`, how far)."""
+    icon(p, "sync", SIDE_W - 62, y0 + 19, 16, SYNC_ICON[state], 1.7)
+    if progress is not None:
+        p.save()
+        clip_round(p, 12, y0, SIDE_W - 24, 62, 10)
+        rect(p, 12, y0 + 59, SIDE_W - 24, 3, 0, col("#000000", 0.4))
+        rect(p, 12, y0 + 59, (SIDE_W - 24) * progress, 3, 0, "progress")
+        p.restore()
+
+
+SETTINGS_GROUPS = (("General", "home"), ("Tags", "genre"), ("Path patterns", "wand"), ("Album art", "image"),
+                   ("Playlists", "playlist"), ("Playback", "play"), ("Appearance", "gear"), ("Online", "globe"),
+                   ("Lyrics", "lyrics"), ("Sync", "sync"))   # Sync after the others (R13.12)
+
+
+def settings_nav(p, x, y, h, chosen):
+    """Settings' groups down the left (R13.1), `chosen` marked."""
+    nx = x + 16
+    for i, (lab, ic) in enumerate(SETTINGS_GROUPS):
+        yy, on = y + 70 + i * 38, lab == chosen
+        if on:
+            rect(p, nx, yy, 180, 34, 8, "accentSoft")
+        icon(p, ic, nx + 20, yy + 17, 15, "accentHi" if on else "muted")
+        text(p, nx + 38, yy, lab, 13, "text" if on else "#c9cdd8", 600 if on else 400, h=34)
+    line(p, x + 212, y + 64, x + 212, y + h - 20, "border")
+
+
+def runs(p, x, y, parts, size=12, h=None, w=2000):
+    """Text in runs of their own colours, (words, colour) each, from (x, y); returns its width."""
+    x0 = x
+    for words, fg in parts:
+        x += text(p, x, y, words, size, fg, h=h, w=max(10, w - (x - x0)))
+    return x - x0
+
+
+COPIES_LIST = (   # the cluster's other copies (R20.12): its state, its name, the rest of its line
+    ("ok", "Laptop", [(" · Online · 12 songs to send", "muted")]),
+    ("faint", "Desktop", [(" · Last seen Dec 9", "muted")]),
+    ("warn", "Media-PC", [(" · Online · ", "muted"), ("Media-PC's clock is 3 hours off", "warn")]),
+)
+
+
+def s06_settings_sync(p):
+    """Settings › Sync (R13.12, R20.6), paired, its rows in R20.6's order: Sync on; this computer's
+    name, address and port; Find computers and Add by address…; the list of copies, each with
+    Unpair, one of them in amber; the note on unpairing; Pause sync and the speed limit; the firewall
+    help, ufw's command. Each computer's colour swatch, this one's beside its name, the copies' on
+    their lines (#176): the colour of its pill in Sync's listings, the pointer on Laptop's, its tooltip.
+    Keep running when no window is open and Start at login are General's (S07)."""
+    l01_albums(p, sync="synced")
+    w, h = 900, 680
+    x, y = dialog(p, w, h, "Settings")
+    settings_nav(p, x, y, h, "Sync")
+    cx, cw = x + 236, w - 236 - 28
+    tx = text(p, cx, y + 70, "Sync", 17, "text", 700)
+    chip(p, cx + tx + 12, y + 73, "Shared", "muted", "raised", 22)   # in the shared settings (R13.9)
+
+    def row(yy, head, sub, ctl, ctl_w):
+        text(p, cx, yy, head, 13.5, "text", 600, w=cw - ctl_w - 24)
+        runs(p, cx, yy + 21, sub if isinstance(sub, list) else [(sub, "muted")], 12, w=cw - ctl_w - 24)
+        ctl(yy)
+        line(p, cx, yy + 46, cx + cw, yy + 46, "border")
+        return 52
+
+    def box(xr, v, bw, words, mono=False):
+        rect(p, xr - bw, v + 6, bw, 32, 8, "input", "border")
+        text(p, xr - bw + 12, v + 6, words, 13, "text", h=32, w=bw - 24, mono=mono)
+
+    def switch(on):
+        return lambda v: toggle(p, cx + cw - 36, v + 12, on)
+
+    def swatch(sx, sy, comp):   # the computer's colour in Sync's listings: a click picks another
+        rect(p, sx, sy, 14, 14, 4, CCOL[comp], col("#ffffff", 0.25))
+
+    def dropdown(v, words, bw=110):
+        rect(p, cx + cw - bw, v + 6, bw, 32, 8, "surface", "border")
+        text(p, cx + cw - bw + 12, v + 6, words, 12.5, "#c9cdd8", h=32)
+        icon(p, "chev_down", cx + cw - 16, v + 22, 14, "muted")
+
+    yy = y + 108
+    yy += row(yy, "Sync", "Keep this library in step on your other computers.", switch(True), 36)
+
+    def name_port(v):
+        box(cx + cw, v, 82, "22718", mono=True)
+        text(p, cx + cw - 82 - 44, v + 6, "Port", 12, "muted", h=32, w=36, align="right")
+        box(cx + cw - 82 - 52, v, 150, "Studio-PC")
+        swatch(cx + cw - 82 - 52 - 150 - 22, v + 15, "Studio-PC")
+    yy += row(yy, "Name and port", [("This computer: ", "muted"), ("192.168.1.20:22718", "text")], name_port, 330)
+    bw = button(p, cx, yy + 2, "Find computers", "primary", "search", h=34, size=12.5)
+    button(p, cx + bw + 10, yy + 2, "Add by address…", "ghost", "plus", h=34, size=12.5)
+    yy += 50
+    text(p, cx, yy, "COPIES", 10.5, "faint", 700, h=18)
+    yy += 22
+    lh = 38
+    rect(p, cx, yy, cw, lh * len(COPIES_LIST), 10, "surface", "border")
+    for i, (tone, name, rest) in enumerate(COPIES_LIST):
+        ly = yy + i * lh
+        if i:
+            line(p, cx + 12, ly, cx + cw - 12, ly, "border")
+        if tone == "warn":   # a line that needs a look (R20.4, R20.12): the warning glyph in place of the dot
+            icon(p, "attention", cx + 20, ly + lh / 2, 14, "warn", 1.7)
+        else:
+            rect(p, cx + 16, ly + lh / 2 - 4, 8, 8, 4, tone)
+        swatch(cx + 34, ly + lh / 2 - 7, name)
+        if name == "Laptop":
+            tip_at = (cx + 41, ly + lh / 2)
+        nw = text(p, cx + 56, ly, name, 13, "text", 600, h=lh)
+        runs(p, cx + 56 + nw, ly, rest, 12.5, h=lh, w=cw - 56 - nw - 100)
+        button(p, cx + cw - 10 - 78, ly + 6, "Unpair", "ghost", h=26, w=78, size=12)
+    yy += lh * len(COPIES_LIST) + 6
+    text(p, cx, yy, "Unpairing doesn't take the music off that computer.", 12, "faint", h=20, w=cw)
+    yy += 30
+    line(p, cx, yy - 4, cx + cw, yy - 4, "border")
+    pw = tw("Pause sync", 12.5, 600) + 54
+    yy += row(yy, "Sending and receiving", "A pause lasts until you resume, across restarts.",
+              lambda v: button(p, cx + cw - pw, v + 6, "Pause sync", "ghost", "pause", h=32, w=pw, size=12.5), pw)
+    yy += row(yy, "Speed limit", "How fast this computer sends and receives, such as 5 MB/s.",
+              lambda v: dropdown(v, "Off"), 110)
+    text(p, cx, yy, "Firewall", 13.5, "text", 600, w=cw)
+    text(p, cx, yy + 21, "ufw is on here. If your other computers can't reach this one, open sync's port and mDNS's:",
+         12, "muted", w=cw)
+    cy_ = yy + 46
+    rect(p, cx, cy_, cw, 34, 8, "input", "border")
+    text(p, cx + 12, cy_, "sudo ufw allow 22718/tcp && sudo ufw allow 5353/udp", 12.5, "text", h=34, w=cw - 60,
+         mono=True)
+    icon(p, "copy", cx + cw - 20, cy_ + 17, 15, "muted")
+    tooltip(p, tip_at[0] + 14, tip_at[1] - 44, "Colour in Sync's listings")
+    pointer(p, tip_at[0] + 2, tip_at[1] + 2)
+
+
+PAIR_W, PAIR_H = 540, 276
+
+
+def pair_dialog(p, x, y, same_name=False):
+    """The pairing request (R20.10): the question, the three words large and plain, Pair, and Cancel
+    as the default button; `same_name`, the line when a paired copy already has that name."""
+    h = PAIR_H + (34 if same_name else 0)
+    w = PAIR_W
+    shadow(p, x, y, w, h, 16, 28)
+    rect(p, x, y, w, h, 16, "surface", "borderStrong")
+    text(p, x + 28, y + 22, "Pair with 'Desktop' at 192.168.1.37?", 18, "text", 700, w=w - 56)
+    yy = y + 56
+    yy += para(p, x + 28, yy, w - 56, "It gets your whole library and can change it on every computer.", 13.5,
+               "#c9cdd8") + 12
+    if same_name:
+        icon(p, "attention", x + 36, yy + 11, 15, "warn", 1.8)
+        text(p, x + 52, yy, "You already have a computer named Desktop. Is this a new one?", 13, "warn", 600,
+             w=w - 80, h=22)
+        yy += 34
+    rect(p, x + 28, yy, w - 56, 96, 12, "bg", "border")
+    text(p, x + 28, yy + 10, "otter · plank · zesty", 32, "text", 700, w=w - 56, h=52, align="center")
+    text(p, x + 28, yy + 64, "Desktop shows the same three words", 12, "muted", w=w - 56, h=20, align="center")
+    fy = y + h - 74
+    line(p, x, fy, x + w, fy, "border")
+    cw = button(p, x + w - 28 - 110, fy + 17, "Cancel", "primary", w=110, h=40)   # the default button
+    button(p, x + w - 28 - cw - 12 - 100, fy + 17, "Pair", "ghost", w=100, h=40)
+    return h
+
+
+def x09_pair_request(p):
+    """The pairing request over the library (R20.10), at any time: "Pair with 'Desktop' at
+    192.168.1.37?…", the three words, Cancel the default; beside it, smaller, the same dialog when a
+    paired copy is already named Desktop."""
+    l01_albums(p, sync="synced")
+    rect(p, 0, 0, W, H, 0, col("scrim", 0.62))
+    x, y = 236, (H - PAIR_H) / 2   # left of the middle, to leave the inset room
+    pair_dialog(p, x, y)
+    k, ix = 0.76, x + PAIR_W + 40
+    ih = PAIR_H + 34
+    iy = (H - ih * k) / 2 + 14
+    rect(p, ix - 12, iy - 40, PAIR_W * k + 24, ih * k + 52, 12, "bg", "accent", 1.2, dash=[4, 3])
+    text(p, ix + 2, iy - 33, "WITH A COMPUTER OF THAT NAME PAIRED ALREADY", 10, "faint", 700, h=20)
+    zoomed(p, ix, iy, (0, 0, PAIR_W, ih), lambda q: pair_dialog(q, 0, 0, same_name=True), k)
+
+
+def x10_first_run_pair(p):
+    """The first start's last step (R20.10), the music folder chosen (X01): "Have MusiKata on another
+    computer?…" with Find computers and Not now; inset, what Find computers finds, one picked and its
+    three words."""
+    window(p)
+    window_buttons(p, pin_state=None)  # no player yet: no pin
+    g = QRadialGradient(W / 2, 220, 520)
+    g.setColorAt(0, col("accent", 0.16)); g.setColorAt(1, col("accent", 0.0))
+    rect(p, 0, 0, W, H, 0, g)
+    cw_ = tw("~/Music", 12.5, 600) + 66   # the folder chosen in the step before
+    rect(p, W / 2 - cw_ / 2, 30, cw_, 28, 14, "surface", "border")
+    icon(p, "folder", W / 2 - cw_ / 2 + 18, 44, 14, "accentHi")
+    text(p, W / 2 - cw_ / 2 + 32, 30, "~/Music", 12.5, "text", 600, h=28)
+    icon(p, "check", W / 2 + cw_ / 2 - 18, 44, 13, "ok", 2)
+    rect(p, W / 2 - 30, 76, 60, 60, 18, grad(0, 76, 0, 136, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    for i, hh in enumerate((12, 24, 35, 19, 28, 14)):
+        rect(p, W / 2 - 19.5 + i * 7.4, 106 - hh / 2, 3.8, hh, 1.9, "#ffffff")
+    text(p, 0, 154, "Have MusiKata on another computer?", 30, "text", 700, w=W, align="center")
+    text(p, 0, 198, "Pair with it to keep your library in step.", 15, "muted", w=W, align="center")
+    icon(p, "computer", W / 2 - 74, 266, 46, "accentHi", 1.4)
+    icon(p, "sync", W / 2, 266, 28, "accentHi", 1.6)
+    icon(p, "computer", W / 2 + 74, 266, 46, "accentHi", 1.4)
+    button(p, W / 2 - 180, 318, "Find computers", "primary", "search", w=170, h=38)
+    button(p, W / 2 + 10, 318, "Not now", "ghost", w=170, h=38)
+    # inset: the list Find computers fills, one picked
+    iw, ih = 640, 290
+    ix, iy = W / 2 - iw / 2, 400
+    rect(p, ix, iy, iw, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
+    text(p, ix + 16, iy + 8, "AFTER FIND COMPUTERS: WHAT IT FOUND, LAPTOP PICKED", 10, "faint", 700, h=20)
+    lx, lw, ly = ix + 24, iw - 48, iy + 38
+    rect(p, lx, ly, lw, 2 * 40, 10, "surface", "border")
+    for i, (name, addr) in enumerate((("Desktop", "192.168.1.37"), ("Laptop", "192.168.1.41"))):
+        ry = ly + i * 40
+        if i == 1:
+            rect(p, lx + 5, ry + 4, lw - 10, 32, 7, "sel")
+        else:
+            line(p, lx + 12, ry + 40, lx + lw - 12, ry + 40, "border")
+        icon(p, "computer", lx + 24, ry + 20, 16, "accentHi" if i == 1 else "muted")
+        nw = text(p, lx + 42, ry, name, 13, "text", 600, h=40)
+        text(p, lx + 42 + nw, ry, f" · {addr}", 12.5, "muted", h=40, mono=False)
+    wy = ly + 2 * 40 + 18
+    text(p, ix, wy, "cedar · quilt · lunar", 30, "text", 700, w=iw, h=46, align="center")
+    text(p, ix, wy + 48, "Check that Laptop shows the same three words, then press Pair on both.", 12.5, "muted",
+         w=iw, h=20, align="center")
+    by = iy + ih - 54
+    pw = button(p, ix + iw - 24 - 110, by, "Pair", "primary", w=110, h=36)
+    button(p, ix + iw - 24 - pw - 10 - 100, by, "Cancel", "ghost", w=100, h=36)
+
+
+L39_STATES = (   # the card's other states (R20.7) and their tooltips
+    ("look", "Fully synced · 3 to look at"),
+    ("paused", "Paused"),
+    ("stopped", "Stopped: disk nearly full. 18 GB more needed."),
+    ("shared", "Synced by Studio-PC"),
+)
+
+
+def l39_sync_card(p):
+    """The music folder's card with its sync icon (R2.1.1, R20.7), an empty folder filling from
+    Desktop (R20.18): the green line along the card's bottom, the pointer on the icon and its tooltip;
+    Albums scrolled to its end as albums arrive, a whole album at a time in Desktop's folder order.
+    Beside it, smaller, the card in its other states with their tooltips."""
+    window(p)
+    sidebar(p, "Albums", fold=True, sync=("receiving", 1204 / 8310), said="1,204 songs · 98 albums · 7.1 GB")
+    header(p, "Albums", "98 albums")
+    window_buttons(p)
+    x0, y0 = SIDE_W + 28, 76
+    cx = x0
+    for i, g in enumerate(("All", "Electronic", "Indie Rock", "Soul", "Jazz", "More…")):
+        on = i == 0
+        cx += chip(p, cx, y0, g, "text" if on else "muted", "accentSoft" if on else "surface", 28,
+                   border=None if on else "border", size=12, weight=600 if on else 500) + 8
+    cols, card, _h, across, down = grid(W - SIDE_W, "small")
+    x0 += 4
+    arrived = sorted(ALBUMS[:14], key=lambda a: (a[0], a[2]))   # the last 14 of 98 arrived, by artist
+    p.save()
+    p.setClipRect(QRectF(SIDE_W, y0 + 40, W - SIDE_W, H - BAR_H - y0 - 40))
+    y = y0 + 60 - 140   # scrolled to the end: the first row's foot, then two rows
+    for i, (artist, album, year, genre, seed, n) in enumerate(arrived):
+        r, c = divmod(i, cols)
+        x, yy = x0 + c * across, y + r * down
+        art(p, x, yy, card, seed)
+        text(p, x, yy + card + 8, album, 13.5, "text", 600, w=card)
+        text(p, x, yy + card + 28, f"{artist} · {year}", 12, "muted", w=card)
+    p.restore()
+    # beside it, smaller: the card's other states, each with its tooltip
+    ix, iy, iw = SIDE_W + 28 + 2 * across + 20, y + 2 * down - 10, 0
+    iw = W - 20 - ix
+    ih = H - BAR_H - 10 - iy
+    rect(p, ix, iy, iw, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
+    text(p, ix + 16, iy + 8, "THE CARD'S OTHER STATES, SMALLER, WITH THEIR TOOLTIPS", 10, "faint", 700, h=20)
+    k = 0.7
+    for i, (state, words) in enumerate(L39_STATES):
+        sy = iy + 36 + i * 54
+        zoomed(p, ix + 16, sy, CARD, lambda q, s_=state: sidebar(q, "Albums", sync=s_), k)
+        tooltip(p, ix + 16 + CARD[2] * k + 14, sy + (CARD[3] * k - 30) / 2, words)
+    # the pointer on the sync icon, its tooltip above the card
+    sx, sy = SIDE_W - 62, CARD[1] + 19
+    tooltip(p, 40, CARD[1] - 40, "Receiving from Desktop: 1,204 of 8,310 songs · 41 GB to go")
+    nowbar(p, playing=False)
+    pointer(p, sx + 2, sy + 3)
+
+
+# ------------------------------------------------------------------ Sync's listings (R20.23), as #176 decided
+# Needs attention with Sync chosen: a grid of problems, one a row in words with the pills of the computers
+# involved, and the selected problem's panel docked at the window's right. Drawn as the conflict frames
+# draw it (docs/mockups/conflicts, conflicts.py), whose grid, pills, pin and panel these are.
+# each computer's own colour, set by its swatch on the Sync page (R20.12): distinct in the dark theme, none
+# of them the red of errors or the green of progress
+CCOL = {"Desktop": "#60a5fa", "Laptop": "#f59e0b", "Media-PC": "#c084fc", "Studio-PC": "#2dd4bf"}
+COMPS = tuple(CCOL)
+SYNC_PW = 372   # the panel's width
+
+
+def wrap(s, size, w, weight=400):
+    """`s` cut into lines no wider than `w`, at spaces."""
+    out, cur = [], ""
+    for word in s.split(" "):
+        t = (cur + " " + word) if cur else word
+        if cur and tw(t, size, weight) > w:
+            out.append(cur)
+            cur = word
+        else:
+            cur = t
+    return out + [cur]
+
+
+def cpill(p, x, y, comp):
+    """A computer's pill: its name in its own colour on a soft fill of it; returns its width."""
+    w = tw(comp, 11, 600) + 16
+    rect(p, x, y, w, 20, 10, col(CCOL[comp], 0.16), col(CCOL[comp], 0.5))
+    text(p, x, y, comp, 11, CCOL[comp], 600, w=w, h=20, align="center")
+    return w
+
+
+def pills_w(comps):
+    return sum(tw(c, 11, 600) + 16 for c in comps) + 5 * max(0, len(comps) - 1)
+
+
+def pills(p, x_right, y, comps):
+    x = x_right - pills_w(comps)
+    for c in comps:
+        x += cpill(p, x, y, c) + 5
+
+
+def here_pin(p, cx, cy, color="accentHi"):
+    """This computer's own choice: a map pin, its point at the foot."""
+    d = QPainterPath()
+    d.moveTo(cx, cy + 7)
+    d.cubicTo(cx - 2.5, cy + 3.5, cx - 5.5, cy + 0.5, cx - 5.5, cy - 2.5)
+    d.arcTo(QRectF(cx - 5.5, cy - 8, 11, 11), 180, -180)
+    d.cubicTo(cx + 5.5, cy + 0.5, cx + 2.5, cy + 3.5, cx, cy + 7)
+    p.setPen(Qt.NoPen)
+    p.setBrush(col(color))
+    p.drawPath(d)
+    rect(p, cx - 2, cy - 4.5, 4, 4, 2, "bg")
+
+
+def V(s):
+    return ("text", s)
+
+
+def STARS(n):
+    return ("stars", n)
+
+
+def PLACE(s):
+    return ("place", s)
+
+
+def FILE(name, details):
+    return ("file", name, details)
+
+
+TRASH = ("trash",)
+
+
+def sprob(song, words, rows=(), artist="Lumen Drift", file="", seed=11, kind="Changed", mark="radio", now=(),
+          also=(), head=None, comps=None, latest=(), title=None, sub=None, note=None):
+    """A sync problem: its grid row (the song, `words`, the pills of the computers involved) and its
+    panel: a row per distinct value, (value, the computers that chose it[, a line under it]); `now`,
+    the rows checked as it opens (what every computer holds now); `also`, the song's other problems;
+    `latest`, the computers latest first, for the rows' order; `title`, `sub`, the panel's top where
+    it isn't a song's; `note`, a line above Apply."""
+    rows = [r if len(r) > 2 else (r[0], r[1], None) for r in rows]
+    if comps is None:
+        comps = tuple(c for c in COMPS if any(c in r[1] for r in rows))
+    return dict(song=song, artist=artist, words=words, rows=rows, file=file, seed=seed, kind=kind, mark=mark,
+                now=set(now), also=tuple(also), head=head or words, comps=comps, latest=tuple(latest),
+                title=title, sub=sub, note=note)
+
+
+def sgrid_lines(P, w):
+    """A grid row's words, wrapped, and where its pills go: beside the title (0), beside the words'
+    last line (1) or on a line of their own (2), one line (-1) when it all fits; the row's height."""
+    inner = w - 28
+    title_w = tw(P["song"], 13, 600) + (tw(" · " + P["artist"], 12.5) if P["artist"] else 0)
+    if title_w + (tw(": " + P["words"], 12.5) if P["words"] else 0) + 16 + pills_w(P["comps"]) <= inner:
+        return [], -1, 40
+    words = wrap(P["words"], 12.5, inner)
+    pw_ = pills_w(P["comps"])
+    at = 0 if title_w + 12 + pw_ <= inner else 1 if tw(words[-1], 12.5) + 12 + pw_ <= inner else 2
+    return words, at, 8 + 20 + 19 * len(words) + (24 if at == 2 else 0) + 8
+
+
+def sync_grid(p, x, y, w, rows, sel, more=0):
+    """Needs attention's grid of sync problems, one a row: the song, then the problem in words, the
+    pills of the computers involved at the row's right; `sel` highlighted; then "…and `more` more".
+    Returns its height."""
+    gh = 6 + sum(sgrid_lines(P, w)[2] for P in rows) + (26 if more else 0) + 6
+    rect(p, x, y, w, gh, 12, "surface", "border")
+    ry = y + 6
+    for i, P in enumerate(rows):
+        words, at, rh = sgrid_lines(P, w)
+        if P is sel:
+            rect(p, x + 5, ry + 1, w - 10, rh - 2, 8, "sel", "accent")
+        elif i and rows[i - 1] is not sel:
+            line(p, x + 12, ry - 0.5, x + w - 12, ry - 0.5, "border")
+        if at == -1:
+            tx = x + 14 + text(p, x + 14, ry + 10, P["song"], 13, "text", 600, h=20)
+            if P["artist"]:
+                tx += text(p, tx, ry + 10, " · " + P["artist"], 12.5, "muted", h=20)
+            if P["words"]:
+                text(p, tx, ry + 10, ": " + P["words"], 12.5, "#c9cdd8", h=20)
+            pills(p, x + w - 14, ry + 10, P["comps"])
+        else:
+            tx = x + 14 + text(p, x + 14, ry + 8, P["song"], 13, "text", 600, h=20)
+            if P["artist"]:
+                text(p, tx, ry + 8, " · " + P["artist"], 12.5, "muted", h=20)
+            for j, ln in enumerate(words):
+                text(p, x + 14, ry + 28 + 19 * j, ln, 12.5, "#c9cdd8", h=19, w=w - 28)
+            py = ry + 8 if at == 0 else ry + 28 + 19 * (len(words) - 1) if at == 1 else ry + 28 + 19 * len(words) + 2
+            pills(p, x + w - 14, py, P["comps"])
+        ry += rh
+    if more:
+        text(p, x + 14, ry, f"…and {more:,} more", 12.5, "accentHi", 600, h=24)
+    return gh
+
+
+def sync_chips(p, x, y, w, n, others=(("Names", 3), ("Albums", 3))):
+    """Needs attention's chips, each its word and its count (R2.8), All the others' sum; Sync's `n`
+    chosen, with its ▾ (its menu: All and each kind). On one line, as attention_filters's. Returns
+    where the grid starts and the Sync chip's place."""
+    chips = [("All", n + sum(k for _, k in others))] + list(others)
+    cx = x
+    for nm, k in chips:
+        cx += chip(p, cx, y, chip_label(nm, k), "muted", "surface", 28, border="border", size=12, weight=500) + 8
+    lab = chip_label("Sync", n)
+    cw = tw(lab, 12, 600) + 38
+    rect(p, cx, y, cw, 28, 14, "accentSoft")
+    text(p, cx + 10, y, lab, 12, "text", 600, h=28)
+    icon(p, "chev_down", cx + cw - 15, y + 14, 11, "accentHi", 1.9)
+    return y + 38, (cx, cw)
+
+
+def first_w(v):
+    k = v[0]
+    return (tw(v[1], 13, 600) if k == "text" else 5 * 13.5 if k == "stars" else tw(v[1], 12.5) if k == "place"
+            else tw(v[1], 12.5, 600) if k == "file" else 18 + tw("Moved to trash", 12.5))
+
+
+def prow(r, w):
+    """A panel row's lines under its value and whether its pills go beside the value's first line;
+    its height."""
+    v, comps, sub = r
+    subs = wrap(sub, 11.5, w - 64) if sub else []
+    side = 54 + first_w(v) + 12 + pills_w(comps) + 10 <= w
+    n = 1 + (v[0] == "file") + len(subs) + (0 if side or not comps else 1)
+    return subs, side, 14 + 20 * n
+
+
+def spanel_h(P, w):
+    iw = w - 36
+    rows = sum(prow(r, iw)[2] + 6 for r in P["rows"])
+    heads = len(wrap(P["head"], 13.5, iw - 24, 700))
+    notes = len(wrap(P["note"], 12, iw)) * 18 + 6 if P["note"] else 0
+    return 16 + 66 + 10 + 32 + 20 * (heads - 1) + rows + (26 if P["also"] else 0) + notes + 10 + 32 + 16
+
+
+def svalue(p, x, y, v):
+    """A value drawn as what it is (stars, a folder link, a file with ▶, the trash glyph), its first
+    line's box at (x, y, ..., 20)."""
+    k = v[0]
+    if k == "text":
+        text(p, x, y, v[1], 13, "text", 600, h=20)
+    elif k == "stars":
+        stars(p, x, y + 10, v[1])
+    elif k == "place":
+        fw = text(p, x, y, v[1], 12.5, "accentHi", h=20)
+        line(p, x, y + 17.5, x + fw, y + 17.5, col("accentHi", 0.45), 1)
+    elif k == "file":
+        text(p, x, y, v[1], 12.5, "text", 600, h=20)
+        icon(p, "play", x + 6, y + 30, 11, "accent")
+        text(p, x + 16, y + 20, v[2], 11.5, "muted", h=20)
+    elif k == "trash":
+        icon(p, "trash", x + 7, y + 10, 14, "muted")
+        text(p, x + 20, y, "Moved to trash", 12.5, "text", h=20)
+
+
+def row_order(P, screen):
+    """The panel's rows in the owner's order: the pinned row (this computer's own choice) first, then
+    the rows held now, then the rest, the latest change first."""
+    here = {i for i, r in enumerate(P["rows"]) if screen in r[1]}
+
+    def rank(i):
+        late = [P["latest"].index(c) for c in P["rows"][i][1] if c in P["latest"]]
+        return (0 if i in here else 1 if i in P["now"] else 2, min(late) if late else len(COMPS), i)
+    return sorted(range(len(P["rows"])), key=rank), here
+
+
+def sync_panel(p, x, y, w, P, screen, h=None):
+    """The selected problem's panel: the song at the top, the problem, a row per distinct value (its
+    mark, checked where it is what every computer holds now; the pin on `screen`'s own choice, beside
+    its own pill; the value; the pills of the computers that chose it), the song's other problems as
+    "Also:" links, Apply, dimmed while nothing is chosen. Docked at full height `h`, else a card."""
+    ph = h or spanel_h(P, w)
+    if h:
+        rect(p, x, y, w, ph, 0, "side")
+        line(p, x + 0.5, y, x + 0.5, y + ph, "border")
+    else:
+        rect(p, x, y, w, ph, 12, "side", "borderStrong")
+    ix, iw = x + 18, w - 36
+    yy = y + 16
+    if P["seed"] is not None:
+        art(p, ix, yy, 52, P["seed"], 7)
+    else:
+        rect(p, ix, yy, 52, 52, 7, "raised", "borderStrong")
+        icon(p, "computer", ix + 26, yy + 26, 22, "muted")
+    text(p, ix + 64, yy, P["title"] or P["song"], 15, "text", 700, h=22, w=iw - 64)
+    text(p, ix + 64, yy + 22, P["sub"] or P["artist"], 12, "muted", h=18, w=iw - 64)
+    text(p, ix + 64, yy + 40, P["file"], 11.5, "faint", h=16, w=iw - 64, mono=P["title"] is None)
+    yy += 66
+    line(p, ix, yy + 0.5, ix + iw, yy + 0.5, "border")
+    yy += 10
+    icon(p, "attention", ix + 8, yy + 11, 14, "warn", 1.8)
+    heads = wrap(P["head"], 13.5, iw - 24, 700)
+    for j, ln in enumerate(heads):
+        text(p, ix + 24, yy + 20 * j, ln, 13.5, "text", 700, h=22, w=iw - 24)
+    yy += 32 + 20 * (len(heads) - 1)
+    order, here = row_order(P, screen)
+    for i in order:
+        r = P["rows"][i]
+        subs, side, rh = prow(r, iw)
+        v, comps, _ = r
+        on = i in P["now"]
+        rect(p, ix, yy, iw, rh, 9, "accentSoft" if on else "surface", "accent" if on else "border")
+        (checkbox if P["mark"] == "check" else radio)(p, ix + 12, yy + 9, on)
+        if i in here:
+            here_pin(p, ix + 41, yy + 17)
+        svalue(p, ix + 54, yy + 7, v)
+        ly = yy + 7 + 20 * (1 + (v[0] == "file"))
+        for s_ in subs:
+            text(p, ix + 54, ly, s_, 11.5, "faint", h=20, w=iw - 64)
+            ly += 20
+        if comps:
+            pills(p, ix + iw - 10, yy + 7 if side else ly, comps)
+        yy += rh + 6
+    if P["also"]:
+        ax = ix + text(p, ix, yy, "Also: ", 12, "faint", h=22)
+        for j, a in enumerate(P["also"]):
+            if j:
+                ax += text(p, ax, yy, "  ·  ", 12, "faint", h=22)
+            fw = text(p, ax, yy, a, 12, "accentHi", h=22, w=ix + iw - ax)
+            line(p, ax, yy + 18, ax + fw, yy + 18, col("accentHi", 0.45), 1)
+            ax += fw
+        yy += 26
+    if P["note"]:
+        for ln in wrap(P["note"], 12, iw):
+            text(p, ix, yy, ln, 12, "muted", h=18, w=iw)
+            yy += 18
+        yy += 6
+    by = y + ph - 16 - 32 if h else yy + 10
+    bw = tw("Apply", 12.5, 600) + 32
+    if not P["now"]:
+        p.setOpacity(0.4)
+    button(p, ix + iw - bw, by, "Apply", "primary", h=32, w=bw, size=12.5)
+    p.setOpacity(1)
+    return ph
+
+
+def sync_window(p, rows, sel, screen, n, more=0, sync="look"):
+    """Needs attention with Sync chosen in the app's window, `sel`'s panel docked at its right.
+    Returns the grid's left, width and foot, and the Sync chip's place."""
+    x1 = W - SYNC_PW
+    window(p)
+    sidebar(p, "Needs attention", attention=f"{n + 6:,}", sync=sync)
+    header(p, "Needs attention", None, x1=x1, toggles=False, sort=None, search="Search", search_w=32)
+    x0 = SIDE_W + 28
+    gw = x1 - x0 - 28
+    gy, at = sync_chips(p, x0, 72, gw, n)
+    gh = sync_grid(p, x0, gy, gw, rows, sel, more)
+    py = 52
+    sync_panel(p, x1, py, SYNC_PW, sel, screen, h=H - BAR_H - py)
+    window_buttons(p)
+    nowbar(p)
+    return x0, gw, gy + gh, at
+
+
+def inset_panel(p, x, y, label, P, screen, k=0.72):
+    """Beside the window's own, smaller: `P`'s panel had its row been the one selected."""
+    text(p, x + 2, y, label, 10.5, "faint", 700, h=18)
+    ph = spanel_h(P, SYNC_PW)
+    zoomed(p, x, y + 22, (0, 0, SYNC_PW, ph), lambda q: sync_panel(q, 0, 0, SYNC_PW, P, screen), k)
+
+
+L40_FILES = sprob("Glass Harbor", "Two files for one song",
+                  [(FILE("01 Glass Harbor (Laptop).flac", "5:09 · FLAC · 30.1 MB · download"), ("Laptop",)),
+                   (FILE("01 Glass Harbor.flac", "5:11 · FLAC · 32.6 MB · CD rip"), ("Desktop",))],
+                  file="01 Glass Harbor.flac", seed=211, kind="Files", mark="check", now=(0, 1))
+L40_YEAR = sprob("Neap Tide", "Year changed on 3 computers",
+                 [(V("2022"), ("Laptop",)), (V("2021"), ("Desktop",)), (V("2020"), ("Media-PC",))],
+                 file="02 Neap Tide.flac", seed=131, now=(1,), latest=("Desktop", "Media-PC", "Laptop"),
+                 also=("Genre changed on two computers",))
+L40_ROWS = [
+    sprob("Small Hours", "Year changed on two computers", [(V("2019"), ("Desktop",)), (V("2018"), ("Laptop",))],
+          now=(0,)),
+    L40_FILES,
+    sprob("Tidewater", "Moved on two computers", [(PLACE("Lumen Drift/Glass Harbor (2019)/"), ("Laptop",)),
+                                                  (PLACE("Lumen Drift/Glass Harbor/"), ("Desktop",))],
+          kind="Moved", now=(1,)),
+    sprob("Undertow", "Moved to trash on Desktop, edited on Laptop",
+          [(TRASH, ("Desktop",)), (STARS(4), ("Laptop",), "Rating changed")], kind="Trash", now=(1,)),
+    sprob("Signal Fires", "Missing on Desktop", comps=("Desktop",), kind="Missing"),
+    sprob("Laptop removed 1,204 songs", None, artist=None, comps=("Laptop",), kind="Removed"),
+    sprob("Neap Tide", "Genre changed on two computers", [(V("Ambient"), ("Laptop",)), (V("Electronic"), ("Desktop",))],
+          now=(1,)),
+    L40_YEAR,
+]
+SYNC_KINDS = {"Changed": "Changed", "Files": "Two files", "Moved": "Moved", "Trash": "Trashed and edited",
+              "Missing": "Missing", "Removed": "Removed", "Differs": "Differ"}   # the Sync chip's menu
+
+
+def sync_section_head(p, x0, y, n):
+    """Sync's section under All (R2.8, R20.23): its heading, "Sync · 8", over the grid's rows."""
+    icon(p, "sync", x0 + 10, y + 16, 15, "accentHi", 1.8)
+    tx = x0 + 28 + text(p, x0 + 28, y + 3, "Sync", 14, "text", 700, h=28) + 10
+    text(p, tx, y + 3, f"· {n:,}", 12.5, "muted", h=28)
+    return 36
+
+
+L40_ALL_W, L40_ALL_H = 700, 488   # the inset's page: All chosen, scrolled to its end
+
+
+def l40_all(p):
+    """Needs attention with All chosen, scrolled to its end (#176's Dec 11 decisions): the library's
+    last heading, then the Sync section, in the chips' order: "Sync · 8" over the grid's first five
+    rows, then "…and 3 more", as a heading's songs show."""
+    rect(p, 0, 0, L40_ALL_W, L40_ALL_H, 0, "bg")
+    w = L40_ALL_W - 36
+    counts = {"All": 14, "Names": 3, "Albums": 3, "Sync": len(L40_ROWS), "Suggestions": 31, "Ignored": 4}
+    y0 = attention_filters(p, 14, 12, w, counts, "All", "427 songs", chips=("All", "Names", "Albums", "Sync"))
+    p.save()
+    p.setClipRect(QRectF(0, y0 - 4, L40_ALL_W, L40_ALL_H - y0 + 4), Qt.IntersectClip)
+    y = y0 + 26   # scrolled: the end of the heading before it shows above
+    rect(p, 14, y - 62, w, 52, 12, "surface", "border")
+    text(p, 58, y - 42, "…and 4 more", 12.5, "accentHi", 600, h=26)
+    year = ("warn", "Album's songs differ in year", [("Glass Harbor", True), (" · 1 album", False)],
+            ("genre", "globe", "ear_off"),
+            [("Small Hours", "Lumen Drift", ([("2018", True)],), "values", False)], "…and 8 more")
+    y += attention_group(p, 14, y, w, 0, year, {}, {}) + 10
+    y += sync_section_head(p, 14, y, len(L40_ROWS))
+    sync_grid(p, 14, y, w, L40_ROWS[:5], None, len(L40_ROWS) - 5)
+    p.restore()
+    view = L40_ALL_H - y0
+    th = view * view / (view * 3.2)   # the page's whole list, about three views long, scrolled to its end
+    rect(p, L40_ALL_W - 14, L40_ALL_H - th - 2, 4, th, 2, col("text", 0.3))
+
+
+def l40_attention_sync(p):
+    """Needs attention with Sync chosen (R2.8, R20.23) on Laptop, as #176 decided: the chips with
+    their counts, the Sync chip's menu open (All and each kind, with counts); the grid, one problem a
+    row in words, the pills of the computers involved at its right; Neap Tide's year selected, its
+    panel docked at the right: Laptop lost, so the pin (Laptop's own 2022) and the check (Desktop's
+    2021, held now) are on different rows, pinned first, then held now, then the rest; "Also:" its
+    genre. Below, smaller, the panel had Two files for one song been selected, and beside it All
+    chosen instead, scrolled to its end: the library's last heading, then the Sync section."""
+    x0, gw, gy, (cx, cw) = sync_window(p, L40_ROWS, L40_YEAR, "Laptop", len(L40_ROWS))
+    inset_panel(p, x0, gy + 14, "HAD TWO FILES BEEN SELECTED, ITS PANEL", L40_FILES, "Laptop")
+    ax = x0 + SYNC_PW * 0.72 + 20
+    k = (x0 + gw - ax) / L40_ALL_W
+    text(p, ax + 2, gy + 14, "UNDER ALL, AFTER THE LIBRARY'S HEADINGS", 10.5, "faint", 700, h=18)
+    zoomed(p, ax, gy + 36, (0, 0, L40_ALL_W, L40_ALL_H), l40_all, k)
+    kinds = {}
+    for P in L40_ROWS:
+        kinds[P["kind"]] = kinds.get(P["kind"], 0) + 1
+    items = [("All", {"check": True, "num": str(len(L40_ROWS))})] + [
+        (SYNC_KINDS[k], {"num": str(n)}) for k, n in kinds.items()]
+    menu(p, cx, 104, 220, items, hover="Two files")
+    pointer(p, cx + 150, 104 + 8 + 2 * 30 + 18)
+
+
+L41_PAIR = sprob("Desktop and Laptop differ", None,
+                 [(V("Desktop's"), ("Desktop",), "For every song still listed"),
+                  (V("Laptop's"), ("Laptop",), "For every song still listed")],
+                 artist="214 songs", seed=None, kind="Differs", head="Desktop and Laptop differ",
+                 title="Desktop and Laptop", sub="The first pairing", file="214 songs differ",
+                 note="Either settles the 214 songs still listed, every field that differs.")
+DIFF = "differs between Desktop and Laptop"
+L41_TITLE = sprob("Neap Tide", "Title " + DIFF, [(V("Neap tide"), ("Laptop",)), (V("Neap Tide"), ("Desktop",))],
+                  file="02 Neap Tide.flac", seed=131, kind="Differs", also=("Album artist", "Place"))
+L41_ROWS = [
+    L41_PAIR,
+    L41_TITLE,
+    sprob("Neap Tide", "Album artist " + DIFF, [(V("Various Artists"), ("Laptop",)), (V("Lumen Drift"), ("Desktop",))],
+          kind="Differs"),
+    sprob("Neap Tide", "Place " + DIFF, [(PLACE("Lumen Drift/Tide Tables (2022)/"), ("Laptop",)),
+                                         (PLACE("Lumen Drift/Tide Tables/"), ("Desktop",))], kind="Differs"),
+    sprob("Moonpull", "Cover " + DIFF, comps=("Desktop", "Laptop"), kind="Differs"),
+    sprob("Low Orbit", "Rating " + DIFF, artist="Kestrel Union", comps=("Desktop", "Laptop"), kind="Differs"),
+    sprob("Signal Fires", "Year " + DIFF, comps=("Desktop", "Laptop"), kind="Differs"),
+]
+L41_N = 252   # the pairing's row and a row per song and field: 251 for the 214 songs
+
+
+def l41_attention_differs(p):
+    """The first pairing's songs that differ (R20.22), #176's C6 Option C, on Laptop: Sync chosen, the
+    pairing's row first, "Desktop and Laptop differ · 214 songs", then a row per song and field; the
+    pairing's row selected, its panel: Desktop's and Laptop's, each for every song still listed, the
+    pin on Laptop's, nothing checked, Apply dimmed until one is chosen, how many songs it settles.
+    Below, smaller, one song and field's panel. The card's green line: the songs that agree still
+    arriving."""
+    x0, gw, gy, _ = sync_window(p, L41_ROWS, L41_PAIR, "Laptop", L41_N, more=L41_N - len(L41_ROWS),
+                                sync=("receiving", 0.62))
+    inset_panel(p, x0, gy + 14, "HAD NEAP TIDE'S TITLE BEEN SELECTED, ITS PANEL", L41_TITLE, "Laptop")
+
+
 SCREENS = {
     "X01-first-run": x01_first_run,
     "X02-root-unavailable": x02_root_unavailable,
@@ -5414,6 +6200,8 @@ SCREENS = {
     "X06-dmg-window": x06_dmg_window,
     "X07-more-menu": x07_more_menu,
     "X08-keyboard-shortcuts": x08_keyboard_shortcuts,
+    "X09-pair-request": x09_pair_request,
+    "X10-first-run-pair": x10_first_run_pair,
     "L01-albums": l01_albums_select,
     "L02-album": l02_album,
     "L03-songs-bulk-edit": l03_songs_bulk,
@@ -5440,6 +6228,9 @@ SCREENS = {
     "L35-problems-cards": l35_problems_cards,
     "L36-attention-values": l36_attention_values,
     "L37-attention-extensions": l37_attention_extensions,
+    "L39-sync-card": l39_sync_card,
+    "L40-attention-sync": l40_attention_sync,
+    "L41-attention-differs": l41_attention_differs,
     "T01-infer-from-path": t01_infer,
     "T02-album-art": t02_album_art,
     "T03-organize-files": t03_organize,
@@ -5467,6 +6258,8 @@ SCREENS = {
     "S01-settings-tags": s01_settings,
     "S04-settings-first-start": s04_settings_first_start,
     "S05-settings-appearance": s05_settings_appearance,
+    "S06-settings-sync": s06_settings_sync,
+    "S07-settings-general": s07_settings_general,
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
     "M03-mini-player-states": m03_mini_player_states,
@@ -5490,7 +6283,7 @@ def render(name, fn):
     rgb = Image.open(io.BytesIO(bytes(buf.data()))).convert("RGB")
     # 256 colours: the design tokens exactly, so a thin line of one (the green progress line) keeps its
     # colour, and the rest of the palette chosen from the picture
-    tokens = sorted({QColor(v).getRgb()[:3] for v in [*C.values(), "#c9cdd8", "#ffffff", "#0b0d11"]})
+    tokens = sorted({QColor(v).getRgb()[:3] for v in [*C.values(), *CCOL.values(), "#c9cdd8", "#ffffff", "#0b0d11"]})
     chosen = rgb.quantize(256 - len(tokens)).getpalette()[:3 * (256 - len(tokens))]
     palette = Image.new("P", (1, 1))
     palette.putpalette(chosen + [v for t in tokens for v in t])

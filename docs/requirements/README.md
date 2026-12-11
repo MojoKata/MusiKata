@@ -48,16 +48,21 @@ These hold everywhere, and a section that seems to break one is wrong.
    what has no place in a file (play counts, the change history, caches), and losing it loses
    nothing the user made.
 2. **Nothing is written without a preview.** Every change to files (tags, art, moves, renames)
-   is shown first, changed values marked, and is written only when the user says so. Every
-   write can be undone (R4.9).
+   is shown first, changed values marked, and is written only when the user says so. A change
+   previewed on the computer where it was made isn't previewed again on the copies it syncs to
+   (R20.16). Every write can be undone (R4.9).
 3. **Simple first.** The common case takes one action: drop a folder in, press **Infer from
    path**, press **Save**. Options exist, but their defaults are right for a tidy
    `Artist/Album/01 - Title` library.
 4. **Private, and offline unless asked.** MusiKata works fully without a network and needs no
    account. It goes online only when the user asks for a lookup (R16), sends only what that
-   lookup needs, and says what it sends and to whom.
+   lookup needs, and says what it sends and to whom; and it talks to other computers only when the
+   user turns sync on, and then only to the user's own paired copies, with no server between
+   (R20).
 5. **Never lose a file.** MusiKata never deletes a music file on its own; removing one moves it to
-   the system's trash, and only when the user asks.
+   the system's trash, and only when the user asks. With sync, only **Move to trash** removes a file
+   from every copy, each into its own trash, and a song a scan finds missing is listed, never
+   removed elsewhere (R20.15).
 
 ## Sections
 
@@ -82,6 +87,7 @@ These hold everywhere, and a section that seems to break one is wrong.
 | **R17** | [Lyrics](R17-lyrics.md) | Where lyrics come from, showing them in step with the song, finding, editing and saving them |
 | **R18** | [Accessibility](R18-accessibility.md) | Screen readers, the keyboard, text size, contrast and colour, motion |
 | **R19** | [Equalizer](R19-equalizer.md) | Parametric and graphic presets, built in and the user's own, chosen by genre; Equalizer APO import |
+| **R20** | [Sync](R20-sync.md) | Copies of one library on several computers: finding each other, pairing, the log, what moves, conflicts and drifted copies |
 
 ## Not in MusiKata
 
