@@ -30,6 +30,7 @@ from musikata_core.sync.store import (
     read_json,
     write_json,
 )
+from musikata_core.sync.wire import MAX_DEPTH
 
 POSIX = pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
 SEED = bytes(range(32))
@@ -394,11 +395,25 @@ def test_a_file_not_utf8_is_broken_and_never_written_over(tmp_path):
     assert found.state == BROKEN and not found.writable and "UTF-8" in found.detail
 
 
+def _nested(levels: int, inner: str = "1") -> str:
+    """A sync file whose object holds lists `levels` deep, its own object counted."""
+    return '{"format": 1, "a": ' + "[" * (levels - 1) + inner + "]" * (levels - 1) + "}"
+
+
 @pytest.mark.parametrize("text", ["[" * 100_000, '{"a":' * 100_000 + "1" + "}" * 100_000])
-def test_a_file_nested_past_what_the_parser_goes_is_broken(tmp_path, text):
+def test_a_file_nested_100_000_deep_is_broken(tmp_path, text):
     path = tmp_path / "x.json"
     path.write_text(text)
     assert read_json(str(path), 1).state == BROKEN
+
+
+@pytest.mark.parametrize("levels", [1, 2, MAX_DEPTH - 1, MAX_DEPTH, MAX_DEPTH + 1, MAX_DEPTH + 2])
+def test_a_file_nested_past_the_fixed_depth_is_broken_on_any_system(levels):
+    """A fixed depth, not the parser's: a system whose parser goes deeper reads the same (CI's
+    Python parsed 100,000 deep). Brackets inside a string don't count."""
+    found = parse_json(_nested(levels), 1)
+    assert found.state == (OK if levels <= MAX_DEPTH else BROKEN)
+    assert parse_json(_nested(levels, '"' + "[" * 100 + '"'), 1).state == found.state
 
 
 @POSIX

@@ -35,7 +35,7 @@ again) to a new temporary file beside the key, readable by its user only, loads 
 at once (A8.4). Nothing is read back or trusted from it.
 
 **Sync's JSON files** (`.musikata/sync/<name>.json`, A8.9 to A8.18) are read in their shapes:
-missing, unreadable, empty, cut short or not JSON, nested deeper than the parser goes, not UTF-8,
+missing, unreadable, empty, cut short or not JSON, nested past wire's MAX_DEPTH, not UTF-8,
 not an object (each broken: never written over), a BOM before it (Notepad's), its `format` missing
 or not a number (read as this version's), newer (read, never written: A2.10); and written whole as
 A2.8 writes the root's own files (through a temporary file of a name no one else has, made
@@ -57,7 +57,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from musikata_core.sync import keys
+from musikata_core.sync import keys, wire
 
 log = logging.getLogger(__name__)
 
@@ -281,14 +281,16 @@ class Read:
 
 def parse_json(text: str, current: int) -> Read:
     """A sync file's content in whatever shape it was left: a BOM before it read past; not JSON,
-    nested deeper than the parser goes, or not an object, BROKEN; `format` missing or not a whole
-    number, read as `current`; above it, NEWER."""
+    nested past wire's MAX_DEPTH (checked before parsing, so the same on any system, whatever
+    depth its parser reaches), or not an object, BROKEN; `format` missing or not a whole number,
+    read as `current`; above it, NEWER."""
+    text = text.removeprefix("\ufeff")
+    if wire.depth(text) > wire.MAX_DEPTH:
+        return Read(None, BROKEN, f"it is nested past {wire.MAX_DEPTH}")
     try:
-        data = json.loads(text.removeprefix("\ufeff"))
+        data = json.loads(text)
     except ValueError as e:
         return Read(None, BROKEN, f"it isn't JSON ({e})")
-    except RecursionError:
-        return Read(None, BROKEN, "it is nested too deep")
     if not isinstance(data, dict):
         return Read(None, BROKEN, "it isn't a JSON object")
     fmt = data.get("format")
