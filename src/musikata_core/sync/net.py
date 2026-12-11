@@ -612,6 +612,16 @@ async def lookup(host: str, port: int, timeout: float = RESOLVE_S) -> list[tuple
 # ---------- connections
 
 
+@dataclass(frozen=True)
+class Answered:
+    """What Find computers' question was answered (A8.5): the display name, the address that
+    answered ("host:port") and its key's fingerprint."""
+
+    name: str
+    address: str
+    fingerprint: str
+
+
 class _Door:
     """Whether a server's connections are still taken: shut when its port closes."""
 
@@ -1071,16 +1081,27 @@ class Net:
         """Find computers' question (A8.5, R20.3): the display name of the MusiKata at this address,
         or None when it can't be had. The connection is no copy's: peers isn't told; it waits its
         turn among the calls."""
+        found = await self.ask(peers.Address(host, port))
+        return found.name if found is not None else None
+
+    async def ask(self, target: peers.Target) -> Answered | None:
+        """Find computers' question of a target (an instance heard, resolved by mDNS, or an
+        address): the display name it gives, where it answered and its key's fingerprint; None
+        when none can be had."""
         loop = asyncio.get_running_loop()
         answer: asyncio.Future[str | None] = loop.create_future()
+        key: bytes | None = None
+        where = ""
 
         async def work(link: Link) -> None:
+            nonlocal key, where
             link.own = True
-            key = await self._open(link, (host, port))
+            key = await self._open(link, target)
             if key is None:
                 self._close(link, abort=True)
                 _settle(answer, None)
                 return
+            where = link.address
             link.session = Session(
                 Role.CALLER, self.me, self.cluster, self.clock, why=session.NAME, other_key=key
             )
@@ -1089,7 +1110,10 @@ class Net:
             self._begin(link)
 
         self._queue(work, lambda: _settle(answer, None))
-        return await answer
+        name = await answer
+        if name is None or key is None:
+            return None
+        return Answered(name, where, keys.fingerprint(key))
 
     # ----- each connection
 

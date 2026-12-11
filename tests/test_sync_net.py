@@ -1643,6 +1643,64 @@ def test_a_cluster_changed_drops_a_copy_no_longer_in_it(make):
     assert wait_until(lambda: not online(laptop, "Studio"))
 
 
+@slow
+def test_find_computers_asks_each_instance_heard_its_name_now_and_as_more_are_heard(make):
+    """A8.5, R20.3, R20.10: Find computers connects to each MusiKata heard and asks its display
+    name, listing the answers by name and address (none of an unpaired library "Paired"); one
+    heard while finding is asked too; this computer's own is never listed; pressed again, the
+    list starts over; let go of, nothing more is asked."""
+    mdns = Mdns()
+    alone = session.Cluster()
+    studio = make("Studio", cluster=alone, finder=NetFinder(mdns), instance=lambda: "0" * 16)
+    laptop = make("Laptop", cluster=alone, finder=NetFinder(mdns), instance=lambda: "1" * 16)
+    assert wait_until(lambda: "1" * 16 in mdns.announced and "0" * 16 in mdns.announced)
+    studio.find(True)
+    assert wait_until(lambda: [f.name for f in studio.state().found] == ["Laptop"])
+    [found] = studio.state().found
+    assert found.address == f"127.0.0.1:{port_of(laptop)}" and not found.paired
+    assert studio.state().finding and studio.state().asking == 0
+    stranger = make("Stranger", cluster=alone, finder=NetFinder(mdns), instance=lambda: "2" * 16)
+    assert wait_until(lambda: {f.name for f in studio.state().found} == {"Laptop", "Stranger"})
+    assert port_of(stranger)
+    studio.find(True)  # again: the list starts over, and fills again
+    assert wait_until(lambda: len(studio.state().found) == 2)
+    studio.find(False)
+    assert wait_until(lambda: not studio.state().finding)
+    studio.find(True)
+    studio.set_on(False)  # sync off lets go of finding
+    assert wait_until(lambda: not studio.state().finding and not studio.state().peers.on)
+
+
+@slow
+def test_find_computers_marks_the_clusters_members_paired(make):
+    """R20.10: what Find computers lists is marked "Paired" when its key is a member's of this
+    library's cluster (#177 pairs them)."""
+    mdns = Mdns()
+    studio = make("Studio", finder=NetFinder(mdns), instance=lambda: "0" * 16)
+    make("Laptop", finder=NetFinder(mdns), instance=lambda: "1" * 16)
+    studio.find(True)
+    assert wait_until(
+        lambda: [(f.name, f.paired) for f in studio.state().found] == [("Laptop", True)]
+    )
+
+
+@slow
+def test_an_instance_that_doesnt_answer_its_name_is_left_off_the_list(make):
+    mdns = Mdns()
+    s, dead = held_port()
+    try:
+        studio = make("Studio", cluster=session.Cluster(), finder=NetFinder(mdns))
+        assert wait_until(lambda: studio.state().peers.on and mdns.finders)
+        studio.find(True)
+        mdns.announced["3" * 16] = [("127.0.0.1", dead)]
+        mdns.tell("heard", "3" * 16)
+        assert wait_until(lambda: studio.call(lambda: "3" * 16 in studio._asked))
+        assert wait_until(lambda: studio.state().asking == 0)
+        assert studio.state().found == ()
+    finally:
+        s.close()
+
+
 # ---------- python-zeroconf itself, on loopback
 
 

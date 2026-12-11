@@ -7,6 +7,7 @@ to its GUI thread), and kept for `state()`.
     engine = Engine(folder, computer_id, Config(on=True, name="Studio-PC"), cluster, names)
     engine.start()                       # the thread; the key read or made (store)
     engine.set_on(False); engine.set_port(22719); engine.add_address("10.0.0.5", 22718)
+    engine.find(True)                    # Find computers: each instance heard asked its name
     engine.state()                       # State: peers' snapshot, what can't be used and why, …
     engine.close()                       # sync off: the port closed, the announcement taken back
 
@@ -26,6 +27,9 @@ What it joins, and what is still to come:
 - **The network** (`net`), `peers` and the sessions; this computer's addresses from its interfaces,
   looked at when sync turns on and when the network changes (`network_changed`, from the app's
   QNetworkInformation), which also makes the mDNS announcement anew.
+- **Find computers** (A8.5, R20.10): while `find(True)` holds, each instance heard, then and later,
+  is asked its display name once (`net.ask`), and the answers are the State's `found`, by name and
+  address, those whose key is a member's marked paired; this computer's own never listed.
 - **A Public network** (`lan`, A8.5): whether the system calls it Public is asked as sync turns on
   and again when the network changes, on a daemon thread; while it is, this computer isn't
   announced, and the State says so and why (`network_public`, `public_reason`).
@@ -94,6 +98,19 @@ class State:
     bad_addresses: tuple[tuple[str, int, str], ...] = ()
     network_public: bool | None = None  # the system calls this network Public: not announced
     public_reason: str = ""  # why, for the Sync page ("Windows has this network marked Public")
+    finding: bool = False  # Find computers pressed, until it is let go of (or sync turns off)
+    found: tuple[Found, ...] = ()  # what Find computers was answered, in the order answered
+    asking: int = 0  # Find computers' questions under way
+
+
+@dataclass(frozen=True)
+class Found:
+    """A MusiKata Find computers heard and asked (A8.5, R20.10): its display name, the address it
+    answered on ("host:port"), and whether its key is a member's of this library's cluster."""
+
+    name: str
+    address: str
+    paired: bool = False
 
 
 def systemctl(timeout: float = SYSTEMCTL_S) -> str | None:
@@ -186,6 +203,10 @@ class Engine:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._timer: asyncio.Task[None] | None = None
         self._restarts = 0
+        self._finding = False
+        self._asked: set[str] = set()  # the instances Find computers has asked, while finding
+        self._found: dict[str, Found] = {}
+        self._asking = 0
 
     def _empty(self) -> peers.Snapshot:
         return peers.Peers(self.computer, {}, self.clock, port=self.config.port).snapshot()
@@ -444,6 +465,45 @@ class Engine:
 
         self._later(change)
 
+    def find(self, on: bool) -> None:
+        """Find computers (A8.5, R20.10): while on, every instance heard, now and from now on, is
+        asked its display name once, and what answers is listed in the State (`found`); pressed
+        again, the list starts over. Off (the page left, or sync turned off), nothing more is
+        asked."""
+
+        def change() -> None:
+            self._finding = on
+            self._asked.clear()
+            if on:
+                self._found.clear()
+            self._changed()
+
+        self._later(change)
+
+    def _ask_heard(self) -> None:
+        """While finding, each instance heard not yet asked is asked (on the sync thread)."""
+        if not self._finding or self.peers is None or self.net is None or not self.peers.on:
+            return
+        for instance in self.peers.instances:
+            if instance not in self._asked:
+                self._asked.add(instance)
+                self._spawn(self._ask(instance), "asking a computer its name")
+
+    async def _ask(self, instance: str) -> None:
+        assert self.net is not None
+        self._asking += 1
+        try:
+            answered = await self.net.ask(peers.Instance(instance))
+        finally:
+            self._asking -= 1
+        mine = answered is not None and keys.same_fingerprint(
+            answered.fingerprint, self._fingerprint
+        )
+        if answered is not None and self._finding and instance in self._asked and not mine:
+            paired = self.cluster.member_of(answered.fingerprint) is not None
+            self._found[instance] = Found(answered.name, answered.address, paired)
+        self._changed()
+
     def explain(self, fingerprint: str) -> None:
         self._later(lambda: self._act(lambda p: p.explain(fingerprint)))
 
@@ -490,11 +550,16 @@ class Engine:
         self.net.act(self.peers.turn_off())
         self.net.stop_calls()
         await self.net.stop_finding()
+        self._finding = False
+        self._asked.clear()
         self._changed()
 
     def _changed(self) -> None:
         """A change: one State made for every change made by the time the loop gets to it."""
-        if self._publishing or self._loop is None:
+        if self._loop is None:
+            return
+        self._ask_heard()
+        if self._publishing:
             return
         self._publishing = True
         self._loop.call_soon(self._publish)
@@ -519,6 +584,9 @@ class Engine:
             tuple((h, p, why) for (h, p), why in self._bad.items()),
             self._public.public,
             self._public.reason,
+            self._finding,
+            tuple(self._found.values()),
+            self._asking,
         )
         with self._lock:
             self._state = state
