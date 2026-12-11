@@ -5540,10 +5540,13 @@ REFUSALS_LIST = (
     ("A computer at 192.168.1.41 tried to connect as Laptop, with a new key", "3 tries, last 10:42 AM",
      True, None),
 )
-# Laptop's copies (S08): Laptop has a new key, so the copies it reaches refuse it
+# Laptop's copies (S08): Laptop has a new key, so the copies it reaches refuse it; told no reason,
+# each line says, under it, where to see why (#178's walk thru of Dec 11, item 1)
 COPIES_REFUSED = (
-    ("warn", "Desktop", [(" · ", "muted"), ("Desktop refused this computer", "warn")]),
-    ("warn", "Studio-PC", [(" · ", "muted"), ("Studio-PC refused this computer", "warn")]),
+    ("warn", "Desktop", [(" · ", "muted"), ("Desktop refused this computer", "warn")],
+     "Look at Desktop's Sync page to see why"),
+    ("warn", "Studio-PC", [(" · ", "muted"), ("Studio-PC refused this computer", "warn")],
+     "Look at Studio-PC's Sync page to see why"),
     ("faint", "Media-PC", [(" · Last seen yesterday", "muted")]),
 )
 EXPLAIN_TIP = "Tell that computer why for the next 10 minutes"
@@ -5599,15 +5602,18 @@ def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIS
     yy += 50
     text(p, cx, yy, "COPIES", 10.5, "faint", 700, h=18)
     yy += 22
-    lh = 36
-    rect(p, cx, yy, cw, lh * len(copies), 10, "surface", "border")
-    for i, (tone, name, rest) in enumerate(copies):
-        ly = yy + i * lh
+    heights = [52 if len(c) > 3 else 36 for c in copies]   # a line with a hint under it is taller
+    rect(p, cx, yy, cw, sum(heights), 10, "surface", "border")
+    ly = yy
+    for i, (copy_, lh) in enumerate(zip(copies, heights)):
+        tone, name, rest = copy_[:3]
         if i:
             line(p, cx + 12, ly, cx + cw - 12, ly, "border")
-        copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch)
+        copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch, hint=copy_[3] if len(copy_) > 3 else "")
         at["copy"][name] = (ly, lh)
-    yy += lh * len(copies) + 6
+        ly += lh
+    yy = ly + 6
+    at["copies_end"] = ly
     text(p, cx, yy, "Unpairing doesn't take the music off that computer.", 12, "faint", h=20, w=cw)
     yy += 30
     if refusals:   # shown only while there are any (A8.6)
@@ -5654,9 +5660,13 @@ def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIS
     return cx, cw, at
 
 
-def copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch=None, buttons=("Unpair",)):
+def copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch=None, buttons=("Unpair",), hint=""):
     """One copy's line in the list (R20.12): its dot, or the warning glyph for a line that needs a
-    look (R20.4), its colour swatch, its name and the rest, and its buttons at the right end."""
+    look (R20.4), its colour swatch, its name and the rest, and its buttons at the right end; a
+    `hint` under it, quiet, where its line is taller (where to see why it refused this computer)."""
+    if hint:
+        text(p, cx + 56, ly + 30, hint, 11.5, "muted", h=16, w=cw - 200)
+        lh = 36   # the line itself on its first 36 px, as the others
     if tone == "warn":
         icon(p, "attention", cx + 20, ly + lh / 2, 14, "warn", 1.7)
     else:
@@ -5699,9 +5709,8 @@ def s08_sync_refused(p):
     (R20.10)."""
     cx, cw, at = sync_page(p, me="Laptop", address="192.168.1.41:22718", copies=COPIES_REFUSED)
     sx, sy = at["swatch"]["Laptop"]
-    ly, lh = at["copy"]["Desktop"]
     # inset: Desktop's line explained, over the rows under the list
-    iy = ly + lh * len(COPIES_REFUSED) + 40
+    iy = at["copies_end"] + 40
     ih = at["end"] + 10 - iy
     shadow(p, cx - 8, iy, cw + 16, ih, 12, 18)
     rect(p, cx - 8, iy, cw + 16, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
