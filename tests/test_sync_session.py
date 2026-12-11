@@ -503,7 +503,11 @@ def test_a_proof_signs_the_listeners_fingerprint_the_library_and_the_nonce_after
 
 def test_the_proof_checks_out_and_the_member_is_welcomed():
     listener = a_listener()
-    sent, events = drive(listener, HELLO_SYNC, proof())
+    sent, events = drive(listener, HELLO_SYNC)
+    assert not listener.proved  # the edge caps such connections (A8.6, "At the edge")
+    more, events = drive(listener, proof())
+    sent += more
+    assert listener.proved
     assert [m["type"] for m in sent] == ["hello", "welcome", "clock"]
     assert sent[1] == {"type": "welcome", "computer": LISTENER_ID, "library": LIBRARY}
     assert of(events, Ready) == [Ready(CALLER_ID, CALLER_KEY.public, 1, 1)]
@@ -688,6 +692,7 @@ def test_name_gives_the_display_name_and_both_close():
 def test_pair_proves_the_callers_key_over_no_library_and_hands_both_to_the_pairing():
     """A8.8: B has A's key from A's proof, A has B's from TLS; the pairing's messages reach it."""
     link = link_for(PAIR, "unpaired", "same").start()
+    assert link.caller.proved and link.listener.proved  # pairing: proved, as ready is
     sent = next(m for m in link.sent["caller"] if m["type"] == "proof")
     assert sent["library"] == ""
     assert link.pairing["caller"].begun == [(True, CALLER_KEY.public, LISTENER_KEY.public)]
