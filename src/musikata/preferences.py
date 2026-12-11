@@ -667,7 +667,10 @@ class Preferences(QObject):
 
     changed = Signal()  # open or not, the group, its rows, the sheet
     darkChanged = Signal()
-    pickRoot = Signal()  # Library's Change…: Main.qml opens the folder dialog (R2.1)
+    pickRoot = Signal()  # General's Change…: Main.qml opens the folder dialog (R2.1)
+    # a shared change, by group and fields, once given to the app: what lives beyond the window
+    # follows it (Keep running and Start at login, R20.8: app.Session)
+    sharedChanged = Signal(str, dict)  # noqa: N815
 
     def __init__(
         self,
@@ -790,6 +793,7 @@ class Preferences(QObject):
             self.hooks.keep_root(done)
         else:
             self.hooks.shared_changed(done.group, done.fields)
+            self.sharedChanged.emit(done.group, dict(done.fields))
         if done.file == ROOT and done.group in ("patterns", ""):
             self._look()
         self._redo()
