@@ -23,6 +23,7 @@ import ipaddress
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -381,6 +382,7 @@ def test_whether_public_with_no_default_route_is_unknown_and_a_failure_too(monke
     assert net.ask_public("win32", Tools({})) == lan.UNKNOWN
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the tools are POSIX sh's")
 def test_a_system_tool_missing_failing_or_late_answers_none():
     assert net.run(["/no/such/tool"], 1.0) is None
     assert net.run(["sh", "-c", "exit 3"], 1.0) is None
@@ -880,6 +882,7 @@ def test_copies_hear_each_others_announcements_and_connect_on_their_own(make):
 
 
 @slow
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS's loopback is 127.0.0.1 alone")
 def test_every_address_an_instance_gives_is_tried_until_one_answers(make):
     """An instance resolved to several addresses: those that refuse or aren't MusiKata are passed
     by, and the one that answers is connected to."""
@@ -903,6 +906,7 @@ def test_every_address_an_instance_gives_is_tried_until_one_answers(make):
 
 
 @slow
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS's loopback is 127.0.0.1 alone")
 def test_an_address_that_is_this_computer_is_passed_by_while_others_remain(make):
     """A VPN or a container's bridge gives two computers one address: the instance isn't taken
     for this computer's while another address answers as the copy; once the network changes,

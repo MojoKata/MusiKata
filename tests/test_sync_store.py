@@ -11,7 +11,6 @@ import json
 import os
 import ssl
 import stat
-import sys
 import time
 
 import pytest
@@ -447,7 +446,6 @@ def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(tmp_path, m
     assert sorted(p.name for p in tmp_path.iterdir()) == ["cluster.json"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a file where the folder goes")
 def test_a_write_into_a_folder_that_cant_be_made_says_no(tmp_path):
     (tmp_path / ".musikata").write_text("a file, not a folder")
     assert not write_json(str(tmp_path / ".musikata" / "sync" / "x.json"), {}, 1)
