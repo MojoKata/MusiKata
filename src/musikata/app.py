@@ -206,8 +206,9 @@ def keys_check(say: Callable[[str], object] = print) -> int:
         from musikata_core.sync import keys
 
         key = keys.new_key()
-        sig = keys.sign(key, b"MusiKata")
-        if not keys.verify(key.public, b"MusiKata", sig) or keys.verify(key.public, b"-", sig):
+        sig = keys.sign(key, keys.PROOF, b"MusiKata")
+        checks = keys.verify(key.public, keys.PROOF, b"MusiKata", sig)
+        if not checks or keys.verify(key.public, keys.PROOF, b"-", sig):
             raise ValueError("a signature didn't check as it should")
         if keys.peer_public_key(keys.certificate(key)) != key.public:
             raise ValueError("the certificate didn't give its key back")

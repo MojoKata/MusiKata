@@ -448,6 +448,6 @@ def test_keys_check_says_whether_sync_keys_work_with_what_the_build_carries(monk
     assert app.keys_check(said.append) == 1
     assert said[-1] == "keys: failed: ValueError: a signature didn't check as it should"
     monkeypatch.setattr(keys, "certificate_pem", lambda key: b"not a certificate")
-    monkeypatch.setattr(keys, "verify", lambda public, message, sig: message != b"-")
+    monkeypatch.setattr(keys, "verify", lambda public, kind, message, sig: message != b"-")
     assert app.keys_check(said.append) == 1
     assert said[-1].startswith("keys: failed: SSLError: ")

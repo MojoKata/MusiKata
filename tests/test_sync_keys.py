@@ -16,6 +16,8 @@ import base64
 import hashlib
 import ssl
 
+import nacl.exceptions
+import nacl.signing
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
@@ -35,6 +37,25 @@ RFC_FINGERPRINT = "21fe31dfa154a261626bf854046fd2271b7bed4b6abe45aa58877ef47f972
 RFC_CERTIFICATE_SHA256 = "677aad9af175502ccd41ef3c801738c2d144a87de564888e4037042858039dc2"
 
 seeds = st.binary(min_size=32, max_size=32)
+# the caller's proof of A8.6, signed by the RFC key over the empty message: any change to the
+# context it is made over fails here
+RFC_PROOF_OF_NOTHING = bytes.fromhex(
+    "6bd5cbbf891bc0b2509ed1ec1f5c1fb81967a8aac9065cfa8aa2db4bea6fcdfc544003dfa9e39e73118cedf9e5cd8b"
+    "81e96148b2c182b55742d51f9c7b70bc08"
+)
+
+
+def raw_sign(key: keys.Key, message: bytes) -> bytes:
+    """Ed25519 as RFC 8032 gives it, over the message alone: no context (the certificate's)."""
+    return nacl.signing.SigningKey(key.seed).sign(message).signature
+
+
+def raw_verify(public: bytes, message: bytes, signature: bytes) -> bool:
+    try:
+        nacl.signing.VerifyKey(public).verify(message, signature)
+    except nacl.exceptions.BadSignatureError:
+        return False
+    return True
 
 
 def pem(label: str, body: str) -> bytes:
@@ -184,7 +205,7 @@ def build(
         + tlv(0x30, tlv(0x30, tlv(0x06, key_oid)) + tlv(0x03, b"\x00" + public))
         + extensions,
     )
-    sig = keys.sign(key, tbs)
+    sig = raw_sign(key, tbs)
     return tlv(0x30, tbs + tlv(0x30, tlv(0x06, sign_alg)) + tlv(0x03, b"\x00" + sig))
 
 
@@ -351,31 +372,67 @@ def test_a_fingerprint_beside_one_that_isnt_is_never_the_same_whichever_comes_fi
     assert keys.same_fingerprint(bad, bad) is False
 
 
-def test_signing_is_rfc_8032s():
+def test_signing_is_rfc_8032s_over_the_kinds_context_then_the_message():
+    """A8.4: `MusiKata proof v1` and a NUL, then the message, signed as RFC 8032 signs."""
     key = keys.key_from_seed(RFC_SEED)
-    assert keys.sign(key, b"") == RFC_SIGNATURE
-    assert keys.verify(RFC_PUBLIC, b"", RFC_SIGNATURE)
+    assert raw_sign(key, b"") == RFC_SIGNATURE  # the test's own signing is RFC 8032's
+    assert keys.context(keys.PROOF) == b"MusiKata proof v1\x00"
+    assert keys.sign(key, keys.PROOF, b"") == raw_sign(key, b"MusiKata proof v1\x00")
+    assert keys.sign(key, keys.PROOF, b"") == RFC_PROOF_OF_NOTHING
+    assert keys.sign(key, "removal", b"m") == raw_sign(key, b"MusiKata removal v1\x00m")
+    assert keys.verify(RFC_PUBLIC, keys.PROOF, b"", RFC_PROOF_OF_NOTHING)
+
+
+def test_a_signature_passes_only_as_its_own_kind_never_without_its_context():
+    """A8.4: a proof can't pass for an introduction, nor a signature of the bare bytes (as a
+    certificate's is) for a proof, nor a proof's for the bare bytes with its context in them."""
+    key = keys.key_from_seed(RFC_SEED)
+    message = b"\x30 the bytes signed"
+    proof = keys.sign(key, keys.PROOF, message)
+    assert keys.verify(key.public, keys.PROOF, message, proof)
+    for kind in ("introduction", "removal", "proofs", "proo", "a"):
+        assert not keys.verify(key.public, kind, message, proof)
+        assert not keys.verify(key.public, keys.PROOF, b"", keys.sign(key, kind, b"")), kind
+    bare = raw_sign(key, message)
+    assert not keys.verify(key.public, keys.PROOF, message, bare)
+    assert not raw_verify(key.public, message, proof)
+    # the context's NUL ends the kind: `proof` over `x` is never `proofx`'s over nothing
+    assert not keys.verify(key.public, "proofx", b"", keys.sign(key, keys.PROOF, b"x"))
+
+
+@pytest.mark.parametrize(
+    "kind", ["", "Proof", "proof v1", "proof\n", "pr00f", "é", None, b"proof", 1]
+)
+def test_a_kind_that_isnt_a_lower_case_word_is_a_valueerror(kind):
+    key = keys.key_from_seed(RFC_SEED)
+    with pytest.raises(ValueError, match="a signature's kind is a word of lower-case letters"):
+        keys.sign(key, kind, b"")
+    with pytest.raises(ValueError, match="a signature's kind is a word of lower-case letters"):
+        keys.verify(key.public, kind, b"", bytes(64))
 
 
 def test_checking_takes_its_own_and_refuses_any_bit_flipped_in_message_signature_or_key():
     """Shapes: a signature over other bytes, by another key, cut short; every bit of each."""
     key = keys.key_from_seed(RFC_SEED)
     message = b"MusiKata \x00\xff sync"
-    sig = keys.sign(key, message)
-    assert keys.verify(key.public, message, sig)
+    sig = keys.sign(key, keys.PROOF, message)
+    assert keys.verify(key.public, keys.PROOF, message, sig)
 
     def flips(b: bytes):
         for i in range(len(b) * 8):
             yield b[: i // 8] + bytes([b[i // 8] ^ (1 << i % 8)]) + b[i // 8 + 1 :]
 
-    assert not any(keys.verify(key.public, m, sig) for m in flips(message))
-    assert not any(keys.verify(key.public, message, s) for s in flips(sig))
-    assert not any(keys.verify(p, message, sig) for p in flips(key.public))
-    assert not keys.verify(keys.new_key().public, message, sig)
-    assert not keys.verify(key.public, message + b"\x00", sig)
+    def check(public: bytes, m: bytes, s: bytes) -> bool:
+        return keys.verify(public, keys.PROOF, m, s)
+
+    assert not any(check(key.public, m, sig) for m in flips(message))
+    assert not any(check(key.public, message, s) for s in flips(sig))
+    assert not any(check(p, message, sig) for p in flips(key.public))
+    assert not check(keys.new_key().public, message, sig)
+    assert not check(key.public, message + b"\x00", sig)
     for n in (0, 1, 31, 33, 63, 65):
-        assert not keys.verify(key.public, message, (sig * 2)[:n])
-        assert not keys.verify((key.public * 2)[:n], message, sig)
+        assert not check(key.public, message, (sig * 2)[:n])
+        assert not check((key.public * 2)[:n], message, sig)
 
 
 @given(st.binary(max_size=40), st.binary(max_size=20), st.binary(max_size=70))
@@ -383,7 +440,7 @@ def test_checking_takes_its_own_and_refuses_any_bit_flipped_in_message_signature
 @example(b"\x01" + bytes(31), b"", b"\x01" + bytes(63))
 @example(b"\xff" * 32, b"x", b"\xff" * 64)
 def test_checking_any_bytes_is_false_and_never_raises(public, message, signature):
-    assert keys.verify(public, message, signature) is False
+    assert keys.verify(public, keys.PROOF, message, signature) is False
 
 
 # the order of Ed25519's group: S and S + L are one scalar, and only S < L is canonical (RFC 8032)
@@ -417,9 +474,9 @@ def test_a_signature_whose_s_isnt_canonical_is_refused_and_so_is_its_certificate
     """Malleability: S + L, S + 2L and S + 3L check out as S does in a loose verifier; here they
     don't, so a signature has one form, and a certificate one set of bytes."""
     key = keys.key_from_seed(RFC_SEED)
-    sig = keys.sign(key, b"hello")
-    assert keys.verify(key.public, b"hello", sig)
-    assert not keys.verify(key.public, b"hello", plus_l(sig, m))
+    sig = keys.sign(key, keys.PROOF, b"hello")
+    assert keys.verify(key.public, keys.PROOF, b"hello", sig)
+    assert not keys.verify(key.public, keys.PROOF, b"hello", plus_l(sig, m))
     der = keys.certificate(key)
     with pytest.raises(CertificateError, match="not signed by its own key"):
         keys.peer_public_key(der[:-64] + plus_l(der[-64:], m))
@@ -432,7 +489,8 @@ def test_a_key_or_r_of_small_order_or_not_canonical_never_checks_out():
     for public in SMALL_ORDER:
         for r in SMALL_ORDER:
             for message in (b"", b"x", b"hello"):
-                assert not keys.verify(public, message, r + bytes(32)), (public.hex(), r.hex())
+                forged = r + bytes(32)
+                assert not keys.verify(public, keys.PROOF, message, forged), (public, r)
             der = build(keys.key_from_seed(RFC_SEED), public=public)
             with pytest.raises(CertificateError):
                 keys.peer_public_key(der[:-64] + r + bytes(32))
@@ -441,7 +499,7 @@ def test_a_key_or_r_of_small_order_or_not_canonical_never_checks_out():
 @given(seeds, st.binary(max_size=200))
 def test_any_key_checks_its_own_signature_of_anything(seed, message):
     key = keys.key_from_seed(seed)
-    assert keys.verify(key.public, message, keys.sign(key, message))
+    assert keys.verify(key.public, keys.PROOF, message, keys.sign(key, keys.PROOF, message))
 
 
 # ---------- the certificate
@@ -483,7 +541,7 @@ def test_the_certificate_holds_each_field_a8_4_names():
     spki_alg, bits = walk(spki)
     assert spki_alg == (0x30, tlv(0x06, ED25519_OID)) and bits == (0x03, b"\x00" + key.public)
     assert sig[0] == 0x03 and sig[1][0] == 0 and len(sig[1]) == 65
-    assert keys.verify(key.public, tlv(0x30, tbs_der[1]), sig[1][1:])
+    assert raw_verify(key.public, tlv(0x30, tbs_der[1]), sig[1][1:])
     assert keys.certificate_pem(key) == pem(
         "CERTIFICATE",
         "\n".join(base64.b64encode(der).decode()[i : i + 64] for i in range(0, 308, 64)),
@@ -715,10 +773,10 @@ def test_what_isnt_bytes_is_no_key_file_and_checks_nothing(value):
     with pytest.raises(KeyFileError, match="not bytes"):
         keys.key_from_pem(value)
     key = keys.key_from_seed(RFC_SEED)
-    sig = keys.sign(key, b"")
-    assert keys.verify(value, b"", sig) is False
-    assert keys.verify(key.public, value, sig) is False
-    assert keys.verify(key.public, b"", value) is False
+    sig = keys.sign(key, keys.PROOF, b"")
+    assert keys.verify(value, keys.PROOF, b"", sig) is False
+    assert keys.verify(key.public, keys.PROOF, value, sig) is False
+    assert keys.verify(key.public, keys.PROOF, b"", value) is False
 
 
 @pytest.mark.parametrize(
@@ -753,13 +811,13 @@ def test_a_key_is_only_a_32_byte_seed_and_its_own_public_key():
 @pytest.mark.parametrize("form", [bytes, bytearray, memoryview], ids=lambda f: f.__name__)
 def test_bytes_a_bytearray_and_a_memoryview_are_read_alike(form):
     key = keys.key_from_seed(RFC_SEED)
-    der, sig = keys.certificate(key), keys.sign(key, b"m")
+    der, sig = keys.certificate(key), keys.sign(key, keys.PROOF, b"m")
     assert keys.peer_public_key(form(der)) == key.public
-    assert keys.verify(form(key.public), form(b"m"), form(sig))
-    assert not keys.verify(form(key.public), form(b"n"), form(sig))
+    assert keys.verify(form(key.public), keys.PROOF, form(b"m"), form(sig))
+    assert not keys.verify(form(key.public), keys.PROOF, form(b"n"), form(sig))
     assert keys.key_from_pem(form(keys.private_pem(key))) == key
     assert keys.key_from_seed(form(RFC_SEED)) == key
     assert keys.fingerprint(form(key.public)) == RFC_FINGERPRINT
-    assert keys.sign(key, form(b"m")) == sig
+    assert keys.sign(key, keys.PROOF, form(b"m")) == sig
     with pytest.raises(CertificateError):
         keys.peer_public_key(form(der[:-1]))

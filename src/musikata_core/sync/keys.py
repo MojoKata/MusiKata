@@ -10,6 +10,12 @@ its user only) is an edge's to read and write, never this module's.
     fingerprint(key.public)                # 64 hex digits: SHA-256 of the 32-byte public key
     der = certificate(key)                 # X.509 v3, the same bytes for one key, always
     peer_public_key(der) == key.public     # anything but this layout: CertificateError
+    sig = sign(key, PROOF, message)        # over `MusiKata proof v1\0` + message
+    verify(key.public, PROOF, message, sig)
+
+Every signature but the certificate's names its purpose (A8.4): it is made over a fixed context,
+`MusiKata <kind> v1` and a NUL, before the message, and checked against that context alone, so no
+signature passes for another kind's, nor for a certificate's (DER, starting 0x30).
 
 The certificate is a fixed DER layout (RFC 5280, with Ed25519 as RFC 8410 gives it): version 3,
 a serial from the key's fingerprint, issuer and subject `CN=MusiKata`, valid from 1970-01-01 to
@@ -29,6 +35,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import re
 import string
 from dataclasses import dataclass, field
 from typing import TypeGuard
@@ -68,6 +75,9 @@ _PEM_END = b"-----END PRIVATE KEY-----"
 _CERT_BEGIN = b"-----BEGIN CERTIFICATE-----"
 _CERT_END = b"-----END CERTIFICATE-----"
 _HEX = frozenset(string.hexdigits)
+_KIND = re.compile(r"[a-z]+")
+
+PROOF = "proof"  # the caller's proof of its key (A8.6)
 
 
 class KeyFileError(ValueError):
@@ -138,21 +148,38 @@ def _is_fingerprint(f: object) -> TypeGuard[str]:
     return isinstance(f, str) and len(f) == 64 and set(f) <= _HEX
 
 
-def sign(key: Key, message: bytes) -> bytes:
-    """The 64-byte Ed25519 signature of `message` by `key`."""
+def context(kind: str) -> bytes:
+    """The fixed context a signature of `kind` is made over: `MusiKata <kind> v1` and a NUL
+    (A8.4). ValueError unless `kind` is a word of lower-case ASCII letters."""
+    if not isinstance(kind, str) or not _KIND.fullmatch(kind):
+        raise ValueError(f"a signature's kind is a word of lower-case letters: {kind!r}")
+    return b"MusiKata " + kind.encode() + b" v1\0"
+
+
+def sign(key: Key, kind: str, message: bytes) -> bytes:
+    """The 64-byte Ed25519 signature by `key` of `message` as a `kind` (`PROOF`): over its
+    context, then the message."""
+    return _sign(key, context(kind) + bytes(message))
+
+
+def verify(public: bytes, kind: str, message: bytes, signature: bytes) -> bool:
+    """Whether `signature` is `public`'s over `message` as a `kind`, its context before it, as
+    libsodium checks it (S canonical, the key and R not of small order); False for anything that
+    isn't, never an exception. ValueError for a kind that isn't one (MusiKata's own mistake)."""
+    head, text = context(kind), _bytes(message)
+    return text is not None and _verify(public, head + text, signature)
+
+
+def _sign(key: Key, message: bytes) -> bytes:
     return bytes(nacl.signing.SigningKey(key.seed).sign(bytes(message)).signature)
 
 
-def verify(public: bytes, message: bytes, signature: bytes) -> bool:
-    """Whether `signature` is `public`'s over `message`, as libsodium checks it (S canonical, the
-    key and R not of small order); False for anything that isn't, never an exception."""
-    key, text, sig = _bytes(public), _bytes(message), _bytes(signature)
-    if key is None or text is None or sig is None:
-        return False
-    if len(key) != KEY_BYTES or len(sig) != SIGNATURE_BYTES:
+def _verify(public: object, message: bytes, signature: object) -> bool:
+    key, sig = _bytes(public), _bytes(signature)
+    if key is None or sig is None or len(key) != KEY_BYTES or len(sig) != SIGNATURE_BYTES:
         return False
     try:
-        nacl.signing.VerifyKey(key).verify(text, sig)
+        nacl.signing.VerifyKey(key).verify(message, sig)
     except nacl.exceptions.BadSignatureError:
         return False
     return True
@@ -218,7 +245,7 @@ def certificate(key: Key) -> bytes:
     """The key's certificate, DER: X.509 v3 as the module's doc says, self-signed, the same bytes
     every time for one key."""
     tbs = _tbs(key.public)
-    return _CERT_HEAD + tbs + _SIGNATURE + sign(key, tbs)
+    return _CERT_HEAD + tbs + _SIGNATURE + _sign(key, tbs)
 
 
 def certificate_pem(key: Key) -> bytes:
@@ -239,6 +266,6 @@ def peer_public_key(der: object) -> bytes:
     tbs = _tbs(public)
     if raw[: _TBS_END + len(_SIGNATURE)] != _CERT_HEAD + tbs + _SIGNATURE:
         raise CertificateError("not MusiKata's certificate around an Ed25519 key")
-    if not verify(public, tbs, raw[-SIGNATURE_BYTES:]):
+    if not _verify(public, tbs, raw[-SIGNATURE_BYTES:]):
         raise CertificateError("not signed by its own key")
     return public
