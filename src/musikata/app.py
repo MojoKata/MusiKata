@@ -2,7 +2,8 @@
 chosen at the first start), its index (A2.9), the window, the first scan; `--tour DIR` drives it
 through the screens instead (A1.6), and `--play FILE` plays one file to its end and quits, which is
 how each build is started once to test it (build-and-release.md, "The builds"), as `--fingerprint
-FILE` shows the fpcalc it carries is found and runs (A7.3), without a window. One MusiKata at a
+FILE` shows the fpcalc it carries is found and runs (A7.3), and `--keys-check` that sync's keys work
+with the PyNaCl and OpenSSL it carries (A8.4), without a window. One MusiKata at a
 time and opening files (R1.6, R1.7) come with the slices that need them (DEVELOP.md).
 
 A run is a `Session`: the first start's window (firstrun.py) until a root is chosen, then the
@@ -126,6 +127,7 @@ class Options:
     tour_only: str = ""
     play: str | None = None
     fingerprint: str | None = None  # --fingerprint: the file fpcalc is run on, and nothing else
+    keys_check: bool = False  # --keys-check: sync's keys made, used and loaded, and nothing else
 
 
 def home_of(env: Mapping[str, str]) -> str:
@@ -158,12 +160,18 @@ def options(argv: Sequence[str], env: Mapping[str, str]) -> Options:
         help="fingerprint FILE with the fpcalc this MusiKata carries (A7.3), say how it went and"
         " quit: 0 when it could",
     )
+    ap.add_argument(
+        "--keys-check",
+        action="store_true",
+        help="make a sync key, sign and check with it, make its certificate and load both into"
+        " TLS (A8.4), say how it went and quit: 0 when it could",
+    )
     ap.add_argument("--version", action="version", version=f"MusiKata {__version__}")
     a = ap.parse_args(list(argv))
     root = os.path.abspath(os.path.expanduser(a.root)) if a.root else None
     play = os.path.abspath(os.path.expanduser(a.play)) if a.play else None
     heard = os.path.abspath(os.path.expanduser(a.fingerprint)) if a.fingerprint else None
-    return Options(root, a.tour, a.tour_only, play, heard)
+    return Options(root, a.tour, a.tour_only, play, heard, a.keys_check)
 
 
 def fingerprint_check(
@@ -181,6 +189,42 @@ def fingerprint_check(
         return 1
     say(f"{name}: fingerprinted by {fpcalc}, {made.value.length:g} s,"
         f" {len(made.value.fingerprint):,} characters")  # fmt: skip
+    return 0
+
+
+def keys_check(say: Callable[[str], object] = print) -> int:
+    """`--keys-check`, a build's test that the PyNaCl, cffi and OpenSSL it carries work for sync
+    (A8.4): a key made, a signature made and checked and one over other bytes refused, the key's
+    certificate read back, and the key file and certificate loaded by Python's `ssl` from a private
+    temporary folder, as a listener loads them; a line saying so, or what failed; 0 when all did."""
+    try:
+        import ssl
+        import tempfile
+
+        import nacl
+
+        from musikata_core.sync import keys
+
+        key = keys.new_key()
+        sig = keys.sign(key, b"MusiKata")
+        if not keys.verify(key.public, b"MusiKata", sig) or keys.verify(key.public, b"-", sig):
+            raise ValueError("a signature didn't check as it should")
+        if keys.peer_public_key(keys.certificate(key)) != key.public:
+            raise ValueError("the certificate didn't give its key back")
+        with tempfile.TemporaryDirectory() as folder:
+            cert, pem = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")
+            with open(cert, "wb") as f:
+                f.write(keys.certificate_pem(key))
+            with open(os.open(pem, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+                f.write(keys.private_pem(key))
+            listener = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            listener.minimum_version = ssl.TLSVersion.TLSv1_3
+            listener.load_cert_chain(cert, pem)
+    except Exception as e:  # what failed is the answer: an import, PyNaCl, OpenSSL
+        say(f"keys: failed: {type(e).__name__}: {e}")
+        return 1
+    say(f"keys: signed and checked with PyNaCl {nacl.__version__}, the certificate loaded by"
+        f" {ssl.OPENSSL_VERSION}")  # fmt: skip
     return 0
 
 
@@ -1656,6 +1700,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     opts = options(sys.argv[1:] if argv is None else argv, os.environ)
     if opts.fingerprint is not None:  # a build's test: the fpcalc it carries runs (A7.3)
         return fingerprint_check(opts.fingerprint, fingerprint.find())
+    if opts.keys_check:  # a build's test: sync's keys work with what it carries (A8.4)
+        return keys_check()
     applog.start(os.environ)  # the App log (R14): its file, and stderr
     applog.catch_uncaught()
     applog.crash_stacks()  # a crash or a watchdog's SIGABRT prints every thread's stack

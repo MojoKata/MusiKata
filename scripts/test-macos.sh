@@ -6,7 +6,8 @@
 # copied out of it; the .dmg mounted again where Finder sees it, its window opened and closed by
 # Finder, and the disk ejected; and the app's Info.plist checked for the file kinds of R1.7 at the Alternate rank (offered in Open With,
 # never the default; A6.5); then the app fingerprints a tone with the fpcalc it carries
-# (--fingerprint, A7.3), and plays a demo file to its end and quits, the x86_64 one under Rosetta.
+# (--fingerprint, A7.3), makes and uses a sync key (--keys-check, A8.4), and plays a demo file to
+# its end and quits, the x86_64 one under Rosetta.
 # So a part of Qt trimmed by mistake (A6.2), a module PyInstaller left out, a library of the wrong
 # chip or a decoder PyAV's FFmpeg lacks fails it. GitHub's macOS runners have sound devices, so the
 # file is played, not only decoded: a Mac with none fails it.
@@ -114,6 +115,11 @@ HOME="$T/home" arch "-$ARCH" "$T/MusiKata.app/Contents/MacOS/musikata" --fingerp
 cat "$T/fp.out"
 [ "$st" = 0 ] && grep -q "tone.flac: fingerprinted by .*/Contents/Frameworks/fpcalc" "$T/fp.out" ||
     { echo "test-macos.sh: the fpcalc in the bundle did not fingerprint a tone ($st)" >&2; exit 1; }
+# sync's keys, with the PyNaCl, cffi and OpenSSL the bundle carries for this chip (A8.4)
+HOME="$T/home" arch "-$ARCH" "$T/MusiKata.app/Contents/MacOS/musikata" --keys-check > "$T/keys.out" 2>&1 && st=0 || st=$?
+cat "$T/keys.out"
+[ "$st" = 0 ] && grep -q "^keys: signed and checked with PyNaCl " "$T/keys.out" ||
+    { echo "test-macos.sh: the sync keys did not work with the PyNaCl and OpenSSL in the bundle ($st)" >&2; exit 1; }
 # a watchdog: macOS has no timeout(1)
 HOME="$T/home" MUSIKATA_DATA="$T/data" arch "-$ARCH" "$T/MusiKata.app/Contents/MacOS/musikata" \
     --root "$T/Music" --play "$T/Music/demo.mp3" > "$T/play.out" 2> "$T/play.err" &
@@ -140,4 +146,4 @@ if [ "$st" != 0 ] || ! grep -q "added=1" "$T/play.err"; then
     echo "test-macos.sh: --play ended $st (3: no sound device), or its scan did not run; it said:" >&2
     tail -n 30 "$T/play.err" >&2; exit 1
 fi
-echo "test-macos.sh: MusiKata.app ($ARCH) fingerprinted a tone with its fpcalc, played the demo file to its end, and scanned its root"
+echo "test-macos.sh: MusiKata.app ($ARCH) fingerprinted a tone with its fpcalc, made and used a sync key, played the demo file to its end, and scanned its root"

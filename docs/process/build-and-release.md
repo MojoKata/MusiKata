@@ -7,12 +7,12 @@ each build is in [A6](../architecture/A6-packaging-and-platforms.md).
 
 Everything a build takes from outside is pinned in `packaging/versions.env`: the Python (a
 python-build-standalone build, by version and SHA-256 per platform), PySide6 (Essentials and Addons,
-one version), Mutagen, NumPy, PyAV, the platform modules of A4.5, `truststore`, Chromaprint's
-`fpcalc` (by version and SHA-256 per platform), pytest and its dependencies, ruff, mypy,
-coverage.py, mutmut, Hypothesis and jsonschema ([`coding.md`](coding.md)), PyInstaller and its
-dependencies, `dmgbuild` and its dependencies, appimagetool and its runtime, and each container image by digest (the Ubuntu images,
-the Wine image PyInstaller runs in, Inno Setup's, and the Debian one that compiles the `icuuc.dll`
-stand-in Qt needs under Wine).
+one version), Mutagen, NumPy, PyAV, the platform modules of A4.5, `truststore`, PyNaCl with `cffi`
+and `pycparser` (A8.3), Chromaprint's `fpcalc` (by version and SHA-256 per platform), pytest and its
+dependencies, ruff, mypy, coverage.py, mutmut, Hypothesis and jsonschema ([`coding.md`](coding.md)),
+PyInstaller and its dependencies, `dmgbuild` and its dependencies, appimagetool and its runtime, and
+each container image by digest (the Ubuntu images, the Wine image PyInstaller runs in, Inno Setup's,
+and the Debian one that compiles the `icuuc.dll` stand-in Qt needs under Wine).
 
 - A pin moves only to a release at least 14 days old (the cooldown), so a bad release has time to
   be found and pulled before MusiKata ships it.
@@ -37,15 +37,17 @@ and `THIRD-PARTY-NOTICES.txt` made from the packages it installed (`scripts/thir
 A6.6), registers the file kinds of R1.7 for "Open with" only, and is started once by its test
 script, which makes a demo file and runs `musikata --play FILE`: MusiKata's window over a root
 holding the file, the root scanned, and the file played to its end, then it quits, 0 when all went
-well; and `musikata --fingerprint` on a generated tone, which runs the fpcalc the build carries
-beside its packages (A7.3) and fails when it can't be found or run. Each writes `build/release/`
-with a `.sha256` beside the build; CI's jobs `appimage`, `windows`, `macos-arm64` and
-`macos-x86_64` build, start and keep each, and `ci` needs them. A pull request skips `macos-x86_64`:
-under Rosetta it takes 6 to 7 minutes, which alone would break the run's time budget (ci.md, "Time
-budget"), so the Intel `.dmg` is built on each push to master (and so in the `dev` builds) and on
-each tag. A native Intel runner (`macos-15-intel`) built it in under 3 minutes in a trial on Dec 10
-2026, but another run waited 16 minutes and failed to get one, and GitHub is retiring them, so it
-isn't used. A `dev-<PR>` draft (a pull request's builds) has no Intel `.dmg`.
+well; `musikata --fingerprint` on a generated tone, which runs the fpcalc the build carries beside
+its packages (A7.3) and fails when it can't be found or run; and `musikata --keys-check`, which
+makes a sync key, signs and checks with it, reads its certificate back and loads both into TLS, and
+fails when the PyNaCl, cffi or OpenSSL the build carries can't (A8.4). Each writes `build/release/`
+with a `.sha256` beside the build; CI's jobs `appimage`, `windows`, `macos-arm64` and `macos-x86_64`
+build, start and keep each, and `ci` needs them. A pull request skips `macos-x86_64`: under Rosetta
+it takes 6 to 7 minutes, which alone would break the run's time budget (ci.md, "Time budget"), so
+the Intel `.dmg` is built on each push to master (and so in the `dev` builds) and on each tag. A
+native Intel runner (`macos-15-intel`) built it in under 3 minutes in a trial on Dec 10 2026, but
+another run waited 16 minutes and failed to get one, and GitHub is retiring them, so it isn't used.
+A `dev-<PR>` draft (a pull request's builds) has no Intel `.dmg`.
 
 Each `.dmg` opens to its own window (R1.4.1, A6.5.3), 600 × 450 with its title bar: `MusiKata.app`,
 an arrow with "Drag" above it and the link to Applications on a background picture of one grey, with
