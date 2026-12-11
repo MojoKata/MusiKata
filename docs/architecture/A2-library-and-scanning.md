@@ -202,17 +202,20 @@ files and messages (A8). Each is JSON in UTF-8, and each has a JSON Schema in
   and again only when pairing gives the root the library id it is to share, its index moving with
   it (R20.11, R20.22); a smart playlist's rule any computer, when Edit rule saves it, and its songs
   any computer that finds them changed (A2.8); a sync log entry the computer that made it, once,
-  every other copy keeping its bytes as they came (A8.10); the folder's other sync files the
-  computer that syncs it (A2.8, A8.18); a sync message, each side its own.
+  every other copy keeping its bytes as they came (A8.10); a sharer's log file the computer sharing
+  the folder (A8.18); the folder's other sync files the computer that syncs it (A2.8, A8.18); a sync
+  message, each side its own.
 - **Sync's formats** (A8), each with its schema, written with the code that writes its file: a log
   entry (`sync-entry.v1.schema.json`, A8.10's example), and in it an introduction
   (`sync-introduction.v1.schema.json`, A8.9); the song record (`sync-record.v1.schema.json`), the
   cluster (`sync-cluster.v1.schema.json`), the listings (`sync-listings.v1.schema.json`), the changes
-  set aside (`sync-aside.v1.schema.json`), the batch being applied (`sync-batch.v1.schema.json`) and
-  the claim (`sync-claim.v1.schema.json`), in `.musikata/sync/` (A8.11 to A8.18); and the messages
+  set aside (`sync-aside.v1.schema.json`), the batch being applied (`sync-batch.v1.schema.json`),
+  the claim (`sync-claim.v1.schema.json`) and a sharer's log file (`sync-shared.v1.schema.json`), in
+  `.musikata/sync/` (A8.11 to A8.18); and the messages
   between copies (`sync-message.v1.schema.json`, A8.6). The shared `settings.json` gains a `sync`
-  group (R13.12: on or off, the port, the addresses added, paused, the speed limit, the two
-  switches of R20.8, whether this computer has been reached); `ignored.json` entries gain `tags`,
+  group (R13.12: on or off, the port, the addresses added, paused, the speed limit, whether this
+  computer has been reached; and the two switches of R20.8, which Settings shows under General,
+  R13.2); `ignored.json` entries gain `tags`,
   and `size` and `sha256` for a file with neither audio hash nor tags (R20.24, below); and a history
   entry gains `from`, the computer a received batch came from (A3.5). Each is added within `format`
   1, as above. The cluster's entries never change form, so every version reads them (A8.9).

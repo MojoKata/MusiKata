@@ -204,11 +204,12 @@ A8.9. **The cluster** (R20.9, R20.12).
   A8.10, says). Two removals made apart both stand. A removed computer that hears of its removal
   stops syncing that library and keeps its music.
 - **Kept forever.** The log drops entries once every copy has them (A8.10), so the cluster is also
-  kept whole in `.musikata/sync/cluster.json`: each member's id, name, public key and introducer,
-  and every key ever removed. It is worked out from entries, never edited, and travels with the
-  folder; a folder copied to another computer doesn't name that computer's key, so it is never
-  synced there until paired (A8.12). The entries of the cluster are written in `format` 1 forever: a
-  later MusiKata adds fields but never changes them, so every version reads them (R20.13).
+  kept whole in `.musikata/sync/cluster.json`: each member's id, name, public key, introducer and
+  colour (A8.19), and every key ever removed. It is worked out from entries, never edited, and
+  travels with the folder; a folder copied to another computer doesn't name that computer's key, so
+  it is never synced there until paired (A8.12). The entries of the cluster are written in `format`
+  1 forever: a later MusiKata adds fields but never changes them, so every version reads them
+  (R20.13).
 
 A8.10. **The log** (R20.13).
 
@@ -244,8 +245,8 @@ A8.10. **The log** (R20.13).
   says); `settings` (the root's settings changed, each by its path in the file,
   `tags.history_days`); `playlist` (an ordinary playlist's entry added, removed or moved, A8.11);
   `rule` (a smart playlist's rule); `allow` (what a copy's folders allow, A8.15); `join` and
-  `remove` (A8.9); `settle` (a choice on a listing, A8.11). An Undo is a save like another, and logs
-  the kinds it wrote.
+  `remove` (A8.9); `colour` (a member's colour, A8.19); `settle` (a choice on a listing, A8.11). An
+  Undo is a save like another, and logs the kinds it wrote.
 - **A save is logged once it ends,** from what the batch writer reports it wrote, after its history
   entry (A3.5); what a scan finds is logged as A8.12 says; ratings, dismissals and settings as they
   are kept. The logging is `log`'s function of those reports; the file is written by `store`.
@@ -288,28 +289,45 @@ A8.11. **Latest, and the merge** (R20.21).
   twice, leave the same values: what tier 1's properties hold (A8.20). Once an entry is stable
   (A8.10) nothing can arrive concurrent with it, and its stamp goes.
 - **The rules,** one function each, from two concurrent entries to what lands and what is listed:
-  different fields, both land; the same field, the latest; two different files at one path (two
-  `file` or `replace` with different whole hashes), both kept, the later renamed by its computer's
-  name before its extension, ` (Laptop)`, under A8.15's rules; moved two ways, the latest `move`;
-  `trash` against any change of that song, the change, the song sent back to the copy that removed
-  it. A `playlist` entry is placed after the entry it was added after, ties by latest, removed
-  entries kept as removed (the scheme of a replicated list), so two copies adding and moving keep
-  every song once.
-- **Listings** (R20.23) are worked out by every copy from the two entries, so they agree without a
-  message: a listing's id is the song and the two entries' log identities and numbers. They are kept
-  in `.musikata/sync/listings.json`, each with both values (R20.21), until a `settle` entry settles
-  it. A `settle` is an ordinary change for the merge: two settled apart, the latest stands, and the
-  pair is listed again. A field changed by hand after a listing settles it the same way.
+  different fields, both land; the same field, the latest; two different files at one path (a
+  `file`, `replace` or `move` putting each there, with different whole hashes), both kept, the later
+  renamed by its computer's name before its extension, ` (Laptop)`, under A8.15's rules, while files
+  with the same whole hash are one file, added at its earliest entry's time; moved two ways, the
+  latest `move`; `trash` against any change of that song, the change, the song sent back to the copy
+  that removed it. A `playlist` entry is placed after the entry it was added after, ties by latest,
+  removed entries kept as removed (the scheme of a replicated list), so two copies adding and moving
+  keep every song once.
+- **Listings** (R20.21, R20.23) are worked out by every copy from the entries, so they agree
+  without a message. A listing is one song and field (a tag, a rating), or one song's place, its
+  trash, or its files at one path, and holds every value set by entries made apart from each other,
+  each with the computers whose entries set it, however many: three computers make one listing, not
+  one a pair. A value an entry replaced after seeing it (one that came before another of the set) is
+  not in it. Its id is the song, the field (or `place`, `trash`, `files`) and its entries' log
+  identities and numbers. The same entries setting one field on several songs are one listing, its
+  id their entries and the field, each value with the songs it covers; a song only some of them
+  touched takes its value unlisted. A trash listing's words name the other change by its kind:
+  `tags` edited, `move` moved, `replace` replaced.
+- **Kept and settled.** Listings are kept in `.musikata/sync/listings.json`, each with its values
+  (R20.21), until a `settle` entry settles it, naming the value chosen, or for files at one path the
+  files kept: every copy moves the others to its trash, and when the file under the plain name is
+  one of them, the earliest added of those kept is moved to the plain name. A `settle` is an ordinary
+  change for the merge: two settled apart, the latest stands, and the two are listed again. A field
+  changed by hand after a listing settles it the same way.
+- **The first pairing's listings** (A8.12) are a listing per song and field or place that differs,
+  holding the two copies' values with neither held by both, and one **pairing listing** over them
+  all; its `settle` names one copy, and every song still listed takes that copy's values and places,
+  as one batch and one history entry.
 
 A8.12. **What a scan logs, and the song record** (R20.14, R20.22).
 
 - **The song record** is `.musikata/sync/record.json`: the library id, the folder's log identity,
   its entry counter, what it has seen of each log (`n` and fingerprint), the computer that wrote it,
-  and per song (each file the scan doesn't skip) its path, size, whole-file or audio hash, and the
-  **non-sound fingerprint**: SHA-256 of the file's bytes outside the audio frames (A2.3 finds where
-  they start and end; for a file that isn't a song, the whole-file hash stands for both). It is what
-  this folder held when it last logged, written whole as A2.8's files are, at most once a minute and
-  on the sync thread, and also in the same step as the batch that changes it (A8.13).
+  how far it has logged each sharer's file (A8.18), and per song (each file the scan doesn't skip)
+  its path, size, whole-file or audio hash, and the **non-sound fingerprint**: SHA-256 of the file's
+  bytes outside the audio frames (A2.3 finds where they start and end; for a file that isn't a song,
+  the whole-file hash stands for both). It is what this folder held when it last logged, written
+  whole as A2.8's files are, at most once a minute and on the sync thread, and also in the same step
+  as the batch that changes it (A8.13).
 - **A scan logs a difference.** What a scan finds is logged as the difference between the record and
   the folder as scanned, a plain function of the two: a new path is `file`, a path gone whose hash
   turns up elsewhere is `move`, gone for good is `missing`, a song whose fields changed is `tags`,
@@ -329,9 +347,10 @@ A8.12. **What a scan logs, and the song record** (R20.14, R20.22).
 - **The comparison** (`record`) is a function of two copies' song lists: matched by path, then by
   audio hash: the same everywhere agrees; on one side only is sent to the other (as `file`); the
   same path and audio with other fields **differs** in tags; the same audio at another path differs
-  in place. Each difference is a listing ("Differs between Desktop and Laptop"), held out of logging
-  and applying until settled (R20.22). Nothing is deleted and nothing overwritten. For different
-  libraries it starts with R20.22's question, and the two take the id of the copy that asked.
+  in place. Each difference is a listing, one per song and field or place, with the pairing listing
+  over them (A8.11), held out of logging and applying until settled (R20.22). Nothing is deleted and
+  nothing overwritten. For different libraries it starts with R20.22's question, and the two take
+  the id of the copy that asked.
 
 A8.13. **Applying a batch** (R20.16).
 
@@ -408,18 +427,40 @@ clocks are ever compared. **Sync from this computer** takes it at once. Taking i
 (`os.replace`) and reading it back; the claimer reads it before each batch, and one that finds
 another's id stops before it writes, so two taking at once end with whichever wrote last. The
 record, the log identity and the folder's sync files go with the folder, so the taker carries on the
-log. The other sharer's saves reach the claimer through their history entries in the folder (A3.5),
-logged as theirs, so a **Move to trash** there is a `trash`.
+log. The other sharer writes each save, once it ends, as an entry in a file of its own,
+`.musikata/sync/shared/<computer id>.json`, whatever its history setting says (R13.3): A8.10's
+`kind`, `time` and `changes`, numbered in order, the file written whole as A2.8's files are. The
+claimer reads it before each scan and logs each entry it hasn't logged as that computer's
+(`computer`), so a **Move to trash** there is a `trash`; the record keeps how far it has logged each
+sharer's file (A8.12), and the sharer drops the entries the record says are logged. A sharer that
+takes the claim logs what is left in its own file first.
 
-A8.19. **The app's side** (R20.6 to R20.8). The Sync page and the card bind to `musikata.sync`,
-whose texts and states are plain functions of the engine's. The tray or menu bar icon is Qt Labs
-Platform's `SystemTrayIcon` with its `Menu`, native on all three platforms (StatusNotifierItem over
-D-Bus on Linux), so MusiKata stays a `QGuiApplication` with no Qt Widgets; where the desktop shows
-no tray, a second start brings the window back (R1.6). With **Keep running when no window is open**,
-closing the window destroys the window and its QML engine and keeps the core, the engine and the
-icon (`quitOnLastWindowClosed` off), and **Open** makes them again. **Start at login** starts
-MusiKata with `--background`: an XDG autostart file on Linux, the `HKCU\…\Run` value on Windows, a
-LaunchAgent in `~/Library/LaunchAgents` on macOS (`musikata.tray`).
+A8.19. **The app's side** (R20.6 to R20.8, R20.12, R20.23). The Sync page and the card bind to
+`musikata.sync`, whose texts and states are plain functions of the engine's. The tray or menu bar
+icon is Qt Labs Platform's `SystemTrayIcon` with its `Menu`, native on all three platforms
+(StatusNotifierItem over D-Bus on Linux), so MusiKata stays a `QGuiApplication` with no Qt Widgets;
+where the desktop shows no tray, a second start brings the window back (R1.6). With **Keep running
+when no window is open**, closing the window destroys the window and its QML engine and keeps the
+core, the engine and the icon (`quitOnLastWindowClosed` off), and **Open** makes them again. **Start
+at login** starts MusiKata with `--background`: an XDG autostart file on Linux, the `HKCU\…\Run`
+value on Windows, a LaunchAgent in `~/Library/LaunchAgents` on macOS (`musikata.tray`). Both
+switches are kept in the shared settings (A2.10) and shown under Settings › General (R13.2).
+
+- **The Sync group** (R20.23) is `musikata.sync`'s model of the listings (A8.11), each part a plain
+  function of a listing and this computer's id. A grid row's words are the song, then the field and
+  how many computers ("on two computers", "on 3 computers"), and its pills the listing's computers.
+  The panel has a row per distinct value with the pills of the computers that set it. The **pin** is
+  on the row of this computer's own entry, and on none when the listing holds no entry of this
+  computer's; the **check** the panel opens with is on the row whose value the folder holds, and a
+  first pairing's listing checks none. The rows are ordered pinned, held, then by their latest
+  entry's time, latest first. **Apply** writes the `settle` and selects the next row of the grid.
+- **Colours.** A computer's colour is kept with the cluster, per member in `cluster.json` (A8.9),
+  from the latest `colour` entry naming it, so every copy shows the same colours and a swatch set on
+  one copy reaches all. A member with none takes the colours of a fixed palette in turn, by the order
+  of the cluster's joins, removed members counted, so a computer's default never changes. The
+  palette is design tokens (R6.2), each kept apart from the others and from both themes' surfaces
+  (R18.4). The shared settings were weighed: there each computer would keep its own choices, and one
+  computer would show in a different colour on each copy.
 
 A8.20. **How it is tested.** The owner's rule for sync: test the whole area thoroughly, cover data
 patterns and their combinations as exhaustively as fast tests can, and isolate the mechanisms so
@@ -440,7 +481,7 @@ most tests aren't end to end. So each slice of sync is held to this, beside `tes
 - **Hypothesis properties** over the simulation, with scenarios of changes generated on each copy:
   any delivery order of the same entries leaves every copy the same; an entry applied twice is
   applied once; no file leaves a copy but by **Move to trash** or a rule R20 decides (audio
-  replaced, **Keep the other**), and then only into its trash; every value that loses is kept in a
+  replaced, a file left unchecked), and then only into its trash; every value that loses is kept in a
   listing; fields and entry kinds a copy doesn't know survive it; joins and removals applied in any
   order give the same cluster; a crash at any step loses no change and makes no second one. They run
   tier 1's fixed examples and the weekly run's thousands (`testing.md`).
