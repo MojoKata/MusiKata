@@ -75,6 +75,27 @@ def test_the_table_has_the_areas_that_moved_half_a_point_and_the_total_always():
     assert out.endswith("\n\n" + ci.LEGEND + "\n")
 
 
+def test_each_area_the_change_touches_has_a_row_however_little_it_moved():
+    """The owner's ask (Dec 11): a pull request shows each area it changes, beside any other that
+    moved half a point, and the total; an area it touches that isn't measured (QML) has none."""
+    out = ci.table(ci.areas(MASTER), ci.areas(BRANCH), {"tags", "qml"})
+    rows = [line.split(" | ")[0].lstrip("| ") for line in out.splitlines()[2:] if line[:1] == "|"]
+    assert rows == ["library", "tags", "app", "scripts", "**all**"]  # in the table's order
+    assert "| tags | 98.9% / 96.0% | ⭐ 99.1% / ⭐ 96.4% | +0.2 / +0.4 |" in out
+
+
+def test_the_areas_a_change_touches_are_its_code_and_its_tests():
+    paths = [
+        "src/musikata_core/sync/net.py",  # sync's code
+        "tests/conftest.py",  # no area's: none
+        "src/musikata/qml/SyncPage.qml",  # qml
+        "tests/test_sync_store.py",  # sync's tests
+        "tests/test_coverage_impact.py",  # scripts' tests
+        "docs/process/ci.md",  # not code nor a test
+    ]
+    assert ci.touched(paths) == {"sync", "qml", "scripts"}
+
+
 def test_an_area_new_or_gone_has_a_row_with_a_dash_for_the_side_it_isnt_on():
     before = {"tags": ci.Area(1, 2, 1, 2), "all": ci.Area(1, 2, 1, 2)}
     after = {"library": ci.Area(9, 10, 0, 0), "all": ci.Area(9, 10, 1, 2)}
@@ -96,6 +117,8 @@ class Gh:
 
     def __call__(self, args):
         self.calls.append(args)
+        if args[:2] == ["pr", "view"] and "files" in args:
+            return json.dumps({"files": [{"path": "src/musikata_core/tags.py"}]})
         if args[:2] == ["pr", "view"]:
             return json.dumps({"headRefOid": "b" * 40})
         if args[:2] == ["run", "list"]:
@@ -128,6 +151,7 @@ def test_for_a_pr_it_compares_masters_last_green_run_with_the_pr_heads(capsys):
         "Before: master at aaaaaaaa (run 1). After: this branch at bbbbbbbb (run 2).\n\n| Area"
     )
     assert "| library | 97.2% / 93.2% |" in out
+    assert "| tags | 98.9% / 96.0% |" in out  # the area its files are in, moved or not
     # each run's coverage job's own log, not the run's: a job cancelled unstarted has none
     assert ["run", "view", "--job", "101", "--repo", ci.REPO, "--log"] in fake.calls
     listed = [c for c in fake.calls if c[:2] == ["run", "list"]]
@@ -149,6 +173,9 @@ def test_two_runs_by_id_are_compared_as_given(capsys):
     assert capsys.readouterr().out.startswith(
         "Before: master at run 1. After: this branch at run 2."
     )
+    assert ci.main(["--pr", "44", "1", "2"], gh=Gh()) == 0  # those runs, the PR's areas
+    out = capsys.readouterr().out
+    assert out.startswith("Before: master at run 1.") and "| tags | 98.9% / 96.0% |" in out
 
 
 def test_no_green_run_or_no_table_stops_it_saying_why():
@@ -164,7 +191,7 @@ def test_no_green_run_or_no_table_stops_it_saying_why():
 
 
 def test_it_wants_a_pr_or_two_runs():
-    for argv in ([], ["1"], ["--pr", "4", "1", "2"]):
+    for argv in ([], ["1"], ["--pr", "4", "1"]):
         with pytest.raises(SystemExit):
             ci.main(argv, gh=Gh())
 
