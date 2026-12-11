@@ -57,17 +57,17 @@ coverage floor, mutation record and review step; and `musikata.sync` and `musika
 
 A8.3. **Libraries** (R1.2.2).
 
-- **PyNaCl** (Apache-2.0; libsodium inside, ISC; with `cffi`, MIT-0) makes each computer's Ed25519
-  key pair and signs and checks with it (A8.4). Python's `ssl` can use a key and certificate but
-  can't make one, and its standard library signs nothing. PyNaCl publishes `abi3` wheels for Linux
-  x86_64, Windows x64 and a universal2 one for macOS, so every build of A6.1, the Intel one under
-  Rosetta included, takes the same file; it is PyCA's, as `cryptography` is. Weighed:
-  **`cryptography`** does keys, certificates and signatures in one, and is the usual choice, but has
-  published no x86_64 macOS wheel since its 49.0.0: the Intel bundle would need an older pin apart
-  from the others, or a Rust and OpenSSL build of its own. `pyOpenSSL` stands on it. The `openssl`
-  command isn't on Windows, and the platforms' own keychains are three implementations. The cost of
-  PyNaCl is the certificate itself, which MusiKata writes (A8.4): a fixed DER layout of a few
-  hundred bytes, which tier 1 hands to Python's `ssl` in a real handshake.
+- **PyNaCl** (Apache-2.0; libsodium inside, ISC; with `cffi`, MIT-0, and the `pycparser` it names,
+  BSD-3-Clause) makes each computer's Ed25519 key pair and signs and checks with it (A8.4). Python's
+  `ssl` can use a key and certificate but can't make one, and its standard library signs nothing.
+  PyNaCl publishes `abi3` wheels for Linux x86_64, Windows x64 and a universal2 one for macOS, so
+  every build of A6.1, the Intel one under Rosetta included, takes the same file; it is PyCA's, as
+  `cryptography` is. Weighed: **`cryptography`** does keys, certificates and signatures in one, and
+  is the usual choice, but has published no x86_64 macOS wheel since its 49.0.0: the Intel bundle
+  would need an older pin apart from the others, or a Rust and OpenSSL build of its own. `pyOpenSSL`
+  stands on it. The `openssl` command isn't on Windows, and the platforms' own keychains are three
+  implementations. The cost of PyNaCl is the certificate itself, which MusiKata writes (A8.4): a
+  fixed DER layout of a few hundred bytes, which tier 1 hands to Python's `ssl` in a real handshake.
 - **python-zeroconf** (`zeroconf`, LGPL-2.1-or-later, which a GPL-3.0-or-later program may carry;
   with `ifaddr`, MIT) announces and finds MusiKata on the local network with mDNS / DNS-SD (A8.5).
   It is maintained with Home Assistant, which depends on it, and releases about monthly. It

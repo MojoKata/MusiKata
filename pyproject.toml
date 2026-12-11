@@ -15,6 +15,7 @@ dependencies = [
     "numpy>=2.5",
     "av>=19",
     "truststore>=0.10",
+    "PyNaCl>=1.6",
 ]
 
 [project.scripts]

@@ -107,6 +107,20 @@ def test_pyside_gets_the_lgpl_and_not_the_note_for_commercial_licensees(tmp_path
     assert "License: see its license below" in tpn.package("bare", bare)
 
 
+def test_pynacls_libsodium_is_named_with_the_isc_text_its_wheel_carries(tmp_path):
+    """A8.3: libsodium is built into PyNaCl's wheel, its ISC license in the wheel's licenses/."""
+    d = dist(tmp_path, "PyNaCl", "1.6.2", {
+        "PyNaCl-1.6.2.dist-info/licenses/LICENSE": "Apache License",
+        "PyNaCl-1.6.2.dist-info/licenses/licenses/LICENSE.libsodium.txt": "ISC License",
+    }, "License-Expression: Apache-2.0\n")  # fmt: skip
+    text = tpn.package("pynacl", d)
+    assert "License: Apache-2.0" in text and "libsodium built into it" in text
+    assert "--- licenses/LICENSE ---\n\nApache License" in text
+    assert "--- licenses/licenses/LICENSE.libsodium.txt ---\n\nISC License" in text
+    installed = tpn.notices({"pynacl": md.version("pynacl")}, [])
+    assert "ISC License" in installed and "Frank Denis" in installed
+
+
 def test_pyavs_ffmpeg_is_named_with_its_version_and_license():
     text = tpn.ffmpeg()
     import av
