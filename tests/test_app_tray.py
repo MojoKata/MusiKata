@@ -357,3 +357,27 @@ def test_the_switches_from_settings_reach_the_icon_and_the_login_item(tmp_path, 
     qapp.setQuitOnLastWindowClosed(True)  # Qt's own, as the other tests have it
     kept = settings.load(settings.shared_path(env), str(tmp_path)).sync
     assert kept == settings.Sync(keep_running=False, start_at_login=False)
+
+
+def test_this_musikatas_login_item_is_pythons_from_source():
+    """From source, MusiKata starts at login as the Python running it with -m musikata."""
+    item = app.login_item({"HOME": "/home/ana"})
+    assert item is not None
+    assert "musikata" in item.content and "--background" in item.content
+
+
+def test_at_start_the_switch_says_what_the_system_has_registered(tmp_path):
+    """R20.8: an item removed by hand reads off, and one there reads on, the shared settings kept
+    so; when they agree nothing is written."""
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    path = settings.shared_path(env)
+    item = login.Item(login.FILE, str(tmp_path / "a.desktop"), "x")
+    edge = Edge()
+    assert not app.login_at_start(env, item, edge) and not (tmp_path / "data").exists()
+    edge.on = True
+    assert app.login_at_start(env, item, edge)
+    assert settings.load(path, str(tmp_path)).sync.start_at_login
+    edge.on = False  # removed by hand
+    assert not app.login_at_start(env, item, edge)
+    assert not settings.load(path, str(tmp_path)).sync.start_at_login
+    assert not app.login_at_start(env, None, edge)  # a platform with none
