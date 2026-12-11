@@ -11,7 +11,7 @@ import json
 import os
 import ssl
 import stat
-import sys
+import time
 
 import pytest
 
@@ -200,13 +200,93 @@ def test_a_folder_that_cant_be_looked_in_stops_sync(tmp_path, monkeypatch):
 
 
 def test_a_crash_while_writing_the_key_leaves_no_file_behind(tmp_path, monkeypatch):
-    def crash(a, b):
+    def crash(fd):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(os, "replace", crash)
+    monkeypatch.setattr(os, "fsync", crash)
     with pytest.raises(KeyStoreError, match="No space left"):
         load_key(str(tmp_path))
     assert list(tmp_path.iterdir()) == []
+
+
+@POSIX
+def test_a_fifo_where_the_key_belongs_is_refused_without_waiting_on_it(tmp_path):
+    os.mkfifo(tmp_path / KEY_FILE)
+    with pytest.raises(KeyStoreError, match="isn't a file is where the key belongs"):
+        load_key(str(tmp_path))
+    assert stat.S_ISFIFO(os.stat(tmp_path / KEY_FILE).st_mode)
+
+
+@POSIX
+def test_a_fifo_put_there_after_the_look_is_never_waited_on(tmp_path, monkeypatch):
+    """The file is looked at, then a FIFO takes its place before it is opened."""
+    path = tmp_path / KEY_FILE
+    path.write_bytes(keys.private_pem(made()))
+    real = os.open
+
+    def swap(p, flags, *a):
+        if str(p) == str(path) and not flags & os.O_CREAT:
+            os.unlink(path)
+            os.mkfifo(path)
+        return real(p, flags, *a)
+
+    monkeypatch.setattr(os, "open", swap)
+    with pytest.raises(KeyStoreError, match="isn't a file"):
+        load_key(str(tmp_path))
+
+
+def test_another_musikata_making_the_key_first_gives_both_one_key(tmp_path):
+    """Two starting at once: the one whose key is linked in second reads the first's."""
+    theirs = keys.key_from_seed(bytes([9]) * 32)
+
+    def racing():
+        (tmp_path / KEY_FILE).write_bytes(keys.private_pem(theirs))  # the other won meanwhile
+        return made()
+
+    assert load_key(str(tmp_path), new_key=racing) == store.KeyFound(theirs)
+    assert keys.key_from_pem((tmp_path / KEY_FILE).read_bytes()) == theirs
+    assert sorted(p.name for p in tmp_path.iterdir()) == [KEY_FILE]
+
+
+def test_a_key_half_written_by_another_musikata_stops_this_start(tmp_path):
+    def racing():
+        (tmp_path / KEY_FILE).write_bytes(b"-----BEGIN PRIVATE KEY-----\n")
+        return made()
+
+    with pytest.raises(KeyStoreError, match="being written by another MusiKata"):
+        load_key(str(tmp_path), new_key=racing)
+
+
+def test_a_filesystem_without_links_gets_the_key_made_in_place(tmp_path, monkeypatch):
+    def no_links(a, b):
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", no_links)
+    assert load_key(str(tmp_path), new_key=made) == store.KeyFound(made(), made=True)
+    assert keys.key_from_pem((tmp_path / KEY_FILE).read_bytes()) == made()
+    assert sorted(p.name for p in tmp_path.iterdir()) == [KEY_FILE]
+    if os.name == "posix":
+        assert mode(tmp_path / KEY_FILE) == 0o600
+    (tmp_path / KEY_FILE).unlink()
+    theirs = keys.key_from_seed(bytes([9]) * 32)
+
+    def racing():
+        (tmp_path / KEY_FILE).write_bytes(keys.private_pem(theirs))
+        return made()
+
+    assert load_key(str(tmp_path), new_key=racing) == store.KeyFound(theirs)
+
+
+def test_what_a_crash_left_beside_the_key_is_swept_after_a_minute(tmp_path):
+    for name in (".sync-cert-abc.pem", ".sync-key-abc.tmp", ".sync-cert-new.pem", "notes.txt"):
+        (tmp_path / name).write_text("x")
+    old = time.time() - 120
+    for name in (".sync-cert-abc.pem", ".sync-key-abc.tmp", "notes.txt"):
+        os.utime(tmp_path / name, (old, old))
+    load_key(str(tmp_path), new_key=made)
+    left = sorted(p.name for p in tmp_path.iterdir())
+    assert left == [".sync-cert-new.pem", "notes.txt", KEY_FILE]  # a fresh one may be in use
+    assert store.sweep(str(tmp_path / "none")) == []
 
 
 # ---------- the certificate's file
@@ -305,11 +385,42 @@ def test_a_file_that_cant_be_read_is_never_written_over(tmp_path):
     assert found.state == UNREADABLE and not found.writable
 
 
-def test_a_file_not_utf8_is_read_as_far_as_it_can_be(tmp_path):
+def test_a_file_not_utf8_is_broken_and_never_written_over(tmp_path):
+    """Latin-1 a person's editor saved: read as text it would lose its letters at the next
+    write, so it is broken (A2.10) and left as it is."""
     path = tmp_path / "x.json"
-    path.write_bytes(b'{"format": 1, "name": "\xff"}')
+    path.write_bytes(b'{"format": 1, "name": "Caf\xe9 PC"}')
     found = read_json(str(path), 1)
-    assert found.state == OK and found.data == {"format": 1, "name": "�"}
+    assert found.state == BROKEN and not found.writable and "UTF-8" in found.detail
+
+
+@pytest.mark.parametrize("text", ["[" * 100_000, '{"a":' * 100_000 + "1" + "}" * 100_000])
+def test_a_file_nested_past_what_the_parser_goes_is_broken(tmp_path, text):
+    path = tmp_path / "x.json"
+    path.write_text(text)
+    assert read_json(str(path), 1).state == BROKEN
+
+
+@POSIX
+def test_a_link_planted_at_a_temporary_name_is_never_followed(tmp_path):
+    victim = tmp_path / "victim.txt"
+    victim.write_text("precious\n")
+    folder = tmp_path / ".musikata" / "sync"
+    folder.mkdir(parents=True)
+    os.symlink(victim, folder / "cluster.json.tmp")
+    assert write_json(str(folder / "cluster.json"), {"a": 1}, 1)
+    assert victim.read_text() == "precious\n"
+    assert not (folder / "cluster.json").is_symlink()
+    assert sorted(p.name for p in folder.iterdir()) == ["cluster.json", "cluster.json.tmp"]
+
+
+@POSIX
+def test_a_written_file_has_the_systems_usual_permissions(tmp_path):
+    path = tmp_path / "x.json"
+    assert write_json(str(path), {}, 1)
+    umask = os.umask(0)
+    os.umask(umask)
+    assert mode(path) == 0o666 & ~umask
 
 
 def test_a_file_is_written_whole_with_its_format_and_every_field_kept(tmp_path):
@@ -335,7 +446,6 @@ def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(tmp_path, m
     assert sorted(p.name for p in tmp_path.iterdir()) == ["cluster.json"]
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="a file where the folder goes")
 def test_a_write_into_a_folder_that_cant_be_made_says_no(tmp_path):
     (tmp_path / ".musikata").write_text("a file, not a folder")
     assert not write_json(str(tmp_path / ".musikata" / "sync" / "x.json"), {}, 1)

@@ -730,3 +730,45 @@ def test_a_file_urls_path_is_the_file_it_names():
         "/Users/a/Library/Caches/T+1-256.jpg"
     )
     assert os.path.basename(nowplaying_mac.path_of("file:///c/x.png")) == "x.png"
+
+
+def test_the_systems_raise_brings_a_released_window_back_and_windows_controls_start_again_over_it(
+    tmp_path, index, qapp
+):
+    """R20.8: the window released while the music plays on, the system's Raise asks for it again
+    (`lift`); made again, Raise shows it. Windows' controls, a window's own (`windowed`), start
+    again over the window given, the song told anew; elsewhere the backend stays as it is."""
+    p = bridges.Player(str(tmp_path), FakeEngine(), read=index.read)
+    backends = []
+
+    def opener(send, position, window):
+        backends.append(FakeBackend(send, position, window))
+        return backends[-1]
+
+    first, anchor, again = QWindow(), QWindow(), QWindow()
+    mc = media.MediaControls(p, opener, None, first)
+    lifted = []
+    mc.lift = lambda: lifted.append(1)
+    mc.rebind(None)  # released, elsewhere than Windows: the backend stays
+    assert len(backends) == 1 and not backends[0].closed
+    mc.obey(controls.Command(controls.RAISE))
+    assert lifted == [1] and not first.isVisible()
+    mc.rebind(anchor, windowed=True)  # Windows: the controls move to a window of their own
+    assert len(backends) == 2 and backends[0].closed and backends[1].window is anchor
+    assert backends[1].told and backends[1].told[0][0] in ("song", "state")
+    mc.rebind(again)  # made again: Raise shows it, the anchor's controls kept
+    mc.obey(controls.Command(controls.RAISE))
+    assert again.isVisible() and lifted == [1] and len(backends) == 2
+    mc.close()
+    assert backends[1].closed
+
+    def refused(send, position, window):
+        raise RuntimeError("no window handle")
+
+    broken = media.MediaControls(p, opener, None, first)
+    broken._opener = refused
+    broken.rebind(anchor, windowed=True)  # it plays on without them, said
+    assert broken.backend is None
+    broken.close()
+    p.close()
+    again.close()

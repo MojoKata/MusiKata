@@ -148,17 +148,22 @@ def said(path, text):
 
 @pytest.mark.slow
 def test_started_at_login_it_has_no_window_and_starting_it_again_brings_it(tmp_path):
-    """R20.8, R1.6: --background starts MusiKata without its window, its icon shown (offscreen
-    has no tray: so it says); started again, it hands over and exits, and the running one makes
-    its window."""
+    """R20.8, R1.6: with Keep running on, --background starts MusiKata to its icon (offscreen has
+    no tray: so it says); started again, it hands over and exits, and the running one makes its
+    window again."""
     music = tmp_path / "Music"
     music.mkdir()
+    shared = tmp_path / "data" / "settings"  # settings.shared_path's, under MUSIKATA_DATA
+    shared.mkdir(parents=True)
+    (shared / "settings.json").write_text('{"format": 1, "sync": {"keep_running": true}}')
     first, first_log = start(tmp_path, "--background", "--root", str(music))
     try:
         deadline = time.monotonic() + PROCESS_S
         while not said(first_log, "the desktop has no tray") and time.monotonic() < deadline:
             assert first.poll() is None, text_of(first_log)
             time.sleep(0.1)  # polling the log of a process of its own (testing.md)
+        assert said(first_log, "started at login: to the icon")
+        assert said(first_log, "the music plays on")  # its window released before it showed
         assert not said(first_log, "the window opens again")
         second, second_log = start(tmp_path, "--root", str(music))
         assert second.wait(PROCESS_S) == 0, text_of(second_log)
@@ -170,3 +175,21 @@ def test_started_at_login_it_has_no_window_and_starting_it_again_brings_it(tmp_p
     finally:
         first.send_signal(signal.SIGTERM) if os.name != "nt" else first.terminate()
         first.wait(PROCESS_S)
+
+
+@pytest.mark.slow
+def test_started_at_login_with_keep_running_off_it_opens_its_window(tmp_path):
+    """R20.8: the same login item, Keep running off: MusiKata opens its window, as any start."""
+    music = tmp_path / "Music"
+    music.mkdir()
+    run, log = start(tmp_path, "--background", "--root", str(music))
+    try:
+        deadline = time.monotonic() + PROCESS_S
+        while not said(log, "the desktop has no tray") and time.monotonic() < deadline:
+            assert run.poll() is None, text_of(log)
+            time.sleep(0.1)  # polling the log of a process of its own (testing.md)
+        assert said(log, "started at login: to the window")
+        assert not said(log, "the music plays on")
+    finally:
+        run.send_signal(signal.SIGTERM) if os.name != "nt" else run.terminate()
+        run.wait(PROCESS_S)

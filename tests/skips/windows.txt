@@ -6,3 +6,13 @@ tests/test_app_mpris.py::*  # MPRIS is Linux's (A4.5): there is no D-Bus daemon 
 tests/test_library_inotify.py::*  # inotify is Linux's (A2.4): QFileSystemWatcher watches here, and its tests are tests/test_library_watch.py's
 tests/test_app_bridges.py::test_a_file_rewritten_in_place_is_rescanned_while_it_runs  # inotify is Linux's (A2.4); a retag here is tier 3's (R2.4)
 tests/test_online_fingerprint.py::test_the_real_fpcalc_fingerprints_a_tone  # the real fpcalc is fetched for tier 1 only (scripts/python-standalone.sh, build/fpcalc/); each build's own is run by its test script (--fingerprint, A7.3)
+tests/test_sync_store.py::test_a_key_others_can_read_or_write_is_made_private_again_and_used  # POSIX permissions: a profile's files are its user's by Windows' own rights (A8.4)
+tests/test_sync_store.py::test_a_key_its_user_alone_can_read_is_left_as_it_is  # POSIX permissions (A8.4)
+tests/test_sync_store.py::test_a_key_that_cant_be_read_stops_sync_and_is_never_made_again  # POSIX permissions make it unreadable; Windows' rights aren't chmod's
+tests/test_sync_store.py::test_a_fifo_where_the_key_belongs_is_refused_without_waiting_on_it  # FIFOs are POSIX's
+tests/test_sync_store.py::test_a_fifo_put_there_after_the_look_is_never_waited_on  # FIFOs are POSIX's
+tests/test_sync_store.py::test_a_file_that_cant_be_read_is_never_written_over  # POSIX permissions make it unreadable
+tests/test_sync_store.py::test_a_link_planted_at_a_temporary_name_is_never_followed  # symbolic links need an administrator on Windows
+tests/test_sync_store.py::test_a_written_file_has_the_systems_usual_permissions  # the umask is POSIX's
+tests/test_sync_net.py::test_a_system_tool_missing_failing_or_late_answers_none  # the tools it runs are POSIX sh's; Windows' PowerShell is faked in the tests beside it
+tests/test_sync_net.py::test_a_certificate_that_cant_be_loaded_keeps_sync_off_and_says_why  # a read-only folder is POSIX permissions'

@@ -112,6 +112,9 @@ class MediaControls(QObject):
     ) -> None:
         super().__init__()
         self._player, self._art, self._window, self._leave = player, art, window, leave
+        self._opener = opener
+        # what the system's Raise does while the window is released (R20.8): it makes it again
+        self.lift: Callable[[], object] | None = None
         self._clock = clock or SystemClock()
         self._watch = Watch()
         self._song: Song | None = None
@@ -216,7 +219,9 @@ class MediaControls(QObject):
                 "the system's media controls: %s %s", name, value if value is not None else ""
             )
             if name == "raise":
-                if self._window is not None:
+                if self._window is None and self.lift is not None:
+                    self.lift()
+                elif self._window is not None:
                     self._window.show()
                     self._window.raise_()
                     self._window.requestActivate()
@@ -226,6 +231,29 @@ class MediaControls(QObject):
                 getattr(self._player, name)()
             else:
                 getattr(self._player, name)(value)
+
+    def rebind(self, window: QWindow | None, windowed: bool = False) -> None:
+        """The window changed while the music plays on (R20.8): released (None; the system's Raise
+        then calls `lift`), or made again. `windowed`: the backend is a window's own (Windows'
+        controls are, `smtc`), and starts again over `window`, the song told anew."""
+        self._window = window
+        if not windowed or self._opener is None or window is None:
+            return
+        if self.backend is not None:
+            for signal in self._signals():
+                signal.disconnect(self._follow)
+            self.backend.close()
+            self.backend = None
+        self._song = self._state = None
+        try:
+            self.backend = self._opener(self.commanded.emit, self._position, window)
+        except Exception as e:  # as at the start: it plays on without them
+            log.warning("the system's media controls didn't start again (%s: %s); MusiKata "
+                        "plays without them", type(e).__name__, str(e))  # fmt: skip
+            return
+        for signal in self._signals():
+            signal.connect(self._follow)
+        self._follow()
 
     def close(self) -> None:
         """Lets go of the system's controls, and waits for a cover being found: for closing,

@@ -81,6 +81,10 @@ Root: HKA; Subkey: "Software\Classes\.m3u\OpenWithProgids"; ValueType: string; V
 Root: HKA; Subkey: "Software\Classes\Applications\musikata.exe\SupportedTypes"; ValueType: string; ValueName: ".m3u"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\.m3u8\OpenWithProgids"; ValueType: string; ValueName: "MusiKata.Playlist"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\musikata.exe\SupportedTypes"; ValueType: string; ValueName: ".m3u8"; ValueData: ""
+; Start at login (R20.8): MusiKata writes this value itself when the switch is on (musikata.login);
+; never made here, only taken out when MusiKata is uninstalled, so nothing starts a MusiKata gone.
+; HKCU always: the switch is the user's own, whoever installed MusiKata
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "MusiKata"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
 Filename: "{app}\musikata.exe"; Description: "Open MusiKata"; Flags: postinstall nowait skipifsilent runasoriginaluser

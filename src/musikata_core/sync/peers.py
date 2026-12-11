@@ -63,6 +63,7 @@ EXPLAIN_FOR = 600.0  # seconds a key's refusals are explained to it after Explai
 TICK = 5.0  # the longest `deadline` lets pass while sync is on
 SLEEP_GAP = 30.0  # a gap past a tick this long means the computer slept
 BLOCKED_AFTER = 3  # failures in a row before a firewall may be blocking a copy
+MOST_HEARD = 64  # instances heard kept at once: beyond, the oldest not a copy's is forgotten
 
 # why peers drops a connection
 SYNC_OFF = "sync off"
@@ -242,6 +243,8 @@ class Snapshot:
     copies: tuple[Copy, ...]  # the cluster's other members, by name
     targets: tuple[TargetState, ...]
     refusals: tuple[Refusal, ...] = ()  # latest first
+    public: bool | None = None  # the system calls this network Public: not announced (A8.5)
+    announced: bool = False  # the announcement made now
 
     @property
     def any_online(self) -> bool:
@@ -434,6 +437,7 @@ class _Port:
     retry_at: float | None = None
     announced: bool = False
     listening: bool = False
+    bound: int | None = None  # the port bound, which the announcement names
 
 
 class Peers:
@@ -456,6 +460,7 @@ class Peers:
         self.never_reached = never_reached
         self.log_format = log_format
         self.on = False
+        self.public: bool | None = None
         self._port = _Port(number=port)
         self._addresses: tuple[str, ...] = ()
         self._copies: dict[str, _Copy] = {}
@@ -517,9 +522,29 @@ class Peers:
         if self._port.state is not PortState.OPENING:
             return acts
         self._port.state, self._port.listening, self._port.detail = PortState.LISTENING, True, ""
-        self._port.announced = True
-        acts.append(Announce(port, self.instance))
+        self._port.bound = port
+        self._announce(acts)
         return acts
+
+    def set_public(self, public: bool | None) -> list[Action]:
+        """Whether the system calls this network Public (A8.5): while it does, this computer isn't
+        announced (it still finds others); unknown or not, it is, while listening."""
+        acts = self._look()
+        self.public = public
+        if public is True and self._port.announced:
+            self._port.announced = False
+            acts.append(Unannounce())
+        else:
+            self._announce(acts)
+        return acts
+
+    def _announce(self, acts: list[Action]) -> None:
+        port = self._port
+        ready = self.on and port.listening and port.bound is not None and not port.announced
+        if ready and self.public is not True:
+            assert port.bound is not None
+            port.announced = True
+            acts.append(Announce(port.bound, self.instance))
 
     def bind_failed(self, in_use: bool, detail: str = "") -> list[Action]:
         """The port couldn't be opened: in use by another app, or refused (`detail` says why). The
@@ -552,12 +577,22 @@ class Peers:
         return acts
 
     def heard(self, name: str) -> list[Action]:
-        """An instance heard announcing (A8.5): tried at once. This computer's own is passed by."""
+        """An instance heard announcing (A8.5): tried at once. This computer's own is passed by.
+        At most MOST_HEARD are kept: beyond, the oldest heard that isn't being tried, isn't
+        connected and was never reached as one of the cluster's copies is forgotten (the newest
+        itself when every other is one of those)."""
         acts = self._look()
         if not self.on or name == self.instance or Instance(name) in self._targets:
             return acts
         self._targets[Instance(name)] = _Target(at=self.clock.monotonic())
+        heard = [k for k in self._targets if isinstance(k, Instance)]
+        if len(heard) > MOST_HEARD:
+            spare = (k for k in heard if self._forgettable(self._targets[k]))
+            del self._targets[next(spare, Instance(name))]
         return acts + self._due()
+
+    def _forgettable(self, t: _Target) -> bool:
+        return t.state not in (Try.TRYING, Try.REACHED) and t.computer not in self._copies
 
     def gone(self, name: str) -> list[Action]:
         """An instance no longer heard (its goodbye, or its time out): no more tries. A connection
@@ -654,9 +689,13 @@ class Peers:
         return acts
 
     def network_changed(self) -> list[Action]:
-        """The network changed (the app's QNetworkInformation): connect again, at once."""
+        """The network changed (the app's QNetworkInformation): connect again, at once; a target
+        found to be this computer is tried again too, as its address may be another's now."""
         acts = self._look()
         if self.on:
+            for t in self._targets.values():
+                if t.state is Try.MINE:
+                    t.state = Try.DUE
             self._again(acts, NETWORK, self.clock.now())
         return acts
 
@@ -708,7 +747,7 @@ class Peers:
         )
         return Snapshot(
             self.on, port, address_line(self._addresses, self._port.number),
-            self.never_reached, copies, targets, refusals,
+            self.never_reached, copies, targets, refusals, self.public, self._port.announced,
         )  # fmt: skip
 
     # ----- the inside
@@ -744,6 +783,7 @@ class Peers:
         if self._port.listening or self._port.state is PortState.OPENING:
             acts.append(StopListening())
         self._port.announced = self._port.listening = False
+        self._port.bound = None
 
     def _drop_all(self, acts: list[Action], reason: str, seen: datetime) -> None:
         for computer in self._online():
