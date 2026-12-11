@@ -72,10 +72,10 @@ plugin platforms/qwayland                               linux
 plugin platforms/qwindows                               windows
 plugin platforms/qcocoa                                 macos
 # the network's changes, which sync reconnects on (QNetworkInformation, A8.6): NetworkManager's on
-# Linux, the Network List Manager on Windows, SystemConfiguration's reachability on macOS
+# Linux, the Network List Manager on Windows, Network framework's path monitor on macOS
 plugin networkinformation/qnetworkmanager               linux
 plugin networkinformation/qnetworklistmanager           windows
-plugin networkinformation/qscnetworkreachability        macos
+plugin networkinformation/qapplenetworkinformation      macos
 # X11's OpenGL, and Wayland's windows, decorations and OpenGL
 plugin xcbglintegrations/qxcb-glx-integration           linux
 plugin xcbglintegrations/qxcb-egl-integration           linux
