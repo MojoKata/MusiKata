@@ -1318,3 +1318,20 @@ A table row is traced whole, its cells as written.
 | R20.2 | The computer's id stays the one it has (A2.8), and wherever a copy trusts it, the key's fingerprint is kept beside that id | test_the_fingerprint_is_the_sha256_of_the_public_key_in_lower_case_hex, test_any_keys_certificate_gives_back_its_key_and_fingerprint, later: #177 |
 | R20.2 | A computer whose key is lost or replaced while its settings stay makes a new key under the same id (R20.12) | later: #178 |
 | R20.2 | A computer whose shared settings folder is lost loses its id too, and comes back as a new computer | later: #177 |
+
+## 20.4. The port and the connection
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.4 | The port and the connection. - A fixed port (A8 names it), which the Sync page can change | later: #178 |
+| R20.4 | If it is in use when sync turns on, the Sync page says so | later: #178 |
+| R20.4 | MusiKata never moves to another port on its own | later: #178 |
+| R20.4 | The page shows this computer's address, ready to type on another one | later: #178 |
+| R20.4 | The page shows this computer's address, ready to type on another one ("This computer: 192.168.1.20:22718"). - Nothing listens or announces until sync is turned on | later: #178 |
+| R20.4 | The page shows this computer's address, ready to type on another one ("This computer: 192.168.1.20:22718"). - Nothing listens or announces until sync is turned on, and turning it off closes the port and stops the announcement. - Every connection is TLS, each side's key checked against the fingerprint kept for it | test_a_whole_session_runs_over_tls_13_between_two_keys, test_every_purpose_standing_versions_and_clock_ends_as_a8_6_says, test_every_failed_proof_tells_the_caller_only_not_accepted, test_a_proof_that_doesnt_check_out_is_refused_before_anything_is_said, test_the_signature_is_checked_before_anything_the_proof_claims, test_a_machine_in_the_middle_relaying_the_proof_to_another_listener_fails, test_a_proof_replayed_from_an_earlier_connection_fails, test_a_known_id_with_a_new_key_is_refused_naming_the_computer, test_a_proof_claiming_the_listeners_own_key_or_id_is_refused_never_naming_it, later: #178 |
+| R20.4 | An announcement heard starts a connection, and the connection and its heartbeat keep each copy's state | test_a_ping_goes_after_30_seconds_of_saying_nothing, test_once_proved_a_slow_file_never_times_out, test_before_the_proof_a_slow_frame_closes_at_the_greetings_90_seconds, test_heard_pings_keep_a_connection_open_for_hours, test_90_seconds_of_silence_ends_the_connection_last_heard_then, test_a_connection_cut_after_any_delivery_closes_both_as_lost, later: #178 |
+| R20.4 | Online, or "Last seen Dec 9" | test_90_seconds_of_silence_ends_the_connection_last_heard_then, later: #178 |
+| R20.4 | A laptop that sleeps or changes network connects again on its own | test_a_tick_long_after_the_last_closes_for_silence_with_no_ping_first, test_a_sleep_the_monotonic_clock_doesnt_count_leaves_the_timers_where_they_were, later: #178 |
+| R20.4 | Copies compare clocks on connecting | test_every_purpose_standing_versions_and_clock_ends_as_a8_6_says, test_a_clock_ask_never_answered_is_asked_again_every_10_minutes, test_the_clock_offset_is_within_half_the_round_trips_lopsidedness, test_the_offset_is_the_others_time_less_half_the_trip |
+| R20.4 | Sync with a copy whose clock is more than 5 minutes off this one's pauses | test_clocks_further_apart_than_5_minutes_are_off, test_every_purpose_standing_versions_and_clock_ends_as_a8_6_says, test_the_clocks_are_compared_again_every_10_minutes_and_a_jump_shows, later: #178 |
+| R20.4 | Each side states the log format it writes on connecting (R20.13) | test_versions_and_the_log_format_are_said_whatever_comes_of_them, test_a_hello_with_fields_it_doesnt_know_and_a_newer_log_format_is_read |
