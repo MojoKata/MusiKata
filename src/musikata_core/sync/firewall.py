@@ -25,7 +25,7 @@ MDNS_PORT = 5353  # UDP
 _ACTIVE = frozenset({"active", "reloading"})
 
 FIRST_ON = (
-    "Your system may ask whether MusiKata can accept connections. Allow it on private networks so "
+    "Your system may ask whether to allow incoming connections. Allow them on private networks so "
     "your other computers can reach this one."
 )  # R20.5's line before sync is first turned on
 PUBLIC_NOTE = (

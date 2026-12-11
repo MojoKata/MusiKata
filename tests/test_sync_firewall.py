@@ -100,7 +100,7 @@ def test_each_firewalls_command_is_a8_7s_and_any_other_has_none():
 
 def test_the_line_before_sync_is_first_turned_on_is_r20_5s():
     assert FIRST_ON == (
-        "Your system may ask whether MusiKata can accept connections. Allow it on private networks"
+        "Your system may ask whether to allow incoming connections. Allow them on private networks"
         " so your other computers can reach this one."
     )
 

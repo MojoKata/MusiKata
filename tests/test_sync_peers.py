@@ -22,9 +22,11 @@ from hypothesis import strategies as st
 from musikata_core.sync import peers, session
 from musikata_core.sync.peers import (
     BLOCKED_AFTER,
+    EXPLAIN_FOR,
     NETWORK,
     OTHER_KEPT,
     PORT,
+    REFUSALS,
     SLEPT,
     STALE,
     SYNC_OFF,
@@ -51,6 +53,7 @@ from musikata_core.sync.peers import (
     newer_format_text,
     off_by_text,
     port_text,
+    refused_text,
     slept,
     wait_after,
 )
@@ -117,8 +120,10 @@ def ready(computer, log_format=1):
     return Ready(computer, KEY, 1, log_format)
 
 
-def closed(reason=session.LOST, *, by_other=False, computer=None, heard=0.0):
-    return Closed(reason, by_other, "", computer, heard)
+def closed(
+    reason=session.LOST, *, by_other=False, computer=None, heard=0.0, detail="", fingerprint=None
+):
+    return Closed(reason, by_other, detail, computer, heard, fingerprint)
 
 
 def connects(acts):
@@ -477,6 +482,7 @@ TARGET_EVENTS = (
     "is this computer",
     "not in cluster",
     "refused by the other",
+    "not accepted",
     "network changed",
     "slept",
     "sync off",
@@ -516,6 +522,8 @@ def _target_event(p, clock, attempt, event):
         return p.event("c1", closed(session.THIS_COMPUTER))
     if event == "not in cluster":
         return p.event("c1", closed(session.NOT_IN_CLUSTER))
+    if event == "not accepted":
+        return p.event("c1", closed(session.NOT_ACCEPTED, by_other=True))
     if event == "refused by the other":
         return p.event("c1", closed(session.NOT_IN_CLUSTER, by_other=True))
     if event == "network changed":
@@ -564,6 +572,7 @@ TARGET_TABLE = {
         "is this computer": ("this computer", []),
         "not in cluster": ("not ours", []),
         "refused by the other": ("due", []),
+        "not accepted": ("due", []),
         "network changed": ("trying", [DN, C]),
         "slept": ("trying", [DT, C]),
         "sync off": ("due", [DO]),
@@ -576,6 +585,7 @@ TARGET_TABLE = {
         "is this computer": ("due", []),
         "not in cluster": ("due", []),
         "refused by the other": ("due", []),
+        "not accepted": ("due", []),
         "network changed": ("trying", [DN, C]),
         "slept": ("trying", [DT, C]),
         "sync off": ("due", [DO]),
@@ -941,7 +951,34 @@ def test_a_copys_clock_is_off_past_5_minutes_either_way(offset_ms, off, sign):
     call(p, HOST, "c1", LAPTOP)
     p.event("c1", ClockCompared(sign * offset_ms, session.clock_off(sign * offset_ms)))
     line = copy(p, LAPTOP)
-    assert (line.offset_ms, line.clock_off) == (sign * offset_ms, off)
+    assert (line.offset_ms, line.clock_off, line.clock_ok) == (sign * offset_ms, off, not off)
+
+
+def test_a_copys_clock_waits_until_its_first_comparison():
+    """Until its first comparison a copy's clock is unknown, and its sync waits as for a clock
+    off (A8.6): ready is not enough."""
+    p, clock = started()
+    assert not copy(p, LAPTOP).clock_ok  # away
+    call(p, HOST, "c1", LAPTOP)
+    line = copy(p, LAPTOP)
+    assert (line.presence, line.offset_ms, line.clock_off, line.clock_ok) == (
+        Presence.ONLINE,
+        None,
+        False,
+        False,
+    )
+    p.event("c1", ClockCompared(5 * MINUTE, False))
+    assert copy(p, LAPTOP).clock_ok
+    p.event("c1", ClockCompared(-5 * MINUTE - 1, True))
+    line = copy(p, LAPTOP)
+    assert (line.clock_off, line.clock_ok) == (True, False)
+    p.event("c1", ClockCompared(0, False))
+    p.event("c1", closed(heard=clock.monotonic()))
+    p.accepted("in1")
+    p.event("in1", ready(LAPTOP))  # connected again: unknown again until compared
+    assert not copy(p, LAPTOP).clock_ok
+    p.event("in1", ClockCompared(-4 * MINUTE, False))
+    assert copy(p, LAPTOP).clock_ok
 
 
 def test_a_clock_off_and_back_and_forgotten_once_offline():
@@ -993,7 +1030,7 @@ def test_a_copy_writing_a_newer_log_format_says_update_here_until_it_doesnt():
     p, clock = started()
     call(p, HOST, "c1", LAPTOP, log_format=2)
     assert copy(p, LAPTOP).newer_format
-    assert newer_format_text("Laptop") == "Update MusiKata here to keep syncing with Laptop"
+    assert newer_format_text("Laptop") == "Laptop has a newer version. Update here to keep syncing."
     p.event("c1", closed(heard=clock.monotonic()))
     assert copy(p, LAPTOP).newer_format  # kept while away
     p.accepted("in1")
@@ -1090,16 +1127,259 @@ def test_nothing_is_blocked_or_reconnecting_while_sync_is_off():
     assert (s.blocked, s.retry_in) == (False, None)
 
 
+# ---------- refusals: the listing, Explain, and a copy that refused this computer
+
+FP = "ab" * 32
+FP2 = "cd" * 32
+
+
+def refused_in(p, conn, reason, *, computer=LAPTOP, fingerprint=FP, address="192.168.1.50:51000"):
+    p.accepted(conn, address)
+    return p.event(conn, closed(reason, computer=computer, fingerprint=fingerprint))
+
+
+@pytest.mark.parametrize("reason", sorted(REFUSALS))
+@pytest.mark.parametrize("computer", [LAPTOP, "e5e5e5e5-0000-4000-8000-000000000005", None])
+def test_every_refusal_of_a_callers_proof_is_listed_with_its_precise_reason(reason, computer):
+    p, clock = started()
+    fingerprint = None if reason == session.BAD_PROOF else FP.upper()
+    assert refused_in(p, "in1", reason, computer=computer, fingerprint=fingerprint) == []
+    (r,) = p.snapshot().refusals
+    key = FP if fingerprint else "address:192.168.1.50:51000"
+    assert (r.key, r.reason, r.address, r.computer, r.fingerprint, r.at, r.attempts) == (
+        key, reason, "192.168.1.50:51000", computer, fingerprint and FP, clock.now(), 1,
+    )  # fmt: skip
+    assert r.explained_for is None
+
+
+@pytest.mark.parametrize(
+    "ev",
+    [
+        closed(session.LOST),
+        closed(session.TIMED_OUT),
+        closed(session.MALFORMED),
+        closed(session.OUT_OF_STEP),
+        closed(session.NOT_ACCEPTED, by_other=True),
+        closed(session.NOT_IN_CLUSTER, by_other=True, computer=LAPTOP),
+        closed(session.DONE),
+    ],
+)
+def test_a_connection_closed_for_anything_but_a_refusal_here_is_not_listed(ev):
+    p, _ = started()
+    p.accepted("in1", "10.0.0.9:50000")
+    p.event("in1", ev)
+    assert p.snapshot().refusals == ()
+
+
+def test_a_ready_connection_closed_is_never_a_refusal():
+    p, _ = started()
+    p.accepted("in1", "10.0.0.9:50000")
+    p.event("in1", ready(LAPTOP))
+    p.event("in1", closed(session.NOT_IN_CLUSTER, computer=LAPTOP, fingerprint=FP))
+    assert p.snapshot().refusals == ()
+
+
+@pytest.mark.parametrize(
+    ("reason", "computer", "listed"),
+    [
+        (session.NOT_IN_CLUSTER, None, False),  # a stranger heard announcing: any other library's
+        (session.REMOVED, None, False),
+        (session.THIS_COMPUTER, None, False),
+        (session.NOT_IN_CLUSTER, LAPTOP, True),  # a welcome naming another id than its key's
+        (session.ANOTHER_LIBRARY, LAPTOP, True),
+    ],
+)
+def test_a_callers_own_refusal_is_listed_only_when_the_other_claimed_an_id(
+    reason, computer, listed
+):
+    p, _ = started()
+    (c,) = connects(p.add_address(HOST.host, HOST.port))
+    p.opened(c.attempt, "c1")
+    p.event("c1", closed(reason, computer=computer, fingerprint=FP))
+    got = [(r.reason, r.address, r.computer) for r in p.snapshot().refusals]
+    assert got == ([(reason, "192.168.1.37:22718", computer)] if listed else [])
+
+
+def test_an_instances_refusal_is_listed_by_its_name():
+    p, _ = started()
+    (c,) = connects(p.heard("5b1c5b1c5b1c5b1c"))
+    p.opened(c.attempt, "c1")
+    p.event("c1", closed(session.ANOTHER_LIBRARY, computer=DESKTOP, fingerprint=FP))
+    assert p.snapshot().refusals[0].address == "5b1c5b1c5b1c5b1c"
+
+
+def test_a_key_refused_again_is_one_line_its_latest_attempt_counted():
+    p, clock = started()
+    refused_in(p, "in1", session.NOT_IN_CLUSTER, fingerprint=FP)
+    run(p, clock, 60.0)
+    refused_in(p, "in2", session.REMOVED, computer=DESKTOP, fingerprint=FP.upper(),
+               address="10.8.0.4:40000")  # fmt: skip
+    run(p, clock, 60.0)
+    refused_in(p, "in3", session.NEW_KEY, fingerprint=FP2)
+    refused_in(p, "in4", session.BAD_PROOF, fingerprint=None, address="10.0.0.7:1")
+    refused_in(p, "in5", session.BAD_PROOF, fingerprint=None, address="10.0.0.8:1")
+    lines = p.snapshot().refusals
+    assert [(r.key, r.attempts) for r in lines] == [
+        (FP2, 1),
+        ("address:10.0.0.7:1", 1),
+        ("address:10.0.0.8:1", 1),
+        (FP, 2),
+    ]
+    old = lines[-1]
+    assert (old.reason, old.computer, old.address) == (session.REMOVED, DESKTOP, "10.8.0.4:40000")
+    assert old.at == clock.now() - timedelta(seconds=60)
+
+
+def test_dismiss_takes_a_line_off_and_ends_its_explain_and_a_later_attempt_lists_it_again():
+    p, _ = started()
+    refused_in(p, "in1", session.NOT_IN_CLUSTER)
+    refused_in(p, "in2", session.NOT_IN_CLUSTER, fingerprint=FP2)
+    p.explain(FP)
+    p.explain(FP2)
+    assert p.dismiss(FP) == []
+    assert [r.key for r in p.snapshot().refusals] == [FP2]
+    assert p.explaining() == {FP2}
+    assert p.dismiss(FP) == [] and p.dismiss("address:nowhere") == []
+    refused_in(p, "in3", session.NOT_IN_CLUSTER)
+    assert {r.key: r.attempts for r in p.snapshot().refusals} == {FP: 1, FP2: 1}
+    refused_in(p, "in4", session.BAD_PROOF, fingerprint=None, address="10.0.0.7:1")
+    p.dismiss("address:10.0.0.7:1")
+    assert {r.key for r in p.snapshot().refusals} == {FP, FP2}
+
+
+def test_explain_lasts_10_minutes_on_the_monotonic_clock_and_again_when_pressed_again():
+    p, clock = started()
+    assert p.explaining() == frozenset()
+    refused_in(p, "in1", session.NEW_KEY)
+    p.explain(FP.upper())
+    assert p.explaining() == {FP}
+    assert p.snapshot().refusals[0].explained_for == EXPLAIN_FOR == 600.0
+    run(p, clock, 599.0)
+    assert p.explaining() == {FP}
+    assert p.snapshot().refusals[0].explained_for == pytest.approx(1.0)
+    p.explain(FP)  # pressed again: 10 more minutes
+    run(p, clock, 599.9)
+    assert p.explaining() == {FP}
+    run(p, clock, 0.1)
+    assert p.explaining() == frozenset()
+    assert p.snapshot().refusals[0].explained_for is None
+
+
+def test_explain_is_kept_by_the_monotonic_clock_not_the_utc_one():
+    p, clock = started()
+    p.explain(FP)
+    clock.set_back(3600)
+    assert p.explaining() == {FP}
+    clock.sleep(7200)  # asleep: the monotonic clock stood still
+    assert p.explaining() == {FP}
+
+
+def test_an_explains_end_is_a_deadline():
+    p, clock = started()
+    run(p, clock, 2.0)
+    p.explain(FP)
+    run(p, clock, 599.0)
+    assert p.deadline == clock.monotonic() + 1.0
+
+
+def test_explain_needs_a_key():
+    p, _ = started()
+    with pytest.raises(ValueError, match="needs a key"):
+        p.explain("")
+
+
+def test_explain_works_with_sync_off_and_listings_outlast_it():
+    p, _ = started()
+    refused_in(p, "in1", session.REMOVED)
+    p.turn_off()
+    p.explain(FP)
+    assert p.explaining() == {FP} and len(p.snapshot().refusals) == 1
+
+
+def _refused_by_laptop(p, clock, detail=""):
+    call(p, HOST, "c1", LAPTOP)
+    p.event("c1", closed(heard=clock.monotonic()))
+    c = next_try(p, clock)
+    p.opened(c.attempt, "c2")
+    p.event("c2", closed(session.NOT_ACCEPTED, by_other=True, detail=detail))
+
+
+@pytest.mark.parametrize(
+    "detail", ["", session.NOT_IN_CLUSTER, session.NEW_KEY, session.REMOVED, "something newer"]
+)
+def test_a_copy_that_refused_this_computer_says_so_with_the_reason_it_explained(detail):
+    p, clock = started()
+    _refused_by_laptop(p, clock, detail)
+    line = copy(p, LAPTOP)
+    assert (line.refused, line.presence) == (detail, Presence.RECONNECTING)
+    assert target(p, HOST).refused == detail
+    assert p.snapshot().refusals == ()  # its refusal, not this computer's
+
+
+def test_a_refusing_copy_is_never_a_firewall_blocking_it_and_is_tried_again():
+    p, clock = started()
+    _refused_by_laptop(p, clock)
+    for n in range(BLOCKED_AFTER + 2):
+        c = next_try(p, clock)
+        p.opened(c.attempt, f"r{n}")
+        p.event(f"r{n}", closed(session.NOT_ACCEPTED, by_other=True))
+        assert not copy(p, LAPTOP).blocked and copy(p, LAPTOP).refused == ""
+    assert target(p, HOST).failures == BLOCKED_AFTER + 3
+    c = next_try(p, clock)
+    p.failed(c.attempt)  # now unreachable: no longer a refusal, maybe a firewall
+    line = copy(p, LAPTOP)
+    assert (line.refused, line.blocked) == (None, True)
+
+
+def test_a_refusal_clears_once_the_copy_is_ready_again():
+    p, clock = started()
+    _refused_by_laptop(p, clock, session.NEW_KEY)
+    c = next_try(p, clock)
+    p.opened(c.attempt, "c3")
+    assert copy(p, LAPTOP).refused == session.NEW_KEY  # connecting: still says it
+    p.event("c3", ready(LAPTOP))
+    assert copy(p, LAPTOP).refused is None and target(p, HOST).refused is None
+
+
+def test_a_refusing_copy_online_by_another_connection_says_nothing_of_it():
+    p, clock = started()
+    _refused_by_laptop(p, clock)
+    p.accepted("in1")
+    p.event("in1", ready(LAPTOP))
+    assert copy(p, LAPTOP).refused is None
+
+
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [
+        ("", "Desktop refused this computer"),
+        (session.NOT_IN_CLUSTER, "Desktop refused this computer: this computer isn't paired there"),
+        (session.REMOVED, "Desktop refused this computer: this computer was unpaired"),
+        (session.NEW_KEY,
+         "Desktop refused this computer: it knows this computer by another key. Pair it again."),
+        (session.ANOTHER_LIBRARY, "Desktop refused this computer: another library is open there"),
+        (session.BAD_PROOF, "Desktop refused this computer: this computer's key didn't check out"),
+        (session.THIS_COMPUTER, "Desktop refused this computer: this computer has the same key"),
+        ("a newer reason", "Desktop refused this computer: a newer reason"),
+    ],
+)  # fmt: skip
+def test_a_refusals_line_says_who_refused_and_why_when_explained(reason, text):
+    assert refused_text("Desktop", reason) == text
+
+
 # ---------- two copies calling each other at once
 
 
 @pytest.mark.parametrize(
-    ("a_id", "b_id"),
+    ("a_id", "b_id", "kept"),
     [
-        (LAPTOP, ME),
-        (ME, LAPTOP),
-        (LAPTOP.upper(), ME),  # ids in another case
-        (ME.upper(), LAPTOP),
+        (LAPTOP, ME, "a→b"),
+        (ME, LAPTOP, "b→a"),
+        # ids are compared exactly as written (A2.8 writes lower case): an id in capitals sorts
+        # before every lower-case one, so both sides still choose the same
+        (LAPTOP.upper(), ME, "a→b"),
+        (ME.upper(), LAPTOP, "a→b"),
+        (ME, LAPTOP.upper(), "b→a"),
     ],
 )
 @pytest.mark.parametrize(
@@ -1111,7 +1391,7 @@ def test_nothing_is_blocked_or_reconnecting_while_sync_is_off():
         ("b in", "a in", "b out", "a out"),
     ],
 )
-def test_two_copies_calling_each_other_at_once_keep_the_same_connection(a_id, b_id, order):
+def test_two_copies_calling_each_other_at_once_keep_the_same_connection(a_id, b_id, kept, order):
     """A calls B on "a→b" and B calls A on "b→a"; each side sees both ready, in any order, and
     both drop the one the higher id made."""
     a, _ = started(me=a_id, members={b_id: "B"})
@@ -1132,8 +1412,7 @@ def test_two_copies_calling_each_other_at_once_keep_the_same_connection(a_id, b_
             else ("b→a" if way == "out" else "a→b")
         )
         dropped[side] += [d.conn for d in drops(p.event(conn, ready(other)))]
-    lower_calls = "a→b" if a_id.lower() < b_id.lower() else "b→a"
-    other_one = "b→a" if lower_calls == "a→b" else "a→b"
+    other_one = "b→a" if kept == "a→b" else "a→b"
     assert dropped == {"a": [other_one], "b": [other_one]}
     for p in (a, b):
         assert [c.presence for c in p.snapshot().copies] == [Presence.ONLINE]
@@ -1371,6 +1650,17 @@ OPS = st.one_of(
         st.tuples(st.sampled_from(["o1", "in1"]), st.integers(-10 * MINUTE, 10 * MINUTE)),
     ),
     st.tuples(st.just("network"), st.none()),
+    st.tuples(st.just("explain"), st.sampled_from([FP, FP2])),
+    st.tuples(st.just("dismiss"), st.sampled_from([FP, FP2, "address:"])),
+    st.tuples(
+        st.just("refused"),
+        st.tuples(
+            st.sampled_from(["in1", "in2", "o1"]),
+            st.sampled_from(sorted(REFUSALS)),
+            st.sampled_from([FP, FP2, None]),
+            st.booleans(),
+        ),
+    ),  # fmt: skip
     st.tuples(st.just("tick"), st.none()),
     st.tuples(st.just("members"), st.booleans()),
 )
@@ -1428,6 +1718,14 @@ def test_any_sequence_of_calls_keeps_one_connection_per_copy_and_tries_only_what
             acts = p.event(arg[0], ClockCompared(arg[1], session.clock_off(arg[1])))
         elif op == "network":
             acts = p.network_changed()
+        elif op == "explain":
+            acts = p.explain(arg)
+        elif op == "dismiss":
+            acts = p.dismiss(arg)
+        elif op == "refused" and arg[0] in live:
+            live.discard(arg[0])
+            ev = closed(arg[1], by_other=arg[3], computer=LAPTOP, fingerprint=arg[2])
+            acts = p.event(arg[0], ev)
         elif op == "tick":
             acts = p.tick()
         elif op == "members":
@@ -1454,5 +1752,11 @@ def test_any_sequence_of_calls_keeps_one_connection_per_copy_and_tries_only_what
         for line in snap.copies:
             assert (line.presence is Presence.ONLINE) == (line.computer in ready_to)
             assert line.offset_ms is None or line.presence is Presence.ONLINE
+            assert not line.clock_ok or line.offset_ms is not None
         for s in snap.targets:
             assert s.retry_in is None or s.retry_in >= 0
+            assert not (s.blocked and s.refused is not None)
+        for r in snap.refusals:
+            assert r.explained_for is None or 0 < r.explained_for <= EXPLAIN_FOR
+            assert r.key == (r.fingerprint or f"address:{r.address}")
+        assert p.explaining() <= {FP, FP2}
