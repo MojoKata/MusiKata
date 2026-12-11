@@ -535,6 +535,7 @@ class Engine:
         self.peers.addresses(self._addresses())
         await self.net.start_finding()
         self.net.act(self.peers.turn_on())
+        self.net.heard_held()  # what mDNS heard as it started, before sync was on in peers
         self._help = firewall.help_for(self.platform, self._services, self.config.port)
         self._changed()
         if self.platform.startswith(firewall.LINUX):

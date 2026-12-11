@@ -741,6 +741,7 @@ class Net:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._wake = asyncio.Event()
         self._finding = False
+        self._held: list[str] = []  # instances heard while finding, before peers is on
         self._ending = False  # closing for good: whatever is accepted now is let go
         self._servers: list[asyncio.Server] = []  # closed, their clients to abort at the end
         self._closing: set[asyncio.Task[None]] = set()  # servers being shut (never cancelled)
@@ -1274,6 +1275,7 @@ class Net:
         if self.finder is None or not self._finding:
             return
         self._finding = False
+        self._held.clear()
         async with self._mdns:
             try:
                 await self.finder.stop()
@@ -1282,12 +1284,28 @@ class Net:
         self._changed()
 
     def _heard(self, instance: str) -> None:
-        if _INSTANCE.fullmatch(instance):
+        """An instance heard: to peers, or, heard as mDNS starts and before sync is on in peers (a
+        finder may report what it hears before its start returns), held until it is (`heard_held`),
+        never dropped."""
+        if not _INSTANCE.fullmatch(instance):
+            return
+        if self.peers.on:
             self.act(self.peers.heard(instance))
+        elif self._finding and instance not in self._held and len(self._held) < peers.MOST_HEARD:
+            self._held.append(instance)
 
     def _gone(self, instance: str) -> None:
         if _INSTANCE.fullmatch(instance):
+            if instance in self._held:
+                self._held.remove(instance)
             self.act(self.peers.gone(instance))
+
+    def heard_held(self) -> None:
+        """Sync on in peers: the instances heard as mDNS started given to it, in the order heard."""
+        held, self._held = self._held, []
+        if self.peers.on:
+            for instance in held:
+                self.act(self.peers.heard(instance))
 
     async def _mdns_do(self, call: Callable[[Finder], Coroutine[Any, Any, None]]) -> None:
         """An announcement made or taken back, after the ones asked before it."""

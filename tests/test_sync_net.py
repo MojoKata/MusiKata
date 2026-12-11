@@ -1644,6 +1644,29 @@ def test_a_cluster_changed_drops_a_copy_no_longer_in_it(make):
 
 
 @slow
+def test_an_instance_heard_while_mdns_starts_is_kept_until_sync_is_on(make):
+    """A8.5: a finder may report what it hears before its start returns (sync turning on, not yet
+    on in peers); such an instance is kept and tried once sync is on, never dropped. Heard gone
+    meanwhile, it is forgotten."""
+    mdns = Mdns()
+    alone = session.Cluster()
+    laptop = make("Laptop", cluster=alone, finder=NetFinder(mdns), instance=lambda: "1" * 16)
+    assert wait_until(lambda: "1" * 16 in mdns.announced)
+    mdns.announced["4" * 16] = [("127.0.0.1", 9)]  # heard at start, gone before sync is on
+
+    class Going(NetFinder):
+        async def start(self, heard, gone):
+            await super().start(heard, gone)  # heard "1…" and "4…" before returning
+            gone("4" * 16)
+
+    studio = make("Studio", cluster=alone, finder=Going(mdns), instance=lambda: "0" * 16)
+    assert wait_until(lambda: studio.call(lambda: studio.peers.instances) == ["1" * 16])
+    studio.find(True)
+    assert wait_until(lambda: [f.name for f in studio.state().found] == ["Laptop"])
+    assert port_of(laptop)
+
+
+@slow
 def test_find_computers_asks_each_instance_heard_its_name_now_and_as_more_are_heard(make):
     """A8.5, R20.3, R20.10: Find computers connects to each MusiKata heard and asks its display
     name, listing the answers by name and address (none of an unpaired library "Paired"); one
