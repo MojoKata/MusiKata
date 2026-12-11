@@ -223,7 +223,7 @@ R20.15. **What moves.**
 | The audio replaced at one path (a better rip) | The new file is sent, and each copy moves its old one to its trash |
 | A move or rename | Found by the audio hash and done as a move, never sent again |
 | **Move to trash** in MusiKata (R2.11) | A delete: each copy moves the file to its own trash (Principle 5) |
-| A song or file a scan finds missing | Not a delete: listed on every copy (R20.23), with **Move to trash** (on every copy) and **Send back** |
+| A song or file a scan finds missing | Not a delete: listed on every copy (R20.23), with **Move to trash on every computer** and **Send back to Desktop** (the computer whose scan found it missing); past 20 songs in one scan, one row for them all (R20.16) |
 | **Exclude** (R2.11.1) | The exclusion travels, and no file is touched |
 | A smart playlist (R8.9) | Its rule only; each copy works out its songs. A song's added time travels with it, so "added in the last 30 days" means the same everywhere |
 | An ordinary playlist (R8.1) | Its changes (songs added, removed or moved) as entries, merged entry by entry |
@@ -246,6 +246,10 @@ R20.16. **Applying what arrives.**
 - **Many deletes.** When one computer's deletes waiting to be applied here pass 20 songs, they wait,
   listed once (R20.23: "Laptop removed 1,204 songs") with **Move to trash** and **Keep them**,
   settled once on any copy. **Keep them** sends the songs back to every copy.
+- **Many songs missing.** When one scan on one computer finds more than 20 songs missing (R20.15),
+  they are one row (R20.23: "Desktop is missing 1,200 songs"), whose panel lists the songs over
+  **Move to trash on every computer** and **Send back to Desktop**; the choice is applied once, to
+  them all, on any copy. Fewer are a row each.
 - **Receiving a file.** What has arrived of a file waits beside its place under a name the scan
   and A3.4's cleanup of leftovers skip, and is checked whole before it is moved into place. The
   batch's own record is written first, so a crash never leaves the scan taking sync's writes for the
@@ -358,13 +362,21 @@ the conflicts of R20.21, the differing songs of R20.22, songs missing (R20.15), 
 
 - **The Sync chip,** clicked, chooses Sync and opens a menu of All and each kind, each with its
   count; the chip then names the kind chosen, with its count.
+- **Under the Sync chip every row is listed,** each made only as it scrolls into view, so a grid of
+  thousands opens as quickly as one of three. The search box (R2.7) narrows it to the rows whose
+  song matches, and the kind menu to one kind; narrowed, the line's right end says how many rows
+  are left of all ("24 of 1,214") where R2.8 puts the songs' count.
+- **Under All** (R2.8), the grid is a section after the library's headings, in the chips' order:
+  its heading ("Sync · 8") over its first few rows, then "…and N more", which lists the rest in
+  place. Each row counts as one problem, in the sidebar's count, the chips and the Sync chip's menu.
 - **A grid, one problem per row,** in words: the song, then the problem ("Small Hours · Lumen
   Drift: Year changed on two computers"; past two, a count: "Year changed on 3 computers"), and the
   pills of the computers involved at its right end. A row is one line where it fits, and otherwise
   the song over the problem. Rows have no buttons, there is no choice for all, and a sync listing has
   no **Ignore**.
 - **Clicking a row opens its panel,** docked on the right where the Problems panel opens (R2.8.1),
-  on that problem only: the song's cover, title, artist and file; the problem; the song's other
+  on that problem only, as **Settle…** on its card in the song's Problems panel does, one panel
+  there at a time (R2.8.1): the song's cover, title, artist and file; the problem; the song's other
   problems as "Also:" links; and **a row per distinct value**, drawn as what it is (text; a rating in
   stars; a cover as its thumbnail; a place as its folder, a link; a file as its name, length, format
   and size, with ▶; "Moved to trash" with the trash glyph), with a pill per computer that chose it,
@@ -379,7 +391,8 @@ the conflicts of R20.21, the differing songs of R20.22, songs missing (R20.15), 
   at the panel's bottom right, settles the problem and selects the next row.
 - **Listings that aren't conflicts** (songs missing, changes that couldn't be applied, names a copy
   can't hold) are a row per song, each settled alone with its own choices; many deletes stay one row
-  for their batch ("Laptop removed 1,204 songs").
+  for their batch ("Laptop removed 1,204 songs"), and so do more than 20 songs one scan found
+  missing ("Desktop is missing 1,200 songs", R20.16).
 - **Settling a listing on any copy settles it everywhere,** as the choice travels in the log. So
   does fixing it by hand, such as a third title typed in Edit tags. Settled two ways on two copies
   while apart, the later choice wins, and it is listed again, between the two choices.

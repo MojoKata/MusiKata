@@ -305,8 +305,10 @@ A8.11. **Latest, and the merge** (R20.21).
   not in it. Its id is the song, the field (or `place`, `trash`, `files`) and its entries' log
   identities and numbers. The same entries setting one field on several songs are one listing, its
   id their entries and the field, each value with the songs it covers; a song only some of them
-  touched takes its value unlisted. A trash listing's words name the other change by its kind:
-  `tags` edited, `move` moved, `replace` replaced.
+  touched takes its value unlisted. A `missing` entry is a listing of its song, but the `missing`
+  entries one scan logged on one computer, past 20 songs, are one listing (R20.16), whose `settle`
+  trashes them all on every copy or sends them all back to that computer. A trash listing's words
+  name the other change by its kind: `tags` edited, `move` moved, `replace` replaced.
 - **Kept and settled.** Listings are kept in `.musikata/sync/listings.json`, each with its values
   (R20.21), until a `settle` entry settles it, naming the value chosen, or for files at one path the
   files kept: every copy moves the others to its trash, and when the file under the plain name is
@@ -454,6 +456,10 @@ switches are kept in the shared settings (A2.10) and shown under Settings › Ge
   computer's; the **check** the panel opens with is on the row whose value the folder holds, and a
   first pairing's listing checks none. The rows are ordered pinned, held, then by their latest
   entry's time, latest first. **Apply** writes the `settle` and selects the next row of the grid.
+  The grid is a model whose rows the view makes only as they scroll into view, filtered by the
+  search box's words and the kind chosen; under All it is a section after the library's headings,
+  its first rows then "…and N more" (R2.8). The sync panel docks in the slot the Problems panel and
+  Edit tags share, one of the three at a time (R2.8.1), and a sync problem's card there opens it.
 - **Colours.** A computer's colour is kept with the cluster, per member in `cluster.json` (A8.9),
   from the latest `colour` entry naming it, so every copy shows the same colours and a swatch set on
   one copy reaches all. A member with none takes the colours of a fixed palette in turn, by the order
