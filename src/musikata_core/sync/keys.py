@@ -16,7 +16,12 @@ a serial from the key's fingerprint, issuer and subject `CN=MusiKata`, valid fro
 9999-12-31 23:59:59 (RFC 5280's "no well-defined expiration"), the public key, no extensions,
 self-signed. Ed25519's signatures are deterministic, so one key always gives the same 230 bytes. A
 peer's certificate is read only as far as its public key, and only when it is exactly this layout
-around an Ed25519 key, signed by that key: whatever else it is, it is refused."""
+around an Ed25519 key, signed by that key: whatever else it is, it is refused.
+
+What comes from outside (a key file, a peer's certificate, a signature, a kept fingerprint) is taken
+as bytes, a bytearray or a memoryview; anything else is refused as the rest is: KeyFileError,
+CertificateError, or False. What only MusiKata hands in (a seed, a public key to fingerprint, a Key)
+must be 32 bytes, else ValueError."""
 
 from __future__ import annotations
 
@@ -26,6 +31,7 @@ import hashlib
 import hmac
 import string
 from dataclasses import dataclass, field
+from typing import TypeGuard
 
 import nacl.exceptions
 import nacl.signing
@@ -74,10 +80,17 @@ class CertificateError(ValueError):
 
 @dataclass(frozen=True)
 class Key:
-    """An Ed25519 key pair: the 32-byte seed its private key is made from, and its public key."""
+    """An Ed25519 key pair: the 32-byte seed its private key is made from, and its public key.
+    ValueError unless both are 32 bytes and the public key is the seed's."""
 
     seed: bytes = field(repr=False)
     public: bytes
+
+    def __post_init__(self) -> None:
+        if not all(isinstance(b, bytes) and len(b) == KEY_BYTES for b in (self.seed, self.public)):
+            raise ValueError(f"an Ed25519 key is a {KEY_BYTES}-byte seed and public key")
+        if bytes(nacl.signing.SigningKey(self.seed).verify_key) != self.public:
+            raise ValueError("the public key isn't the seed's")
 
 
 def new_key() -> Key:
@@ -86,39 +99,60 @@ def new_key() -> Key:
 
 
 def key_from_seed(seed: bytes) -> Key:
-    """The key pair a 32-byte seed makes."""
-    if len(seed) != KEY_BYTES:
-        raise ValueError(f"an Ed25519 seed is {KEY_BYTES} bytes, not {len(seed)}")
-    return _key(nacl.signing.SigningKey(bytes(seed)))
+    """The key pair a 32-byte seed makes; ValueError for anything else."""
+    raw = _bytes(seed)
+    if raw is None or len(raw) != KEY_BYTES:
+        raise ValueError(f"an Ed25519 seed is {KEY_BYTES} bytes")
+    return _key(nacl.signing.SigningKey(raw))
 
 
 def _key(signing: nacl.signing.SigningKey) -> Key:
     return Key(bytes(signing), bytes(signing.verify_key))
 
 
+def _bytes(value: object) -> bytes | None:
+    """`value` as bytes, when it is bytes, a bytearray or a memoryview; None otherwise."""
+    if isinstance(value, bytes | bytearray):
+        return bytes(value)
+    return value.tobytes() if isinstance(value, memoryview) else None
+
+
 def fingerprint(public: bytes) -> str:
-    """A public key's fingerprint: the SHA-256 of its 32 bytes, in lower-case hexadecimal."""
-    return hashlib.sha256(public).hexdigest()
+    """A public key's fingerprint: the SHA-256 of its 32 bytes, in lower-case hexadecimal.
+    ValueError for anything but 32 bytes."""
+    raw = _bytes(public)
+    if raw is None or len(raw) != KEY_BYTES:
+        raise ValueError(f"an Ed25519 public key is {KEY_BYTES} bytes")
+    return hashlib.sha256(raw).hexdigest()
 
 
-def same_fingerprint(a: str, b: str) -> bool:
-    """Whether two fingerprints are one, in either case: each must be 64 hexadecimal digits."""
-    if not all(len(f) == 64 and set(f) <= _HEX for f in (a, b)):
+def same_fingerprint(a: object, b: object) -> bool:
+    """Whether two fingerprints are one, in either case: each must be text of 64 hexadecimal
+    digits (ASCII's); False for anything else."""
+    if not (_is_fingerprint(a) and _is_fingerprint(b)):
         return False
     return hmac.compare_digest(a.lower(), b.lower())
 
 
+def _is_fingerprint(f: object) -> TypeGuard[str]:
+    return isinstance(f, str) and len(f) == 64 and set(f) <= _HEX
+
+
 def sign(key: Key, message: bytes) -> bytes:
     """The 64-byte Ed25519 signature of `message` by `key`."""
-    return bytes(nacl.signing.SigningKey(key.seed).sign(message).signature)
+    return bytes(nacl.signing.SigningKey(key.seed).sign(bytes(message)).signature)
 
 
 def verify(public: bytes, message: bytes, signature: bytes) -> bool:
-    """Whether `signature` is `public`'s over `message`; False for any bytes that aren't."""
-    if len(public) != KEY_BYTES or len(signature) != SIGNATURE_BYTES:
+    """Whether `signature` is `public`'s over `message`, as libsodium checks it (S canonical, the
+    key and R not of small order); False for anything that isn't, never an exception."""
+    key, text, sig = _bytes(public), _bytes(message), _bytes(signature)
+    if key is None or text is None or sig is None:
+        return False
+    if len(key) != KEY_BYTES or len(sig) != SIGNATURE_BYTES:
         return False
     try:
-        nacl.signing.VerifyKey(bytes(public)).verify(bytes(message), bytes(signature))
+        nacl.signing.VerifyKey(key).verify(text, sig)
     except nacl.exceptions.BadSignatureError:
         return False
     return True
@@ -136,7 +170,10 @@ def key_from_pem(data: bytes) -> Key:
     """The key pair of a private key's file as private_pem writes it, with its line ends as any
     system's (LF or CRLF), a BOM before it or spaces around it. Raises KeyFileError on anything
     else: empty, cut short, not PEM, or another kind of key (RSA, P-256, X25519)."""
-    der = _unpem(data)
+    raw = _bytes(data)
+    if raw is None:
+        raise KeyFileError("not bytes")
+    der = _unpem(raw)
     if len(der) != len(_PKCS8_HEAD) + KEY_BYTES or not der.startswith(_PKCS8_HEAD):
         raise KeyFileError("not an Ed25519 private key in PKCS#8")
     return key_from_seed(der[len(_PKCS8_HEAD) :])
@@ -189,16 +226,19 @@ def certificate_pem(key: Key) -> bytes:
     return _pem(certificate(key), _CERT_BEGIN, _CERT_END)
 
 
-def peer_public_key(der: bytes) -> bytes:
-    """The 32-byte Ed25519 public key in a peer's certificate (DER). Raises CertificateError
-    unless the certificate is exactly certificate()'s layout around that key, signed by it."""
-    if len(der) != CERTIFICATE_BYTES:
-        raise CertificateError(f"{len(der)} bytes, not MusiKata's {CERTIFICATE_BYTES}")
-    der = bytes(der)
-    public = der[_KEY_AT:_TBS_END]
+def peer_public_key(der: object) -> bytes:
+    """The 32-byte Ed25519 public key in a peer's certificate (DER, as getpeercert(True) gives it,
+    None when the peer sent none). Raises CertificateError unless the certificate is exactly
+    certificate()'s layout around that key, signed by it."""
+    raw = _bytes(der)
+    if raw is None:
+        raise CertificateError(f"no certificate: {type(der).__name__}")
+    if len(raw) != CERTIFICATE_BYTES:
+        raise CertificateError(f"{len(raw)} bytes, not MusiKata's {CERTIFICATE_BYTES}")
+    public = raw[_KEY_AT:_TBS_END]
     tbs = _tbs(public)
-    if der[: _TBS_END + len(_SIGNATURE)] != _CERT_HEAD + tbs + _SIGNATURE:
+    if raw[: _TBS_END + len(_SIGNATURE)] != _CERT_HEAD + tbs + _SIGNATURE:
         raise CertificateError("not MusiKata's certificate around an Ed25519 key")
-    if not verify(public, tbs, der[-SIGNATURE_BYTES:]):
+    if not verify(public, tbs, raw[-SIGNATURE_BYTES:]):
         raise CertificateError("not signed by its own key")
     return public

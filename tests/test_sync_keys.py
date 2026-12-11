@@ -14,14 +14,11 @@ file cut short, another kind of key, another program's certificate, any bytes at
 
 import base64
 import hashlib
-import socket
 import ssl
-import threading
 
 import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
-from waits import WAIT_S
 
 from musikata_core.sync import keys
 from musikata_core.sync.keys import CertificateError, KeyFileError
@@ -204,7 +201,7 @@ def test_a_key_is_its_seed_and_public_key_each_32_bytes_and_hides_its_seed():
 
 @pytest.mark.parametrize("n", [0, 31, 33, 64])
 def test_a_seed_of_another_length_is_refused(n):
-    with pytest.raises(ValueError, match="32 bytes"):
+    with pytest.raises(ValueError, match="an Ed25519 seed is 32 bytes"):
         keys.key_from_seed(bytes(n))
 
 
@@ -267,6 +264,30 @@ def test_another_kind_of_key_is_refused(kind):
         keys.key_from_pem(pem("PRIVATE KEY", OTHER_KEYS[kind]))
 
 
+# DER: PKCS#8's head before an Ed25519 seed, as RFC 8410 10.3 gives it, here apart from the module
+PKCS8_HEAD = bytes.fromhex("302e020100300506032b657004220420")
+
+
+@pytest.mark.parametrize("n", [0, 1, 31, 33, 64])
+def test_a_well_formed_key_file_around_a_seed_of_another_length_is_refused(n):
+    """Shapes: PEM and PKCS#8's head as they should be, the seed cut short or too long."""
+    data = pem("PRIVATE KEY", base64.b64encode(PKCS8_HEAD + bytes(range(n))).decode())
+    with pytest.raises(KeyFileError, match="not an Ed25519 private key"):
+        keys.key_from_pem(data)
+
+
+def test_a_stray_byte_inside_the_key_files_base64_is_refused_wherever_it_is():
+    """Shapes: PEM with garbage: a byte base64 has no place for, put between any two of the body's,
+    is never skipped over (as base64 left unvalidated would)."""
+    mine = keys.private_pem(keys.key_from_seed(RFC_SEED))
+    head, body, tail = mine.split(b"\n", 2)
+    for stray in (b"*", b"-", b"_", b".", b"!", b"\x00", b"\xff", b"~", b"\\"):
+        for at in range(1, len(body)):
+            shape = b"\n".join([head, body[:at] + stray + body[at:], tail])
+            with pytest.raises(KeyFileError, match="base64"):
+                keys.key_from_pem(shape)
+
+
 @given(st.binary(max_size=300))
 @example(pem("PRIVATE KEY", base64.b64encode(bytes(48)).decode()))
 @example(pem("PRIVATE KEY", "===="))
@@ -299,6 +320,35 @@ def test_a_fingerprint_in_upper_case_is_the_same_and_what_isnt_one_never_is():
         ("０" * 64, "０" * 64),  # full-width digits, which str.isdigit takes
     ):
         assert not keys.same_fingerprint(a, b), (a, b)
+
+
+FULL_WIDTH = (
+    "０１２３４５６７８９" * 6 + "ａｂｃｄ"
+)  # 64 characters, digits and letters, not ASCII's
+MALFORMED = [
+    FULL_WIDTH,
+    RFC_FINGERPRINT.upper().replace("A", "Ａ"),
+    RFC_FINGERPRINT[:-1],
+    RFC_FINGERPRINT + "0",
+    "g" + RFC_FINGERPRINT[1:],
+    " " + RFC_FINGERPRINT[1:],
+    "",
+    None,
+    0x21FE,
+    [RFC_FINGERPRINT],
+    list(RFC_FINGERPRINT),
+    RFC_FINGERPRINT.encode(),
+    bytes.fromhex(RFC_FINGERPRINT),
+]
+
+
+@pytest.mark.parametrize("bad", MALFORMED, ids=range(len(MALFORMED)))
+def test_a_fingerprint_beside_one_that_isnt_is_never_the_same_whichever_comes_first(bad):
+    """Each argument is checked: a valid fingerprint and one that isn't, in either place, are
+    never the same, never an exception."""
+    assert keys.same_fingerprint(RFC_FINGERPRINT, bad) is False
+    assert keys.same_fingerprint(bad, RFC_FINGERPRINT) is False
+    assert keys.same_fingerprint(bad, bad) is False
 
 
 def test_signing_is_rfc_8032s():
@@ -334,6 +384,58 @@ def test_checking_takes_its_own_and_refuses_any_bit_flipped_in_message_signature
 @example(b"\xff" * 32, b"x", b"\xff" * 64)
 def test_checking_any_bytes_is_false_and_never_raises(public, message, signature):
     assert keys.verify(public, message, signature) is False
+
+
+# the order of Ed25519's group: S and S + L are one scalar, and only S < L is canonical (RFC 8032)
+L = 2**252 + 27742317777372353535851937790883648493
+# points of small order, and encodings that aren't canonical (y of p or more, -0): as keys or R
+SMALL_ORDER = [
+    bytes.fromhex(h)
+    for h in (
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "0000000000000000000000000000000000000000000000000000000000000080",
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85",
+        "0100000000000000000000000000000000000000000000000000000000000080",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    )
+]
+
+
+def plus_l(sig: bytes, m: int) -> bytes:
+    """The signature with S + m·L: the same scalar, written as no signer writes it."""
+    return sig[:32] + (int.from_bytes(sig[32:], "little") + m * L).to_bytes(32, "little")
+
+
+@pytest.mark.parametrize("m", [1, 2, 3])
+def test_a_signature_whose_s_isnt_canonical_is_refused_and_so_is_its_certificate(m):
+    """Malleability: S + L, S + 2L and S + 3L check out as S does in a loose verifier; here they
+    don't, so a signature has one form, and a certificate one set of bytes."""
+    key = keys.key_from_seed(RFC_SEED)
+    sig = keys.sign(key, b"hello")
+    assert keys.verify(key.public, b"hello", sig)
+    assert not keys.verify(key.public, b"hello", plus_l(sig, m))
+    der = keys.certificate(key)
+    with pytest.raises(CertificateError, match="not signed by its own key"):
+        keys.peer_public_key(der[:-64] + plus_l(der[-64:], m))
+
+
+def test_a_key_or_r_of_small_order_or_not_canonical_never_checks_out():
+    """A small-order key with a small-order R and S = 0 is the forgery that holds for every
+    message in a verifier that lets it: refused for each pair, as a signature and around a
+    certificate."""
+    for public in SMALL_ORDER:
+        for r in SMALL_ORDER:
+            for message in (b"", b"x", b"hello"):
+                assert not keys.verify(public, message, r + bytes(32)), (public.hex(), r.hex())
+            der = build(keys.key_from_seed(RFC_SEED), public=public)
+            with pytest.raises(CertificateError):
+                keys.peer_public_key(der[:-64] + r + bytes(32))
 
 
 @given(seeds, st.binary(max_size=200))
@@ -397,69 +499,107 @@ def test_any_keys_certificate_gives_back_its_key_and_fingerprint(seed):
     assert der == build(key)
 
 
-def _context(side, me, peer, tmp_path):
-    """A TLS 1.3 context for `side` with `me`'s certificate and key, trusting `peer`'s certificate
-    alone, under OpenSSL's strict X.509 checks."""
-    ctx = ssl.SSLContext(side)
+def listening(key, folder):
+    """A listener's TLS 1.3 context as A8.6 has it: its certificate and key loaded from files, as
+    Python's `ssl` loads them, and no certificate asked of the caller."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    folder = tmp_path / ("listener" if side == ssl.PROTOCOL_TLS_SERVER else "caller")
     folder.mkdir()
-    (folder / "cert.pem").write_bytes(keys.certificate_pem(me))
-    (folder / "key.pem").write_bytes(keys.private_pem(me))
+    (folder / "cert.pem").write_bytes(keys.certificate_pem(key))
+    (folder / "key.pem").write_bytes(keys.private_pem(key))
     ctx.load_cert_chain(folder / "cert.pem", folder / "key.pem")
-    ctx.check_hostname = False
-    ctx.verify_mode = ssl.CERT_REQUIRED
-    ctx.verify_flags |= ssl.VERIFY_X509_STRICT
-    ctx.load_verify_locations(cadata=keys.certificate(peer))
+    assert ctx.verify_mode == ssl.CERT_NONE
     return ctx
 
 
-def test_pythons_ssl_takes_the_certificate_in_a_tls_13_handshake_as_listener_and_as_caller(
-    tmp_path,
-):
-    """Shapes: accepted by Python's `ssl` in a TLS 1.3 handshake as listener and as caller, on
-    loopback: each end loads its key file and certificate, checks the other's against it, and reads
-    the other's key from what it presented, by its fingerprint. Python's own parse of the
-    certificate (getpeercert) gives A8.4's fields."""
-    listener, caller = keys.new_key(), keys.new_key()
-    server = _context(ssl.PROTOCOL_TLS_SERVER, listener, caller, tmp_path)
-    client = _context(ssl.PROTOCOL_TLS_CLIENT, caller, listener, tmp_path)
-    seen: dict[str, object] = {}
+def calling():
+    """A caller's TLS 1.3 context as A8.6 has it: no CA and no host name checked, the listener's key
+    read from its certificate after the handshake, by its fingerprint."""
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+    ctx.check_hostname = False
+    ctx.verify_mode = ssl.CERT_NONE
+    return ctx
 
-    with socket.create_server(("127.0.0.1", 0)) as sock:
-        sock.settimeout(WAIT_S)
 
-        def listen():
-            try:
-                conn, _ = sock.accept()
-                conn.settimeout(WAIT_S)
-                with server.wrap_socket(conn, server_side=True) as tls:
-                    seen["listener saw"] = tls.getpeercert(binary_form=True)
-                    tls.sendall(b"ok")
-                    tls.recv(1)
-            except Exception as e:  # handed to the test's thread, which fails on it
-                seen["listener failed"] = e
+def handshake(listener_ctx, caller_ctx):
+    """A real TLS handshake between the two contexts, both ends in memory (ssl.MemoryBIO): no socket
+    or thread. Either end's failure fails the test naming that end, its own error the cause. Then a
+    byte each way, so an alert sent late shows too."""
+    l_in, l_out, c_in, c_out = (ssl.MemoryBIO() for _ in range(4))
+    ends = {
+        "listener": listener_ctx.wrap_bio(l_in, l_out, server_side=True),
+        "caller": caller_ctx.wrap_bio(c_in, c_out),
+    }
+    done: set[str] = set()
 
-        thread = threading.Thread(target=listen, daemon=True)
-        thread.start()
-        with (
-            socket.create_connection(sock.getsockname(), timeout=WAIT_S) as raw,
-            client.wrap_socket(raw) as tls,
-        ):
-            assert tls.version() == "TLSv1.3"
-            fields = tls.getpeercert()
-            caller_saw = tls.getpeercert(binary_form=True)
-            assert tls.recv(2) == b"ok"
-            tls.sendall(b".")
-        thread.join(WAIT_S)
-    assert "listener failed" not in seen, seen
-    assert keys.fingerprint(keys.peer_public_key(caller_saw)) == keys.fingerprint(listener.public)
-    assert keys.peer_public_key(seen["listener saw"]) == caller.public
-    assert fields == {
+    def step(name, act):
+        try:
+            return act(ends[name])
+        except ssl.SSLWantReadError:
+            return None
+        except ssl.SSLError as e:
+            raise AssertionError(f"the {name} failed: {e}") from e
+        finally:
+            l_in.write(c_out.read())
+            c_in.write(l_out.read())
+
+    for _ in range(10):
+        for name in ("caller", "listener"):
+            if name not in done and step(name, lambda end: end.do_handshake() or True):
+                done.add(name)
+    assert done == {"caller", "listener"}, done
+    step("listener", lambda end: end.write(b"!"))
+    assert step("caller", lambda end: end.read(1)) == b"!"
+    step("caller", lambda end: end.write(b"?"))
+    assert step("listener", lambda end: end.read(1)) == b"?"
+    return ends["listener"], ends["caller"]
+
+
+def test_a_tls_13_handshake_gives_the_caller_the_listeners_key_from_its_certificate(tmp_path):
+    """Shapes: accepted by Python's `ssl` in a TLS 1.3 handshake as listener and as caller: the
+    listener loads its key file and certificate, the caller checks no CA, reads the listener's key
+    from the certificate it presented (getpeercert(binary_form=True)) and compares its fingerprint
+    (A8.6); the listener asks for no certificate, so it has none of the caller's."""
+    key = keys.key_from_seed(RFC_SEED)
+    listener, caller = handshake(listening(key, tmp_path / "l"), calling())
+    assert caller.version() == listener.version() == "TLSv1.3"
+    presented = caller.getpeercert(binary_form=True)
+    assert presented == keys.certificate(key)
+    assert keys.same_fingerprint(keys.fingerprint(keys.peer_public_key(presented)), RFC_FINGERPRINT)
+    assert listener.getpeercert(binary_form=True) is None
+    with pytest.raises(CertificateError, match="no certificate"):
+        keys.peer_public_key(listener.getpeercert(binary_form=True))
+
+
+def test_each_of_several_listeners_gives_one_caller_its_own_fingerprint(tmp_path):
+    """Several computers, every certificate named CN=MusiKata: one caller's context, with nothing
+    trusted, reads each listener's own key, and no other's."""
+    many = [keys.key_from_seed(bytes([i]) * 32) for i in range(1, 6)]
+    caller_ctx = calling()
+    seen = []
+    for n, key in enumerate(many):
+        _, caller = handshake(listening(key, tmp_path / str(n)), caller_ctx)
+        seen.append(keys.fingerprint(keys.peer_public_key(caller.getpeercert(binary_form=True))))
+    assert seen == [keys.fingerprint(k.public) for k in many]
+    assert len(set(seen)) == len(many)
+
+
+def test_pythons_own_parse_of_the_certificate_gives_a8_4s_fields(tmp_path):
+    """OpenSSL's reading of the certificate, field by field, under its strict X.509 checks: a caller
+    that trusts this one certificate, which is only how getpeercert() shows the fields, never how
+    MusiKata trusts a peer (A8.6, above)."""
+    key = keys.key_from_seed(RFC_SEED)
+    parsing = calling()
+    parsing.verify_mode = ssl.CERT_REQUIRED
+    parsing.verify_flags |= ssl.VERIFY_X509_STRICT
+    parsing.load_verify_locations(cadata=keys.certificate(key))
+    _, caller = handshake(listening(key, tmp_path / "l"), parsing)
+    assert caller.getpeercert() == {
         "subject": ((("commonName", "MusiKata"),),),
         "issuer": ((("commonName", "MusiKata"),),),
         "version": 3,
-        "serialNumber": serial_of(listener.public).hex().upper(),
+        "serialNumber": serial_of(key.public).hex().upper(),
         "notBefore": "Jan  1 00:00:00 1970 GMT",
         "notAfter": "Dec 31 23:59:59 9999 GMT",
     }
@@ -551,3 +691,75 @@ def test_any_keys_certificate_with_any_byte_changed_is_refused(seed, at, xor):
     der[at] ^= xor
     with pytest.raises(CertificateError):
         keys.peer_public_key(bytes(der))
+
+
+# ---------- what isn't bytes, and bytes in other forms
+
+
+@pytest.mark.parametrize(
+    "value",
+    [None, "x" * 230, 230, {}, [0] * 230, object()],
+    ids=["None", "str", "int", "dict", "list", "object"],
+)
+def test_what_isnt_bytes_is_no_certificate(value):
+    """getpeercert(binary_form=True) gives None when the peer sent no certificate; that, and
+    anything else not bytes, is CertificateError."""
+    with pytest.raises(CertificateError, match="no certificate"):
+        keys.peer_public_key(value)
+
+
+@pytest.mark.parametrize(
+    "value", [None, "text", 5, [1], object()], ids=["None", "str", "int", "list", "object"]
+)
+def test_what_isnt_bytes_is_no_key_file_and_checks_nothing(value):
+    with pytest.raises(KeyFileError, match="not bytes"):
+        keys.key_from_pem(value)
+    key = keys.key_from_seed(RFC_SEED)
+    sig = keys.sign(key, b"")
+    assert keys.verify(value, b"", sig) is False
+    assert keys.verify(key.public, value, sig) is False
+    assert keys.verify(key.public, b"", value) is False
+
+
+@pytest.mark.parametrize(
+    "value",
+    [b"", bytes(31), bytes(33), None, "a" * 32, 32],
+    ids=["0 bytes", "31 bytes", "33 bytes", "None", "str", "int"],
+)
+def test_a_public_key_or_seed_that_isnt_32_bytes_is_a_valueerror(value):
+    """What only MusiKata hands in is a mistake of its own when wrong: ValueError, said plainly."""
+    with pytest.raises(ValueError, match="an Ed25519 public key is 32 bytes"):
+        keys.fingerprint(value)
+    with pytest.raises(ValueError, match="an Ed25519 seed is 32 bytes"):
+        keys.key_from_seed(value)
+
+
+def test_a_key_is_only_a_32_byte_seed_and_its_own_public_key():
+    key = keys.key_from_seed(RFC_SEED)
+    for seed, public in (
+        (key.seed[:31], key.public),
+        (key.seed, key.public + b"\x00"),
+        (b"x", key.public),
+        (bytearray(key.seed), key.public),
+        ("a" * 32, key.public),
+    ):
+        with pytest.raises(ValueError, match="32-byte seed and public key"):
+            keys.Key(seed, public)
+    with pytest.raises(ValueError, match="isn't the seed's"):
+        keys.Key(bytes(32), key.public)
+    assert keys.Key(key.seed, key.public) == key
+
+
+@pytest.mark.parametrize("form", [bytes, bytearray, memoryview], ids=lambda f: f.__name__)
+def test_bytes_a_bytearray_and_a_memoryview_are_read_alike(form):
+    key = keys.key_from_seed(RFC_SEED)
+    der, sig = keys.certificate(key), keys.sign(key, b"m")
+    assert keys.peer_public_key(form(der)) == key.public
+    assert keys.verify(form(key.public), form(b"m"), form(sig))
+    assert not keys.verify(form(key.public), form(b"n"), form(sig))
+    assert keys.key_from_pem(form(keys.private_pem(key))) == key
+    assert keys.key_from_seed(form(RFC_SEED)) == key
+    assert keys.fingerprint(form(key.public)) == RFC_FINGERPRINT
+    assert keys.sign(key, form(b"m")) == sig
+    with pytest.raises(CertificateError):
+        keys.peer_public_key(form(der[:-1]))
