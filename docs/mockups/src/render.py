@@ -5290,9 +5290,9 @@ def general_rows(p, cx, cw, yy, first=False):
         line(p, cx, yy, cx + cw, yy, "border")
         yy += 14
     yy += row(yy, "Keep running when no window is open",
-              "Closing the window keeps sync running, with an icon in the tray (the menu bar on macOS).",
+              "Closing the window keeps the music playing and sync running, with an icon in the tray (the menu bar on macOS).",
               switch(False), 36)
-    yy += row(yy, "Start at login", "MusiKata starts when you log in, without its window, and syncs from the start.",
+    yy += row(yy, "Start at login", "Starts when you log in: to the tray with Keep running on, with its window otherwise.",
               switch(False), 36)
     return yy
 
