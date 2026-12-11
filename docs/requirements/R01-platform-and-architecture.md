@@ -52,7 +52,13 @@ R1.5. **Local data,** in three places:
   any computer: the root's settings (`settings.json`), play counts (`<computer id>/plays.json`, a
   file per computer, R7.9), what was playing (`<computer id>/now-playing.json`, R1.8), ratings that can't go in a file (`ratings.json`, R10.3), Needs attention dismissals
   (`ignored.json`, R2.8), the change history (`history/`, R4.9), and while the library is paired,
-  its sync log, song record, claim and the changes set aside (R20.13, R20.14, R20.16, R20.20).
+  its sync log, song record, claim and the changes set aside (R20.13, R20.14, R20.16, R20.20), the
+  cluster (`sync/cluster.json`: the paired computers, their names, public keys and colours, R20.9,
+  R20.12), the listings (`sync/listings.json`: Sync's problems waiting for a choice, each with its
+  values, R20.23), the log file of each computer sharing the folder without syncing it
+  (`sync/shared/<computer id>.json`, R20.20), and, for a moment, a batch's record while it is
+  applied (`sync/batch.json`, R20.16) and the probe's test files while the drive is checked
+  (`sync/probe/`, R20.17).
   Plain files, each replaced whole when it changes, so two computers sharing a root never hold a
   lock and neither loses the other's changes (A2.8).
 - **The shared settings** (`settings.json`), the same for every root (which settings are which:

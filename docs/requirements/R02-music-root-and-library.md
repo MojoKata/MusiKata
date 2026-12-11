@@ -179,7 +179,11 @@ page, each a word and how many problems it lists ("All (57)",
 a chip at 0 its word alone), its tooltip saying what it lists: **All** (the problems), **Copies**,
 **Names**, **Paths**, **Encoding**, **Unreadable**, **Extensions**, **Unnamed** and **Albums**,
 and **Sync** while the library is paired (R20.23); then **Suggestions** and **Ignored**. They are the one exception to a pill's single word with its count
-left to its tooltip. At the line's right end, outside what scrolls, are the songs the chosen chip's
+left to its tooltip. **Sync**, clicked, also opens a menu of All and each kind of sync's problems,
+each with its count, and then names the kind chosen, with its count, as every chip keeps its count
+(R20.23). Under **Sync** the problems are a grid, a row each, and a row opens its panel on the right
+in place of the Problems panel, as R20.23 says, not headings with their songs. At the line's right
+end, outside what scrolls, are the songs the chosen chip's
 problems are about ("212 songs", "1 song"). Songs are selected as in Songs (R2.6), a song selected wherever it is listed,
 and the Problems panel, once open, follows the selection. A song's row opens
 the right-click menu a song has in Songs and Folders, as does the Menu key on the current row

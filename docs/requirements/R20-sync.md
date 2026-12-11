@@ -68,9 +68,10 @@ R20.5. **The firewall.**
 
 R20.6. **The Sync page,** a group of Settings (R13.12, `S06-settings-sync`), holds, in order:
 **Sync** on or off; this computer's display name and address, and the port; **Find computers** and
-**Add by address…**; the list of copies (R20.12); **Pause sync** / **Resume** and the speed limit
-(R20.19); **Keep running when no window is open** and **Start at login** (R20.8); and the firewall
-help (R20.5). The line before sync is first turned on (R20.5) shows under **Sync** until then.
+**Add by address…**; the list of copies, each with its colour (R20.12); **Pause sync** / **Resume**
+and the speed limit (R20.19); and the firewall help (R20.5). The line before sync is first turned on
+(R20.5) shows under **Sync** until then. **Keep running when no window is open** and **Start at
+login** (R20.8) are rows of Settings › General (R13.2), not of this page.
 
 R20.7. **The card's sync icon** (R2.1.1, `L39-sync-card`). Once the library is paired, the music
 folder's card in the sidebar always shows a sync icon, and clicking it opens the Sync page. Its
@@ -81,7 +82,7 @@ go", "Sending to Laptop: 12 songs", "Paused", "Stopped: disk nearly full. 18 GB 
 "No other computer reachable". A green progress line runs along the card's bottom edge only while
 songs are sent or received.
 
-R20.8. **Running without a window.**
+R20.8. **Running without a window,** two rows of Settings › General (R13.2).
 
 - **Keep running when no window is open** (off by default). With it on, closing the window leaves
   MusiKata running and syncing, with its window released to keep memory low, and a tray icon
@@ -163,6 +164,10 @@ R20.12. **The list of copies, and keys.**
   line stays until it is unpaired.
 - **Unpair** removes the computer from the cluster on every copy as each hears of it, and works
   while that computer is away.
+- **Each computer's colour.** Each copy's line has a colour swatch, which sets the colour of that
+  computer's pill in Sync's listings (R20.23), the same on every copy. By default each computer has
+  a colour of its own, from a set chosen to stay apart from each other in the dark and the light
+  theme (R6.2).
 
 ## Syncing
 
@@ -172,8 +177,8 @@ history (R4.9).
 - **Every change is an entry,** numbered in order per log identity (R20.14): saves made in
   MusiKata, changes a scan finds (another program's edits, files added, moved or removed by hand),
   playlist changes, ratings, dismissals (R20.24), the folder's settings and its exclusions, joins
-  and removals (R20.9), and choices made on listings (R20.23). `ratings.json`, `ignored.json` and
-  the root's `settings.json` travel as entries, never as files.
+  and removals (R20.9), the computers' colours (R20.12), and choices made on listings (R20.23).
+  `ratings.json`, `ignored.json` and the root's `settings.json` travel as entries, never as files.
 - **A save is logged once it has finished,** with only what it actually wrote. Its change history
   entry is still written first, for Undo (A3.5).
 - **Copies tell each other how far they have seen each log** ("Desktop's up to 1,204, Laptop's up
@@ -205,7 +210,8 @@ each copy. It belongs to the folder, not the computer: a shared folder's goes wi
   folder. A shared folder taken over by its claim (R20.20) is not "never synced".
 - **A library's id changes only by pairing** (A2.9).
 - **The record is written** whole, as the root's own files are (A2.8), at most once a minute and
-  never on the window's thread.
+  never on the window's thread, and also in the same step as each batch sync applies (R20.16,
+  A8.12, A8.13).
 
 R20.15. **What moves.**
 
@@ -222,6 +228,11 @@ R20.15. **What moves.**
 | A smart playlist (R8.9) | Its rule only; each copy works out its songs. A song's added time travels with it, so "added in the last 30 days" means the same everywhere |
 | An ordinary playlist (R8.1) | Its changes (songs added, removed or moved) as entries, merged entry by entry |
 | A computer's own files, `<computer id>/` (plays, what was playing) | Copied whole: each has one writer |
+
+A playlist file travels whole only as a new file. Once it has arrived it changes only by entries: an
+ordinary playlist's edits, even those made by hand in the file, as songs added, removed or moved,
+and a smart playlist's as its rule. The songs a smart playlist lists are never logged; each copy
+works them out.
 
 R20.16. **Applying what arrives.**
 
@@ -282,8 +293,9 @@ R20.20. **A folder shared by two computers** (A2.8).
 - **One computer syncs a shared folder at a time.** It claims the folder in its `.musikata` with
   its computer id, renews the claim while it runs, and reads it again before each batch.
 - **The other shows "Synced by Studio-PC"** in its sync icon's tooltip and sends and receives
-  nothing itself. Its change history entries in the shared folder count as its changes, so its
-  **Move to trash** stays a delete.
+  nothing itself. It always writes its saves as log entries in a file of its own in the folder's
+  `.musikata`, whatever its history setting (R13.3), and the claimer logs them as that computer's,
+  so its **Move to trash** stays a delete.
 - **A claim unrenewed for 10 minutes,** timed on the taker's own clock, can be taken over by a
   paired computer sharing the folder, and **Sync from this computer** on the Sync page takes it at
   once. The song record and log identity go with the claim.
@@ -297,12 +309,27 @@ keeps within 5 minutes of each other.
 | Disagreement | Settled as | Listed as, with |
 |---|---|---|
 | Different fields of one song changed on two copies | Both land, field by field | Not listed |
-| The same field set two ways (a rating too) | The latest change wins everywhere | "Changed on two computers", with both values: **Keep**, or the other value |
-| Two different files at one path | Both kept; the later renamed with its computer's name ("01 Glass Harbor (Laptop).flac") | "Two files for one song": **Keep this one**, **Keep the other** (the other to the trash everywhere), **Keep both** |
-| Moved or renamed two ways | The latest move wins everywhere | "Moved on two computers": **Keep**, **Use the other place** |
-| Moved to the trash on one, changed on another | The change wins; the song stays, and goes back to the copy that removed it, with the change (Principle 5) | "Deleted on Desktop, edited on Laptop": **Keep**, **Move to trash** (everywhere) |
+| The same field set two ways (a rating too) | The latest change wins everywhere | "Year changed on two computers", a row per value |
+| Two different files at one path, added or moved there | Both kept; the later renamed with its computer's name ("01 Glass Harbor (Laptop).flac") | "Two files for one song", a checkbox per file: those left unchecked go to the trash everywhere |
+| Moved or renamed two ways | The latest move wins everywhere | "Moved on two computers", a row per place |
+| Moved to the trash on one, changed on another | The change wins; the song stays, and goes back to the copy that removed it, with the change (Principle 5) | "Moved to trash on Desktop, edited on Laptop" ("moved", "replaced", as the other change was): the change, or **Moved to trash** (everywhere) |
 
-Each listing holds both values itself, so the value that lost is never kept only in the change
+- **Three or more computers** in one disagreement are one listing with every value, not a listing
+  per pair.
+- **Only changes made apart are listed.** A value that a later change replaced after seeing it is
+  not listed.
+- **Two files at one path,** whether added or moved there: the later is renamed with its computer's
+  name. Identical files (the same hash of the whole file) are one file, which counts from its
+  earliest add.
+- **The plain name comes back.** When the file under the plain name goes to the trash, a renamed
+  file kept takes the plain name back on every copy; of several kept, the earliest added takes it.
+- **The same two saves over several songs** (an album's year set two ways) are one listing, and each
+  value's row says the songs it covers. A song only one of the saves touched takes its value, and is
+  not listed.
+- **A listing per field.** Two fields of one song set two ways are two listings, each linking the
+  other (R20.23); a song's place, its trash and its files at one path are a listing each.
+
+Each listing holds every value itself, so a value that lost is never kept only in the change
 history, which may be off or expired (R4.9, R13.3).
 
 R20.22. **The first pairing of different libraries.** Two folders holding different libraries
@@ -311,23 +338,51 @@ one library when paired, which is likely a user's first use of sync. The same co
 back a copy whose song record can't be trusted (R20.14).
 
 - **For different libraries, it starts with a question naming both** ("Desktop's library: 8,310
-  songs. This one: 8,122. Make them one library?"), and the two then share one library id.
+  songs. This one: 8,122. Make them one library?"), and the two then share the library id of the
+  copy that asked.
 - **What agrees, and the songs missing on either side** (matched by path and audio hash), sync at
   once, under the room rule (R20.19). Nothing is deleted and nothing is overwritten.
-- **Each song that differs,** in its tags or its place, is listed (R20.23, `L41-attention-differs`:
-  "Differs between Desktop and Laptop"), with the differing fields or places side by side. It is
-  settled per field, per song, or for all of a kind: **Use Desktop's for all 214** / **Use Laptop's
-  for all 214**.
+- **Each song that differs,** in its tags or its place, is listed (R20.23, `L41-attention-differs`),
+  a row per song and field or place ("Neap Tide · Lumen Drift: Title differs between Desktop and
+  Laptop"), each settled alone.
+- **One row for the pairing,** "Desktop and Laptop differ · 214 songs", settles them all: its panel
+  has two rows, Desktop's and Laptop's "for every song still listed", and **Apply** applies the one
+  chosen once, as one Change history entry that Undo reverses.
+- **Nothing is checked** when such a panel opens, as no value is held by both copies, and **Apply**
+  waits for a choice.
 - **Until a song is settled,** each copy keeps its own version, and that song doesn't sync.
 
 R20.23. **The Sync group in Needs attention** (R2.8, `L40-attention-sync`), on every copy, lists
 the conflicts of R20.21, the differing songs of R20.22, songs missing (R20.15), many deletes
-(R20.16), changes that couldn't be applied (R20.16) and names a copy can't hold (R20.17), each
-with its choices and the choices for all of a kind.
+(R20.16), changes that couldn't be applied (R20.16) and names a copy can't hold (R20.17).
 
+- **The Sync chip,** clicked, chooses Sync and opens a menu of All and each kind, each with its
+  count; the chip then names the kind chosen, with its count.
+- **A grid, one problem per row,** in words: the song, then the problem ("Small Hours · Lumen
+  Drift: Year changed on two computers"; past two, a count: "Year changed on 3 computers"), and the
+  pills of the computers involved at its right end. A row is one line where it fits, and otherwise
+  the song over the problem. Rows have no buttons, there is no choice for all, and a sync listing has
+  no **Ignore**.
+- **Clicking a row opens its panel,** docked on the right where the Problems panel opens (R2.8.1),
+  on that problem only: the song's cover, title, artist and file; the problem; the song's other
+  problems as "Also:" links; and **a row per distinct value**, drawn as what it is (text; a rating in
+  stars; a cover as its thumbnail; a place as its folder, a link; a file as its name, length, format
+  and size, with ▶; "Moved to trash" with the trash glyph), with a pill per computer that chose it,
+  the computer's name in its colour (R20.12). The value from before the changes has no row.
+- **The pin** (a map pin) marks this computer's own choice, and is only ever beside its own pill; a
+  computer that took no part has none. **The check** the panel opens with is on the value every
+  computer holds.
+- **The rows' order:** the pinned row, then the row every computer holds, then the rest, latest
+  change first.
+- **Choosing.** A round mark where one row can be chosen; for files at one path a checkbox per file,
+  a file left unchecked going to every computer's trash, and **Apply** needs one checked. **Apply**,
+  at the panel's bottom right, settles the problem and selects the next row.
+- **Listings that aren't conflicts** (songs missing, changes that couldn't be applied, names a copy
+  can't hold) are a row per song, each settled alone with its own choices; many deletes stay one row
+  for their batch ("Laptop removed 1,204 songs").
 - **Settling a listing on any copy settles it everywhere,** as the choice travels in the log. So
   does fixing it by hand, such as a third title typed in Edit tags. Settled two ways on two copies
-  while apart, the later choice wins, and it is listed again as "Changed on two computers".
+  while apart, the later choice wins, and it is listed again, between the two choices.
 - **Each choice is a change history entry,** so it can be undone.
 - The card's tooltip counts them (R20.7).
 
