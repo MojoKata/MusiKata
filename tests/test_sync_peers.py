@@ -1020,7 +1020,7 @@ def test_a_copy_writing_a_newer_log_format_says_update_here_until_it_doesnt():
     p, clock = started()
     call(p, HOST, "c1", LAPTOP, log_format=2)
     assert copy(p, LAPTOP).newer_format
-    assert newer_format_text("Laptop") == "Update MusiKata here to keep syncing with Laptop"
+    assert newer_format_text("Laptop") == "Laptop has a newer version. Update here to keep syncing."
     p.event("c1", closed(heard=clock.monotonic()))
     assert copy(p, LAPTOP).newer_format  # kept while away
     p.accepted("in1")

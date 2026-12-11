@@ -273,7 +273,7 @@ def clock_off_text(name: str, offset_ms: int) -> str:
 
 def newer_format_text(name: str) -> str:
     """A copy writing a newer log format (R20.13): its line, and the card's tooltip (R20.7)."""
-    return f"Update MusiKata here to keep syncing with {name}"
+    return f"{name} has a newer version. Update here to keep syncing."
 
 
 def new_key_text(name: str) -> str:
