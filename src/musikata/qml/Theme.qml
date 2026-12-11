@@ -36,6 +36,9 @@ QtObject {
     readonly property color warnSoft: dark ? "#3a2e12" : "#fdf3dc"    // behind what is amber: R2.10.1's question
     readonly property color star: dark ? "#fbbf24" : "#d97706"
     readonly property color progress: dark ? "#4ade80" : "#15803d"
+    // each computer's colour in Sync's listings (R20.12, A8.19), taken in turn, kept apart from each
+    // other and from both themes' surfaces
+    readonly property var computers: ["#2dd4bf", "#60a5fa", "#f59e0b", "#c084fc", "#f472b6", "#a3e635"]
     readonly property color knob: dark ? "#eceef4" : "#ffffff"   // a switch's knob (S01)
     readonly property color input: dark ? "#0f1217" : "#ffffff"
     readonly property color bar: dark ? "#0b0d11" : "#e9ebf0"         // the now-playing bar (R6.5), under the window

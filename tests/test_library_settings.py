@@ -1672,22 +1672,104 @@ def test_sync_broken_in_another_type_takes_its_defaults_off(group, problem):
     assert got.sync == settings.Sync(keep_running=False, start_at_login=False)
 
 
+@pytest.mark.parametrize(
+    "group, problem, want",
+    [
+        ({"on": "yes"}, "sync.on isn't true or false", settings.Sync()),
+        ({"port": 0}, "sync.port isn't a port", settings.Sync()),
+        ({"port": 65536}, "sync.port isn't a port", settings.Sync()),
+        ({"port": "22719"}, "sync.port isn't a port", settings.Sync()),
+        ({"port": True}, "sync.port isn't a port", settings.Sync()),
+        ({"never_reached": 0}, "sync.never_reached isn't true or false", settings.Sync()),
+        ({"addresses": "10.0.0.5:22718"}, "sync.addresses isn't a list", settings.Sync()),
+        ({"addresses": {"host": "a", "port": 1}}, "sync.addresses isn't a list", settings.Sync()),
+        ({"addresses": ["10.0.0.5", {"host": "b", "port": 2}]}, "holds what isn't a host and port",
+         settings.Sync(addresses=(("b", 2),))),
+        ({"addresses": [{"host": " ", "port": 2}]}, "holds what isn't", settings.Sync()),
+        ({"addresses": [{"host": "a"}]}, "holds what isn't", settings.Sync()),
+        ({"addresses": [{"host": "a", "port": "1"}]}, "holds what isn't", settings.Sync()),
+        ({"addresses": [{"host": "a", "port": False}]}, "holds what isn't", settings.Sync()),
+        ({"addresses": [{"host": 5, "port": 1}]}, "holds what isn't", settings.Sync()),
+    ],
+)  # fmt: skip
+def test_the_sync_pages_fields_broken_are_named_and_take_their_defaults(group, problem, want):
+    """R13.9, R20.6: sync on or off, the port, the addresses added and "never reached", each in
+    the shapes a hand edit leaves; what can't be used named and its default taken, an address
+    that can be kept beside one that can't."""
+    got = parse({"format": 1, "sync": group})
+    assert any(problem in p for p in got.problems), got.problems
+    assert got.sync == want
+
+
+def test_the_sync_pages_fields_round_trip_with_what_the_group_doesnt_know(tmp_path):
+    """R13.9, R13.12, A2.10: the Sync page's fields kept in the shared settings' `sync` group are
+    read back as written, beside the switches of R20.8 and what this version doesn't know; an
+    address added twice is kept once, its host as typed less the spaces round it; the file
+    stays valid by its schema."""
+    path = str(tmp_path / "settings.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "sync": {"speed": 5, "keep_running": True}}, f)
+    added = [{"host": "10.0.0.5", "port": 22718}, {"host": "[fd12::5]", "port": 22719}]
+    assert settings.set_shared(path, str(tmp_path), "pc", "sync", on=True, port=22720,
+                               addresses=added, never_reached=False)  # fmt: skip
+    kept = settings.load(path, str(tmp_path))
+    assert kept.problems == ()
+    assert kept.sync == settings.Sync(
+        True, False, True, 22720, (("10.0.0.5", 22718), ("[fd12::5]", 22719)), False
+    )
+    assert kept.data["sync"]["speed"] == 5
+    assert settings.shared_values(kept)["sync"]["addresses"] == added
+    with open(path, encoding="utf-8") as f:
+        validate(json.load(f), SCHEMA)
+    twice = parse(
+        {
+            "format": 1,
+            "sync": {"addresses": [{"host": " pc.lan ", "port": 1}, {"host": "pc.lan", "port": 1}]},
+        }
+    )
+    assert twice.problems == () and twice.sync.addresses == (("pc.lan", 1),)
+
+
+def test_this_computers_display_name_is_kept_beside_its_id(tmp_path):
+    """R20.6, A2.8: the Sync page's Name is the shared settings' `computer.name`, its id kept, or
+    made when there is none."""
+    path = str(tmp_path / "settings.json")
+    assert settings.set_computer_name(path, str(tmp_path), "Studio-PC")
+    made = settings.load(path, str(tmp_path))
+    assert made.computer_name == "Studio-PC" and made.computer_id
+    assert settings.set_computer_name(path, str(tmp_path), "Laptop")
+    again = settings.load(path, str(tmp_path))
+    assert again.computer_name == "Laptop" and again.computer_id == made.computer_id
+    os.chmod(tmp_path, 0o500)
+    try:
+        assert not settings.set_computer_name(path, str(tmp_path), "Desk")
+    finally:
+        os.chmod(tmp_path, 0o700)
+
+
+def test_the_sync_port_is_the_engines(tmp_path):
+    from musikata_core.sync import peers
+
+    assert settings.SYNC_PORT == peers.PORT == settings.Sync().port
+
+
 def test_the_two_switches_of_r20_8_are_off_until_kept_then_read_and_written_back(tmp_path):
     """R13.2, R13.9, R20.8: both switches are the shared settings' `sync` group, off in a file
     without it (an older version's), and kept beside what the group holds that this version
     doesn't know (A2.10)."""
     assert parse(SHARED_EXAMPLE).sync == settings.Sync()
     assert settings.shared_values(settings.Shared())["sync"] == {
-        "keep_running": False, "start_at_login": False}  # fmt: skip
-    on = parse({"format": 1, "sync": {"keep_running": True, "start_at_login": True, "port": 1}})
+        "keep_running": False, "start_at_login": False, "on": False, "port": 22718,
+        "addresses": [], "never_reached": True}  # fmt: skip
+    on = parse({"format": 1, "sync": {"keep_running": True, "start_at_login": True, "speed": 1}})
     assert on.problems == () and on.sync == settings.Sync(True, True)
     path = str(tmp_path / "settings.json")
     with open(path, "w", encoding="utf-8") as f:
-        json.dump({"format": 1, "sync": {"port": 22718}}, f)
+        json.dump({"format": 1, "sync": {"speed": 5}}, f)
     assert settings.set_shared(path, str(tmp_path), "pc", "sync", keep_running=True)
     assert settings.set_shared(path, str(tmp_path), "pc", "sync", start_at_login=True)
     kept = settings.load(path, str(tmp_path))
     assert kept.problems == () and kept.sync == settings.Sync(True, True)
-    assert kept.data["sync"] == {"port": 22718, "keep_running": True, "start_at_login": True}
+    assert kept.data["sync"] == {"speed": 5, "keep_running": True, "start_at_login": True}
     with open(path, encoding="utf-8") as f:
         validate(json.load(f), SCHEMA)

@@ -57,6 +57,7 @@ from musikata_core.online import fingerprint
 from musikata_core.online import http as online_http
 from musikata_core.online.cache import Cache as LookupCache
 from musikata_core.ratings import Writing, set_everything
+from musikata_core.sync import engine as sync_engine
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
@@ -112,6 +113,7 @@ from .renaming import Renamer
 from .scaling import Zoom
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
+from .sync import EngineLike, Sync, blocked_text, engine_maker, tray_state
 from .tagsonline import LookUpTags
 from .tints import Tints
 from .titlebar import TitleBar
@@ -369,6 +371,7 @@ class Shell:
     about: About | None = None  # deleted with the engine, its parent
     shortcuts: Sheet | None = None  # the Keyboard shortcuts sheet (R6.9), the engine's too
     navigation: Navigation | None = None  # Back and Forward (R6.11), the engine's too
+    sync: Sync | None = None  # Settings › Sync and the card's sync icon (A8.19), and the engine
 
     anchor: QWindow | None = None  # Windows' media controls' window while it is released
 
@@ -431,6 +434,9 @@ class Shell:
         """The windows and their engine first, the mini player's (R15) hidden and let go of, while
         what they bind to is still there; then the system's media controls and the bridges
         (`close_bridges`)."""
+        if self.sync is not None:  # sync off: its port closed, its announcement taken back
+            closing("sync")
+            self.sync.close()
         closing("the windows and their QML engine")
         if self.window is not None:
             self.unwatch()
@@ -822,8 +828,12 @@ def load(
     zoom = Zoom(shared.appearance.text_size, scaling.system_text())
     # the cover of what's playing in the lists (R2.6.1): its bars' shape, and Reduce motion's
     playing_covers = PlayingCovers(look.reduce_motion, parent=engine)
+    # Settings › Sync and the card's sync icon (R13.12, R20.7, A8.19): the engine made once sync
+    # is on with this root open, and kept off while the root can't be written (R20.1)
+    sync = sync_of(env, shared, player, missing, library)
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
-                           panel, index.read, gate, lookup_cache, zoom, playing_covers)  # fmt: skip
+                           panel, index.read, gate, lookup_cache, zoom, playing_covers,
+                           sync)  # fmt: skip
     # the zoom keys (R13.8, R18.3): a size set and kept as Settings' Text size row's, and said
     zoom.keep = lambda size: prefs.set("appearance.text_size", size)
     zoom.say = changes.say
@@ -918,8 +928,64 @@ def load(
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
         dragging, smart, files, removing, waveforms, now, tints, words, mini, panel, app_log,
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
-        zoom, title_bar, about, shortcuts, navigation,
+        zoom, title_bar, about, shortcuts, navigation, sync,
     )  # fmt: skip
+
+
+def sync_of(
+    env: Mapping[str, str],
+    shared: settings.Shared,
+    player: Player,
+    missing: bool,
+    library: Library,
+) -> Sync:
+    """Sync's bridge for this root (A8.19): its fields and this computer's name kept in the shared
+    settings on the player's keeping thread, as Settings' are; its engine, made the first time
+    sync is on, with this computer's key from the shared settings folder (R20.2) and its id
+    (A2.8); kept off while the root isn't there or can't be written (R20.1), followed as a refused
+    save finds it so; and the network's changes passed on (A8.6)."""
+    path, home, name = settings.shared_path(env), home_of(env), computer_name()
+
+    def keep(fields: Mapping[str, object]) -> None:
+        given = dict(fields)
+        player.remember_settings(lambda: settings.set_shared(path, home, name, "sync", **given))
+
+    def keep_name(display: str) -> None:
+        player.remember_settings(lambda: settings.set_computer_name(path, home, display))
+
+    def make(
+        config: sync_engine.Config,
+        on_state: Callable[[sync_engine.State], None],
+        on_reached: Callable[[], None],
+    ) -> EngineLike:
+        computer = settings.computer_id(path, home, name) or ""
+        return engine_maker(settings.shared_dir(env), computer)(config, on_state, on_reached)
+
+    sync = Sync(shared.sync, shared.computer_name or name, make, keep, keep_name,
+                blocked_text(missing, library.read_only))  # fmt: skip
+    library.writableChanged.connect(
+        lambda: sync.set_blocked(blocked_text(missing, library.read_only))
+    )
+    watch_network(sync)
+    return sync
+
+
+_NETWORK: list[bool] = []  # whether the system's network information was asked for, once
+
+
+def watch_network(sync: Sync) -> None:
+    """The network's changes (`QNetworkInformation`, the system's backend) passed to sync, which
+    reconnects at once and makes its announcement anew (A8.6); none where the system has no
+    backend."""
+    from PySide6.QtNetwork import QNetworkInformation
+
+    if not _NETWORK:
+        _NETWORK.append(QNetworkInformation.loadDefaultBackend())
+    info = QNetworkInformation.instance() if _NETWORK[0] else None
+    if info is None:
+        return
+    info.reachabilityChanged.connect(sync.network_changed)
+    info.transportMediumChanged.connect(sync.network_changed)
 
 
 def attach_window(
@@ -1107,6 +1173,7 @@ def preferences_of(
     lookup_cache: LookupCache,
     zoom: Zoom | None = None,
     playing_covers: PlayingCovers | None = None,
+    sync: Sync | None = None,
 ) -> Preferences:
     """The Settings dialog (R13) over the root's settings and the shared ones as read: a change
     of the root's given to `live` and written to its settings.json, a shared one given to what
@@ -1179,7 +1246,7 @@ def preferences_of(
         rescan=library.rescan, equalizer=panel.open, cache_size=lookup_cache.size,
         clear_cache=lookup_cache.clear,
     )  # fmt: skip
-    prefs = Preferences(state, hooks, system_scheme)
+    prefs = Preferences(state, hooks, system_scheme, sync=sync)  # Sync's page: its bridge's
     # the gear's bands, speed, sand and Cycle pattern (R11.3.1, R11.6.3, R11.6.5) shown in their
     # rows as it sets them
     now.analyzerChanged.connect(lambda: prefs.follow("appearance", {
@@ -1829,8 +1896,10 @@ def beside(
     shared = settings.load(settings.shared_path(env), home)
     tray = Tray()
 
-    def say() -> None:
-        tray.set_state(shown_path(session.root, home) if session.root else "")
+    def say() -> None:  # the card's sync state once it shows (R20.7), else the music folder
+        shell = session.shell
+        card = shell.sync.card() if shell is not None and shell.sync is not None else {}
+        tray.set_state(tray_state(card, shown_path(session.root, home) if session.root else ""))
 
     def sing() -> None:  # the song playing, as the tooltip and Play / Pause show it
         player = session.shell.player if session.shell is not None else None
@@ -1840,10 +1909,12 @@ def beside(
         info = player.shown()
         tray.set_song(song_text(player.property("title"), info.artist if info else ""))
 
-    def follow() -> None:  # a root opened: its player followed
+    def follow() -> None:  # a root opened: its player and its sync followed
         say()
         if session.shell is not None:
             session.shell.player.changed.connect(sing)
+            if session.shell.sync is not None:
+                session.shell.sync.changed.connect(say)
         sing()
 
     def play_pause() -> None:

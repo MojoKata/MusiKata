@@ -591,6 +591,11 @@ class Peers:
             del self._targets[next(spare, Instance(name))]
         return acts + self._due()
 
+    @property
+    def instances(self) -> list[str]:
+        """The instances heard now, in the order heard (Find computers asks each, A8.5)."""
+        return [k.name for k in self._targets if isinstance(k, Instance)]
+
     def _forgettable(self, t: _Target) -> bool:
         return t.state not in (Try.TRYING, Try.REACHED) and t.computer not in self._copies
 

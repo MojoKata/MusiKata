@@ -25,6 +25,7 @@ Rectangle {
     property var playlists: null      // what changes them (musikata.playlists)
     property var dragging: null       // drag and drop (musikata.dragging): songs dropped on one
     property var smart: null          // New smart playlist… (musikata.smart, R8.9)
+    property var sync: null           // the card's sync icon, once the library is paired (musikata.sync, R20.7)
     property var bar: null            // the window's title bar (musikata.titlebar, R6.4)
     property real topRoom: 0          // the room the system's buttons take above it (macOS)
     readonly property bool collapsed: side.library.narrow.collapsed  // narrowed to its icons
@@ -33,6 +34,8 @@ Rectangle {
     color: Theme.side
     // a playlist's name edited holds it open (R8.3)
     Binding { target: side.library.narrow; property: "holdOpen"; value: side.playlists !== null && side.playlists.editing >= 0 }
+
+    signal openSync()                 // the card's sync icon clicked: Settings › Sync (R20.7)
 
     Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.border }
 
@@ -288,7 +291,7 @@ Rectangle {
             objectName: "rootPath"
             x: 36
             y: 8
-            width: card.width - 36 - 28
+            width: card.width - 36 - (syncIcon.visible ? 52 : 28)
             height: 24
             visible: !side.collapsed
             verticalAlignment: Text.AlignVCenter
@@ -338,6 +341,41 @@ Rectangle {
             ToolTip.visible: dotHover.hovered && side.library.dotTip !== ""
             ToolTip.text: side.library.dotTip
             ToolTip.delay: 300
+        }
+        // the sync icon (R2.1.1, R20.7, L39-sync-card): left of the dot once the library is paired,
+        // its tooltip the state; a click opens Settings › Sync
+        Item {
+            id: syncIcon
+            objectName: "rootSync"
+            readonly property var look: side.sync !== null ? side.sync.cardShown : ({ shown: false })
+            visible: look.shown === true && !side.collapsed
+            x: card.width - 50
+            y: 12
+            width: 16
+            height: 16
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Sync")
+            Accessible.description: syncIcon.look.tip || ""
+            Icon {
+                anchors.centerIn: parent
+                name: "sync"
+                size: 15
+                color: syncIcon.look.tone === "warn" ? Theme.warn : syncIcon.look.tone === "faint" ? Theme.faint : Theme.muted
+            }
+            HoverHandler { id: syncHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: side.openSync() }
+            ToolTip.visible: syncHover.hovered && (syncIcon.look.tip || "") !== ""
+            ToolTip.text: syncIcon.look.tip || ""
+            ToolTip.delay: 300
+        }
+        Rectangle {  // the green line along its bottom edge while songs move (R20.7, #179)
+            objectName: "rootSyncLine"
+            visible: syncIcon.visible && syncIcon.look.moving === true
+            x: 1
+            y: card.height - 4
+            width: card.width - 2
+            height: 3
+            color: Theme.progress
         }
         Text {
             objectName: "rootLine"

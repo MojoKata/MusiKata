@@ -209,6 +209,8 @@ Window {
             playlists: win.playlists
             dragging: win.dragging
             smart: win.smart
+            sync: win.settings.sync  // the card's sync icon (R20.7)
+            onOpenSync: { win.settings.choose("sync"); win.settings.open() }
             bar: win.titleBar
             topRoom: win.titleBar !== null ? win.titleBar.systemTop : 0
         }

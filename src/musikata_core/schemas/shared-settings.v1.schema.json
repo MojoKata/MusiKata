@@ -466,9 +466,43 @@
         "start_at_login": {
           "type": "boolean",
           "description": "Start at login (R20.8), off by default: MusiKata starts at login without its window; what the system has registered is what Settings shows"
+        },
+        "on": {
+          "type": "boolean",
+          "description": "Sync on or off (R20.6), off by default: nothing listens or announces until it is on (R20.4)"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Sync's TCP port (R20.4, A8.6), 22718 by default; never moved on its own"
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "host": {
+                "type": "string",
+                "minLength": 1
+              },
+              "port": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "host",
+              "port"
+            ]
+          },
+          "description": "The addresses added with Add by address… (R20.3, A8.5), in the order added: tried while sync is on, and again while they can't be reached"
+        },
+        "never_reached": {
+          "type": "boolean",
+          "description": "No other computer has reached this one yet (R20.5, A8.7), true until the first connection accepted"
         }
       },
-      "description": "R13.12, R20.8: shown under Settings › General (R13.2)"
+      "description": "R13.12, R20.8: Keep running and Start at login shown under Settings › General (R13.2), the rest on the Sync page (R20.6)"
     }
   },
   "required": [
