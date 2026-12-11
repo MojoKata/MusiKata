@@ -33,6 +33,12 @@ What it keeps:
   at once.
 - **Never reached:** this computer's flag from the shared settings, cleared by the first connection
   accepted (A8.7), with an action to save it.
+- **Refusals** (A8.6): a computer whose proof or key this one refused is listed for the Sync page,
+  by its key (by its address when its proof named none), with the precise reason, the id it
+  claimed and its latest attempt; Dismiss takes it off. Explain lets that key be told the reason
+  for 10 minutes on the monotonic clock: `explaining()` is the set to give each new listener
+  session. A copy that refused this computer ("not accepted", with the reason when explained)
+  says so on its line, and isn't counted as a firewall blocking it.
 
 The texts the Sync page builds its lines from are plain functions below: "Last seen Dec 9", "3 hours
 off", "Port 22718 is in use by another app", "This computer: 192.168.1.20:22718"."""
@@ -53,6 +59,7 @@ PORT = 22718  # sync's port, TCP (A8.6)
 FIRST_WAIT = 5.0  # seconds before a target is tried again after its first failure
 MOST_WAIT = 300.0  # the wait doubles up to 5 minutes
 PORT_RETRY = 60.0  # seconds between tries of a port in use, the same port
+EXPLAIN_FOR = 600.0  # seconds a key's refusals are explained to it after Explain
 TICK = 5.0  # the longest `deadline` lets pass while sync is on
 SLEEP_GAP = 30.0  # a gap past a tick this long means the computer slept
 BLOCKED_AFTER = 3  # failures in a row before a firewall may be blocking a copy
@@ -66,6 +73,18 @@ UNPAIRED = "unpaired"
 STALE = "tried again"  # a connection asked for before its target was tried again
 
 _NOT_OURS = frozenset({session.NOT_IN_CLUSTER, session.REMOVED, session.ANOTHER_LIBRARY})
+# the reasons a proof, or the other's key, is refused (session's `_refuse`): listed when it was a
+# caller's proof, or an id the other claimed
+REFUSALS = frozenset(
+    {
+        session.THIS_COMPUTER,
+        session.NOT_IN_CLUSTER,
+        session.REMOVED,
+        session.NEW_KEY,
+        session.ANOTHER_LIBRARY,
+        session.BAD_PROOF,
+    }
+)
 
 
 # ---------- targets and actions
@@ -180,6 +199,7 @@ class TargetState:
     failures: int
     retry_in: float | None  # seconds until its next try, when one is due
     blocked: bool
+    refused: str | None  # refused this computer: the reason explained, else ""; None if not
 
 
 @dataclass(frozen=True)
@@ -195,6 +215,22 @@ class Copy:
     newer_format: bool
     new_key: bool
     blocked: bool  # a firewall may be blocking it
+    refused: str | None  # it refused this computer: the reason it explained, else ""; None if not
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """A computer this one refused (A8.6), for the Sync page's listing: one line per key (per
+    address for a proof that named none), its latest attempt."""
+
+    key: str  # what Dismiss and the listing know it by: the fingerprint, else "address:" and it
+    reason: str  # the precise reason (session's)
+    address: str  # where it came from, as the edge said it
+    computer: str | None  # the id it claimed, when it got that far
+    fingerprint: str | None  # its key, in lower case; None for a proof that didn't check out
+    at: datetime  # UTC, its latest attempt
+    attempts: int
+    explained_for: float | None  # seconds Explain has left for its key; None when not explained
 
 
 @dataclass(frozen=True)
@@ -205,6 +241,7 @@ class Snapshot:
     never_reached: bool
     copies: tuple[Copy, ...]  # the cluster's other members, by name
     targets: tuple[TargetState, ...]
+    refusals: tuple[Refusal, ...] = ()  # latest first
 
     @property
     def any_online(self) -> bool:
@@ -281,6 +318,24 @@ def new_key_text(name: str) -> str:
     return f"{name} has a new key. Pair it again."
 
 
+_REFUSED_BECAUSE = {
+    session.NOT_IN_CLUSTER: "this computer isn't paired there",
+    session.REMOVED: "this computer was unpaired",
+    session.NEW_KEY: "it knows this computer by another key. Pair it again.",
+    session.ANOTHER_LIBRARY: "another library is open there",
+    session.BAD_PROOF: "this computer's key didn't check out",
+    session.THIS_COMPUTER: "this computer has the same key",
+}
+
+
+def refused_text(name: str, reason: str) -> str:
+    """A copy's line when it refused this computer (A8.6): "Desktop refused this computer", with
+    the reason when it explained it."""
+    if not reason:
+        return f"{name} refused this computer"
+    return f"{name} refused this computer: {_REFUSED_BECAUSE.get(reason, reason)}"
+
+
 def port_text(port: Port) -> str:
     """The port's line on the Sync page when it can't be opened (R20.4), else ""."""
     if port.state is PortState.IN_USE:
@@ -340,6 +395,7 @@ class _Target:
     computer: str | None = None
     attempt: int = 0  # the try under way, while TRYING
     conn: object = None
+    refused: str | None = None  # its last try refused this computer: the reason explained, or ""
 
 
 @dataclass
@@ -348,6 +404,17 @@ class _Conn:
     target: Target | None = None
     computer: str | None = None
     ready: bool = False
+    address: str = ""
+
+
+@dataclass
+class _Refusal:
+    reason: str
+    address: str
+    computer: str | None
+    fingerprint: str | None
+    at: datetime
+    attempts: int = 1
 
 
 @dataclass
@@ -395,6 +462,8 @@ class Peers:
         self._targets: dict[Target, _Target] = {}
         self._conns: dict[object, _Conn] = {}
         self._attempts = 0
+        self._refusals: dict[str, _Refusal] = {}
+        self._explain: dict[str, float] = {}  # fingerprint: when its Explain ends (monotonic)
         self._mono = clock.monotonic()
         self._wall = clock.now()
         self.set_members(members)
@@ -520,7 +589,8 @@ class Peers:
             return acts
         target, t = found
         t.conn = conn
-        self._conns[conn] = _Conn(calling=True, target=target)
+        where = f"{target.host}:{target.port}" if isinstance(target, Address) else target.name
+        self._conns[conn] = _Conn(calling=True, target=target, address=where)
         return acts
 
     def failed(self, attempt: int) -> list[Action]:
@@ -528,16 +598,17 @@ class Peers:
         acts = self._look()
         found = self._attempt(attempt)
         if found is not None:
+            found[1].refused = None
             self._failure(found[1])
         return acts
 
-    def accepted(self, conn: object) -> list[Action]:
-        """A connection came in (TLS done): this computer can be reached."""
+    def accepted(self, conn: object, address: str = "") -> list[Action]:
+        """A connection came in (TLS done), from this address: this computer can be reached."""
         acts = self._look()
         if not self.on:
             acts.append(Drop(conn, SYNC_OFF))
             return acts
-        self._conns[conn] = _Conn(calling=False)
+        self._conns[conn] = _Conn(calling=False, address=address)
         if self.never_reached:
             self.never_reached = False
             acts.append(SaveReached())
@@ -555,6 +626,31 @@ class Peers:
             self._copies[c.computer].offset_ms = ev.offset_ms
         elif isinstance(ev, Closed):
             self._closed(conn, c, ev)
+        return acts
+
+    def explain(self, fingerprint: str) -> list[Action]:
+        """Explain pressed for a key: for the next 10 minutes its refusals tell it the reason
+        (the listener sessions made meanwhile are given `explaining()`); pressed again, 10 more."""
+        acts = self._look()
+        if not fingerprint:
+            raise ValueError("Explain needs a key: a proof that didn't check out names none")
+        self._explain[fingerprint.lower()] = self.clock.monotonic() + EXPLAIN_FOR
+        return acts
+
+    def explaining(self) -> frozenset[str]:
+        """The keys whose refusals are explained now: what a new listener session is given."""
+        now = self.clock.monotonic()
+        for f in [f for f, end in self._explain.items() if end <= now]:
+            del self._explain[f]
+        return frozenset(self._explain)
+
+    def dismiss(self, key: str) -> list[Action]:
+        """Dismiss pressed on a refusal: its line goes, and its key's Explain ends. A later
+        attempt lists it again."""
+        acts = self._look()
+        gone = self._refusals.pop(key, None)
+        if gone is not None and gone.fingerprint is not None:
+            self._explain.pop(gone.fingerprint, None)
         return acts
 
     def network_changed(self) -> list[Action]:
@@ -583,6 +679,7 @@ class Peers:
         if self._port.retry_at is not None:
             times.append(self._port.retry_at)
         times += [t.at for target, t in self._targets.items() if self._tryable(t)]
+        times += [end for end in self._explain.values() if end > self.clock.monotonic()]
         return min(times)
 
     def snapshot(self) -> Snapshot:
@@ -595,9 +692,23 @@ class Peers:
             for computer, c in sorted(self._copies.items(), key=lambda kv: kv[1].name.lower())
         )
         port = Port(self._port.state, self._port.number, self._port.detail)
+        explaining = self.explaining()
+        refusals = tuple(
+            Refusal(
+                key,
+                r.reason,
+                r.address,
+                r.computer,
+                r.fingerprint,
+                r.at,
+                r.attempts,
+                self._explain[r.fingerprint] - now if r.fingerprint in explaining else None,
+            )  # fmt: skip
+            for key, r in sorted(self._refusals.items(), key=lambda kv: kv[1].at, reverse=True)
+        )
         return Snapshot(
             self.on, port, address_line(self._addresses, self._port.number),
-            self.never_reached, copies, targets,
+            self.never_reached, copies, targets, refusals,
         )  # fmt: skip
 
     # ----- the inside
@@ -706,7 +817,7 @@ class Peers:
         c.ready, c.computer = True, computer
         self._mark(c, computer)
         if c.target is not None and (t := self._targets.get(c.target)) is not None:
-            t.state, t.failures = Try.REACHED, 0
+            t.state, t.failures, t.refused = Try.REACHED, 0, None
         self._seen(computer, ev)
 
     def _mark(self, c: _Conn, computer: str) -> None:
@@ -721,6 +832,8 @@ class Peers:
 
     def _closed(self, conn: object, c: _Conn, ev: Closed) -> None:
         del self._conns[conn]
+        if self._is_listed(c, ev):
+            self._listed(c, ev)
         if ev.reason == session.NEW_KEY and ev.computer in self._copies:
             self._copies[ev.computer].new_key = True
         if c.ready and c.computer in self._copies and c.computer not in self._online():
@@ -740,14 +853,38 @@ class Peers:
         else:
             if ev.reason == session.NEWER and t.computer in self._copies:
                 self._copies[t.computer].newer = True
+            refused = ev.by_other and ev.reason == session.NOT_ACCEPTED
+            t.refused = ev.detail if refused else None
             self._failure(t)
+
+    @staticmethod
+    def _is_listed(c: _Conn, ev: Closed) -> bool:
+        """This side refused the other's proof or key: listed when the other called (it means to
+        reach this computer), or claimed an id; never a stranger's key heard announcing, which
+        every other library's computer on the network is."""
+        refused = not c.ready and not ev.by_other and ev.reason in REFUSALS
+        return refused and (not c.calling or ev.computer is not None)
+
+    def _listed(self, c: _Conn, ev: Closed) -> None:
+        """A refusal for the Sync page's listing: by key, else by address; the latest kept."""
+        fingerprint = ev.fingerprint.lower() if ev.fingerprint else None
+        key = fingerprint or f"address:{c.address}"
+        before = self._refusals.get(key)
+        attempts = before.attempts + 1 if before is not None else 1
+        self._refusals[key] = _Refusal(
+            ev.reason, c.address, ev.computer, fingerprint, self.clock.now(), attempts
+        )
 
     def _target_state(self, target: Target, t: _Target, now: float) -> TargetState:
         retry = max(0.0, t.at - now) if t.state is Try.DUE and self.on else None
-        return TargetState(target, t.state, t.computer, t.failures, retry, self._blocked(t))
+        return TargetState(
+            target, t.state, t.computer, t.failures, retry, self._blocked(t), t.refused
+        )
 
     def _blocked(self, t: _Target) -> bool:
-        return self.on and t.failures >= BLOCKED_AFTER and t.state in (Try.DUE, Try.TRYING)
+        """Failing to connect three times in a row; a refusal is a computer reached, not this."""
+        tries = t.state in (Try.DUE, Try.TRYING)
+        return self.on and t.refused is None and t.failures >= BLOCKED_AFTER and tries
 
     def _copy_state(
         self, computer: str, c: _Copy, online: set[str], targets: tuple[TargetState, ...]
@@ -765,7 +902,12 @@ class Peers:
         off = offset is not None and session.clock_off(offset)
         ok = offset is not None and not off
         blocked = computer not in online and any(t.blocked for t in mine)
+        refused = (
+            None
+            if computer in online
+            else next((t.refused for t in mine if t.refused is not None), None)
+        )
         return Copy(
             computer, c.name, presence, c.last_seen, retry, offset, off, ok, c.newer, c.new_key,
-            blocked,
+            blocked, refused,
         )  # fmt: skip
