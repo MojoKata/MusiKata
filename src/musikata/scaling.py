@@ -226,8 +226,9 @@ class Zoom(QObject):
             changed.connect(self._fit_all)
         self._fit(window)
 
-    def detach(self) -> None:
-        """Lets go of every window, which is closing."""
+    def detach(self, keep_watches: bool = False) -> None:
+        """Lets go of every window, which is closing; and of the system's text size's watch but
+        with `keep_watches` (a window released to be made again, R20.8)."""
         for window in self._windows:
             root = window.contentItem()
             for changed in (window.widthChanged, window.heightChanged, root.widthChanged,
@@ -237,9 +238,12 @@ class Zoom(QObject):
             for changed in (overlay.xChanged, overlay.yChanged, overlay.widthChanged,
                             overlay.heightChanged):  # fmt: skip
                 changed.disconnect(self._fit_all)
+        self._windows, self._overlays = [], []
+        if keep_watches:
+            return
         for watch in self._watches:
             watch.changed.disconnect(self._gnome_said)  # type: ignore[attr-defined]
-        self._windows, self._overlays, self._watches = [], [], []
+        self._watches = []
 
     def set_text_size(self, text_size: int) -> None:
         """Settings' Text size changed: every window takes the new scale at once."""

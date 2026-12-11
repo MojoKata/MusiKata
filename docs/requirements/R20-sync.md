@@ -85,12 +85,15 @@ only while songs are sent or received.
 R20.8. **Running without a window,** two rows of Settings › General (R13.2).
 
 - **Keep running when no window is open** (off by default). With it on, closing the window leaves
-  MusiKata running and syncing, with its window released to keep memory low, and a tray icon
-  (Windows, Linux) or menu bar icon (macOS) is always shown, window open or not: the sync icon,
-  with the card's tooltip (R20.7), and a menu of **Open**, **Pause sync** / **Resume** and **Quit**.
-  With it off there is no icon, and closing the window quits (R1.8). Where the desktop has no tray
-  (GNOME without AppIndicator), starting MusiKata again brings the window back (R1.6).
-- **Start at login** (off by default) starts MusiKata at login without its window.
+  MusiKata running, syncing and playing, with its window released to keep memory low, and a tray
+  icon (Windows, Linux) or menu bar icon (macOS) is always shown, window open or not: the sync
+  icon, with the card's tooltip (R20.7), or the song while one plays ("Signal Fires · Lumen
+  Drift"), and a menu of **Open**, **Play** / **Pause**, **Pause sync** / **Resume** and **Quit**.
+  Open shows the window again over what plays. With it off there is no icon, and closing the
+  window quits (R1.8). Where the desktop has no tray (GNOME without AppIndicator), starting
+  MusiKata again brings the window back (R1.6).
+- **Start at login** (off by default) starts MusiKata at login: to its icon, without its window,
+  while Keep running when no window is open is on, and with its window while it is off.
 
 ## Trust
 

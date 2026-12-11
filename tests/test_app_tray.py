@@ -10,28 +10,47 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
-from fakes import FakeClock
+import tree
+from fakes import FakeClock, fill
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QImage
+from PySide6.QtMultimedia import QMediaDevices
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from shiboken6 import Shiboken
+from test_app_player import NULL, Tone
 from waits import WAIT
 
-from musikata import app, login, tray, windows
-from musikata.tray import OPEN, PAUSE, QUIT, RELEASE, Running, Tray
+from musikata import app, login, player, tray, windows
+from musikata.tray import OPEN, PAUSE, PLAY, QUIT, RELEASE, Running, Tray
 from musikata_core import settings
+
+
+@pytest.fixture
+def null_output(qapp):
+    """The null sink, as the engine's output (test_app_player's)."""
+    for device in QMediaDevices.audioOutputs():
+        if bytes(device.id().data()) == NULL:
+            return lambda: device
+    pytest.skip("no null output (musikata_null): tier 1's container starts one")
+
 
 # ---------- the plain functions ----------
 
 
+def test_the_icon_shows_while_keep_running_is_on_and_only_then():
+    """R20.8, R1.8: window open or not, the switch alone says."""
+    assert tray.shown(True) and not tray.shown(False)
+
+
 @pytest.mark.parametrize(
-    "keep, window, shown",
-    [(True, True, True), (True, False, True), (False, True, False), (False, False, True)],
+    "background, keep, windowless",
+    [(True, True, True), (True, False, False), (False, True, False), (False, False, False)],
 )
-def test_the_icon_shows_with_keep_running_on_or_while_no_window_is_open(keep, window, shown):
-    """R20.8: always with the switch on, window open or not; with it off there is none (R1.8),
-    but while MusiKata runs with no window at all (started at login), its one way back."""
-    assert tray.shown(keep, window) is shown
+def test_started_at_login_it_opens_to_the_icon_with_keep_running_on_else_to_the_window(
+    background, keep, windowless
+):
+    """R20.8: one login item, --background; MusiKata decides as it starts."""
+    assert tray.at_login(background, keep) is windowless
 
 
 def test_closing_releases_the_window_with_keep_running_on_and_quits_with_it_off():
@@ -39,26 +58,32 @@ def test_closing_releases_the_window_with_keep_running_on_and_quits_with_it_off(
 
 
 @pytest.mark.parametrize(
-    "syncing, paused, texts",
+    "playing, syncing, paused, texts",
     [
-        (False, False, ["Open", "Quit"]),
-        (False, True, ["Open", "Quit"]),
-        (True, False, ["Open", "Pause sync", "Quit"]),
-        (True, True, ["Open", "Resume", "Quit"]),
+        (False, False, False, ["Open", "Play", "Quit"]),
+        (True, False, False, ["Open", "Pause", "Quit"]),
+        (False, False, True, ["Open", "Play", "Quit"]),
+        (True, True, False, ["Open", "Pause", "Pause sync", "Quit"]),
+        (False, True, True, ["Open", "Play", "Resume", "Quit"]),
     ],
 )
-def test_the_menu_is_open_pause_sync_or_resume_and_quit_pause_hidden_until_sync_runs(
-    syncing, paused, texts
+def test_the_menu_is_open_play_or_pause_pause_sync_or_resume_and_quit(
+    playing, syncing, paused, texts
 ):
-    got = tray.items(syncing, paused)
-    assert [i["key"] for i in got] == [OPEN, PAUSE, QUIT]
+    """R20.8: Pause sync hidden until sync runs; Play / Pause one item, a word."""
+    got = tray.items(playing, syncing, paused)
+    assert [i["key"] for i in got] == [OPEN, PLAY, PAUSE, QUIT]
     assert [i["text"] for i in got if i["visible"]] == texts
     assert all(len(i["text"].split()) <= 2 for i in got)  # a word or two
 
 
-def test_the_tooltip_is_musikata_and_what_it_says_of_itself():
+def test_the_tooltip_is_the_song_playing_else_musikata_and_what_it_says_of_itself():
     assert tray.tooltip("") == "MusiKata"
     assert tray.tooltip("~/Music") == "MusiKata · ~/Music"
+    assert tray.song_text("Signal Fires", "Lumen Drift") == "Signal Fires · Lumen Drift"
+    assert tray.song_text("Signal Fires", "") == "Signal Fires"
+    assert tray.song_text("", "") == ""
+    assert tray.tooltip("~/Music", "Signal Fires · Lumen Drift") == "Signal Fires · Lumen Drift"
 
 
 @pytest.mark.parametrize(
@@ -92,6 +117,7 @@ def test_the_bridge_says_what_shows_and_hands_on_the_menus_choices(qapp):
     seen = []
     t.opened.connect(lambda: seen.append("open"))
     t.quitAsked.connect(lambda: seen.append("quit"))
+    t.playAsked.connect(lambda: seen.append("play"))
     t.pauseAsked.connect(lambda: seen.append("pause"))
     changes = []
     t.changed.connect(lambda: changes.append(1))
@@ -102,18 +128,22 @@ def test_the_bridge_says_what_shows_and_hands_on_the_menus_choices(qapp):
     t.set_state("~/Music")
     assert t.property("tip") == "MusiKata · ~/Music"
     t.set_keep_running(False)
-    t.set_window_open(False)
-    assert t.property("shownNow")
-    t.set_window_open(True)
     assert not t.property("shownNow")
-    assert [i["text"] for i in t.property("menu") if i["visible"]] == ["Open", "Quit"]
+    assert [i["text"] for i in t.property("menu") if i["visible"]] == ["Open", "Play", "Quit"]
+    t.set_song("Signal Fires · Lumen Drift")
+    t.set_song("Signal Fires · Lumen Drift")
+    assert t.property("tip") == "Signal Fires · Lumen Drift"
+    assert [i["text"] for i in t.property("menu") if i["visible"]] == ["Open", "Pause", "Quit"]
+    t.set_song("")
+    assert t.property("tip") == "MusiKata · ~/Music"
     t.act(OPEN)
+    t.act(PLAY)
     t.act(PAUSE)  # hidden, and nothing to pause until sync runs
     t.act("nothing")
     t.act(QUIT)
     t.activated(tray.TRIGGER)
     t.activated(1)
-    assert seen == ["open", "quit", "open"]
+    assert seen == ["open", "play", "quit", "open"]
     assert t.property("icon").startswith("data:image/png;base64,")
     t.setProperty("available", True)
     assert t.property("available")
@@ -228,17 +258,15 @@ def test_turning_keep_running_on_and_off_shows_and_hides_the_icon_and_sets_how_c
     assert w.calls == ["quit"]
 
 
-@pytest.mark.parametrize("keep", [False, True])
-def test_started_at_login_there_is_no_window_and_the_icon_opens_it(qapp, keep):
-    """R20.8: --background: no window, the icon shown either way; Open makes the window, and
-    closing it then follows the switch."""
-    w = World(qapp, keep=keep, window=False)
+def test_started_at_login_to_the_icon_open_makes_the_window(qapp):
+    """R20.8: with Keep running on, started at login with no window: the icon shows, Open makes
+    the window, and closing it releases it again."""
+    w = World(qapp, keep=True, window=False)
     assert w.tray.property("shownNow") and w.quit_on_close == [False]
     w.running.open()
-    assert w.calls == ["reopen"] and w.tray.property("shownNow") is keep
-    assert w.quit_on_close[-1] is (not keep)
+    assert w.calls == ["reopen"] and w.tray.property("shownNow")
     w.running.closed()
-    assert w.calls[-1] == ("release" if keep else "quit")
+    assert w.calls[-1] == "release"
 
 
 # ---------- the session's window released and made again ----------
@@ -251,30 +279,32 @@ def session(tmp_path):
 
 
 @pytest.mark.slow
-def test_a_released_window_is_let_go_of_with_its_bridges_and_opens_again_on_its_root(
-    tmp_path, qtbot
-):
-    """R20.8, A8.19: the window, its engine and its bridges closed as for quitting, what was
-    playing kept (R1.8); Open makes them again over the same root and shows the window."""
+def test_a_released_window_is_let_go_of_and_made_again_over_the_same_bridges(tmp_path, qtbot):
+    """R20.8, A8.19: the window and its views deleted, the bridges kept; Open makes the window
+    again over them and shows it; a second release or Open of the same does nothing more."""
     s, env = session(tmp_path)
     music = tmp_path / "Music"
     music.mkdir()
-    settings.choose_root(settings.shared_path(env), str(tmp_path), str(music), "pc")
     s.start(str(music))
     s.show()
     qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
-    old = s.shell
-    library = old.library
+    shell, library, window = s.shell, s.library, s.window
     s.release()
-    assert s.released and s.shell is None and not Shiboken.isValid(library)
+    assert s.released and s.shell is shell and shell.window is None
+    assert not Shiboken.isValid(window) and Shiboken.isValid(library)
+    del window  # its C++ object gone: what it drew, its items and its scene graph with it
+    with pytest.raises(AssertionError, match="released"):
+        s.window  # noqa: B018
     s.release()  # again: nothing to let go of
     s.reopen()
-    assert not s.released and s.shell is not old and s.window.isVisible()
-    assert s.library.property("root") == os.path.join("~", "Music")
-    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
+    assert not s.released and s.shell is shell and s.window.isVisible()
+    assert s.library is library and s.library.property("root") == os.path.join("~", "Music")
+    again = s.window
     s.reopen()  # open: brought to the front, the same window
-    assert s.window.isVisible()
-    s.close()
+    assert s.window is again and s.window.isVisible()
+    s.release()
+    s.close()  # closed while released: the engine and the bridges
+    assert not Shiboken.isValid(library)
 
 
 @pytest.mark.slow
@@ -284,10 +314,56 @@ def test_the_first_starts_window_released_opens_again_as_the_first_start(tmp_pat
     s.show()
     first = s.first
     s.release()
-    assert s.released and s.root is None
+    assert s.released and s.root is None and s.first is None
     s.reopen()
     assert s.first is not None and s.first is not first and s.window.isVisible()
     s.close()
+
+
+@pytest.mark.slow
+def test_closed_with_keep_running_the_music_plays_on_and_the_window_comes_back_showing_it(
+    tmp_path, qtbot, qapp, null_output
+):
+    """R20.8 (the owner's decision on #178): closing the window keeps the music playing, its
+    position going on; the icon names the song and its Play / Pause pauses and plays it; Open
+    shows the window over the song playing."""
+    tone = Tone(60.0)
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    s = app.Session(env, FakeClock(), False, lambda: ThreadPoolExecutor(1),
+                    playback=lambda: player.Engine(tone, null_output))  # fmt: skip
+    music = tmp_path / "Music"
+    music.mkdir()
+    s.start(str(music))
+    s.show()
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
+    fill(s.shell.index, [{"path": "a.flac", "title": "Signal Fires", "artist": "Lumen Drift"}])
+    s.library.reload()
+    extra = app.beside(qapp, s, env, False, None, None, None)
+    extra.running.set_keep_running(True)
+    t, p = extra.tray, s.shell.player
+    p.play("a.flac")
+    qtbot.waitUntil(lambda: p.property("playing") and p.property("position") > 0, timeout=WAIT)
+    assert t.property("tip") == "Signal Fires · Lumen Drift"
+    windows.close(s.window)
+    qapp.lastWindowClosed.emit()  # Qt says so from exec() only, which a test doesn't run
+    qtbot.waitUntil(lambda: s.released, timeout=WAIT)
+    at = p.property("position")
+    qtbot.waitUntil(lambda: p.property("position") > at + 0.2, timeout=WAIT)  # it plays on
+    assert p.property("playing") and t.property("shownNow")
+    t.act(PLAY)  # Pause
+    qtbot.waitUntil(lambda: not p.property("playing"), timeout=WAIT)
+    assert t.property("tip") == "MusiKata · " + os.path.join("~", "Music")
+    assert [i["text"] for i in t.property("menu") if i["visible"]] == ["Open", "Play", "Quit"]
+    t.act(PLAY)
+    qtbot.waitUntil(lambda: p.property("playing"), timeout=WAIT)
+    t.act(OPEN)
+    assert not s.released and s.window.isVisible() and s.shell.player is p
+    (title,) = tree.named(s.window.contentItem(), "barTitle")
+    assert title.property("text") == "Signal Fires"  # the bar shows what plays
+    assert p.property("title") == "Signal Fires" and p.property("playing")
+    extra.close()
+    s.close()
+    qapp.setQuitOnLastWindowClosed(True)  # Qt's own, as the other tests have it
 
 
 class Edge:
