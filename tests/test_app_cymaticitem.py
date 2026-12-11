@@ -221,6 +221,8 @@ def test_the_tours_still_moment_and_its_geometry_node(view, qtbot):
     with qtbot.waitSignal(item.figureChanged, timeout=WAIT):
         item.go({"cymatic": 7})  # the tour's (A1.6): the sand settled on G's lines
     assert item.property("figure") == 7 and item._plate.loud == pytest.approx(0.7)
+    item.go({"cymatic": 9, "cymaticHeard": True})  # N20: as if music were heard
+    assert item.property("figure") == 9 and (item._plate.loud, item._plate.kick) == cymatic.HEARD
     image = view.grabWindow()  # offscreen: the software renderer's image of it
     assert image.pixelColor(250, 200) != GROUND  # the glow at its middle
     node = item._geometry_node(None)  # the GPU's: one node, built directly

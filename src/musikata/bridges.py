@@ -2116,6 +2116,7 @@ class Player(QObject):
         self._on = False  # the engine has a song, playing or paused
         self._paused = False
         self._position = self._length = 0.0
+        self._shown: tuple[float, bool] | None = None  # a tour step's song as playing (A1.6)
         self._error = ""
         self._volume = 1.0
         self._fade = 1.0  # the sleep timer's fade, multiplied in after the volume (R7.10)
@@ -2352,12 +2353,21 @@ class Player(QObject):
         """A tour's step (A1.6): {"queue": "Glass Harbor"} cues that album at its first song,
         paused, nothing playing; with "at": 3, at its fourth, the three before it played; with
         "played": 0.38, that share of it played; "added": the titles of songs then added with Add
-        to queue; "upNext": True opens Up next, which is closed otherwise."""
+        to queue; "upNext": True opens Up next, which is closed otherwise. With "length": 258.0
+        and "playing": True the bar shows the song that long and playing, as at "played" of it,
+        nothing heard (N20: the demo library's songs last a second), till the next step."""
+        if self._shown is not None:  # the song's own length again
+            self._length, self._shown = self._shown[0], None
+            self.changed.emit()
         if "queue" in step and self._read is not None:
             c = self._read()
             r = c.execute("SELECT id FROM album WHERE title = ?", (step["queue"],)).fetchone()
             songs, source = self._album(r[0] if r else -1)
             self.cue(songs, source, int(step.get("at", 0)))
+            length = step.get("length")
+            if isinstance(length, float) and length > 0 and step.get("playing") is True:
+                self._shown, self._length = (self._length, True), length
+                self.changed.emit()
             if "played" in step and self._length:  # paused there, as a restart restores it
                 self._position = self._cued_at = float(step["played"]) * self._length
                 self.positionChanged.emit()
@@ -3157,6 +3167,9 @@ class Player(QObject):
     def _get_paused(self) -> bool:
         return self._paused
 
+    def _get_playing_shown(self) -> bool:
+        return self._get_playing() or self._shown is not None
+
     def _get_position(self) -> float:
         return self._position
 
@@ -3235,6 +3248,8 @@ class Player(QObject):
 
     path = QtProperty(str, _get_path, notify=changed)  # the song's path under the root; "": none
     playing = QtProperty(bool, _get_playing, notify=changed)  # a song plays, not paused
+    # the bar's play/pause: a song plays, or a tour step shows one playing (A1.6, N20)
+    playingShown = QtProperty(bool, _get_playing_shown, notify=changed)
     paused = QtProperty(bool, _get_paused, notify=changed)
     position = QtProperty(float, _get_position, notify=positionChanged)  # seconds
     length = QtProperty(float, _get_length, notify=changed)  # seconds; 0 when unknown

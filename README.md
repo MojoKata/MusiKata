@@ -5,10 +5,11 @@ A music player and organizer for Linux, Windows and macOS. It plays the music in
 from its path, fills or corrects the files' tags from it, puts one cover on every song of an
 album, and keeps playlists as plain M3U files beside the music. Everything it knows lives in the
 files, so the library works with any other player and survives MusiKata. It edits the tags of many
-songs at once, plays gaplessly with a parametric equalizer, and shows the music as it plays, as a
-waveform or a 3D spectrum analyzer.
+songs at once, plays gaplessly with a parametric equalizer, and shows the music as it plays: a
+waveform, a 3D spectrum analyzer, radial analyzers, or sand on a plate the music
+shakes, gathering on the figure of the note heard most.
 
-![MusiKata's Songs list, on its made-up demo library](https://mojokata.github.io/MusiKata/screenshots/latest/L03-songs.png)
+![Now Playing with Cymatic: sand gathered on the figure of the note heard most, on the made-up demo library](https://mojokata.github.io/MusiKata/screenshots/latest/N20-now-playing-cymatic-controls.png)
 
 The newest screens, taken by the tour of each push to `master`, are on the
 [screenshots](https://mojokata.github.io/MusiKata/screenshots/) page.

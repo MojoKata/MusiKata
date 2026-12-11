@@ -1,6 +1,6 @@
 """What a screen draws wrongly (A1.6, R18.3): each visible text checked against the card, chip or
 panel it sits in, against what clips it, and against the texts beside it. The tour runs it on every
-screen it saves, at 100 % and at 150 % text, and tests run it on views given long values.
+screen it saves, at 100 %, 150 % and 200 % text, and tests run it on views given long values.
 
 A text's box is the nearest filled Rectangle it is drawn in, or the background of the nearest
 control that has one, else the window. A text is wrong when it:

@@ -846,6 +846,20 @@ def test_a_tours_step_cues_an_album_adds_songs_and_opens_up_next(made, index):
     assert p.property("upNextOpen") is False and p.property("path") == "LD/GH/02.flac"
 
 
+def test_a_tours_step_shows_its_song_playing_partway_with_nothing_heard(made):
+    """N20, the root README's picture: the bar as while a song plays, 1:38 of 4:18 (the demo
+    library's songs last a second), and nothing played; the next step shows the song as it is."""
+    p, engine, _ = made
+    p.go({"queue": "Glass Harbor", "at": 1, "length": 258.0, "played": 0.38, "playing": True})
+    assert (p.property("positionText"), p.property("lengthText")) == ("1:38", "4:18")
+    assert p.property("playingShown") is True and p.property("playing") is False
+    assert p.property("progress") == pytest.approx(0.38) and engine.played() == []
+    p.go({"view": "albums"})  # a step that cues nothing: the song's own length again
+    assert p.property("lengthText") != "4:18" and p.property("playingShown") is False
+    p.go({"queue": "Glass Harbor", "at": 1, "length": "long", "playing": "yes"})  # not the tour's
+    assert p.property("lengthText") != "4:18" and p.property("playingShown") is False
+
+
 def test_a_player_without_an_index_has_no_albums_and_no_songs(tmp_path, qapp):
     p = bridges.Player(str(tmp_path), FakeEngine())
     p.playAlbum(1)
@@ -895,6 +909,18 @@ def type_of(item):
 def click(shell, item, button=Qt.MouseButton.LeftButton):
     at = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
     QTest.mouseClick(shell.window, button, Qt.KeyboardModifier(0), at)
+
+
+def test_the_bar_shows_a_tours_song_playing_with_pause_and_its_place(shell, qtbot):
+    """N20: the bar as while the song plays, its button Pause, 1:38 of 4:18; nothing plays."""
+    p = shell.player
+    p.go({"queue": "Glass Harbor", "length": 258.0, "played": 0.38, "playing": True})
+    qtbot.waitExposed(shell.window, timeout=WAIT)
+    icon = find(shell, "playPause").childItems()[0]
+    assert icon.property("name") == "pause" and find(shell, "barLength").property("text") == "4:18"
+    assert not p.property("playing") and shell.engine_.told == []
+    p.go({"queue": "Glass Harbor"})
+    assert icon.property("name") == "play" and find(shell, "barLength").property("text") == "3:20"
 
 
 @pytest.mark.slow

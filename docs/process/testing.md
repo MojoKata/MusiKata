@@ -33,7 +33,7 @@ environment leaves this list, and R1.1, together.
   on a condition returns the moment its condition holds, so a passing run never pays for its
   ceiling. Every such wait has the one ceiling of `tests/waits.py`: `WAIT`, 30 seconds (in ms, as
   Qt's waits take it; `WAIT_S` in seconds, for threading's and the like), and `PROCESS_S`, two
-  minutes, for a program a test runs to its end in a process of its own (the whole tour has ten).
+  minutes, for a program a test runs to its end in a process of its own (a tour has ten).
   Speed is never checked through a test's timeout; it will be checked apart, with care for the
   machine's load. The fixed waits are only those that show nothing happens, above; a timeout that
   is itself what a test checks (a debounce, a hold on the fake clock) is the code's, not a ceiling.
@@ -66,7 +66,7 @@ environment leaves this list, and R1.1, together.
   batch behind. For the same reason a test that leaves a view it has just scrolled waits for QML
   to finish the rows it makes in the background (`incubatingObjectCount`), or Qt says it dropped
   them; a run of MusiKata in a process of its own has a budget that holds beside three busy
-  workers (the whole tour: ten minutes, for a minute's work); and a test that times its work is a
+  workers (a tour of a few screens: ten minutes, for seconds of work); and a test that times its work is a
   speed test, run alone ("Speed tests run alone", above).
   A test that needs Qt's application (an engine, a window) asks for it (`qapp`, or `qtbot`): run
   first on a worker, one that leaned on an earlier test's made the worker abort.

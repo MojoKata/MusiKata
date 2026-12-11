@@ -113,6 +113,7 @@ CHANGE_KICK = 0.5  # a new figure shakes the sand a little off its old lines
 NEAR = 0.07  # how near a line, in the field's motion
 STRAYS = 0.12  # the share placed anywhere
 SETTLE = 40  # the steps a placing is shaken by, so it looks as settled sand does
+HEARD = (1.0, 0.15)  # the tour's moment of music heard (N20): its loudness, and a beat's kick
 # the plate's glow, behind the sand
 GLOW = 0.09  # its alpha at the centre (the gradient's middle colour)
 GLOW_REACH = 0.75  # its radius, a share of the view's height (Now Playing's)
@@ -632,20 +633,21 @@ class Plate:
         if self.place is not None:
             self.sand.step(self.field(), seconds, shaking(self.loud, self.kick, self.rim))
 
-    def hold(self, figure: int, loud: float = 0.7) -> None:
+    def hold(self, figure: int, loud: float = 0.7, kick: float = 0.0) -> None:
         """A still moment, for the tour (A1.6): the sand placed afresh on `figure`'s lines and
-        settled at `loud`ness, as the mockups draw it (its screens are paused: nothing is heard);
-        a cycle running starts again from it."""
+        settled at `loud`ness, as the mockups draw it (its screens are paused: nothing is heard),
+        or shaken by `kick` too, as just after a beat (HEARD, N20's music heard); a cycle running
+        starts again from it."""
         self.leader = Leader(figure % 12)
         if self.cycle is not None:
             self.cycle = Cycle(figure, self.cycle.interval)
         self.follower.value = loud
-        self.kick = 0.0
+        self.kick = kick
         if self.place is not None:
             count = len(self.sand)
             self.sand.resize(0, self.sand.box, self.field())
             self.sand.resize(count, self.sand.box, self.field())
-            self.sand.settle(self.field(), SETTLE * 2, shaking(loud, 0.0, self.rim))
+            self.sand.settle(self.field(), SETTLE * 2, shaking(loud, kick, self.rim))
 
 
 # ---------- a frame ----------
