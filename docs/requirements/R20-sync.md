@@ -20,8 +20,9 @@ R20.2. **Each computer's key.** On its first start, each computer makes a key pa
 certificate for it (A8). The private key stays in the shared settings folder (R1.5),
 never in a music folder. The computer's id stays the one it has (A2.8), and wherever a copy
 trusts it, the key's fingerprint is kept beside that id. A computer whose key is lost or replaced
-while its settings stay makes a new key under the same id (R20.12). A computer whose shared
-settings folder is lost loses its id too, and comes back as a new computer.
+while its settings stay makes a new key under the same id (R20.12). One key serves every library
+the computer has, and it makes a new one when it is paired again after a removal (R20.9). A
+computer whose shared settings folder is lost loses its id too, and comes back as a new computer.
 
 R20.3. **Finding each other.**
 
@@ -67,10 +68,11 @@ R20.5. **The firewall.**
 ## The Sync page, the card and running without a window
 
 R20.6. **The Sync page,** a group of Settings (R13.12, `S06-settings-sync`), holds, in order:
-**Sync** on or off; this computer's display name and address, and the port; **Find computers** and
-**Add by address…**; the list of copies, each with its colour (R20.12); **Pause sync** / **Resume**
-and the speed limit (R20.19); and the firewall help (R20.5). The line before sync is first turned on
-(R20.5) shows under **Sync** until then. **Keep running when no window is open** and **Start at
+**Sync** on or off; this computer's display name and address, and the port; **Unpair this
+computer**, while it is paired (R20.12); **Find computers** and **Add by address…**; the list of
+copies, each with its colour (R20.12); **Pause sync** / **Resume** and the speed limit (R20.19); and
+the firewall help (R20.5). The line before sync is first turned on (R20.5) shows under **Sync**
+until then. **Keep running when no window is open** and **Start at
 login** (R20.8) are rows of Settings › General (R13.2), not of this page.
 
 R20.7. **The card's sync icon** (R2.1.1, `L39-sync-card`). Once the library is paired, the music
@@ -98,24 +100,33 @@ R20.8. **Running without a window,** two rows of Settings › General (R13.2).
 ## Trust
 
 R20.9. **The cluster.** The copies of a library paired with each other are its **cluster**: one
-person's library on their own computers, not a share with friends.
+person's library on their own computers, not a share with friends. A copy is **paired** while its
+cluster holds this computer and at least one other.
 
 - **A cluster is one library.** Trust belongs to the library, the key to the computer. A computer
   with two libraries (a USB drive's, say) pairs each one apart, and pairing for one gives no access
   to the other.
 - **One cluster, not pairs.** Pairing a computer with any copy joins it to all of them, and
   unpairing it on any copy removes it from all of them. The list of copies is the same on each.
-- **Joins and removals** travel in the log (R20.13), so every copy applies them in the same order.
-  They are kept in a form every MusiKata version reads, and applied even while a copy holds entries
-  it can't read.
-  - An introduction is a note signed by the copy that paired the newcomer, which the newcomer
+- **A cluster starts with its founding,** a record signed by the copy whose library id is kept when
+  the library is first paired (R20.11). The cluster is known by its founding, and every later record
+  names it.
+- **Joins, removals and names are signed records,** passed between copies as they connect, and
+  carried unchanged in the log (R20.13). Who is in follows from the records a copy holds, whatever
+  the order they came in, so copies holding the same records list the same copies. The records are
+  kept in a form every MusiKata version reads, and applied even while a copy holds entries it can't
+  read.
+  - An introduction is a record signed by the copy that paired the newcomer, which the newcomer
     carries and shows to any other copy.
-  - A removal names the computer's key, not its id. A removed computer makes a new key when it is
-    paired again, so an old removal never catches the new pairing.
+  - A removal names the computer's key, not its id, and lists the introductions by that computer
+    that the remover held when it removed it. Any other introduction by that computer is void. Its
+    changes to the music stand.
   - Two removals made without seeing each other both stand. The copies then agree, and the user
     pairs the wanted one again.
-  - A removal voids the introductions by the removed computer that the remover hadn't seen. Its
-    changes to the music stand.
+  - A computer's display name is a record it signs itself, and the newest wins on every copy.
+- **One key per computer** (R20.2). A removed computer makes a new key when it is paired again, so
+  an old removal never catches the new pairing. The copies of its other libraries then know it by
+  another key, and ask once to pair it again (R20.10, R20.12).
 - **Only a library with a different id joins a cluster as new.** A copy of a library in another
   cluster is unpaired there first. A copy of this library that was restored or long away is
   compared back in (R20.14), not joined.
@@ -124,35 +135,64 @@ R20.10. **Pairing.**
 
 - **Find computers** on the Sync page lists the MusiKata copies found, by display name and address
   ("Desktop · 192.168.1.37"), and marks those already in this library's cluster "Paired". A copy
-  elsewhere is reached with **Add by address…**.
-- **The user picks one.** Both computers then show the same **three words** from EFF's short word
-  list, English on every computer whatever its language (R1.10). They are made by commit, then
-  reveal (A8), so a machine in the middle gets one blind guess. The user compares the words and
-  presses **Pair** on both.
+  elsewhere is reached with **Add by address…**: the address added is asked its display name too,
+  listed with those found and marked "Added", and paired the same way.
+- **The user picks one,** and the pairing panel opens on it (`S09-sync-pairing`). Both computers
+  then show the same **three words** from EFF's short word list, English on every computer
+  whatever its language (R1.10). They are made by commit, then reveal (A8), so a machine in the
+  middle gets one blind guess. The user compares the words and presses **Pair** on both.
+- **The panel follows the pairing.** Once **Pair** is pressed there, it says "Waiting for Desktop to
+  press Pair" until the other's is, then "Paired with Desktop", with the room line when this folder
+  fills (R20.11), and **Done**.
+- **A pairing that ends** says why in the panel, with **Close** (`S10-sync-pairing-ended`): "The
+  words didn't match", "Desktop cancelled", "Desktop didn't answer", "Desktop is busy. Try again in
+  a minute.", "Couldn't reach Desktop. Press Find computers there.", or what the folders hold
+  (R20.11). A pairing that ends changes nothing on either computer.
 - **The request** comes up on the other computer as a dialog over whatever is open, at any time
   (`X09-pair-request`): "Pair with 'Desktop' at 192.168.1.37? It gets your whole library and can
-  change it on every computer.", with the three words, **Pair** and **Cancel**.
+  change it on every computer.", with the three words, **Pair** and **Cancel**. With no window open
+  (R20.8), the window opens with the request on top.
   - **Cancel** is the default button, and it ignores further requests from that sender for 30
-    minutes.
+    minutes. A restart forgets them.
   - If a paired copy already has that name, the dialog adds "You already have a computer named
     Desktop. Is this a new one?"
-  - One request at a time. A request unanswered for a minute closes, and pressing **Find
-    computers** on this computer replaces a request from another.
+  - A computer the cluster knows by another key asks "Pair 'Laptop' again at 192.168.1.41? It has a
+    new key."
+  - One request at a time. While this computer is pairing, another computer's request is answered
+    "busy". A request unanswered for a minute closes, and pressing **Find computers** on this
+    computer replaces a request from another. When two computers ask each other at once, one of the
+    two pairings goes on, the same one on both.
 - **An unpaired computer learns only the other's display name** before the words are confirmed;
   the library's size and counts come after.
+- **Pairing is done once the newcomer holds its introduction** (R20.9). Until then nothing has
+  changed on the newcomer, and pairing again is harmless, with a copy paired already too.
 - **The first start** picks the music folder as R2.1 says, and its last step asks "Have MusiKata on
   another computer? Pair with it to keep your library in step.", with **Find computers** and **Not
-  now** (`X10-first-run-pair`). It is the Sync page's pairing, and turns sync on.
+  now** (`X10-first-run-pair`). It is the Sync page's pairing, and turns sync on: **Find
+  computers** lists what it finds under the question, a pick opens the same panel over the step,
+  **Done** opens the library, and a pairing that ends goes back to the step.
 
-R20.11. **What pairing does, by what the folder holds.**
+R20.11. **What pairing does, by what the folders hold,** decided once both computers have pressed
+**Pair**, before anything is written.
 
-- **An empty folder** takes the other copy's library id and fills with its library (R20.18).
-  Before it starts, pairing's last step shows the size needed beside the free space ("212 GB
-  needed, 640 GB free"), and it won't start unless the room rule (R20.19) would still hold
-  afterwards.
+- **An empty folder,** one holding no file the scan wouldn't skip (R2.3.1), takes the other copy's
+  library id and fills with its library (R20.18). When both folders are empty and neither is paired,
+  the library id of the computer where **Find computers** was pressed is kept.
+- **Room.** An empty folder pairs only if the room rule (R20.19) would still hold once the whole
+  library has arrived. The panel then shows the size needed beside the free space, after "Paired"
+  ("Paired with Desktop: 212 GB needed, 640 GB free"). Otherwise the pairing ends before anything
+  is written, both computers saying "212 GB needed, 180 GB free". A disk that fills later stops
+  sync by the room rule.
 - **A copy of the same library** (the same id) is checked against its song record (R20.14), then
   synced or compared back in.
-- **A folder holding a different library** is the first pairing of R20.22.
+- **A folder holding a different library** is the first pairing of R20.22. Until #180 builds it,
+  the pairing ends after the words, both computers saying "This folder holds another library.
+  Pairing it with Desktop's comes in a later version."
+- **A library in another cluster** ends the pairing after the words: its computer says "This
+  folder's library syncs with other computers. Unpair it there first.", and the other "Laptop's
+  library syncs with other computers."
+- **When neither copy is paired,** the one whose library id is kept founds the cluster (R20.9), and
+  the other joins it.
 
 R20.12. **The list of copies, and keys.**
 
@@ -163,10 +203,26 @@ R20.12. **The list of copies, and keys.**
   unpairing doesn't take the music off that computer.
 - **A known computer with a new key** is refused, and its line says "Laptop has a new key. Pair it
   again." Pairing it again replaces the key in place, keeping its id, plays and history.
+- **Pair again,** on the line of a key refused as new (`S06-settings-sync`), finds that computer by
+  its key among the copies heard; failing that, it tries the address it called from on this
+  computer's own port; failing that, it says "Couldn't reach Laptop. Press Find computers there."
 - **A computer whose shared settings folder was lost** comes back as a new computer, and its old
   line stays until it is unpaired.
-- **Unpair** removes the computer from the cluster on every copy as each hears of it, and works
-  while that computer is away.
+- **Unpair** asks first ("Unpair Laptop? It takes Laptop out of sync on every copy. The music stays
+  on Laptop.", `S12-sync-unpair`), then removes the computer from the cluster on every copy as each
+  hears of it, and works while that computer is away.
+- **A removed computer is told** when it next calls a copy: the refusal carries the signed removal,
+  which it checks against its own records (R20.9). It then stops calling, its card's sync icon goes,
+  and its Sync page says, in the list's place, "Desktop unpaired this computer on Dec 11. It no
+  longer syncs with the others. The music stays here; Find computers pairs it again."
+  (`S11-sync-unpaired`).
+- **Unpair this computer,** a row after Name and port while the library is paired, asks first
+  ("Unpair this computer? It stops syncing with Desktop, Studio-PC and Media-PC. The music stays
+  here.", `S12-sync-unpair`), and takes this computer out of the cluster on every copy, as each
+  hears of it. Its Sync page then says, in the list's place, "This computer left sync on Dec 11. The
+  music stays here; Find computers pairs it again."
+- **Each notice closes with an ×** at its top right. It lasts across restarts until closed, and goes
+  when the computer is paired again.
 - **Each computer's colour.** Each copy's line has a colour swatch, which sets the colour of that
   computer's pill in Sync's listings (R20.23), the same on every copy. By default each computer has
   a colour of its own, from a set chosen to stay apart from each other in the dark and the light
@@ -179,8 +235,8 @@ history (R4.9).
 
 - **Every change is an entry,** numbered in order per log identity (R20.14): saves made in
   MusiKata, changes a scan finds (another program's edits, files added, moved or removed by hand),
-  playlist changes, ratings, dismissals (R20.24), the folder's settings and its exclusions, joins
-  and removals (R20.9), the computers' colours (R20.12), and choices made on listings (R20.23).
+  playlist changes, ratings, dismissals (R20.24), the folder's settings and its exclusions, the
+  cluster's records (R20.9), the computers' colours (R20.12), and choices made on listings (R20.23).
   `ratings.json`, `ignored.json` and the root's `settings.json` travel as entries, never as files.
 - **A save is logged once it has finished,** with only what it actually wrote. Its change history
   entry is still written first, for Undo (A3.5).
@@ -194,7 +250,7 @@ history (R4.9).
   another, so no change shows twice.
 - **Versions.** A copy that meets entries in a log format it can't read holds that computer's
   changes unseen, and its line in the list of copies and the card's tooltip say "Desktop has a
-  newer version. Update here to keep syncing." Joins and removals are read by every version.
+  newer version. Update here to keep syncing." The cluster's records are read by every version.
 - **Changes a scan finds** show in Change history ("Found on Desktop: 3 songs added"), undoable
   where an old value is known.
 
