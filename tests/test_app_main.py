@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, QUrl
 from shiboken6 import Shiboken
 from waits import WAIT
 
-from musikata import app, media, scaling, tour
+from musikata import app, media, scaling
 from musikata_core import __version__, roots, settings
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -105,8 +105,8 @@ def test_a_window_without_its_optional_parts_closes_the_rest_in_order_and_delete
 
 
 # what a run of MusiKata in a process of its own may take before the test fails: a hang's limit,
-# never reached by a run that works. The whole tour takes a minute alone, and more than two beside
-# three busy workers on CI's four cores (it was ended at 120 s there), so it has ten.
+# never reached by a run that works. A tour of a few screens takes seconds alone and, beside three
+# busy workers on CI's four cores, has been past 120 s whole, so it has ten minutes.
 RUN, TOUR = 120, 600
 
 
@@ -128,13 +128,12 @@ def test_the_version():
 def test_a_whole_run_scans_the_root_and_tours_it(tmp_path):
     (tmp_path / "Music").mkdir()
     (tmp_path / "Music" / "Undertow.flac").write_bytes(b"not audio")
-    r = run("--root", str(tmp_path / "Music"), "--tour", str(tmp_path / "tour"), budget=TOUR)
+    # two screens: a run start to end is what is checked here; every screen is the tour's own
+    # tests' (test_app_tour.py) and the `tour` job's
+    r = run("--root", str(tmp_path / "Music"), "--tour", str(tmp_path / "tour"),
+            "--tour-only", "L03-songs,N20-now-playing-cymatic-controls", budget=TOUR)  # fmt: skip
     assert r.returncode == 0, r.stdout + r.stderr
-    assert (
-        "added=1" in r.stderr
-        and f"the tour: {len(tour.screens('library'))} screens, 0 texts past their boxes"
-        in r.stdout
-    )
+    assert "added=1" in r.stderr and "the tour: 2 screens, 0 texts past their boxes" in r.stdout
     assert (tmp_path / "tour" / "L03-songs.png").exists()
     # the App log (R14): in MUSIKATA_DATA's logs (own_home's), the run's start and stop with the
     # version and platform, the scan with the file it couldn't read, each line as R14.5 says,

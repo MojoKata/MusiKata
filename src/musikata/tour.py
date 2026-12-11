@@ -103,7 +103,7 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 
 # (screen, what the window shows, as Library.go takes it): a screen is named for its mockup
 # (docs/mockups/README.md), L03 by its first word only (L03-songs, the name the README's screenshot
-# of the latest release has); one with no mockup takes the next number of its area (Artists, R2.6,
+# first had); one with no mockup takes the next number of its area (Artists, R2.6,
 # is L10; a search being typed, R2.7, is L12). L03 and L07 show the Edit tags
 # panel (R4.2) as their mockups do, open on the songs selected with fields typed into it ("edit");
 # an album's page and an artist's show a search typed into the header over them, as their mockups do
@@ -125,7 +125,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # centre lower with the view's middle (R11.5.1). N18 is Cymatic (R11.6) with the picker open on
 # it, the sand settled on A's figure as the mockup draws it (Cymatic.go: "cymatic", a figure),
 # taken after N02 (a screen at rest after one with the menu open would find it held by the menu),
-# and N19, after N17, is it at rest, the sand on G's filling the window. N04 is N03 with the
+# and N19, after N17, is it at rest, the sand on G's filling the window; N20, with no mockup, is
+# N18 with the menu closed and its controls showing, the root README's picture. N04 is N03 with the
 # Lyrics switch on (R17.3): Signal Fires' timed lyrics from the demo library's .lrc, followed as at
 # 1:38 into the song, the place N04 draws (Lyrics.go: the demo library's songs last a second). N05
 # and N06 are the Equalizer panel (R19.2) over N01, as their mockups draw it: N05 on, with Choose by
@@ -427,6 +428,18 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
             "nowPlaying": "cymatic",
             "cymatic": 7,
             "nowRest": True,
+        },
+    ),
+    (
+        "N20-now-playing-cymatic-controls",
+        {
+            "view": "album",
+            "album": "Glass Harbor",
+            "queue": "Glass Harbor",
+            "at": 3,
+            "added": ["Neap Tide", "Moonpull"],
+            "nowPlaying": "cymatic",
+            "cymatic": 9,
         },
     ),
     (

@@ -111,11 +111,22 @@ def alone(tmp_path, only="", mini=False):
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
+# a few screens of the library's, each kind the tour takes: a list, Now Playing's Cymatic with its
+# controls, a menu open (a popup's items walked), Settings. Every screen at every pass is the
+# `tour` job's, on the demo library (ci.md), which gates a merge as tier 1 does: this proves the
+# tour itself, its passes, its pictures and its check, in a tenth of the time
+FEW = ("L03-songs", "N20-now-playing-cymatic-controls", "N09-sleep-timer", "S01-settings-tags")
+
+
+def test_the_few_are_screens_of_the_librarys_tour():
+    assert set(FEW) <= set(tour.screens("library"))
+
+
 @pytest.mark.slow
 def test_the_tour_saves_each_screen_and_passes_when_nothing_runs_past_its_box(tmp_path):
-    ran = alone(tmp_path)
+    ran = alone(tmp_path, only=",".join(FEW))
     assert ran["code"] == [0] and ran["faults"] == []
-    assert ran["saved"] == both(*tour.screens("library"))
+    assert ran["saved"] == both(*(n for n in tour.screens("library") if n in FEW))
     saved = [tmp_path / "tour" / p for p in ran["saved"]]
     assert os.path.getsize(saved[0]) > 1000
     # the 150 % pass is of the mockups' size too, the 200 % one of it grown, and it ends at 100 %
