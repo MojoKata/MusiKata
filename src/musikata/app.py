@@ -27,7 +27,7 @@ from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal, qVersion
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QWindow
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickWindow
 from shiboken6 import Shiboken
@@ -114,7 +114,7 @@ from .smart import SmartPlaylists
 from .tagsonline import LookUpTags
 from .tints import Tints
 from .titlebar import TitleBar
-from .tray import Running, Tray, load_icon
+from .tray import Running, Tray, at_login, load_icon, song_text
 from .updates import Then, Updates
 from .waveforms import Waveforms
 
@@ -312,7 +312,7 @@ class Shell:
     controls."""
 
     engine: QQmlApplicationEngine
-    window: QQuickWindow
+    window: QQuickWindow | None  # None while released, the music playing on (R20.8)
     library: Library
     player: Player
     index: db.Index
@@ -354,11 +354,12 @@ class Shell:
     shortcuts: Sheet | None = None  # the Keyboard shortcuts sheet (R6.9), the engine's too
     navigation: Navigation | None = None  # Back and Forward (R6.11), the engine's too
 
-    def close(self) -> None:
-        """The windows and their engine first, the mini player's (R15) hidden and let go of, while
-        what they bind to is still there; then the system's media controls and the bridges
-        (`close_bridges`)."""
-        closing("the windows and their QML engine")
+    anchor: QWindow | None = None  # Windows' media controls' window while it is released
+
+    def unwatch(self, keep_watches: bool = False) -> None:
+        """What follows the window lets go of it (`attach_window`'s), the mini player's (R15)
+        included; `keep_watches`: the zoom's watch of the system's text size kept, for the window
+        made again."""
         if self.mini is not None:
             self.mini.detach()
         if self.now is not None:
@@ -366,11 +367,60 @@ class Shell:
         if self.navigation is not None:
             self.navigation.unwatch()
         if self.zoom is not None:
-            self.zoom.detach()
+            self.zoom.detach(keep_watches)
         if self.title_bar is not None:
             self.title_bar.detach()
         self.library.narrowing.unwatch()
-        windows.close(self.window)  # the GIL let go: Qt waits on the render thread (A1.3)
+
+    def release_window(self) -> None:
+        """Keep running when no window is open (R20.8): the window closed and deleted, with its
+        views, and the music plays on: the engine (its compiled QML and the image providers), the
+        player, the queue, the bridges and the system's media controls stay, the controls' Raise
+        making the window again (`MediaControls.lift`). On Windows the controls are a window's
+        own, and move to a small window of their own, never shown."""
+        if self.window is None:
+            return
+        closing("the window and its views; the music plays on")
+        self.unwatch(keep_watches=True)
+        window, self.window = self.window, None
+        if sys.platform == "win32":  # pragma: no cover - Windows' controls, shown in tier 3
+            if self.anchor is None:
+                self.anchor = QWindow()
+                self.anchor.winId()  # its handle made, for the controls
+            self.controls.rebind(self.anchor, windowed=True)
+        else:
+            self.controls.rebind(None)
+        windows.close(window)  # the GIL let go: Qt waits on the render thread (A1.3)
+        Shiboken.delete(window)
+
+    def open_window(self) -> QQuickWindow:
+        """The window made again after `release_window`, over the same engine and bridges, not
+        yet shown: what plays shown as it is."""
+        if self.window is not None:
+            return self.window
+        self.engine.load(QUrl.fromLocalFile(QML))
+        made = [o for o in self.engine.rootObjects() if isinstance(o, QQuickWindow)]
+        if not made:
+            raise RuntimeError(f"{QML} didn't load again")
+        window = made[-1]
+        assert self.title_bar is not None and self.zoom is not None and self.mini is not None
+        assert self.now is not None and self.navigation is not None
+        attach_window(window, self.library, self.title_bar, self.zoom, self.mini, self.now,
+                      self.navigation)  # fmt: skip
+        self.controls.rebind(window)
+        self.window = window
+        return window
+
+    def close(self) -> None:
+        """The windows and their engine first, the mini player's (R15) hidden and let go of, while
+        what they bind to is still there; then the system's media controls and the bridges
+        (`close_bridges`)."""
+        closing("the windows and their QML engine")
+        if self.window is not None:
+            self.unwatch()
+            windows.close(self.window)  # the GIL let go: Qt waits on the render thread (A1.3)
+        elif self.zoom is not None:
+            self.zoom.detach()  # its watches, kept for a window never made again
         Shiboken.delete(self.engine)
         close_bridges(
             self.player, self.counts, self.library, self.index, self.controls, self.changes,
@@ -380,6 +430,8 @@ class Shell:
             self.mini, self.equalizer, self.app_log, self.prefs, self.covers_online,
             self.tags_online, self.identify, self.find_lyrics, self.album_lyrics, self.updates,
         )  # fmt: skip
+        if self.anchor is not None:  # pragma: no cover - Windows' only
+            self.anchor.destroy()
 
 
 def close_bridges(
@@ -837,22 +889,14 @@ def load(
                       album_lyrics=album_lyrics, updates=updates)  # fmt: skip
         raise RuntimeError(f"{QML} didn't load")
     window = objects[0]
-    title_bar.attach(window)  # its flags before it shows; its edges seen before lastinput's filter
-    zoom.attach(window)
     zoom.scaled.connect(title_bar.rescaled)  # macOS's buttons' room in the content's pixels
     scaling.watch_system(zoom)  # GNOME's text size followed on Wayland (R18.3)
-    library.narrowing.watch(window)  # the sidebar narrowed to its icons when narrow (R6.3)
-    lastinput.installed().watch(window)  # the keys or the pointer in use (R18.2)
     # the window's mode (R15.1): its flags and limits before it shows; the title bar's edges and
     # macOS's title only in full size
     mini.modeChanged.connect(title_bar.set_mini)
     mini.set_scale(zoom.factor)
     zoom.scaled.connect(mini.set_scale)
-    mini.attach(window)
-    now.watch(window)  # its 3D analyzer's controls shown on a mouse move or key press (R11.4.2)
-    navigation.watch(window)  # the mouse's Back and Forward buttons and the swipe (R6.11)
-    # where the root can't be watched, gaining focus rescans it (R2.4)
-    window.activeChanged.connect(lambda: library.window_active(window.isActive()))
+    attach_window(window, library, title_bar, zoom, mini, now, navigation)
     return Shell(
         engine, window, library, player, index, controls(player, window, covers.file), counts,
         changes, edit, rating, album_art, genre_tools, needs, names, copies, fix, infer, lists,
@@ -860,6 +904,28 @@ def load(
         prefs, lookups, covers_online, tags_online, identify, find_lyrics, album_lyrics, updates,
         zoom, title_bar, about, shortcuts, navigation,
     )  # fmt: skip
+
+
+def attach_window(
+    window: QQuickWindow,
+    library: Library,
+    title_bar: TitleBar,
+    zoom: Zoom,
+    mini: MiniPlayer,
+    now: NowPlayingView,
+    navigation: Navigation,
+) -> None:
+    """What follows the window, given it as it loads, and again when it is made anew after a
+    release (R20.8, `Shell.open_window`); `Shell.unwatch` lets go of it."""
+    title_bar.attach(window)  # its flags before it shows; its edges seen before lastinput's filter
+    zoom.attach(window)
+    library.narrowing.watch(window)  # the sidebar narrowed to its icons when narrow (R6.3)
+    lastinput.installed().watch(window)  # the keys or the pointer in use (R18.2)
+    mini.attach(window)  # the window's mode (R15.1): its flags and limits before it shows
+    now.watch(window)  # its 3D analyzer's controls shown on a mouse move or key press (R11.4.2)
+    navigation.watch(window)  # the mouse's Back and Forward buttons and the swipe (R6.11)
+    # where the root can't be watched, gaining focus rescans it (R2.4)
+    window.activeChanged.connect(lambda: library.window_active(window.isActive()))
 
 
 def keep_window(player: Player, env: Mapping[str, str], **fields: object) -> None:
@@ -1529,6 +1595,7 @@ class Session(QObject):
     # a shared setting changed in either window's Settings (R13.9), by group and fields: Keep
     # running and Start at login (R20.8) are followed beyond the window (`main`)
     sharedChanged = Signal(str, dict)  # noqa: N815
+    lifted = Signal()  # the system's media controls asked for the window, released (R20.8)
 
     def __init__(
         self,
@@ -1558,6 +1625,7 @@ class Session(QObject):
     def window(self) -> QQuickWindow:
         """The window this run shows now."""
         if self.shell is not None:
+            assert self.shell.window is not None, "the window is released"
             return self.shell.window
         assert self.first is not None, "the session hasn't started"
         return self.first.window
@@ -1583,25 +1651,29 @@ class Session(QObject):
 
     @property
     def released(self) -> bool:
-        """No window: not started yet (started at login, R20.8), or let go of (`release`)."""
-        return self.shell is None and self.first is None
+        """No window: let go of (`release`), the music playing on, or none at all (the first
+        start's let go of)."""
+        if self.shell is not None:
+            return self.shell.window is None
+        return self.first is None
 
     def release(self) -> None:
         """The window closed with Keep running when no window is open on (R20.8): the window and
-        its QML engine let go of, and with them what they bind to, the player included, as
-        closing them for quitting does (what was playing kept, R1.8); the cleanup of A2.9 runs on.
-        `reopen` makes them again."""
+        its views let go of, and the music plays on (`Shell.release_window`); the first start's
+        window, with nothing to play, closed whole. `reopen` makes it again."""
         if self.shell is not None:
-            self.shell.close()
-        if self.first is not None:
+            self.shell.release_window()
+        elif self.first is not None:
             self.first.close()
-        self.shell = self.first = None
+            self.first = None
         self._collect()
 
     def reopen(self) -> None:
-        """The window made again and shown (Open, R20.8; MusiKata started again, R1.6): the root
-        that was open, what was playing cued (R1.8), or the first start's window."""
-        if self.released:
+        """The window made again and shown (Open, R20.8; MusiKata started again, R1.6), showing
+        what plays; or the first start's window again."""
+        if self.shell is not None:
+            self.shell.open_window()
+        elif self.first is None:
             self.start(self.root)
         self.show()
         self.window.requestActivate()
@@ -1621,6 +1693,7 @@ class Session(QObject):
         )
         shell.library.rootChosen.connect(self.choose, Qt.ConnectionType.QueuedConnection)
         self._follow(shell.prefs)
+        shell.controls.lift = self.lifted.emit  # the system's Raise, the window released (R20.8)
         self.shell = shell
         shell.library.rescan()
         if self._cleanup is None:  # its index opened now, or kept as `keep` when it isn't there
@@ -1658,7 +1731,7 @@ class Session(QObject):
         shell = self._open(root)
         if shell.mini is not None and shell.mini.property("opened"):
             shell.mini.show()  # it closed as the mini player last time (R15.1)
-        else:
+        elif shell.window is not None:  # made by the load, never released yet
             place_like(shell.window, old_window)
         if old is not None:
             old.close()
@@ -1732,9 +1805,10 @@ def beside(
 ) -> Beside:
     """Keep running when no window is open and Start at login at work (R20.8): the switches
     followed as Settings changes them (`Session.sharedChanged`), the last window closed released
-    or quitting (`Running`), Open and a second start (`server`, R1.6) bringing the window back,
-    and Quit quitting. `background`: started at login, with no window yet. The icon's tooltip says
-    the music folder."""
+    or quitting (`Running`), Open, the system's Raise and a second start (`server`, R1.6)
+    bringing the window back, Play / Pause playing or pausing, and Quit quitting. `background`:
+    started at login to the icon, the window released before it showed. The icon's tooltip
+    names the song playing, else the music folder."""
     home = home_of(env)
     shared = settings.load(settings.shared_path(env), home)
     tray = Tray()
@@ -1742,11 +1816,31 @@ def beside(
     def say() -> None:
         tray.set_state(shown_path(session.root, home) if session.root else "")
 
+    def sing() -> None:  # the song playing, as the tooltip and Play / Pause show it
+        player = session.shell.player if session.shell is not None else None
+        if player is None or not player.property("playing"):
+            tray.set_song("")
+            return
+        info = player.shown()
+        tray.set_song(song_text(player.property("title"), info.artist if info else ""))
+
+    def follow() -> None:  # a root opened: its player followed
+        say()
+        if session.shell is not None:
+            session.shell.player.changed.connect(sing)
+        sing()
+
+    def play_pause() -> None:
+        if session.shell is not None:
+            session.shell.player.toggle()
+
     running = Running(tray, session.release, session.reopen, session.reopen, windows.quit_later,
                       app.setQuitOnLastWindowClosed, shared.sync.keep_running,
                       not background)  # fmt: skip
-    say()
-    session.opened.connect(say)
+    follow()
+    session.opened.connect(follow)
+    session.lifted.connect(running.open)
+    tray.playAsked.connect(play_pause)
     app.lastWindowClosed.connect(running.closed, Qt.ConnectionType.QueuedConnection)
     keeping = ThreadPoolExecutor(1, thread_name_prefix="login item")
 
@@ -1881,11 +1975,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         edge = login.edge_for(item) if item is not None else None
         if edge is not None:
             login_at_start(os.environ, item, edge)
-        background = opts.background
-        if background:  # started at login: no window until it is asked for
-            session.root = root
-        else:
-            session.start(root)
+        shared = settings.load(settings.shared_path(os.environ), home_of(os.environ))
+        background = at_login(opts.background, shared.sync.keep_running)
+        if opts.background:
+            where = "to the icon" if background else "to the window, Keep running being off"
+            log.info("started at login: %s", where)
+        session.start(root)
+        if background:  # started at login to the icon: its window released before it shows
+            session.release()
         extra = beside(app, session, os.environ, background, server, item, edge)
     else:
         session.start(root)
