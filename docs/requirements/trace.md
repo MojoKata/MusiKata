@@ -1307,3 +1307,13 @@ A table row is traced whole, its cells as written.
 | R19.7 | ON PK Fc 105 Hz Gain -3.2 dB Q 0.70), the format the AutoEq project publishes | test_autoeqs_file_is_a_custom_parametric_preset_named_after_the_file, test_comments_blank_lines_crlf_and_a_bom_are_passed_by, test_preamps_add_up_and_one_missing_is_0_db |
 | R19.7 | Peak, low shelf, high shelf, low pass and high pass filters are read | test_each_filter_line_is_read_in_the_shapes_it_is_written, test_a_shelf_given_a_slope_takes_the_q_that_slope_is, test_other_lines_and_filters_past_the_tenth_are_listed_as_skipped, test_a_file_with_no_filter_it_reads_is_its_own_error, test_any_text_at_all_reads_as_a_preset_or_its_own_error, test_any_bytes_at_all_read_as_text, test_import_said_after_lists_each_line_skipped_and_brought_into_range, test_import_makes_a_custom_preset_named_after_the_file_and_lists_what_it_skipped |
 | R19.7 | Export… writes the preset chosen in the same format, a graphic one as its ten bells | test_a_preset_written_is_equalizer_apos_text_a_graphic_one_as_its_ten_bells, test_any_preset_written_then_read_gives_back_its_bands_and_preamp, test_export_writes_the_preset_as_it_plays_and_says_where_or_why_not, test_a_file_exported_is_equalizer_apos_text_or_says_why_not |
+
+## 20.2. Each computer's key
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.2 | On its first start, each computer makes a key pair and a certificate for it (A8) | test_a_key_is_its_seed_and_public_key_each_32_bytes_and_hides_its_seed, test_one_key_gives_the_same_certificate_byte_for_byte, test_the_certificate_holds_each_field_a8_4_names, test_pythons_ssl_takes_the_certificate_in_a_tls_13_handshake_as_listener_and_as_caller, later: #178 |
+| R20.2 | The private key stays in the shared settings folder (R1.5), never in a music folder | test_the_key_file_is_openssls_pkcs8_byte_for_byte, later: #178 |
+| R20.2 | The computer's id stays the one it has (A2.8), and wherever a copy trusts it, the key's fingerprint is kept beside that id | test_the_fingerprint_is_the_sha256_of_the_public_key_in_lower_case_hex, test_any_keys_certificate_gives_back_its_key_and_fingerprint, later: #177 |
+| R20.2 | A computer whose key is lost or replaced while its settings stay makes a new key under the same id (R20.12) | later: #178 |
+| R20.2 | A computer whose shared settings folder is lost loses its id too, and comes back as a new computer | later: #177 |
