@@ -38,6 +38,12 @@ gone from its folder goes into its trash when the merge says a rule sent it ther
 each file in a folder checked to hold a whole hash some file of its audio was made with
 (`impossible` when not).
 
+It applies through the plan (#179, S5): each copy's folder is a disk in memory (`FakeDisk`, an
+`apply.Disk`), and what the entries land is made of it by `apply.plan` and `apply.run`, step by
+step, a step that fails set aside (`aside`); with `crash` set, a copy crashes before any step (or
+between saving its record and removing `batch.json`) and starts again from its files: the record
+as last saved, `batch.json` read back (`apply.recover`), and the batch planned again.
+
 It carries the song record (#179, S4): each copy's record (`record.Record`) is what its folder held
 when it last logged, brought up to date with every batch it lands (A8.13). A copy's scan finds its
 folder changed outside MusiKata (`scan`, given the folder as it now is on its disk): the difference
@@ -56,14 +62,18 @@ until joined again."""
 
 from __future__ import annotations
 
+import dataclasses
+import errno
 import hashlib
 import heapq
+import json
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import cluster, keys, merge, pairing, record, session, wire
+from musikata_core.sync import apply, cluster, keys, merge, pairing, record, session, wire
+from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
 from musikata_core.sync.session import Closed, Learned, LogReceived, Me, Ready, Role, Session
 
@@ -127,6 +137,107 @@ def file_of(r: record.Row) -> merge.File:
     """A row as the folder model's file."""
     assert r.sha256 is not None
     return merge.File(r.sha256, r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0)
+
+
+class Crash(BaseException):
+    """A copy stopping dead mid-batch: nothing after it runs."""
+
+
+class FakeDisk:
+    """A music folder in memory as `apply.run` writes it (`apply.Disk`): its files (a path to a
+    `merge.File`), its trash, `root.json`'s id, the claim, its room, and `batch.json`; `fail`
+    makes an operation on a path raise, `unfetched` the places whose bytes aren't here yet, and
+    `crash_at` stops it dead (`Crash`) before that many operations are done (`ops`, the batch
+    record's write the first). A rename never replaces a file: one to a name a file holds (by
+    its name key, the file itself aside) raises FileExistsError and is counted (`refused`)."""
+
+    def __init__(self, files: dict[str, merge.File] | None = None, library: str = LIBRARY):
+        self.files: dict[str, merge.File] = dict(files or {})
+        self.trashed: list[tuple[str, merge.File]] = []
+        self.root_id: str | None = library
+        self.claim = True
+        self.size, self.free = 2000 * GB, 1000 * GB
+        self.batch: dict[str, object] | None = None
+        self.fail: dict[tuple[str, str], OSError] = {}
+        self.unfetched: set[str] = set()
+        self.crash_at: int | None = None
+        self.ops = 0
+        self.refused = 0
+        self.order: list[tuple[str, str]] = []  # each operation, as made
+
+    def _op(self, kind: str, path: str) -> None:
+        if self.crash_at is not None and self.ops >= self.crash_at:
+            raise Crash(f"crashed before {kind} {path}")
+        if (kind, path) in self.fail:
+            raise self.fail[kind, path]
+        self.ops += 1
+        self.order.append((kind, path))
+
+    def _free(self, path: str, but: str | None = None) -> None:
+        if any(merge.name_key(q) == merge.name_key(path) for q in self.files if q != but):
+            self.refused += 1
+            raise FileExistsError(errno.EEXIST, "a file is there", path)
+
+    def library(self) -> str | None:
+        return self.root_id
+
+    def claimed(self) -> bool:
+        return self.claim
+
+    def space(self) -> tuple[int, int]:
+        return self.size, self.free
+
+    def look(self, path: str) -> record.Row | None:
+        f = self.files.get(path)
+        return None if f is None else apply.row_of(path, f)
+
+    def matches(self, path: str, row: record.Row) -> bool:
+        found = self.look(path)
+        return found is not None and found.same_as(row)
+
+    def named(self, path: str) -> list[str]:
+        return sorted(q for q in self.files if merge.name_key(q) == merge.name_key(path))
+
+    def fetched(self, step: apply.Step) -> bool:
+        return step.dest not in self.unfetched
+
+    def save_batch(self, doc: object) -> bool:
+        self._op("batch", "")
+        self.batch = json.loads(json.dumps(doc))  # as written and read back
+        return True
+
+    def drop_batch(self) -> None:
+        self.batch = None
+
+    def trash(self, path: str) -> None:
+        self._op("trash", path)
+        if path not in self.files:
+            raise FileNotFoundError(errno.ENOENT, "not there", path)
+        self.trashed.append((path, self.files.pop(path)))
+
+    def move(self, path: str, to: str) -> None:
+        self._op("move", path)
+        self._free(to, but=path)
+        self.files[to] = self.files.pop(path)
+
+    def place(self, step: apply.Step) -> None:
+        self._op("place", step.path)
+        self._free(step.path)
+        assert step.file is not None
+        self.files[step.path] = step.file
+        self.free -= step.file.size
+
+    def rewrite(self, step: apply.Step) -> None:
+        self._op("outside", step.path)
+        assert step.file is not None
+        f = self.files[step.path]
+        self.files[step.path] = dataclasses.replace(
+            f, sha256=step.file.sha256, nonsound=step.file.nonsound
+        )
+
+    def write_tags(self, path: str, fields: dict[str, object]) -> None:
+        self._op("tags", path)
+        self.files[path] = dataclasses.replace(self.files[path], fields=dict(fields))
 
 
 def computer_id(n: int) -> str:
@@ -228,7 +339,11 @@ class Copy:
     parsed: dict[tuple[str, int], logs.Entry] = field(default_factory=dict)
     record: record.Record | None = None  # the song record, once `Sim.start` gave a library
     base: merge.Library | None = None  # its own base: what a snapshot filled it with
-    away: set[str] = field(default_factory=set)  # origins its scans found missing: not on its disk
+    disk: FakeDisk = field(default_factory=FakeDisk)  # its folder on its disk
+    set_aside: asides.Aside = field(default_factory=asides.Aside)  # aside.json
+    ran: list[apply.Ran] = field(default_factory=list)  # each batch's run, its restarts included
+    held: tuple[apply.Hold, ...] = ()  # the many deletes its latest plan held
+    retry: frozenset[tuple[str, str]] = frozenset()  # songs set aside its next batch tries again
     since: dict[str, int] = field(default_factory=dict)  # each log's position its snapshot holds
 
     @property
@@ -314,6 +429,7 @@ class Sim:
         drop: float = 0.0,
         duplicate: float = 0.0,
         skew_ms: int = 299_000,
+        crash: float = 0.0,
     ):
         self.rng = random.Random(seed)
         self.now = 0
@@ -338,6 +454,9 @@ class Sim:
         self.last: tuple[pairing.Pairing, pairing.Pairing] | None = None  # pair_live's last two
         self.base: merge.Library | None = None  # the library every copy's folder starts from
         self.wholes: dict[str, str | None] = {}  # each whole hash made, to its audio hash
+        self.crash = crash  # how likely a batch is to crash at a step of the seed's choosing
+        self.crashes = 0
+        self.scanning: set[int] = set()
 
     # ----- what copies do
 
@@ -539,7 +658,8 @@ class Sim:
         c.log.add(entry, c.clock.ms())
         c.log.mark_applied(entry.log, entry.n)
         self.log.append(f"{i} writes {entry.n} ({entry.kind})")
-        self._land(i)
+        if i not in self.scanning:  # a scan's entries land together, once all are logged
+            self._land(i)
         self._log_grew(i)
         return entry
 
@@ -576,8 +696,9 @@ class Sim:
         for c in self.copies:
             mine = merge.Library() if c.n in empty else base
             c.folder, c.trash, c.lost, c.outcome = mine, [], [], None
+            c.disk, c.set_aside = FakeDisk(dict(mine.files)), asides.Aside()
             c.record = record.start(LIBRARY, c.log.own, c.computer, [r for _, r in rows_of(mine)])
-            c.base, c.away, c.since = (mine if c.n in empty else None), set(), {}
+            c.base, c.since = (mine if c.n in empty else None), {}
 
     def applied(self, i: int) -> list[logs.Entry]:
         """The entries copy `i` has applied."""
@@ -594,26 +715,73 @@ class Sim:
         return {(k, n) for k, chain in c.log.chains.items() for n in chain.ahead}
 
     def _land(self, i: int) -> None:
-        """Copy `i`'s folder as the entries it has applied make it: a file gone into its trash when
-        a rule sent it there (else counted lost), one back from it taken out."""
+        """Copy `i`'s folder made what the entries it has applied land, through the plan and its
+        steps (crashing and starting again as `crash` says): a file gone from its disk only into
+        its trash, by a rule the merge says (else counted lost), one back from it taken out."""
         if self.base is None:
             return
         c = self.copies[i]
         out = merge.land(c.base or self.base, self.applied(i), self.ahead(i))
-        after = list(out.library.files.items())
+        before = sorted(c.disk.files.items())
+        trashed = len(c.disk.trashed)
+        self._make(i, out)
+        after = list(c.disk.files.items())
+        binned = list(c.disk.trashed[trashed:])
+        for path, f in before:  # each file found again, once: on its disk or in its trash
+            if _found(path, f, after, binned) is None:
+                c.lost.append(f)
         ruled = [(t.path, t) for t in out.trashed]
-        for path, f in sorted(c.folder.files.items()):  # each file found again, once
-            where = _found(path, f, after, ruled)
-            if where != "here":
-                (c.lost if where is None else c.trash).append(f)
+        for path, f in c.disk.trashed[trashed:]:  # and in its trash only by a rule
+            if _found(path, f, [], ruled) is None:
+                c.lost.append(f)
+            c.trash.append(f)
         now = {f.origin for f in out.library.files.values()}
         c.trash = [f for f in c.trash if f.origin not in now]
         for path, f in out.library.files.items():  # a whole hash is one audio's: no file made up
             if self.wholes.get(f.sha256, f.hash) != f.hash:
                 c.impossible.append((path, f))
-        c.folder, c.outcome = out.library, out
-        if c.record is not None:  # brought up to date in the batch's step (A8.13)
-            c.record = c.record.after(c.log, dict(rows_of(self.disk(i))))
+        c.folder, c.outcome = (
+            merge.Library(dict(sorted(c.disk.files.items())), out.library.values),
+            out,
+        )
+
+    def _make(self, i: int, out: merge.Outcome, restarts: int = 8) -> None:
+        """What `out` lands made of copy `i`'s disk (A8.13): planned from its record, run, the
+        record and aside.json saved, batch.json removed; crashing at a step of the seed's choosing
+        when `crash` says, then starting again from its files."""
+        c = self.copies[i]
+        assert c.record is not None
+        applied = self.applied(i)
+        settled, away = apply.settled(applied), apply.away(applied, c.computer)
+        for _ in range(restarts):
+            p = apply.plan(c.record.rows, out, aside=c.set_aside, retry=c.retry, settled=settled,
+                           away=away, mine=c.computer)  # fmt: skip
+            c.held = p.held
+            crash = self.crash and p.steps and self.rng.random() < self.crash
+            c.disk.ops, c.disk.crash_at = (
+                0,
+                (self.rng.randint(0, len(p.steps) + 1) if crash else None),
+            )
+            try:
+                ran = apply.run(p, c.disk, c.record.rows, c.set_aside, library=LIBRARY,
+                                computer=c.computer, now=c.clock.ms())  # fmt: skip
+                c.ran.append(ran)
+                c.record = c.record.after(c.log, ran.rows)
+                c.set_aside = ran.aside.moot(p.songs)
+                if c.disk.crash_at == len(p.steps) + 1:
+                    raise Crash("between the record saved and batch.json removed")
+                c.disk.drop_batch()
+                c.retry = frozenset()
+                return
+            except Crash as e:
+                self.crashes += 1
+                self.log.append(f"{i} crashes: {e}")
+                c.disk.crash_at = None
+                if c.disk.batch is not None:  # the next start: batch.json read back
+                    rows = apply.recover(apply.batch_of(c.disk.batch), c.record.rows, c.disk.look)
+                    c.record = dataclasses.replace(c.record, rows=rows)
+                    c.disk.drop_batch()
+        raise AssertionError(f"copy {i} crashed {restarts} times in a row")  # pragma: no cover
 
     def change(self, i: int, kind: str, changes: list[dict[str, object]]) -> logs.Entry:
         """Copy `i` logs a change of `kind` it made, and lands it."""
@@ -675,11 +843,17 @@ class Sim:
 
     # ----- the record: scans and snapshots
 
-    def disk(self, i: int) -> merge.Library:
-        """What copy `i`'s disk holds: its folder but the files its scans found missing."""
+    def retry(self, i: int, why: str, paths: tuple[str, ...] = ()) -> None:
+        """Copy `i` tries its songs set aside again (`aside.due`: at start, after a scan, on Retry,
+        as a song stops playing), its folder landed again."""
         c = self.copies[i]
-        files = {p: f for p, f in c.folder.files.items() if f.origin not in c.away}
-        return merge.Library(files, c.folder.values)
+        c.retry = c.set_aside.due(why, paths)
+        self._land(i)
+
+    def disk(self, i: int) -> merge.Library:
+        """What copy `i`'s disk holds."""
+        c = self.copies[i]
+        return merge.Library(dict(sorted(c.disk.files.items())), c.folder.values)
 
     def scan(self, i: int, files: dict[str, merge.File], **kw: object) -> record.Difference:
         """Copy `i`'s scan finds its disk holding `files` (changed outside MusiKata): the difference
@@ -687,14 +861,18 @@ class Sim:
         record taken from it."""
         c = self.copies[i]
         assert c.record is not None
-        before = c.folder.files
         diff = record.difference(
             c.record.rows, dict(rows_of(files)), whole=lambda p: files[p].sha256, **kw
         )  # type: ignore[arg-type]
-        for change in diff.changes:
-            if change.kind == logs.MISSING:
-                c.away |= {before[x["path"]].origin for x in change.changes}
-            self.change(i, change.kind, [dict(x) for x in change.changes])
+        c.disk.files = dict(files)
+        c.record = dataclasses.replace(c.record, rows=diff.rows)  # taken with what it logs
+        self.scanning.add(i)
+        try:
+            for change in diff.changes:
+                self.change(i, change.kind, [dict(x) for x in change.changes])
+        finally:
+            self.scanning.discard(i)
+        self._land(i)
         c.record = c.record.after(c.log, diff.rows)
         self.log.append(f"{i} scans: {len(diff.changes)} entries")
         return diff
@@ -718,8 +896,8 @@ class Sim:
         files = {r.path: file_of(r) for r in plan.fetch} | {
             m.path: file_of(m) for _, m in plan.agree
         }
-        c.base, c.away = merge.Library(dict(sorted(files.items()))), set()
-        c.folder = c.base
+        c.base = merge.Library(dict(sorted(files.items())))
+        c.folder, c.disk.files = c.base, dict(c.base.files)
         assert record.carry_on(c.log, snap.seen) == []
         c.since = {k: n for k, (n, _) in snap.seen.items()}
         c.record = c.record.after(c.log, dict(rows_of(c.base)))

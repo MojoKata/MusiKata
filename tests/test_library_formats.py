@@ -282,3 +282,37 @@ def test_record_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_r
     jsonschema.validate(written, schema)
     rule = {"path": "Playlists/Top.m3u8", "size": 9, "sha256": "ab" * 32, "rule": {"rating": 4}}
     jsonschema.validate(written | {"songs": [rule], "compare": True, "shared": {}}, schema)
+
+
+def test_batch_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.13: A2.10's example reads back as a batch whose file is the example, and what the folder
+    writes is held to the schema."""
+    from musikata_core.sync import apply
+
+    schema = _schema("sync-batch.v1.schema.json")
+    example = EXAMPLES["sync-batch.v1.schema.json"]
+    batch = apply.batch_of(example)
+    doc = apply.batch_doc(batch.steps, batch.computer, batch.started)
+    assert doc == example
+    folder = apply.Folder(str(tmp_path), read=lambda p: None, trash=bool, write_tags=print,
+                          waiting=lambda s: None)  # fmt: skip
+    assert folder.save_batch(doc)
+    with open(folder.batch_path, encoding="utf-8") as f:
+        jsonschema.validate(json.load(f), schema)
+
+
+def test_aside_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.17: A2.10's example reads back as the changes set aside whose file is the example, and
+    what `store.save_aside` writes is held to the schema."""
+    from musikata_core.sync import aside, store
+
+    schema = _schema("sync-aside.v1.schema.json")
+    example = EXAMPLES["sync-aside.v1.schema.json"]
+    kept = aside.from_file(example)
+    assert kept.problems == () and aside.to_file(kept) == example
+    root = str(tmp_path)
+    assert store.save_aside(root, store.load_aside(root), kept) == ""
+    with open(store.aside_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example
+    jsonschema.validate(written, schema)

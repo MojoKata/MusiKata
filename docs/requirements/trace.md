@@ -1562,6 +1562,41 @@ A table row is traced whole, its cells as written.
 | R20.15 | Once it has arrived it changes only by entries: an ordinary playlist's edits, even those made by hand in the file, as its new list, and a smart playlist's as its rule | test_an_ordinary_playlist_edited_by_hand_logs_its_new_list, test_a_smart_playlists_rule_is_logged_and_the_songs_it_lists_never, test_a_playlists_bytes_changed_with_its_list_the_same_logs_nothing |
 | R20.15 | The songs a smart playlist lists are never logged; each copy works them out | test_a_smart_playlists_rule_is_logged_and_the_songs_it_lists_never, later: #179 |
 
+## 20.16. Applying what arrives
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.16 | Applying what arrives. - Changes apply as they come, without a preview | test_each_step_kind_made_as_planned, test_every_kind_of_step_lands_the_library_on_the_disk |
+| R20.16 | Ctrl+Z / Cmd+Z undoes only this computer's own latest save (R4.9) | later: #179 |
+| R20.16 | A received batch is undone from Change history, and undoing one that added songs asks first | later: #179 |
+| R20.16 | An undo is itself a change, and syncs. - Many deletes | later: #179 |
+| R20.16 | When one computer's deletes waiting to be applied here pass 20 songs, they wait, listed once | test_one_computers_deletes_are_held_past_20_songs, test_15_from_each_of_two_computers_are_not_held, test_21_deletes_are_held_on_every_other_copy_and_settled_by_move_to_trash_on_one |
+| R20.16 | "Laptop removed 1,204 songs") with Move to trash and Keep them, settled once on any copy | test_a_settle_choosing_move_to_trash_plans_them_and_keep_them_keeps_them, test_21_deletes_are_held_on_every_other_copy_and_settled_by_move_to_trash_on_one, later: #180 |
+| R20.16 | Keep them sends the songs back to every copy | test_keep_them_on_another_copy_sends_the_songs_back_to_every_copy, test_keep_them_sends_the_files_back_as_new_files |
+| R20.16 | Each copy counts what waits for it, so the row shows where they pass 20 | test_deletes_counted_on_each_receiving_copy_20_here_and_21_on_another, test_deletes_are_counted_over_what_this_copy_still_has_to_make, test_replaced_audio_and_an_undos_trashes_count_toward_the_20 |
+| R20.16 | When one scan on one computer finds more than 20 songs missing (R20.15), they are one row | later: #179 |
+| R20.16 | "Desktop is missing 1,200 songs"), whose panel lists the songs | later: #180 |
+| R20.16 | Fewer are a row each. - Receiving a file | later: #179 |
+| R20.16 | What has arrived of a file waits beside its place under a name the scan | test_the_folder_moves_places_rewrites_trashes_and_writes_tags, later: #179 |
+| R20.16 | The batch's own record is written first, so a crash never leaves the scan taking sync's writes for the user's | test_each_step_kind_made_as_planned, test_a_crash_before_any_operation_then_a_restart_ends_as_with_none, test_copies_crashing_between_any_two_steps_end_the_same_losing_nothing |
+| R20.16 | A file that changed on the sender while it was being sent is sent again | later: #179 |
+| R20.16 | Changes are applied only between scans, through the same writer as saves (A3.4). - A change that can't be applied | test_a_step_that_fails_is_set_aside_with_why_and_the_rest_flow, later: #179 |
+| R20.16 | Later changes to the same song wait behind it | test_a_song_set_aside_has_every_later_change_wait_behind_it_while_others_flow, test_a_change_set_aside_waits_with_the_songs_later_changes_while_others_flow |
+| R20.16 | It is tried again when the song stops playing, after a scan and at each start, and after a day it is listed | test_tried_again_at_start_after_a_scan_on_retry_and_as_a_song_stops_playing, test_a_change_failing_for_a_day_is_listed |
+| R20.16 | "Couldn't apply: 2 changes from Laptop"), saying why, with Retry | test_each_reason_from_the_error_a_step_met, later: #180 |
+| R20.16 | A delete is never done on a drive with no trash. - The folder must be there | test_a_drive_without_a_trash_refuses_a_delete, test_a_step_that_fails_is_set_aside_with_why_and_the_rest_flow |
+| R20.16 | Sync writes nothing unless the folder's root.json with the paired library id can be read | test_root_json_missing_unreadable_or_anothers_writes_nothing, test_root_json_and_the_claim_are_read_again_before_each_step |
+
+## 20.17. File names
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.17 | File names. - Each music folder's filesystem is probed | later: #179 |
+| R20.17 | The probe writes its files in .musikata, or for a linked folder inside it | later: #179 |
+| R20.17 | Only if every copy tells case apart do ABBA/ and Abba/ live side by side. - Paths are compared in one Unicode form | test_a_new_name_held_by_a_file_the_record_doesnt_hold_is_scanned_first, test_rows_in_nfd_are_found_by_their_nfc_names, test_a_new_name_held_by_a_file_that_stays_sets_the_song_aside_as_a_name, later: #179 |
+| R20.17 | "Can't be named on Laptop: 14 songs") with Rename everywhere | later: #179 |
+| R20.17 | A stricter copy joining has its clashes listed when it pairs | later: #179 |
+
 ## 20.18. Filling an empty folder
 
 | Item | Sentence starts | Shown by |
@@ -1570,6 +1605,16 @@ A table row is traced whole, its cells as written.
 | R20.18 | Songs show up as they arrive and play at once | later: #179 |
 | R20.18 | They come a whole album at a time, in the sender's folder order, and the card's tooltip and progress line show how far it has got (R20.7) | later: #179 |
 | R20.18 | What the library held before its log comes as the sender's song record (R20.14), so filling logs nothing new on either computer | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_the_plan_fills_an_empty_folder_with_every_file_fetched |
+
+## 20.19. Room, pause and speed
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.19 | Room, pause and speed. - The room rule | statement |
+| R20.19 | Sync never fills a disk past 10 % free, or 5 GB if that is less, checked before each file | test_a_file_needs_room_above_the_floor_and_the_run_says_how_much_more, test_room_short_for_one_file_of_many_counts_what_is_left |
+| R20.19 | At that floor it stops, the card's tooltip says how much more room is needed | test_room_short_for_one_file_of_many_counts_what_is_left, later: #179 |
+| R20.19 | The tooltip then says "Paused", and a pause lasts across restarts. - A speed limit on the Sync page | later: #179 |
+| R20.19 | Off (the default) or a number of MB/s | later: #179 |
 
 ## 20.21. Changes made without seeing each other
 

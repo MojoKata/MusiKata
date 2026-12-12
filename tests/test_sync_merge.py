@@ -884,6 +884,11 @@ def agreed(o):
     return o.library, o.trashed, o.passed, [c for c in o.conflicts if not c.ahead]
 
 
+def held(files):
+    """What a folder's files hold, by path (when each was added is the index's, not the file's)."""
+    return {p: (f.sha256, f.hash, merge.canonical(f.fields), f.nonsound) for p, f in files.items()}
+
+
 def unlisted(sim, i):
     """The values copy `i` lost with no listing: each field a `tags`, `rating` or `replace` set on
     a song still in the folder (found by the name its entry gave, one place only), neither landed,
@@ -956,6 +961,8 @@ def test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing(c
     assert all(o == outs[0] for o in outs), sim.log
     for i, c in enumerate(sim.copies):
         assert c.lost == [] and c.impossible == [], sim.log
+        assert held(c.disk.files) == held(c.outcome.library.files), sim.log  # made on its disk
+        assert c.disk.refused == 0, sim.log
         assert unlisted(sim, i) == [], sim.log
         applied = sim.applied(i)
         assert land(sim.base, applied * 2, sim.ahead(i)) == c.outcome
