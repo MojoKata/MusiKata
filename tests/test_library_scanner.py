@@ -959,12 +959,12 @@ def test_the_listing_of_a_real_folder_follows_links_once_and_passes_by_what_the_
     (tmp_path / "a").mkdir()
     (tmp_path / "a" / ".DS_Store").write_text("")
     (tmp_path / "a" / "back").symlink_to(tmp_path)  # a loop: listed once
-    found = list(listing(str(tmp_path)))
+    found = list(listing(str(tmp_path), ()))
     assert [f.folder for f in found] == ["", "a"]  # .musikata, hidden, not entered
     assert found[1].files == ((".DS_Store", True),)
     assert holds_nothing(found)
     (tmp_path / "a" / "cover.jpg").write_text("")
-    assert not holds_nothing(listing(str(tmp_path)))
+    assert not holds_nothing(listing(str(tmp_path), ()))
 
 
 def empty_root(root, skip=()):
@@ -1022,7 +1022,7 @@ def test_an_entry_that_cant_be_looked_at_makes_its_folder_unreadable(tmp_path, m
     monkeypatch.setattr(
         os, "scandir", lambda p: [Entry(e) if e.name == "share" else e for e in scandir(p)]
     )
-    found = list(listing(str(plain)))
+    found = list(listing(str(plain), ()))
     assert found == [Listed("", unreadable=True)] and not holds_nothing(found)
 
 
@@ -1086,6 +1086,6 @@ def test_a_folder_that_cant_be_read_is_listed_as_such(tmp_path, monkeypatch):
         return real(path)
 
     monkeypatch.setattr(os, "scandir", scandir)
-    found = list(listing(str(tmp_path)))
+    found = list(listing(str(tmp_path), ()))
     assert found[-1] == Listed("a", unreadable=True)
     assert not holds_nothing(found)

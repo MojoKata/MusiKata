@@ -285,13 +285,14 @@ class Listed:
     unreadable: bool = False
 
 
-def listing(root: str, skip: Iterable[str] = ()) -> Iterator[Listed]:
+def listing(root: str, skip: Iterable[str]) -> Iterator[Listed]:
     """Every folder under the root the walk enters, each before the folders in it, lazily, with
     its files: pruned exactly where `walk` passes by (hidden folders, the folders the settings
     skip, and below a folder holding .musikataignore, which is listed with it), links followed as
     the walk follows them, one leading back to a folder already entered passed by, so the walk
     and the listing pass by the same links. A folder whose entries couldn't all be looked at is
-    unreadable, what it holds unknown. What counts is `holds_nothing`'s to say."""
+    unreadable, what it holds unknown. What counts is `holds_nothing`'s to say, given the same
+    `skip`: a listing not pruned by it passes by other links than the walk does."""
     skipped = {s.strip("/") for s in skip}
     reals: set[str] = set()
 
