@@ -681,3 +681,20 @@ def test_a_save_in_parts_lands_on_another_copy_only_once_it_holds_every_part():
             assert c1.disk.files[PATHS[0]].fields.get("year") == 1
     assert c1.log.applied[c0.log.own] == 2
     assert dict(c1.disk.files[PATHS[0]].fields) == {"year": 7, "rating": 5}
+
+
+def test_a_copy_with_sync_off_logs_its_saves_as_ever_and_sends_them_once_back():
+    """R20.13: the log is kept while sync is off (no connection: cut off here) or paused; only
+    the exchange waits."""
+    from syncsim import PATHS
+    from test_sync_merge import a_sim
+
+    sim = a_sim(2, 5)
+    sim.cut(0)
+    sim.edit(0, PATHS[0], year=4)
+    sim.run()
+    assert sim.saves == 1 and sim.copies[0].log.highest(sim.copies[0].log.own) == 1
+    assert sim.copies[1].disk.files[PATHS[0]].fields["year"] == 1
+    sim.join(0)
+    sim.heal()
+    assert sim.copies[1].disk.files[PATHS[0]].fields["year"] == 4

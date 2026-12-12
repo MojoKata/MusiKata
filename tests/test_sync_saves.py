@@ -360,3 +360,34 @@ def test_a_store_logs_nothing_without_a_journal_or_while_it_doesn_t_log(lib, cap
     store.journal = Broken()
     store.create([], "Broken")
     assert "couldn't be logged" in caplog.text
+
+
+def test_the_record_s_fields_name_the_cover_and_the_other_pictures_by_their_hashes():
+    front, back = Picture(3, "image/jpeg", b"front"), Picture(4, "image/png", b"back")
+    fields = journal.tag_fields(tags.Tags(title="T"), [back, front])
+    assert fields["cover"] == history.image_hash(b"front")
+    assert fields["others"] == [history.image_hash(b"back")]
+    mp4 = journal.tag_fields(tags.Tags(), [front, back], typed=False)  # MP4: the first, the cover
+    assert (mp4["cover"], mp4["others"]) == (history.image_hash(b"front"),
+                                             [history.image_hash(b"back")])  # fmt: skip
+
+
+def test_a_file_that_can_t_be_read_is_none_to_the_record_and_its_key_falls_back(lib, tmp_path):
+    secret = tmp_path / "Music" / "LD" / "secret.txt"
+    secret.write_bytes(b"x")
+    secret.chmod(0)
+    try:
+        assert lib.look("LD/secret.txt") is None
+        key = journal.key_of(lib.root, "junk", "LD/secret.txt", None, lambda p: None)
+        assert key == "junk:LD/secret.txt"
+    finally:
+        secret.chmod(0o644)
+    song = journal.key_of(lib.root, "misnamed", SONG, lib.look(SONG).hash, lambda p: None)
+    assert song.endswith(":" + journal._sha(demo.cover_jpeg(11, 32)))  # its cover's bytes
+
+
+def test_a_file_brought_in_that_is_gone_before_it_is_hashed_is_left_to_the_scan(lib):
+    moved = organize.Moved(lib.full("In/gone.mp3"), "/elsewhere/gone.mp3", None)
+    assert lib.journal.saved(lib.root, [moved]).entries == []
+    lib.journal.detach()
+    assert lib.journal.saved(lib.root, [moved]).entries == []
