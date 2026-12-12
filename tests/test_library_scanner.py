@@ -904,3 +904,211 @@ def test_a_file_gone_when_read_again_keeps_its_row_saying_so_and_no_row_is_made(
     assert r is not None and r.cause == "other"
     assert _rows(index)["1.flac"][2] == r.error != was  # the system's words for a file gone
     assert set(_rows(index)) == {"1.flac"}
+
+
+# ---------- an empty root: no file the scan wouldn't skip (R20.11, A8.8)
+
+from hypothesis import given, settings  # noqa: E402
+from hypothesis import strategies as st  # noqa: E402
+
+from musikata_core.scanner import Listed, holds_nothing, listing  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "listed, skip, empty",
+    [
+        ([], (), True),
+        ([Listed("")], (), True),
+        ([Listed("", files=((".DS_Store", True),))], (), True),
+        ([Listed("", files=(("desktop.ini", True),))], (), True),
+        ([Listed("", files=(("notes.txt", False),))], (), False),
+        ([Listed("", files=(("song.mp3", False),))], (), False),
+        ([Listed(""), Listed(".musikata", True, (("root.json", False),))], (), True),
+        ([Listed(""), Listed(".musikata", False, (("root.json", False),))], (), True),
+        ([Listed(""), Listed("a", True), Listed("a/b", False, (("x.mp3", False),))], (), True),
+        ([Listed(""), Listed("a", files=((".musikataignore", False), ("x.mp3", False)))], (), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("a",), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("/a/",), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("a/b",), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("b",), False),
+        ([Listed(""), Listed("a", unreadable=True)], (), False),
+        ([Listed(""), Listed(".hidden", True, unreadable=True)], (), True),
+        ([Listed("", files=((".musikataignore", False), ("x.mp3", False)))], (), True),
+        ([Listed(""), Listed("lost+found", unreadable=True)], (), True),  # a new drive's
+        ([Listed(""), Listed("lost+found", files=(("#1234", False),))], (), True),
+        ([Listed(""), Listed("a"), Listed("a/lost+found", unreadable=True)], (), False),
+        ([Listed(""), Listed("Lost+Found", unreadable=True)], (), False),
+    ],
+)
+def test_a_root_is_empty_when_it_holds_no_file_the_scan_wouldnt_skip(listed, skip, empty):
+    """Decision 6: hidden files and folders, a folder holding .musikataignore, the settings'
+    skipped folders, .musikata and all inside them are skipped; any other file, of any kind,
+    makes the root not empty, and so does a folder that couldn't be read."""
+    assert holds_nothing(listed, skip) is empty
+
+
+def test_the_listing_stops_at_the_first_file_that_counts():
+    def endless():
+        yield Listed("", files=(("x.flac", False),))
+        raise AssertionError("listed past the first file that counts")
+
+    assert holds_nothing(endless()) is False
+
+
+def test_the_listing_of_a_real_folder_follows_links_once_and_passes_by_what_the_walk_does(
+    tmp_path,
+):
+    (tmp_path / ".musikata").mkdir()
+    (tmp_path / ".musikata" / "root.json").write_text("{}")
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / ".DS_Store").write_text("")
+    (tmp_path / "a" / "back").symlink_to(tmp_path)  # a loop: listed once
+    found = list(listing(str(tmp_path), ()))
+    assert [f.folder for f in found] == ["", "a"]  # .musikata, hidden, not entered
+    assert found[1].files == ((".DS_Store", True),)
+    assert holds_nothing(found)
+    (tmp_path / "a" / "cover.jpg").write_text("")
+    assert not holds_nothing(listing(str(tmp_path), ()))
+
+
+def test_a_new_drives_lost_and_found_at_the_root_is_passed_by(tmp_path):
+    """The review of S3, finding 10: a new ext4 drive's lost+found, which only the system may
+    read, made every new drive "not empty" (and "holds another library"); the root's own is
+    passed by, and any other folder that can't be read still counts."""
+    lost = tmp_path / "lost+found"
+    lost.mkdir()
+    lost.chmod(0)
+    try:
+        assert empty_root(tmp_path)
+        (tmp_path / "Music").mkdir()
+        (tmp_path / "Music" / "lost+found").mkdir()
+        (tmp_path / "Music" / "lost+found").chmod(0)
+        assert not empty_root(tmp_path) or os.access(tmp_path / "Music" / "lost+found", os.R_OK)
+    finally:
+        lost.chmod(0o700)
+        if (tmp_path / "Music" / "lost+found").exists():
+            (tmp_path / "Music" / "lost+found").chmod(0o700)
+
+
+def empty_root(root, skip=()):
+    return holds_nothing(listing(str(root), skip), skip)
+
+
+def songs_walked(root, skip=()):
+    return [seen.path for seen in scanner.walk(str(root), skip)]
+
+
+def test_a_folder_reached_by_a_visible_link_counts_wherever_else_its_real_path_is(tmp_path):
+    """Decision 6 is the scan's own rule: a folder the walk enters by a visible link holds songs,
+    though its real path is under a hidden folder, or reached first by a link in an ignored
+    folder, or under a folder the settings skip (the review of S3, finding 1)."""
+    a = tmp_path / "a"
+    (a / ".stash" / "albums").mkdir(parents=True)
+    (a / ".stash" / "albums" / "song.mp3").write_bytes(b"x")
+    (a / "music").symlink_to(a / ".stash" / "albums")
+    b, out = tmp_path / "b", tmp_path / "outside"
+    (b / "Archive").mkdir(parents=True)
+    (b / "Archive" / ".musikataignore").write_text("")
+    out.mkdir()
+    (out / "song.flac").write_bytes(b"x")
+    (b / "Archive" / "old").symlink_to(out)
+    (b / "Music").symlink_to(out)
+    c = tmp_path / "c"
+    (c / "Podcasts" / "show").mkdir(parents=True)
+    (c / "Podcasts" / "show" / "ep.mp3").write_bytes(b"x")
+    (c / "Show").symlink_to(c / "Podcasts" / "show")
+    for root, skip in ((a, ()), (b, ()), (c, ("Podcasts",))):
+        assert songs_walked(root, skip) and not empty_root(root, skip), root.name
+
+
+def test_an_entry_that_cant_be_looked_at_makes_its_folder_unreadable(tmp_path, monkeypatch):
+    """A link to a share that can't be reached now, or a loop of links, may hold anything: not
+    empty, where the listing once passed it by as gone."""
+    (tmp_path / "loop1").symlink_to("loop2")
+    (tmp_path / "loop2").symlink_to("loop1")
+    assert not empty_root(tmp_path)
+
+    class Entry:
+        def __init__(self, e):
+            self._e, self.name, self.path = e, e.name, e.path
+
+        def is_dir(self, follow_symlinks=True):
+            raise OSError(116, "Stale file handle")
+
+        def stat(self, follow_symlinks=True):
+            return self._e.stat(follow_symlinks=follow_symlinks)
+
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "share").mkdir()
+    scandir = os.scandir
+    monkeypatch.setattr(
+        os, "scandir", lambda p: [Entry(e) if e.name == "share" else e for e in scandir(p)]
+    )
+    found = list(listing(str(plain), ()))
+    assert found == [Listed("", unreadable=True)] and not holds_nothing(found)
+
+
+_TREE_NAMES = ("a", "b", ".h", "Skip", "c d")
+
+
+@st.composite
+def _trees(draw):
+    """A tree's steps: folders, links to folders made so far, .musikataignore, and files."""
+    steps = draw(st.lists(st.tuples(st.integers(0, 3), st.integers(0, 50),
+                                    st.sampled_from(_TREE_NAMES),
+                                    st.sampled_from((".mp3", ".flac", ".txt"))),
+                          max_size=10))  # fmt: skip
+    return steps, draw(st.booleans())
+
+
+@settings(deadline=None)
+@given(_trees())
+def test_a_root_the_listing_finds_empty_gives_the_walk_no_song(tree):
+    """Property (the review of S3, finding 1): over trees of folders, links (back up, across,
+    into hidden, ignored or skipped folders), .musikataignore, hidden and skipped folders, a root
+    the listing finds empty is one the scan's walk finds no song in."""
+    import tempfile
+
+    steps, skipping = tree
+    skip = ("Skip",) if skipping else ()
+    with tempfile.TemporaryDirectory() as top:
+        root = os.path.join(top, "root")
+        os.makedirs(os.path.join(root, ".musikata"))
+        folders = [""]
+        for kind, at, name, ext in steps:
+            parent = folders[at % len(folders)]
+            rel = f"{parent}/{name}" if parent else name
+            full = os.path.join(root, *rel.split("/"))
+            if os.path.lexists(full) or os.path.lexists(full + ext):
+                continue
+            if kind == 0:
+                os.makedirs(full)
+                folders.append(rel)
+            elif kind == 1:
+                target = folders[(at * 7) % len(folders)]
+                os.symlink(os.path.join(root, *target.split("/")) if target else root, full)
+            elif kind == 2:
+                ignore = os.path.join(os.path.dirname(full), scanner.IGNORE)
+                if not os.path.lexists(ignore):
+                    open(ignore, "w").close()
+            else:
+                with open(full + ext, "wb") as f:
+                    f.write(b"x")
+        if empty_root(root, skip):
+            assert songs_walked(root, skip) == []
+
+
+def test_a_folder_that_cant_be_read_is_listed_as_such(tmp_path, monkeypatch):
+    (tmp_path / "a").mkdir()
+    real = os.scandir
+
+    def scandir(path):
+        if str(path).endswith("a"):
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    found = list(listing(str(tmp_path), ()))
+    assert found[-1] == Listed("a", unreadable=True)
+    assert not holds_nothing(found)

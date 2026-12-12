@@ -40,7 +40,22 @@ not an object (each broken: never written over), a BOM before it (Notepad's), it
 or not a number (read as this version's), newer (read, never written: A2.10); and written whole as
 A2.8 writes the root's own files (through a temporary file of a name no one else has, made
 exclusively), with `format` set and every field given kept, the ones this version doesn't know
-included (the caller keeps them from what it read)."""
+included (the caller keeps them from what it read).
+
+**The cluster's file**, `.musikata/sync/cluster.json` (A8.9), is read whole through
+`cluster.from_file` and written whole through `cluster.to_file` (`load_cluster`, `save_cluster`):
+its records, the notice, the marks of delivery and the records kept aside. One that is newer or
+can't be read is never written; one broken (cut short, not JSON) holds no records this copy can
+use, and is set aside as `cluster.json.broken` (the latest kept) before a pairing writes it anew.
+
+**Which folder syncs each cluster here** (A8.9): `sync-folders.json` in the shared settings folder,
+beside the key, names for each cluster the index (A2.9) of the one folder this computer pairs in it
+(`load_folders`, `save_folders`), so a library folder copied to a second place on this computer,
+whose `cluster.json` names this computer and its key as the first's does, isn't paired there.
+
+**A new key** (A8.4, A8.9): before this computer pairs a library whose records remove or replace its
+key, `renew_key` sets the key file aside as `sync-key-<fingerprint>.removed.pem` (never deleted:
+the computer's other libraries still know it by it) and makes a new one."""
 
 from __future__ import annotations
 
@@ -57,13 +72,17 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from musikata_core.sync import keys, wire
+from musikata_core.sync import cluster, keys, wire
 
 log = logging.getLogger(__name__)
 
 KEY_FILE = "sync-key.pem"
 BROKEN_SUFFIX = ".broken"
+REMOVED_KEY = "sync-key-{}.removed.pem"  # a key this computer's records put out, set aside
 SYNC_DIR = "sync"  # in a root's .musikata (A2.8)
+CLUSTER_FILE = "cluster.json"
+FOLDERS_FILE = "sync-folders.json"  # in the shared settings folder: the folder of each cluster
+FOLDERS_FORMAT = 1
 
 # a Read's state
 OK = "ok"
@@ -332,6 +351,11 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
     name no one else has, flushed, moved over: A2.8), its folder made; False, logged, when it
     can't be. The temporary file is made exclusively, so nothing put at its name is followed."""
     body = json.dumps({**data, "format": current}, indent=2, ensure_ascii=False) + "\n"
+    return write_bytes(path, body.encode("utf-8"))
+
+
+def write_bytes(path: str, body: bytes) -> bool:
+    """`body` written whole to `path` as `write_json` writes; False, logged, when it can't be."""
     folder = os.path.dirname(path)
     tmp, made = "", False
     try:
@@ -348,7 +372,7 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
                 continue
         else:
             raise FileExistsError(errno.EEXIST, "no free temporary name", tmp)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(body)
             f.flush()
             os.fsync(f.fileno())
@@ -360,3 +384,192 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
         log.warning("couldn't write %s: %s", path, _why(e))
         return False
     return True
+
+
+def read_bytes(path: str) -> bytes | None:
+    """A file's bytes as they are, to put back (`put_back`); None when there is none or it can't
+    be read."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def put_back(path: str, body: bytes | None) -> bool:
+    """A file put back as `read_bytes` found it: its bytes written whole, or, None, the file
+    removed. False, logged, when it can't be."""
+    if body is not None:
+        return write_bytes(path, body)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log.warning("couldn't remove %s: %s", path, _why(e))
+        return False
+    return True
+
+
+# ---------- a new key, before pairing again (A8.4, A8.9)
+
+
+def renew_key(
+    folder: str, old: keys.Key, *, new_key: Callable[[], keys.Key] = keys.new_key
+) -> KeyFound:
+    """A new key in place of `old`, which this computer's records put out (removed or replaced),
+    made before it pairs again: the old key file set aside as `sync-key-<16 hex>.removed.pem`
+    (never deleted: the computer's other libraries still know it by it), then a new key made as
+    `load_key` makes one. When the key file no longer holds `old` (another MusiKata renewed it
+    first), it is left as it is and its key used (`load_key`). KeyStoreError when the old one
+    can't be set aside or the new one made; the old key file is then where it was."""
+    path = key_path(folder)
+    try:
+        held = keys.key_from_pem(_read_key_file(path))
+    except KeyStoreError, keys.KeyFileError:
+        held = None  # lost or broken meanwhile: load_key makes or mends it
+    if held is None or held.public != old.public:
+        log.info("this computer's key was renewed already: %s is used as it is", path)
+        return load_key(folder, new_key=new_key)
+    aside = os.path.join(folder, REMOVED_KEY.format(keys.fingerprint(old.public)[:16]))
+    try:
+        os.replace(path, aside)
+    except FileNotFoundError:
+        pass  # lost meanwhile: a new one is made all the same
+    except OSError as e:
+        raise KeyStoreError(f"{path} can't be set aside for a new key: {_why(e)}") from e
+    log.info("this computer's key was put out of a cluster: set aside as %s", aside)
+    try:
+        return _make(folder, path, new_key, f"set aside as {os.path.basename(aside)}")
+    except KeyStoreError:
+        with contextlib.suppress(OSError):  # the old one put back, unless another took its place
+            if not os.path.exists(path):
+                os.replace(aside, path)
+        raise
+
+
+# ---------- cluster.json (A8.9)
+
+
+def cluster_path(root: str) -> str:
+    """Where a root keeps its cluster: `<root>/.musikata/sync/cluster.json`."""
+    return os.path.join(sync_dir(root), CLUSTER_FILE)
+
+
+@dataclass(frozen=True)
+class ClusterFile:
+    """cluster.json as read: its content (`cluster.Kept`, no records when there is no file or none
+    it can use), the file's state (a Read's: OK, MISSING, BROKEN, UNREADABLE, NEWER), and what was
+    wrong, for the log and the Sync page."""
+
+    kept: cluster.Kept
+    state: str
+    detail: str = ""
+
+    @property
+    def writable(self) -> bool:
+        """Whether this copy may write the file: never over a newer format's or one it couldn't
+        read; a broken one is set aside first."""
+        return self.state in (OK, MISSING, BROKEN)
+
+
+def load_cluster(root: str) -> ClusterFile:
+    """The root's cluster.json, read in its shapes (`read_json`) and its content checked
+    (`cluster.from_file`: records that don't check dropped, unknown fields kept); what was wrong
+    is logged."""
+    path = cluster_path(root)
+    found = read_json(path, cluster.FORMAT)
+    kept = cluster.from_file(found.data)
+    for problem in kept.problems:
+        log.warning("%s: %s", path, problem)
+    if found.state == OK and kept.records is None:  # nothing in it usable: set aside, not lost
+        return ClusterFile(kept, BROKEN, "it holds no records that can be used")
+    return ClusterFile(kept, found.state, found.detail)
+
+
+def set_aside_cluster(root: str) -> str:
+    """A cluster.json that isn't this copy's own (another computer's, or a copy of the folder
+    paired elsewhere) set aside before this copy writes its own: moved to the first free
+    `cluster.json.other`, `cluster.json.other-2`, …; "" once done (or with none there), else why
+    not."""
+    path = cluster_path(root)
+    for n in range(1, 100):
+        aside = path + (".other" if n == 1 else f".other-{n}")
+        if os.path.lexists(aside):
+            continue
+        try:
+            os.replace(path, aside)
+        except FileNotFoundError:
+            return ""
+        except OSError as e:
+            return f"cluster.json isn't this computer's and can't be set aside: {_why(e)}"
+        log.warning("%s isn't this computer's own: set aside as %s", path, os.path.basename(aside))
+        return ""
+    return "cluster.json isn't this computer's and there's no room to set it aside"
+
+
+def save_cluster(root: str, kept: cluster.Kept, state: str) -> str:
+    """cluster.json written whole (`cluster.to_file`) over the file last read in `state`: "" once
+    written, else why not (a newer format's or an unreadable file: never written over; a write
+    that failed). A broken one is set aside as `cluster.json.broken` first."""
+    path = cluster_path(root)
+    if state == NEWER:
+        return "cluster.json is from a newer MusiKata: it is read, not written"
+    if state == UNREADABLE:
+        return "cluster.json can't be read, so it isn't written over"
+    if state == BROKEN:
+        try:
+            os.replace(path, path + BROKEN_SUFFIX)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            return f"cluster.json is broken and can't be set aside: {_why(e)}"
+        log.warning("%s was broken: set aside as %s", path, CLUSTER_FILE + BROKEN_SUFFIX)
+    if not write_json(path, cluster.to_file(kept), cluster.FORMAT):
+        return f"{path} couldn't be written"
+    return ""
+
+
+# ---------- which folder syncs each cluster on this computer (A8.9)
+
+
+def folders_path(folder: str) -> str:
+    """`sync-folders.json` in the shared settings folder, beside the key."""
+    return os.path.join(folder, FOLDERS_FILE)
+
+
+def load_folders(folder: str) -> dict[str, str]:
+    """For each cluster this computer pairs a folder in, that folder's index (A2.9's key), from
+    `sync-folders.json`: none when it is missing, broken or unreadable (each said in the log), and
+    entries that aren't a cluster id (64 hexadecimal digits) naming text passed by."""
+    found = read_json(folders_path(folder), FOLDERS_FORMAT)
+    marks = (found.data or {}).get("folders")
+    if not isinstance(marks, dict):
+        return {}
+    return {
+        k.lower(): v
+        for k, v in marks.items()
+        if isinstance(k, str) and len(k) == 64 and _is_hex(k) and isinstance(v, str) and v
+    }
+
+
+def save_folders(folder: str, marks: Mapping[str, str]) -> bool:
+    """`sync-folders.json` written whole, keeping the fields this version doesn't know as the file
+    has them; never over a newer format's or an unreadable one; a broken one (which named no
+    folder) set aside as `sync-folders.json.broken` first. False when it isn't written."""
+    path = folders_path(folder)
+    found = read_json(path, FOLDERS_FORMAT)
+    if found.state == BROKEN:
+        try:
+            os.replace(path, path + BROKEN_SUFFIX)
+        except OSError as e:
+            log.warning("%s is broken and can't be set aside: %s", path, _why(e))
+            return False
+    elif not found.writable:
+        return False
+    data = {k: v for k, v in (found.data or {}).items() if k != "folders"}
+    return write_json(path, {**data, "folders": dict(sorted(marks.items()))}, FOLDERS_FORMAT)
+
+
+def _is_hex(text: str) -> bool:
+    return all(c in "0123456789abcdefABCDEF" for c in text)
