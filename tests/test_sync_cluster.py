@@ -215,7 +215,7 @@ def test_a_records_json_holds_its_kind_fields_and_signature_in_lower_case_hex():
     [
         (0, "1970-01-01T00:00:00.000Z"),
         (T + 7, "2026-12-11T15:00:00.007Z"),
-        (cluster.MAX_TIME, "9999-12-31T23:59:59.999Z"),
+        (cluster.MAX_TIME, "3000-12-31T23:59:59.999Z"),
         (951782400000, "2000-02-29T00:00:00.000Z"),
     ],
 )
@@ -399,6 +399,17 @@ def test_a_removal_lists_65535_introductions_and_not_one_more():
 def test_a_time_out_of_range_isnt_made(time):
     with pytest.raises(ValueError, match="UTC milliseconds"):
         named("B", "Lap", time)
+
+
+def test_a_record_dated_past_3000_is_refused_as_read(tmp_path):
+    """The review of S3, finding 2: a time read from another copy or cluster.json is one a date
+    can be shown for on every platform and in every zone: up to the end of 3000."""
+    record = named("B", "Lap", cluster.MAX_TIME).to_json()
+    assert cluster.parse(record).time == cluster.MAX_TIME
+    with pytest.raises(RecordError, match="after 3000"):
+        cluster.parse(record | {"time": "3001-01-01T00:00:00.000Z"})
+    with pytest.raises(RecordError, match="after 3000"):
+        cluster.parse(record | {"time": "9999-12-31T23:59:59.999Z"})
 
 
 def test_making_a_record_from_what_isnt_one_is_musikatas_mistake():

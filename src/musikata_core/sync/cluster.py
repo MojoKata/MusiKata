@@ -68,7 +68,10 @@ MAX_RECORDS = 16384  # records a cluster keeps, its founding included
 MAX_EXTRA_FIELDS = 16  # unknown fields kept with one record
 MAX_EXTRA_BYTES = 4096  # their JSON, together
 NONE = "0" * 64  # an introduction replacing no key
-MAX_TIME = wire.MAX_TIME
+# a record's time, read or made: from 1970 to the end of 3000, which a date can be shown for on
+# every platform and in every zone (Windows' local time ends early in 3001; Python's at 9999,
+# which a zone east of UTC passes)
+MAX_TIME = 32535215999999  # 3000-12-31 23:59:59.999 UTC, in milliseconds since 1970
 
 # a notice's kinds (R20.12)
 REMOVED, LEFT, VOID = "removed", "left", "void"
@@ -118,7 +121,7 @@ def _ms(text: object, name: str) -> int:
         raise RecordError(f"{name} isn't a date: {text}") from None
     ms = (t - _EPOCH) // timedelta(milliseconds=1) + milli
     if not 0 <= ms <= MAX_TIME:
-        raise RecordError(f"{name} before 1970")
+        raise RecordError(f"{name} before 1970 or after 3000")
     return ms
 
 
@@ -599,7 +602,7 @@ def _name(name: str) -> str:
 
 def _time(ms: int) -> int:
     if type(ms) is not int or not 0 <= ms <= MAX_TIME:
-        raise ValueError(f"a time in UTC milliseconds from 1970 to 9999: {ms!r}")
+        raise ValueError(f"a time in UTC milliseconds from 1970 to 3000: {ms!r}")
     return ms
 
 

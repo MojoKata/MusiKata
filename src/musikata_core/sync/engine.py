@@ -451,15 +451,19 @@ _AGAIN = "Find computers pairs it again."
 
 def notice_texts(n: clusters.Notice, zone: tzinfo | None = None) -> tuple[str, str]:
     """The notice's line and what follows (R20.12, S11), its date on this computer's calendar
-    (`zone`; None, the system's)."""
-    when = datetime.fromtimestamp(n.time / 1000, UTC).astimezone(zone)
-    day = f"{_MONTHS[when.month - 1]} {when.day}"
+    (`zone`; None, the system's); a date the system can't show is left out."""
+    try:
+        when = datetime.fromtimestamp(n.time / 1000, UTC).astimezone(zone)
+        on = f" on {_MONTHS[when.month - 1]} {when.day}"
+    except (OverflowError, OSError, ValueError) as e:
+        log.warning("a notice's date, %s, can't be shown here: %s", n.time, e)
+        on = ""
     if n.kind == clusters.LEFT:
-        return f"This computer left sync on {day}.", f"The music stays here; {_AGAIN}"
+        return f"This computer left sync{on}.", f"The music stays here; {_AGAIN}"
     if n.kind == clusters.VOID:
         line = f"{n.introducer} was unpaired before its pairing of this computer reached {n.by}."
         return line, _AGAIN
-    line = f"{n.by} unpaired this computer on {day}."
+    line = f"{n.by} unpaired this computer{on}."
     return line, f"It no longer syncs with the others. The music stays here; {_AGAIN}"
 
 
@@ -647,7 +651,10 @@ class Engine:
             self._watch_timer()
             if self.config.on:
                 self._spawn(self._turn_on())
-        self._publish()
+        try:
+            self._publish()
+        except Exception as e:
+            self._failed("showing sync's state", e)
         self._ready.set()
         await self._stop.wait()
         try:
@@ -1475,6 +1482,12 @@ class Engine:
             log.exception("sync's snapshot failed")
             self._error = f"the snapshot: {type(e).__name__}: {e}"
             snapshot = self._empty()
+        try:
+            shown = self._shown()
+        except Exception as e:  # the dialogs and the notice left out; the rest still shown
+            log.exception("sync's pairing and notice couldn't be shown")
+            self._error = f"showing the pairing: {type(e).__name__}: {e}"
+            shown = (None, None, None, None)
         edge = self.net
         state = State(
             snapshot,
@@ -1490,7 +1503,7 @@ class Engine:
             self._finding,
             self._found(),
             self._asking,
-            *self._shown(),
+            *shown,
             self._root.index() if self._root is not None else "",
         )
         with self._lock:

@@ -176,6 +176,19 @@ def test_the_notices_words_with_the_date_on_this_computers_calendar(kind, line, 
     assert engine.notice_texts(n, ZONE) == (line, detail)
 
 
+@pytest.mark.parametrize("zone", [timezone(timedelta(hours=9)), ZONE, UTC, None])
+def test_a_notices_date_the_system_cant_show_is_left_out(zone):
+    """The review of S3, finding 2: a removal dated at the calendar's end overflows the date east
+    of UTC (and on Windows at any date past its own end); the notice says it without the date."""
+    n = cluster.Notice(cluster.REMOVED, "Studio", 253402300799999, "ab" * 32)
+    line, _ = engine.notice_texts(n, zone)
+    assert line in ("Studio unpaired this computer.", "Studio unpaired this computer on Dec 31.")
+    if zone == timezone(timedelta(hours=9)):
+        assert line == "Studio unpaired this computer."
+    left = cluster.Notice(cluster.LEFT, "Studio", 253402300799999, "ab" * 32)
+    assert engine.notice_texts(left, timezone(timedelta(hours=9)))[0] == "This computer left sync."
+
+
 def test_the_unpair_questions_name_the_computers():
     """R20.12, S12."""
     assert engine.unpair_question("Laptop") == (
@@ -402,6 +415,22 @@ def pair_by_address(a, b, a_name, b_name):
 
 def on_disk(e):
     return store.load_cluster(e._root.root).kept
+
+
+@slow
+def test_what_the_state_shows_failing_neither_freezes_nor_ends_sync(make, monkeypatch):
+    """The review of S3, finding 2: what the dialogs and the notice show raising, at start and
+    after, leaves them out and says so; the sync thread runs on and each change is shown."""
+    monkeypatch.setattr(Engine, "_shown", lambda self: 1 / 0)
+    laptop = make("Laptop")
+    assert wait_until(lambda: laptop.state().port is not None)
+    assert "ZeroDivisionError" in laptop.state().error and laptop.state().notice is None
+    assert laptop._thread is not None and laptop._thread.is_alive()
+    laptop.find(True)
+    assert wait_until(lambda: laptop.state().finding)
+    monkeypatch.undo()
+    laptop.find(False)
+    assert wait_until(lambda: not laptop.state().finding and laptop.state().cluster is None)
 
 
 @slow
