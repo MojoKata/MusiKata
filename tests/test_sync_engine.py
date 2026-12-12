@@ -394,6 +394,12 @@ def stage(e):
     return e.state().pairing.stage if e.state().pairing is not None else ""
 
 
+def titled(e, title):
+    """Whether the panel shown is titled `title` (a pairing's own, not one before it)."""
+    shown = e.state().pairing
+    return shown is not None and shown.title == title
+
+
 def words_on_both(a, b):
     assert wait_until(lambda: (a.state().pairing or engine.Shown(True, "", "", "")).words != ())
     assert wait_until(lambda: b.state().request is not None and b.state().request.words != ())
@@ -546,10 +552,10 @@ def test_pair_again_leaves_find_off_and_a_pick_no_longer_found_is_named_still(ma
     )
     assert studio.state().pairing.lines[0] == "Couldn't reach that computer."
     studio.answer(CLOSE)
+    assert wait_until(lambda: studio.state().pairing is None)  # the closed panel let go of
     laptop.close()
     studio.pair(FPS["Laptop"])  # a member, not among the answers now
-    assert wait_until(lambda: stage(studio) == "ended")
-    assert studio.state().pairing.title == "Pair with Laptop"
+    assert wait_until(lambda: titled(studio, "Pair with Laptop") and stage(studio) == "ended")
 
 
 @slow
@@ -761,6 +767,9 @@ def two_paired(make, tmp_path, **laptop_kw):
     pair_by_address(studio, laptop, "Studio", "Laptop")
     studio.answer(CLOSE)
     laptop.answer(CLOSE)
+    # let go of on both before a test pairs again: a wait on the next pairing's stage or words
+    # would otherwise pass at once on this one's, still shown
+    assert wait_until(lambda: studio.state().pairing is None and laptop.state().request is None)
     studio.find(False)
     return studio, laptop
 

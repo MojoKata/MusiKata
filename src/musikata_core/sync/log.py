@@ -15,7 +15,9 @@ clock: the files are `store`'s (behind Keeper), the connection `session`'s, the 
 text as itself (not `\\u` escapes but those JSON needs), numbers as Python writes them, its fields
 in the order written (A8.10's example's); its bytes are those of `json.dumps(obj,
 ensure_ascii=False, separators=(",", ":"))`, so an entry carried whole inside a message comes out
-the same bytes, and its **fingerprint**, their SHA-256, is the same on every copy. Bytes that
+the same bytes, and its **fingerprint**, their SHA-256, is the same on every copy. That form is
+fixed for every format, a newer one's included: an entry carried whole is made again from its
+parsed JSON (`from_object`), so one written otherwise would change its bytes on the way. Bytes that
 aren't canonical aren't an entry. Entries aren't signed: A8.10 has a fingerprint vouch for its log
 up to it (`prev`), and only a proved member's connection carries them (A8.6). Every format reads
 the envelope, `format`, `log` (a UUID in lower case), `n` (from 1), `prev` (the fingerprint of the
@@ -32,25 +34,47 @@ the next: it waits, and comes again), or a FORK (another entry at a number held,
 isn't the entry before: two folders writing one identity), whose chain here is kept and the other
 refused (`forks`). An entry of a newer format is held, and neither it nor any later entry of its log
 is applied (`applicable`); a cluster's entry is applied all the same (its `record`, which `cluster`
-checks).
+checks). This copy makes an entry of its own log only while it holds all it made of it
+(`own_cut`): one whose latest files were lost waits for the others to send them back.
 
-**The exchange** (one per connection): each side says `have` whole once ready, then for the logs
-that change as it stores entries, with `got`, the entry bytes it received. Each sends, once it has
-the other's whole `have`, the entries the other lacks, oldest first per log, at most WINDOW bytes
-past what the other said it got, so what waits to be sent stays within A8.6's 4 MiB. A `have`
-whose fingerprint differs from this copy's at that `n` is a fork; one below the first entry kept
-here is **too far behind** (TooFar: it is compared back in, A8.12), and one whose `first` is past
-what this copy holds says this copy is (Behind). An entry whose message would pass 1 MiB is sent
-named, its bytes in data frames from where the receiver's waiting file stops (`have`'s `waiting`),
-which the receiver writes as they come and checks against the fingerprint once whole.
+**Across restarts** (`restore`): a log is held from the base its marks name, or, when the entry
+after it isn't there but a later one is and this copy applied everything before that one (marks
+lost, or saved before a drop), from that entry, its `prev` the base. An entry the marks don't cover
+is marked ahead from its `time` against when its file was written.
 
-**Dropping** (A8.10): an entry is stable when every member but this copy has said it has it (in a
-`have`, or in an entry it made, by its `seen`) at a moment after which this copy has applied
-everything that member then held (its **witness**); anything still to come was made after it.
-Stable entries are dropped, and so is an entry stored here a year ago or more (by this copy's
-clock: `stored`, kept beside the log), but never one this copy hasn't applied (its change would be
-lost); always a prefix of a log, so the chain stays whole. An entry whose `time` is more than 5
-minutes past this copy's clock when it is stored is marked **ahead**."""
+**The exchange** (one per connection): each side says `have` whole once ready (what it holds of each
+log and has applied), then for the logs that change as it stores and applies entries, with `got`,
+what it received that counts: entry bytes, and each `have` that lists logs (`wire.Have.counted`, a
+bound on its bytes). Each sends, once it has the other's whole `have`, the entries the other lacks,
+oldest first per log; entries and `have`s alike (the whole one's parts included) go at most WINDOW
+past what the other said it got, so what waits to be sent stays within A8.6's 4 MiB, and what waits
+to be said is said, its latest, as the other says it got more. A `have` that says only `got` isn't
+counted and is never held back, so neither side waits on the other's word. A `have` whose
+fingerprint differs from this copy's at that `n` is a fork; one that applied less than the first
+entry kept here is **too far behind** (TooFar: it is compared back in, A8.12, and sent the log again
+once a later `have` says it caught up past that entry), and one whose `first` is past what this copy
+holds and applied says this copy is (Behind). A copy that applied more of a log than it holds (its
+files lost) takes it again from the other's first entry kept. An entry whose message would pass 1
+MiB is sent named, its bytes in data frames from where the receiver's waiting file stops (`have`'s
+`waiting`: those of entries it can take next), which the receiver writes as they come when its log
+can take the entry next (`Log.takes`; else they are passed by) and checks against the fingerprint
+once whole. An entry the other sent that can't be kept here (not stored, its waiting file not
+written, its bytes not its fingerprint) closes the connection (Broken): the other has moved past it,
+and the next connection sends it again. A held entry this side can't send (its file can't be read,
+its bytes aren't its fingerprint, or it is past MAX_ENTRY, which `make` refuses) stops its log on
+this connection, said (Stuck).
+
+**Dropping** (A8.10): an entry is stable when every member but this copy has said it has applied it
+(in a `have`'s `applied`, or in an entry it made, by its `seen`) at a moment after which this copy
+has applied everything that member then had, of the same chains (its **witness**: the fingerprint a
+`have` gives of its highest, an entry its own, matching this copy's); anything still to come was
+made after it. Holding isn't having applied: a member holding an entry of a newer format, or
+applying behind storing, makes its next change without it. A log forked here is never stable. Stable
+entries are dropped, and so is an entry stored here a year ago or more (by this copy's clock, never
+earlier than the store before it: `stored`, kept beside the log) that a member has said it holds,
+but never one this copy hasn't applied (its change would be lost); always a prefix of a log, so the
+chain stays whole. An entry whose `time` is more than 5 minutes past this copy's clock when it is
+stored is marked **ahead**."""
 
 from __future__ import annotations
 
@@ -106,6 +130,7 @@ NEW, DUPLICATE, OLD, GAP, FORK = "new", "duplicate", "old", "gap", "fork"
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
+_LOWER64 = re.compile(r"[0-9a-f]{64}")  # an entry's `prev`: one entry, one byte form
 _TIME = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{3})Z"
 )
@@ -115,6 +140,12 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 class EntryError(ValueError):
     """Bytes that aren't an entry: not canonical JSON, or a field missing, of another type or out of
     range. The text says why."""
+
+
+class OwnLogCut(ValueError):
+    """This copy's own log is held to less than it made (its files lost or broken since): its next
+    entry would fork the log the others hold. It waits until the others send the rest back
+    (`Log.own_cut`)."""
 
 
 # ---------- an entry
@@ -264,10 +295,12 @@ def _uuid(obj: Mapping[str, Any], name: str) -> str:
 
 
 def _fp(obj: Mapping[str, Any], name: str) -> str:
+    """A fingerprint in lower case only: in upper case the same entry would have other bytes, and
+    another fingerprint (a fork, once both travel)."""
     value = obj.get(name)
-    if not isinstance(value, str) or not _HEX64.fullmatch(value):
-        raise EntryError(f"{name} isn't 32 bytes in hexadecimal")
-    return value.lower()
+    if not isinstance(value, str) or not _LOWER64.fullmatch(value):
+        raise EntryError(f"{name} isn't 32 bytes in hexadecimal, in lower case")
+    return value
 
 
 def _entry(obj: Mapping[str, Any], data: bytes) -> Entry:
@@ -315,17 +348,32 @@ def make(
     extra: Mapping[str, Any] | None = None,
 ) -> Entry:
     """An entry, its fields in A8.10's order (`name` for one that places a file, `record` for a
-    cluster's, and `extra`, fields a later version adds, last). EntryError when it isn't one."""
+    cluster's, and `extra`, fields a later version adds, last). EntryError when it isn't one, or
+    when its bytes are past MAX_ENTRY, which no copy could take: the writer splits such a save.
+    `name`, this computer's display name, is cleaned first (`clean_name`): a save is never lost for
+    its author's name."""
     obj: dict[str, Any] = {"format": FORMAT, "log": log, "n": n, "prev": prev}
     obj["computer"] = computer
     if name is not None:
-        obj["name"] = name
+        obj["name"] = clean_name(name)
     obj |= {"time": iso(time), "seen": dict(sorted(seen.items())), "kind": kind}
     obj |= {"description": description, "changes": list(changes)}
     if record is not None:
         obj["record"] = dict(record)
     obj |= dict(extra or {})
-    return read(canonical(obj))
+    data = canonical(obj)
+    if len(data) > MAX_ENTRY:
+        raise EntryError(
+            f"{len(data)} bytes, past {MAX_ENTRY}: the writer splits a save this large (A8.10)"
+        )
+    return read(data)
+
+
+def clean_name(name: str) -> str:
+    """A display name as an entry carries it: its control and bidi characters taken out, cut to
+    MAX_NAME bytes of UTF-8 at a character's end. A name nothing is left of stays empty, and `make`
+    refuses it (the session refuses a blank display name before any is used)."""
+    return wire.clean(name, len(name)).encode()[:MAX_NAME].decode(errors="ignore")
 
 
 def records_of(entries: Iterable[Entry]) -> list[Mapping[str, Any]]:
@@ -369,11 +417,20 @@ class Chain:
         return next((r[3] for r in self.stored if r[0] <= n <= r[1]), None)
 
     def _store(self, n: int, ms: int) -> None:
+        """Entry `n` stored at `ms`, never earlier than the run before it: a clock set back can't
+        age an entry toward the year rule."""
         last = self.stored[-1] if self.stored else None
-        if last is not None and last[1] == n - 1 and 0 <= ms - last[2] < DAY_MS:
-            last[1], last[3] = n, max(last[3], ms)
+        if last is not None:
+            ms = max(ms, last[3])
+        if last is not None and last[1] == n - 1 and ms - last[2] < DAY_MS:
+            last[1], last[3] = n, ms
         else:
             self.stored.append([n, n, ms, ms])
+
+    def _rebase(self, n: int, fp: str) -> None:
+        """Held from `n` on, its fingerprint `fp`, what was held below passed by."""
+        self.base, self.base_fp, self.fps = n, fp, []
+        self.newer, self.stored, self.ahead = None, [], set()
 
 
 @dataclass(frozen=True)
@@ -394,12 +451,23 @@ class Added:
 
 
 @dataclass
+class _Witness:
+    """What a member had applied of each log when it said so, and where it said it, its chain's
+    fingerprint at an `n` (a `have`'s highest, an entry's own), which this copy's must match."""
+
+    applied: dict[str, int]
+    chains: dict[str, tuple[int, str]]
+
+
+@dataclass
 class _Witnesses:
-    """One member's witnesses: what it held (or had seen) when it said so, each a log identity to a
-    number; `covered`, the highest of those this copy has applied everything of."""
+    """One member's witnesses not yet satisfied; `covered`, each log's highest of those this copy
+    has applied everything of, on the same chain; `said`, each log's highest `n` it said it holds
+    (the year rule drops nothing no member holds)."""
 
     covered: dict[str, int] = field(default_factory=dict)
-    waiting: list[dict[str, int]] = field(default_factory=list)
+    waiting: list[_Witness] = field(default_factory=list)
+    said: dict[str, int] = field(default_factory=dict)
 
 
 class Log:
@@ -425,12 +493,15 @@ class Log:
         return self.chain(identity).fingerprint_at(n)
 
     def have(self) -> list[wire.Held]:
-        """What this copy holds of each log, in order of identity: what `have` says."""
+        """What this copy holds and has applied of each log, in order of identity: what `have`
+        says."""
         out = []
         for identity in sorted(self.chains):  # each held from 1 on at least (`begin`, `add`)
             c = self.chains[identity]
             first = c.base + 1 if c.base else None
-            out.append(wire.Held(identity, c.highest, c.fps[-1] if c.fps else c.base_fp, first))
+            fp = c.fps[-1] if c.fps else c.base_fp
+            applied = self.applied.get(identity, 0)
+            out.append(wire.Held(identity, c.highest, fp, first, applied))
         return out
 
     def held(self) -> Iterator[tuple[str, int, str]]:
@@ -442,7 +513,9 @@ class Log:
     # ----- taking
 
     def check(self, entry: Entry) -> str:
-        """What `entry` is to this copy: NEW, DUPLICATE, OLD, GAP or FORK."""
+        """What `entry` is to this copy: NEW, DUPLICATE, OLD, GAP or FORK. One past the next of a
+        log this copy has applied up to the one before it is NEW: the files of entries it applied
+        were lost, and the log is held again from it (`add`)."""
         c = self.chain(entry.log)
         held = c.fingerprint_at(entry.n)
         if entry.n < c.base:
@@ -450,13 +523,25 @@ class Log:
         if held is not None:
             return DUPLICATE if held == entry.fingerprint else FORK
         if entry.n > c.highest + 1:
-            return GAP
+            return NEW if self._lost(c, entry.n) else GAP
         return NEW if entry.prev == c.fingerprint_at(c.highest) else FORK
+
+    def takes(self, identity: str, n: int) -> bool:
+        """Whether an entry numbered `n` of a log can be NEW here (`check`, before its bytes are
+        read): the next, or past it following what this copy applied."""
+        c = self.chain(identity)
+        return n == c.highest + 1 or self._lost(c, n)
+
+    def _lost(self, c: Chain, n: int) -> bool:
+        """Whether entry `n` follows what this copy applied though it holds less of it."""
+        return c.highest < n - 1 <= self.applied.get(c.identity, 0)
 
     def add(self, entry: Entry, stored_ms: int) -> Added:
         """A NEW entry (`check`) taken, stored here at `stored_ms` by this copy's clock: marked
         ahead when its time is more than 5 minutes past it; its author's witness kept."""
         c = self.chains.setdefault(entry.log, Chain(entry.log))
+        if self._lost(c, entry.n):
+            c._rebase(entry.n - 1, entry.prev)
         if entry.n != c.highest + 1:
             raise ValueError(f"{entry.log} {entry.n} isn't the next of {c.highest}")
         c.fps.append(entry.fingerprint)
@@ -469,7 +554,7 @@ class Log:
         if entry.computer is not None and entry.seen is not None:
             seen = dict(entry.seen)
             seen[entry.log] = max(seen.get(entry.log, 0), entry.n)
-            self.witness(entry.computer, seen)
+            self.witness(entry.computer, seen, {entry.log: (entry.n, entry.fingerprint)})
         return Added(entry, ahead)
 
     def fork(self, identity: str, n: int, other: str) -> Fork:
@@ -490,6 +575,13 @@ class Log:
         """What this copy has applied of each log: an entry's `seen`."""
         return {k: v for k, v in self.applied.items() if v}
 
+    def own_cut(self) -> bool:
+        """Whether this copy holds less of its own log than it made (applied): its files of the
+        latest were lost or broken, and the others may hold them. It makes nothing until they are
+        sent back, or its next entry would fork the log (A8.12 says when the folder takes a fresh
+        log identity instead)."""
+        return self.highest(self.own) < self.applied.get(self.own, 0)
+
     def make(
         self,
         computer: str,
@@ -499,7 +591,11 @@ class Log:
         changes: Iterable[Any] = (),
         **fields: Any,
     ) -> Entry:
-        """This copy's next entry, in its own log, `seen` what it has applied."""
+        """This copy's next entry, in its own log, `seen` what it has applied. OwnLogCut while it
+        holds less of its own log than it made (`own_cut`)."""
+        if self.own_cut():
+            made = self.applied[self.own]
+            raise OwnLogCut(f"{self.own} is held to {self.highest(self.own)} of {made} made here")
         c = self.chain(self.own)
         prev = c.fingerprint_at(c.highest)
         assert prev is not None
@@ -536,27 +632,55 @@ class Log:
 
     # ----- dropping
 
-    def witness(self, member: str, held: Mapping[str, int]) -> None:
-        """A member said it holds (or had seen) these: a witness for the drop rule."""
+    def witness(
+        self,
+        member: str,
+        applied: Mapping[str, int],
+        chains: Mapping[str, tuple[int, str]] | None = None,
+    ) -> None:
+        """A member said what it has applied of each log (in a `have`, or by an entry's `seen`)
+        and, where it can, its chain's fingerprint at an `n` (`chains`): a witness for the drop
+        rule. A log forked here is left out."""
         w = self._witnesses.setdefault(member, _Witnesses())
-        w.waiting.append({k: v for k, v in held.items() if v})
+        chains = {k: v for k, v in (chains or {}).items() if k not in self.forks}
+        applied = {k: v for k, v in applied.items() if v and k not in self.forks}
+        for k, n in [*applied.items(), *((k, n) for k, (n, _) in chains.items())]:
+            w.said[k] = max(w.said.get(k, 0), n)
+        w.waiting.append(_Witness(applied, chains))
         if len(w.waiting) > MAX_WITNESSES:  # the oldest, satisfied first, kept, and the latest
             del w.waiting[-2]
+
+    def _satisfied(self, witness: _Witness) -> bool:
+        """Whether this copy has applied all the witness says, on the same chains: a log forked
+        here left out, a fingerprint at an `n` dropped here taken as it is."""
+        for k, v in witness.applied.items():
+            if k in self.forks:
+                continue
+            if self.applied.get(k, 0) < v:
+                return False
+            if k not in witness.chains:
+                continue
+            n, fp = witness.chains[k]
+            c = self.chain(k)
+            if n >= c.base and c.fingerprint_at(n) != fp:  # another chain, or not held yet
+                return False
+        return True
 
     def _fold(self, w: _Witnesses) -> None:
         """The witnesses this copy has now applied everything of, folded into `covered`."""
         waiting = []
-        for held in w.waiting:
-            if all(self.applied.get(k, 0) >= v for k, v in held.items()):
-                for k, v in held.items():
+        for witness in w.waiting:
+            if self._satisfied(witness):
+                for k, v in witness.applied.items():
                     w.covered[k] = max(w.covered.get(k, 0), v)
             else:
-                waiting.append(held)
+                waiting.append(witness)
         w.waiting = waiting
 
     def stable(self, members: Iterable[str]) -> dict[str, int]:
         """Each log's highest entry that is stable: every member (but this copy) has said it has
-        it, at a moment after which this copy has applied all that member then held."""
+        applied it, at a moment after which this copy has applied all that member then had, on
+        the same chains. A log forked here is never stable."""
         covered = []
         for m in members:
             w = self._witnesses.setdefault(m, _Witnesses())
@@ -564,14 +688,21 @@ class Log:
             covered.append(w.covered)
         out = {}
         for identity in self.chains:
+            if identity in self.forks:
+                continue
             upto = min(self.applied.get(identity, 0), self.highest(identity))
             out[identity] = min([upto, *(c.get(identity, 0) for c in covered)])
         return out
 
     def drops(self, members: Iterable[str], now_ms: int) -> dict[str, int]:
         """For each log with entries to drop, the last of them: stable, or stored here a year ago
-        or more; never one not applied, always from the first held."""
+        or more and said held by a member; never one not applied, always from the first held.
+        `members` are every member but this copy, never none (every entry would be stable)."""
+        members = list(members)
+        if not members:
+            raise ValueError("no members to drop against: every entry would be stable")
         stable = self.stable(members)
+        said = [self._witnesses[m].said for m in members]
         out = {}
         for identity, c in self.chains.items():
             old = c.base
@@ -579,7 +710,11 @@ class Log:
                 if first != old + 1 or now_ms - to_ms < YEAR_MS:
                     break
                 old = last
-            upto = min(self.applied.get(identity, 0), c.highest, max(stable[identity], old))
+            if identity in self.forks:
+                old = c.base
+            old = min(old, max(s.get(identity, 0) for s in said))
+            year = max(stable.get(identity, 0), old)
+            upto = min(self.applied.get(identity, 0), c.highest, year)
             if upto > c.base:
                 out[identity] = upto
         return out
@@ -603,20 +738,37 @@ def restore(
     marks: Mapping[str, Marks],
     applied: Mapping[str, int],
     now_ms: int,
+    written: Mapping[tuple[str, int], int] | None = None,
 ) -> tuple[Log, list[str]]:
     """A copy's log from what its files hold: each log's entries (in any order), its marks (base,
-    when stored, ahead), and what it has applied. A log is held from its base to the first entry
-    missing, broken or not following: those after it come again from the others. Gives what was
-    passed by and why."""
+    when stored, ahead), what it has applied, and when each entry's file was written by this
+    copy's clock (`written`, as far as it is known). A log is held from its base to the first entry
+    missing, broken or not following: those after it come again from the others. When the entry
+    after the marks' base isn't there but a later one is, and this copy applied everything before
+    that one (the marks lost, cut short or saved before a drop, or the files of applied entries
+    lost), the log is held from that entry, its `prev` the base. An entry the marks don't cover (a
+    crash before they were saved) is marked stored now, and ahead when its `time` is past when its
+    file was written by more than AHEAD_MS. Gives what was passed by and why."""
     log = Log(own)
     problems = []
     for identity in sorted(set(entries) | set(marks)):
         mark = marks.get(identity, Marks())
-        c = log.chains[identity] = Chain(identity, mark.base, mark.base_fp)
-        for e in sorted(entries.get(identity, ()), key=lambda e: e.n):
+        found = sorted(entries.get(identity, ()), key=lambda e: e.n)
+        above = [e for e in found if e.n > mark.base]
+        base, base_fp = mark.base, mark.base_fp
+        if above and above[0].n > base + 1 and applied.get(identity, 0) >= above[0].n - 1:
+            base, base_fp = above[0].n - 1, above[0].prev
+            problems.append(
+                f"{identity}: entries {mark.base + 1} to {base} aren't here: held from "
+                f"{base + 1}, as applied"
+            )
+        c = log.chains[identity] = Chain(identity, base, base_fp)
+        times = {}
+        for e in found:
             verdict = log.check(e)
             if verdict == NEW:
                 c.fps.append(e.fingerprint)
+                times[e.n] = e.time
                 if not e.readable and c.newer is None:
                     c.newer = e.n
                 continue
@@ -627,11 +779,16 @@ def restore(
         held = range(c.base + 1, c.highest + 1)
         c.stored = [r for r in mark.stored if r[0] in held and r[1] in held]
         known = {n for r in c.stored for n in range(r[0], r[1] + 1)}
-        for n in held:  # a store not marked (a crash before the marks were written): now
-            if n not in known:
-                c._store(n, now_ms)
-        c.stored.sort()
         c.ahead = {n for n in mark.ahead if n in held}
+        for n in held:  # a store not marked (a crash before the marks were written): now
+            if n in known:
+                continue
+            c._store(n, now_ms)
+            at = min(now_ms, (written or {}).get((identity, n), now_ms))
+            t = times[n]
+            if t is not None and t - at > AHEAD_MS:
+                c.ahead.add(n)
+        c.stored.sort()
         if not c.highest and not c.base:
             del log.chains[identity]
     log.applied = {k: v for k, v in applied.items() if v}
@@ -754,6 +911,17 @@ class Behind:
 
 
 @dataclass(frozen=True)
+class Stuck:
+    """A held entry this side can't send (its file can't be read, its bytes aren't its fingerprint,
+    or it is past MAX_ENTRY): its log goes no further to the other on this connection, the next
+    one tries again."""
+
+    log: str
+    n: int
+    reason: str
+
+
+@dataclass(frozen=True)
 class Refused:
     """An entry the other sent that isn't kept, and why."""
 
@@ -764,13 +932,17 @@ class Refused:
 
 @dataclass(frozen=True)
 class Broken:
-    """This side can't go on (a held entry past a message can't be read halfway): close the
-    connection."""
+    """This side can't go on: whoever runs the exchange closes the connection (the engine; in the
+    tests the simulation and the pipes), and the copies connect again after A8.6's wait, the next
+    `have` saying what this copy holds. A held entry past a message can't be read halfway, or an
+    entry the other sent couldn't be kept here (NOT_STORED, NOT_WRITTEN, NOT_ITS_FINGERPRINT, said
+    in a Refused before it): the other has moved past it, and every later entry of its log would
+    be passed by as a gap for the connection's life."""
 
     reason: str
 
 
-Event = Stored | Forked | TooFar | Behind | Refused | Broken
+Event = Stored | Forked | TooFar | Behind | Stuck | Refused | Broken
 
 # why an entry is refused
 MALFORMED = "not an entry"
@@ -778,6 +950,9 @@ NOT_ITS_FINGERPRINT = "its bytes aren't its fingerprint"
 NOT_NAMED = "not the entry its message named"
 NOT_STORED = "couldn't be stored"
 NOT_WRITTEN = "its waiting file couldn't be written"
+# why a held entry can't be sent
+UNREADABLE = "its file can't be read"
+TOO_BIG = f"past {MAX_ENTRY} bytes"
 
 
 @dataclass
@@ -815,35 +990,41 @@ class Exchange:
         self.window = window
         self.heard = False  # the other's whole `have` came
         self.their: dict[str, tuple[int, str]] = {}
+        self.their_applied: dict[str, int | None] = {}  # None: an older copy's, which says none
         self.forked: set[str] = set()  # logs forked with the other: neither sent nor taken
         self._parts: list[wire.Held] = []  # the other's whole `have`, while more follow
         self._resume: dict[tuple[str, int, str], int] = {}  # its waiting files
         self._next: dict[str, int] = {}  # each log's next entry to send
         self._sent = self._acked = self._got = self._said_got = 0
-        self._said: dict[str, tuple[int, str]] | None = None  # what this side last said it holds
+        self._said: dict[str, wire.Held] | None = None  # what this side last said of each log
+        self._starting: list[tuple[tuple[wire.Held, ...], tuple[wire.Waiting, ...]]] = []
         self._far: set[str] = set()  # logs the other is too far behind on, said
         self._behind: set[str] = set()  # logs this copy is too far behind on, said
         self._stuck: set[str] = set()  # logs whose next entry can't be read here
         self._shown: set[str] = set()  # logs forked whose entry showing it was sent
         self._out: _Stream | None = None
         self._in: _Stream | None = None
+        self.broken = False  # Broken said: nothing more is taken or said
 
     @property
     def unacked(self) -> int:
-        """Entry bytes sent the other hasn't said it got."""
+        """What was sent and counts in the window (entry bytes, and `have`s that list logs:
+        `wire.Have.counted`) that the other hasn't said it got."""
         return self._sent - self._acked
 
     def start(self) -> Out:
-        """The connection is ready: this side's whole `have`, and its waiting files."""
+        """The connection is ready: this side's whole `have`, and its waiting files of entries
+        it can take next (`Log.takes`: others wait until they can, and hide none of these). Its
+        parts go while under the window, the rest as the other says it got them."""
         out = Out()
         held = self.log.have()
-        self._said = {h.log: (h.n, h.fingerprint) for h in held}
-        waiting = tuple(self.keeper.waiting()[: wire.MAX_WAITING])
+        self._said = {h.log: h for h in held}
+        waiting = [w for w in self.keeper.waiting() if self.log.takes(w.log, w.n)]
+        waiting = waiting[: wire.MAX_WAITING]
         chunks = [held[i : i + HAVE_CHUNK] for i in range(0, len(held), HAVE_CHUNK)] or [[]]
-        for i, part in enumerate(chunks):
-            last = i == len(chunks) - 1
-            have = wire.Have(tuple(part), waiting if last else (), 0, not last)
-            out.send.append(have.to_wire())
+        self._starting = [(tuple(part), ()) for part in chunks]
+        self._starting[-1] = (self._starting[-1][0], tuple(waiting))
+        self._starts(out)
         return out
 
     def receive(self, items: Iterable[wire.Have | wire.Entry | Data]) -> Out:
@@ -851,6 +1032,8 @@ class Exchange:
         send."""
         out = Out()
         for item in items:
+            if self.broken:
+                break
             if isinstance(item, wire.Have):
                 self._have(out, item)
             elif isinstance(item, wire.Entry):
@@ -861,8 +1044,8 @@ class Exchange:
         return out
 
     def pump(self) -> Out:
-        """The log grew (entries stored through another connection, or made here): tell the
-        other, and send what it lacks."""
+        """The log grew (entries stored through another connection, or made here) or more of it
+        was applied: tell the other, and send what it lacks."""
         out = Out()
         self._pump(out)
         return out
@@ -871,6 +1054,7 @@ class Exchange:
 
     def _have(self, out: Out, have: wire.Have) -> None:
         self._acked = max(self._acked, min(have.got, self._sent))
+        self._got += have.counted
         if not self.heard:
             self._parts += have.logs
             self._resume |= {(w.log, w.n, w.fingerprint): w.at for w in have.waiting}
@@ -882,14 +1066,19 @@ class Exchange:
             logs = list(have.logs)
         for h in logs:
             self.their[h.log] = (h.n, h.fingerprint)
+            self.their_applied[h.log] = h.applied
+            if max(h.n, h.applied or 0) >= self.log.chain(h.log).base:  # caught up elsewhere
+                self._far.discard(h.log)
             mine = self.log.fingerprint_at(h.log, h.n)
             if mine is not None and mine != h.fingerprint:
                 self._fork(out, h.log, h.n)
-            highest = self.log.highest(h.log)
-            if h.first is not None and h.first > highest + 1 and h.log not in self._behind:
+            had = max(self.log.highest(h.log), self.log.applied.get(h.log, 0))
+            if h.first is not None and h.first > had + 1 and h.log not in self._behind:
                 self._behind.add(h.log)
                 out.events.append(Behind(h.log, h.first))
-        self.log.witness(self.other, {k: n for k, (n, _) in self.their.items()})
+        applied = {k: v for k, v in self.their_applied.items() if v is not None}
+        if len(applied) == len(self.their):  # an older copy's `have` witnesses nothing
+            self.log.witness(self.other, applied, self.their)
 
     def _fork(self, out: Out, identity: str, n: int) -> None:
         if identity in self.forked:
@@ -911,7 +1100,7 @@ class Exchange:
             return
         held = self.log.fingerprint_at(message.log, message.n)
         s = _Stream(message.log, message.n, message.fingerprint, message.size, message.at)
-        s.write = held is None and message.log not in self.forked
+        s.write = self.log.takes(s.log, s.n) and s.log not in self.forked  # else passed by
         if held is not None and held != message.fingerprint:
             self._fork(out, message.log, message.n)
         self._in = s
@@ -923,11 +1112,12 @@ class Exchange:
         if s is None:  # the session passes data only after the entry naming it
             return
         self._got += len(data.chunk)
-        if s.write and self.log.fingerprint_at(s.log, s.n) is not None:
+        if s.write and not self.log.takes(s.log, s.n):
             s.write = False  # come meanwhile through another connection: the rest passed by
         if s.write and not self.keeper.write_waiting(s.log, s.n, s.fp, s.at, data.chunk):
-            s.write = False
-            out.events.append(Refused(NOT_WRITTEN, s.log, s.n))
+            self._in = None
+            self._refuse(out, NOT_WRITTEN, s.log, s.n)
+            return
         s.at += len(data.chunk)
         if s.at >= s.size:
             self._finish(out)
@@ -941,7 +1131,7 @@ class Exchange:
         data = self.keeper.finish_waiting(s.log, s.n, s.fp)
         if data is None or fingerprint(data) != s.fp:
             self.keeper.drop_waiting(s.log, s.n, s.fp)
-            out.events.append(Refused(NOT_ITS_FINGERPRINT, s.log, s.n))
+            self._refuse(out, NOT_ITS_FINGERPRINT, s.log, s.n)
             return
         try:
             entry = read(data)
@@ -964,30 +1154,59 @@ class Exchange:
         if verdict != NEW:
             return
         if not self.keeper.keep(entry):
-            out.events.append(Refused(NOT_STORED, entry.log, entry.n))
+            self._refuse(out, NOT_STORED, entry.log, entry.n)
             return
         added = self.log.add(entry, _now_ms(self.clock))
         out.events.append(Stored(entry, added.ahead))
 
+    def _refuse(self, out: Out, reason: str, identity: str, n: int) -> None:
+        """An entry the other sent couldn't be kept here: said, and the connection closed (Broken),
+        or the other, which has moved past it, would send every later one of its log for nothing."""
+        out.events.append(Refused(reason, identity, n))
+        self._break(out, f"{identity} {n} {reason}")
+
+    def _break(self, out: Out, reason: str) -> None:
+        self.broken = True
+        self._out = None
+        self._said = None  # nothing more is said: the connection closes
+        out.events.append(Broken(reason))
+
     # ----- what goes out
 
     def _pump(self, out: Out) -> None:
-        if self._said is None:  # not started
+        if self._said is None:  # not started, or broken
             return
+        self._starts(out)
         self._say(out)
-        if self.heard:
+        if self.heard and not self._starting:
             self._send(out)
 
-    def _say(self, out: Out) -> None:
-        """`have` for the logs that changed since this side last said, and what it got."""
-        assert self._said is not None
-        changed = [h for h in self.log.have() if self._said.get(h.log) != (h.n, h.fingerprint)]
-        if not changed and self._got == self._said_got:
-            return
-        for i in range(0, max(len(changed), 1), HAVE_CHUNK):
-            out.send.append(wire.Have(tuple(changed[i : i + HAVE_CHUNK]), (), self._got).to_wire())
-        self._said |= {h.log: (h.n, h.fingerprint) for h in changed}
+    def _have_out(self, out: Out, have: wire.Have) -> None:
+        out.send.append(have.to_wire())
+        self._sent += have.counted
         self._said_got = self._got
+
+    def _starts(self, out: Out) -> None:
+        """The whole `have`'s parts not yet said, while under the window."""
+        while self._starting and self.unacked < self.window:
+            logs, waiting = self._starting.pop(0)
+            self._have_out(out, wire.Have(logs, waiting, self._got, bool(self._starting)))
+
+    def _say(self, out: Out) -> None:
+        """`have` for the logs held or applied further since this side last said, while under the
+        window (what waits is said once the other says it got more, the latest then); and what it
+        got, whatever the window, uncounted, so neither side waits on the other's word."""
+        assert self._said is not None
+        said = self._said
+        changed = [] if self._starting else [h for h in self.log.have() if said.get(h.log) != h]
+        for i in range(0, len(changed), HAVE_CHUNK):
+            if self.unacked >= self.window:
+                break
+            part = changed[i : i + HAVE_CHUNK]
+            self._have_out(out, wire.Have(tuple(part), (), self._got))
+            self._said |= {h.log: h for h in part}
+        if self._got != self._said_got:  # `more` while the whole `have` isn't said yet
+            self._have_out(out, wire.Have((), (), self._got, bool(self._starting)))
 
     def _send(self, out: Out) -> None:
         """The entries the other lacks, while what it hasn't said it got is under the window."""
@@ -1003,8 +1222,8 @@ class Exchange:
             self._next[identity] = n + 1
             fp = self.log.fingerprint_at(identity, n)
             size = self.keeper.size(identity, n)
-            if size is None:
-                self._stuck.add(identity)
+            if size is None or size > MAX_ENTRY:
+                self._stick(out, identity, n, UNREADABLE if size is None else TOO_BIG)
                 continue
             if size > INLINE_MAX:
                 at = self._resume.pop((identity, n, fp or ""), 0)
@@ -1016,10 +1235,14 @@ class Exchange:
                 continue
             data = self.keeper.read(identity, n)
             if data is None or fingerprint(data) != fp:
-                self._stuck.add(identity)
+                self._stick(out, identity, n, UNREADABLE if data is None else NOT_ITS_FINGERPRINT)
                 continue
             out.send.append(wire.Entry(json.loads(data)).to_wire())
             self._sent += len(data)
+
+    def _stick(self, out: Out, identity: str, n: int, reason: str) -> None:
+        self._stuck.add(identity)
+        out.events.append(Stuck(identity, n, reason))
 
     def _frame(self, out: Out) -> bool:
         """The next data frame of the entry being streamed; False when it can't be read."""
@@ -1028,9 +1251,7 @@ class Exchange:
         size = min(wire.MAX_DATA, s.size - s.at)
         chunk = self.keeper.read(s.log, s.n, s.at, size)
         if chunk is None or len(chunk) != size:
-            self._out = None
-            out.events.append(Broken(f"{s.log} {s.n} can't be read past {s.at} bytes"))
-            self._said = None  # nothing more is said: the connection closes
+            self._break(out, f"{s.log} {s.n} can't be read past {s.at} bytes")
             return False
         out.send.append(Data(chunk))
         self._sent += size
@@ -1056,9 +1277,11 @@ class Exchange:
             n = max(self._next.get(identity, 0), their + 1)
             if n > c.highest:
                 continue
-            if n <= c.base:
-                self._far.add(identity)
-                out.events.append(TooFar(identity, their))
-                continue
+            if n <= c.base:  # too far behind, unless it applied what was dropped (its files lost)
+                if (self.their_applied.get(identity) or 0) < c.base:
+                    self._far.add(identity)
+                    out.events.append(TooFar(identity, their))
+                    continue
+                n = c.base + 1  # it holds the log again from there (`Log.check`)
             return identity, n
         return None

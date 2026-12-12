@@ -233,3 +233,33 @@ def test_a_logs_marks_as_musikata_writes_them_are_held_to_their_schema_and_a2_10
     written = json.loads(path.read_text(encoding="utf-8"))
     assert written == example
     jsonschema.validate(written, _schema("sync-log-marks.v1.schema.json"))
+
+
+def test_listings_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.11: A2.10's example reads back as its listing, is written back the same, is what the
+    merge works out from the two saves it names, and what `store.save_listings` writes is held to
+    the schema."""
+    from musikata_core.sync import listings, merge, store
+    from musikata_core.sync import log as logs
+
+    schema = _schema("sync-listings.v1.schema.json")
+    example = EXAMPLES["sync-listings.v1.schema.json"]
+    kept = listings.from_file(example)
+    assert not kept.problems and listings.to_file(kept.listings) == example
+    (x,) = kept.listings
+    songs = {s[0]: merge.File(s[0][-1] * 64, 1, s[1], {"year": 2018}) for s in x.songs}
+    saves = [
+        logs.make(row.entries[0][0], row.entries[0][1], "0" * 63 + "1", row.computers[0],
+                  row.time, {}, "tags", "Year on 2 songs",
+                  [{"path": p, "hash": f.hash, "fields": {"year": row.value}}
+                   for p, f in songs.items()])
+        for row in x.rows
+    ]  # fmt: skip
+    found = listings.worked_out(merge.land(merge.Library(songs), saves).conflicts)
+    assert found == [x]
+    root = str(tmp_path)
+    assert store.save_listings(root, store.load_listings(root), found) == ""
+    with open(store.listings_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example
+    jsonschema.validate(written, schema)

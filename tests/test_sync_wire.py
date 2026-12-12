@@ -482,6 +482,7 @@ EVERY_KIND = [
     wire.Proof("c", "l", KEY, SIGNATURE, ({"kind": "introduction"},)),
     wire.Bye("not accepted", ({"kind": "removal"}, {"kind": "founding"})),
     wire.Have((wire.Held(LOG, 1205, FP), wire.Held(LOG2, 7, FP, 3)), got=12),
+    wire.Have((wire.Held(LOG, 1205, FP, applied=1204), wire.Held(LOG2, 7, FP, 3, 0))),
     wire.Have(waiting=(wire.Waiting(LOG, 9, FP, 1024),), more=True),
     wire.Have(),
     wire.Entry({"format": 1, "log": LOG, "n": 1, "changes": [{"a": [1, 2.5, None]}]}),
@@ -718,6 +719,12 @@ def a_have(**fields):
         (a_have(waiting=[{"log": LOG, "n": 1, "fingerprint": "x", "at": 0}]), "fingerprint"),
         (a_have(got=-1), "got"),
         (a_have(got="1"), "got"),
+        (a_have(logs=[{"log": LOG, "n": 1, "fingerprint": FP, "applied": -1}]), "applied"),
+        (a_have(logs=[{"log": LOG, "n": 1, "fingerprint": FP, "applied": "1"}]), "applied"),
+        (
+            a_have(logs=[{"log": LOG, "n": 1, "fingerprint": FP, "applied": wire.MAX_N + 1}]),
+            "applied",
+        ),
         (a_have(more=1), "more"),
         (
             a_have(logs=[{"log": LOG, "n": 1, "fingerprint": FP}] * (wire.MAX_HAVE_LOGS + 1)),
@@ -757,8 +764,9 @@ def a_have(**fields):
 )
 def test_a_have_or_an_entry_out_of_shape_or_past_its_limits_is_a_message_error(message, why):
     """Shapes (A8.10's messages): a log listed twice, an id in upper case, numbers out of range or
-    as text, fingerprints cut short, `first` past one more than `n`, a list past its limit, an
-    entry carried whole with data after it, a named one whose data isn't its size from `at`."""
+    as text (`applied` too), fingerprints cut short, `first` past one more than `n`, a list past
+    its limit, an entry carried whole with data after it, a named one whose data isn't its size
+    from `at`."""
     with pytest.raises(MessageError, match=why):
         wire.parse(message)
 
@@ -774,7 +782,9 @@ def test_a_have_and_an_entry_at_their_limits_read_and_fingerprints_in_upper_case
     waiting = [{"log": LOG, "n": 1, "fingerprint": FP, "at": wire.MAX_ENTRY}] * wire.MAX_WAITING
     assert len(wire.parse({"type": "have", "waiting": waiting}).waiting) == wire.MAX_WAITING
     first = wire.parse(a_have(logs=[{"log": LOG, "n": 3, "fingerprint": FP, "first": 4}]))
-    assert first.logs[0].first == 4
+    assert first.logs[0].first == 4 and first.logs[0].applied is None  # an older copy's
+    past = {"log": LOG, "n": 3, "fingerprint": FP, "applied": wire.MAX_N}  # its files lost
+    assert wire.parse(a_have(logs=[past])).logs[0].applied == wire.MAX_N
     named = {
         "type": "entry",
         "log": LOG,
@@ -784,6 +794,20 @@ def test_a_have_and_an_entry_at_their_limits_read_and_fingerprints_in_upper_case
         "data": wire.MAX_ENTRY,
     }
     assert wire.parse(named) == wire.Entry(None, LOG, wire.MAX_N, FP, wire.MAX_ENTRY, 0)
+
+
+@pytest.mark.parametrize(("logs", "waiting"), [(1, 0), (2, 0), (0, 1), (wire.MAX_HAVE_LOGS, 64)])
+def test_a_have_counts_more_than_its_bytes_when_it_lists_anything(logs, waiting):
+    """Review finding 9: a `have` that lists logs or waiting files counts in the window, by what it
+    lists (the same on both sides), never less than its bytes at their longest; one that says only
+    `got` counts nothing."""
+    m = wire.MAX_N
+    held = wire.Held(LOG, m, FP, m, m)
+    wait = wire.Waiting(LOG, m, FP, wire.MAX_ENTRY)
+    have = wire.Have((held,) * logs, (wait,) * waiting, wire.MAX_FILE, True)
+    assert len(wire.encode(have.to_wire())) <= have.counted
+    assert have.counted == wire.HAVE_BYTES + wire.HELD_BYTES * (logs + waiting)
+    assert wire.Have(got=wire.MAX_FILE, more=True).counted == 0
 
 
 def test_an_entry_named_is_its_message_then_its_data_frames():

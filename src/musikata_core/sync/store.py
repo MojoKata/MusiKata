@@ -48,21 +48,32 @@ its records, the notice, the marks of delivery and the records kept aside. One t
 can't be read is never written; one broken (cut short, not JSON) holds no records this copy can
 use, and is set aside as `cluster.json.broken` (the latest kept) before a pairing writes it anew.
 
+**The listings**, `.musikata/sync/listings.json` (A8.11), read through `listings.from_file`
+(`load_listings`: a listing not of its shape dropped and logged, unknown fields kept) and written
+whole through `listings.to_file` (`save_listings`), never over a newer format's or one that
+couldn't be read whole, since the values in it are kept nowhere else.
+
 **Which folder syncs each cluster here** (A8.9): `sync-folders.json` in the shared settings folder,
 beside the key, names for each cluster the index (A2.9) of the one folder this computer pairs in it
 (`load_folders`, `save_folders`), so a library folder copied to a second place on this computer,
 whose `cluster.json` names this computer and its key as the first's does, isn't paired there.
 
 **The log** (A8.10), `.musikata/sync/log/<log identity>/<n>.json`: each entry written once, whole,
-as its bytes came (`LogFiles.keep`, the `log.Keeper` the exchange is given), never rewritten;
-beside them `marks.json` (`log.Marks`: the base, when entries were stored, those marked ahead), and
-an entry past a message as it comes, `<n>.<fingerprint>.waiting`, resumed from the bytes it holds.
+as its bytes came (`LogFiles.keep`, the `log.Keeper` the exchange is given), never over another
+entry of that number, its folder flushed after the rename; beside them `marks.json` (`log.Marks`:
+the base, when entries were stored, those marked ahead), saved before the files of dropped entries
+are removed (`LogFiles.drop`), and an entry past a message as it comes,
+`<n>.<fingerprint>.waiting`, resumed from the bytes it holds. Marks missing or older than the files
+take the base from the lowest entry (`log.restore`), and an own log held to less than this copy
+made is said (`LogFound.cut`): it makes nothing until the others send the rest.
 `load_log` reads them in their shapes: an entry file empty, cut short by a sync tool, not JSON or
 not canonical, or whose name isn't its `n` (or its folder its log) is passed by, and it and those
 after it come again from the other copies; a sync tool's conflicted copy (`12 (Desktop's
 conflicted copy).json`, `12.sync-conflict-….json`, `12-Desktop.json`) is no entry, and one holding
 another entry at a number held is a fork found here; a folder that isn't a log's, and files that
-aren't the log's (`.DS_Store`, `desktop.ini`, a temporary file), are passed by.
+aren't the log's (`.DS_Store`, `desktop.ini`, a temporary file), are passed by. A waiting file of an
+entry held or dropped (a crash between storing it and removing the file) is removed, and one past
+what an entry may be (`wire.MAX_ENTRY`) is never listed.
 
 **A new key** (A8.4, A8.9): before this computer pairs a library whose records remove or replace its
 key, `renew_key` sets the key file aside as `sync-key-<fingerprint>.removed.pem` (never deleted:
@@ -84,7 +95,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from musikata_core.sync import cluster, keys, wire
+from musikata_core.sync import cluster, keys, listings, wire
 from musikata_core.sync import log as logs
 
 log = logging.getLogger(__name__)
@@ -94,6 +105,7 @@ BROKEN_SUFFIX = ".broken"
 REMOVED_KEY = "sync-key-{}.removed.pem"  # a key this computer's records put out, set aside
 SYNC_DIR = "sync"  # in a root's .musikata (A2.8)
 CLUSTER_FILE = "cluster.json"
+LISTINGS_FILE = "listings.json"
 FOLDERS_FILE = "sync-folders.json"  # in the shared settings folder: the folder of each cluster
 FOLDERS_FORMAT = 1
 
@@ -396,7 +408,20 @@ def write_bytes(path: str, body: bytes) -> bool:
                 os.unlink(tmp)
         log.warning("couldn't write %s: %s", path, _why(e))
         return False
+    _sync_folder(folder)
     return True
+
+
+def _sync_folder(folder: str) -> None:
+    """A rename into `folder` flushed to the disk: on POSIX it lasts a power cut only once the
+    folder is. Windows opens no folder this way, and a filesystem that can't flush one is left as
+    it is."""
+    with contextlib.suppress(OSError):
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
 
 def read_bytes(path: str) -> bytes | None:
@@ -543,6 +568,54 @@ def save_cluster(root: str, kept: cluster.Kept, state: str) -> str:
     return ""
 
 
+# ---------- the listings (A8.11)
+
+
+def listings_path(root: str) -> str:
+    """Where a root keeps its listings: `<root>/.musikata/sync/listings.json`."""
+    return os.path.join(sync_dir(root), LISTINGS_FILE)
+
+
+@dataclass(frozen=True)
+class ListingsFile:
+    """listings.json as read: its content (`listings.Kept`), the file's state (a Read's) and what
+    was wrong."""
+
+    kept: listings.Kept
+    state: str
+    detail: str = ""
+
+    @property
+    def writable(self) -> bool:
+        """Never over a newer format's or one that couldn't be read whole: its listings would be
+        lost, and they are kept nowhere else."""
+        return self.state in (OK, MISSING)
+
+
+def load_listings(root: str) -> ListingsFile:
+    """The root's listings.json, read in its shapes (`read_json`) and its listings checked
+    (`listings.from_file`: one that isn't a listing dropped, unknown fields kept); what was wrong
+    is logged."""
+    path = listings_path(root)
+    found = read_json(path, listings.FORMAT)
+    kept = listings.from_file(found.data)
+    for problem in kept.problems:
+        log.warning("%s: %s", path, problem)
+    return ListingsFile(kept, found.state, found.detail)
+
+
+def save_listings(root: str, found: ListingsFile, items: list[listings.Listing]) -> str:
+    """listings.json written whole over the file last read as `found` (its unknown fields kept):
+    "" once written, else why not (a newer format's, or one that couldn't be read whole: never
+    written over; a write that failed)."""
+    if not found.writable:
+        return f"listings.json is {found.state}: it isn't written over"
+    path = listings_path(root)
+    if not write_json(path, listings.to_file(items, found.kept.extra), listings.FORMAT):
+        return f"{path} couldn't be written"
+    return ""
+
+
 # ---------- which folder syncs each cluster on this computer (A8.9)
 
 
@@ -613,7 +686,19 @@ class LogFiles:
         return os.path.join(self.folder, identity, f"{n}.json")
 
     def keep(self, entry: logs.Entry) -> bool:
-        return write_bytes(self.path(entry.log, entry.n), entry.data)
+        """An entry written whole, once: a file there with its bytes is left as it is; one holding
+        another entry of that log and number is never written over (False, logged: a fork, kept
+        as found); one that isn't that entry (empty, cut short by a sync tool) is replaced."""
+        path = self.path(entry.log, entry.n)
+        there = read_bytes(path)
+        if there == entry.data:
+            return True
+        if there is not None:
+            other = _entry_of(there)
+            if isinstance(other, logs.Entry) and (other.log, other.n) == (entry.log, entry.n):
+                log.warning("%s holds another entry %d: never written over", path, entry.n)
+                return False
+        return write_bytes(path, entry.data)
 
     def size(self, identity: str, n: int) -> int | None:
         try:
@@ -642,7 +727,9 @@ class LogFiles:
                 if m := _WAITING_NAME.fullmatch(name):
                     with contextlib.suppress(OSError):
                         size = os.stat(os.path.join(self.folder, identity, name)).st_size
-                        out.append(wire.Waiting(identity, int(m.group(1)), m.group(2), size))
+                        n = int(m.group(1))
+                        if size <= wire.MAX_ENTRY and n <= wire.MAX_N:  # else no entry: passed by
+                            out.append(wire.Waiting(identity, n, m.group(2), size))
         return sorted(out, key=lambda w: (w.log, w.n, w.fingerprint))
 
     def write_waiting(self, identity: str, n: int, fp: str, at: int, chunk: bytes) -> bool:
@@ -667,10 +754,20 @@ class LogFiles:
     def drop_waiting(self, identity: str, n: int, fp: str) -> None:
         put_back(self._waiting(identity, n, fp), None)
 
-    def drop(self, identity: str, first: int, upto: int) -> None:
-        """The entries of a log from `first` to `upto` removed, once dropped (A8.10)."""
-        for n in range(first, upto + 1):
-            put_back(self.path(identity, n), None)
+    def drop(self, chain: logs.Chain) -> bool:
+        """A log's files below what `chain` holds removed once its entries are dropped (A8.10):
+        its marks saved first, so a crash between leaves files below the base the marks name,
+        passed by when read; none removed when the marks can't be saved (False). Every entry and
+        waiting file at or below the base goes, those a crash or a log taken again (`Log.add`)
+        left there too."""
+        if not self.save_marks(chain):
+            return False
+        where = os.path.join(self.folder, chain.identity)
+        for name in _listdir(where):
+            m = _ENTRY_NAME.fullmatch(name) or _WAITING_NAME.fullmatch(name)
+            if m is not None and int(m.group(1)) <= chain.base:
+                put_back(os.path.join(where, name), None)
+        return True
 
     def save_marks(self, chain: logs.Chain) -> bool:
         """What is kept beside a log, written whole."""
@@ -687,12 +784,15 @@ def _listdir(folder: str) -> list[str]:
 
 @dataclass(frozen=True)
 class LogFound:
-    """A root's log as read: what it holds, what was passed by and why, and the forks its files
-    show (a sync tool's conflicted copy of an entry held)."""
+    """A root's log as read: what it holds, what was passed by and why, the forks its files show
+    (a sync tool's conflicted copy of an entry held), and `cut`, how far this copy made its own log
+    when its files hold less of it (0 when they hold it all): it makes no entry until the others
+    send the rest (`Log.own_cut`)."""
 
     log: logs.Log
     problems: tuple[str, ...] = ()
     forks: tuple[logs.Fork, ...] = ()
+    cut: int = 0
 
 
 def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> LogFound:
@@ -703,6 +803,8 @@ def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> Lo
     marks: dict[str, logs.Marks] = {}
     problems: list[str] = []
     copies: list[tuple[str, logs.Entry]] = []
+    written: dict[tuple[str, int], int] = {}
+    waits: list[tuple[str, int, str]] = []
     for identity in _listdir(folder):
         where = os.path.join(folder, identity)
         if not _LOG_NAME.fullmatch(identity) or not os.path.isdir(where):
@@ -717,10 +819,13 @@ def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> Lo
                     marks[identity], said = logs.Marks.from_json(found.data)
                     problems += [f"{identity}/{name}: {p}" for p in said]
                 continue
+            if w := _WAITING_NAME.fullmatch(name):
+                waits.append((identity, int(w.group(1)), path))
+                continue
             m = _ENTRY_NAME.fullmatch(name)
             if m is None and not name.endswith(".json") or name.startswith("."):
-                continue  # not the log's: a waiting file, a temporary one, another program's
-            entry = _read_entry(path)
+                continue  # not the log's: a temporary file, another program's
+            entry, at = _read_entry(path)
             if isinstance(entry, str):
                 problems.append(f"{identity}/{name}: {entry}")
             elif m is None:
@@ -731,8 +836,18 @@ def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> Lo
                 problems.append(f"{identity}/{name}: holds {entry.log} {entry.n}, not its name")
             else:
                 held.append(entry)
-    found_log, passed = logs.restore(own, entries, marks, applied, now_ms)
+                written[identity, entry.n] = at
+    found_log, passed = logs.restore(own, entries, marks, applied, now_ms, written)
     problems += passed
+    for identity, n, path in waits:  # held, or dropped: what a crash or another branch left
+        if n <= found_log.highest(identity):
+            put_back(path, None)
+    cut = found_log.applied.get(own, 0) if found_log.own_cut() else 0
+    if cut:
+        has = found_log.highest(own)
+        problems.append(
+            f"{own}: its own log held to {has} of {cut} made here: it waits for the rest"
+        )
     forks = []
     for name, entry in copies:
         mine = found_log.fingerprint_at(entry.log, entry.n)
@@ -741,14 +856,22 @@ def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> Lo
             problems.append(f"{entry.log}/{name}: another entry {entry.n}: a fork")
     for problem in problems:
         log.warning("%s: %s", folder, problem)
-    return LogFound(found_log, tuple(problems), tuple(forks))
+    return LogFound(found_log, tuple(problems), tuple(forks), cut)
 
 
-def _read_entry(path: str) -> logs.Entry | str:
-    """An entry's file as an entry, or why it isn't one."""
-    data = read_bytes(path)
-    if data is None:
-        return "couldn't be read"
+def _read_entry(path: str) -> tuple[logs.Entry | str, int]:
+    """An entry's file as an entry, or why it isn't one; and when it was written (ms)."""
+    try:
+        with open(path, "rb") as f:
+            at = os.fstat(f.fileno()).st_mtime_ns // 1_000_000
+            data = f.read()
+    except OSError:
+        return "couldn't be read", 0
+    return _entry_of(data), at
+
+
+def _entry_of(data: bytes) -> logs.Entry | str:
+    """Bytes as an entry, or why they aren't one."""
     if not data:
         return "empty"
     try:
