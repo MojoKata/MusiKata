@@ -750,6 +750,13 @@ class Engine:
             return {m.computer: m.name for m in c.members if m.computer != self.computer}
         return {c: self.names.get(c, c) for c in self.cluster.members if c != self.computer}
 
+    def _member_keys(self) -> frozenset[str]:
+        """The other members' keys, by fingerprint (none while out)."""
+        if self.records is None or self._out():
+            return frozenset()
+        c = self.records.work_out()
+        return frozenset(m.fingerprint for m in c.members if m.computer != self.computer)
+
     def _out(self) -> bool:
         """This copy holds its cluster's records and isn't in it (removed, left, or stranded)."""
         return self.records is not None and not is_in(self.records, self.computer, self._fp)
@@ -913,7 +920,7 @@ class Engine:
             self.cluster, self.names = cluster, names
             if self.net is not None:
                 self.net.cluster = cluster
-            self._act(lambda p: p.set_members(self._members()))
+            self._act(lambda p: p.set_members(self._members(), self._member_keys()))
 
         self._later(change)
 
@@ -1135,7 +1142,7 @@ class Engine:
         if self.net is not None:
             self.net.cluster, self.net.aside = self.cluster, self.aside
             self.net.records = self.records
-        self._act(lambda p: p.set_members(self._members()))
+        self._act(lambda p: p.set_members(self._members(), self._member_keys()))
         self._act(lambda p: p.set_owed(self._owed(), self._out()))
         if not self._spreading and self._loop is not None:
             self._spreading = True

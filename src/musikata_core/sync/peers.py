@@ -476,6 +476,7 @@ class Peers:
         # of its cluster: then it calls only those, and targets not yet known by a key
         self._owed: frozenset[str] = frozenset()
         self.out = False
+        self._cluster: tuple[frozenset[str], frozenset[str]] | None = None  # members, their keys
         self.set_members(members)
 
     # ----- what the app and the edge call
@@ -567,12 +568,16 @@ class Peers:
         self._addresses = tuple(addresses)
         return self._look()
 
-    def set_members(self, members: Mapping[str, str]) -> list[Action]:
+    def set_members(self, members: Mapping[str, str], keys: Iterable[str] = ()) -> list[Action]:
         """The cluster's other members changed (A8.9): names kept up to date; a computer no longer
-        among them loses its line and its connections; a target passed by as not of the cluster
-        is tried again, as it may be now."""
+        among them loses its line and its connections; when the members or their keys (`keys`,
+        by fingerprint) changed, a target passed by as not of the cluster is tried again, as it
+        may be now (a name or a delivery mark changes neither)."""
         acts = self._look()
-        self._again_not_ours()
+        cluster = (frozenset(members), frozenset(k.lower() for k in keys))
+        if cluster != self._cluster:
+            self._cluster = cluster
+            self._again_not_ours()
         for computer, name in members.items():
             if computer == self.me:
                 continue

@@ -1907,6 +1907,19 @@ def test_the_cluster_changing_tries_again_what_was_passed_by_as_not_ours():
     )
 
 
+def test_a_change_that_leaves_the_members_and_their_keys_tries_nothing_again():
+    """The review of S3, finding 11: every change of the records (a name, a delivery mark, a
+    record learned) called each target passed by as not of the cluster again, at once; only the
+    members or their keys changing does."""
+    p, clock = started()
+    refused_by_us(p, session.NOT_IN_CLUSTER, OTHER)
+    renamed = {k: f"{v} 2" for k, v in MEMBERS.items()}
+    for _ in range(5):
+        assert connects(p.set_members(renamed)) == []
+        assert target(p, HOST).state is Try.NOT_OURS
+    assert len(connects(p.set_members(renamed, ["ab" * 32]))) == 1  # a member's key changed
+
+
 def test_a_connection_handed_to_a_pairing_is_forgotten():
     """A8.8: a `pair` call is no copy's: its events are no longer peers'."""
     p, clock = started()
