@@ -1398,3 +1398,53 @@ def test_one_entrys_moves_land_as_a_set_a_swap_and_a_chain():
     ))  # fmt: skip
     out = outcomes(base, [chain])
     assert out.library.files == {"a/02.flac": x, "a/03.flac": y, "a/04.flac": w}
+
+
+RIP = song_file("x rip")
+RIP_NEW = {"sha256": RIP.sha256, "size": 1, "hash": RIP.hash}
+
+
+def test_a_replacement_split_off_a_song_trashed_since_keeps_only_the_new_file():
+    """Finding 2, the split: an outside change and then a trash made after seeing it, and apart
+    from both a replacement: the old file, changed and trashed by one who saw it so, goes to the
+    trash; the new rip, which no trash saw, stays at the path."""
+    rip = RIP
+    base = Library({"a/X.flac": X4})
+    gain = {"path": "a/X.flac", "hash": X4.hash, "sha256": digest("g"), "nonsound": digest("n")}
+    a1 = entry(A, 1, 5, "outside", gain)
+    b1 = entry(B, 1, 10, "trash", {"path": "a/X.flac", "hash": X4.hash}, seen={A: 1})
+    c1 = entry(C, 1, 0, "settings", {"setting": "s", "value": 1})
+    c2 = entry(C, 2, 1, "settings", {"setting": "s", "value": 2})
+    c3 = entry(C, 3, 20, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": RIP_NEW})
+    out = outcomes(base, [a1, b1, c1, c2, c3])
+    assert {p: f.sha256 for p, f in out.library.files.items()} == {"a/X.flac": rip.sha256}
+    assert [(t.path, t.sha256) for t in out.trashed] == [("a/X.flac", digest("g"))]
+
+
+def test_a_change_naming_the_old_audio_after_a_split_lands_on_the_old_file():
+    """Finding 2, the split: once a replacement and an outside change made apart left two files,
+    an edit naming the old audio lands on the old file, not the new rip."""
+    rip = RIP
+    base = Library({"a/X.flac": X4})
+    a1 = entry(A, 1, 10, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": RIP_NEW})
+    b1 = entry(B, 1, 0, "settings", {"setting": "s", "value": 1})
+    b2 = entry(B, 2, 5, "outside", {"path": "a/X.flac", "hash": X4.hash, "sha256": digest("g"),
+                                    "nonsound": digest("n")})  # fmt: skip
+    b3 = entry(B, 3, 6, "tags", {"path": "a/X.flac", "hash": X4.hash, "fields": {"title": "B"}})
+    out = outcomes(base, [a1, b1, b2, b3])
+    by_audio = {f.hash: f for f in out.library.files.values()}
+    assert by_audio[X4.hash].fields["title"] == "B" and by_audio[rip.hash].fields["title"] == "X"
+
+
+def test_a_renamed_song_split_in_two_puts_the_second_file_beside_the_plain_name():
+    """Finding 2, the split: a song renamed beside another at its path, then split by changes made
+    apart, adds its second file at the plain name (renamed " (Desktop 2)"), never a rename of a
+    rename."""
+    w = song_file("w")
+    base = Library({"p.flac": w, "q.flac": X4})
+    a1 = entry(A, 1, 0, "move", {"from": "q.flac", "to": "p.flac", "hash": X4.hash})
+    a2 = entry(A, 2, 10, "replace", {"path": "p (Desktop).flac", "hash": X4.hash, "new": RIP_NEW})
+    b1 = entry(B, 1, 5, "outside", {"path": "q.flac", "hash": X4.hash, "sha256": digest("g"),
+                                    "nonsound": digest("n")})  # fmt: skip
+    out = outcomes(base, [a1, a2, b1])
+    assert set(out.library.files) == {"p.flac", "p (Desktop).flac", "p (Desktop 2).flac"}

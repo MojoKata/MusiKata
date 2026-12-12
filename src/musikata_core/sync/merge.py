@@ -488,7 +488,9 @@ class _Landing:
     def __init__(self, base: Library, causal: Causal, ahead: Collection[Ref] = ()) -> None:
         self.causal = causal
         self.base, self.ahead = base, frozenset(ahead)
-        self.born: dict[tuple[Any, ...], int] = {}  # each song by where it came from
+        # the songs of each first birth (the base's path, the entry that added it): it, and the
+        # files split off it by changes made apart
+        self.kin: dict[tuple[Any, ...], list[int]] = {}
         self.views: dict[Ref, _Landing] = {}  # an entry's author's view, when worked out
         self.change = 0  # the place of the change landing now in its entry
         self.songs: dict[int, _Song] = {}
@@ -519,7 +521,7 @@ class _Landing:
         s = _Song(len(self.songs), path, f, placer)
         self.songs[s.sid] = s
         s.born = ("base", path) if self._base else ("file", self.landing, self.change)
-        self.born.setdefault(s.born, s.sid)
+        self.kin.setdefault(s.born, []).append(s.sid)
         self._name(s)
         if self._base and path not in self.at:
             self._occupy(s, path)
@@ -643,12 +645,13 @@ class _Landing:
             return None if sid is None else self.songs[sid]
         holders = self.named.get((path, ident), [])
         seen = [h for h in holders if self._saw(h[1])]
-        if len({self._live(h[0]).sid for h in seen}) > 1:  # which held it then: its author's view
-            found = self._in_view(path, ident)
+        if holders and len({self._live(h[0]).sid for h in seen}) != 1:  # two held it, or none
+            found = self._in_view(path, ident)  # its author saw: which held it then, in its view
             if found is not None:
                 return found
         if seen or holders:
-            return self._live(max(seen or holders, key=lambda h: self._when(h[1]))[0])
+            found = self._live(max(seen or holders, key=lambda h: self._when(h[1]))[0])
+            return self._split(found, ident)
         songs = {self._live(x).sid for x in self.hashed.get(ident, ())}
         if len(songs) > 1:
             found = self._in_view(path, ident)
@@ -657,7 +660,15 @@ class _Landing:
             return found
         if songs:
             return self.songs[songs.pop()]
-        return None if sid is None else self.songs[sid]
+        return None if sid is None else self._split(self._live(sid), ident)
+
+    def _split(self, s: _Song, ident: str) -> _Song:
+        """`s`, or the file split off it since that holds `ident` (changes made apart left two
+        files: a change naming one's audio is that file's)."""
+        if ident == s.file.ident or any(f.ident == ident for f, _ in s.old):
+            return s
+        kin = [self._live(x) for x in self.kin.get(_root(s.born), ())]
+        return next((x for x in kin if x.file.ident == ident), s)
 
     def _in_view(self, path: str, ident: str) -> _Song | None:
         """The song at `path` with `ident` in the view of the author of the entry landing (the
@@ -671,8 +682,14 @@ class _Landing:
         sid = view.at.get(path)
         if sid is None or view.songs[sid].file.ident != ident:
             return None
-        here = self.born.get(view.songs[sid].born)
-        return None if here is None else self._live(here)
+        born = view.songs[sid].born
+        kin = [self._live(x) for x in self.kin.get(_root(born), ())]
+        tests: list[Callable[[_Song], bool]] = [
+            lambda x: x.born == born and x.file.ident == ident,
+            lambda x: x.file.ident == ident,  # split off it since (changes made apart)
+            lambda x: x.born == born,
+        ]
+        return next((x for test in tests for x in kin if test(x)), None)
 
     def _view_of(self, ref: Ref) -> _Landing:
         """What the author of `ref` held when it made it: the base and the entries it had seen,
@@ -863,9 +880,8 @@ class _Landing:
             if not isinstance(new, dict):
                 raise _Bad("new isn't an object")
             f = _file(new, e.time)
-            self._replace(s, e, f)
-            if not s.trashed and s.file.ident == f.ident:  # its author knows it where it named it
-                self._learn(s, _path(c, "path"), f.ident)
+            holder = self._replace(s, e, f)  # its author knows the new file where it named it
+            self._learn(holder, _path(c, "path"), f.ident)
         elif kind == logs.TRASH:
             s = self._song(c)
             s.trashes.append(e)
@@ -886,17 +902,22 @@ class _Landing:
 
     def _spin(self, s: _Song, f: File, e: _E | None, names: set[tuple[str, str]]) -> _Song:
         """A second file split off song `s` by changes made apart (`f`, placed by `e`, known by
-        `names`), at its path: two files at one path."""
-        spun = _Song(len(self.songs), s.path, f, e)
+        `names`), at its path (the plain one, when it was renamed beside another): two files at
+        one path."""
+        at = s.plain or s.path
+        spun = _Song(len(self.songs), at, f, e)
         self.songs[spun.sid] = spun
         spun.born = ("spun", self.landing, self.change, s.born)
-        self.born.setdefault(spun.born, spun.sid)
+        self.kin.setdefault(_root(spun.born), []).append(spun.sid)
         for n in sorted(names):
             self._learn(spun, *n)
-        self._put(spun, s.path)
+        self._put(spun, at)
         return spun
 
-    def _replace(self, s: _Song, e: _E, new: File) -> None:
+    def _replace(self, s: _Song, e: _E, new: File) -> _Song:
+        """`s`'s audio replaced by `new`, its old file to the trash; made apart from another
+        replacement or an outside change of it, a second file at its path. Gives the song holding
+        the new file."""
         apart = [r for r in s.replaces if not self.causal.before(r.ref, e.ref)]
         changed = [x for x in s.outside if not self.causal.before(x.ref, e.ref)]
         s.replaces.append(e)
@@ -904,10 +925,11 @@ class _Landing:
             fields = {**self._now(s).fields, **new.fields}
             new = File(**{**new.__dict__, "fields": fields})
             apart = [e]
-        if apart:  # two replacements made apart: two files at one path
-            self._spin(s, new, e, {(s.path, new.ident)})
-            self._keep(s, e)
-            return
+        if apart:  # two replacements made apart: two files at one path, the new one its own
+            # (it keeps the new file, not the one it never saw replaced or changed)
+            spun = self._spin(s, new, e, {(s.path, new.ident)})
+            self._keep(spun, e)
+            return spun
         gone = self._now(s)
         self.replaced.append((s.path, gone))
         s.old.append((gone, s.placer))
@@ -917,6 +939,7 @@ class _Landing:
         s.file, s.placer = File(**{**new.__dict__, "fields": s.file.fields}), e
         self._name(s)
         self._keep(s, e)
+        return s
 
     def _keep(self, s: _Song, e: _E) -> None:
         s.keeps.append(e)
@@ -1027,6 +1050,13 @@ class _Landing:
             names,
             frozenset(gone),
         )
+
+
+def _root(born: tuple[Any, ...]) -> tuple[Any, ...]:
+    """Where a song first came from: a split-off file's, its song's."""
+    while born and born[0] == "spun":
+        born = born[3]
+    return born
 
 
 def _trash_order(t: Trashed) -> tuple[str, str, int, str]:
