@@ -51,12 +51,14 @@ be told); else the file at the path (replaced since):
   fingerprint a change outside MusiKata's fields left (its field `outside`), kept only while it
   names the song's audio: a replacement and an outside change made apart keep both files (the
   old one changed, placed when it was, and the new rip, two files at one path), one naming audio
-  the song never held is passed by;
+  the song never held is passed by; a field, a rating or a trash made without seeing the
+  replacement that split a song lands on both its files, each judged by its own changes;
 - **two files at one path**, placed there by a `file`, `replace` or `move` with different content:
   both kept, the later placed renamed (`renamed`) after its entry's `name`, the one from before the
   log the earliest; one file only when a `file` entry puts the same bytes (whole hash) where a file
   was put (by the base or a `file` entry) and nothing changed since, counting from its earliest
-  add, a value kept beside it the two gave otherwise listed; a move never makes two files one.
+  add, a value kept beside it the two gave otherwise listed, the second file reported in the
+  trash; a move never makes two files one.
   Two `replace`s of one song made apart are two files at its path;
 - `trash` (`path`, `hash`): the song goes to the trash unless a change that keeps it (`tags`,
   `rating`, `move`, `replace`, `outside`) was made apart from the trash, or after it; then the
@@ -642,6 +644,9 @@ class _Landing:
         self.by_key: dict[tuple[Any, ...], int] = {}
         self.alias: dict[tuple[Any, ...], tuple[Any, ...]] = {}
         self.old_keys: dict[int, list[tuple[File, tuple[Any, ...]]]] = {}
+        # each song a replacement split in two (made apart from another replacement or from an
+        # outside change): the replacement, the old file's song and the new rip's
+        self.splits: list[tuple[_E, int, int]] = []
         self._base = True  # the base's songs keep their paths
         for path in sorted(base.files, key=lambda p: (nfc(p), p)):
             self._new(nfc(path), base.files[path], None)
@@ -996,19 +1001,19 @@ class _Landing:
         elif kind == logs.FILE:
             f, path = _file(c, e.time), _path(c, "path")
             self._learn(self._new(path, f, e), path, f.ident)  # where its author put it
-        elif kind == logs.TAGS:
-            s, fields = self._song(c), _fields(c)
-            for name, value in sorted(fields.items()):
-                old = s.file.fields.get(name)
-                s.fields[name] = self._set(s.fields.get(name, []), e, value, old)
-            self._keep(s, e)
-        elif kind == logs.RATING:
-            s, stars = self._song(c), c.get("stars")
-            if type(stars) is not int:
+        elif kind in (logs.TAGS, logs.RATING):
+            s = self._song(c)
+            if kind == logs.TAGS:
+                fields = _fields(c)
+            elif type(stars := c.get("stars")) is int:
+                fields = {RATING: stars}
+            else:
                 raise _Bad("stars isn't a number")
-            old = s.file.fields.get(RATING)
-            s.fields[RATING] = self._set(s.fields.get(RATING, []), e, stars, old)
-            self._keep(s, e)
+            for x in (s, *self._also(s, e)):  # a split song: on both its files
+                for name, value in sorted(fields.items()):
+                    old = x.file.fields.get(name)
+                    x.fields[name] = self._set(x.fields.get(name, []), e, value, old)
+                self._keep(x, e)
         elif kind == logs.OUTSIDE:
             now, ident = (_str(c, "sha256"), _opt_str(c, "nonsound")), _opt_str(c, "hash")
             found = self._resolve(_path(c, "path"), ident)
@@ -1034,10 +1039,11 @@ class _Landing:
             self._learn(holder, _path(c, "path"), f.ident)
         elif kind == logs.TRASH:
             s = self._song(c)
-            s.trashes.append(e)
-            if all(self.causal.before(k.ref, e.ref) for k in s.keeps):
-                s.standing.append(e)
-            self._judge(s)
+            for x in (s, *self._also(s, e)):  # a split song: each file by its own keeping changes
+                x.trashes.append(e)
+                if all(self.causal.before(k.ref, e.ref) for k in x.keeps):
+                    x.standing.append(e)
+                self._judge(x)
         # other kinds are other modules' (the cluster's, the listings', the record's): passed by
 
     def _outside_old(self, s: _Song, e: _E, ident: str, now: tuple[str, str | None]) -> None:
@@ -1046,14 +1052,26 @@ class _Landing:
         new rip the later, renamed), never in the trash."""
         old, placer = next(x for x in s.old if x[0].ident == ident)
         s.old.remove((old, placer))
+        by = next(x[2] for x in self.replaced if x[1] is old)
         self.replaced = [x for x in self.replaced if x[1] is not old]
         kept = File(now[0], old.size, old.hash, old.fields, now[1], old.added, old.origin)
         spun = self._spin(s, kept, placer, {n for n in s.names if n[1] == ident})
         key = next(k for f, k in self.old_keys[s.sid] if f is old)
         self.old_keys[s.sid] = [(f, k) for f, k in self.old_keys[s.sid] if f is not old]
         self._key(spun.sid, key)
+        self.splits.append((by, spun.sid, s.sid))
         spun.outside = self._set([], e, now, (old.sha256, old.nonsound))
         self._keep(spun, e)
+
+    def _also(self, s: _Song, e: _E) -> list[_Song]:
+        """The other files of the song `s` is a file of, split off by a replacement made apart from
+        `e`: a change its author made without seeing the song split lands on both (A8.11)."""
+        out: dict[int, _Song] = {}
+        for r, a, b in self.splits:
+            if s.sid in (a, b) and self.causal.apart(r.ref, e.ref):
+                x = self._live(b if s.sid == a else a)
+                out[x.sid] = x
+        return list(out.values())
 
     def _spin(self, s: _Song, f: File, e: _E | None, names: set[tuple[str, str]]) -> _Song:
         """A second file split off song `s` by changes made apart (`f`, placed by `e`, known by
@@ -1085,6 +1103,7 @@ class _Landing:
             # (it keeps the new file, not the one it never saw replaced or changed)
             spun = self._spin(s, new, e, {(s.path, new.ident)})
             self._key(spun.sid, key)
+            self.splits.append((e, s.sid, spun.sid))
             self._keep(spun, e)
             return spun
         gone = self._now(s)
@@ -1198,6 +1217,11 @@ class _Landing:
             for p, f, e, sid in self.replaced
         ]
         gone = set()
+        for sid in sorted(self.merged):  # a file found one with another: its own copy goes to
+            s, e = self.songs[sid], self.songs[sid].placer  # the trash (A8.11)
+            assert e is not None  # a file entry's
+            by = Item(e.ref, e.computer, e.time, None, e.kind)
+            trashed.append((s.path, s.file, by, frozenset(s.names)))
         for s in self.songs.values():
             if s.sid in self.merged:
                 continue
