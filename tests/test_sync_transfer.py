@@ -782,7 +782,6 @@ def test_a_new_connection_asks_a_copy_that_held_none_again():
     w = want_file("A/x.flac", data)
     fetch(x, y, [w]).end()
     y.source.put("A/x.flac", data)
-    x.t.changed()
     assert Net(x, y).pump().of(0, Fetched)
 
 

@@ -33,17 +33,20 @@ it is fetched (`Fetched`) and the batch moves it into place by a rename that nev
 another copy first.
 
 **Asking** (the receiver): each connection fetches one file at a time, the next wanted that no
-other connection is fetching and this one's copy hasn't refused lately: `ask` for a span of it
+other connection is fetching and this one's copy hasn't refused lately, never one of the next
+album while a file of an earlier one is under way (the copy's connections share an album, so it
+comes whole before the next; a fetch freed, by `FREED`'s events, the driver pumps the copy's
+other connections, which may take it): `ask` for a span of it
 (SPAN bytes, AHEAD spans ahead of what has come), by whole hash, its path a hint; the sender
 answers each span with `part` messages, each naming the bytes of one data frame after it (so a
 connection carries the log's large entries between them, and a pause ends a transfer at its next
 frame), or `none` with why: it holds no file of that hash (MISSING), the file changed in the last
 minute (CHANGING) or while sent (CHANGED), it is paused (PAUSED), or an ask past the file's end
 (PAST: the waiting file starts over). A copy that said none is asked again after RETRY_S, or, for
-MISSING, once its log or the wants change (`Transfers.changed`); the bytes a copy sent of a file
-that changed since are removed. Any copy holding a file of the hash serves it, at the path asked
-or another; two copies offering one hash are asked one after the other, and a fetch broken off
-resumes from any of them, the bytes being the hash's.
+MISSING, once its log or the wants change (`Transfers.changed`) or a connection to it is made
+again; the bytes a copy sent of a file that changed since are removed. Any copy holding a file of
+the hash serves it, at the path asked or another; two copies offering one hash are asked one after
+the other, and a fetch broken off resumes from any of them, the bytes being the hash's.
 
 **Offering** (the sender): a file is found by its whole hash (`Source.find`), offered once it has
 stood unchanged (size and modification time) for a minute (`stood`: its modification time a
@@ -729,6 +732,9 @@ class Exchange:
         self._owed = 0  # its bytes still to come
         self._asks: deque[_Sending] = deque()
         self.ended = False
+        for f in transfers.fetches.values():  # connected again: it may hold them now
+            if f.later.get(other) == math.inf:
+                del f.later[other]
 
     # ----- in
 
