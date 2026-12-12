@@ -796,6 +796,20 @@ def test_a_have_and_an_entry_at_their_limits_read_and_fingerprints_in_upper_case
     assert wire.parse(named) == wire.Entry(None, LOG, wire.MAX_N, FP, wire.MAX_ENTRY, 0)
 
 
+@pytest.mark.parametrize(("logs", "waiting"), [(1, 0), (2, 0), (0, 1), (wire.MAX_HAVE_LOGS, 64)])
+def test_a_have_counts_more_than_its_bytes_when_it_lists_anything(logs, waiting):
+    """Review finding 9: a `have` that lists logs or waiting files counts in the window, by what it
+    lists (the same on both sides), never less than its bytes at their longest; one that says only
+    `got` counts nothing."""
+    m = wire.MAX_N
+    held = wire.Held(LOG, m, FP, m, m)
+    wait = wire.Waiting(LOG, m, FP, wire.MAX_ENTRY)
+    have = wire.Have((held,) * logs, (wait,) * waiting, wire.MAX_FILE, True)
+    assert len(wire.encode(have.to_wire())) <= have.counted
+    assert have.counted == wire.HAVE_BYTES + wire.HELD_BYTES * (logs + waiting)
+    assert wire.Have(got=wire.MAX_FILE, more=True).counted == 0
+
+
 def test_an_entry_named_is_its_message_then_its_data_frames():
     content = b"e" * (wire.MAX_DATA + 10)
     named = wire.Entry(None, LOG, 4, FP, len(content), 0)

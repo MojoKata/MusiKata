@@ -1290,6 +1290,57 @@ def test_a_sender_resumes_where_the_receivers_waiting_file_stops_and_never_past_
     assert sent == 2 * MIB
 
 
+def sent_bytes(out):
+    return sum(len(m.chunk) if isinstance(m, wire.Data) else len(wire.encode(m)) for m in out.send)
+
+
+def test_haves_count_in_the_window_so_a_copy_that_stops_reading_is_queued_no_more():
+    """Review finding 9: `have`s weren't under the window. A middle copy relaying entries to one
+    that had stopped reading queued a `have` per entry past the window's entries, 4 MiB after some
+    11,000 (s6_queue.py 1). They count in it (`wire.Have.counted`, in `got` alike); what waits is
+    said, its latest, once the other says it got more, and `got` alone is never held back."""
+    m, x = Copy(B, PC2), Copy(C, PC3)
+    to_x, from_y = m.exchange(x), m.exchange(Copy(A, PC1))
+    to_x.window = 64 << 10
+    from_y.start()
+    queued = to_x.start().send + to_x.receive([wire.Have()]).send  # x heard, then stops reading
+    entries = chain(A, 600, pad=200)
+    for e in entries:
+        from_y.receive([wire.Entry(json.loads(e.data))])
+        m.log.mark_applied(A, e.n)
+        queued += to_x.pump().send
+    size = sum(len(wire.encode(q)) for q in queued)
+    assert sum(len(e.data) for e in entries) > 4 * to_x.window
+    assert size <= to_x.window + len(entries[0].data) + wire.HAVE_BYTES + wire.HELD_BYTES
+    pipe = Pipe(m, x)  # x reads again: what was queued, then the rest
+    pipe.ex = (to_x, pipe.ex[1])
+    pipe.pending = [queued, pipe._out(1, pipe.ex[1].start())]
+    pipe.run()
+    assert x.log.highest(A) == 600 and pipe.ex[1].their[A] == (600, entries[-1].fingerprint)
+    assert pipe.ex[1].their_applied[A] == 600
+
+
+def test_the_whole_have_goes_in_parts_under_the_window():
+    """Review finding 9: `start` gave every part of the whole `have` at once (30,000 logs: past
+    4 MiB). Its parts go while under the window, the rest as the other says it got them, its own
+    acknowledgments saying `more` until its whole `have` is said."""
+    a, b = Copy(A, PC1), Copy(B, PC2)
+    for k in range(2100):
+        a.log.begin(log_id(1000 + k), 5, "ab" * 32)
+        b.log.begin(log_id(5000 + k), 5, "cd" * 32)
+    a.write(2)
+    pipe = Pipe(a, b)
+    for ex in pipe.ex:
+        ex.window = 256 << 10
+    pipe.start()
+    assert [len(m["logs"]) for m in pipe.pending[0]] == [logs.HAVE_CHUNK]
+    assert [m.get("more") for m in pipe.pending[0]] == [True]
+    pipe.run()
+    assert len(pipe.ex[1].their) == 2101 and len(pipe.ex[0].their) == 2101
+    assert b.log.highest(A) == 2 and pipe.ex[0].unacked == 0 == pipe.ex[1].unacked
+    assert wire.Have().counted == 0 and wire.Have(got=5).counted == 0
+
+
 def test_an_entry_that_cant_be_stored_or_read_is_said_and_the_rest_go_on():
     a, b = Copy(A, PC1), Copy(B, PC2)
     a.write(2)

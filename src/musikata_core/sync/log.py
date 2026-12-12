@@ -42,22 +42,25 @@ is marked ahead from its `time` against when its file was written.
 
 **The exchange** (one per connection): each side says `have` whole once ready (what it holds of each
 log and has applied), then for the logs that change as it stores and applies entries, with `got`,
-the entry bytes it received. Each sends, once it has the other's whole `have`, the entries the other
-lacks, oldest first per log, at most WINDOW bytes past what the other said it got, so what waits to
-be sent stays within A8.6's 4 MiB. A `have` whose fingerprint differs from this copy's at that `n`
-is a fork; one that applied less than the first entry kept here is **too far behind** (TooFar: it is
-compared back in, A8.12, and sent the log again once a later `have` says it caught up past that
-entry), and one whose `first` is past what this copy holds and applied says this
-copy is (Behind). A copy that applied more of a log than it holds (its files lost) takes it again
-from the other's first entry kept. An entry whose message would pass 1 MiB is sent named, its bytes
-in data frames from where the receiver's waiting file stops (`have`'s `waiting`: those of entries
-it can take next), which the receiver writes as they come when its log can take the entry next
-(`Log.takes`; else they are passed by) and checks against the fingerprint once whole. An entry the
-other sent that can't be kept here (not stored, its waiting file not written, its bytes not its
-fingerprint) closes the connection (Broken): the other has moved past it, and the next connection
-sends it again. A held entry this side can't send (its file can't be read, its bytes aren't its
-fingerprint, or it is past MAX_ENTRY, which `make` refuses) stops its log on this connection, said
-(Stuck).
+what it received that counts: entry bytes, and each `have` that lists logs (`wire.Have.counted`, a
+bound on its bytes). Each sends, once it has the other's whole `have`, the entries the other lacks,
+oldest first per log; entries and `have`s alike (the whole one's parts included) go at most WINDOW
+past what the other said it got, so what waits to be sent stays within A8.6's 4 MiB, and what waits
+to be said is said, its latest, as the other says it got more. A `have` that says only `got` isn't
+counted and is never held back, so neither side waits on the other's word. A `have` whose
+fingerprint differs from this copy's at that `n` is a fork; one that applied less than the first
+entry kept here is **too far behind** (TooFar: it is compared back in, A8.12, and sent the log again
+once a later `have` says it caught up past that entry), and one whose `first` is past what this copy
+holds and applied says this copy is (Behind). A copy that applied more of a log than it holds (its
+files lost) takes it again from the other's first entry kept. An entry whose message would pass 1
+MiB is sent named, its bytes in data frames from where the receiver's waiting file stops (`have`'s
+`waiting`: those of entries it can take next), which the receiver writes as they come when its log
+can take the entry next (`Log.takes`; else they are passed by) and checks against the fingerprint
+once whole. An entry the other sent that can't be kept here (not stored, its waiting file not
+written, its bytes not its fingerprint) closes the connection (Broken): the other has moved past it,
+and the next connection sends it again. A held entry this side can't send (its file can't be read,
+its bytes aren't its fingerprint, or it is past MAX_ENTRY, which `make` refuses) stops its log on
+this connection, said (Stuck).
 
 **Dropping** (A8.10): an entry is stable when every member but this copy has said it has applied it
 (in a `have`'s `applied`, or in an entry it made, by its `seen`) at a moment after which this copy
@@ -980,6 +983,7 @@ class Exchange:
         self._next: dict[str, int] = {}  # each log's next entry to send
         self._sent = self._acked = self._got = self._said_got = 0
         self._said: dict[str, wire.Held] | None = None  # what this side last said of each log
+        self._starting: list[tuple[tuple[wire.Held, ...], tuple[wire.Waiting, ...]]] = []
         self._far: set[str] = set()  # logs the other is too far behind on, said
         self._behind: set[str] = set()  # logs this copy is too far behind on, said
         self._stuck: set[str] = set()  # logs whose next entry can't be read here
@@ -990,22 +994,23 @@ class Exchange:
 
     @property
     def unacked(self) -> int:
-        """Entry bytes sent the other hasn't said it got."""
+        """What was sent and counts in the window (entry bytes, and `have`s that list logs:
+        `wire.Have.counted`) that the other hasn't said it got."""
         return self._sent - self._acked
 
     def start(self) -> Out:
         """The connection is ready: this side's whole `have`, and its waiting files of entries
-        it can take next (`Log.takes`: others wait until they can, and hide none of these)."""
+        it can take next (`Log.takes`: others wait until they can, and hide none of these). Its
+        parts go while under the window, the rest as the other says it got them."""
         out = Out()
         held = self.log.have()
         self._said = {h.log: h for h in held}
         waiting = [w for w in self.keeper.waiting() if self.log.takes(w.log, w.n)]
         waiting = waiting[: wire.MAX_WAITING]
         chunks = [held[i : i + HAVE_CHUNK] for i in range(0, len(held), HAVE_CHUNK)] or [[]]
-        for i, part in enumerate(chunks):
-            last = i == len(chunks) - 1
-            have = wire.Have(tuple(part), tuple(waiting) if last else (), 0, not last)
-            out.send.append(have.to_wire())
+        self._starting = [(tuple(part), ()) for part in chunks]
+        self._starting[-1] = (self._starting[-1][0], tuple(waiting))
+        self._starts(out)
         return out
 
     def receive(self, items: Iterable[wire.Have | wire.Entry | Data]) -> Out:
@@ -1035,6 +1040,7 @@ class Exchange:
 
     def _have(self, out: Out, have: wire.Have) -> None:
         self._acked = max(self._acked, min(have.got, self._sent))
+        self._got += have.counted
         if not self.heard:
             self._parts += have.logs
             self._resume |= {(w.log, w.n, w.fingerprint): w.at for w in have.waiting}
@@ -1154,23 +1160,39 @@ class Exchange:
     # ----- what goes out
 
     def _pump(self, out: Out) -> None:
-        if self._said is None:  # not started
+        if self._said is None:  # not started, or broken
             return
+        self._starts(out)
         self._say(out)
-        if self.heard:
+        if self.heard and not self._starting:
             self._send(out)
 
-    def _say(self, out: Out) -> None:
-        """`have` for the logs held or applied further since this side last said, and what it
-        got."""
-        assert self._said is not None
-        changed = [h for h in self.log.have() if self._said.get(h.log) != h]
-        if not changed and self._got == self._said_got:
-            return
-        for i in range(0, max(len(changed), 1), HAVE_CHUNK):
-            out.send.append(wire.Have(tuple(changed[i : i + HAVE_CHUNK]), (), self._got).to_wire())
-        self._said |= {h.log: h for h in changed}
+    def _have_out(self, out: Out, have: wire.Have) -> None:
+        out.send.append(have.to_wire())
+        self._sent += have.counted
         self._said_got = self._got
+
+    def _starts(self, out: Out) -> None:
+        """The whole `have`'s parts not yet said, while under the window."""
+        while self._starting and self.unacked < self.window:
+            logs, waiting = self._starting.pop(0)
+            self._have_out(out, wire.Have(logs, waiting, self._got, bool(self._starting)))
+
+    def _say(self, out: Out) -> None:
+        """`have` for the logs held or applied further since this side last said, while under the
+        window (what waits is said once the other says it got more, the latest then); and what it
+        got, whatever the window, uncounted, so neither side waits on the other's word."""
+        assert self._said is not None
+        said = self._said
+        changed = [] if self._starting else [h for h in self.log.have() if said.get(h.log) != h]
+        for i in range(0, len(changed), HAVE_CHUNK):
+            if self.unacked >= self.window:
+                break
+            part = changed[i : i + HAVE_CHUNK]
+            self._have_out(out, wire.Have(tuple(part), (), self._got))
+            self._said |= {h.log: h for h in part}
+        if self._got != self._said_got:  # `more` while the whole `have` isn't said yet
+            self._have_out(out, wire.Have((), (), self._got, bool(self._starting)))
 
     def _send(self, out: Out) -> None:
         """The entries the other lacks, while what it hasn't said it got is under the window."""

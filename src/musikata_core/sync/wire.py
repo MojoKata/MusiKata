@@ -28,10 +28,11 @@ writes from what it was told is cleaned of them first (`clean`).
 The kinds of message the session speaks are dataclasses below, each read from a message by `parse`
 (MessageError when its fields aren't what the kind needs; fields it doesn't know are ignored, so a
 newer MusiKata can add them) and written by `to_wire`. A `type` no kind has is Unrecognized: the
-session answers it "unknown" and passes it by (A8.6). Among them are the log's (A8.10): `have`,
-what a copy holds of each log (at most 4,096 logs a message, `more` while another carries the rest,
-its waiting files and the entry bytes it got), and `entry`, one entry whole in the message or named
-with its bytes in data frames after it (at most 64 MiB); what an entry holds is `log`'s to check."""
+session answers it "unknown" and passes it by (A8.6). Among them are the log's (A8.10): `have`, what
+a copy holds of each log (at most 4,096 logs a message, `more` while another carries the rest, its
+waiting files and what it got: entry bytes and `have`s, counted), and `entry`, one entry whole in
+the message or named with its bytes in data frames after it (at most 64 MiB); what an entry holds is
+`log`'s to check."""
 
 from __future__ import annotations
 
@@ -539,6 +540,10 @@ MAX_HAVE_LOGS = 4096  # logs one `have` lists
 MAX_WAITING = 64  # waiting files of entries past a message one `have` lists
 MAX_ENTRY = 1 << 26  # 64 MiB: the most an entry past a message may be
 MAX_N = MAX_FILE  # an entry's number: JSON's exact integers
+# what a `have` listing logs counts in `got`, and each log or waiting file it lists: more than
+# their bytes take, and the same on both sides, worked out from what it lists (`Have.counted`)
+HAVE_BYTES = 128
+HELD_BYTES = 256
 
 
 def _number(value: object, low: int, high: int) -> TypeIs[int]:
@@ -609,8 +614,9 @@ class Have:
     """What the sender holds and has applied of each log (A8.10): said whole when ready, `more`
     while another `have` carries the rest, then again for the logs that changed as it stores
     entries; its waiting files (an entry past a message partly come, which a sender resumes); and
-    `got`, the bytes of entries it received on this connection, which the sender's window counts
-    against."""
+    `got`, what it received on this connection that the sender's window counts against: the bytes
+    of entries, and each `have` that lists logs or waiting files (`counted`). A `have` listing
+    neither (it says only `got`) isn't counted, so saying it got one never asks for another."""
 
     type: ClassVar[str] = "have"
     logs: tuple[Held, ...] = ()
@@ -649,6 +655,13 @@ class Have:
         if type(more) is not bool:
             raise MessageError("have: more not true or false")
         return cls(tuple(logs), tuple(waiting), got, more)
+
+    @property
+    def counted(self) -> int:
+        """What it counts in the window and in `got`: a bound on its bytes when it lists logs or
+        waiting files (HAVE_BYTES, and HELD_BYTES for each), 0 when it lists neither."""
+        items = len(self.logs) + len(self.waiting)
+        return HAVE_BYTES + HELD_BYTES * items if items else 0
 
     def to_wire(self) -> Message:
         out: Message = {"type": self.type, "logs": [h.to_wire() for h in self.logs]}
