@@ -1,0 +1,1064 @@
+"""The sync log (A8.10, R20.13): its entries, each log identity's chain of them, what a copy holds,
+what it sends another for the other's `have`, forks, entries of a newer format held, the drop rule,
+and entries past a message streamed in data frames. Plain data in and out, no file, network or
+clock: the files are `store`'s (behind Keeper), the connection `session`'s, the time passed in.
+
+    entry = log.make(computer, now_ms, "tags", "Year on 1 song", changes)   # this copy's next
+    keeper.keep(entry); log.add(entry, now_ms); log.mark_applied(entry.log, entry.n)
+    exchange = Exchange(log, keeper, clock, other)   # one per ready `sync` connection
+    out = exchange.start()                           # `have`, whole
+    out = exchange.receive(items)                    # the session's LogReceived items of one step
+    out = exchange.pump()                            # the log grew elsewhere: tell and send
+    log.drops(members, now_ms) / log.drop(identity, upto)
+
+**An entry** is a JSON object whose bytes are its **canonical** JSON: no space outside strings,
+text as itself (not `\\u` escapes but those JSON needs), numbers as Python writes them, its fields
+in the order written (A8.10's example's); its bytes are those of `json.dumps(obj,
+ensure_ascii=False, separators=(",", ":"))`, so an entry carried whole inside a message comes out
+the same bytes, and its **fingerprint**, their SHA-256, is the same on every copy. Bytes that
+aren't canonical aren't an entry. Entries aren't signed: A8.10 has a fingerprint vouch for its log
+up to it (`prev`), and only a proved member's connection carries them (A8.6). Every format reads
+the envelope, `format`, `log` (a UUID in lower case), `n` (from 1), `prev` (the fingerprint of the
+entry before it, `NONE` for the first) and `kind`, and a cluster's entry's `record` (A8.9: carried
+unchanged, applied by every version); the rest (`computer`, `name` in an entry that places a file,
+`time`, `seen`, `description`, `changes`) only up to this format. Fields and kinds this version
+doesn't know are kept: the bytes are kept and passed on as they came.
+
+**A chain** per log identity: its entries numbered from one, each `prev` the fingerprint of the one
+before. A copy holds a prefix of it from its **base** (0, or the last entry dropped, or where a
+snapshot started it) to its highest. An entry offered (`check`) is NEW (the next, its `prev` right),
+a DUPLICATE (held, the same bytes: passed by), OLD (dropped here already: passed by), a GAP (past
+the next: it waits, and comes again), or a FORK (another entry at a number held, or a `prev` that
+isn't the entry before: two folders writing one identity), whose chain here is kept and the other
+refused (`forks`). An entry of a newer format is held, and neither it nor any later entry of its log
+is applied (`applicable`); a cluster's entry is applied all the same (its `record`, which `cluster`
+checks).
+
+**The exchange** (one per connection): each side says `have` whole once ready, then for the logs
+that change as it stores entries, with `got`, the entry bytes it received. Each sends, once it has
+the other's whole `have`, the entries the other lacks, oldest first per log, at most WINDOW bytes
+past what the other said it got, so what waits to be sent stays within A8.6's 4 MiB. A `have`
+whose fingerprint differs from this copy's at that `n` is a fork; one below the first entry kept
+here is **too far behind** (TooFar: it is compared back in, A8.12), and one whose `first` is past
+what this copy holds says this copy is (Behind). An entry whose message would pass 1 MiB is sent
+named, its bytes in data frames from where the receiver's waiting file stops (`have`'s `waiting`),
+which the receiver writes as they come and checks against the fingerprint once whole.
+
+**Dropping** (A8.10): an entry is stable when every member but this copy has said it has it (in a
+`have`, or in an entry it made, by its `seen`) at a moment after which this copy has applied
+everything that member then held (its **witness**); anything still to come was made after it.
+Stable entries are dropped, and so is an entry stored here a year ago or more (by this copy's
+clock: `stored`, kept beside the log), but never one this copy hasn't applied (its change would be
+lost); always a prefix of a log, so the chain stays whole. An entry whose `time` is more than 5
+minutes past this copy's clock when it is stored is marked **ahead**."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import re
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
+
+from musikata_core.clock import Clock
+from musikata_core.sync import keys, wire
+from musikata_core.sync.wire import Data, Message
+
+FORMAT = 1  # the entries this version writes and reads whole
+NONE = "0" * 64  # the `prev` of a log's first entry
+MAX_N = wire.MAX_N
+MAX_ENTRY = wire.MAX_ENTRY
+INLINE_MAX = wire.MAX_JSON - len(b'{"type":"entry","entry":}')  # an entry carried whole at most
+WINDOW = 2 << 20  # entry bytes sent past what the other said it got
+HAVE_CHUNK = 2000  # logs one `have` lists (wire takes up to 4,096)
+AHEAD_MS = 5 * 60 * 1000  # an entry this far past the receiver's clock is marked ahead
+YEAR_MS = 365 * 24 * 60 * 60 * 1000
+DAY_MS = 24 * 60 * 60 * 1000  # entries stored in one day share a mark of when
+MAX_WITNESSES = 64  # each member's witnesses not yet satisfied, kept
+MAX_KIND = 64
+MAX_NAME = 255  # bytes of UTF-8: a display name, as the cluster's records cut it
+MAX_TIME = 32535215999999  # 3000-12-31 23:59:59.999 UTC, as the cluster's records allow
+
+# the kinds of A8.10
+TAGS, FILE, REPLACE, OUTSIDE, MOVE, TRASH, MISSING = (
+    "tags", "file", "replace", "outside", "move", "trash", "missing"
+)  # fmt: skip
+EXCLUDE, INCLUDE, RATING, DISMISS, RESTORE, SETTINGS = (
+    "exclude", "include", "rating", "dismiss", "restore", "settings"
+)  # fmt: skip
+PLAYLIST, RULE, ALLOW, COLOUR, DIFFERS, SETTLE, UNSETTLE = (
+    "playlist", "rule", "allow", "colour", "differs", "settle", "unsettle"
+)  # fmt: skip
+FOUNDING, INTRODUCTION, REMOVAL, NAME = keys.FOUNDING, keys.INTRODUCTION, keys.REMOVAL, keys.NAME
+CLUSTER_KINDS = frozenset({FOUNDING, INTRODUCTION, REMOVAL, NAME})  # each carries a `record`
+PLACING = frozenset({FILE, REPLACE, MOVE})  # each carries its author's display name
+KINDS = frozenset(
+    {TAGS, FILE, REPLACE, OUTSIDE, MOVE, TRASH, MISSING, EXCLUDE, INCLUDE, RATING, DISMISS}
+    | {RESTORE, SETTINGS, PLAYLIST, RULE, ALLOW, COLOUR, DIFFERS, SETTLE, UNSETTLE}
+    | CLUSTER_KINDS
+)
+
+# what `check` says of an entry offered
+NEW, DUPLICATE, OLD, GAP, FORK = "new", "duplicate", "old", "gap", "fork"
+
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_HEX64 = re.compile(r"[0-9a-fA-F]{64}")
+_TIME = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{3})Z"
+)
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class EntryError(ValueError):
+    """Bytes that aren't an entry: not canonical JSON, or a field missing, of another type or out of
+    range. The text says why."""
+
+
+# ---------- an entry
+
+
+def canonical(obj: Mapping[str, Any]) -> bytes:
+    """An entry's bytes: its JSON as `wire` writes a message's, so a message carries it whole."""
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
+
+
+def fingerprint(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def iso(ms: int) -> str:
+    """A time in UTC milliseconds as an entry writes it: `2026-12-10T20:45:12.120Z`."""
+    t = _EPOCH + timedelta(milliseconds=ms)
+    return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{ms % 1000:03d}Z"
+
+
+def _ms(text: object) -> int:
+    if not isinstance(text, str) or not (m := _TIME.fullmatch(text)):
+        raise EntryError("time isn't a time as 2026-12-10T20:45:12.120Z")
+    year, month, day, hour, minute, second, milli = (int(g) for g in m.groups())
+    try:
+        t = datetime(year, month, day, hour, minute, second, tzinfo=UTC)
+    except ValueError:
+        raise EntryError(f"time isn't a date: {text}") from None
+    ms = (t - _EPOCH) // timedelta(milliseconds=1) + milli
+    if not 0 <= ms <= MAX_TIME:
+        raise EntryError("time before 1970 or after 3000")
+    return ms
+
+
+def _twice(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise EntryError("a field twice")
+    return out
+
+
+def _not_json(name: str) -> float:
+    raise EntryError(f"{name} isn't JSON")
+
+
+def _finite(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise EntryError(f"{text} is out of range")
+    return value
+
+
+@dataclass(frozen=True, eq=False)
+class Entry:
+    """An entry: its bytes, and what every version reads of it (the envelope; a cluster's entry's
+    record) and what this one reads of a format it knows (None for a newer one's)."""
+
+    data: bytes
+    obj: Mapping[str, Any] = field(repr=False)
+    format: int
+    log: str
+    n: int
+    prev: str
+    kind: str
+    fingerprint: str
+    computer: str | None = None
+    time: int | None = None
+    seen: Mapping[str, int] | None = None
+    record: Mapping[str, Any] | None = None
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, Entry) and other.data == self.data
+
+    def __hash__(self) -> int:
+        return hash(self.data)
+
+    @property
+    def readable(self) -> bool:
+        """Whether this version reads it whole (its format, or an older one), and may apply it."""
+        return self.format <= FORMAT
+
+    @property
+    def known(self) -> bool:
+        """Whether this version knows its kind (one it doesn't is kept, and passed by)."""
+        return self.kind in KINDS
+
+
+def read(data: bytes) -> Entry:
+    """Bytes as an entry; EntryError when they aren't one."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        raise EntryError("not UTF-8") from None
+    if wire.depth(text) > wire.MAX_DEPTH - 1:  # carried inside a message, one deeper
+        raise EntryError(f"nested past {wire.MAX_DEPTH - 1}")
+    try:
+        obj = json.loads(
+            text, object_pairs_hook=_twice, parse_constant=_not_json, parse_float=_finite
+        )
+    except EntryError:
+        raise
+    except ValueError:
+        raise EntryError("not JSON") from None
+    if not isinstance(obj, dict):
+        raise EntryError("not a JSON object")
+    try:
+        same = canonical(obj) == data
+    except UnicodeEncodeError:  # a lone surrogate escaped: no text UTF-8 can carry
+        raise EntryError("not UTF-8") from None
+    if not same:
+        raise EntryError("not canonical JSON (spaces, escapes or numbers written otherwise)")
+    return _entry(obj, data)
+
+
+def from_object(obj: Mapping[str, Any]) -> Entry:
+    """An entry a message carried whole (`wire` read its JSON); EntryError when it isn't one."""
+    try:
+        data = canonical(obj)
+    except (ValueError, UnicodeEncodeError) as e:  # pragma: no cover - wire read it as JSON
+        raise EntryError(f"not JSON: {e}") from None
+    if wire.depth(data.decode()) > wire.MAX_DEPTH - 1:  # pragma: no cover - inside a message
+        raise EntryError(f"nested past {wire.MAX_DEPTH - 1}")
+    return _entry(obj, data)
+
+
+def _int(obj: Mapping[str, Any], name: str, low: int, high: int = MAX_N) -> int:
+    value = obj.get(name)
+    if type(value) is not int or not low <= value <= high:
+        raise EntryError(f"{name} isn't a number from {low} to {high}")
+    return value
+
+
+def _text(obj: Mapping[str, Any], name: str, most: int) -> str:
+    value = obj.get(name)
+    if not isinstance(value, str) or not value or len(value.encode()) > most:
+        raise EntryError(f"{name} isn't text of 1 to {most} bytes")
+    if wire.clean(value, len(value)) != value:
+        raise EntryError(f"{name} holds a control or bidi character")
+    return value
+
+
+def _uuid(obj: Mapping[str, Any], name: str) -> str:
+    value = obj.get(name)
+    if not isinstance(value, str) or not _UUID.fullmatch(value):
+        raise EntryError(f"{name} isn't a UUID in lower case")
+    return value
+
+
+def _fp(obj: Mapping[str, Any], name: str) -> str:
+    value = obj.get(name)
+    if not isinstance(value, str) or not _HEX64.fullmatch(value):
+        raise EntryError(f"{name} isn't 32 bytes in hexadecimal")
+    return value.lower()
+
+
+def _entry(obj: Mapping[str, Any], data: bytes) -> Entry:
+    fmt = _int(obj, "format", 1)
+    log, n, prev = _uuid(obj, "log"), _int(obj, "n", 1), _fp(obj, "prev")
+    if (n == 1) != (prev == NONE):
+        raise EntryError("prev is all zeros for the first entry, and only for it")
+    kind = _text(obj, "kind", MAX_KIND)
+    record = None
+    if kind in CLUSTER_KINDS:  # read by every version (A8.9)
+        record = obj.get("record")
+        if not isinstance(record, dict) or record.get("kind") != kind:
+            raise EntryError(f"a {kind} entry's record isn't a {kind} record")
+    out = Entry(data, obj, fmt, log, n, prev, kind, fingerprint(data), record=record)
+    if fmt > FORMAT:
+        return out
+    computer, time = _uuid(obj, "computer"), _ms(obj.get("time"))
+    seen = obj.get("seen")
+    if not isinstance(seen, dict) or not all(
+        _UUID.fullmatch(k) and type(v) is int and 0 <= v <= MAX_N for k, v in seen.items()
+    ):
+        raise EntryError("seen isn't each log's identity to a number")
+    if not isinstance(obj.get("description"), str):
+        raise EntryError("description isn't text")
+    if not isinstance(obj.get("changes"), list):
+        raise EntryError("changes isn't a list")
+    if kind in PLACING or "name" in obj:
+        _text(obj, "name", MAX_NAME)
+    return Entry(data, obj, fmt, log, n, prev, kind, out.fingerprint, computer, time, seen, record)
+
+
+def make(
+    log: str,
+    n: int,
+    prev: str,
+    computer: str,
+    time: int,
+    seen: Mapping[str, int],
+    kind: str,
+    description: str,
+    changes: Iterable[Any] = (),
+    *,
+    name: str | None = None,
+    record: Mapping[str, Any] | None = None,
+    extra: Mapping[str, Any] | None = None,
+) -> Entry:
+    """An entry, its fields in A8.10's order (`name` for one that places a file, `record` for a
+    cluster's, and `extra`, fields a later version adds, last). EntryError when it isn't one."""
+    obj: dict[str, Any] = {"format": FORMAT, "log": log, "n": n, "prev": prev}
+    obj["computer"] = computer
+    if name is not None:
+        obj["name"] = name
+    obj |= {"time": iso(time), "seen": dict(sorted(seen.items())), "kind": kind}
+    obj |= {"description": description, "changes": list(changes)}
+    if record is not None:
+        obj["record"] = dict(record)
+    obj |= dict(extra or {})
+    return read(canonical(obj))
+
+
+def records_of(entries: Iterable[Entry]) -> list[Mapping[str, Any]]:
+    """The cluster's records the entries carry, whatever their format, for `cluster.Records.add`
+    (A8.9: read and applied by every version, even while the log's other entries wait)."""
+    return [e.record for e in entries if e.record is not None]
+
+
+# ---------- what a copy holds
+
+
+@dataclass
+class Chain:
+    """What a copy holds of one log identity: the entries from `base + 1` to `highest` (their
+    fingerprints, in order), the base's fingerprint, the first one of a newer format, when each
+    run of them was stored here (`[first, last, from_ms, to_ms]`, a run a day at most), and those
+    marked ahead."""
+
+    identity: str
+    base: int = 0
+    base_fp: str = NONE
+    fps: list[str] = field(default_factory=list)
+    newer: int | None = None
+    stored: list[list[int]] = field(default_factory=list)
+    ahead: set[int] = field(default_factory=set)
+
+    @property
+    def highest(self) -> int:
+        return self.base + len(self.fps)
+
+    def fingerprint_at(self, n: int) -> str | None:
+        """The fingerprint of entry `n`, held or the base; None for one not held."""
+        if n == self.base:
+            return self.base_fp
+        if self.base < n <= self.highest:
+            return self.fps[n - self.base - 1]
+        return None
+
+    def stored_at(self, n: int) -> int | None:
+        """When entry `n` was stored here at the latest (its run's last store), or None."""
+        return next((r[3] for r in self.stored if r[0] <= n <= r[1]), None)
+
+    def _store(self, n: int, ms: int) -> None:
+        last = self.stored[-1] if self.stored else None
+        if last is not None and last[1] == n - 1 and 0 <= ms - last[2] < DAY_MS:
+            last[1], last[3] = n, max(last[3], ms)
+        else:
+            self.stored.append([n, n, ms, ms])
+
+
+@dataclass(frozen=True)
+class Fork:
+    """Two folders writing one log identity (A8.10): where it was found, and from whom."""
+
+    log: str
+    n: int
+    other: str  # the computer whose entry or `have` showed it
+
+
+@dataclass(frozen=True)
+class Added:
+    """An entry taken: whether it was marked ahead."""
+
+    entry: Entry
+    ahead: bool = False
+
+
+@dataclass
+class _Witnesses:
+    """One member's witnesses: what it held (or had seen) when it said so, each a log identity to a
+    number; `covered`, the highest of those this copy has applied everything of."""
+
+    covered: dict[str, int] = field(default_factory=dict)
+    waiting: list[dict[str, int]] = field(default_factory=list)
+
+
+class Log:
+    """What this copy holds of every log, what it has applied, its forks and its witnesses. `own`
+    is this folder's log identity, whose entries this copy makes."""
+
+    def __init__(self, own: str) -> None:
+        self.own = own
+        self.chains: dict[str, Chain] = {}
+        self.applied: dict[str, int] = {}
+        self.forks: dict[str, Fork] = {}
+        self._witnesses: dict[str, _Witnesses] = {}
+
+    # ----- reading
+
+    def chain(self, identity: str) -> Chain:
+        return self.chains.get(identity) or Chain(identity)
+
+    def highest(self, identity: str) -> int:
+        return self.chain(identity).highest
+
+    def fingerprint_at(self, identity: str, n: int) -> str | None:
+        return self.chain(identity).fingerprint_at(n)
+
+    def have(self) -> list[wire.Held]:
+        """What this copy holds of each log, in order of identity: what `have` says."""
+        out = []
+        for identity in sorted(self.chains):  # each held from 1 on at least (`begin`, `add`)
+            c = self.chains[identity]
+            first = c.base + 1 if c.base else None
+            out.append(wire.Held(identity, c.highest, c.fps[-1] if c.fps else c.base_fp, first))
+        return out
+
+    def held(self) -> Iterator[tuple[str, int, str]]:
+        """Every entry held: its log, number and fingerprint."""
+        for identity, c in self.chains.items():
+            for i, fp in enumerate(c.fps):
+                yield identity, c.base + 1 + i, fp
+
+    # ----- taking
+
+    def check(self, entry: Entry) -> str:
+        """What `entry` is to this copy: NEW, DUPLICATE, OLD, GAP or FORK."""
+        c = self.chain(entry.log)
+        held = c.fingerprint_at(entry.n)
+        if entry.n < c.base:
+            return OLD
+        if held is not None:
+            return DUPLICATE if held == entry.fingerprint else FORK
+        if entry.n > c.highest + 1:
+            return GAP
+        return NEW if entry.prev == c.fingerprint_at(c.highest) else FORK
+
+    def add(self, entry: Entry, stored_ms: int) -> Added:
+        """A NEW entry (`check`) taken, stored here at `stored_ms` by this copy's clock: marked
+        ahead when its time is more than 5 minutes past it; its author's witness kept."""
+        c = self.chains.setdefault(entry.log, Chain(entry.log))
+        if entry.n != c.highest + 1:
+            raise ValueError(f"{entry.log} {entry.n} isn't the next of {c.highest}")
+        c.fps.append(entry.fingerprint)
+        c._store(entry.n, stored_ms)
+        if not entry.readable and c.newer is None:
+            c.newer = entry.n
+        ahead = entry.time is not None and entry.time - stored_ms > AHEAD_MS
+        if ahead:
+            c.ahead.add(entry.n)
+        if entry.computer is not None and entry.seen is not None:
+            seen = dict(entry.seen)
+            seen[entry.log] = max(seen.get(entry.log, 0), entry.n)
+            self.witness(entry.computer, seen)
+        return Added(entry, ahead)
+
+    def fork(self, identity: str, n: int, other: str) -> Fork:
+        """A fork found: the first one kept for its log."""
+        return self.forks.setdefault(identity, Fork(identity, n, other))
+
+    def begin(self, identity: str, n: int, fp: str) -> None:
+        """A log held from `n` on, its fingerprint `fp` (a snapshot's start, A8.10), when this copy
+        holds none of it yet."""
+        if self.highest(identity) or n < 1:
+            raise ValueError(f"{identity} is held already, or {n} isn't an entry's number")
+        self.chains[identity] = Chain(identity, n, fp.lower())
+        self.applied[identity] = max(self.applied.get(identity, 0), n)
+
+    # ----- making this copy's own
+
+    def seen(self) -> dict[str, int]:
+        """What this copy has applied of each log: an entry's `seen`."""
+        return {k: v for k, v in self.applied.items() if v}
+
+    def make(
+        self,
+        computer: str,
+        time: int,
+        kind: str,
+        description: str,
+        changes: Iterable[Any] = (),
+        **fields: Any,
+    ) -> Entry:
+        """This copy's next entry, in its own log, `seen` what it has applied."""
+        c = self.chain(self.own)
+        prev = c.fingerprint_at(c.highest)
+        assert prev is not None
+        seen = self.seen() | {self.own: c.highest}
+        return make(
+            self.own,
+            c.highest + 1,
+            prev,
+            computer,
+            time,
+            seen,
+            kind,
+            description,
+            changes,
+            **fields,
+        )
+
+    # ----- applying
+
+    def applicable(self, identity: str) -> range:
+        """The entries of a log this copy may apply next, in order: those after the last applied,
+        up to the first of a newer format."""
+        c = self.chain(identity)
+        last = c.highest if c.newer is None else c.newer - 1
+        return range(max(self.applied.get(identity, 0), c.base) + 1, last + 1)
+
+    def mark_applied(self, identity: str, n: int) -> None:
+        self.applied[identity] = max(self.applied.get(identity, 0), n)
+
+    def newer(self) -> dict[str, int]:
+        """The logs held at a newer format, each at its first such entry: that computer's
+        changes wait ("Desktop has a newer version", R20.13)."""
+        return {k: c.newer for k, c in self.chains.items() if c.newer is not None}
+
+    # ----- dropping
+
+    def witness(self, member: str, held: Mapping[str, int]) -> None:
+        """A member said it holds (or had seen) these: a witness for the drop rule."""
+        w = self._witnesses.setdefault(member, _Witnesses())
+        w.waiting.append({k: v for k, v in held.items() if v})
+        if len(w.waiting) > MAX_WITNESSES:  # the oldest, satisfied first, kept, and the latest
+            del w.waiting[-2]
+
+    def _fold(self, w: _Witnesses) -> None:
+        """The witnesses this copy has now applied everything of, folded into `covered`."""
+        waiting = []
+        for held in w.waiting:
+            if all(self.applied.get(k, 0) >= v for k, v in held.items()):
+                for k, v in held.items():
+                    w.covered[k] = max(w.covered.get(k, 0), v)
+            else:
+                waiting.append(held)
+        w.waiting = waiting
+
+    def stable(self, members: Iterable[str]) -> dict[str, int]:
+        """Each log's highest entry that is stable: every member (but this copy) has said it has
+        it, at a moment after which this copy has applied all that member then held."""
+        covered = []
+        for m in members:
+            w = self._witnesses.setdefault(m, _Witnesses())
+            self._fold(w)
+            covered.append(w.covered)
+        out = {}
+        for identity in self.chains:
+            upto = min(self.applied.get(identity, 0), self.highest(identity))
+            out[identity] = min([upto, *(c.get(identity, 0) for c in covered)])
+        return out
+
+    def drops(self, members: Iterable[str], now_ms: int) -> dict[str, int]:
+        """For each log with entries to drop, the last of them: stable, or stored here a year ago
+        or more; never one not applied, always from the first held."""
+        stable = self.stable(members)
+        out = {}
+        for identity, c in self.chains.items():
+            old = c.base
+            for first, last, _, to_ms in c.stored:
+                if first != old + 1 or now_ms - to_ms < YEAR_MS:
+                    break
+                old = last
+            upto = min(self.applied.get(identity, 0), c.highest, max(stable[identity], old))
+            if upto > c.base:
+                out[identity] = upto
+        return out
+
+    def drop(self, identity: str, upto: int) -> None:
+        """The entries of a log up to `upto` dropped: its base moves there."""
+        c = self.chains[identity]
+        if not c.base < upto <= c.highest:
+            raise ValueError(f"{identity}: {upto} isn't past {c.base} and held")
+        fp = c.fingerprint_at(upto)
+        assert fp is not None
+        del c.fps[: upto - c.base]
+        c.base, c.base_fp = upto, fp
+        c.stored = [[max(r[0], upto + 1), *r[1:]] for r in c.stored if r[1] > upto]
+        c.ahead = {n for n in c.ahead if n > upto}
+
+
+def restore(
+    own: str,
+    entries: Mapping[str, Iterable[Entry]],
+    marks: Mapping[str, Marks],
+    applied: Mapping[str, int],
+    now_ms: int,
+) -> tuple[Log, list[str]]:
+    """A copy's log from what its files hold: each log's entries (in any order), its marks (base,
+    when stored, ahead), and what it has applied. A log is held from its base to the first entry
+    missing, broken or not following: those after it come again from the others. Gives what was
+    passed by and why."""
+    log = Log(own)
+    problems = []
+    for identity in sorted(set(entries) | set(marks)):
+        mark = marks.get(identity, Marks())
+        c = log.chains[identity] = Chain(identity, mark.base, mark.base_fp)
+        for e in sorted(entries.get(identity, ()), key=lambda e: e.n):
+            verdict = log.check(e)
+            if verdict == NEW:
+                c.fps.append(e.fingerprint)
+                if not e.readable and c.newer is None:
+                    c.newer = e.n
+                continue
+            if verdict in (GAP, FORK):
+                why = "doesn't follow the entry before it" if verdict == FORK else "isn't next"
+                problems.append(f"{identity} {e.n} {why}: it and those after come again")
+                break
+        held = range(c.base + 1, c.highest + 1)
+        c.stored = [r for r in mark.stored if r[0] in held and r[1] in held]
+        known = {n for r in c.stored for n in range(r[0], r[1] + 1)}
+        for n in held:  # a store not marked (a crash before the marks were written): now
+            if n not in known:
+                c._store(n, now_ms)
+        c.stored.sort()
+        c.ahead = {n for n in mark.ahead if n in held}
+        if not c.highest and not c.base:
+            del log.chains[identity]
+    log.applied = {k: v for k, v in applied.items() if v}
+    return log, problems
+
+
+@dataclass(frozen=True)
+class Marks:
+    """What is kept beside a log (A8.10), never in its entries: the base (the last entry dropped,
+    or a snapshot's start) and its fingerprint, when each run of entries was stored here, and the
+    entries marked ahead."""
+
+    base: int = 0
+    base_fp: str = NONE
+    stored: tuple[list[int], ...] = ()
+    ahead: frozenset[int] = frozenset()
+
+    @classmethod
+    def of(cls, chain: Chain) -> Marks:
+        return cls(
+            chain.base, chain.base_fp, tuple(list(r) for r in chain.stored), frozenset(chain.ahead)
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if self.base:
+            out["base"] = {"n": self.base, "fingerprint": self.base_fp}
+        out["stored"] = [list(r) for r in self.stored]
+        out["ahead"] = sorted(self.ahead)
+        return out
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> tuple[Marks, list[str]]:
+        """Marks as read in their shapes: what isn't what it should be dropped and said."""
+        problems = []
+        base, base_fp = 0, NONE
+        b = data.get("base")
+        if b is not None:
+            if (
+                isinstance(b, dict)
+                and type(b.get("n")) is int
+                and 0 < b["n"] <= MAX_N
+                and isinstance(b.get("fingerprint"), str)
+                and _HEX64.fullmatch(b["fingerprint"])
+            ):
+                base, base_fp = b["n"], b["fingerprint"].lower()
+            else:
+                problems.append("its base isn't a number and a fingerprint: held from 1")
+        stored = []
+        for r in data.get("stored", []) if isinstance(data.get("stored"), list) else ():
+            if (
+                isinstance(r, list)
+                and len(r) == 4
+                and all(type(v) is int and v >= 0 for v in r)
+                and r[0] <= r[1]
+            ):
+                stored.append(list(r))
+            else:
+                problems.append(f"a run of stores that isn't one: {r!r:.60}")
+        ahead = data.get("ahead", [])
+        if not isinstance(ahead, list):
+            ahead = []
+        marked = frozenset(n for n in ahead if type(n) is int and n > 0)
+        return cls(base, base_fp, tuple(stored), marked), problems
+
+
+# ---------- the exchange
+
+
+class Keeper(Protocol):
+    """Where a copy's entries are kept (`store`'s files; a dict in the tests): `keep` writes one
+    whole (False when it can't); `size` and `read` give a held one's size and bytes, from `at`,
+    `size` of them or all (None when it can't be read); `waiting` lists the entries past a
+    message partly come (what a `have` says, to be resumed), `write_waiting` writes the bytes of
+    one at `at` in its waiting file (False when they can't be: the file holds fewer than `at`, or
+    a write failed), `finish_waiting` gives its bytes whole once the last came (None when they
+    can't be read), and `drop_waiting` removes it."""
+
+    def keep(self, entry: Entry) -> bool: ...
+    def size(self, identity: str, n: int) -> int | None: ...
+    def read(self, identity: str, n: int, at: int = 0, size: int | None = None) -> bytes | None: ...
+    def waiting(self) -> list[wire.Waiting]: ...
+    def write_waiting(self, identity: str, n: int, fp: str, at: int, chunk: bytes) -> bool: ...
+    def finish_waiting(self, identity: str, n: int, fp: str) -> bytes | None: ...
+    def drop_waiting(self, identity: str, n: int, fp: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class Stored:
+    """An entry new to this copy, kept: apply it (its cluster record whatever its format) and
+    tell the other connections (`pump`)."""
+
+    entry: Entry
+    ahead: bool = False
+
+
+@dataclass(frozen=True)
+class Forked:
+    """A fork found with the other: its log is neither sent nor taken on this connection."""
+
+    log: str
+    n: int
+
+
+@dataclass(frozen=True)
+class TooFar:
+    """The other is too far behind this copy on a log (below the first entry kept here): it is
+    compared back in (A8.12)."""
+
+    log: str
+    n: int  # what it holds
+
+
+@dataclass(frozen=True)
+class Behind:
+    """This copy is too far behind the other on a log: the other's first entry is past it."""
+
+    log: str
+    first: int
+
+
+@dataclass(frozen=True)
+class Refused:
+    """An entry the other sent that isn't kept, and why."""
+
+    reason: str
+    log: str = ""
+    n: int = 0
+
+
+@dataclass(frozen=True)
+class Broken:
+    """This side can't go on (a held entry past a message can't be read halfway): close the
+    connection."""
+
+    reason: str
+
+
+Event = Stored | Forked | TooFar | Behind | Refused | Broken
+
+# why an entry is refused
+MALFORMED = "not an entry"
+NOT_ITS_FINGERPRINT = "its bytes aren't its fingerprint"
+NOT_NAMED = "not the entry its message named"
+NOT_STORED = "couldn't be stored"
+NOT_WRITTEN = "its waiting file couldn't be written"
+
+
+@dataclass
+class Out:
+    """What the exchange gives: the messages and data frames to send, in order, and what
+    happened."""
+
+    send: list[Message | Data] = field(default_factory=list)
+    events: list[Event] = field(default_factory=list)
+
+
+@dataclass
+class _Stream:
+    log: str
+    n: int
+    fp: str
+    size: int
+    at: int
+    write: bool = True
+
+
+def _now_ms(clock: Clock) -> int:
+    return round(clock.now().timestamp() * 1000)
+
+
+class Exchange:
+    """The log's side of one ready `sync` connection, sans-IO: fed the session's LogReceived items
+    and told when the log grew, it gives what to send and what happened. `other` is the computer
+    the connection is with."""
+
+    def __init__(
+        self, log: Log, keeper: Keeper, clock: Clock, other: str, *, window: int = WINDOW
+    ) -> None:
+        self.log, self.keeper, self.clock, self.other = log, keeper, clock, other
+        self.window = window
+        self.heard = False  # the other's whole `have` came
+        self.their: dict[str, tuple[int, str]] = {}
+        self.forked: set[str] = set()  # logs forked with the other: neither sent nor taken
+        self._parts: list[wire.Held] = []  # the other's whole `have`, while more follow
+        self._resume: dict[tuple[str, int, str], int] = {}  # its waiting files
+        self._next: dict[str, int] = {}  # each log's next entry to send
+        self._sent = self._acked = self._got = self._said_got = 0
+        self._said: dict[str, tuple[int, str]] | None = None  # what this side last said it holds
+        self._far: set[str] = set()  # logs the other is too far behind on, said
+        self._behind: set[str] = set()  # logs this copy is too far behind on, said
+        self._stuck: set[str] = set()  # logs whose next entry can't be read here
+        self._shown: set[str] = set()  # logs forked whose entry showing it was sent
+        self._out: _Stream | None = None
+        self._in: _Stream | None = None
+
+    @property
+    def unacked(self) -> int:
+        """Entry bytes sent the other hasn't said it got."""
+        return self._sent - self._acked
+
+    def start(self) -> Out:
+        """The connection is ready: this side's whole `have`, and its waiting files."""
+        out = Out()
+        held = self.log.have()
+        self._said = {h.log: (h.n, h.fingerprint) for h in held}
+        waiting = tuple(self.keeper.waiting()[: wire.MAX_WAITING])
+        chunks = [held[i : i + HAVE_CHUNK] for i in range(0, len(held), HAVE_CHUNK)] or [[]]
+        for i, part in enumerate(chunks):
+            last = i == len(chunks) - 1
+            have = wire.Have(tuple(part), waiting if last else (), 0, not last)
+            out.send.append(have.to_wire())
+        return out
+
+    def receive(self, items: Iterable[wire.Have | wire.Entry | Data]) -> Out:
+        """The log's items of one session step, in order; then what that lets this side say and
+        send."""
+        out = Out()
+        for item in items:
+            if isinstance(item, wire.Have):
+                self._have(out, item)
+            elif isinstance(item, wire.Entry):
+                self._entry(out, item)
+            else:
+                self._data(out, item)
+        self._pump(out)
+        return out
+
+    def pump(self) -> Out:
+        """The log grew (entries stored through another connection, or made here): tell the
+        other, and send what it lacks."""
+        out = Out()
+        self._pump(out)
+        return out
+
+    # ----- what came in
+
+    def _have(self, out: Out, have: wire.Have) -> None:
+        self._acked = max(self._acked, min(have.got, self._sent))
+        if not self.heard:
+            self._parts += have.logs
+            self._resume |= {(w.log, w.n, w.fingerprint): w.at for w in have.waiting}
+            if have.more:
+                return
+            self.heard = True
+            logs, self._parts = self._parts, []
+        else:
+            logs = list(have.logs)
+        for h in logs:
+            self.their[h.log] = (h.n, h.fingerprint)
+            mine = self.log.fingerprint_at(h.log, h.n)
+            if mine is not None and mine != h.fingerprint:
+                self._fork(out, h.log, h.n)
+            highest = self.log.highest(h.log)
+            if h.first is not None and h.first > highest + 1 and h.log not in self._behind:
+                self._behind.add(h.log)
+                out.events.append(Behind(h.log, h.first))
+        self.log.witness(self.other, {k: n for k, (n, _) in self.their.items()})
+
+    def _fork(self, out: Out, identity: str, n: int) -> None:
+        if identity in self.forked:
+            return
+        self.forked.add(identity)
+        self.log.fork(identity, n, self.other)
+        out.events.append(Forked(identity, n))
+
+    def _entry(self, out: Out, message: wire.Entry) -> None:
+        if message.entry is not None:
+            try:
+                entry = from_object(message.entry)
+            except EntryError as e:
+                self._got += len(canonical(message.entry))
+                out.events.append(Refused(f"{MALFORMED}: {e}"))
+                return
+            self._got += len(entry.data)
+            self._take(out, entry)
+            return
+        held = self.log.fingerprint_at(message.log, message.n)
+        s = _Stream(message.log, message.n, message.fingerprint, message.size, message.at)
+        s.write = held is None and message.log not in self.forked
+        if held is not None and held != message.fingerprint:
+            self._fork(out, message.log, message.n)
+        self._in = s
+        if s.at == s.size:
+            self._finish(out)
+
+    def _data(self, out: Out, data: Data) -> None:
+        s = self._in
+        if s is None:  # the session passes data only after the entry naming it
+            return
+        self._got += len(data.chunk)
+        if s.write and self.log.fingerprint_at(s.log, s.n) is not None:
+            s.write = False  # come meanwhile through another connection: the rest passed by
+        if s.write and not self.keeper.write_waiting(s.log, s.n, s.fp, s.at, data.chunk):
+            s.write = False
+            out.events.append(Refused(NOT_WRITTEN, s.log, s.n))
+        s.at += len(data.chunk)
+        if s.at >= s.size:
+            self._finish(out)
+
+    def _finish(self, out: Out) -> None:
+        s = self._in
+        assert s is not None
+        self._in = None
+        if not s.write:
+            return
+        data = self.keeper.finish_waiting(s.log, s.n, s.fp)
+        if data is None or fingerprint(data) != s.fp:
+            self.keeper.drop_waiting(s.log, s.n, s.fp)
+            out.events.append(Refused(NOT_ITS_FINGERPRINT, s.log, s.n))
+            return
+        try:
+            entry = read(data)
+        except EntryError as e:
+            self.keeper.drop_waiting(s.log, s.n, s.fp)
+            out.events.append(Refused(f"{MALFORMED}: {e}", s.log, s.n))
+            return
+        if (entry.log, entry.n) != (s.log, s.n):
+            out.events.append(Refused(NOT_NAMED, s.log, s.n))
+        else:
+            self._take(out, entry)
+        self.keeper.drop_waiting(s.log, s.n, s.fp)
+
+    def _take(self, out: Out, entry: Entry) -> None:
+        if entry.log in self.forked:
+            return
+        verdict = self.log.check(entry)
+        if verdict == FORK:
+            self._fork(out, entry.log, entry.n)
+        if verdict != NEW:
+            return
+        if not self.keeper.keep(entry):
+            out.events.append(Refused(NOT_STORED, entry.log, entry.n))
+            return
+        added = self.log.add(entry, _now_ms(self.clock))
+        out.events.append(Stored(entry, added.ahead))
+
+    # ----- what goes out
+
+    def _pump(self, out: Out) -> None:
+        if self._said is None:  # not started
+            return
+        self._say(out)
+        if self.heard:
+            self._send(out)
+
+    def _say(self, out: Out) -> None:
+        """`have` for the logs that changed since this side last said, and what it got."""
+        assert self._said is not None
+        changed = [h for h in self.log.have() if self._said.get(h.log) != (h.n, h.fingerprint)]
+        if not changed and self._got == self._said_got:
+            return
+        for i in range(0, max(len(changed), 1), HAVE_CHUNK):
+            out.send.append(wire.Have(tuple(changed[i : i + HAVE_CHUNK]), (), self._got).to_wire())
+        self._said |= {h.log: (h.n, h.fingerprint) for h in changed}
+        self._said_got = self._got
+
+    def _send(self, out: Out) -> None:
+        """The entries the other lacks, while what it hasn't said it got is under the window."""
+        while self.unacked < self.window:
+            if self._out is not None:
+                if not self._frame(out):
+                    return
+                continue
+            pick = self._pick(out)
+            if pick is None:
+                return
+            identity, n = pick
+            self._next[identity] = n + 1
+            fp = self.log.fingerprint_at(identity, n)
+            size = self.keeper.size(identity, n)
+            if size is None:
+                self._stuck.add(identity)
+                continue
+            if size > INLINE_MAX:
+                at = self._resume.pop((identity, n, fp or ""), 0)
+                self._out = _Stream(identity, n, fp or "", size, min(at, size))
+                named = wire.Entry(None, identity, n, fp or "", size, self._out.at)
+                out.send.append(named.to_wire())
+                if self._out.at == size:
+                    self._out = None
+                continue
+            data = self.keeper.read(identity, n)
+            if data is None or fingerprint(data) != fp:
+                self._stuck.add(identity)
+                continue
+            out.send.append(wire.Entry(json.loads(data)).to_wire())
+            self._sent += len(data)
+
+    def _frame(self, out: Out) -> bool:
+        """The next data frame of the entry being streamed; False when it can't be read."""
+        s = self._out
+        assert s is not None
+        size = min(wire.MAX_DATA, s.size - s.at)
+        chunk = self.keeper.read(s.log, s.n, s.at, size)
+        if chunk is None or len(chunk) != size:
+            self._out = None
+            out.events.append(Broken(f"{s.log} {s.n} can't be read past {s.at} bytes"))
+            self._said = None  # nothing more is said: the connection closes
+            return False
+        out.send.append(Data(chunk))
+        self._sent += size
+        s.at += size
+        if s.at == s.size:
+            self._out = None
+        return True
+
+    def _pick(self, out: Out) -> tuple[str, int] | None:
+        """The next entry to send: the first log, by identity, the other lacks entries of; of a
+        log forked with the other, the one after its highest, once, which shows it the fork
+        (its `prev` isn't the other's) when it has seen none."""
+        for identity in sorted(self.log.chains):
+            if identity in self._stuck or identity in self._far or identity in self._shown:
+                continue
+            c = self.log.chains[identity]
+            their = self.their.get(identity, (0, NONE))[0]
+            if identity in self.forked:  # the entry after the other's highest shows it the fork
+                self._shown.add(identity)
+                if c.base < their + 1 <= c.highest:
+                    return identity, their + 1
+                continue
+            n = max(self._next.get(identity, 0), their + 1)
+            if n > c.highest:
+                continue
+            if n <= c.base:
+                self._far.add(identity)
+                out.events.append(TooFar(identity, their))
+                continue
+            return identity, n
+        return None

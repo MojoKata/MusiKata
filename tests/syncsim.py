@@ -20,11 +20,17 @@ whole pairing over the network (`pair_live`, #177 S2): the newcomer calls with `
 `pairing.Pairing` press Pair once they show the words, and each keeps the records its pairing
 ends with.
 
+It carries the log (#179, S1): each copy holds a `log.Log` of abstract entries in a MemoryKeeper,
+makes entries in its own log (`write`, one past a message's 1 MiB with `big`), and runs an
+`log.Exchange` on each connection once ready, every entry it stores passed on to its other
+connections (a copy between two others relays), applied at once unless held at a newer format.
+
 **The network.** A connection is a pair of sessions, caller and listener, wired through the network:
 each frame is delivered after its own delay, so frames of different connections cross, while one
 connection's keep their order (TCP's). TCP loses nothing silently, so a drop is the connection cut
-(both sessions told it ended, what was in flight lost); a `records` frame may be delivered twice, as
-a retrying copy would send it. A copy cut off reaches no one until joined again."""
+(both sessions told it ended, what was in flight lost); a `records` frame, or an `entry` carried
+whole, may be delivered twice, as a retrying copy would send it. A copy cut off reaches no one
+until joined again."""
 
 from __future__ import annotations
 
@@ -34,7 +40,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from musikata_core.sync import cluster, keys, pairing, session, wire
-from musikata_core.sync.session import Closed, Learned, Me, Role, Session
+from musikata_core.sync import log as logs
+from musikata_core.sync.session import Closed, Learned, LogReceived, Me, Ready, Role, Session
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
@@ -44,6 +51,60 @@ NAMES = ("Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic", "Garage",
 
 def computer_id(n: int) -> str:
     return f"{n:08x}-0000-4000-8000-{n:012x}"
+
+
+def log_id(n: int) -> str:
+    """Copy `n`'s folder's log identity."""
+    return f"{n:08x}-1111-4000-8000-{n:012x}"
+
+
+class MemoryKeeper:
+    """A copy's log files in memory (`log.Keeper`): each entry's bytes, and the waiting files of
+    entries past a message. `fail` names what fails: "keep", "read", "write"."""
+
+    def __init__(self) -> None:
+        self.entries: dict[tuple[str, int], bytes] = {}
+        self.waits: dict[tuple[str, int, str], bytearray] = {}
+        self.fail: set[str] = set()
+
+    def keep(self, entry: logs.Entry) -> bool:
+        if "keep" in self.fail:
+            return False
+        self.entries[entry.log, entry.n] = entry.data
+        return True
+
+    def size(self, identity: str, n: int) -> int | None:
+        data = self.entries.get((identity, n))
+        return None if data is None else len(data)
+
+    def read(self, identity: str, n: int, at: int = 0, size: int | None = None) -> bytes | None:
+        data = self.entries.get((identity, n))
+        if data is None or "read" in self.fail:
+            return None
+        return data[at:] if size is None else data[at : at + size]
+
+    def waiting(self) -> list[wire.Waiting]:
+        return [wire.Waiting(k[0], k[1], k[2], len(v)) for k, v in sorted(self.waits.items())]
+
+    def write_waiting(self, identity: str, n: int, fp: str, at: int, chunk: bytes) -> bool:
+        held = self.waits.setdefault((identity, n, fp), bytearray())
+        if len(held) < at or "write" in self.fail:
+            return False
+        held[at : at + len(chunk)] = chunk
+        return True
+
+    def finish_waiting(self, identity: str, n: int, fp: str) -> bytes | None:
+        held = self.waits.get((identity, n, fp))
+        return None if held is None else bytes(held)
+
+    def drop_waiting(self, identity: str, n: int, fp: str) -> None:
+        self.waits.pop((identity, n, fp), None)
+
+
+def _type(frame: bytes) -> str:
+    """A frame's message type ("" for a data frame)."""
+    first = wire.read_all(frame)[0]
+    return first.get("type", "") if isinstance(first, dict) else ""
 
 
 class Clock:
@@ -74,6 +135,9 @@ class Copy:
     rekeys: int = 0
     delivered: set[str] = field(default_factory=set)  # the removals it made, delivered
     aside: tuple[cluster.Aside, ...] = ()  # clusters it left, kept for the removals it made
+    log: logs.Log = field(default_factory=lambda: logs.Log(""))
+    keeper: MemoryKeeper = field(default_factory=MemoryKeeper)
+    events: list[tuple[int, object]] = field(default_factory=list)  # the log's, by the other copy
 
     @property
     def computer(self) -> str:
@@ -107,6 +171,7 @@ class Link:
     pairings: dict[int, pairing.Pairing] = field(default_factory=dict)  # a `pair` connection's
     kept: dict[int, set[int]] = field(default_factory=dict)  # each side's pairing records kept
     cut: str = ""  # a type of message the connection is cut before delivering
+    exchanges: dict[int, logs.Exchange] = field(default_factory=dict)  # each side's, once ready
 
 
 @dataclass(frozen=True)
@@ -170,6 +235,8 @@ class Sim:
             )
             for i in range(n)
         ]
+        for c in self.copies:
+            c.log = logs.Log(log_id(c.n))
         self.links: list[Link] = []
         self.cut_off: set[int] = set()
         self.queue: list[tuple[int, int, int, Link, int, bytes]] = []  # at, seq, ...
@@ -357,6 +424,67 @@ class Sim:
         self.log.append(f"{i} renames {name}")
         return True
 
+    # ----- the log
+
+    def write(self, i: int, kind: str = logs.TAGS, *, big: int = 0, **fields: object) -> logs.Entry:
+        """Copy `i` logs a change in its own log (whatever its sync state: R20.13), `big` bytes of
+        padding in its changes; it is stored, applied, and passed on to its open connections."""
+        c = self.copies[i]
+        changes = [{"path": f"song {c.log.highest(c.log.own) + 1}.flac", "pad": "x" * big}]
+        name = {"name": c.name} if kind in logs.PLACING else {}
+        entry = c.log.make(c.computer, c.clock.ms(), kind, "a change", changes, **name, **fields)
+        assert c.keeper.keep(entry)
+        c.log.add(entry, c.clock.ms())
+        c.log.mark_applied(entry.log, entry.n)
+        self.log.append(f"{i} writes {entry.n}")
+        self._log_grew(i)
+        return entry
+
+    def _apply(self, i: int) -> None:
+        """What copy `i` can apply, applied (the abstract entries change nothing else)."""
+        c = self.copies[i]
+        for identity in list(c.log.chains):
+            ready = c.log.applicable(identity)
+            if ready:
+                c.log.mark_applied(identity, ready[-1])
+
+    def _log_grew(self, i: int, but: Link | None = None) -> None:
+        """Copy `i`'s log grew: each of its other connections told, and sent what it lacks."""
+        for link in self._links_of(i):
+            if link is not but and i in link.exchanges:
+                self._log_out(link, i, link.exchanges[i].pump())
+
+    def _log_out(self, link: Link, side: int, out: logs.Out) -> None:
+        """What an exchange gave: its events kept (an entry stored applied and passed on), what it
+        says sent through its session while the connection is ready."""
+        c, s = self.copies[side], link.sessions[side]
+        other = link.listener if side == link.caller else link.caller
+        grew = False
+        for event in out.events:
+            c.events.append((other, event))
+            if isinstance(event, logs.Stored):
+                grew = True
+            elif isinstance(event, logs.Broken):  # pragma: no cover - a keeper read failing
+                self._step(link, side, s.close(session.BROKEN))
+                return
+        if grew:
+            self._apply(side)
+        for item in out.send:
+            if not s.ready:
+                break
+            sent = s.send_data(item.chunk) if isinstance(item, wire.Data) else s.send(item)
+            for message in sent.send:
+                self._send(link, side, message)
+        if grew:
+            self._log_grew(side, but=link)
+
+    def held(self, i: int) -> frozenset[tuple[str, int, str]]:
+        """Every entry copy `i` holds: its log, number and fingerprint."""
+        return frozenset(self.copies[i].log.held())
+
+    def log_events(self, i: int, kind: type) -> list[object]:
+        return [e for _, e in self.copies[i].events if isinstance(e, kind)]
+
     # ----- the network
 
     def cut(self, i: int) -> None:
@@ -424,24 +552,39 @@ class Sim:
         """What a session gave: its events handled, its messages sent to the other side."""
         for message in step.send:
             self._send(link, side, message)
+        items: list[wire.Have | wire.Entry | wire.Data] = []
         for event in step.events:
-            if isinstance(event, Learned):
+            if isinstance(event, Ready):
+                c = self.copies[side]
+                ex = link.exchanges[side] = logs.Exchange(c.log, c.keeper, c.clock, event.computer)
+                self._log_out(link, side, ex.start())
+            elif isinstance(event, LogReceived):
+                items.append(event.item)
+            elif isinstance(event, Learned):
                 self._learned(side, link.sessions[side])
             elif isinstance(event, Closed):
                 link.handed[side] = event.handed
                 self._closed(link, side)
+        if items and side in link.exchanges:
+            self._log_out(link, side, link.exchanges[side].receive(items))
         if side in link.pairings:
             self._pairing_step(link, side)
 
-    def _send(self, link: Link, side: int, message: wire.Message) -> None:
+    def _send(self, link: Link, side: int, message: wire.Message | wire.Data) -> None:
         to = link.listener if side == link.caller else link.caller
-        frame = wire.encode(message)
-        times = 2 if message["type"] == "records" and self.rng.random() < self.duplicate else 1
+        if isinstance(message, wire.Data):
+            frame, again = wire.encode_data(message.chunk), False
+        else:
+            frame = wire.encode(message)
+            again = message["type"] == "records" or (
+                message["type"] == "entry" and "data" not in message
+            )
+        times = 2 if again and self.rng.random() < self.duplicate else 1
         for _ in range(times):
             at = max(self.now + self.rng.randint(*self.delay_ms), link.last.get(to, 0))
             link.last[to] = at
             self.seq += 1
-            if message["type"] == "bye":
+            if isinstance(message, dict) and message["type"] == "bye":
                 link.bye[side] = self.seq
             heapq.heappush(self.queue, (at, self.seq, to, link, side, frame))
 
@@ -486,7 +629,7 @@ class Sim:
                 continue
             if link.cut == "cut":  # cut: nothing after reaches either side
                 continue
-            if link.cut and wire.read_all(frame)[0].get("type") == link.cut:
+            if link.cut and _type(frame) == link.cut:
                 link.cut, link.open = "cut", False
                 for side_, s_ in link.sessions.items():
                     self._step(link, side_, s_.end())
@@ -559,9 +702,13 @@ class Sim:
                 return
         raise AssertionError(f"records still moving after {rounds} rounds: {self.log}")
 
-    def _state(self) -> list[tuple[frozenset[str] | None, frozenset[str]]]:
+    def _state(self) -> list[tuple[frozenset[str] | None, frozenset[str], int]]:
         return [
-            (None if c.records is None else c.records.fingerprints, frozenset(c.delivered))
+            (
+                None if c.records is None else c.records.fingerprints,
+                frozenset(c.delivered),
+                sum(len(ch.fps) for ch in c.log.chains.values()),
+            )
             for c in self.copies
         ]
 

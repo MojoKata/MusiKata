@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MojoKata/MusiKata/schemas/sync-log-marks.v1.schema.json",
+  "title": "marks.json, beside a log's entries in .musikata/sync/log/<log identity>/: what this copy keeps of them apart from their bytes (A8.10)",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "base": {
+      "type": "object",
+      "properties": {
+        "n": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fingerprint": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "n",
+        "fingerprint"
+      ]
+    },
+    "stored": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "integer",
+            "minimum": 1
+          },
+          {
+            "type": "integer",
+            "minimum": 1
+          },
+          {
+            "type": "integer",
+            "minimum": 0
+          },
+          {
+            "type": "integer",
+            "minimum": 0
+          }
+        ],
+        "minItems": 4,
+        "maxItems": 4
+      }
+    },
+    "ahead": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      }
+    }
+  },
+  "required": [
+    "format",
+    "stored",
+    "ahead"
+  ]
+}

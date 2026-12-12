@@ -48,6 +48,7 @@ from musikata_core.sync.session import (
     Closed,
     Cluster,
     Greeted,
+    LogReceived,
     Me,
     Named,
     NotUnderstood,
@@ -72,7 +73,7 @@ THIRD_ID = "c3c3c3c3-0000-4000-8000-000000000003"
 LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
 OTHER_LIBRARY = "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c"
 NONCE = bytes(range(32))
-PASSES = frozenset({"have"})
+PASSES = frozenset({"offer"})
 MINUTE = 60_000  # ms
 
 
@@ -405,7 +406,7 @@ def test_an_unpaired_caller_is_told_nothing_of_the_library_or_the_listener(why, 
     for versions in VERSIONS:
         link = link_for(why, relation, versions)
         link.start()
-        link.queue.append(("listener", wire.encode({"type": "have", "library": LIBRARY})))
+        link.queue.append(("listener", wire.encode({"type": "offer", "library": LIBRARY})))
         link.queue.append(("listener", wire.encode({"type": "what's new"})))
         link.run()
         if any(isinstance(e, Ready) for e in link.events["listener"]):
@@ -796,9 +797,13 @@ def test_a_hello_with_fields_it_doesnt_know_and_a_newer_log_format_is_read():
     ("side", "before", "message"),
     [
         ("listener", [], proof()),  # a proof before hello
-        ("listener", [], {"type": "have"}),
+        ("listener", [], {"type": "offer"}),
         ("listener", [], {"type": "clock"}),
-        ("listener", [HELLO_SYNC], {"type": "have"}),  # a have before the proof
+        (
+            "listener",
+            [HELLO_SYNC],
+            {"type": "offer"},
+        ),  # a message of the layer above before the proof
         ("listener", [HELLO_SYNC], HELLO_SYNC),  # hello twice
         ("listener", [HELLO_SYNC], {"type": "welcome", "computer": "x", "library": "y"}),
         ("listener", [HELLO_SYNC], {"type": "name", "name": "x"}),
@@ -809,12 +814,12 @@ def test_a_hello_with_fields_it_doesnt_know_and_a_newer_log_format_is_read():
             [HELLO_SYNC, proof(), {"type": "clock-reply", "time": 0}],
             {"type": "clock-reply", "time": 0},
         ),
-        ("listener", [HELLO_PAIR, proof(library="")], {"type": "have"}),
+        ("listener", [HELLO_PAIR, proof(library="")], {"type": "offer"}),
         ("listener", [HELLO_PAIR], {"type": "commit"}),  # pairing before the proof
         ("caller", [], {"type": "welcome", "computer": LISTENER_ID, "library": LIBRARY}),
         ("caller", [], proof()),
         ("caller", [], {"type": "name", "name": "x"}),
-        ("caller", [], {"type": "have"}),
+        ("caller", [], {"type": "offer"}),
     ],
 )
 def test_a_message_out_of_its_step_closes_the_connection(side, before, message):
@@ -866,9 +871,9 @@ def test_a_type_no_one_knows_is_answered_once_ready_and_closes_before(at):
 
 def test_unknown_answered_by_the_other_is_said_once_ready_and_never_answered():
     listener = ready_link().listener
-    step = listener.receive(wire.encode({"type": "unknown", "of": "have"}))
-    assert step.send == [] and step.events == [NotUnderstood("have")]
-    sent, events = drive(a_listener(), {"type": "unknown", "of": "have"})  # strict before
+    step = listener.receive(wire.encode({"type": "unknown", "of": "offer"}))
+    assert step.send == [] and step.events == [NotUnderstood("offer")]
+    sent, events = drive(a_listener(), {"type": "unknown", "of": "offer"})  # strict before
     assert of(events, Closed)[0].reason == OUT_OF_STEP
 
 
@@ -924,7 +929,7 @@ WELL_FORMED = st.one_of(
             HELLO_PAIR,
             {"type": "ping"},
             {"type": "clock"},
-            {"type": "have"},
+            {"type": "offer"},
             {"type": "welcome", "computer": CALLER_ID, "library": LIBRARY},
             {"type": "name", "name": "x"},
             {"type": "clock-reply", "time": 5},
@@ -979,7 +984,7 @@ def test_any_well_formed_frames_fed_to_a_listener_never_raise_or_tell_the_librar
 
 
 @given(st.lists(st.sampled_from([HELLO_SYNC, HELLO_PAIR, proof(), proof(library=""),
-                                 {"type": "have"}, {"type": "ping"}, {"type": "clock"},
+                                 {"type": "offer"}, {"type": "ping"}, {"type": "clock"},
                                  {"type": "commit"}, {"type": "x"}]), max_size=6))  # fmt: skip
 def test_any_order_of_messages_welcomes_only_a_hello_then_a_good_proof(messages):
     """Messages in any order (a property): a listener is ready only after hello then the proof,
@@ -1256,24 +1261,73 @@ def test_once_closed_nothing_more_is_said_or_done():
 def test_once_ready_the_layer_aboves_messages_and_their_files_go_up_and_out():
     link = ready_link()
     content = b"x" * (wire.MAX_DATA + 3)
-    stream = b"".join(wire.encode_file({"type": "have", "n": 1}, content))
+    stream = b"".join(wire.encode_file({"type": "offer", "n": 1}, content))
     step = link.listener.receive(stream)
     assert step.events == [
-        Received({"type": "have", "n": 1, "data": len(content)}),
+        Received({"type": "offer", "n": 1, "data": len(content)}),
         Received(wire.Data(content[: wire.MAX_DATA])),
         Received(wire.Data(content[wire.MAX_DATA :])),
     ]
-    assert link.caller.send({"type": "have", "n": 2}).send == [{"type": "have", "n": 2}]
+    assert link.caller.send({"type": "offer", "n": 2}).send == [{"type": "offer", "n": 2}]
     # other messages between a file's data frames leave its data going up; an unknown one's doesn't
-    frames = wire.encode_file({"type": "have", "n": 3}, b"abcd")
-    between = wire.encode({"type": "ping"}) + wire.encode({"type": "have", "n": 4})
+    frames = wire.encode_file({"type": "offer", "n": 3}, b"abcd")
+    between = wire.encode({"type": "ping"}) + wire.encode({"type": "offer", "n": 4})
     step = link.listener.receive(frames[0] + between + frames[1])
     assert step.events[-1] == Received(wire.Data(b"abcd"))
     unknown = wire.encode_file({"type": "thumbnail"}, b"abcd")
     step = link.listener.receive(unknown[0] + between + unknown[1])
-    assert [e.item["type"] for e in step.events] == ["have"]
+    assert [e.item["type"] for e in step.events] == ["offer"]
     with pytest.raises(ValueError, match="only once ready"):
-        a_caller().send({"type": "have"})
+        a_caller().send({"type": "offer"})
+
+
+def test_once_ready_the_logs_messages_go_up_read_as_their_kinds_with_an_entrys_data():
+    """A8.10: `have` and `entry` are the session's kinds, read and passed up only once ready; an
+    entry past a message brings its data frames up with it, and other messages may come between
+    them."""
+    link = ready_link()
+    log = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+    have = {"type": "have", "logs": [{"log": log, "n": 2, "fingerprint": "AB" * 32}], "got": 9}
+    step = link.listener.receive(
+        wire.encode(have) + wire.encode({"type": "entry", "entry": {"n": 1}})
+    )
+    assert step.events == [
+        LogReceived(wire.Have((wire.Held(log, 2, "ab" * 32),), got=9)),
+        LogReceived(wire.Entry({"n": 1})),
+    ]
+    named = {"type": "entry", "log": log, "n": 3, "fingerprint": "cd" * 32, "size": 6}
+    frames = wire.encode_file(named, b"abcdef")
+    between = wire.encode({"type": "offer"}) + wire.encode(have)
+    step = link.listener.receive(frames[0] + between + frames[1])
+    assert step.events == [
+        LogReceived(wire.Entry(None, log, 3, "cd" * 32, 6)),
+        Received({"type": "offer"}),
+        LogReceived(wire.Have((wire.Held(log, 2, "ab" * 32),), got=9)),
+        LogReceived(wire.Data(b"abcdef")),
+    ]
+    offered = wire.encode_file({"type": "offer"}, b"xy")  # the layer above's file, then the log's
+    step = link.listener.receive(b"".join(offered) + b"".join(wire.encode_file(named, b"uvwxyz")))
+    assert [type(e) for e in step.events] == [Received, Received, LogReceived, LogReceived]
+    assert link.caller.send_data(b"\x00" * 5).send == [wire.Data(b"\x00" * 5)]
+    assert link.caller.send_data(b"z").bytes() == wire.encode_data(b"z")
+    with pytest.raises(ValueError, match="holds 1 to"):
+        link.caller.send_data(b"")
+    with pytest.raises(ValueError, match="only once ready"):
+        a_caller().send_data(b"x")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"type": "have", "logs": "x"},
+        {"type": "entry", "entry": 5},
+        {"type": "entry", "log": "x", "n": 1, "fingerprint": "ab" * 32, "size": 1, "data": 1},
+    ],
+)
+def test_a_logs_message_malformed_closes_the_connection(message):
+    link = ready_link()
+    step = link.listener.receive(wire.encode(message))
+    assert of(step.events, Closed)[0].reason == MALFORMED and link.listener.closed
 
 
 def test_a_session_is_given_what_its_side_needs():
@@ -1438,20 +1492,22 @@ EVERY_MESSAGE = {
     "name": {"type": "name", "name": "Studio-PC"},
     "clock": {"type": "clock"},
     "clock-reply": {"type": "clock-reply", "time": 0},
-    "have": {"type": "have"},
+    "offer": {"type": "offer"},
     "commit": {"type": "commit"},
+    "have": {"type": "have", "logs": []},  # the log's (A8.10): taken only once ready
+    "entry": {"type": "entry", "entry": {"format": 1}},
 }
 # what each side takes at each step; every other message closes it, out of step
 TAKES = {
     ("listener", "hello"): {"hello"},
     ("listener", "proof"): {"proof"},
     ("listener", "pairing"): {"commit"},
-    ("listener", "ready"): {"clock", "clock-reply", "have"},  # it asked the clock at welcome
+    ("listener", "ready"): {"clock", "clock-reply", "offer", "have", "entry"},  # clock asked
     ("caller", "hello"): {"hello"},  # taken, then refused as malformed: a caller's has no nonce
     ("caller", "name"): {"name"},
     ("caller", "welcome"): {"welcome"},
     ("caller", "pairing"): {"commit"},
-    ("caller", "ready"): {"clock", "have"},  # it asked no clock yet
+    ("caller", "ready"): {"clock", "offer", "have", "entry"},  # it asked no clock yet
 }
 
 
@@ -1520,7 +1576,7 @@ def test_the_pairings_end_closes_the_connection_after_what_it_said():
 
 def test_the_layer_above_sends_only_once_ready_not_while_pairing():
     with pytest.raises(ValueError, match="only once ready"):
-        at_step("listener", "pairing").send({"type": "have"})
+        at_step("listener", "pairing").send({"type": "offer"})
 
 
 def newer_listener():
@@ -1539,7 +1595,7 @@ def newer_listener():
             "hello: no why",
             lambda: drive(a_listener(), {k: v for k, v in HELLO_SYNC.items() if k != "why"}),
         ),
-        (OUT_OF_STEP, "have", lambda: drive(a_listener(), {"type": "have"})),
+        (OUT_OF_STEP, "offer", lambda: drive(a_listener(), {"type": "offer"})),
         (BROKEN, "empty", lambda: drive(a_listener(), b"\x00\x00\x00\x00\x01")),
         (UNKNOWN_PURPOSE, "mirror", lambda: drive(a_listener(), {**HELLO_SYNC, "why": "mirror"})),
         (NEWER, "9", lambda: drive(a_listener(), {**HELLO_SYNC, "versions": [9]})),
@@ -1623,7 +1679,7 @@ def test_the_deadline_is_the_silences_end_when_it_comes_first():
     caller = ready_link().caller
     heard = caller._heard
     caller.clock.advance(80)
-    caller.send({"type": "have"})
+    caller.send({"type": "offer"})
     assert caller.deadline == heard + 90
 
 
@@ -1633,7 +1689,7 @@ def test_the_deadline_is_the_clocks_next_ask_when_it_comes_first():
     compared = caller._compared
     caller.clock.advance(590)
     caller.receive(wire.encode({"type": "ping"}))
-    caller.send({"type": "have"})
+    caller.send({"type": "offer"})
     assert caller.deadline == compared + 600
     caller.clock.advance(10)
     assert caller.tick().send == [{"type": "clock"}]
@@ -1807,7 +1863,7 @@ def test_once_proved_a_slow_file_never_times_out():
     hearing from the copy, so it stays open and the file goes up whole."""
     listener = ready_link().listener
     content = bytes(range(256)) * 1024
-    stream = b"".join(wire.encode_file({"type": "have"}, content))
+    stream = b"".join(wire.encode_file({"type": "offer"}, content))
     steps = trickle(listener, stream)
     assert len(steps) // 2 > 90 * 2 and not listener.closed
     got = [e.item for st in steps for e in st.events if isinstance(e, Received)]

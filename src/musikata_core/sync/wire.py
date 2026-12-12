@@ -28,7 +28,10 @@ writes from what it was told is cleaned of them first (`clean`).
 The kinds of message the session speaks are dataclasses below, each read from a message by `parse`
 (MessageError when its fields aren't what the kind needs; fields it doesn't know are ignored, so a
 newer MusiKata can add them) and written by `to_wire`. A `type` no kind has is Unrecognized: the
-session answers it "unknown" and passes it by (A8.6)."""
+session answers it "unknown" and passes it by (A8.6). Among them are the log's (A8.10): `have`,
+what a copy holds of each log (at most 4,096 logs a message, `more` while another carries the rest,
+its waiting files and the entry bytes it got), and `entry`, one entry whole in the message or named
+with its bytes in data frames after it (at most 64 MiB); what an entry holds is `log`'s to check."""
 
 from __future__ import annotations
 
@@ -38,7 +41,7 @@ import re
 import string
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypeIs
 
 HEADER_BYTES = 5  # the length (4 bytes) and the kind (1)
 JSON = 1
@@ -530,6 +533,166 @@ class Records:
         return out
 
 
+# ---------- the log's kinds of message (A8.10), taken only once a `sync` connection is ready
+
+MAX_HAVE_LOGS = 4096  # logs one `have` lists
+MAX_WAITING = 64  # waiting files of entries past a message one `have` lists
+MAX_ENTRY = 1 << 26  # 64 MiB: the most an entry past a message may be
+MAX_N = MAX_FILE  # an entry's number: JSON's exact integers
+
+
+def _number(value: object, low: int, high: int) -> TypeIs[int]:
+    return type(value) is int and low <= value <= high
+
+
+def _fingerprint(message: Message, item: Mapping[str, Any], name: str) -> str:
+    """A fingerprint in any case, kept in lower case (A8.10)."""
+    value = item.get(name)
+    if not isinstance(value, str) or len(value) != 64 or not set(value) <= _HEX:
+        raise MessageError(f"{message['type']}: {name} not 32 bytes in hexadecimal")
+    return value.lower()
+
+
+@dataclass(frozen=True)
+class Held:
+    """What a copy holds of one log: its highest `n`, that entry's fingerprint, and the first `n`
+    it still holds when it dropped any (absent: from 1)."""
+
+    log: str
+    n: int
+    fingerprint: str
+    first: int | None = None
+
+    def to_wire(self) -> Message:
+        out: Message = {"log": self.log, "n": self.n, "fingerprint": self.fingerprint}
+        if self.first is not None:
+            out["first"] = self.first
+        return out
+
+
+@dataclass(frozen=True)
+class Waiting:
+    """An entry past a message partly come: its log, `n` and fingerprint, and the bytes held."""
+
+    log: str
+    n: int
+    fingerprint: str
+    at: int
+
+    def to_wire(self) -> Message:
+        return {"log": self.log, "n": self.n, "fingerprint": self.fingerprint, "at": self.at}
+
+
+def _items(message: Message, name: str, most: int) -> list[Mapping[str, Any]]:
+    value = message.get(name, [])
+    if not isinstance(value, list) or len(value) > most:
+        raise MessageError(f"{message['type']}: {name} not a list of at most {most}")
+    if not all(isinstance(v, dict) for v in value):
+        raise MessageError(f"{message['type']}: {name} not a list of objects")
+    return value
+
+
+def _log_id(message: Message, item: Mapping[str, Any]) -> str:
+    """A log identity: a UUID in lower case, compared exactly as written (A2.8)."""
+    value = item.get("log")
+    if not isinstance(value, str) or not _LOWER_UUID.fullmatch(value):
+        raise MessageError(f"{message['type']}: log not a UUID in lower case")
+    return value
+
+
+@dataclass(frozen=True)
+class Have:
+    """What the sender holds of each log (A8.10): said whole when ready, `more` while another `have`
+    carries the rest, then again for the logs that changed as it stores entries; its waiting files
+    (an entry past a message partly come, which a sender resumes); and `got`, the bytes of entries
+    it received on this connection, which the sender's window counts against."""
+
+    type: ClassVar[str] = "have"
+    logs: tuple[Held, ...] = ()
+    waiting: tuple[Waiting, ...] = ()
+    got: int = 0
+    more: bool = False
+
+    @classmethod
+    def parse(cls, message: Message) -> Have:
+        logs, names = [], set()
+        for item in _items(message, "logs", MAX_HAVE_LOGS):
+            log = _log_id(message, item)
+            n, first = item.get("n"), item.get("first")
+            if not _number(n, 0, MAX_N):
+                raise MessageError(f"have: n not a number from 0 to {MAX_N}")
+            if first is not None and not _number(first, 1, n + 1):
+                raise MessageError("have: first not a number from 1 to one past n")
+            if log in names:
+                raise MessageError(f"have: {log} twice")
+            names.add(log)
+            logs.append(Held(log, n, _fingerprint(message, item, "fingerprint"), first))
+        waiting = []
+        for item in _items(message, "waiting", MAX_WAITING):
+            n, at = item.get("n"), item.get("at")
+            if not _number(n, 1, MAX_N) or not _number(at, 0, MAX_ENTRY):
+                raise MessageError("have: a waiting entry's n or at out of range")
+            fp = _fingerprint(message, item, "fingerprint")
+            waiting.append(Waiting(_log_id(message, item), n, fp, at))
+        got = message.get("got", 0)
+        if not _number(got, 0, MAX_FILE):
+            raise MessageError(f"have: got not a number from 0 to {MAX_FILE}")
+        more = message.get("more", False)
+        if type(more) is not bool:
+            raise MessageError("have: more not true or false")
+        return cls(tuple(logs), tuple(waiting), got, more)
+
+    def to_wire(self) -> Message:
+        out: Message = {"type": self.type, "logs": [h.to_wire() for h in self.logs]}
+        if self.waiting:
+            out["waiting"] = [w.to_wire() for w in self.waiting]
+        if self.got:
+            out["got"] = self.got
+        if self.more:
+            out["more"] = True
+        return out
+
+
+@dataclass(frozen=True)
+class Entry:
+    """One entry of a log (A8.10): in the message (`entry`, its JSON whole: what it holds is the
+    log's to check) when the message fits in 1 MiB; else named (its log, `n`, fingerprint and
+    size) with its bytes from `at` on in data frames after it."""
+
+    type: ClassVar[str] = "entry"
+    entry: Message | None = None
+    log: str = ""
+    n: int = 0
+    fingerprint: str = ""
+    size: int = 0
+    at: int = 0
+
+    @classmethod
+    def parse(cls, message: Message) -> Entry:
+        if "entry" in message:
+            if not isinstance(message["entry"], dict) or "data" in message:
+                raise MessageError("entry: entry not an object, or with data after it")
+            return cls(message["entry"])
+        n, size, at = message.get("n"), message.get("size"), message.get("at", 0)
+        if not _number(n, 1, MAX_N):
+            raise MessageError(f"entry: n not a number from 1 to {MAX_N}")
+        if not _number(size, 1, MAX_ENTRY) or not _number(at, 0, size):
+            raise MessageError(f"entry: size not 1 to {MAX_ENTRY} bytes, or at past it")
+        if message.get("data") != size - at:
+            raise MessageError("entry: data not the bytes from at to its size")
+        fp = _fingerprint(message, message, "fingerprint")
+        return cls(None, _log_id(message, message), n, fp, size, at)
+
+    def to_wire(self) -> Message:
+        if self.entry is not None:
+            return {"type": self.type, "entry": self.entry}
+        out: Message = {"type": self.type, "log": self.log, "n": self.n}
+        out |= {"fingerprint": self.fingerprint, "size": self.size}
+        if self.at:
+            out["at"] = self.at
+        return out | {"data": self.size - self.at}
+
+
 @dataclass(frozen=True)
 class Unknown:
     """The answer to a message whose type this MusiKata doesn't know (A8.6); never answered."""
@@ -554,9 +717,36 @@ class Unrecognized:
     message: Message
 
 
-Kind = Hello | Name | Proof | Welcome | Bye | Ping | Clock | ClockReply | Records | Unknown
+Kind = (
+    Hello
+    | Name
+    | Proof
+    | Welcome
+    | Bye
+    | Ping
+    | Clock
+    | ClockReply
+    | Records
+    | Have
+    | Entry
+    | Unknown
+)
 KINDS: dict[str, type[Kind]] = {
-    k.type: k for k in (Hello, Name, Proof, Welcome, Bye, Ping, Clock, ClockReply, Records, Unknown)
+    k.type: k
+    for k in (
+        Hello,
+        Name,
+        Proof,
+        Welcome,
+        Bye,
+        Ping,
+        Clock,
+        ClockReply,
+        Records,
+        Have,
+        Entry,
+        Unknown,
+    )
 }
 
 
