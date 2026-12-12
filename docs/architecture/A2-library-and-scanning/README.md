@@ -15,3 +15,4 @@ root's index is found again, and the formats of the files other computers and ve
 | A2.8 | [The root's own files](A2.08-roots-own-files.md) |
 | A2.9 | [Finding a root's index](A2.09-finding-a-roots-index.md) |
 | A2.10 | [The formats](A2.10-formats.md) |
+| A2.11 | [Sync's files beside a batch](A2.11-sync-batch-files.md) |

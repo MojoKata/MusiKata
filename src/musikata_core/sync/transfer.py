@@ -452,6 +452,11 @@ class Files(Protocol):
         `size`), made the whole file around this copy's own audio (the file at `want.path`):
         False when it can't be (no file, or its audio another length)."""
 
+    def restore(self, want: Want) -> bool:
+        """A file this copy moved to its own trash, of the want's hash (a song's audio hash, any
+        other file's whole hash), copied from where the trash put it into its waiting file;
+        False when its trash holds none."""
+
     def drop(self, want: Want) -> None:
         """Its waiting file removed, if there."""
 
@@ -478,6 +483,7 @@ class Held:
     start: int = 0
     end: int = 0
     data: bytes | None = None
+    trash: bool = False  # in this copy's trash: `where` is where the trash put it
 
 
 class Source(Protocol):
@@ -485,7 +491,8 @@ class Source(Protocol):
 
     def find(self, ask: Ask) -> Held | None:
         """A file of the ask's audio hash (a song's) or whole hash (any other's), at its path
-        first, else any, with its whole hash worked out; or None."""
+        first, else any, else one this copy moved to its trash (by its hash alone), with its whole
+        hash worked out; or None."""
 
     def look(self, held: Held) -> tuple[int, int] | None:
         """Its size and modification time now; None when it is gone."""
@@ -539,13 +546,21 @@ class NoRoom:
 
 
 @dataclass(frozen=True)
+class Unheld:
+    """Every member has said it holds no file of a want's hash, in its folder or its trash, and
+    this copy's own trash holds none: its song is set aside, Couldn't apply (A8.17)."""
+
+    want: Want
+
+
+@dataclass(frozen=True)
 class Ignored:
     """A transfer message that isn't one (passed by, with any data it named)."""
 
     reason: str
 
 
-Event = Fetched | Mismatch | Refused | Unwritten | NoRoom | Ignored
+Event = Fetched | Mismatch | Refused | Unwritten | NoRoom | Unheld | Ignored
 FREED = (Mismatch, Refused, Unwritten)  # a fetch freed: the copy's other connections may take it
 
 
@@ -608,6 +623,7 @@ class Transfers:
         self.bucket = bucket if bucket is not None else Bucket(None, clock.monotonic())
         self.paused = paused
         self.fetches: dict[tuple[bool, str], Fetch] = {}
+        self.members: frozenset[str] = frozenset()  # the other copies: all said none, Unheld
         self.short = 0  # bytes more the files left need, while short of room
         self.room_at = 0.0  # when the room is looked at again
         self._watched: dict[tuple[str, int, int], float] = {}
@@ -636,6 +652,10 @@ class Transfers:
             f = new[w.key] = Fetch(w)
             f.restart()
             held = self.files.held(w)
+            if held is None and w.kind == FILE and self._restored(w):
+                f.done, f.at = True, self.files.held(w) or 0
+                events.append(Fetched(w))
+                continue
             if held is None:
                 continue
             if f.total is not None and held == w.size and self.files.check(w) == w.sha256:
@@ -649,6 +669,15 @@ class Transfers:
             self._moot(f)
         self.fetches = new
         return events
+
+    def _restored(self, w: Want) -> bool:
+        """`w` taken from this copy's own trash, its hash checked (decision 2 of Dec 12)."""
+        if not self.files.restore(w):
+            return False
+        if (self.files.audio(w) == w.hash) if w.song else (self.files.check(w) == w.sha256):
+            return True
+        self.files.drop(w)
+        return False
 
     def _moot(self, f: Fetch) -> None:
         f.gone = True
@@ -1016,6 +1045,9 @@ class Exchange:
             f.restart()
         f.later[self.other] = math.inf if n.why == MISSING else self.t.now() + RETRY_S
         out.events.append(Refused(f.want, self.other, n.why))
+        members = self.t.members
+        if f.kind == FILE and members and all(f.later.get(m) == math.inf for m in members):
+            out.events.append(Unheld(f.want))  # no folder nor trash anywhere holds it
         self._free(f)
 
     def _free(self, f: Fetch) -> None:
@@ -1171,6 +1203,11 @@ def _copy(src: Any, dst: Any, n: int) -> None:
         n -= len(chunk)
 
 
+def _binned_is(b: apply.Binned, audio: str | None, sha256: str) -> bool:
+    """Whether a file in the trash is of a hash: a song's by its audio, any other's whole."""
+    return b.hash == audio if audio else (b.hash is None and b.sha256 == sha256)
+
+
 class DiskFiles:
     """The receiver's waiting files on a real disk (`Files`): beside each file's place, and in
     `blobs/` for pictures."""
@@ -1244,6 +1281,22 @@ class DiskFiles:
                 os.remove(tmp)
             return False
         return True
+
+    def restore(self, want: Want) -> bool:
+        """The first file `trashed.json` keeps of the want's hash copied from the trash into its
+        waiting file (copied: the trash keeps it, nothing lost); the caller checks its hash."""
+        for b in apply.load_binned(self.root):
+            if not _binned_is(b, want.hash if want.song else None, want.sha256):
+                continue
+            path = self.path(want)
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                shutil.copyfile(b.trash, path)
+            except OSError as e:
+                log.warning("%s couldn't be taken from the trash: %s", want.path, e)
+                continue
+            return True
+        return False
 
     def drop(self, want: Want) -> None:
         with contextlib.suppress(FileNotFoundError):
@@ -1330,7 +1383,30 @@ class DiskSource:
             if whole is None or (not ask.hash and whole != ask.sha256):
                 continue  # unreadable, or changed since the record: not the file asked
             return Held(p, st.st_size, whole, st.st_mtime_ns // 1_000_000, start, end)
+        return self._from_trash(ask)
+
+    def _from_trash(self, ask: Ask) -> Held | None:
+        """A file this copy moved to its trash, of the ask's hash alone (decision 2 of Dec 12)."""
+        for b in apply.load_binned(self.root):
+            if not _binned_is(b, ask.hash or None, ask.sha256):
+                continue
+            try:
+                st = os.stat(b.trash)
+                start, end = 0, st.st_size
+                if ask.kind == OUTSIDE:
+                    with open(b.trash, "rb") as f:
+                        start, end = scanner.audio_range(f, st.st_size, kind_of(b.path))
+            except OSError:
+                continue
+            whole = self._whole(b.trash, b.trash, st.st_size, st.st_mtime_ns)
+            if whole is None or (not ask.hash and whole != ask.sha256):
+                continue
+            mtime = st.st_mtime_ns // 1_000_000
+            return Held(b.trash, st.st_size, whole, mtime, start, end, trash=True)
         return None
+
+    def _full(self, held: Held) -> str:
+        return held.where if held.trash else scanner.full_path(self.root, held.where)
 
     def _whole(self, path: str, full: str, size: int, mtime_ns: int) -> str | None:
         key = (path, size, mtime_ns)
@@ -1355,14 +1431,14 @@ class DiskSource:
 
     def look(self, held: Held) -> tuple[int, int] | None:
         try:
-            st = os.stat(scanner.full_path(self.root, held.where))
+            st = os.stat(self._full(held))
         except OSError:
             return None
         return st.st_size, st.st_mtime_ns // 1_000_000
 
     def read(self, held: Held, at: int, n: int) -> bytes | None:
         try:
-            with open(scanner.full_path(self.root, held.where), "rb") as f:
+            with open(self._full(held), "rb") as f:
                 f.seek(at)
                 return f.read(n)
         except OSError as e:

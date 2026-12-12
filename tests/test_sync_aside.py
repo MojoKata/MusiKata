@@ -82,6 +82,14 @@ def test_a_change_failing_for_a_day_is_listed(waited, listed):
     assert [c.song for c in a.listed(T + waited)] == ([S1] if listed else [])
 
 
+def test_a_song_no_copy_and_no_trash_holds_is_listed_couldnt_apply_at_once():
+    """Decision 2 (Dec 12): its bytes are nowhere: nothing a day would change, so it is listed
+    at once; tried again as any (a copy may hold it by then)."""
+    a = Aside().put(S1, asides.UNHELD, "no copy holds it, nor any trash", T)
+    assert [c.song for c in a.listed(T)] == [S1] and a.due(asides.SCAN) == {S1}
+    assert asides.from_file(asides.to_file(a)).changes[S1].reason == asides.UNHELD
+
+
 def test_a_song_a_listing_holds_waits_until_it_is_settled_and_stays_through_moot():
     a = Aside().hold(S1, "L1", T).hold(S2, "L2", T)
     assert a.moot(set()).changes.keys() == {S1, S2}

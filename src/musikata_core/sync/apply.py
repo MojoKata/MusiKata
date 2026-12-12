@@ -59,10 +59,13 @@ then planned again, and each step done is no longer in it. An entry applied twic
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import errno
 import heapq
+import logging
 import os
+import re
 import shutil
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -75,6 +78,9 @@ from musikata_core.sync import listings, merge, record, room, store
 from musikata_core.sync import log as logs
 from musikata_core.sync.merge import Item, Ref, canonical, name_key, nfc
 from musikata_core.sync.record import Row
+
+log = logging.getLogger(__name__)
+_HEX64 = re.compile(r"[0-9a-f]{64}")
 
 FORMAT = 1  # batch.json's
 BATCH_FILE = "batch.json"
@@ -731,6 +737,71 @@ def run(
     return Ran(out, tuple(done), aside.cleared(made), None, "", 0, tuple(waiting))
 
 
+# ---------- where the trash put each file a batch moved there (decision 2 of Dec 12)
+
+BIN_FILE = "trashed.json"
+BIN_FORMAT = 1
+
+
+@dataclass(frozen=True)
+class Binned:
+    """A file a batch moved to this computer's trash: the path it had, where the trash put it
+    (`trash`, a full path), its size, and its audio hash (a song's) or whole hash (any other
+    file's), by which a song an edit brings back is restored from there (A8.14)."""
+
+    path: str
+    trash: str
+    size: int
+    hash: str | None = None
+    sha256: str | None = None
+
+    def to_json(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"path": self.path, "trash": self.trash, "size": self.size}
+        if self.hash is not None:
+            out["hash"] = self.hash
+        if self.sha256 is not None:
+            out["sha256"] = self.sha256
+        return out
+
+
+def binned_path(root: str) -> str:
+    """`<root>/.musikata/sync/trashed.json`."""
+    return os.path.join(store.sync_dir(root), BIN_FILE)
+
+
+def _binned_one(v: Any) -> Binned | None:
+    if not isinstance(v, dict):
+        return None
+    path, where, size = v.get("path"), v.get("trash"), v.get("size")
+    h, sha = v.get("hash"), v.get("sha256")
+    if not (isinstance(path, str) and path and isinstance(where, str) and where):
+        return None
+    if type(size) is not int or size < 0:
+        return None
+    if not all(x is None or (isinstance(x, str) and _HEX64.fullmatch(x)) for x in (h, sha)):
+        return None
+    return Binned(path, where, size, h, sha)
+
+
+def load_binned(root: str) -> list[Binned]:
+    """`trashed.json` read in its shapes: what isn't one of its entries passed by, and an entry
+    whose file is no longer where the trash put it (the trash emptied since) dropped."""
+    found = store.read_json(binned_path(root), BIN_FORMAT)
+    files = (found.data or {}).get("files")
+    if not isinstance(files, list):
+        return []
+    out = []
+    for v in files:
+        b = _binned_one(v)
+        if b is not None and os.path.lexists(b.trash):
+            out.append(b)
+    return out
+
+
+def save_binned(root: str, items: Sequence[Binned]) -> bool:
+    return store.write_json(binned_path(root), {"files": [b.to_json() for b in items]}, BIN_FORMAT)
+
+
 # ---------- the edge: a rename that never replaces, and the folder on a real disk
 
 
@@ -801,17 +872,18 @@ def _rename_new(src: str, dst: str, platform: str) -> None:
 
 class Folder:
     """The music folder on a real disk (`Disk`): `read(full path)` reads a file as the scan does
-    (None when there is none), `trash(full path)` moves one to the system's trash (whether it
-    did, `art.to_trash`), `write_tags(full path, fields)` is the batch writer's (A3.4),
-    `waiting(step)` the full path of the fetched bytes of a place or an outside change (A8.14,
-    None while not fetched), `claimed()` the claim's (A8.18)."""
+    (None when there is none), `trash(full path)` moves one to the system's trash (where it put
+    it, `art.to_trash_at`, kept in `trashed.json`; or only whether it did, `art.to_trash`),
+    `write_tags(full path, fields)` is the batch writer's (A3.4), `waiting(step)` the full path
+    of the fetched bytes of a place or an outside change (A8.14, None while not fetched),
+    `claimed()` the claim's (A8.18)."""
 
     def __init__(
         self,
         root: str,
         *,
         read: Callable[[str], Row | None],
-        trash: Callable[[str], bool],
+        trash: Callable[[str], bool | str | None],
         write_tags: Callable[[str, Mapping[str, Any]], None],
         waiting: Callable[[Step], str | None],
         claimed: Callable[[], bool] = lambda: True,
@@ -874,11 +946,25 @@ class Folder:
         return store.put_back(self.batch_path, None)
 
     def trash(self, path: str) -> None:
+        """The file to the trash, and where the trash put it kept with its hashes (a song's audio
+        hash, any other file's whole hash, worked out first when the scan's read hasn't it)."""
         full = self.full(path)
         if not os.path.lexists(full):
             raise FileNotFoundError(errno.ENOENT, "it isn't there any more", full)
-        if not self._trash(full):
+        row = self._read(full)
+        size = os.stat(full).st_size
+        sha = None if row is None else row.sha256
+        song = row is not None and row.hash is not None
+        if not song and sha is None:
+            with contextlib.suppress(OSError):
+                sha = scanner.whole_hash(full)
+        where = self._trash(full)
+        if not where:
             raise asides.CantTrash(errno.EIO, "it couldn't be moved to the trash", full)
+        if isinstance(where, str):
+            item = Binned(path, where, size, row.hash if row is not None else None, sha)
+            if not save_binned(self.root, [*load_binned(self.root), item]):
+                log.warning("where %s went in the trash couldn't be kept", path)
 
     def move(self, path: str, to: str) -> None:
         dst = self.full(to)

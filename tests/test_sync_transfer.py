@@ -47,6 +47,7 @@ from musikata_core.sync.transfer import (
     Part,
     Refused,
     Transfers,
+    Unheld,
     Want,
 )
 
@@ -97,6 +98,8 @@ class Files:
         self.size, self.free = size, free
         self.fail: set[str] = set()
         self.splices = 0
+        self.bin: list[bytes] = []  # this copy's own trash: the files it moved there
+        self.restored = 0
 
     def held(self, w):
         data = self.waits.get(w.key)
@@ -130,6 +133,14 @@ class Files:
         self.waits[w.key] = bytearray(data[:start] + own[o_start:o_end] + data[start:])
         self.splices += 1
         return True
+
+    def restore(self, w):
+        for data in self.bin:
+            if (audio_hash(data) == w.hash) if w.hash else (sha(data) == w.sha256):
+                self.waits[w.key] = bytearray(data)
+                self.restored += 1
+                return True
+        return False
 
     def drop(self, w):
         self.waits.pop(w.key, None)
@@ -700,6 +711,58 @@ def test_a_songs_part_from_the_start_of_another_file_begins_it_again_from_there(
     ex.receive([v2.to_wire(), wire.Data(TAGGED_V2[:3])])
     assert x.files.bytes_at("A/x.flac") == TAGGED_V2[:3]
     assert x.t.fetches[w.key].declared == sha(TAGGED_V2)
+
+
+def test_a_song_back_from_the_trash_is_restored_from_this_copys_own_trash_first():
+    """Decision 2 (Dec 12): a song an edit made apart brings back from a trash every copy applied
+    is taken from this copy's own trash first, by its hash (a song's by its audio: the winning
+    fields are written as it is placed), nothing asked of any copy."""
+    clock, x, y = pair()
+    x.files.bin.append(TAGGED_V2)  # its tags then: not the whole hash the song was logged with
+    w = song_want("A/x.flac")
+    assert x.t.want([w]) == [Fetched(w)] and x.t.ready("A/x.flac", w.sha256)
+    assert x.files.bytes_at("A/x.flac") == TAGGED_V2 and x.files.restored == 1
+    net = Net(x, y).pump()
+    assert not [i for i in net.sent[0] if isinstance(i, dict) and i["type"] == "ask"]
+    cover = body(9, "cover")
+    x.files.bin.append(cover)
+    wc = want_file("A/cover.jpg", cover)
+    assert x.t.want([w, wc]) == [Fetched(wc)]  # a file that isn't a song: by its whole hash
+
+
+def test_a_trash_holding_other_bytes_restores_nothing_and_the_file_is_fetched():
+    clock, x, y = pair()
+    other = b"tags <" + body(50, "another song") + b"> end"
+    x.files.bin.append(other)
+    x.files.restore = lambda w: x.files.write(w, 0, other)  # a trash's file not the song's
+    w = song_want("A/x.flac")
+    assert x.t.want([w]) == [] and x.files.held(w) is None
+    y.source.put("A/x.flac", TAGGED_V2)
+    assert Net(x, y).pump().of(0, Fetched) == [Fetched(w)]
+
+
+def test_a_file_no_copy_and_no_trash_holds_is_unheld_once_every_member_said_so():
+    """Decision 2: no copy's folder or trash holds it (every member said missing): Unheld, which
+    sets the song aside as Couldn't apply; said each time every member has said so since it was
+    last asked anew."""
+    clock = FakeClock(T0)
+    x, y, z = Copy(A, clock), Copy(B, clock), Copy(C, clock)
+    x.t.members = frozenset({B, C})
+    w = song_want("A/x.flac")
+    x.t.want([w])
+    n1 = Net(x, y).pump()
+    assert [e.why for e in n1.of(0, Refused)] == [transfer.MISSING] and not n1.of(0, Unheld)
+    n2 = Net(x, z).pump()
+    assert n2.of(0, Unheld) == [Unheld(w)]
+    n2.end()
+    assert Net(x, z).pump().of(0, Unheld) == [Unheld(w)]  # z asked anew, and said so again
+    x.t.changed()  # every copy may hold it now: asked anew of each
+    assert not Net(x, y).pump().of(0, Unheld)  # z not asked again yet
+
+
+def test_a_copy_with_no_members_known_never_says_unheld():
+    clock, x, y = pair()
+    assert not fetch(x, y, [song_want("A/x.flac")]).of(0, Unheld)
 
 
 def test_a_file_that_isnt_a_song_is_asked_and_checked_by_its_whole_hash_alone():
@@ -1547,6 +1610,67 @@ def test_disk_source_finds_a_song_by_its_audio_and_declares_its_whole_hash(root,
     assert len(src._wholes) <= 4096
 
 
+def binned(root, trash_dir, path, data, *, song=True):
+    """A file moved to a trash by a batch here, its place in the trash kept (`apply.Folder`)."""
+    place = put(trash_dir, os.path.basename(path), data)
+    item = apply.Binned(path, place, len(data), "a" * 64 if song else None,
+                        None if song else sha(data))  # fmt: skip
+    assert apply.save_binned(root, [*apply.load_binned(root), item])
+    return place
+
+
+def test_disk_files_restore_a_file_from_where_this_copy_put_it_in_the_trash(root, tmp_path):
+    trash = str(tmp_path / "Trash")
+    binned(root, trash, "A/x.flac", TAGGED_V2)
+    cover = body(9, "cover")
+    binned(root, trash, "A/cover.jpg", cover, song=False)
+    files = transfer.DiskFiles(root)
+    w = Want(FILE, sha(TAGGED_V1), "A/x.flac", len(TAGGED_V1), "a" * 64)
+    assert files.restore(w) and files.check(w) == sha(TAGGED_V2)
+    assert os.path.exists(os.path.join(trash, "x.flac"))  # copied: the trash keeps it
+    assert files.restore(want_file("B/cover.jpg", cover))
+    assert not files.restore(Want(FILE, "", "C/x.flac", 5, "b" * 64))
+    assert not files.restore(want_file("C/y.jpg", b"other"))
+    os.remove(os.path.join(trash, "cover.jpg"))  # emptied since
+    assert not files.restore(want_file("D/cover.jpg", cover))
+
+
+def test_disk_source_serves_from_its_trash_by_hash_alone_when_its_folder_holds_none(root, tmp_path):
+    """Decision 2: a copy whose trash still holds the file serves it, by its hash, nothing else."""
+    trash = str(tmp_path / "Trash")
+    place = binned(root, trash, "A/x.flac", TAGGED_V2)
+    cover = body(9, "cover")
+    binned(root, trash, "A/cover.jpg", cover, song=False)
+    src = transfer.DiskSource(root, dict)
+    held = src.find(Ask(sha(TAGGED_V1), FILE, 0, 10, "Other/path.flac", "a" * 64))
+    assert held.where == place and held.trash and held.sha256 == sha(TAGGED_V2)
+    assert src.read(held, 0, 4) == TAGGED_V2[:4] and src.look(held)[0] == len(TAGGED_V2)
+    assert src.find(Ask(sha(cover), FILE, 0, 9)).sha256 == sha(cover)
+    assert src.find(Ask(sha(b"x"), FILE, 0, 9)) is None
+    assert src.find(Ask("", FILE, 0, 9, "A/x.flac", "b" * 64)) is None  # never by its path
+    os.remove(place)
+    assert src.find(Ask("", FILE, 0, 9, "", "a" * 64)) is None
+
+
+def test_a_trash_place_that_cant_be_read_or_isnt_its_hash_serves_and_restores_nothing(
+    root, tmp_path
+):
+    trash = str(tmp_path / "Trash")
+    os.makedirs(os.path.join(trash, "x.flac"))  # a folder where the trash put it
+    apply.save_binned(root, [apply.Binned("A/x.flac", os.path.join(trash, "x.flac"), 3,
+                                          "a" * 64)])  # fmt: skip
+    files, src = transfer.DiskFiles(root), transfer.DiskSource(root, dict)
+    assert not files.restore(Want(FILE, "", "A/x.flac", 3, "a" * 64))
+    assert src.find(Ask("", OUTSIDE, 0, 3, "", "a" * 64)) is None
+    cover = body(9, "cover")
+    place = binned(root, trash, "A/cover.jpg", cover, song=False)
+    put(trash, "cover.jpg", b"other bytes since")
+    assert src.find(Ask(sha(cover), FILE, 0, 9)) is None and os.path.exists(place)
+    song = binned(root, trash, "B/y.flac", TAGGED_V2)
+    outside = src.find(Ask("", OUTSIDE, 0, 3, "", "a" * 64))
+    assert outside.where == song and outside.end <= len(TAGGED_V2)
+
+
 def test_disk_source_pictures_from_blobs_checked_against_their_name_else_from_a_file(root):
     jpeg = body(30, "jpeg")
     blobs = transfer.blobs_dir(root)
@@ -1734,14 +1858,6 @@ def disks(sim):
     return [{p: f.sha256 for p, f in c.disk.files.items()} for c in sim.copies]
 
 
-def unheld(sim, c):
-    """The files copy `c` waits for that no copy's folder holds: a song an edit made apart brought
-    back from the trash after every copy holding it had moved it to its trash (the owner's
-    question, S6): their bytes are in the trash alone, never fetched."""
-    anywhere = {f.sha256 for x in sim.copies for f in x.disk.files.values()}
-    return {w.path for w in c.wants if w.sha256 not in anywhere}
-
-
 def settled(sim):
     """Every copy ends with the files its landing says (but those no copy holds), the same on
     every copy, none placed unchecked, none lost, no waiting file left behind."""
@@ -1753,11 +1869,10 @@ def settled(sim):
     for c in sim.copies:
         landed = c.outcome.library if c.outcome is not None else c.base or sim.base
         d, o = held(c.disk.files), held(landed.files)
-        assert {p for p in set(d) | set(o) if d.get(p) != o.get(p)} <= unheld(sim, c), sim.log
+        assert d == o, sim.log
         assert c.disk.unchecked == [] and c.disk.refused == 0
         assert c.lost == [] and c.impossible == []
-    views = [{p: f for p, f in held(c.disk.files).items()
-              if all(p not in unheld(sim, x) for x in sim.copies)} for c in sim.copies]  # fmt: skip
+    views = [held(c.disk.files) for c in sim.copies]
     assert all(v == views[0] for v in views), sim.log
     assert sim.waiting() == {}
 
@@ -1784,16 +1899,8 @@ def test_the_simulation_fills_a_newcomer_through_the_transfer_with_breaks_and_cr
     assert fetched >= {p for p, f in c.disk.files.items() if f.sha256 not in c.disk.local}
 
 
-@pytest.mark.parametrize("copies", [2, 3, 4])
-@pytest.mark.parametrize("seed", range(4))
-def test_copies_changing_apart_move_their_files_through_the_transfer_on_a_faulty_network(
-    copies, seed
-):
-    """The merge's property scenario (changes of every kind on every copy, copies cut off and
-    joined, connections dropped at any frame, entries delivered twice, batches crashing) with
-    every file fetched through the transfer and copies restarting: every copy's folder is what
-    its landing says, the same everywhere, nothing lost or placed unchecked, no waiting file
-    left."""
+def faulty(copies, seed):
+    """The merge's property scenario with every file fetched through the transfer."""
     from syncsim import PATHS, Sim, song_file
 
     sim = Sim(copies, seed=seed, duplicate=0.2, skew_ms=299_000, transfer=True,
@@ -1814,8 +1921,50 @@ def test_copies_changing_apart_move_their_files_through_the_transfer_on_a_faulty
         if sim.rng.random() < 0.5:
             sim.restart(sim.rng.randrange(copies))
         sim.connect_all()
+    return sim
+
+
+# a song an edit made apart brings back after every copy moved it to its trash
+FROM_THE_TRASH = [(2, 6), (3, 31), (4, 25)]
+
+
+@pytest.mark.parametrize(
+    ("copies", "seed"), [(c, s) for c in (2, 3, 4) for s in range(4)] + FROM_THE_TRASH
+)
+def test_copies_changing_apart_move_their_files_through_the_transfer_on_a_faulty_network(
+    copies, seed
+):
+    """The merge's property scenario (changes of every kind on every copy, copies cut off and
+    joined, connections dropped at any frame, entries delivered twice, batches crashing) with
+    every file fetched through the transfer and copies restarting: every copy's folder is what
+    its landing says, the same everywhere, nothing lost or placed unchecked, no waiting file
+    left (a song back from every copy's trash restored from each one's own, decision 2)."""
+    sim = faulty(copies, seed)
     sim.heal()
     settled(sim)
+
+
+@pytest.mark.parametrize(("copies", "seed"), FROM_THE_TRASH)
+def test_a_song_back_from_trashes_that_hold_it_no_more_is_listed_couldnt_apply(copies, seed):
+    """Decision 2: no copy's folder nor any trash holds the song an edit brought back (every
+    trash emptied): each copy sets it aside as Couldn't apply, listed at once, nothing else
+    held back, nothing lost or placed unchecked, no waiting file left."""
+    from syncsim import Sim
+
+    sim = faulty(copies, seed)
+    for c in sim.copies:
+        c.disk.emptied = True
+    sim.heal()
+    aside = {c.n: {k[0] for k, ch in c.set_aside.changes.items() if ch.reason == "unheld"}
+             for c in sim.copies}  # fmt: skip
+    assert all(aside.values()) and len(set(map(frozenset, aside.values()))) == 1
+    (path,) = aside[0]
+    for c in sim.copies:
+        assert path not in c.disk.files and path in c.outcome.library.files
+        assert [ch.path for ch in c.set_aside.listed(c.clock.ms())] == [path]
+        assert c.disk.unchecked == [] and c.lost == []
+    assert sim.waiting() == {}
+    assert isinstance(sim, Sim)
 
 
 def test_a_fill_comes_album_by_album_in_the_senders_folder_order():

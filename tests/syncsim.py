@@ -231,6 +231,7 @@ class FakeDisk:
         self.now_ms: Callable[[], int] = lambda: 0
         self.ready: Callable[[str, str], bool] = lambda path, sha: False
         self.unchecked: list[str] = []
+        self.emptied = False  # its trash emptied: it restores and serves nothing from there
 
     def _op(self, kind: str, path: str) -> None:
         if self.crash_at is not None and self.ops >= self.crash_at:
@@ -387,6 +388,16 @@ class FakeFiles:
         self.disk.waits[w.path] = bytearray(data[:start] + audio + data[start:])
         return True
 
+    def restore(self, w: transfer.Want) -> bool:
+        """A file of the want's hash from this copy's own trash (where it put it: its list)."""
+        if self.disk.emptied:
+            return False
+        for _, f in self.disk.trashed:
+            if (f.hash == w.hash) if w.song else (f.hash is None and f.sha256 == w.sha256):
+                self.disk.waits[w.path] = bytearray(file_bytes(f))
+                return True
+        return False
+
     def drop(self, w: transfer.Want) -> None:
         self._of(w).pop(self._name(w), None)
 
@@ -417,14 +428,25 @@ class FakeSource:
             f = files[p]
             start, end = layout(f.size)
             return transfer.Held(p, f.size, f.sha256, self.disk.mtime.get(p, 0), start, end)
+        for i, (_, f) in enumerate([] if self.disk.emptied else self.disk.trashed):
+            if (f.hash == ask.hash) if ask.hash else (f.hash is None and f.sha256 == ask.sha256):
+                start, end = layout(f.size)  # its trash serves it, by its hash alone
+                return transfer.Held(f"{i}", f.size, f.sha256, 0, start, end, trash=True)
         return None
 
+    def _file(self, held: transfer.Held) -> merge.File | None:
+        if held.trash:
+            return self.disk.trashed[int(held.where)][1]
+        return self.disk.files.get(held.where)
+
     def look(self, held: transfer.Held) -> tuple[int, int] | None:
-        f = self.disk.files.get(held.where)
-        return None if f is None else (f.size, self.disk.mtime.get(held.where, 0))
+        f = self._file(held)
+        return (
+            None if f is None else (f.size, 0 if held.trash else self.disk.mtime.get(held.where, 0))
+        )
 
     def read(self, held: transfer.Held, at: int, n: int) -> bytes | None:
-        f = self.disk.files.get(held.where)
+        f = self._file(held)
         return None if f is None else file_bytes(f)[at : at + n]
 
 
@@ -1213,6 +1235,11 @@ class Sim:
         if not self.transfer:
             return False
         assert c.transfers is not None
+        view = c.view()
+        if view is not None:  # the other members: when all say none, its bytes are nowhere
+            c.transfers.members = frozenset(
+                m.computer for m in view.members if m.computer != c.computer
+            )
         events = c.transfers.want(c.wants)
         c.moved += [(None, e) for e in events]
         for other in self.copies:
@@ -1234,7 +1261,13 @@ class Sim:
         other = link.listener if side == link.caller else link.caller
         c.moved += [(other, e) for e in out.events]
         self._send_items(link, side, link.mux[side].transfer(out.send))
-        if any(isinstance(e, transfer.Fetched) for e in out.events):
+        unheld = [e.want for e in out.events if isinstance(e, transfer.Unheld)]
+        for w in unheld:  # no folder nor trash anywhere holds it: Couldn't apply (decision 2)
+            why = "no copy holds it, nor any trash"
+            c.set_aside = c.set_aside.put((w.path, w.hash or w.sha256), asides.UNHELD, why,
+                                          c.clock.ms())  # fmt: skip
+            self.log.append(f"{side} can't apply {w.path}: {why}")
+        if unheld or any(isinstance(e, transfer.Fetched) for e in out.events):
             self.log.append(f"{side} fetched {len(out.events)} from {other}")
             self._land(side)
         elif any(isinstance(e, transfer.FREED) for e in out.events):

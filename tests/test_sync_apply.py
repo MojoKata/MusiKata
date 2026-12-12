@@ -24,7 +24,7 @@ import unicodedata
 import pytest
 from syncsim import GB, LIBRARY, Crash, FakeDisk, computer_id, digest, log_id, rows_of, song_file
 
-from musikata_core.sync import apply, listings, merge, record, room
+from musikata_core.sync import apply, listings, merge, record, room, store
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
 from musikata_core.sync.apply import MOVE, OUTSIDE, PLACE, TAGS, TRASH
@@ -1133,6 +1133,83 @@ def test_a_file_placed_holds_the_librarys_fields_written_where_its_bytes_hold_ot
     tags.clear()
     folder.place(apply.Step(PLACE, "New/m.flac", ("New/m.flac", "h"), now=record.Row("x")))
     assert tags == []
+
+
+def test_the_folder_keeps_where_the_trash_put_each_file_it_moved_there(tmp_path):
+    """Decision 2 (Dec 12): MusiKata knows where it put a file in the trash: each trash a batch
+    makes is kept in `trashed.json` with its hashes, so a song a winning edit brings back is
+    restored from there; read back in its shapes, entries whose file left the trash dropped."""
+    root = a_root(tmp_path)
+    write(root / "a.flac", "a")
+    write(root / "cover.jpg", "jpeg")
+    bin_ = tmp_path / "Trash"
+    bin_.mkdir()
+
+    def to_trash(full):
+        place = str(bin_ / os.path.basename(full))
+        os.replace(full, place)
+        return place
+
+    folder = apply.Folder(str(root), read=reader, trash=to_trash, write_tags=print,
+                          waiting=lambda s: None)  # fmt: skip
+    folder.trash("a.flac")
+    folder.trash("cover.jpg")
+    kept = apply.load_binned(str(root))
+    assert kept == [
+        apply.Binned("a.flac", str(bin_ / "a.flac"), 1, digest("a"), digest("a whole")),
+        apply.Binned(
+            "cover.jpg", str(bin_ / "cover.jpg"), 4, digest("jpeg"), digest("jpeg whole")
+        ),  # fmt: skip
+    ]
+    os.remove(bin_ / "cover.jpg")  # emptied since
+    assert [b.path for b in apply.load_binned(str(root))] == ["a.flac"]
+    write(root / "b.flac", "b")
+    a_folder(root, trashed=[]).trash("b.flac")
+    assert [b.path for b in apply.load_binned(str(root))] == ["a.flac"]
+
+
+def test_a_file_that_isnt_a_song_is_kept_by_its_whole_hash_worked_out_as_it_is_trashed(tmp_path):
+    root = a_root(tmp_path)
+    write(root / "notes.txt", "notes")
+    bin_ = tmp_path / "Trash"
+    bin_.mkdir()
+
+    def to_trash(full):
+        place = str(bin_ / os.path.basename(full))
+        os.replace(full, place)
+        return place
+
+    folder = apply.Folder(str(root), read=lambda full: None, trash=to_trash, write_tags=print,
+                          waiting=lambda s: None)  # fmt: skip
+    folder.trash("notes.txt")
+    import hashlib
+
+    whole = hashlib.sha256(b"notes").hexdigest()
+    assert apply.load_binned(str(root)) == [
+        apply.Binned("notes.txt", str(bin_ / "notes.txt"), 5, None, whole)
+    ]
+    os.remove(apply.binned_path(str(root)))
+    os.makedirs(apply.binned_path(str(root)))  # trashed.json can't be written: said, and on
+    write(root / "more.txt", "more")
+    folder.trash("more.txt")
+    assert not (root / "more.txt").exists() and apply.load_binned(str(root)) == []
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        None,
+        {"format": 1, "files": "x"},
+        {"format": 1, "files": [3, {"path": "a"}, {"path": "a", "trash": 3, "size": 1}]},
+        {"format": 1, "files": [{"path": "a", "trash": "/t/a", "size": -1}]},
+        {"format": 1, "files": [{"path": "a", "trash": "/t/a", "size": 1, "hash": "XY"}]},
+    ],
+)
+def test_trashed_json_not_of_its_shape_keeps_only_what_is(tmp_path, doc):
+    root = a_root(tmp_path)
+    if doc is not None:
+        assert store.write_json(apply.binned_path(str(root)), doc, 1)
+    assert apply.load_binned(str(root)) == []
 
 
 def test_a_drive_without_a_trash_refuses_a_delete(tmp_path):
