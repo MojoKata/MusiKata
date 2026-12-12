@@ -744,6 +744,38 @@ def test_a_scan_begun_before_the_record_was_last_written_is_stale():
     assert record.stale(10, 11) and not record.stale(11, 11) and not record.stale(12, 11)
 
 
+def test_files_of_one_audio_pair_their_moves_by_their_own_bytes_first():
+    """An album's copy and a compilation's of one audio: one deleted, the other moved. The move is
+    the bytes that moved (the deleted one's was logged moved, the live one missing and, elsewhere,
+    trashed)."""
+    rec = by_path(
+        song("X/s.flac", "one", sha=digest("x whole"), nonsound="nx", album="X"),
+        song("Y/s.flac", "one", sha=digest("y whole"), nonsound="ny", album="Comp"),
+    )
+    scan = by_path(song("Z/s.flac", "one", sha=digest("y whole"), nonsound="ny", album="Comp"))
+    d = difference(rec, scan, whole=whole)
+    assert [(c.kind, [x.get("from", x.get("path")) for x in c.changes]) for c in d.changes] == [
+        (logs.MOVE, ["Y/s.flac"]), (logs.MISSING, ["X/s.flac"])]  # fmt: skip
+    unknown = {p: dataclasses.replace(r, sha256=None) for p, r in rec.items()}  # by fingerprint
+    d = difference(unknown, {"Z/s.flac": dataclasses.replace(scan["Z/s.flac"], sha256=None)},
+                   whole=whole)  # fmt: skip
+    assert d.changes[0].changes[0]["from"] == "Y/s.flac"
+
+
+def test_a_file_of_shared_audio_moved_off_a_path_another_file_now_holds_is_that_move():
+    """A/s4 and a/s3 share audio: the user deletes A/s4, moves a/s3 away and puts another song at
+    a/s3. The move is a/s3's (its path now another file's), never A/s4's with a replace at a/s3,
+    which trashed the live file everywhere while the deleted one's bytes lived on."""
+    rec = by_path(song("A/s4.flac", "one", album="A"), song("a/s3.flac", "one", album="B"))
+    scan = by_path(song("b/s3.flac", "one", nonsound="m", album="B2"),
+                   song("a/s3.flac", "other", sha=digest("o whole")))  # fmt: skip
+    d = difference(rec, scan, whole=whole)
+    kinds_ = {c.kind: [dict(x) for x in c.changes] for c in d.changes}
+    assert [x["from"] for x in kinds_[logs.MOVE]] == ["a/s3.flac"]
+    assert logs.REPLACE not in kinds_ and [x["path"] for x in kinds_[logs.FILE]] == ["a/s3.flac"]
+    assert [x["path"] for x in kinds_[logs.MISSING]] == ["A/s4.flac"]
+
+
 def test_r2_10_1s_question_open_remove_and_keep_them():
     """Open: nothing gone logged, the record keeps them; Remove: logged as missing; Keep them:
     nothing, and the record still holds them, so the next scan finds them or asks again."""

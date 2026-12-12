@@ -27,22 +27,23 @@ like any other, by its whole hash.
 
 **The difference** (A8.12) between the record's rows and the scan's: a path gone whose ident turns
 up at a new path is `move` (a song by its audio hash, any other file by its whole hash; several of
-one ident paired in order of path); a new path is `file`; gone for good, `missing`; the same path
-with another ident, `replace`; a song whose fields changed, `tags` (only those fields, a field gone
-as null), and one whose non-sound fingerprint changed while its fields didn't, `outside`; moved and
-changed, a move and then the change at its new path. A playlist file that has once arrived changes
-only by entries: an ordinary one's new list as `playlist`, a smart one's new rule as `rule`, and
-the songs a smart one lists, which each copy works out and writes, never. Left out of it: what
-R2.10.1's question names while it is open (`held`: nothing gone logged, the record keeps them);
-what lies under a folder that can't be reached (`unreachable`: a link leading nowhere, a share not
-mounted; the record keeps it); a folder excluded (`excluded`: the record forgets it, nothing
-logged, as the exclusion travels apart); a folder included again (`included`: compared with another
-copy instead, never logged over theirs); and the paths a batch record names (`made`: what the
-scan finds there taken into the record when it is what the batch said it would hold, A8.13;
-anything else logged against what it said). Paths are compared in NFC, the exact path first
-(A8.15: a scan reads names as its filesystem keeps them). A song read as unreadable where the
-record held it a song, and a file whose whole hash or a new song's isn't known yet, waits: nothing
-is logged for it and the record keeps what it held, so the next scan finds it again.
+one ident paired by their own bytes first, whole hash else fingerprint and fields, then a path
+another file now holds, then in order of path); a new path is `file`; gone for good, `missing`; the
+same path with another ident, `replace`; a song whose fields changed, `tags` (only those fields, a
+field gone as null), and one whose non-sound fingerprint changed while its fields didn't, `outside`;
+moved and changed, a move and then the change at its new path. A playlist file that has once arrived
+changes only by entries: an ordinary one's new list as `playlist`, a smart one's new rule as `rule`,
+and the songs a smart one lists, which each copy works out and writes, never. Left out of it: what
+R2.10.1's question names while it is open (`held`: nothing gone logged, the record keeps them); what
+lies under a folder that can't be reached (`unreachable`: a link leading nowhere, a share not
+mounted; the record keeps it); a folder excluded (`excluded`: the record forgets it, nothing logged,
+as the exclusion travels apart); a folder included again (`included`: compared with another copy
+instead, never logged over theirs); and the paths a batch record names (`made`: what the scan finds
+there taken into the record when it is what the batch said it would hold, A8.13; anything else
+logged against what it said). Paths are compared in NFC, the exact path first (A8.15: a scan reads
+names as its filesystem keeps them). A song read as unreadable where the record held it a song, and
+a file whose whole hash or a new song's isn't known yet, waits: nothing is logged for it and the
+record keeps what it held, so the next scan finds it again.
 
 **The checks** (A8.12, R20.14): the difference is logged only once this copy has heard what a
 member holds of the folder's log identity, and only when the record is there and of this library,
@@ -570,6 +571,18 @@ def _same_form(record: Mapping[str, Row], scanned: Mapping[str, Row]) -> dict[st
     return out
 
 
+def _alike(a: Row, b: Row) -> bool:
+    """Whether two rows of one ident are the same bytes: their whole hashes when both are known,
+    else their non-sound fingerprints and fields."""
+    if a.sha256 is not None and b.sha256 is not None:
+        return a.sha256 == b.sha256
+    return (
+        a.nonsound is not None
+        and a.nonsound == b.nonsound
+        and canonical(dict(a.fields)) == canonical(dict(b.fields))
+    )
+
+
 def _sync_made(said: Row, found: Row) -> bool:
     """Whether the scan finds at a batch's path what the batch said it would hold (A8.13): its
     ident and whole hash when it said one, its fields, its non-sound fingerprint when known."""
@@ -716,10 +729,23 @@ def difference(
         by_key.setdefault(new[p].key, []).append(p)
     moves: list[tuple[str, str]] = []
     gone: list[str] = []
+    # among files of one ident (an album's copy and a compilation's): the same bytes first (whole
+    # hash, else fingerprint and fields), then a path another file now holds (else it would be a
+    # `replace`, a trash everywhere), then in order of path
+    paired: dict[str, str] = {}
     for p in left:
-        targets = by_key.get(old[p].key)
-        if targets:
-            moves.append((p, targets.pop(0)))
+        targets = by_key.get(old[p].key, [])
+        t = next((t for t in targets if _alike(old[p], new[t])), None)
+        if t is not None:
+            targets.remove(t)
+            paired[p] = t
+    for p in sorted(left, key=lambda p: (p not in new, p)):
+        rest = by_key.get(old[p].key)
+        if p not in paired and rest:
+            paired[p] = rest.pop(0)
+    for p in left:
+        if p in paired:
+            moves.append((p, paired[p]))
         else:
             gone.append(p)
     moved_to = {to: frm for frm, to in moves}
