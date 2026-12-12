@@ -1,6 +1,8 @@
 """Sync's files (src/musikata_core/sync/store.py; A8.4, R20.2, A2.8, A2.10): this computer's key
 file in every state a disk, a person or another program can leave it; the certificate's file that
-TLS loads, gone once loaded; and sync's JSON files read in their shapes and written whole.
+TLS loads, gone once loaded; sync's JSON files read in their shapes and written whole; and the log's
+files (A8.10): each entry kept as its bytes came, the marks beside them, an entry past a message's
+waiting file, and what a disk or a sync tool leaves among them.
 
 Why: the key is this computer's identity to every copy it is paired with. A key made again while a
 good one is there unpairs it everywhere; a key file another user can read lets them be this
@@ -15,7 +17,7 @@ import time
 
 import pytest
 
-from musikata_core.sync import keys, store
+from musikata_core.sync import cluster, keys, store
 from musikata_core.sync.store import (
     BROKEN,
     KEY_FILE,
@@ -464,3 +466,529 @@ def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(tmp_path, m
 def test_a_write_into_a_folder_that_cant_be_made_says_no(tmp_path):
     (tmp_path / ".musikata").write_text("a file, not a folder")
     assert not write_json(str(tmp_path / ".musikata" / "sync" / "x.json"), {}, 1)
+
+
+# ---------- cluster.json, the folders file and a new key (#177's S3)
+
+LIB = "7a1c0e1e-1111-4a4a-8888-000000000000"
+ME = "aaaaaaaa-0000-4000-8000-000000000000"
+OTHER = "bbbbbbbb-0000-4000-8000-000000000000"
+OTHER_KEY = keys.key_from_seed(bytes([9]) * 32)
+
+
+def two_members():
+    from musikata_core.sync import cluster
+
+    founding = cluster.found(made(), LIB, ME, "Studio", 1_000)
+    records = cluster.Records.start(founding)
+    intro = cluster.introduce(made(), records.cluster, OTHER, OTHER_KEY.public, "Laptop", 2_000)
+    return records.add([intro]).records
+
+
+def test_cluster_json_is_written_whole_and_read_back_the_same(tmp_path):
+    """A2.8, A8.9: the records, the notice's state, the delivery marks and the records kept aside
+    are written whole, then read back as written."""
+    from musikata_core.sync import cluster
+
+    records = two_members()
+    removal = records.removal(made(), keys.fingerprint(OTHER_KEY.public), 3_000)
+    records = records.add([removal]).records
+    left = cluster.Records.start(cluster.found(made(), LIB, ME, "Studio", 500))
+    aside = (cluster.Aside(left, keys.fingerprint(made().public)),)
+    kept = cluster.Kept(records, delivered=frozenset({removal.fingerprint}), aside=aside)
+    assert store.load_cluster(str(tmp_path)).state == MISSING
+    assert store.save_cluster(str(tmp_path), kept, MISSING) == ""
+    back = store.load_cluster(str(tmp_path))
+    assert back.state == OK and back.writable
+    assert back.kept.records.fingerprints == records.fingerprints
+    assert back.kept.delivered == {removal.fingerprint}
+    assert [(a.key, a.records.fingerprints) for a in back.kept.aside] == [
+        (aside[0].key, left.fingerprints)
+    ]
+    written = json.loads(_text(store.cluster_path(str(tmp_path))))
+    assert written["format"] == 1 and written["library"] == LIB
+    assert {m["computer"] for m in written["members"]} == {ME}
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]", '"x"', "null", '{"records": 4}', "\x00"])
+def test_a_broken_cluster_json_holds_no_records_and_is_set_aside_before_a_write(tmp_path, text):
+    """A broken file (cut short, not JSON, not an object, no records list) gives no records; a
+    pairing's write sets it aside as cluster.json.broken, never deleting it."""
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    found = store.load_cluster(str(tmp_path))
+    assert found.kept.records is None
+    kept = store.cluster.Kept(two_members())
+    assert store.save_cluster(str(tmp_path), kept, found.state) == ""
+    if found.state == BROKEN:
+        assert _text(path + ".broken") == text
+    assert store.load_cluster(str(tmp_path)).kept.records.fingerprints == two_members().fingerprints
+
+
+def test_a_newer_or_unreadable_cluster_json_is_never_written_over(tmp_path):
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    newer = {"format": 2, "records": [r.to_json() for r in two_members()]}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(newer, f)
+    found = store.load_cluster(str(tmp_path))
+    assert found.state == NEWER and not found.writable
+    assert found.kept.records is not None  # read all the same
+    kept = store.cluster.Kept(two_members())
+    assert "newer" in store.save_cluster(str(tmp_path), kept, NEWER)
+    assert "can't be read" in store.save_cluster(str(tmp_path), kept, UNREADABLE)
+    assert json.loads(_text(path))["format"] == 2
+
+
+def test_a_broken_cluster_json_that_cant_be_set_aside_isnt_written(tmp_path, monkeypatch):
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("{")
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    why = store.save_cluster(str(tmp_path), store.cluster.Kept(two_members()), BROKEN)
+    assert "set aside" in why and _text(path) == "{"
+
+
+def test_a_cluster_json_whose_write_fails_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "write_json", lambda path, data, fmt: False)
+    why = store.save_cluster(str(tmp_path), store.cluster.Kept(two_members()), MISSING)
+    assert "couldn't be written" in why
+
+
+def test_a_records_dropped_from_cluster_json_are_said_in_the_log(tmp_path, caplog):
+    records = [r.to_json() for r in two_members()]
+    records[1] = {**records[1], "signature": "00" * 64}
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "records": records}, f)
+    found = store.load_cluster(str(tmp_path))
+    assert len(found.kept.records) == 1
+    assert "a record dropped" in caplog.text
+
+
+CID = "ab" * 32
+
+
+def _text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+@pytest.mark.parametrize(
+    "content, marks",
+    [
+        (None, {}),
+        ("", {}),
+        ("[]", {}),
+        ('{"folders": 3}', {}),
+        ('{"folders": {"x": "k"}}', {}),
+        ('{"folders": {"' + CID.upper() + '": "key"}}', {CID: "key"}),
+        ('{"folders": {"' + CID + '": ""}}', {}),
+        ('{"folders": {"' + CID + '": 7}}', {}),
+        ('{"format": 9, "folders": {"' + CID + '": "k"}}', {CID: "k"}),
+    ],
+)
+def test_the_folders_file_in_its_shapes(tmp_path, content, marks):
+    """A8.9: which folder this computer pairs each cluster in; missing, broken, of other types,
+    newer (read), an id in capitals (read in lower case), an empty or non-text folder (passed
+    by)."""
+    if content is not None:
+        (tmp_path / store.FOLDERS_FILE).write_text(content, encoding="utf-8")
+    assert store.load_folders(str(tmp_path)) == marks
+
+
+def test_the_folders_file_is_written_whole_keeping_what_it_doesnt_know(tmp_path):
+    (tmp_path / store.FOLDERS_FILE).write_text('{"later": [1], "folders": {}}', encoding="utf-8")
+    assert store.save_folders(str(tmp_path), {CID: "k1"})
+    data = json.loads((tmp_path / store.FOLDERS_FILE).read_text(encoding="utf-8"))
+    assert data == {"later": [1], "folders": {CID: "k1"}, "format": 1}
+    assert store.load_folders(str(tmp_path)) == {CID: "k1"}
+
+
+def test_a_broken_folders_file_is_set_aside_and_a_newer_one_never_written(tmp_path, monkeypatch):
+    path = tmp_path / store.FOLDERS_FILE
+    path.write_text("{", encoding="utf-8")
+    assert store.save_folders(str(tmp_path), {CID: "k"})
+    assert (tmp_path / (store.FOLDERS_FILE + ".broken")).read_text(encoding="utf-8") == "{"
+    path.write_text('{"format": 2, "folders": {}}', encoding="utf-8")
+    assert not store.save_folders(str(tmp_path), {CID: "k"})
+    path.write_text("{", encoding="utf-8")
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    assert not store.save_folders(str(tmp_path), {CID: "k"})
+
+
+def test_a_new_key_sets_the_old_one_aside_as_removed_and_never_deletes_it(tmp_path):
+    """A8.4, A8.9: a computer its records put out makes a new key before it pairs again; the old
+    key file is set aside under its fingerprint, still a key, never deleted."""
+    old = load_key(str(tmp_path), new_key=made).key
+    new_one = keys.key_from_seed(bytes([7]) * 32)
+    found = store.renew_key(str(tmp_path), old, new_key=lambda: new_one)
+    assert found.made and found.key.public == new_one.public
+    aside = tmp_path / store.REMOVED_KEY.format(keys.fingerprint(old.public)[:16])
+    assert keys.key_from_pem(aside.read_bytes()).public == old.public
+    assert found.mended == f"set aside as {aside.name}"
+    assert load_key(str(tmp_path)).key.public == new_one.public
+
+
+def test_a_new_key_is_made_when_the_old_file_went_meanwhile(tmp_path):
+    old = load_key(str(tmp_path), new_key=made).key
+    os.unlink(tmp_path / KEY_FILE)
+    found = store.renew_key(str(tmp_path), old)
+    assert found.made and found.key.public != old.public
+
+
+def test_a_key_that_cant_be_set_aside_stays_and_says_why(tmp_path, monkeypatch):
+    old = load_key(str(tmp_path), new_key=made).key
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(KeyStoreError, match="set aside"):
+        store.renew_key(str(tmp_path), old)
+    monkeypatch.undo()
+    assert load_key(str(tmp_path)).key.public == old.public
+
+
+def test_a_key_renewed_first_by_another_musikata_is_used_and_the_old_one_kept(tmp_path):
+    """The review of S3, finding 12: a second MusiKata, still holding the old key, renewed it
+    again: the new key was set aside under the old one's name, and the old key lost."""
+    old = load_key(str(tmp_path), new_key=made).key
+    first = keys.key_from_seed(bytes([7]) * 32)
+    store.renew_key(str(tmp_path), old, new_key=lambda: first)
+    aside = tmp_path / store.REMOVED_KEY.format(keys.fingerprint(old.public)[:16])
+    found = store.renew_key(str(tmp_path), old, new_key=lambda: keys.key_from_seed(bytes([8]) * 32))
+    assert found.key.public == first.public and not found.made
+    assert keys.key_from_pem(aside.read_bytes()).public == old.public
+    assert load_key(str(tmp_path)).key.public == first.public
+
+
+def test_a_new_key_that_cant_be_made_puts_the_old_one_back(tmp_path, monkeypatch):
+    """renew_key's word: on KeyStoreError the old key file is where it was."""
+    old = load_key(str(tmp_path), new_key=made).key
+    real, reads = store._read_key_file, []
+
+    def read(path):  # the old key read, then the file another MusiKata is said to be writing
+        reads.append(path)
+        if len(reads) > 1:
+            raise KeyStoreError("is being written")
+        return real(path)
+
+    monkeypatch.setattr(store, "_create_key", lambda folder, path, key: False)
+    monkeypatch.setattr(store, "_read_key_file", read)
+    with pytest.raises(KeyStoreError):
+        store.renew_key(str(tmp_path), old)
+    monkeypatch.undo()
+    assert load_key(str(tmp_path)).key.public == old.public
+    assert not (tmp_path / store.REMOVED_KEY.format(keys.fingerprint(old.public)[:16])).exists()
+
+
+def test_a_key_file_gone_as_it_is_set_aside_is_made_anew(tmp_path, monkeypatch):
+    old = load_key(str(tmp_path), new_key=made).key
+    real = os.replace
+
+    def gone(a, b):  # the file went between its reading and its setting aside
+        monkeypatch.setattr(os, "replace", real)
+        os.unlink(a)
+        raise FileNotFoundError(2, "gone")
+
+    monkeypatch.setattr(os, "replace", gone)
+    new_one = keys.key_from_seed(bytes([9]) * 32)
+    found = store.renew_key(str(tmp_path), old, new_key=lambda: new_one)
+    assert found.made and found.key.public == new_one.public
+
+
+def test_a_file_put_back_is_its_bytes_or_gone(tmp_path, monkeypatch):
+    """What a pairing that can't be kept writes back (A8.8): the bytes it found, or no file."""
+    path = str(tmp_path / "f.json")
+    assert store.read_bytes(path) is None and store.put_back(path, None)  # none, none
+    assert store.put_back(path, b"{}") and store.read_bytes(path) == b"{}"
+    assert store.put_back(path, None) and not os.path.exists(path)
+    os.makedirs(path)  # a folder in its place can't be removed as a file
+    assert not store.put_back(path, None)
+
+
+def test_bytes_written_with_no_free_temporary_name_or_a_failed_move_leave_nothing(
+    tmp_path, monkeypatch
+):
+    path = str(tmp_path / "f.json")
+    monkeypatch.setattr(store.secrets, "token_hex", lambda n: "same")
+    (tmp_path / ".f.json.same.tmp").write_text("taken")
+    assert not store.write_bytes(path, b"x") and not os.path.exists(path)
+    (tmp_path / ".f.json.same.tmp").unlink()
+
+    def refuse(a, b):
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    assert not store.write_bytes(path, b"x")
+    assert sorted(os.listdir(tmp_path)) == []
+
+
+def test_a_cluster_json_holding_no_usable_records_is_set_aside_before_a_write(tmp_path):
+    """The review of S3, finding 12: a cluster.json whose founding no longer checks (bit rot, a
+    hand edit) read as OK with no records, and a pairing wrote over it; it is set aside first."""
+    records = [r.to_json() for r in two_members()]
+    records[0] = {**records[0], "signature": "00" * 64}  # the founding
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "records": records}, f)
+    found = store.load_cluster(str(tmp_path))
+    assert found.kept.records is None and found.state == store.BROKEN and found.writable
+    fresh = cluster.Kept(two_members())
+    assert store.save_cluster(str(tmp_path), fresh, found.state) == ""
+    assert json.loads(_text(path + store.BROKEN_SUFFIX))["records"] == records
+
+
+# ---------- the log's files (A8.10)
+
+
+def log_entries(identity, count, computer="00000009-0000-4000-8000-000000000009", kind="tags"):
+    from musikata_core.sync import log as logs
+
+    copy = logs.Log(identity)
+    made_ = []
+    for n in range(1, count + 1):
+        e = copy.make(computer, 1765465200000 + n, kind, f"entry {n}", [{"path": f"{n}.flac"}])
+        copy.add(e, 1765465200000)
+        made_.append(e)
+    return made_
+
+
+LOG_A = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+LOG_B = "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c"
+NOW_MS = 1765465200000
+
+
+def test_entries_are_kept_as_their_bytes_one_file_each_and_read_back(tmp_path):
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, 3)
+    assert all(files.keep(e) for e in made_)
+    path = tmp_path / ".musikata" / "sync" / "log" / LOG_A / "2.json"
+    assert path.read_bytes() == made_[1].data
+    assert files.size(LOG_A, 2) == len(made_[1].data) and files.read(LOG_A, 2) == made_[1].data
+    assert files.read(LOG_A, 2, 3, 5) == made_[1].data[3:8]
+    assert files.size(LOG_A, 9) is None and files.read(LOG_A, 9) is None
+    files.drop(LOG_A, 1, 2)
+    assert sorted(os.listdir(path.parent)) == ["3.json"]
+
+
+def test_waiting_files_are_written_where_they_stop_and_listed_to_resume(tmp_path):
+    files = store.LogFiles(str(tmp_path))
+    fp = "ab" * 32
+    assert files.write_waiting(LOG_A, 7, fp, 0, b"abc")
+    assert files.write_waiting(LOG_A, 7, fp, 3, b"def")
+    assert files.write_waiting(LOG_A, 7, fp, 1, b"B")  # the same bytes again from another copy
+    assert not files.write_waiting(LOG_A, 7, fp, 9, b"x")  # past what it holds: starts again
+    (tmp_path / ".musikata" / "sync" / "log" / "not-a-log").mkdir()
+    (tmp_path / ".musikata" / "sync" / "log" / LOG_A / "7.waiting").write_bytes(b"?")
+    assert files.waiting() == [store.wire.Waiting(LOG_A, 7, fp, 6)]
+    assert files.finish_waiting(LOG_A, 7, fp) == b"aBcdef"
+    files.drop_waiting(LOG_A, 7, fp)
+    assert files.waiting() == [] and files.finish_waiting(LOG_A, 7, fp) is None
+    files.drop_waiting(LOG_A, 7, fp)  # gone already: nothing to do
+    (tmp_path / ".musikata" / "sync" / "log" / LOG_B).write_text("a file where a log's folder goes")
+    assert not files.write_waiting(LOG_B, 1, fp, 0, b"x")
+
+
+def test_a_log_is_loaded_with_its_marks_its_base_and_what_was_applied(tmp_path):
+    from musikata_core.sync import log as logs
+
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, 4)
+    loaded = logs.Log(LOG_B)
+    for i, e in enumerate(made_):
+        files.keep(e)
+        loaded.add(e, NOW_MS + i * 2 * 86_400_000)
+    loaded.chains[LOG_A].ahead.add(4)
+    loaded.drop(LOG_A, 1)
+    files.drop(LOG_A, 1, 1)
+    assert files.save_marks(loaded.chains[LOG_A])
+    found = store.load_log(str(tmp_path), LOG_B, {LOG_A: 3}, NOW_MS + 10**9)
+    c = found.log.chains[LOG_A]
+    assert (c.base, c.base_fp, c.fps) == (
+        1,
+        made_[0].fingerprint,
+        [e.fingerprint for e in made_[1:]],
+    )
+    assert c.stored == loaded.chains[LOG_A].stored and c.ahead == {4}
+    assert found.log.applied == {LOG_A: 3} and found.problems == () and found.forks == ()
+    assert found.log.own == LOG_B
+
+
+def test_entries_stored_with_no_mark_are_marked_stored_when_read(tmp_path):
+    files = store.LogFiles(str(tmp_path))
+    for e in log_entries(LOG_A, 2):
+        files.keep(e)
+    found = store.load_log(str(tmp_path), LOG_B, {}, NOW_MS)
+    assert found.log.chains[LOG_A].stored == [[1, 2, NOW_MS, NOW_MS]]
+
+
+@pytest.mark.parametrize(
+    ("shape", "write", "problem"),
+    [
+        ("empty", lambda d: b"", "2.json: empty"),
+        ("cut short by a sync tool", lambda d: d[:-7], "2.json: not an entry"),
+        ("not JSON", lambda d: b"\x00\x01garbage", "2.json: not an entry"),
+        ("not canonical", lambda d: json.dumps(json.loads(d), indent=2).encode(), "not canonical"),
+    ],
+)
+def test_a_broken_entry_file_and_those_after_it_come_again(tmp_path, shape, write, problem):
+    """Shapes: an entry's file empty, cut short by a sync tool, not JSON (or not canonical)."""
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, 3)
+    for e in made_:
+        files.keep(e)
+    path = tmp_path / ".musikata" / "sync" / "log" / LOG_A / "2.json"
+    path.write_bytes(write(made_[1].data))
+    found = store.load_log(str(tmp_path), LOG_B, {}, NOW_MS)
+    assert found.log.highest(LOG_A) == 1
+    assert any(problem in p for p in found.problems)
+    assert any("3 isn't next" in p for p in found.problems)
+
+
+def test_an_entry_file_whose_name_isnt_its_n_or_its_folder_its_log_is_passed_by(tmp_path):
+    """Shapes: an entry's file whose name isn't its `n`."""
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, 3)
+    folder = tmp_path / ".musikata" / "sync" / "log" / LOG_A
+    files.keep(made_[0])
+    (folder / "2.json").write_bytes(made_[2].data)
+    other = tmp_path / ".musikata" / "sync" / "log" / LOG_B
+    other.mkdir()
+    (other / "1.json").write_bytes(made_[0].data)
+    found = store.load_log(str(tmp_path), LOG_B, {}, NOW_MS)
+    assert found.log.highest(LOG_A) == 1 and found.log.highest(LOG_B) == 0
+    assert sum("not its name" in p for p in found.problems) == 2
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "2 (Desktop's conflicted copy 2026-12-11).json",  # Dropbox
+        "2.sync-conflict-20261211-153000-ABCDEFG.json",  # Syncthing
+        "2-Desktop.json",  # OneDrive
+    ],
+)
+def test_a_sync_tools_conflicted_copy_is_no_entry_and_another_entry_in_it_is_a_fork(tmp_path, name):
+    """Shapes: a sync tool's "conflicted copy" of an entry's file."""
+    from musikata_core.sync import log as logs
+
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, 2)
+    for e in made_:
+        files.keep(e)
+    theirs = log_entries(LOG_A, 2, kind="trash")[1]
+    folder = tmp_path / ".musikata" / "sync" / "log" / LOG_A
+    (folder / name).write_bytes(theirs.data)
+    found = store.load_log(str(tmp_path), LOG_B, {}, NOW_MS)
+    assert found.log.highest(LOG_A) == 2
+    assert found.forks == (logs.Fork(LOG_A, 2, "00000009-0000-4000-8000-000000000009"),)
+    assert found.log.forks[LOG_A] == found.forks[0]
+    (folder / name).write_bytes(made_[1].data)  # the same entry: no fork
+    assert store.load_log(str(tmp_path), LOG_B, {}, NOW_MS).forks == ()
+    (folder / name).write_bytes(log_entries(LOG_B, 1)[0].data)  # another log's: passed by
+    assert store.load_log(str(tmp_path), LOG_B, {}, NOW_MS).forks == ()
+
+
+def test_what_isnt_the_logs_beside_it_is_passed_by(tmp_path):
+    """Shapes: a folder that isn't a log's, and files that aren't the log's."""
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, 1)
+    files.keep(made_[0])
+    root = tmp_path / ".musikata" / "sync" / "log"
+    folder = root / LOG_A
+    for name in (
+        ".DS_Store",
+        "desktop.ini",
+        ".1.json.0a1b2c.tmp",
+        "Thumbs.db",
+        f"1.{'ab' * 32}.waiting",
+    ):
+        (folder / name).write_bytes(b"\x00junk")
+    (folder / "01.json").write_bytes(made_[0].data)  # not a name the log writes: a copy
+    (folder / "2.json").mkdir()  # can't be read as a file
+    (root / LOG_A.upper()).mkdir()
+    (root / "notes.txt").write_text("x")
+    found = store.load_log(str(tmp_path), LOG_B, {}, NOW_MS)
+    assert found.log.highest(LOG_A) == 1 and list(found.log.chains) == [LOG_A]
+    assert {p.split(":")[0] for p in found.problems} == {
+        LOG_A.upper(),
+        "notes.txt",
+        f"{LOG_A}/01.json",
+        f"{LOG_A}/2.json",
+    }
+    assert store.load_log(str(tmp_path / "none"), LOG_B, {}, NOW_MS).log.chains == {}
+
+
+@pytest.mark.parametrize(
+    ("marks", "problem"),
+    [
+        ({"base": {"n": "1", "fingerprint": "ab" * 32}}, "base"),
+        ({"base": {"n": 1, "fingerprint": "xy"}}, "base"),
+        ({"base": 3}, "base"),
+        ({"stored": [[1, 2, 3]]}, "run of stores"),
+        ({"stored": [[2, 1, 0, 0]]}, "run of stores"),
+        ({"stored": [[1, 1, -5, 0]]}, "run of stores"),
+        ({"stored": ["x"]}, "run of stores"),
+    ],
+)
+def test_marks_in_another_shape_are_dropped_and_said(tmp_path, marks, problem):
+    """Shapes: the marks beside a log (its base, when stored, ahead) missing, of another type."""
+    files = store.LogFiles(str(tmp_path))
+    for e in log_entries(LOG_A, 2):
+        files.keep(e)
+    store.write_json(os.path.join(files.folder, LOG_A, "marks.json"), marks, 1)
+    found = store.load_log(str(tmp_path), LOG_B, {}, NOW_MS)
+    assert found.log.highest(LOG_A) == 2 and found.log.chains[LOG_A].base == 0
+    assert any(problem in p for p in found.problems)
+
+
+def test_marks_of_odd_types_and_a_broken_file_hold_nothing(tmp_path):
+    from musikata_core.sync import log as logs
+
+    assert logs.Marks.from_json({"stored": "x", "ahead": "y"}) == (logs.Marks(), [])
+    assert logs.Marks.from_json({"ahead": [3, "4", -1, True]})[0].ahead == {3}
+    files = store.LogFiles(str(tmp_path))
+    for e in log_entries(LOG_A, 2):
+        files.keep(e)
+    (tmp_path / ".musikata" / "sync" / "log" / LOG_A / "marks.json").write_text("{")
+    found = store.load_log(str(tmp_path), LOG_B, {}, NOW_MS)
+    assert found.log.highest(LOG_A) == 2 and found.log.chains[LOG_A].ahead == set()
+
+
+def test_a_newer_formats_entries_are_read_held_and_those_dropped_but_left_passed_by(tmp_path):
+    """Shapes: entries of a newer `format` in the files (held, unapplied), and an entry dropped
+    whose file a crash left (passed by: it is before the base)."""
+    from musikata_core.sync import log as logs
+
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, 2)
+    newer = {"format": 2, "log": LOG_A, "n": 3, "prev": made_[1].fingerprint, "kind": "tags"}
+    third = logs.read(logs.canonical(newer))
+    for e in [*made_, third]:
+        files.keep(e)
+    held = logs.Log(LOG_B)
+    for e in made_:
+        held.add(e, NOW_MS)
+    assert files.save_marks(held.chains[LOG_A])  # no base yet
+    written = json.loads((tmp_path / ".musikata/sync/log" / LOG_A / "marks.json").read_text())
+    assert "base" not in written
+    held.drop(LOG_A, 1)
+    assert files.save_marks(held.chains[LOG_A])
+    found = store.load_log(str(tmp_path), LOG_B, {LOG_A: 2}, NOW_MS)
+    assert found.log.highest(LOG_A) == 3 and found.log.chains[LOG_A].base == 1
+    assert found.log.newer() == {LOG_A: 3} and found.problems == ()

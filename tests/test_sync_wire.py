@@ -1,6 +1,6 @@
 """Messages on a sync connection (src/musikata_core/sync/wire.py; A8.6): frames read from bytes in
 any chunking, every limit at its edges, every malformed frame closing with its own reason, and each
-of the session's kinds of message written and read back.
+of the session's kinds of message written and read back, the log's `have` and `entry` among them.
 
 Why: everything another computer sends comes through here (testing.md, "Shapes": `sync.wire`). A
 reader that loses a message at an unlucky split, reads past a limit, or raises instead of saying
@@ -453,6 +453,9 @@ def test_a_header_is_read_kind_first_then_length(header, reason):
 
 
 NONCE = bytes(range(32))
+LOG = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+LOG2 = "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c"
+FP = "ab" * 32
 KEY = bytes(range(100, 132))
 SIGNATURE = bytes(range(64))
 EVERY_KIND = [
@@ -478,6 +481,12 @@ EVERY_KIND = [
     wire.Records(have=("ab" * 32,), more=True),
     wire.Proof("c", "l", KEY, SIGNATURE, ({"kind": "introduction"},)),
     wire.Bye("not accepted", ({"kind": "removal"}, {"kind": "founding"})),
+    wire.Have((wire.Held(LOG, 1205, FP), wire.Held(LOG2, 7, FP, 3)), got=12),
+    wire.Have(waiting=(wire.Waiting(LOG, 9, FP, 1024),), more=True),
+    wire.Have(),
+    wire.Entry({"format": 1, "log": LOG, "n": 1, "changes": [{"a": [1, 2.5, None]}]}),
+    wire.Entry(None, LOG, 9, FP, wire.MAX_ENTRY, 300),
+    wire.Entry(None, LOG, 1, FP, 1, 1),
 ]
 
 
@@ -494,11 +503,11 @@ def test_every_kind_has_a_round_trip_here():
 @pytest.mark.parametrize("kind", EVERY_KIND, ids=lambda k: f"{k.type}")
 def test_fields_it_doesnt_know_are_ignored(kind):
     """Shapes: fields added, of any type, before and after the kind's own."""
-    message = {"zz": [1, {"a": None}], **kind.to_wire(), "extra": "x", "n": 1.5}
+    message = {"zz": [1, {"a": None}], **kind.to_wire(), "extra": "x", "nn": 1.5}
     assert wire.parse(message) == kind
 
 
-@pytest.mark.parametrize("type_", ["HELLO", "Hello", "hello ", "have", "x" * 10_000, "é"])
+@pytest.mark.parametrize("type_", ["HELLO", "Hello", "hello ", "offer", "x" * 10_000, "é"])
 def test_a_type_no_kind_has_is_unrecognized_with_its_message(type_):
     """Shapes: `type` unknown, or a known one in another case or with a space."""
     message = {"type": type_, "versions": [1]}
@@ -678,3 +687,109 @@ def test_a_hellos_why_or_nonce_as_null_is_refused_not_taken_as_missing(field):
     """Shapes: `null` where a field may be left out: present, so it must be what it says."""
     with pytest.raises(MessageError, match=f"hello: {field} not"):
         wire.parse({**wire.Hello((1,), 1, 0).to_wire(), field: None})
+
+
+# ---------- the log's kinds (A8.10)
+
+
+def a_have(**fields):
+    held = {"log": LOG, "n": 3, "fingerprint": FP}
+    return {"type": "have", "logs": [held], **fields}
+
+
+@pytest.mark.parametrize(
+    ("message", "why"),
+    [
+        (a_have(logs="x"), "logs not a list"),
+        (a_have(logs=[1]), "logs not a list of objects"),
+        (a_have(logs=[{"log": LOG, "n": 1, "fingerprint": FP}] * 2), "twice"),
+        (a_have(logs=[{"log": LOG.upper(), "n": 1, "fingerprint": FP}]), "log not a UUID"),
+        (a_have(logs=[{"log": LOG, "n": -1, "fingerprint": FP}]), "n not a number"),
+        (a_have(logs=[{"log": LOG, "n": "3", "fingerprint": FP}]), "n not a number"),
+        (a_have(logs=[{"log": LOG, "n": wire.MAX_N + 1, "fingerprint": FP}]), "n not a number"),
+        (a_have(logs=[{"log": LOG, "n": 3, "fingerprint": FP[:-2]}]), "fingerprint not 32 bytes"),
+        (a_have(logs=[{"log": LOG, "n": 3, "fingerprint": FP, "first": 5}]), "first"),
+        (a_have(logs=[{"log": LOG, "n": 3, "fingerprint": FP, "first": 0}]), "first"),
+        (a_have(waiting=[{"log": LOG, "n": 0, "fingerprint": FP, "at": 0}]), "waiting"),
+        (
+            a_have(waiting=[{"log": LOG, "n": 1, "fingerprint": FP, "at": wire.MAX_ENTRY + 1}]),
+            "waiting",
+        ),
+        (a_have(waiting=[{"log": LOG, "n": 1, "fingerprint": "x", "at": 0}]), "fingerprint"),
+        (a_have(got=-1), "got"),
+        (a_have(got="1"), "got"),
+        (a_have(more=1), "more"),
+        (
+            a_have(logs=[{"log": LOG, "n": 1, "fingerprint": FP}] * (wire.MAX_HAVE_LOGS + 1)),
+            "at most 4096",
+        ),
+        (a_have(waiting=[{"log": LOG, "n": 1, "fingerprint": FP, "at": 0}] * 65), "at most 64"),
+        ({"type": "entry", "entry": []}, "entry not an object"),
+        ({"type": "entry", "entry": {}, "data": 0}, "with data"),
+        ({"type": "entry", "log": LOG, "n": 0, "fingerprint": FP, "size": 5, "data": 5}, "n not"),
+        ({"type": "entry", "log": LOG, "n": 1, "fingerprint": FP, "size": 0, "data": 0}, "size"),
+        (
+            {
+                "type": "entry",
+                "log": LOG,
+                "n": 1,
+                "fingerprint": FP,
+                "size": wire.MAX_ENTRY + 1,
+                "data": 5,
+            },
+            "size",
+        ),
+        (
+            {"type": "entry", "log": LOG, "n": 1, "fingerprint": FP, "size": 5, "at": 6, "data": 0},
+            "at",
+        ),
+        (
+            {"type": "entry", "log": LOG, "n": 1, "fingerprint": FP, "size": 5, "at": 1, "data": 5},
+            "data not",
+        ),
+        ({"type": "entry", "log": LOG, "n": 1, "fingerprint": FP, "size": 5}, "data not"),
+        ({"type": "entry", "log": "x", "n": 1, "fingerprint": FP, "size": 5, "data": 5}, "log not"),
+        (
+            {"type": "entry", "log": LOG, "n": 1, "fingerprint": 5, "size": 5, "data": 5},
+            "fingerprint",
+        ),
+    ],
+)
+def test_a_have_or_an_entry_out_of_shape_or_past_its_limits_is_a_message_error(message, why):
+    """Shapes (A8.10's messages): a log listed twice, an id in upper case, numbers out of range or
+    as text, fingerprints cut short, `first` past one more than `n`, a list past its limit, an
+    entry carried whole with data after it, a named one whose data isn't its size from `at`."""
+    with pytest.raises(MessageError, match=why):
+        wire.parse(message)
+
+
+def test_a_have_and_an_entry_at_their_limits_read_and_fingerprints_in_upper_case_are_lowered():
+    held = [
+        {"log": f"{i:08x}-0000-4000-8000-{i:012x}", "n": i, "fingerprint": FP.upper()}
+        for i in range(wire.MAX_HAVE_LOGS)
+    ]
+    have = wire.parse({"type": "have", "logs": held, "got": wire.MAX_FILE, "more": True})
+    assert len(have.logs) == wire.MAX_HAVE_LOGS and have.logs[0] == wire.Held(held[0]["log"], 0, FP)
+    assert have.got == wire.MAX_FILE and have.more
+    waiting = [{"log": LOG, "n": 1, "fingerprint": FP, "at": wire.MAX_ENTRY}] * wire.MAX_WAITING
+    assert len(wire.parse({"type": "have", "waiting": waiting}).waiting) == wire.MAX_WAITING
+    first = wire.parse(a_have(logs=[{"log": LOG, "n": 3, "fingerprint": FP, "first": 4}]))
+    assert first.logs[0].first == 4
+    named = {
+        "type": "entry",
+        "log": LOG,
+        "n": wire.MAX_N,
+        "fingerprint": FP.upper(),
+        "size": wire.MAX_ENTRY,
+        "data": wire.MAX_ENTRY,
+    }
+    assert wire.parse(named) == wire.Entry(None, LOG, wire.MAX_N, FP, wire.MAX_ENTRY, 0)
+
+
+def test_an_entry_named_is_its_message_then_its_data_frames():
+    content = b"e" * (wire.MAX_DATA + 10)
+    named = wire.Entry(None, LOG, 4, FP, len(content), 0)
+    frames = wire.encode_file({k: v for k, v in named.to_wire().items() if k != "data"}, content)
+    items = feed_all(frames)
+    assert wire.parse(items[0]) == named
+    assert b"".join(i.chunk for i in items[1:]) == content

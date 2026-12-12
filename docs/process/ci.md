@@ -34,7 +34,10 @@ keeps what it reports as the `coverage` artifact, failed or not. (Older runs did
   CI is green: each area's lines and branches before (master's last green run) and after (the pull
   request's): each area the pull request changes (its code or its tests, `scripts/areas.py`),
   however little it moved, any other that moved half a point or more, and the total always, each
-  figure after marked ⭐ from 95 %, 🟢 from 80 %, 🟡 from 60 % and 🔴 under it.
+  figure after marked ⭐ from 95 %, 🟢 from 80 %, 🟡 from 60 % and 🔴 under it. A pull request
+  stacked on another (its base can only be master, from a fork) is measured against its
+  predecessor's run, with `--since` naming the predecessor's branch so its areas are its own
+  change's: `coverage_impact.py --pr N PRED_RUN HEAD_RUN --since PRED_BRANCH`.
 - **QML** isn't Python, and coverage.py can't read it: the `qml` area is listed with its file count
   and no figure, and has no floor. Its tests drive the QML offscreen against the real models, which
   count in `app`.

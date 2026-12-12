@@ -19,7 +19,7 @@ everything else.
 
 # 2. Library and scanning
 
-[A2](A2-library-and-scanning.md): the database, the scan, watching the root, search, how the index
+[A2](A2-library-and-scanning/README.md): the database, the scan, watching the root, search, how the index
 stays a copy of the files, finding a root's index, and the formats of the files other computers
 read.
 
