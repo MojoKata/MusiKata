@@ -1406,6 +1406,27 @@ A table row is traced whole, its cells as written.
 | R20.8 | With it off there is no icon, and closing the window quits (R1.8) | test_with_keep_running_off_closing_quits_and_there_is_no_icon, test_turning_keep_running_on_and_off_shows_and_hides_the_icon_and_sets_how_closing_ends |
 | R20.8 | Where the desktop has no tray (GNOME without AppIndicator), starting MusiKata again brings the window back (R1.6). - Start at login (off by default) starts MusiKata at login: to its icon, without its window, while Keep running when no window is open is on, and with its window while it is off | test_started_at_login_it_has_no_window_and_starting_it_again_brings_it, test_started_at_login_with_keep_running_off_it_opens_its_window, test_started_at_login_it_opens_to_the_icon_with_keep_running_on_else_to_the_window, test_started_at_login_to_the_icon_open_makes_the_window, test_a_second_start_hands_its_arguments_to_the_running_one, test_the_command_is_the_appimage_the_frozen_program_or_python_running_the_package, test_linuxs_autostart_file_starts_the_command_whatever_its_path_holds, test_windows_run_value_is_the_command_line_quoted_as_windows_reads_it, test_macos_launch_agent_runs_the_command_at_load, test_a_file_registered_reads_on_and_unregistered_reads_off, test_the_run_value_is_set_read_and_deleted_others_left_alone, tier 3: on each platform (Linux under KDE and under GNOME without AppIndicator) Start at login on starts MusiKata at the next login to its icon with Keep running on and to its window with it off; and off doesn't start it |
 
+## 20.9. The cluster
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.9 | The copies of a library paired with each other are its cluster: one person's library on | statement |
+| R20.9 | A copy is paired while its cluster holds this computer and at least one other. - A | test_a_copy_is_paired_when_its_id_is_a_member_with_at_least_one_other |
+| R20.9 | Trust belongs to the library, the key to the computer. | statement |
+| R20.9 | A computer with two libraries (a USB drive's, say) pairs each one apart, and pairing for | test_a_record_that_doesnt_check_is_refused_with_why_and_nothing_changes, test_a_proof_naming_another_library_is_refused_as_another_library, later: #177 |
+| R20.9 | Pairing a computer with any copy joins it to all of them, and unpairing it on any copy | test_a_newcomer_is_heard_of_through_the_copy_that_introduced_it, test_a_removal_reaches_every_copy_and_the_removed_computer_is_told_by_its_refusal, test_two_removals_made_apart_both_stand_on_every_copy |
+| R20.9 | The list of copies is the same on each. - A cluster starts with its founding, a record | test_any_scenario_on_any_network_agrees_once_connected, test_the_cluster_id_is_the_foundings_fingerprint_and_every_other_record_names_it, later: #177 |
+| R20.9 | The cluster is known by its founding, and every later record names it. - Joins, removals | test_the_cluster_id_is_the_foundings_fingerprint_and_every_other_record_names_it, test_a_record_that_doesnt_check_is_refused_with_why_and_nothing_changes, test_each_record_is_signed_by_its_signer_after_its_kinds_context, test_two_ready_sessions_pass_each_other_the_records_each_lacks, later: #179 |
+| R20.9 | Who is in follows from the records a copy holds, whatever the order they came in, so | test_who_is_in_is_the_same_in_every_order_the_records_come_in, test_any_order_and_any_duplication_of_a_set_gives_the_same_members, test_merging_is_commutative_associative_and_idempotent |
+| R20.9 | The records are kept in a form every MusiKata version reads, and applied even while a | test_each_kind_matches_its_fixed_vector, test_a_field_it_doesnt_know_is_kept_never_signed_and_the_record_still_checks, test_a_newcomer_calling_a_copy_that_lacks_its_introduction_is_let_in_by_its_vouching_records, test_a_removal_lists_the_removed_keys_introductions_the_remover_holds, later: #179 |
+| R20.9 | Any other introduction by that computer is void. | test_who_is_in_follows_a8_9s_three_steps, test_the_steps_known_removed_void_and_vouched_are_each_given |
+| R20.9 | Its changes to the music stand. - Two removals made without seeing each other both stand. | test_two_removals_made_apart_both_stand_on_every_copy, test_who_is_in_follows_a8_9s_three_steps, later: #179 |
+| R20.9 | The copies then agree, and the user pairs the wanted one again. - A computer's display | test_two_removals_made_apart_both_stand_on_every_copy, test_a_members_name_is_the_newest_it_signed, test_the_newest_name_wins_on_every_copy_whatever_their_clocks |
+| R20.9 | A removed computer makes a new key when it is paired again, so an old removal never | test_a_removed_computer_paired_again_makes_a_new_key_first, later: #177 |
+| R20.9 | The copies of its other libraries then know it by another key, and ask once to pair it | later: #177 |
+| R20.9 | A copy of a library in another cluster is unpaired there first. | later: #177 |
+| R20.9 | A copy of this library that was restored or long away is compared back in (R20.14), not | later: #179 |
+
 ## 20.12. The list of copies, and keys
 
 | Item | Sentence starts | Shown by |
