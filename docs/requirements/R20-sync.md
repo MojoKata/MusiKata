@@ -142,28 +142,39 @@ R20.10. **Pairing.**
 - **The user picks one,** and the pairing panel opens on it (`S09-sync-pairing`). Both computers
   then show the same **three words** from EFF's short word list, English on every computer
   whatever its language (R1.10). They are made by commit, then reveal (A8), so a machine in the
-  middle gets one blind guess. The user compares the words and presses **Pair** on both.
+  middle gets one blind guess a request, and requests cut short hold callers back: at most 11
+  guesses in its first hour and 6 an hour after. The user compares the words and presses **Pair**
+  on both.
 - **The panel follows the pairing.** Once **Pair** is pressed there, it says "Waiting for Desktop to
   press Pair" until the other's is, then "Paired with Desktop", with the room line when this folder
   fills (R20.11), and **Done**.
 - **A pairing that ends** says why in the panel, with **Close** (`S10-sync-pairing-ended`): "The
-  words didn't match", "Desktop cancelled", "Desktop didn't answer", "Desktop is busy. Try again in
-  a minute.", "Couldn't reach Desktop. Press Find computers there.", or what the folders hold
-  (R20.11). A pairing that ends changes nothing on either computer.
+  words didn't match", "Desktop cancelled", "Desktop didn't answer", "Desktop is busy. Press Find
+  computers there, then try again.", "Couldn't reach Desktop. Press Find computers there.", or what
+  the folders hold (R20.11); "Couldn't pair with Desktop. Nothing changed." when the other said
+  something out of turn. A side that never pressed **Pair** closes without a word. A pairing that
+  ends changes nothing on either computer, unless the introducer had kept the newcomer's
+  introduction: its panel then says "Laptop is listed here as paired; pairing again finishes it."
 - **The request** comes up on the other computer as a dialog over whatever is open, at any time
   (`X09-pair-request`): "Pair with 'Desktop' at 192.168.1.37? It gets your whole library and can
   change it on every computer.", with the three words, **Pair** and **Cancel**. With no window open
   (R20.8), the window opens with the request on top.
-  - **Cancel** is the default button, and it ignores further requests from that sender for 30
-    minutes. A restart forgets them.
+  - **Cancel** is the default button, and it ignores further requests from that sender, by its key
+    and by its address, for 30 minutes. A restart forgets them.
   - If a paired copy already has that name, the dialog adds "You already have a computer named
     Desktop. Is this a new one?"
   - A computer the cluster knows by another key asks "Pair 'Laptop' again at 192.168.1.41? It has a
-    new key."
+    new key." A pairing that would replace a member's key without that question (or **Pair again**
+    on its line) ends, "Studio-PC has a new key. Pair it again." on this computer and "Laptop knows
+    this computer by another key." on the other.
   - One request at a time. While this computer is pairing, another computer's request is answered
     "busy". A request unanswered for a minute closes, and pressing **Find computers** on this
     computer replaces a request from another. When two computers ask each other at once, one of the
     two pairings goes on, the same one on both.
+  - **Requests cut short hold callers back.** After a request that ends before its words are
+    confirmed, and not by the user here, every computer not paired with this library is answered
+    "busy" for 10 seconds, doubling each time one so ends, up to 10 minutes. A pairing done, or
+    **Find computers** or **Pair** pressed here, starts it over.
 - **An unpaired computer learns only the other's display name** before the words are confirmed;
   the library's size and counts come after.
 - **Pairing is done once the newcomer holds its introduction** (R20.9). Until then nothing has
@@ -183,8 +194,10 @@ R20.11. **What pairing does, by what the folders hold,** decided once both compu
 - **Room.** An empty folder pairs only if the room rule (R20.19) would still hold once the whole
   library has arrived. The panel then shows the size needed beside the free space, after "Paired"
   ("Paired with Desktop: 212 GB needed, 640 GB free"). Otherwise the pairing ends before anything
-  is written, both computers saying "212 GB needed, 180 GB free". A disk that fills later stops
-  sync by the room rule.
+  is written, both computers saying "212 GB needed, 180 GB free", the one to fill adding "There
+  isn't room here for Desktop's library. Nothing was written." and the other "There isn't room on
+  Laptop for this library. Nothing was written." A disk that fills later stops sync by the room
+  rule.
 - **A copy of the same library** (the same id) is checked against its song record (R20.14), then
   synced or compared back in.
 - **A folder holding a different library** is the first pairing of R20.22. Until #180 builds it,
@@ -195,6 +208,12 @@ R20.11. **What pairing does, by what the folders hold,** decided once both compu
   library syncs with other computers."
 - **When neither copy is paired,** the one whose library id is kept founds the cluster (R20.9), and
   the other joins it.
+- **Two copies of one cluster** are paired already only when each holds the other in; otherwise
+  each is told why, "Desktop unpaired this computer. Find computers pairs it again." on a computer
+  unpaired while away (which is told then, R20.12), "Studio-PC isn't paired here." on the other.
+- **A key unpaired or replaced** is never paired in again: the pairing ends, "Desktop unpaired this
+  computer. Find computers pairs it again." on it, told then, and "Laptop was unpaired here." on
+  the other; it pairs again with a new key (R20.9).
 
 R20.12. **The list of copies, and keys.**
 

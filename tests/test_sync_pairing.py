@@ -931,7 +931,7 @@ def test_find_computers_here_replaces_a_request_from_elsewhere():
     duo.a.closed(BUSY, True)
     assert duo.b.requests.open is None and pairing.ended_text(duo.b.ending, "Laptop") is None
     assert pairing.ended_text(duo.a.ending, "Desktop") == (
-        "Desktop is busy. Try again in a minute.",
+        "Desktop is busy. Press Find computers there, then try again.",
         "",
     )
 
@@ -1147,7 +1147,7 @@ def test_the_listener_busy_closes_the_callers_panel_with_busy():
     pipe = Pipe(facts(A_ID), facts(B_ID), requests=r).start()
     assert pipe.b.ended == BUSY and pipe.a.ending == Ending(BUSY, True, True)
     assert pairing.ended_text(pipe.a.ending, "Desktop") == (
-        "Desktop is busy. Try again in a minute.",
+        "Desktop is busy. Press Find computers there, then try again.",
         "",
     )
 
@@ -1563,3 +1563,167 @@ def test_once_the_introducer_kept_the_introduction_its_ending_says_so():
         "Couldn't reach Laptop.", "Laptop is listed here as paired; pairing again finishes it.",
     )  # fmt: skip
     assert not duo.a.ending  # the newcomer was paired
+
+
+# ---------- the back-off and Cancel's address (review of S2, findings 1 and 5; option A)
+
+
+def test_the_back_off_is_10_seconds_doubling_to_10_minutes():
+    assert [pairing.back_off(n) for n in range(9)] == [
+        0.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 600.0, 600.0,
+    ]  # fmt: skip
+    assert pairing.back_off(10_000) == 600.0
+
+
+def strikes(r, clock, n):
+    for _ in range(n):
+        r.aborted()
+    return clock.monotonic()
+
+
+@pytest.mark.parametrize(("n", "wait"), [(1, 10.0), (2, 20.0), (3, 40.0), (7, 600.0), (12, 600.0)])
+def test_unknown_callers_are_busy_until_the_back_off_ends_members_never(n, wait):
+    """At its edges: busy a tenth of a second before the back-off ends, shown a tenth after; a
+    member's key is never held back."""
+    r, clock = a_requests()
+    at = strikes(r, clock, n)
+    clock.advance(wait - 0.1)
+    assert r.ask(fp(A_KEY), A_ID, "192.168.1.41") == BUSY
+    assert r.ask(fp(C_KEY), C_ID, "192.168.1.50", member=True) == SHOW
+    r.ended(fp(C_KEY))
+    clock.advance(0.2)
+    assert clock.monotonic() == pytest.approx(at + wait + 0.1)
+    assert r.ask(fp(A_KEY), A_ID, "192.168.1.41") == SHOW
+
+
+@pytest.mark.parametrize("by", ["find", "pair pressed", "a pairing completed"])
+def test_the_back_off_is_reset_by_the_person_here_or_a_pairing_completed(by):
+    r, clock = a_requests()
+    strikes(r, clock, 5)
+    assert r.backing_off()
+    if by == "find":
+        r.find()
+    elif by == "pair pressed":
+        duo = Duo(requests=r).begin()
+        assert duo.b.ended == BUSY  # an unknown caller is busy while backing off
+        r.reset()
+        duo = Duo(requests=r).begin()
+        strikes(r, clock, 3)
+        duo.b.pair()
+    else:
+        r.reset()
+        duo = Duo(requests=r).begin()
+        strikes(r, clock, 3)
+        duo.press("a").press("b")
+        assert duo.b.stage is Stage.PAIRED
+    assert not r.backing_off()
+    clock.advance(1)
+    r.ended(fp(A_KEY))
+    assert r.ask(fp(C_KEY), C_ID, "c") == SHOW
+
+
+@pytest.mark.parametrize(
+    ("ending", "counts"),
+    [
+        (lambda p: p.closed(session.LOST, False), True),  # dropped, cut
+        (lambda p: p.closed(session.MALFORMED, False), True),
+        (lambda p: p.closed(session.OUT_OF_STEP, True), True),
+        (lambda p: p.closed(CANCELLED, True), True),  # the other's Cancel: not the person here
+        (lambda p: p.cancel(), False),  # the person here
+        (lambda p: p.drop(BUSY), False),  # Find computers here
+        (lambda p: p.drop(CROSSED), False),
+    ],
+)  # fmt: skip
+def test_which_ends_of_a_request_back_off(ending, counts):
+    r, clock = a_requests()
+    duo = Duo(requests=r).begin()
+    ending(duo.b)
+    assert r.backing_off() is counts
+    # once both confirmed, an end never backs off
+    r2, _ = a_requests()
+    late = Duo(requests=r2).begin().press("a")
+    late.b.pair()
+    late.b.tick()
+    late.b.closed(session.LOST, False)
+    assert not r2.backing_off()
+
+
+def test_the_minute_unanswered_backs_off():
+    r, clock = a_requests()
+    duo = Duo(requests=r).begin()
+    duo.clock["b"].advance(61)
+    duo.b.tick()
+    assert duo.b.ended == UNANSWERED and r.backing_off()
+
+
+def test_a_machine_in_the_middle_gets_eleven_guesses_in_its_first_hour_then_six_an_hour():
+    """t01: a caller that proves a fresh key, commits, reads the words from the listener's reveal
+    and drops the connection got 6,000 requests shown (each a guess at the other side's words) as
+    fast as it could call. Now each such end backs off: calling every second for two hours, it is
+    shown 11 times in the first hour (at 0, 10, 30, 70, 150, 310, 630, 1230, 1830, 2430 and 3030
+    s), then once every 10 minutes."""
+    clock = Clock()
+    r = Requests(B_ID, clock)
+    shown_at = []
+    for second in range(7200):
+        key = keys.key_from_seed(hashlib.sha256(b"m%d" % second).digest())
+        p = Pairing(Me(B_ID, "Desktop", B_KEY), clock, lambda: facts(B_ID), requests=r,
+                    random=numbers(NB))  # fmt: skip
+        if p.begin(False, B_KEY, key.public, C_ID):  # shown: its commit, and soon its reveal
+            shown_at.append(clock.monotonic() - 1000.0)
+            p.closed(session.LOST, False)  # read the words, then gone
+        clock.advance(1.0)
+    first = [t for t in shown_at if t < 3600]
+    assert first == [0, 10, 30, 70, 150, 310, 630, 1230, 1830, 2430, 3030]
+    assert len(shown_at) - len(first) == 6
+
+
+def test_cancel_ignores_the_callers_address_as_well_as_its_key():
+    """t05 item 1: Cancel, then the same caller under a fresh key from the same address, at once:
+    each was shown again (20 of 20); now its address is ignored too, its port aside, for 30
+    minutes; another address isn't."""
+    r, clock = a_requests()
+    shown = 0
+    for i in range(20):
+        key = keys.key_from_seed(hashlib.sha256(b"k%d" % i).digest())
+        answer = r.ask(fp(key), C_ID, f"192.168.1.66:{50000 + i}")
+        if answer == SHOW:
+            shown += 1
+            r.cancel(fp(key), f"192.168.1.66:{50000 + i}")
+    assert shown == 1
+    assert r.ask(fp(M_KEY), C_ID, "192.168.1.67:50000") == SHOW
+    r.ended(fp(M_KEY))
+    clock.advance(30 * 60 + 1)
+    assert r.ask(fp(A_KEY), C_ID, "192.168.1.66:50001") == SHOW
+    assert [pairing.host_of(a) for a in ("[FE80::1]:5", "fe80::1", "h:5", "")] == [
+        "fe80::1", "fe80::1", "h", "",
+    ]  # fmt: skip
+
+
+def test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_owner_in():
+    """t05 item 2: a caller renewing its request each minute held the one slot and the owner's
+    own laptop was told busy 30 times of 30. Each request it lets time out now backs off every
+    unknown caller, so it gets the slot ever more rarely; the owner's laptop, told "Desktop is
+    busy. Press Find computers there, then try again.", gets in once Find computers is pressed
+    on Desktop."""
+    clock = Clock()
+    r = Requests(B_ID, clock)
+    held = []
+    for minute in range(30):
+        key = keys.key_from_seed(hashlib.sha256(b"x%d" % minute).digest())
+        p = Pairing(Me(B_ID, "Desktop", B_KEY), clock, lambda: facts(B_ID), requests=r,
+                    random=numbers(NB))  # fmt: skip
+        if p.begin(False, B_KEY, key.public, C_ID):
+            held.append(minute)
+            clock.advance(61)
+            p.tick()  # unanswered: closed, and backed off
+        else:
+            clock.advance(60)
+    assert held == [0, 2, 4, 6, 9, 13, 20]  # each minute's call, as the back-off lets it in
+    laptop = Duo(requests=r).begin()
+    assert laptop.b.ended == BUSY and r.backing_off()
+    assert pairing.ended_text(laptop.a.ending, "Desktop") == (
+        "Desktop is busy. Press Find computers there, then try again.", "",
+    )  # fmt: skip
+    r.find()
+    assert Duo(requests=r).begin().b.shown

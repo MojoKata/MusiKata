@@ -74,7 +74,11 @@ WORD_LIST = "eff_short_wordlist_1.txt"
 LIST_SIZE = 1296  # EFF's short word list #1: 6^4 words, one per roll of four dice
 WORD_COUNT = 3
 MINUTE = 60.0  # seconds a pairing waits on each half of it
-IGNORE_FOR = 30 * 60.0  # seconds Cancel ignores the sender's key
+IGNORE_FOR = 30 * 60.0  # seconds Cancel ignores the sender's key and its address
+# after a request that ended before its words were confirmed, and not by the person here, every
+# caller not a member is told "busy" for 10 seconds, doubling with each such end, up to 10 minutes
+BACK_OFF_FIRST = 10.0
+BACK_OFF_MOST = 600.0
 # what a newcomer takes from its introducer in one pairing, at most: a cluster's records are tens
 # or hundreds (a founding, an introduction and a name per computer, its removals)
 MOST_RECORDS = 10_000
@@ -384,14 +388,16 @@ class Pairing:
         self.calling, self._own, self.other_key = calling, own, bytes(other)
         self.other_computer = computer
         self._since = self.clock.monotonic()
+        held = self._records()
+        view = None if held is None else held.work_out()
         if not calling and self.requests is not None:
-            answer = self.requests.ask(keys.fingerprint(other), computer or "", self.address)
+            member = view is not None and view.is_in(keys.fingerprint(other))
+            fp = keys.fingerprint(other)
+            answer = self.requests.ask(fp, computer or "", self.address, member)
             if answer in (BUSY, CROSSED):
                 self._end(answer)
                 return []
             self.shown, self.instead = True, answer == INSTEAD
-        held = self._records()
-        view = None if held is None else held.work_out()
         if not calling and computer and new_key(view, computer, keys.fingerprint(other)):
             self.again = computer  # the request asks "Pair 'Laptop' again …? It has a new key."
         self._number = self._random(NUMBER_BYTES)
@@ -481,6 +487,8 @@ class Pairing:
         if self.stage is not Stage.WORDS or self.pressed:
             return
         self.pressed = True
+        if self.requests is not None:
+            self.requests.reset()  # the person here pressed Pair
         self._out.append(wire.Confirm().to_wire())
         if self.they_pressed:
             self._both_pressed(self._out)
@@ -495,7 +503,7 @@ class Pairing:
         if self.shown and not self.instead and self.requests is not None:
             # a request's Cancel ignores its caller; the panel's, on a crossing kept in its
             # place, is this computer's own pairing with the computer its user picked
-            self.requests.cancel(keys.fingerprint(self.other_key))
+            self.requests.cancel(keys.fingerprint(self.other_key), self.address)
         self._end(CANCELLED)
 
     def drop(self, reason: str) -> None:
@@ -689,6 +697,8 @@ class Pairing:
 
     def _paired(self) -> None:
         self.stage = Stage.PAIRED
+        if self.requests is not None:
+            self.requests.reset()  # a pairing completed
         self._release()
 
     def _release(self) -> None:
@@ -716,7 +726,11 @@ class Pairing:
             self.mine is None or self.mine.holds,
             self.introducing and self.records is not None,
         )
-        self.stage = Stage.ENDED
+        before, self.stage = self.stage, Stage.ENDED
+        # a request ended before its words were confirmed, not by the person here: back off
+        ours = not by_other and reason in (CANCELLED, BUSY, CROSSED)
+        if self.shown and before is not Stage.EXCHANGING and not ours and self.requests:
+            self.requests.aborted()
         self._release()
 
     # ----- what the panel shows
@@ -760,26 +774,49 @@ class Requests:
         self.open: Request | None = None
         self.picked: str | None = None  # the key this computer's panel is pairing with
         self._instead = False  # a call back from the picked key kept in its place, this pick
-        self._ignored: dict[str, float] = {}  # fingerprint: until, on the monotonic clock
+        self._ignored: dict[str, float] = {}  # fingerprint or host: until, on the monotonic clock
+        self._aborted = 0  # requests ended early since the last reset
+        self._busy_until: float | None = None  # unknown callers told "busy" until then
 
     def pick(self, fingerprint: str | None) -> None:
         """This computer's panel opened on a computer (its key as TLS showed it), or closed."""
         self.picked = None if fingerprint is None else fingerprint.lower()
         self._instead = False
 
-    def ignoring(self, fingerprint: str) -> bool:
-        """Whether Cancel ignores this key now (for 30 minutes after it was pressed)."""
-        until = self._ignored.get(fingerprint.lower())
-        return until is not None and self.clock.monotonic() < until
+    def ignoring(self, fingerprint: str, address: str = "") -> bool:
+        """Whether Cancel ignores this key, or this caller's address (its host, the port aside),
+        now: for 30 minutes after it was pressed."""
+        now = self.clock.monotonic()
+        return any(
+            k in self._ignored and now < self._ignored[k]
+            for k in (fingerprint.lower(), host_of(address))
+            if k
+        )
 
-    def ask(self, fingerprint: str, computer: str, address: str) -> str:
+    def aborted(self) -> None:
+        """A request ended before its words were confirmed, and not by the person here (dropped,
+        cut, timed out, malformed, out of step): unknown callers are told "busy" for the next
+        `back_off` of the requests so ended since the last reset."""
+        self._aborted += 1
+        self._busy_until = self.clock.monotonic() + back_off(self._aborted)
+
+    def reset(self) -> None:
+        """A pairing completed, or the person here pressed Find computers or Pair: no back-off."""
+        self._aborted, self._busy_until = 0, None
+
+    def backing_off(self) -> bool:
+        """Whether a caller not a member is told "busy" now."""
+        return self._busy_until is not None and self.clock.monotonic() < self._busy_until
+
+    def ask(self, fingerprint: str, computer: str, address: str, member: bool = False) -> str:
         """A `pair` call proved: SHOW it (the request dialog), INSTEAD (this computer was calling
         that one and its call loses the crossing: this one is kept in the panel's place, the app
         dropping its own as CROSSED; once a pick: another call back is BUSY), CROSSED (this
-        computer's own call to it is kept) or BUSY (ignored after Cancel, a request open until its
-        pairing ends, its minutes included, the panel on another pick)."""
+        computer's own call to it is kept) or BUSY (its key or address ignored after Cancel, a
+        caller not a `member` while backing off, a request open until its pairing ends, its
+        minutes included, the panel on another pick)."""
         fp = fingerprint.lower()
-        if self.ignoring(fp):
+        if self.ignoring(fp, address) or (not member and self.backing_off()):
             return BUSY
         if self.picked is not None:
             if self.picked != fp:
@@ -801,18 +838,40 @@ class Requests:
         if self.open is not None and self.open.fingerprint == fingerprint.lower():
             self.open = None
 
-    def cancel(self, fingerprint: str) -> None:
-        """Cancel pressed on a request: that key is ignored for 30 minutes, kept in memory only."""
-        fp = fingerprint.lower()
-        self._ignored = {k: t for k, t in self._ignored.items() if self.ignoring(k)}
-        self._ignored[fp] = self.clock.monotonic() + IGNORE_FOR
+    def cancel(self, fingerprint: str, address: str = "") -> None:
+        """Cancel pressed on a request: that key and the caller's address are ignored for 30
+        minutes, kept in memory only."""
+        fp, now = fingerprint.lower(), self.clock.monotonic()
+        self._ignored = {k: t for k, t in self._ignored.items() if now < t}
+        for k in (fp, host_of(address)):
+            if k:
+                self._ignored[k] = now + IGNORE_FOR
         self.ended(fp)
 
     def find(self) -> Request | None:
         """Find computers pressed here: the request open from elsewhere, which the app drops (its
-        caller told BUSY), or None."""
+        caller told BUSY), or None; the back-off reset."""
         dropped, self.open = self.open, None
+        self.reset()
         return dropped
+
+
+def back_off(aborted: int) -> float:
+    """How long unknown callers are told "busy" after the `aborted`-th request since the last
+    reset ended early: 10 seconds, doubling each time, at most 10 minutes; none before any."""
+    if aborted < 1:
+        return 0.0
+    return float(min(BACK_OFF_FIRST * 2 ** min(aborted - 1, 32), BACK_OFF_MOST))
+
+
+def host_of(address: str) -> str:
+    """A caller's address as Cancel ignores it: its host, without a port ("192.168.1.41:51234",
+    "[fe80::1]:51234" and "fe80::1" give the host; "" stays "")."""
+    if address.startswith("["):
+        return address[1:].partition("]")[0].lower()
+    if address.count(":") == 1:
+        return address.partition(":")[0].lower()
+    return address.lower()
 
 
 # ---------- what Find computers lists, and Pair again
@@ -1000,7 +1059,11 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         unpressed_request = not e.calling and not e.pressed
         return None if e.they_pressed or unpressed_request else (f"{name} didn't answer", _NOTHING)
     if reason == BUSY:
-        return (f"{name} is busy. Try again in a minute.", "") if e.by_other else None
+        return (
+            (f"{name} is busy. Press Find computers there, then try again.", "")
+            if e.by_other
+            else None
+        )
     if reason == NO_ROOM:
         sizes = room.needed_text(e.needed, e.free)
         if e.filled_here:
