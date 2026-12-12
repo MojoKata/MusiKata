@@ -22,7 +22,7 @@ Item {
     visible: dialog.shown.open === true
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    function cancel() { dialog.sync.cancel() }
+    function cancel() { dialog.sync.cancel(dialog.shown.serial) }  // for the pairing shown
 
     Scrim { }  // the window behind, dimmed and out of reach: the pairing is answered here
     FocusScope {
@@ -222,7 +222,7 @@ Item {
                     primary: dialog.calling
                     label: qsTr("Pair")
                     tip: qsTr("The words match on both computers")
-                    onClicked: dialog.sync.pair()
+                    onClicked: dialog.sync.pair(dialog.shown.serial)
                 }
                 Btn {
                     objectName: "requestCancel"

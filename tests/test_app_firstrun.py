@@ -424,10 +424,10 @@ def test_find_computers_a_pick_the_panel_and_done_once_paired_open_the_library(c
     assert one(window, "pairingPanel").isVisible() and one(window, "pairFound_1").property("picked")
     assert layout.faults(window) == []
     press(window, one(window, "pairingPair"))
-    assert made.calls[-1] == ("answer", engine.PAIR)
+    assert made.calls[-1] == ("answer", engine.PAIR, 0)
     take(state(found=FOUND, pairing=panel("ended", lines=ENDED)))
     press(window, one(window, "pairingDone"))  # Close
-    assert made.calls[-1] == ("answer", engine.CLOSE)
+    assert made.calls[-1] == ("answer", engine.CLOSE, 0)
     take(state(found=FOUND))
     assert not one(window, "pairingPanel").isVisible() and s.first is first
     take(state(found=FOUND, request=panel("words", False, ["x"])))

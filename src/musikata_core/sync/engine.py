@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import logging
 import os
 import shutil
@@ -161,6 +162,7 @@ class Shown:
     title: str = ""
     lines: tuple[str, ...] = ()
     over: bool = False
+    serial: int = 0  # which pairing this is, as `answer` names it: each shown gets its own
 
 
 @dataclass(frozen=True)
@@ -493,6 +495,7 @@ def shown(
     address: str,
     name: str = "",
     view: clusters.Cluster | None = None,
+    serial: int = 0,
 ) -> Shown:
     """What the panel (`calling`) or the request shows of a pairing (S09, S10, X09): the other's
     name (from its commit, else `name`, what Find computers or the refusal said), its address, the
@@ -523,7 +526,12 @@ def shown(
             if clash:
                 lines = (*lines, pairing.clash_text(who))
     words = tuple(p.words) if p.words is not None else ()
-    return Shown(calling, who, address, p.stage.value, words, again, clash, title, lines, over)
+    return Shown(
+        calling, who, address, p.stage.value, words, again, clash, title, lines, over, serial
+    )
+
+
+_SERIALS = itertools.count(1)  # each pairing shown, numbered: a press names the one it was for
 
 
 def _pairing_of(link: net.Link) -> pairing.Pairing | None:
@@ -542,6 +550,7 @@ class _Open:
     address: str = ""
     link: net.Link | None = None
     kept: frozenset[str] = field(default_factory=frozenset)  # the records it kept, last
+    serial: int = field(default_factory=lambda: next(_SERIALS))  # what `answer` names it by
 
 
 class Engine:
@@ -1036,10 +1045,12 @@ class Engine:
         `State.pairing`; one open before is cancelled."""
         self._later(lambda: self._spawn(self._pair(key, again), "pairing"))
 
-    def answer(self, choice: str) -> None:
+    def answer(self, choice: str, serial: int | None = None) -> None:
         """The panel's or the request's buttons: PAIR (the words compared), CANCEL, or CLOSE (Done
-        or Close: the pairing cancelled if not over, and let go of)."""
-        self._later(lambda: self._answer(choice))
+        or Close: the pairing cancelled if not over, and let go of), for the pairing shown as
+        `serial` (`Shown.serial`): a press for one no longer shown (a request cut, another in its
+        place) does nothing. None: whichever is shown, the panel first (tests)."""
+        self._later(lambda: self._answer(choice, serial))
 
     def unpair(self, computer: str) -> None:
         """Unpair on a copy's line (R20.12): a removal of its key, signed here, kept and passed on;
@@ -1282,8 +1293,11 @@ class Engine:
         if o.link is not None and self.net is not None:
             self.net.poke(o.link)
 
-    def _answer(self, choice: str) -> None:
-        o = self._panel if self._panel is not None else self._request
+    def _answer(self, choice: str, serial: int | None = None) -> None:
+        if serial is None:
+            o = self._panel if self._panel is not None else self._request
+        else:
+            o = next((x for x in (self._panel, self._request) if x and x.serial == serial), None)
         if o is None:
             return
         if choice == PAIR:
@@ -1472,10 +1486,10 @@ class Engine:
         panel = request = None
         if self._panel is not None:
             o = self._panel
-            panel = shown(o.p, True, o.address, o.name, view)
+            panel = shown(o.p, True, o.address, o.name, view, o.serial)
         if self._request is not None:
             o = self._request
-            request = shown(o.p, False, o.address, o.name, view)
+            request = shown(o.p, False, o.address, o.name, view, o.serial)
         standing = None
         if self.records is not None or self._problem:
             standing = Standing(

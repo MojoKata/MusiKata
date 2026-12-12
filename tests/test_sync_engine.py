@@ -517,6 +517,28 @@ def test_a_folder_not_empty_at_that_moment_is_refused_and_nothing_written(make, 
 
 
 @slow
+def test_a_press_names_the_pairing_it_was_for_and_one_for_another_does_nothing(make, tmp_path):
+    """The review of S3, finding 6: each pairing shown has its serial; Pair or Close naming one
+    no longer shown (a request cut and another in its place) does nothing, and the one shown
+    is pressed by its own."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    studio.add_address("127.0.0.1", port_of(laptop))
+    found(studio, "Laptop")
+    studio.pair(FPS["Laptop"])
+    words_on_both(studio, laptop)
+    panel, request = studio.state().pairing.serial, laptop.state().request.serial
+    assert panel > 0 and request > 0 and panel != request
+    laptop.answer(PAIR, request + 1000)
+    laptop.answer(CLOSE, request + 1000)
+    studio.answer(PAIR, panel)
+    assert wait_until(lambda: stage(studio) == "waiting")
+    assert laptop.state().request is not None and laptop.state().request.stage == "words"
+    laptop.answer(PAIR, request)
+    assert wait_until(lambda: laptop.state().request.stage == "paired")
+
+
+@slow
 def test_a_cluster_json_that_cant_be_written_leaves_the_folders_id_and_marks_as_they_were(
     make, tmp_path, monkeypatch
 ):
