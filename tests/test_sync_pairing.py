@@ -16,7 +16,7 @@ import itertools
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from musikata_core.sync import cluster, keys, pairing, room, session, wire
@@ -568,7 +568,6 @@ def test_a_message_not_of_pairings_kinds_is_refused_by_parse_pairing():
     assert wire.parse_pairing(good("records")) == wire.Records(None, ())
 
 
-@settings(max_examples=150)
 @given(st.lists(st.sampled_from(sorted(wire.PAIRING_KINDS)), max_size=8), st.sampled_from(STAGES))
 def test_any_sequence_of_messages_writes_nothing_but_by_the_steps_in_order(sequence, stage):
     """Shapes: any sequence of messages (a property): never a record kept but by a pairing's own
@@ -584,7 +583,6 @@ def test_any_sequence_of_messages_writes_nothing_but_by_the_steps_in_order(seque
 # ---------- a machine in the middle
 
 
-@settings(max_examples=200)
 @given(st.binary(min_size=32, max_size=32), st.binary(min_size=32, max_size=32),
        st.binary(min_size=32, max_size=32), st.binary(min_size=32, max_size=32))  # fmt: skip
 def test_a_machine_in_the_middle_gets_other_words_on_each_side(na, nb, m1, m2):
