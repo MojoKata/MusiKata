@@ -1793,8 +1793,8 @@ def test_a_lone_newcomer_joining_another_cluster_keeps_its_old_one_aside():
     )  # fmt: skip
     duo.begin().press("a").press("b")
     assert duo.a.stage is Stage.PAIRED and duo.a.records.cluster == theirs.cluster
-    assert duo.a.aside is mine and duo.b.aside is None
-    assert cluster.deliveries(mine, A_ID, ())  # still owed, from aside
+    assert duo.a.aside == cluster.Aside(mine, fp(A_KEY)) and duo.b.aside is None
+    assert duo.a.aside.owed(A_ID, ())  # still owed, from aside
 
 
 # ---------- the re-key question, asked only where it is asked (re-review of S2, finding 1)
@@ -1971,3 +1971,119 @@ def test_the_bound_is_per_start_over_as_r20_10_states_it(every, shown):
             r.ended(fingerprint)
         clock.advance(0.1)
     assert got == shown
+
+
+# ---------- the clusters kept aside (re-review of S2, findings 3 and 5)
+
+T_ASIDE = 1_765_000_000_000
+D_KEY, L_KEY, PHONE_KEY, PLANTED_KEY = (
+    keys.key_from_seed(bytes([n]) * 32) for n in (40, 41, 42, 43)
+)
+D_ID, L_ID, PHONE_ID = A_ID, C_ID, M_ID
+
+
+def desktop_c1(left=False):
+    """C1: Desktop founded it with Laptop, then unpaired Laptop (and, `left`, itself)."""
+    r = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE))
+    r = r.add([cluster.introduce(D_KEY, r.cluster, L_ID, L_KEY.public, "Laptop", T_ASIDE + 1)])
+    r = r.records
+    r = r.add([r.removal(D_KEY, fp(L_KEY), T_ASIDE + 2)]).records
+    if left:
+        r = r.add([r.removal(D_KEY, fp(D_KEY), T_ASIDE + 3)]).records
+    return r
+
+
+def test_keep_aside_one_per_cluster_while_a_removal_is_owed_at_most_eight():
+    c1 = desktop_c1()
+    a = cluster.Aside(c1, fp(D_KEY))
+    (owed,) = a.owed(D_ID, ())
+    assert owed.computer == L_ID
+    assert cluster.keep_aside((a,), a, D_ID, ()) == (a,)  # one per cluster
+    assert cluster.keep_aside((a,), None, D_ID, {owed.removal}) == ()  # delivered: dropped
+    others = []
+    for n in range(10):
+        r = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 10 + n))
+        r = r.add([cluster.introduce(D_KEY, r.cluster, L_ID, L_KEY.public, "L", T_ASIDE + 30)])
+        r = r.records
+        others.append(cluster.Aside(r.add([r.removal(D_KEY, fp(L_KEY), T_ASIDE + 40)]).records,
+                                    fp(D_KEY)))  # fmt: skip
+    kept = cluster.keep_aside(others[:9], others[9], D_ID, ())
+    assert kept == tuple(others[2:]) and len(kept) == cluster.MAX_ASIDE  # the oldest went first
+    assert a.proof(fp(PHONE_KEY)) == () and a.removes(fp(L_KEY)) and not a.removes(fp(D_KEY))
+
+
+def test_this_copys_key_in_a_cluster_it_leaves():
+    """Its own key while that is in; else the key under its id that removed itself (it left, then
+    made a new key); else its own key."""
+    new = fp(B_KEY)
+    assert cluster.aside_key(desktop_c1(), D_ID, fp(D_KEY)) == fp(D_KEY)
+    assert cluster.aside_key(desktop_c1(left=True), D_ID, new) == fp(D_KEY)
+    assert cluster.aside_key(desktop_c1(), L_ID, new) == new
+
+
+def test_a_copy_out_of_its_cluster_founding_anew_keeps_the_old_one_aside():
+    """b04 part D (finding 5a): Desktop unpaired Laptop, then left C1 itself, made a new key and
+    paired Studio-PC as founder of a new cluster: nothing was kept aside, and Laptop was never
+    told. The old cluster is kept aside, under the key Desktop signed with there."""
+    c1 = desktop_c1(left=True)
+    duo = Duo(
+        a_facts=facts(D_ID, former=c1.cluster), a_records=c1,
+        b_facts=facts(B_ID, empty=True, size=0), a_key=keys.key_from_seed(b"\x44" * 32),
+    )  # fmt: skip
+    duo.begin().press("a").press("b")
+    assert duo.a.outcome.founds and duo.a.outcome.caller_introduces
+    assert duo.a.records.cluster != c1.cluster
+    assert duo.a.aside == cluster.Aside(c1, fp(D_KEY))
+    assert [d.computer for d in duo.a.aside.owed(D_ID, ())] == [L_ID]
+
+
+def listener_refusing(records, aside, caller_key, computer, library=LIB_A):
+    """Desktop listening for `sync` with these records and asides; a caller's proof under
+    `caller_key` and `computer`: Desktop's Closed and its bye."""
+    s = Session(Role.LISTENER, Me(D_ID, "Desktop", D_KEY), session.Cluster(), Clock(),
+                nonce=b"\x05" * 32, records=records, aside=aside)  # fmt: skip
+    s.start()
+    s.receive(wire.encode(wire.Hello((1,), 1, 0, why="sync").to_wire()))
+    sig = keys.sign(
+        caller_key, keys.PROOF, session.proof_message(D_KEY.public, library, b"\x05" * 32)
+    )
+    proof = wire.Proof(computer, library, caller_key.public, sig).to_wire()
+    step = s.receive(wire.encode(proof))
+    closed = next(e for e in step.events if isinstance(e, Closed))
+    bye = next(m for m in step.send if m["type"] == "bye")
+    return closed, bye
+
+
+def test_a_refusal_hands_a_key_under_the_removed_id_the_removal_kept_aside():
+    """b04 part E (finding 5b): the laptop, unpaired from a cluster Desktop left, calls under a new
+    key: refused, its bye carried the removal of its id when C1 was Desktop's own, nothing when
+    C1 was aside. Now the aside's removals of that id go with it too."""
+    y = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 100))
+    aside = (cluster.Aside(desktop_c1(), fp(D_KEY)),)
+    new_laptop = keys.key_from_seed(b"\x45" * 32)
+    closed, bye = listener_refusing(y, aside, new_laptop, L_ID)
+    assert closed.reason == session.NOT_IN_CLUSTER
+    kinds = [r["kind"] for r in bye["records"]]
+    assert kinds[-1] == "removal" and bye["records"][-1]["computer"] == L_ID
+    closed, bye = listener_refusing(y, aside, L_KEY, L_ID)  # its old key: removed, told so
+    assert closed.reason == session.REMOVED and bye["records"][-1]["removed"] == fp(L_KEY)
+
+
+def test_only_removals_this_copy_signed_in_a_cluster_it_left_are_handed_out():
+    """b04 part B (finding 5c): a cluster that held, under Desktop's id, a key Desktop never had
+    (planted by a hostile member) and a "removal" of the phone by it: once aside, deliveries
+    listed calls to the phone, and Desktop refused the phone as removed. Only what Desktop's own
+    key there signed counts."""
+    r = cluster.Records.start(cluster.found(PLANTED_KEY, LIB_A, M_ID, "Studio", T_ASIDE))
+    r = r.add([
+        cluster.introduce(PLANTED_KEY, r.cluster, D_ID, D_KEY.public, "Desktop", T_ASIDE + 1),
+        cluster.introduce(PLANTED_KEY, r.cluster, PHONE_ID, PHONE_KEY.public, "Phone", T_ASIDE + 2),
+        cluster.introduce(PLANTED_KEY, r.cluster, D_ID, C_KEY.public, "Desktop", T_ASIDE + 3),
+    ]).records  # fmt: skip
+    r = r.add([cluster.remove(C_KEY, r.cluster, fp(PHONE_KEY), PHONE_ID, (), T_ASIDE + 4)]).records
+    assert [d.computer for d in cluster.deliveries(r, D_ID, ())] == [PHONE_ID]  # any key, its id
+    aside = (cluster.Aside(r, fp(D_KEY)),)
+    assert aside[0].owed(D_ID, ()) == () and not aside[0].removes(fp(PHONE_KEY))
+    y = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 100))
+    closed, bye = listener_refusing(y, aside, PHONE_KEY, PHONE_ID)
+    assert closed.reason == session.NOT_IN_CLUSTER and "records" not in bye

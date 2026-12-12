@@ -300,8 +300,26 @@
       "description": "The removals this copy made that the computer each goes to is known to hold, by fingerprint (A8.9): it calls no more to deliver them"
     },
     "aside": {
-      "$ref": "#/properties/records",
-      "description": "The records of a cluster this copy was alone in before pairing joined it to another (A8.8), kept only to hand the removals it made there to the computers they remove (A8.9)"
+      "type": "array",
+      "maxItems": 8,
+      "description": "The clusters this copy left (alone in one, it joined another; out of one, it founded anew), kept only to hand out the removals it signed there with its key there, each dropped once all are delivered (A8.8, A8.9)",
+      "items": {
+        "type": "object",
+        "required": [
+          "key",
+          "records"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "This copy's key's fingerprint in that cluster: only its removals are handed out"
+          },
+          "records": {
+            "$ref": "#/properties/records"
+          }
+        }
+      }
     }
   },
   "required": [

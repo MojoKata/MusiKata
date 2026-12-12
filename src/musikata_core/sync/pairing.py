@@ -360,9 +360,9 @@ class Pairing:
         # records the other's bye handed this side that it keeps: the removal of its own key, or
         # the introduction that replaced it, added to its own records of that cluster (A8.9)
         self.learned: cluster.Records | None = None
-        # the newcomer's: the records of the cluster it was alone in, when it joined another: kept
-        # aside only to hand the removals it made there to the computers they remove (A8.9)
-        self.aside: cluster.Records | None = None
+        # the cluster this copy leaves (alone in it, it joins another; out of it, it founds anew),
+        # kept aside only to hand out the removals it signed there (`cluster.keep_aside`, A8.9)
+        self.aside: cluster.Aside | None = None
         self.farewell: tuple[Message, ...] = ()  # what this side's bye hands the other
         self.shown = False  # a request this computer's Requests let through
         self.instead = False  # kept in the place of this computer's own call to it (crossing)
@@ -636,6 +636,9 @@ class Pairing:
         assert self._own is not None and self.theirs is not None and self.mine is not None
         now = self._now_ms()
         held = None if result.founds else self._records()
+        old = self._records() if result.founds else None
+        if old is not None:  # out of its old cluster, founding anew: the old one kept aside
+            self.aside = self._set_aside(old)
         if held is None:
             founding = cluster.found(
                 self._own, self.mine.library, self.me.computer, self.me.name, now
@@ -703,7 +706,7 @@ class Pairing:
         if old is not None and old.cluster == records.cluster:
             records = records.merge(old)
         elif old is not None:
-            self.aside = old
+            self.aside = self._set_aside(old)
         name = cluster.rename(self._own, records.cluster, self.me.name, self._now_ms())
         self.records = records.add([name]).records
         self._paired()
@@ -719,6 +722,11 @@ class Pairing:
             self.records = added.records
         self._paired()
         return True
+
+    def _set_aside(self, old: cluster.Records) -> cluster.Aside:
+        assert self._own is not None
+        own = keys.fingerprint(self._own.public)
+        return cluster.Aside(old, cluster.aside_key(old, self.me.computer, own))
 
     def _paired(self) -> None:
         self.stage = Stage.PAIRED
