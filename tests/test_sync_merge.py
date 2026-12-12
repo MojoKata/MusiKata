@@ -756,8 +756,15 @@ def test_entries_of_kinds_landed_elsewhere_and_of_a_newer_format_change_nothing(
 # ---------- properties
 
 
-def random_entries(seed, count):
-    """`count` entries of three copies, each made after a random part of what the others made."""
+TWIN = "lumen drift/glass harbor/01 tidewater.flac"  # ONE but for case: another song
+F3 = song_file("twin", year=2018)
+WIDE = Library({**BASE.files, TWIN: F3}, BASE.values)  # the pool's base
+POOL = {**SONGS, 2: (TWIN, F3)}
+
+
+def random_entries(seed, count, pool=SONGS):
+    """`count` entries of three copies, each made after a random part of what the others made,
+    each on a song of `pool`."""
     rng = random.Random(seed)
     made = {A: [], B: [], C: []}
     out = []
@@ -765,7 +772,7 @@ def random_entries(seed, count):
         log = rng.choice((A, B, C))
         seen = {k: rng.randint(0, len(v)) for k, v in made.items() if k != log and v}
         kind = rng.choice(KINDS[:10])
-        path, f = SONGS[rng.randrange(2)]
+        path, f = pool[rng.randrange(len(pool))]
         e = entry(log, len(made[log]) + 1, rng.randint(0, 600_000), kind,
                   change(kind, rng.randrange(3), path, f, rng.randrange(2)), seen=seen)  # fmt: skip
         made[log].append(e)
@@ -778,13 +785,14 @@ def random_entries(seed, count):
 def test_any_set_of_entries_lands_the_same_in_any_order_or_twice_and_loses_no_file(
     seed, count, rnd
 ):
-    entries = random_entries(seed, count)
-    first = land(BASE, entries)
-    shuffled = entries * 2
-    rnd.shuffle(shuffled)
-    assert land(BASE, shuffled) == first
-    kept = {f.origin for f in first.library.files.values()} | {f.origin for f in first.trashed}
-    assert origins(BASE, entries) <= kept
+    for base, pool in ((BASE, SONGS), (WIDE, POOL)):
+        entries = random_entries(seed, count, pool)
+        first = land(base, entries)
+        shuffled = entries * 2
+        rnd.shuffle(shuffled)
+        assert land(base, shuffled) == first
+        kept = {f.origin for f in first.library.files.values()} | {f.origin for f in first.trashed}
+        assert origins(base, entries) <= kept
 
 
 # ---------- the edges of one file found with another
@@ -1038,3 +1046,42 @@ def test_an_entry_whose_past_was_dropped_here_is_applied():
     assert merge.ready({}, [c], floor={B: 4}) == {C: 1}
     assert merge.ready({}, [b6], floor={B: 5}) == {B: 6}
     assert merge.ready({}, [b6]) == {}  # 1 to 5 not here: waits
+
+
+# ---------- review findings (#204)
+
+
+def test_case_twins_in_the_base_both_moved_and_one_added_beside_them_then_trashed():
+    """Finding 1: two paths one name but for case (a folder from a filesystem that tells case
+    apart) are two songs: both moved, each lands; a file added at one of their names is renamed
+    as two files at one path are; both trashed then, nothing raises and nothing is lost."""
+    x, y = song_file("x", title="X"), song_file("y", title="Y")
+    twins = Library({"a/Song.flac": x, "a/song.flac": y})
+    m1 = entry(A, 1, 0, "move", {"from": "a/Song.flac", "to": "b/1.flac", "hash": x.hash})
+    m2 = entry(A, 2, 1, "move", {"from": "a/song.flac", "to": "b/2.flac", "hash": y.hash})
+    out = outcomes(twins, [m1, m2])
+    assert set(out.library.files) == {"b/1.flac", "b/2.flac"}
+    one = Library({"a/Song.flac": x})
+    f = {"path": "a/song.flac", "sha256": y.sha256, "size": 1, "hash": y.hash}
+    added = entry(B, 1, 0, "file", f)
+    assert set(outcomes(one, [added]).library.files) == {"a/Song.flac", "a/song (Laptop).flac"}
+    gone = [
+        added,
+        entry(B, 2, 1, "trash", {"path": "a/song (Laptop).flac", "hash": y.hash}),
+        entry(A, 1, 5, "trash", {"path": "a/Song.flac", "hash": x.hash}, seen={B: 2}),
+    ]
+    out = outcomes(one, gone)
+    assert out.library.files == {} and {f.sha256 for f in out.trashed} == {x.sha256, y.sha256}
+
+
+def test_a_rename_never_takes_the_name_of_a_case_twin_still_there():
+    """Finding 1: one of two names one but for case moved away, the other still holds the name:
+    a file renamed beside them takes the next free name, never the twin's path."""
+    x, y, w, z = (song_file(c) for c in "xywz")
+    base = Library({"a/S (Laptop).flac": x, "a/s (laptop).flac": y, "a/S.flac": w})
+    m = entry(A, 1, 0, "move", {"from": "a/s (laptop).flac", "to": "b/away.flac", "hash": y.hash})
+    f = entry(B, 1, 5, "file", {"path": "a/S.flac", "sha256": z.sha256, "size": 1, "hash": z.hash})
+    out = outcomes(base, [m, f])
+    files = out.library.files
+    assert files["a/S (Laptop).flac"] == x and files["a/S (Laptop 2).flac"].sha256 == z.sha256
+    assert set(files) == {"a/S (Laptop).flac", "a/S (Laptop 2).flac", "a/S.flac", "b/away.flac"}

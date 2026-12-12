@@ -436,7 +436,7 @@ class _Landing:
         self.causal = causal
         self.songs: dict[int, _Song] = {}
         self.at: dict[str, int] = {}
-        self.keys: dict[str, int] = {}  # each live path's name key
+        self.keys: dict[str, set[int]] = {}  # the songs at each name key (case twins: several)
         self.named: dict[tuple[str, str], int] = {}
         self.hashed: dict[str, int] = {}
         self.merged: dict[int, int] = {}  # a file found one with another: which
@@ -445,16 +445,23 @@ class _Landing:
         self.passed: list[Passed] = []
         self.base_values = dict(base.values)
         self.groups: dict[str, list[int]] = {}  # files at one path: their songs
-        for path in sorted(base.files):
+        self._base = True  # the base's songs keep their paths
+        for path in sorted(base.files, key=lambda p: (nfc(p), p)):
             self._new(nfc(path), base.files[path], None)
+        self._base = False
 
     # ----- songs and their paths
 
     def _new(self, path: str, f: File, placer: _E | None) -> _Song:
+        """A song at `path`; one from the base keeps its path beside a name one with it but for
+        case (a folder from a filesystem that tells case apart: two songs, as there)."""
         s = _Song(len(self.songs), path, f, placer)
         self.songs[s.sid] = s
         self._name(s)
-        self._put(s, path)
+        if self._base and path not in self.at:
+            self._occupy(s, path)
+        else:
+            self._put(s, path)
         return s
 
     def _name(self, s: _Song) -> None:
@@ -468,18 +475,30 @@ class _Landing:
         return self.songs[sid]
 
     def _taken(self, key: str) -> bool:
-        return key in self.keys
+        return bool(self.keys.get(key))
 
     def _free(self, s: _Song) -> None:
         if self.at.get(s.path) == s.sid:
             del self.at[s.path]
-            del self.keys[name_key(s.path)]
+            key = name_key(s.path)
+            self.keys[key].discard(s.sid)
+            if not self.keys[key]:
+                del self.keys[key]
 
     def _occupy(self, s: _Song, path: str) -> None:
         s.path = path
         self.at[path] = s.sid
-        self.keys[name_key(path)] = s.sid
+        self.keys.setdefault(name_key(path), set()).add(s.sid)
         self._name(s)
+
+    def _occupant(self, s: _Song, path: str) -> _Song | None:
+        """Another song at `path`, or at a name one with it but for case or Unicode form (the
+        strictest rule, A8.15), else None."""
+        sid = self.at.get(path)
+        if sid is not None and sid != s.sid:
+            return self.songs[sid]
+        others = sorted(x for x in self.keys.get(name_key(path), ()) if x != s.sid)
+        return self.songs[others[0]] if others else None
 
     @staticmethod
     def _placed(s: _Song) -> tuple[int, str, int, int]:
@@ -490,12 +509,13 @@ class _Landing:
     def _put(self, s: _Song, path: str) -> None:
         """`s` at `path`: one file with the one there when the same, else the later of the two
         renamed."""
-        sid = self.at.get(path)
-        if sid is None or sid == s.sid:
+        o = self._occupant(s, path)
+        if o is None:
             self._occupy(s, path)
             return
-        o = self.songs[sid]
-        if o.file.origin == s.file.origin:  # one file, whatever was done to either since
+        if (
+            o.path == path and o.file.origin == s.file.origin
+        ):  # one file, whatever was done to either since
             self._merge(s, o)
             return
         group = self.groups.setdefault(path, [])
@@ -504,12 +524,14 @@ class _Landing:
                 group.append(x.sid)
             x.files_with = path
         later, earlier = (s, o) if self._placed(s) > self._placed(o) else (o, s)
+        target = path
         if earlier is s:
+            target = o.path  # its own name, a case twin's spelling kept
             self._free(o)
             self._occupy(s, path)
-        later.plain = path
+        later.plain = target
         name = later.placer.name if later.placer else ""
-        self._occupy(later, renamed(path, name, self._taken))
+        self._occupy(later, renamed(target, name, self._taken))
 
     def _merge(self, s: _Song, into: _Song) -> None:
         """`s` is the file already at its path: one file, counting from its earliest add."""
@@ -696,7 +718,7 @@ class _Landing:
                 x for x in self.songs.values()
                 if x.plain == s.path and not x.trashed and x.sid not in self.merged
             ]  # fmt: skip
-            if back and s.path not in self.at:
+            if back and not self._taken(name_key(s.path)):
                 first = min(back, key=lambda x: (x.file.added, x.sid))
                 first.plain = None
                 self._free(first)
