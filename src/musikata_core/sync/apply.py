@@ -173,8 +173,9 @@ class Plan:
 
 
 def row_of(path: str, f: merge.File) -> Row:
-    """A library file as the record's row at `path`."""
-    return Row(path, f.size, f.hash, f.sha256, f.nonsound, dict(f.fields), f.added or None)
+    """A library file as the record's row at `path` (a whole hash "" isn't known: a song's, which
+    a tag written since changed)."""
+    return Row(path, f.size, f.hash, f.sha256 or None, f.nonsound, dict(f.fields), f.added or None)
 
 
 def _key(f: merge.File) -> tuple[bool, str]:
@@ -885,12 +886,16 @@ class Folder:
         rename_new(self.full(path), dst)
 
     def place(self, step: Step) -> None:
+        """The fetched bytes moved into place, never over a file; then the library's fields
+        written where they hold others (a song fetched by its audio from a copy whose tags
+        differ, or one back from a trash: A8.14)."""
         w = self._waiting(step)
         if w is None:
             raise FileNotFoundError(errno.ENOENT, "its bytes aren't here", step.path)
         dst = self.full(step.path)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         rename_new(w, dst)
+        self._fields(dst, step)
 
     def rewrite(self, step: Step) -> None:
         """The fetched file put in place of the one it changes outside MusiKata's fields: the same
@@ -902,6 +907,11 @@ class Folder:
             raise FileNotFoundError(errno.ENOENT, "its bytes aren't here", step.path)
         full = self.full(step.path)
         os.replace(w, full)
+        self._fields(full, step)
+
+    def _fields(self, full: str, step: Step) -> None:
+        """The fields `step`'s row holds written into the file put at `full` where it holds
+        others."""
         if step.now is None:
             return
         found = self._read(full)

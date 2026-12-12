@@ -151,8 +151,11 @@ def _found(
 
 
 def file_of(r: record.Row) -> merge.File:
-    """A row as the folder model's file."""
-    assert r.sha256 is not None
+    """A row as the folder model's file; a song's whole hash "" when the row doesn't know it (a
+    tag written since: it is fetched by its audio, decision of Dec 12), its origin its audio."""
+    if r.sha256 is None:
+        assert r.hash is not None
+        return merge.File("", r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0, r.hash)
     return merge.File(r.sha256, r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0)
 
 
@@ -167,15 +170,26 @@ def layout(size: int) -> tuple[int, int]:
     return head, size - min(4, size - head)
 
 
+MADE: dict[bytes, tuple[str, str | None]] = {}  # each simulated file's bytes: its two hashes
+
+
 def bytes_of(sha256: str, audio: str | None, size: int) -> bytes:
     """A simulated file's bytes: those before and after its audio made from its whole hash, its
-    audio from its audio hash (two files of one audio share it), `size` of them in all."""
+    audio from its audio hash (two files of one audio share it), `size` of them in all; kept in
+    MADE, so the bytes give their hashes back (a fake SHA-256 and audio hash)."""
     start, end = layout(size)
-    return (
+    data = (
         _stream(sha256, start)
         + _stream(audio or sha256, end - start)
         + _stream(sha256 + " tail", size - end)
     )
+    MADE.setdefault(data, (sha256, audio))
+    return data
+
+
+def hashes_of(data: bytes) -> tuple[str, str | None]:
+    """The whole and audio hashes of bytes made by `bytes_of` (others: their SHA-256, no audio)."""
+    return MADE.get(data, (hashlib.sha256(data).hexdigest(), None))
 
 
 def file_bytes(f: merge.File) -> bytes:
@@ -259,16 +273,21 @@ class FakeDisk:
         assert step.file is not None
         return step.file.sha256 in self.local or self.ready(step.dest, step.file.sha256)
 
-    def _take(self, step: apply.Step) -> None:
-        """A place's or a rewrite's bytes: this copy's own, or its waiting file, checked."""
-        if not self.transfer:
-            return
+    def _take(self, step: apply.Step) -> str:
+        """A place's or a rewrite's bytes: this copy's own, or its waiting file, checked (a song's
+        by its audio, any other file's by its whole hash); the whole hash of what it puts."""
         assert step.file is not None
+        if not self.transfer:
+            return step.file.sha256
         data = self.waits.pop(step.dest, None)
-        mine = step.file.sha256 in self.local
-        if not mine and (data is None or bytes(data) != file_bytes(step.file)):
-            self.unchecked.append(step.dest)
         self.mtime[step.dest] = self.now_ms()
+        if step.file.sha256 in self.local:
+            return step.file.sha256
+        whole, audio = hashes_of(bytes(data or b""))
+        song = step.file.hash is not None
+        if data is None or (audio != step.file.hash if song else whole != step.file.sha256):
+            self.unchecked.append(step.dest)
+        return whole
 
     def save_batch(self, doc: object) -> bool:
         self._op("batch", "")
@@ -295,24 +314,31 @@ class FakeDisk:
         self._op("place", step.path)
         self._free(step.path)
         assert step.file is not None
-        self._take(step)
-        self.files[step.path] = step.file
+        whole = self._take(step)  # a song's fields written into it after: its whole hash anew
+        self.files[step.path] = self._tagged(dataclasses.replace(step.file, sha256=whole))
         self.free -= step.file.size
 
     def rewrite(self, step: apply.Step) -> None:
         self._op("outside", step.path)
         assert step.file is not None
-        self._take(step)
+        whole = self._take(step)
         f = self.files[step.path]
-        self.files[step.path] = dataclasses.replace(
-            f, sha256=step.file.sha256, nonsound=step.file.nonsound
+        self.files[step.path] = self._tagged(
+            dataclasses.replace(f, sha256=whole, nonsound=step.file.nonsound)
         )
 
     def write_tags(self, path: str, fields: dict[str, object]) -> None:
         self._op("tags", path)
-        self.files[path] = dataclasses.replace(self.files[path], fields=dict(fields))
+        self.files[path] = self._tagged(dataclasses.replace(self.files[path], fields=dict(fields)))
         if self.transfer:
             self.mtime[path] = self.now_ms()
+
+    def _tagged(self, f: merge.File) -> merge.File:
+        """With the transfer, a song's whole hash as its fields written into it make it: a tag
+        written changes a file's bytes, so no copy holds the whole hash it was logged with."""
+        if not self.transfer or f.hash is None or not f.fields:
+            return f
+        return dataclasses.replace(f, sha256=digest(f"{f.hash} {merge.canonical(dict(f.fields))}"))
 
 
 class FakeFiles:
@@ -343,10 +369,11 @@ class FakeFiles:
 
     def check(self, w: transfer.Want) -> str | None:
         data = self._of(w).get(self._name(w))
-        if data is None:
-            return None
-        whole = bytes_of(w.sha256, w.hash, w.size)
-        return w.sha256 if bytes(data) == whole else hashlib.sha256(data).hexdigest()
+        return None if data is None else hashes_of(bytes(data))[0]
+
+    def audio(self, w: transfer.Want) -> str | None:
+        data = self._of(w).get(self._name(w))
+        return None if data is None else hashes_of(bytes(data))[1]
 
     def splice(self, w: transfer.Want, start: int, end: int, size: int) -> bool:
         own = self.disk.files.get(w.path)
@@ -380,12 +407,16 @@ class FakeSource:
         self.disk = disk
 
     def find(self, ask: transfer.Ask) -> transfer.Held | None:
-        paths = sorted(p for p, f in self.disk.files.items() if f.sha256 == ask.sha256)
+        files = self.disk.files
+        if ask.hash:  # a song: any file of its audio
+            paths = sorted(p for p, f in files.items() if f.hash == ask.hash)
+        else:
+            paths = sorted(p for p, f in files.items() if f.hash is None and f.sha256 == ask.sha256)
         paths.sort(key=lambda p: p != ask.path)
         for p in paths:
-            f = self.disk.files[p]
+            f = files[p]
             start, end = layout(f.size)
-            return transfer.Held(p, f.size, self.disk.mtime.get(p, 0), start, end)
+            return transfer.Held(p, f.size, f.sha256, self.disk.mtime.get(p, 0), start, end)
         return None
 
     def look(self, held: transfer.Held) -> tuple[int, int] | None:
@@ -1079,14 +1110,6 @@ class Sim:
         assert snap is not None
         mine = dict(rows_of(self.disk(i)))
         plan = record.plan(snap.rows, mine, back_in=back_in)
-        if self.transfer:  # a song whose whole hash its record forgot (a tag written there):
-            # the sender's file's, as it works it out to offer it (the owner's question, S6)
-            held = src.disk.files
-            fetch = [
-                r if r.sha256 is not None else dataclasses.replace(r, sha256=held[r.path].sha256)
-                for r in plan.fetch
-            ]
-            plan = dataclasses.replace(plan, fetch=tuple(fetch))
         files = {r.path: file_of(r) for r in plan.fetch} | {
             m.path: file_of(m) for _, m in plan.agree
         }

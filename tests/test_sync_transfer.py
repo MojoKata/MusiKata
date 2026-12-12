@@ -20,6 +20,7 @@ import math
 import os
 import shutil
 import sys
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -76,6 +77,12 @@ def audio_of(data: bytes) -> tuple[int, int]:
     return start, data.index(b">", start) + 1
 
 
+def audio_hash(data: bytes) -> str:
+    """A test file's audio hash: its audio's SHA-256."""
+    start, end = audio_of(data)
+    return sha(data[start:end])
+
+
 # ---------- the edges, in memory
 
 
@@ -107,6 +114,10 @@ class Files:
     def check(self, w):
         data = self.waits.get(w.key)
         return None if data is None else sha(bytes(data))
+
+    def audio(self, w):
+        data = self.waits.get(w.key)
+        return None if data is None else audio_hash(bytes(data))
 
     def splice(self, w, start, end, size):
         own = self.own.get(w.path)
@@ -154,14 +165,17 @@ class Source:
     def find(self, ask):
         if ask.kind == PICTURE:
             data = self.pictures.get(ask.sha256)
-            return None if data is None else Held(ask.sha256, len(data), data=data)
-        paths = sorted(p for p, (d, _) in self.files.items() if sha(d) == ask.sha256)
+            return None if data is None else Held(ask.sha256, len(data), sha(data), data=data)
+        if ask.hash:  # a song: by its audio
+            paths = sorted(p for p, (d, _) in self.files.items() if audio_hash(d) == ask.hash)
+        else:
+            paths = sorted(p for p, (d, _) in self.files.items() if sha(d) == ask.sha256)
         paths.sort(key=lambda p: p != ask.path)
         if not paths:
             return None
         data, mtime = self.files[paths[0]]
         start, end = audio_of(data) if ask.kind == OUTSIDE else (0, len(data))
-        return Held(paths[0], len(data), mtime, start, end)
+        return Held(paths[0], len(data), sha(data), mtime, start, end)
 
     def look(self, held):
         f = self.files.get(held.where)
@@ -465,10 +479,14 @@ def test_each_message_reads_back_as_written():
     for m in (
         Ask(h, FILE, 0, 10, "A/1.flac"),
         Ask(h, PICTURE, 5, 5),
-        Part(h, FILE, 0, 10, 4),
-        Part(h, OUTSIDE, 3, 100, 2, 4, 96),
-        Part(h, PICTURE, 0, 0, 0),
+        Ask("", FILE, 0, 10, "A/1.flac", "cd" * 32),  # a song by its audio alone
+        Ask(h, OUTSIDE, 0, 10, "A/1.flac", "cd" * 32),
+        Part(h, FILE, 0, 10, 4, whole=h),
+        Part(h, OUTSIDE, 3, 100, 2, 4, 96, "ef" * 32, "cd" * 32),
+        Part("", FILE, 0, 10, 4, whole="ef" * 32, hash="cd" * 32),
+        Part(h, PICTURE, 0, 0, 0, whole=h),
         Nothing(h, OUTSIDE, transfer.CHANGED),
+        Nothing("", FILE, transfer.MISSING, "cd" * 32),
     ):
         frame = wire.encode(m.to_wire())
         (got,) = [i for i in wire.Reader().feed(frame) if isinstance(i, dict)]
@@ -479,7 +497,7 @@ def test_offsets_and_sizes_past_4_gb_read_exactly():
     """Shapes: a file of 4 GB (offsets past 32 bits)."""
     h = "ab" * 32
     big = 4 * 1024**3 + 5
-    p = Part(h, FILE, big - 3, big, 3)
+    p = Part(h, FILE, big - 3, big, 3, whole=h)
     assert transfer.parse(p.to_wire()) == p
     assert transfer.parse(Ask(h, FILE, big - 3, big).to_wire()).upto == big
 
@@ -492,6 +510,10 @@ H = "ab" * 32
     [
         {"type": "nope"},
         {"type": "ask", "kind": "file", "at": 0, "upto": 1},  # no hash
+        {"type": "ask", "sha256": "", "kind": "file", "at": 0, "upto": 1},
+        {"type": "ask", "hash": H, "kind": "picture", "at": 0, "upto": 1},  # a picture's: whole
+        {"type": "ask", "sha256": H, "hash": "x", "kind": "file", "at": 0, "upto": 1},
+        {"type": "part", "sha256": H, "kind": "file", "at": 0, "size": 3, "data": 1},  # no whole
         {"type": "ask", "sha256": H.upper(), "kind": "file", "at": 0, "upto": 1},
         {"type": "ask", "sha256": H[:-2], "kind": "file", "at": 0, "upto": 1},
         {"type": "ask", "sha256": H, "kind": "FILE", "at": 0, "upto": 1},
@@ -504,10 +526,10 @@ H = "ab" * 32
         {"type": "ask", "sha256": H, "kind": "file", "at": 0},
         {"type": "ask", "sha256": H, "kind": "file", "at": 0, "upto": 1, "path": 3},
         {"type": "ask", "sha256": H, "kind": "file", "at": 0, "upto": 1, "path": "x" * 4097},
-        {"type": "part", "sha256": H, "kind": "file", "at": 0, "size": 3, "data": 4},
-        {"type": "part", "sha256": H, "kind": "file", "at": 2, "size": 3, "data": 2},
-        {"type": "part", "sha256": H, "kind": "file", "at": 0, "size": 3},
-        {"type": "part", "sha256": H, "kind": "outside", "at": 0, "size": 9, "data": 1},
+        {"type": "part", "sha256": H, "whole": H, "kind": "file", "at": 0, "size": 3, "data": 4},
+        {"type": "part", "sha256": H, "whole": H, "kind": "file", "at": 2, "size": 3, "data": 2},
+        {"type": "part", "sha256": H, "whole": H, "kind": "file", "at": 0, "size": 3},
+        {"type": "part", "sha256": H, "whole": H, "kind": "outside", "at": 0, "size": 9, "data": 1},
         {
             "type": "part",
             "sha256": H,
@@ -574,6 +596,119 @@ def test_files_of_0_1_and_many_bytes_move_whole_and_checked(n):
     assert sum(p["data"] for p in parts) == n  # each byte sent once
     assert all(p["data"] <= y.part for p in parts)
     assert net.ex[0].deadline() is None and net.ex[1].deadline() is None
+
+
+TAGGED_V1 = b"tags one " + b"<" + body(50, "the audio") + b">" + b" end"
+TAGGED_V2 = b"tags two, longer " + TAGGED_V1[9:-4] + b" end, edited"
+
+
+def song_want(path, logged=TAGGED_V1, kind=FILE):
+    """A song as the library names it: by the whole hash it was logged with (gone once a tag was
+    written) and its audio hash."""
+    return Want(kind, sha(logged), path, len(logged), audio_hash(logged))
+
+
+def test_a_song_edited_since_it_was_logged_is_fetched_by_its_audio_and_its_declared_hash():
+    """Decision 1 (Dec 12): no copy holds the whole hash a song was logged with once a tag was
+    written; it is asked by its audio hash, the sender declares the whole hash of what it sends,
+    and the receiver checks the bytes against that and their audio against the song's."""
+    clock, x, y = pair()
+    assert sha(TAGGED_V2) != sha(TAGGED_V1) and audio_hash(TAGGED_V2) == audio_hash(TAGGED_V1)
+    y.source.put("Elsewhere/renamed.flac", TAGGED_V2)
+    w = song_want("A/x.flac")
+    net = fetch(x, y, [w])
+    assert net.of(0, Fetched) == [Fetched(w)] and x.files.bytes_at("A/x.flac") == TAGGED_V2
+    parts = [i for i in net.sent[1] if isinstance(i, dict) and i["type"] == "part"]
+    assert {p["whole"] for p in parts} == {sha(TAGGED_V2)}
+    asks = [i for i in net.sent[0] if isinstance(i, dict) and i["type"] == "ask"]
+    assert {a["hash"] for a in asks} == {w.hash}
+    assert x.t.ready("A/x.flac", w.sha256)
+
+
+def test_a_song_whose_whole_hash_isnt_known_is_asked_by_its_audio_alone():
+    clock, x, y = pair()
+    y.source.put("A/x.flac", TAGGED_V2)
+    w = Want(FILE, "", "A/x.flac", len(TAGGED_V1), audio_hash(TAGGED_V1))
+    net = fetch(x, y, [w])
+    assert net.of(0, Fetched) == [Fetched(w)] and x.files.bytes_at("A/x.flac") == TAGGED_V2
+    assert x.t.ready("A/x.flac", "")
+
+
+def test_a_songs_bytes_not_their_declared_hash_or_not_its_audio_are_never_placed():
+    clock, x, y = pair()
+    y.source.put("A/x.flac", TAGGED_V2)
+    y.source.corrupt = True
+    w = song_want("A/x.flac")
+    net = fetch(x, y, [w])
+    assert net.of(0, Mismatch) == [Mismatch(w, B)] and not x.t.ready("A/x.flac", w.sha256)
+    # a sender that finds a file of the audio asked but sends another song's, hash and all
+    clock, x, y = pair()
+    other = b"tags <" + body(50, "another song") + b"> end"
+    y.source.put("A/x.flac", other)
+    y.source.find = lambda ask: Held("A/x.flac", len(other), sha(other), OLD, 0, len(other))
+    net = fetch(x, y, [w])
+    assert net.of(0, Mismatch) == [Mismatch(w, B)] and x.files.held(w) is None
+
+
+def test_a_song_broken_off_and_resumed_from_a_copy_with_other_tags_starts_over():
+    """The bytes held are another file's than the next copy declares: they go, and its file comes
+    whole."""
+    clock = FakeClock(T0)
+    x, y, z = Copy(A, clock), Copy(B, clock), Copy(C, clock)
+    y.source.put("A/x.flac", TAGGED_V1)
+    z.source.put("A/x.flac", TAGGED_V2)
+    w = song_want("A/x.flac")
+    x.t.want([w])
+    Net(x, y, cut=4).pump()
+    assert 0 < (x.files.held(w) or 0) < len(TAGGED_V1)
+    net = Net(x, z).pump()
+    assert net.of(0, Fetched) == [Fetched(w)] and x.files.bytes_at("A/x.flac") == TAGGED_V2
+    # after a restart nothing says whose bytes are held: they resume, and the declared hash
+    # catches them once whole
+    clock = FakeClock(T0)
+    x, y, z = Copy(A, clock), Copy(B, clock), Copy(C, clock)
+    y.source.put("A/x.flac", TAGGED_V1)
+    z.source.put("A/x.flac", TAGGED_V2)
+    x.t.want([w])
+    Net(x, y, cut=4).pump()
+    x.restart()
+    x.t.want([w])
+    net = Net(x, z).pump()
+    clock.advance(seconds=61)
+    net.pump()
+    assert x.files.bytes_at("A/x.flac") == TAGGED_V2 and x.t.ready("A/x.flac", w.sha256)
+
+
+def test_a_song_resumed_whole_after_a_restart_is_checked_against_what_the_sender_declares():
+    clock, x, y = pair()
+    y.source.put("A/x.flac", TAGGED_V2)
+    w = song_want("A/x.flac")
+    x.files.waits[w.key] = bytearray(TAGGED_V2)
+    assert x.t.want([w]) == []  # its whole hash isn't known here: the sender says it
+    net = Net(x, y).pump()
+    assert net.of(0, Fetched) == [Fetched(w)]
+    assert not [i for i in net.sent[1] if isinstance(i, wire.Data)]
+
+
+def test_a_songs_part_from_the_start_of_another_file_begins_it_again_from_there():
+    clock, x, y = pair()
+    w = song_want("A/x.flac")
+    ex = claimed(x, y, w)
+    v1 = Part(w.sha256, FILE, 0, len(TAGGED_V1), 3, whole=sha(TAGGED_V1), hash=w.hash)
+    ex.receive([v1.to_wire(), wire.Data(TAGGED_V1[:3])])
+    v2 = Part(w.sha256, FILE, 0, len(TAGGED_V2), 3, whole=sha(TAGGED_V2), hash=w.hash)
+    ex.receive([v2.to_wire(), wire.Data(TAGGED_V2[:3])])
+    assert x.files.bytes_at("A/x.flac") == TAGGED_V2[:3]
+    assert x.t.fetches[w.key].declared == sha(TAGGED_V2)
+
+
+def test_a_file_that_isnt_a_song_is_asked_and_checked_by_its_whole_hash_alone():
+    clock, x, y = pair()
+    data = body(30, "cover")
+    y.source.put("A/cover.jpg", data)
+    y.source.find = lambda ask: Held("A/cover.jpg", 30, sha(b"other"), OLD, 0, 30)
+    net = fetch(x, y, [want_file("A/cover.jpg", data)])
+    assert net.of(0, Mismatch) and not net.of(0, Fetched)  # a declared hash not its own
 
 
 def test_a_file_asked_of_a_copy_holding_its_whole_hash_at_another_path():
@@ -933,7 +1068,7 @@ def test_an_outside_change_sends_only_the_bytes_outside_the_audio():
     """Shapes: a change outside MusiKata's fields with the receiver's audio the same (only the
     parts outside the audio frames)."""
     clock, x, y, new = outside_pair()
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     net = fetch(x, y, [w])
     assert net.of(0, Fetched) == [Fetched(w)] and x.files.bytes_at("A/x.mp3") == new
     start, end = audio_of(new)
@@ -944,7 +1079,7 @@ def test_an_outside_change_sends_only_the_bytes_outside_the_audio():
 
 def test_an_outside_change_broken_at_every_frame_resumes_and_splices_once():
     clock, x, y, new = outside_pair()
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     frames = fetch(x, y, [w]).frames
     for cut in range(frames + 1):
         clock, x, y, new = outside_pair()
@@ -959,7 +1094,7 @@ def test_an_outside_change_over_other_audio_comes_whole():
     """Shapes: the receiver's audio different (the whole file)."""
     other = b"ID3" + b"<" + body(39, "other audio") + b">" + b"t"
     clock, x, y, new = outside_pair(receiver_song=other)
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     net = fetch(x, y, [w])
     assert net.of(0, Mismatch) == [Mismatch(w, B, whole=True)]
     assert net.of(0, Fetched) == [Fetched(w)] and x.files.bytes_at("A/x.mp3") == new
@@ -970,7 +1105,7 @@ def test_an_outside_change_whose_audio_differs_inside_comes_whole_once_it_doesnt
     whole hash, and the whole file comes."""
     inside = SONG.replace(SONG[30:34], b"!!!!")
     clock, x, y, new = outside_pair(receiver_song=inside)
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     net = fetch(x, y, [w])
     assert [m.whole for m in net.of(0, Mismatch)] == [True]
     assert x.files.bytes_at("A/x.mp3") == new
@@ -979,13 +1114,13 @@ def test_an_outside_change_whose_audio_differs_inside_comes_whole_once_it_doesnt
 def test_an_outside_change_without_the_receivers_file_comes_whole():
     clock, x, y, new = outside_pair()
     x.files.own.clear()
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     assert fetch(x, y, [w]).of(0, Fetched) == [Fetched(w)]
 
 
 def test_an_outside_ask_resumed_past_what_lies_outside_the_audio_starts_over():
     clock, x, y, new = outside_pair()
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     x.files.waits[w.key] = bytearray(len(new) - 5)  # more than the outside bytes, less than whole
     net = fetch(x, y, [w])
     assert net.of(0, Fetched) == [Fetched(w)] and x.files.bytes_at("A/x.mp3") == new
@@ -1072,15 +1207,15 @@ def claimed(x, y, w):
 
 def test_parts_not_the_next_bytes_or_of_another_layout_are_passed_by():
     clock, x, y, new = outside_pair()
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     ex = claimed(x, y, w)
     start, end = audio_of(new)
-    first = Part(w.sha256, OUTSIDE, 0, len(new), 2, start, end)
+    first = Part(w.sha256, OUTSIDE, 0, len(new), 2, start, end, sha(new), w.hash)
     ex.receive([first.to_wire(), wire.Data(new[:2])])
     assert x.files.held(w) == 2
-    other = Part(w.sha256, OUTSIDE, 2, len(new), 2, start + 1, end + 1)  # another layout
-    later = Part(w.sha256, OUTSIDE, 5, len(new), 2, start, end)  # not the next bytes
-    empty = Part(w.sha256, OUTSIDE, 2, len(new), 0, start, end)  # nothing, not at the end
+    other = replace(first, at=2, start=start + 1, end=end + 1)  # another layout
+    later = replace(first, at=5)  # not the next bytes
+    empty = replace(first, at=2, data=0)  # nothing, not at the end
     ex.receive([other.to_wire(), wire.Data(b"zz"), later.to_wire(), wire.Data(b"zz"),
                 empty.to_wire()])  # fmt: skip
     assert x.files.held(w) == 2 and ex.fetch is not None
@@ -1091,10 +1226,10 @@ def test_a_part_may_come_in_several_data_frames():
     data = body(10)
     w = want_file("A/x.flac", data)
     ex = claimed(x, y, w)
-    part = Part(w.sha256, FILE, 0, 10, 6)
+    part = Part(w.sha256, FILE, 0, 10, 6, whole=w.sha256)
     out = ex.receive([part.to_wire(), wire.Data(data[:2]), wire.Data(data[2:6])])
     assert x.files.held(w) == 6 and not out.events
-    rest = Part(w.sha256, FILE, 6, 10, 4)
+    rest = Part(w.sha256, FILE, 6, 10, 4, whole=w.sha256)
     out = ex.receive([rest.to_wire(), wire.Data(data[6:])])
     assert out.events == [Fetched(w)]
 
@@ -1104,7 +1239,7 @@ def test_data_for_a_fetch_given_up_meanwhile_is_passed_by():
     data = body(10)
     w = want_file("A/x.flac", data)
     ex = claimed(x, y, w)
-    ex.receive([Part(w.sha256, FILE, 0, 10, 4).to_wire()])
+    ex.receive([Part(w.sha256, FILE, 0, 10, 4, whole=w.sha256).to_wire()])
     x.t.want([])  # moot between the part and its data
     ex.receive([wire.Data(data[:4])])
     assert x.files.held(w) is None
@@ -1114,7 +1249,7 @@ def test_a_sender_that_cant_read_what_lies_before_the_audio_says_its_missing():
     clock, x, y, new = outside_pair()
     real = y.source.read
     y.source.read = lambda held, at, n: None if at == 0 else real(held, at, n)
-    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), "a" * 64)
+    w = Want(OUTSIDE, sha(new), "A/x.mp3", len(new), audio_hash(new))
     net = fetch(x, y, [w])
     assert [e.why for e in net.of(0, Refused)] == [transfer.MISSING]
 
@@ -1122,7 +1257,7 @@ def test_a_sender_that_cant_read_what_lies_before_the_audio_says_its_missing():
 def test_what_a_copy_watches_of_the_files_it_offers_stays_small():
     clock, x, y = pair()
     for i in range(4100):
-        x.t.stood(Held(f"A/{i}.flac", i, T0_MS))
+        x.t.stood(Held(f"A/{i}.flac", i, "", T0_MS))
     assert len(x.t._watched) <= 4096
 
 
@@ -1242,7 +1377,7 @@ def test_the_transfers_parts_wait_while_the_log_owes_an_entrys_data():
     clock = FakeClock(T0)
     mux = Mux(Bucket(None, 0.0), clock)
     entry = {"type": "entry", "log": "l", "n": 1, "data": 6}
-    part = [Part(H, FILE, 0, 4, 4).to_wire(), wire.Data(b"abcd")]
+    part = [Part(H, FILE, 0, 4, 4, whole=H).to_wire(), wire.Data(b"abcd")]
     assert mux.log([entry, wire.Data(b"abc")]) == [entry, wire.Data(b"abc")]
     assert mux.transfer(part) == []  # the entry still owes 3 bytes
     assert mux.transfer([Nothing(H, FILE, "missing").to_wire()]) == []
@@ -1353,30 +1488,63 @@ def test_disk_files_that_cant_be_written_or_read_say_so(root, monkeypatch):
     assert files.check(w) is None
 
 
-def test_disk_source_finds_by_whole_hash_the_path_asked_first(root):
+def put(root, path, data):
+    full = os.path.join(root, path)
+    os.makedirs(os.path.dirname(full), exist_ok=True)
+    with open(full, "wb") as f:
+        f.write(data)
+    return full
+
+
+def test_disk_source_finds_a_file_by_whole_hash_the_path_asked_first(root):
     data = body(30)
-    for p in ("B/copy.flac", "A/x.flac"):
-        full = os.path.join(root, p)
-        os.makedirs(os.path.dirname(full), exist_ok=True)
-        with open(full, "wb") as f:
-            f.write(data)
-    rows = {p: record.Row(p, 30, "a" * 64, sha(data)) for p in ("B/copy.flac", "A/x.flac")}
-    rows["Z/gone.flac"] = record.Row("Z/gone.flac", 30, "a" * 64, sha(data))
+    for p in ("B/copy.pdf", "A/x.pdf"):
+        put(root, p, data)
+    rows = {p: record.Row(p, 30, None, sha(data)) for p in ("B/copy.pdf", "A/x.pdf")}
+    rows["Z/gone.pdf"] = record.Row("Z/gone.pdf", 30, None, sha(data))
     src = transfer.DiskSource(root, lambda: rows)
-    held = src.find(Ask(sha(data), FILE, 0, 10, "A/x.flac"))
-    assert held is not None and held.where == "A/x.flac" and held.size == 30
-    assert src.find(Ask(sha(data), FILE, 0, 10, "Nowhere.flac")).where == "A/x.flac"
+    held = src.find(Ask(sha(data), FILE, 0, 10, "A/x.pdf"))
+    assert held is not None and held.where == "A/x.pdf" and held.size == 30
+    assert held.sha256 == sha(data)
+    assert src.find(Ask(sha(data), FILE, 0, 10, "Nowhere.pdf")).where == "A/x.pdf"
     assert src.read(held, 5, 4) == data[5:9]
     assert src.look(held) == (30, held.mtime_ms)
     assert src.find(Ask("f" * 64, FILE, 0, 1)) is None
-    outside = src.find(Ask(sha(data), OUTSIDE, 0, 10, "A/x.flac"))
-    with open(os.path.join(root, "A/x.flac"), "rb") as f:  # where its audio is, by its kind
-        assert (outside.start, outside.end) == scanner.audio_range(f, 30, "flac")
-    os.remove(os.path.join(root, "A/x.flac"))
+    os.remove(os.path.join(root, "A/x.pdf"))
     assert src.look(held) is None and src.read(held, 0, 1) is None
-    assert src.find(Ask(sha(data), FILE, 0, 1, "A/x.flac")).where == "B/copy.flac"
-    os.remove(os.path.join(root, "B/copy.flac"))
+    assert src.find(Ask(sha(data), FILE, 0, 1, "A/x.pdf")).where == "B/copy.pdf"
+    put(root, "B/copy.pdf", b"changed since the record, the same size: not it")
+    assert src.find(Ask(sha(data), FILE, 0, 1)) is None
+    os.remove(os.path.join(root, "B/copy.pdf"))
     assert src.find(Ask(sha(data), FILE, 0, 1)) is None  # the record's rows, gone from the disk
+
+
+def test_disk_source_finds_a_song_by_its_audio_and_declares_its_whole_hash(root, monkeypatch):
+    v1, v2 = TAGGED_V1, TAGGED_V2
+    put(root, "A/x.flac", v2)
+    put(root, "B/other.flac", v1)
+    rows = {"A/x.flac": record.Row("A/x.flac", len(v2), "a" * 64, None),
+            "B/other.flac": record.Row("B/other.flac", len(v1), "a" * 64, sha(v1))}  # fmt: skip
+    src = transfer.DiskSource(root, lambda: rows)
+    held = src.find(Ask(sha(v1), FILE, 0, 10, "A/x.flac", "a" * 64))
+    assert held.where == "A/x.flac" and held.sha256 == sha(v2)  # the path asked, as it is now
+    assert src.find(Ask("", FILE, 0, 10, "", "a" * 64)).where == "A/x.flac"
+    outside = src.find(Ask("", OUTSIDE, 0, 10, "A/x.flac", "a" * 64))
+    with open(os.path.join(root, "A/x.flac"), "rb") as f:  # where its audio is, by its kind
+        assert (outside.start, outside.end) == scanner.audio_range(f, len(v2), "flac")
+    hashed = []
+    real = transfer._sha256
+    monkeypatch.setattr(transfer, "_sha256", lambda p: hashed.append(p) or real(p))
+    src.find(Ask("", FILE, 0, 10, "A/x.flac", "a" * 64))
+    assert hashed == []  # worked out once while its size and time stay
+    monkeypatch.setattr(transfer, "_sha256", lambda p: None)
+    src._wholes.clear()
+    assert src.find(Ask("", FILE, 0, 10, "A/x.flac", "a" * 64)) is None  # can't be read
+    for i in range(4100):
+        src._whole(f"x{i}", "", 0, 0) if False else src._wholes.setdefault((f"x{i}", 0, 0), "")
+    monkeypatch.setattr(transfer, "_sha256", real)
+    assert src.find(Ask("", FILE, 0, 10, "A/x.flac", "a" * 64)).sha256 == sha(v2)
+    assert len(src._wholes) <= 4096
 
 
 def test_disk_source_pictures_from_blobs_checked_against_their_name_else_from_a_file(root):
@@ -1413,6 +1581,8 @@ def test_a_4_gb_sparse_file_is_offered_and_resumed_past_32_bits(root):
     whole = "1" * 64
     src = transfer.DiskSource(root, lambda: {"Big/big.wav": record.Row("Big/big.wav", big, None,
                                                                        whole)})  # fmt: skip
+    st = os.stat(full)
+    src._wholes[("Big/big.wav", big, st.st_mtime_ns)] = whole  # not read whole in a unit test
     held = src.find(Ask(whole, FILE, big - 4, big, "Big/big.wav"))
     assert held.size == big and src.read(held, big - 4, 4) == b"tail"
     files = transfer.DiskFiles(root)
@@ -1575,7 +1745,10 @@ def unheld(sim, c):
 def settled(sim):
     """Every copy ends with the files its landing says (but those no copy holds), the same on
     every copy, none placed unchecked, none lost, no waiting file left behind."""
-    from test_sync_merge import held
+
+    def held(files):  # a song's whole hash changes with each tag written: by its audio
+        return {p: (f.hash or f.sha256, merge.canonical(f.fields), f.nonsound if f.hash is None
+                    else None) for p, f in files.items()}  # fmt: skip
 
     for c in sim.copies:
         landed = c.outcome.library if c.outcome is not None else c.base or sim.base
@@ -1583,8 +1756,8 @@ def settled(sim):
         assert {p for p in set(d) | set(o) if d.get(p) != o.get(p)} <= unheld(sim, c), sim.log
         assert c.disk.unchecked == [] and c.disk.refused == 0
         assert c.lost == [] and c.impossible == []
-    views = [{p: f for p, f in v.items() if all(p not in unheld(sim, c) for c in sim.copies)}
-             for v in disks(sim)]  # fmt: skip
+    views = [{p: f for p, f in held(c.disk.files).items()
+              if all(p not in unheld(sim, x) for x in sim.copies)} for c in sim.copies]  # fmt: skip
     assert all(v == views[0] for v in views), sim.log
     assert sim.waiting() == {}
 

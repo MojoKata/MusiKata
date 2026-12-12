@@ -33,20 +33,23 @@ it is fetched (`Fetched`) and the batch moves it into place by a rename that nev
 another copy first.
 
 **Asking** (the receiver): each connection fetches one file at a time, the next wanted that no
-other connection is fetching and this one's copy hasn't refused lately, never one of the next
-album while a file of an earlier one is under way (the copy's connections share an album, so it
-comes whole before the next; a fetch freed, by `FREED`'s events, the driver pumps the copy's
-other connections, which may take it): `ask` for a span of it
-(SPAN bytes, AHEAD spans ahead of what has come), by whole hash, its path a hint; the sender
-answers each span with `part` messages, each naming the bytes of one data frame after it (so a
-connection carries the log's large entries between them, and a pause ends a transfer at its next
-frame), or `none` with why: it holds no file of that hash (MISSING), the file changed in the last
-minute (CHANGING) or while sent (CHANGED), it is paused (PAUSED), or an ask past the file's end
-(PAST: the waiting file starts over). A copy that said none is asked again after RETRY_S, or, for
-MISSING, once its log or the wants change (`Transfers.changed`) or a connection to it is made
-again; the bytes a copy sent of a file that changed since are removed. Any copy holding a file of
-the hash serves it, at the path asked or another; two copies offering one hash are asked one after
-the other, and a fetch broken off resumes from any of them, the bytes being the hash's.
+other connection is fetching and this one's copy hasn't refused lately, never one of the next album
+while a file of an earlier one is under way (the copy's connections share an album, so it comes
+whole before the next; a fetch freed, by `FREED`'s events, the driver pumps the copy's other
+connections, which may take it): `ask` for a span of it (SPAN bytes, AHEAD spans ahead of what has
+come), a song by its audio hash (its whole hash changes with every tag written, so any file of that
+audio serves), any other file by its whole hash, its path a hint; the sender answers each span with
+`part` messages, each naming the bytes of one data frame after it (so a connection carries the
+log's large entries between them, and a pause ends a transfer at its next frame) and declaring the
+whole hash of the file they are of (`whole`: the bytes held are of one declared file, and once
+whole are checked against it, a song's audio against the song's, the batch then writing the song's
+fields into it), or `none` with why: it holds no file of that hash (MISSING), the file changed in
+the last minute (CHANGING) or while sent (CHANGED), it is paused (PAUSED), or an ask past the
+file's end (PAST: the waiting file starts over). A copy that said none is asked again after
+RETRY_S, or, for MISSING, once its log or the wants change (`Transfers.changed`) or a connection to
+it is made again; the bytes a copy sent of a file that changed since are removed. Any copy holding
+a file of the hash serves it, at the path asked or another; two copies offering one hash are asked
+one after the other, and a fetch broken off resumes from any of them, the bytes being the hash's.
 
 **Offering** (the sender): a file is found by its whole hash (`Source.find`), offered once it has
 stood unchanged (size and modification time) for a minute (`stood`: its modification time a
@@ -89,7 +92,7 @@ import re
 import shutil
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, ClassVar, Protocol
 
 from musikata_core import scanner
@@ -242,6 +245,11 @@ def _hash(m: Message, name: str) -> str:
     return v
 
 
+def _maybe_hash(m: Message, name: str) -> str:
+    """A SHA-256 that may be absent or blank ("": not known)."""
+    return _hash(m, name) if m.get(name, "") != "" else ""
+
+
 def _count(m: Message, name: str, default: int | None = None) -> int:
     v = m.get(name, default)
     if type(v) is not int or not 0 <= v <= wire.MAX_FILE:
@@ -258,9 +266,11 @@ def _kind(m: Message) -> str:
 
 @dataclass(frozen=True)
 class Ask:
-    """The receiver asks bytes `at` to `upto` of the file of whole hash `sha256` (`path`, where
-    it is wanted, a hint), of the whole file (FILE), of the bytes outside its audio (OUTSIDE), or
-    of a picture by its hash alone (PICTURE)."""
+    """The receiver asks bytes `at` to `upto` of a file: a song's by its audio `hash` (any file of
+    that audio serves; `sha256`, the whole hash it was logged with, "" when not known), any other
+    file's by its whole hash `sha256`; `path`, where it is wanted, a hint. Of the whole file
+    (FILE), of the bytes outside its audio (OUTSIDE), or of a picture by its hash alone
+    (PICTURE)."""
 
     type: ClassVar[str] = ASK
     sha256: str
@@ -268,28 +278,34 @@ class Ask:
     at: int
     upto: int
     path: str = ""
+    hash: str = ""
 
     @classmethod
     def parse(cls, m: Message) -> Ask:
-        sha, kind, at, upto = _hash(m, "sha256"), _kind(m), _count(m, "at"), _count(m, "upto")
+        sha, audio, kind = _maybe_hash(m, "sha256"), _maybe_hash(m, "hash"), _kind(m)
+        at, upto = _count(m, "at"), _count(m, "upto")
+        if not (audio and kind != PICTURE) and not sha:
+            raise MessageError("ask: neither a song's audio hash nor a whole hash")
         if upto < at:
             raise MessageError("ask: upto before at")
         path = m.get("path", "")
         if not isinstance(path, str) or len(path) > _MAX_PATH:
             raise MessageError("ask: path not text")
-        return cls(sha, kind, at, upto, path)
+        return cls(sha, kind, at, upto, path, audio)
 
     def to_wire(self) -> Message:
         out: Message = {"type": self.type, "sha256": self.sha256, "kind": self.kind}
         out |= {"at": self.at, "upto": self.upto}
-        return out | ({"path": self.path} if self.path else {})
+        out |= {"path": self.path} if self.path else {}
+        return out | ({"hash": self.hash} if self.hash else {})
 
 
 @dataclass(frozen=True)
 class Part:
-    """`data` bytes from `at` of what an ask asked (an OUTSIDE ask's bytes counted outside the
-    audio), in the data frames after it; the sender's whole size, and for OUTSIDE where its audio
-    starts and ends."""
+    """`data` bytes from `at` of what an ask asked (its `sha256`, `hash` and `kind` said again;
+    an OUTSIDE ask's bytes counted outside the audio), in the data frames after it; the whole
+    hash of the file they are of, as the sender declares it (`whole`), its size, and for OUTSIDE
+    where its audio starts and ends."""
 
     type: ClassVar[str] = PART_TYPE
     sha256: str
@@ -299,6 +315,8 @@ class Part:
     data: int
     start: int = 0
     end: int = 0
+    whole: str = ""
+    hash: str = ""
 
     @property
     def total(self) -> int:
@@ -307,19 +325,20 @@ class Part:
 
     @classmethod
     def parse(cls, m: Message) -> Part:
-        sha, kind = _hash(m, "sha256"), _kind(m)
+        sha, audio, kind = _maybe_hash(m, "sha256"), _maybe_hash(m, "hash"), _kind(m)
         at, size, data = _count(m, "at"), _count(m, "size"), _count(m, "data")
         start, end = (_count(m, "start"), _count(m, "end")) if kind == OUTSIDE else (0, 0)
         if not start <= end <= size:
             raise MessageError("part: the audio not inside the file")
-        part = cls(sha, kind, at, size, data, start, end)
+        part = cls(sha, kind, at, size, data, start, end, _hash(m, "whole"), audio)
         if at + data > part.total:
             raise MessageError("part: past the file's end")
         return part
 
     def to_wire(self) -> Message:
         out: Message = {"type": self.type, "sha256": self.sha256, "kind": self.kind}
-        out |= {"at": self.at, "size": self.size}
+        out |= {"hash": self.hash} if self.hash else {}
+        out |= {"at": self.at, "size": self.size, "whole": self.whole}
         if self.kind == OUTSIDE:
             out |= {"start": self.start, "end": self.end}
         return out | {"data": self.data}
@@ -327,22 +346,25 @@ class Part:
 
 @dataclass(frozen=True)
 class Nothing:
-    """The sender can't send what an ask asked, and why (WHYS)."""
+    """The sender can't send what an ask asked (its `sha256`, `kind` and `hash` said again), and
+    why (WHYS)."""
 
     type: ClassVar[str] = NONE
     sha256: str
     kind: str
     why: str
+    hash: str = ""
 
     @classmethod
     def parse(cls, m: Message) -> Nothing:
         why = m.get("why")
         if why not in WHYS:
             raise MessageError(f"none: why not one of {', '.join(WHYS)}")
-        return cls(_hash(m, "sha256"), _kind(m), str(why))
+        return cls(_maybe_hash(m, "sha256"), _kind(m), str(why), _maybe_hash(m, "hash"))
 
     def to_wire(self) -> Message:
-        return {"type": self.type, "sha256": self.sha256, "kind": self.kind, "why": self.why}
+        out: Message = {"type": self.type, "sha256": self.sha256, "kind": self.kind}
+        return out | {"why": self.why} | ({"hash": self.hash} if self.hash else {})
 
 
 def parse(m: Message) -> Ask | Part | Nothing:
@@ -364,13 +386,22 @@ def parse(m: Message) -> Ask | Part | Nothing:
 class Want:
     """Bytes a batch waits for: a file to place at `path` (FILE), the change outside MusiKata's
     fields of the file at `path`, whose audio `hash` it keeps (OUTSIDE), or a picture by its hash
-    alone (PICTURE, of unknown size); `sha256`, its whole hash, and `size`, its bytes."""
+    alone (PICTURE, of unknown size); `sha256`, its whole hash as logged ("" when not known),
+    `size`, its bytes as logged, and a song's audio `hash`, by which it is asked: a song's whole
+    hash changes with every tag written, so the bytes are checked against the hash the sender
+    declares and their audio against the song's, and the batch writes the song's fields into it
+    (decision of Dec 12)."""
 
     kind: str
     sha256: str
     path: str = ""
     size: int = 0
     hash: str | None = None
+
+    @property
+    def song(self) -> bool:
+        """Asked by its audio hash: a song's file, or its change outside MusiKata's fields."""
+        return self.hash is not None and self.kind != PICTURE
 
     @property
     def key(self) -> tuple[bool, str]:
@@ -412,6 +443,10 @@ class Files(Protocol):
     def check(self, want: Want) -> str | None:
         """The whole hash of its waiting file; None when it can't be read."""
 
+    def audio(self, want: Want) -> str | None:
+        """The audio hash of its waiting file, read as the kind its place's name says (A2.3);
+        None when it can't be read."""
+
     def splice(self, want: Want, start: int, end: int, size: int) -> bool:
         """The waiting file's bytes, those outside the sender's audio (`start` to `end` of
         `size`), made the whole file around this copy's own audio (the file at `want.path`):
@@ -432,12 +467,13 @@ class Files(Protocol):
 
 @dataclass(frozen=True)
 class Held:
-    """A file the sender found for an ask: where (its path, or a blob's name), its size and
-    modification time (UTC ms), where its audio starts and ends (an OUTSIDE ask's), and a
-    picture's bytes when taken from a file."""
+    """A file the sender found for an ask: where (its path, or a blob's name), its size, its
+    whole hash (what the sender declares), its modification time (UTC ms), where its audio starts
+    and ends (an OUTSIDE ask's), and a picture's bytes when taken from a file."""
 
     where: str
     size: int
+    sha256: str = ""
     mtime_ms: int = 0
     start: int = 0
     end: int = 0
@@ -448,7 +484,8 @@ class Source(Protocol):
     """The sender's files (`DiskSource` on a real disk)."""
 
     def find(self, ask: Ask) -> Held | None:
-        """A file of the ask's whole hash (at its path first, else any), or None."""
+        """A file of the ask's audio hash (a song's) or whole hash (any other's), at its path
+        first, else any, with its whole hash worked out; or None."""
 
     def look(self, held: Held) -> tuple[int, int] | None:
         """Its size and modification time now; None when it is gone."""
@@ -543,6 +580,7 @@ class Fetch:
     done: bool = False
     gone: bool = False
     whole: bool = False  # an OUTSIDE want fetched whole
+    declared: str | None = None  # the whole hash the sender of the bytes held declared
     later: dict[str, float] = field(default_factory=dict)
     until: float = 0.0  # its waiting file couldn't be written: not asked of any copy before
 
@@ -555,8 +593,8 @@ class Fetch:
         """Its bytes gone: from the start again."""
         self.at = self.asked = self.start = self.end = self.size = 0
         self.asked_any = False
-        self.source = None
-        self.total = self.want.size if self.kind == FILE else None
+        self.source = self.declared = None
+        self.total = self.want.size if self.kind == FILE and not self.want.song else None
 
 
 class Transfers:
@@ -595,14 +633,15 @@ class Transfers:
                 continue
             if old is not None:
                 self._moot(old)
-            f = new[w.key] = Fetch(w, total=w.size if w.kind == FILE else None)
+            f = new[w.key] = Fetch(w)
+            f.restart()
             held = self.files.held(w)
             if held is None:
                 continue
-            if w.kind != PICTURE and held == w.size and self.files.check(w) == w.sha256:
+            if f.total is not None and held == w.size and self.files.check(w) == w.sha256:
                 f.done, f.at = True, held
                 events.append(Fetched(w))
-            elif w.kind == PICTURE or held < w.size:
+            elif f.total is None or held < w.size:  # a song's, a picture's: the sender says
                 f.at = held
             else:  # past the file's end, or whole and not its hash: starts over
                 self.files.drop(w)
@@ -688,11 +727,11 @@ class Transfers:
         if self.short and self.now() < self.room_at:
             return self.short
         size, free = self.files.space()
-        need = f.want.size - (f.at if f.kind == FILE else 0)
+        need = max(0, f.want.size - (f.at if f.kind == FILE else 0))
         if room.fits(need, size, free):
             self.short = 0
             return 0
-        rest = sum(f.want.size - (f.at if f.kind == FILE else 0)
+        rest = sum(max(0, f.want.size - (f.at if f.kind == FILE else 0))
                    for f in self.fetches.values() if not f.done)  # fmt: skip
         self.short = max(1, room.short_by(rest, size, free))
         self.room_at = self.now() + ROOM_S
@@ -814,7 +853,7 @@ class Exchange:
             s = self._asks[0]
             a = s.ask
             if t.paused:
-                out.send.append(Nothing(a.sha256, a.kind, PAUSED).to_wire())
+                out.send.append(Nothing(a.sha256, a.kind, PAUSED, a.hash).to_wire())
                 self._asks.popleft()
                 continue
             if t.bucket.wait(t.now()) > 0:
@@ -822,12 +861,12 @@ class Exchange:
             if s.held is None:
                 why = self._find(s)
                 if why is not None:
-                    out.send.append(Nothing(a.sha256, a.kind, why).to_wire())
+                    out.send.append(Nothing(a.sha256, a.kind, why, a.hash).to_wire())
                     self._asks.popleft()
                     continue
             assert s.held is not None
             h = s.held
-            part = Part(a.sha256, a.kind, s.at, h.size, 0, h.start, h.end)
+            part = Part(a.sha256, a.kind, s.at, h.size, 0, h.start, h.end, h.sha256, a.hash)
             upto = min(a.upto, part.total)
             n = min(self.part, upto - s.at)
             if n <= 0:  # an ask of nothing (an empty file), or at the end: said as such
@@ -835,16 +874,15 @@ class Exchange:
                 self._asks.popleft()
                 continue
             if h.data is None and self.source.look(h) != (h.size, h.mtime_ms):
-                out.send.append(Nothing(a.sha256, a.kind, CHANGED).to_wire())
+                out.send.append(Nothing(a.sha256, a.kind, CHANGED, a.hash).to_wire())
                 self._asks.popleft()
                 continue
             chunk = self._read(h, a.kind, s.at, n)
             if chunk is None or len(chunk) != n:
-                out.send.append(Nothing(a.sha256, a.kind, MISSING).to_wire())
+                out.send.append(Nothing(a.sha256, a.kind, MISSING, a.hash).to_wire())
                 self._asks.popleft()
                 continue
-            out.send += [Part(a.sha256, a.kind, s.at, h.size, n, h.start, h.end).to_wire(),
-                         Data(chunk)]  # fmt: skip
+            out.send += [replace(part, data=n).to_wire(), Data(chunk)]
             t.bucket.take(n, t.now())
             s.at += n
             if s.at >= upto:
@@ -883,19 +921,25 @@ class Exchange:
 
     # ----- the receiver's side
 
-    def _ours(self, sha256: str, kind: str) -> Fetch | None:
+    def _ours(self, sha256: str, audio: str, kind: str) -> Fetch | None:
         f = self.fetch
-        if f is None or f.gone or f.by != self.other or (sha256, kind) != (f.want.sha256, f.kind):
+        if f is None or f.gone or f.by != self.other or not _of(f, sha256, audio, kind):
             return None
         return f
 
     def _parted(self, out: Out, p: Part) -> None:
-        f = self._ours(p.sha256, p.kind)
+        f = self._ours(p.sha256, p.hash, p.kind)
         if f is None:
             return  # a fetch given up, or another's: its data passed by
-        if f.kind == FILE and p.size != f.want.size:
-            self._mismatch(out, f)
+        if not f.want.song and (p.whole != f.want.sha256 or f.total not in (None, p.size)):
+            self._mismatch(out, f)  # a file that isn't a song is its whole hash, or nothing
             return
+        if f.declared is not None and p.whole != f.declared:  # another file than the bytes held
+            self.t.files.drop(f.want)  # (a copy whose tags differ): they go, and it comes whole
+            f.restart()
+            if p.at:
+                return
+        f.declared = p.whole
         if f.total is None:
             f.total, f.start, f.end, f.size = p.total, p.start, p.end, p.size
         elif (f.total, f.start, f.end) != (p.total, p.start, p.end):
@@ -914,7 +958,7 @@ class Exchange:
         self._owed -= len(chunk)
         if self._owed <= 0:
             self._part = None
-        if f is None or f.gone or (p.sha256, p.kind) != (f.want.sha256, f.kind):
+        if f is None or f.gone or not _of(f, p.sha256, p.hash, p.kind) or f.declared != p.whole:
             return
         if not self.t.files.write(f.want, f.at, chunk):
             log.warning("%s's waiting file couldn't be written: it starts over", f.want.path)
@@ -938,8 +982,8 @@ class Exchange:
         if f.kind == OUTSIDE and not files.splice(w, f.start, f.end, f.size):
             self._mismatch(out, f)
             return
-        if files.check(w) != w.sha256:
-            self._mismatch(out, f)
+        if files.check(w) != f.declared or (w.song and files.audio(w) != w.hash):
+            self._mismatch(out, f)  # not the bytes declared, or not the song's audio
             return
         files.done(w)
         f.done, f.by = True, None
@@ -960,7 +1004,7 @@ class Exchange:
         self._free(f)
 
     def _nothing(self, out: Out, n: Nothing) -> None:
-        f = self._ours(n.sha256, n.kind)
+        f = self._ours(n.sha256, n.hash, n.kind)
         if f is None:
             return
         if n.why == PAST:  # what is held runs past the sender's file: from the start
@@ -1010,7 +1054,9 @@ class Exchange:
             upto = f.asked + self.span
             if f.total is not None:
                 upto = min(upto, f.total)
-            out.send.append(Ask(f.want.sha256, f.kind, f.asked, upto, f.want.path).to_wire())
+            audio = (f.want.hash or "") if f.want.song else ""
+            ask = Ask(f.want.sha256, f.kind, f.asked, upto, f.want.path, audio)
+            out.send.append(ask.to_wire())
             t.bucket.take(upto - f.asked, t.now())
             f.asked, f.asked_any = upto, True
 
@@ -1019,6 +1065,15 @@ class Exchange:
             return
         self._serve(out)
         self._ask(out)
+
+
+def _of(f: Fetch, sha256: str, audio: str, kind: str) -> bool:
+    """Whether a part or a none is of what fetch `f` asks."""
+    return (sha256, audio, kind) == (
+        f.want.sha256,
+        (f.want.hash or "") if f.want.song else "",
+        f.kind,
+    )
 
 
 # ---------- the frames out
@@ -1159,6 +1214,13 @@ class DiskFiles:
     def check(self, want: Want) -> str | None:
         return _sha256(self.path(want))
 
+    def audio(self, want: Want) -> str | None:
+        try:
+            return scanner.audio_hash(self.path(want), kind_of(want.path))
+        except OSError as e:
+            log.warning("couldn't read %s: %s", self.path(want), e)
+            return None
+
     def splice(self, want: Want, start: int, end: int, size: int) -> bool:
         """The bytes outside the sender's audio, in the waiting file, written around this copy's
         own audio into a temporary file beside it, which then takes the waiting file's place."""
@@ -1229,9 +1291,10 @@ class DiskFiles:
 
 
 class DiskSource:
-    """The sender's files on a real disk (`Source`): a file by the whole hash its record row holds
-    (`rows`: the record's, by path), a picture from `blobs/`, checked against its name, or from a
-    file that holds it (`picture`, the tags' reader: its bytes, or None)."""
+    """The sender's files on a real disk (`Source`): a song by the audio hash its record row holds,
+    any other file by its whole hash (`rows`: the record's, by path), its whole hash worked out
+    as it is offered (kept while its size and time stay); a picture from `blobs/`, checked against
+    its name, or from a file that holds it (`picture`, the tags' reader: its bytes, or None)."""
 
     def __init__(
         self,
@@ -1240,12 +1303,16 @@ class DiskSource:
         picture: Callable[[str], bytes | None] = lambda sha: None,
     ) -> None:
         self.root, self._rows, self._picture = root, rows, picture
+        self._wholes: dict[tuple[str, int, int], str] = {}
 
     def find(self, ask: Ask) -> Held | None:
         if ask.kind == PICTURE:
             return self._find_picture(ask.sha256)
         rows = self._rows()
-        paths = sorted(p for p, r in rows.items() if r.sha256 == ask.sha256)
+        if ask.hash:
+            paths = sorted(p for p, r in rows.items() if r.hash == ask.hash)
+        else:
+            paths = sorted(p for p, r in rows.items() if r.hash is None and r.sha256 == ask.sha256)
         if ask.path in paths:
             paths.remove(ask.path)
             paths.insert(0, ask.path)
@@ -1259,8 +1326,22 @@ class DiskSource:
                         start, end = scanner.audio_range(f, st.st_size, kind_of(p))
             except OSError:
                 continue
-            return Held(p, st.st_size, st.st_mtime_ns // 1_000_000, start, end)
+            whole = self._whole(p, full, st.st_size, st.st_mtime_ns)
+            if whole is None or (not ask.hash and whole != ask.sha256):
+                continue  # unreadable, or changed since the record: not the file asked
+            return Held(p, st.st_size, whole, st.st_mtime_ns // 1_000_000, start, end)
         return None
+
+    def _whole(self, path: str, full: str, size: int, mtime_ns: int) -> str | None:
+        key = (path, size, mtime_ns)
+        if key not in self._wholes:
+            whole = _sha256(full)
+            if whole is None:
+                return None
+            if len(self._wholes) >= 4096:
+                self._wholes.clear()
+            self._wholes[key] = whole
+        return self._wholes[key]
 
     def _find_picture(self, sha: str) -> Held | None:
         data = None
@@ -1270,7 +1351,7 @@ class DiskSource:
             data = self._picture(sha)
         if data is None or hashlib.sha256(data).hexdigest() != sha:
             return None
-        return Held(sha, len(data), data=data)
+        return Held(sha, len(data), sha, data=data)
 
     def look(self, held: Held) -> tuple[int, int] | None:
         try:

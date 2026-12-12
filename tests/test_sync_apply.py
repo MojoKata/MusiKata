@@ -1117,6 +1117,24 @@ def test_an_outside_change_put_in_place_writes_again_the_fields_edited_here(tmp_
     assert tags == []  # the same fields: nothing written
 
 
+def test_a_file_placed_holds_the_librarys_fields_written_where_its_bytes_hold_others(tmp_path):
+    """Decision 1 (Dec 12): a song fetched by its audio holds the fields of the copy that sent
+    it; once placed, the library's current fields are written into it (and nothing is written
+    when they are the same)."""
+    root = a_root(tmp_path)
+    tags = []
+    fetched = write(tmp_path / "in" / "n.musikata-sync", "n")
+    folder = a_folder(root, tags=tags, waiting=lambda s: str(fetched))
+    winning = record.Row("New/n.flac", fields={"year": 2021})
+    folder.place(apply.Step(PLACE, "New/n.flac", ("New/n.flac", "h"), now=winning))
+    assert (root / "New" / "n.flac").read_text() == "n"
+    assert tags == [(str(root / "New" / "n.flac"), {"year": 2021})]
+    fetched = write(tmp_path / "in" / "m.musikata-sync", "m")
+    tags.clear()
+    folder.place(apply.Step(PLACE, "New/m.flac", ("New/m.flac", "h"), now=record.Row("x")))
+    assert tags == []
+
+
 def test_a_drive_without_a_trash_refuses_a_delete(tmp_path):
     root = a_root(tmp_path)
     write(root / "a.flac", "a")
