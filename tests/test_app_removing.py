@@ -38,6 +38,7 @@ from musikata.removing import (
 )
 from musikata_core import db, history, organize, rootfiles, scanner, settings, tags
 from musikata_core.organize import Going, Removal
+from musikata_core.sync import apply
 from musikata_core.tags import Failed, Job, Outcome
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
@@ -147,8 +148,9 @@ class Trash:
         self.given.append(path)
         if os.path.basename(path) in self.refuse:
             return False
-        shutil.move(path, os.path.join(self.where, os.path.basename(path)))
-        return True
+        to = os.path.join(self.where, os.path.basename(path))
+        shutil.move(path, to)
+        return to  # where it went, as art.to_trash_at says
 
 
 def make(music, index, tmp_path, **kw):
@@ -518,7 +520,7 @@ def test_delete_and_the_menus_ask_in_the_window_with_no_qml_warning(shell, qtbot
 def test_an_exclusion_and_a_move_to_trash_are_logged_for_sync(root, tmp_path, qtbot):
     """R2.11.1 and R2.11 in a paired library (A8.10, R20.13): the folder's exclusion travels as an
     `exclude` entry, never its .musikataignore; a Move to trash is logged from what its batch
-    wrote, the files it took."""
+    wrote, the files it took, and where the trash put each is kept in trashed.json."""
     music, index = root
     r = make(music, index, tmp_path)
     try:
@@ -533,5 +535,8 @@ def test_an_exclusion_and_a_move_to_trash_are_logged_for_sync(root, tmp_path, qt
         answered(r, qtbot)
         ((where, saved),) = journal.saved_
         assert where == music and [os.path.basename(t.path) for t in saved] == ["a.wav"]
+        (kept,) = apply.load_binned(music)  # where the trash put it, kept for sync (A8.14)
+        assert (kept.path, kept.trash) == ("Ember/a.wav", os.path.join(r.trash_.where, "a.wav"))
+        assert kept.hash == saved[0].hash
     finally:
         close(r)

@@ -42,7 +42,13 @@ as the scan reads them (`look`), and its counter moved on, in the same step (A8.
 logs the change again. An entry that can't be made (this copy holds less of its own log than it
 made, `log.OwnLogCut`) or kept stops there, the record left as it was: the next scan finds the rest
 and logs it (A8.12). Saves run on the pool's threads and the exchange on the sync thread: every
-call takes `lock`, which the engine takes too."""
+call takes `lock`, which the engine takes too.
+
+**Move to trash** in a paired library keeps where the trash put each file (`kept_trash`), as sync's
+own trash steps do, so a song a winning edit brings back is restored from this copy's trash
+(A8.14). **The change history's entries of sync** (A3.5): a received batch's from its steps
+(`received_entry`, "From Laptop: …") and what a scan found from its difference (`found_entry`,
+"Found on Desktop: …"), written unless the history is off (`keep_history`)."""
 
 from __future__ import annotations
 
@@ -691,6 +697,67 @@ def _brought_up(rec: records.Record, log_: logs.Log, rows: Mapping[str, Row]) ->
     fp = log_.fingerprint_at(own, n) or logs.NONE
     seen = dict(rec.seen) | ({own: (n, fp)} if n else {})
     return replace(rec, log=own, n=n, fingerprint=fp, seen=seen, rows=dict(rows))
+
+
+# ---------- Move to trash, kept where the trash put it (decision 2 of Dec 12, A8.14)
+
+TrashAt = Callable[[str], "str | bool | None"]  # moves to the trash: where it went, or whether
+
+
+def _contents(
+    root: str, full: str, look: Callable[[str], Row | None]
+) -> list[tuple[str, str, Row]]:
+    """Each file at `full` (a file, or every file under a folder) before it goes to the trash: its
+    path under the root, its path inside what goes ("" for the file itself), and its row as the
+    scan reads it."""
+    rel = rootfiles.path_under(root, full)
+    if rel is None:
+        return []
+    if not os.path.isdir(full):
+        row = look(rel)
+        return [(rel, "", row)] if row is not None else []
+    out = []
+    for folder, _dirs, files in os.walk(full):
+        for name in sorted(files):
+            inside = os.path.relpath(os.path.join(folder, name), full)
+            row = look(f"{rel}/{inside.replace(os.sep, '/')}")
+            if row is not None:
+                out.append((row.path, inside, row))
+    return out
+
+
+def kept_trash(
+    root: str,
+    trash: TrashAt,
+    logging: Callable[[], bool],
+    look: Callable[[str], Row | None] | None = None,
+) -> Callable[[str], bool]:
+    """Move to trash's own trash (R2.11, an `art.Trash`) in a paired library (`logging`): the file
+    or folder moved by `trash` (`art.to_trash_at`), and where the trash put each file kept in
+    `.musikata/sync/trashed.json` with its hashes (a song's audio hash, any other file's whole
+    hash), as sync's own trash steps keep them (`apply.Folder.trash`), so a song a winning edit
+    brings back is restored from this copy's trash. While not paired, or when `trash` says only
+    whether it moved (a bool), nothing is kept; one that can't be kept is logged."""
+    read = look or looker(root)
+
+    def move(full: str) -> bool:
+        if not logging():
+            return bool(trash(full))
+        files = _contents(root, full, read)
+        where = trash(full)
+        if not where:
+            return False
+        if isinstance(where, str) and files:
+            binned = [
+                apply.Binned(path, os.path.join(where, inside) if inside else where, row.size,
+                             row.hash, row.sha256 if row.hash is None else None)
+                for path, inside, row in files
+            ]  # fmt: skip
+            if not apply.save_binned(root, [*apply.load_binned(root), *binned]):
+                log.warning("where %s went in the trash couldn't be kept", full)
+        return True
+
+    return move
 
 
 # ---------- the change history's entries of sync (A3.5, R20.13, R20.16)

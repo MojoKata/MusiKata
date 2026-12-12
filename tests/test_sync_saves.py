@@ -391,3 +391,76 @@ def test_a_file_brought_in_that_is_gone_before_it_is_hashed_is_left_to_the_scan(
     assert lib.journal.saved(lib.root, [moved]).entries == []
     lib.journal.detach()
     assert lib.journal.saved(lib.root, [moved]).entries == []
+
+
+# ---------- Move to trash, kept where the trash put it (A8.14)
+
+
+def test_move_to_trash_in_a_paired_library_keeps_where_the_trash_put_each_file(lib, tmp_path):
+    """Decision 2 of Dec 12 (S6's leftover): a song, a file that isn't one and a folder's files
+    moved to the trash by Move to trash are kept in trashed.json by their hashes, as sync's own
+    trash steps keep them, so a song a winning edit brings back comes from this copy's trash;
+    nothing kept while the library isn't paired, by a trash that says only whether, or when
+    nothing went."""
+    from musikata_core.sync import apply
+
+    bin_ = tmp_path / "Trash"
+    bin_.mkdir()
+    paired = [True]
+
+    def to_trash_at(full: str) -> str:
+        where = str(bin_ / os.path.basename(full))
+        shutil.move(full, where)
+        return where
+
+    song_hash, cover_sha = lib.look(SONG).hash, lib.look("LD/cover.jpg").sha256
+    os.makedirs(lib.full("Live"))
+    shutil.copyfile(lib.full(MP3), lib.full("Live/1.mp3"))
+    live_hash = lib.look("Live/1.mp3").hash
+    move = journal.kept_trash(lib.root, to_trash_at, lambda: paired[0])
+    assert move(lib.full(SONG)) and move(lib.full("LD/cover.jpg")) and move(lib.full("Live"))
+    kept = {b.path: b for b in apply.load_binned(lib.root)}
+    assert set(kept) == {SONG, "LD/cover.jpg", "Live/1.mp3"}
+    assert (kept[SONG].trash, kept[SONG].hash, kept[SONG].sha256) == (
+        str(bin_ / "01.flac"), song_hash, None)  # fmt: skip
+    assert (kept["LD/cover.jpg"].hash, kept["LD/cover.jpg"].sha256) == (None, cover_sha)
+    assert kept["Live/1.mp3"].trash == str(bin_ / "Live" / "1.mp3")
+    assert kept["Live/1.mp3"].hash == live_hash
+    paired[0] = False
+    assert move(lib.full(MP3)) and len(apply.load_binned(lib.root)) == 3
+    paired[0] = True
+    note = lib.full("LD/note.txt")
+    with open(note, "w") as f:
+        f.write("ripped")
+    gone = journal.kept_trash(lib.root, lambda f: os.remove(f) is None, lambda: True)
+    assert gone(note) and not os.path.exists(note)  # it says only whether: nothing kept
+    with open(note, "w") as f:
+        f.write("ripped")
+    assert not journal.kept_trash(lib.root, lambda f: None, lambda: True)(note)  # it couldn't
+    outside = tmp_path / "outside.txt"
+    outside.write_text("x")
+    assert journal.kept_trash(lib.root, to_trash_at, lambda: True)(str(outside))
+    assert len(apply.load_binned(lib.root)) == 3
+
+
+def test_a_trash_place_that_can_t_be_kept_is_said_and_a_file_unread_passed_by(
+    lib, tmp_path, caplog
+):
+    from musikata_core.sync import apply
+
+    bin_ = tmp_path / "Bin"
+    bin_.mkdir()
+    os.makedirs(lib.full("Live"))
+    (tmp_path / "Music" / "Live" / "locked.txt").write_text("x")
+    (tmp_path / "Music" / "Live" / "locked.txt").chmod(0)
+    shutil.copyfile(lib.full(MP3), lib.full("Live/1.mp3"))
+    os.makedirs(apply.binned_path(lib.root))  # trashed.json can't be written: a folder there
+
+    def to_trash_at(full: str) -> str:
+        where = str(bin_ / os.path.basename(full))
+        os.chmod(os.path.join(full, "locked.txt"), 0o644)
+        shutil.move(full, where)
+        return where
+
+    assert journal.kept_trash(lib.root, to_trash_at, lambda: True)(lib.full("Live"))
+    assert "couldn't be kept" in caplog.text
