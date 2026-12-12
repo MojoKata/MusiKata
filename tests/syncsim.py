@@ -69,7 +69,7 @@ class Copy:
     name: str
     records: cluster.Records | None = None
     rekeys: int = 0
-    handed: bool = True  # its own removal is held by another copy (or it signed none)
+    delivered: set[str] = field(default_factory=set)  # the removals it made, delivered
 
     @property
     def computer(self) -> str:
@@ -98,6 +98,8 @@ class Link:
     sessions: dict[int, Session]
     last: dict[int, int] = field(default_factory=dict)  # each way's last delivery time (its order)
     open: bool = True
+    bye: dict[int, int] = field(default_factory=dict)  # each side's bye, by its frame's number
+    handed: dict[int, tuple[str, ...]] = field(default_factory=dict)  # the records each bye carried
 
 
 @dataclass(frozen=True)
@@ -115,6 +117,19 @@ class Verdict:
     @property
     def agreed(self) -> bool:
         return all(self.views[a] == self.views[b] for a, b in self.mutual)
+
+
+@dataclass(frozen=True)
+class Gaps:
+    """What `Sim.gaps` found: none of it, once every removal is delivered (A8.9)."""
+
+    stranded: frozenset[int]
+    unheard: tuple[tuple[int, int], ...]  # (remover, removed)
+    unhanded: tuple[int, ...]  # copies whose self-removal no other holds
+    untold: tuple[tuple[int, int], ...]  # copies that removed each other, a notice missing
+
+    def __bool__(self) -> bool:
+        return bool(self.stranded or self.unheard or self.unhanded or self.untold)
 
 
 def members_of(view: cluster.Cluster | None) -> tuple[tuple[str, str, str], ...] | None:
@@ -153,6 +168,7 @@ class Sim:
         self.queue: list[tuple[int, int, int, Link, int, bytes]] = []  # at, seq, ...
         self.seq = 0
         self.log: list[str] = []
+        self.made: list[tuple[int, cluster.Removal, int]] = []  # who removed what, of whom
 
     # ----- what copies do
 
@@ -189,7 +205,6 @@ class Sim:
             [cluster.rename(b.key, a.records.cluster, b.name, b.clock.ms())]
         ).records
         a.records = b.records
-        b.handed = True
         self._held(i)
         self._held(j)
         self.log.append(f"{i} pairs {j}")
@@ -211,9 +226,9 @@ class Sim:
         held = a.records.work_out().member(self.copies[j].computer)
         if held is None:
             return False
-        a.records = a.records.add(
-            [a.records.removal(a.key, held.fingerprint, a.clock.ms())]
-        ).records
+        removal = a.records.removal(a.key, held.fingerprint, a.clock.ms())
+        a.records = a.records.add([removal]).records
+        self.made.append((i, removal, j))
         self._held(i)
         self.log.append(f"{i} removes {j}")
         return True
@@ -223,8 +238,9 @@ class Sim:
         a = self.copies[i]
         if not a.inside or a.records is None:
             return False
-        a.records = a.records.add([a.records.removal(a.key, a.fp, a.clock.ms())]).records
-        a.handed = False
+        removal = a.records.removal(a.key, a.fp, a.clock.ms())
+        a.records = a.records.add([removal]).records
+        self.made.append((i, removal, i))
         self._held(i)
         self.log.append(f"{i} leaves")
         return True
@@ -253,18 +269,22 @@ class Sim:
         self.cut_off.discard(i)
 
     def connect_all(self) -> None:
-        """Every copy calls each copy it holds a member (a removed copy only to hand over its own
-        removal), unless a connection between the two is open."""
+        """Every copy calls each copy it holds a member while it is in, and, in or out, each
+        computer it still has a removal to deliver to (`cluster.deliveries`), unless its own call
+        to it is open (the other's call to it may be: both call, as two computers do, and a call
+        the other refuses doesn't stand in for this one's)."""
         for c in self.copies:
-            if c.n in self.cut_off or c.records is None or not (c.inside or not c.handed):
+            if c.n in self.cut_off or c.records is None:
                 continue
-            for m in c.records.work_out().members:
-                j = next((d.n for d in self.copies if d.computer == m.computer), None)
+            computers = [m.computer for m in c.records.work_out().members] if c.inside else []
+            owed = cluster.deliveries(c.records, c.computer, c.delivered)
+            computers += [d.computer for d in owed]
+            for computer in dict.fromkeys(computers):
+                j = next((d.n for d in self.copies if d.computer == computer), None)
                 if j is None or j == c.n or j in self.cut_off:
                     continue
-                if any(
-                    link.open and {link.caller, link.listener} == {c.n, j} for link in self.links
-                ):
+                mine = [link for link in self.links if (link.caller, link.listener) == (c.n, j)]
+                if any(link.open for link in mine):
                     continue
                 self._call(c.n, j)
 
@@ -304,6 +324,7 @@ class Sim:
             if isinstance(event, Learned):
                 self._learned(side, link.sessions[side])
             elif isinstance(event, Closed):
+                link.handed[side] = event.handed
                 self._closed(link, side)
 
     def _send(self, link: Link, side: int, message: wire.Message) -> None:
@@ -314,6 +335,8 @@ class Sim:
             at = max(self.now + self.rng.randint(*self.delay_ms), link.last.get(to, 0))
             link.last[to] = at
             self.seq += 1
+            if message["type"] == "bye":
+                link.bye[side] = self.seq
             heapq.heappush(self.queue, (at, self.seq, to, link, side, frame))
 
     def _closed(self, link: Link, side: int) -> None:
@@ -347,7 +370,7 @@ class Sim:
         for _ in range(steps):
             if not self.queue or (until is not None and self.queue[0][0] > until):
                 break
-            at, _, to, link, side, frame = heapq.heappop(self.queue)
+            at, seq, to, link, side, frame = heapq.heappop(self.queue)
             self.now = max(self.now, at)
             s = link.sessions[to]
             if s.closed:
@@ -356,21 +379,27 @@ class Sim:
                 self._end(link)
                 continue
             self._step(link, to, s.receive(frame))
-            self._handed(to)
+            self._delivered(to, s)
+            if link.bye.get(side) == seq:  # its last word read: the connection closed gracefully
+                self._delivered(side, None, link.handed.get(side, ()), self.copies[to].fp)
         else:  # pragma: no cover - only a runaway exchange gets here
             raise AssertionError(f"still exchanging after {steps} deliveries: {self.log[-5:]}")
         if until is not None:
             self.now = max(self.now, until)
 
-    def _handed(self, i: int) -> None:
+    def _delivered(
+        self, i: int, s: Session | None, holds: tuple[str, ...] = (), key: str = ""
+    ) -> None:
+        """What copy `i` now knows the other holds (a session's `theirs`, or what its refusal
+        carried once read) marks the removals it made delivered (`cluster.delivered`)."""
         c = self.copies[i]
-        if c.handed or c.records is None:
+        if c.records is None:
             return
-        mine = [r for r in c.records.work_out().removals if r.removed == c.fp and r.remover == c.fp]
-        for link in self.links:
-            s = link.sessions.get(i)
-            if s is not None and any(r.fingerprint in s.theirs for r in mine):
-                c.handed = True
+        if s is not None:
+            if s.other_key is None or not s.theirs:
+                return
+            holds, key = tuple(s.theirs), keys.fingerprint(s.other_key)
+        c.delivered |= cluster.delivered(c.records, c.computer, key, holds)
 
     # ----- scenarios
 
@@ -399,25 +428,62 @@ class Sim:
                 self.connect_all()
             self.run(until=self.now + self.rng.randint(0, 60))
 
-    def heal(self, rounds: int = 12) -> None:
-        """Every copy joined, faults off, and copies connecting until no record moves."""
+    def heal(self, rounds: int = 16) -> None:
+        """Every copy joined, faults off, and copies connecting until neither a record nor a mark
+        of delivery moves for two rounds (a call blocked by the other's, open in its place, is
+        made in the next)."""
         self.cut_off.clear()
         self.drop = self.duplicate = 0.0
         self.run()
+        quiet = 0
         for _ in range(rounds):
-            before = [None if c.records is None else c.records.fingerprints for c in self.copies]
+            before = self._state()
             self.connect_all()
             self.run()
-            after = [None if c.records is None else c.records.fingerprints for c in self.copies]
-            if before == after:
+            quiet = quiet + 1 if self._state() == before else 0
+            if quiet == 2:
                 return
         raise AssertionError(f"records still moving after {rounds} rounds: {self.log}")
+
+    def _state(self) -> list[tuple[frozenset[str] | None, frozenset[str]]]:
+        return [
+            (None if c.records is None else c.records.fingerprints, frozenset(c.delivered))
+            for c in self.copies
+        ]
 
     def holds_in(self, a: int, b: int) -> bool:
         """Whether copy `a` holds copy `b` a member: `b`'s id with the key `b` has now."""
         view = self.copies[a].view()
         m = None if view is None else view.member(self.copies[b].computer)
         return m is not None and m.fingerprint == self.copies[b].fp
+
+    def gaps(self) -> Gaps:
+        """What the copies were left not knowing, after `heal`: newcomers stranded, removals of
+        another the removed computer (still on the key removed) lacks, self-removals no other copy
+        holds though a copy it holds in is there to take them, and two copies that removed each
+        other apart without both their notices."""
+        n = range(len(self.copies))
+        unheard, unhanded = [], []
+        made_by: dict[tuple[int, int], cluster.Removal] = {}
+        for maker, r, target in self.made:
+            copy = self.copies[target]
+            if target != maker:
+                made_by[maker, target] = r
+                if copy.fp == r.removed and r.fingerprint not in copy.records:
+                    unheard.append((maker, target))
+            elif any(self.holds_in(maker, k) for k in n if k != maker) and not any(
+                r.fingerprint in (self.copies[k].records or ()) for k in n if k != maker
+            ):
+                unhanded.append(maker)
+        untold = []
+        for a, b in made_by:
+            if a < b and (b, a) in made_by:
+                ca, cb = self.copies[a], self.copies[b]
+                current = made_by[a, b].removed == cb.fp and made_by[b, a].removed == ca.fp
+                told = [c.view().notice(c.fp) is not None for c in (ca, cb)]
+                if current and not all(told):
+                    untold.append((a, b))
+        return Gaps(self.verdict().stranded, tuple(unheard), tuple(unhanded), tuple(untold))
 
     def verdict(self) -> Verdict:
         n = range(len(self.copies))

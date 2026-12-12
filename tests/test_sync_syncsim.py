@@ -16,7 +16,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from syncsim import Sim
 
-from musikata_core.sync import keys
+from musikata_core.sync import cluster, keys
 
 
 def names(sim, i):
@@ -83,10 +83,12 @@ def test_unpair_this_computer_is_handed_to_a_copy_and_from_it_to_the_others():
     settled(sim)
     sim.cut(0)
     sim.leave(2)
-    assert not sim.copies[2].handed
+    (own,) = [r for r in sim.copies[2].records.work_out().removals]
+    assert own.fingerprint not in sim.copies[2].delivered
     sim.connect_all()
     sim.run()
-    assert sim.copies[2].handed  # 1 holds it: 2 calls no one now
+    assert own.fingerprint in sim.copies[2].delivered  # 1 holds it: 2 calls no one now
+    assert not cluster.deliveries(sim.copies[2].records, sim.copies[2].computer, {own.fingerprint})
     assert names(sim, 1) == ["Desktop", "Laptop"]
     v = settled(sim)
     assert names(sim, 0) == ["Desktop", "Laptop"] and v.agreed
@@ -207,6 +209,77 @@ def test_without_removals_every_paired_copy_ends_holding_every_other():
         assert v.agreed and not v.stranded, seed
 
 
+def test_a_stranded_newcomer_is_told_and_stops_listing_itself_paired():
+    """Laptop (1) pairs Studio-PC (2) while Desktop (0), away, removes Laptop knowing nothing of
+    it: Studio-PC's introduction is void, and the refusal it meets says so."""
+    sim = Sim(3, seed=11, skew_ms=0)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.cut(0)
+    sim.pair(1, 2)
+    sim.join(0)
+    sim.cut(1)
+    sim.cut(2)
+    sim.remove(0, 1)
+    v = settled(sim)
+    assert not v.stranded and not sim.gaps()
+    two = sim.copies[2]
+    notice = two.view().notice(two.fp)
+    assert (notice.kind, notice.introducer, notice.by) == (cluster.VOID, "Laptop", "Desktop")
+    assert not two.inside and not two.view().paired(two.computer)
+
+
+def test_two_copies_that_removed_each_other_with_no_third_both_get_their_notice():
+    sim = Sim(2, seed=12)
+    sim.found(0)
+    sim.pair(0, 1)
+    settled(sim)
+    sim.cut(0)
+    sim.remove(0, 1)
+    sim.remove(1, 0)
+    settled(sim)
+    for c, by in ((sim.copies[0], "Laptop"), (sim.copies[1], "Desktop")):
+        notice = c.view().notice(c.fp)
+        assert (notice.kind, notice.by) == (cluster.REMOVED, by)
+    assert not sim.gaps()
+    for c in sim.copies:
+        assert not cluster.deliveries(c.records, c.computer, c.delivered)  # delivered: no calls
+
+
+def test_a_removal_waits_for_the_removed_computer_and_is_handed_over_when_it_returns():
+    sim = Sim(3, seed=13)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    sim.cut(1)
+    sim.remove(0, 1)
+    sim.connect_all()
+    sim.run()
+    (owed,) = cluster.deliveries(
+        sim.copies[0].records, sim.copies[0].computer, sim.copies[0].delivered
+    )
+    assert owed.computer == sim.copies[1].computer
+    settled(sim)
+    assert owed.removal in sim.copies[0].delivered and not sim.copies[1].inside
+
+
+def test_a_computer_that_left_and_then_lost_its_key_still_hands_over_its_removal():
+    sim = Sim(3, seed=14)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    sim.cut(1)
+    sim.leave(1)
+    sim.rekey(1)  # the removal was signed by the key it has lost
+    v = settled(sim)
+    assert not sim.gaps() and v.agreed
+    assert names(sim, 0) == names(sim, 2) == ["Desktop", "Studio-PC"]
+    (own,) = sim.copies[1].view().removals
+    assert own.fingerprint in sim.copies[1].delivered
+
+
 @pytest.mark.parametrize("copies", [2, 3, 5])
 @settings(deadline=None)
 @given(seed=st.integers(0, 2**32 - 1), drop=st.sampled_from([0.0, 0.02, 0.1]))
@@ -215,12 +288,15 @@ def test_any_scenario_on_any_network_agrees_once_connected(copies, seed, drop):
     """The seed's own scenario (pairing, removing, leaving, renaming, keys lost, copies cut off and
     joined, connections dropped, records duplicated), then every copy joined: every two copies that
     hold each other in hold the same members, and no copy holds itself in while a copy it holds in
-    holds its removal."""
+    holds its removal; no newcomer is left stranded, every removal of another reaches the computer
+    it removes, every self-removal reaches another copy when there is one to take it, and two
+    copies that removed each other both have their notices (`Sim.gaps`)."""
     sim = Sim(copies, seed=seed, drop=drop, duplicate=0.2)
     sim.random_steps(30)
     v = settled(sim)
     assert v.agreed, sim.log
     assert not v.untold, sim.log
+    assert not sim.gaps(), (sim.gaps(), sim.log)
     for a, b in v.mutual:
         assert sim.copies[a].records.fingerprints == sim.copies[b].records.fingerprints
     for i in v.inside:
