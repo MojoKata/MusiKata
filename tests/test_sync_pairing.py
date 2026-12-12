@@ -1795,3 +1795,70 @@ def test_a_lone_newcomer_joining_another_cluster_keeps_its_old_one_aside():
     assert duo.a.stage is Stage.PAIRED and duo.a.records.cluster == theirs.cluster
     assert duo.a.aside is mine and duo.b.aside is None
     assert cluster.deliveries(mine, A_ID, ())  # still owed, from aside
+
+
+# ---------- the re-key question, asked only where it is asked (re-review of S2, finding 1)
+
+
+def desktop_listening(records, requests=None, again=None):
+    """Desktop (B, a member of `records`) answering a call, its Requests and `again` as given."""
+    mine = facts(B_ID, cluster=records.cluster)
+    return Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: mine, lambda: records,
+                   requests=requests, again=again, random=numbers(NB))  # fmt: skip
+
+
+def answered(p, key, computer, name="Phone"):
+    """A caller under `key`, saying `computer`, through Pair on both and its facts."""
+    out = p.begin(False, B_KEY, key.public, computer)
+    if p.ended:
+        return out
+    n = b"\x77" * 32
+    p.receive(wire.Commit(name, pairing.commitment(n, key.public, B_KEY.public)).to_wire())
+    p.receive(wire.Reveal(n).to_wire())
+    p.pair()
+    p.tick()
+    p.receive(wire.Confirm().to_wire())
+    return p.receive(facts(computer, empty=True, size=0).to_wire())
+
+
+def test_a_request_asks_the_re_key_naming_the_member_as_the_records_hold_it():
+    """b05 item 3: a key of its own under Laptop's id, its commit naming itself "Phone": the
+    request asks "Pair 'Laptop' again …", the member as this copy's records name it."""
+    records = three()
+    p = desktop_listening(records, Requests(B_ID, Clock()))
+    answered(p, M_KEY, A_ID, name="Phone")
+    assert p.again == A_ID and p.asked_name == "Laptop" and p.other_name == "Phone"
+    assert pairing.request_title(p.asked_name, "192.168.1.66", again=True) == (
+        "Pair 'Laptop' again at 192.168.1.66?"
+    )
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_call_kept_in_the_panels_place_re_keys_only_what_pair_again_asked(asked):
+    """b05 item 4: Desktop's panel on "Phone" (its key), Phone calls back under Laptop's lower id
+    and is kept in the panel's place: no request asked "It has a new key", so Pair on both ends
+    "new key" with Laptop's key in; a panel opened by Pair again on Laptop's line re-keys it."""
+    records = three()
+    r = Requests(B_ID, Clock())
+    r.pick(fp(M_KEY))
+    p = desktop_listening(records, r, again=A_ID if asked else None)
+    answered(p, M_KEY, A_ID)
+    assert p.instead
+    if asked:
+        assert p.records.work_out().member(A_ID).fingerprint == fp(M_KEY)
+        return
+    assert p.again is None and p.ended == pairing.NEW_KEY and p.records is None
+    assert records.work_out().member(A_ID).fingerprint == fp(A_KEY)
+
+
+@pytest.mark.parametrize("again", [None, A_ID])
+def test_a_members_own_key_under_another_members_id_moves_no_one(again):
+    """b05 item 5: Studio-PC's own key (C) calling under the founder Laptop's id (A): it is never
+    asked about as a new key, and even with Pair again pressed on Laptop's line the pairing ends;
+    no member moves."""
+    records = three()
+    p = desktop_listening(records, Requests(B_ID, Clock()), again=again)
+    answered(p, C_KEY, A_ID)
+    assert p.again == again and not pairing.new_key(records.work_out(), A_ID, fp(C_KEY))
+    assert p.ended == session.MALFORMED and p.ending.detail == "a member's key under another id"
+    assert p.records is None

@@ -339,6 +339,7 @@ class Pairing:
         # the id of the computer the user agreed to pair again with a new key (R20.12): Pair again
         # on its line (the caller's), or the request that asked "It has a new key" (the listener's)
         self.again = again
+        self.asked_name = ""  # the member a re-key replaces, named as this copy's records hold it
         self._facts, self._records, self._random = facts, records, random
         self.requests, self.address = requests, address
         self.stage = Stage.COMMITTING
@@ -410,8 +411,14 @@ class Pairing:
                 self._end(answer)
                 return []
             self.shown, self.instead = True, answer == INSTEAD
-        if not calling and computer and new_key(view, computer, keys.fingerprint(other)):
+        asked = not calling and not self.instead  # a request shown; a call kept in the panel's
+        # place keeps the `again` it was built with (none, or Pair again's pick)
+        if asked and computer and new_key(view, computer, keys.fingerprint(other)):
             self.again = computer  # the request asks "Pair 'Laptop' again …? It has a new key."
+        self.asked_name = ""
+        if self.again is not None and view is not None:
+            held_as = view.member(self.again)
+            self.asked_name = "" if held_as is None else held_as.name
         self._number = self._random(NUMBER_BYTES)
         if len(self._number) != NUMBER_BYTES:
             raise ValueError(f"a pairing's number is {NUMBER_BYTES} random bytes")
@@ -643,6 +650,10 @@ class Pairing:
             self._end(REMOVED)
             return
         member = view.member(self.theirs.computer)
+        by_key = view.member_by_key(newcomer)
+        if by_key is not None and by_key.computer != self.theirs.computer:
+            self._end(session.MALFORMED, detail="a member's key under another id")
+            return
         if member is not None and member.fingerprint != newcomer and self.again != member.computer:
             self._end(NEW_KEY)  # a member's id under another key: only when the user was asked
             return
@@ -981,10 +992,14 @@ def name_clash(name: str, view: cluster.Cluster | None, computer: str) -> bool:
 
 
 def new_key(view: cluster.Cluster | None, computer: str, fingerprint: str) -> bool:
-    """Whether the cluster holds the caller's id with another key: the request asks "Pair 'Laptop'
-    again at 192.168.1.41? It has a new key." (R20.12)."""
+    """Whether the cluster holds the caller's id with another key, the caller's key no member's:
+    the request asks "Pair 'Laptop' again at 192.168.1.41? It has a new key." (R20.12), naming the
+    member as the records hold it (`Pairing.asked_name`). A member's own key under another
+    member's id is never asked about: the pairing ends."""
     member = None if view is None else view.member(computer)
-    return member is not None and not keys.same_fingerprint(member.fingerprint, fingerprint)
+    if member is None or view is None or view.is_in(fingerprint):
+        return False
+    return not keys.same_fingerprint(member.fingerprint, fingerprint)
 
 
 # ---------- the texts (S09, S10, X09)
