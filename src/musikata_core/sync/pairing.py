@@ -1059,6 +1059,7 @@ def waiting_text(name: str) -> str:
 
 
 ARRIVES = "The library arrives an album at a time."
+UNNAMED = "that computer"  # one picked that no answer or record names any more
 
 
 def paired_text(name: str, p: Pairing | None = None) -> tuple[str, str]:
@@ -1070,10 +1071,16 @@ def paired_text(name: str, p: Pairing | None = None) -> tuple[str, str]:
     return f"Paired with {name}: {room.needed_text(o.needed, o.free)}", ARRIVES
 
 
-def request_title(name: str, address: str, again: bool = False) -> str:
-    """The request's question (X09): "Pair with 'Desktop' at 192.168.1.37?", or for a computer the
-    cluster knows by another key, "Pair 'Laptop' again at 192.168.1.41?"."""
-    return f"Pair '{name}' again at {address}?" if again else f"Pair with '{name}' at {address}?"
+def request_title(name: str, again: bool = False) -> str:
+    """The request's question (X09): "Pair with 'Desktop'?", or for a computer the cluster knows
+    by another key, "Pair 'Laptop' again?"; the name quoted, as the other computer says it, and
+    its address on a line of its own (`request_from`), where no name can pass for it."""
+    return f"Pair '{name}' again?" if again else f"Pair with '{name}'?"
+
+
+def request_from(address: str) -> str:
+    """The request's address line, under its question (X09): "From 192.168.1.37"."""
+    return f"From {address}"
 
 
 def request_text(again: bool = False) -> str:

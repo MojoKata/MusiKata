@@ -684,7 +684,7 @@ def panel(stage, calling=True, lines=(), **fields):
     title = (
         pairing.panel_title("Desktop")
         if calling
-        else pairing.request_title("Desktop", "192.168.1.37", fields.get("again", False))
+        else pairing.request_title("Desktop", fields.get("again", False))
     )
     over = stage in ("paired", "ended")
     values = dict(words=WORDS if stage in ("words", "waiting") else (), title=title, over=over)
@@ -728,7 +728,7 @@ def panel(stage, calling=True, lines=(), **fields):
         ),
         (  # X09: the request, Pair and Cancel
             panel("words", False, [pairing.request_text(), pairing.shows_text("Desktop")]),
-            dict(title="Pair with 'Desktop' at 192.168.1.37?", calling=False,
+            dict(title="Pair with 'Desktop'?", calling=False, **{"from": "From 192.168.1.37"},
                  detail="It gets your whole library and can change it on every computer.",
                  words="maple · drift · onion", wordsLine="Desktop shows the same three words",
                  clash="", pair=True, cancel=True),
@@ -741,7 +741,7 @@ def panel(stage, calling=True, lines=(), **fields):
         ),
         (  # X09: a computer the cluster knows by another key
             panel("words", False, [pairing.request_text(True)], again=True),
-            dict(title="Pair 'Desktop' again at 192.168.1.37?", detail="It has a new key.",
+            dict(title="Pair 'Desktop' again?", detail="It has a new key.",
                  pair=True),
         ),
         (  # the request, Pair pressed here
@@ -1712,7 +1712,8 @@ def test_two_bridges_pair_their_engines_over_tls_on_loopback(tmp_path, qtbot):
         qtbot.waitUntil(lambda: words(laptop, "requestShown") != "", timeout=WAIT)
         qtbot.waitUntil(lambda: words(studio, "panelShown") != "", timeout=WAIT)
         assert words(studio, "panelShown") == words(laptop, "requestShown") and asked == [1]
-        assert laptop.property("requestShown")["title"].startswith("Pair with 'Studio' at ")
+        assert laptop.property("requestShown")["title"] == "Pair with 'Studio'?"
+        assert laptop.property("requestShown")["from"].startswith("From 127.0.0.1")
         serial = lambda b, which: b.property(which)["serial"]  # noqa: E731
         assert serial(studio, "panelShown") > 0 and serial(laptop, "requestShown") > 0
         studio.pair(serial(studio, "panelShown"))
@@ -1788,7 +1789,8 @@ def test_the_tours_sync_screens_draw_what_their_mockups_draw(bridge):
     assert seen["S10"][1]["line"] == "The words didn't match"
     assert seen["S11"][0]["notice"]["line"].startswith("Desktop unpaired this computer on ")
     assert seen["S12"][3]["title"] == "Unpair this computer?"
-    assert seen["X09"][2]["title"] == "Pair with 'Desktop' at 192.168.1.37?"
+    assert seen["X09"][2]["title"] == "Pair with 'Desktop'?"
+    assert seen["X09"][2]["from"] == "From 192.168.1.37"
     assert bridge.property("cardShown")["shown"]  # X09: the library paired
     bridge.go(*tour.sync_shown(None, NOW))
     assert bridge.state is None and not bridge.property("cardShown")["shown"]

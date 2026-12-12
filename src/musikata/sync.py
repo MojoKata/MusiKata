@@ -332,6 +332,7 @@ CLOSED_PANEL: dict[str, Any] = {
     "open": False, "calling": True, "title": "", "who": "", "name": "", "address": "",
     "detail": "", "clash": "", "words": "", "wordsLine": "", "status": "", "line": "",
     "lineDetail": "", "pill": "", "pair": False, "cancel": False, "close": "", "serial": 0,
+    "from": "",
 }  # fmt: skip
 
 
@@ -381,6 +382,8 @@ def panel_of(shown: engine.Shown | None) -> dict[str, Any]:
         "cancel": not shown.over,
         "close": "Done" if status == "paired" else "Close" if status == "ended" else "",
         "serial": shown.serial,  # what its buttons name: a press for another is let go
+        # the request's address, on its own line under its question (X09)
+        "from": pairing.request_from(shown.address) if not shown.calling and shown.address else "",
     }
 
 

@@ -1474,7 +1474,7 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
     if screen == "X09":
         request = sync_engine.Shown(
             False, "Desktop", "192.168.1.37", pairing.Stage.WORDS.value,
-            ("otter", "plank", "zesty"), title=pairing.request_title("Desktop", "192.168.1.37"),
+            ("otter", "plank", "zesty"), title=pairing.request_title("Desktop"),
             lines=(pairing.request_text(), pairing.shows_text("Desktop")),
         )  # fmt: skip
     if screen == "S11":

@@ -1016,15 +1016,12 @@ def test_the_panels_and_the_requests_texts():
     )
     assert pairing.waiting_text("Desktop") == "Waiting for Desktop to press Pair"
     assert pairing.shows_text("Desktop") == "Desktop shows the same three words"
-    assert (
-        pairing.request_title("Desktop", "192.168.1.37") == "Pair with 'Desktop' at 192.168.1.37?"
-    )
+    assert pairing.request_title("Desktop") == "Pair with 'Desktop'?"  # the name quoted
+    assert pairing.request_from("192.168.1.37") == "From 192.168.1.37"  # on a line of its own
     assert (
         pairing.request_text() == "It gets your whole library and can change it on every computer."
     )
-    assert pairing.request_title("Laptop", "192.168.1.41", again=True) == (
-        "Pair 'Laptop' again at 192.168.1.41?"
-    )
+    assert pairing.request_title("Laptop", again=True) == "Pair 'Laptop' again?"
     assert pairing.request_text(again=True) == "It has a new key."
     assert pairing.paired_text("Desktop") == ("Paired with Desktop", "")
 
@@ -1828,9 +1825,7 @@ def test_a_request_asks_the_re_key_naming_the_member_as_the_records_hold_it():
     p = desktop_listening(records, Requests(B_ID, Clock()))
     answered(p, M_KEY, A_ID, name="Phone")
     assert p.again == A_ID and p.asked_name == "Laptop" and p.other_name == "Phone"
-    assert pairing.request_title(p.asked_name, "192.168.1.66", again=True) == (
-        "Pair 'Laptop' again at 192.168.1.66?"
-    )
+    assert pairing.request_title(p.asked_name, again=True) == "Pair 'Laptop' again?"
 
 
 @pytest.mark.parametrize("asked", [False, True])

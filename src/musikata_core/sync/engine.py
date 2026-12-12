@@ -510,7 +510,7 @@ def shown(
         and bool(p.other_name)
         and pairing.name_clash(p.other_name, view, p.other_computer or "")
     )
-    title = pairing.panel_title(who) if calling else pairing.request_title(who, address, again)
+    title = pairing.panel_title(who) if calling else pairing.request_title(who, again)
     lines: tuple[str, ...] = ()
     over = p.stage in (pairing.Stage.PAIRED, pairing.Stage.ENDED)
     if p.stage is pairing.Stage.PAIRED:
@@ -619,6 +619,7 @@ class Engine:
         self._asked: set[str] = set()  # the instances Find computers has asked, while finding
         self._answers: dict[str, pairing.Answer] = {}  # Find computers' answers, by what was asked
         self._asking = 0
+        self._pairs = 0  # Pair presses: a later one takes the place of one still searching
         # the cluster (A8.9): cluster.json as read and kept, its records (None when this copy
         # holds none of its own) and those kept aside, and which folder pairs each cluster here
         self._file = store.ClusterFile(clusters.Kept(None), store.MISSING)
@@ -948,7 +949,6 @@ class Engine:
             if on:
                 self._answers.clear()
                 self._drop_request(self.requests.find())  # replaces one from elsewhere (A8.8)
-                self._renew_if_out()
             self._changed()
 
         self._later(change)
@@ -1211,7 +1211,13 @@ class Engine:
             self._changed()
             return
         removal = self.records.removal(self._key, member.fingerprint, self._now_ms())
-        self._kept = replace(self._kept, records=self.records.add([removal]).records)
+        added = self.records.add([removal])
+        if not added.kept:  # past what the records keep (their caps): not made, said so
+            why = added.refused[0].reason if added.refused else "it isn't kept"
+            self._error = f"the removal of {member.name} couldn't be kept: {why}"
+            self._changed()
+            return
+        self._kept = replace(self._kept, records=added.records)
         self._records_changed()
 
     def _now_ms(self) -> int:
@@ -1322,7 +1328,9 @@ class Engine:
             self._changed()
             return
         assert self.net is not None
-        self._renew_if_out()
+        self._renew_if_out()  # Pair pressed: a key put out is made new now (decision 4, A8.4)
+        self._pairs += 1
+        mine = self._pairs  # a later Pair, pressed while this one searched, takes its place
         fp = key.lower()
         if self._panel is not None:
             self._answer(CLOSE)
@@ -1334,6 +1342,8 @@ class Engine:
             computer = refusal.computer if refusal is not None else None
             name = self.names.get(computer or "", "") or (computer or "")
             heard = await self._heard_by(fp)
+            if mine != self._pairs:
+                return
             if heard is not None:
                 target = (heard.host, heard.port)
             elif refusal is not None and refusal.address:
@@ -1345,6 +1355,12 @@ class Engine:
                 address = pairing.Answer(
                     heard.name, heard.host, heard.port, fp, heard.added
                 ).address
+        if not name:  # no longer among those found: named by its key if the cluster knows it
+            view = self.records.work_out() if self.records is not None else None
+            held = view.member_by_key(fp) if view is not None else None
+            name = held.name if held is not None else pairing.UNNAMED
+        if self._panel is not None:
+            self._answer(CLOSE)
         p = pairing.Pairing(
             self.net.me, self.clock, self._facts, lambda: self.records,
             again=computer, random=self._random,
@@ -1362,18 +1378,26 @@ class Engine:
 
     async def _heard_by(self, fp: str) -> pairing.Answer | None:
         """Pair again's search (A8.8): the computers heard asked their names, as Find computers
-        asks them, until the refused key answers or every one has, AGAIN_S at most."""
-        if not self._finding:
+        asks them, until the refused key answers or every one has, AGAIN_S at most; Find computers
+        left as it was (off, it is turned off again once the search ends)."""
+        was = self._finding
+        if not was:
             self._finding = True
             self._asked.clear()
             self._answers.clear()
         self._ask_heard()
         end = self.clock.monotonic() + AGAIN_S
-        while True:
-            found = next((a for a in self._answers.values() if a.key.lower() == fp), None)
-            if found is not None or self._asking == 0 or self.clock.monotonic() >= end:
-                return found
-            await asyncio.sleep(0.05)
+        try:
+            while True:
+                found = next((a for a in self._answers.values() if a.key.lower() == fp), None)
+                if found is not None or self._asking == 0 or self.clock.monotonic() >= end:
+                    return found
+                await asyncio.sleep(0.05)
+        finally:
+            if not was:
+                self._finding = False
+                self._asked.clear()
+                self._changed()
 
     def _unreached(self, p: pairing.Pairing) -> None:
         p.drop(session.LOST)

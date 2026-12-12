@@ -250,7 +250,7 @@ def test_the_panel_and_the_request_show_the_words_and_their_lines():
     assert panel.lines == (
         "Check that Laptop shows the same three words, then press Pair on both.",
     )
-    assert request.title == "Pair with 'Studio' at 10.0.0.5?"
+    assert request.title == "Pair with 'Studio'?" and request.address == "10.0.0.5"
     assert request.lines == (
         "It gets your whole library and can change it on every computer.",
         "Studio shows the same three words",
@@ -274,7 +274,7 @@ def test_the_request_asks_about_a_name_clash_and_a_new_key():
                                   "Studio", T0 + 2)]).records  # fmt: skip
     _, b2, _ = piped(r2)
     said = engine.shown(b2, False, "10.0.0.5", view=r2.work_out())
-    assert said.again and said.title == "Pair 'Studio' again at 10.0.0.5?"
+    assert said.again and said.title == "Pair 'Studio' again?"
     assert said.lines[0] == "It has a new key."
 
 
@@ -529,6 +529,63 @@ def test_a_pairing_keeps_the_marks_another_musikata_wrote_since_this_one_read_th
     pair_by_address(studio, laptop, "Studio", "Laptop")
     marks = store.load_folders(laptop.folder)
     assert marks[other] == "another-index" and on_disk(laptop).records.cluster in marks
+
+
+@slow
+def test_pair_again_leaves_find_off_and_a_pick_no_longer_found_is_named_still(make, tmp_path):
+    """The review of S3, finding 13: Pair again turned Find computers on for its search and left
+    it on; a pick no longer among the answers had no name ("Couldn't reach ."): named as the
+    cluster holds it, else "that computer"."""
+    studio, laptop = two_paired(make, tmp_path)
+    assert wait_until(lambda: not studio.state().finding)
+    studio.pair("ee" * 32, again=True)  # a key heard nowhere: the search ends at once
+    assert wait_until(lambda: stage(studio) == "ended")
+    assert studio.call(lambda: not studio._finding) and wait_until(
+        lambda: not studio.state().finding
+    )
+    assert studio.state().pairing.lines[0] == "Couldn't reach that computer."
+    studio.answer(CLOSE)
+    laptop.close()
+    studio.pair(FPS["Laptop"])  # a member, not among the answers now
+    assert wait_until(lambda: stage(studio) == "ended")
+    assert studio.state().pairing.title == "Pair with Laptop"
+
+
+@slow
+def test_a_pair_pressed_again_while_the_first_searches_takes_its_place(make, monkeypatch):
+    """The review of S3, finding 13: two presses, the first still searching for Pair again's
+    computer, each made a panel, the first's pairing left open with none showing it."""
+    studio = make("Studio", None)
+    found_none = []
+
+    async def newer_pressed(self, fp):  # a later press comes while this one searches
+        self._pairs += 1
+        found_none.append(fp)
+
+    monkeypatch.setattr(Engine, "_heard_by", newer_pressed)
+    studio.pair("ee" * 32, again=True)
+    assert wait_until(lambda: found_none == ["ee" * 32])
+    time.sleep(0.2)  # nothing to wait for: no panel may come of the first press
+    assert studio.state().pairing is None
+
+
+@slow
+def test_a_removal_the_records_cant_keep_is_said_not_made(make, tmp_path, monkeypatch):
+    """The review of S3, finding 13: Unpair whose removal the records refuse (their caps) went on
+    as if it were kept."""
+    studio, laptop = two_paired(make, tmp_path)
+    real = cluster.Records.add
+
+    def refusing(self, items, **kw):
+        added = real(self, items, **kw)
+        if any(getattr(r, "kind", "") == "removal" for r in items):
+            return cluster.Added(self)
+        return added
+
+    monkeypatch.setattr(cluster.Records, "add", refusing)
+    studio.unpair(IDS["Laptop"])
+    assert wait_until(lambda: "couldn't be kept" in studio.state().error)
+    assert studio.state().cluster.owed == 0 and not on_disk(studio).records.work_out().removals
 
 
 @slow
@@ -965,27 +1022,26 @@ def test_a_copy_of_the_folder_elsewhere_here_isnt_paired(make, tmp_path):
 
 @slow
 def test_a_removed_computer_makes_a_new_key_before_it_pairs_again(make, tmp_path):
-    """A8.4, A8.9, R20.9: Laptop, unpaired by Studio and told, presses Find computers: its key
-    is set aside as a removed key and a new one made, under which Studio pairs it again (its old
-    removal never catching the new pairing)."""
+    """A8.4, A8.9, R20.9, decision 4: Laptop, unpaired by Studio and told, presses Find computers,
+    which makes no key (the review of S3, finding 13: it made one); Pair on Studio's line sets its
+    key aside as a removed key and makes a new one, under which it pairs again (its old removal
+    never catching the new pairing)."""
     studio, laptop = two_paired(make, tmp_path)
     studio.unpair(IDS["Laptop"])
     assert advancing(lambda: laptop.state().notice is not None, studio, laptop)
     new = keys.key_from_seed(bytes([42]) * 32)
     laptop._new_key = lambda: new
-    laptop.find(True)
+    laptop.add_address("127.0.0.1", port_of(studio))
+    found(laptop, "Studio")
+    assert laptop.call(lambda: laptop.state().fingerprint) == FPS["Laptop"]  # Find: no new key
+    laptop.pair(FPS["Studio"])
     newfp = keys.fingerprint(new.public)
     assert wait_until(lambda: laptop.state().fingerprint == newfp)
     aside = tmp_path / "Laptop" / "settings" / store.REMOVED_KEY.format(FPS["Laptop"][:16])
     assert keys.key_from_pem(aside.read_bytes()).public == KEYS["Laptop"].public
-    laptop.find(True)  # again: the new key isn't out, so it stays
-    assert laptop.call(lambda: laptop.state().fingerprint) == newfp
-    studio.find(True)
-    assert wait_until(lambda: any(f.key == newfp for f in studio.state().found))
-    studio.pair(newfp)
-    words_on_both(studio, laptop)
-    studio.answer(PAIR)
+    words_on_both(laptop, studio)
     laptop.answer(PAIR)
+    studio.answer(PAIR)
     assert wait_until(lambda: laptop.state().cluster is not None and laptop.state().cluster.paired)
     assert laptop.state().notice is None
     member = on_disk(studio).records.work_out().member(IDS["Laptop"])
