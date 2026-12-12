@@ -716,15 +716,14 @@ def test_a_members_name_is_the_newest_it_signed(case):
 
 
 def test_a_name_by_a_removed_or_void_key_names_no_member_but_says_who_removed():
-    c = held(
-        intro("A", "B"),
-        removal("A", "B", [], T + 1),
-        named("B", "Gone", T + 2),
-        intro("B", "C", T + 3),
-        named("C", "Void", T + 4),
-    ).work_out()
+    """A removed key's names aren't kept (A8.9's caps): it is named by its introduction; a key
+    only void keeps its own."""
+    added = START.add([intro("A", "B"), removal("A", "B", [], T + 1), named("B", "Gone", T + 2),
+                       intro("B", "C", T + 3), named("C", "Void", T + 4)])  # fmt: skip
+    assert [r.reason for r in added.refused] == [cluster.REMOVED_NAME]
+    c = added.records.work_out()
     assert [m.name for m in c.members] == ["Desktop"]
-    assert c.names[FP["B"]] == "Gone" and c.names[FP["C"]] == "Void"
+    assert c.names[FP["B"]] == "Laptop" and c.names[FP["C"]] == "Void"
 
 
 @pytest.mark.parametrize(
@@ -1210,8 +1209,7 @@ def test_two_ready_sessions_pass_each_other_the_records_each_lacks():
     assert {r.kind for r in pipe.learned("caller")} == {"introduction", "name"}
     assert [r.name for r in pipe.learned("listener")] == ["Lap"]
     assert not pipe.closed("caller") and not pipe.closed("listener")
-    assert pipe.caller.theirs == full.fingerprints  # what the other said it holds or sent
-    assert named("B", "Lap", T + 4).fingerprint not in pipe.caller.theirs  # only sent to it
+    assert pipe.caller.theirs == full.fingerprints | b_side.fingerprints  # it said so, grown
     types = [m["type"] for m in pipe.sent["caller"] + pipe.sent["listener"]]
     assert types.count("records") >= 2
 
@@ -1603,7 +1601,7 @@ def test_a_self_removal_carried_with_the_key_still_held_is_taken_and_refused_as_
 def test_a_refused_callers_records_other_than_removals_and_forged_removals_are_not_taken():
     forged = cluster.parse(resigned(removal("B", "C"), key=KEY["E"]))
     stray = named("B", "Not kept", T + 9)
-    mine = Records(FOUNDING, {**held(intro("A", "B"), LEAVE_B, stray).held,
+    mine = Records(FOUNDING, {**held(intro("A", "B"), LEAVE_B).held, stray.fingerprint: stray,
                               forged.fingerprint: forged})  # fmt: skip
     listener = held(intro("A", "B"), intro("A", "C"))
     pipe = Pipe(caller="B", listener="A", caller_records=mine, caller_key=NEW,
@@ -1744,3 +1742,103 @@ def test_a_records_unknown_fields_are_capped_and_only_those_json_can_write_kept(
     assert (
         sum(len(json.dumps(v)) for v in joined.records.held[read.fingerprint].extra.values()) < 4096
     )
+
+
+# ---------- the caps, and what passes at a time (review, finding 3)
+
+
+def test_a_removed_key_plants_nothing_past_what_the_rules_need():
+    """Review finding 3: a removed key's refused proofs carried 2,000 removals each, all kept: past
+    15,600 records an honest connection raised. Now its removals of one key are one, of keys no
+    record brings none, and its names none."""
+    records = held(intro("A", "B"), intro("A", "C"), intro("A", "E"), removal("A", "B", [], T + 1))
+    spam = [removal("B", "B", [], T + 10 + i) for i in range(50)]
+    spam += [cluster.remove(KEY["B"], CLUSTER, f"{i:064x}", ID["D"], [], T + 100 + i)
+             for i in range(50)]  # fmt: skip
+    spam += [removal("B", "C", [], T + 300 + i) for i in range(50)] + [named("B", "x", T + 9)]
+    added = records.add_removals(r.to_json() for r in spam)
+    by_b = [r for r in added.records if r.signer == FP["B"]]
+    assert sorted((r.kind, r.removed) for r in by_b) == [("removal", FP["B"]), ("removal", FP["C"])]
+    assert min(r.time for r in by_b) == T + 10  # the oldest of each
+    reasons = {r.reason for r in added.refused}
+    assert reasons == {cluster.REMOVED_AGAIN, cluster.REMOVED_UNKNOWN, cluster.REMOVED_NAME}
+    pipe = Pipe(caller="E", listener="A", caller_records=records,
+                listener_records=added.records).run()  # fmt: skip
+    assert any(isinstance(e, Ready) for e in pipe.events["caller"])  # an honest connection
+    assert pipe.caller.records.fingerprints == added.records.fingerprints
+
+
+def test_a_signers_records_are_capped_keeping_its_oldest_and_its_newest_name(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_PER_SIGNER", 3)
+    names_ = [named("A", f"n{i}", T + i) for i in range(5)]
+    intros = [intro("A", w, T + i) for i, w in enumerate("BCDE")]
+    added = START.add([*names_, *intros])
+    by_a = [r for r in added.records if r.signer == FP["A"] and r.kind != "founding"]
+    assert [r.kind for r in by_a] == ["introduction"] * 3
+    assert {r.reason for r in added.refused} == {cluster.PAST_SIGNER}
+    only_names = START.add(names_).records
+    assert [r.name for r in only_names if r.kind == "name"] == ["n4", "n3", "n2"][::-1]
+
+
+def test_records_by_keys_that_arent_members_are_capped_and_members_keep_theirs(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_OUT", 2)
+    base = [intro("A", "B"), intro("A", "C"), removal("A", "B", [], T + 1)]
+    void = [intro("B", w, T + 5 + i) for i, w in enumerate("DEF")]  # void: B removed unlisting
+    added = START.add([*base, *void, named("C", "c", T + 9)])
+    kept = {r.fingerprint for r in added.records}
+    assert sum(i.fingerprint in kept for i in void) == 2
+    assert named("C", "c", T + 9).fingerprint in kept
+    assert [r.reason for r in added.refused] == [cluster.PAST_OUT]
+
+
+def test_the_cluster_keeps_at_most_its_cap_members_records_first(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_RECORDS", 4)
+    added = START.add([intro("A", "B"), intro("A", "C"), named("B", "b", T + 3),
+                       named("C", "c", T + 4)])  # fmt: skip
+    assert len(added.records) == 4 and [r.reason for r in added.refused] == [cluster.PAST_CLUSTER]
+
+
+def test_a_record_whose_signers_introduction_a_cap_dropped_goes_with_it(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_PER_SIGNER", 1)
+    added = START.add([intro("A", "B", T), intro("A", "C", T + 1), named("C", "c", T + 2)])
+    assert intro("A", "C", T + 1).fingerprint not in added.records
+    assert named("C", "c", T + 2).fingerprint not in added.records
+    assert sorted(r.reason for r in added.refused) == [cluster.PAST_SIGNER, UNKNOWN_SIGNER]
+
+
+def test_merging_settles_the_caps_too(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_PER_SIGNER", 2)
+    a = START.add([intro("A", "B", T)]).records
+    b = START.add([intro("A", "C", T + 1), intro("A", "D", T + 2)]).records
+    assert a.merge(b).fingerprints == b.merge(a).fingerprints
+    assert len([r for r in a.merge(b) if r.kind == "introduction"]) == 2
+
+
+def test_fingerprints_are_said_in_chunks_and_answered_once_all_have_come(monkeypatch):
+    monkeypatch.setattr(session, "HAVE_CHUNK", 2)
+    mine = held(intro("A", "B"), intro("A", "C"), named("B", "b"), named("C", "c"))
+    pipe = Pipe(caller_records=held(intro("A", "B")), listener_records=mine).run()
+    haves = [m for m in pipe.sent["listener"] if m["type"] == "records" and "have" in m]
+    assert [len(m["have"]) for m in haves[:3]] == [2, 2, 1]
+    assert [m.get("more", False) for m in haves[:3]] == [True, True, False]
+    assert pipe.caller.records.fingerprints == mine.fingerprints
+
+
+def test_lacking_records_go_a_message_at_a_time_each_taken_bringing_the_next(monkeypatch):
+    """Review finding 3: a copy lacking more than 4 MiB was sent it all at once, past A8.6's cap on
+    what waits to be sent; now one message, and the other's `records` once it took it brings the
+    next."""
+    monkeypatch.setattr(session, "_ROOM", 1500)  # one record a message
+    mine = held(intro("A", "B"), intro("A", "C"), named("B", "b"), named("C", "c"))
+    pipe = Pipe(caller_records=START, listener_records=mine, caller="B")
+    pipe.caller = Session(Role.CALLER, Me(ID["B"], "Laptop", KEY["B"]), session.Cluster(),
+                          Clock(), why=session.SYNC, other_key=KEY["A"].public,
+                          records=held(intro("A", "B")))  # fmt: skip
+    pipe.out("listener", pipe.listener.start())
+    pipe.out("caller", pipe.caller.start())
+    while pipe.queue:
+        to, data = pipe.queue.pop(0)
+        frames = wire.read_all(data)
+        assert sum(1 for m in frames if isinstance(m, dict) and m.get("records")) <= 1
+        pipe.out(to, pipe.side(to).receive(data))
+    assert pipe.caller.records.fingerprints == mine.fingerprints

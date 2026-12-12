@@ -381,6 +381,9 @@ class Session:
         # the records the other is known to hold: those it said it has, sent or carried in its bye;
         # never those only sent to it, which a connection cut may lose
         self.theirs: frozenset[str] = frozenset()
+        self._said_have: frozenset[str] | None = None  # what it held when it last said `records`
+        self._their_have: set[str] = set()  # the other's `records`, while more follow
+        self._sent: set[str] = set()  # the records sent it on this connection
         self.why = why
         self.other_key = other_key
         self.other: str | None = None  # the other's computer id, once said
@@ -773,9 +776,15 @@ class Session:
         return keys.fingerprint(self.me.key.public)
 
     def _say_have(self, step: Step) -> None:
+        """`records` with the fingerprints held, in messages of HAVE_CHUNK each, all but the last
+        saying more follow."""
         if self.records is not None:
-            have = tuple(sorted(self.records.fingerprints))
-            self._send(step, wire.Records(have=have).to_wire())
+            have = sorted(self.records.fingerprints)
+            self._said_have = self.records.fingerprints
+            for at in range(0, len(have), HAVE_CHUNK):
+                part = tuple(have[at : at + HAVE_CHUNK])
+                more = at + HAVE_CHUNK < len(have)
+                self._send(step, wire.Records(have=part, more=more).to_wire())
 
     def _records(self, step: Step, message: wire.Records) -> None:
         if self.records is None:  # a copy that keeps none: as a type it doesn't know
@@ -788,14 +797,27 @@ class Session:
                 self._learned(step, added)
             if self._still_in(step):
                 return
+            if self.records.fingerprints != self._said_have:  # grown: say so; the other goes on
+                self._say_have(step)
         if message.have is not None:
-            have = frozenset(h.lower() for h in message.have)
+            self._their_have |= {h.lower() for h in message.have}
+            if message.more:
+                return
+            have, self._their_have = frozenset(self._their_have), set()
             self.theirs |= have
-            lacking = self.records.lacking(have)
-            for chunk in _chunks(lacking):
-                self._send(step, wire.Records(records=chunk).to_wire())
+            self._send_lacking(step, have)
             if have - self.records.fingerprints:  # it holds some this side lacks: ask for them
                 self._say_have(step)
+
+    def _send_lacking(self, step: Step, have: frozenset[str]) -> None:
+        """The records the other lacks, one message at a time: the first not yet sent on this
+        connection; the other's next `records`, once it has taken them, brings the next, so what
+        waits to be sent stays within A8.6's 4 MiB."""
+        assert self.records is not None
+        lacking = [r for r in self.records.lacking(have) if r.fingerprint not in self._sent]
+        for chunk in _chunks(lacking)[:1]:
+            self._send(step, wire.Records(records=chunk).to_wire())
+            self._sent |= {r.fingerprint for r in lacking[: len(chunk)]}
 
     def _still_in(self, step: Step) -> bool:
         """After records came in: the connection ends when they take either side out. True when
@@ -818,10 +840,9 @@ class Session:
         step = Step()
         if self.closed:
             return step
-        grown = self.records is None or records.fingerprints != self.records.fingerprints
         self.records = records
         self.cluster = records.to_session()
-        if self.ready and grown and not self._still_in(step):
+        if self.ready and records.fingerprints != self._said_have and not self._still_in(step):
             self._say_have(step)
         return step
 
@@ -910,6 +931,7 @@ class Session:
 
 
 _ROOM = wire.MAX_JSON - 4096  # what a message's records may take, its other fields aside
+HAVE_CHUNK = 12_000  # fingerprints in one `records` (67 bytes each in JSON: about 800 KB)
 
 
 def _size(record: Message) -> int:

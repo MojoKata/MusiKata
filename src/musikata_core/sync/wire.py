@@ -492,12 +492,13 @@ class ClockReply:
 @dataclass(frozen=True)
 class Records:
     """The cluster's records passed between connected copies (A8.9): `have`, the fingerprints of
-    those the sender holds (answered with the records it lacks), and `records`, records the other
-    lacked; either or both."""
+    those the sender holds (answered with the records it lacks; `more` when another `records`
+    carries the rest of them), and `records`, records the other lacked; either or both."""
 
     type: ClassVar[str] = "records"
     have: tuple[str, ...] | None = None
     records: tuple[Message, ...] = ()
+    more: bool = False
 
     @classmethod
     def parse(cls, message: Message) -> Records:
@@ -512,12 +513,17 @@ class Records:
                 raise MessageError("records: have not a list of fingerprints")
             have = tuple(value)
         records = _objects(message, "records") if "records" in message else ()
-        return cls(have, records)
+        more = message.get("more", False)
+        if type(more) is not bool:
+            raise MessageError("records: more not true or false")
+        return cls(have, records, more)
 
     def to_wire(self) -> Message:
         out: Message = {"type": self.type}
         if self.have is not None:
             out["have"] = list(self.have)
+        if self.more:
+            out["more"] = True
         if self.records or self.have is None:
             out["records"] = list(self.records)
         return out

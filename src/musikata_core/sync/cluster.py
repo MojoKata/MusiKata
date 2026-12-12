@@ -62,6 +62,9 @@ KINDS = (FOUNDING, INTRODUCTION, REMOVAL, NAME)
 FORMAT = 1  # cluster.json's
 MAX_TEXT = 255  # bytes of UTF-8: a display name
 MAX_LIST = 65535  # items of a list: a removal's introductions
+MAX_PER_SIGNER = 1024  # records kept signed by one key
+MAX_OUT = 4096  # records kept signed by keys that aren't members
+MAX_RECORDS = 16384  # records a cluster keeps, its founding included
 MAX_EXTRA_FIELDS = 16  # unknown fields kept with one record
 MAX_EXTRA_BYTES = 4096  # their JSON, together
 NONE = "0" * 64  # an introduction replacing no key
@@ -72,6 +75,12 @@ REMOVED, LEFT, VOID = "removed", "left", "void"
 
 # why a record is refused
 ANOTHER_CLUSTER = "another cluster"
+REMOVED_NAME = "a name by a removed key"
+REMOVED_AGAIN = "a removed key's removal of a key it has removed already"
+REMOVED_UNKNOWN = "a removed key's removal of a key no record brings"
+PAST_SIGNER = "past the records one key may sign"
+PAST_OUT = "past the records keys that aren't members may have kept"
+PAST_CLUSTER = "past the records a cluster keeps"
 UNKNOWN_SIGNER = "unknown signer"
 BAD_SIGNATURE = "bad signature"
 
@@ -364,6 +373,79 @@ _ORDER = {FOUNDING: 0, INTRODUCTION: 1, NAME: 2, REMOVAL: 3}  # how they are lis
 
 def _sort_key(r: Record) -> tuple[int, int, str]:
     return (_ORDER[r.kind], r.time, r.fingerprint)
+
+
+def _keep_first(r: Record) -> tuple[int, int, str]:
+    """Which of a signer's records, or of those by keys that are out, a cap keeps first: removals
+    of one's own key, other removals, introductions, then names; the oldest first, but of names
+    the newest (the one that counts)."""
+    if isinstance(r, Removal):
+        rank = 0 if r.remover == r.removed else 1
+    else:
+        rank = 2 if isinstance(r, Introduction) else 3
+    return (rank, -r.time if isinstance(r, Name) else r.time, r.fingerprint)
+
+
+def _settle(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
+    """The caps (A8.9), on a set in place, as a function of the set alone: a removed key's names
+    dropped, and of its removals one per key it removes (the oldest), none of a key no record
+    brings; at most MAX_PER_SIGNER
+    records by one key, MAX_OUT by keys that aren't members, MAX_RECORDS in all (members' first);
+    then each record whose signer only a dropped introduction brought. Gives what it dropped, with
+    why."""
+    dropped: dict[str, str] = {}
+    while True:
+        c = _work_out(Records(founding, held))
+        drop: dict[str, str] = {}
+        first: dict[tuple[str, str], Removal] = {}
+        for r in sorted(held.values(), key=_keep_first):
+            if r.signer not in c.removed or isinstance(r, Founding):
+                continue
+            if isinstance(r, Name):
+                drop[r.fingerprint] = REMOVED_NAME
+            elif isinstance(r, Removal) and r.removed not in c.known:
+                drop[r.fingerprint] = REMOVED_UNKNOWN
+            elif isinstance(r, Removal):
+                if (r.remover, r.removed) in first:
+                    drop[r.fingerprint] = REMOVED_AGAIN
+                first.setdefault((r.remover, r.removed), r)
+        rest = [r for r in held.values() if r.fingerprint not in drop and r is not founding]
+        by_signer: dict[str, list[Record]] = {}
+        for r in rest:
+            by_signer.setdefault(r.signer, []).append(r)
+        for group in by_signer.values():
+            for r in sorted(group, key=_keep_first)[MAX_PER_SIGNER:]:
+                drop[r.fingerprint] = PAST_SIGNER
+        inside = {m.fingerprint for m in c.members}
+        rest = [r for r in rest if r.fingerprint not in drop]
+        outs = sorted((r for r in rest if r.signer not in inside), key=_keep_first)
+        for r in outs[MAX_OUT:]:
+            drop[r.fingerprint] = PAST_OUT
+        rest = [r for r in rest if r.fingerprint not in drop]
+        rest.sort(key=lambda r: (r.signer not in inside, _keep_first(r)))
+        for r in rest[MAX_RECORDS - 1 :]:
+            drop[r.fingerprint] = PAST_CLUSTER
+        for fp in drop:
+            del held[fp]
+        drop |= _unbrought(founding, held)
+        if not drop:
+            return dropped
+        dropped |= drop
+
+
+def _unbrought(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
+    """Records whose signer no introduction left in `held` brings from the founding: dropped."""
+    brought = {founding.signer}
+    intros = [r for r in held.values() if isinstance(r, Introduction)]
+    while True:
+        more = {i.newcomer for i in intros if i.introducer in brought} - brought
+        if not more:
+            break
+        brought |= more
+    gone = {fp: UNKNOWN_SIGNER for fp, r in held.items() if r.signer not in brought}
+    for fp in gone:
+        del held[fp]
+    return gone
 
 
 # ---------- reading one
@@ -706,7 +788,14 @@ class Records:
             if not moved:
                 break
         refused += [Refused(r, UNKNOWN_SIGNER) for r in pending.values()]
-        records = Records(self.founding, held) if kept or joined else self
+        if kept:
+            dropped = _settle(self.founding, held)
+            refused += [
+                Refused(r, dropped[r.fingerprint]) for r in kept if r.fingerprint in dropped
+            ]
+            kept = [r for r in kept if r.fingerprint not in dropped]
+            seen -= set(dropped)
+        records = Records(self.founding, held) if kept or joined or held != self.held else self
         kept_sorted = tuple(sorted(kept, key=_sort_key))
         return Added(records, kept_sorted, tuple(refused), frozenset(seen))
 
@@ -743,6 +832,8 @@ class Records:
             merged = _merge_extra(held[fp].extra, r.extra)
             if merged != dict(held[fp].extra):
                 held[fp], changed = replace(held[fp], extra=merged), True
+        if changed:
+            _settle(self.founding, held)
         return Records(self.founding, held) if changed else self
 
     def lacking(self, have: Iterable[str]) -> tuple[Record, ...]:
