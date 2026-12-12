@@ -1936,8 +1936,9 @@ def faulty(copies, seed):
     return sim
 
 
-# a song an edit made apart brings back after every copy moved it to its trash
-FROM_THE_TRASH = [(2, 6), (3, 31), (4, 25)]
+# a song an edit made apart brings back after every copy moved it to its trash (the seeds since
+# copies save through the journal, #179 S8: none of four copies up to 600 does)
+FROM_THE_TRASH = [(2, 67), (3, 59), (3, 131)]
 
 
 @pytest.mark.parametrize(

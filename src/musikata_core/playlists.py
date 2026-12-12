@@ -50,9 +50,10 @@ import threading
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
-from . import db, duplicates, folders, smart, sortnames
+from . import db, duplicates, folders, scanner, smart, sortnames
 from .tags.safe import tmp_path
 
 log = logging.getLogger(__name__)
@@ -834,6 +835,10 @@ class Store:
         # R13.6: entries relative to the playlist, and the kind new playlists are made as
         self.relative, self.kind = relative, kind
         self._lock = threading.Lock()
+        # where each change is logged in the sync log, while the library is paired (A8.10, R20.13:
+        # sync.journal's Journal): an ordinary playlist's list, a smart one's rule, a playlist made,
+        # copied, renamed or moved to the trash; a smart one kept current, never (A8.12)
+        self.journal: Any = None
 
     # ---------- reading ----------
 
@@ -891,9 +896,75 @@ class Store:
 
     # ---------- writing ----------
 
-    def _write(self, path: str, p: Playlist, kind: str, why: str) -> int:
+    def _hashes(self, paths: Iterable[str]) -> dict[str, str]:
+        """The audio hashes of the songs at `paths` the index holds."""
+        c = self.index.read()
+        wanted = sorted(set(paths))
+        out: dict[str, str] = {}
+        for n in range(0, len(wanted), CHUNK):
+            part = wanted[n : n + CHUNK]
+            marks = ", ".join("?" * len(part))
+            out.update((str(p), str(h)) for p, h in c.execute(
+                f"SELECT path, audio_hash FROM song WHERE path IN ({marks})"
+                " AND audio_hash IS NOT NULL", part))  # fmt: skip
+        return out
+
+    def _lines(self, data: bytes, path: str) -> list[tuple[str, str | None]]:
+        """A playlist's lines as the sync log and the record carry them (A8.10, A8.12): each entry's
+        path under the root (as written, when outside it) and its song's audio hash (None: none)."""
+        p = parse(data, kind_of(path) or "m3u8", self.legacy)
+        folder = path.rpartition("/")[0]
+        where = [resolve(e.location, folder, self.root) or e.location for e in p.entries]
+        hashes = self._hashes(where)
+        return [(w, hashes.get(w)) for w in where]
+
+    def _logged(self, make: Callable[[], Sequence[Any]]) -> None:
+        """A change logged in the sync log (`journal`), made only while it logs; a fault there is
+        logged and passed by, the change made."""
+        j = self.journal
+        if j is None or not j.logging:
+            return
+        try:
+            j.log(make())
+        except Exception:  # noqa: BLE001  (the playlist is written: the next scan logs it)
+            log.exception("a playlist's change couldn't be logged for sync")
+
+    def _log_written(self, path: str, data: bytes, new: bool) -> None:
+        from .sync import journal  # the scan reads playlists: imported once both are
+
+        def made() -> list[Any]:
+            rule = smart.rule_text_of(parse(data, kind_of(path) or "m3u8", self.legacy).header)
+            lines = self._lines(data, path) if rule is None else None
+            if new:
+                return [journal.new_file(path, data, lines=lines, rule=rule)]
+            if rule is not None:
+                return [journal.rule(path, rule)]
+            return [journal.playlist(path, lines or [])]
+
+        self._logged(made)
+
+    @staticmethod
+    def _whole(full: str) -> str | None:
+        try:
+            return scanner.whole_hash(full)
+        except OSError:
+            return None
+
+    def _log_file(self, kind: str, path: str, sha: str | None, new: str = "") -> None:
+        """A playlist's file renamed to `new` (`move`) or moved to the trash (`trash`), by its
+        whole hash, logged in the sync log."""
+        from .sync import journal  # the scan reads playlists: imported once both are
+
+        self._logged(
+            lambda: [
+                journal.moved(path, new, sha) if kind == "move" else journal.trashed(path, sha)
+            ]
+        )
+
+    def _write(self, path: str, p: Playlist, kind: str, why: str, logged: str = "change") -> int:
         """`p` written as the playlist at `path` in R8.1's form and indexed, logged with `why`
-        (R14.1): its id."""
+        (R14.1): its id. Logged in the sync log as a change of its list or rule (`logged`
+        "change"), a new file ("new"), or not at all (""): a smart playlist kept current."""
         folder = path.rpartition("/")[0]
         known = self._songs(filter(None, (resolve(e.location, folder, self.root)
                                           for e in p.entries)))  # fmt: skip
@@ -907,9 +978,12 @@ class Store:
             raise PlaylistError(f"{name_of(path)} couldn't be written: {e.strerror or e}") from e
         log.info("wrote %s: %s", full, why)
         root, legacy = self.root, self.legacy
-        return self.index.write(
+        written = self.index.write(
             lambda c: index_file(c, root, path, data, st.st_size, st.st_mtime_ns, legacy)
         ).result()
+        if logged:
+            self._log_written(path, data, logged == "new")
+        return written
 
     @staticmethod
     def _plain(path: str, p: Playlist) -> None:
@@ -947,7 +1021,7 @@ class Store:
             paths = self.paths_of(songs)
             made = added(Playlist(encoding=self._new_encoding()), paths, self.folder)
             why = f"a new playlist of {len(paths)} songs"
-            playlist = self._write(path, made, self.kind, why)
+            playlist = self._write(path, made, self.kind, why, "new")
             return Changed(playlist, name_of(path), len(paths))
 
     def create_smart(self, rule: smart.Rule, paths: Sequence[str], name: str) -> Changed:
@@ -963,7 +1037,7 @@ class Store:
             made = added(Playlist(header=(smart.rule_line(rule),), encoding=self._new_encoding()),
                          paths, self.folder)  # fmt: skip
             playlist = self._write(
-                path, made, self.kind, f"a new smart playlist of {len(paths)} songs"
+                path, made, self.kind, f"a new smart playlist of {len(paths)} songs", "new"
             )
             return Changed(playlist, name_of(path), len(paths))
 
@@ -998,7 +1072,8 @@ class Store:
             if not smart.changed(there, paths):
                 return False
             made = added(replace(p, entries=()), paths, folder)
-            self._write(path, made, kind, f"a smart playlist kept current, {len(paths)} songs")
+            self._write(path, made, kind, f"a smart playlist kept current, {len(paths)} songs",
+                        "")  # fmt: skip
             return True
 
     def add(self, playlist: int, songs: Sequence[int]) -> Changed:
@@ -1126,6 +1201,7 @@ class Store:
                 (new, made, sortnames.key_of(made), st.st_size, st.st_mtime_ns, playlist),
             )).result()  # fmt: skip
             log.info("renamed the playlist %s to %s", path, new)
+            self._log_file("move", path, self._whole(full_path(self.root, new)), new)
             return Changed(playlist, made)
 
     def duplicate(self, playlist: int) -> Changed:
@@ -1149,18 +1225,25 @@ class Store:
             copy = self.index.write(
                 lambda c: index_file(c, root, new, data, st.st_size, st.st_mtime_ns, legacy)
             ).result()
+            self._log_written(new, data, True)
             return Changed(copy, made)
 
-    def delete(self, playlist: int, trash: Callable[[str], bool]) -> Changed:
+    def delete(self, playlist: int, trash: Callable[[str], str | bool | None]) -> Changed:
         """The playlist's file moved to the system's trash (R8.4; asked first, R6.8), and taken
         out of the index; the songs it named are untouched."""
         with self._lock:
             path, _kind = self._row(playlist)
             full = full_path(self.root, path)
-            if os.path.exists(full) and not trash(full):
+            sha = self._whole(full) if self.journal is not None else None  # before it goes
+            from .sync import journal  # the scan reads playlists: imported once both are
+
+            j = self.journal  # while paired, where the trash put it kept (A8.14)
+            kept = journal.kept_trash(self.root, trash, lambda: j is not None and j.logging)
+            if os.path.exists(full) and not kept(full):
                 raise PlaylistError(f"{name_of(path)} couldn't be moved to the trash")
             self.index.write(lambda c: forget(c, [path])).result()
             log.info("moved the playlist %s to the trash", path)
+            self._log_file("trash", path, sha)
             return Changed(None, name_of(path))
 
     def name(self, playlist: int) -> str:

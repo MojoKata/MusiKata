@@ -34,6 +34,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from musikata_core import art, db, history, organize, scanner
 from musikata_core.organize import Removal, Trashed
+from musikata_core.sync import journal as sync_journal
 from musikata_core.tags import Batch, Job, Outcome
 from musikata_core.tags.batch import Unkept
 
@@ -231,9 +232,10 @@ def ignore(root: str, index: db.Index, folder: str) -> int:
 class Removing(QObject):
     """Move to trash and Ignore this folder (R2.11, R2.11.1) over the index on `read` and the
     root's `index`: what goes read off the GUI thread, the question (R6.8), then the files moved to
-    the trash by `trash` (art.to_trash) on the scan's thread between scans (`library`,
+    the trash by `trash` (art.to_trash_at) on the scan's thread between scans (`library`,
     Library.between, which reads the lists again after), kept in `history` as one entry and said
-    there. `available` says whether the root is there (R2.10)."""
+    there; in a paired library where the trash put each file is kept for sync (A8.14,
+    sync.journal.kept_trash). `available` says whether the root is there (R2.10)."""
 
     changed = Signal()
 
@@ -243,7 +245,7 @@ class Removing(QObject):
         index: db.Index,
         library: Library | None = None,
         history: ChangeHistory | None = None,
-        trash: art.Trash = art.to_trash,
+        trash: sync_journal.TrashAt = art.to_trash_at,
         available: Callable[[], bool] = lambda: True,
         parent: QObject | None = None,
     ) -> None:
@@ -336,7 +338,11 @@ class Removing(QObject):
             return
         self._busy = True
         self.changed.emit()
-        root, index, write = self._root, self._index, organize.trasher(self._trash)
+        # in a paired library, where the trash put each file is kept (sync.journal.kept_trash)
+        journal = self._history.journal if self._history is not None else None
+        kept = sync_journal.kept_trash(self._root, self._trash,
+                                       lambda: journal is not None and journal.logging)  # fmt: skip
+        root, index, write = self._root, self._index, organize.trasher(kept)
         record = self._history.recording() if self._history is not None else None
 
         def job() -> Removed:
@@ -378,7 +384,10 @@ class Removing(QObject):
                     gate.keep(IGNORE, f"Ignore {organize.name_of(folder)}")
             except Unkept as e:
                 return e
-            return ignore(root, index, folder)
+            out = ignore(root, index, folder)
+            if gate is not None and isinstance(out, int):  # the exclusion travels (R2.11.1)
+                gate.logged([sync_journal.excluded(folder)])
+            return out
 
         self._library.between(job, lambda out: self._ignored(folder, out))
 

@@ -50,7 +50,7 @@ from .albumart import (
     target_of_album,
 )
 from .edittags import FEW, failed_rows
-from .history import ChangeHistory
+from .history import ChangeHistory, kept_trash
 from .models import cover_url, plural
 from .preview import failed_text, progress_text
 
@@ -209,7 +209,7 @@ class FindCovers(QObject):
         history: ChangeHistory | None = None,
         lookups: Lookups | None = None,
         saved: Callable[[Sequence[Written]], object] | None = None,
-        trash: art.Trash = art.to_trash,
+        trash: art.Trash = art.to_trash_at,
         executor: Executor | None = None,
         finder: Executor | None = None,
         images: ArtImages | None = None,
@@ -473,7 +473,8 @@ class FindCovers(QObject):
     def _start(self, jobs: list[Job]) -> None:
         record = self._history.recording() if self._history is not None else None
         batch: Batch[Written | art.ImageWritten] = Batch(
-            jobs, art.writer(self._write, self._trash), self._progressed.emit, record=record,
+            jobs, art.writer(self._write, kept_trash(self._history, self._trash)),
+            self._progressed.emit, record=record,
             action="album-art", description=self._description,
         )  # fmt: skip
         self._batch, self._progress, self._failed = batch, (0, len(jobs)), []

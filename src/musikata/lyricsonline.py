@@ -45,7 +45,7 @@ from musikata_core.tags import Batch, Failed, Job, Outcome, Written
 from .albumart import Lookups, album_titled, question_view
 from .coversonline import STOPS
 from .edittags import FEW, failed_rows
-from .history import LYRICS, ChangeHistory
+from .history import LYRICS, ChangeHistory, kept_trash
 from .lyrics import NO_LOOKUPS, NOT_HERE, NOT_THERE, Loaded, jobs_of, load
 from .models import plural, time_text
 from .preview import failed_text, progress_text
@@ -207,7 +207,7 @@ class _Finding(QObject):
         history: ChangeHistory | None = None,
         lookups: Lookups | None = None,
         saved: Callable[[Sequence[Written]], object] | None = None,
-        trash: art.Trash = art.to_trash,
+        trash: art.Trash = art.to_trash_at,
         setting: Callable[[], str] = lambda: "lrc",
         available: Callable[[], bool] = lambda: True,
         legacy: str = "cp1252",
@@ -299,7 +299,8 @@ class _Finding(QObject):
     def _start(self, jobs: list[Job]) -> None:
         record = self._history.recording() if self._history is not None else None
         batch: Batch[Written | art.ImageWritten] = Batch(
-            jobs, art.writer(self._write, self._trash), self._progressed.emit, record=record,
+            jobs, art.writer(self._write, kept_trash(self._history, self._trash)),
+            self._progressed.emit, record=record,
             action=LYRICS, description=self._description,
         )  # fmt: skip
         self._batch, self._progress, self._failed, self._message = batch, (0, len(jobs)), [], ""

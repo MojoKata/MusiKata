@@ -646,7 +646,7 @@ class Playlists(QObject):
         read: Callable[[], sqlite3.Connection],
         say: Callable[[str], object] | None = None,
         offer: Callable[[str, Callable[[], object]], object] | None = None,
-        trash: art.Trash = art.to_trash,
+        trash: art.Trash = art.to_trash_at,
         available: Callable[[], bool] = lambda: True,
         home: str = "",
         executor: Executor | None = None,

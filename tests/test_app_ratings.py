@@ -420,7 +420,8 @@ def test_stars_clicked_and_ctrl_keys_rate_songs_in_the_window_with_undo_and_no_q
     assert ratings.read(ratings.file_of(shell.music_)).entries[0].stars == 3
     qtbot.waitUntil(lambda: songs.rating_at(0) == 3 and not shell.ratings.shown(), timeout=WAIT)
     saved = h.property("message")["undo"]  # Ctrl+Z undoes it once the index lists it
-    qtbot.waitUntil(lambda: history.last(shell.index.read()) == saved, timeout=WAIT)
+    own = history.read(history.folder_of(shell.music_), saved).computer  # this computer's id
+    qtbot.waitUntil(lambda: history.last(shell.index.read(), own) == saved, timeout=WAIT)
     QTest.keyClick(shell.window, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
     says("Undone: 3 stars on 4 songs")
     before = {"Tidewater": 4, "Glass Harbor": 5, "Undertow": 3, "Signal Fires": 0, first: 2}

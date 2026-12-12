@@ -9,7 +9,9 @@ import "."
 // few and "N more files" to list the rest. A save undone is dimmed and says so; an Undo is undone
 // in turn (a redo). R4.9.1's question, when a file has changed since, comes first in amber: what
 // undoing would lose, file by file, and **Undo anyway**, **Undo the rest** (the other files) or
-// **Cancel**. Esc or the × closes it. What it lists and says is the history's (musikata.history).
+// **Cancel**. Undoing a batch received from another computer that added songs asks first, there
+// too (R20.16, X12): "Remove the 3 songs Laptop added?", the songs with their folders, **Undo**
+// and **Cancel**, the default, filled and rightmost. Esc or the × closes it. What it lists and says is the history's (musikata.history).
 // Where the window draws its own buttons (R6.4) they sit above its heading, as above Edit tags'
 // (`topRoom`).
 Rectangle {
@@ -122,8 +124,9 @@ Rectangle {
                 spacing: 8
                 Btn {
                     objectName: "undoAnyway"
-                    label: qsTr("Undo anyway")
+                    label: panel.question.anywayText || qsTr("Undo anyway")
                     icon: "undo"
+                    quiet: panel.question.cancelDefault === true
                     height: 32
                     onClicked: panel.history.answer("overwrite")
                 }
@@ -138,7 +141,9 @@ Rectangle {
                 Btn {
                     objectName: "cancelUndo"
                     label: qsTr("Cancel")
-                    quiet: true
+                    // the default of R20.16's question (X12): filled and rightmost
+                    quiet: panel.question.cancelDefault !== true
+                    focus: panel.question.cancelDefault === true
                     height: 32
                     onClicked: panel.history.answer("cancel")
                 }

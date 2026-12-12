@@ -22,7 +22,7 @@ import mutagen.id3
 import mutagen.wave
 import pytest
 import tree
-from fakes import FakeClock, wav
+from fakes import FakeClock, FakeJournal, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from waits import WAIT
@@ -63,6 +63,7 @@ from musikata_core.attention import Entry
 from musikata_core.duplicates import DELETE, KEEP, TRASH, Choice, Copy, Group, Plan
 from musikata_core.headings import Heading, Page
 from musikata_core.problems import Survey
+from musikata_core.sync import apply
 from musikata_core.tags import Outcome
 
 ME = "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d"
@@ -454,9 +455,10 @@ class Trash:
         if os.path.basename(path) in self.refuse:
             return False
         os.makedirs(self.folder, exist_ok=True)
-        shutil.move(path, os.path.join(self.folder, os.path.basename(path)))
+        to = os.path.join(self.folder, os.path.basename(path))
+        shutil.move(path, to)
         self.moved.append(path)
-        return True
+        return to  # where it went, as art.to_trash_at says
 
 
 def plays_of(index):
@@ -654,10 +656,17 @@ def test_clean_up_moves_to_the_trash_at_once_and_undo_gives_back_the_plays_and_r
             "1 to the trash · the kept copy will have 7 plays and 4 stars · Undo puts back plays"
             " and ratings"
         )
+        h.journal = journal = FakeJournal()  # a paired library: logged for sync (A8.10)
         with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
             clean_now(d, qtbot)
         assert not d.property("opened") and not os.path.exists(paths["radio"])
         assert h.property("message")["text"].endswith("Undo can't take files out of the trash")
+        ((where, saved),) = journal.saved_  # one save: the copy gone and the rating written
+        assert where == music and [type(w).__name__ for w in saved] == ["Trashed", "Written"]
+        assert (saved[0].path, saved[1].path) == (paths["radio"], paths["moon"])
+        (kept,) = apply.load_binned(music)  # where the trash put it, kept for sync (A8.14)
+        assert (kept.path, kept.hash) == (rel["radio"], saved[0].hash)
+        assert kept.trash == os.path.join(str(tmp_path / "Trash"), os.path.basename(paths["radio"]))
         moon_id = ids[rel["moon"]]
         assert rootfiles.totals(index.read(), [moon_id]) == {moon_id: 7}
         assert d.w_.kept(paths["moon"]) == 4

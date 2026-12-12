@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import tree
-from fakes import FakeClock, fill, wav
+from fakes import FakeClock, FakeJournal, fill, wav
 from PySide6.QtCore import QObject, QPoint, QPointF, Qt, Slot
 from PySide6.QtGui import QGuiApplication, QWheelEvent
 from PySide6.QtTest import QTest
@@ -1555,3 +1555,35 @@ def test_retry_reads_the_file_again_and_copy_puts_its_exact_error_on_the_clipboa
         assert QGuiApplication.clipboard().text() == model.entry_at(row).error
     finally:
         needs.close()
+
+
+def test_a_dismissal_and_its_restoral_are_logged_for_sync_by_their_key(root, index, qtbot, caplog):
+    """R20.24, A8.10: in a paired library ignored.json travels as `dismiss` and `restore` entries
+    of the entry's key (A8.11), never as the file; none while the library isn't paired, and one
+    that can't be logged leaves the dismissal kept."""
+    later = FakeClock(NOW)
+    needs, model = make(root, index, clock=later)
+    needs.journal = journal = FakeJournal()
+    try:
+        row = row_of(model, "names-artist")
+        with qtbot.waitSignal(model.countChanged, timeout=WAIT):
+            needs.act(row, "ignore")
+        model.choose("ignored")
+        later.advance(seconds=60)
+        with qtbot.waitSignal(model.countChanged, timeout=WAIT):
+            needs.act(0, "restore")
+        assert journal.kinds() == ["dismiss", "restore"]
+        dismissed, restored = (w.change["key"] for w in journal.logged)
+        assert dismissed == restored and dismissed.startswith("names-artist:")
+    finally:
+        needs.close()
+    off = FakeJournal(logging=False)
+    attention_app.logged(root, index, rootfiles.dismissals(index.read()), off)
+    assert off.logged == []
+
+    class Broken(FakeJournal):
+        def log(self, wrote):
+            raise RuntimeError("the disk went away")
+
+    attention_app.logged(root, index, rootfiles.dismissals(index.read()), Broken())
+    assert "couldn't be logged" in caplog.text

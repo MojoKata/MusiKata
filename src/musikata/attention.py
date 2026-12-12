@@ -97,6 +97,7 @@ from musikata_core import (
     headings,
     misnamed,
     problems,
+    ratings,
     rootfiles,
     scanner,
     watch,
@@ -106,7 +107,8 @@ from musikata_core.clock import Clock
 from musikata_core.duplicates import KEEP, TRASH, Choice, Plan
 from musikata_core.headings import Heading
 from musikata_core.online import identify as online_identify
-from musikata_core.tags import Batch, Failed, Job, Outcome, Written
+from musikata_core.sync import journal as sync_journal
+from musikata_core.tags import Batch, Failed, Job, Outcome, Tags, Written
 from musikata_core.tags.tools import Planned, Song
 
 from . import problems as panel
@@ -1444,6 +1446,32 @@ def _gone() -> bool:
 # ---------- the actions and Ignore ----------
 
 
+def logged(
+    root: str,
+    index: db.Index,
+    kept: Sequence[rootfiles.Dismissal],
+    journal: sync_journal.Journal | None,
+) -> None:
+    """Dismissals and restorals kept in ignored.json, logged in the sync log as `dismiss` and
+    `restore` entries by their key (R20.24, A8.11: ignored.json travels as entries, never as a
+    file), while the library is paired; a fault there is logged and passed by."""
+    if journal is None or not journal.logging or not kept:
+        return
+
+    def tags_of(path: str) -> Tags | None:
+        song = ratings.song_of(index.read(), path)
+        return song.tags if song is not None else None
+
+    try:
+        journal.log([
+            (sync_journal.restored if d.modified == attention.RESTORED else sync_journal.dismissed)(
+                sync_journal.key_of(root, d.kind, d.about, d.hash, tags_of)
+            ) for d in kept
+        ])  # fmt: skip
+    except Exception:  # noqa: BLE001  (kept in ignored.json all the same)
+        log.exception("a dismissal couldn't be logged for sync")
+
+
 class Attention(QObject):
     """Needs attention's actions (R2.8) on the headings of `model`, the Problems panel's cards
     (musikata.problems) and the page's selection: Edit tags on `edit` (the Edit tags panel,
@@ -1504,6 +1532,8 @@ class Attention(QObject):
         self._reveal = reveal or (lambda p: reveal_command(p, sys.platform, shutil.which))
         self._run_command, self._open_folder = run, open_folder or open_in_file_manager
         self._musikata = rootfiles.folder_of(root)
+        # where a dismissal and a restoral are logged in a paired library (R20.24, A8.10)
+        self.journal: sync_journal.Journal | None = None
         self._watcher: watch.Watcher | None = None
         self._closed = False
         self._kept.connect(self._on_kept)
@@ -1728,7 +1758,7 @@ class Attention(QObject):
         """Dismissals (or restorals) kept in ignored.json and the index, off this thread, at
         once; the page found again then, or why they couldn't be kept said."""
         kept = list(kept)
-        index, musikata, root = self._index, self._musikata, self._root
+        index, musikata, root, journal = self._index, self._musikata, self._root, self.journal
 
         def job() -> None:
             why = ""
@@ -1737,6 +1767,8 @@ class Attention(QObject):
                     rootfiles.save_ignored(rootfiles.ignored_of(root), kept)
                 except rootfiles.IgnoredError as err:
                     why = err.why
+                else:
+                    logged(root, index, kept, journal)
             else:
                 # its kind, not what it is about, which may be an artist's or an album's name
                 # (R14.2)

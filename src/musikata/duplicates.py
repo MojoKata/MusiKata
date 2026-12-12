@@ -18,9 +18,10 @@ Review… dialog over one group, and Clean up.
 - **Clean up** (`Duplicates.clean`; the selection bar's Move to trash, `moveChecked`, which always
   asks, R2.11) acts at once unless a copy is deleted or none is kept (duplicates.asks): then it
   asks first in the app's question box (L32, `question_of`: "Permanently delete 1 file?"). Then,
-  on a thread of its own: each copy on Trash moved to the system's trash (art.to_trash, `trash`)
-  and each on Delete deleted for good (organize.delete, `delete`), this computer's plays of those
-  gone given to the copy kept (rootfiles.take_plays, through the play counts' keeping, `plays`),
+  on a thread of its own: each copy on Trash moved to the system's trash (art.to_trash_at,
+  `trash`; while paired, where it went kept for sync, A8.14) and each on Delete deleted for good
+  (organize.delete, `delete`), this computer's plays of those gone given to the copy kept
+  (rootfiles.take_plays, through the play counts' keeping, `plays`),
   their rows taken out of the index, every playlist naming one pointed at the copy kept
   (playlists.Store.repoint, `repoint`, R8; with none kept its entries show missing, R8.7), and the
   kept copy given their highest rating when higher than its own (written as a rating is,
@@ -53,7 +54,7 @@ from musikata_core.history import FileChange
 from musikata_core.tags import Batch, Failed, Job, Outcome, WriteError, Written
 from musikata_core.tags.batch import UNKEPT, Unkept
 
-from .history import COPIES, IN_TRASH, ChangeHistory
+from .history import COPIES, IN_TRASH, ChangeHistory, kept_trash
 from .models import plural, time_text
 
 if TYPE_CHECKING:
@@ -475,6 +476,9 @@ def move(
         record.drop(entry)  # nothing went and nothing was written: no change to list (A3.5)
         entry = None
     out.outcome.entry = entry
+    if record is not None:  # what went and the rating written, logged as one save (A8.10)
+        gone = [organize.Trashed(scanner.full_path(root, c.path), c.hash) for c in out.gone]
+        record.finished([*gone, *out.outcome.saved])
     return out
 
 
@@ -626,7 +630,7 @@ class Duplicates(QObject):
         remove: Callable[[Sequence[str]], object],
         changes: ChangeHistory | None = None,
         plays: PlaysChange | None = None,
-        trash: art.Trash = art.to_trash,
+        trash: art.Trash = art.to_trash_at,
         done: Callable[[], object] | None = None,
         saved: Callable[[Sequence[Written]], object] | None = None,
         available: Callable[[], bool] = lambda: True,
@@ -747,7 +751,8 @@ class Duplicates(QObject):
         self._moving = True
         self.changed.emit()
         record = self._changes.recording() if self._changes is not None else None
-        root, trash, remove, write, plays = (self._root, self._trash, self._remove, self._write,
+        root, trash, remove, write, plays = (self._root, kept_trash(self._changes, self._trash),
+                                             self._remove, self._write,
                                              self._plays)  # fmt: skip
         repoint, delete = self._repoint, self._delete
 

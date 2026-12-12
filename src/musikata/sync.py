@@ -60,7 +60,7 @@ from PySide6.QtGui import QGuiApplication
 
 from musikata_core import settings
 from musikata_core.clock import Clock, SystemClock
-from musikata_core.sync import engine, firewall, pairing, peers, session, store, wire
+from musikata_core.sync import engine, firewall, journal, pairing, peers, session, store, wire
 from musikata_core.sync.peers import Presence, Try
 
 log = logging.getLogger(__name__)
@@ -677,6 +677,9 @@ class Sync(QObject):
         self._make, self._keep, self._keep_name = make, keep, keep_name
         self._clock = clock if clock is not None else SystemClock()
         self._held, self._index = held, index
+        # the logging edge every save logs through (sync.journal, A8.10), which the engine attaches
+        # to this folder's log while the library is paired (#179's engine slice)
+        self.journal: journal.Journal | None = None
         self._engine: EngineLike | None = None
         self._state: engine.State | None = None
         self._question: dict[str, Any] | None = None  # Unpair's, while it asks (S12)

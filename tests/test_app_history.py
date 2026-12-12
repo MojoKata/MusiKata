@@ -12,6 +12,7 @@ Why: the history is shown and undone from the GUI thread while the reading and w
 a thread of their own; a message that offers an Undo that does nothing, a question that never
 comes, or a list that never shows another computer's save leaves the user without their way back."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -21,7 +22,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 import tree
-from fakes import FakeClock, fill
+from fakes import FakeClock, FakeJournal, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from waits import WAIT
@@ -40,7 +41,7 @@ from musikata.history import (
     value_text,
     view_rows,
 )
-from musikata_core import db, history, scanner, settings, tags
+from musikata_core import art, db, history, scanner, settings, tags
 from musikata_core.history import Entry, FileChange, FileUndo, Lost, Plan, Recording, Row
 from musikata_core.tags import Batch, Failed, Job, Outcome
 
@@ -467,9 +468,11 @@ def shell(made, tmp_path, qapp):
         paths.append(str(music / "LD" / f"0{n}.flac"))
         shutil.copyfile(src, paths[-1])
     clock = FakeClock(datetime.now(UTC) - timedelta(minutes=5))
-    save(str(music), clock, paths, {"genres": ["Ambient"]}, "Genre on 2 songs", OTHER)
-    save(str(music), clock, paths[:1], {"title": "Spring Tide"}, "Title on 1 song", ME)
     env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    # this computer's id, as the app will read it: Ctrl+Z undoes only its own saves (R20.16)
+    own = settings.computer_id(settings.shared_path(env), str(tmp_path), "Laptop")
+    save(str(music), clock, paths, {"genres": ["Ambient"]}, "Genre on 2 songs", OTHER)
+    save(str(music), clock, paths[:1], {"title": "Spring Tide"}, "Title on 1 song", own)
     s = app.load(str(music), env, FakeClock(datetime.now(UTC)), lambda: ThreadPoolExecutor(1))
     s.paths_ = paths
     s.window.show()
@@ -522,3 +525,102 @@ def test_the_change_history_panel_lists_the_saves_and_undoes_one_with_no_qml_war
     assert not h.property("opened")
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
     assert not tour.loading(shell.window.contentItem())
+
+
+def test_undoing_a_received_batch_that_added_songs_asks_first_and_ctrl_z_passes_it_by(
+    root, qapp, qtbot
+):
+    """R20.16 (X12): a batch received from another computer is undone from Change history, never
+    by Ctrl+Z (this computer's own latest save only); undoing one that added songs asks first,
+    naming them and their folders, Cancel the default; Undo moves them to the trash, an undo
+    logged as any save is."""
+    music, index, paths = root
+    os.makedirs(os.path.join(music, ".musikata", OTHER))
+    with open(os.path.join(music, ".musikata", OTHER, "plays.json"), "w") as f:
+        json.dump({"format": 1, "computer": {"id": OTHER, "name": "Studio-PC"}, "songs": []}, f)
+    clock, gone = FakeClock(NOW), []
+
+    def trash(path):
+        gone.append(path)
+        os.remove(path)
+        return True
+
+    h = ChangeHistory(music, index, clock, lambda: ME, ME, "Laptop", settings.RootTags(),
+                      executor=ThreadPoolExecutor(1), zone=UTC, message_ms=60_000,
+                      trash=trash)  # fmt: skip
+    h.journal = journal = FakeJournal()
+    try:
+        added = history.FileChange("LD/02.flac", None, {}, added=True)
+        received = history.save_entry(history.folder_of(music), history.Entry(
+            "", NOW, ME, history.RECEIVED, "From Studio-PC: 1 song added", (added,),
+            from_=(OTHER,)))  # fmt: skip
+        started(h, qtbot)
+        with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
+            h.undoLast()
+        assert h.property("message")["text"] == "Nothing to undo"
+
+        def ask():
+            with qtbot.waitSignal(h.questionChanged, timeout=WAIT):
+                h.undo(received.name)
+            return h.property("question")
+
+        q = ask()
+        assert (q["title"], q["detail"]) == (
+            "Remove the song Studio-PC added?",
+            "Undoing this moves it to the trash on every computer.",
+        )
+        assert q["lines"] == [{"file": "02.flac", "lost": "LD"}]
+        assert (q["anywayText"], q["cancelDefault"], q["skip"]) == ("Undo", True, False)
+        h.answer("cancel")
+        assert not h.property("busy") and os.path.exists(paths[1]) and gone == []
+        ask()
+        with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
+            h.answer("overwrite")
+        assert gone == [paths[1]] and not os.path.exists(paths[1])
+        ((_, saved),) = journal.saved_  # the undo is a change, and syncs
+        assert [type(w).__name__ for w in saved] == ["Trashed"]
+    finally:
+        h.close()
+
+
+def test_the_added_question_names_every_computer_and_counts_the_songs():
+    entry = history.Entry("n", NOW, ME, history.RECEIVED, "", (), from_=(OTHER, "x", "y"))
+    files = tuple(
+        history.FileUndo(history.FileChange(p, None, {}, added=True), p)
+        for p in ("A/1.flac", "2.flac")
+    )
+    q = history_bridge.added_question(history.Plan(entry, files), {OTHER: "Studio-PC", "x": "Den"})
+    assert q["title"] == "Remove the 2 songs Studio-PC, Den and another computer added?"
+    assert q["detail"] == "Undoing this moves them to the trash on every computer."
+    assert q["lines"] == [{"file": "1.flac", "lost": "A"}, {"file": "2.flac",
+                                                           "lost": "The music folder"}]  # fmt: skip
+    assert history_bridge.names_text([]) == "another computer"
+    assert history_bridge.names_text(["A", "B"]) == "A and B"
+
+
+def test_every_trash_a_save_makes_keeps_its_place_for_sync_while_paired(root, changes, tmp_path):
+    """A8.14: the trash of Album art, the lyrics, Find covers, Clean up and Undo goes through the
+    history's `kept`: while the library is paired, where the trash put a file is kept in
+    trashed.json, as Move to trash keeps it; not while unpaired, and none without a history."""
+    from musikata_core.sync import apply
+
+    music, index, paths = root
+    bin_ = tmp_path / "Bin"
+    bin_.mkdir()
+
+    def to_trash_at(full):
+        to = str(bin_ / os.path.basename(full))
+        shutil.move(full, to)
+        return to
+
+    cover = os.path.join(music, "LD", "cover.jpg")
+    with open(cover, "wb") as f:
+        f.write(b"old cover")
+    assert art.save_image(cover, b"new cover", changes.kept(to_trash_at)).before == b"old cover"
+    assert apply.load_binned(music) == []  # not paired: nothing kept
+    changes.journal = FakeJournal()
+    art.save_image(cover, b"newer cover", changes.kept(to_trash_at))
+    (kept,) = apply.load_binned(music)
+    assert (kept.path, kept.sha256) == ("LD/cover.jpg", hashlib.sha256(b"new cover").hexdigest())
+    assert history_bridge.kept_trash(None, to_trash_at) is to_trash_at
+    assert history_bridge.kept_trash(changes, to_trash_at) is not to_trash_at

@@ -11,6 +11,7 @@ State touched from the sync thread) is invisible to every test of the engine."""
 
 from __future__ import annotations
 
+import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -18,7 +19,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 import tree
-from fakes import FakeClock, FakeEngine, fill
+from fakes import FakeClock, FakeEngine, FakeJournal, fill
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
@@ -1795,3 +1796,37 @@ def test_the_tours_sync_screens_draw_what_their_mockups_draw(bridge):
     bridge.go(*tour.sync_shown(None, NOW))
     assert bridge.state is None and not bridge.property("cardShown")["shown"]
     assert bridge.maker.made == []
+
+
+# ---------- the root's settings and an inclusion, logged for sync (A8.10, R20.13)
+
+
+def test_the_root_s_settings_changed_are_logged_as_settings_entries_never_as_the_file(tmp_path):
+    root = str(tmp_path)
+    os.makedirs(os.path.join(root, ".musikata"))
+    journal = FakeJournal()
+    kept = app.keep_root_settings(root, "tags", {"history_days": 30}, journal)
+    assert kept is not None and kept.tags.history_days == 30
+    assert [dict(w.change) for w in journal.logged] == [
+        {"setting": "tags.history_days", "value": 30}
+    ]
+    app.keep_root_settings(root, "tags", {"history_days": 30}, journal)  # the same: nothing
+    assert len(journal.logged) == 1
+    off = FakeJournal(logging=False)
+    assert app.keep_root_settings(root, "tags", {"history_days": 7}, off) is not None
+    assert app.keep_root_settings(root, "tags", {"history_days": 8}, None) is not None
+    assert off.logged == []
+
+
+def test_a_folder_let_back_in_is_logged_as_an_inclusion(tmp_path):
+    root = str(tmp_path)
+    os.makedirs(os.path.join(root, "Live"))
+    open(os.path.join(root, "Live", ".musikataignore"), "w").close()
+    journal = FakeJournal()
+    assert app.unignored(root, "Live", journal)
+    assert [(w.kind, dict(w.change)) for w in journal.logged] == [("include", {"path": "Live"})]
+    os.makedirs(os.path.join(root, "Stuck", ".musikataignore"))  # can't be removed
+    assert not app.unignored(root, "Stuck", journal)
+    assert len(journal.logged) == 1
+    open(os.path.join(root, "Live", ".musikataignore"), "w").close()
+    assert app.unignored(root, "Live", None)

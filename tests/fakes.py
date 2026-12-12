@@ -304,3 +304,26 @@ class Paced:
             time.sleep(0.005)  # on the scan's thread, while the GUI thread shows the batch before
         self._batches += 1
         return self._pool.map(fn, *args)
+
+
+class FakeJournal:
+    """The sync log's logging edge (sync.journal.Journal) as the app's hooks see it: whether it
+    logs (`logging`, a paired library), and what it was given: each save's files written
+    (`saved`, under its root) and each change's entries' changes (`logged`, sync.journal's
+    Wrote), in order."""
+
+    def __init__(self, logging=True):
+        self.logging = logging
+        self.saved_: list[tuple[str, list[object]]] = []
+        self.logged: list[object] = []
+
+    def saved(self, root, saved):
+        if self.logging:
+            self.saved_.append((root, list(saved)))
+
+    def log(self, wrote):
+        if self.logging:
+            self.logged += list(wrote)
+
+    def kinds(self):
+        return [w.kind for w in self.logged]
