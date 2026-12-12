@@ -1842,3 +1842,98 @@ def test_any_sequence_of_calls_keeps_one_connection_per_copy_and_tries_only_what
             assert r.explained_for is None or 0 < r.explained_for <= EXPLAIN_FOR
             assert r.key == (r.fingerprint or f"address:{r.address}")
         assert p.explaining() <= {FP, FP2}
+
+
+# ---------- deliveries, a copy out, and pairing's connections (#177's S3)
+
+OWED = "ee" * 32
+OTHER = "ff" * 32
+
+
+def refused_by_us(p, reason, fp):
+    (c,) = connects(p.add_address(HOST.host, HOST.port))
+    p.opened(c.attempt, "c1", fp.upper())
+    p.event("c1", closed(reason, fingerprint=fp))
+
+
+@pytest.mark.parametrize("reason", [session.REMOVED, session.NOT_IN_CLUSTER])
+def test_a_target_owed_a_removal_is_tried_again_until_delivered(reason):
+    """A8.9: the computer a removal names is called until it holds it: refused here as not of
+    the cluster, it waits its turn (5 s, doubling) instead of being passed by for good; once
+    delivered, it is passed by."""
+    p, clock = started()
+    p.set_owed({OWED}, False)
+    refused_by_us(p, reason, OWED)
+    t = target(p, HOST)
+    assert t.state is Try.DUE and t.failures == 1 and t.retry_in == 5.0
+    clock.advance(5.0)
+    assert len(connects(p.tick())) == 1
+    p.opened(p._targets[HOST].attempt, "c2")
+    p.event("c2", closed(reason, fingerprint=OWED))
+    assert target(p, HOST).retry_in == 10.0
+    p.set_owed(set(), False)  # delivered: passed by from now on, as not ours
+    clock.advance(10.0)
+    assert len(connects(p.tick())) == 1  # the cluster changed: tried once more
+    p.opened(p._targets[HOST].attempt, "c3")
+    p.event("c3", closed(reason, fingerprint=OWED))
+    assert target(p, HOST).state is Try.NOT_OURS
+
+
+def test_a_copy_out_calls_only_whom_it_owes_and_those_not_yet_known():
+    """A8.9, R20.12: a copy whose key is out stops calling, but for the deliveries it owes; a
+    target not yet known by a key is called once to learn whose it is."""
+    p, clock = started()
+    other = Address("10.0.0.9", PORT)
+    owed = Address("10.0.0.8", PORT)
+    fresh = Address("10.0.0.7", PORT)
+    for i, (a, fp) in enumerate(((other, OTHER), (owed, OWED))):
+        (c,) = connects(p.add_address(a.host, a.port))
+        p.opened(c.attempt, f"k{i}", fp)
+        p.event(f"k{i}", closed(session.LOST))
+    p.set_owed({OWED}, True)
+    assert p.out
+    clock.advance(400.0)
+    tried = {c.target for c in connects(p.tick() + p.add_address(fresh.host, fresh.port))}
+    assert tried == {owed, fresh}
+
+
+def test_the_cluster_changing_tries_again_what_was_passed_by_as_not_ours():
+    """A8.9: a computer not of the cluster may be after a pairing or a record taken."""
+    p, clock = started()
+    refused_by_us(p, session.NOT_IN_CLUSTER, OTHER)
+    assert target(p, HOST).state is Try.NOT_OURS
+    assert (
+        len(connects(p.set_members({**MEMBERS, "e5e5e5e5-0000-4000-8000-000000000005": "X"}))) == 1
+    )
+
+
+def test_a_change_that_leaves_the_members_and_their_keys_tries_nothing_again():
+    """The review of S3, finding 11: every change of the records (a name, a delivery mark, a
+    record learned) called each target passed by as not of the cluster again, at once; only the
+    members or their keys changing does."""
+    p, clock = started()
+    refused_by_us(p, session.NOT_IN_CLUSTER, OTHER)
+    renamed = {k: f"{v} 2" for k, v in MEMBERS.items()}
+    for _ in range(5):
+        assert connects(p.set_members(renamed)) == []
+        assert target(p, HOST).state is Try.NOT_OURS
+    assert len(connects(p.set_members(renamed, ["ab" * 32]))) == 1  # a member's key changed
+
+
+def test_a_connection_handed_to_a_pairing_is_forgotten():
+    """A8.8: a `pair` call is no copy's: its events are no longer peers'."""
+    p, clock = started()
+    p.accepted("in1", "10.0.0.5:5000")
+    p.forget("in1")
+    p.forget("in1")  # twice: nothing
+    assert p.event("in1", closed(session.REMOVED, computer=LAPTOP, fingerprint=OTHER)) == []
+    assert p.snapshot().refusals == ()
+
+
+def test_owed_and_out_unchanged_change_nothing():
+    p, clock = started()
+    p.set_owed({OWED.upper()}, False)
+    refused_by_us(p, session.REMOVED, OWED)
+    before = target(p, HOST)
+    p.set_owed({OWED}, False)
+    assert target(p, HOST) == before

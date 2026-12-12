@@ -121,7 +121,7 @@ def test_a_file_whose_bytes_are_another_kind_isnt_read_as_its_name_says(tmp_path
     assert (r.cause, r.head_kind) == (misnamed.CAUSE, "wav")
     assert r.error == "named .mp3, but its first bytes are a WAV file's"
     assert r.audio_hash == _read(tmp_path, "Right.wav").audio_hash
-    monkeypatch.setattr(scanner, "audio_hash", lambda *_a: (_ for _ in ()).throw(OSError("x")))
+    monkeypatch.setattr(scanner, "hashes", lambda *_a: (_ for _ in ()).throw(OSError("x")))
     assert _read(tmp_path, "Signal Fires.mp3").audio_hash is None  # unread: the row has none
 
 

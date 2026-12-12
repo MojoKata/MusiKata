@@ -1,0 +1,852 @@
+"""Which change wins (A8.11, R20.21): what every copy's library becomes from the same entries,
+whatever order they came in, and what lost, kept for the listings. Plain data in and out: the
+library before the entries (`Library`, a folder model: each path's file with its whole hash, audio
+hash, fields and non-sound fingerprint, and the values kept beside the files), the entries applied
+(`log.Entry`), and those marked ahead; out comes the library they make (`Outcome`), the files a rule
+sends to the trash, what lost (`Conflict`, which `listings` turns into listings) and the changes
+that named nothing here.
+
+    out = land(base, entries, ahead)     # the same on every copy holding the same entries
+    out.library.files["Lumen Drift/Glass Harbor/04 Signal Fires.flac"].fields["year"]
+    out.trashed, out.conflicts, out.passed
+    write_list(lines, wanted)            # a playlist's new list over the lines its file holds
+
+**Before and after.** Entry `e` came before `f` when `f`, or an entry `f` had seen, had seen it:
+`f.seen[e.log] >= e.n`, `f` later in `e`'s log, or so through the entries held (`Causal.past`, the
+closure of `seen` over them), since a copy may apply an entry before one it had seen (A8.10:
+applying never waits for order between logs). Two entries neither of which came before the other
+were made apart. **Latest** is the later `time`, then the greater log identity as text.
+
+**One order for a set.** The entries are landed one by one in an order worked out from the set
+alone: by how much each had seen (the sum of its past), which puts every entry after those it came
+after, then latest last. So any order of arrival, and any entry twice, gives the same library; the
+rules below never ask which came first among entries made apart, only which is latest.
+
+**What each change does** (A8.10's kinds; the changes of other kinds are other modules', and
+passed by here). A song is named as A2.8 does, by path and audio hash (a file that isn't a song, by
+path and whole hash), and found by the path it is at, else a path and hash it was ever known by
+(moved since), else the path (replaced since), else its hash alone:
+
+- `tags` sets fields (`fields`, null clearing one), `rating` the field `rating` (`stars`): **per
+  field**, each field's values kept while no later entry replaced them after seeing them (its
+  **frontier**): the latest lands, every other is lost and listed;
+- `move` (`from`, `to`, `hash`) sets the song's place, a field as any: the latest move lands;
+- `file` (`path`, `sha256`, `size`, `hash` for a song, `fields`, `nonsound`, `added`) places a new
+  file, `replace` (`path`, `hash`, `new`: the new file's) the song's new audio at its path, its old
+  file to the trash; `outside` (`path`, `hash`, `sha256`, `nonsound`) the whole hash and non-sound
+  fingerprint a change outside MusiKata's fields left (its field `outside`);
+- **two files at one path**, placed there by a `file`, `replace` or `move` with different content:
+  both kept, the later placed renamed (`renamed`) after its entry's `name`, the one from before the
+  log the earliest; one file when both arrived as the same (one whole hash when placed, `origin`),
+  whatever was done to either since, counting from its earliest add. Two `replace`s of one song
+  made apart are two files at its path;
+- `trash` (`path`, `hash`): the song goes to the trash unless a change that keeps it (`tags`,
+  `rating`, `move`, `replace`, `outside`) was made apart from the trash, or after it; then the
+  change wins, the song stays (and goes back to the copy that removed it) and it is listed. When the
+  file under a plain name goes to the trash, the earliest added of the files renamed from it takes
+  the plain name back;
+- `settings`, `exclude` and `include`, `dismiss` and `restore`, `rule`, `colour` and `playlist`
+  (an ordinary playlist's whole list, each line a path and audio hash) each set one value kept
+  beside the files (`Library.values`, by scope and key): the latest lands, the others are listed.
+  None of them keeps a song from a trash;
+- an entry marked ahead (A8.10) that lands a value over another is listed with the value it
+  replaced.
+
+**Listings as data.** A `Conflict` is one song's field (or `place`, `trash`, `files`, a value's
+scope) with every value of its frontier: each entry's value, its computer and time, and whether it
+landed. A value replaced by an entry made after seeing it is in none. `listings` groups them (the
+same entries over several songs, one listing) and keeps them in `listings.json`.
+
+A change that isn't its kind's shape, or names nothing here, is passed by (`Passed`): an entry
+is data from another computer, so nothing in it raises."""
+
+from __future__ import annotations
+
+import json
+import posixpath
+import unicodedata
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+from musikata_core import patterns
+from musikata_core.sync import log as logs
+
+Ref = tuple[str, int]  # an entry: its log identity and number
+
+# what a conflict is about, beside a tag's name
+RATING, PLACE, TRASH, FILES, OUTSIDE = "rating", "place", "trash", "files", "outside"
+# the scopes of the values kept beside the files (`Library.values`), each set by its kinds
+SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST = (
+    "setting", "excluded", "dismissed", "rule", "colour", "list"
+)  # fmt: skip
+SCOPES = frozenset({SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST})
+KEEPING = frozenset({logs.TAGS, logs.RATING, logs.MOVE, logs.REPLACE, logs.OUTSIDE})
+NAME_MAX = 64  # characters of a computer's name a rename puts in
+NO_NAME = "Another computer"  # a rename's name when its computer's cleans to nothing
+
+# a value's change: its kind's scope, the key's field in the change, the value's
+_VALUES: dict[str, tuple[str, str, Callable[[Mapping[str, Any]], Any]]] = {
+    logs.SETTINGS: (SETTING, "setting", lambda c: c.get("value")),
+    logs.EXCLUDE: (EXCLUDED, "path", lambda c: True),
+    logs.INCLUDE: (EXCLUDED, "path", lambda c: False),
+    logs.DISMISS: (DISMISSED, "key", lambda c: True),
+    logs.RESTORE: (DISMISSED, "key", lambda c: False),
+    logs.RULE: (RULE, "path", lambda c: c.get("rule")),
+    logs.COLOUR: (COLOUR, "computer", lambda c: c.get("colour")),
+}
+
+
+def nfc(path: str) -> str:
+    return unicodedata.normalize("NFC", path)
+
+
+def name_key(path: str) -> str:
+    """The key under which two paths are one name, under the strictest rule (A8.15): NFC, case
+    set aside."""
+    return nfc(path).casefold()
+
+
+def canonical(value: Any) -> str:
+    """A value in one form, to compare and to group by."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+# ---------- the folder model
+
+
+@dataclass(frozen=True)
+class File:
+    """A file in the folder: its whole hash (`sha256`), size, audio hash (a song's), MusiKata's
+    fields as it holds them (a rating among them), the fingerprint of what isn't sound and isn't
+    MusiKata's (`nonsound`, A8.14), when it was added (UTC ms), and `origin`, the whole hash it
+    arrived with: the same file through edits, moves and changes outside MusiKata's fields."""
+
+    sha256: str
+    size: int = 0
+    hash: str | None = None
+    fields: Mapping[str, Any] = field(default_factory=dict)
+    nonsound: str | None = None
+    added: int = 0
+    origin: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.origin:
+            object.__setattr__(self, "origin", self.sha256)
+
+    @property
+    def ident(self) -> str:
+        """What an entry names it by beside its path: its audio hash, else its whole hash."""
+        return self.hash or self.sha256
+
+
+@dataclass(frozen=True)
+class Library:
+    """A library: each path's file, and the values kept beside the files by scope and key (a
+    setting, an exclusion, a dismissal, a smart playlist's rule, a member's colour, an ordinary
+    playlist's list as a tuple of (path, hash) lines)."""
+
+    files: Mapping[str, File] = field(default_factory=dict)
+    values: Mapping[tuple[str, str], Any] = field(default_factory=dict)
+
+
+# ---------- before and after
+
+
+@dataclass(frozen=True)
+class _E:
+    """An entry as the merge reads it."""
+
+    ref: Ref
+    computer: str
+    time: int
+    kind: str
+    name: str
+    changes: tuple[Any, ...]
+    ahead: bool
+
+    @property
+    def latest(self) -> tuple[int, str, int]:
+        return (self.time, self.ref[0], self.ref[1])
+
+
+class Causal:
+    """Before and after among a set of entries: each one's **past**, every log's highest number it
+    came after, through the `seen` of the entries held."""
+
+    def __init__(self, entries: Iterable[logs.Entry]) -> None:
+        self.entries: dict[Ref, logs.Entry] = {}
+        for e in sorted(entries, key=lambda e: (e.log, e.n, e.fingerprint)):
+            self.entries.setdefault((e.log, e.n), e)  # a fork's other bytes: one, the same
+        self.held: dict[str, list[int]] = {}
+        for log, n in sorted(self.entries):
+            self.held.setdefault(log, []).append(n)
+        self._past: dict[Ref, dict[str, int]] = {}
+
+    def _held_at(self, log: str, n: int) -> Ref | None:
+        """The entry held of `log` numbered `n` or the nearest below it (what it had seen, the
+        entries since dropped aside)."""
+        ns = self.held.get(log, [])
+        lo, hi = 0, len(ns)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if ns[mid] <= n:
+                lo = mid + 1
+            else:
+                hi = mid
+        return (log, ns[lo - 1]) if lo else None
+
+    def _direct(self, ref: Ref) -> tuple[dict[str, int], list[Ref]]:
+        e = self.entries[ref]
+        seen = dict(e.seen or {})
+        seen[e.log] = e.n - 1  # its own log: those before it, whatever its `seen` says
+        deps = [d for log, n in sorted(seen.items()) if n and (d := self._held_at(log, n))]
+        return seen, deps
+
+    def past(self, ref: Ref) -> dict[str, int]:
+        """Every log's highest number the entry came after (its own log's, those before it)."""
+        stack, visiting = [ref], set()
+        while stack:
+            r = stack[-1]
+            if r in self._past:
+                stack.pop()
+                continue
+            seen, deps = self._direct(r)
+            visiting.add(r)
+            waiting = [d for d in deps if d not in self._past and d not in visiting]
+            if waiting:
+                stack.extend(waiting)
+                continue
+            for d in deps:  # one an entry claims in a loop (no true log makes one) adds nothing
+                for log, n in self._past.get(d, {}).items():
+                    seen[log] = max(seen.get(log, 0), n)
+            self._past[r] = seen
+            visiting.discard(r)
+            stack.pop()
+        return self._past[ref]
+
+    def before(self, a: Ref, b: Ref) -> bool:
+        """Whether `a` came before `b` (`b` made after seeing it)."""
+        return a != b and self.past(b).get(a[0], 0) >= a[1]
+
+    def apart(self, a: Ref, b: Ref) -> bool:
+        """Whether `a` and `b` were made without seeing each other."""
+        return a != b and not self.before(a, b) and not self.before(b, a)
+
+    def order(self) -> list[Ref]:
+        """The one order of the set every copy lands it in: each entry after those it came after
+        (its past's sum is greater), then the latest last."""
+        entries = self.entries
+
+        def key(r: Ref) -> tuple[int, int, str, int]:
+            e = entries[r]
+            return (sum(self.past(r).values()), e.time or 0, r[0], r[1])
+
+        return sorted(entries, key=key)
+
+
+# ---------- what is kept of a value
+
+
+@dataclass(frozen=True)
+class Item:
+    """One entry's value: who set it, when, and the value; for an entry marked ahead, the value it
+    replaced (`replaced`, None when none was there)."""
+
+    ref: Ref
+    computer: str
+    time: int
+    value: Any
+    kind: str = ""
+    replaced: Any = field(default=None, compare=False)  # this copy's mark of ahead
+
+
+@dataclass(frozen=True)
+class Conflict:
+    """Values set apart, all kept for a listing: one song's field (`field`: a tag's name, `rating`,
+    `outside`, `place`, `trash`, `files`) or one value beside the files (`field` its scope, `key`
+    its key). `song` is the song's path and hash now (`files`: the plain path, and no hash);
+    `items` each value with its entry, the one landed first (none for `files`, where all stay);
+    `ahead`: an entry marked ahead landed its value over `items[1]`'s, which it may have seen."""
+
+    field: str
+    song: tuple[str, str | None] | None
+    key: str | None
+    items: tuple[Item, ...]
+    landed: bool = True
+    ahead: bool = False
+
+
+@dataclass(frozen=True)
+class Passed:
+    """A change passed by: its entry, its place among the entry's changes, and why."""
+
+    ref: Ref
+    index: int
+    why: str
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What the entries make of the library: the files and values (`library`), the files a rule
+    moved to the trash (Move to trash, a song's old audio), what lost (`conflicts`), the changes
+    passed by, for each path the paths and hashes its file was ever named by (`names`), and
+    those the files in the trash were (`gone`)."""
+
+    library: Library
+    trashed: tuple[File, ...]
+    conflicts: tuple[Conflict, ...]
+    passed: tuple[Passed, ...]
+    names: Mapping[str, frozenset[tuple[str, str]]]
+    gone: frozenset[tuple[str, str]] = frozenset()
+
+
+# ---------- the rename
+
+
+def _cut(text: str, chars: int, size: int) -> str:
+    text = text[: max(chars, 0)]
+    while len(text.encode("utf-8")) > size:
+        text = text[:-1]
+    return text
+
+
+def suffix_name(name: str) -> str:
+    """A computer's display name as a rename puts it in: R12.1.1's replacements under the
+    strictest rule (refused characters to `_`, no dots or spaces at its ends, a device name given
+    a `_`), at most NAME_MAX characters, NO_NAME when nothing is left."""
+    cleaned = patterns.clean_part(name)
+    return _cut(cleaned, NAME_MAX, 4 * NAME_MAX).rstrip(" .") or NO_NAME
+
+
+def renamed(path: str, name: str, taken: Callable[[str], bool]) -> str:
+    """`path` with ` (<name>)` before its extension, ` (<name> 2)`, ` (<name> 3)` and on while the
+    name is `taken` (asked by `name_key`); its last part cut to the strictest length (R12.1.1's 120
+    characters and 255 bytes) at the end of the name before the suffix."""
+    folder, last = posixpath.split(nfc(path))
+    stem, ext = posixpath.splitext(last)
+    who = suffix_name(name)
+    k = 1
+    while True:
+        suffix = f" ({who})" if k == 1 else f" ({who} {k})"
+        tail = suffix + ext
+        head = _cut(
+            stem,
+            patterns.PART_MAX - len(tail),
+            patterns.BYTES_MAX - len(tail.encode("utf-8")),
+        )
+        out = posixpath.join(folder, head + tail)
+        if not taken(name_key(out)):
+            return out
+        k += 1
+
+
+# ---------- a playlist's list over its lines
+
+
+def write_list(
+    lines: Sequence[tuple[str, str | None, Any]], wanted: Sequence[tuple[str, str | None]]
+) -> list[tuple[str, str | None, Any]]:
+    """A playlist's new list (`wanted`: each line's path and audio hash) written over the lines its
+    file holds (each a path, a hash, and what the file keeps with it: its `#EXTINF`, comments):
+    each wanted line takes the file's line for its song, matched by path, then by hash (a song
+    moved), each in turn (a song listed twice keeps its own lines in their order), keeping what
+    the file kept with it; a line not matched is new (None kept)."""
+    used: set[int] = set()
+    out: list[tuple[str, str | None, Any] | None] = [None] * len(wanted)
+    for by in (0, 1):
+        for i, (path, h) in enumerate(wanted):
+            if out[i] is not None or (by == 1 and h is None):
+                continue
+            target = nfc(path) if by == 0 else h
+            for j, line in enumerate(lines):
+                if j not in used and (nfc(line[0]) if by == 0 else line[1]) == target:
+                    used.add(j)
+                    out[i] = (path, h, line[2])
+                    break
+    return [o if o is not None else (w[0], w[1], None) for o, w in zip(out, wanted, strict=True)]
+
+
+# ---------- landing
+
+
+class _Bad(ValueError):
+    """A change that isn't its kind's shape."""
+
+
+def _str(c: Mapping[str, Any], key: str) -> str:
+    v = c.get(key)
+    if not isinstance(v, str) or not v:
+        raise _Bad(f"{key} isn't text")
+    return v
+
+
+def _opt_str(c: Mapping[str, Any], key: str) -> str | None:
+    v = c.get(key)
+    if v is not None and not isinstance(v, str):
+        raise _Bad(f"{key} isn't text")
+    return v or None
+
+
+def _fields(c: Mapping[str, Any], key: str = "fields") -> dict[str, Any]:
+    v = c.get(key, {})
+    if not isinstance(v, dict):
+        raise _Bad(f"{key} isn't an object")
+    return dict(v)
+
+
+def _file(c: Mapping[str, Any], when: int) -> File:
+    size = c.get("size", 0)
+    if type(size) is not int or size < 0:
+        raise _Bad("size isn't a number")
+    added = c.get("added")
+    try:
+        at = logs._ms(added) if added is not None else when
+    except logs.EntryError:
+        raise _Bad("added isn't a time") from None
+    fields = {k: v for k, v in _fields(c).items() if v is not None}
+    return File(
+        _str(c, "sha256"), size, _opt_str(c, "hash"), fields, _opt_str(c, "nonsound"), at
+    )  # fmt: skip
+
+
+@dataclass
+class _Song:
+    """A file while the entries land: where it is, its content, each field's frontier, and the
+    trashes and keeping changes made of it."""
+
+    sid: int
+    path: str
+    file: File
+    placer: _E | None
+    fields: dict[str, list[Item]] = field(default_factory=dict)
+    place: list[Item] = field(default_factory=list)
+    outside: list[Item] = field(default_factory=list)
+    replaces: list[_E] = field(default_factory=list)
+    trashes: list[_E] = field(default_factory=list)
+    keeps: list[_E] = field(default_factory=list)
+    trashed: bool = False
+    plain: str | None = None  # the path it was renamed from
+    names: set[tuple[str, str]] = field(default_factory=set)
+    files_with: str | None = None  # the plain path of the files at one path it is among
+
+
+class _Landing:
+    def __init__(self, base: Library, causal: Causal) -> None:
+        self.causal = causal
+        self.songs: dict[int, _Song] = {}
+        self.at: dict[str, int] = {}
+        self.keys: dict[str, int] = {}  # each live path's name key
+        self.named: dict[tuple[str, str], int] = {}
+        self.hashed: dict[str, int] = {}
+        self.merged: dict[int, int] = {}  # a file found one with another: which
+        self.replaced: list[File] = []
+        self.values: dict[tuple[str, str], list[Item]] = {}
+        self.passed: list[Passed] = []
+        self.base_values = dict(base.values)
+        self.groups: dict[str, list[int]] = {}  # files at one path: their songs
+        for path in sorted(base.files):
+            self._new(nfc(path), base.files[path], None)
+
+    # ----- songs and their paths
+
+    def _new(self, path: str, f: File, placer: _E | None) -> _Song:
+        s = _Song(len(self.songs), path, f, placer)
+        self.songs[s.sid] = s
+        self._name(s)
+        self._put(s, path)
+        return s
+
+    def _name(self, s: _Song) -> None:
+        s.names.add((s.path, s.file.ident))
+        self.named[s.path, s.file.ident] = s.sid
+        self.hashed[s.file.ident] = s.sid
+
+    def _live(self, sid: int) -> _Song:
+        while sid in self.merged:
+            sid = self.merged[sid]
+        return self.songs[sid]
+
+    def _taken(self, key: str) -> bool:
+        return key in self.keys
+
+    def _free(self, s: _Song) -> None:
+        if self.at.get(s.path) == s.sid:
+            del self.at[s.path]
+            del self.keys[name_key(s.path)]
+
+    def _occupy(self, s: _Song, path: str) -> None:
+        s.path = path
+        self.at[path] = s.sid
+        self.keys[name_key(path)] = s.sid
+        self._name(s)
+
+    @staticmethod
+    def _placed(s: _Song) -> tuple[int, str, int, int]:
+        """When `s` was placed where it is, to tell the later of two files: a file from before the
+        log the earliest, then the latest of the entries that placed them."""
+        return (*(s.placer.latest if s.placer else (-1, "", 0)), s.sid)
+
+    def _put(self, s: _Song, path: str) -> None:
+        """`s` at `path`: one file with the one there when the same, else the later of the two
+        renamed."""
+        sid = self.at.get(path)
+        if sid is None or sid == s.sid:
+            self._occupy(s, path)
+            return
+        o = self.songs[sid]
+        if o.file.origin == s.file.origin:  # one file, whatever was done to either since
+            self._merge(s, o)
+            return
+        group = self.groups.setdefault(path, [])
+        for x in (o, s):
+            if x.sid not in group:
+                group.append(x.sid)
+            x.files_with = path
+        later, earlier = (s, o) if self._placed(s) > self._placed(o) else (o, s)
+        if earlier is s:
+            self._free(o)
+            self._occupy(s, path)
+        later.plain = path
+        name = later.placer.name if later.placer else ""
+        self._occupy(later, renamed(path, name, self._taken))
+
+    def _merge(self, s: _Song, into: _Song) -> None:
+        """`s` is the file already at its path: one file, counting from its earliest add."""
+        self._free(s)
+        self.merged[s.sid] = into.sid
+        if s.file.added < into.file.added:
+            into.file = File(**{**into.file.__dict__, "added": s.file.added})
+        into.names |= s.names
+        for name in s.names:
+            self.named[name] = into.sid
+        for f, items in s.fields.items():
+            into.fields[f] = self._frontier(into.fields.get(f, []), *items)
+        into.outside = self._frontier(into.outside, *s.outside)
+        into.trashes += s.trashes
+        into.keeps += s.keeps
+
+    def _move(self, s: _Song, path: str) -> None:
+        if path == s.path:
+            return
+        if s.trashed:
+            s.path = path
+            return
+        self._free(s)
+        self._put(s, path)
+
+    def _resolve(self, path: str, ident: str | None) -> _Song | None:
+        """The song an entry names: at its path with that hash, ever known by both (moved or
+        replaced since), by the hash alone (moved since, its path another's now), at the path."""
+        path = nfc(path)
+        sid = self.at.get(path)
+        if sid is not None and (ident is None or (path, ident) in self.songs[sid].names):
+            return self.songs[sid]
+        for found in (
+            self.named.get((path, ident)) if ident else None,
+            self.hashed.get(ident) if ident else None,
+            sid,
+        ):
+            if found is not None:
+                return self._live(found)
+        return None
+
+    # ----- values
+
+    def _frontier(self, frontier: list[Item], *items: Item) -> list[Item]:
+        """The values kept once `items` are set: each kept while none set after seeing it."""
+        out = list(frontier)
+        for item in items:
+            if any(x.ref == item.ref for x in out):
+                continue
+            out = [x for x in out if not self.causal.before(x.ref, item.ref)] + [item]
+        return out
+
+    @staticmethod
+    def _winner(frontier: Sequence[Item]) -> Item:
+        return max(frontier, key=lambda x: (x.time, x.ref[0], x.ref[1]))
+
+    def _set(self, frontier: list[Item], e: _E, value: Any, old: Any = None) -> list[Item]:
+        replaced = self._winner(frontier).value if frontier else old
+        item = Item(e.ref, e.computer, e.time, value, e.kind, replaced if e.ahead else None)
+        return self._frontier(frontier, item)
+
+    def _now(self, s: _Song) -> File:
+        """The file as its fields and changes have it now."""
+        f = s.file
+        fields = dict(f.fields)
+        for name, frontier in s.fields.items():  # each set once at least
+            fields[name] = self._winner(frontier).value
+        sha, nonsound = f.sha256, f.nonsound
+        if s.outside:
+            sha, nonsound = self._winner(s.outside).value
+        return File(sha, f.size, f.hash, {k: v for k, v in fields.items() if v is not None},
+                    nonsound, f.added, f.origin)  # fmt: skip
+
+    # ----- the kinds
+
+    def land(self, e: _E) -> None:
+        for i, c in enumerate(e.changes):
+            try:
+                if not isinstance(c, dict):
+                    raise _Bad("not an object")
+                self._change(e, c)
+            except _Bad as why:
+                self.passed.append(Passed(e.ref, i, str(why)))
+
+    def _song(self, c: Mapping[str, Any], key: str = "path") -> _Song:
+        """The song a change names, known by that name from then on (the name its author saw it
+        by, which another entry made there may name it by too)."""
+        path, ident = nfc(_str(c, key)), _opt_str(c, "hash")
+        s = self._resolve(path, ident)
+        if s is None:
+            raise _Bad("names no song here")
+        if ident:
+            s.names.add((path, ident))
+            self.named[path, ident] = s.sid
+        return s
+
+    def _change(self, e: _E, c: Mapping[str, Any]) -> None:
+        kind = e.kind
+        if kind in _VALUES:
+            scope, key_field, value_of = _VALUES[kind]
+            key = _str(c, key_field)
+            frontier = self.values.get((scope, key), [])
+            old = self.base_values.get((scope, key))
+            self.values[scope, key] = self._set(frontier, e, value_of(c), old)
+        elif kind == logs.PLAYLIST:
+            lines = c.get("lines")
+            if not isinstance(lines, list) or not all(
+                isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
+                and (x[1] is None or isinstance(x[1], str)) for x in lines
+            ):  # fmt: skip
+                raise _Bad("lines isn't a list of paths and hashes")
+            key = nfc(_str(c, "path"))
+            frontier = self.values.get((LIST, key), [])
+            old = self.base_values.get((LIST, key))
+            self.values[LIST, key] = self._set(frontier, e, [list(x) for x in lines], old)
+        elif kind == logs.FILE:
+            f = _file(c, e.time)
+            self._new(nfc(_str(c, "path")), f, e)
+        elif kind == logs.TAGS:
+            s, fields = self._song(c), _fields(c)
+            for name, value in sorted(fields.items()):
+                old = s.file.fields.get(name)
+                s.fields[name] = self._set(s.fields.get(name, []), e, value, old)
+            self._keep(s, e)
+        elif kind == logs.RATING:
+            s, stars = self._song(c), c.get("stars")
+            if type(stars) is not int:
+                raise _Bad("stars isn't a number")
+            old = s.file.fields.get(RATING)
+            s.fields[RATING] = self._set(s.fields.get(RATING, []), e, stars, old)
+            self._keep(s, e)
+        elif kind == logs.OUTSIDE:
+            s, now = self._song(c), (_str(c, "sha256"), _opt_str(c, "nonsound"))
+            s.outside = self._set(s.outside, e, now, (s.file.sha256, s.file.nonsound))
+            self._keep(s, e)
+        elif kind == logs.MOVE:
+            s, to = self._song(c, "from"), nfc(_str(c, "to"))
+            s.place = self._set(s.place, e, to, s.path)
+            if self._winner(s.place).ref == e.ref:
+                s.placer = e
+                self._move(s, to)
+            self._keep(s, e)
+        elif kind == logs.REPLACE:
+            s, new = self._song(c), c.get("new")
+            if not isinstance(new, dict):
+                raise _Bad("new isn't an object")
+            self._replace(s, e, _file(new, e.time))
+        elif kind == logs.TRASH:
+            s = self._song(c)
+            s.trashes.append(e)
+            self._judge(s)
+        # other kinds are other modules' (the cluster's, the listings', the record's): passed by
+
+    def _replace(self, s: _Song, e: _E, new: File) -> None:
+        apart = [r for r in s.replaces if not self.causal.before(r.ref, e.ref)]
+        s.replaces.append(e)
+        if apart:  # two replacements made apart: two files at one path
+            spun = _Song(len(self.songs), s.path, new, e)
+            self.songs[spun.sid] = spun
+            spun.names.add((s.path, new.ident))
+            self._put(spun, s.path)
+            self._keep(s, e)
+            return
+        self.replaced.append(self._now(s))
+        for name, value in sorted(new.fields.items()):  # the new file's own; the rest stay
+            s.fields[name] = self._set(s.fields.get(name, []), e, value, s.file.fields.get(name))
+        s.outside = []
+        s.file, s.placer = File(**{**new.__dict__, "fields": s.file.fields}), e
+        self._name(s)
+        self._keep(s, e)
+
+    def _keep(self, s: _Song, e: _E) -> None:
+        s.keeps.append(e)
+        self._judge(s)
+
+    def _judge(self, s: _Song) -> None:
+        """Trashed when a trash came after every change that keeps it; else kept."""
+        before = self.causal.before
+        trashed = any(all(before(k.ref, t.ref) for k in s.keeps) for t in s.trashes)
+        if trashed and not s.trashed:
+            s.trashed = True
+            self._free(s)
+            back = [
+                x for x in self.songs.values()
+                if x.plain == s.path and not x.trashed and x.sid not in self.merged
+            ]  # fmt: skip
+            if back and s.path not in self.at:
+                first = min(back, key=lambda x: (x.file.added, x.sid))
+                first.plain = None
+                self._free(first)
+                self._occupy(first, s.path)
+        elif not trashed and s.trashed:
+            s.trashed = False
+            self._put(s, s.path)
+
+    # ----- what lost
+
+    def conflicts(self) -> list[Conflict]:
+        out: list[Conflict] = []
+        live = [s for s in self.songs.values() if s.sid not in self.merged]
+        for s in live:
+            song = (s.path, s.file.ident)
+            for name, frontier in sorted(s.fields.items()):
+                out += self._lost(name, song, None, frontier)
+            out += self._lost(OUTSIDE, song, None, s.outside)
+            out += self._lost(PLACE, song, None, s.place)
+            out += self._trash(s, song)
+        for (scope, key), frontier in sorted(self.values.items()):
+            out += self._lost(scope, None, key, frontier)
+        for path, sids in sorted(self.groups.items()):
+            kept = [self.songs[sid] for sid in sids if sid not in self.merged]
+            kept = [x for x in kept if not x.trashed and x.files_with == path]
+            if len(kept) > 1:
+                items = tuple(
+                    Item(
+                        x.placer.ref if x.placer else ("", 0),
+                        x.placer.computer if x.placer else "",
+                        x.placer.time if x.placer else 0,
+                        {"path": x.path, "sha256": self._now(x).sha256, "size": x.file.size}
+                        | ({"hash": x.file.hash} if x.file.hash else {}),
+                        x.placer.kind if x.placer else "",
+                    )
+                    for x in sorted(kept, key=lambda x: x.path)
+                )
+                out.append(Conflict(FILES, (path, None), None, items, landed=False))
+        return out
+
+    def _lost(
+        self, name: str, song: tuple[str, str] | None, key: str | None, frontier: list[Item]
+    ) -> list[Conflict]:
+        if not frontier:
+            return []
+        win = self._winner(frontier)
+        rest = sorted((x for x in frontier if x is not win), key=lambda x: (-x.time, x.ref))
+        out = []
+        if any(canonical(x.value) != canonical(win.value) for x in rest):  # one value: agreed
+            out.append(Conflict(name, song, key, (win, *rest)))
+        if win.replaced is not None and canonical(win.replaced) != canonical(win.value):
+            was = Item(("", 0), "", 0, win.replaced)
+            out.append(Conflict(name, song, key, (win, was), ahead=True))
+        return out
+
+    def _trash(self, s: _Song, song: tuple[str, str]) -> list[Conflict]:
+        apart = self.causal.apart
+        trashes = [t for t in s.trashes if any(apart(t.ref, k.ref) for k in s.keeps)]
+        keeps = [k for k in s.keeps if any(apart(k.ref, t.ref) for t in s.trashes)]
+        if not trashes or s.trashed:
+            return []
+        items = [Item(k.ref, k.computer, k.time, k.kind, k.kind) for k in keeps]
+        items.sort(key=lambda x: (-x.time, x.ref))
+        items += [Item(t.ref, t.computer, t.time, TRASH, TRASH) for t in trashes]
+        return [Conflict(TRASH, song, None, tuple(items))]
+
+    def outcome(self, base: Library) -> Outcome:
+        files, names = {}, {}
+        trashed, gone = list(self.replaced), set()
+        for s in self.songs.values():
+            if s.sid in self.merged:
+                continue
+            if s.trashed:
+                trashed.append(self._now(s))
+                gone |= s.names
+            else:
+                files[s.path] = self._now(s)
+                names[s.path] = frozenset(s.names)
+        values = dict(base.values)
+        for k, frontier in self.values.items():
+            values[k] = self._winner(frontier).value
+        seen: set[str] = set()
+        kept = []
+        for f in trashed:  # each file once, and none still in the folder
+            if f.origin not in seen and all(f.origin != x.origin for x in files.values()):
+                seen.add(f.origin)
+                kept.append(f)
+        return Outcome(
+            Library(dict(sorted(files.items())), dict(sorted(values.items()))),
+            tuple(kept),
+            tuple(self.conflicts()),
+            tuple(self.passed),
+            names,
+            frozenset(gone),
+        )
+
+
+def _read(e: logs.Entry, ahead: Collection[Ref]) -> _E | None:
+    """An entry as the merge reads it; None for one it doesn't land (a newer format's, a kind
+    passed by)."""
+    if not e.readable or e.computer is None or e.time is None:
+        return None
+    changes = e.obj.get("changes")
+    name = e.obj.get("name")
+    return _E(
+        (e.log, e.n),
+        e.computer,
+        e.time,
+        e.kind,
+        name if isinstance(name, str) else "",
+        tuple(changes) if isinstance(changes, list) else (),
+        (e.log, e.n) in ahead,
+    )
+
+
+def ready(
+    applied: Mapping[str, int],
+    held: Iterable[logs.Entry],
+    floor: Mapping[str, int] | None = None,
+) -> dict[str, int]:
+    """How far a copy may apply each log (`applied` updated): an entry once every entry it had
+    seen is applied here (or dropped, at or below its log's `floor`), so a change never lands
+    before what its author saw, and a copy's `seen` is what its folder holds. `held` are the
+    entries it may apply next (`Log.applicable`'s, a newer format's left out); one whose past
+    never comes waits."""
+    out = dict(applied)
+    floor = floor or {}
+    waiting = sorted(held, key=lambda e: (e.log, e.n))
+    moved = True
+    while moved:
+        moved = False
+        for e in waiting:
+            if out.get(e.log, 0) != e.n - 1 and e.n - 1 > floor.get(e.log, 0):
+                continue
+            seen = e.seen or {}
+            if all(n <= max(out.get(k, 0), floor.get(k, 0)) for k, n in seen.items() if k != e.log):
+                out[e.log] = e.n
+                moved = True
+        waiting = [e for e in waiting if out.get(e.log, 0) < e.n]
+    return out
+
+
+def land(base: Library, entries: Iterable[logs.Entry], ahead: Collection[Ref] = ()) -> Outcome:
+    """What `base` becomes once `entries` are applied, the same for the same set whatever the order
+    or repeats; `ahead`, the entries marked ahead here (A8.10)."""
+    causal = Causal(entries)
+    landing = _Landing(base, causal)
+    ahead = frozenset(ahead)
+    for ref in causal.order():
+        e = _read(causal.entries[ref], ahead)
+        if e is not None:
+            landing.land(e)
+    return landing.outcome(base)

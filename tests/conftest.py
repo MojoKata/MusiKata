@@ -18,7 +18,9 @@ import functools
 import gc
 import os
 import re
+import shutil
 import stat
+import tempfile
 
 import pytest
 from hypothesis import settings
@@ -153,9 +155,26 @@ def pytest_collectreport(report):
 _root = ROOT  # the folder test ids are relative to: pytest's rootdir (pytest_configure)
 
 
+# Qt keeps the QML it compiles in a disk cache under XDG_CACHE_HOME, which own_home makes each
+# test's own: every app shell (about 1,500 a run) compiled every QML file again, and that was a
+# third of tier 1's time. One cache for the whole run, made by the run that starts the workers
+# (they and the programs tests start inherit it), outside every test's home; a run that names one
+# keeps its own. What the QML says at runtime (its warnings) doesn't come from the cache, so the
+# tests that look for none still look.
+_qml_cache: str | None = None
+
+
 def pytest_configure(config):
-    global _root
+    global _root, _qml_cache
     _root = str(config.rootpath)
+    if "QML_DISK_CACHE_PATH" not in os.environ and not hasattr(config, "workerinput"):
+        _qml_cache = tempfile.mkdtemp(prefix="musikata-qmlcache-")
+        os.environ["QML_DISK_CACHE_PATH"] = _qml_cache
+
+
+def pytest_unconfigure(config):
+    if _qml_cache is not None:
+        shutil.rmtree(_qml_cache, ignore_errors=True)
 
 
 def pytest_sessionfinish(session, exitstatus):
