@@ -523,6 +523,7 @@ class Writing:
             before, tuple(f for f in compose.FIELDS if f in changed),
             written.cover_before if written else None, written.cover_after if written else None,
             written.others_before if written else None, written.others_after if written else None,
+            ("rating",),
         )  # fmt: skip
 
     def _now(self) -> str:

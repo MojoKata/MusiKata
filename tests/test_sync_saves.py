@@ -1,0 +1,362 @@
+"""Every save site logging through the batch's recorder (src/musikata_core/sync/journal.py,
+tags.batch, history.Recording; A8.10, A8.12, R20.13): each site's own writer run by a real batch
+over real files in a root, its Recording given a journal, as a table of sites and the kinds each
+makes. Each save is exactly the entries of the kinds it wrote, holding only what it wrote, after
+its history entry; and the record is brought up with it, so a scan of the folder afterwards
+finds nothing to log again.
+
+Why: a save that isn't logged never reaches the other copies, and one a scan logs a second time
+is applied twice and listed as a conflict with itself (testing.md, "Shapes": `sync.journal`)."""
+
+import dataclasses
+import os
+import shutil
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+import pytest
+from fakes import FakeClock, fill
+from syncsim import LIBRARY, MemoryKeeper, computer_id, log_id
+
+from musikata_core import art, db, history, organize, playlists, ratings, scanner, smart, tags
+from musikata_core.history import Recording
+from musikata_core.sync import journal, record
+from musikata_core.sync import log as logs
+from musikata_core.sync.journal import Journal
+from musikata_core.tags import Batch, Job, Picture
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts"))
+import demo_library as demo  # noqa: E402
+
+ME = computer_id(1)
+OWN = log_id(1)
+WHEN = datetime(2026, 12, 12, 20, 0, tzinfo=UTC)
+SONG, MP3 = "LD/01.flac", "LD/02.mp3"
+COVER = demo.cover_jpeg(12, 32)
+
+
+@pytest.fixture(scope="module")
+def made(tmp_path_factory):
+    """A tagged FLAC with a cover and an MP3, made once: {kind: path}."""
+    d = tmp_path_factory.mktemp("made")
+    out = {}
+    for kind, tone in (("flac", 440), ("mp3", 660)):
+        out[kind] = str(d / f"x.{demo.KINDS[kind][0]}")
+        demo.encode(out[kind], kind, 0.2, tone)
+        song = {"title": "Neap Tide", "genre": ["Electronica"], "year": 2022, "artist": "LD"}
+        demo.tag(out[kind], demo.Song(out[kind], kind, song, cover=(11, 32)))
+    return out
+
+
+@dataclass
+class Root:
+    root: str
+    index: db.Index
+    clock: FakeClock
+    journal: Journal
+    log: logs.Log
+    keeper: MemoryKeeper
+    look: Callable[[str], record.Row | None]
+
+    def full(self, path: str) -> str:
+        return scanner.full_path(self.root, path)
+
+    def recording(self, undoes: str | None = None) -> Recording:
+        return Recording(self.root, lambda: ME, self.clock, undoes, journal=self.journal)
+
+    def scanned(self) -> dict[str, record.Row]:
+        """Every file of the root as the scan reads it, `.musikata` left out."""
+        out = {}
+        for folder, dirs, files in os.walk(self.root):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            for name in files:
+                path = os.path.relpath(os.path.join(folder, name), self.root).replace(os.sep, "/")
+                row = self.look(path)
+                assert row is not None
+                out[path] = row
+        return out
+
+    def entries(self, since: int) -> list[logs.Entry]:
+        top = self.log.highest(OWN)
+        return [logs.read(self.keeper.entries[OWN, n]) for n in range(since + 1, top + 1)]
+
+
+@pytest.fixture
+def lib(made, tmp_path):
+    root = tmp_path / "Music"
+    (root / "LD").mkdir(parents=True)
+    shutil.copyfile(made["flac"], root / SONG)
+    shutil.copyfile(made["mp3"], root / MP3)
+    (root / "LD" / "cover.jpg").write_bytes(COVER)
+    i = db.Index(str(tmp_path / "musikata.db"))
+    fill(i, [{"path": SONG, "title": "Neap Tide"}, {"path": MP3, "title": "Neap Tide"}])
+    i.write(lambda c: c.executemany("UPDATE song SET audio_hash = ?, kind = ? WHERE path = ?", [
+        (scanner.audio_hash(str(root / p), k), k, p) for p, k in ((SONG, "flac"), (MP3, "mp3"))
+    ])).result()  # fmt: skip
+    clock = FakeClock(WHEN)
+    j = Journal(now_ms=lambda: int(clock.now().timestamp() * 1000), name=lambda: "Desktop")
+    log, keeper = logs.Log(OWN), MemoryKeeper()
+    look = journal.looker(str(root))
+    r = Root(str(root), i, clock, j, log, keeper, look)
+    rec = record.start(LIBRARY, OWN, ME, r.scanned().values())
+    j.attach(log, keeper, ME, record=rec, look=look)
+    yield r
+    i.close()
+
+
+def save_tags(job: Job) -> tags.Written:
+    return tags.save(job.path, job.changes, audio_hash=scanner.audio_hash)
+
+
+def gone(path: str) -> bool:
+    os.remove(path)  # the system's trash, as far as the folder sees it
+    return True
+
+
+def batch(r: Root, jobs: list[Job], write: Callable[[Job], object], **kw: object) -> object:
+    kw.setdefault("record", r.recording())
+    out = Batch(jobs, write, **kw).run()  # type: ignore[arg-type]
+    r.clock.advance(seconds=1)
+    return out
+
+
+# each site: what it does to the root (through its own writer, in a real batch), and the entries
+# it makes: their kinds and the changes' paths
+def edit_tags(r: Root):
+    batch(r, [Job(r.full(SONG), {"year": 2001, "genres": ("Ambient",)})], save_tags)
+
+
+def album_art(r: Root):  # Album art and Save cover: the songs' cover and the folder's cover.jpg
+    pic = Picture(3, "image/jpeg", demo.cover_jpeg(13, 32))
+    jobs = [Job(r.full(SONG), {"cover": pic}), Job(r.full("LD/cover.jpg"), {"image": pic.data})]
+    batch(r, jobs, art.writer(save_tags, gone))
+
+
+def lyrics(r: Root):  # a song's lyrics in its tags and in an .lrc beside it (R17.5)
+    jobs = [Job(r.full(MP3), {"lyrics": "Low water"}),
+            Job(r.full("LD/01.lrc"), {"image": b"[00:01.00]Low water"})]  # fmt: skip
+    batch(r, jobs, art.writer(save_tags, gone))
+
+
+def fields_tools(r: Root):  # tags looked up, identified, inferred, Fix encoding, genres, names
+    batch(r, [Job(r.full(SONG), {"title": "Spring Tide", "track": 1, "artist": "Lumen Drift"}),
+              Job(r.full(MP3), {"genres": ("Electronic",), "albumartist": "Lumen Drift"})],
+          save_tags)  # fmt: skip
+
+
+def organize_files(r: Root):  # Organize and Rename: moves under the root (R12, R2.8)
+    moves = [organize.Move(SONG, "Lumen Drift/01 Neap Tide.flac", hash=r.look(SONG).hash)]
+    batch(r, organize.move_jobs(r.root, moves), organize.move_file)
+
+
+def bring_in(r: Root):  # Organize's files brought in (R12.5): a Recording that keeps nothing
+    outside = os.path.join(os.path.dirname(r.root), "in.mp3")
+    shutil.copyfile(r.full(MP3), outside)
+    job = organize.add_job(r.root, organize.Move(outside, "In/in.mp3"), {"title": "In"})
+    gate = Recording(r.root, lambda: ME, r.clock, keeps=False, journal=r.journal)
+    batch(r, [job], lambda j: organize.add_file(j, True, save_tags), record=gate)
+
+
+def move_to_trash(r: Root):  # a song and the folder's cover.jpg
+    goings = [organize.Going(MP3, r.look(MP3).hash), organize.Going("LD/cover.jpg")]
+    batch(r, [organize.trash_job(r.root, g) for g in goings], organize.trasher(gone))
+
+
+def ratings_kept_apart(r: Root):  # R10.3's setting off: ratings.json
+    w = ratings.Writing(r.root, r.index, save_tags, False, r.clock)
+    batch(r, [Job(r.full(SONG), {"rating": 4, "year": 1999})], w)
+
+
+def ratings_in_files(r: Root):
+    w = ratings.Writing(r.root, r.index, save_tags, True, r.clock)
+    batch(r, [Job(r.full(SONG), {"rating": 2})], w)
+
+
+def undo(r: Root):  # an edit undone is a save like another (R20.16)
+    out = Batch([Job(r.full(SONG), {"year": 1980})], save_tags, record=r.recording()).run()
+    r.clock.advance(seconds=1)
+    entry = history.read(history.folder_of(r.root), out.entry)
+    plan = history.plan(entry, r.root, history.finder(r.index.read()))
+    history.undo(plan, r.root, False, save_tags, r.recording(entry.name))
+
+
+SITES = {
+    "Edit tags": (edit_tags, [("tags", [SONG])]),
+    "Album art": (album_art, [("replace", ["LD/cover.jpg"]), ("tags", [SONG])]),
+    "Lyrics": (lyrics, [("tags", [MP3]), ("file", ["LD/01.lrc"])]),
+    "the tag tools": (fields_tools, [("tags", [SONG, MP3])]),
+    "Organize": (organize_files, [("move", [f"{SONG}>Lumen Drift/01 Neap Tide.flac"])]),
+    "files brought in": (bring_in, [("file", ["In/in.mp3"])]),
+    "Move to trash": (move_to_trash, [("trash", [MP3, "LD/cover.jpg"])]),
+    "ratings.json": (ratings_kept_apart, [("tags", [SONG]), ("rating", [SONG])]),
+    "ratings in files": (ratings_in_files, [("tags", [SONG])]),
+    "Undo": (undo, [("tags", [SONG]), ("tags", [SONG])]),
+}
+
+
+def _named(e: logs.Entry) -> tuple[str, list[str]]:
+    paths = [c["path"] if "path" in c else f"{c['from']}>{c['to']}" for c in e.obj["changes"]]
+    return e.kind, paths
+
+
+@pytest.mark.parametrize("site", SITES)
+def test_every_save_site_is_the_entries_of_what_it_wrote_and_no_scan_logs_it_again(lib, site):
+    act, expected = SITES[site]
+    act(lib)
+    made = lib.entries(0)
+    assert [_named(e) for e in made] == expected
+    rec = lib.journal.record
+    assert rec is not None and rec.n == len(made)
+    diff = record.difference(rec.rows, lib.scanned(), whole=lambda p: None)
+    assert diff.changes == () and diff.waiting == ()
+
+
+def test_only_what_a_save_wrote_is_in_its_entry(lib):
+    edit_tags(lib)
+    (e,) = lib.entries(0)
+    assert e.obj["changes"] == [{"path": SONG, "hash": lib.look(SONG).hash,
+                                 "fields": {"genre": ["Ambient"], "year": 2001}}]  # fmt: skip
+    ratings_kept_apart(lib)
+    tag, rating = lib.entries(1)
+    assert tag.obj["changes"][0]["fields"] == {"year": 1999}
+    assert rating.obj["changes"][0]["stars"] == 4
+    assert (tag.obj["part"], rating.obj["part"]) == ([1, 2], [2, 2])
+
+
+def test_a_save_that_wrote_nothing_logs_nothing_and_its_history_entry_comes_first(lib):
+    batch(lib, [Job(lib.full(SONG), {"year": 2022})], save_tags)  # as it is: nothing written
+    assert lib.entries(0) == []
+    out = batch(lib, [Job(lib.full(SONG), {"year": 2003})], save_tags)
+    kept = history.read(history.folder_of(lib.root), out.entry)  # type: ignore[attr-defined]
+    (e,) = lib.entries(0)
+    assert kept.time.timestamp() * 1000 <= e.time  # type: ignore[operator]
+
+
+def test_a_save_while_the_history_is_off_is_logged_all_the_same(lib):
+    off = Recording(lib.root, lambda: ME, lib.clock, keeps=False, journal=lib.journal)
+    out = batch(lib, [Job(lib.full(SONG), {"year": 2004})], save_tags, record=off)
+    assert out.entry is None  # type: ignore[attr-defined]
+    assert [e.kind for e in lib.entries(0)] == ["tags"]
+
+
+def test_a_save_refused_for_want_of_its_history_entry_logs_nothing(lib):
+    refused = Recording(lib.root, lambda: ME, lib.clock, read_only=lambda: True,
+                        journal=lib.journal)  # fmt: skip
+    batch(lib, [Job(lib.full(SONG), {"year": 2005})], save_tags, record=refused)
+    assert lib.entries(0) == []
+
+
+def test_a_journal_that_fails_never_fails_the_save(lib, caplog):
+    class Broken:
+        def saved(self, root, saved):
+            raise RuntimeError("the disk went away")
+
+        def log(self, wrote):
+            raise RuntimeError("the disk went away")
+
+    rec = Recording(lib.root, lambda: ME, lib.clock, journal=Broken())
+    out = batch(lib, [Job(lib.full(SONG), {"year": 2006})], save_tags, record=rec)
+    assert len(out.saved) == 1  # type: ignore[attr-defined]
+    rec.logged([journal.excluded("LD")])
+    assert caplog.text.count("couldn't be logged") == 2
+
+
+def test_a_value_noted_with_a_recording_is_logged_and_none_without_a_journal(lib):
+    lib.recording().logged([journal.excluded("LD")])
+    assert [e.kind for e in lib.entries(0)] == ["exclude"]
+    Recording(lib.root, lambda: ME, lib.clock).logged([journal.excluded("LD")])
+    Recording(lib.root, lambda: ME, lib.clock).finished(["x"])
+    lib.recording().logged([])
+    assert lib.log.highest(OWN) == 1
+
+
+def test_the_scan_s_read_of_a_file(lib, tmp_path):
+    row = lib.look(SONG)
+    assert row is not None and row.song and row.nonsound is not None
+    assert row.fields["title"] == "Neap Tide" and row.fields["genre"] == ["Electronica"]
+    assert "cover" in row.fields and "compilation" not in row.fields
+    cover = lib.look("LD/cover.jpg")
+    assert cover is not None and not cover.song and cover.sha256 is not None
+    assert lib.look("LD/none.flac") is None
+    (tmp_path / "Music" / "LD" / "broken.flac").write_bytes(b"not a flac")
+    broken = lib.look("LD/broken.flac")
+    assert broken is not None and broken.hash is None and broken.sha256 is not None
+    os.mkdir(lib.full("LD/folder.flac"))
+    assert lib.look("LD/folder.flac") is None
+
+
+# ---------- the playlists' store
+
+
+def playlist_look(r: Root, store: playlists.Store) -> Callable[[str], record.Row | None]:
+    """The scan's read of a file, a playlist's list or rule among it, as the record keeps them."""
+    plain = r.look
+
+    def look(path: str) -> record.Row | None:
+        row = plain(path)
+        if row is None or not path.endswith(".m3u8"):
+            return row
+        with open(r.full(path), "rb") as f:
+            data = f.read()
+        rule = smart.rule_text_of(playlists.parse(data, "m3u8", "utf-8").header)
+        if rule is not None:
+            return dataclasses.replace(row, rule=rule)
+        return dataclasses.replace(row, lines=tuple(store._lines(data, path)))
+
+    return look
+
+
+def test_every_change_a_playlist_s_store_makes_is_logged_and_no_scan_logs_it_again(lib):
+    store = playlists.Store(lib.root, lib.index, "Playlists")
+    store.journal = lib.journal
+    lib.look = playlist_look(lib, store)
+    rec = lib.journal.record
+    assert rec is not None
+    lib.journal.attach(lib.log, lib.keeper, ME, record=rec, look=lib.look)
+    ids = [i for (i,) in lib.index.read().execute("SELECT id FROM song ORDER BY path")]
+    made = store.create(ids[:1], "Road Trip")
+    store.add(made.playlist, ids[1:])
+    rule = smart.Rule(rating=4)
+    best = store.create_smart(rule, [SONG], "Best")
+    store.set_rule(best.playlist, smart.Rule(rating=5), [])
+    store.refill(best.playlist, smart.rule_text_of([smart.rule_line(smart.Rule(rating=5))]) or "",
+                 [SONG])  # fmt: skip
+    copy = store.duplicate(made.playlist)
+    store.rename(copy.playlist, "Road Trip 2")
+    store.delete(made.playlist, gone)
+    got = [(e.kind, [c.get("path", c.get("to")) for c in e.obj["changes"]])
+           for e in lib.entries(0)]  # fmt: skip
+    trip, best_path = "Playlists/Road Trip.m3u8", "Playlists/Best.m3u8"
+    assert got == [
+        ("file", [trip]), ("playlist", [trip]), ("file", [best_path]), ("rule", [best_path]),
+        ("file", ["Playlists/Road Trip copy.m3u8"]), ("move", ["Playlists/Road Trip 2.m3u8"]),
+        ("trash", [trip]),
+    ]  # fmt: skip
+    listed = lib.entries(1)[0].obj["changes"][0]["lines"]
+    assert listed == [[SONG, lib.look(SONG).hash], [MP3, lib.look(MP3).hash]]
+    rec = lib.journal.record
+    assert rec is not None
+    assert rec.rows[best_path].rule == smart.rule_text_of([smart.rule_line(smart.Rule(rating=5))])
+    diff = record.difference(rec.rows, lib.scanned(), whole=lambda p: None)
+    assert diff.changes == ()
+
+
+def test_a_store_logs_nothing_without_a_journal_or_while_it_doesn_t_log(lib, caplog):
+    store = playlists.Store(lib.root, lib.index, "Playlists")
+    store.create([], "None")
+    lib.journal.detach()
+    store.journal = lib.journal
+    store.create([], "Detached")
+    assert lib.keeper.entries == {}
+
+    class Broken:
+        logging = True
+
+        def log(self, wrote):
+            raise RuntimeError("the disk went away")
+
+    store.journal = Broken()
+    store.create([], "Broken")
+    assert "couldn't be logged" in caplog.text

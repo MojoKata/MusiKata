@@ -53,7 +53,9 @@ class Written:
     change left every field as it was and nothing was written), and, when the cover changed, the
     cover it had (`cover_before`, None: none) and the one it has now (`cover_after`); when its
     other pictures changed (R5.3), those it had (`others_before`) and has now (`others_after`;
-    both None when they didn't change)."""
+    both None when they didn't change). `apart`: the fields of `changed` kept beside the file
+    rather than in it (a rating in ratings.json, R10.3), which the sync log carries as their own
+    kind (A8.10)."""
 
     path: str
     tags: Tags
@@ -67,6 +69,7 @@ class Written:
     cover_after: Picture | None = None
     others_before: tuple[Picture, ...] | None = None
     others_after: tuple[Picture, ...] | None = None
+    apart: tuple[str, ...] = ()
 
 
 def tmp_path(path: str) -> str:

@@ -60,6 +60,7 @@ from musikata_core.online import http as online_http
 from musikata_core.online.cache import Cache as LookupCache
 from musikata_core.ratings import Writing, set_everything
 from musikata_core.sync import engine as sync_engine
+from musikata_core.sync import journal as sync_journal
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
@@ -675,6 +676,13 @@ def load(
     changes = keep_history(
         library, root, index, shared, clock, make, missing, tags_settings, writing
     )
+    # the sync log's logging edge (A8.10, R20.13): every save, and every value kept beside the
+    # files, logs through it once sync's engine attaches this folder's log, while it is paired
+    journal = sync_journal.Journal(
+        now_ms=lambda: int(clock.now().timestamp() * 1000),
+        name=lambda: shared.computer_name or computer_name(),
+    )
+    changes.journal = journal
     # a save refused for want of its entry: the root read-only from then on (R4.9, R1.5.2); an
     # undo, which changes the files as a save does, waits while it is
     changes.refused = functools.partial(library.set_read_only, True)
@@ -789,6 +797,7 @@ def load(
         root, index, lists_settings.folder, relative=lists_settings.relative,
         kind=lists_settings.encoding,
     )  # fmt: skip
+    store.journal = journal  # each change logged in a paired library (A8.10)
     lists = Playlists(
         store, library, index.read, say=changes.say, offer=changes.offer,
         available=lambda: bool(library.property("available")), home=home_of(env),
@@ -833,6 +842,7 @@ def load(
     # Settings › Sync and the card's sync icon (R13.12, R20.7, A8.19): the engine made once sync
     # is on with this root open, and kept off while the root can't be written (R20.1)
     sync = sync_of(env, shared, player, missing, library, root, key_of(index), found.skip)
+    sync.journal = journal
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom, playing_covers,
                            sync)  # fmt: skip
@@ -1211,7 +1221,8 @@ def preferences_of(
 
     def keep_root(done: Change) -> None:
         group, fields = done.group, dict(done.fields)
-        player.remember_settings(lambda: settings.set_root(root, group, **fields))
+        journal = sync.journal if sync is not None else None
+        player.remember_settings(lambda: keep_root_settings(root, group, fields, journal))
 
     def shared_changed(group: str, fields: Mapping[str, object]) -> None:
         given = dict(fields)
@@ -1265,7 +1276,10 @@ def preferences_of(
     hooks = Hooks(
         root_changed=live.apply, keep_root=keep_root, shared_changed=shared_changed,
         devices=outputs_of, ignored=lambda skip: scanner.ignored_folders(root, skip),
-        unignore=lambda folder: scanner.unignore(root, folder) and library.rescan(),
+        unignore=lambda folder: (
+            unignored(root, folder, sync.journal if sync is not None else None)
+            and library.rescan()
+        ),
         example=lambda layout: example_of(read(), layout),
         rescan=library.rescan, equalizer=panel.open, cache_size=lookup_cache.size,
         clear_cache=lookup_cache.clear,
@@ -1283,6 +1297,35 @@ def preferences_of(
     library.writableChanged.connect(lambda: prefs.set_locked(locked()))  # a refused save (R4.9)
     QGuiApplication.styleHints().colorSchemeChanged.connect(prefs.systemChanged)
     return prefs
+
+
+def keep_root_settings(
+    root: str,
+    group: str,
+    fields: Mapping[str, object],
+    journal: sync_journal.Journal | None,
+) -> settings.Root | None:
+    """`fields` of `group` kept in the root's settings.json (settings.set_root), and what changed
+    logged in the sync log as `settings` entries while the library is paired (R20.13: the file
+    travels as entries, never as a file); the settings as written."""
+    logging_ = journal is not None and journal.logging
+    old: Mapping[str, object] = {}
+    if logging_:
+        text, _ = settings.read_root(settings.root_path(root))
+        old = settings.parse_root(text).data if text is not None else {}
+    kept = settings.set_root(root, group, **fields)
+    if kept is not None and logging_ and journal is not None:
+        journal.log(sync_journal.settings_changed(old, kept.data))
+    return kept
+
+
+def unignored(root: str, folder: str, journal: sync_journal.Journal | None) -> bool:
+    """A folder let back in from Settings (R13.2, R2.11.1): its `.musikataignore` removed, and its
+    inclusion logged in the sync log (A8.10); whether it was removed."""
+    done = scanner.unignore(root, folder)
+    if done and journal is not None:
+        journal.log([sync_journal.included(folder)])
+    return done
 
 
 def system_scheme() -> str:
@@ -1438,6 +1481,7 @@ def attend(
                       watching=not missing, online=online,
                       lookup=lookup, identify=identify, retry=library.read_again,
                       rename=rename)  # fmt: skip
+    needs.journal = changes.journal  # dismissals logged in a paired library (R20.24)
     rename.setParent(needs)
     if not missing:
         needs.start()

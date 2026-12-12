@@ -17,7 +17,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import tree
-from fakes import FakeClock, played, wav
+from fakes import FakeClock, FakeJournal, played, wav
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from waits import WAIT
@@ -513,3 +513,25 @@ def test_delete_and_the_menus_ask_in_the_window_with_no_qml_warning(shell, qtbot
         assert 'header.library.view === "folders"' in item and f"onChosen: {call}" in item
         assert 'header.library.folders.path !== ""' in item
     assert [m.message for m in qtlog.records if "qml" in m.message.lower()] == []
+
+
+def test_an_exclusion_and_a_move_to_trash_are_logged_for_sync(root, tmp_path, qtbot):
+    """R2.11.1 and R2.11 in a paired library (A8.10, R20.13): the folder's exclusion travels as an
+    `exclude` entry, never its .musikataignore; a Move to trash is logged from what its batch
+    wrote, the files it took."""
+    music, index = root
+    r = make(music, index, tmp_path)
+    try:
+        h = r.history_
+        h.journal = journal = FakeJournal()
+        with qtbot.waitSignal(h.messageChanged, timeout=WAIT):
+            r.ignoreFolder("Kindling")
+        assert [(w.kind, dict(w.change)) for w in journal.logged] == [
+            ("exclude", {"path": "Kindling"})
+        ]
+        assert asked(r, qtbot, lambda: r.askFile("Ember/a.wav"))
+        answered(r, qtbot)
+        ((where, saved),) = journal.saved_
+        assert where == music and [os.path.basename(t.path) for t in saved] == ["a.wav"]
+    finally:
+        close(r)

@@ -64,6 +64,7 @@ import sqlite3
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any, Protocol
 
 from . import art, db, lyrics, organize, rootfiles, scanner
 from .art import ImageWritten
@@ -781,6 +782,15 @@ def foreseen(
     )  # fmt: skip
 
 
+class Logs(Protocol):
+    """Where a save is logged in the sync log once it ends (sync.journal.Journal, A8.10): what each
+    file written under `root` gave (`saved`), or values kept beside the files (`log`)."""
+
+    def saved(self, root: str, saved: Sequence[object]) -> object: ...
+
+    def log(self, wrote: Sequence[Any]) -> object: ...
+
+
 class Recording:
     """Keeps one save in the change history (tags.Recorder), ahead of its files (A3.5): each
     file the save will write, read as it is now (`ahead`, by `foresee`: `foreseen`, with the
@@ -795,7 +805,11 @@ class Recording:
     kept from changing: every save into the root goes through a batch, and each batch is given a
     Recording, one that `keeps` nothing when the history is off (R13.3) or the save isn't one the
     history lists (Organize's files brought in, R12.5); `keep` refuses any of them while the root
-    is read-only, with the message and the App log line of an entry that can't be written."""
+    is read-only, with the message and the App log line of an entry that can't be written.
+
+    Once the save ends, what it wrote is logged in the sync log (`finished`, through `journal`,
+    A8.10: None, or a library not paired, logs nothing), whatever the history keeps; and a value a
+    change keeps beside the files with it, an exclusion's say (`logged`)."""
 
     def __init__(
         self,
@@ -808,8 +822,10 @@ class Recording:
         foresee: Callable[[Job], Foreseen] | None = None,
         keeps: bool = True,
         read_only: Callable[[], bool] = lambda: False,
+        journal: Logs | None = None,
     ) -> None:
         self._root, self._computer, self._clock, self._undoes = root, computer, clock, undoes
+        self._journal = journal
         self._history = folder_of(root)
         self._foresee = foresee or (lambda job: foreseen(job, root, kept))
         self._unkept = ""  # an old cover that couldn't be kept: the entry isn't, then
@@ -961,6 +977,26 @@ class Recording:
             log.warning("couldn't remove %s, the entry of a save that wrote no file: %s", path, e)
             return
         log.info("removed %s: its save wrote no file", path)
+
+    def finished(self, saved: Sequence[object]) -> None:
+        """The save ended, having written `saved` (what each file's writer gave): logged in the
+        sync log (A8.10). A fault there is logged and passed by: the save stands."""
+        if self._journal is None or not saved:
+            return
+        try:
+            self._journal.saved(self._root, saved)
+        except Exception:  # noqa: BLE001  (the files are written: the next scan logs them)
+            log.exception("the save couldn't be logged for sync; the next scan logs it")
+
+    def logged(self, wrote: Sequence[Any]) -> None:
+        """Values a change keeps beside the files (sync.journal's Wrote) logged in the sync log,
+        as `finished` logs a save's files."""
+        if self._journal is None or not wrote:
+            return
+        try:
+            self._journal.log(wrote)
+        except Exception:  # noqa: BLE001  (logged; the change stands)
+            log.exception("a change couldn't be logged for sync")
 
 
 def combined(files: Sequence[FileChange]) -> list[FileChange]:

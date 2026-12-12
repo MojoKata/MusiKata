@@ -34,6 +34,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 
 from musikata_core import art, db, history, organize, scanner
 from musikata_core.organize import Removal, Trashed
+from musikata_core.sync import journal as sync_journal
 from musikata_core.tags import Batch, Job, Outcome
 from musikata_core.tags.batch import Unkept
 
@@ -378,7 +379,10 @@ class Removing(QObject):
                     gate.keep(IGNORE, f"Ignore {organize.name_of(folder)}")
             except Unkept as e:
                 return e
-            return ignore(root, index, folder)
+            out = ignore(root, index, folder)
+            if gate is not None and isinstance(out, int):  # the exclusion travels (R2.11.1)
+                gate.logged([sync_journal.excluded(folder)])
+            return out
 
         self._library.between(job, lambda out: self._ignored(folder, out))
 

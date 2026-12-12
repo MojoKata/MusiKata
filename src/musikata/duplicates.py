@@ -475,6 +475,9 @@ def move(
         record.drop(entry)  # nothing went and nothing was written: no change to list (A3.5)
         entry = None
     out.outcome.entry = entry
+    if record is not None:  # what went and the rating written, logged as one save (A8.10)
+        gone = [organize.Trashed(scanner.full_path(root, c.path), c.hash) for c in out.gone]
+        record.finished([*gone, *out.outcome.saved])
     return out
 
 

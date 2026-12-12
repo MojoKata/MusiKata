@@ -32,6 +32,7 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from musikata_core import art, db, history, organize, ratings, rootfiles, scanner, settings, watch
 from musikata_core.clock import Clock
 from musikata_core.history import Lost, Plan, Recording, Row
+from musikata_core.sync import journal as sync_journal
 from musikata_core.tags import Job, Outcome, Written
 from musikata_core.tags import save as save_tags
 
@@ -338,6 +339,9 @@ class ChangeHistory(QObject):
         # thread once it has (the library read again)
         self.follow: Callable[[Sequence[tuple[str, str]]], object] | None = None
         self.moved: Callable[[], object] | None = None
+        # where every save's recording logs what it wrote, in a paired library (sync.journal's
+        # Journal, A8.10; None: nothing is logged)
+        self.journal: sync_journal.Journal | None = None
         self._root, self._index, self._clock = root, index, clock
         self._computer, self._own, self._own_name = computer, own, own_name
         self._settings, self._saved, self._zone = tags_settings, saved, zone
@@ -461,7 +465,8 @@ class ChangeHistory(QObject):
         """What a save's batch is given (tags.Batch's `record`): its entry kept in the history,
         and, whatever the history, the save refused while the root is read-only (R1.5.2,
         `read_only`). It keeps nothing when the root's settings turn the history off (R13.3), or
-        when the save isn't one the history lists (`keep` false: files brought in, R12.5)."""
+        when the save isn't one the history lists (`keep` false: files brought in, R12.5). Whatever
+        it keeps, what the save wrote is logged in the sync log (`journal`, A8.10)."""
         root, index, write_ratings = self._root, self._index, self._settings.write_ratings
 
         def kept(path: str) -> int | None:  # a rating ratings.json keeps (R10.3), as it is now
@@ -471,7 +476,8 @@ class ChangeHistory(QObject):
             return self.read_only()
 
         return Recording(root, self._computer, self._clock, undoes, kept=kept,
-                         keeps=keep and self._settings.history, read_only=read_only)  # fmt: skip
+                         keeps=keep and self._settings.history, read_only=read_only,
+                         journal=self.journal)  # fmt: skip
 
     @Slot()
     def undoLast(self) -> None:  # noqa: N802

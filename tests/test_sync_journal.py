@@ -1,0 +1,533 @@
+"""The logging edges (src/musikata_core/sync/journal.py; A8.10, A8.12, R20.13): what each writer of
+a save reports becoming the entries of the kinds A8.10 defines, only what it wrote; a save of
+several kinds or past what an entry holds made entries marked as its parts, which a receiver lands
+only together; the values kept beside the files (settings, exclusions, playlists, rules,
+dismissals) as entries; the journal logging only while attached and paired, its entries made,
+kept and applied in the own log, the record brought up so the next scan logs nothing again, and
+stopping (the record as it was) when an entry can't be made or kept.
+
+Why: a save not logged never reaches the other copies, one logged with what it didn't write sends
+values over theirs, and one the next scan logs again is applied twice and listed as a conflict with
+itself (testing.md, "Shapes": `sync.journal`)."""
+
+import dataclasses
+import hashlib
+
+import pytest
+from syncsim import LIBRARY, MemoryKeeper, computer_id, digest, log_id
+
+from musikata_core.art import ImageWritten
+from musikata_core.organize import Moved, Trashed
+from musikata_core.sync import journal, record
+from musikata_core.sync import log as logs
+from musikata_core.sync.journal import Journal, Wrote
+from musikata_core.sync.record import Row
+from musikata_core.tags import AudioInfo, Picture, Tags, Written
+
+ROOT = "/music"
+OWN = log_id(1)
+ME = computer_id(1)
+H1, H2 = digest("one"), digest("two")
+SONG, OTHER = "Lumen Drift/Glass Harbor/04 Signal Fires.flac", "Marrow Oak/Kindling.flac"
+INFO = AudioInfo("flac", 200.0, 900, 44100, 2, 16)
+COVER = Picture(3, "image/jpeg", b"\xff\xd8 a cover")
+
+
+def digest_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def full(path: str) -> str:
+    return f"{ROOT}/{path}"
+
+
+def written(path: str = SONG, changed: tuple[str, ...] = ("year",), **kw: object) -> Written:
+    tags = Tags(**{"title": "Signal Fires", "year": 2019, **kw})  # type: ignore[arg-type]
+    return Written(full(path), tags, INFO, H1, 10, 1, Tags(title="Signal Fires", year=2018),
+                   changed)  # fmt: skip
+
+
+def report(saved: list[object], **kw: object) -> list[tuple[str, dict[str, object]]]:
+    kw.setdefault("whole", lambda p: digest(p))
+    wrote = journal.reported(ROOT, saved, **kw)  # type: ignore[arg-type]
+    return [(w.kind, dict(w.change)) for w in wrote]
+
+
+# ---------- what a save wrote: one row per writer and kind
+
+
+TAGS_CASES = {
+    "a field": (written(changed=("year",)), {"year": 2019}),
+    "a full date": (written(changed=("year",), date="2019-05-01"), {"year": "2019-05-01"}),
+    "genres by the entry's name": (
+        written(changed=("genres",), genres=("Electronic", "Ambient")),
+        {"genre": ["Electronic", "Ambient"]},
+    ),
+    "a field cleared": (written(changed=("title",), title=None), {"title": None}),
+    "a rating in the file": (written(changed=("rating",), rating=4), {"rating": 4}),
+    "the cover by its hash": (
+        dataclasses.replace(written(changed=("cover",)), cover_after=COVER),
+        {"cover": digest_bytes(COVER.data)},
+    ),
+}
+
+
+def test_a_song_s_fields_written_are_a_tags_change_of_those_fields_alone():
+    for name, (w, fields) in TAGS_CASES.items():
+        assert report([w]) == [("tags", {"path": SONG, "hash": H1, "fields": fields})], name
+
+
+def test_a_cover_taken_out_is_null_and_other_pictures_their_hashes_in_order():
+    gone = dataclasses.replace(written(changed=("cover",)), cover_after=None)
+    assert report([gone])[0][1]["fields"] == {"cover": None}
+    two = (Picture(4, "image/png", b"back"), Picture(5, "image/png", b"leaflet"))
+    others = dataclasses.replace(written(changed=("others",)), others_after=two)
+    assert report([others])[0][1]["fields"] == {"others": [digest_bytes(b"back"),
+                                                            digest_bytes(b"leaflet")]}  # fmt: skip
+    none = dataclasses.replace(written(changed=("others",)), others_after=None)
+    assert report([none])[0][1]["fields"] == {"others": []}
+
+
+def test_a_rating_kept_in_ratings_json_is_a_rating_entry_never_a_tag():
+    apart = dataclasses.replace(written(changed=("rating",), rating=5), apart=("rating",))
+    assert report([apart]) == [("rating", {"path": SONG, "hash": H1, "stars": 5})]
+    both = dataclasses.replace(written(changed=("year", "rating"), rating=0), apart=("rating",))
+    assert report([both]) == [
+        ("tags", {"path": SONG, "hash": H1, "fields": {"year": 2019}}),
+        ("rating", {"path": SONG, "hash": H1, "stars": 0}),
+    ]
+    cleared = dataclasses.replace(written(changed=("rating",), rating=None), apart=("rating",))
+    assert report([cleared])[0][1]["stars"] == 0
+
+
+def test_a_song_written_with_nothing_changed_reports_nothing():
+    assert report([written(changed=())]) == []
+    unchanged_apart = dataclasses.replace(written(changed=()), apart=("rating",))
+    assert report([unchanged_apart]) == []
+
+
+def test_an_image_file_new_changed_or_removed_is_a_file_a_replace_or_a_trash():
+    path = "Lumen Drift/Glass Harbor/cover.jpg"
+    new = ImageWritten(full(path), None, b"new")
+    changed = ImageWritten(full(path), b"old", b"new")
+    removed = ImageWritten(full(path), b"old", None)
+    same = ImageWritten(full(path), b"old", b"old")
+    made = {"path": path, "sha256": digest_bytes(b"new"), "size": 3}
+    assert report([new]) == [("file", made)]
+    assert report([changed]) == [("replace", {"path": path, "hash": digest_bytes(b"old"),
+                                              "new": made})]  # fmt: skip
+    assert report([removed]) == [("trash", {"path": path, "hash": digest_bytes(b"old")})]
+    assert report([same]) == []
+
+
+def test_a_move_under_the_root_is_a_move_and_one_brought_in_a_new_file():
+    assert report([Moved(full(OTHER), full(SONG), H1)]) == [
+        ("move", {"from": SONG, "to": OTHER, "hash": H1})
+    ]
+    brought = Moved(full(OTHER), "/elsewhere/in.flac", H2, written(OTHER, ("title",), title="In"))
+    kind, change = report([brought])[0]
+    assert kind == "file"
+    assert change == {"path": OTHER, "sha256": digest(full(OTHER)), "size": 10, "hash": H2,
+                      "fields": {"title": "In"}}  # fmt: skip
+    as_was = Moved(full(OTHER), "/elsewhere/in.flac", H2, written(OTHER, ()))
+    assert "fields" not in report([as_was])[0][1]
+    plain = Moved(full(OTHER), "/elsewhere/in.flac", None)
+    assert report([plain]) == [("file", {"path": OTHER, "sha256": digest(full(OTHER)),
+                                         "size": 0})]  # fmt: skip
+
+
+def test_a_file_brought_in_is_logged_as_the_scan_reads_it_when_it_can():
+    row = Row(OTHER, 12, H2, None, digest("ns"), {"title": "In"}, 5)
+    brought = Moved(full(OTHER), "/elsewhere/in.flac", H2)
+    assert report([brought], look={OTHER: row}.get) == [
+        ("file", {"path": OTHER, "sha256": digest(full(OTHER)), "size": 12, "hash": H2,
+                  "fields": {"title": "In"}, "nonsound": digest("ns"),
+                  "added": "1970-01-01T00:00:00.005Z"})
+    ]  # fmt: skip
+
+
+def test_a_file_brought_in_that_can_t_be_read_is_left_to_the_next_scan():
+    brought = Moved(full(OTHER), "/elsewhere/in.flac", H2)
+    assert report([brought], whole=lambda p: None) == []
+
+
+def test_a_trash_is_a_song_each_and_a_file_that_isn_t_one_by_the_record_s_whole_hash():
+    folder = Trashed(full("Lumen Drift"), None, ((SONG, H1), ("Lumen Drift/b.flac", H2)))
+    assert report([folder]) == [("trash", {"path": SONG, "hash": H1}),
+                                ("trash", {"path": "Lumen Drift/b.flac", "hash": H2})]  # fmt: skip
+    assert report([Trashed(full(SONG), H1)]) == [("trash", {"path": SONG, "hash": H1})]
+    booklet = "Lumen Drift/booklet.pdf"
+    rows = {booklet: Row(booklet, 3, None, digest("pdf"))}
+    assert report([Trashed(full(booklet))], look=rows.get) == [
+        ("trash", {"path": booklet, "hash": digest("pdf")})
+    ]
+    assert report([Trashed(full(booklet))]) == [("trash", {"path": booklet, "hash": None})]
+
+
+def test_a_file_outside_the_root_or_of_no_writer_is_passed_by():
+    outside = "/elsewhere/x.flac"
+    saved = [
+        dataclasses.replace(written(), path=outside),
+        ImageWritten("/elsewhere/cover.jpg", None, b"x"),
+        Moved(outside, full(SONG), H1),
+        Trashed(outside, H1),
+        "what no writer gives",
+    ]
+    assert report(saved) == []
+
+
+# ---------- values kept beside the files
+
+
+def test_settings_changed_are_one_change_each_by_their_path_in_the_file():
+    old = {"format": 1, "tags": {"history_days": 90, "id3_version": "2.4"}, "organize": {}}
+    new = {"format": 2, "tags": {"history_days": 30, "id3_version": "2.4"},
+           "organize": {"layout": "{artist}"}, "skip": ["Live"]}  # fmt: skip
+    got = [(w.kind, dict(w.change)) for w in journal.settings_changed(old, new)]
+    assert got == [
+        ("settings", {"setting": "organize", "value": None}),
+        ("settings", {"setting": "organize.layout", "value": "{artist}"}),
+        ("settings", {"setting": "skip", "value": ["Live"]}),
+        ("settings", {"setting": "tags.history_days", "value": 30}),
+    ]
+    assert journal.settings_changed(new, new) == []
+
+
+def test_exclusions_playlists_rules_and_dismissals_are_their_own_kinds():
+    assert journal.excluded("Live") == Wrote("exclude", {"path": "Live"})
+    assert journal.included("Live") == Wrote("include", {"path": "Live"})
+    listed = journal.playlist("Road Trip.m3u8", [(SONG, H1), ("gone.mp3", None)])
+    assert (listed.kind, dict(listed.change)) == (
+        "playlist",
+        {"path": "Road Trip.m3u8", "lines": [[SONG, H1], ["gone.mp3", None]]},
+    )
+    ruled = journal.rule("Best.m3u8", {"rating": 5})
+    assert (ruled.kind, dict(ruled.change)) == (
+        "rule",
+        {"path": "Best.m3u8", "rule": {"rating": 5}},
+    )
+    assert journal.dismissed("k") == Wrote("dismiss", {"key": "k"})
+    assert journal.restored("k") == Wrote("restore", {"key": "k"})
+
+
+def test_a_dismissal_s_key_is_the_same_whatever_the_text_s_form_and_the_fields_order():
+    nfc, nfd = "Café", "Café"
+    a = journal.dismissal_key("misnamed", hash=H1, fields={"title": nfc, "year": 1999},
+                              cover=b"pic")  # fmt: skip
+    b = journal.dismissal_key("misnamed", hash=H1, fields={"year": 1999, "title": nfd},
+                              cover=b"pic")  # fmt: skip
+    assert a == b and a.startswith(f"misnamed:{H1}:") and a.endswith(digest_bytes(b"pic"))
+    assert journal.dismissal_key("misnamed", hash=H1, fields={"title": nfc}) != a
+    assert journal.dismissal_key("misnamed", hash=H1, fields={"title": nfc, "year": 1999}) != a
+    assert journal.dismissal_key("other", hash=H1, fields={"title": nfc, "year": 1999},
+                                 cover=b"pic") != a  # fmt: skip
+    assert journal.dismissal_key("misnamed", hash=H1).endswith(":")
+    assert journal.dismissal_key("junk", size=7, sha256=H2) == f"junk:7:{H2}"
+    assert journal.dismissal_key("names", about=nfd) == f"names:{nfc}"
+
+
+def test_each_kind_s_description_says_what_it_holds():
+    one, two = [{"path": "a", "setting": "tags.x"}], [{"path": "a"}, {"path": "b"}]
+    assert journal.describe("tags", [{"fields": {"year": 1}}]) == "Year on 1 song"
+    assert journal.describe("rating", two) == "Rating on 2 songs"
+    assert journal.describe("trash", one) == "Moved to the trash: 1 file"
+    assert journal.describe("settings", one) == "Settings: tags.x"
+    four = [{"setting": f"s{i}"} for i in range(4)]
+    assert journal.describe("settings", four) == "Settings: s0, s1, s2 and more"
+    assert journal.describe("exclude", one) == "Excluded: a"
+    assert journal.describe("include", [{"path": str(i)} for i in range(4)]) == (
+        "Included again: 0, 1, 2 and more"
+    )
+    assert journal.describe("dismiss", one) == "Dismissed: 1 entry"
+    assert journal.describe("restore", two) == "Restored: 2 entries"
+    assert journal.describe("move", two) == "Moved: 2 files"
+
+
+# ---------- a save's entries
+
+
+def test_a_save_s_kinds_are_entries_in_order_moves_first_and_trashes_last():
+    wrote = [
+        Wrote("trash", {"path": "a"}),
+        Wrote("tags", {"path": "b", "fields": {"year": 1}}),
+        Wrote("move", {"from": "c", "to": "d", "hash": H1}),
+        Wrote("tags", {"path": "e", "fields": {"title": "x"}}),
+        Wrote("rating", {"path": "b", "stars": 3}),
+    ]
+    got = journal.parts(wrote)
+    assert [p.kind for p in got] == ["move", "tags", "rating", "trash"]
+    assert [len(p.changes) for p in got] == [1, 2, 1, 1]
+
+
+def test_a_save_past_what_an_entry_holds_is_split_under_it_each_change_whole():
+    changes = [Wrote("tags", {"path": f"s{i}", "fields": {"lyrics": "x" * 90}}) for i in range(10)]
+    one = journal._bytes(changes[0].change)
+    got = journal.parts(changes, most=3 * one)
+    assert [len(p.changes) for p in got] == [3, 3, 3, 1]
+    assert [c["path"] for p in got for c in p.changes] == [f"s{i}" for i in range(10)]
+    alone = journal.parts(changes[:2], most=one - 1)  # one past it: alone in an entry
+    assert [len(p.changes) for p in alone] == [1, 1]
+
+
+# ---------- the journal
+
+
+@dataclasses.dataclass
+class Copy:
+    """One copy's folder as the scan reads it (`disk`), its log, keeper and record."""
+
+    disk: dict[str, Row]
+    journal: Journal
+    log: logs.Log
+    keeper: MemoryKeeper
+    saved: list[record.Record]
+    grew: list[int]
+
+
+def copy(disk: dict[str, Row] | None = None, paired: bool = True, attach: bool = True) -> Copy:
+    disk = dict(
+        disk
+        or {
+            SONG: Row(SONG, 10, H1, None, digest("ns"), {"year": 2018}, 1),
+            OTHER: Row(OTHER, 20, H2, None, digest("ns2"), {"title": "K"}, 2),
+        }
+    )
+    log = logs.Log(OWN)
+    keeper = MemoryKeeper()
+    saved: list[record.Record] = []
+    grew: list[int] = []
+    j = Journal(now_ms=lambda: 1_700_000_000_000, name=lambda: "Desk‮top", paired=lambda: paired)
+    if attach:
+        rec = record.start(LIBRARY, OWN, ME, disk.values())
+        j.attach(log, keeper, ME, record=rec, save_record=saved.append, look=disk.get,
+                 grew=lambda: grew.append(1))  # fmt: skip
+    return Copy(disk, j, log, keeper, saved, grew)
+
+
+def test_nothing_is_logged_until_attached_nor_while_the_library_isn_t_paired():
+    for c in (copy(attach=False), copy(paired=False)):
+        got = c.journal.log([Wrote("tags", {"path": SONG, "hash": H1, "fields": {"year": 1}})])
+        assert got.entries == [] and c.keeper.entries == {} and c.grew == []
+        assert not c.journal.logging
+    c = copy()
+    assert c.journal.logging and c.journal.log([]).entries == []
+    c.journal.detach()
+    assert not c.journal.logging and c.journal.record is None
+
+
+def test_a_save_of_one_kind_is_one_entry_with_no_part_applied_as_this_copy_s():
+    c = copy()
+    c.disk[SONG] = dataclasses.replace(c.disk[SONG], fields={"year": 2019}, nonsound=digest("n2"))
+    got = c.journal.log([Wrote("tags", {"path": SONG, "hash": H1, "fields": {"year": 2019}})])
+    (e,) = got.entries
+    assert (e.log, e.n, e.kind, e.computer) == (OWN, 1, "tags", ME)
+    assert "part" not in e.obj and "name" not in e.obj and e.obj["description"] == "Year on 1 song"
+    assert c.keeper.entries[OWN, 1] == e.data
+    assert c.log.highest(OWN) == 1 and c.log.applied[OWN] == 1 and c.grew == [1]
+    assert got.stopped == ""
+
+
+def test_an_entry_that_places_a_file_carries_the_author_s_name_cleaned():
+    c = copy()
+    c.disk[OTHER + ".b"] = Row(OTHER + ".b", 20, H2, None, None, {"title": "K"})
+    del c.disk[OTHER]
+    (e,) = c.journal.log([Wrote("move", {"from": OTHER, "to": OTHER + ".b", "hash": H2})]).entries
+    assert e.obj["name"] == "Desktop"
+
+
+def test_a_save_of_several_kinds_is_entries_marked_as_its_parts():
+    c = copy()
+    wrote = [Wrote("tags", {"path": SONG, "hash": H1, "fields": {"year": 2019}}),
+             Wrote("rating", {"path": SONG, "hash": H1, "stars": 4})]  # fmt: skip
+    got = c.journal.log(wrote).entries
+    assert [(e.n, e.kind, e.obj["part"]) for e in got] == [(1, "tags", [1, 2]),
+                                                           (2, "rating", [2, 2])]  # fmt: skip
+    assert got[1].seen == {OWN: 1}
+
+
+def test_the_record_is_brought_up_with_the_save_so_the_next_scan_logs_nothing():
+    c = copy()
+    before = c.journal.record
+    assert before is not None
+    moved = "Lumen Drift/Signal Fires.flac"
+    c.disk[moved] = dataclasses.replace(c.disk.pop(SONG), path=moved, fields={"year": 2019},
+                                        nonsound=digest("n3"), added=None)  # fmt: skip
+    del c.disk[OTHER]
+    c.disk["cover.jpg"] = Row("cover.jpg", 3, None, digest_bytes(b"new"))
+    wrote = [
+        Wrote("move", {"from": SONG, "to": moved, "hash": H1}),
+        Wrote("tags", {"path": moved, "hash": H1, "fields": {"year": 2019}}),
+        Wrote("trash", {"path": OTHER, "hash": H2}),
+        Wrote("file", {"path": "cover.jpg", "sha256": digest_bytes(b"new"), "size": 3}),
+    ]
+    got = c.journal.log(wrote)
+    rec = c.journal.record
+    assert rec is not None and c.saved == [rec]
+    assert rec.rows == dict(sorted(c.disk.items())) | {
+        moved: dataclasses.replace(c.disk[moved], added=1)
+    }
+    assert rec.rows[moved].added == 1  # when it was added, kept through the move
+    assert (rec.log, rec.n) == (OWN, 4) and rec.seen[OWN] == (4, got.entries[-1].fingerprint)
+    diff = record.difference(rec.rows, c.disk, whole=lambda p: None)
+    assert diff.changes == ()
+
+
+def test_the_record_keeps_what_it_had_seen_of_other_logs_and_its_added_times():
+    c = copy()
+    rec = c.journal.record
+    assert rec is not None
+    other = log_id(2)
+    seen = dataclasses.replace(rec, seen={other: (7, digest("x"))})
+    c.journal.attach(c.log, c.keeper, ME, record=seen, save_record=c.saved.append, look=c.disk.get)
+    c.journal.log([Wrote("tags", {"path": SONG, "hash": H1, "fields": {"year": 2018}})])
+    after = c.journal.record
+    assert after is not None and after.seen[other] == (7, digest("x"))
+    assert after.rows[SONG].added == 1
+
+
+def test_a_folder_excluded_is_forgotten_by_the_record_its_exclusion_logged():
+    c = copy()
+    got = c.journal.log([journal.excluded("Lumen Drift")])
+    assert [e.kind for e in got.entries] == ["exclude"]
+    rec = c.journal.record
+    assert rec is not None and set(rec.rows) == {OTHER}
+
+
+def test_an_entry_that_can_t_be_made_or_kept_stops_the_logging_the_record_as_it_was():
+    c = copy()
+    rec = c.journal.record
+    c.log.mark_applied(OWN, 3)  # made more of its own log than it holds: OwnLogCut
+    got = c.journal.log([Wrote("tags", {"path": SONG, "hash": H1, "fields": {"year": 1}})])
+    assert got.entries == [] and "held to 0 of 3" in got.stopped
+    assert c.journal.record == rec and c.saved == []
+    c = copy()
+    rec = c.journal.record
+    c.keeper.fail.add("keep")
+    got = c.journal.log([Wrote("tags", {"path": SONG, "hash": H1, "fields": {"year": 1}})])
+    assert got.entries == [] and "couldn't be kept" in got.stopped
+    assert c.journal.record == rec and c.log.highest(OWN) == 0 and c.grew == []
+
+
+def test_a_save_stopped_partway_keeps_the_entries_made_but_leaves_the_record():
+    c = copy()
+    rec = c.journal.record
+    big = {"path": SONG, "hash": H1, "fields": {"lyrics": "x" * (logs.MAX_ENTRY + 1)}}
+    wrote = [Wrote("move", {"from": OTHER, "to": "x.flac", "hash": H2}), Wrote("tags", big)]
+    got = c.journal.log(wrote)
+    assert [e.kind for e in got.entries] == ["move"] and "past" in got.stopped
+    assert c.journal.record == rec and c.grew == [1]
+
+
+def test_without_a_record_only_the_log_is_written():
+    c = copy()
+    c.journal.attach(c.log, c.keeper, ME)
+    assert c.journal.rows()(SONG) is None
+    got = c.journal.log([Wrote("rating", {"path": SONG, "hash": H1, "stars": 2})])
+    assert len(got.entries) == 1 and c.journal.record is None
+
+
+def test_the_record_s_rows_answer_reported_for_a_trashed_file_s_whole_hash():
+    c = copy()
+    assert c.journal.rows()(SONG) == c.disk[SONG]
+
+
+# ---------- a save in parts lands as one
+
+
+def _entries(c: Copy) -> list[logs.Entry]:
+    return [logs.read(c.keeper.entries[OWN, n]) for n in range(1, c.log.highest(OWN) + 1)]
+
+
+def test_a_receiver_lands_a_save_s_parts_only_once_it_holds_them_all():
+    c = copy()
+    c.journal.log([Wrote("rating", {"path": "a", "hash": H1, "stars": 1})])
+    c.journal.log([Wrote("tags", {"path": SONG, "hash": H1, "fields": {"year": 1}}),
+                   Wrote("rating", {"path": SONG, "hash": H1, "stars": 3}),
+                   Wrote("trash", {"path": OTHER, "hash": H2})])  # fmt: skip
+    c.journal.log([Wrote("rating", {"path": "b", "hash": H1, "stars": 2})])
+    every = _entries(c)
+    assert [journal.part_of(e) for e in every] == [None, (1, 3), (2, 3), (3, 3), None]
+    assert journal.complete(every) == every
+    assert journal.complete(every[:3]) == every[:1]  # the save's last part not held: none of it
+    assert journal.complete(every[:1]) == every[:1]
+    assert journal.complete(every[2:]) == every[2:]  # its first part applied already: the rest
+    theirs = copy()
+    theirs.journal.attach(logs.Log(log_id(2)), theirs.keeper, computer_id(2))
+    theirs.journal.log([Wrote("tags", {"path": "x", "hash": H1, "fields": {"year": 1}}),
+                        Wrote("rating", {"path": "x", "hash": H1, "stars": 3})])  # fmt: skip
+    other = [logs.read(theirs.keeper.entries[log_id(2), n]) for n in (1, 2)]
+    mixed = [every[0], other[0], every[1], every[2]]
+    assert journal.complete(mixed) == [every[0]]  # each log cut on its own
+    assert journal.complete([every[0], *other]) == [every[0], *other]
+
+
+def test_a_part_not_of_its_shape_is_taken_as_a_save_of_one():
+    c = copy()
+    for bad in ([1], [0, 2], [2, 1], [1, 1], ["1", "2"], [1, True], "1/2", None):
+        log = logs.Log(log_id(9))
+        e = log.make(ME, 1, "tags", "x", [], extra={"part": bad})
+        assert journal.part_of(e) is None, bad
+    assert c
+
+
+@pytest.mark.slow
+def test_a_save_past_64_mib_is_split_into_entries_under_it_that_land_as_one():
+    c = copy()
+    lyric = "la " * 2_000_000  # some 6 MB a song
+    wrote = [Wrote("tags", {"path": f"s{i}.flac", "hash": H1, "fields": {"lyrics": lyric}})
+             for i in range(12)]  # fmt: skip
+    got = c.journal.log(wrote)
+    assert got.stopped == "" and len(got.entries) == 2
+    assert all(len(e.data) <= logs.MAX_ENTRY for e in got.entries)
+    assert [e.obj["part"] for e in got.entries] == [[1, 2], [2, 2]]
+    assert sum(len(e.obj["changes"]) for e in got.entries) == 12
+    assert journal.complete(got.entries[:1]) == []
+    assert journal.complete(got.entries) == got.entries
+
+
+def test_a_playlist_s_file_made_renamed_or_trashed_is_a_file_a_move_or_a_trash():
+    lines = ((SONG, H1),)
+    made = journal.new_file("P.m3u8", b"#EXTM3U\n", lines=lines)
+    assert (made.kind, dict(made.change), made.lines) == (
+        "file",
+        {"path": "P.m3u8", "sha256": digest_bytes(b"#EXTM3U\n"), "size": 8},
+        lines,
+    )
+    assert journal.new_file("S.m3u8", b"x", rule="{}").rule == "{}"
+    assert journal.moved("P.m3u8", "Q.m3u8", H2) == Wrote(
+        "move", {"from": "P.m3u8", "to": "Q.m3u8", "hash": H2}
+    )
+    assert journal.trashed("P.m3u8", H2) == Wrote("trash", {"path": "P.m3u8", "hash": H2})
+
+
+def test_the_record_keeps_a_playlist_s_list_or_rule_through_its_changes():
+    plain = {
+        "P.m3u8": Row("P.m3u8", 8, None, digest("p")),
+        "Q.m3u8": Row("Q.m3u8", 8, None, digest("p")),
+    }
+    lines = ((SONG, H1),)
+    rows = journal.rows_after({}, [journal.new_file("P.m3u8", b"x", lines=lines)], plain.get)
+    assert rows["P.m3u8"].lines == lines and rows["P.m3u8"].playlist
+    del plain["P.m3u8"]
+    moved = journal.rows_after(rows, [journal.moved("P.m3u8", "Q.m3u8", digest("p"))], plain.get)
+    assert set(moved) == {"Q.m3u8"} and moved["Q.m3u8"].lines == lines
+    plain["P.m3u8"] = plain["Q.m3u8"]
+    rows = journal.rows_after({}, [journal.rule("P.m3u8", "{}")], plain.get)
+    assert rows["P.m3u8"].rule == "{}" and rows["P.m3u8"].lines is None
+    again = journal.rows_after(rows, [journal.playlist("P.m3u8", lines)], plain.get)
+    assert again["P.m3u8"].lines == lines and again["P.m3u8"].rule is None
+
+
+def test_a_dismissal_s_key_is_worked_out_from_the_folder(tmp_path):
+    root = str(tmp_path)
+    (tmp_path / "notes.txt").write_bytes(b"some notes")
+    tags = Tags(title="Signal Fires", year=2019)
+    song = journal.key_of(root, "misnamed", SONG, H1, lambda p: tags)
+    assert song == journal.dismissal_key("misnamed", hash=H1, fields={"title": "Signal Fires",
+                                                                      "year": 2019})  # fmt: skip
+    unknown = journal.key_of(root, "misnamed", SONG, H1, lambda p: None)
+    assert unknown == journal.dismissal_key("misnamed", hash=H1)
+    assert journal.key_of(root, "junk", "notes.txt", None, lambda p: None) == (
+        f"junk:10:{digest_bytes(b'some notes')}"
+    )
+    assert journal.key_of(root, "album", "Lumen Drift", None, lambda p: None) == "album:Lumen Drift"

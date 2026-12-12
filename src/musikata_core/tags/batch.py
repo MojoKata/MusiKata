@@ -11,8 +11,10 @@ write (`ahead`: the file read, what it holds and what it will hold), then has it
 before any file is touched: every file is listed as failed, with why, and `Outcome.refused` says
 it. There is no "done" step: a save that stops partway leaves its entry naming files it never
 reached, which Undo passes by as it finds them holding their old values (R4.9.1); an entry whose
-save wrote no file at all is removed (`drop`). A batch without a record, as when the history is
-off (R13.3), records nothing and refuses nothing."""
+save wrote no file at all is removed (`drop`). Once the save ends (cancelled or not), the record is
+told what each file written gave (`finished`), so a paired library logs what the save wrote in the
+sync log (A8.10, sync.journal). A batch without a record records, refuses and logs nothing; each
+save of MusiKata's has one, which keeps no entry when the history is off (R13.3)."""
 
 from __future__ import annotations
 
@@ -82,13 +84,16 @@ class Recorder(Protocol):
     """What keeps a save in the change history (R4.9), ahead of its files (A3.5): told each file
     the save will write (`ahead`, raising WriteError when it can't be read), then asked to write
     the entry (`keep`: its name, None when there is nothing to keep; raising Unkept when it can't
-    be written), and told to take it out again when the save wrote no file (`drop`)."""
+    be written), told to take it out again when the save wrote no file (`drop`), and told what each
+    file written gave once the save ends (`finished`, for the sync log; it never raises)."""
 
     def ahead(self, job: Job) -> None: ...
 
     def keep(self, action: str, description: str) -> str | None: ...
 
     def drop(self, name: str) -> None: ...
+
+    def finished(self, saved: Sequence[object]) -> None: ...
 
 
 class Batch[T]:
@@ -155,6 +160,8 @@ class Batch[T]:
         if out.entry is not None and not out.saved and not made and self._record is not None:
             self._record.drop(out.entry)  # no file written: no save to list or undo (A3.5)
             out.entry = None
+        if self._record is not None and out.saved:
+            self._record.finished(out.saved)  # logged once it ends, what it wrote (A8.10)
         log.info(
             "%s: saved %d of %d files%s%s",
             self._action,
