@@ -285,38 +285,47 @@ class Listed:
     unreadable: bool = False
 
 
-def listing(root: str) -> Iterator[Listed]:
-    """Every folder under the root, each before the folders in it, lazily, with its files: links
-    followed as the walk follows them, one leading back to a folder already listed passed by.
-    What counts is `holds_nothing`'s to say."""
+def listing(root: str, skip: Iterable[str] = ()) -> Iterator[Listed]:
+    """Every folder under the root the walk enters, each before the folders in it, lazily, with
+    its files: pruned exactly where `walk` passes by (hidden folders, the folders the settings
+    skip, and below a folder holding .musikataignore, which is listed with it), links followed as
+    the walk follows them, one leading back to a folder already entered passed by, so the walk
+    and the listing pass by the same links. A folder whose entries couldn't all be looked at is
+    unreadable, what it holds unknown. What counts is `holds_nothing`'s to say."""
+    skipped = {s.strip("/") for s in skip}
     reals: set[str] = set()
 
-    def go(folder: str, rel: str, hidden: bool) -> Iterator[Listed]:
+    def go(folder: str, rel: str) -> Iterator[Listed]:
         real = os.path.realpath(folder)
         if real in reals:
             return
-        reals.add(real)
+        reals.add(real)  # as the walk adds it, before it looks inside
         try:
             entries = sorted(os.scandir(folder), key=lambda e: e.name)
         except OSError:
-            yield Listed(rel, hidden, unreadable=True)
+            yield Listed(rel, unreadable=True)
             return
         files: list[tuple[str, bool]] = []
-        folders: list[tuple[str, str, bool]] = []
+        folders: list[tuple[str, str]] = []
+        unreadable = False
         for entry in entries:
+            path = f"{rel}/{entry.name}" if rel else entry.name
             try:
                 seen = _hidden(entry)
                 if entry.is_dir():  # follows links (R2.3.2)
-                    folders.append((entry.path, entry.name, seen))
+                    if not seen and path not in skipped:
+                        folders.append((entry.path, path))
                 else:
                     files.append((entry.name, seen))
-            except OSError:  # gone since the listing
-                continue
-        yield Listed(rel, hidden, tuple(files))
-        for path, name, seen in folders:
-            yield from go(path, f"{rel}/{name}" if rel else name, seen)
+            except OSError:  # gone, or a link that can't be looked at now: may hold anything
+                unreadable = True
+        yield Listed(rel, False, tuple(files), unreadable)
+        if any(entry.name == IGNORE for entry in entries):
+            return
+        for path, under in folders:
+            yield from go(path, under)
 
-    yield from go(root, "", False)
+    yield from go(root, "")
 
 
 def holds_nothing(listed: Iterable[Listed], skip: Iterable[str] = ()) -> bool:

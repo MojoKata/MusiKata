@@ -286,7 +286,26 @@ class RootFolder:
         return roots.root_id(self.root) or roots.path_key(self.root)
 
     def empty(self) -> bool:
-        return scanner.holds_nothing(scanner.listing(self.root), self.skip)
+        """No file the scan wouldn't skip, and no song the index still lists (a folder whose
+        songs went since its last scan, or that can't be listed as it was, isn't taken as new)."""
+        if not scanner.holds_nothing(scanner.listing(self.root, self.skip), self.skip):
+            return False
+        return not self._lists_songs()
+
+    def _lists_songs(self) -> bool:
+        """Whether the index lists a song; True when it is there but can't be read."""
+        path = os.path.join(self.roots_base, self.index(), "musikata.db")
+        if not os.path.exists(path):
+            return False
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                return c.execute("SELECT 1 FROM song LIMIT 1").fetchone() is not None
+            finally:
+                c.close()
+        except sqlite3.Error as e:
+            log.warning("whether %s lists songs couldn't be read: %s", path, e)
+            return True
 
     def size(self) -> int:
         """The songs' bytes as the index lists them, or, while the first scan hasn't ended, as

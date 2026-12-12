@@ -868,7 +868,30 @@ def test_a_root_folders_size_is_its_songs_in_the_index_and_its_disks_room(tmp_pa
     total, free = plain.disk()
     assert total >= free > 0
     assert plain.index() == LIB and RootFolder(folder.root, "", index="k").index() == "k"
+    assert not plain.empty()  # no file now, but its index lists songs
+
+
+def test_a_root_whose_index_still_lists_songs_isnt_empty(tmp_path):
+    """The review of S3, finding 1's guard: a folder holding nothing the scan counts now, whose
+    index still lists songs (gone since its last scan, or behind a link that can't be listed as
+    it was), isn't taken as new; an index that can't be read counts as listing them."""
+    import sqlite3
+
+    folder = music(tmp_path, "Studio", LIB)
+    plain = RootFolder(folder.root, folder.roots_base)
     assert plain.empty()
+    index = tmp_path / "Studio" / "roots" / LIB
+    index.mkdir(parents=True)
+    c = sqlite3.connect(index / "musikata.db")
+    c.execute("CREATE TABLE song (path TEXT, size INTEGER)")
+    c.commit()
+    assert plain.empty()  # an index with no songs
+    c.execute("INSERT INTO song VALUES ('Albums/a.flac', 5)")
+    c.commit()
+    c.close()
+    assert not plain.empty()
+    (index / "musikata.db").write_bytes(b"not a database")
+    assert not plain.empty()
 
 
 def test_a_root_folders_size_while_its_first_scan_runs_is_the_scans_walks(tmp_path):
