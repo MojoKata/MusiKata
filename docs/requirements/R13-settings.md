@@ -22,7 +22,9 @@ R13.3. **Tags**:
 - **Write ratings into the files** (on) (R10.3).
 - **Rating scale in files**: Windows Media (the default) or MusiKata (R10.4.1).
 - **Keep a history of tag changes** (on), and for how many days (90) (R4.9). It governs only what
-  Change history lists for Undo; a paired library's sync log is kept regardless (R20.13).
+  Change history lists for Undo; a paired library's sync log is kept regardless (R20.13). With it
+  off, batches received and choices made in Sync's listings have no entry either, so they can't be
+  undone, while each listing keeps its own values (R20.16, R20.23).
 - **Genre list**: **Edit list…** (R9.6).
 - **Articles skipped when sorting**: The, A, An, with **Add** and remove (R2.13).
 - **Leave file modification times alone** (off) (R4.7.1).
@@ -78,6 +80,6 @@ song's tags**, or **Both** (R17.4).
 
 R13.12. **Sync** (`S06-settings-sync`): sync on or off, this computer's name, address and port,
 **Unpair this computer**, **Find computers** and **Add by address…**, the list of copies with each
-one's colour and **Unpair**, **Pause sync**, the speed limit, and the firewall help, as R20.6 lists
-them. A root that
+one's colour and **Unpair**, **Pause sync**, the speed limit, **Sync from this computer** in a
+shared folder, and the firewall help, as R20.6 lists them. A root that
 can't be written shows "Music root is readonly" here, with **Find computers** disabled (R20.1).

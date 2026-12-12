@@ -56,8 +56,9 @@ R1.5. **Local data,** in three places:
   cluster (`sync/cluster.json`: the paired computers, their names, public keys and colours, R20.9,
   R20.12), the listings (`sync/listings.json`: Sync's problems waiting for a choice, each with its
   values, R20.23), the log file of each computer sharing the folder without syncing it
-  (`sync/shared/<computer id>.json`, R20.20), and, for a moment, a batch's record while it is
-  applied (`sync/batch.json`, R20.16) and the probe's test files while the drive is checked
+  (`sync/shared/<computer id>.json`, R20.20), the pictures that entries and listings name by hash
+  (`sync/blobs/`, kept while any names them, R20.15), and, for a moment, a batch's record while it
+  is applied (`sync/batch.json`, R20.16) and the probe's test files while the drive is checked
   (`sync/probe/`, R20.17).
   Plain files, each replaced whole when it changes, so two computers sharing a root never hold a
   lock and neither loses the other's changes (A2.8).

@@ -78,7 +78,8 @@ them file by file. The history is kept in the root's `.musikata/history/` (R1.5)
 one computer can be undone on another. Entries are kept for 90 days, a setting (R13). In a
 paired library, each batch of changes received from another copy is one entry on this computer
 only ("From Laptop: tags of 12 songs"), undone from Change history (R20.16); the sync log is kept
-apart, whatever this setting says (R20.13).
+apart, whatever this setting says (R20.13). A choice made on a sync listing is an entry too, even
+one that changes no file, and undoing it lists the problem again (R20.23).
 
 R4.9.1. Undoing a file that has changed since (by MusiKata or anything else) asks first, and
 shows what would be lost.
