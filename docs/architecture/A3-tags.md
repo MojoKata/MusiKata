@@ -52,29 +52,34 @@ removed. Leftover `.musikata-tmp` files from a crash are removed at the next sca
 for ten minutes: a rescan a watched change starts mid-save, or another computer sharing the root,
 mustn't take the copy of a write still going on.
 
-A3.5. **The change history** keeps, for each file written, its path and the old value of each
-field that changed, and with them the file's audio hash, which finds it once moved (A2.8), and the
-value written, which Undo checks the file against so a file changed since is never overwritten
-unasked (R4.9.1). Each entry is one JSON file in `<root>/.musikata/history/`, named by its time
-and the computer that saved it, so entries from several computers never collide; old covers are
-kept beside them in `history/images/`, by hash, until the last entry naming them expires. The
-entry is written first: each file read as it is, its path, audio hash, old values and the values
-to be written, and its old covers kept; then the files are changed. An entry that can't be
-written stops the save before any file is touched (R4.9). There is no "done" step: a save that
-stops partway leaves its entry naming files it never reached, which Undo passes by, finding them
-still holding their old values, and an entry whose save wrote no file at all is deleted. The
+A3.5. **The change history** keeps, for each file written, its path and the old value of each field
+that changed, and with them the file's audio hash, which finds it once moved (A2.8), and the value
+written, which Undo checks the file against so a file changed since is never overwritten unasked
+(R4.9.1). Each entry is one JSON file in `<root>/.musikata/history/`, named by its time and the
+computer that saved it, so entries from several computers never collide; old covers are kept beside
+them in `history/images/`, by hash, until the last entry naming them expires. The entry is written
+first: each file read as it is, its path, audio hash, old values and the values to be written, and
+its old covers kept; then the files are changed. An entry that can't be written stops the save
+before any file is touched (R4.9). There is no "done" step: a save that stops partway leaves its
+entry naming files it never reached, which Undo passes by, finding them still holding their old
+values, and an entry whose save wrote no file at all is deleted, but a sync choice's (below). The
 index (A2.1) lists the entries for the Change history view. Undo is another write of those values,
-through A3.4, and is itself an entry, so it can be redone. Entries past their age (R4.9) are
-removed by whichever computer starts first.
+through A3.4, and is itself an entry, so it can be redone. Entries past their age (R4.9) are removed
+by whichever computer starts first.
 
 In a paired library the history is apart from the sync log (A8.10): the history's setting and age
 decide only what Change history lists, and the log is kept whatever they say (R13.3). A batch
-received from another copy is one entry on the copy that received it, written first as a save's
-is (A8.13), naming the computer it came from (`from`); it is never sent, as only the log travels.
-Ctrl+Z undoes this computer's own latest save, never an entry with `from`; a received batch is
-undone from Change history, and undoing one that added songs asks first (R20.16). An Undo, like any
-save, is logged, and so syncs. In a folder two computers share, the one syncing it logs the other's
-saves from their entries (A8.18).
+received from another copy is one entry on the copy that received it, written first as a save's is
+(A8.13), naming the computer it came from (`from`); it is never sent, as only the log travels.
+Ctrl+Z undoes this computer's own latest save: the newest entry this computer saved, never another
+computer's (a folder shared, A2.8) nor one with `from`; a received batch is undone from Change
+history, and undoing one that added songs asks first (R20.16). An Undo, like any save, is logged,
+and so syncs. A choice made on a sync listing (R20.23) is an entry too, named by its listing
+(`settle`): it keeps the listing's values, each with its computers, and the files the choice wrote,
+which may be none, as when the value every computer holds is chosen; such an entry is kept whole.
+Its Undo writes back the files' old values, if any, and logs an `unsettle` carrying the listing's
+values, so the problem is listed again on every copy (A8.11). In a folder two computers share, the
+one syncing it logs the other's saves from their entries (A8.18).
 
 A3.6. **Text encodings.** Tags are read as Mutagen decodes them. An ID3v2.3 frame marked Latin-1
 is checked as it is read: its bytes are decoded under each candidate of R4.10 and scored by how

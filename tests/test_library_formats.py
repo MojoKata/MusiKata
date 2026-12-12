@@ -20,7 +20,8 @@ SCHEMAS = os.path.join(ROOT, "src", "musikata_core", "schemas")
 def _examples():
     """{schema file: the example JSON} from A2.10: each ```json block after a line naming its
     schema."""
-    with open(os.path.join(ROOT, "docs", "architecture", "A2-library-and-scanning.md")) as f:
+    folder = os.path.join(ROOT, "docs", "architecture", "A2-library-and-scanning")
+    with open(os.path.join(folder, "A2.10-formats.md")) as f:
         text = f.read()
     part = text[text.index("A2.10. **The formats.**") :]
     found = {}
@@ -165,3 +166,153 @@ def test_cluster_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_
     assert cluster.to_file(kept) == example
     jsonschema.validate(cluster.to_file(kept), schema)
     assert [m.name for m in kept.records.work_out().members] == ["Desktop", "Studio laptop"]
+
+
+def test_sync_folders_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.9: what `store.save_folders` writes is A2.10's format, and A2.10's example reads back as
+    the folders it names."""
+    from musikata_core.sync import store
+
+    example = EXAMPLES["sync-folders.v1.schema.json"]
+    (tmp_path / store.FOLDERS_FILE).write_text(json.dumps(example), encoding="utf-8")
+    assert store.load_folders(str(tmp_path)) == example["folders"]
+    assert store.save_folders(str(tmp_path), example["folders"])
+    written = json.loads((tmp_path / store.FOLDERS_FILE).read_text(encoding="utf-8"))
+    assert written == example
+    jsonschema.validate(written, _schema("sync-folders.v1.schema.json"))
+
+
+def test_a_sync_log_entry_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read():
+    """A8.10: an entry `log.make` writes, of each kind, is A2.10's format, and A2.10's example
+    (A8.10's) reads as an entry, its canonical bytes the same whichever layout it was shown in."""
+    from musikata_core.sync import cluster, keys
+    from musikata_core.sync import log as logs
+
+    schema = _schema("sync-entry.v1.schema.json")
+    example = EXAMPLES["sync-entry.v1.schema.json"]
+    entry = logs.read(logs.canonical(example))
+    assert entry.n == 1205 and json.loads(entry.data) == example
+    key = keys.key_from_seed(bytes(32))
+    record = cluster.found(key, example["log"], example["computer"], "Desktop", 0).to_json()
+    for kind in sorted(logs.KINDS):
+        fields = {"name": "Desktop"} if kind in logs.PLACING else {}
+        if kind in logs.CLUSTER_KINDS:
+            fields["record"] = record | {"kind": kind}
+        made = logs.make(
+            example["log"],
+            3,
+            "ab" * 32,
+            example["computer"],
+            0,
+            {},
+            kind,
+            "",
+            [{"path": "a.flac", "hash": "cd" * 32}],
+            **fields,
+        )
+        jsonschema.validate(json.loads(made.data), schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**example, "kind": "move"}, schema)  # placing a file, no name
+
+
+def test_a_logs_marks_as_musikata_writes_them_are_held_to_their_schema_and_a2_10s_are_read(
+    tmp_path,
+):
+    """A8.10: what `store.LogFiles.save_marks` writes is A2.10's format, and A2.10's example reads
+    as the marks it shows."""
+    from musikata_core.sync import log as logs
+    from musikata_core.sync import store
+
+    example = EXAMPLES["sync-log-marks.v1.schema.json"]
+    marks, problems = logs.Marks.from_json(example)
+    assert not problems and marks.base == 1180 and marks.ahead == {1205}
+    chain = logs.Chain("0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f", marks.base, marks.base_fp)
+    chain.stored, chain.ahead = [list(r) for r in marks.stored], set(marks.ahead)
+    assert store.LogFiles(str(tmp_path)).save_marks(chain)
+    path = tmp_path / ".musikata" / "sync" / "log" / chain.identity / "marks.json"
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written == example
+    jsonschema.validate(written, _schema("sync-log-marks.v1.schema.json"))
+
+
+def test_listings_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.11: A2.10's example reads back as its listing, is written back the same, is what the
+    merge works out from the two saves it names, and what `store.save_listings` writes is held to
+    the schema."""
+    from musikata_core.sync import listings, merge, store
+    from musikata_core.sync import log as logs
+
+    schema = _schema("sync-listings.v1.schema.json")
+    example = EXAMPLES["sync-listings.v1.schema.json"]
+    kept = listings.from_file(example)
+    assert not kept.problems and listings.to_file(kept.listings) == example
+    (x,) = kept.listings
+    songs = {s[0]: merge.File(s[0][-1] * 64, 1, s[1], {"year": 2018}) for s in x.songs}
+    saves = [
+        logs.make(row.entries[0][0], row.entries[0][1], "0" * 63 + "1", row.computers[0],
+                  row.time, {}, "tags", "Year on 2 songs",
+                  [{"path": p, "hash": f.hash, "fields": {"year": row.value}}
+                   for p, f in songs.items()])
+        for row in x.rows
+    ]  # fmt: skip
+    found = listings.worked_out(merge.land(merge.Library(songs), saves).conflicts)
+    assert found == [x]
+    root = str(tmp_path)
+    assert store.save_listings(root, store.load_listings(root), found) == ""
+    with open(store.listings_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example
+    jsonschema.validate(written, schema)
+
+
+def test_record_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.12: A2.10's example reads back as a record whose file is the example, and what
+    `store.save_record` writes is held to the schema."""
+    from musikata_core.sync import record, store
+
+    schema = _schema("sync-record.v1.schema.json")
+    example = EXAMPLES["sync-record.v1.schema.json"]
+    found = record.from_file(example)
+    assert found.problems == () and found.record.to_file() == example
+    root = str(tmp_path)
+    assert store.save_record(root, found.record, store.MISSING) == ""
+    with open(store.record_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example
+    jsonschema.validate(written, schema)
+    rule = {"path": "Playlists/Top.m3u8", "size": 9, "sha256": "ab" * 32, "rule": {"rating": 4}}
+    jsonschema.validate(written | {"songs": [rule], "compare": True, "shared": {}}, schema)
+
+
+def test_batch_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.13: A2.10's example reads back as a batch whose file is the example, and what the folder
+    writes is held to the schema."""
+    from musikata_core.sync import apply
+
+    schema = _schema("sync-batch.v1.schema.json")
+    example = EXAMPLES["sync-batch.v1.schema.json"]
+    batch = apply.batch_of(example)
+    doc = apply.batch_doc(batch.steps, batch.computer, batch.started)
+    assert doc == example
+    folder = apply.Folder(str(tmp_path), read=lambda p: None, trash=bool, write_tags=print,
+                          waiting=lambda s: None)  # fmt: skip
+    assert folder.save_batch(doc)
+    with open(folder.batch_path, encoding="utf-8") as f:
+        jsonschema.validate(json.load(f), schema)
+
+
+def test_aside_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.17: A2.10's example reads back as the changes set aside whose file is the example, and
+    what `store.save_aside` writes is held to the schema."""
+    from musikata_core.sync import aside, store
+
+    schema = _schema("sync-aside.v1.schema.json")
+    example = EXAMPLES["sync-aside.v1.schema.json"]
+    kept = aside.from_file(example)
+    assert kept.problems == () and aside.to_file(kept) == example
+    root = str(tmp_path)
+    assert store.save_aside(root, store.load_aside(root), kept) == ""
+    with open(store.aside_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example
+    jsonschema.validate(written, schema)

@@ -1805,3 +1805,25 @@ def test_two_engines_find_each_other_by_real_mdns_on_loopback(tmp_path):
     finally:
         for e in engines:
             e.close()
+
+
+# ---------- a pairing's connections against the caps (#177's S3)
+
+
+@pytest.mark.parametrize("most", [1, 2, 8])
+def test_a_pairing_counts_against_the_cap_but_is_never_the_one_closed(most):
+    """A8.6: a pairing's connection is proved only as holding a key, so it counts as one not
+    proved; a request and a call back at most are held at once (A8.8), and never closed for
+    room: the oldest unproved other is."""
+    led = Ledger(most_in=most)
+    led.add("pairing", Way.IN, Stage.TLS, 0.0)
+    led.move("pairing", Stage.PAIRING)
+    assert led.unproved(Way.IN) == 1
+    evicted = [k for i in range(most + 2) for k in led.add(i, Way.IN, Stage.TLS, float(i + 1))]
+    assert "pairing" not in evicted and "pairing" in led
+    assert led.unproved(Way.IN) - len(evicted) <= most
+    alone = Ledger(most_in=1)
+    for k in ("p1", "p2"):
+        alone.add(k, Way.IN, Stage.TLS, 0.0)
+        alone.move(k, Stage.PAIRING)
+    assert alone.over(Way.IN) == [] and not alone.room(Way.IN)

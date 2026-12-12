@@ -1,0 +1,828 @@
+"""The song record (A8.12, R20.14, R20.18): what a music folder held when it last logged, the scan's
+difference against it as the entries to log, the checks before logging, and the snapshot that fills
+a copy from it. Plain data in and out: the scan's rows, the record's, a `log.Log`, messages as
+dicts; the file is `store`'s, the whole hash of a song a passed-in function's (`whole`).
+
+    found = from_file(data)                       # record.json as read (`store.load_record`)
+    verdict = check(found.record, library=..., synced=..., heard=...)
+    diff = difference(record.rows, scanned, held=..., made=..., whole=...)
+    for change in diff.changes: log.make(computer, now, change.kind, change.description,
+                                         change.changes, name=...)      # the logging edge's
+    record = record.after(log, diff.rows)         # written with the entries it logged
+    messages = parts(record)                      # the snapshot, each under a message's 1 MiB
+    snapshot = Assembler().feed(m) ...            # the receiver's, part by part
+    p = plan(snapshot.rows, mine, back_in=False); carry_on(log, snapshot.seen)
+
+**A row** is a file the scan doesn't skip, by its path: its size, its audio hash (a song's), its
+whole hash (a file that isn't a song's always; a song's when it is known: a song's whole hash
+changes with every tag written, so it is only kept while nothing changed it), its non-sound
+fingerprint (None: not worked out yet, which is never a change), MusiKata's fields as the file
+holds them (a rating written into it among them, a picture by its hash), when it was added (R8.9),
+and for a playlist file its list (an ordinary one's lines, path and audio hash) or its rule (a
+smart one's). A row is named, as A2.8 names a song, by its path and its **ident**: its audio hash,
+or its whole hash when it isn't a song. A song whose read failed has no audio hash: it is a file
+like any other, by its whole hash.
+
+**The difference** (A8.12) between the record's rows and the scan's: a path gone whose ident turns
+up at a new path is `move` (a song by its audio hash, any other file by its whole hash; several of
+one ident paired in order of path); a new path is `file`; gone for good, `missing`; the same path
+with another ident, `replace`; a song whose fields changed, `tags` (only those fields, a field gone
+as null), and one whose non-sound fingerprint changed while its fields didn't, `outside`; moved and
+changed, a move and then the change at its new path. A playlist file that has once arrived changes
+only by entries: an ordinary one's new list as `playlist`, a smart one's new rule as `rule`, and
+the songs a smart one lists, which each copy works out and writes, never. Left out of it: what
+R2.10.1's question names while it is open (`held`: nothing gone logged, the record keeps them);
+what lies under a folder that can't be reached (`unreachable`: a link leading nowhere, a share not
+mounted; the record keeps it); a folder excluded (`excluded`: the record forgets it, nothing
+logged, as the exclusion travels apart); a folder included again (`included`: compared with another
+copy instead, never logged over theirs); and the paths a batch record names (`made`: a difference
+sync made itself is taken into the record, never logged, A8.13). A song read as unreadable where the
+record held it a song, and a file whose whole hash or a new song's isn't known yet, waits: nothing
+is logged for it and the record keeps what it held, so the next scan finds it again.
+
+**The checks** (A8.12, R20.14): the difference is logged only once this copy has heard what a
+member holds of the folder's log identity, and only when the record is there and of this library,
+not of a newer format, this computer synced it last (its index keeps the identity, A2.9) or took it
+over by the claim (A8.18), no member holds a later entry of that identity (behind: a backup
+restored) nor another entry at its number (forked: a cloned computer, a copied folder run on two).
+Otherwise nothing is logged: a newer format's waits for this MusiKata to be updated; the others
+take a fresh log identity (`fresh`) and are compared with another copy before logging again.
+
+**The snapshot** (A8.10, decision 2): the sender's record in `record` messages, each under 1 MiB,
+the first carrying how far it had seen each log (`n` and fingerprint); the receiver gathers them
+(`Assembler`), plans (`plan`): a file it lacks is fetched by path and hash, logging nothing; one it
+holds alike agrees; one that differs (in fields, in place, as another file at its path, or a name
+another file of the snapshot takes on a filesystem that sets case aside) is held for the
+comparison (#180 lists it); and one only it holds is offered to the others, or, compared back in,
+listed on it alone (R20.14). Nothing in a plan deletes or writes over a file. `carry_on` starts its
+log where the snapshot left off, so the entries after it come as any others."""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from typing import Any
+
+from musikata_core.sync import log as logs
+from musikata_core.sync import wire
+from musikata_core.sync.merge import canonical, name_key
+
+FORMAT = 1
+TYPE = "record"  # a snapshot's messages
+PLAYLISTS = (".m3u", ".m3u8")  # the files whose changes are logged as their list or rule
+SPLIT = 1 << 24  # bytes of changes one entry of a scan holds at most, well under MAX_ENTRY
+_TOP = ("format", "library", "log", "n", "fingerprint", "computer", "seen", "shared", "compare")
+_ROW = ("path", "size", "hash", "sha256", "nonsound", "fields", "added", "lines", "rule")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _size(value: Mapping[str, Any]) -> int:
+    """Bytes of `value` as compact JSON, as a message or an entry carries it."""
+    return len(json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode())
+
+
+class RecordError(ValueError):
+    """A record, a row or a snapshot's message that isn't one."""
+
+
+# ---------- a row and the record
+
+
+@dataclass(frozen=True)
+class Row:
+    """A file as the scan finds it and the record keeps it (the module's "A row")."""
+
+    path: str
+    size: int = 0
+    hash: str | None = None  # the audio hash: a song's
+    sha256: str | None = None  # the whole hash: a file's that isn't a song; a song's when known
+    nonsound: str | None = None  # a song's; None: not worked out yet
+    fields: Mapping[str, Any] = field(default_factory=dict)
+    added: int | None = None  # UTC ms
+    lines: tuple[tuple[str, str | None], ...] | None = None  # an ordinary playlist's
+    rule: Any = None  # a smart playlist's
+
+    @property
+    def song(self) -> bool:
+        return self.hash is not None
+
+    @property
+    def ident(self) -> str | None:
+        """What an entry names it by beside its path: its audio hash, else its whole hash (None
+        while not known)."""
+        return self.hash or self.sha256
+
+    @property
+    def key(self) -> tuple[bool, str | None]:
+        """Its ident and whether that is an audio hash: a song and a file of the same bytes are
+        never one."""
+        return self.song, self.ident
+
+    @property
+    def playlist(self) -> bool:
+        """Whether its changes are logged as its list or rule: a playlist file read as one."""
+        return (
+            not self.song
+            and self.path.lower().endswith(PLAYLISTS)
+            and (self.lines is not None or self.rule is not None)
+        )
+
+    def same_as(self, other: Row) -> bool:
+        """Whether two rows hold the same: ident, fields and non-sound fingerprint (one not worked
+        out yet is no difference)."""
+        return (
+            self.key == other.key
+            and canonical(dict(self.fields)) == canonical(dict(other.fields))
+            and (None in (self.nonsound, other.nonsound) or self.nonsound == other.nonsound)
+        )
+
+    def to_json(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"path": self.path, "size": self.size}
+        for name in ("hash", "sha256", "nonsound"):
+            if getattr(self, name) is not None:
+                out[name] = getattr(self, name)
+        if self.fields:
+            out["fields"] = dict(self.fields)
+        if self.added is not None:
+            out["added"] = logs.iso(self.added)
+        if self.lines is not None:
+            out["lines"] = [list(x) for x in self.lines]
+        if self.rule is not None:
+            out["rule"] = self.rule
+        return out
+
+
+def _hex(v: object, name: str) -> str | None:
+    if v is None:
+        return None
+    if not isinstance(v, str) or not _HEX64.fullmatch(v.lower()):
+        raise RecordError(f"{name} isn't 32 bytes in hexadecimal")
+    return v.lower()
+
+
+def row_of(v: object) -> Row:
+    """A row as read from record.json or a snapshot's message; RecordError when it isn't one."""
+    if not isinstance(v, dict):
+        raise RecordError("a row isn't an object")
+    path, size = v.get("path"), v.get("size", 0)
+    if not isinstance(path, str) or not path or path != wire.clean(path, len(path)):
+        raise RecordError("a row's path isn't text without control characters")
+    if path.startswith("/") or ".." in path.split("/") or "" in path.split("/"):
+        raise RecordError(f"{path!r:.80} isn't a path under the root")
+    if type(size) is not int or not 0 <= size <= wire.MAX_FILE:
+        raise RecordError(f"{path!r:.80}: size isn't a number of bytes")
+    h, sha, nonsound = _hex(v.get("hash"), "hash"), _hex(v.get("sha256"), "sha256"), None
+    if h is not None:
+        nonsound = _hex(v.get("nonsound"), "nonsound")
+    if h is None and sha is None:
+        raise RecordError(f"{path!r:.80} has neither an audio hash nor a whole hash")
+    fields = v.get("fields", {})
+    if not isinstance(fields, dict):
+        raise RecordError(f"{path!r:.80}: fields isn't an object")
+    added = v.get("added")
+    try:
+        at = None if added is None else logs._ms(added)
+    except logs.EntryError:
+        raise RecordError(f"{path!r:.80}: added isn't a time") from None
+    lines = v.get("lines")
+    if lines is not None:
+        if not isinstance(lines, list) or not all(
+            isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
+            and (x[1] is None or isinstance(x[1], str)) for x in lines
+        ):  # fmt: skip
+            raise RecordError(f"{path!r:.80}: lines isn't a list of paths and hashes")
+        lines = tuple((x[0], x[1]) for x in lines)
+    return Row(path, size, h, sha, nonsound, fields, at, lines, v.get("rule"))
+
+
+@dataclass(frozen=True)
+class Record:
+    """`record.json` (A8.12): the library, the folder's log identity, its entry counter (the
+    highest of its own log logged) and that entry's fingerprint, the computer that wrote it, what
+    it had seen of each log (`n` applied and that entry's fingerprint, its own log among them), how
+    far it has logged each sharer's file (A8.18), the rows by path, whether it waits on a
+    comparison (a fresh identity's, logging nothing until compared), and the fields a later
+    version added, kept."""
+
+    library: str
+    log: str
+    computer: str
+    n: int = 0
+    fingerprint: str = logs.NONE
+    seen: Mapping[str, tuple[int, str]] = field(default_factory=dict)
+    shared: Mapping[str, int] = field(default_factory=dict)
+    rows: Mapping[str, Row] = field(default_factory=dict)
+    compare: bool = False
+    extra: Mapping[str, Any] = field(default_factory=dict)
+
+    def after(self, log: logs.Log, rows: Mapping[str, Row], computer: str | None = None) -> Record:
+        """The record once what it differed in is logged (or a batch applied): its rows, and its
+        counter and positions as `log` holds them now; the comparison done."""
+        own = log.own
+        n = log.highest(own)
+        fp = log.fingerprint_at(own, n) or logs.NONE
+        return replace(
+            self,
+            log=own,
+            computer=computer or self.computer,
+            n=n,
+            fingerprint=fp,
+            seen=positions(log),
+            rows=dict(sorted(rows.items())),
+            compare=False,
+        )
+
+    def to_file(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"format": FORMAT, "library": self.library, "log": self.log}
+        out |= {"n": self.n, "fingerprint": self.fingerprint, "computer": self.computer}
+        out["seen"] = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(self.seen.items())}
+        if self.shared:
+            out["shared"] = dict(sorted(self.shared.items()))
+        if self.compare:
+            out["compare"] = True
+        out["songs"] = [self.rows[p].to_json() for p in sorted(self.rows)]
+        return out | {k: v for k, v in self.extra.items() if k not in out}
+
+
+def start(library: str, identity: str, computer: str, rows: Iterable[Row]) -> Record:
+    """The first record of a folder whose content is the library before its log (the copy that
+    founds the cluster): its rows as scanned, nothing logged for them."""
+    return Record(library, identity, computer, rows={r.path: r for r in rows})
+
+
+def fresh(library: str, identity: str, computer: str) -> Record:
+    """The record of a folder given a fresh log identity (the checks failed): no rows, waiting on
+    a comparison with another copy before anything is logged."""
+    return Record(library, identity, computer, compare=True)
+
+
+def positions(log: logs.Log) -> dict[str, tuple[int, str]]:
+    """How far `log` has applied each log identity, with the fingerprint of that entry: what a
+    record's `seen` and a snapshot carry. A log whose entry there isn't known here is left out."""
+    out = {}
+    for identity, n in sorted(log.applied.items()):
+        fp = log.fingerprint_at(identity, n) if n else None
+        if fp is not None:
+            out[identity] = (n, fp)
+    return out
+
+
+@dataclass(frozen=True)
+class Found:
+    """record.json as read: the record (None when it isn't one), and what was wrong with it."""
+
+    record: Record | None
+    problems: tuple[str, ...] = ()
+
+
+def _seen_of(v: object, what: str) -> dict[str, tuple[int, str]]:
+    if not isinstance(v, dict):
+        raise RecordError(f"{what} isn't an object")
+    out = {}
+    for k, x in v.items():
+        if (
+            not _UUID.fullmatch(k)
+            or not isinstance(x, dict)
+            or type(x.get("n")) is not int
+            or not 1 <= x["n"] <= logs.MAX_N
+        ):
+            raise RecordError(f"{what}: {k!r:.60} isn't a log identity and how far it was seen")
+        fp = _hex(x.get("fingerprint"), f"{what}'s fingerprint")
+        if fp is None:
+            raise RecordError(f"{what}: {k!r:.60} has no fingerprint")
+        out[k] = (x["n"], fp)
+    return out
+
+
+def _uuid(data: Mapping[str, Any], name: str) -> str:
+    v = data.get(name)
+    if not isinstance(v, str) or not _UUID.fullmatch(v):
+        raise RecordError(f"{name} isn't a UUID in lower case")
+    return v
+
+
+def from_file(data: Mapping[str, Any] | None) -> Found:
+    """record.json's content as `store.read_json` gave it (None: missing, or not a JSON object);
+    a record whose envelope isn't one is no record (it takes a fresh identity, as a missing one
+    does); a row that isn't one is dropped and said (the next scan finds its file new, and the
+    comparison settles it); fields a later version added are kept."""
+    if data is None:
+        return Found(None)
+    try:
+        library, identity, computer = (_uuid(data, k) for k in ("library", "log", "computer"))
+        n = data.get("n")
+        if type(n) is not int or not 0 <= n <= logs.MAX_N:
+            raise RecordError("n isn't the folder's entry counter")
+        fp = _hex(data.get("fingerprint"), "fingerprint") or logs.NONE
+        seen = _seen_of(data.get("seen", {}), "seen")
+        shared = data.get("shared", {})
+        if not isinstance(shared, dict) or not all(
+            _UUID.fullmatch(k) and type(v) is int and v >= 0 for k, v in shared.items()
+        ):
+            raise RecordError("shared isn't each sharer's id to a number")
+        songs = data.get("songs", [])
+        if not isinstance(songs, list):
+            raise RecordError("songs isn't a list")
+    except RecordError as e:
+        return Found(None, (f"it isn't a song record ({e}): the folder is compared again",))
+    rows, problems = {}, []
+    for v in songs:
+        try:
+            r = row_of(v)
+        except RecordError as e:
+            problems.append(f"a row passed by: {e}")
+            continue
+        if r.path in rows:
+            problems.append(f"{r.path!r:.80} twice: the first kept")
+            continue
+        rows[r.path] = r
+    extra = {k: v for k, v in data.items() if k not in (*_TOP, "songs")}
+    compare = data.get("compare") is True
+    record = Record(library, identity, computer, n, fp, seen, dict(shared), rows, compare, extra)
+    return Found(record, tuple(problems))
+
+
+# ---------- the checks
+
+
+LOG = "log"  # log the difference
+WAIT = "wait"  # no member's word on this identity yet, or a newer format's record: nothing logged
+COMPARE = "compare"  # a fresh identity waiting on its comparison: nothing logged
+FRESH = "fresh"  # take a fresh identity (`fresh`), then compare: nothing logged
+# why a folder takes a fresh identity, or waits
+MISSING, OTHER, NEVER, BEHIND, FORKED, NEWER, UNHEARD = (
+    "missing", "other", "never", "behind", "forked", "newer", "unheard"
+)  # fmt: skip
+WHY = {
+    MISSING: "its song record is missing or can't be read",
+    OTHER: "its song record is another library's",
+    NEVER: "this computer never synced this folder",
+    BEHIND: "its song record is behind the other computers (restored from a backup?)",
+    FORKED: "its song record is also another computer's (a cloned computer, a copied folder?)",
+    NEWER: "its song record is from a newer MusiKata: update here",
+    UNHEARD: "no other computer reached yet",
+}
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """What the checks say: LOG, WAIT, COMPARE or FRESH, and why (a key of WHY, "" for LOG)."""
+
+    what: str
+    why: str = ""
+
+
+def check(
+    record: Record | None,
+    *,
+    library: str,
+    synced: str | None,
+    heard: Mapping[int, str] | None,
+    claimed: bool = False,
+    newer: bool = False,
+    forked: bool = False,
+    mine: Callable[[int], str | None] | None = None,
+) -> Verdict:
+    """Whether a scan's difference may be logged (A8.12's checks). `record` as read (None: missing
+    or not a record), `library` the paired one, `synced` the log identity this computer's index
+    keeps for the folder (A2.9; None: never synced here), `heard` the fingerprints members have
+    given of entries of the record's identity, by `n` (their highest and any other they showed;
+    None before any member's word), `claimed` the folder taken over by its claim (A8.18), `newer`
+    record.json of a newer format (read, never written), `forked` this copy's log found a fork
+    of that identity, and `mine` this copy's fingerprint of an entry of it by `n` (its chain)."""
+    if newer:
+        return Verdict(WAIT, NEWER)
+    if record is None:
+        return Verdict(FRESH, MISSING)
+    if record.library != library:
+        return Verdict(FRESH, OTHER)
+    if record.log != synced and not claimed:
+        return Verdict(FRESH, NEVER)
+    if record.compare:
+        return Verdict(COMPARE)
+    if heard is None:
+        return Verdict(WAIT, UNHEARD)
+    if any(n > record.n for n in heard):
+        return Verdict(FRESH, BEHIND)
+    for n, fp in heard.items():
+        ours = record.fingerprint if n == record.n else mine(n) if mine is not None else None
+        forked = forked or (ours is not None and fp != ours)
+    if forked:
+        return Verdict(FRESH, FORKED)
+    return Verdict(LOG)
+
+
+# ---------- the difference
+
+
+@dataclass(frozen=True)
+class Change:
+    """One entry to log: its kind, its description for the list of copies, its changes."""
+
+    kind: str
+    description: str
+    changes: tuple[Mapping[str, Any], ...]
+
+
+@dataclass(frozen=True)
+class Difference:
+    """The scan's difference: the entries to log, in order; the record's rows once they are
+    logged; the paths that wait (nothing logged, the record as it was); and those under a folder
+    included again, to compare."""
+
+    changes: tuple[Change, ...]
+    rows: dict[str, Row]
+    waiting: tuple[str, ...] = ()
+    compare: tuple[str, ...] = ()
+
+
+def under(path: str, folders: Collection[str]) -> bool:
+    """Whether `path` is one of `folders` or below one ("" the whole root)."""
+    return any(not f or path == f or path.startswith(f.rstrip("/") + "/") for f in folders)
+
+
+def _kept(before: Row, now: Row) -> bool:
+    """Whether the file at a path is still the one the record held there: the same ident, the same
+    bytes (a file read as a song since, or a song that couldn't be read now), or a playlist that
+    has arrived, which changes only by entries."""
+    return (
+        before.key == now.key
+        or (before.sha256 is not None and before.sha256 == now.sha256)
+        or (before.playlist and not now.song and now.path.lower().endswith(PLAYLISTS))
+    )
+
+
+def _named(r: Row) -> dict[str, Any]:
+    return {"path": r.path, "hash": r.ident}
+
+
+def _new(r: Row) -> dict[str, Any]:
+    """A new file's change (`file`, and `replace`'s `new`)."""
+    out: dict[str, Any] = {"path": r.path, "sha256": r.sha256, "size": r.size}
+    if r.hash is not None:
+        out["hash"] = r.hash
+    if r.fields:
+        out["fields"] = dict(r.fields)
+    if r.nonsound is not None:
+        out["nonsound"] = r.nonsound
+    if r.added is not None:
+        out["added"] = logs.iso(r.added)
+    return out
+
+
+def _fields_changed(old: Mapping[str, Any], new: Mapping[str, Any]) -> dict[str, Any]:
+    names = sorted(set(old) | set(new))
+    return {k: new.get(k) for k in names if canonical(old.get(k)) != canonical(new.get(k))}
+
+
+def _plural(n: int, one: str) -> str:
+    return f"{n} {one}" if n == 1 else f"{n} {one}s"
+
+
+def _describe(kind: str, changes: Sequence[Mapping[str, Any]]) -> str:
+    n = len(changes)
+    if kind == logs.TAGS:
+        names = sorted({k for c in changes for k in c["fields"]})
+        shown = ", ".join(x.capitalize() for x in names[:3]) + (" and more" if names[3:] else "")
+        return f"{shown} on {_plural(n, 'song')}"
+    verb = {
+        logs.MOVE: "Moved", logs.FILE: "Added", logs.REPLACE: "Replaced",
+        logs.OUTSIDE: "Changed outside MusiKata's fields", logs.MISSING: "Missing",
+        logs.PLAYLIST: "List changed", logs.RULE: "Rule changed",
+    }[kind]  # fmt: skip
+    return f"{verb}: {_plural(n, 'file')}"
+
+
+def _entries(kind: str, changes: list[dict[str, Any]]) -> list[Change]:
+    """The changes of one kind as entries, each holding at most SPLIT bytes of them."""
+    out: list[Change] = []
+    part: list[dict[str, Any]] = []
+    size = 0
+    for c in changes:
+        cost = _size(c) + 1
+        if part and size + cost > SPLIT:
+            out.append(Change(kind, _describe(kind, part), tuple(part)))
+            part, size = [], 0
+        part.append(c)
+        size += cost
+    if part:
+        out.append(Change(kind, _describe(kind, part), tuple(part)))
+    return out
+
+
+ORDER = (
+    logs.MOVE, logs.REPLACE, logs.OUTSIDE, logs.TAGS, logs.FILE, logs.PLAYLIST, logs.RULE,
+    logs.MISSING,
+)  # fmt: skip
+
+
+def difference(
+    record: Mapping[str, Row],
+    scanned: Mapping[str, Row],
+    *,
+    held: Collection[str] = (),
+    unreachable: Collection[str] = (),
+    excluded: Collection[str] = (),
+    included: Collection[str] = (),
+    made: Collection[str] = (),
+    whole: Callable[[str], str | None] | None = None,
+) -> Difference:
+    """The scan's difference against the record (the module's "The difference"): `record` and
+    `scanned` rows by path; `held` the paths R2.10.1's open question names; `unreachable`,
+    `excluded` and `included` folders; `made` the paths a batch record names; `whole(path)` a
+    song's whole hash (None while it can't be worked out), asked only for a new song's file or a
+    change outside MusiKata's fields when its row doesn't hold it."""
+    made, held = set(made), set(held)
+    rows: dict[str, Row] = {}
+    old: dict[str, Row] = {}  # the record's rows the difference looks at
+    new: dict[str, Row] = {}  # the scan's
+    compare, waiting = [], []
+    for path, r in record.items():
+        if under(path, excluded):
+            continue  # forgotten: the exclusion travels apart
+        if under(path, unreachable) or under(path, included):
+            rows[path] = r
+        elif path not in made:
+            old[path] = r
+    for path, r in scanned.items():
+        if under(path, excluded) or under(path, unreachable):
+            continue
+        if under(path, included):
+            compare.append(path)
+        elif path in made:
+            rows[path] = r  # sync's own: taken, never logged
+        elif r.ident is None or (
+            r.hash is None and path in old and old[path].song and r.sha256 != old[path].sha256
+        ):
+            waiting.append(path)  # not hashed yet, or a song that couldn't be read this time
+            if path in old:
+                rows[path] = old.pop(path)
+        else:
+            new[path] = r
+
+    # what left a path and what came to one, matched by ident: moves
+    left = sorted(p for p, r in old.items() if p not in new or not _kept(r, new[p]))
+    came = sorted(p for p, r in new.items() if p not in old or not _kept(old[p], r))
+    by_key: dict[tuple[bool, str | None], list[str]] = {}
+    for p in came:
+        by_key.setdefault(new[p].key, []).append(p)
+    moves: list[tuple[str, str]] = []
+    gone: list[str] = []
+    for p in left:
+        targets = by_key.get(old[p].key)
+        if targets:
+            moves.append((p, targets.pop(0)))
+        else:
+            gone.append(p)
+    moved_to = {to: frm for frm, to in moves}
+    out: dict[str, list[dict[str, Any]]] = {k: [] for k in ORDER}
+
+    def hashed(r: Row) -> Row | None:
+        """`r` with its whole hash, worked out when it isn't held; None while it can't be."""
+        if r.sha256 is not None:
+            return r
+        sha = whole(r.path) if whole is not None else None
+        return None if sha is None else replace(r, sha256=sha)
+
+    def changed(before: Row, now: Row) -> Row:
+        """The changes of a file that kept its ident (`tags`, `outside`, `playlist`, `rule`),
+        logged; the row the record keeps for it."""
+        if before.song != now.song:  # the same bytes, read as a song once: still that song
+            song = before if before.song else now
+            return replace(song, path=now.path, sha256=now.sha256 or before.sha256)
+        if before.playlist or now.playlist:
+            if canonical(before.rule) != canonical(now.rule):
+                out[logs.RULE].append({"path": now.path, "rule": now.rule})
+            if now.rule is None and now.lines is not None and before.lines != now.lines:
+                lines = [list(x) for x in now.lines]
+                out[logs.PLAYLIST].append({"path": now.path, "lines": lines})
+            return now
+        if not now.song:
+            return now
+        fields = _fields_changed(before.fields, now.fields)
+        nonsound = now.nonsound if now.nonsound is not None else before.nonsound
+        if fields:
+            out[logs.TAGS].append(_named(now) | {"fields": fields})
+            return replace(now, nonsound=nonsound)
+        if nonsound != before.nonsound and before.nonsound is not None:
+            done = hashed(now)
+            if done is None:
+                waiting.append(now.path)
+                return replace(now, nonsound=before.nonsound, sha256=None)
+            out[logs.OUTSIDE].append(_named(now) | {"sha256": done.sha256, "nonsound": nonsound})
+            return done
+        return replace(now, nonsound=nonsound, sha256=now.sha256 or before.sha256)
+
+    for frm, to in moves:
+        out[logs.MOVE].append({"from": frm, "to": to, "hash": old[frm].ident})
+    moved_from = {frm for frm, _ in moves}
+    for path in sorted(new):
+        r = new[path]
+        if path in moved_to:
+            rows[path] = changed(old[moved_to[path]], r)
+        elif path in old and _kept(old[path], r):
+            rows[path] = changed(old[path], r)
+        elif path in old and path not in moved_from:  # another file at the path: replaced
+            done = hashed(r)
+            if done is None:
+                waiting.append(path)
+                rows[path] = old[path]
+                continue
+            out[logs.REPLACE].append(_named(old[path]) | {"new": _new(done)})
+            rows[path] = done
+        else:  # a new file, at a path free or left by a move
+            done = hashed(r)
+            if done is None:
+                waiting.append(path)
+                continue
+            out[logs.FILE].append(_new(done))
+            rows[path] = done
+    for path in gone:
+        if path in new and path not in moved_to:
+            continue  # replaced, above
+        r = old[path]
+        if path in held:
+            rows[path] = r  # R2.10.1's question open: kept, nothing logged
+            continue
+        out[logs.MISSING].append(_named(r) | {"size": r.size})
+    changes = [c for kind in ORDER for c in _entries(kind, out[kind])]
+    return Difference(tuple(changes), dict(sorted(rows.items())), tuple(sorted(waiting)),
+                      tuple(sorted(compare)))  # fmt: skip
+
+
+# ---------- the snapshot
+
+
+def parts(record: Record, room: int = wire.MAX_JSON) -> list[wire.Message]:
+    """The record as a snapshot's `record` messages, each at most `room` bytes of JSON (a
+    message's 1 MiB): every one names the library, the log identity and its place among them, the
+    first how far the record had seen each log (`n` and fingerprint), and each as many rows as fit.
+    RecordError for a row past what one message carries."""
+    head: dict[str, Any] = {"type": TYPE, "library": record.library, "log": record.log}
+    seen = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(record.seen.items())}
+    first = head | {"seen": seen}
+    most = {"part": logs.MAX_N, "parts": logs.MAX_N, "songs": []}  # the widest numbers
+    groups: list[list[dict[str, Any]]] = [[]]
+    size = _size(first | most)
+    for p in sorted(record.rows):
+        r = record.rows[p].to_json()
+        cost = _size(r) + 1
+        if groups[-1] and size + cost > room:
+            groups.append([])
+            size = _size(head | most)
+        if size + cost > room:
+            raise RecordError(f"{p!r:.80}'s row is past what a message carries")
+        groups[-1].append(r)
+        size += cost
+    k = len(groups)
+    return [
+        (first if i == 0 else head) | {"part": i, "parts": k, "songs": g}
+        for i, g in enumerate(groups)
+    ]
+
+
+@dataclass(frozen=True)
+class Snapshot:
+    """A snapshot as the receiver gathered it: the sender's library and log identity, how far it
+    had seen each log, and its rows."""
+
+    library: str
+    log: str
+    seen: Mapping[str, tuple[int, str]]
+    rows: Mapping[str, Row]
+
+
+class Assembler:
+    """A snapshot's messages gathered in order (a connection keeps it): `feed` gives the snapshot
+    once the last part is in, None before; RecordError when a message isn't the next part of
+    one snapshot, or holds a row that isn't one (the snapshot is then refused whole)."""
+
+    def __init__(self) -> None:
+        self._head: tuple[str, str, int] | None = None
+        self._seen: dict[str, tuple[int, str]] = {}
+        self._rows: dict[str, Row] = {}
+        self._next = 0
+
+    def feed(self, message: Mapping[str, Any]) -> Snapshot | None:
+        part, count = message.get("part"), message.get("parts")
+        if (
+            message.get("type") != TYPE
+            or type(part) is not int
+            or type(count) is not int
+            or not 0 <= part < count
+            or part != self._next
+        ):
+            raise RecordError(f"not part {self._next} of a snapshot")
+        library, identity = _uuid(message, "library"), _uuid(message, "log")
+        if part == 0:
+            self._head = (library, identity, count)
+            self._seen = _seen_of(message.get("seen", {}), "seen")
+        elif self._head != (library, identity, count):
+            raise RecordError("a part of another snapshot")
+        songs = message.get("songs")
+        if not isinstance(songs, list):
+            raise RecordError("songs isn't a list")
+        for v in songs:
+            r = row_of(v)
+            if r.path in self._rows:
+                raise RecordError(f"{r.path!r:.80} twice in one snapshot")
+            self._rows[r.path] = r
+        self._next += 1
+        if self._next < count:
+            return None
+        return Snapshot(library, identity, self._seen, self._rows)
+
+
+@dataclass(frozen=True)
+class Held:
+    """A file the snapshot and the receiver hold otherwise, held for the comparison (#180): the
+    sender's row, the receiver's (None when the name clashes with another of the snapshot's), and
+    how: "tags" (one path, one ident, other fields), "place" (one ident at two paths), "file"
+    (two idents at one path) or "name" (two of the snapshot's paths one name where case is set
+    aside)."""
+
+    theirs: Row
+    mine: Row | None
+    how: str
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a snapshot does on the receiver: the files to fetch (it lacks them; nothing logged),
+    those that agree, those held for the comparison, and those only it holds (`here`: sent to the
+    others by the comparison, or, compared back in, `alone`: listed on it alone, R20.14)."""
+
+    fetch: tuple[Row, ...]
+    agree: tuple[tuple[Row, Row], ...]
+    held: tuple[Held, ...]
+    here: tuple[Row, ...]
+    back_in: bool = False
+
+    @property
+    def alone(self) -> tuple[Row, ...]:
+        return self.here if self.back_in else ()
+
+
+def plan(theirs: Mapping[str, Row], mine: Mapping[str, Row], *, back_in: bool = False) -> Plan:
+    """The receiver's plan from a snapshot's rows (`theirs`) and its own (`mine`): matched by
+    name (a path, its case and Unicode form set aside, A8.15), then by ident (a song by its audio
+    hash, a file by its whole hash, several of one in order of path). Never a delete, never a
+    fetch to a name the receiver holds or another fetch takes."""
+    names = {name_key(p): p for p in sorted(mine, reverse=True)}
+    idents: dict[tuple[bool, str | None], list[str]] = {}
+    matched: set[str] = set()
+    fetch, agree, held = [], [], []
+    taken: set[str] = set()
+    pending = []
+    for p in sorted(theirs):
+        t = theirs[p]
+        key = name_key(p)
+        m = names.get(key)
+        if m is not None and m not in matched:
+            matched.add(m)
+            taken.add(key)
+            if mine[m].same_as(t):
+                agree.append((t, mine[m]))
+            else:
+                held.append(Held(t, mine[m], "tags" if mine[m].key == t.key else "file"))
+        elif key in taken or m is not None:
+            held.append(Held(t, None, "name"))
+        else:
+            taken.add(key)
+            pending.append(t)
+    for p in sorted(mine):
+        if p not in matched:
+            idents.setdefault(mine[p].key, []).append(p)
+    for t in pending:
+        others = idents.get(t.key)
+        if others:
+            m = others.pop(0)
+            matched.add(m)
+            held.append(Held(t, mine[m], "place"))
+        else:
+            fetch.append(t)
+    here = tuple(mine[p] for p in sorted(mine) if p not in matched)
+    return Plan(tuple(fetch), tuple(agree), tuple(held), here, back_in)
+
+
+def carry_on(log: logs.Log, seen: Mapping[str, tuple[int, str]]) -> list[str]:
+    """The receiver's log started where the snapshot left off (A8.10): a log it holds none of
+    begun there (`log.begin`), one it holds marked applied up to there, so the entries after come
+    as any others; its own log left as it is. Gives what couldn't be (a fingerprint that isn't
+    the one it holds there: a fork, said, that log left as it is)."""
+    problems = []
+    for identity, (n, fp) in sorted(seen.items()):
+        if identity == log.own:
+            continue
+        if not log.highest(identity) and not log.chain(identity).base:
+            log.begin(identity, n, fp)
+            continue
+        held = log.fingerprint_at(identity, n)
+        if held is not None and held != fp:
+            problems.append(f"{identity} {n}: the snapshot's isn't the entry held here")
+            continue
+        log.mark_applied(identity, n)
+    return problems
