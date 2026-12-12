@@ -22,6 +22,14 @@ from musikata_core import __version__, roots, settings
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def test_the_qml_cache_is_one_for_the_run_outside_each_tests_home(tmp_path):
+    """testing.md: every test has a home of its own, but Qt's compiled QML is kept across the run
+    (conftest's QML_DISK_CACHE_PATH), so each app shell doesn't compile every QML file again."""
+    cache = os.environ["QML_DISK_CACHE_PATH"]
+    assert os.path.isabs(cache) and not cache.startswith(str(tmp_path))
+    assert os.environ["XDG_CACHE_HOME"].startswith(str(tmp_path))
+
+
 def test_the_root_is_given_for_the_run_or_none_for_the_configured_one(tmp_path):
     env = {"HOME": str(tmp_path)}
     assert app.options([], env) == app.Options(None)

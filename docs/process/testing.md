@@ -14,7 +14,9 @@ environment leaves this list, and R1.1, together.
 - **Generated data, never real music** (A6.7), and no network or sound card (the end of "What tier 1
   covers"). Each test has a home of its own (`own_home`, `tests/conftest.py`): `HOME`, the XDG and
   Windows folders and `MUSIKATA_DATA` point into its temporary folder, and a run fails when
-  MusiKata's files in the real home changed while it ran.
+  MusiKata's files in the real home changed while it ran. Qt's compiled QML is the one thing kept
+  across tests: one disk cache a run (`QML_DISK_CACHE_PATH`, made outside every test's home), so the
+  app's about 1,500 shells a run don't each compile every QML file again.
 - **Wait for the event, never for a set time.** Logic that runs on a clock is tested by moving a
   fake clock (`coding.md`). A test that must wait on real work (a worker process, a thread, the file
   watcher, a QML view loading, the tour) waits for the signal or state that says it is done
