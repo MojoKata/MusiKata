@@ -80,7 +80,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import apply, cluster, keys, merge, pairing, record, session, transfer, wire
+from musikata_core.sync import (
+    apply,
+    cluster,
+    keys,
+    merge,
+    names,
+    pairing,
+    record,
+    session,
+    transfer,
+    wire,
+)
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
 from musikata_core.sync.session import (
@@ -192,10 +203,26 @@ class FakeDisk:
     makes an operation on a path raise, `unfetched` the places whose bytes aren't here yet, and
     `crash_at` stops it dead (`Crash`) before that many operations are done (`ops`, the batch
     record's write the first). A rename never replaces a file: one to a name a file holds (by
-    its name key, the file itself aside) raises FileExistsError and is counted (`refused`)."""
+    its name key, the file itself aside) raises FileExistsError and is counted (`refused`).
 
-    def __init__(self, files: dict[str, merge.File] | None = None, library: str = LIBRARY):
-        self.files: dict[str, merge.File] = dict(files or {})
+    With `traits` (`names.Rule`, #179's S7) it is a filesystem of that kind: a path names the file
+    it holds under the same `held` name (case or Unicode form set aside as it sets them aside), a
+    name is kept in its form (`stored`: macOS's NFD) and a new one goes into the folder already
+    there under another case, and a name it refuses is refused (EINVAL, counted in `bad_names`:
+    never, as the plan writes only what every copy can make). Without, it is the disk #207's
+    tests were written for: exact paths, a name taken by its name key."""
+
+    def __init__(
+        self,
+        files: dict[str, merge.File] | None = None,
+        library: str = LIBRARY,
+        traits: names.Rule | None = None,
+    ):
+        self.traits = traits
+        self.bad_names = 0
+        self.files: dict[str, merge.File] = {}
+        for path, f in (files or {}).items():
+            self.files[self._spelled(path)] = f
         self.trashed: list[tuple[str, merge.File]] = []
         self.root_id: str | None = library
         self.claim = True
@@ -227,9 +254,38 @@ class FakeDisk:
         self.order.append((kind, path))
 
     def _free(self, path: str, but: str | None = None) -> None:
-        if any(merge.name_key(q) == merge.name_key(path) for q in self.files if q != but):
+        t = self.traits
+        if t is not None and (names.problem(path) is not None or t.refuses(path) is not None):
+            self.bad_names += 1
+            raise OSError(errno.EINVAL, "a name this filesystem refuses", path)
+        if t is None:
+            taken = any(merge.name_key(q) == merge.name_key(path) for q in self.files if q != but)
+        else:
+            taken = any(t.held(q) == t.held(path) for q in self.files if q != but)
+        if taken:
             self.refused += 1
             raise FileExistsError(errno.EEXIST, "a file is there", path)
+
+    def _at(self, path: str) -> str:
+        """The name the disk holds `path`'s file under (`path` itself when it holds none)."""
+        t = self.traits
+        if t is None or path in self.files:
+            return path
+        return next((q for q in self.files if t.held(q) == t.held(path)), path)
+
+    def _spelled(self, path: str) -> str:
+        """`path` as this disk names a new file there: each folder as the disk already spells it
+        (a folder that sets case aside keeps the first spelling), in the form the disk keeps."""
+        t = self.traits
+        if t is None:
+            return path
+        parts = path.split("/")
+        folders = {t.held(f): f for q in self.files for f in _folders_of(q)}
+        out: list[str] = []
+        for part in parts[:-1]:
+            at = "/".join([*out, part])
+            out = folders.get(t.held(at), at).split("/")
+        return t.stored("/".join([*out, parts[-1]]))
 
     def library(self) -> str | None:
         return self.root_id
@@ -241,7 +297,7 @@ class FakeDisk:
         return self.size, self.free
 
     def look(self, path: str) -> record.Row | None:
-        f = self.files.get(path)
+        f = self.files.get(self._at(path))
         return None if f is None else apply.row_of(path, f)
 
     def matches(self, path: str, row: record.Row) -> bool:
@@ -280,39 +336,50 @@ class FakeDisk:
 
     def trash(self, path: str) -> None:
         self._op("trash", path)
-        if path not in self.files:
+        at = self._at(path)
+        if at not in self.files:
             raise FileNotFoundError(errno.ENOENT, "not there", path)
-        self.trashed.append((path, self.files.pop(path)))
+        self.trashed.append((at, self.files.pop(at)))
 
     def move(self, path: str, to: str) -> None:
         self._op("move", path)
-        self._free(to, but=path)
-        self.files[to] = self.files.pop(path)
-        if path in self.mtime:
-            self.mtime[to] = self.mtime.pop(path)
+        at = self._at(path)
+        self._free(to, but=at)
+        f = self.files.pop(at)
+        new = self._spelled(to)
+        self.files[new] = f
+        if at in self.mtime:
+            self.mtime[new] = self.mtime.pop(at)
 
     def place(self, step: apply.Step) -> None:
         self._op("place", step.path)
         self._free(step.path)
         assert step.file is not None
         self._take(step)
-        self.files[step.path] = step.file
+        self.files[self._spelled(step.path)] = step.file
         self.free -= step.file.size
 
     def rewrite(self, step: apply.Step) -> None:
         self._op("outside", step.path)
         assert step.file is not None
         self._take(step)
-        f = self.files[step.path]
-        self.files[step.path] = dataclasses.replace(
+        at = self._at(step.path)
+        f = self.files[at]
+        self.files[at] = dataclasses.replace(
             f, sha256=step.file.sha256, nonsound=step.file.nonsound
         )
 
     def write_tags(self, path: str, fields: dict[str, object]) -> None:
         self._op("tags", path)
-        self.files[path] = dataclasses.replace(self.files[path], fields=dict(fields))
+        at = self._at(path)
+        self.files[at] = dataclasses.replace(self.files[at], fields=dict(fields))
         if self.transfer:
             self.mtime[path] = self.now_ms()
+
+
+def _folders_of(path: str) -> list[str]:
+    parts = path.split("/")
+    return ["/".join(parts[:i]) for i in range(1, len(parts))]
 
 
 class FakeFiles:
@@ -506,6 +573,11 @@ class Copy:
     paused: bool = False  # Pause sync, kept across restarts
     wants: list[transfer.Want] = field(default_factory=list)  # what its latest batch waits for
     moved: list[object] = field(default_factory=list)  # the transfer's events, by the other copy
+    # with the sim's `traits` (#179, S7): its folder's filesystem, the rule its latest plan was by
+    # and the names that plan found some copy can't make
+    traits: names.Rule | None = None
+    rule: names.Rule = names.STRICTEST
+    unnamed: dict[str, str] = field(default_factory=dict)
 
     @property
     def computer(self) -> str:
@@ -598,6 +670,7 @@ class Sim:
         part: int = 3,
         span: int = 7,
         limit: int | None = None,
+        traits: list[names.Rule] | None = None,
     ):
         self.rng = random.Random(seed)
         self.now = 0
@@ -613,6 +686,7 @@ class Sim:
         ]
         for c in self.copies:
             c.log = logs.Log(log_id(c.n))
+            c.traits = traits[c.n % len(traits)] if traits else None
         self.links: list[Link] = []
         self.cut_off: set[int] = set()
         self.queue: list[tuple[int, int, int, Link, int, bytes]] = []  # at, seq, ...
@@ -869,7 +943,7 @@ class Sim:
         for c in self.copies:
             mine = merge.Library() if c.n in empty else base
             c.folder, c.trash, c.lost, c.outcome = mine, [], [], None
-            c.disk, c.set_aside = FakeDisk(dict(mine.files)), asides.Aside()
+            c.disk, c.set_aside = FakeDisk(dict(mine.files), traits=c.traits), asides.Aside()
             if self.transfer:
                 self._transfers(c)
             c.record = record.start(LIBRARY, c.log.own, c.computer, [r for _, r in rows_of(mine)])
@@ -931,10 +1005,16 @@ class Sim:
         assert c.record is not None
         applied = self.applied(i)
         settled, away = apply.settled(applied), apply.away(applied, c.computer)
+        if c.traits is not None:  # the cluster's strictest rule, by every member's `allow`
+            view = c.view()
+            members = {m.computer for m in view.members} if view is not None else {
+                x.computer for x in self.copies
+            }  # fmt: skip
+            c.rule = names.rule_of(applied, members, own=c.traits)
         for _ in range(restarts):
             p = apply.plan(c.record.rows, out, aside=c.set_aside, retry=c.retry, settled=settled,
-                           away=away, mine=c.computer)  # fmt: skip
-            c.held = p.held
+                           away=away, mine=c.computer, rule=c.rule)  # fmt: skip
+            c.held, c.unnamed = p.held, dict(p.unnamed)
             crash = self.crash and p.steps and self.rng.random() < self.crash
             c.disk.ops, c.disk.crash_at = (
                 0,
@@ -1021,6 +1101,24 @@ class Sim:
         elif kind in (logs.DISMISS, logs.RESTORE):
             change = {"key": key}
         return self.change(i, kind, [change])
+
+    def allow(self, i: int) -> logs.Entry:
+        """Copy `i` logs what its folder allows (`allow`, A8.15), as its probe found it."""
+        c = self.copies[i]
+        assert c.traits is not None
+        return self.change(i, logs.ALLOW, [names.allow_change(c.traits)])
+
+    def rename_everywhere(self, i: int) -> logs.Entry | None:
+        """Copy `i` presses Rename everywhere on the names its latest plan found some copy can't
+        make (R20.17): one `move` entry renaming each, as any rename that syncs."""
+        c = self.copies[i]
+        assert c.outcome is not None
+        files = c.outcome.library.files
+        renamed = names.renames({p: f.added for p, f in files.items()}, c.unnamed, c.rule)
+        if not renamed:
+            return None
+        idents = {p: files[p].ident for p in renamed}
+        return self.change(i, logs.MOVE, names.rename_changes(renamed, idents))
 
     def playlist(self, i: int, path: str, songs: list[str]) -> logs.Entry:
         files = self.copies[i].folder.files

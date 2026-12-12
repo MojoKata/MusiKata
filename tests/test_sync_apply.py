@@ -24,7 +24,7 @@ import unicodedata
 import pytest
 from syncsim import GB, LIBRARY, Crash, FakeDisk, computer_id, digest, log_id, rows_of, song_file
 
-from musikata_core.sync import apply, listings, merge, record, room
+from musikata_core.sync import apply, listings, merge, names, record, room
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
 from musikata_core.sync.apply import MOVE, OUTSIDE, PLACE, TAGS, TRASH
@@ -630,20 +630,36 @@ def test_a_new_name_held_by_a_file_still_to_leave_waits_for_the_next_batch():
 
 
 def test_a_new_name_held_by_a_file_that_stays_sets_the_song_aside_as_a_name():
-    """Case twins a folder that tells case apart gave the library (A8.15), here where only one of
-    them can be: the other is set aside as a name this folder can't hold (R20.17), never put
-    over the twin."""
+    """A file the record holds that no library file is (left as it is) at a name one with a file
+    to place, but for case: the place is set aside as a name this folder can't hold (R20.17),
+    never put over the twin."""
     twin, other = "x/TIDEWATER.flac", song_file("twin")
-    out = merge.land(Library({"x/Tidewater.flac": F1, twin: other}), [])
+    out = merge.land(Library({"x/Tidewater.flac": F1}), [])
     mine = {twin: apply.row_of(twin, other)}
     p = apply.plan(mine, out)
-    assert kinds(p) == [(PLACE, "x/Tidewater.flac")]
+    assert kinds(p) == [(PLACE, "x/Tidewater.flac")] and [r.path for r in p.stray] == [twin]
     disk = FakeDisk({twin: other})
     ran = go(p, disk, mine)
     assert ran.stopped is None and ran.done == () and disk.refused == 0
     (change,) = ran.aside.changes.values()
     assert change.reason == asides.NAME and twin in change.detail
     assert change.song == ("x/Tidewater.flac", F1.hash)
+
+
+def test_case_twins_in_the_library_wait_written_nowhere_while_some_copy_sets_case_aside():
+    """Case twins a folder that tells case apart gave the library (A8.15), under the strictest
+    rule of a cluster where some copy sets case aside: the later added waits, written on no
+    copy, and the plan says it can't be named (R20.17); where every copy tells case apart, both
+    are placed side by side."""
+    twin, other = "x/TIDEWATER.flac", song_file("twin", added=5)
+    out = merge.land(Library({"x/Tidewater.flac": F1, twin: other}), [])
+    p = apply.plan({}, out)
+    assert kinds(p) == [(PLACE, "x/Tidewater.flac")]
+    assert [(s.kind, s.path) for s in p.waiting] == [(PLACE, twin)]
+    assert p.unnamed == ((twin, names.CASE),) and p.fetch == (("x/Tidewater.flac", F1),)
+    apart = apply.plan({}, out, rule=names.LINUX)
+    assert kinds(apart) == [(PLACE, "x/TIDEWATER.flac"), (PLACE, "x/Tidewater.flac")]
+    assert apart.unnamed == () and apart.waiting == ()
 
 
 ERRORS = [
@@ -1311,3 +1327,14 @@ def test_a_received_file_whose_path_another_took_meanwhile_is_renamed_never_writ
             f.fields.get("title") for p, f in x.disk.files.items() if p.startswith("New/")
         )
         assert titles == ["Mine", "Theirs"] and landed(sim, i) and x.disk.refused == 0
+
+
+@pytest.mark.parametrize("path", ["AC:DC/x.flac", "CON.flac", "x./y.flac", "a" * 256])
+def test_on_windows_a_name_windows_cant_make_is_refused_whatever_the_plans_rule(path):
+    """A8.15: a stream's `:`, a device, a trailing dot, a name too long, refused as a name (set
+    aside) before Windows takes it for another file; elsewhere the rule alone decides."""
+    with pytest.raises(OSError) as e:
+        apply.refused_here(path, "win32")
+    assert e.value.errno == errno.EINVAL and asides.reason_of(e.value)[0] == asides.NAME
+    apply.refused_here(path, "linux")
+    apply.refused_here("Abba/x.flac", "win32")

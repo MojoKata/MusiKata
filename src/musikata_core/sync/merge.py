@@ -81,7 +81,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import posixpath
-import re
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -89,6 +88,7 @@ from typing import Any
 
 from musikata_core import patterns
 from musikata_core.sync import log as logs
+from musikata_core.sync import names
 
 Ref = tuple[str, int]  # an entry: its log identity and number
 
@@ -440,22 +440,13 @@ def _str(c: Mapping[str, Any], key: str) -> str:
     return v
 
 
-_DRIVE = re.compile(r"[A-Za-z]:")
-
-
 def _path(c: Mapping[str, Any], key: str) -> str:
-    """A path a change names, NFC: under the root, with `/` between its parts, none of them
-    empty, `.` or `..`, no drive, backslash or NUL (as `history.under_root`), and not in the
-    root's `.musikata` (MusiKata's own files, in any case); else _Bad, the change passed by."""
+    """A path a change names, NFC: under the root on any system (`names.problem`: with `/`
+    between its parts, none of them empty, `.` or `..`, no drive, backslash or NUL, as
+    `history.under_root`, and not in the root's `.musikata` in any case); else _Bad, the change
+    passed by."""
     v = _str(c, key)
-    parts = v.split("/")
-    if (
-        "\\" in v
-        or "\0" in v
-        or _DRIVE.match(v)
-        or any(p in ("", ".", "..") for p in parts)
-        or parts[0].casefold() == ".musikata"
-    ):
+    if names.problem(v) is not None:
         raise _Bad("isn't a path under the root")
     return nfc(v)
 
