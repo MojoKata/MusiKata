@@ -37,6 +37,18 @@ The steps, the listener's side and the caller's:
    being asked again. Further apart than 5 minutes, the copy's sync pauses (`peers`), the
    connection kept.
 
+The cluster's records (A8.9), when the session is given them (`records`, a `cluster.Records`; its
+`Cluster` is then theirs): the caller's proof carries those that vouch for its key (its
+introduction, back to the founding), and the listener checks them against its own and lets a key
+they make a member's in; a refusal of a key the records remove carries, in its `bye`, the removals
+naming it and the records that make their removers known, which the other checks as any record.
+Once ready, each side says `records` with the fingerprints it holds, and answers the other's with
+the records it lacks, and with its own `records` again when the other's lists some it lacks (so a
+side that grew asks the other for what it has); records that check are kept and said (Learned), a
+copy they take out (the other, or this one) ends the connection, and `theirs` is what the other is
+known to hold. `hold` gives a session the copy's records as they grow
+through other connections, and says `records` again to the other.
+
 Until the other has proved itself (ready, or pairing) the session is strict: only the next step's
 message is taken (and a `bye`); anything else, a ping or a type it doesn't know included, closes
 the connection, and the greeting must be done 90 seconds after it started, whatever arrives. Once
@@ -48,15 +60,20 @@ detail where there is one. Once closed, nothing more is read. Nothing runs befor
 
 from __future__ import annotations
 
+import json
 from collections import deque
-from collections.abc import Mapping
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
 from enum import Enum
-from typing import Protocol
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, Protocol
 
 from musikata_core.clock import Clock
 from musikata_core.sync import keys, wire
 from musikata_core.sync.wire import Data, Message
+
+if TYPE_CHECKING:  # cluster imports session, for its Cluster
+    from musikata_core.sync import cluster as cluster_
 
 PROTOCOL_VERSIONS = (1,)
 LOG_FORMAT = 1
@@ -112,6 +129,8 @@ class Me:
     log_format: int = LOG_FORMAT
 
     def __post_init__(self) -> None:
+        if self.computer != self.computer.lower():  # compared as written: A2.8 writes lower case
+            raise ValueError(f"this computer's id is written in lower case: {self.computer!r}")
         if not wire.clean(self.name, wire.MAX_NAME).strip():
             raise ValueError(f"a display name with something to show: {self.name!r}")
 
@@ -146,8 +165,12 @@ class Cluster:
         return Standing.STRANGER
 
     def has_removed(self, fingerprint: str) -> bool:
-        """Whether this key was removed from the cluster."""
-        return any(keys.same_fingerprint(f, fingerprint) for f in self.removed)
+        """Whether this key was removed from the cluster (a set lookup, in either case)."""
+        return isinstance(fingerprint, str) and fingerprint.lower() in self._removed
+
+    @cached_property
+    def _removed(self) -> frozenset[str]:
+        return frozenset(f.lower() for f in self.removed)
 
 
 class Pairing(Protocol):
@@ -233,6 +256,16 @@ class NotUnderstood:
 
 
 @dataclass(frozen=True)
+class Learned:
+    """Records of the cluster the other passed that checked and this side didn't hold (A8.9), and
+    those refused with why; the session holds them from now on (`Session.records`), and the copy
+    keeps them."""
+
+    kept: tuple[Any, ...]  # cluster.Record
+    refused: tuple[Any, ...] = ()  # cluster.Refused
+
+
+@dataclass(frozen=True)
 class Closed:
     """The connection is over: why (the precise reason, whatever the other was told), said by which
     side, with what detail, the other's id when it said one (never this computer's), when it was
@@ -245,9 +278,20 @@ class Closed:
     computer: str | None = None
     heard: float = 0.0
     fingerprint: str | None = None  # the other's key, when a proof or its key was refused
+    handed: tuple[str, ...] = ()  # the records its refusal carried, by fingerprint (A8.9)
 
 
-Event = Greeted | Named | PairingBegun | Ready | ClockCompared | Received | NotUnderstood | Closed
+Event = (
+    Greeted
+    | Named
+    | PairingBegun
+    | Ready
+    | ClockCompared
+    | Received
+    | NotUnderstood
+    | Learned
+    | Closed
+)
 
 
 @dataclass
@@ -327,6 +371,7 @@ class Session:
         pairing: Pairing | None = None,
         passes: frozenset[str] = frozenset(),
         explain: frozenset[str] = frozenset(),
+        records: cluster_.Records | None = None,
     ) -> None:
         if role is Role.CALLER and (not why or other_key is None or len(other_key) != 32):
             raise ValueError("a caller is given why it calls and the listener's 32-byte key")
@@ -337,6 +382,15 @@ class Session:
         if role is Role.LISTENER and (nonce is None or len(nonce) != 32):
             raise ValueError("a listener is given 32 random bytes")
         self.role, self.me, self.cluster, self.clock = role, me, cluster, clock
+        self.records = records
+        if records is not None:
+            self.cluster = records.to_session()
+        # the records the other is known to hold: those it said it has, sent or carried in its bye;
+        # never those only sent to it, which a connection cut may lose
+        self.theirs: frozenset[str] = frozenset()
+        self._said_have: frozenset[str] | None = None  # what it held when it last said `records`
+        self._their_have: set[str] = set()  # the other's `records`, while more follow
+        self._sent: set[str] = set()  # the records sent it on this connection
         self.why = why
         self.other_key = other_key
         self.other: str | None = None  # the other's computer id, once said
@@ -510,6 +564,13 @@ class Session:
             self._close(step, MALFORMED, str(e))
             return
         if isinstance(kind, wire.Bye):
+            if kind.records and self.records is not None:
+                # before the other proved itself, a bye's records are taken only as removals
+                proved = self._step in _PROVED
+                added = (self.records.add if proved else self.records.add_removals)(kind.records)
+                self.theirs |= added.seen  # the other holds what it carried
+                if added.kept or added.refused:
+                    self._learned(step, added)
             reason, _, detail = kind.reason.partition(": ")
             self._close(step, reason, detail, by_other=True, say=False)
         elif isinstance(kind, wire.Unrecognized):
@@ -539,6 +600,8 @@ class Session:
             self._send(step, wire.ClockReply(self._utc()).to_wire())
         elif isinstance(kind, wire.ClockReply) and at == _READY and self._asks:
             self._clock_reply(step, kind)
+        elif isinstance(kind, wire.Records) and at == _READY:
+            self._records(step, kind)
         else:
             return False
         return True
@@ -585,7 +648,11 @@ class Session:
                 removed = self.cluster.has_removed(keys.fingerprint(self.other_key))
                 self._refuse(step, REMOVED if removed else NOT_IN_CLUSTER, None, self.other_key)
                 return
-            self._prove(step, self.cluster.library, hello.nonce)
+            carried: tuple[Any, ...] = ()
+            if self.records is not None:  # its vouching records, and its own removals, if any
+                carried = self.records.vouching(self._own)
+                carried += self.records.own_removals(self.me.computer)
+            self._prove(step, self.cluster.library, hello.nonce, carried)
             self._step = _WELCOME
 
     def _listener_hello(self, step: Step, hello: wire.Hello) -> None:
@@ -618,13 +685,14 @@ class Session:
         self.version = version
         return True
 
-    def _prove(self, step: Step, library: str, nonce: bytes) -> None:
+    def _prove(self, step: Step, library: str, nonce: bytes, records: Iterable[Any] = ()) -> None:
         assert self.other_key is not None
         signature = keys.sign(
             self.me.key, keys.PROOF, proof_message(self.other_key, library, nonce)
         )
-        proof = wire.Proof(self.me.computer, library, self.me.key.public, signature)
-        self._send(step, proof.to_wire())
+        vouching = tuple({r.fingerprint: r.to_json() for r in records}.values())
+        proof = wire.Proof(self.me.computer, library, self.me.key.public, signature, vouching)
+        self._send(step, _fitted(proof).to_wire())
 
     def _proof(self, step: Step, proof: wire.Proof) -> None:
         assert self._nonce is not None
@@ -646,15 +714,51 @@ class Session:
         if self.why == PAIR:
             self._begin_pairing(step, proof.computer)
             return
-        standing = self.cluster.standing(proof.computer, keys.fingerprint(proof.key))
+        fingerprint = keys.fingerprint(proof.key)
+        taken: tuple[Any, ...] = ()
+        shown = self.records
+        if proof.records and self.records is not None:
+            taken, shown = self._vouched(step, proof.computer, fingerprint, proof.records)
+        standing = self.cluster.standing(proof.computer, fingerprint)
         if standing is not Standing.MEMBER:
             reason = {Standing.NEW_KEY: NEW_KEY, Standing.REMOVED: REMOVED}
-            self._refuse(step, reason.get(standing, NOT_IN_CLUSTER), proof.computer, proof.key)
+            why = reason.get(standing, NOT_IN_CLUSTER)
+            self._refuse(step, why, proof.computer, proof.key, taken, shown)
             return
         self.other = proof.computer
         self._send(step, wire.Welcome(self.me.computer, self.cluster.library).to_wire())
         self._ready(step)
         self._ask_clock(step)
+
+    def _vouched(
+        self, step: Step, computer: str, fingerprint: str, carried: tuple[Message, ...]
+    ) -> tuple[tuple[Any, ...], cluster_.Records]:
+        """The records a caller's proof carries, checked against this side's: all kept when the
+        key they vouch for is then a member's; otherwise its removals alone, taken on their
+        signatures whoever carries them, even on a call refused (A8.9). Gives the removals among
+        them now held, which a refusal carries back so the caller knows they were delivered, and
+        this side's records with all those that checked, which say why a key they bring is out
+        (a newcomer's introduction this side hadn't, void here)."""
+        assert self.records is not None
+        whole = self.records.add(carried, extra=False)  # outside a ready connection
+        added = whole
+        cluster = whole.records.to_session()
+        if not (whole.kept and cluster.standing(computer, fingerprint) is Standing.MEMBER):
+            added = self.records.add_removals(carried)
+        if self.records.work_out().is_in(self._own) and not added.records.work_out().is_in(
+            self._own
+        ):  # a proof's records never take this side out: they come in a `records`, once ready
+            return (), self.records
+        if added.kept:
+            self._learned(step, added)
+        held = added.records.held
+        taken = tuple(held[fp] for fp in sorted(added.seen) if held[fp].kind == keys.REMOVAL)
+        return taken, whole.records.merge(added.records)
+
+    def _learned(self, step: Step, added: cluster_.Added) -> None:
+        self.records = added.records
+        self.cluster = added.records.to_session()
+        step.events.append(Learned(added.kept, added.refused))
 
     def _welcome(self, step: Step, welcome: wire.Welcome) -> None:
         assert self.other_key is not None and self.offset_ms is not None
@@ -674,6 +778,85 @@ class Session:
         self._step = _READY
         assert self.log_format is not None
         step.events.append(Ready(self.other, self.other_key, self.version, self.log_format))
+        self._say_have(step)
+
+    # ----- the cluster's records, once ready (A8.9)
+
+    @property
+    def _own(self) -> str:
+        return keys.fingerprint(self.me.key.public)
+
+    def _say_have(self, step: Step) -> None:
+        """`records` with the fingerprints held, in messages of HAVE_CHUNK each, all but the last
+        saying more follow."""
+        if self.records is not None:
+            have = sorted(self.records.fingerprints)
+            self._said_have = self.records.fingerprints
+            for at in range(0, len(have), HAVE_CHUNK):
+                part = tuple(have[at : at + HAVE_CHUNK])
+                more = at + HAVE_CHUNK < len(have)
+                self._send(step, wire.Records(have=part, more=more).to_wire())
+
+    def _records(self, step: Step, message: wire.Records) -> None:
+        if self.records is None:  # a copy that keeps none: as a type it doesn't know
+            self._send(step, wire.Unknown(message.type).to_wire())
+            return
+        if message.records:
+            added = self.records.add(message.records)
+            self.theirs |= added.seen
+            if added.kept or added.refused:
+                self._learned(step, added)
+            if self._still_in(step):
+                return
+            if self.records.fingerprints != self._said_have:  # grown: say so; the other goes on
+                self._say_have(step)
+        if message.have is not None:
+            self._their_have |= {h.lower() for h in message.have}
+            if message.more:
+                return
+            have, self._their_have = frozenset(self._their_have), set()
+            self.theirs |= have
+            self._send_lacking(step, have)  # never answered with `records` again: this side said
+            # what it holds when ready and each time it changed, so the other has it already
+
+    def _send_lacking(self, step: Step, have: frozenset[str]) -> None:
+        """The records the other lacks, one message at a time: the first not yet sent on this
+        connection; the other's next `records`, once it has taken them, brings the next, so what
+        waits to be sent stays within A8.6's 4 MiB."""
+        assert self.records is not None
+        lacking = [r for r in self.records.lacking(have) if r.fingerprint not in self._sent]
+        for chunk in _chunks(lacking)[:1]:
+            self._send(step, wire.Records(records=chunk).to_wire())
+            self._sent |= {r.fingerprint for r in lacking[: len(chunk)]}
+
+    def _still_in(self, step: Step) -> bool:
+        """After records came in: the connection ends when they take either side out. True when
+        it ended."""
+        assert self.other is not None and self.other_key is not None
+        if self.cluster.member_of(self._own) != self.me.computer:
+            self._close(step, REMOVED, THIS_COMPUTER)
+            return True
+        standing = self.cluster.standing(self.other, keys.fingerprint(self.other_key))
+        if standing is not Standing.MEMBER:
+            reason = REMOVED if standing is Standing.REMOVED else NOT_IN_CLUSTER
+            self._refuse(step, reason, self.other, self.other_key)
+            return True
+        return False
+
+    def hold(self, records: cluster_.Records) -> Step:
+        """The copy's records as they stand now (grown through another connection, or made here):
+        the session checks keys against them from now on; once ready, it says `records` again and
+        sends the other what it lacks of them, as far as the other said what it holds, and ends
+        when they take either side out."""
+        step = Step()
+        if self.closed:
+            return step
+        self.records = records
+        self.cluster = records.to_session()
+        if self.ready and records.fingerprints != self._said_have and not self._still_in(step):
+            self._say_have(step)
+            self._send_lacking(step, self.theirs)  # what it grew by, to the other, which said
+        return step
 
     def _begin_pairing(self, step: Step, computer: str | None) -> None:
         assert self._pairing is not None and self.other_key is not None
@@ -707,19 +890,40 @@ class Session:
         step.send.append(message)
         self._said = self.clock.monotonic()
 
-    def _refuse(self, step: Step, reason: str, computer: str | None, key: bytes | None) -> None:
+    def _refuse(
+        self,
+        step: Step,
+        reason: str,
+        computer: str | None,
+        key: bytes | None,
+        taken: tuple[Any, ...] = (),
+        shown: cluster_.Records | None = None,
+    ) -> None:
         """A proof, or the other's key, refused: the other is told only NOT_ACCEPTED, unless its
-        key is one Explain was pressed for (A8.6); this side's Closed keeps the precise reason, the
-        id claimed and the key's fingerprint."""
+        key is one Explain was pressed for (A8.6). A key the records put out (removed, or its
+        introductions void) is handed the records that do (`removal_proof`), and removals taken
+        from its proof go back with them; this side's Closed keeps the precise reason, the id
+        claimed, the key's fingerprint and the records its bye carried. `shown`, the records the
+        proof is drawn from: this side's, with those the caller's proof carried that check."""
         fingerprint = None if key is None else keys.fingerprint(key)
         explained = fingerprint is not None and any(
             keys.same_fingerprint(fingerprint, f) for f in self._explain
         )
-        self._send(
-            step, wire.Bye(f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED).to_wire()
-        )
+        proof: dict[str, Any] = {}
+        shown = shown or self.records
+        if reason in (REMOVED, NOT_IN_CLUSTER) and fingerprint and shown is not None:
+            proof = {r.fingerprint: r for r in shown.removal_proof(fingerprint)}
+            if computer is not None:  # the id it proved a key for: its keys' removals
+                for r in shown.removals_of_id(computer):
+                    proof.setdefault(r.fingerprint, r)
+        for record in taken:
+            proof.setdefault(record.fingerprint, record)
+        reason_said = f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED
+        bye = _fitted(wire.Bye(reason_said, tuple(r.to_json() for r in proof.values())))
+        self._send(step, bye.to_wire())
         self._step = _CLOSED
-        step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint))
+        handed = tuple(proof)[: len(bye.records)]
+        step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint, handed))
 
     def _close(
         self,
@@ -739,3 +943,44 @@ class Session:
 
     def _utc(self) -> int:
         return round(self.clock.now().timestamp() * 1000)
+
+
+_ROOM = wire.ROOM  # what a message's records may take, its other fields aside
+HAVE_CHUNK = 12_000  # fingerprints in one `records` (67 bytes each in JSON: about 800 KB)
+
+
+def _size(record: Message) -> int:
+    return len(json.dumps(record, ensure_ascii=False, separators=(",", ":")).encode()) + 1
+
+
+def _fitted[M: (wire.Proof, wire.Bye)](message: M) -> M:
+    """A proof or a bye whose records would take it past a message's 1 MiB keeps those that fit,
+    the first first (the founding and the introductions come before what they sign)."""
+    kept, used = [], 0
+    for r in message.records:
+        used += _size(r)
+        if used > _ROOM:
+            break
+        kept.append(r)
+    return message if len(kept) == len(message.records) else replace(message, records=tuple(kept))
+
+
+def _chunks(records: Iterable[Any]) -> list[tuple[Message, ...]]:
+    """Records to send, as `records` messages of at most 1 MiB each, in their order; one that
+    could never fit (a removal listing tens of thousands of introductions) is passed by."""
+    out: list[tuple[Message, ...]] = []
+    chunk: list[Message] = []
+    used = 0
+    for r in records:
+        obj = r.to_json()
+        size = _size(obj)
+        if size > _ROOM:
+            continue
+        if used + size > _ROOM:
+            out.append(tuple(chunk))
+            chunk, used = [], 0
+        chunk.append(obj)
+        used += size
+    if chunk:
+        out.append(tuple(chunk))
+    return out

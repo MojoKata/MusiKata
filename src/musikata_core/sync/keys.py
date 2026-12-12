@@ -10,7 +10,8 @@ its user only) is an edge's to read and write, never this module's.
     fingerprint(key.public)                # 64 hex digits: SHA-256 of the 32-byte public key
     der = certificate(key)                 # X.509 v3, the same bytes for one key, always
     peer_public_key(der) == key.public     # anything but this layout: CertificateError
-    sig = sign(key, PROOF, message)        # over `MusiKata proof v1\0` + message
+    sig = sign(key, PROOF, message)        # over `MusiKata proof v1\0` + message (or FOUNDING,
+                                           # INTRODUCTION, REMOVAL, NAME: the cluster's, A8.9)
     verify(key.public, PROOF, message, sig)
 
 Every signature but the certificate's names its purpose (A8.4): it is made over a fixed context,
@@ -78,6 +79,11 @@ _HEX = frozenset(string.hexdigits)
 _KIND = re.compile(r"[a-z]+")
 
 PROOF = "proof"  # the caller's proof of its key (A8.6)
+# the cluster's records (A8.9), each signed over its fixed binary layout
+FOUNDING = "founding"
+INTRODUCTION = "introduction"
+REMOVAL = "removal"
+NAME = "name"
 
 
 class KeyFileError(ValueError):

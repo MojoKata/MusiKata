@@ -1,0 +1,304 @@
+"""The cluster across several copies (tests/syncsim.py; A8.9, A8.20, R20.9, R20.12): two, three and
+five copies, each the real `cluster` and `session` over a fake network that delays and reorders,
+duplicates `records` messages, drops connections and cuts copies off, each copy on a clock of its
+own; scenarios written out (a newcomer heard of through another copy, a removal reaching the
+removed computer, Unpair this computer handed over, a partition healed, names on clocks set apart)
+and the seed's own (Hypothesis): once connected, every two copies that hold each other in hold the
+same members, and a copy whose removal another holds is told.
+
+Why: a cluster's copies only ever meet a few at a time, in any order, over a network that loses
+connections. A rule that works between two copies in a test of its own can still leave a third
+listing a computer the others removed, or a removed computer syncing on (testing.md, "What tier 1
+covers": Sync; A8.20's simulation)."""
+
+import pytest
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
+from syncsim import Sim
+
+from musikata_core.sync import cluster, keys
+
+
+def names(sim, i):
+    """The names copy `i` lists, by computer: 0 is Desktop, 1 Laptop, and so on."""
+    view = sim.copies[i].view()
+    by_id = {c.computer: c.n for c in sim.copies}
+    return [m.name for m in sorted(view.members, key=lambda m: by_id[m.computer])]
+
+
+def settled(sim):
+    sim.heal()
+    return sim.verdict()
+
+
+def test_a_newcomer_is_heard_of_through_the_copy_that_introduced_it():
+    sim = Sim(3, seed=1)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.cut(0)
+    sim.pair(1, 2)  # 0 is away: it hears of 2 from 1, or from 2 itself
+    sim.connect_all()
+    sim.run()
+    assert names(sim, 0) == ["Desktop", "Laptop"]
+    v = settled(sim)
+    assert names(sim, 0) == names(sim, 1) == names(sim, 2) == ["Desktop", "Laptop", "Studio-PC"]
+    assert v.agreed and len(v.mutual) == 3 and not v.untold
+
+
+def test_a_newcomer_calling_a_copy_that_never_heard_of_it_is_let_in_by_its_vouching_records():
+    sim = Sim(3, seed=2)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(1, 2)
+    sim.cut(1)  # only 2 can tell 0 of 2
+    sim.connect_all()
+    sim.run()
+    assert sim.holds_in(0, 2) and sim.holds_in(2, 0)
+
+
+def test_a_removal_reaches_every_copy_and_the_removed_computer_is_told_by_its_refusal():
+    sim = Sim(3, seed=3)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    sim.cut(1)
+    sim.remove(0, 1)
+    sim.connect_all()
+    sim.run()
+    assert names(sim, 2) == ["Desktop", "Studio-PC"]
+    assert sim.copies[1].inside  # away: it doesn't know yet
+    v = settled(sim)
+    assert not sim.copies[1].inside and not v.untold
+    notice = sim.copies[1].view().notice(sim.copies[1].fp)
+    assert (notice.left, notice.by) == (False, "Desktop")
+    assert names(sim, 0) == names(sim, 2) == ["Desktop", "Studio-PC"]
+
+
+def test_unpair_this_computer_is_handed_to_a_copy_and_from_it_to_the_others():
+    sim = Sim(3, seed=4)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    sim.cut(0)
+    sim.leave(2)
+    (own,) = [r for r in sim.copies[2].records.work_out().removals]
+    assert own.fingerprint not in sim.copies[2].delivered
+    sim.connect_all()
+    sim.run()
+    assert own.fingerprint in sim.copies[2].delivered  # 1 holds it: 2 calls no one now
+    assert not cluster.deliveries(sim.copies[2].records, sim.copies[2].computer, {own.fingerprint})
+    assert names(sim, 1) == ["Desktop", "Laptop"]
+    v = settled(sim)
+    assert names(sim, 0) == ["Desktop", "Laptop"] and v.agreed
+    notice = sim.copies[2].view().notice(sim.copies[2].fp)
+    assert notice.left and notice.by == "Studio-PC"
+
+
+def test_two_removals_made_apart_both_stand_on_every_copy():
+    sim = Sim(5, seed=5)
+    sim.found(0)
+    for j in (1, 2, 3, 4):
+        sim.pair(0, j)
+    settled(sim)
+    sim.cut(1)
+    sim.remove(1, 3)
+    sim.join(1)
+    sim.cut(2)
+    sim.remove(2, 4)
+    v = settled(sim)
+    assert names(sim, 0) == names(sim, 1) == names(sim, 2) == ["Desktop", "Laptop", "Studio-PC"]
+    assert v.agreed and not v.untold
+    assert not sim.copies[3].inside and not sim.copies[4].inside
+
+
+def test_the_newest_name_wins_on_every_copy_whatever_their_clocks():
+    sim = Sim(3, seed=6, skew_ms=200_000)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    sim.cut(1)
+    sim.rename(1, "Old")
+    sim.now += 5_000
+    sim.rename(1, "New")
+    sim.join(1)
+    settled(sim)
+    assert names(sim, 0) == names(sim, 2) == ["Desktop", "New", "Studio-PC"]
+
+
+def test_a_key_lost_while_paired_is_paired_again_in_place_and_its_old_key_refused():
+    sim = Sim(3, seed=7)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    old = sim.copies[1].fp
+    sim.rekey(1)
+    assert not sim.copies[1].inside
+    sim.pair(0, 1)  # its introduction replaces the old key, under its id
+    v = settled(sim)
+    view = sim.copies[2].view()
+    assert view.member(sim.copies[1].computer).fingerprint == sim.copies[1].fp != old
+    assert old in view.replaced and old in view.removed  # its old key can bring no one in
+    assert v.agreed and len(v.mutual) == 3 and not sim.gaps()
+
+
+def test_a_removed_computer_paired_again_makes_a_new_key_first():
+    sim = Sim(2, seed=8)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.remove(0, 1)
+    old = sim.copies[1].fp
+    sim.pair(0, 1)
+    assert sim.copies[1].fp != old and sim.copies[1].inside
+    assert settled(sim).agreed
+
+
+def test_a_partition_heals_and_the_records_flow_both_ways():
+    sim = Sim(5, seed=9, drop=0.05, duplicate=0.3)
+    sim.found(0)
+    for j in (1, 2, 3, 4):
+        sim.pair(0, j)
+    settled(sim)
+    for i in (0, 1):
+        sim.cut(i)
+    sim.rename(2, "Two")
+    sim.remove(3, 4)
+    sim.cut_off = {2, 3, 4}
+    sim.rename(1, "One")
+    sim.connect_all()
+    sim.run()
+    v = settled(sim)
+    assert v.agreed and not v.untold
+    assert names(sim, 0) == names(sim, 1) == ["Desktop", "One", "Two", "Media-PC"]
+
+
+def test_a_simulation_is_the_same_run_again_from_its_seed():
+    def run():
+        sim = Sim(5, seed=1234, drop=0.05, duplicate=0.2)
+        sim.random_steps(40)
+        sim.heal()
+        return sim.log, sim.verdict().views, [c.fp for c in sim.copies]
+
+    assert run() == run()
+
+
+def test_without_removals_every_paired_copy_ends_holding_every_other():
+    for seed in range(30):
+        sim = Sim(5, seed=seed, drop=0.05, duplicate=0.2)
+        sim.found(0)
+        for _ in range(30):
+            i, j = sim.rng.randrange(5), sim.rng.randrange(5)
+            roll = sim.rng.random()
+            if roll < 0.3:
+                sim.pair(i, j)
+            elif roll < 0.5:
+                sim.rename(i, f"N{sim.rng.randrange(9)}")
+            elif roll < 0.6:
+                sim.cut(i)
+            elif roll < 0.7:
+                sim.join(i)
+            else:
+                sim.connect_all()
+            sim.run(until=sim.now + 30)
+        v = settled(sim)
+        paired = [c.n for c in sim.copies if c.records is not None]
+        assert v.inside == set(paired), seed
+        assert len(v.mutual) == len(paired) * (len(paired) - 1) // 2, seed
+        assert v.agreed and not v.stranded, seed
+
+
+def test_a_stranded_newcomer_is_told_and_stops_listing_itself_paired():
+    """Laptop (1) pairs Studio-PC (2) while Desktop (0), away, removes Laptop knowing nothing of
+    it: Studio-PC's introduction is void, and the refusal it meets says so."""
+    sim = Sim(3, seed=11, skew_ms=0)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.cut(0)
+    sim.pair(1, 2)
+    sim.join(0)
+    sim.cut(1)
+    sim.cut(2)
+    sim.remove(0, 1)
+    v = settled(sim)
+    assert not v.stranded and not sim.gaps()
+    two = sim.copies[2]
+    notice = two.view().notice(two.fp)
+    assert (notice.kind, notice.introducer, notice.by) == (cluster.VOID, "Laptop", "Desktop")
+    assert not two.inside and not two.view().paired(two.computer)
+
+
+def test_two_copies_that_removed_each_other_with_no_third_both_get_their_notice():
+    sim = Sim(2, seed=12)
+    sim.found(0)
+    sim.pair(0, 1)
+    settled(sim)
+    sim.cut(0)
+    sim.remove(0, 1)
+    sim.remove(1, 0)
+    settled(sim)
+    for c, by in ((sim.copies[0], "Laptop"), (sim.copies[1], "Desktop")):
+        notice = c.view().notice(c.fp)
+        assert (notice.kind, notice.by) == (cluster.REMOVED, by)
+    assert not sim.gaps()
+    for c in sim.copies:
+        assert not cluster.deliveries(c.records, c.computer, c.delivered)  # delivered: no calls
+
+
+def test_a_removal_waits_for_the_removed_computer_and_is_handed_over_when_it_returns():
+    sim = Sim(3, seed=13)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    sim.cut(1)
+    sim.remove(0, 1)
+    sim.connect_all()
+    sim.run()
+    (owed,) = cluster.deliveries(
+        sim.copies[0].records, sim.copies[0].computer, sim.copies[0].delivered
+    )
+    assert owed.computer == sim.copies[1].computer
+    settled(sim)
+    assert owed.removal in sim.copies[0].delivered and not sim.copies[1].inside
+
+
+def test_a_computer_that_left_and_then_lost_its_key_still_hands_over_its_removal():
+    sim = Sim(3, seed=14)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.pair(0, 2)
+    settled(sim)
+    sim.cut(1)
+    sim.leave(1)
+    sim.rekey(1)  # the removal was signed by the key it has lost
+    v = settled(sim)
+    assert not sim.gaps() and v.agreed
+    assert names(sim, 0) == names(sim, 2) == ["Desktop", "Studio-PC"]
+    (own,) = sim.copies[1].view().removals
+    assert own.fingerprint in sim.copies[1].delivered
+
+
+@pytest.mark.parametrize("copies", [2, 3, 5])
+@settings(deadline=None)
+@given(seed=st.integers(0, 2**32 - 1), drop=st.sampled_from([0.0, 0.02, 0.1]))
+@example(seed=0, drop=0.0)
+def test_any_scenario_on_any_network_agrees_once_connected(copies, seed, drop):
+    """The seed's own scenario (pairing, removing, leaving, renaming, keys lost, copies cut off and
+    joined, connections dropped, records duplicated), then every copy joined: every two copies that
+    hold each other in hold the same members, and no copy holds itself in while a copy it holds in
+    holds its removal; no newcomer is left stranded, every removal of another reaches the computer
+    it removes, every self-removal reaches another copy when there is one to take it, and two
+    copies that removed each other both have their notices (`Sim.gaps`)."""
+    sim = Sim(copies, seed=seed, drop=drop, duplicate=0.2)
+    sim.random_steps(30)
+    v = settled(sim)
+    assert v.agreed, sim.log
+    assert not v.untold, sim.log
+    assert not sim.gaps(), (sim.gaps(), sim.log)
+    for a, b in v.mutual:
+        assert sim.copies[a].records.fingerprints == sim.copies[b].records.fingerprints
+    for i in v.inside:
+        assert sim.copies[i].view().is_in(keys.fingerprint(sim.copies[i].key.public))

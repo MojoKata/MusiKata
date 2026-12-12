@@ -150,3 +150,18 @@ def test_ignored_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_
     example = EXAMPLES["ignored.v1.schema.json"]
     read = rootfiles.parse_ignored(json.dumps(example))
     assert not read.problems and rootfiles.ignored_document(read.entries, read) == example
+
+
+def test_cluster_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read():
+    """A8.9: what `cluster.to_file` writes is A2.10's format, and A2.10's example reads back as the
+    cluster it shows, every record checking and its members worked out again from them."""
+    from musikata_core.sync import cluster
+
+    schema = _schema("sync-cluster.v1.schema.json")
+    example = EXAMPLES["sync-cluster.v1.schema.json"]
+    kept = cluster.from_file(example)
+    assert kept.records is not None and not kept.problems
+    assert len(kept.records) == len(example["records"])
+    assert cluster.to_file(kept) == example
+    jsonschema.validate(cluster.to_file(kept), schema)
+    assert [m.name for m in kept.records.work_out().members] == ["Desktop", "Studio laptop"]

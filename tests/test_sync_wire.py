@@ -470,6 +470,14 @@ EVERY_KIND = [
     wire.ClockReply(1765400000000),
     wire.Unknown("have"),
     wire.Unknown(""),
+    wire.Records(have=("ab" * 32, "cd" * 32)),
+    wire.Records(have=()),
+    wire.Records(records=({"kind": "name", "x": [1]},)),
+    wire.Records(have=("ab" * 32,), records=({"kind": "founding"}, {})),
+    wire.Records(),
+    wire.Records(have=("ab" * 32,), more=True),
+    wire.Proof("c", "l", KEY, SIGNATURE, ({"kind": "introduction"},)),
+    wire.Bye("not accepted", ({"kind": "removal"}, {"kind": "founding"})),
 ]
 
 
@@ -538,6 +546,11 @@ WRONG = [
     ("bye", "reason", ["", 0, False]),
     ("clock-reply", "time", ["1", -5, 1.5, False]),
     ("unknown", "of", [1, None]),
+    ("records", "have", [None, "ab" * 32, [HEX32[:-2]], ["g" * 64], [1], {"a": 1}, [None]]),
+    ("records", "records", [None, {}, [1], ["x"], [[]], [None], "records"]),
+    ("records", "more", [None, "true", 1, 0, []]),
+    ("proof", "records", [None, {}, [1], [[{}]]]),
+    ("bye", "records", [None, "x", [True]]),
 ]
 
 
@@ -550,6 +563,18 @@ def test_a_field_of_another_type_or_out_of_range_is_a_message_error(kind, field,
     whole[field] = value
     with pytest.raises(MessageError, match=f"{kind}: "):
         wire.parse(whole)
+
+
+def test_records_with_neither_have_nor_records_is_a_message_error():
+    """A8.9: a `records` says what it holds, sends some, or both; with neither it says nothing."""
+    with pytest.raises(MessageError, match="records: neither"):
+        wire.parse({"type": "records"})
+    assert wire.Records().to_wire() == {"type": "records", "records": []}
+
+
+def test_a_proof_and_a_bye_carry_records_only_when_they_have_some():
+    assert "records" not in wire.Proof("c", "", KEY, SIGNATURE).to_wire()
+    assert "records" not in wire.Bye("done").to_wire()
 
 
 def test_hex_is_read_in_either_case_and_written_in_lower_case():

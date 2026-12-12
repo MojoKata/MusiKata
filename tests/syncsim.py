@@ -1,0 +1,521 @@
+"""A deterministic simulation of several copies of one library (A8.20): each copy the real
+`musikata_core.sync` logic (its key, its cluster's records, a `session.Session` per connection), its
+own fake clock, set off from the others; and a fake network between them that delays and reorders
+what it carries, duplicates `records` messages, drops connections and cuts copies off and joins them
+again. One seed drives all of it, so a failure is replayed from its seed.
+
+    sim = Sim(3, seed=7)
+    sim.found(0)                       # copy 0 founds the cluster
+    sim.pair(0, 1)                     # 0 introduces 1, which takes 0's records (A8.8's end)
+    sim.remove(0, 1); sim.rename(2, "Studio"); sim.leave(2)
+    sim.cut(0); sim.connect_all(); sim.run()
+    sim.random_steps(40)               # the seed's own scenario: these and faults, interleaved
+    sim.heal()                         # every copy joined, no faults, until nothing changes
+    sim.verdict()                      # the records' cluster, who is in it, who is stranded
+
+In this slice it carries the cluster's records only (#177, S1): introducing, removing, renaming and
+leaving on any copy, and the records passed when copies connect (A8.9). Pairing itself is S2's: a
+copy is paired here by being handed its introducer's records with its introduction, as A8.8's last
+step leaves it.
+
+**The network.** A connection is a pair of sessions, caller and listener, wired through the network:
+each frame is delivered after its own delay, so frames of different connections cross, while one
+connection's keep their order (TCP's). TCP loses nothing silently, so a drop is the connection cut
+(both sessions told it ended, what was in flight lost); a `records` frame may be delivered twice, as
+a retrying copy would send it. A copy cut off reaches no one until joined again."""
+
+from __future__ import annotations
+
+import heapq
+import random
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+
+from musikata_core.sync import cluster, keys, session, wire
+from musikata_core.sync.session import Closed, Learned, Me, Role, Session
+
+T0 = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
+LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+NAMES = ("Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic", "Garage", "Office")
+
+
+def computer_id(n: int) -> str:
+    return f"{n:08x}-0000-4000-8000-{n:012x}"
+
+
+class Clock:
+    """A copy's clock: the simulation's time, its wall clock set off by `skew_ms`."""
+
+    def __init__(self, sim: Sim, skew_ms: int):
+        self.sim, self.skew_ms = sim, skew_ms
+
+    def now(self) -> datetime:
+        return T0 + timedelta(milliseconds=self.sim.now + self.skew_ms)
+
+    def monotonic(self) -> float:
+        return self.sim.now / 1000
+
+    def ms(self) -> int:
+        return round(self.now().timestamp() * 1000)
+
+
+@dataclass
+class Copy:
+    """One computer's copy: its id, key, name, records and clock."""
+
+    n: int
+    key: keys.Key
+    clock: Clock
+    name: str
+    records: cluster.Records | None = None
+    rekeys: int = 0
+    delivered: set[str] = field(default_factory=set)  # the removals it made, delivered
+
+    @property
+    def computer(self) -> str:
+        return computer_id(self.n)
+
+    @property
+    def fp(self) -> str:
+        return keys.fingerprint(self.key.public)
+
+    def view(self) -> cluster.Cluster | None:
+        return None if self.records is None else self.records.work_out()
+
+    @property
+    def inside(self) -> bool:
+        view = self.view()
+        m = None if view is None else view.member(self.computer)
+        return m is not None and m.fingerprint == self.fp
+
+
+@dataclass
+class Link:
+    """A connection: the caller's and the listener's sessions, by copy."""
+
+    caller: int
+    listener: int
+    sessions: dict[int, Session]
+    last: dict[int, int] = field(default_factory=dict)  # each way's last delivery time (its order)
+    open: bool = True
+    bye: dict[int, int] = field(default_factory=dict)  # each side's bye, by its frame's number
+    handed: dict[int, tuple[str, ...]] = field(default_factory=dict)  # the records each bye carried
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The simulation's outcome, copy by copy: each one's members (None before it is paired), which
+    hold themselves in, and for each pair that holds each other members (each the other's id with
+    its key now) whether they agree."""
+
+    views: dict[int, tuple[tuple[str, str, str], ...] | None]
+    inside: frozenset[int]
+    mutual: frozenset[tuple[int, int]]  # pairs inside that each hold the other a member
+    untold: frozenset[tuple[int, int]]  # (r, m): r inside, m a member to r, m's records remove r
+    stranded: frozenset[int]  # inside its own view, a member to none of the copies it holds in
+
+    @property
+    def agreed(self) -> bool:
+        return all(self.views[a] == self.views[b] for a, b in self.mutual)
+
+
+@dataclass(frozen=True)
+class Gaps:
+    """What `Sim.gaps` found: none of it, once every removal is delivered (A8.9)."""
+
+    stranded: frozenset[int]
+    unheard: tuple[tuple[int, int], ...]  # (remover, removed)
+    unhanded: tuple[int, ...]  # copies whose self-removal no other holds
+    untold: tuple[tuple[int, int], ...]  # copies that removed each other, a notice missing
+
+    def __bool__(self) -> bool:
+        return bool(self.stranded or self.unheard or self.unhanded or self.untold)
+
+
+def members_of(view: cluster.Cluster | None) -> tuple[tuple[str, str, str], ...] | None:
+    return (
+        None if view is None else tuple((m.computer, m.fingerprint, m.name) for m in view.members)
+    )
+
+
+class Sim:
+    """N copies and the network between them, driven by one seed."""
+
+    def __init__(
+        self,
+        n: int,
+        seed: int = 0,
+        *,
+        delay_ms: tuple[int, int] = (1, 40),
+        drop: float = 0.0,
+        duplicate: float = 0.0,
+        skew_ms: int = 299_000,
+    ):
+        self.rng = random.Random(seed)
+        self.now = 0
+        self.delay_ms, self.drop, self.duplicate = delay_ms, drop, duplicate
+        self.copies = [
+            Copy(
+                i,
+                keys.key_from_seed(self.rng.randbytes(32)),
+                Clock(self, self.rng.randint(-skew_ms, skew_ms)),
+                NAMES[i % len(NAMES)],
+            )
+            for i in range(n)
+        ]
+        self.links: list[Link] = []
+        self.cut_off: set[int] = set()
+        self.queue: list[tuple[int, int, int, Link, int, bytes]] = []  # at, seq, ...
+        self.seq = 0
+        self.log: list[str] = []
+        self.made: list[tuple[int, cluster.Removal, int]] = []  # who removed what, of whom
+
+    # ----- what copies do
+
+    def found(self, i: int) -> None:
+        c = self.copies[i]
+        founding = cluster.found(c.key, LIBRARY, c.computer, c.name, c.clock.ms())
+        c.records = cluster.Records.start(founding)
+        self.log.append(f"{i} founds")
+
+    def pair(self, i: int, j: int) -> bool:
+        """`i` introduces `j`, and `j` takes `i`'s records and signs its name, as pairing ends
+        (A8.8). Two copies of one cluster pass each other their records first (A8.8's "paired
+        already"); a copy those records remove or replace makes a new key before it is introduced
+        (A8.9), and a member's id with another key is paired again in place, its old key removed.
+        False when `i` isn't in, or `j` is."""
+        a, b = self.copies[i], self.copies[j]
+        if i == j or not a.inside or a.records is None:
+            return False
+        if b.records is not None and b.records.cluster == a.records.cluster:
+            a.records = b.records = a.records.merge(b.records)
+            self._held(i)
+            self._held(j)
+            if b.inside:
+                return False
+            view = a.records.work_out()
+            if b.fp in view.removed or b.fp in view.replaced:
+                self.rekey(j)
+        held = a.records.work_out().member(b.computer)
+        if held is not None and held.fingerprint != b.fp:  # paired again in place (R20.12)
+            made = a.records.rekeyed(a.key, b.computer, b.key.public, b.name, a.clock.ms())
+            self.made.append((i, made[1], j))
+            self.log.append(f"{i} re-keys {j}")
+        else:
+            made = (
+                cluster.introduce(
+                    a.key, a.records.cluster, b.computer, b.key.public, b.name, a.clock.ms()
+                ),
+            )
+        a.records = a.records.add(made).records
+        b.records = a.records.add(
+            [cluster.rename(b.key, a.records.cluster, b.name, b.clock.ms())]
+        ).records
+        a.records = b.records
+        self._held(i)
+        self._held(j)
+        self.log.append(f"{i} pairs {j}")
+        return True
+
+    def rekey(self, j: int) -> None:
+        c = self.copies[j]
+        c.rekeys += 1
+        c.key = keys.key_from_seed(self.rng.randbytes(32))
+        for link in self._links_of(j):
+            self._end(link)
+        self.log.append(f"{j} makes a new key")
+
+    def remove(self, i: int, j: int) -> bool:
+        """`i` unpairs `j` (its key as `i` holds it); False when `i` isn't in or lacks `j`."""
+        a = self.copies[i]
+        if i == j or not a.inside or a.records is None:
+            return False
+        held = a.records.work_out().member(self.copies[j].computer)
+        if held is None:
+            return False
+        removal = a.records.removal(a.key, held.fingerprint, a.clock.ms())
+        a.records = a.records.add([removal]).records
+        self.made.append((i, removal, j))
+        self._held(i)
+        self.log.append(f"{i} removes {j}")
+        return True
+
+    def leave(self, i: int) -> bool:
+        """Unpair this computer on `i`: a removal of its own key, handed to the others."""
+        a = self.copies[i]
+        if not a.inside or a.records is None:
+            return False
+        removal = a.records.removal(a.key, a.fp, a.clock.ms())
+        a.records = a.records.add([removal]).records
+        self.made.append((i, removal, i))
+        self._held(i)
+        self.log.append(f"{i} leaves")
+        return True
+
+    def rename(self, i: int, name: str) -> bool:
+        a = self.copies[i]
+        if not a.inside or a.records is None:
+            return False
+        a.name = name
+        a.records = a.records.add(
+            [cluster.rename(a.key, a.records.cluster, name, a.clock.ms())]
+        ).records
+        self._held(i)
+        self.log.append(f"{i} renames {name}")
+        return True
+
+    # ----- the network
+
+    def cut(self, i: int) -> None:
+        """Copy `i` cut off: its connections dropped, and none made until it is joined again."""
+        self.cut_off.add(i)
+        for link in self._links_of(i):
+            self._end(link)
+
+    def join(self, i: int) -> None:
+        self.cut_off.discard(i)
+
+    def connect_all(self) -> None:
+        """Every copy calls each copy it holds a member while it is in, and, in or out, each
+        computer it still has a removal to deliver to (`cluster.deliveries`), unless its own call
+        to it is open (the other's call to it may be: both call, as two computers do, and a call
+        the other refuses doesn't stand in for this one's)."""
+        for c in self.copies:
+            if c.n in self.cut_off or c.records is None:
+                continue
+            computers = [m.computer for m in c.records.work_out().members] if c.inside else []
+            owed = cluster.deliveries(c.records, c.computer, c.delivered)
+            computers += [d.computer for d in owed]
+            for computer in dict.fromkeys(computers):
+                j = next((d.n for d in self.copies if d.computer == computer), None)
+                if j is None or j == c.n or j in self.cut_off:
+                    continue
+                mine = [link for link in self.links if (link.caller, link.listener) == (c.n, j)]
+                if any(link.open for link in mine):
+                    continue
+                self._call(c.n, j)
+
+    def _call(self, i: int, j: int) -> None:
+        a, b = self.copies[i], self.copies[j]
+        me_a, me_b = Me(a.computer, a.name, a.key), Me(b.computer, b.name, b.key)
+        caller = Session(
+            Role.CALLER,
+            me_a,
+            session.Cluster(),
+            a.clock,
+            why=session.SYNC,
+            other_key=b.key.public,
+            records=a.records,
+        )
+        listener = Session(
+            Role.LISTENER,
+            me_b,
+            session.Cluster(),
+            b.clock,
+            nonce=self.rng.randbytes(32),
+            records=b.records,
+        )
+        link = Link(i, j, {i: caller, j: listener})
+        self.links.append(link)
+        self._step(link, j, listener.start())
+        self._step(link, i, caller.start())
+
+    def _links_of(self, i: int) -> list[Link]:
+        return [link for link in self.links if link.open and i in link.sessions]
+
+    def _step(self, link: Link, side: int, step: session.Step) -> None:
+        """What a session gave: its events handled, its messages sent to the other side."""
+        for message in step.send:
+            self._send(link, side, message)
+        for event in step.events:
+            if isinstance(event, Learned):
+                self._learned(side, link.sessions[side])
+            elif isinstance(event, Closed):
+                link.handed[side] = event.handed
+                self._closed(link, side)
+
+    def _send(self, link: Link, side: int, message: wire.Message) -> None:
+        to = link.listener if side == link.caller else link.caller
+        frame = wire.encode(message)
+        times = 2 if message["type"] == "records" and self.rng.random() < self.duplicate else 1
+        for _ in range(times):
+            at = max(self.now + self.rng.randint(*self.delay_ms), link.last.get(to, 0))
+            link.last[to] = at
+            self.seq += 1
+            if message["type"] == "bye":
+                link.bye[side] = self.seq
+            heapq.heappush(self.queue, (at, self.seq, to, link, side, frame))
+
+    def _closed(self, link: Link, side: int) -> None:
+        """A session closed: the connection goes once what it said last is delivered (the other
+        side's bye is read before the end); the other told it ended."""
+        link.open = False
+
+    def _end(self, link: Link) -> None:
+        """The connection cut: both sessions told, what was in flight lost."""
+        if not link.open:
+            return
+        link.open = False
+        for side, s in link.sessions.items():
+            self._step(link, side, s.end())
+
+    def _learned(self, i: int, s: Session) -> None:
+        c = self.copies[i]
+        assert s.records is not None and c.records is not None
+        c.records = c.records.merge(s.records)
+        self._held(i)
+
+    def _held(self, i: int) -> None:
+        """A copy's records grew: each of its open sessions holds them, and says so."""
+        c = self.copies[i]
+        assert c.records is not None
+        for link in self._links_of(i):
+            self._step(link, i, link.sessions[i].hold(c.records))
+
+    def run(self, until: int | None = None, steps: int = 200_000) -> None:
+        """Frames delivered in time order, until none is left (or the time `until`)."""
+        for _ in range(steps):
+            if not self.queue or (until is not None and self.queue[0][0] > until):
+                break
+            at, seq, to, link, side, frame = heapq.heappop(self.queue)
+            self.now = max(self.now, at)
+            s = link.sessions[to]
+            if s.closed:
+                continue
+            if self.drop and self.rng.random() < self.drop:
+                self._end(link)
+                continue
+            self._step(link, to, s.receive(frame))
+            self._delivered(to, s)
+            if link.bye.get(side) == seq:  # its last word read: the connection closed gracefully
+                self._delivered(side, None, link.handed.get(side, ()), self.copies[to].fp)
+        else:  # pragma: no cover - only a runaway exchange gets here
+            raise AssertionError(f"still exchanging after {steps} deliveries: {self.log[-5:]}")
+        if until is not None:
+            self.now = max(self.now, until)
+
+    def _delivered(
+        self, i: int, s: Session | None, holds: tuple[str, ...] = (), key: str = ""
+    ) -> None:
+        """What copy `i` now knows the other holds (a session's `theirs`, or what its refusal
+        carried once read) marks the removals it made delivered (`cluster.delivered`)."""
+        c = self.copies[i]
+        if c.records is None:
+            return
+        if s is not None:
+            if s.other_key is None or not s.theirs:
+                return
+            holds, key = tuple(s.theirs), keys.fingerprint(s.other_key)
+        c.delivered |= cluster.delivered(c.records, c.computer, key, holds)
+
+    # ----- scenarios
+
+    def random_steps(self, count: int) -> None:
+        """The seed's scenario: `count` steps, each a change on a copy, a fault, or time passing."""
+        if all(c.records is None for c in self.copies):
+            self.found(0)
+        for _ in range(count):
+            roll = self.rng.random()
+            i, j = self.rng.randrange(len(self.copies)), self.rng.randrange(len(self.copies))
+            if roll < 0.25:
+                self.pair(i, j)
+            elif roll < 0.33:
+                self.remove(i, j)
+            elif roll < 0.37:
+                self.leave(i)
+            elif roll < 0.45:
+                self.rename(i, self.rng.choice(NAMES) + str(self.rng.randrange(10)))
+            elif roll < 0.47:
+                self.rekey(i)  # its key lost while its settings stay: paired again in place
+            elif roll < 0.55:
+                self.cut(i)
+            elif roll < 0.65:
+                self.join(i)
+            elif roll < 0.85:
+                self.connect_all()
+            self.run(until=self.now + self.rng.randint(0, 60))
+
+    def heal(self, rounds: int = 16) -> None:
+        """Every copy joined, faults off, and copies connecting until neither a record nor a mark
+        of delivery moves for two rounds (a call blocked by the other's, open in its place, is
+        made in the next)."""
+        self.cut_off.clear()
+        self.drop = self.duplicate = 0.0
+        self.run()
+        quiet = 0
+        for _ in range(rounds):
+            before = self._state()
+            self.connect_all()
+            self.run()
+            quiet = quiet + 1 if self._state() == before else 0
+            if quiet == 2:
+                return
+        raise AssertionError(f"records still moving after {rounds} rounds: {self.log}")
+
+    def _state(self) -> list[tuple[frozenset[str] | None, frozenset[str]]]:
+        return [
+            (None if c.records is None else c.records.fingerprints, frozenset(c.delivered))
+            for c in self.copies
+        ]
+
+    def holds_in(self, a: int, b: int) -> bool:
+        """Whether copy `a` holds copy `b` a member: `b`'s id with the key `b` has now."""
+        view = self.copies[a].view()
+        m = None if view is None else view.member(self.copies[b].computer)
+        return m is not None and m.fingerprint == self.copies[b].fp
+
+    def gaps(self) -> Gaps:
+        """What the copies were left not knowing, after `heal`: newcomers stranded, removals of
+        another the removed computer (still on the key removed) lacks, self-removals no other copy
+        holds though a copy it holds in is there to take them, and two copies that removed each
+        other apart without both their notices."""
+        n = range(len(self.copies))
+        unheard, unhanded = [], []
+        made_by: dict[tuple[int, int], cluster.Removal] = {}
+        for maker, r, target in self.made:
+            copy = self.copies[target]
+            if target != maker:
+                made_by[maker, target] = r
+                if copy.fp == r.removed and r.fingerprint not in copy.records:
+                    unheard.append((maker, target))
+            elif any(self.holds_in(maker, k) for k in n if k != maker) and not any(
+                r.fingerprint in (self.copies[k].records or ()) for k in n if k != maker
+            ):
+                unhanded.append(maker)
+        untold = []
+        for a, b in made_by:
+            if a < b and (b, a) in made_by:
+                ca, cb = self.copies[a], self.copies[b]
+                current = made_by[a, b].removed == cb.fp and made_by[b, a].removed == ca.fp
+                told = [c.view().notice(c.fp) is not None for c in (ca, cb)]
+                if current and not all(told):
+                    untold.append((a, b))
+        return Gaps(self.verdict().stranded, tuple(unheard), tuple(unhanded), tuple(untold))
+
+    def verdict(self) -> Verdict:
+        n = range(len(self.copies))
+        inside = frozenset(i for i in n if self.copies[i].inside)
+        mutual = frozenset(
+            (a, b)
+            for a in inside
+            for b in inside
+            if a < b and self.holds_in(a, b) and self.holds_in(b, a)
+        )
+        untold = frozenset(
+            (r, m)
+            for r in inside
+            for m in n
+            if m != r
+            and self.holds_in(r, m)
+            and (view := self.copies[m].view()) is not None
+            and self.copies[r].fp in view.removed
+        )
+        stranded = frozenset(
+            r
+            for r in inside
+            if any(self.holds_in(r, m) for m in n if m != r)
+            and not any(self.holds_in(m, r) for m in inside if m != r)
+        )
+        return Verdict(
+            {c.n: members_of(c.view()) for c in self.copies}, inside, mutual, untold, stranded
+        )

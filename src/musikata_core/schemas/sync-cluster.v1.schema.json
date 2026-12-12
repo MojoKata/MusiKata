@@ -1,0 +1,311 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MojoKata/MusiKata/schemas/sync-cluster.v1.schema.json",
+  "title": "<root>/.musikata/sync/cluster.json: the cluster's records and who is in (A8.9)",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "cluster": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "The cluster's id: the founding's fingerprint"
+    },
+    "library": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "members": {
+      "type": "array",
+      "description": "Worked out from the records, never read back",
+      "items": {
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A display name: at most 255 bytes of UTF-8, signed after its length in 2 bytes"
+          },
+          "key": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "The Ed25519 public key"
+          },
+          "introducer": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The introducer's fingerprint; null for the founder"
+          },
+          "order": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Its default colour's place in the palette (A8.19)"
+          }
+        },
+        "required": [
+          "computer",
+          "name",
+          "key",
+          "introducer",
+          "order"
+        ]
+      }
+    },
+    "removed": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "description": "Every key a removal names"
+    },
+    "records": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The cluster's first record, signed by the founder",
+            "properties": {
+              "kind": {
+                "const": "founding"
+              },
+              "library": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "computer": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A display name: at most 255 bytes of UTF-8, signed after its length in 2 bytes"
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+                "description": "UTC, ISO 8601 with milliseconds: signed as milliseconds since 1970 in 8 bytes"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{128}$",
+                "description": "Ed25519, after the kind's context (A8.4)"
+              }
+            },
+            "required": [
+              "kind",
+              "library",
+              "computer",
+              "key",
+              "name",
+              "time",
+              "signature"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "A newcomer, signed by its introducer",
+            "properties": {
+              "kind": {
+                "const": "introduction"
+              },
+              "cluster": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "computer": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "key": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A display name: at most 255 bytes of UTF-8, signed after its length in 2 bytes"
+              },
+              "replaces": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$",
+                "description": "The fingerprint of the key it replaces; all zeros for none"
+              },
+              "introducer": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+                "description": "UTC, ISO 8601 with milliseconds: signed as milliseconds since 1970 in 8 bytes"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{128}$",
+                "description": "Ed25519, after the kind's context (A8.4)"
+              }
+            },
+            "required": [
+              "kind",
+              "cluster",
+              "computer",
+              "key",
+              "name",
+              "replaces",
+              "introducer",
+              "time",
+              "signature"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "A key taken out, signed by the remover",
+            "properties": {
+              "kind": {
+                "const": "removal"
+              },
+              "cluster": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "removed": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "computer": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "introductions": {
+                "type": "array",
+                "maxItems": 65535,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "description": "The introductions signed by the removed key that the remover held"
+              },
+              "remover": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+                "description": "UTC, ISO 8601 with milliseconds: signed as milliseconds since 1970 in 8 bytes"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{128}$",
+                "description": "Ed25519, after the kind's context (A8.4)"
+              }
+            },
+            "required": [
+              "kind",
+              "cluster",
+              "removed",
+              "computer",
+              "introductions",
+              "remover",
+              "time",
+              "signature"
+            ]
+          },
+          {
+            "type": "object",
+            "description": "A computer's display name, signed by its own key",
+            "properties": {
+              "kind": {
+                "const": "name"
+              },
+              "cluster": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "signer": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A display name: at most 255 bytes of UTF-8, signed after its length in 2 bytes"
+              },
+              "time": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+                "description": "UTC, ISO 8601 with milliseconds: signed as milliseconds since 1970 in 8 bytes"
+              },
+              "signature": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{128}$",
+                "description": "Ed25519, after the kind's context (A8.4)"
+              }
+            },
+            "required": [
+              "kind",
+              "cluster",
+              "signer",
+              "name",
+              "time",
+              "signature"
+            ]
+          }
+        ]
+      },
+      "description": "Every record of the cluster, each kind's fields signed over A8.9's fixed layout"
+    },
+    "notice": {
+      "type": "object",
+      "description": "For a copy that is out (R20.12): the removal its notice is about, and whether it was closed",
+      "properties": {
+        "removal": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "closed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "removal",
+        "closed"
+      ]
+    },
+    "delivered": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "description": "The removals this copy made that the computer each goes to is known to hold, by fingerprint (A8.9): it calls no more to deliver them"
+    }
+  },
+  "required": [
+    "format",
+    "cluster",
+    "library",
+    "members",
+    "removed",
+    "records"
+  ]
+}

@@ -1406,6 +1406,28 @@ A table row is traced whole, its cells as written.
 | R20.8 | With it off there is no icon, and closing the window quits (R1.8) | test_with_keep_running_off_closing_quits_and_there_is_no_icon, test_turning_keep_running_on_and_off_shows_and_hides_the_icon_and_sets_how_closing_ends |
 | R20.8 | Where the desktop has no tray (GNOME without AppIndicator), starting MusiKata again brings the window back (R1.6). - Start at login (off by default) starts MusiKata at login: to its icon, without its window, while Keep running when no window is open is on, and with its window while it is off | test_started_at_login_it_has_no_window_and_starting_it_again_brings_it, test_started_at_login_with_keep_running_off_it_opens_its_window, test_started_at_login_it_opens_to_the_icon_with_keep_running_on_else_to_the_window, test_started_at_login_to_the_icon_open_makes_the_window, test_a_second_start_hands_its_arguments_to_the_running_one, test_the_command_is_the_appimage_the_frozen_program_or_python_running_the_package, test_linuxs_autostart_file_starts_the_command_whatever_its_path_holds, test_windows_run_value_is_the_command_line_quoted_as_windows_reads_it, test_macos_launch_agent_runs_the_command_at_load, test_a_file_registered_reads_on_and_unregistered_reads_off, test_the_run_value_is_set_read_and_deleted_others_left_alone, tier 3: on each platform (Linux under KDE and under GNOME without AppIndicator) Start at login on starts MusiKata at the next login to its icon with Keep running on and to its window with it off; and off doesn't start it |
 
+## 20.9. The cluster
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.9 | The copies of a library paired with each other are its cluster: one person's library on | statement |
+| R20.9 | A copy is paired while its cluster holds this computer and at least one other. - A | test_a_copy_is_paired_when_its_id_is_a_member_with_at_least_one_other |
+| R20.9 | Trust belongs to the library, the key to the computer. | statement |
+| R20.9 | A computer with two libraries (a USB drive's, say) pairs each one apart, and pairing for | test_a_record_that_doesnt_check_is_refused_with_why_and_nothing_changes, test_a_proof_naming_another_library_is_refused_as_another_library, later: #177 |
+| R20.9 | Pairing a computer with any copy joins it to all of them, and unpairing it on any copy | test_a_newcomer_is_heard_of_through_the_copy_that_introduced_it, test_a_removal_reaches_every_copy_and_the_removed_computer_is_told_by_its_refusal, test_two_removals_made_apart_both_stand_on_every_copy |
+| R20.9 | The list of copies is the same on each. - A cluster starts with its founding, a record | test_any_scenario_on_any_network_agrees_once_connected, test_the_cluster_id_is_the_foundings_fingerprint_and_every_other_record_names_it, later: #177 |
+| R20.9 | The cluster is known by its founding, and every later record names it. - Joins, removals | test_the_cluster_id_is_the_foundings_fingerprint_and_every_other_record_names_it, test_a_record_that_doesnt_check_is_refused_with_why_and_nothing_changes, test_each_record_is_signed_by_its_signer_after_its_kinds_context, test_two_ready_sessions_pass_each_other_the_records_each_lacks, later: #179 |
+| R20.9 | Who is in follows from the records a copy holds, whatever the order they came in, so | test_who_is_in_is_the_same_in_every_order_the_records_come_in, test_any_order_and_any_duplication_of_a_set_gives_the_same_members, test_merging_is_commutative_associative_and_idempotent |
+| R20.9 | The records are kept in a form every MusiKata version reads, and applied even while a | test_each_kind_matches_its_fixed_vector, test_a_field_it_doesnt_know_is_kept_never_signed_and_the_record_still_checks, test_a_newcomer_calling_a_copy_that_lacks_its_introduction_is_let_in_by_its_vouching_records, test_a_removal_lists_the_removed_keys_introductions_the_remover_holds, later: #179 |
+| R20.9 | Any other introduction by that computer is void. | test_who_is_in_follows_a8_9s_three_steps, test_the_steps_known_removed_void_and_vouched_are_each_given |
+| R20.9 | Its changes to the music stand. - Two removals made without seeing each other both stand. | test_two_removals_made_apart_both_stand_on_every_copy, test_who_is_in_follows_a8_9s_three_steps, later: #179 |
+| R20.9 | The copies then agree, and the user pairs the wanted one again. - A computer's display | test_two_removals_made_apart_both_stand_on_every_copy, test_a_members_name_is_the_newest_it_signed, test_the_newest_name_wins_on_every_copy_whatever_their_clocks |
+| R20.9 | A removed computer makes a new key when it is paired again, so an old removal never | test_a_removed_computer_paired_again_makes_a_new_key_first, later: #177 |
+| R20.9 | The copies of its other libraries then know it by another key, and ask once to pair it | later: #177 |
+| R20.9 | A computer is in the cluster under one key at a time: another key takes its place only by pairing it again | test_an_introduction_takes_a_members_id_only_by_replacing_its_key, test_pairing_again_in_place_removes_the_old_key_listing_what_it_introduced, test_a_replaced_keys_later_introductions_are_void_and_take_no_ones_id, test_an_id_whose_keys_are_all_removed_is_free_for_a_new_key |
+| R20.9 | A copy of a library in another cluster is unpaired there first. | later: #177 |
+| R20.9 | A copy of this library that was restored or long away is compared back in (R20.14), not | later: #179 |
+
 ## 20.12. The list of copies, and keys
 
 | Item | Sentence starts | Shown by |
@@ -1415,12 +1437,17 @@ A table row is traced whole, its cells as written.
 | R20.12 | The page says that unpairing doesn't take the music off that computer | test_a_known_computer_with_a_new_key_says_so_until_it_connects_again, test_a_known_id_with_a_new_key_is_refused_naming_the_computer, test_the_copies_are_listed_with_their_colours_and_the_unpairing_note_only_when_any |
 | R20.12 | Pair it again." Pairing it again replaces the key in place | later: #177 |
 | R20.12 | Press Find computers there." - A computer whose shared settings folder was lost comes back as a new computer | later: #177 |
-| R20.12 | The music stays on Laptop.", S12-sync-unpair), then removes the computer from the cluster on every copy | later: #177 |
-| R20.12 | It then stops calling, its card's sync icon goes | later: #177 |
+| R20.12 | The music stays on Laptop.", S12-sync-unpair), then removes the computer from the cluster on every copy | test_a_removal_reaches_every_copy_and_the_removed_computer_is_told_by_its_refusal, test_a_remover_calling_the_computer_it_removed_hands_it_the_removal, test_a_removal_waits_for_the_removed_computer_and_is_handed_over_when_it_returns, test_whom_a_copy_still_calls_to_deliver_a_removal_it_made_in_every_order, test_a_removed_caller_is_handed_its_removal_and_learns_it_is_out, later: #177 |
+| R20.12 | It then stops calling, its card's sync icon goes, and its Sync page says, in the list's place, "Desktop unpaired | test_the_notice_names_the_first_removal_of_this_computers_key_and_its_remover, test_a_stranded_newcomers_notice_names_its_introducer_and_the_remover_in_every_order, later: #177 |
 | R20.12 | It no longer syncs with the others | later: #177 |
 | R20.12 | The music stays here; | later: #177 |
 | R20.12 | Find computers pairs it again." (S11-sync-unpaired) | later: #177 |
-| R20.12 | The music stays here.", S12-sync-unpair), and takes this computer out of the cluster on every copy | later: #177 |
+| R20.12 | Two computers that unpaired each other without hearing of it are each told so. - A pairing that came too late is told too. | test_two_copies_that_removed_each_other_each_hand_over_their_removal_and_both_are_told, test_two_copies_that_removed_each_other_with_no_third_both_get_their_notice, test_any_scenario_on_any_network_agrees_once_connected |
+| R20.12 | A computer paired by a copy that was unpaired before that pairing reached the others is refused by them | test_a_stranded_newcomer_calling_a_copy_holding_the_voiding_removal_is_told, test_a_stranded_newcomer_called_by_a_member_is_told_by_the_callers_refusal, test_the_records_that_put_a_key_out_are_handed_and_checked_by_its_own_copy, test_any_scenario_on_any_network_agrees_once_connected |
+| R20.12 | It then stops calling, its card's sync icon goes, and its Sync page says, in the list's place, "Laptop was unpaired before | test_a_stranded_newcomers_notice_names_its_introducer_and_the_remover_in_every_order, test_a_void_notice_points_at_the_removal_that_voids_it, test_a_stranded_newcomer_is_told_and_stops_listing_itself_paired, later: #177 |
+| R20.12 | Find computers pairs it again." (the computer that paired it, and the one that unpaired that computer). - Unpair this computer | later: #177 |
+| R20.12 | The music stays here.", S12-sync-unpair), and takes this computer out of the cluster on every copy | test_unpair_this_computer_is_handed_to_a_copy_and_from_it_to_the_others, later: #177 |
+| R20.12 | Its calls carry the removal until a copy holds it, even when this computer's key is lost | test_a_self_removal_under_a_lost_key_is_carried_by_a_call_with_the_new_key_and_taken, test_a_self_removal_carried_with_the_key_still_held_is_taken_and_refused_as_removed, test_a_computer_that_left_and_then_lost_its_key_still_hands_over_its_removal, test_whom_a_copy_still_calls_to_deliver_a_removal_it_made_in_every_order |
 | R20.12 | Its Sync page then says, in the list's place, "This computer left sync | later: #177 |
 | R20.12 | Find computers pairs it again." - Each notice closes with an × at its top right | later: #177 |
 | R20.12 | It lasts across restarts until closed, and goes when the computer is paired again | later: #177 |
