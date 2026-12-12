@@ -104,6 +104,8 @@ const STROKE = {
     // sync (R20.7): two arrows chasing each other round a circle, as the mockups draw it
     sync: "M15.32 6.27A6.5 6.5 0 0 0 3.89 7.78M3.89 7.78L6.75 5.94M3.89 7.78L2.88 4.53"
         + "M4.68 13.73A6.5 6.5 0 0 0 16.11 12.22M16.11 12.22L13.25 14.06M16.11 12.22L17.12 15.47",
+    // a computer (R20.10): a screen on its stand, as the mockups draw Find computers' rows
+    computer: rounded(2.5, 3.5, 15, 10, 1.6) + "M10 13.5V16.5M6.5 16.5H13.5",
     repeat: "M5 9V7.5Q5 5.5 7 5.5H16 M15 11V12.5Q15 14.5 13 14.5H4 M13.5 3L16 5.5L13.5 8"
         + "M6.5 12L4 14.5L6.5 17",
     queue: "M3 4.5H17M3 9H17M3 13.5H10",

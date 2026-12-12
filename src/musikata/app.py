@@ -23,7 +23,7 @@ import platform
 import sqlite3
 import sys
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 
@@ -113,7 +113,7 @@ from .renaming import Renamer
 from .scaling import Zoom
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
-from .sync import EngineLike, Sync, blocked_text, engine_maker, tray_state
+from .sync import EngineLike, Sync, blocked_text, engine_maker, holds_cluster, tray_state
 from .tagsonline import LookUpTags
 from .tints import Tints
 from .titlebar import TitleBar
@@ -830,7 +830,7 @@ def load(
     playing_covers = PlayingCovers(look.reduce_motion, parent=engine)
     # Settings › Sync and the card's sync icon (R13.12, R20.7, A8.19): the engine made once sync
     # is on with this root open, and kept off while the root can't be written (R20.1)
-    sync = sync_of(env, shared, player, missing, library)
+    sync = sync_of(env, shared, player, missing, library, root, key_of(index), found.skip)
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom, playing_covers,
                            sync)  # fmt: skip
@@ -938,12 +938,18 @@ def sync_of(
     player: Player,
     missing: bool,
     library: Library,
+    root: str = "",
+    index: str = "",
+    skip: Iterable[str] = (),
 ) -> Sync:
     """Sync's bridge for this root (A8.19): its fields and this computer's name kept in the shared
     settings on the player's keeping thread, as Settings' are; its engine, made the first time
-    sync is on, with this computer's key from the shared settings folder (R20.2) and its id
-    (A2.8); kept off while the root isn't there or can't be written (R20.1), followed as a refused
-    save finds it so; and the network's changes passed on (A8.6)."""
+    sync is on, or at once when the root holds a cluster (it was paired: its copies, the card's
+    icon and the notice show while sync is off), with this computer's key from the shared settings
+    folder (R20.2) and its id (A2.8), on the root, its index's key (`index`, A2.9) and the folders
+    the scan skips (`skip`, R2.3.1: what an empty folder may still hold, R20.11); kept off while
+    the root isn't there or can't be written (R20.1), followed as a refused save finds it so; and
+    the network's changes passed on (A8.6)."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
 
     def keep(fields: Mapping[str, object]) -> None:
@@ -953,16 +959,25 @@ def sync_of(
     def keep_name(display: str) -> None:
         player.remember_settings(lambda: settings.set_computer_name(path, home, display))
 
+    folder = (
+        sync_engine.RootFolder(root, roots.roots_dir(env), roots.caches_dir(env), skip, index)
+        if root and not missing
+        else None
+    )
+
     def make(
         config: sync_engine.Config,
         on_state: Callable[[sync_engine.State], None],
         on_reached: Callable[[], None],
     ) -> EngineLike:
         computer = settings.computer_id(path, home, name) or ""
-        return engine_maker(settings.shared_dir(env), computer)(config, on_state, on_reached)
+        return engine_maker(settings.shared_dir(env), computer, folder)(
+            config, on_state, on_reached
+        )
 
+    held = folder is not None and holds_cluster(root)
     sync = Sync(shared.sync, shared.computer_name or name, make, keep, keep_name,
-                blocked_text(missing, library.read_only))  # fmt: skip
+                blocked_text(missing, library.read_only), held=held, index=index)  # fmt: skip
     library.writableChanged.connect(
         lambda: sync.set_blocked(blocked_text(missing, library.read_only))
     )
@@ -1703,6 +1718,7 @@ class Session(QObject):
         self.first: FirstStart | None = None
         self._cleanup: threading.Thread | None = None  # A2.9's, once the first root opened
         self.root: str | None = None  # the root open, or None at the first start
+        self._reload = False  # the root to open again as the window is made (`reload`)
 
     @property
     def window(self) -> QQuickWindow:
@@ -1754,7 +1770,11 @@ class Session(QObject):
     def reopen(self) -> None:
         """The window made again and shown (Open, R20.8; MusiKata started again, R1.6), showing
         what plays; or the first start's window again."""
-        if self.shell is not None:
+        if self.shell is not None and self._reload:
+            self._reload = False
+            self.shell.open_window()
+            self.reload()
+        elif self.shell is not None:
             self.shell.open_window()
         elif self.first is None:
             self.start(self.root)
@@ -1777,6 +1797,9 @@ class Session(QObject):
         shell.library.rootChosen.connect(self.choose, Qt.ConnectionType.QueuedConnection)
         self._follow(shell.prefs)
         shell.controls.lift = self.lifted.emit  # the system's Raise, the window released (R20.8)
+        if shell.sync is not None:
+            shell.sync.requested.connect(self.asked)
+            shell.sync.indexMoved.connect(self.reload, Qt.ConnectionType.QueuedConnection)
         self.shell = shell
         shell.library.rescan()
         if self._cleanup is None:  # its index opened now, or kept as `keep` when it isn't there
@@ -1788,6 +1811,39 @@ class Session(QObject):
             )
             self._cleanup.start()
         return shell
+
+    def asked(self) -> None:
+        """A pairing request came up (R20.10, #177's decision 12): it comes up over whatever is
+        open, so a released window opens with it on top, as Open opens it (`lifted`), a minimized
+        one is shown, and the mini player goes to full size, where the dialog has its room."""
+        shell = self.shell
+        if shell is None:
+            return
+        if shell.window is None:
+            self.lifted.emit()
+            return
+        if shell.mini is not None and shell.mini.property("opened"):
+            shell.mini.full()
+        if shell.window.visibility() == QWindow.Visibility.Minimized:
+            windows.show_as(shell.window, QWindow.Visibility.Windowed)
+        shell.window.requestActivate()
+
+    def reload(self) -> None:
+        """The root opened again in the window's place (R20.11, A2.9): pairing gave its empty
+        folder the other copy's library id, and moved its index under that id, so the index is
+        opened where it is now; Settings, open at Sync, opens there again. A window released
+        meanwhile opens it again as it is made (`reopen`)."""
+        if self.root is None or self.shell is None:
+            return
+        if self.shell.window is None:
+            self._reload = True
+            return
+        prefs = self.shell.prefs
+        at_sync = prefs is not None and bool(prefs.property("opened"))
+        at_sync = at_sync and prefs is not None and prefs.property("group") == "sync"
+        self.choose(self.root)
+        if at_sync and self.shell is not None and self.shell.prefs is not None:
+            open_settings(self.shell.prefs, "sync")
 
     def show(self) -> None:
         """Shows the window as MusiKata starts: the root's in the mode it closed in (R15.1), or the
@@ -2105,6 +2161,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         about = session.shell.about if session.shell is not None else None
         sheet = session.shell.shortcuts if session.shell is not None else None
         zoom = session.shell.zoom if session.shell is not None else None
+        sync = session.shell.sync if session.shell is not None else None
         if session.first is not None:  # the first start's window has its own (R13.1, R18.3)
             zoom, prefs = session.first.zoom, session.first.prefs
         Tour(
@@ -2116,6 +2173,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             identify=by_sound,
             find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
             about=about, shortcuts=sheet, problems=session.window.property("problems"),
+            sync=sync,
         ).start()  # fmt: skip
     elif not session.released:
         session.show()

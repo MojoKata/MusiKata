@@ -40,6 +40,9 @@ from PySide6.QtQuick import QQuickItem, QQuickWindow
 
 from musikata_core import __version__, settings, update
 from musikata_core.online import fingerprint, http
+from musikata_core.sync import cluster as clusters
+from musikata_core.sync import engine as sync_engine
+from musikata_core.sync import firewall, pairing, peers, session
 
 from . import layout
 from .about import About
@@ -71,6 +74,7 @@ from .scaling import Zoom, least_size
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
 from .spectrumitem import CoverSpectrum
+from .sync import Sync
 from .tagsonline import LookUpTags
 from .tints import Tints
 from .updates import Updates
@@ -193,6 +197,13 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # layout's default size, its pin and menu drawn as on a Mac (MiniPlayer.go's "spaces": offscreen,
 # Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
 # M01 and M02 draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
+# S06 is Settings › Sync (R13.12, R20.6) on Studio-PC, paired, as its mockup draws it: Find
+# computers' rows with their pills, the copies with their colours and Unpair, and Refused's lines
+# (Sync.go: the tour's States, `sync_shown`, stand in for the engine's; nothing runs). S09 is the
+# pairing panel over it on Laptop, not yet paired, the three words shown; S10 the panel's first
+# ending, the words that didn't match; S11 Laptop's page once Desktop unpaired it, the notice in
+# the list's place; S12 Unpair this computer's question over Laptop's page, paired with three
+# others; X09 the request from Desktop over Albums, the library paired, its card's sync icon shown.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 has no mockup: its Path
 # patterns, with the demo library's song as the layout's example. S07 is its General, whose rows
 # are in both settings files and say which (R13.9), the folder's then the two switches of R20.8
@@ -609,6 +620,12 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S01-settings-tags", {"view": "albums", "settings": "tags"}),
     ("S02-settings-patterns", {"view": "albums", "settings": "patterns"}),
     ("S07-settings-general", {"view": "albums", "settings": "general"}),
+    ("S06-settings-sync", {"view": "albums", "settings": "sync", "sync": "S06"}),
+    ("S09-sync-pairing", {"view": "albums", "settings": "sync", "sync": "S09"}),
+    ("S10-sync-pairing-ended", {"view": "albums", "settings": "sync", "sync": "S10"}),
+    ("S11-sync-unpaired", {"view": "albums", "settings": "sync", "sync": "S11"}),
+    ("S12-sync-unpair", {"view": "albums", "settings": "sync", "sync": "S12"}),
+    ("X09-pair-request", {"view": "albums", "queue": "Glass Harbor", "sync": "X09"}),
     ("X04-check-for-updates", {"view": "albums", "updates": True}),
     ("X05-about", {"view": "albums", "about": True}),
     (
@@ -778,6 +795,7 @@ class Tour(QObject):
         about: About | None = None,
         shortcuts: Sheet | None = None,
         problems: ProblemsPanel | None = None,
+        sync: Sync | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -796,7 +814,7 @@ class Tour(QObject):
         self.lookup, self.identify = lookup, identify
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.updates, self.zoom, self.about = updates, zoom, about
-        self.shortcuts, self.problems = shortcuts, problems
+        self.shortcuts, self.problems, self.sync = shortcuts, problems, sync
         self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -875,6 +893,9 @@ class Tour(QObject):
             self.equalizer.go(step)
         if self.mini is not None and "view" in step:
             self.mini.go(step)
+        if self.sync is not None and "view" in step:  # before Settings opens on its page
+            toured, name, question = sync_shown(step.get("sync"), self.sync.now())
+            self.sync.go(toured, name, question)
         if self.prefs is not None and ("view" in step or "settings" in step):
             self.prefs.go(step)  # S04's on the first start's window, which has no view
         if self.updates is not None and "view" in step:
@@ -1329,3 +1350,115 @@ def release_of(running: str) -> dict[str, Any]:
 
 def _json(value: object) -> http.Answer:
     return http.Answer(200, json.dumps(value).encode())
+
+
+# ---------- Sync's screens (S06, S09 to S12, X09): the States the engine would hand the app
+
+_SYNC_IDS = {
+    name: f"{i:08x}-0000-4000-8000-{i:012x}"
+    for i, name in enumerate(("Studio-PC", "Desktop", "Laptop", "Media-PC"), 1)
+}
+_SYNC_KEYS = {name: f"{i:02x}" * 32 for i, name in enumerate(_SYNC_IDS, 1)}
+
+
+def _member(name: str, order: int, me: str) -> sync_engine.Member:
+    return sync_engine.Member(_SYNC_IDS[name], name, order, name == me, _SYNC_KEYS[name])
+
+
+def _copy(name: str, now: Any, **fields: Any) -> peers.Copy:
+    values: dict[str, Any] = {
+        "computer": _SYNC_IDS[name], "name": name, "presence": peers.Presence.AWAY,
+        "last_seen": now, "retry_in": None, "offset_ms": None, "clock_off": False,
+        "clock_ok": False, "newer_format": False, "new_key": False, "blocked": False,
+        "refused": None,
+    }  # fmt: skip
+    values.update(fields)
+    return peers.Copy(**values)
+
+
+def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str, str]:
+    """The State a Sync screen of the tour draws, this computer's name, and the copy Unpair's
+    question is open on ("this": Unpair this computer's); (None, "", "") for any other screen,
+    as before sync ran."""
+    from datetime import timedelta
+
+    if screen not in ("S06", "S09", "S10", "S11", "S12", "X09"):
+        return None, "", ""
+    me = "Studio-PC" if screen == "S06" else "Laptop"
+    here = "192.168.1.20" if me == "Studio-PC" else "192.168.1.41"
+    order = ("Studio-PC", "Desktop", "Laptop", "Media-PC")
+    members = tuple(_member(n, i, me) for i, n in enumerate(order))
+    port = peers.Port(peers.PortState.LISTENING, peers.PORT)
+    copies: tuple[peers.Copy, ...] = ()
+    refusals: tuple[peers.Refusal, ...] = ()
+    found: tuple[sync_engine.Found, ...] = ()
+    panel = request = None
+    notice = None
+    paired = screen in ("S06", "S12", "X09")
+    if screen == "S06":
+        copies = (
+            _copy("Desktop", now - timedelta(days=2)),
+            _copy("Laptop", now - timedelta(days=1), new_key=True),
+            _copy("Media-PC", now, presence=peers.Presence.ONLINE, clock_off=True,
+                  offset_ms=3 * 3_600_000),
+        )  # fmt: skip
+        refusals = (
+            peers.Refusal(
+                "ef" * 32, session.REMOVED, "192.168.1.52:51234", "kitchen0", "ef" * 32,
+                now - timedelta(minutes=6), 1, 480.0,
+            ),
+            peers.Refusal(
+                "cd" * 32, session.NEW_KEY, "192.168.1.41:51240", _SYNC_IDS["Laptop"], "cd" * 32,
+                now - timedelta(minutes=8), 3, None,
+            ),
+        )  # fmt: skip
+        found = (
+            sync_engine.Found("Media-PC", "192.168.1.45", True, _SYNC_KEYS["Media-PC"], "Paired"),
+            sync_engine.Found("Den-PC", "192.168.1.60", False, "ab" * 32, ""),
+            sync_engine.Found("Office-PC", "10.8.0.6:22718", False, "ba" * 32, "Added"),
+        )
+    elif screen in ("S12", "X09"):
+        copies = tuple(_copy(n, now, presence=peers.Presence.ONLINE) for n in order if n != me)
+    if screen in ("S09", "S10"):
+        found = (
+            sync_engine.Found("Desktop", "192.168.1.37", False, _SYNC_KEYS["Desktop"], ""),
+            sync_engine.Found("Studio-PC", "192.168.1.20", False, _SYNC_KEYS["Studio-PC"], ""),
+            sync_engine.Found("Media-PC", "10.8.0.6:22718", False, _SYNC_KEYS["Media-PC"],
+                              "Added"),
+        )  # fmt: skip
+        words = ("maple", "drift", "onion")
+        if screen == "S09":
+            panel = sync_engine.Shown(
+                True, "Desktop", "192.168.1.37", pairing.Stage.WORDS.value, words,
+                title=pairing.panel_title("Desktop"), lines=(pairing.check_text("Desktop"),),
+            )  # fmt: skip
+        else:
+            ending = pairing.ended_text(pairing.Ending(pairing.WORDS), "Desktop") or ("", "")
+            panel = sync_engine.Shown(
+                True, "Desktop", "192.168.1.37", pairing.Stage.ENDED.value,
+                title=pairing.panel_title("Desktop"), lines=ending, over=True,
+            )  # fmt: skip
+    if screen == "X09":
+        request = sync_engine.Shown(
+            False, "Desktop", "192.168.1.37", pairing.Stage.WORDS.value,
+            ("otter", "plank", "zesty"), title=pairing.request_title("Desktop", "192.168.1.37"),
+            lines=(pairing.request_text(), pairing.shows_text("Desktop")),
+        )  # fmt: skip
+    if screen == "S11":
+        removal = clusters.Notice(
+            clusters.REMOVED, "Desktop", round(now.timestamp() * 1000), "aa" * 32
+        )
+        line, detail = sync_engine.notice_texts(removal)
+        notice = sync_engine.Notice(clusters.REMOVED, line, detail)
+    standing = sync_engine.Standing(
+        paired, members if screen != "S09" and screen != "S10" else (), 0, ""
+    )
+    snapshot = peers.Snapshot(
+        True, port, f"This computer: {here}:{peers.PORT}", False, copies, (), refusals, None, True
+    )
+    state = sync_engine.State(
+        snapshot, peers.PORT, firewall=firewall.help_for("linux", {"ufw"}, peers.PORT),
+        finding=bool(found), found=found, pairing=panel, request=request, cluster=standing,
+        notice=notice,
+    )  # fmt: skip
+    return state, me, "this" if screen == "S12" else ""

@@ -131,6 +131,7 @@ Window {
     // a modal dialog is open over the window, or the window is the mini player: its shortcuts are
     // the dialog's or the mini player's, not the views'
     readonly property bool modal: win.mini.opened || win.edit.tool.opened || win.art.opened || win.genres.opened
+                                  || (win.settings.sync !== null && win.settings.sync.dialogOpen)
                                   || win.names.opened || win.copies.opened
                                   || win.copies.question.title !== undefined
                                   || win.encodings.opened || win.infer.opened
@@ -671,6 +672,23 @@ Window {
             objectName: "settingsOverlay"
             anchors.fill: parent
             settings: win.settings
+        }
+        PairingDialog {  // the pairing panel over Settings › Sync (R20.10, S09, S10)
+            objectName: "pairingOverlay"
+            anchors.fill: parent
+            sync: win.settings.sync
+            calling: true
+        }
+        UnpairQuestion {  // Unpair's questions (R20.12, S12)
+            objectName: "unpairOverlay"
+            anchors.fill: parent
+            sync: win.settings.sync
+        }
+        PairingDialog {  // another computer's request, over whatever is open (R20.10, X09)
+            objectName: "requestOverlay"
+            anchors.fill: parent
+            sync: win.settings.sync
+            calling: false
         }
     }
     Shortcut {  // Settings (R13.1, R6.9): ⌘, on macOS
