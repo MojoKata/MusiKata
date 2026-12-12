@@ -194,3 +194,84 @@ def test_of_two_indexes_that_opened_one_path_the_last_opened_is_found(tmp_path):
             record["opened"] = when
         (base / name / "index.json").write_text(json.dumps(record))
     assert roots.recorded(str(tmp_path / "Music"), str(base)).key == "new"
+
+
+# ---------- an empty root taking the library id pairing gives it (R20.11, A2.9, A2.10)
+
+NEW = "7a1c0e1e-1111-4a4a-8888-000000000000"
+
+
+def opened(tmp_path):
+    root, base, caches = tmp_path / "music", tmp_path / "roots", tmp_path / "cache"
+    root.mkdir()
+    found = roots.find_index(str(root), str(base), FakeClock())
+    (base / found.key / "musikata.db").write_text("index")
+    (caches / found.key).mkdir(parents=True)
+    meta = root / ".musikata" / "root.json"
+    meta.write_text(json.dumps({**json.loads(meta.read_text()), "later": 1}))
+    return root, base, caches, found.key
+
+
+def test_an_empty_root_takes_the_id_its_index_and_caches_moving_with_it(tmp_path):
+    root, base, caches, old = opened(tmp_path)
+    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches))
+    meta = json.loads((root / ".musikata" / "root.json").read_text())
+    assert meta == {"format": 1, "id": NEW, "later": 1}  # its other fields kept
+    assert (base / NEW / "musikata.db").read_text() == "index" and not (base / old).exists()
+    assert (caches / NEW).is_dir() and not (caches / old).exists()
+    again = roots.find_index(str(root), str(base), FakeClock())
+    assert again.key == NEW and again.folder == str(base / NEW)
+
+
+def test_a_root_not_empty_at_that_moment_is_refused_and_nothing_written(tmp_path):
+    root, base, caches, old = opened(tmp_path)
+    before = (root / ".musikata" / "root.json").read_text()
+    assert not roots.adopt(str(root), NEW, str(base), lambda: False, str(caches))
+    assert (root / ".musikata" / "root.json").read_text() == before
+    assert (base / old).is_dir() and not (base / NEW).exists()
+
+
+def test_a_root_holding_the_id_already_is_left_as_it_is(tmp_path):
+    root, base, caches, old = opened(tmp_path)
+    asked = []
+    assert roots.adopt(str(root), old, str(base), lambda: asked.append(1) or True)
+    assert asked == []
+
+
+def test_another_index_of_that_library_here_leaves_the_old_one_to_the_sweep(tmp_path, caplog):
+    root, base, caches, old = opened(tmp_path)
+    (base / NEW).mkdir()
+    (base / NEW / "musikata.db").write_text("the other copy's")
+    caplog.set_level("INFO")
+    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches))
+    assert (base / NEW / "musikata.db").read_text() == "the other copy's"
+    assert (base / old).is_dir() and "is left" in caplog.text
+
+
+def test_an_index_that_cant_move_is_left_and_the_id_taken_all_the_same(tmp_path, monkeypatch):
+    root, base, caches, old = opened(tmp_path)
+
+    def refuse(a, b):
+        if str(a).startswith(str(base)) or str(a).startswith(str(caches)):
+            raise PermissionError(13, "in use")
+        return real(a, b)
+
+    real = os.replace
+    monkeypatch.setattr(os, "replace", refuse)
+    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches))
+    assert roots.root_id(str(root)) == NEW and (base / old).is_dir()
+
+
+def test_a_root_json_that_cant_be_written_refuses_the_id(tmp_path, monkeypatch):
+    root, base, caches, old = opened(tmp_path)
+    monkeypatch.setattr(roots, "_write_json", lambda path, data, why: False)
+    assert not roots.adopt(str(root), NEW, str(base), lambda: True)
+    assert (base / old).is_dir()
+
+
+def test_a_root_with_no_id_of_its_own_moves_its_path_keyed_index(tmp_path):
+    root, base = tmp_path / "music", tmp_path / "roots"
+    root.mkdir()
+    (base / roots.path_key(str(root))).mkdir(parents=True)
+    assert roots.adopt(str(root), NEW, str(base), lambda: True)
+    assert (base / NEW).is_dir() and roots.root_id(str(root)) == NEW

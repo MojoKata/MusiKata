@@ -78,6 +78,7 @@ from enum import Enum
 from typing import Any, Protocol
 
 from musikata_core.clock import Clock
+from musikata_core.sync import cluster as records_
 from musikata_core.sync import keys, lan, peers, session, store, wire
 from musikata_core.sync.peers import (
     Action,
@@ -111,6 +112,7 @@ _HOST = re.compile(r"[A-Za-z0-9._:%\[\]-]+")
 TOO_MUCH = "too much queued"
 CROWDED = "too many unproved connections"
 STOPPED = "sync stopped"
+UNKEPT = "not kept"  # what a pairing was to keep here couldn't be written: nothing sent of it
 
 
 # ---------- plain parts
@@ -369,7 +371,8 @@ class Stage(Enum):
     OPENING = "opening"  # an outgoing call resolving and connecting
     TLS = "tls"  # the TLS handshake
     GREETING = "greeting"  # TLS done, the other not yet proved
-    PROVED = "proved"  # the other proved itself (ready, or pairing)
+    PROVED = "proved"  # the other proved itself as a member: ready
+    PAIRING = "pairing"  # handed to a pairing: counted, never closed for room
     CLOSING = "closing"  # closed, its socket not yet gone
 
 
@@ -383,7 +386,10 @@ class _Entry:
 class Ledger[K: Hashable]:
     """Every socket the edge holds, by the way it was made and its stage, and the caps: incoming
     ones not proved (closing ones counted until gone) at most `most_in`, the oldest closed beyond
-    that; outgoing ones not proved at most `most_out`, a call waiting its turn beyond that."""
+    that; outgoing ones not proved at most `most_out`, a call waiting its turn beyond that. A
+    pairing's connection counts as one not proved (its key proves no membership) but is never the
+    one closed for room: a computer holds one request and one call back at a time (A8.8), the rest
+    answered "busy" and closed at once, so they stay few."""
 
     def __init__(self, most_in: int = MOST_UNPROVED, most_out: int = MOST_CALLS) -> None:
         self.most = {Way.IN: most_in, Way.OUT: most_out}
@@ -426,11 +432,14 @@ class Ledger[K: Hashable]:
 
     def over(self, way: Way) -> list[K]:
         """The oldest counted sockets of this way beyond its cap, to close (closing ones too: a
-        goodbye cut short is the price of holding the cap)."""
-        counted = [(e.started, i, k) for i, (k, e) in enumerate(self._entries.items())
+        goodbye cut short is the price of holding the cap); a pairing's never."""
+        counted = [(e.started, i, k, e.stage is Stage.PAIRING)
+                   for i, (k, e) in enumerate(self._entries.items())
                    if e.way is way and e.stage is not Stage.PROVED]  # fmt: skip
         extra = len(counted) - self.most[way]
-        return [k for _, _, k in sorted(counted)[:extra]] if extra > 0 else []
+        if extra <= 0:
+            return []
+        return [k for _, _, k, pairing in sorted(counted) if not pairing][:extra]
 
 
 # ---------- mDNS
@@ -647,6 +656,15 @@ class Link(asyncio.Protocol):
         self.named: list[str] = []
         self.answer: asyncio.Future[str | None] | None = None  # ask_name's, once it is told
         self.early = bytearray()  # what TLS handed up before the session was made
+        self.pairing: session.Pairing | None = None  # its session's, should it pair
+        self.aborted = False  # closed without TLS's goodbye
+        self.lost_with: Exception | None = None  # what ended the socket (None: closed cleanly)
+
+    @property
+    def graceful(self) -> bool:
+        """Closed with TLS's goodbye said and heard: the other read what this side said last (a
+        bye carrying a removal, A8.9)."""
+        return self.gone and not self.aborted and self.lost_with is None
 
     @property
     def proved(self) -> bool:
@@ -667,6 +685,7 @@ class Link(asyncio.Protocol):
         return None  # the transport closes
 
     def connection_lost(self, exc: Exception | None) -> None:
+        self.lost_with = exc
         self.net._lost(self)
 
     def __repr__(self) -> str:
@@ -704,6 +723,9 @@ class Net:
         on_reached: Callable[[], None] = lambda: None,
         on_event: Callable[[Link, session.Event], None] = lambda link, ev: None,
         on_error: Callable[[str], None] = lambda error: None,
+        on_gone: Callable[[Link], None] = lambda link: None,
+        pairing_for: Callable[[str], session.Pairing | None] = lambda address: None,
+        may_send: Callable[[Link], bool] = lambda link: True,
         networks: Callable[[], list[ipaddress.IPv4Network | ipaddress.IPv6Network]] = own_networks,
         passes: frozenset[str] = frozenset(),
         queue_cap: int = QUEUE_CAP,
@@ -719,7 +741,12 @@ class Net:
         self.finder = finder
         self.host = host
         self.on_change, self.on_reached, self.on_event = on_change, on_reached, on_event
-        self.on_error = on_error
+        self.on_error, self.on_gone = on_error, on_gone
+        self.pairing_for, self.may_send = pairing_for, may_send
+        # the cluster's records (A8.9) and those kept aside, given to every session made: None
+        # while this copy holds none, its `cluster` alone then checking keys
+        self.records: records_.Records | None = None
+        self.aside: tuple[records_.Aside, ...] = ()
         self.networks = networks
         self.passes = passes
         self.queue_cap = queue_cap
@@ -915,6 +942,10 @@ class Net:
             return
         link.transport = tls
         self.ledger.move(link, Stage.GREETING)
+        try:
+            link.pairing = self.pairing_for(link.address)
+        except Exception as e:
+            self._failed("making a pairing for a call", e)
         link.session = Session(
             Role.LISTENER,
             self.me,
@@ -923,6 +954,9 @@ class Net:
             nonce=self._nonce(32),
             passes=self.passes,
             explain=self.peers.explaining(),
+            pairing=link.pairing,
+            records=self.records,
+            aside=self.aside,
         )
         self.act(self.peers.accepted(link, link.address))
         if link.closed:
@@ -978,9 +1012,11 @@ class Net:
             why=session.SYNC,
             other_key=key,
             passes=self.passes,
+            records=self.records,
+            aside=self.aside,
         )
         self.ledger.move(link, Stage.GREETING)
-        self.act(self.peers.opened(attempt, link))
+        self.act(self.peers.opened(attempt, link, keys.fingerprint(key)))
         if link.closed:
             return
         self._begin(link)
@@ -1116,6 +1152,61 @@ class Net:
             return None
         return Answered(name, where, keys.fingerprint(key))
 
+    def pair(
+        self,
+        target: peers.Target | tuple[str, int],
+        pairing: session.Pairing,
+        expect: str | None = None,
+        on_failed: Callable[[], None] = lambda: None,
+    ) -> None:
+        """A call to pair (A8.8) with an instance heard, an address, or Pair again's host and port:
+        the first of its addresses that answers as MusiKata gets a `pair` caller session with this
+        pairing, once its turn among the calls comes. With `expect`, a key's fingerprint, only
+        that key is paired with (Pair again, R20.12): another answering is closed. `on_failed` when
+        none answers. The connection is no copy's: peers isn't told."""
+
+        async def work(link: Link) -> None:
+            link.own = True
+            key = await self._open(link, target)
+            wrong = key is not None and expect is not None
+            if key is None or (wrong and not keys.same_fingerprint(keys.fingerprint(key), expect)):
+                self._close(link, abort=True)
+                self._safely("a pairing's call that reached no one", on_failed)
+                return
+            if pairing.ended is not None:  # ended while the call was made (a crossing)
+                self._close(link, abort=True)
+                return
+            link.pairing = pairing
+            link.session = Session(
+                Role.CALLER, self.me, self.cluster, self.clock, why=session.PAIR,
+                other_key=key, pairing=pairing, records=self.records, aside=self.aside,
+            )  # fmt: skip
+            self.ledger.move(link, Stage.GREETING)
+            self._begin(link)
+
+        self._queue(work, on_failed)
+
+    def set_identity(self, me: Me, server: ssl.SSLContext) -> None:
+        """This computer's key made new (A8.4): sessions from now on, and connections accepted,
+        use it; those open keep theirs."""
+        self.me, self._server_ctx = me, server
+
+    def poke(self, link: Link) -> None:
+        """A session's tick now, out of turn: Pair or Cancel pressed on its pairing, which says
+        what it then has to (A8.8), or closes."""
+        if link.session is not None and not link.closed:
+            self._handle(link, link.session.tick())
+
+    def hold(self, records: records_.Records) -> None:
+        """The copy's records grew (a pairing, a removal made here, another connection's): every
+        session made from now on is given them, and every open one holds them, saying `records`
+        again to a ready copy (A8.9)."""
+        self.records = records
+        self.cluster = records.to_session()
+        for link in list(self.links):
+            if link.session is not None and not link.session.closed and not link.closed:
+                self._handle(link, link.session.hold(records))
+
     # ----- each connection
 
     def _received(self, link: Link, data: bytes) -> None:
@@ -1140,6 +1231,15 @@ class Net:
         """A session's step: what it sends written (unless the queue is past its cap), its events
         to peers and on, peers' actions carried out; the connection closed with its session."""
         t = link.transport
+        if step.send and self._pairing_link(link) and not self._may(link):
+            step.send.clear()  # what the pairing was to keep isn't kept here: none of it is said
+            assert link.session is not None
+            if link.session.closed:
+                abort = True
+            else:
+                over = link.session.close(UNKEPT)
+                step.send += over.send
+                step.events += over.events
         if step.send and t is not None and not link.closed and not t.is_closing():
             t.write(step.bytes())
             if t.get_write_buffer_size() > self.queue_cap:
@@ -1147,7 +1247,9 @@ class Net:
                 over = link.session.close(TOO_MUCH)
                 step.events += over.events
                 abort = True
-        if link.proved:
+        if link.session is not None and link.session.pairing:
+            self.ledger.move(link, Stage.PAIRING)
+        elif link.proved:
             self.ledger.move(link, Stage.PROVED)
         for ev in step.events:
             if isinstance(ev, Named):
@@ -1159,13 +1261,29 @@ class Net:
             except Exception as e:
                 self._failed("telling the app of an event", e)
         if link.session is not None and link.session.closed:
-            self._close(link, abort=abort or not step.send)
+            # its own last word said, or the other's bye read: TLS's goodbye answered, so the
+            # other knows its bye was read (a removal it carried delivered, A8.9)
+            heard = any(isinstance(ev, session.Closed) and ev.by_other for ev in step.events)
+            self._close(link, abort=abort or not (step.send or heard))
         self._room()
         self._changed()
+
+    def _pairing_link(self, link: Link) -> bool:
+        s = link.session
+        return link.pairing is not None and s is not None and s.why == session.PAIR
+
+    def _may(self, link: Link) -> bool:
+        """Whether the app's side kept what the pairing holds before its step is said."""
+        try:
+            return self.may_send(link)
+        except Exception as e:
+            self._failed("keeping what a pairing holds", e)
+            return False
 
     def _close(self, link: Link, abort: bool) -> None:
         """The connection closed: gracefully when its last word is to be said (TLS's goodbye under
         shutdown_s), else aborted. It counts until its socket is gone."""
+        link.aborted = link.aborted or abort
         if not link.closed:
             link.closed = True
             link.closed_at = self.clock.monotonic()
@@ -1202,6 +1320,7 @@ class Net:
         link.gone = True
         self.links.discard(link)
         self.ledger.gone(link)
+        self._safely("a connection gone", lambda: self.on_gone(link))
         self._room()
         self._changed()
 
@@ -1225,6 +1344,7 @@ class Net:
         for link in list(self.links):
             if link.closed_at is not None:
                 if now >= link.closed_at + self.shutdown_s + 1:
+                    link.aborted = True
                     if link.transport is not None:
                         link.transport.abort()
                     self._lost(link)

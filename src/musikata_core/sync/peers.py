@@ -52,7 +52,7 @@ from datetime import datetime, timedelta, tzinfo
 from enum import Enum
 
 from musikata_core.clock import Clock
-from musikata_core.sync import session
+from musikata_core.sync import keys, session
 from musikata_core.sync.session import ClockCompared, Closed, Event, Ready
 
 PORT = 22718  # sync's port, TCP (A8.6)
@@ -399,6 +399,7 @@ class _Target:
     attempt: int = 0  # the try under way, while TRYING
     conn: object = None
     refused: str | None = None  # its last try refused this computer: the reason explained, or ""
+    key: str | None = None  # the fingerprint it last answered with, once known
 
 
 @dataclass
@@ -471,6 +472,10 @@ class Peers:
         self._explain: dict[str, float] = {}  # fingerprint: when its Explain ends (monotonic)
         self._mono = clock.monotonic()
         self._wall = clock.now()
+        # the keys this copy still calls to deliver a removal it made (A8.9), and whether it is out
+        # of its cluster: then it calls only those, and targets not yet known by a key
+        self._owed: frozenset[str] = frozenset()
+        self.out = False
         self.set_members(members)
 
     # ----- what the app and the edge call
@@ -564,8 +569,10 @@ class Peers:
 
     def set_members(self, members: Mapping[str, str]) -> list[Action]:
         """The cluster's other members changed (A8.9): names kept up to date; a computer no longer
-        among them loses its line and its connections."""
+        among them loses its line and its connections; a target passed by as not of the cluster
+        is tried again, as it may be now."""
         acts = self._look()
+        self._again_not_ours()
         for computer, name in members.items():
             if computer == self.me:
                 continue
@@ -574,6 +581,31 @@ class Peers:
             del self._copies[computer]
             for conn in [k for k, c in self._conns.items() if c.computer == computer]:
                 self._drop(acts, conn, UNPAIRED)
+        return acts + self._due()
+
+    def set_owed(self, owed: Iterable[str], out: bool) -> list[Action]:
+        """The keys this copy still calls to hand a removal it made (A8.9's deliveries: a removed
+        computer's, or every other member's for Unpair this computer), and whether this copy is out
+        of its cluster. Out, it calls only those (and targets not yet known by a key, to learn
+        whose they are); a target refused as not of the cluster whose key is owed is tried again,
+        waiting longer each time, until the delivery is done."""
+        acts = self._look()
+        owed_now = frozenset(k.lower() for k in owed)
+        if owed_now != self._owed or out != self.out:
+            self._owed, self.out = owed_now, out
+            self._again_not_ours()
+        return acts + self._due()
+
+    def _again_not_ours(self) -> None:
+        now = self.clock.monotonic()
+        for t in self._targets.values():
+            if t.state is Try.NOT_OURS:
+                t.state, t.at, t.failures = Try.DUE, now, 0
+
+    def forget(self, conn: object) -> list[Action]:
+        """A connection handed to a pairing (A8.8): no copy's, so no longer this module's."""
+        acts = self._look()
+        self._conns.pop(conn, None)
         return acts
 
     def heard(self, name: str) -> list[Action]:
@@ -619,9 +651,10 @@ class Peers:
         self._targets.pop(Address(host, port), None)
         return acts
 
-    def opened(self, attempt: int, conn: object) -> list[Action]:
-        """The connection asked for is up (TLS done): its session starts, its events to come. One
-        asked before sync turned off, or before its target was tried again, is dropped."""
+    def opened(self, attempt: int, conn: object, key: str | None = None) -> list[Action]:
+        """The connection asked for is up (TLS done), to the key with this fingerprint: its session
+        starts, its events to come. One asked before sync turned off, or before its target was
+        tried again, is dropped."""
         acts = self._look()
         found = self._attempt(attempt)
         if found is None or not self.on:
@@ -629,6 +662,8 @@ class Peers:
             return acts
         target, t = found
         t.conn = conn
+        if key is not None:
+            t.key = key.lower()
         where = f"{target.host}:{target.port}" if isinstance(target, Address) else target.name
         self._conns[conn] = _Conn(calling=True, target=target, address=where)
         return acts
@@ -829,7 +864,10 @@ class Peers:
         )
 
     def _tryable(self, t: _Target) -> bool:
-        """A target waiting its turn, whose copy isn't online by another connection."""
+        """A target waiting its turn, whose copy isn't online by another connection; while this
+        copy is out, only one owed a removal, or not yet known by a key."""
+        if self.out and t.key is not None and t.key not in self._owed:
+            return False
         return t.state is Try.DUE and t.computer not in self._online()
 
     def _failure(self, t: _Target) -> None:
@@ -863,6 +901,7 @@ class Peers:
         self._mark(c, computer)
         if c.target is not None and (t := self._targets.get(c.target)) is not None:
             t.state, t.failures, t.refused = Try.REACHED, 0, None
+            t.key = keys.fingerprint(ev.key)
         self._seen(computer, ev)
 
     def _mark(self, c: _Conn, computer: str) -> None:
@@ -889,11 +928,13 @@ class Peers:
         if t is None or t.conn != conn:
             return
         t.conn = None
+        if ev.fingerprint and not ev.by_other:  # the key this side refused, or saw
+            t.key = ev.fingerprint.lower()
         if c.ready:
             self._rest(t)
         elif ev.reason == session.THIS_COMPUTER and not ev.by_other:
             t.state = Try.MINE
-        elif ev.reason in _NOT_OURS and not ev.by_other:
+        elif ev.reason in _NOT_OURS and not ev.by_other and t.key not in self._owed:
             t.state = Try.NOT_OURS
         else:
             if ev.reason == session.NEWER and t.computer in self._copies:

@@ -904,3 +904,74 @@ def test_a_file_gone_when_read_again_keeps_its_row_saying_so_and_no_row_is_made(
     assert r is not None and r.cause == "other"
     assert _rows(index)["1.flac"][2] == r.error != was  # the system's words for a file gone
     assert set(_rows(index)) == {"1.flac"}
+
+
+# ---------- an empty root: no file the scan wouldn't skip (R20.11, A8.8)
+
+from musikata_core.scanner import Listed, holds_nothing, listing  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "listed, skip, empty",
+    [
+        ([], (), True),
+        ([Listed("")], (), True),
+        ([Listed("", files=((".DS_Store", True),))], (), True),
+        ([Listed("", files=(("desktop.ini", True),))], (), True),
+        ([Listed("", files=(("notes.txt", False),))], (), False),
+        ([Listed("", files=(("song.mp3", False),))], (), False),
+        ([Listed(""), Listed(".musikata", True, (("root.json", False),))], (), True),
+        ([Listed(""), Listed(".musikata", False, (("root.json", False),))], (), True),
+        ([Listed(""), Listed("a", True), Listed("a/b", False, (("x.mp3", False),))], (), True),
+        ([Listed(""), Listed("a", files=((".musikataignore", False), ("x.mp3", False)))], (), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("a",), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("/a/",), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("a/b",), True),
+        ([Listed(""), Listed("a"), Listed("a/b", files=(("x.mp3", False),))], ("b",), False),
+        ([Listed(""), Listed("a", unreadable=True)], (), False),
+        ([Listed(""), Listed(".hidden", True, unreadable=True)], (), True),
+        ([Listed("", files=((".musikataignore", False), ("x.mp3", False)))], (), True),
+    ],
+)
+def test_a_root_is_empty_when_it_holds_no_file_the_scan_wouldnt_skip(listed, skip, empty):
+    """Decision 6: hidden files and folders, a folder holding .musikataignore, the settings'
+    skipped folders, .musikata and all inside them are skipped; any other file, of any kind,
+    makes the root not empty, and so does a folder that couldn't be read."""
+    assert holds_nothing(listed, skip) is empty
+
+
+def test_the_listing_stops_at_the_first_file_that_counts():
+    def endless():
+        yield Listed("", files=(("x.flac", False),))
+        raise AssertionError("listed past the first file that counts")
+
+    assert holds_nothing(endless()) is False
+
+
+def test_the_listing_of_a_real_folder_follows_links_once_and_says_hidden(tmp_path):
+    (tmp_path / ".musikata").mkdir()
+    (tmp_path / ".musikata" / "root.json").write_text("{}")
+    (tmp_path / "a").mkdir()
+    (tmp_path / "a" / ".DS_Store").write_text("")
+    (tmp_path / "a" / "back").symlink_to(tmp_path)  # a loop: listed once
+    found = list(listing(str(tmp_path)))
+    assert [f.folder for f in found] == ["", ".musikata", "a"]
+    assert found[1].hidden and found[2].files == ((".DS_Store", True),)
+    assert holds_nothing(found)
+    (tmp_path / "a" / "cover.jpg").write_text("")
+    assert not holds_nothing(listing(str(tmp_path)))
+
+
+def test_a_folder_that_cant_be_read_is_listed_as_such(tmp_path, monkeypatch):
+    (tmp_path / "a").mkdir()
+    real = os.scandir
+
+    def scandir(path):
+        if str(path).endswith("a"):
+            raise PermissionError(13, "Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    found = list(listing(str(tmp_path)))
+    assert found[-1] == Listed("a", unreadable=True)
+    assert not holds_nothing(found)

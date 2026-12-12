@@ -469,15 +469,42 @@ def test_a_copy_left_alone_joining_another_cluster_keeps_its_removals_aside_and_
     assert sim.pair_live(2, 0, empty=False)
     pa, pb = sim.last
     assert pa.outcome.kind is pairing.Kind.JOIN and pa.outcome.caller_introduces is False
-    assert sim.copies[0].records.cluster != old and sim.copies[0].aside.cluster == old
-    owed = cluster.deliveries(sim.copies[0].aside, sim.copies[0].computer, sim.copies[0].delivered)
+    (aside,) = sim.copies[0].aside
+    assert sim.copies[0].records.cluster != old and aside.records.cluster == old
+    owed = aside.owed(sim.copies[0].computer, sim.copies[0].delivered)
     assert [d.computer for d in owed] == [sim.copies[1].computer]
     sim.join(1)
     sim.heal()
     laptop = sim.copies[1]
     assert not laptop.inside and laptop.view().notice(laptop.fp).kind == cluster.REMOVED
-    assert not cluster.deliveries(
-        sim.copies[0].aside, sim.copies[0].computer, sim.copies[0].delivered
-    )
+    assert sim.copies[0].aside == ()  # delivered: no longer kept
     v = sim.verdict()
     assert v.inside == frozenset({0, 2, 3}) and v.agreed and not sim.gaps()
+
+
+def test_two_joins_keep_both_clusters_aside_until_each_removal_is_delivered():
+    """b04 part A (re-review of S2, finding 3): Desktop, alone in C1 owing Laptop a removal, joins
+    X; then, alone in X owing Studio-PC and Media-PC theirs, joins Y. Only X was kept aside, so
+    C1's removal was lost and Laptop held itself in, never told. Both are kept now, each dropped
+    once its removals are delivered, and every removed computer is told."""
+    sim = Sim(6, seed=7)
+    d, lap, s, mini, off, srv = range(6)
+    assert sim.pair_live(d, lap)
+    c1 = sim.copies[d].records.cluster
+    sim.cut(lap)
+    assert sim.remove(d, lap)
+    assert sim.pair_live(s, mini) and sim.pair_live(s, d, empty=False)
+    x = sim.copies[d].records.cluster
+    sim.cut(s)
+    sim.cut(mini)
+    assert sim.remove(d, s) and sim.remove(d, mini)
+    assert sim.pair_live(off, srv) and sim.pair_live(off, d, empty=False)
+    assert [a.records.cluster for a in sim.copies[d].aside] == [c1, x]
+    for n in (lap, s, mini):
+        sim.join(n)
+    sim.heal()
+    for n in (lap, s, mini):
+        c = sim.copies[n]
+        assert not c.inside and c.view().notice(c.fp).kind == cluster.REMOVED
+    assert sim.copies[d].aside == () and not sim.gaps()
+    assert sim.verdict().inside == frozenset({d, off, srv})

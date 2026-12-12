@@ -1408,6 +1408,83 @@ def delivered(records: Records, computer: str, key: str, holds: Iterable[str]) -
     )
 
 
+# ---------- clusters left, kept aside for the removals this copy made there
+
+MAX_ASIDE = 8  # clusters kept aside at once: beyond, the oldest goes first
+
+
+@dataclass(frozen=True)
+class Aside:
+    """The records of a cluster this copy left: alone in it, it joined another, or out of it, it
+    founded anew (A8.8). They are kept only to hand out the removals this copy signed there with
+    `key`, its key in that cluster (never any other key the records hold under its id), to the
+    computers they remove, and are dropped once every one is delivered (A8.9)."""
+
+    records: Records
+    key: str  # this copy's key's fingerprint in that cluster
+
+    def removals(self) -> tuple[Removal, ...]:
+        """The removals this copy signed there."""
+        return tuple(r for r in self.records.work_out().removals if r.remover == self.key)
+
+    def owed(self, computer: str, delivered: Iterable[str]) -> tuple[Delivery, ...]:
+        """The calls still to make to deliver them (`deliveries`, its own removals alone)."""
+        mine = {r.fingerprint for r in self.removals()}
+        return tuple(d for d in deliveries(self.records, computer, delivered) if d.removal in mine)
+
+    def removes(self, fingerprint: str) -> bool:
+        """Whether one of them removes this key."""
+        fp = fingerprint.lower()
+        return any(r.removed == fp for r in self.removals())
+
+    def proof(self, fingerprint: str, computer: str | None = None) -> tuple[Record, ...]:
+        """What a refusal of this key (or of a key under `computer`, the id it proved a key for)
+        hands it: each of its removals naming it, after the records that make this copy's key
+        known there."""
+        fp = fingerprint.lower()
+        named = [
+            r for r in self.removals() if r.removed == fp or (computer and r.computer == computer)
+        ]
+        if not named:
+            return ()
+        c = self.records.work_out()
+        chain = self.records._chain(self.key, c.known_depth, c.introductions_of)
+        out: dict[str, Record] = {r.fingerprint: r for r in chain}
+        for r in sorted(named, key=_sort_key):
+            out[r.fingerprint] = r
+        return tuple(out.values())
+
+    def delivered(self, computer: str, key: str, holds: Iterable[str]) -> frozenset[str]:
+        """Of its removals, those delivered now that `key` is known to hold `holds`."""
+        mine = {r.fingerprint for r in self.removals()}
+        return delivered(self.records, computer, key, holds) & mine
+
+
+def aside_key(records: Records, computer: str, own: str) -> str:
+    """This copy's key in a cluster it leaves: its own key (`own`) while that is in; else the key
+    under its id that removed itself there (it left, then made a new key, A8.4), the latest;
+    else `own`."""
+    c = records.work_out()
+    if c.is_in(own):
+        return own.lower()
+    left = [r for r in c.removals if r.remover == r.removed and r.computer == computer]
+    return max(left, key=lambda r: (r.time, r.fingerprint)).remover if left else own.lower()
+
+
+def keep_aside(
+    kept: Iterable[Aside], new: Aside | None, computer: str, delivered: Iterable[str]
+) -> tuple[Aside, ...]:
+    """The clusters kept aside once `new` joins them: one per cluster (the newer kept), those
+    with a removal still to deliver, at most MAX_ASIDE (the oldest dropped first)."""
+    done = set(delivered)
+    out: dict[str, Aside] = {}
+    for a in (*kept, *([new] if new is not None else [])):
+        out.pop(a.records.cluster, None)
+        out[a.records.cluster] = a
+    owing = [a for a in out.values() if a.owed(computer, done)]
+    return tuple(owing[-MAX_ASIDE:])
+
+
 # ---------- cluster.json
 
 
@@ -1424,9 +1501,8 @@ class Kept:
     member_unknown: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     problems: tuple[str, ...] = ()
     delivered: frozenset[str] = frozenset()  # the removals this copy made that are delivered
-    # the records of a cluster this copy was alone in before it joined another (pairing), kept
-    # only to hand the removals it made there to the computers they remove (A8.9)
-    aside: Records | None = None
+    # the clusters this copy left, kept aside only to hand out the removals it made there (A8.9)
+    aside: tuple[Aside, ...] = ()
 
 
 _FILE_FIELDS = (
@@ -1478,15 +1554,24 @@ def from_file(data: object) -> Kept:
             notice, closed = fp.lower(), raw.get("closed") is True
         else:
             problems.append("the notice's removal isn't held: dropped")
-    aside: Records | None = None
+    aside: list[Aside] = []
     raw_aside = data.get("aside")
-    if raw_aside is not None:
-        taken = take(raw_aside) if isinstance(raw_aside, list) else None
-        if taken is None:
-            problems.append("aside isn't a cluster's records: dropped")
-        else:
-            aside = taken.records
-    held = {**(aside.held if aside is not None else {}), **records.held}
+    for raw in raw_aside if isinstance(raw_aside, list) else ():
+        items, key = (raw.get("records"), raw.get("key")) if isinstance(raw, Mapping) else (0, 0)
+        taken = take(items) if isinstance(items, list) else None
+        if taken is None or not isinstance(key, str) or not _HEX64.fullmatch(key):
+            problems.append("an aside that isn't a cluster's records and a key: dropped")
+            continue
+        aside.append(Aside(taken.records, key.lower()))
+    if raw_aside is not None and not isinstance(raw_aside, list):
+        problems.append("aside isn't a list: dropped")
+    if len(aside) > MAX_ASIDE:
+        problems.append(f"more than {MAX_ASIDE} clusters aside: the oldest dropped")
+        aside = aside[-MAX_ASIDE:]
+    held: dict[str, Record] = {}
+    for a in aside:
+        held.update(a.records.held)
+    held.update(records.held)
     done = data.get("delivered")
     delivered: frozenset[str] = frozenset()
     if isinstance(done, list):
@@ -1499,7 +1584,9 @@ def from_file(data: object) -> Kept:
             problems.append("a delivered mark whose removal isn't held: dropped")
     elif done is not None:
         problems.append("delivered isn't a list: dropped")
-    return Kept(records, notice, closed, unknown, member_unknown, tuple(problems), delivered, aside)
+    return Kept(
+        records, notice, closed, unknown, member_unknown, tuple(problems), delivered, tuple(aside)
+    )
 
 
 def to_file(kept: Kept) -> dict[str, Any]:
@@ -1533,6 +1620,6 @@ def to_file(kept: Kept) -> dict[str, Any]:
         out["notice"] = {"removal": kept.notice, "closed": kept.closed}
     if kept.delivered:
         out["delivered"] = sorted(kept.delivered)
-    if kept.aside is not None:
-        out["aside"] = kept.aside.to_json()
+    if kept.aside:
+        out["aside"] = [{"key": a.key, "records": a.records.to_json()} for a in kept.aside]
     return out

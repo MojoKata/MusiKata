@@ -99,6 +99,7 @@ REMOVED = session.REMOVED  # the newcomer's key is one the introducer's records 
 THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
 NOT_PAIRED = "not paired"  # one cluster said, but a side's records don't hold the other in
 NEW_KEY = session.NEW_KEY  # the newcomer's id held here with another key, and no one was asked
+NOT_KEPT = "not kept"  # what this side was to keep couldn't be written: nothing of it said
 
 
 class Kind(Enum):
@@ -339,6 +340,7 @@ class Pairing:
         # the id of the computer the user agreed to pair again with a new key (R20.12): Pair again
         # on its line (the caller's), or the request that asked "It has a new key" (the listener's)
         self.again = again
+        self.asked_name = ""  # the member a re-key replaces, named as this copy's records hold it
         self._facts, self._records, self._random = facts, records, random
         self.requests, self.address = requests, address
         self.stage = Stage.COMMITTING
@@ -359,9 +361,9 @@ class Pairing:
         # records the other's bye handed this side that it keeps: the removal of its own key, or
         # the introduction that replaced it, added to its own records of that cluster (A8.9)
         self.learned: cluster.Records | None = None
-        # the newcomer's: the records of the cluster it was alone in, when it joined another: kept
-        # aside only to hand the removals it made there to the computers they remove (A8.9)
-        self.aside: cluster.Records | None = None
+        # the cluster this copy leaves (alone in it, it joins another; out of it, it founds anew),
+        # kept aside only to hand out the removals it signed there (`cluster.keep_aside`, A8.9)
+        self.aside: cluster.Aside | None = None
         self.farewell: tuple[Message, ...] = ()  # what this side's bye hands the other
         self.shown = False  # a request this computer's Requests let through
         self.instead = False  # kept in the place of this computer's own call to it (crossing)
@@ -410,8 +412,14 @@ class Pairing:
                 self._end(answer)
                 return []
             self.shown, self.instead = True, answer == INSTEAD
-        if not calling and computer and new_key(view, computer, keys.fingerprint(other)):
+        asked = not calling and not self.instead  # a request shown; a call kept in the panel's
+        # place keeps the `again` it was built with (none, or Pair again's pick)
+        if asked and computer and new_key(view, computer, keys.fingerprint(other)):
             self.again = computer  # the request asks "Pair 'Laptop' again …? It has a new key."
+        self.asked_name = ""
+        if self.again is not None and view is not None:
+            held_as = view.member(self.again)
+            self.asked_name = "" if held_as is None else held_as.name
         self._number = self._random(NUMBER_BYTES)
         if len(self._number) != NUMBER_BYTES:
             raise ValueError(f"a pairing's number is {NUMBER_BYTES} random bytes")
@@ -517,6 +525,15 @@ class Pairing:
             # place, is this computer's own pairing with the computer its user picked
             self.requests.cancel(keys.fingerprint(self.other_key), self.address)
         self._end(CANCELLED)
+
+    def unkept(self, detail: str = "") -> None:
+        """What this side was to keep (the introducer's records before it sends them, the
+        newcomer's before its `joined`) couldn't be written: the pairing ends here, whatever stage
+        it reached, and the edge says none of what that step gave ("Couldn't pair with Desktop.
+        Nothing changed.")."""
+        if self.stage is not Stage.ENDED:
+            self.records = self.aside = None  # nothing of it kept: "Nothing changed."
+            self._end(NOT_KEPT, detail=detail)
 
     def drop(self, reason: str) -> None:
         """Ended from outside, never shown here: CROSSED (the other pairing of two crossing kept),
@@ -629,6 +646,9 @@ class Pairing:
         assert self._own is not None and self.theirs is not None and self.mine is not None
         now = self._now_ms()
         held = None if result.founds else self._records()
+        old = self._records() if result.founds else None
+        if old is not None:  # out of its old cluster, founding anew: the old one kept aside
+            self.aside = self._set_aside(old)
         if held is None:
             founding = cluster.found(
                 self._own, self.mine.library, self.me.computer, self.me.name, now
@@ -643,6 +663,10 @@ class Pairing:
             self._end(REMOVED)
             return
         member = view.member(self.theirs.computer)
+        by_key = view.member_by_key(newcomer)
+        if by_key is not None and by_key.computer != self.theirs.computer:
+            self._end(session.MALFORMED, detail="a member's key under another id")
+            return
         if member is not None and member.fingerprint != newcomer and self.again != member.computer:
             self._end(NEW_KEY)  # a member's id under another key: only when the user was asked
             return
@@ -692,7 +716,7 @@ class Pairing:
         if old is not None and old.cluster == records.cluster:
             records = records.merge(old)
         elif old is not None:
-            self.aside = old
+            self.aside = self._set_aside(old)
         name = cluster.rename(self._own, records.cluster, self.me.name, self._now_ms())
         self.records = records.add([name]).records
         self._paired()
@@ -708,6 +732,11 @@ class Pairing:
             self.records = added.records
         self._paired()
         return True
+
+    def _set_aside(self, old: cluster.Records) -> cluster.Aside:
+        assert self._own is not None
+        own = keys.fingerprint(self._own.public)
+        return cluster.Aside(old, cluster.aside_key(old, self.me.computer, own))
 
     def _paired(self) -> None:
         self.stage = Stage.PAIRED
@@ -742,7 +771,7 @@ class Pairing:
         )
         before, self.stage = self.stage, Stage.ENDED
         # a request ended before its words were confirmed, not by the person here: back off
-        ours = not by_other and reason in (CANCELLED, BUSY, CROSSED)
+        ours = not by_other and reason in (CANCELLED, BUSY, CROSSED, NOT_KEPT)
         if self.shown and before is not Stage.EXCHANGING and not ours and self.requests:
             self.requests.aborted()
         self._release()
@@ -792,10 +821,16 @@ class Requests:
         self._aborted = 0  # requests ended early since the last reset
         self._busy_until: float | None = None  # unknown callers told "busy" until then
 
-    def pick(self, fingerprint: str | None) -> None:
-        """This computer's panel opened on a computer (its key as TLS showed it), or closed."""
+    def pick(self, fingerprint: str | None) -> Request | None:
+        """This computer's panel opened on a computer (its key as TLS showed it), or closed. A
+        pick drops a request open from elsewhere, as Find computers does: it is returned for the
+        app to drop (its caller told BUSY)."""
         self.picked = None if fingerprint is None else fingerprint.lower()
         self._instead = False
+        if fingerprint is None:
+            return None
+        dropped, self.open = self.open, None
+        return dropped
 
     def ignoring(self, fingerprint: str, address: str = "") -> bool:
         """Whether Cancel ignores this key, or this caller's address (its host, the port aside),
@@ -830,11 +865,8 @@ class Requests:
         caller not a `member` while backing off, a request open until its pairing ends, its
         minutes included, the panel on another pick)."""
         fp = fingerprint.lower()
-        if self.ignoring(fp, address) or (not member and self.backing_off()):
-            return BUSY
-        if self.picked is not None:
-            if self.picked != fp:
-                return BUSY
+        if self.picked is not None and self.picked == fp:  # the computer the person picked here:
+            # before any ignore or back-off, so picking it always gets through
             if session.kept(self.computer, computer, own_called=True):
                 return CROSSED
             if self._instead:
@@ -842,7 +874,9 @@ class Requests:
             self._instead = True
             self.open = Request(fp, computer, address, self.clock.monotonic())
             return INSTEAD
-        if self.open is not None:
+        if self.ignoring(fp, address) or (not member and self.backing_off()):
+            return BUSY
+        if self.picked is not None or self.open is not None:
             return BUSY
         self.open = Request(fp, computer, address, self.clock.monotonic())
         return SHOW
@@ -864,9 +898,11 @@ class Requests:
 
     def find(self) -> Request | None:
         """Find computers pressed here: the request open from elsewhere, which the app drops (its
-        caller told BUSY), or None; the back-off reset."""
+        caller told BUSY), or None; the back-off reset, and every key and address Cancel ignores
+        forgotten: the person here is choosing whom to pair with."""
         dropped, self.open = self.open, None
         self.reset()
+        self._ignored = {}
         return dropped
 
 
@@ -981,10 +1017,14 @@ def name_clash(name: str, view: cluster.Cluster | None, computer: str) -> bool:
 
 
 def new_key(view: cluster.Cluster | None, computer: str, fingerprint: str) -> bool:
-    """Whether the cluster holds the caller's id with another key: the request asks "Pair 'Laptop'
-    again at 192.168.1.41? It has a new key." (R20.12)."""
+    """Whether the cluster holds the caller's id with another key, the caller's key no member's:
+    the request asks "Pair 'Laptop' again at 192.168.1.41? It has a new key." (R20.12), naming the
+    member as the records hold it (`Pairing.asked_name`). A member's own key under another
+    member's id is never asked about: the pairing ends."""
     member = None if view is None else view.member(computer)
-    return member is not None and not keys.same_fingerprint(member.fingerprint, fingerprint)
+    if member is None or view is None or view.is_in(fingerprint):
+        return False
+    return not keys.same_fingerprint(member.fingerprint, fingerprint)
 
 
 # ---------- the texts (S09, S10, X09)
@@ -1074,7 +1114,7 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         return None if e.they_pressed or unpressed_request else (f"{name} didn't answer", _NOTHING)
     if reason == BUSY:
         return (
-            (f"{name} is busy.", "Press Find computers there, then try again.")
+            (f"{name} is busy.", "Press Find computers there and pick this computer.")
             if e.by_other
             else None
         )

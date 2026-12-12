@@ -5959,7 +5959,7 @@ ENDINGS = (   # what ends a pairing, as the panel says it (R20.10, R20.11), each
     ("THE WORDS DIDN'T MATCH", ("warn", "The words didn't match", "Nothing changed. Pair again for new words.")),
     ("DESKTOP PRESSED CANCEL", ("warn", "Desktop cancelled", "Nothing changed.")),
     ("NO ANSWER IN A MINUTE", ("warn", "Desktop didn't answer", "Nothing changed.")),
-    ("DESKTOP PAIRING WITH ANOTHER", ("warn", "Desktop is busy.", "Press Find computers there, then try again.")),
+    ("DESKTOP PAIRING WITH ANOTHER", ("warn", "Desktop is busy.", "Press Find computers there and pick this computer.")),
     ("NO ANSWER AT ITS ADDRESS", ("warn", "Couldn't reach Desktop.", "Press Find computers there.")),
     ("NOT ENOUGH ROOM HERE", ("warn", "212 GB needed, 180 GB free", "There isn't room here for Desktop's library. "
                               "Nothing was written.")),
