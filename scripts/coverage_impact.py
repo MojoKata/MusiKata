@@ -15,7 +15,12 @@ scripts/areas.py) has a row too, however little it moved: the owner's ask of Dec
 sees every area a change touches. Each After figure carries its band's mark (BANDS), and a Legend
 line under the table says what they mean. The figures are worked out from the counts, unrounded.
 
-    coverage_impact.py --pr N BASE_RUN HEAD_RUN   those runs, the pull request's areas"""
+    coverage_impact.py --pr N BASE_RUN HEAD_RUN   those runs, the pull request's areas
+    coverage_impact.py ... --since REF            the areas of what changed from REF to the head
+
+A stacked pull request from a fork lists its predecessors' files as its own (its base can only be
+master), so `--since` names its predecessor's branch or tip: the areas are those of `git diff
+REF...HEAD`, HEAD the head run's commit, in this checkout."""
 
 from __future__ import annotations
 
@@ -201,6 +206,24 @@ def runs_for_pr(gh: Gh, pr: int) -> tuple[dict[str, str], dict[str, str]]:
     )
 
 
+Git = Callable[[list[str]], str]
+
+
+def git(args: list[str]) -> str:
+    """`git` with `args` in this checkout, its output."""
+    return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
+
+
+def changed_since(git: Git, ref: str, head: str) -> list[str]:
+    """The paths changed from `ref` (where the branch left it) to `head`."""
+    return git(["diff", "--name-only", f"{ref}...{head}"]).split()
+
+
+def head_sha(gh: Gh, run: str) -> str:
+    """The commit a run ran on."""
+    return json.loads(gh(["run", "view", str(run), "--repo", REPO, "--json", "headSha"]))["headSha"]
+
+
 def pr_files(gh: Gh, pr: int) -> list[str]:
     """The paths the pull request changes."""
     found = json.loads(gh(["pr", "view", str(pr), "--repo", REPO, "--json", "files"]))
@@ -235,7 +258,7 @@ def report(gh: Gh, base: dict[str, str], head: dict[str, str], touches: Iterable
     )
 
 
-def main(argv: list[str] | None = None, gh: Gh = gh) -> int:
+def main(argv: list[str] | None = None, gh: Gh = gh, git: Git = git) -> int:
     p = argparse.ArgumentParser(prog="coverage_impact.py", description=__doc__.split("\n\n")[0])
     p.add_argument("runs", nargs="*", metavar="RUN", help="the base run and the head run, by id")
     p.add_argument(
@@ -243,6 +266,7 @@ def main(argv: list[str] | None = None, gh: Gh = gh) -> int:
         type=int,
         help="the pull request: its areas, and master's last green run against its",
     )
+    p.add_argument("--since", metavar="REF", help="the areas of what changed from REF to the head")
     a = p.parse_args(argv)
     if a.pr is not None and not a.runs:
         base, head = runs_for_pr(gh, a.pr)
@@ -250,7 +274,11 @@ def main(argv: list[str] | None = None, gh: Gh = gh) -> int:
         base, head = {"id": a.runs[0]}, {"id": a.runs[1]}
     else:
         p.error("give --pr N, the base run and the head run, or both")
-    touches = touched(pr_files(gh, a.pr)) if a.pr is not None else set()
+    if a.since:
+        sha = head.get("sha") or head_sha(gh, head["id"])
+        touches = touched(changed_since(git, a.since, sha))
+    else:
+        touches = touched(pr_files(gh, a.pr)) if a.pr is not None else set()
     sys.stdout.write(report(gh, base, head, touches))
     return 0
 
