@@ -180,6 +180,48 @@ def combine(
     return [out[k] for k in sorted(out)]
 
 
+# ---------- names some copy can't make (R20.17)
+
+NAMED = "name"  # a "Can't be named" listing's field; its key the computer
+
+
+def unnamed(
+    clashed: Mapping[str, str], idents: Mapping[str, str | None], who: Mapping[str, Sequence[str]]
+) -> list[Listing]:
+    """The "Can't be named on Laptop: 14 songs" listings (R20.17, A8.15): one per computer that
+    can't make some of the library's names (`clashed`, each path's reason, `names.clashes`;
+    `who`, each path's computers, `names.blame`; `idents`, each path's hash), a row per reason
+    with its songs, none landed. Its id is its computer's and its songs', the same on every copy;
+    worked out anew from the library each time (`with_unnamed`), never settled: Rename
+    everywhere renames its songs, and the listing goes."""
+    by: dict[str, dict[str, list[Song]]] = {}
+    for path, why in clashed.items():
+        for computer in who.get(path, ()):
+            by.setdefault(computer, {}).setdefault(why, []).append((path, idents.get(path)))
+    out = []
+    for computer, reasons in by.items():
+        songs = tuple(sorted({s for ss in reasons.values() for s in ss}, key=_sort_key))
+        rows = tuple(
+            Row(why, (computer,), (), None, tuple(sorted(ss, key=_sort_key)), False)
+            for why, ss in sorted(reasons.items())
+        )
+        doc = [NAMED, computer, [list(_song_json(s).values()) for s in songs]]
+        lid = hashlib.sha256(canonical(doc).encode()).hexdigest()
+        out.append(Listing(lid, NAMED, rows, songs, computer))
+    return sorted(out, key=lambda x: x.id)
+
+
+def _sort_key(s: Song) -> tuple[str, str]:
+    return s[0], s[1] or ""
+
+
+def with_unnamed(kept: Iterable[Listing], found: Iterable[Listing]) -> list[Listing]:
+    """The listings kept, those of names some copy can't make replaced by `found` (`unnamed`):
+    worked out from the library each time, so one renamed since is gone."""
+    out = {x.id: x for x in kept if x.field != NAMED} | {x.id: x for x in found}
+    return [out[k] for k in sorted(out)]
+
+
 # ---------- listings.json
 
 

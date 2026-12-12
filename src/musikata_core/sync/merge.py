@@ -85,7 +85,6 @@ from __future__ import annotations
 import dataclasses
 import json
 import posixpath
-import re
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -93,6 +92,7 @@ from typing import Any
 
 from musikata_core import patterns
 from musikata_core.sync import log as logs
+from musikata_core.sync import names
 
 Ref = tuple[str, int]  # an entry: its log identity and number
 
@@ -444,30 +444,18 @@ def _str(c: Mapping[str, Any], key: str) -> str:
     return v
 
 
-_DRIVE = re.compile(r"[A-Za-z]:")
-
-
-def path_wrong(path: str) -> str | None:
-    """Why `path` isn't a path a change or a row may name (None when it is): under the root, with
-    `/` between its parts, none of them empty, `.` or `..`, no drive, backslash or NUL (as
-    `history.under_root`), and not in the root's `.musikata` in any case or Unicode form, nor as
-    Windows reads it (`.musikata.` and `.musikata ` are it there: trailing dots and spaces go).
-    One check for the merge's changes and the record's and a snapshot's rows."""
-    parts = path.split("/")
-    if not path or "\\" in path or "\0" in path or _DRIVE.match(path):
-        return "isn't a path under the root"
-    if any(p in ("", ".", "..") for p in parts):
-        return "isn't a path under the root"
-    if name_key(parts[0]).rstrip(" .") == ".musikata":
-        return "isn't a path under the root"
-    return None
+# One check of a path a change or a row may name (`names.problem`: under the root, with `/`
+# between its parts, none of them empty, `.` or `..`, no drive, backslash or NUL, as
+# `history.under_root`, and not in the root's `.musikata` in any case or Unicode form, nor as
+# Windows reads it), for the merge's changes, the record's and a snapshot's rows and the plan.
+path_wrong = names.problem
 
 
 def _path(c: Mapping[str, Any], key: str) -> str:
     """A path a change names, NFC (`path_wrong`); else _Bad, the change passed by."""
     v = _str(c, key)
-    if (why := path_wrong(v)) is not None:
-        raise _Bad(why)
+    if path_wrong(v) is not None:
+        raise _Bad("isn't a path under the root")
     return nfc(v)
 
 

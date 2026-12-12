@@ -26,7 +26,10 @@ log order per log (`merge.ready`); the plan is only what they make of the folder
 
 **Waiting.** A song set aside (`aside`, A8.17), or held by a first pairing's listing, has every
 step wait behind it (`waiting`), never passed by, unless it is tried again now (`retry`); the rest
-flow on. A song this copy's own scans found missing (`away`) isn't fetched back.
+flow on. A song this copy's own scans found missing (`away`) isn't fetched back. A song moved or
+placed at a name some copy can't make under the cluster's strictest rule (`names.clashes`: a
+character, a device name, a trailing dot or space, a length, or one name with another but for
+case) waits the same, written on no copy, and the plan says which (`unnamed`) for its listing.
 
 **Many deletes** (R20.16): the files one computer's entries would send to the trash here (each
 `trash`, a `replace`'s old file, an Undo's trashes, which are trashes as any), counted on this copy
@@ -45,8 +48,9 @@ computer's (A8.18); before the first step the batch record, `batch.json`, names 
 its path held and what it will hold; a file placed needs its bytes fetched and room (`room.fits`:
 else the run stops and says how much more is needed); a file changed must still be what the record
 says (else the run stops, for a scan first: an edit made here meanwhile is logged, never written
-over); a file's new path must be free by its name key (A8.15: NFC, case set aside), the file itself
-aside (a rename of case only): taken by a file the record doesn't hold there, the run stops for a
+over); a file's new path must be free by its name key under the cluster's strictest rule (A8.15,
+`names`: NFC, case set aside unless every copy tells it apart), the file itself aside (a rename of
+case only): taken by a file the record doesn't hold there, the run stops for a
 scan (the two files at one path are then the merge's, renamed as A8.11 says); by one that is
 still to leave, the step waits; by one that stays, the song is set aside (a name this folder can't
 hold). A rename never replaces a file (`rename_new`). A step that fails is set aside with why
@@ -81,7 +85,7 @@ from typing import Any, Protocol
 
 from musikata_core import roots, scanner
 from musikata_core.sync import aside as asides
-from musikata_core.sync import listings, merge, record, store
+from musikata_core.sync import listings, merge, names, record, store
 from musikata_core.sync import log as logs
 from musikata_core.sync.merge import Item, Ref, canonical, name_key, nfc
 from musikata_core.sync.record import Row
@@ -169,9 +173,10 @@ class Hold:
 
 @dataclass(frozen=True)
 class Plan:
-    """A batch's steps to make now, in order; those waiting behind a song set aside; the deletes
-    held; the songs a `keep` settled (they stay); the files to fetch (path and the library's
-    file); and the rows no library file is (left as they are)."""
+    """A batch's steps to make now, in order; those waiting behind a song set aside or one no
+    name can be made for; the deletes held; the songs a `keep` settled (they stay); the files to
+    fetch (path and the library's file); the rows no library file is (left as they are); the
+    library's paths some copy can't make, with why (`names.clashes`); and the rule they are by."""
 
     steps: tuple[Step, ...] = ()
     waiting: tuple[Step, ...] = ()
@@ -180,6 +185,8 @@ class Plan:
     send: tuple[Song, ...] = ()  # kept, but no `keep` named it: this copy sends it back too
     fetch: tuple[tuple[str, merge.File], ...] = ()
     stray: tuple[Row, ...] = ()
+    unnamed: tuple[tuple[str, str], ...] = ()
+    rule: names.Rule = names.STRICTEST
 
     @property
     def songs(self) -> frozenset[Song]:
@@ -303,12 +310,14 @@ def plan(
     settled: Choices | None = None,
     away: Collection[tuple[str, str]] = (),
     mine: str | None = None,
+    rule: names.Rule = names.STRICTEST,
 ) -> Plan:
     """The steps that take the folder the record's `rows` say it holds to the library `out` lands
     (the module's "The plan"): a song set aside in `aside` waiting unless in `retry`; each
     computer's deletes past LIMIT held unless `settled` (song as the library had it: `trash` or
     `keep`), never this computer's own (`mine`: made here already); the library's files named by a
-    name in `away` (this copy's own `missing`) not fetched back."""
+    name in `away` (this copy's own `missing`) not fetched back; a song moved or placed at a name
+    the cluster's strictest `rule` can't make (`names.clashes`) waiting, written nowhere."""
     aside = aside or asides.Aside()
     settled = settled or Choices()
     files = out.library.files
@@ -396,6 +405,15 @@ def plan(
                 Step(PLACE, p, (p, files[p].ident), now=row_of(p, files[p]), file=files[p])
             )
 
+    # a name some copy can't make (A8.15), new here: its song's steps wait, written nowhere (a
+    # name this copy holds already, its audio replaced, is no new name)
+    clashed = names.clashes({p: files[p].added for p in files}, rule)
+    here = {nfc(p) for p in rows}
+    unnamed = {s.song for s in every
+               if s.kind in (MOVE, PLACE) and s.dest in clashed and s.dest not in here}  # fmt: skip
+    later_named = [s for s in every if s.song in unnamed]
+    every = [s for s in every if s.song not in unnamed]
+
     # many deletes: each computer's trashes past LIMIT songs held, unless settled
     held_songs: dict[Song, str] = {}  # a song held: by whose hold
     kept: list[Song] = []
@@ -433,7 +451,7 @@ def plan(
         k for k in aside.changes if k not in retry or aside.changes[k].reason == asides.LISTING
     }
     now = [s for s in every if s.song not in waits]
-    later = [s for s in every if s.song in waits]
+    later = [s for s in every if s.song in waits] + later_named
 
     # in order: trashes, moves (each once its path is free), places and rewrites, tags
     taken = {name_key(p) for p in rows} | {name_key(p) for p in files}
@@ -444,7 +462,7 @@ def plan(
     fetch = tuple((s.dest, s.file) for s in ordered if s.file is not None)
     send = tuple(sorted({s.song for s in kept_steps if s.trashed not in settled.named}))
     return Plan(tuple(ordered), tuple(later), tuple(holds), tuple(sorted(kept)), send, fetch,
-                tuple(stray))  # fmt: skip
+                tuple(stray), tuple(clashed.items()), rule)  # fmt: skip
 
 
 # ---------- what entries say to it
@@ -819,7 +837,8 @@ def run(
     recorded = [s for s in steps if id(s) not in held]
     if recorded and not disk.save_batch(batch_doc(recorded, computer, now)):
         return stop(0, UNRECORDED, "batch.json couldn't be written")
-    leaving = {name_key(s.path) for s in recorded if s.kind in (TRASH, MOVE)}
+    key = p.rule.key  # one name under the cluster's rule (A8.15): as the disk spells it or not
+    leaving = {key(s.path) for s in recorded if s.kind in (TRASH, MOVE)}
     for i, s in enumerate(steps):
         if s.song in blocked or id(s) in held:
             blocked.add(s.song)
@@ -832,11 +851,12 @@ def run(
                 put_aside(s, asides.FAILED, "it isn't what the record says; a scan logged nothing")
                 continue
             return stop(i, RESCAN, s.path)  # changed here since the record: scanned first
-        if s.kind in (MOVE, PLACE):  # names compared by key: a disk spells them its own way
+        if s.kind in (MOVE, PLACE):  # names compared by the rule's key: a disk spells them its way
             src = s.path if s.kind == MOVE else None
-            others = [x for x in disk.named(s.dest) if src is None or not disk.same(x, src)]
-            known = {name_key(k) for k in out} if others else set()
-            strange = [x for x in others if name_key(x) not in known]
+            others = [x for x in disk.named(s.dest) if key(x) == key(s.dest)
+                      and (src is None or not disk.same(x, src))]  # fmt: skip
+            known = {key(k) for k in out} if others else set()
+            strange = [x for x in others if key(x) not in known]
             if strange and name_key(s.dest) in looked:  # a folder, a file the scan doesn't read
                 put_aside(s, asides.NAME, f"{strange[0]} holds its name; the scan doesn't read it")
                 continue
@@ -844,7 +864,7 @@ def run(
                 return stop(i, RESCAN, s.dest)  # a file the record doesn't hold there
             if others:
                 blocked.add(s.song)
-                if any(name_key(x) in leaving for x in others):
+                if any(key(x) in leaving for x in others):
                     waiting.append(s)  # still to leave: the next batch
                 else:
                     put_aside(s, asides.NAME, f"{others[0]} holds its name in this folder")
@@ -872,7 +892,7 @@ def run(
             put_aside(s, *asides.reason_of(e))
             continue
         _after(out, s)
-        leaving.discard(name_key(s.path))
+        leaving.discard(key(s.path))
         done.append(s)
         if s.kind == MOVE:  # set aside later, it is named where it is now
             now_at = (s.dest, s.song[1])
@@ -1039,6 +1059,14 @@ def _rename_new(src: str, dst: str, platform: str) -> None:
         raise
 
 
+def refused_here(path: str, platform: str = sys.platform) -> None:
+    """OSError (EINVAL: set aside as a name) for a name Windows can't make, on Windows, whatever
+    rule the plan was given: `a:b` would be a stream of `a`, `a.` the file `a`, `CON` the console
+    (A8.15)."""
+    if platform.startswith("win") and (why := names.WINDOWS_NTFS.refuses(path)) is not None:
+        raise OSError(errno.EINVAL, f"a name Windows can't make ({why})", path)
+
+
 class Folder:
     """The music folder on a real disk (`Disk`): `read(full path)` reads a file as the scan does
     (None when there is none), `trash(full path)` moves one to the system's trash (where it put
@@ -1199,6 +1227,7 @@ class Folder:
     def move(self, path: str, to: str) -> None:
         """Renamed, never over a file; across drives (a linked folder on another), copied beside
         its new name, checked, renamed into it, then the original removed."""
+        refused_here(to)
         src, dst = self.full(path), os.path.join(self.folder_of(to), to.rpartition("/")[2])
         self._changed(path, to)
         try:
@@ -1240,6 +1269,7 @@ class Folder:
         w = self._waiting(step)
         if w is None:
             raise FileNotFoundError(errno.ENOENT, "its bytes aren't here", step.path)
+        refused_here(step.path)
         dst = os.path.join(self.folder_of(step.path), step.path.rpartition("/")[2])
         self._changed(step.path)
         rename_new(w, dst)

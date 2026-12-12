@@ -338,3 +338,39 @@ def test_aside_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_re
         written = json.load(f)
     assert written == example
     jsonschema.validate(written, schema)
+
+
+def test_claim_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.18: A2.10's example reads back as a claim whose file is the example, and what taking
+    the claim writes is held to the schema."""
+    from musikata_core.sync import claim
+
+    schema = _schema("sync-claim.v1.schema.json")
+    example = EXAMPLES["sync-claim.v1.schema.json"]
+    found = claim.claim_of(example)
+    assert found is not None and found.to_file() == example
+    root = str(tmp_path)
+    assert claim.take(root, found.computer, claim.Found(found))
+    with open(claim.claim_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example | {"counter": example["counter"] + 1}
+    jsonschema.validate(written, schema)
+
+
+def test_a_sharers_saves_as_musikata_writes_them_are_held_to_their_schema_and_a2_10s_is_read(
+    tmp_path,
+):
+    """A8.18: A2.10's example reads back as a sharer's saves whose file is the example, and what
+    a save writes is held to the schema."""
+    from musikata_core.sync import claim
+
+    schema = _schema("sync-shared.v1.schema.json")
+    example = EXAMPLES["sync-shared.v1.schema.json"]
+    me = example["computer"]
+    saves = claim.saves_of(example, me)
+    assert saves.problems == () and saves.to_file() == example
+    root = str(tmp_path)
+    move = {"from": "a.flac", "to": "b.flac", "hash": "ab" * 32}
+    assert claim.save(root, me, "move", 1_765_532_467_300, "Moved 1 file", [move], "Laptop")
+    with open(claim.shared_path(root, me), encoding="utf-8") as f:
+        jsonschema.validate(json.load(f), schema)
