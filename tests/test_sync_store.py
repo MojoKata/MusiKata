@@ -676,13 +676,63 @@ def test_a_key_renewed_first_by_another_musikata_is_used_and_the_old_one_kept(tm
 def test_a_new_key_that_cant_be_made_puts_the_old_one_back(tmp_path, monkeypatch):
     """renew_key's word: on KeyStoreError the old key file is where it was."""
     old = load_key(str(tmp_path), new_key=made).key
+    real, reads = store._read_key_file, []
+
+    def read(path):  # the old key read, then the file another MusiKata is said to be writing
+        reads.append(path)
+        if len(reads) > 1:
+            raise KeyStoreError("is being written")
+        return real(path)
+
     monkeypatch.setattr(store, "_create_key", lambda folder, path, key: False)
-    monkeypatch.setattr(store, "_read_key_file", lambda path: (_ for _ in ()).throw(
-        KeyStoreError("is being written")))  # fmt: skip
+    monkeypatch.setattr(store, "_read_key_file", read)
     with pytest.raises(KeyStoreError):
         store.renew_key(str(tmp_path), old)
     monkeypatch.undo()
     assert load_key(str(tmp_path)).key.public == old.public
+    assert not (tmp_path / store.REMOVED_KEY.format(keys.fingerprint(old.public)[:16])).exists()
+
+
+def test_a_key_file_gone_as_it_is_set_aside_is_made_anew(tmp_path, monkeypatch):
+    old = load_key(str(tmp_path), new_key=made).key
+    real = os.replace
+
+    def gone(a, b):  # the file went between its reading and its setting aside
+        monkeypatch.setattr(os, "replace", real)
+        os.unlink(a)
+        raise FileNotFoundError(2, "gone")
+
+    monkeypatch.setattr(os, "replace", gone)
+    new_one = keys.key_from_seed(bytes([9]) * 32)
+    found = store.renew_key(str(tmp_path), old, new_key=lambda: new_one)
+    assert found.made and found.key.public == new_one.public
+
+
+def test_a_file_put_back_is_its_bytes_or_gone(tmp_path, monkeypatch):
+    """What a pairing that can't be kept writes back (A8.8): the bytes it found, or no file."""
+    path = str(tmp_path / "f.json")
+    assert store.read_bytes(path) is None and store.put_back(path, None)  # none, none
+    assert store.put_back(path, b"{}") and store.read_bytes(path) == b"{}"
+    assert store.put_back(path, None) and not os.path.exists(path)
+    os.makedirs(path)  # a folder in its place can't be removed as a file
+    assert not store.put_back(path, None)
+
+
+def test_bytes_written_with_no_free_temporary_name_or_a_failed_move_leave_nothing(
+    tmp_path, monkeypatch
+):
+    path = str(tmp_path / "f.json")
+    monkeypatch.setattr(store.secrets, "token_hex", lambda n: "same")
+    (tmp_path / ".f.json.same.tmp").write_text("taken")
+    assert not store.write_bytes(path, b"x") and not os.path.exists(path)
+    (tmp_path / ".f.json.same.tmp").unlink()
+
+    def refuse(a, b):
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    assert not store.write_bytes(path, b"x")
+    assert sorted(os.listdir(tmp_path)) == []
 
 
 def test_a_cluster_json_holding_no_usable_records_is_set_aside_before_a_write(tmp_path):

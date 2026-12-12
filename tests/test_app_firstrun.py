@@ -269,6 +269,26 @@ def test_only_a_dialog_closed_once_paired_ends_the_first_start(before, after, en
     assert firstrun.paired_then_closed(before, after) is ends
 
 
+def test_with_no_sync_bridge_the_step_does_nothing_but_not_now(tmp_path, qapp):
+    """A root with no Sync bridge (none made: a root that can't sync): Find computers and a pick
+    do nothing; Not now ends it; the folder's step ignores Not now; the tour's step shows both."""
+    first = firstrun.FirstRun(str(tmp_path / "Music"), str(tmp_path))
+    finished = []
+    first.finished.connect(lambda: finished.append(1))
+    first.notNow()  # the folder's step: nothing to end yet
+    assert finished == []
+    first.offer(None, str(tmp_path / "Tunes"))
+    first.findComputers()
+    first.pick("ab" * 32)
+    first._followed()
+    assert first.property("picked") == "" and first.property("sync") is None
+    assert first.property("folderText") == os.path.join("~", "Tunes")
+    first.notNow()
+    assert finished == [1]
+    first.go(None)
+    assert first.property("step") == firstrun.FOLDER and first.property("folderText") == ""
+
+
 @pytest.fixture
 def step(tmp_path, qapp):
     """The last step over a Sync bridge whose engine is a fake, sync off as on a new computer."""

@@ -309,3 +309,23 @@ def test_a_root_with_no_id_of_its_own_takes_one(tmp_path):
     (base / roots.path_key(str(root))).mkdir(parents=True)
     assert roots.adopt(str(root), NEW, str(base), lambda: True)
     assert roots.root_id(str(root)) == NEW and (base / roots.path_key(str(root))).is_dir()
+
+
+def test_root_json_with_no_free_temporary_name_or_a_failed_move_is_left_as_it_was(
+    tmp_path, monkeypatch
+):
+    root, base, caches, old = opened(tmp_path)
+    meta = root / ".musikata" / "root.json"
+    before = meta.read_text()
+    monkeypatch.setattr(roots.secrets, "token_hex", lambda n: "same")
+    (root / ".musikata" / ".root.json.same.tmp").write_text("taken")
+    assert not roots.adopt(str(root), NEW, str(base), lambda: True)
+    (root / ".musikata" / ".root.json.same.tmp").unlink()
+    real = os.replace
+    monkeypatch.setattr(
+        os, "replace", lambda a, b: (_ for _ in ()).throw(PermissionError(13, "no"))
+    )
+    assert not roots.adopt(str(root), NEW, str(base), lambda: True)
+    monkeypatch.setattr(os, "replace", real)
+    assert meta.read_text() == before
+    assert not [n for n in os.listdir(root / ".musikata") if n.endswith(".tmp")]
