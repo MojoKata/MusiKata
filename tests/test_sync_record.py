@@ -1046,9 +1046,13 @@ def test_a_scan_logs_what_changed_on_disk_and_every_copy_lands_it():
     for c in sim.copies[1:]:
         assert "New/n.flac" in c.folder.files
         assert c.folder.files["Moved/b.flac"].nonsound == digest("gain")
+
+    def kept(r):  # a song's whole hash, kept only while known (a tag written here forgets it)
+        return dataclasses.replace(r, added=None, sha256=None if r.song else r.sha256)
+
     for i, c in enumerate(sim.copies):
-        undated = {p: dataclasses.replace(r, added=None) for p, r in rows_of(sim.disk(i))}
-        assert {p: dataclasses.replace(r, added=None) for p, r in c.record.rows.items()} == undated
+        undated = {p: kept(r) for p, r in rows_of(sim.disk(i))}
+        assert {p: kept(r) for p, r in c.record.rows.items()} == undated
         assert c.record.n == c.log.highest(c.log.own)
 
 

@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MojoKata/MusiKata/schemas/sync-batch.v1.schema.json",
+  "title": "batch.json, .musikata/sync/batch.json: the batch sync is applying to the music folder, written before its first step and removed once the record is saved, so a crash leaves it for the next start (A8.13)",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "computer": {
+      "$ref": "#/$defs/uuid"
+    },
+    "started": {
+      "$ref": "#/$defs/time"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/step"
+      }
+    }
+  },
+  "required": [
+    "format",
+    "computer",
+    "started",
+    "steps"
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "row": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "nonsound": {
+          "$ref": "#/$defs/sha256"
+        },
+        "fields": {
+          "type": "object"
+        },
+        "added": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "required": [
+        "path",
+        "size"
+      ],
+      "anyOf": [
+        {
+          "required": [
+            "hash"
+          ]
+        },
+        {
+          "required": [
+            "sha256"
+          ]
+        }
+      ]
+    },
+    "step": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": [
+            "trash",
+            "move",
+            "place",
+            "outside",
+            "tags"
+          ]
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1
+        },
+        "was": {
+          "$ref": "#/$defs/row"
+        },
+        "now": {
+          "$ref": "#/$defs/row"
+        }
+      },
+      "required": [
+        "kind",
+        "path"
+      ]
+    }
+  }
+}

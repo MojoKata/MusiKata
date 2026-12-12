@@ -315,9 +315,14 @@ class Passed:
 
 @dataclass(frozen=True)
 class Trashed(File):
-    """A file a rule sent to the trash (Move to trash, a song's old audio), as it was and where."""
+    """A file a rule sent to the trash (Move to trash, a song's old audio), as it was and where;
+    `by`, the entry that sent it (the earliest trash standing, the replacement, the outside change
+    that won: the many-deletes hold counts by its computer, A8.13), and `names`, each name (path
+    and hash) the file was known by."""
 
     path: str = ""
+    by: Item | None = field(default=None, compare=False)
+    names: frozenset[tuple[str, str]] = field(default=frozenset(), compare=False)
 
 
 @dataclass(frozen=True)
@@ -526,7 +531,8 @@ class _Landing:
         self.hashed: dict[str, set[int]] = {}
         self.landing: Ref | None = None  # the entry landing now
         self.merged: dict[int, int] = {}  # a file found one with another: which
-        self.replaced: list[tuple[str, File]] = []  # each old file a replacement took off
+        # each old file a replacement took off, the replacement, and the song
+        self.replaced: list[tuple[str, File, _E, int]] = []
         self.values: dict[tuple[str, str], list[Item]] = {}
         self.passed: list[Passed] = []
         self.base_values = {(sc, nfc(k)): v for (sc, k), v in base.values.items()}
@@ -978,7 +984,7 @@ class _Landing:
             self._keep(spun, e)
             return spun
         gone = self._now(s)
-        self.replaced.append((s.path, gone))
+        self.replaced.append((s.path, gone, e, s.sid))
         s.old.append((gone, s.placer))
         for name, value in sorted(new.fields.items()):  # the new file's own; the rest stay
             s.fields[name] = self._set(s.fields.get(name, []), e, value, s.file.fields.get(name))
@@ -1075,7 +1081,16 @@ class _Landing:
 
     def outcome(self, base: Library) -> Outcome:
         files, names = {}, {}
-        trashed, gone = list(self.replaced), set()
+        trashed: list[tuple[str, File, Item, frozenset[tuple[str, str]]]] = [
+            (
+                p,
+                f,
+                Item(e.ref, e.computer, e.time, None, e.kind),
+                frozenset({(p, f.ident)} | {n for n in self.songs[sid].names if n[1] == f.ident}),
+            )
+            for p, f, e, sid in self.replaced
+        ]
+        gone = set()
         for s in self.songs.values():
             if s.sid in self.merged:
                 continue
@@ -1085,9 +1100,11 @@ class _Landing:
                     if x is not win:
                         sha, nonsound = x.value
                         lost = File(sha, f.size, f.hash, f.fields, nonsound, f.added, f.origin)
-                        trashed.append((s.path, lost))
+                        trashed.append((s.path, lost, win, frozenset(s.names)))
             if s.trashed:
-                trashed.append((s.path, self._now(s)))
+                first = min(s.standing, key=lambda x: x.latest)
+                by = Item(first.ref, first.computer, first.time, None, first.kind)
+                trashed.append((s.path, self._now(s), by, frozenset(s.names)))
                 gone |= s.names
             else:
                 files[s.path] = self._now(s)
@@ -1096,8 +1113,8 @@ class _Landing:
         for k, frontier in self.values.items():
             values[k] = self._winner(frontier).value
         kept: dict[tuple[str, str, int, str], Trashed] = {}
-        for p, f in trashed:  # each file once: a song, and each old file its replacements took off
-            t = Trashed(**f.__dict__, path=p)
+        for p, f, by, known in trashed:  # each file once: a song, and each old file its
+            t = Trashed(**f.__dict__, path=p, by=by, names=known)  # replacements took off
             kept.setdefault(_trash_order(t), t)
         return Outcome(
             Library(dict(sorted(files.items())), dict(sorted(values.items()))),

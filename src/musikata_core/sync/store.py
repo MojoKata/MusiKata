@@ -63,6 +63,14 @@ megabytes. A newer format's is read, never written; one that can't be read isn't
 broken, or not a record, is set aside as `record.json.broken` (the latest kept) before a fresh one
 is written: what it held is worked out again by the comparison (R20.14).
 
+**The changes set aside**, `.musikata/sync/aside.json` (A8.17), read through `aside.from_file`
+(`load_aside`: a change not of its shape kept as it was and logged, unknown fields kept) and
+written whole through `aside.to_file` (`save_aside`), never over a newer format's or one that
+couldn't be read; one broken (cut short, not JSON, its changes not a list) is set aside as
+`aside.json.broken` (the latest kept) and a fresh one written: its songs are tried again as their
+steps come round. The batch being applied, `batch.json` (A8.13), is `apply.Folder`'s, written and
+read through `write_json` and `read_json`.
+
 **Which folder syncs each cluster here** (A8.9): `sync-folders.json` in the shared settings folder,
 beside the key, names for each cluster the index (A2.9) of the one folder this computer pairs in it
 (`load_folders`, `save_folders`), so a library folder copied to a second place on this computer,
@@ -105,7 +113,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from musikata_core.sync import cluster, keys, listings, record, wire
+from musikata_core.sync import aside, cluster, keys, listings, record, wire
 from musikata_core.sync import log as logs
 
 log = logging.getLogger(__name__)
@@ -117,6 +125,7 @@ SYNC_DIR = "sync"  # in a root's .musikata (A2.8)
 CLUSTER_FILE = "cluster.json"
 LISTINGS_FILE = "listings.json"
 RECORD_FILE = "record.json"
+ASIDE_FILE = "aside.json"
 FOLDERS_FILE = "sync-folders.json"  # in the shared settings folder: the folder of each cluster
 FOLDERS_FORMAT = 1
 
@@ -652,6 +661,60 @@ def _set_aside(path: str, name: str) -> str:
     except OSError as e:
         return f"{name} is broken and can't be set aside: {_why(e)}"
     log.warning("%s was broken: set aside as %s", path, name + BROKEN_SUFFIX)
+    return ""
+
+
+# ---------- the changes set aside (A8.17)
+
+
+def aside_path(root: str) -> str:
+    """Where a root keeps its changes set aside: `<root>/.musikata/sync/aside.json`."""
+    return os.path.join(sync_dir(root), ASIDE_FILE)
+
+
+@dataclass(frozen=True)
+class AsideFile:
+    """aside.json as read: its content (`aside.Aside`), the file's state (a Read's) and what was
+    wrong."""
+
+    kept: aside.Aside
+    state: str
+    detail: str = ""
+
+    @property
+    def writable(self) -> bool:
+        """Never over a newer format's or one that couldn't be read; a broken one is set aside
+        first."""
+        return self.state in (OK, MISSING, BROKEN)
+
+
+def load_aside(root: str) -> AsideFile:
+    """The root's aside.json, read in its shapes (`read_json`) and its changes checked
+    (`aside.from_file`: one that isn't a change kept as it was, unknown fields kept); what was
+    wrong is logged."""
+    path = aside_path(root)
+    found = read_json(path, aside.FORMAT)
+    kept = aside.from_file(found.data)
+    for problem in kept.problems:
+        log.warning("%s: %s", path, problem)
+    if found.state == OK and not kept.whole:  # its changes not a list: set aside, not lost
+        return AsideFile(kept, BROKEN, "its changes aren't a list")
+    return AsideFile(kept, found.state, found.detail)
+
+
+def save_aside(root: str, found: AsideFile, kept: aside.Aside) -> str:
+    """aside.json written whole over the file last read as `found`: "" once written, else why
+    not (a newer format's, or one that couldn't be read: never written over; a write that
+    failed). A broken one is set aside as `aside.json.broken` first."""
+    if not found.writable:
+        return f"aside.json is {found.state}: it isn't written over"
+    path = aside_path(root)
+    if found.state == BROKEN:
+        why = _set_aside(path, ASIDE_FILE)
+        if why:
+            return why
+    if not write_json(path, aside.to_file(kept), aside.FORMAT):
+        return f"{path} couldn't be written"
     return ""
 
 
