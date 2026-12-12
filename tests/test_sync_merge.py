@@ -1261,3 +1261,22 @@ def test_a_name_no_file_holds_in_its_authors_view_is_the_latest_known_by_it():
                seen={A: 1, B: 2})  # fmt: skip
     out = outcomes(base, [a1, b1, b2, c1])
     assert out.library.files["s.flac"].fields["title"] == "C"
+
+
+def test_a_file_moved_off_its_renamed_name_stays_where_it_went_when_the_plain_one_goes():
+    """Finding 5: Laptop's file at a/S.flac, renamed "(Laptop)" beside the one there, moved away
+    by Studio-PC, which then trashed the plain one: the moved file stays where it went, and the
+    two are no longer files at one path."""
+    x, y = song_file("x"), song_file("y")
+    base = Library({"a/S.flac": x})
+    b1 = entry(
+        B, 1, 10, "file", {"path": "a/S.flac", "sha256": y.sha256, "size": 1, "hash": y.hash}
+    )
+    c1 = entry(C, 1, 20, "move", {"from": "a/S (Laptop).flac", "to": "elsewhere/Mine.flac",
+                                  "hash": y.hash}, seen={B: 1})  # fmt: skip
+    c2 = entry(C, 2, 30, "trash", {"path": "a/S.flac", "hash": x.hash}, seen={B: 1})
+    out = outcomes(base, [b1, c1])
+    assert set(out.library.files) == {"a/S.flac", "elsewhere/Mine.flac"}
+    assert [c.field for c in out.conflicts] == []
+    out = outcomes(base, [b1, c1, c2])
+    assert set(out.library.files) == {"elsewhere/Mine.flac"} and out.trashed == (x,)

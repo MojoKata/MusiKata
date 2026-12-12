@@ -586,8 +586,13 @@ class _Landing:
         into.keeps += s.keeps
 
     def _move(self, s: _Song, path: str) -> None:
+        """`s` moved to `path` by a move that won: off a name it was renamed to, it is no longer
+        one of files at one path, and never takes the plain name back."""
         if path == s.path:
             return
+        if s.files_with is not None:
+            self.groups[s.files_with].remove(s.sid)
+            s.plain = s.files_with = None
         if s.trashed:
             s.path = path
             return
