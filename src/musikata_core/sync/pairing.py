@@ -1074,7 +1074,7 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         return None if e.they_pressed or unpressed_request else (f"{name} didn't answer", _NOTHING)
     if reason == BUSY:
         return (
-            (f"{name} is busy. Press Find computers there, then try again.", "")
+            (f"{name} is busy.", "Press Find computers there, then try again.")
             if e.by_other
             else None
         )

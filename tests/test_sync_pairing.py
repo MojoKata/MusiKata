@@ -932,9 +932,8 @@ def test_find_computers_here_replaces_a_request_from_elsewhere():
     duo.a.closed(BUSY, True)
     assert duo.b.requests.open is None and pairing.ended_text(duo.b.ending, "Laptop") is None
     assert pairing.ended_text(duo.a.ending, "Desktop") == (
-        "Desktop is busy. Press Find computers there, then try again.",
-        "",
-    )
+        "Desktop is busy.", "Press Find computers there, then try again.",
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize("ids", [(A_ID, B_ID), (B_ID, A_ID)])
@@ -1148,9 +1147,8 @@ def test_the_listener_busy_closes_the_callers_panel_with_busy():
     pipe = Pipe(facts(A_ID), facts(B_ID), requests=r).start()
     assert pipe.b.ended == BUSY and pipe.a.ending == Ending(BUSY, True, True)
     assert pairing.ended_text(pipe.a.ending, "Desktop") == (
-        "Desktop is busy. Press Find computers there, then try again.",
-        "",
-    )
+        "Desktop is busy.", "Press Find computers there, then try again.",
+    )  # fmt: skip
 
 
 def test_a_cancel_reaches_the_other_through_the_sessions_tick():
@@ -1724,7 +1722,7 @@ def test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_ow
     laptop = Duo(requests=r).begin()
     assert laptop.b.ended == BUSY and r.backing_off()
     assert pairing.ended_text(laptop.a.ending, "Desktop") == (
-        "Desktop is busy. Press Find computers there, then try again.", "",
+        "Desktop is busy.", "Press Find computers there, then try again.",
     )  # fmt: skip
     r.find()
     assert Duo(requests=r).begin().b.shown
