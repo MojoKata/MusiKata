@@ -226,6 +226,40 @@ def question_of(plan: Plan) -> dict[str, object]:
     }
 
 
+def names_text(names: Sequence[str]) -> str:
+    """Computers' names in a sentence: "Laptop", "Laptop and Studio-PC", "A, B and C"."""
+    if len(names) < 2:
+        return names[0] if names else "another computer"
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def added_question(plan: Plan, names: Mapping[str, str]) -> dict[str, object]:
+    """R20.16's question (X12) before undoing a batch received from other copies that added songs:
+    "Remove the 3 songs Laptop added?" over "Undoing this moves them to the trash on every
+    computer.", a line per song with its folder, Undo and Cancel, the default (`cancelDefault`).
+    `names`: the computers' display names by id."""
+    added = plan.added
+    who = names_text([names.get(c, "another computer") for c in plan.entry.from_])
+    n = len(added)
+    what = "the song" if n == 1 else f"the {n:,} songs"
+    them = "it" if n == 1 else "them"
+    lines = []
+    for f in added:
+        folder, _, name = (f.path or f.change.path).rpartition("/")
+        lines.append({"file": name, "lost": folder or "The music folder"})
+    return {
+        "title": f"Remove {what} {who} added?",
+        "detail": f"Undoing this moves {them} to the trash on every computer.",
+        "lines": lines,
+        "anyway": True,
+        "anywayText": "Undo",
+        "cancelDefault": True,
+        "skip": False,
+        "skipText": "",
+        "skipTip": "",
+    }
+
+
 def saved_text(outcome: Outcome[Any]) -> str:
     """The message after a save (R6.7): how many files were saved, and those that weren't, or
     that a cancel left (R4.7); or why none was, when no Undo could be kept (R4.9)."""
@@ -323,10 +357,13 @@ class ChangeHistory(QObject):
         look: Callable[[str, bool], history.Current] | None = None,
         available: Callable[[], bool] = lambda: True,
         plays: history.PlaysBack | None = None,
+        trash: art.Trash = art.to_trash,
     ) -> None:
         """`available` says whether the root is there: while it isn't, undo changes no file and
-        says why (R2.10)."""
+        says why (R2.10). `trash` moves a file to the system's trash: a song a received batch
+        added, undone (R20.16)."""
         super().__init__(parent)
+        self._trash = trash
         self._writer, self._look, self._available = write, look, available
         self.plays = plays
         # told, on this thread, when a save was refused for want of its entry (R4.9): the root
@@ -351,12 +388,14 @@ class ChangeHistory(QObject):
         self._folder = history.folder_of(root)
         self._watcher: watch.Watcher | None = None
         self._names: dict[str, str] = {}
+        self._senders: dict[str, str] = {}  # a received batch's computers' names, as planned
         self._expanded: set[str] = set()
         self._rows: list[dict[str, object]] = []
         self._open = False
         self._loading = False  # reading or undoing: the tour waits for it
         self._busy = False  # an undo is planned or written
         self._plan: Plan | None = None  # waiting on the question's answer
+        self._adding = False  # the question is R20.16's (X12), not R4.9.1's
         self._question: dict[str, object] = {}
         self._message: dict[str, object] = {}
         self._offered: Callable[[], object] | None = None  # the message's own Undo (`offer`)
@@ -481,13 +520,15 @@ class ChangeHistory(QObject):
 
     @Slot()
     def undoLast(self) -> None:  # noqa: N802
-        """Ctrl+Z / ⌘Z (R4.9, R6.9): the most recent entry still in effect undone; while the
+        """Ctrl+Z / ⌘Z (R4.9, R6.9, R20.16): this computer's own most recent save still in effect
+        undone, never another computer's nor a received batch (history.last); while the
         message of a change kept outside the history offers its own Undo (`offer`), that one,
         the change being the most recent."""
         if self._offered is not None:
             self.undoMessage()
             return
-        name = history.last(self._index.read())
+        self._own = self._own or self._computer()  # its id, made by its first save
+        name = history.last(self._index.read(), self._own)
         if name is None:
             self.say("Nothing to undo")
             return
@@ -523,12 +564,14 @@ class ChangeHistory(QObject):
                 self._planned.emit(f"This change can't be undone: {entry.why}")
                 return
             find = history.finder(self._index.read())
+            if entry.from_:  # a received batch: its senders' names, for R20.16's question
+                self._senders = history.computer_names(self._musikata, entry.from_)
             self._planned.emit(history.plan(entry, root, find, which, look or history.current))
 
         self._submit(job)
 
     @Slot(object)
-    def _on_planned(self, planned: Plan | str) -> None:
+    def _on_planned(self, planned: Plan | str, added_ok: bool = False) -> None:
         if (
             not isinstance(planned, str)
             and planned.files
@@ -538,6 +581,13 @@ class ChangeHistory(QObject):
         if isinstance(planned, str):
             self._busy = self._loading = False
             self.say(planned)
+            self.changed.emit()
+            return
+        if planned.added and not added_ok:  # R20.16: songs a received batch added, asked first
+            self._plan, self._adding = planned, True
+            self._question = added_question(planned, {**self._names, **self._senders})
+            self._open = True
+            self.questionChanged.emit()
             self.changed.emit()
             return
         if planned.changed or planned.taken:  # R4.9.1: asked first (R12.4: a place taken)
@@ -552,11 +602,21 @@ class ChangeHistory(QObject):
     @Slot(str)
     def answer(self, choice: str) -> None:
         """R4.9.1's answer: "overwrite" undoes the files changed since too, "skip" only the
-        others, "cancel" nothing."""
+        others, "cancel" nothing. R20.16's (X12), asked before undoing a received batch that added
+        songs: "overwrite" (Undo) goes on, R4.9.1's question coming next when files changed
+        since; "cancel", the default, nothing."""
         planned, self._plan = self._plan, None
+        adding, self._adding = self._adding, False
         self._question = {}
         self.questionChanged.emit()
         if planned is None:
+            return
+        if adding:
+            if choice == "overwrite":
+                self._on_planned(planned, added_ok=True)
+            else:
+                self._busy = self._loading = False
+                self.changed.emit()
             return
         if choice == "cancel" or (choice == "skip" and not question_of(planned)["skip"]):
             self._busy = self._loading = False
@@ -581,11 +641,11 @@ class ChangeHistory(QObject):
 
         write = self._writer or save_one
 
-        plays, follow = self.plays, self.follow
+        plays, follow, trash = self.plays, self.follow, self._trash
         in_trash, deleted = len(planned.in_trash), len(planned.deleted)
 
         def job() -> None:
-            out = history.undo(planned, root, overwrite, write, record, plays=plays)
+            out = history.undo(planned, root, overwrite, write, record, trash=trash, plays=plays)
             moves = organize.pairs_of(root, out.saved)
             if moves and follow is not None:  # R12.4: the index, the playlists, the folders
                 follow(moves)

@@ -86,6 +86,9 @@ DAYS = 90  # R4.9: how long an entry is kept, unless the root's settings say oth
 GRACE = 86400.0  # seconds an old cover no entry names is kept: an entry names it at its end
 ACTION = "edit-tags"  # a save of the Edit tags panel (R4.2), the default
 UNDO = "undo"
+RECEIVED = "received"  # a batch received from another copy (R20.16, A3.5): `from` names them
+FOUND = "found"  # what a scan found changed in a paired library (R20.13: "Found on Desktop")
+NOT_OWN = frozenset({UNDO, RECEIVED, FOUND})  # never what Ctrl+Z undoes
 HASH = re.compile(r"[0-9a-f]{64}")
 NAME = re.compile(r"(\d{8}T\d{9}Z)-([^/\\]+)\.json")
 TMP = ".tmp"
@@ -122,7 +125,8 @@ class FileChange:
     of `old` its ID3 tag held as Latin-1 (A3.6), which Undo writes so again, its old bytes back
     (R4.10). `moved_from`: the path it had before a move (R12's `from`; None: it didn't move),
     where Undo moves it back. `trashed`, `deleted`: the save moved it to the system's trash (R2.11)
-    or deleted it for good (R2.12's Delete); Undo can bring back neither."""
+    or deleted it for good (R2.12's Delete); Undo can bring back neither. `added`: a file a
+    received batch or a scan placed that wasn't there (R20.16), which Undo moves to the trash."""
 
     path: str
     hash: str | None
@@ -140,6 +144,7 @@ class FileChange:
     latin1: tuple[str, ...] = ()
     moved_from: str | None = None
     deleted: bool = False
+    added: bool = False
 
     def fields(self) -> list[str]:
         """The fields it changed, in compose.FIELDS' order, the cover and the other pictures
@@ -159,6 +164,7 @@ class FileChange:
             + (["trashed"] if self.trashed else [])
             + (["deleted"] if self.deleted else [])
             + (["path"] if self.moved_from is not None else [])
+            + (["added"] if self.added else [])
         )
 
     @property
@@ -182,7 +188,8 @@ class FileChange:
 class Entry:
     """One save (R4.9): its file's name, when and on which computer (its id) it was saved, what
     it was (`action`, and `description` in words), the entry it undoes (by name; None), the files
-    it wrote, and what of its file couldn't be used (`problems`, for the log)."""
+    it wrote, and what of its file couldn't be used (`problems`, for the log); a batch received
+    from other copies (RECEIVED) names their computers (`from_`, A3.5)."""
 
     name: str
     time: datetime
@@ -192,6 +199,7 @@ class Entry:
     files: tuple[FileChange, ...]
     undoes: str | None = None
     problems: tuple[str, ...] = ()
+    from_: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -317,6 +325,8 @@ def document(entry: Entry) -> dict[str, object]:
             out["trashed"] = True
         if f.deleted:
             out["deleted"] = True
+        if f.added:
+            out["added"] = True
         if f.latin1:
             out["latin1"] = [ENTRY_NAMES[k] for k in f.latin1]
         files.append(out)
@@ -329,6 +339,8 @@ def document(entry: Entry) -> dict[str, object]:
     }
     if entry.undoes is not None:
         doc["undoes"] = entry.undoes
+    if entry.from_:
+        doc["from"] = list(entry.from_)
     doc["files"] = files
     return doc
 
@@ -468,6 +480,9 @@ def _file(value: object, problems: list[str]) -> FileChange | None:
     deleted = value.get("deleted") is True
     if "deleted" in value and not isinstance(value["deleted"], bool):
         problems.append(f"{path}: deleted isn't true or false: {value['deleted']!r}; false")
+    added = value.get("added") is True
+    if "added" in value and not isinstance(value["added"], bool):
+        problems.append(f"{path}: added isn't true or false: {value['added']!r}; false")
     latin1 = _latin1(value.get("latin1"), old, f"{path}: latin1", problems)
     moved_from = None
     if "from" in value:
@@ -476,12 +491,12 @@ def _file(value: object, problems: list[str]) -> FileChange | None:
             problems.append(f"{path}: from isn't a path under the root: {value['from']!r}; the"
                             " move left out")  # fmt: skip
     if (not old and not cover and others is None and not plays_from and not plays_to
-            and not trashed and not deleted and moved_from is None):  # fmt: skip
+            and not trashed and not deleted and moved_from is None and not added):  # fmt: skip
         problems.append(f"{path}: no field it can put back; left out")
         return None
     return FileChange(path, hash_, old, new, cover, old_cover, new_cover, others,
                       new_others or (), False, trashed, plays_from, plays_to, latin1,
-                      moved_from, deleted)  # fmt: skip
+                      moved_from, deleted, added)  # fmt: skip
 
 
 def _latin1(
@@ -545,6 +560,10 @@ def parse(name: str, text: str) -> Entry | Broken:
     if undoes is not None and not (isinstance(undoes, str) and NAME.fullmatch(undoes)):
         problems.append(f"undoes isn't an entry's name: {undoes!r}; left out")
         undoes = None
+    sent = data.get("from", [])
+    if not isinstance(sent, list) or not all(isinstance(c, str) and c for c in sent):
+        problems.append(f"from isn't a list of computers' ids: {sent!r}; left out")
+        sent = []
     listed = data.get("files")
     if not isinstance(listed, list):
         return Broken(name, f"files isn't a list: {listed!r}")
@@ -561,7 +580,8 @@ def parse(name: str, text: str) -> Entry | Broken:
         files.append(f)
     if not files:
         return Broken(name, "it names no file it can put back")
-    return Entry(name, at, computer, action, description, tuple(files), undoes, tuple(problems))
+    return Entry(name, at, computer, action, description, tuple(files), undoes, tuple(problems),
+                 tuple(sent))  # fmt: skip
 
 
 # ---------- the history folder ----------
@@ -627,7 +647,7 @@ def save_entry(history: str, entry: Entry) -> Entry:
         when += timedelta(milliseconds=1)
     written = Entry(
         name_for(when, entry.computer), when, entry.computer, entry.action, entry.description,
-        entry.files, entry.undoes,
+        entry.files, entry.undoes, from_=entry.from_,
     )  # fmt: skip
     text = json.dumps(document(written), indent=2, ensure_ascii=False) + "\n"
     _write(os.path.join(history, written.name), text.encode("utf-8"))
@@ -1077,6 +1097,12 @@ class Plan:
         return [f for f in self.files if f.change.trashed and f.path is None]
 
     @property
+    def added(self) -> list[FileUndo]:
+        """The files a received batch or a scan added, still there: Undo moves them to the trash,
+        on every copy once it is logged, so it asks first (R20.16)."""
+        return [f for f in self.files if f.change.added and f.path is not None and not f.why]
+
+    @property
     def deleted(self) -> list[FileUndo]:
         """The files the entry deleted for good (R2.12's Delete): nothing can bring them back. One
         still where it was never went (A3.5): it isn't among them."""
@@ -1186,6 +1212,11 @@ def plan(
                 continue
             out.append(FileUndo(change, change.path, lost_image(change, now_image)))
             continue
+        if change.added and not change.tags:  # placed by a received batch or found: still there?
+            there = os.path.lexists(scanner.full_path(root, change.path))
+            out.append(FileUndo(change, change.path if there else None,
+                                why="" if there else "it isn't there any more"))  # fmt: skip
+            continue
         if (change.trashed or change.deleted) and not change.tags and not change.plays:
             if os.path.lexists(scanner.full_path(root, change.path)):
                 # never went: its save stopped before it (A3.5), passed by as any file it
@@ -1275,6 +1306,9 @@ def jobs(plan_: Plan, root: str, overwrite: bool) -> list[Job]:
     back = {m.old: job for m, job in zip(moves, organize.move_jobs(root, moves), strict=True)}
     for f in doing:
         assert f.path is not None
+        if f.change.added and not f.change.tags:  # a file a received batch added: to the trash
+            out.append(organize.trash_job(root, organize.Going(f.path, f.change.hash)))
+            continue
         if f.change.moved_from is not None and not f.change.tags:  # a move (R12): back
             if f.path in back:
                 out.append(back[f.path])
@@ -1297,7 +1331,7 @@ def jobs(plan_: Plan, root: str, overwrite: bool) -> list[Job]:
     return out
 
 
-Writer = Callable[[Job], Written | ImageWritten | Moved]  # a save's writer: art.writer's
+Writer = Callable[[Job], Written | ImageWritten | Moved | Trashed]  # a save's writer: art.writer's
 
 
 def resolved(job: Job, history: str) -> Job:
@@ -1331,14 +1365,17 @@ def resolved(job: Job, history: str) -> Job:
     return Job(job.path, changes)
 
 
-def with_covers(write: Writer, history: str) -> Writer:
+def with_covers(write: Writer, history: str, trash: art.Trash = art.to_trash) -> Writer:
     """`write` (art.writer, as a batch's writer), with the covers, pictures and images kept in
     history/images loaded as their file is written (`resolved`); one no longer kept fails that
-    file, with why."""
+    file, with why. A move is undone by a rename, and a file a received batch added by moving it
+    to the trash (`trash`)."""
 
-    def writer(job: Job) -> Written | ImageWritten | Moved:
+    def writer(job: Job) -> Written | ImageWritten | Moved | Trashed:
         if organize.MOVE in job.changes:  # a move undone (R12): no file written, a rename
             return organize.move_file(job)
+        if organize.TRASH in job.changes:  # an added file undone (R20.16)
+            return organize.trasher(trash)(job)
         return write(resolved(job, history))
 
     return writer
@@ -1347,7 +1384,8 @@ def with_covers(write: Writer, history: str) -> Writer:
 def description_of(entry: Entry, files: int) -> str:
     """What undoing `entry` is, for the list: "Undo: <what it was>"."""
     what = entry.description or ("a save" if entry.action != UNDO else "an undo")
-    whole = sum(1 for f in entry.files if f.image or f.tags or f.plays or f.moved_from is not None)
+    whole = sum(1 for f in entry.files
+                if f.image or f.tags or f.plays or f.moved_from is not None or f.added)  # fmt: skip
     # not those in the trash
     some = "" if files == whole else f" ({files} of {whole} files)"
     return f"Undo: {what}{some}"
@@ -1398,7 +1436,7 @@ def undo(
     progress: Progress | None = None,
     trash: art.Trash = art.to_trash,
     plays: PlaysBack | None = None,
-) -> Outcome[Written | ImageWritten | Moved]:
+) -> Outcome[Written | ImageWritten | Moved | Trashed]:
     """Undoes `plan_` (R4.9): the old values written with `write` (safe.save, A3.4) in a batch of
     its own, recorded by `record` (a Recording that `undoes` the entry; None: the history is off)
     as an entry, so it can be undone in turn. Files changed since are written only when
@@ -1421,9 +1459,9 @@ def undo(
             return bool(give(computer, moving, False))
 
     undone = len(todo) + sum(1 for f in moving if not f.change.tags)
-    batch: Batch[Written | ImageWritten | Moved] = Batch(
+    batch: Batch[Written | ImageWritten | Moved | Trashed] = Batch(
         todo,
-        with_covers(art.writer(write, trash), folder_of(root)),
+        with_covers(art.writer(write, trash), folder_of(root), trash),
         progress,
         record=record,
         action=UNDO,
@@ -1551,14 +1589,20 @@ def in_effect_undone(undoes: Mapping[str, str]) -> set[str]:
     return out
 
 
-def last(c: sqlite3.Connection) -> str | None:
-    """The entry Ctrl+Z undoes (R4.9): the most recent one still in effect that isn't itself an
-    undo, so Ctrl+Z again goes further back; None when there is none. (An undo is undone, a
-    redo, from the Change history view or the message that follows it.)"""
+def last(c: sqlite3.Connection, computer: str | None) -> str | None:
+    """The entry Ctrl+Z undoes (R4.9, R20.16): this computer's own (`computer`, its id; None: it
+    has saved nothing) most recent save still in effect, never another computer's (a folder
+    shared, A2.8), a received batch, what a scan found, nor an undo, so Ctrl+Z again goes further
+    back; None when there is none. (An undo is undone, a redo, and a received batch undone, from
+    the Change history view or the message that follows it.)"""
+    if computer is None:
+        return None
     gone = undone(c)
+    marks = ", ".join("?" * len(NOT_OWN))
     for (name,) in c.execute(
-        "SELECT name FROM change WHERE action != ? ORDER BY time DESC, name DESC", (UNDO,)
-    ):
+        f"SELECT name FROM change WHERE computer = ? AND action NOT IN ({marks})"
+        " ORDER BY time DESC, name DESC", (computer, *sorted(NOT_OWN))
+    ):  # fmt: skip
         if name not in gone:
             return str(name)
     return None

@@ -28,6 +28,14 @@
       "type": "string",
       "description": "The entry this one undoes, by file name"
     },
+    "from": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "A batch received from other copies (action \"received\", R20.16, A3.5): the ids of the computers it came from"
+    },
     "files": {
       "type": "array",
       "minItems": 1,
@@ -207,6 +215,10 @@
               "type": "string"
             },
             "description": "The fields of fields whose old value the file's ID3 tag held as Latin-1, its bytes a character each (A3.6): Undo writes them as Latin-1 again, the old bytes back (R4.10)"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "A file a received batch or a scan placed that wasn't there (R20.16, R20.13): Undo moves it to the trash, asking first"
           }
         },
         "required": [

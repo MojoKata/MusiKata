@@ -69,12 +69,18 @@ by whichever computer starts first.
 
 In a paired library the history is apart from the sync log (A8.10): the history's setting and age
 decide only what Change history lists, and the log is kept whatever they say (R13.3). A batch
-received from another copy is one entry on the copy that received it, written first as a save's is
-(A8.13), naming the computer it came from (`from`); it is never sent, as only the log travels.
-Ctrl+Z undoes this computer's own latest save: the newest entry this computer saved, never another
-computer's (a folder shared, A2.8) nor one with `from`; a received batch is undone from Change
-history, and undoing one that added songs asks first (R20.16). An Undo, like any save, is logged,
-and so syncs. A choice made on a sync listing (R20.23) is an entry too, named by its listing
+received from another copy is one entry on the copy that received it (`received`), written first as
+a save's is (A8.13), naming the computers it came from (`from`, their ids) and each file it placed
+that wasn't there (`added`), its words "From Laptop: tags of 12 songs"; what a scan finds in a
+paired library is one too (`found`, "Found on Desktop: 3 songs added", R20.13), its fields' old
+values the record's, so it is undoable where an old value is known; none of them is written while
+the history is off, and none is ever sent, as only the log travels (`sync.journal` makes them from a
+batch's steps and a scan's difference). Ctrl+Z undoes this computer's own latest save: the newest
+entry this computer saved, never another computer's (a folder shared, A2.8), a received batch, what
+a scan found, nor an undo; a received batch is undone from Change history, and undoing one that
+added songs asks first (R20.16, X12), then moves them to the trash. An Undo, like any save, is
+logged through the batch's recorder, and so syncs: a song it moves to the trash goes to the trash
+on every copy. A choice made on a sync listing (R20.23) is an entry too, named by its listing
 (`settle`): it keeps the listing's values, each with its computers, and the files the choice wrote,
 which may be none, as when the value every computer holds is chosen; such an entry is kept whole.
 Its Undo writes back the files' old values, if any, and logs an `unsettle` carrying the listing's

@@ -450,21 +450,36 @@ def test_an_undo_undoes_its_entry_until_it_is_undone_itself_and_ctrl_z_goes_back
     u1 = make_entry(n(3000), action="undo", undoes=b.name)
     write = lambda *es: index.write(lambda c: history.sync(c, [e.name for e in es], es)).result()  # noqa: E731
     write(a)
-    assert history.last(index.read()) == a.name
+    assert history.last(index.read(), ME) == a.name
     write(a, b)
-    assert history.last(index.read()) == b.name
+    assert history.last(index.read(), ME) == b.name
     write(a, b, u1)
     assert history.undone(index.read()) == {b.name}
-    assert history.last(index.read()) == a.name  # Ctrl+Z again goes further back
+    assert history.last(index.read(), ME) == a.name  # Ctrl+Z again goes further back
     u2 = make_entry(n(4000), action="undo", undoes=u1.name)  # the undo undone: a redo
     write(a, b, u1, u2)
     assert history.undone(index.read()) == {u1.name}
-    assert history.last(index.read()) == b.name
+    assert history.last(index.read(), ME) == b.name
     assert history.in_effect_undone({"u3": "u2", "u2": "u1", "u1": "a"}) == {"u2", "a"}
 
 
 def test_nothing_to_undo_says_none(index):
-    assert history.last(index.read()) is None
+    assert history.last(index.read(), ME) is None
+    assert history.last(index.read(), None) is None
+
+
+def test_ctrl_z_undoes_only_this_computers_own_latest_save(index):
+    """R20.16, A3.5: never another computer's entry (a folder shared), a batch received from
+    another copy, what a scan found, nor an undo; a computer with no id has saved nothing."""
+    mine = make_entry(n(1000))
+    theirs = make_entry(n(2000, OTHER))
+    received = make_entry(n(3000), action=history.RECEIVED)
+    found = make_entry(n(4000), action=history.FOUND)
+    es = [mine, theirs, received, found]
+    index.write(lambda c: history.sync(c, [e.name for e in es], es)).result()
+    assert history.last(index.read(), ME) == mine.name
+    assert history.last(index.read(), OTHER) == theirs.name
+    assert history.last(index.read(), None) is None
 
 
 def test_other_computers_entries_are_read_in_and_a_broken_one_read_again_once_whole(
@@ -1523,3 +1538,61 @@ def test_an_lrc_added_goes_to_the_trash_when_undone_and_lyrics_changed_since_ask
         [("lyrics", None)],
     ]
     assert kept.saved == [] and os.path.exists(lrc)
+
+
+def test_a_received_batchs_senders_and_the_files_it_added_are_kept_and_read_in_their_shapes():
+    """A3.5, R20.16: a received batch names the computers it came from (`from`), and each file it
+    placed (`added`); both held to the schema, and read back; shapes not theirs left out, said."""
+    added = FileChange("LD/new.flac", H1, {}, added=True)
+    e = Entry(NAME, WHEN, ME, history.RECEIVED, "From Laptop: 1 song added", (added,),
+              from_=(OTHER,))  # fmt: skip
+    doc = history.document(e)
+    valid(doc)
+    assert doc["from"] == [OTHER] and doc["files"][0]["added"] is True
+    back = history.parse(NAME, json.dumps(doc))
+    assert isinstance(back, Entry) and back.from_ == (OTHER,) and back.files == (added,)
+    assert added.fields() == ["added"]
+    odd = entry_doc(**{"from": "Laptop"}, files=[
+        {"path": "a.flac", "added": "yes"},
+        {"path": "b.flac", "fields": {"title": "x"}, "added": "yes"},
+    ])  # fmt: skip
+    found = parse(odd)
+    assert isinstance(found, Entry) and found.from_ == ()
+    assert [f.path for f in found.files] == ["b.flac"] and not found.files[0].added
+    said = "\n".join(found.problems)
+    assert "from isn't a list" in said and "added isn't true or false" in said
+
+
+def test_undoing_a_file_a_received_batch_added_moves_it_to_the_trash_and_logs_it(library):
+    """R20.16: Undo of a received batch's added song moves it to the trash (asked first, by the
+    app), and the undo is a change that syncs; one gone already can't be undone, saying why."""
+    root, index, clock, paths = library
+    rel = ["LD/" + os.path.basename(p) for p in paths]
+    e = history.save_entry(history.folder_of(root), Entry(
+        "", WHEN, ME, history.RECEIVED, "From Laptop: 2 songs added",
+        (FileChange(rel[0], None, {}, added=True), FileChange("LD/gone.flac", None, {},
+                                                              added=True)),
+        from_=(OTHER,)))  # fmt: skip
+    p = history.plan(e, root, history.finder(index.read()))
+    assert [f.path for f in p.added] == [rel[0]]
+    assert [f.why for f in p.failed] == ["it isn't there any more"]
+    gone, logged = [], []
+
+    class Logs:
+        def saved(self, root, saved):
+            logged.extend(saved)
+
+        def log(self, wrote):
+            pass
+
+    def trash(path):
+        gone.append(path)
+        os.remove(path)
+        return True
+
+    write = lambda job: tags.save(job.path, job.changes, audio_hash=scanner.audio_hash)  # noqa: E731
+    out = history.undo(p, root, False, write, Recording(root, lambda: ME, clock, e.name,
+                                                        journal=Logs()), trash=trash)  # fmt: skip
+    assert gone == [paths[0]] and len(out.saved) == 1
+    assert [type(w).__name__ for w in logged] == ["Trashed"]
+    assert history.description_of(e, 1) == "Undo: From Laptop: 2 songs added (1 of 2 files)"

@@ -12,10 +12,12 @@ itself (testing.md, "Shapes": `sync.journal`)."""
 
 import dataclasses
 import hashlib
+from datetime import UTC, datetime
 
 import pytest
 from syncsim import LIBRARY, MemoryKeeper, computer_id, digest, log_id
 
+from musikata_core import history
 from musikata_core.art import ImageWritten
 from musikata_core.organize import Moved, Trashed
 from musikata_core.sync import journal, record
@@ -531,3 +533,88 @@ def test_a_dismissal_s_key_is_worked_out_from_the_folder(tmp_path):
         f"junk:10:{digest_bytes(b'some notes')}"
     )
     assert journal.key_of(root, "album", "Lumen Drift", None, lambda p: None) == "album:Lumen Drift"
+
+
+# ---------- the change history's entries of sync
+
+
+def _row(path: str, ident: str, **fields: object) -> Row:
+    return Row(path, 10, ident, None, None, fields)
+
+
+def test_a_received_batch_s_files_keep_what_undo_can_put_back():
+    from musikata_core.sync import apply
+
+    song = (SONG, H1)
+    steps = [
+        apply.Step("tags", SONG, song, was=_row(SONG, H1, year=2018, genre=["A"], cover="c1"),
+                   now=_row(SONG, H1, year=2019, genre=["A"], cover="c2", title="T")),
+        apply.Step("tags", OTHER, (OTHER, H2), was=_row(OTHER, H2, cover="c1"),
+                   now=_row(OTHER, H2, cover="c2")),  # a picture alone: nothing to put back
+        apply.Step("move", "a.flac", ("a.flac", H2), to="b.flac"),
+        apply.Step("place", "new.flac", ("new.flac", H1), now=_row("new.flac", H1)),
+        apply.Step("place", "other.flac", ("other.flac", H2)),
+        apply.Step("trash", "gone.flac", ("gone.flac", H2), was=_row("gone.flac", H2)),
+        apply.Step("trash", "went.flac", ("went.flac", "")),
+        apply.Step("outside", SONG, song),
+    ]  # fmt: skip
+    files = journal.received_files(steps)
+    assert [(f.path, f.fields()) for f in files] == [
+        (SONG, ["title", "year"]), ("b.flac", ["path"]), ("new.flac", ["added"]),
+        ("other.flac", ["added"]), ("gone.flac", ["trashed"]), ("went.flac", ["trashed"]),
+    ]  # fmt: skip
+    assert files[0].old == {"title": None, "year": 2018} and files[0].new["year"] == 2019
+    assert (files[1].moved_from, files[3].hash, files[5].hash) == ("a.flac", H2, None)
+    when = datetime(2026, 12, 12, 20, tzinfo=UTC)
+    e = journal.received_entry(steps, [computer_id(2)], {computer_id(2): "Laptop"}, ME, when)
+    assert e is not None and (e.action, e.from_, e.computer) == ("received", (computer_id(2),), ME)
+    assert e.description.startswith("From Laptop: tags of 2 songs, 2 songs added")
+    assert journal.received_entry(steps[1:2], [computer_id(2)], {}, ME, when) is None
+
+
+def test_what_a_scan_found_is_said_found_on_this_computer_undoable_where_its_old_value_is_known():
+    changes = [
+        record.Change("tags", "", ({"path": SONG, "hash": H1, "fields": {"year": 2019}},
+                                   {"path": "unknown.flac", "hash": H2, "fields": {"year": 1}},
+                                   {"path": OTHER, "hash": H2, "fields": {"cover": "x"}})),
+        record.Change("move", "", ({"from": "a.flac", "to": "b.flac", "hash": H2},)),
+        record.Change("file", "", ({"path": "n.flac", "sha256": H1, "size": 1, "hash": H2},
+                                   {"path": "n.pdf", "sha256": H1, "size": 1})),
+        record.Change("missing", "", ({"path": "m.flac", "hash": H1, "size": 1},)),
+        record.Change("replace", "", ({"path": "r.flac", "hash": H1, "new": {}},)),
+        record.Change("outside", "", ({"path": SONG, "hash": H1},)),
+        record.Change("playlist", "", ({"path": "p.m3u8", "lines": []},)),
+        record.Change("rule", "", ({"path": "s.m3u8", "rule": "{}"},)),
+    ]  # fmt: skip
+    rows = {SONG: _row(SONG, H1, year=2018), OTHER: _row(OTHER, H2, cover="y")}
+    assert journal.found_text("Desktop", changes) == (
+        "Found on Desktop: tags of 3 songs, 1 song changed outside MusiKata, 2 files added,"
+        " 1 file replaced, 1 file moved, 1 file missing, 1 playlist changed, 1 smart playlist"
+        " changed"
+    )
+    assert journal.found_text("Desktop", []) == "Found on Desktop: nothing changed"
+    files = journal.found_files(rows, changes)
+    assert [(f.path, f.fields()) for f in files] == [
+        (SONG, ["year"]), ("b.flac", ["path"]), ("n.flac", ["added"]), ("n.pdf", ["added"]),
+        ("m.flac", ["deleted"]),
+    ]  # fmt: skip
+    assert files[0].old == {"year": 2018} and files[3].hash == H1
+    when = datetime(2026, 12, 12, 20, tzinfo=UTC)
+    e = journal.found_entry(rows, changes, "Desktop", ME, when)
+    assert e is not None and e.action == "found" and e.description.startswith("Found on Desktop")
+    assert journal.found_entry(rows, changes[4:], "Desktop", ME, when) is None
+
+
+def test_sync_s_history_entries_are_written_unless_the_history_is_off_and_read_back(tmp_path):
+    root = str(tmp_path)
+    when = datetime(2026, 12, 12, 20, tzinfo=UTC)
+    added = history.FileChange("new.flac", H1, {}, added=True)
+    e = history.Entry("", when, ME, "received", "From Laptop: 1 song added", (added,),
+                      from_=(computer_id(2),))  # fmt: skip
+    assert journal.keep_history(root, e, on=False) is None
+    assert journal.keep_history(root, None, on=True) is None
+    kept = journal.keep_history(root, e, on=True)
+    assert kept is not None
+    back = history.read(history.folder_of(root), kept.name)
+    assert isinstance(back, history.Entry)
+    assert back.from_ == (computer_id(2),) and back.files[0].added and back.problems == ()

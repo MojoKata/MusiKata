@@ -52,11 +52,13 @@ import os
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from datetime import datetime
 from typing import Any
 
 from musikata_core import history, rootfiles, scanner
 from musikata_core.art import ImageWritten
 from musikata_core.organize import Moved, Trashed
+from musikata_core.sync import apply
 from musikata_core.sync import log as logs
 from musikata_core.sync import record as records
 from musikata_core.sync.merge import canonical, nfc
@@ -688,3 +690,140 @@ def _brought_up(rec: records.Record, log_: logs.Log, rows: Mapping[str, Row]) ->
     fp = log_.fingerprint_at(own, n) or logs.NONE
     seen = dict(rec.seen) | ({own: (n, fp)} if n else {})
     return replace(rec, log=own, n=n, fingerprint=fp, seen=seen, rows=dict(rows))
+
+
+# ---------- the change history's entries of sync (A3.5, R20.13, R20.16)
+
+
+def _undoable(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """Row fields by the names the change history keeps them (compose.FIELDS'), those Undo can
+    put back: the pictures, whose bytes it doesn't keep here, and names it doesn't know left
+    out."""
+    return {history.FIELD_OF[k]: v for k, v in fields.items() if k in history.FIELD_OF}
+
+
+def _tags_change(path: str, hash_: str | None, old: Mapping[str, Any],
+                 new: Mapping[str, Any]) -> history.FileChange | None:  # fmt: skip
+    """A song's fields changed from `old` to `new` (row fields) as the history keeps it: each that
+    changed, its old value and the new; None when none Undo can put back did."""
+    names = sorted(k for k in set(old) | set(new) if canonical(old.get(k)) != canonical(new.get(k)))
+    before = _undoable({k: old.get(k) for k in names})
+    after = _undoable({k: new.get(k) for k in names})
+    if not before:
+        return None
+    return history.FileChange(path, hash_, before, after)
+
+
+def received_files(steps: Iterable[apply.Step]) -> list[history.FileChange]:
+    """The files of a batch received from other copies, as its change history entry keeps them
+    (A3.5, A8.13), from the steps made: a song's fields written, its old values known (`was`); a
+    move, its old place; a file placed that wasn't there, `added` (Undo moves it to the trash,
+    asking first, R20.16); one moved to the trash, `trashed`. A change outside MusiKata's fields
+    keeps nothing Undo could put back."""
+    out: list[history.FileChange] = []
+    for s in steps:
+        if s.kind == apply.TAGS and s.was is not None and s.now is not None:
+            change = _tags_change(s.path, s.was.ident, s.was.fields, s.now.fields)
+            if change is not None:
+                out.append(change)
+        elif s.kind == apply.MOVE and s.to is not None:
+            out.append(history.FileChange(s.to, s.song[1] or None, {}, moved_from=s.path))
+        elif s.kind == apply.PLACE:
+            ident = s.now.ident if s.now is not None else (s.song[1] or None)
+            out.append(history.FileChange(s.path, ident, {}, added=True))
+        elif s.kind == apply.TRASH:
+            ident = s.was.ident if s.was is not None else (s.song[1] or None)
+            out.append(history.FileChange(s.path, ident, {}, trashed=True))
+    return history.combined(out)
+
+
+def received_entry(
+    steps: Sequence[apply.Step],
+    senders: Sequence[str],
+    names: Mapping[str, str],
+    computer: str,
+    when: datetime,
+) -> history.Entry | None:
+    """A batch received from other copies as its change history entry (R20.16, A3.5): on this
+    computer (`computer`), at `when`, naming the computers it came from (`senders`, their ids;
+    `names` their display names), "From Laptop: tags of 12 songs, 3 songs added"; None when it
+    keeps no file."""
+    files = received_files(steps)
+    if not files:
+        return None
+    text = apply.describe(steps, [names.get(c, "another computer") for c in senders])
+    return history.Entry("", when, computer, history.RECEIVED, text, tuple(files),
+                         from_=tuple(senders))  # fmt: skip
+
+
+def found_text(name: str, changes: Sequence[records.Change]) -> str:
+    """What a scan found, as Change history says it (R20.13): "Found on Desktop: 3 songs added",
+    `name` this computer's display name."""
+    of: dict[str, int] = {}
+    for c in changes:
+        of[c.kind] = of.get(c.kind, 0) + len(c.changes)
+    parts = []
+    for kind, one, done in (
+        (logs.TAGS, "song", "tags of {}"), (logs.OUTSIDE, "song", "{} changed outside MusiKata"),
+        (logs.FILE, "file", "{} added"), (logs.REPLACE, "file", "{} replaced"),
+        (logs.MOVE, "file", "{} moved"), (logs.MISSING, "file", "{} missing"),
+        (logs.PLAYLIST, "playlist", "{} changed"), (logs.RULE, "smart playlist", "{} changed"),
+    ):  # fmt: skip
+        if of.get(kind):
+            parts.append(done.format(_plural(of[kind], one)))
+    return f"Found on {name}: {', '.join(parts) or 'nothing changed'}"
+
+
+def found_files(
+    rows: Mapping[str, Row], changes: Sequence[records.Change]
+) -> list[history.FileChange]:
+    """What a scan found as its change history entry's files (R20.13: "undoable where an old value
+    is known"): a song's fields, their old values the record's (`rows`, as it held them before);
+    a move, its old place; a file new, `added`; one gone, `deleted` (nothing can bring it back).
+    A replaced file, a change outside MusiKata's fields and a playlist's list keep nothing Undo
+    could put back."""
+    out: list[history.FileChange] = []
+    for change in changes:
+        for c in change.changes:
+            if change.kind == logs.TAGS:
+                was = rows.get(str(c["path"]))
+                if was is not None:
+                    new = dict(was.fields) | dict(c["fields"])
+                    done = _tags_change(str(c["path"]), c.get("hash"), was.fields, new)
+                    if done is not None:
+                        out.append(done)
+            elif change.kind == logs.MOVE:
+                out.append(history.FileChange(str(c["to"]), c.get("hash"), {},
+                                              moved_from=str(c["from"])))  # fmt: skip
+            elif change.kind == logs.FILE:
+                ident = c.get("hash") or c.get("sha256")
+                out.append(history.FileChange(str(c["path"]), ident, {}, added=True))
+            elif change.kind == logs.MISSING:
+                out.append(history.FileChange(str(c["path"]), c.get("hash"), {}, deleted=True))
+    return history.combined(out)
+
+
+def found_entry(
+    rows: Mapping[str, Row],
+    changes: Sequence[records.Change],
+    name: str,
+    computer: str,
+    when: datetime,
+) -> history.Entry | None:
+    """What a scan found and logged in a paired library as its change history entry (R20.13): on
+    this computer, at `when`, "Found on Desktop: …" (`name`, its display name); None when it
+    keeps no file."""
+    files = found_files(rows, changes)
+    if not files:
+        return None
+    return history.Entry("", when, computer, history.FOUND, found_text(name, changes),
+                         tuple(files))  # fmt: skip
+
+
+def keep_history(root: str, entry: history.Entry | None, on: bool) -> history.Entry | None:
+    """A received batch's or a scan's entry written into the root's change history, unless the
+    history is off (`on`, R13.3: none then) or there is none; the entry as written. Raises
+    OSError when it can't be written."""
+    if entry is None or not on:
+        return None
+    return history.save_entry(history.folder_of(root), entry)

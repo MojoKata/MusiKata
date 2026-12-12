@@ -238,8 +238,8 @@ def test_a_folder_goes_whole_and_its_entry_is_kept_but_undo_cant_take_it_back(
         assert os.listdir(r.trash_.where) == ["Kindling"]
         assert not os.path.exists(os.path.join(music, "Kindling"))
         assert paths(index) == ["Ember/a.wav", "Ember/b.wav"]
-        qtbot.waitUntil(lambda: history.last(index.read()) is not None, timeout=WAIT)
-        name = history.last(index.read())
+        qtbot.waitUntil(lambda: history.last(index.read(), ME) is not None, timeout=WAIT)
+        name = history.last(index.read(), ME)
         entry = history.read(history.folder_of(music), name)
         assert entry.action == "trash" and entry.description == (
             "The folder Kindling and its 2 songs to the trash")  # fmt: skip
