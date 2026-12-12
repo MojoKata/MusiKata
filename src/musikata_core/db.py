@@ -365,9 +365,26 @@ def _v20(c: sqlite3.Connection) -> None:
     c.execute("CREATE INDEX song_unchecked ON song (id) WHERE head_kind IS NULL")
 
 
+def _v21(c: sqlite3.Connection) -> None:
+    """Every file sync carries (R20.15, A8.12): each song's non-sound fingerprint
+    (`song.nonsound`; NULL: not worked out yet), and the files under the root that aren't songs
+    (`file`: path, size, modification time and whole hash; a NULL hash: not hashed yet, or
+    couldn't be). The next scan finds every other file new and hashes it, and works out the
+    fingerprint of each song lacking one, found through an index of its own (scanner.fingerprint),
+    so no song is read again."""
+    c.execute("ALTER TABLE song ADD COLUMN nonsound TEXT")
+    c.execute(
+        "CREATE INDEX song_unfingerprinted ON song (path) WHERE nonsound IS NULL AND error IS NULL"
+    )
+    c.execute(
+        "CREATE TABLE file (path TEXT PRIMARY KEY, size INTEGER NOT NULL,"
+        " mtime_ns INTEGER NOT NULL, sha256 TEXT)"
+    )
+
+
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16, _v17,
-    _v18, _v19, _v20,
+    _v18, _v19, _v20, _v21,
 ]  # fmt: skip
 
 
