@@ -1665,7 +1665,7 @@ def test_a_machine_in_the_middle_gets_eleven_guesses_in_its_first_hour_then_six_
     r = Requests(B_ID, clock)
     shown_at = []
     for second in range(7200):
-        key = keys.key_from_seed(hashlib.sha256(b"m%d" % second).digest())
+        key = M_KEY if second % 2 else C_KEY  # a key per call costs time, and changes nothing here
         p = Pairing(Me(B_ID, "Desktop", B_KEY), clock, lambda: facts(B_ID), requests=r,
                     random=numbers(NB))  # fmt: skip
         if p.begin(False, B_KEY, key.public, C_ID):  # shown: its commit, and soon its reveal
@@ -1950,3 +1950,24 @@ def test_a_flood_of_requests_never_keeps_out_computers_that_pick_each_other(find
     assert pairing.ended_text(Ending(BUSY, True), "Desktop") == (
         "Desktop is busy.", "Press Find computers there and pick this computer.",
     )  # fmt: skip
+
+
+@pytest.mark.parametrize(("every", "shown"), [(3600, 11), (600, 6 * 6), (60, 3 * 60), (10, 360)])
+def test_the_bound_is_per_start_over_as_r20_10_states_it(every, shown):
+    """b06 item 1 (re-review of S2, finding 4): R20.10 states the bound per start-over: each
+    Find computers pressed here lets in at most 3 guesses in its first minute, 6 in its first 10
+    and 11 in its first hour. A caller dropping each request at once, calling every tenth of a
+    second for an hour, while Find computers is pressed every `every` seconds."""
+    clock = Clock()
+    r = Requests(B_ID, clock)
+    got = 0
+    for tenth in range(36000):
+        if tenth % (every * 10) == 0:
+            r.find()
+        fingerprint = hashlib.sha256(b"b%d" % tenth).hexdigest()  # a fresh key each call
+        if r.ask(fingerprint, C_ID, "10.0.0.9:4000") == SHOW:  # shown: a guess, then dropped
+            got += 1
+            r.aborted()  # as the pairing tells it (test_which_ends_of_a_request_back_off)
+            r.ended(fingerprint)
+        clock.advance(0.1)
+    assert got == shown
