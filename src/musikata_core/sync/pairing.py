@@ -251,6 +251,13 @@ def words(
     return words_of(int.from_bytes(digest[:8], "big") % LIST_SIZE**WORD_COUNT)
 
 
+# the reasons of the pairing's own a bye may give, beside the session's (lost, malformed, …)
+_SAID = frozenset(
+    {PAIRED, WORDS, CANCELLED, UNANSWERED, BUSY, CROSSED, ANOTHER_CLUSTER, ANOTHER_LIBRARY,
+     NO_ROOM, BAD_RECORDS, REMOVED, THIS_COMPUTER, NOT_PAIRED, NEW_KEY}
+)  # fmt: skip
+
+
 # ---------- one pairing, either side
 
 
@@ -290,6 +297,7 @@ class Ending:
     detail: str = ""
     held_there: bool = True  # the other's records hold this computer in (its facts said so)
     held_here: bool = True  # this computer's records hold the other in
+    kept: bool = False  # this side (the introducer) kept the other's introduction
 
 
 class Pairing:
@@ -340,6 +348,7 @@ class Pairing:
         self.learned: cluster.Records | None = None
         self.farewell: tuple[Message, ...] = ()  # what this side's bye hands the other
         self.shown = False  # a request this computer's Requests let through
+        self.instead = False  # kept in the place of this computer's own call to it (crossing)
         self._own: keys.Key | None = None
         self._number = b""
         self._their_commit: bytes | None = None
@@ -371,7 +380,7 @@ class Pairing:
         self, calling: bool, own: keys.Key, other: bytes, computer: str | None
     ) -> list[Message]:
         if self._own is not None:
-            return []
+            raise ValueError("a pairing is begun once, on one connection")
         self.calling, self._own, self.other_key = calling, own, bytes(other)
         self.other_computer = computer
         self._since = self.clock.monotonic()
@@ -380,7 +389,7 @@ class Pairing:
             if answer in (BUSY, CROSSED):
                 self._end(answer)
                 return []
-            self.shown = True
+            self.shown, self.instead = True, answer == INSTEAD
         held = self._records()
         view = None if held is None else held.work_out()
         if not calling and computer and new_key(view, computer, keys.fingerprint(other)):
@@ -433,9 +442,28 @@ class Pairing:
         carries it (A8.9)."""
         if self.stage in (Stage.PAIRED, Stage.ENDED):
             return
-        if by_other and records:
+        detail = ""
+        if by_other and reason in _SAID and reason not in self._sayable():
+            reason, detail = session.OUT_OF_STEP, f"bye: {reason}"  # not the other's to say now
+        if by_other and records and reason == REMOVED:
             self._learn(records)
-        self._end(reason, by_other)
+        self._end(reason, by_other, detail)
+
+    def _sayable(self) -> frozenset[str]:
+        """The reasons of the pairing's own the other may give in its bye at this step: until both
+        confirmed, the words not matching, Cancel, the minute, a crossing dropped, and to the
+        caller "busy" (a request ignored, or replaced by Find computers there); after, Cancel, the
+        introducer's refusals (to the newcomer) and the newcomer's of the records (to the
+        introducer). Never an outcome's (each side works it out itself) nor "paired"."""
+        if self.stage is Stage.EXCHANGING:
+            said = {CANCELLED}
+            if self.outcome is not None and self.outcome.caller_introduces is not None:
+                said |= {BAD_RECORDS} if self.introducing else {REMOVED, NEW_KEY}
+            return frozenset(said)
+        said = {WORDS, CANCELLED, UNANSWERED, CROSSED}
+        if self.calling:
+            said.add(BUSY)
+        return frozenset(said)
 
     def _learn(self, items: tuple[Message, ...]) -> None:
         own, mine = self._records(), self._own
@@ -464,7 +492,9 @@ class Pairing:
         30 minutes (Requests)."""
         if self.stage in (Stage.PAIRED, Stage.ENDED):
             return
-        if self.shown and self.requests is not None:
+        if self.shown and not self.instead and self.requests is not None:
+            # a request's Cancel ignores its caller; the panel's, on a crossing kept in its
+            # place, is this computer's own pairing with the computer its user picked
             self.requests.cancel(keys.fingerprint(self.other_key))
         self._end(CANCELLED)
 
@@ -685,6 +715,7 @@ class Pairing:
             detail,
             self.theirs is None or self.theirs.holds,
             self.mine is None or self.mine.holds,
+            self.introducing and self.records is not None,
         )
         self.stage = Stage.ENDED
         self._release()
@@ -722,33 +753,32 @@ class Request:
 class Requests:
     """This computer's rules for the `pair` calls it answers (A8.8), on its monotonic clock. The app
     tells it when its panel is on a pick (`pick`); each listening pairing asks it (`ask`) once the
-    caller's key is proved, and tells it when its request ends or is cancelled."""
+    caller's key is proved, and tells it when its request ends or is cancelled: the one request
+    is held until its pairing ends (its own minutes close it)."""
 
     def __init__(self, computer: str, clock: Clock) -> None:
         self.computer, self.clock = computer, clock
         self.open: Request | None = None
         self.picked: str | None = None  # the key this computer's panel is pairing with
+        self._instead = False  # a call back from the picked key kept in its place, this pick
         self._ignored: dict[str, float] = {}  # fingerprint: until, on the monotonic clock
 
     def pick(self, fingerprint: str | None) -> None:
         """This computer's panel opened on a computer (its key as TLS showed it), or closed."""
         self.picked = None if fingerprint is None else fingerprint.lower()
+        self._instead = False
 
     def ignoring(self, fingerprint: str) -> bool:
         """Whether Cancel ignores this key now (for 30 minutes after it was pressed)."""
         until = self._ignored.get(fingerprint.lower())
         return until is not None and self.clock.monotonic() < until
 
-    def _open(self) -> Request | None:
-        if self.open is not None and self.clock.monotonic() >= self.open.since + MINUTE:
-            self.open = None  # unanswered for a minute: closed
-        return self.open
-
     def ask(self, fingerprint: str, computer: str, address: str) -> str:
         """A `pair` call proved: SHOW it (the request dialog), INSTEAD (this computer was calling
         that one and its call loses the crossing: this one is kept in the panel's place, the app
-        dropping its own as CROSSED), CROSSED (this computer's own call to it is kept) or BUSY
-        (ignored after Cancel, another request open, the panel on another pick)."""
+        dropping its own as CROSSED; once a pick: another call back is BUSY), CROSSED (this
+        computer's own call to it is kept) or BUSY (ignored after Cancel, a request open until its
+        pairing ends, its minutes included, the panel on another pick)."""
         fp = fingerprint.lower()
         if self.ignoring(fp):
             return BUSY
@@ -757,9 +787,12 @@ class Requests:
                 return BUSY
             if session.kept(self.computer, computer, own_called=True):
                 return CROSSED
+            if self._instead:
+                return BUSY
+            self._instead = True
             self.open = Request(fp, computer, address, self.clock.monotonic())
             return INSTEAD
-        if self._open() is not None:
+        if self.open is not None:
             return BUSY
         self.open = Request(fp, computer, address, self.clock.monotonic())
         return SHOW
@@ -779,7 +812,7 @@ class Requests:
     def find(self) -> Request | None:
         """Find computers pressed here: the request open from elsewhere, which the app drops (its
         caller told BUSY), or None."""
-        dropped, self.open = self._open(), None
+        dropped, self.open = self.open, None
         return dropped
 
 
@@ -947,7 +980,16 @@ _UNREACHED = frozenset({session.LOST, session.BROKEN, session.TIMED_OUT})
 
 def ended_text(e: Ending, name: str) -> tuple[str, str] | None:
     """What the panel or the request says once the pairing ended (S10): its line and what follows;
-    None when it shows nothing (crossed; paired; this side never answered: its request closes)."""
+    None when it shows nothing (crossed; paired; this side never answered: its request closes).
+    Once the introducer kept the other's introduction, the other is in its records, and the line
+    says so rather than that nothing changed (A8.8, step 6)."""
+    said = _ended_text(e, name)
+    if said is None or not e.kept:
+        return said
+    return said[0], f"{name} is listed here as paired; pairing again finishes it."
+
+
+def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
     reason = e.reason
     if reason in (PAIRED, CROSSED):
         return None

@@ -890,12 +890,17 @@ def test_one_request_at_a_time_and_busy_while_this_computer_is_pairing():
     assert r.ask(fp(A_KEY), A_ID, "192.168.1.41") == SHOW
 
 
-@pytest.mark.parametrize(("after", "busy"), [(59.0, True), (61.0, False)])
-def test_a_request_closes_after_a_minute(after, busy):
+@pytest.mark.parametrize("after", [59.0, 61.0, 125.0])
+def test_a_request_is_held_until_its_pairing_ends(after):
+    """Review of S2, finding 8 (t05 item 3): the one request is held until its pairing ends, its
+    own minutes (the words', then the exchange's) included, never by a minute of the Requests'
+    own: a second caller is busy meanwhile, and shown once it ended."""
     r, clock = a_requests()
     r.ask(fp(A_KEY), A_ID, "a")
     clock.advance(after)
-    assert (r.ask(fp(C_KEY), C_ID, "c") == BUSY) is busy
+    assert r.ask(fp(C_KEY), C_ID, "c") == BUSY
+    r.ended(fp(A_KEY))
+    assert r.ask(fp(C_KEY), C_ID, "c") == SHOW
 
 
 @pytest.mark.parametrize(("after", "ignored"), [(29 * 60 + 59.0, True), (30 * 60 + 1.0, False)])
@@ -1182,7 +1187,9 @@ def test_the_facts_wire_form_reads_back():
         )
     p = Pairing(Me(A_ID, "L", A_KEY), Clock(), lambda: facts(A_ID), random=numbers(NA))
     p.begin(True, A_KEY, B_KEY.public, None)
-    assert p.begin(True, A_KEY, B_KEY.public, None) == []  # begun once
+    with pytest.raises(ValueError, match="begun once"):  # review of S2, finding 8 (t07 item 4)
+        p.begin(True, A_KEY, M_KEY.public, None)
+    assert p.other_key == B_KEY.public
     assert Pairing(Me(A_ID, "L", A_KEY), Clock(), lambda: facts(A_ID)).receive(good("commit")) == []
 
 
@@ -1406,24 +1413,23 @@ def test_the_removal_travels_in_the_sessions_bye_and_reaches_the_newcomers_pairi
 
 
 def test_a_bye_keeps_only_records_that_put_this_computers_key_out_of_a_cluster_it_holds():
-    """What the other's bye hands is kept only into this side's own records of that cluster, and
-    only when it puts this computer's key out: a copy holding none keeps nothing (a stranger
-    can't give it a cluster), nor records that leave it in."""
+    """What the introducer's bye hands is kept only into this side's own records of that cluster,
+    and only when it puts this computer's key out: a copy holding none keeps nothing (a stranger
+    can't give it a cluster), nor records that leave it in; and only with "removed", the reason
+    that hands them."""
     records = three()
-    removal = records.removal(A_KEY, fp(B_KEY), 1_765_000_000_100)
-    handed = tuple(r.to_json() for r in (*records, removal))
-    for held, expect in ((None, False), (records, True)):
-        p = Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: facts(B_ID), lambda h=held: h,
-                    random=numbers(NB))  # fmt: skip
-        p.begin(True, B_KEY, A_KEY.public, None)
-        p.closed(pairing.REMOVED, True, handed)
-        assert (p.learned is not None) is expect
-    other = records.removal(A_KEY, fp(C_KEY), 1_765_000_000_100)  # Studio-PC's, not Desktop's
-    p = Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: facts(B_ID), lambda: records,
-                random=numbers(NB))  # fmt: skip
-    p.begin(True, B_KEY, A_KEY.public, None)
-    p.closed(pairing.REMOVED, True, (other.to_json(),))
-    assert p.learned is None and p.ended == pairing.REMOVED
+    out = records.removal(B_KEY, fp(A_KEY), 1_765_000_000_100)  # Desktop unpaired Laptop
+    other = records.removal(B_KEY, fp(C_KEY), 1_765_000_000_100)  # Studio-PC's, not Laptop's
+    for held, handed, reason, expect in (
+        (None, out, pairing.REMOVED, False),
+        (records, out, pairing.REMOVED, True),
+        (records, other, pairing.REMOVED, False),
+        (records, out, pairing.NEW_KEY, False),
+    ):
+        a = newcomer_waiting(facts(B_ID, LIB_A, records.cluster))
+        a._records = lambda h=held: h
+        a.closed(reason, True, tuple(r.to_json() for r in (*records, handed)))
+        assert (a.learned is not None) is expect and a.ended == reason
 
 
 # ---------- what a newcomer takes (review of S2, finding 7)
@@ -1474,3 +1480,84 @@ def test_a_newcomer_adds_each_message_to_what_it_holds_without_reading_the_rest_
     out = a.receive(wire.Records(records=(intro.to_json(),)).to_wire())
     assert read[0] == 1 and len(takes) == 2  # only the new one read, none taken again
     assert [m["type"] for m in out] == ["joined"] and a.stage is Stage.PAIRED
+
+
+# ---------- the requests and the byes (review of S2, finding 8)
+
+
+def test_the_picked_computers_call_back_is_kept_in_the_panels_place_once():
+    """t05 item 4: the key this computer's panel is on calling back, claiming the lower id, was
+    kept (INSTEAD) as often as it called, each call revealing; once per pick now, then busy."""
+    r, _ = a_requests("ffffffff-0000-4000-8000-000000000001")
+    low = "00000000-0000-4000-8000-000000000000"
+    r.pick(fp(M_KEY))
+    answers = [r.ask(fp(M_KEY), low, "m") for _ in range(5)]
+    assert answers == [INSTEAD, BUSY, BUSY, BUSY, BUSY]
+    r.ended(fp(M_KEY))
+    r.pick(fp(M_KEY))  # the panel opened on it again: a new pick
+    assert r.ask(fp(M_KEY), low, "m") == INSTEAD
+
+
+@pytest.mark.parametrize(
+    ("reason", "believed"),
+    [
+        (WORDS, True), (CANCELLED, True), (UNANSWERED, True), (CROSSED, True),
+        (PAIRED, False), (pairing.NO_ROOM, False), (pairing.ANOTHER_LIBRARY, False),
+        (pairing.ANOTHER_CLUSTER, False), (BUSY, False), (pairing.REMOVED, False),
+        (pairing.NOT_PAIRED, False), (pairing.BAD_RECORDS, False), (session.LOST, True),
+    ],
+)  # fmt: skip
+def test_a_bye_is_believed_only_for_what_the_other_may_say_at_that_step(reason, believed):
+    """t07 item 2: a caller's bye at the request, words shown, made it say "0 bytes needed, 0 bytes
+    free", "another library", "paired"…; only what the other may say there is taken (the words,
+    Cancel, the minute, a crossing; "busy" only to a caller); the rest is out of step."""
+    duo = Duo(requests=Requests(B_ID, Clock())).begin()
+    duo.b.closed(reason, True)
+    assert duo.b.ended == (reason if believed else session.OUT_OF_STEP)
+    if not believed:
+        assert duo.b.ending.detail == f"bye: {reason}"
+        assert pairing.ended_text(duo.b.ending, "Laptop") == ("Couldn't pair with Laptop.", NOTHING)
+    caller = Duo().begin()
+    caller.a.closed(BUSY, True)  # to the caller, "busy" is a request replaced or ignored
+    assert caller.a.ended == BUSY
+
+
+def test_after_both_confirmed_only_the_steps_refusals_are_believed():
+    a = newcomer_waiting(facts(B_ID, LIB_A, "c" * 64))  # waiting for the introducer's records
+    a.closed(pairing.BAD_RECORDS, True)  # the newcomer's refusal, not the introducer's
+    assert a.ended == session.OUT_OF_STEP
+    a = newcomer_waiting(facts(B_ID, LIB_A, "c" * 64))
+    a.closed(pairing.NEW_KEY, True)
+    assert a.ended == pairing.NEW_KEY
+    exchanging = at_stage("exchanging")  # facts not read yet: no outcome to refuse by
+    exchanging.a.closed(pairing.REMOVED, True)
+    assert exchanging.a.ended == session.OUT_OF_STEP
+
+
+def test_cancel_in_the_panel_on_a_crossing_kept_in_its_place_ignores_no_one():
+    """t07 item 3: the panel on Desktop, Desktop's call crossing and kept in its place (INSTEAD);
+    Cancel there is this computer's own pairing cancelled, not a request from Desktop: Desktop's
+    key isn't ignored for 30 minutes."""
+    clock = Clock()
+    r = Requests("ffffffff-0000-4000-8000-000000000001", clock)
+    r.pick(fp(B_KEY))
+    p = Pairing(Me(r.computer, "Laptop", A_KEY), clock, lambda: facts(r.computer), requests=r,
+                random=numbers(NA))  # fmt: skip
+    p.begin(False, A_KEY, B_KEY.public, B_ID)
+    assert p.instead and p.shown
+    p.cancel()
+    assert not r.ignoring(fp(B_KEY)) and r.open is None and p.ended == CANCELLED
+
+
+def test_once_the_introducer_kept_the_introduction_its_ending_says_so():
+    """t07 item 5: the newcomer cut the connection once it held the records; the introducer keeps
+    the introduction (A8.8, step 6), so its line says the other is listed as paired, not that
+    nothing changed."""
+    duo = Duo()
+    duo.cut = lambda m: m["type"] == "joined"
+    duo.begin().press("a").press("b")
+    assert duo.a.stage is Stage.PAIRED and duo.b.ending.kept
+    assert pairing.ended_text(duo.b.ending, "Laptop") == (
+        "Couldn't reach Laptop.", "Laptop is listed here as paired; pairing again finishes it.",
+    )  # fmt: skip
+    assert not duo.a.ending  # the newcomer was paired
