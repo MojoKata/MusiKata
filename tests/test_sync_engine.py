@@ -20,6 +20,7 @@ import os
 import time
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from waits import WAIT_S
@@ -899,6 +900,65 @@ def test_a_removal_isnt_delivered_by_tls_goodbye_alone_only_once_its_key_says_it
     studio.add_address("127.0.0.1", port_of(laptop2))
     assert wait_until(lambda: laptop2.state().notice is not None)
     assert wait_until(lambda: studio.state().cluster.owed == 0)
+
+
+@slow
+def test_a_lost_folders_file_is_written_again_from_the_cluster_json_that_holds_this_computer(
+    make, tmp_path
+):
+    """The review of S3, finding 3 (option A): sync-folders.json lost, Studio read its folder as
+    unpaired, founded anew over its cluster.json and never told Laptop. A cluster.json holding
+    this computer's id in under its key, of the folder's library, whose cluster no mark names, is
+    this folder's: the mark is written again, and the removal owed is still delivered."""
+    studio_folder = music(tmp_path, "Studio", LIB, ["a.mp3"])
+    studio = make("Studio", studio_folder)
+    laptop = make("Laptop")
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    studio.answer(CLOSE)
+    laptop.answer(CLOSE)
+    laptop_root = laptop._root
+    laptop.close()
+    studio.unpair(IDS["Laptop"])
+    assert wait_until(lambda: studio.state().cluster.owed == 1)
+    c1 = on_disk(studio).records.cluster
+    studio.close()
+    os.remove(store.folders_path(str(tmp_path / "Studio" / "settings")))
+    studio2 = make("Studio", studio_folder, settings=tmp_path / "Studio" / "settings")
+    assert wait_until(lambda: studio2.state().cluster is not None)
+    assert studio2.state().cluster.owed == 1 and on_disk(studio2).records.cluster == c1
+    assert store.load_folders(str(tmp_path / "Studio" / "settings")) == {c1: studio_folder.index()}
+    laptop2 = make("Laptop", laptop_root, settings=tmp_path / "Laptop" / "settings")
+    studio2.add_address("127.0.0.1", port_of(laptop2))
+    assert wait_until(lambda: laptop2.state().notice is not None)
+    assert wait_until(lambda: studio2.state().cluster.owed == 0)
+
+
+@slow
+def test_a_cluster_json_not_this_copys_own_is_set_aside_before_a_pairing_writes(make, tmp_path):
+    """The review of S3, finding 3: a folder whose cluster.json holds a cluster this computer
+    isn't in (copied from another computer) is unpaired here; a pairing sets that file aside,
+    never writing over it, and the fields it didn't know are carried over."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    studio.close()
+    laptop.close()
+    copied = music(tmp_path, "Media", LIB, ["a.mp3"])  # Studio's folder copied to Media
+    src = store.cluster_path(str(tmp_path / "Studio" / "music"))
+    data = json.loads(Path(src).read_text(encoding="utf-8"))
+    data["later"] = {"kept": True}
+    os.makedirs(os.path.dirname(store.cluster_path(copied.root)))
+    with open(store.cluster_path(copied.root), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    media = make("Media", copied)
+    assert wait_until(lambda: media.state().port is not None)
+    assert media.state().cluster is None
+    desk = make("Laptop", music(tmp_path, "Desk"), settings=tmp_path / "Desk" / "settings")
+    pair_by_address(media, desk, "Media", "Laptop")
+    aside = store.cluster_path(copied.root) + ".other"
+    assert json.loads(Path(aside).read_text(encoding="utf-8"))["cluster"] == data["cluster"]
+    now = json.loads(Path(store.cluster_path(copied.root)).read_text(encoding="utf-8"))
+    assert now["cluster"] != data["cluster"] and now["later"] == {"kept": True}
 
 
 @slow

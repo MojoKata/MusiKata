@@ -628,6 +628,9 @@ class Engine:
         self.aside: tuple[clusters.Aside, ...] = ()
         self._marks: dict[str, str] = {}
         self._problem = ""  # why cluster.json or the folders file couldn't be written
+        self._foreign = (
+            False  # the folder's cluster.json isn't this copy's: set aside before a write
+        )
         self._key: keys.Key | None = None
         self.requests = pairing.Requests(computer, self.clock)
         self._panel: _Open | None = None  # the pairing panel's
@@ -1082,20 +1085,47 @@ class Engine:
     # ----- the cluster, on the sync thread
 
     def _load_cluster(self) -> None:
-        """cluster.json read; its records this copy's only when it owns them (`owns`)."""
+        """cluster.json read; its records this copy's only when it owns them (`owns`). One that
+        holds this computer's id in under its key, of this folder's library, whose cluster no mark
+        names (sync-folders.json lost, or older than the pairing), is this folder's: its mark is
+        written again (a copy of the folder elsewhere is told apart by the mark naming its index).
+        One that isn't this copy's own is set aside before this copy writes one (`_foreign`), the
+        fields it doesn't know carried over."""
         root = self._root
         assert root is not None
         self._file = store.load_cluster(root.root)
         self._marks = store.load_folders(self.folder)
         kept = self._file.kept
+        self._foreign = False
         if kept.records is not None and not owns(
             kept.records, self._marks, root.index(), root.library()
         ):
-            log.info("%s: its cluster.json isn't this computer's own; not paired here", root.root)
-            kept = clusters.Kept(None)
+            if self._recovered(kept.records, root):
+                log.info("%s: its cluster.json holds this computer in; its mark written again",
+                         root.root)  # fmt: skip
+            else:
+                log.info(
+                    "%s: its cluster.json isn't this computer's own; not paired here", root.root
+                )
+                kept, self._foreign = clusters.Kept(None, unknown=kept.unknown), True
         self._kept = kept
         self._take_records()
         self._check_out()
+
+    def _recovered(self, records: clusters.Records, root: Folder) -> bool:
+        """Whether a cluster.json no mark names is this folder's (finding 3 of S3's review): this
+        computer's id in under its key, the folder's library, and no mark naming the cluster;
+        then the mark is written again."""
+        if records.cluster in self._marks or records.library != root.library():
+            return False
+        if not self._fingerprint or not is_in(records, self.computer, self._fp):
+            return False
+        marks = {**store.load_folders(self.folder), records.cluster: root.index()}
+        if not store.save_folders(self.folder, marks):
+            self._problem = "sync-folders.json couldn't be written"
+            return False
+        self._marks = marks
+        return True
 
     def _take_records(self) -> None:
         self.records, self.aside = self._kept.records, self._kept.aside
@@ -1469,7 +1499,8 @@ class Engine:
             return False
         self._marks = marks
         kept = replace(self._kept, records=new, notice=None, closed=False, aside=aside)
-        why = problem = store.save_cluster(root.root, kept, self._file.state)
+        why = problem = store.set_aside_cluster(root.root) if self._foreign else ""
+        why = problem = why or store.save_cluster(root.root, kept, self._file.state)
         if not why and fills and not root.adopt(fills):  # the id taken last
             why = "this folder isn't empty now"
         if why:
@@ -1483,6 +1514,7 @@ class Engine:
             self._problem = problem
             return False
         self._file, self._kept, self._problem = store.ClusterFile(kept, store.OK), kept, ""
+        self._foreign = False
         self._records_changed(saved=True)
         return True
 

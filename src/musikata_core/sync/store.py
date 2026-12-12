@@ -487,6 +487,27 @@ def load_cluster(root: str) -> ClusterFile:
     return ClusterFile(kept, found.state, found.detail)
 
 
+def set_aside_cluster(root: str) -> str:
+    """A cluster.json that isn't this copy's own (another computer's, or a copy of the folder
+    paired elsewhere) set aside before this copy writes its own: moved to the first free
+    `cluster.json.other`, `cluster.json.other-2`, …; "" once done (or with none there), else why
+    not."""
+    path = cluster_path(root)
+    for n in range(1, 100):
+        aside = path + (".other" if n == 1 else f".other-{n}")
+        if os.path.lexists(aside):
+            continue
+        try:
+            os.replace(path, aside)
+        except FileNotFoundError:
+            return ""
+        except OSError as e:
+            return f"cluster.json isn't this computer's and can't be set aside: {_why(e)}"
+        log.warning("%s isn't this computer's own: set aside as %s", path, os.path.basename(aside))
+        return ""
+    return "cluster.json isn't this computer's and there's no room to set it aside"
+
+
 def save_cluster(root: str, kept: cluster.Kept, state: str) -> str:
     """cluster.json written whole (`cluster.to_file`) over the file last read in `state`: "" once
     written, else why not (a newer format's or an unreadable file: never written over; a write
