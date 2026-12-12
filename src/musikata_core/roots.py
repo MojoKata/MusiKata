@@ -11,7 +11,7 @@ import os
 import shutil
 import sys
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -165,6 +165,48 @@ def find_index(root: str, base: str, clock: Clock) -> Found:
     record = {"format": FORMAT, "path": root, "opened": clock.now().isoformat()}
     _write_json(os.path.join(folder, "index.json"), record, "where the root was opened, and when")
     return Found(folder, key, writable)
+
+
+def adopt(
+    root: str,
+    library: str,
+    base: str,
+    empty: Callable[[], bool],
+    caches: str | None = None,
+) -> bool:
+    """The library id pairing gives an empty root (R20.11, A2.9, A2.10): `empty()` asked again
+    right before, and nothing written unless it holds; then root.json's id rewritten (its other
+    fields kept) and the root's index and caches (under `base` and `caches`) moved under the new
+    id, its index going with it. Where the new id's place is taken (another copy of that library
+    on this computer) or the move fails (a file held open on Windows), the old index is left to
+    the 180-day sweep and the root gets a new one at its next open, which loses nothing an empty
+    root held. False when it isn't empty or root.json can't be written."""
+    meta = os.path.join(root, ".musikata", "root.json")
+    data = _read_json(meta)
+    old = root_id(root) or path_key(root)
+    if old == library:
+        return True
+    if not empty():
+        log.info("%s isn't empty: it keeps its library id", root)
+        return False
+    fields = dict(data or {})
+    fields.update(format=fields.get("format", FORMAT), id=library)
+    if not _write_json(meta, fields, "the library id pairing gave it"):
+        return False
+    for place in (base, caches):
+        if place is None:
+            continue
+        here, there = os.path.join(place, old), os.path.join(place, library)
+        if not os.path.isdir(here):
+            continue
+        if os.path.exists(there):
+            log.info("%s holds an index of that library already: %s is left", there, here)
+            continue
+        try:
+            os.replace(here, there)
+        except OSError as e:
+            log.warning("couldn't move %s under the new library id: %s; it is left", here, e)
+    return True
 
 
 def recorded(root: str, base: str) -> Found | None:
