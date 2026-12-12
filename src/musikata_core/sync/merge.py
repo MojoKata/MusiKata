@@ -513,14 +513,108 @@ class _Song:
     standing: list[_E] = field(default_factory=list)  # its trashes after every keeping change
 
 
+def _touches(e: logs.Entry) -> tuple[set[str], set[str]]:
+    """The folders (by name key) and the hashes (audio or whole) an entry's changes name."""
+    folders, hashes = set(), set()
+    for c in e.obj.get("changes") or ():
+        if not isinstance(c, dict):
+            continue
+        for part in (c, c.get("new")):
+            if not isinstance(part, dict):
+                continue
+            for k in ("path", "from", "to"):
+                if isinstance(part.get(k), str):
+                    folders.add(name_key(posixpath.dirname(part[k])))
+            for k in ("hash", "sha256"):
+                if isinstance(part.get(k), str):
+                    hashes.add(part[k])
+    return folders, hashes
+
+
+class _Views:
+    """What every landing of one set shares: each entry's author's view, worked out once (a view
+    is a function of the base, the set and its entry alone, so the landing and every view inside
+    it take the same one), and the base and the entries indexed by the folders and hashes they
+    name, so a view lands only what can touch the files its entry names."""
+
+    def __init__(self, base: Library, causal: Causal) -> None:
+        self.base, self.causal = base, causal
+        self.views: dict[Ref, _Landing] = {}
+        self._index: tuple[dict[str, list[Any]], dict[str, list[Any]]] | None = None
+
+    def _indexed(self) -> tuple[dict[str, list[Any]], dict[str, list[Any]]]:
+        """Each folder's and each hash's base files (a path) and entries (a Ref)."""
+        if self._index is None:
+            by_folder: dict[str, list[Any]] = {}
+            by_hash: dict[str, list[Any]] = {}
+            for p, f in self.base.files.items():
+                by_folder.setdefault(name_key(posixpath.dirname(p)), []).append(p)
+                for h in {f.ident, f.sha256}:
+                    by_hash.setdefault(h, []).append(p)
+            for ref, e in self.causal.entries.items():
+                if _read(e, ()) is None:
+                    continue  # one no landing lands
+                folders, hashes = _touches(e)
+                for d in folders:
+                    by_folder.setdefault(d, []).append(ref)
+                for h in hashes:
+                    by_hash.setdefault(h, []).append(ref)
+            self._index = by_folder, by_hash
+        return self._index
+
+    def scope(self, ref: Ref) -> tuple[Library, list[Ref]]:
+        """What the view of `ref` needs: the base files and the entries `ref` came after that are
+        joined to what `ref` names through the folders and hashes they share (a file reaches a
+        folder or takes a hash only by an entry naming both, or as the base held it), cut from the
+        whole base, so a view worked out inside another is the one worked out here. Nothing else
+        can be found by, or moved onto, a name `ref` names."""
+        by_folder, by_hash = self._indexed()
+        before = self.causal.before
+        folders, hashes = _touches(self.causal.entries[ref])
+        todo: list[tuple[dict[str, list[Any]], str]] = [(by_folder, d) for d in folders]
+        todo += [(by_hash, h) for h in hashes]
+        files: set[str] = set()
+        refs: set[Ref] = set()
+        while todo:
+            index, key = todo.pop()
+            for x in index.get(key, ()):
+                if isinstance(x, str):
+                    if x in files:
+                        continue
+                    files.add(x)
+                    f = self.base.files[x]
+                    more: tuple[set[str], set[str]] = (
+                        {name_key(posixpath.dirname(x))}, {f.ident, f.sha256}
+                    )  # fmt: skip
+                else:
+                    if x in refs or not before(x, ref):
+                        continue
+                    refs.add(x)
+                    more = _touches(self.causal.entries[x])
+                for d in more[0] - folders:
+                    folders.add(d)
+                    todo.append((by_folder, d))
+                for h in more[1] - hashes:
+                    hashes.add(h)
+                    todo.append((by_hash, h))
+        cut = Library({p: self.base.files[p] for p in files}, self.base.values)
+        return cut, [r for r in self.causal.order() if r in refs]
+
+
 class _Landing:
-    def __init__(self, base: Library, causal: Causal, ahead: Collection[Ref] = ()) -> None:
+    def __init__(
+        self,
+        base: Library,
+        causal: Causal,
+        ahead: Collection[Ref] = (),
+        shared: _Views | None = None,
+    ) -> None:
         self.causal = causal
         self.base, self.ahead = base, frozenset(ahead)
+        self.shared = shared or _Views(base, causal)
         # the songs of each first birth (the base's path, the entry that added it): it, and the
         # files split off it by changes made apart
         self.kin: dict[tuple[Any, ...], list[int]] = {}
-        self.views: dict[Ref, _Landing] = {}  # an entry's author's view, when worked out
         self.change = 0  # the place of the change landing now in its entry
         self.songs: dict[int, _Song] = {}
         self.at: dict[str, int] = {}
@@ -725,9 +819,9 @@ class _Landing:
         from; None when that view holds no such song there."""
         ref = self.landing
         assert ref is not None
-        view = self.views.get(ref)
+        view = self.shared.views.get(ref)
         if view is None:
-            view = self.views[ref] = self._view_of(ref)
+            view = self.shared.views[ref] = self._view_of(ref)
         sid = view.at.get(path)
         if sid is None or view.songs[sid].file.ident != ident:
             return None
@@ -743,28 +837,13 @@ class _Landing:
 
     def _view_of(self, ref: Ref) -> _Landing:
         """What the author of `ref` held when it made it: the base and the entries it had seen,
-        landed in the one order. The base cut to the files those entries could touch (in a
-        folder they name, or of a hash they name), which is all a name's holder depends on."""
-        past = [r for r in self.causal.order() if self.causal.before(r, ref)]
-        folders, idents = set(), set()
-        for r in past:
-            for c in self.causal.entries[r].obj.get("changes") or ():
-                if not isinstance(c, dict):
-                    continue
-                for k in ("path", "from", "to"):
-                    if isinstance(c.get(k), str):
-                        folders.add(posixpath.dirname(nfc(c[k])))
-                if isinstance(c.get("hash"), str):
-                    idents.add(c["hash"])
-        files = {
-            p: f for p, f in self.base.files.items()
-            if posixpath.dirname(nfc(p)) in folders or f.ident in idents
-        }  # fmt: skip
-        view = _Landing(Library(files, self.base.values), self.causal, self.ahead)
+        landed in the one order; only those that can touch what `ref` names (`_Views.scope`)."""
+        base, past = self.shared.scope(ref)
+        view = _Landing(base, self.causal, self.ahead, self.shared)
         for r in past:
             e = _read(self.causal.entries[r], self.ahead)
-            if e is not None:
-                view.land(e)
+            assert e is not None  # only those a landing lands are in its scope
+            view.land(e)
         return view
 
     def _saw(self, ref: Ref | None) -> bool:

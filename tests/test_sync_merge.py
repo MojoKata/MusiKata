@@ -1637,3 +1637,93 @@ def test_a_name_only_its_authors_view_held_is_found_there_not_passed_by():
                seen={A: 1})  # fmt: skip
     out = outcomes(base, [c1, a1, b1])
     assert out.passed == () and out.library.files["a/1.flac"].fields["rating"] == 4
+
+
+def test_a_name_only_a_change_made_apart_gave_finds_that_song_all_the_same():
+    """Desktop tags a song by a name nothing it had seen gave (path and audio), which Laptop's
+    move made apart gave: the one song so known, as no view of Desktop's holds it."""
+    b1 = entry(B, 1, 10, "move", {"from": ONE, "to": "x/1.flac", "hash": F1.hash})
+    a1 = entry(A, 1, 20, "tags", {"path": "x/1.flac", "hash": F1.hash, "fields": {"year": 7}})
+    out = outcomes(BASE, [b1, a1])
+    assert out.passed == () and out.library.files["x/1.flac"].fields["year"] == 7
+
+
+# ---------- the authors' views: built once each, over what their entries can touch
+
+
+def _count_views(monkeypatch):
+    """Counts the views worked out (`_view_of`) and the base files each landing starts from."""
+    seen = {"views": 0, "files": []}
+    view_of = merge._Landing._view_of
+    init = merge._Landing.__init__
+
+    def counted_view(self, ref):
+        seen["views"] += 1
+        return view_of(self, ref)
+
+    def counted_init(self, base, *a, **k):
+        seen["files"].append(len(base.files))
+        init(self, base, *a, **k)
+
+    monkeypatch.setattr(merge._Landing, "_view_of", counted_view)
+    monkeypatch.setattr(merge._Landing, "__init__", counted_init)
+    return seen
+
+
+def test_each_authors_view_is_worked_out_once_however_deep(monkeypatch):
+    """Two files of one audio: one moved away from a path and the other moved to it, then 24
+    edits of the song at that path, each needing its author's view, and each view the views of
+    the edits before it: one view per entry, shared by the landing and every view in it (one
+    each per landing was 2^k: 16 edits 65,535 views)."""
+    seen = _count_views(monkeypatch)
+    x1 = merge.File(digest("X album copy"), 40, X4.hash, {"title": "album copy"}, None, 2)
+    x2 = merge.File(digest("X compilation copy"), 41, X4.hash, {"title": "compilation"}, None, 3)
+    base = Library({"a/1.flac": x1, "b/2.flac": x2})
+    es = [
+        entry(A, 1, 10, "move", {"from": "a/1.flac", "to": "c/1.flac", "hash": X4.hash}),
+        entry(A, 2, 20, "move", {"from": "b/2.flac", "to": "a/1.flac", "hash": X4.hash}),
+    ]
+    k = 24
+    es += [
+        entry(A, 3 + i, 30 + i, "tags", {"path": "a/1.flac", "hash": X4.hash, "fields": {
+            "title": f"edit {i}"}}) for i in range(k)
+    ]  # fmt: skip
+    out = land(base, es)
+    assert out.library.files["a/1.flac"].fields["title"] == f"edit {k - 1}"
+    assert out.library.files["c/1.flac"].fields["title"] == "album copy"
+    assert seen["views"] <= k + 2
+
+
+def test_a_view_lands_only_the_files_and_entries_joined_to_what_its_entry_names(monkeypatch):
+    """2,000 songs in folders of 100, and 30 pairs of one audio (an album's copy and a
+    compilation's, each compilation in a folder of its own), each pair swapped by one computer
+    and then edited: every edit needs its author's view, and each view starts from the files of
+    its own pair's two folders, never the whole library (each view of all 2,000 was 175 s for 10
+    pairs at 50,000 songs)."""
+    seen = _count_views(monkeypatch)
+    files = {f"a{i // 100:02}/{i:04}.flac": song_file(f"s {i}", title=str(i)) for i in range(2000)}
+    k = 30
+    pairs = []
+    for j in range(k):
+        album = f"a{j * 50 // 100:02}/{j * 50:04}.flac"
+        comp = f"comp{j}/{j * 50:04}.flac"
+        files[comp] = merge.File(digest(f"comp {j}"), 1, files[album].hash, {"title": "comp"})
+        pairs.append((album, comp, files[album].hash))
+    base = Library(files)
+    es, n = [], 0
+    for album, comp, h in pairs:
+        n += 1
+        es.append(entry(A, n, n, "move", {"from": album, "to": comp, "hash": h},
+                        {"from": comp, "to": album, "hash": h}))  # fmt: skip
+    for album, _, h in pairs:
+        n += 1
+        es.append(entry(A, n, n, "tags", {"path": album, "hash": h, "fields": {"title": "e"}}))
+    out = land(base, es)
+    assert all(out.library.files[album].fields["title"] == "e" for album, _, _ in pairs)
+    assert all(
+        out.library.files[comp].fields["title"] == str(int(album[-9:-5]))
+        for album, comp, _ in pairs
+    )  # the album's copy, swapped there
+    assert 0 < seen["views"] <= 2 * k
+    whole, *views = seen["files"]
+    assert whole == len(files) and max(views) <= 2 * 100 + 1
