@@ -180,3 +180,56 @@ def test_sync_folders_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10
     written = json.loads((tmp_path / store.FOLDERS_FILE).read_text(encoding="utf-8"))
     assert written == example
     jsonschema.validate(written, _schema("sync-folders.v1.schema.json"))
+
+
+def test_a_sync_log_entry_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read():
+    """A8.10: an entry `log.make` writes, of each kind, is A2.10's format, and A2.10's example
+    (A8.10's) reads as an entry, its canonical bytes the same whichever layout it was shown in."""
+    from musikata_core.sync import cluster, keys
+    from musikata_core.sync import log as logs
+
+    schema = _schema("sync-entry.v1.schema.json")
+    example = EXAMPLES["sync-entry.v1.schema.json"]
+    entry = logs.read(logs.canonical(example))
+    assert entry.n == 1205 and json.loads(entry.data) == example
+    key = keys.key_from_seed(bytes(32))
+    record = cluster.found(key, example["log"], example["computer"], "Desktop", 0).to_json()
+    for kind in sorted(logs.KINDS):
+        fields = {"name": "Desktop"} if kind in logs.PLACING else {}
+        if kind in logs.CLUSTER_KINDS:
+            fields["record"] = record | {"kind": kind}
+        made = logs.make(
+            example["log"],
+            3,
+            "ab" * 32,
+            example["computer"],
+            0,
+            {},
+            kind,
+            "",
+            [{"path": "a.flac", "hash": "cd" * 32}],
+            **fields,
+        )
+        jsonschema.validate(json.loads(made.data), schema)
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate({**example, "kind": "move"}, schema)  # placing a file, no name
+
+
+def test_a_logs_marks_as_musikata_writes_them_are_held_to_their_schema_and_a2_10s_are_read(
+    tmp_path,
+):
+    """A8.10: what `store.LogFiles.save_marks` writes is A2.10's format, and A2.10's example reads
+    as the marks it shows."""
+    from musikata_core.sync import log as logs
+    from musikata_core.sync import store
+
+    example = EXAMPLES["sync-log-marks.v1.schema.json"]
+    marks, problems = logs.Marks.from_json(example)
+    assert not problems and marks.base == 1180 and marks.ahead == {1205}
+    chain = logs.Chain("0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f", marks.base, marks.base_fp)
+    chain.stored, chain.ahead = [list(r) for r in marks.stored], set(marks.ahead)
+    assert store.LogFiles(str(tmp_path)).save_marks(chain)
+    path = tmp_path / ".musikata" / "sync" / "log" / chain.identity / "marks.json"
+    written = json.loads(path.read_text(encoding="utf-8"))
+    assert written == example
+    jsonschema.validate(written, _schema("sync-log-marks.v1.schema.json"))

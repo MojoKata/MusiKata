@@ -31,12 +31,14 @@ The steps, the listener's side and the caller's:
    pairing (A8.8), behind the Pairing interface; its messages (of the types it names, `records`
    among them) go to it, and only in this step, and the connection closes when its request ends
    (unanswered for a minute, refused, cancelled, paired); however it closes, the pairing is told.
-5. Once welcomed, both are ready: the messages of the types `passes` names (the log's, the
-   transfer's) and their files' data go up as events. The listener asks the caller's clock at
-   once (until it is answered the offset is unknown: no ClockCompared yet, and `peers` waits); each
-   side asks again 10 minutes after its last comparison or its last ask, an ask never answered
-   being asked again. Further apart than 5 minutes, the copy's sync pauses (`peers`), the
-   connection kept.
+5. Once welcomed, both are ready: the log's messages (`have` and `entry`, read as their kinds and
+   malformed closing the connection, A8.10) go up as LogReceived, an entry past a message with its
+   data frames, and the messages of the types `passes` names (the transfer's) and their files'
+   data as Received; the layer above sends its own once ready (`send`, `send_data`). The listener
+   asks the caller's clock at once (until it is answered the offset is unknown: no ClockCompared
+   yet, and `peers` waits); each side asks again 10 minutes after its last comparison or its last
+   ask, an ask never answered being asked again. Further apart than 5 minutes, the copy's sync
+   pauses (`peers`), the connection kept.
 
 The cluster's records (A8.9), when the session is given them (`records`, a `cluster.Records`; its
 `Cluster` is then theirs): the caller's proof carries those that vouch for its key (its
@@ -265,6 +267,14 @@ class Received:
 
 
 @dataclass(frozen=True)
+class LogReceived:
+    """One of the log's messages (`have`, `entry`, A8.10), read as its kind, or a part of the
+    entry past a message it named: taken only once ready, and passed up to the log's exchange."""
+
+    item: wire.Have | wire.Entry | Data
+
+
+@dataclass(frozen=True)
 class NotUnderstood:
     """The other answered "unknown" to a message of this type."""
 
@@ -304,6 +314,7 @@ Event = (
     | Ready
     | ClockCompared
     | Received
+    | LogReceived
     | NotUnderstood
     | Learned
     | Closed
@@ -314,11 +325,13 @@ Event = (
 class Step:
     """What one call gives: the messages to send, in order, and what happened."""
 
-    send: list[Message] = field(default_factory=list)
+    send: list[Message | Data] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
 
     def bytes(self) -> bytes:
-        return b"".join(wire.encode(m) for m in self.send)
+        return b"".join(
+            wire.encode_data(m.chunk) if isinstance(m, Data) else wire.encode(m) for m in self.send
+        )
 
 
 # ---------- pure functions
@@ -364,6 +377,7 @@ def kept(own: str, other: str, own_called: bool) -> bool:
 # ---------- the session
 
 _START, _HELLO, _NAME, _PROOF, _WELCOME, _PAIRING, _READY, _CLOSED, _ANSWER = range(9)
+_UP, _LOG = "up", "log"  # where a named file's data goes: the layer above, or the log
 _GREETING = (_HELLO, _NAME, _PROOF, _WELCOME)  # the steps before ready or pairing (a role's own)
 _PROVED = (_PAIRING, _READY)  # the other has proved itself: any bytes from it count as heard
 
@@ -428,7 +442,7 @@ class Session:
         self._hello_at = now
         self._compared: float | None = None  # when the clocks were last compared
         self._asks: deque[float] = deque()  # when the clock was asked, each answer still to come
-        self._data_up = False  # whether the data of the file last named goes up, or is passed by
+        self._data_to: str | None = None  # where the data of the file last named goes: _UP, _LOG
         # a refusal that handed a removed key its removals, said once its bye answers (_ANSWER)
         self._refused: Closed | None = None
         self._answer_by = 0.0
@@ -572,6 +586,16 @@ class Session:
         self._send(step, message)
         return step
 
+    def send_data(self, chunk: bytes) -> Step:
+        """A data frame of the file the layer above's last message named, once ready. ValueError
+        before, or for a frame wire can't make: MusiKata's own mistake."""
+        if not self.ready:
+            raise ValueError("a connection sends the layer above's data only once ready")
+        wire.encode_data(chunk)  # its size checked now, not when the edge writes it
+        step = Step()
+        self._send(step, Data(chunk))
+        return step
+
     def close(self, reason: str) -> Step:
         """This side ends the connection (sync turned off, the other connection kept)."""
         step = Step()
@@ -589,11 +613,13 @@ class Session:
         elif isinstance(item, Data):
             if self._step not in _PROVED:
                 self._close(step, OUT_OF_STEP, "data")
-            elif self._data_up:
+            elif self._data_to == _UP:
                 step.events.append(Received(item))
+            elif self._data_to == _LOG:
+                step.events.append(LogReceived(item))
         else:
             if "data" in item:  # a file named: its data goes where this message goes
-                self._data_up = False
+                self._data_to = None
             self._message(step, item)
 
     def _message(self, step: Step, message: Message) -> None:
@@ -659,6 +685,10 @@ class Session:
             self._clock_reply(step, kind)
         elif isinstance(kind, wire.Records) and at == _READY:
             self._records(step, kind)
+        elif isinstance(kind, wire.Have | wire.Entry) and at == _READY:
+            step.events.append(LogReceived(kind))
+            if isinstance(kind, wire.Entry) and kind.entry is None:
+                self._data_to = _LOG
         else:
             return False
         return True
@@ -678,7 +708,8 @@ class Session:
                 self._close(step, OUT_OF_STEP, type_)
                 return
             step.events.append(Received(message))
-            self._data_up = self._data_up or "data" in message
+            if "data" in message:
+                self._data_to = _UP
         elif self._step != _READY:  # unknown answers only once ready: strict until then
             self._close(step, OUT_OF_STEP, type_)
         else:
@@ -953,7 +984,7 @@ class Session:
 
     # ----- what goes out
 
-    def _send(self, step: Step, message: Message) -> None:
+    def _send(self, step: Step, message: Message | Data) -> None:
         step.send.append(message)
         self._said = self.clock.monotonic()
 

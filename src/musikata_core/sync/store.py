@@ -53,6 +53,17 @@ beside the key, names for each cluster the index (A2.9) of the one folder this c
 (`load_folders`, `save_folders`), so a library folder copied to a second place on this computer,
 whose `cluster.json` names this computer and its key as the first's does, isn't paired there.
 
+**The log** (A8.10), `.musikata/sync/log/<log identity>/<n>.json`: each entry written once, whole,
+as its bytes came (`LogFiles.keep`, the `log.Keeper` the exchange is given), never rewritten;
+beside them `marks.json` (`log.Marks`: the base, when entries were stored, those marked ahead), and
+an entry past a message as it comes, `<n>.<fingerprint>.waiting`, resumed from the bytes it holds.
+`load_log` reads them in their shapes: an entry file empty, cut short by a sync tool, not JSON or
+not canonical, or whose name isn't its `n` (or its folder its log) is passed by, and it and those
+after it come again from the other copies; a sync tool's conflicted copy (`12 (Desktop's
+conflicted copy).json`, `12.sync-conflict-….json`, `12-Desktop.json`) is no entry, and one holding
+another entry at a number held is a fork found here; a folder that isn't a log's, and files that
+aren't the log's (`.DS_Store`, `desktop.ini`, a temporary file), are passed by.
+
 **A new key** (A8.4, A8.9): before this computer pairs a library whose records remove or replace its
 key, `renew_key` sets the key file aside as `sync-key-<fingerprint>.removed.pem` (never deleted:
 the computer's other libraries still know it by it) and makes a new one."""
@@ -64,6 +75,7 @@ import errno
 import json
 import logging
 import os
+import re
 import secrets
 import ssl
 import stat
@@ -73,6 +85,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from musikata_core.sync import cluster, keys, wire
+from musikata_core.sync import log as logs
 
 log = logging.getLogger(__name__)
 
@@ -573,3 +586,172 @@ def save_folders(folder: str, marks: Mapping[str, str]) -> bool:
 
 def _is_hex(text: str) -> bool:
     return all(c in "0123456789abcdefABCDEF" for c in text)
+
+
+# ---------- the log (A8.10)
+
+LOG_DIR = "log"
+MARKS_FILE = "marks.json"  # beside each log's entries: when stored, ahead, the base
+MARKS_FORMAT = 1
+_ENTRY_NAME = re.compile(r"([1-9][0-9]{0,15})\.json")
+_WAITING_NAME = re.compile(r"([1-9][0-9]{0,15})\.([0-9a-f]{64})\.waiting")
+_LOG_NAME = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def log_dir(root: str) -> str:
+    """Where a root keeps its sync log: `<root>/.musikata/sync/log`."""
+    return os.path.join(sync_dir(root), LOG_DIR)
+
+
+class LogFiles:
+    """A root's log on disk, as the exchange keeps it (`log.Keeper`)."""
+
+    def __init__(self, root: str) -> None:
+        self.folder = log_dir(root)
+
+    def path(self, identity: str, n: int) -> str:
+        return os.path.join(self.folder, identity, f"{n}.json")
+
+    def keep(self, entry: logs.Entry) -> bool:
+        return write_bytes(self.path(entry.log, entry.n), entry.data)
+
+    def size(self, identity: str, n: int) -> int | None:
+        try:
+            return os.stat(self.path(identity, n)).st_size
+        except OSError:
+            return None
+
+    def read(self, identity: str, n: int, at: int = 0, size: int | None = None) -> bytes | None:
+        try:
+            with open(self.path(identity, n), "rb") as f:
+                f.seek(at)
+                return f.read(-1 if size is None else size)
+        except OSError as e:
+            log.warning("couldn't read %s: %s", self.path(identity, n), _why(e))
+            return None
+
+    def _waiting(self, identity: str, n: int, fp: str) -> str:
+        return os.path.join(self.folder, identity, f"{n}.{fp}.waiting")
+
+    def waiting(self) -> list[wire.Waiting]:
+        out = []
+        for identity in _listdir(self.folder):
+            if not _LOG_NAME.fullmatch(identity):
+                continue
+            for name in _listdir(os.path.join(self.folder, identity)):
+                if m := _WAITING_NAME.fullmatch(name):
+                    with contextlib.suppress(OSError):
+                        size = os.stat(os.path.join(self.folder, identity, name)).st_size
+                        out.append(wire.Waiting(identity, int(m.group(1)), m.group(2), size))
+        return sorted(out, key=lambda w: (w.log, w.n, w.fingerprint))
+
+    def write_waiting(self, identity: str, n: int, fp: str, at: int, chunk: bytes) -> bool:
+        path = self._waiting(identity, n, fp)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            fd = os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_BINARY", 0), 0o666)
+            with os.fdopen(fd, "r+b") as f:
+                if os.fstat(f.fileno()).st_size < at:
+                    log.warning("%s holds fewer than %d bytes: it starts again", path, at)
+                    return False
+                f.seek(at)
+                f.write(chunk)
+        except OSError as e:
+            log.warning("couldn't write %s: %s", path, _why(e))
+            return False
+        return True
+
+    def finish_waiting(self, identity: str, n: int, fp: str) -> bytes | None:
+        return read_bytes(self._waiting(identity, n, fp))
+
+    def drop_waiting(self, identity: str, n: int, fp: str) -> None:
+        put_back(self._waiting(identity, n, fp), None)
+
+    def drop(self, identity: str, first: int, upto: int) -> None:
+        """The entries of a log from `first` to `upto` removed, once dropped (A8.10)."""
+        for n in range(first, upto + 1):
+            put_back(self.path(identity, n), None)
+
+    def save_marks(self, chain: logs.Chain) -> bool:
+        """What is kept beside a log, written whole."""
+        path = os.path.join(self.folder, chain.identity, MARKS_FILE)
+        return write_json(path, logs.Marks.of(chain).to_json(), MARKS_FORMAT)
+
+
+def _listdir(folder: str) -> list[str]:
+    try:
+        return sorted(os.listdir(folder))
+    except OSError:
+        return []
+
+
+@dataclass(frozen=True)
+class LogFound:
+    """A root's log as read: what it holds, what was passed by and why, and the forks its files
+    show (a sync tool's conflicted copy of an entry held)."""
+
+    log: logs.Log
+    problems: tuple[str, ...] = ()
+    forks: tuple[logs.Fork, ...] = ()
+
+
+def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> LogFound:
+    """The root's log, read in its shapes (the module's doc says which), `own` its folder's log
+    identity and `applied` what it has applied of each log; what was wrong is logged."""
+    folder = log_dir(root)
+    entries: dict[str, list[logs.Entry]] = {}
+    marks: dict[str, logs.Marks] = {}
+    problems: list[str] = []
+    copies: list[tuple[str, logs.Entry]] = []
+    for identity in _listdir(folder):
+        where = os.path.join(folder, identity)
+        if not _LOG_NAME.fullmatch(identity) or not os.path.isdir(where):
+            problems.append(f"{identity}: not a log's folder")
+            continue
+        held = entries.setdefault(identity, [])
+        for name in _listdir(where):
+            path = os.path.join(where, name)
+            if name == MARKS_FILE:
+                found = read_json(path, MARKS_FORMAT)
+                if found.data is not None:
+                    marks[identity], said = logs.Marks.from_json(found.data)
+                    problems += [f"{identity}/{name}: {p}" for p in said]
+                continue
+            m = _ENTRY_NAME.fullmatch(name)
+            if m is None and not name.endswith(".json") or name.startswith("."):
+                continue  # not the log's: a waiting file, a temporary one, another program's
+            entry = _read_entry(path)
+            if isinstance(entry, str):
+                problems.append(f"{identity}/{name}: {entry}")
+            elif m is None:
+                problems.append(f"{identity}/{name}: a sync tool's conflicted copy, passed by")
+                if entry.log == identity:
+                    copies.append((name, entry))
+            elif (entry.log, entry.n) != (identity, int(m.group(1))):
+                problems.append(f"{identity}/{name}: holds {entry.log} {entry.n}, not its name")
+            else:
+                held.append(entry)
+    found_log, passed = logs.restore(own, entries, marks, applied, now_ms)
+    problems += passed
+    forks = []
+    for name, entry in copies:
+        mine = found_log.fingerprint_at(entry.log, entry.n)
+        if mine is not None and mine != entry.fingerprint:
+            forks.append(found_log.fork(entry.log, entry.n, entry.computer or ""))
+            problems.append(f"{entry.log}/{name}: another entry {entry.n}: a fork")
+    for problem in problems:
+        log.warning("%s: %s", folder, problem)
+    return LogFound(found_log, tuple(problems), tuple(forks))
+
+
+def _read_entry(path: str) -> logs.Entry | str:
+    """An entry's file as an entry, or why it isn't one."""
+    data = read_bytes(path)
+    if data is None:
+        return "couldn't be read"
+    if not data:
+        return "empty"
+    try:
+        return logs.read(data)
+    except logs.EntryError as e:
+        return f"not an entry ({e})"

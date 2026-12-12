@@ -1514,3 +1514,18 @@ A table row is traced whole, its cells as written.
 | R20.12 | By default each computer has a colour of its own | test_the_copies_are_listed_by_their_colours_order_this_computer_marked, test_the_copies_are_the_clusters_members_by_order_with_their_colours_and_state |
 | R20.12 | Clicking a swatch opens a picker of that set's colours, the one chosen checked | later: #179 |
 | R20.12 | A copy unpaired, or that leaves sync, keeps the listings still waiting for a choice (R20.23) | later: #180 |
+
+## 20.13. The log
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.13 | Each library keeps a sync log while it is paired, apart from the change history (R4.9). - Every change is an entry, numbered in order per log identity | test_entries_are_numbered_from_1_each_prev_the_one_before, test_what_an_entry_offered_is_to_a_copy, test_a_cluster_record_rides_in_an_entry_of_its_kind_unchanged, test_entries_are_kept_as_their_bytes_one_file_each_and_read_back, test_a_sync_log_entry_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read, later: #179 |
+| R20.13 | Its change history entry is still written first, for Undo (A3.5) | later: #179 |
+| R20.13 | A save of any size is one entry, however many songs it touched. - The log is kept while sync is off or paused | test_an_entry_past_a_message_is_streamed_in_data_frames_and_checked, test_a_stream_broken_off_at_any_frame_resumes_from_the_bytes_held, test_a_copy_offline_logs_as_ever_and_sends_once_back, later: #179 |
+| R20.13 | Changes made meanwhile are logged as ever, and reach the other copies once sync runs again. - Copies tell each other how far they have seen each log | test_a_copy_offline_logs_as_ever_and_sends_once_back, test_haves_equal_ahead_and_behind_send_only_what_the_other_lacks, test_a_have_whose_fingerprint_differs_is_a_fork_caught_on_both_sides, test_what_this_copy_has_seen_goes_in_its_next_entry, test_an_entry_every_member_has_is_dropped, test_an_entry_a_member_lacks_is_kept, test_an_entry_a_member_has_waits_until_this_copy_applied_what_that_member_had, test_an_entry_stored_a_year_ago_is_dropped_whatever_its_time_says, test_three_copies_with_the_middle_one_relaying, test_copies_on_a_faulty_network_all_hold_every_entry_once_healed, test_two_sessions_piped_in_memory_exchange_their_logs_a_big_entry_among_them |
+| R20.13 | A copy away longer is too far behind, and is compared back in (R20.14) | test_a_copy_too_far_behind_is_told_by_both_sides, later: #179 |
+| R20.13 | An entry stamped more than 5 minutes after this copy's clock when it arrives was made under a clock that ran ahead | test_an_entry_more_than_5_minutes_ahead_of_the_receiver_is_marked |
+| R20.13 | It applies, and each value it set is listed (R20.23) with the value it replaced | later: #179 |
+| R20.13 | The change history's own entries are never copied from one copy to another | later: #179 |
+| R20.13 | A copy that meets entries in a log format it can't read holds that computer's changes unseen | test_an_entry_of_a_newer_format_is_held_with_every_later_one_of_its_log_unapplied, test_a_newer_formats_entries_are_read_held_and_those_dropped_but_left_passed_by, test_a_copy_writing_a_newer_log_format_says_update_here_until_it_doesnt |
+| R20.13 | Update here to keep syncing." The cluster's records are read by every version | test_joins_and_removals_in_a_log_held_at_a_newer_format_are_applied_all_the_same, test_a_newer_format_is_read_for_its_envelope_and_cluster_record_alone, later: #179 |
