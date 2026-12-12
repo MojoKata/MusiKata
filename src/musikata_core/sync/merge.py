@@ -24,8 +24,12 @@ rules below never ask which came first among entries made apart, only which is l
 
 **What each change does** (A8.10's kinds; the changes of other kinds are other modules', and
 passed by here). A song is named as A2.8 does, by path and audio hash (a file that isn't a song, by
-path and whole hash), and found by the path it is at, else a path and hash it was ever known by
-(moved since), else the path (replaced since), else its hash alone:
+path and whole hash), and found as its author knew it: by a name (path and hash) it was known by in
+the entries that author had seen (where the base had it, where an entry put it or moved it, a
+losing move's `to` included, the latest such), and when two files were known so, by working out
+the author's own view (the base and what it had seen, landed alike) and taking the file there;
+else by its hash alone, when one file holds it (several: passed by, as which is meant can't be
+told); else the file at the path (replaced since):
 
 - `tags` sets fields (`fields`, null clearing one), `rating` the field `rating` (`stars`): **per
   field**, each field's values kept while no later entry replaced them after seeing them (its
@@ -187,6 +191,7 @@ class Causal:
         for log, n in sorted(self.entries):
             self.held.setdefault(log, []).append(n)
         self._past: dict[Ref, dict[str, int]] = {}
+        self._order: list[Ref] | None = None
 
     def _held_at(self, log: str, n: int) -> Ref | None:
         """The entry held of `log` numbered `n` or the nearest below it (what it had seen, the
@@ -241,13 +246,16 @@ class Causal:
     def order(self) -> list[Ref]:
         """The one order of the set every copy lands it in: each entry after those it came after
         (its past's sum is greater), then the latest last."""
+        if self._order is not None:
+            return self._order
         entries = self.entries
 
         def key(r: Ref) -> tuple[int, int, str, int]:
             e = entries[r]
             return (sum(self.past(r).values()), e.time or 0, r[0], r[1])
 
-        return sorted(entries, key=key)
+        self._order = sorted(entries, key=key)
+        return self._order
 
 
 # ---------- what is kept of a value
@@ -441,16 +449,24 @@ class _Song:
     names: set[tuple[str, str]] = field(default_factory=set)
     files_with: str | None = None  # the plain path of the files at one path it is among
     old: list[tuple[File, _E | None]] = field(default_factory=list)  # replaced: file, placer
+    born: tuple[Any, ...] = ()  # where it came from: the base's path, the entry that added it
 
 
 class _Landing:
-    def __init__(self, base: Library, causal: Causal) -> None:
+    def __init__(self, base: Library, causal: Causal, ahead: Collection[Ref] = ()) -> None:
         self.causal = causal
+        self.base, self.ahead = base, frozenset(ahead)
+        self.born: dict[tuple[Any, ...], int] = {}  # each song by where it came from
+        self.views: dict[Ref, _Landing] = {}  # an entry's author's view, when worked out
+        self.change = 0  # the place of the change landing now in its entry
         self.songs: dict[int, _Song] = {}
         self.at: dict[str, int] = {}
         self.keys: dict[str, set[int]] = {}  # the songs at each name key (case twins: several)
-        self.named: dict[tuple[str, str], int] = {}
-        self.hashed: dict[str, int] = {}
+        # each name a song was ever known by: its songs, each with the entry that named it so
+        # (None: the base's); and each audio's (or whole hash's) songs
+        self.named: dict[tuple[str, str], list[tuple[int, Ref | None]]] = {}
+        self.hashed: dict[str, set[int]] = {}
+        self.landing: Ref | None = None  # the entry landing now
         self.merged: dict[int, int] = {}  # a file found one with another: which
         self.replaced: list[File] = []
         self.values: dict[tuple[str, str], list[Item]] = {}
@@ -469,6 +485,8 @@ class _Landing:
         case (a folder from a filesystem that tells case apart: two songs, as there)."""
         s = _Song(len(self.songs), path, f, placer)
         self.songs[s.sid] = s
+        s.born = ("base", path) if self._base else ("file", self.landing, self.change)
+        self.born.setdefault(s.born, s.sid)
         self._name(s)
         if self._base and path not in self.at:
             self._occupy(s, path)
@@ -478,8 +496,15 @@ class _Landing:
 
     def _name(self, s: _Song) -> None:
         s.names.add((s.path, s.file.ident))
-        self.named[s.path, s.file.ident] = s.sid
-        self.hashed[s.file.ident] = s.sid
+        self._learn(s, s.path, s.file.ident)
+        self.hashed.setdefault(s.file.ident, set()).add(s.sid)
+
+    def _learn(self, s: _Song, path: str, ident: str) -> None:
+        """`s` known by the name (`path`, `ident`) from the entry landing now on."""
+        s.names.add((path, ident))
+        holders = self.named.setdefault((path, ident), [])
+        if (s.sid, self.landing) not in holders:
+            holders.append((s.sid, self.landing))
 
     def _live(self, sid: int) -> _Song:
         while sid in self.merged:
@@ -553,7 +578,7 @@ class _Landing:
             into.file = File(**{**into.file.__dict__, "added": s.file.added})
         into.names |= s.names
         for name in s.names:
-            self.named[name] = into.sid
+            self._learn(into, *name)
         for f, items in s.fields.items():
             into.fields[f] = self._frontier(into.fields.get(f, []), *items)
         into.outside = self._frontier(into.outside, *s.outside)
@@ -570,20 +595,90 @@ class _Landing:
         self._put(s, path)
 
     def _resolve(self, path: str, ident: str | None) -> _Song | None:
-        """The song an entry names: at its path with that hash, ever known by both (moved or
-        replaced since), by the hash alone (moved since, its path another's now), at the path."""
+        """The song the entry landing names: the one known by its name (path and hash) in its
+        author's view, its name given by the base or an entry it had seen, the latest such
+        (moved or replaced since; a losing move's `to` names its song too); else the one file of
+        that hash (moved since, a path it was never known by); else the one at the path (replaced
+        since). A hash several files hold, with no name to tell them apart, names none of them
+        (_Bad: which is unknown, so nothing is guessed)."""
         path = nfc(path)
         sid = self.at.get(path)
-        if sid is not None and (ident is None or (path, ident) in self.songs[sid].names):
-            return self.songs[sid]
-        for found in (
-            self.named.get((path, ident)) if ident else None,
-            self.hashed.get(ident) if ident else None,
-            sid,
-        ):
+        if ident is None:
+            return None if sid is None else self.songs[sid]
+        holders = self.named.get((path, ident), [])
+        seen = [h for h in holders if self._saw(h[1])]
+        if len({self._live(h[0]).sid for h in seen}) > 1:  # which held it then: its author's view
+            found = self._in_view(path, ident)
             if found is not None:
-                return self._live(found)
-        return None
+                return found
+        if seen or holders:
+            return self._live(max(seen or holders, key=lambda h: self._when(h[1]))[0])
+        songs = {self._live(x).sid for x in self.hashed.get(ident, ())}
+        if len(songs) > 1:
+            found = self._in_view(path, ident)
+            if found is None:
+                raise _Bad("names audio several files hold: which is unknown")
+            return found
+        if songs:
+            return self.songs[songs.pop()]
+        return None if sid is None else self.songs[sid]
+
+    def _in_view(self, path: str, ident: str) -> _Song | None:
+        """The song at `path` with `ident` in the view of the author of the entry landing (the
+        base and the entries it had seen, landed as it landed them), found here by where it came
+        from; None when that view holds no such song there."""
+        ref = self.landing
+        assert ref is not None
+        view = self.views.get(ref)
+        if view is None:
+            view = self.views[ref] = self._view_of(ref)
+        sid = view.at.get(path)
+        if sid is None or view.songs[sid].file.ident != ident:
+            return None
+        here = self.born.get(view.songs[sid].born)
+        return None if here is None else self._live(here)
+
+    def _view_of(self, ref: Ref) -> _Landing:
+        """What the author of `ref` held when it made it: the base and the entries it had seen,
+        landed in the one order. The base cut to the files those entries could touch (in a
+        folder they name, or of a hash they name), which is all a name's holder depends on."""
+        past = [r for r in self.causal.order() if self.causal.before(r, ref)]
+        folders, idents = set(), set()
+        for r in past:
+            for c in self.causal.entries[r].obj.get("changes") or ():
+                if not isinstance(c, dict):
+                    continue
+                for k in ("path", "from", "to"):
+                    if isinstance(c.get(k), str):
+                        folders.add(posixpath.dirname(nfc(c[k])))
+                if isinstance(c.get("hash"), str):
+                    idents.add(c["hash"])
+        files = {
+            p: f for p, f in self.base.files.items()
+            if posixpath.dirname(nfc(p)) in folders or f.ident in idents
+        }  # fmt: skip
+        view = _Landing(Library(files, self.base.values), self.causal, self.ahead)
+        for r in past:
+            e = _read(self.causal.entries[r], self.ahead)
+            if e is not None:
+                view.land(e)
+        return view
+
+    def _saw(self, ref: Ref | None) -> bool:
+        """Whether the entry landing had seen `ref` (the base: always)."""
+        return (
+            ref is None
+            or self.landing is None
+            or ref == self.landing
+            or (self.causal.before(ref, self.landing))
+        )
+
+    def _when(self, ref: Ref | None) -> tuple[int, int, str, int]:
+        """Where `ref` falls in the order entries land in (the base first)."""
+        if ref is None:
+            return (-1, 0, "", 0)
+        e = self.causal.entries[ref]
+        return (sum(self.causal.past(ref).values()), e.time or 0, ref[0], ref[1])
 
     # ----- values
 
@@ -620,7 +715,9 @@ class _Landing:
     # ----- the kinds
 
     def land(self, e: _E) -> None:
+        self.landing = e.ref
         for i, c in enumerate(e.changes):
+            self.change = i
             try:
                 if not isinstance(c, dict):
                     raise _Bad("not an object")
@@ -636,8 +733,7 @@ class _Landing:
         if s is None:
             raise _Bad("names no song here")
         if ident:
-            s.names.add((path, ident))
-            self.named[path, ident] = s.sid
+            self._learn(s, path, ident)
         return s
 
     def _change(self, e: _E, c: Mapping[str, Any]) -> None:
@@ -660,8 +756,8 @@ class _Landing:
             old = self.base_values.get((LIST, key))
             self.values[LIST, key] = self._set(frontier, e, [list(x) for x in lines], old)
         elif kind == logs.FILE:
-            f = _file(c, e.time)
-            self._new(nfc(_str(c, "path")), f, e)
+            f, path = _file(c, e.time), nfc(_str(c, "path"))
+            self._learn(self._new(path, f, e), path, f.ident)  # where its author put it
         elif kind == logs.TAGS:
             s, fields = self._song(c), _fields(c)
             for name, value in sorted(fields.items()):
@@ -690,6 +786,8 @@ class _Landing:
             self._keep(s, e)
         elif kind == logs.MOVE:
             s, to = self._song(c, "from"), nfc(_str(c, "to"))
+            self._learn(s, to, _opt_str(c, "hash") or s.file.ident)  # its author knows it
+            # there, by the audio it saw, winning or not
             s.place = self._set(s.place, e, to, s.path)
             if self._winner(s.place).ref == e.ref:
                 s.placer = e
@@ -699,7 +797,10 @@ class _Landing:
             s, new = self._song(c), c.get("new")
             if not isinstance(new, dict):
                 raise _Bad("new isn't an object")
-            self._replace(s, e, _file(new, e.time))
+            f = _file(new, e.time)
+            self._replace(s, e, f)
+            if not s.trashed and s.file.ident == f.ident:  # its author knows it where it named it
+                self._learn(s, nfc(_str(c, "path")), f.ident)
         elif kind == logs.TRASH:
             s = self._song(c)
             s.trashes.append(e)
@@ -723,9 +824,10 @@ class _Landing:
         `names`), at its path: two files at one path."""
         spun = _Song(len(self.songs), s.path, f, e)
         self.songs[spun.sid] = spun
-        spun.names |= names
-        for n in names:
-            self.named[n] = spun.sid
+        spun.born = ("spun", self.landing, self.change, s.born)
+        self.born.setdefault(spun.born, spun.sid)
+        for n in sorted(names):
+            self._learn(spun, *n)
         self._put(spun, s.path)
         return spun
 
@@ -913,8 +1015,8 @@ def land(base: Library, entries: Iterable[logs.Entry], ahead: Collection[Ref] = 
     """What `base` becomes once `entries` are applied, the same for the same set whatever the order
     or repeats; `ahead`, the entries marked ahead here (A8.10)."""
     causal = Causal(entries)
-    landing = _Landing(base, causal)
     ahead = frozenset(ahead)
+    landing = _Landing(base, causal, ahead)
     for ref in causal.order():
         e = _read(causal.entries[ref], ahead)
         if e is not None:

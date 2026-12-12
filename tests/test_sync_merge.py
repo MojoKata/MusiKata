@@ -763,8 +763,10 @@ def test_entries_of_kinds_landed_elsewhere_and_of_a_newer_format_change_nothing(
 
 TWIN = "lumen drift/glass harbor/01 tidewater.flac"  # ONE but for case: another song
 F3 = song_file("twin", year=2018)
-WIDE = Library({**BASE.files, TWIN: F3}, BASE.values)  # the pool's base
-POOL = {**SONGS, 2: (TWIN, F3)}
+COPY = "Copies/01 Tidewater.flac"  # another file of ONE's audio
+F4 = merge.File(digest("one copy whole"), 2, F1.hash, {"year": 2017})
+WIDE = Library({**BASE.files, TWIN: F3, COPY: F4}, BASE.values)  # the pool's base
+POOL = {**SONGS, 2: (TWIN, F3), 3: (COPY, F4)}
 
 
 def random_entries(seed, count, pool=SONGS):
@@ -1173,3 +1175,89 @@ def test_any_path_and_name_rename_into_the_same_folder_within_the_lengths(parts,
     assert folder == posixpath.split(merge.nfc(path))[0]
     assert len(last) <= 120 and len(last.encode()) <= 255
     assert merge.name_key(out) not in held and out == renamed(path, name, held.__contains__)
+
+
+X4 = song_file("x", title="X")
+XD = merge.File(digest("x other whole"), 1, X4.hash, {"title": "X dup"})  # the same audio
+
+
+def test_a_change_after_its_authors_losing_move_finds_the_song_by_where_it_moved_it():
+    """Finding 4: Desktop renamed X (a move that lost to Laptop's later one made apart), moved the
+    other file of X's audio, then trashed X by the name it gave it: X is found by that name (a
+    losing move's `to` is a name of its song), never the other file of its audio. The trash,
+    apart from Laptop's move, loses to it: X stays, listed; the other file is untouched."""
+    base = Library({"a/X.flac": X4, "z/compilation/X.flac": XD})
+    a1 = entry(A, 1, 0, "settings", {"setting": "s", "value": 1})
+    a2 = entry(A, 2, 10, "move", {"from": "a/X.flac", "to": "a/X renamed.flac", "hash": X4.hash})
+    a3 = entry(
+        A, 3, 20, "move", {"from": "z/compilation/X.flac", "to": "z/c.flac", "hash": X4.hash}
+    )
+    a4 = entry(A, 4, 30, "trash", {"path": "a/X renamed.flac", "hash": X4.hash})
+    b1 = entry(B, 1, 15, "move", {"from": "a/X.flac", "to": "b/X.flac", "hash": X4.hash})
+    out = outcomes(base, [a1, a2, a3, a4, b1])
+    assert out.library.files == {"b/X.flac": X4, "z/c.flac": XD} and out.trashed == ()
+    assert [(c.field, c.song[0]) for c in out.conflicts if c.field == TRASH] == [
+        (TRASH, "b/X.flac")
+    ]
+
+
+def test_a_change_made_apart_from_a_move_and_a_new_file_of_that_audio_finds_the_moved_song():
+    """Finding 4: X moved away and another file of its audio put at its old path; a tag edit made
+    apart, naming X at its old path, lands on X where it went, not on the newcomer there."""
+    base = Library({"a/X.flac": X4})
+    a1 = entry(A, 1, 0, "move", {"from": "a/X.flac", "to": "b/X.flac", "hash": X4.hash})
+    a2 = entry(A, 2, 1, "file", {"path": "a/X.flac", "sha256": XD.sha256, "size": 1,
+                                 "hash": XD.hash, "fields": {"title": "X dup"}})  # fmt: skip
+    b0 = entry(B, 1, 40, "settings", {"setting": "s", "value": 1})  # so B's edit lands last
+    b1 = entry(B, 2, 50, "tags", {"path": "a/X.flac", "hash": X4.hash, "fields": {"title": "B"}})
+    out = outcomes(base, [a1, a2, b0, b1])
+    files = out.library.files
+    assert files["b/X.flac"].fields["title"] == "B" and files["a/X.flac"].fields["title"] == "X dup"
+
+
+def test_a_change_found_only_by_audio_several_files_hold_is_passed_by_not_guessed():
+    """Finding 4: a song named by a path no file was ever known by, and an audio hash two files
+    hold: which one is meant can't be told, so the change is passed by (couldn't apply), the
+    same on every copy and whatever order the base's paths sort in."""
+    nfd = "é/X.flac"
+    trash = entry(A, 1, 0, "trash", {"path": "gone/elsewhere.flac", "hash": X4.hash})
+    for base in (Library({"f/X.flac": X4, "é/X.flac": XD}), Library({"f/X.flac": X4, nfd: XD})):
+        out = outcomes(base, [trash])
+        assert set(out.library.files) == {"f/X.flac", "é/X.flac"} and out.trashed == ()
+        assert [p.why for p in out.passed] == ["names audio several files hold: which is unknown"]
+    one = outcomes(Library({"f/X.flac": X4}), [trash])  # one file of that audio: found
+    assert one.library.files == {} and one.trashed == (X4,)
+
+
+def test_a_name_two_files_held_is_the_one_its_author_saw_there():
+    """Finding 4: X moved to b/2 on Desktop and another file of X's audio added there apart on
+    Laptop: two files at one path, Laptop's renamed. A third copy that saw both edits X by its
+    name, b/2: its view had X there, so X takes the edit, though Laptop's file was named b/2 by
+    a later entry. A junk change and a newer format's entry in its past change nothing."""
+    base = Library({"a/1.flac": X4})
+    a1 = entry(A, 1, 10, "move", {"from": "a/1.flac", "to": "b/2.flac", "hash": X4.hash})
+    newer = logs.read(logs.canonical(
+        {"format": 2, "log": B, "n": 1, "prev": logs.NONE, "kind": "tags", "changes": []}
+    ))  # fmt: skip
+    b2 = logs.make(B, 2, newer.fingerprint, PB, T + 20, {B: 1}, "file", "", [
+        "junk", {"path": "b/2.flac", "sha256": XD.sha256, "size": 1, "hash": XD.hash}
+    ], name="Laptop")  # fmt: skip
+    c1 = entry(C, 1, 30, "tags", {"path": "b/2.flac", "hash": X4.hash, "fields": {"title": "C"}},
+               seen={A: 1, B: 2})  # fmt: skip
+    out = land(base, [a1, newer, b2, c1])
+    assert out.library.files["b/2.flac"].fields["title"] == "C"
+    assert out.library.files["b/2 (Laptop).flac"].sha256 == XD.sha256
+
+
+def test_a_name_no_file_holds_in_its_authors_view_is_the_latest_known_by_it():
+    """Finding 4: two files were known by one name and both moved away before the author named
+    it: its own view holds none there, so the latest known by that name is taken."""
+    base = Library({"q.flac": X4})
+    a1 = entry(A, 1, 0, "move", {"from": "q.flac", "to": "r.flac", "hash": X4.hash})
+    b1 = entry(B, 1, 5, "file", {"path": "q.flac", "sha256": XD.sha256, "size": 1,
+                                 "hash": XD.hash}, seen={A: 1})  # fmt: skip
+    b2 = entry(B, 2, 6, "move", {"from": "q.flac", "to": "s.flac", "hash": XD.hash})
+    c1 = entry(C, 1, 9, "tags", {"path": "q.flac", "hash": X4.hash, "fields": {"title": "C"}},
+               seen={A: 1, B: 2})  # fmt: skip
+    out = outcomes(base, [a1, b1, b2, c1])
+    assert out.library.files["s.flac"].fields["title"] == "C"
