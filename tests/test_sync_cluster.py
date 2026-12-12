@@ -215,7 +215,7 @@ def test_a_records_json_holds_its_kind_fields_and_signature_in_lower_case_hex():
     [
         (0, "1970-01-01T00:00:00.000Z"),
         (T + 7, "2026-12-11T15:00:00.007Z"),
-        (cluster.MAX_TIME, "9999-12-31T23:59:59.999Z"),
+        (cluster.MAX_TIME, "3000-12-31T23:59:59.999Z"),
         (951782400000, "2000-02-29T00:00:00.000Z"),
     ],
 )
@@ -399,6 +399,17 @@ def test_a_removal_lists_65535_introductions_and_not_one_more():
 def test_a_time_out_of_range_isnt_made(time):
     with pytest.raises(ValueError, match="UTC milliseconds"):
         named("B", "Lap", time)
+
+
+def test_a_record_dated_past_3000_is_refused_as_read(tmp_path):
+    """The review of S3, finding 2: a time read from another copy or cluster.json is one a date
+    can be shown for on every platform and in every zone: up to the end of 3000."""
+    record = named("B", "Lap", cluster.MAX_TIME).to_json()
+    assert cluster.parse(record).time == cluster.MAX_TIME
+    with pytest.raises(RecordError, match="after 3000"):
+        cluster.parse(record | {"time": "3001-01-01T00:00:00.000Z"})
+    with pytest.raises(RecordError, match="after 3000"):
+        cluster.parse(record | {"time": "9999-12-31T23:59:59.999Z"})
 
 
 def test_making_a_record_from_what_isnt_one_is_musikatas_mistake():
@@ -1110,9 +1121,23 @@ def test_cluster_json_records_that_fail_their_check_are_dropped_and_said():
     assert sorted(kept.problems) == sorted([
         "a record dropped: bad signature",
         "a record dropped: unknown signer",  # B's name: its key came with the broken one
-        "a record dropped: a kind this version doesn't know: 'colour'",
         f"a record dropped: {ANOTHER_CLUSTER}",
     ])  # fmt: skip
+    assert kept.later == ({"kind": "colour"},)  # a later version's: kept (finding 12)
+
+
+def test_a_later_versions_record_kinds_are_written_back_as_read():
+    """A2.10 (the review of S3, finding 12): a record of a kind this version doesn't know was
+    dropped at its next write; it is kept as read, written back, and never used."""
+    doc = a_file()
+    colour = {"kind": "colour", "computer": ID["B"], "colour": "#aa3355", "signature": "00" * 64}
+    doc["records"].append(colour)
+    kept = cluster.from_file(doc)
+    assert kept.later == (colour,) and not kept.problems
+    again = cluster.to_file(kept)
+    assert again["records"][-1] == colour and cluster.from_file(again).later == (colour,)
+    jsonschema.validate(json.loads(json.dumps(again)), schema())
+    assert who(cluster.from_file(again).records) == who(kept.records)
 
 
 def test_the_notice_closed_is_kept_across_a_restart_and_goes_when_paired_again():
@@ -1260,6 +1285,79 @@ def test_a_removed_caller_is_handed_its_removal_and_learns_it_is_out():
     after = pipe.caller.records.work_out()
     assert not after.is_in(FP["B"]) and after.notice(FP["B"]).by == "Media-PC"
     assert [e.reason for e in pipe.closed("listener")] == [REMOVED]
+
+
+def test_a_refusal_handing_removals_is_delivered_only_once_the_removed_key_says_it_holds_them():
+    """A8.9 (the review of S3, finding 7): a refusal that hands a removed key its removals waits
+    for that key's bye, which says what it holds now; only those count as delivered (`theirs`),
+    never TLS's goodbye. Its Closed comes once that bye is read."""
+    full = held(intro("A", "B"), intro("A", "C"), intro("C", "D", T + 1),
+                removal("D", "B", [], T + 2))  # fmt: skip
+    gone = full.work_out().removals_of[FP["B"]][0].fingerprint
+    pipe = Pipe(caller="B", listener="A", caller_records=held(intro("A", "B")),
+                listener_records=full).run()  # fmt: skip
+    answer = [m for m in pipe.sent["caller"] if m["type"] == "bye"]
+    assert len(answer) == 1 and answer[0]["reason"] == f"{REMOVED}: {session.THIS_COMPUTER}"
+    assert gone in pipe.listener.theirs and pipe.listener.closed
+    (closed,) = pipe.closed("listener")
+    assert closed.reason == REMOVED and not closed.by_other and gone in closed.handed
+
+
+def refused_and_waiting():
+    """A listener that refused a removed caller, handing it its removal, waiting for its bye."""
+    full = held(intro("A", "B"), intro("A", "C"), intro("C", "D", T + 1),
+                removal("D", "B", [], T + 2))  # fmt: skip
+    pipe = Pipe(caller="B", listener="A", caller_records=held(intro("A", "B")),
+                listener_records=full)  # fmt: skip
+    pipe.out("listener", pipe.listener.start())
+    pipe.out("caller", pipe.caller.start())
+    while pipe.queue and not any(m["type"] == "bye" for m in pipe.sent["listener"]):
+        to, data = pipe.queue.pop(0)
+        pipe.out(to, pipe.side(to).receive(data))
+    assert not pipe.listener.closed and not pipe.closed("listener")
+    return pipe
+
+
+def test_a_refusal_never_answered_is_said_after_its_wait_with_nothing_delivered():
+    pipe = refused_and_waiting()
+    listener, clock = pipe.listener, pipe.listener.clock
+    assert listener.deadline == clock.mono + session.ANSWER_FOR
+    clock.mono += session.ANSWER_FOR - 1
+    assert listener.tick().events == [] and not listener.closed
+    clock.mono += 1
+    (closed,) = [e for e in listener.tick().events if isinstance(e, Closed)]
+    assert closed.reason == REMOVED and listener.closed and listener.deadline is None
+
+
+@pytest.mark.parametrize("how", ["end", "close", "malformed", "another message", "bye, nothing"])
+def test_a_refusal_waiting_for_its_answer_is_said_whatever_else_ends_it(how):
+    pipe = refused_and_waiting()
+    listener = pipe.listener
+    if how == "end":
+        step = listener.end()
+    elif how == "close":
+        step = listener.close(session.DONE)
+    elif how == "malformed":
+        step = listener.receive(wire.encode({"type": "bye"}))
+    elif how == "another message":
+        step = listener.receive(wire.encode(wire.Ping().to_wire()))
+    else:
+        step = listener.receive(wire.encode(wire.Bye(NOT_ACCEPTED, ()).to_wire()))
+    (closed,) = [e for e in step.events if isinstance(e, Closed)]
+    assert closed.reason == REMOVED and listener.closed
+    assert step.send == []  # nothing more said: its bye went
+
+
+def test_a_removed_keys_answer_counts_only_the_removals_it_was_handed():
+    pipe = refused_and_waiting()
+    other = held(intro("A", "C"), removal("A", "C", [], T + 3))
+    forged = {"kind": "removal", "nonsense": True}
+    said = (*[r.to_json() for r in other.held.values()], forged)
+    handed = set(pipe.listener._refused.handed)
+    pipe.listener.receive(wire.encode(wire.Bye(NOT_ACCEPTED, said).to_wire()))
+    assert pipe.listener.closed and pipe.listener.theirs <= handed  # only what it was handed
+    assert not any(r.kind == "removal" and r.fingerprint in pipe.listener.theirs
+                   for r in other.held.values())  # fmt: skip
 
 
 def test_a_forged_removal_in_a_bye_takes_no_one_out():
@@ -2122,20 +2220,31 @@ def test_records_offered_in_any_batches_until_nothing_moves_are_held_and_read_al
     assert cluster.to_file(Kept(held_)) == cluster.to_file(Kept(alike))
 
 
-def test_cluster_json_keeps_a_cluster_left_aside_with_its_removals_delivered_or_not():
-    """Review of S2, finding 4 (option A): a copy alone in its cluster that joined another keeps
-    the old one's records aside, only to hand out the removals it made there; a delivered mark
-    may name one of those removals; an `aside` that isn't a cluster's records is dropped, said."""
+def test_cluster_json_keeps_the_clusters_left_aside_with_their_keys():
+    """Re-review of S2, finding 3: the clusters this copy left, each with its key there, a list in
+    `aside`; a delivered mark may name one of their removals; an entry that isn't a cluster's
+    records and a key is dropped and said; past MAX_ASIDE, the oldest go."""
     old = held(intro("A", "B"), R_AB)
     new = cluster.Records.start(cluster.found(KEY["C"], LIBRARY, ID["C"], "Studio", T + 50))
-    kept = Kept(new, aside=old, delivered=frozenset({R_AB.fingerprint}))
+    aside = (cluster.Aside(old, FP["A"]),)
+    kept = Kept(new, aside=aside, delivered=frozenset({R_AB.fingerprint}))
     doc = json.loads(json.dumps(cluster.to_file(kept)))
-    assert doc["aside"] == old.to_json() and doc["delivered"] == [R_AB.fingerprint]
+    assert doc["aside"] == [{"key": FP["A"], "records": old.to_json()}]
+    assert doc["delivered"] == [R_AB.fingerprint]
     jsonschema.validate(doc, schema())
     back = cluster.from_file(doc)
-    assert back.aside.fingerprints == old.fingerprints and back.delivered == {R_AB.fingerprint}
-    assert back.records.cluster == new.cluster and not back.problems
-    for broken in ("x", [], [{"kind": "name"}]):
-        bad = cluster.from_file({**doc, "aside": broken})
-        assert bad.aside is None and "aside isn't a cluster's records: dropped" in bad.problems
+    assert [(a.key, a.records.fingerprints) for a in back.aside] == [(FP["A"], old.fingerprints)]
+    assert back.delivered == {R_AB.fingerprint} and back.records.cluster == new.cluster
+    assert not back.problems
+    for broken in (["x"], [{"key": FP["A"], "records": [{"kind": "name"}]}],
+                   [{"key": "no", "records": old.to_json()}]):  # fmt: skip
+        bad = cluster.from_file({**doc, "aside": broken, "delivered": []})
+        assert bad.aside == ()
+        assert bad.problems == ("an aside that isn't a cluster's records and a key: dropped",)
+    bad = cluster.from_file({**doc, "aside": "x", "delivered": []})
+    assert bad.problems == ("aside isn't a list: dropped",)
+    many = [{"key": FP["A"], "records": old.to_json()}] * (cluster.MAX_ASIDE + 2)
+    read = cluster.from_file({**doc, "aside": many})
+    assert len(read.aside) == cluster.MAX_ASIDE
+    assert read.problems == (f"more than {cluster.MAX_ASIDE} clusters aside: the oldest dropped",)
     assert "aside" not in cluster.to_file(Kept(new))

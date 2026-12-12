@@ -4,7 +4,10 @@ R8.1. **Playlists are files.** Each playlist is an extended M3U file, UTF-8, nam
 `<name>.m3u8`, in the playlists folder: `Playlists` under the music root by default, a setting
 (R13). Paths in it are relative to the playlist's own folder, with `/` between folders on every
 platform, so the music root can move, or be copied to another computer or a USB stick, and the
-playlists still work. The playlist view shows its file and its kind (`P01-playlist-drag`).
+playlists still work. The playlist view shows its file and its kind (`P01-playlist-drag`). In a
+paired library a playlist's changes reach the other copies as its new list of songs, and a playlist
+changed on two computers apart keeps the latest list, the other listed in Needs attention (R20.15,
+R20.21).
 
 R8.1.1. The file starts with `#EXTM3U`, and each entry has an `#EXTINF:<seconds>,<artist> -
 <title>` line before its path, so other players show names without reading the songs.

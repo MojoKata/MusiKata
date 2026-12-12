@@ -22,6 +22,14 @@ from musikata_core import __version__, roots, settings
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def test_the_qml_cache_is_one_for_the_run_outside_each_tests_home(tmp_path):
+    """testing.md: every test has a home of its own, but Qt's compiled QML is kept across the run
+    (conftest's QML_DISK_CACHE_PATH), so each app shell doesn't compile every QML file again."""
+    cache = os.environ["QML_DISK_CACHE_PATH"]
+    assert os.path.isabs(cache) and not cache.startswith(str(tmp_path))
+    assert os.environ["XDG_CACHE_HOME"].startswith(str(tmp_path))
+
+
 def test_the_root_is_given_for_the_run_or_none_for_the_configured_one(tmp_path):
     env = {"HOME": str(tmp_path)}
     assert app.options([], env) == app.Options(None)
@@ -157,13 +165,15 @@ def test_a_whole_run_scans_the_root_and_tours_it(tmp_path):
 
 @pytest.mark.slow
 def test_a_whole_first_run_with_nothing_configured_asks_for_the_root(tmp_path):
-    """No --root and no settings (own_home's empty home): the first start's window (X01), and
-    its Settings (S04)."""
+    """No --root and no settings (own_home's empty home): the first start's window (X01), its
+    Settings (S04), and its last step, pairing (X10)."""
     r = run("--tour", str(tmp_path / "tour"))
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "the tour: 2 screens, 0 texts past their boxes" in r.stdout
+    assert "the tour: 6 screens, 0 texts past their boxes" in r.stdout
     assert (tmp_path / "tour" / "X01-first-run.png").exists()
     assert (tmp_path / "tour" / "S04-settings-first-start.png").exists()  # its Settings (R13.1)
+    for x10 in ("", "-words", "-waiting", "-paired"):  # R20.10
+        assert (tmp_path / "tour" / f"X10-first-run-pair{x10}.png").exists()
 
 
 @pytest.mark.slow
@@ -279,8 +289,11 @@ def test_the_first_start_asks_and_the_folder_chosen_becomes_the_configured_root(
     s.window.show()
     music = tmp_path / "Tunes"
     music.mkdir()
+    first = s.first.first
+    first.choose(QUrl.fromLocalFile(str(music)).toString())
+    qtbot.waitUntil(lambda: first.property("step") == "pair", timeout=WAIT)  # the last step
     with qtbot.waitSignal(s.opened, timeout=WAIT):
-        s.first.first.choose(QUrl.fromLocalFile(str(music)).toString())
+        first.notNow()
     assert s.first is None and s.library is not None
     assert s.library.property("root") == os.path.join("~", "Tunes")
     assert s.window.title() == "MusiKata"  # the configured root: the title doesn't name it
@@ -312,8 +325,11 @@ def test_settings_changed_on_the_first_start_are_the_main_windows_once_a_folder_
     music = tmp_path / "Tunes"
     music.mkdir()
     prefs.set("appearance.reduce_motion", "off")  # written as the root is chosen
+    first = s.first.first
+    first.choose(str(music))
+    qtbot.waitUntil(lambda: first.property("step") == "pair", timeout=WAIT)  # the last step
     with qtbot.waitSignal(s.opened, timeout=WAIT):
-        s.first.first.choose(str(music))
+        first.notNow()
     shell = s.shell
     assert not shell.prefs.property("dark") and shell.zoom.text_size == 125
     assert scaling.scale_of(shell.window) == 1.25
