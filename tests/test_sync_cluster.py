@@ -1668,3 +1668,79 @@ def test_a_key_put_back_from_a_backup_and_paired_again_is_refused_with_its_notic
     assert restored.to_session().standing(ID["B"], FP["B"]) is Standing.REMOVED
     notice = restored.notice(FP["B"])
     assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")
+
+
+# ---------- what is taken before the other proved itself, and unknown fields (review, finding 2)
+
+
+def a_listener_of(records, who="A"):
+    s = Session(Role.LISTENER, Me(ID[who], NAMES[who], KEY[who]), session.Cluster(), Clock(),
+                nonce=b"\x09" * 32, records=records)  # fmt: skip
+    s.start()
+    return s
+
+
+def test_a_bye_before_any_proof_adds_no_unknown_fields_to_records_held():
+    """Review finding 2 (a): a keyless party sending, as its first frame, a bye with the founding
+    (from any copy of cluster.json) and a megabyte of unknown field joins nothing."""
+    records = held(intro("A", "B"))
+    s = a_listener_of(records)
+    padded = {**FOUNDING.to_json(), "junk": "A" * 1_000_000}
+    step = s.receive(
+        wire.encode({"type": "bye", "reason": "x", "records": [padded, {"kind": "name"}]})
+    )
+    assert not s.proved and s.closed
+    assert s.records.held[CLUSTER].extra == {} and s.records.fingerprints == records.fingerprints
+    assert not any(isinstance(e, Learned) and e.kept for e in step.events)
+
+
+def test_a_bye_before_any_proof_gives_removals_only():
+    """Review finding 2 (b): an introduction or a name in an unproved bye is not kept; a removal,
+    with the introductions that make its remover known, is."""
+    records = held(intro("A", "B"), intro("A", "C"))
+    s = a_listener_of(records)
+    carried = [intro("C", "E", T + 1), named("C", "Renamed", T + 2), intro("A", "D"),
+               removal("D", "B", [], T + 3)]  # fmt: skip
+    s.receive(wire.encode(wire.Bye("x", tuple(r.to_json() for r in carried)).to_wire()))
+    assert intro("C", "E", T + 1).fingerprint not in s.records
+    assert named("C", "Renamed", T + 2).fingerprint not in s.records
+    assert {intro("A", "D").fingerprint, removal("D", "B", [], T + 3).fingerprint} <= set(
+        s.records.fingerprints
+    )
+
+
+def test_a_ready_connections_records_keep_their_unknown_fields_and_a_proofs_dont():
+    records = held(intro("A", "B"))
+    later = {**named("B", "Lap", T + 4).to_json(), "later": 1}
+    ready = records.add([later]).records
+    assert ready.held[named("B", "Lap", T + 4).fingerprint].extra == {"later": 1}
+    stripped = records.add([later], extra=False).records
+    assert stripped.held[named("B", "Lap", T + 4).fingerprint].extra == {}
+    assert (
+        records.add_removals([{**removal("A", "B").to_json(), "x": 1}])
+        .records.held[removal("A", "B").fingerprint]
+        .extra
+        == {}
+    )
+
+
+@pytest.mark.parametrize(
+    ("extra", "kept"),
+    [
+        ({f"f{i:02d}": i for i in range(20)}, {f"f{i:02d}": i for i in range(16)}),  # 16 at most
+        ({"a": "x" * 5000, "b": 1}, {}),  # past 4,096 bytes: the rest from there dropped
+        ({"a": 1, "b": "x" * 4100, "c": 2}, {"a": 1}),
+        ({"n": float("nan"), "i": float("inf"), "s": "\ud800", "ok": [1]}, {"ok": [1]}),
+    ],
+)
+def test_a_records_unknown_fields_are_capped_and_only_those_json_can_write_kept(extra, kept):
+    """Review finding 2 and 10: at most 16 unknown fields and 4,096 bytes of them per record,
+    wherever it was read (a message, cluster.json), and none JSON can't write again (NaN, a lone
+    surrogate: they broke sending the record on)."""
+    read = cluster.parse({**intro("A", "B").to_json(), **extra})
+    assert read.extra == kept
+    wire.encode(wire.Records(records=(read.to_json(),)).to_wire())
+    joined = held(read).add([cluster.parse({**intro("A", "B").to_json(), "zz": "y" * 4000})])
+    assert (
+        sum(len(json.dumps(v)) for v in joined.records.held[read.fingerprint].extra.values()) < 4096
+    )

@@ -62,6 +62,8 @@ KINDS = (FOUNDING, INTRODUCTION, REMOVAL, NAME)
 FORMAT = 1  # cluster.json's
 MAX_TEXT = 255  # bytes of UTF-8: a display name
 MAX_LIST = 65535  # items of a list: a removal's introductions
+MAX_EXTRA_FIELDS = 16  # unknown fields kept with one record
+MAX_EXTRA_BYTES = 4096  # their JSON, together
 NONE = "0" * 64  # an introduction replacing no key
 MAX_TIME = wire.MAX_TIME
 
@@ -382,7 +384,7 @@ def parse(obj: object) -> Record:
     signature = bytes.fromhex(signature_text)
     cls: type[_Record] = _BY_KIND[kind]
     known = {"kind", "signature", *cls._fields}
-    extra = {k: v for k, v in obj.items() if k not in known}
+    extra = _capped({k: v for k, v in obj.items() if k not in known})
     if kind == FOUNDING:
         return Founding(
             _uuid(_field(obj, "library"), "library"),
@@ -576,11 +578,30 @@ def _merge_extra(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]:
     for k, v in b.items():
         if k not in out or _canon(v) < _canon(out[k]):
             out[k] = v
-    return out
+    return _capped(out)
 
 
 def _canon(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+def _capped(extra: Mapping[str, Any]) -> dict[str, Any]:
+    """A record's unknown fields as kept: those JSON can write again (no NaN or infinity, no lone
+    surrogate), at most MAX_EXTRA_FIELDS of them and MAX_EXTRA_BYTES of JSON together, taken in
+    the order of their names, the rest dropped."""
+    out: dict[str, Any] = {}
+    used = 0
+    for k in sorted(extra):
+        try:
+            size = len(k.encode()) + len(
+                json.dumps(extra[k], allow_nan=False, ensure_ascii=False).encode()
+            )
+        except ValueError, UnicodeEncodeError, TypeError:
+            continue
+        if len(out) == MAX_EXTRA_FIELDS or used + size > MAX_EXTRA_BYTES:
+            break
+        out[k], used = extra[k], used + size
+    return out
 
 
 @dataclass(frozen=True)
@@ -634,10 +655,11 @@ class Records:
         """The public key a known fingerprint names, or None."""
         return self._keys.get(fingerprint.lower()) if isinstance(fingerprint, str) else None
 
-    def add(self, items: Iterable[object]) -> Added:
+    def add(self, items: Iterable[object], *, extra: bool = True) -> Added:
         """Records from another copy (their JSON, or records), each read and checked against this
         cluster and the keys held or brought by those that check with them; the rest refused with
-        why. Those held already are kept once, their unknown fields joined."""
+        why. Those held already are kept once, their unknown fields joined; with `extra` False
+        (records that came outside a ready connection) their unknown fields are dropped instead."""
         refused: list[Refused] = []
         pending: dict[str, Record] = {}
         for item in items:
@@ -646,6 +668,8 @@ class Records:
             except RecordError as e:
                 refused.append(Refused(item, str(e)))
                 continue
+            if not extra and record.extra:
+                record = replace(record, extra={})
             if record.fingerprint in pending:
                 prior = pending[record.fingerprint]
                 record = replace(record, extra=_merge_extra(prior.extra, record.extra))
@@ -689,8 +713,9 @@ class Records:
     def add_removals(self, items: Iterable[object]) -> Added:
         """Of records from another copy, the removals alone (A8.9: a removal is taken on its
         signature and the usual checks, whoever carries it, even on a call refused), each with the
-        introductions that make its remover known; nothing else among them is kept."""
-        full = self.add(items)
+        introductions that make its remover known; nothing else among them is kept, nor any
+        unknown field: they come outside a ready connection."""
+        full = self.add(items, extra=False)
         removals = [r for r in full.kept if isinstance(r, Removal)]
         held_removals = [fp for fp in full.seen if isinstance(full.records.held[fp], Removal)]
         if not removals:
@@ -701,7 +726,7 @@ class Records:
             for link in full.records._chain(r.remover, c.known_depth, c.introductions_of):
                 keep.setdefault(link.fingerprint, link)
             keep[r.fingerprint] = r
-        added = self.add(keep.values())
+        added = self.add(keep.values(), extra=False)
         return Added(added.records, added.kept, full.refused, frozenset(held_removals))
 
     def merge(self, other: Records) -> Records:

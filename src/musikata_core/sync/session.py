@@ -555,7 +555,9 @@ class Session:
             return
         if isinstance(kind, wire.Bye):
             if kind.records and self.records is not None:
-                added = self.records.add(kind.records)
+                # before the other proved itself, a bye's records are taken only as removals
+                proved = self._step in _PROVED
+                added = (self.records.add if proved else self.records.add_removals)(kind.records)
                 self.theirs |= added.seen  # the other holds what it carried
                 if added.kept or added.refused:
                     self._learned(step, added)
@@ -728,7 +730,7 @@ class Session:
         this side's records with all those that checked, which say why a key they bring is out
         (a newcomer's introduction this side hadn't, void here)."""
         assert self.records is not None
-        whole = self.records.add(carried)
+        whole = self.records.add(carried, extra=False)  # outside a ready connection
         added = whole
         cluster = whole.records.to_session()
         if not (whole.kept and cluster.standing(computer, fingerprint) is Standing.MEMBER):
