@@ -104,7 +104,10 @@ def nfc(text: str) -> str:
 
 def problem(path: str) -> str | None:
     """Why `path` isn't a path under the root on any system (the module's "A path under the
-    root"), or None when it is one."""
+    root"), or None when it is one: the one check of a path a change or a row may name, for the
+    merge's changes (`merge.path_wrong`), the record's and a snapshot's rows and the plan."""
+    if not path:
+        return "it is empty"
     if "\0" in path:
         return "it holds a NUL"
     if "\\" in path:
@@ -114,7 +117,7 @@ def problem(path: str) -> str | None:
     parts = path.split("/")
     if any(p in ("", ".", "..") for p in parts):
         return "it isn't under the root"
-    if parts[0].rstrip(" .").casefold() == ".musikata":
+    if nfc(parts[0]).casefold().rstrip(" .") == ".musikata":
         return "it is in MusiKata's own folder"
     return None
 

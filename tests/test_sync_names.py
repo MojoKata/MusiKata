@@ -13,7 +13,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from syncsim import PATHS as SIM_PATHS
-from syncsim import Sim, computer_id, log_id, song_file
+from syncsim import Sim, computer_id, digest, log_id, song_file
 
 from musikata_core.sync import listings, merge, names
 from musikata_core.sync import log as logs
@@ -644,9 +644,10 @@ def a_mixed_sim(copies, seed, **kw):
 
 
 def scan_add(sim, i, path, content):
-    """Copy `i`'s person puts a file at `path`, and its scan logs it."""
+    """Copy `i`'s person puts a file at `path`, and its scan logs it, its non-sound fingerprint
+    worked out (a change outside MusiKata's fields waits for it, A8.13)."""
     files = dict(sim.copies[i].disk.files)
-    files[path] = song_file(content)
+    files[path] = dataclasses.replace(song_file(content), nonsound=digest(f"{content} outside"))
     sim.scan(i, files)
 
 

@@ -6,6 +6,7 @@ Why: beside three busy workers an analyzer's frame took 8.31 ms of CPU against i
 runner; its limit is about its own work, which a run of its own measures."""
 
 import os
+import re
 import shutil
 import subprocess
 
@@ -64,3 +65,85 @@ def test_tier1_runs_the_rest_in_parallel_then_the_speed_tests_alone(tmp_path, ap
     measured = subprocess.run(["sh", SCRIPT, str(python)], env=env, capture_output=True, text=True,
                               timeout=60).stdout.splitlines()  # fmt: skip
     assert all(" -m coverage run -m pytest " in f" {line} " for line in measured)
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no sh (Windows)")
+@pytest.mark.parametrize(
+    ("phase", "runs"), [("apart", ["apart"]), ("only", ["only"]), ("", ["apart", "only"])]
+)
+def test_ci_runs_the_parallel_part_in_tier1_and_the_speed_tests_alone_in_the_tour_job(
+    tmp_path, phase, runs
+):
+    """CI's tier1 job runs the parallel part (MUSIKATA_SPEED=apart) and its tour job the speed
+    tests alone (MUSIKATA_SPEED=only), each in a job of its own (docs/process/ci.md, "Time
+    budget"); unset, as a run by hand, both, one after the other."""
+    python = tmp_path / "python"
+    python.write_text(PYTHON)
+    python.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if k not in ("MUSIKATA_COVERAGE", "MUSIKATA_SPEED")}
+    env.update(MUSIKATA_WORKERS="6", MUSIKATA_SPEED=phase, EXIT_apart="1", EXIT_only="0")
+    run = subprocess.run(["sh", SCRIPT, str(python)], env=env, capture_output=True, text=True,
+                         timeout=60)  # fmt: skip
+    assert [line.split()[0] for line in run.stdout.splitlines()] == runs
+    assert run.returncode == (1 if "apart" in runs else 0)  # the parallel run's failure, if it ran
+    # the speed run's line, which scripts/ci_times.py finds it by in the job's log
+    assert ("== the speed tests, alone" in run.stderr) == ("only" in runs)
+
+
+def test_auto_starts_one_and_a_half_workers_a_core_rounded_and_at_least_one():
+    """Why: on CI's four cores, a worker each kept 2.15 cores busy on average, the rest waiting on
+    Qt, child processes, PulseAudio and the disk; six workers ran the same tests 26 % faster
+    (Dec 11, locally pinned to four cores), and twice that, 3 a core, still passes."""
+    assert [conftest.auto_workers(n) for n in (1, 2, 3, 4, 8, 16)] == [2, 3, 5, 6, 12, 24]
+    assert conftest.auto_workers(0) == 1
+    assert 1 <= conftest.cores() <= (os.cpu_count() or 1)
+
+
+def test_pytest_xdist_asks_conftest_how_many_workers_auto_is():
+    assert conftest.pytest_xdist_auto_num_workers(None) == conftest.auto_workers(conftest.cores())
+
+
+def jobs_of(workflow):
+    """{job name: its text} of a workflow of .github/workflows."""
+    with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
+        text = f.read()
+    parts = re.split(r"^  ([a-z0-9_-]+):\n", text[text.index("\njobs:\n") :], flags=re.M)
+    return text, dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def test_on_ci_tier1_runs_the_rest_and_the_tour_job_the_checks_and_the_speed_tests_after_its_tour():
+    _, jobs = jobs_of("ci.yml")
+    tier1, tour = jobs["tier1"], jobs["tour"]
+    assert "MUSIKATA_SPEED=apart sh scripts/test-tier1.sh" in tier1
+    assert "MUSIKATA_COVERAGE: 1" in tier1 and "-m mypy" not in tier1
+    order = [tour.index(s) for s in ("scripts/test-tour.sh", "-m mypy", "MUSIKATA_SPEED=only sh")]
+    assert order == sorted(order)
+    assert "MUSIKATA_COVERAGE" not in tour  # outside coverage (ci.md, "Coverage")
+    assert tour.count("if: ${{ !cancelled() }}") == 2  # each, whether the step before passed
+    assert "path: .mypy_cache" in tour
+
+
+def test_the_deep_run_is_weekly_or_by_hand_on_the_properties_under_the_deep_profile():
+    text, jobs = jobs_of("deep.yml")
+    on = text[text.index("\non:\n") : text.index("\npermissions:")]
+    assert "schedule:" in on and "workflow_dispatch:" in on
+    assert "pull_request" not in on and "push" not in on  # off the merge's path
+    assert "HYPOTHESIS_PROFILE: deep" in jobs["deep"]
+    assert "sh scripts/test-tier1.sh -m hypothesis" in jobs["deep"]
+    assert conftest.settings.get_profile("deep").max_examples >= 1000
+
+
+def test_no_property_names_its_own_count_so_the_deep_profile_reaches_every_one():
+    """Eight properties named their own count of 50 examples (until Dec 12, 2026), which the deep
+    run's profile couldn't widen: their count is the profile's now, and stays so."""
+    tests = os.path.join(ROOT, "tests")
+    pinned = []
+    for name in sorted(os.listdir(tests)):
+        if name.startswith("test_") and name.endswith(".py"):
+            with open(os.path.join(tests, name), encoding="utf-8") as f:
+                pinned += [
+                    f"{name}: {line.strip()}"
+                    for line in f
+                    if re.search(r"max_examples\s*=\s*\d", line)
+                ]
+    assert pinned == []

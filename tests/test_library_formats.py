@@ -18,11 +18,13 @@ SCHEMAS = os.path.join(ROOT, "src", "musikata_core", "schemas")
 
 
 def _examples():
-    """{schema file: the example JSON} from A2.10: each ```json block after a line naming its
-    schema."""
+    """{schema file: the example JSON} from A2.10 and A2.11 (sync's files beside a batch, split
+    from it): each ```json block after a line naming its schema."""
     folder = os.path.join(ROOT, "docs", "architecture", "A2-library-and-scanning")
     with open(os.path.join(folder, "A2.10-formats.md")) as f:
         text = f.read()
+    with open(os.path.join(folder, "A2.11-sync-batch-files.md")) as f:
+        text += "\n" + f.read()
     part = text[text.index("A2.10. **The formats.**") :]
     found = {}
     names = list(re.finditer(r"\(`([\w-]+\.v\d+\.schema\.json)`\)", part))
@@ -299,6 +301,26 @@ def test_batch_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_re
     assert folder.save_batch(doc)
     with open(folder.batch_path, encoding="utf-8") as f:
         jsonschema.validate(json.load(f), schema)
+
+
+def test_trashed_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.14: A2.10's example reads back as where the trash put each file (once those files are
+    there), and what `apply.save_binned` writes is held to the schema."""
+    from musikata_core.sync import apply
+
+    schema = _schema("sync-trashed.v1.schema.json")
+    example = json.loads(json.dumps(EXAMPLES["sync-trashed.v1.schema.json"]))
+    root = str(tmp_path / "Music")
+    for f in example["files"]:  # the trash's places, here
+        f["trash"] = str(tmp_path / "Trash" / os.path.basename(f["trash"]))
+        os.makedirs(os.path.dirname(f["trash"]), exist_ok=True)
+        open(f["trash"], "wb").close()
+    assert apply.save_binned(root, [apply.Binned(**f) for f in example["files"]])
+    with open(apply.binned_path(root), encoding="utf-8") as fh:
+        written = json.load(fh)
+    assert written == example
+    jsonschema.validate(written, schema)
+    assert [b.to_json() for b in apply.load_binned(root)] == example["files"]
 
 
 def test_aside_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):

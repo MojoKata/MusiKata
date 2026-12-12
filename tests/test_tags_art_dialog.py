@@ -530,3 +530,16 @@ def test_the_trash_is_the_systems_its_folder_made_when_it_isnt_there(tmp_path):
     path.write_bytes(SMALL)
     assert art.to_trash(str(path)) and not path.exists()
     assert not art.to_trash(str(path))  # gone: nothing to move
+
+
+def test_a_file_moved_to_the_trash_says_where_it_went(tmp_path):
+    """Decision 2 (#179, Dec 12): sync keeps where the trash put a file, to restore it from
+    there."""
+    path = tmp_path / "Music" / "a.flac"
+    path.parent.mkdir()
+    path.write_bytes(b"song")
+    place = art.to_trash_at(str(path))
+    assert place is not None and not path.exists()
+    with open(place, "rb") as f:
+        assert f.read() == b"song"
+    assert art.to_trash_at(str(path)) is None

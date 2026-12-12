@@ -161,9 +161,19 @@ def _found(
     return None
 
 
+def _printed(f: merge.File) -> merge.File:
+    """A song with its non-sound fingerprint, worked out from its bytes when not given."""
+    if f.hash is None or f.nonsound is not None:
+        return f
+    return dataclasses.replace(f, nonsound=digest(f"{f.sha256} other frames"))
+
+
 def file_of(r: record.Row) -> merge.File:
-    """A row as the folder model's file."""
-    assert r.sha256 is not None
+    """A row as the folder model's file; a song's whole hash "" when the row doesn't know it (a
+    tag written since: it is fetched by its audio, decision of Dec 12), its origin its audio."""
+    if r.sha256 is None:
+        assert r.hash is not None
+        return merge.File("", r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0, r.hash)
     return merge.File(r.sha256, r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0)
 
 
@@ -178,15 +188,26 @@ def layout(size: int) -> tuple[int, int]:
     return head, size - min(4, size - head)
 
 
+MADE: dict[bytes, tuple[str, str | None]] = {}  # each simulated file's bytes: its two hashes
+
+
 def bytes_of(sha256: str, audio: str | None, size: int) -> bytes:
     """A simulated file's bytes: those before and after its audio made from its whole hash, its
-    audio from its audio hash (two files of one audio share it), `size` of them in all."""
+    audio from its audio hash (two files of one audio share it), `size` of them in all; kept in
+    MADE, so the bytes give their hashes back (a fake SHA-256 and audio hash)."""
     start, end = layout(size)
-    return (
+    data = (
         _stream(sha256, start)
         + _stream(audio or sha256, end - start)
         + _stream(sha256 + " tail", size - end)
     )
+    MADE.setdefault(data, (sha256, audio))
+    return data
+
+
+def hashes_of(data: bytes) -> tuple[str, str | None]:
+    """The whole and audio hashes of bytes made by `bytes_of` (others: their SHA-256, no audio)."""
+    return MADE.get(data, (hashlib.sha256(data).hexdigest(), None))
 
 
 def file_bytes(f: merge.File) -> bytes:
@@ -244,6 +265,8 @@ class FakeDisk:
         self.now_ms: Callable[[], int] = lambda: 0
         self.ready: Callable[[str, str], bool] = lambda path, sha: False
         self.unchecked: list[str] = []
+        self.emptied = False  # its trash emptied: it restores and serves nothing from there
+        self.away_links: set[str] = set()  # linked folders not reached
 
     def _op(self, kind: str, path: str) -> None:
         if self.crash_at is not None and self.ops >= self.crash_at:
@@ -307,6 +330,13 @@ class FakeDisk:
     def named(self, path: str) -> list[str]:
         return sorted(q for q in self.files if merge.name_key(q) == merge.name_key(path))
 
+    def same(self, path: str, other: str) -> bool:
+        """With `traits`, two names of one file there (case or Unicode form set aside)."""
+        return path == other or (self.traits is not None and self._at(path) == self._at(other))
+
+    def away(self, path: str) -> str | None:
+        return next((f for f in sorted(self.away_links) if path.startswith(f + "/")), None)
+
     def fetched(self, step: apply.Step) -> bool:
         if step.dest in self.unfetched:
             return False
@@ -315,16 +345,21 @@ class FakeDisk:
         assert step.file is not None
         return step.file.sha256 in self.local or self.ready(step.dest, step.file.sha256)
 
-    def _take(self, step: apply.Step) -> None:
-        """A place's or a rewrite's bytes: this copy's own, or its waiting file, checked."""
-        if not self.transfer:
-            return
+    def _take(self, step: apply.Step) -> str:
+        """A place's or a rewrite's bytes: this copy's own, or its waiting file, checked (a song's
+        by its audio, any other file's by its whole hash); the whole hash of what it puts."""
         assert step.file is not None
+        if not self.transfer:
+            return step.file.sha256
         data = self.waits.pop(step.dest, None)
-        mine = step.file.sha256 in self.local
-        if not mine and (data is None or bytes(data) != file_bytes(step.file)):
-            self.unchecked.append(step.dest)
         self.mtime[step.dest] = self.now_ms()
+        if step.file.sha256 in self.local:
+            return step.file.sha256
+        whole, audio = hashes_of(bytes(data or b""))
+        song = step.file.hash is not None
+        if data is None or (audio != step.file.hash if song else whole != step.file.sha256):
+            self.unchecked.append(step.dest)
+        return whole
 
     def save_batch(self, doc: object) -> bool:
         self._op("batch", "")
@@ -355,26 +390,35 @@ class FakeDisk:
         self._op("place", step.path)
         self._free(step.path)
         assert step.file is not None
-        self._take(step)
-        self.files[self._spelled(step.path)] = step.file
+        whole = self._take(step)  # a song's fields written into it after: its whole hash anew
+        self.files[self._spelled(step.path)] = self._tagged(
+            dataclasses.replace(step.file, sha256=whole)
+        )
         self.free -= step.file.size
 
     def rewrite(self, step: apply.Step) -> None:
         self._op("outside", step.path)
         assert step.file is not None
-        self._take(step)
+        whole = self._take(step)
         at = self._at(step.path)
         f = self.files[at]
-        self.files[at] = dataclasses.replace(
-            f, sha256=step.file.sha256, nonsound=step.file.nonsound
+        self.files[at] = self._tagged(
+            dataclasses.replace(f, sha256=whole, nonsound=step.file.nonsound)
         )
 
     def write_tags(self, path: str, fields: dict[str, object]) -> None:
         self._op("tags", path)
         at = self._at(path)
-        self.files[at] = dataclasses.replace(self.files[at], fields=dict(fields))
+        self.files[at] = self._tagged(dataclasses.replace(self.files[at], fields=dict(fields)))
         if self.transfer:
             self.mtime[path] = self.now_ms()
+
+    def _tagged(self, f: merge.File) -> merge.File:
+        """With the transfer, a song's whole hash as its fields written into it make it: a tag
+        written changes a file's bytes, so no copy holds the whole hash it was logged with."""
+        if not self.transfer or f.hash is None or not f.fields:
+            return f
+        return dataclasses.replace(f, sha256=digest(f"{f.hash} {merge.canonical(dict(f.fields))}"))
 
 
 def _folders_of(path: str) -> list[str]:
@@ -410,10 +454,11 @@ class FakeFiles:
 
     def check(self, w: transfer.Want) -> str | None:
         data = self._of(w).get(self._name(w))
-        if data is None:
-            return None
-        whole = bytes_of(w.sha256, w.hash, w.size)
-        return w.sha256 if bytes(data) == whole else hashlib.sha256(data).hexdigest()
+        return None if data is None else hashes_of(bytes(data))[0]
+
+    def audio(self, w: transfer.Want) -> str | None:
+        data = self._of(w).get(self._name(w))
+        return None if data is None else hashes_of(bytes(data))[1]
 
     def splice(self, w: transfer.Want, start: int, end: int, size: int) -> bool:
         own = self.disk.files.get(w.path)
@@ -426,6 +471,16 @@ class FakeFiles:
         audio = file_bytes(own)[o_start:o_end]
         self.disk.waits[w.path] = bytearray(data[:start] + audio + data[start:])
         return True
+
+    def restore(self, w: transfer.Want) -> bool:
+        """A file of the want's hash from this copy's own trash (where it put it: its list)."""
+        if self.disk.emptied:
+            return False
+        for _, f in self.disk.trashed:
+            if (f.hash == w.hash) if w.song else (f.hash is None and f.sha256 == w.sha256):
+                self.disk.waits[w.path] = bytearray(file_bytes(f))
+                return True
+        return False
 
     def drop(self, w: transfer.Want) -> None:
         self._of(w).pop(self._name(w), None)
@@ -447,20 +502,35 @@ class FakeSource:
         self.disk = disk
 
     def find(self, ask: transfer.Ask) -> transfer.Held | None:
-        paths = sorted(p for p, f in self.disk.files.items() if f.sha256 == ask.sha256)
+        files = self.disk.files
+        if ask.hash:  # a song: any file of its audio
+            paths = sorted(p for p, f in files.items() if f.hash == ask.hash)
+        else:
+            paths = sorted(p for p, f in files.items() if f.hash is None and f.sha256 == ask.sha256)
         paths.sort(key=lambda p: p != ask.path)
         for p in paths:
-            f = self.disk.files[p]
+            f = files[p]
             start, end = layout(f.size)
-            return transfer.Held(p, f.size, self.disk.mtime.get(p, 0), start, end)
+            return transfer.Held(p, f.size, f.sha256, self.disk.mtime.get(p, 0), start, end)
+        for i, (_, f) in enumerate([] if self.disk.emptied else self.disk.trashed):
+            if (f.hash == ask.hash) if ask.hash else (f.hash is None and f.sha256 == ask.sha256):
+                start, end = layout(f.size)  # its trash serves it, by its hash alone
+                return transfer.Held(f"{i}", f.size, f.sha256, 0, start, end, trash=True)
         return None
 
+    def _file(self, held: transfer.Held) -> merge.File | None:
+        if held.trash:
+            return self.disk.trashed[int(held.where)][1]
+        return self.disk.files.get(held.where)
+
     def look(self, held: transfer.Held) -> tuple[int, int] | None:
-        f = self.disk.files.get(held.where)
-        return None if f is None else (f.size, self.disk.mtime.get(held.where, 0))
+        f = self._file(held)
+        return (
+            None if f is None else (f.size, 0 if held.trash else self.disk.mtime.get(held.where, 0))
+        )
 
     def read(self, held: transfer.Held, at: int, n: int) -> bytes | None:
-        f = self.disk.files.get(held.where)
+        f = self._file(held)
         return None if f is None else file_bytes(f)[at : at + n]
 
 
@@ -573,6 +643,11 @@ class Copy:
     paused: bool = False  # Pause sync, kept across restarts
     wants: list[transfer.Want] = field(default_factory=list)  # what its latest batch waits for
     moved: list[object] = field(default_factory=list)  # the transfer's events, by the other copy
+    filling: record.Snapshot | None = None  # a snapshot taken, its plan waiting on the entries
+    fill_plan: record.Plan | None = None  # the plan once they came
+    back_in: bool = False  # compared back in: what only it holds is listed on it alone
+    apart: dict[str, merge.File] = field(default_factory=dict)  # held for the comparison, or
+    # only here: its own files a fill found otherwise or alone, kept where they are and counted
     # with the sim's `traits` (#179, S7): its folder's filesystem, the rule its latest plan was by
     # and the names that plan found some copy can't make
     traits: names.Rule | None = None
@@ -938,6 +1013,9 @@ class Sim:
     def start(self, base: merge.Library, empty: tuple[int, ...] = ()) -> None:
         """Every copy's folder begins as `base` (what pairing and a first fill leave), but those
         in `empty`, newcomers whose folders are empty until they `fill`."""
+        base = merge.Library(
+            {p: _printed(f) for p, f in base.files.items()}, base.values
+        )  # every song's fingerprint worked out, as the scan's backfill does (A8.12)
         self.base = base
         self.wholes |= {f.sha256: f.hash for f in base.files.values()}
         for c in self.copies:
@@ -971,6 +1049,8 @@ class Sim:
             return
         c = self.copies[i]
         out = merge.land(c.base or self.base, self.applied(i), self.ahead(i))
+        if c.filling is not None and not self._planned(i, out):
+            return  # its folder waits for the entries its snapshot's sender kept
         before = sorted(c.disk.files.items())
         trashed = len(c.disk.trashed)
         self._make(i, out)
@@ -1025,6 +1105,11 @@ class Sim:
                                 computer=c.computer, now=c.clock.ms())  # fmt: skip
                 c.ran.append(ran)
                 c.record = c.record.after(c.log, ran.rows)
+                if ran.stopped is None:  # the record kept, never read back from the disk: what
+                    one = c.disk.traits.held if c.disk.traits is not None else (lambda q: q)
+                    assert {one(q) for q in c.record.rows} == {one(q) for q in c.disk.files}, (
+                        "the record isn't the disk"  # by its traits, each name as it holds it
+                    )
                 c.set_aside = ran.aside.moot(p.songs)
                 if c.disk.crash_at == len(p.steps) + 1:
                     raise Crash("between the record saved and batch.json removed")
@@ -1042,6 +1127,10 @@ class Sim:
                 c.disk.crash_at = None
                 if c.disk.batch is not None:  # the next start: batch.json read back
                     rows = apply.recover(apply.batch_of(c.disk.batch), c.record.rows, c.disk.look)
+                    one = c.disk.traits.held if c.disk.traits is not None else (lambda q: q)
+                    assert {one(q) for q in rows} == {one(q) for q in c.disk.files}, (
+                        "the recovered record isn't the disk"
+                    )
                     c.record = dataclasses.replace(c.record, rows=rows)
                     c.disk.drop_batch()
         raise AssertionError(f"copy {i} crashed {restarts} times in a row")  # pragma: no cover
@@ -1079,17 +1168,25 @@ class Sim:
         sha = digest(f"{content} other whole") if other else f.sha256
         self.copies[i].disk.local.add(sha)  # its own file: its bytes are here
         change = {"path": path, "sha256": sha, "size": f.size, "hash": f.hash}
+        change["nonsound"] = digest(f"{sha} other frames")
         return self.change(i, logs.FILE, [change | {"fields": fields}])
 
     def replace(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
         f = song_file(content, **fields)
         self.copies[i].disk.local.add(f.sha256)
         new = {"sha256": f.sha256, "size": f.size, "hash": f.hash, "fields": fields}
+        new["nonsound"] = digest(f"{f.sha256} other frames")
         return self.change(i, logs.REPLACE, [self._song(i, path) | {"new": new}])
 
     def outside(self, i: int, path: str, what: str) -> logs.Entry:
+        """A change outside MusiKata's fields; to a file that isn't a song, a change in place,
+        which the scan logs as `replace` (R20.15), never `outside`."""
         whole = digest(f"{self._song(i, path)['hash']} {what} whole")  # one audio's
         self.copies[i].disk.local.add(whole)
+        f = self.copies[i].folder.files[path]
+        if f.hash is None:
+            new = {"sha256": whole, "size": f.size}
+            return self.change(i, logs.REPLACE, [self._song(i, path) | {"new": new}])
         change = {"sha256": whole, "nonsound": digest(what)}
         return self.change(i, logs.OUTSIDE, [self._song(i, path) | change])
 
@@ -1161,43 +1258,67 @@ class Sim:
         self.log.append(f"{i} scans: {len(diff.changes)} entries")
         return diff
 
-    def fill(self, i: int, j: int, *, back_in: bool = False) -> record.Plan:
-        """Newcomer `i` fills from copy `j`'s snapshot (A8.10): `j`'s record sent in `record`
-        messages through the wire's frames, gathered, planned against what `i` holds; the files
-        to fetch and those that agree become its base, and its log carries on from the snapshot's
-        positions, nothing logged."""
+    def merge_base(self, j: int) -> tuple[merge.Library, dict[str, tuple[int, str]]]:
+        """Copy `j`'s merge base (the library before the entries it keeps) and how far it holds
+        each log: the simulation drops no entry, so it is what started it (the founding library,
+        or the snapshot it filled from) and that snapshot's positions."""
+        c = self.copies[j]
+        assert self.base is not None
+        seen = {}
+        for k, n in c.since.items():
+            fp = c.log.fingerprint_at(k, n)
+            assert fp is not None
+            seen[k] = (n, fp)
+        return c.base or self.base, seen
+
+    def fill(self, i: int, j: int, *, back_in: bool = False) -> record.Snapshot:
+        """Newcomer `i` fills from copy `j`'s snapshot (A8.10): `j`'s merge base sent in `record`
+        messages through the wire's frames and gathered, its log carried on from the base's
+        positions, nothing logged; the entries `j` keeps then come by the exchange, and once `i`
+        has applied what `j` had (`record.caught_up`), what it holds is planned against the
+        library they land (`fill_plan`): what it lacks fetched, what agrees kept, what differs
+        held where it is (its changes waiting behind the comparison) and what only it holds left
+        as it is, both counted (`apart`)."""
         src, c = self.copies[j], self.copies[i]
-        assert src.record is not None and c.record is not None
+        assert c.record is not None
+        base, seen = self.merge_base(j)
+        snap = record.snapshot(LIBRARY, src.log.own, base, seen, record.positions(src.log))
         reader, gather = wire.Reader(), record.Assembler()
-        snap = None
-        for message in record.parts(src.record):
+        got = None
+        for message in record.parts(snap):
             for item in reader.feed(wire.encode(message)):
                 assert isinstance(item, dict)
-                snap = gather.feed(item)
-        assert snap is not None
-        mine = dict(rows_of(self.disk(i)))
-        plan = record.plan(snap.rows, mine, back_in=back_in)
-        if self.transfer:  # a song whose whole hash its record forgot (a tag written there):
-            # the sender's file's, as it works it out to offer it (the owner's question, S6)
-            held = src.disk.files
-            fetch = [
-                r if r.sha256 is not None else dataclasses.replace(r, sha256=held[r.path].sha256)
-                for r in plan.fetch
-            ]
-            plan = dataclasses.replace(plan, fetch=tuple(fetch))
-        files = {r.path: file_of(r) for r in plan.fetch} | {
-            m.path: file_of(m) for _, m in plan.agree
-        }
-        c.base = merge.Library(dict(sorted(files.items())))
-        if not self.transfer:
-            c.folder, c.disk.files = c.base, dict(c.base.files)
+                got = gather.feed(item)
+        assert got == snap
+        c.base = snap.base
         assert record.carry_on(c.log, snap.seen) == []
         c.since = {k: n for k, (n, _) in snap.seen.items()}
-        # with the transfer, the files it lacks come through it, placed by its batch
-        c.record = c.record.after(c.log, dict(rows_of(c.disk.files if self.transfer else c.base)))
-        self.log.append(f"{i} fills from {j}: {len(plan.fetch)} fetched")
+        c.filling, c.back_in = snap, back_in
+        self.log.append(f"{i} fills from {j}: a base of {len(snap.rows)} files")
         self._apply(i)
-        return plan
+        return snap
+
+    def _planned(self, i: int, out: merge.Outcome) -> bool:
+        """Copy `i`, filling, plans what it holds against `out` once it has caught up with its
+        snapshot's sender; False while it waits."""
+        c = self.copies[i]
+        assert c.filling is not None and c.record is not None
+        if not record.caught_up(c.log, c.filling.upto):
+            return False
+        mine = dict(rows_of(self.disk(i)))
+        p = record.plan(record.library_rows(out.library), mine, back_in=c.back_in)
+        for h in p.held:  # held for the comparison: its changes wait behind it (A8.12, A8.17)
+            if h.mine is not None:
+                c.set_aside = c.set_aside.hold(
+                    (h.mine.path, h.mine.ident or ""), "first pairing", c.clock.ms()
+                )
+                c.apart[h.mine.path] = c.disk.files[h.mine.path]
+        for r in p.here:  # only here: offered, or listed on it alone; it stays as it is
+            c.apart[r.path] = c.disk.files[r.path]
+        c.record = c.record.after(c.log, mine)  # every file it holds, its own kept where it is
+        c.fill_plan, c.filling = p, None
+        self.log.append(f"{i} planned its fill: {len(p.fetch)} to fetch")
+        return True
 
     def random_changes(self, count: int, copies: list[int] | None = None) -> None:
         """The seed's changes: `count` of them, each on a copy (of `copies`) from what its folder
@@ -1288,6 +1409,11 @@ class Sim:
         if not self.transfer:
             return False
         assert c.transfers is not None
+        view = c.view()
+        if view is not None:  # the other members: when all say none, its bytes are nowhere
+            c.transfers.members = frozenset(
+                m.computer for m in view.members if m.computer != c.computer
+            )
         events = c.transfers.want(c.wants)
         c.moved += [(None, e) for e in events]
         for other in self.copies:
@@ -1309,7 +1435,13 @@ class Sim:
         other = link.listener if side == link.caller else link.caller
         c.moved += [(other, e) for e in out.events]
         self._send_items(link, side, link.mux[side].transfer(out.send))
-        if any(isinstance(e, transfer.Fetched) for e in out.events):
+        unheld = [e.want for e in out.events if isinstance(e, transfer.Unheld)]
+        for w in unheld:  # no folder nor trash anywhere holds it: Couldn't apply (decision 2)
+            why = "no copy holds it, nor any trash"
+            c.set_aside = c.set_aside.put((w.path, w.hash or w.sha256), asides.UNHELD, why,
+                                          c.clock.ms())  # fmt: skip
+            self.log.append(f"{side} can't apply {w.path}: {why}")
+        if unheld or any(isinstance(e, transfer.Fetched) for e in out.events):
             self.log.append(f"{side} fetched {len(out.events)} from {other}")
             self._land(side)
         elif any(isinstance(e, transfer.FREED) for e in out.events):

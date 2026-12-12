@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from syncsim import MemoryKeeper, Sim, computer_id, log_id
 
@@ -1055,6 +1055,7 @@ def drop_run(seed, lag, steps=300):
 @pytest.mark.slow  # 300 steps of three or four copies a run: tens of milliseconds each
 @settings(deadline=None)
 @given(st.integers(0, 10**6), st.booleans())
+@example(155014, True)  # a `have` in flight older than what its copy had said since: not too far
 def test_no_entry_is_ever_stored_concurrent_with_one_dropped(seed, lag):
     """A8.11 leans on the drop rule: once an entry is stable nothing can arrive concurrent with it
     (review finding 1: a member that held an entry but hadn't applied it witnessed it). Copies
