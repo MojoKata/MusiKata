@@ -144,12 +144,13 @@ apart instead:
   files write the same file.
 - The change history is one file per entry (A3.5), never rewritten, so there is nothing to merge.
 - **Sync's files** (A8), while the library is paired, are in `.musikata/sync/`: the log, a file per
-  entry written once and never changed, as the history's are (A8.10); and the song record, the
-  cluster, the listings, the changes set aside, the batch being applied and the claim (A8.9 to
-  A8.18), each written whole by the computer that syncs the folder. In a folder two computers share,
-  that is the one holding its claim (A8.18), so no two computers write them. In a paired library
-  `ratings.json`, `ignored.json` and the root's `settings.json` are never sent as files: a change to
-  one is logged (A8.10), and each copy writes it into its own file as the merge says (A8.11).
+  entry written once and never changed, as the history's are (A8.10); the pictures entries name, by
+  hash in `blobs/` (A8.14); and the song record, the cluster, the listings, the changes set aside,
+  the batch being applied and the claim (A8.9 to A8.18), each written whole by the computer that
+  syncs the folder. In a folder two computers share, that is the one holding its claim (A8.18), so
+  no two computers write them. In a paired library `ratings.json`, `ignored.json` and the root's
+  `settings.json` are never sent as files: a change to one is logged (A8.10), and each copy writes
+  it into its own file as the merge says (A8.11).
 - When `.musikata` can't be written (R1.5.2), the same data is kept in the index only, and the
   root's settings are read and never written; `now-playing.json` is kept as a file beside the
   index (A2.9), and at start the root's copy is read instead when it is there and the newer (its
@@ -206,19 +207,22 @@ files and messages (A8). Each is JSON in UTF-8, and each has a JSON Schema in
   the folder (A8.18); the folder's other sync files the computer that syncs it (A2.8, A8.18); a sync
   message, each side its own.
 - **Sync's formats** (A8), each with its schema, written with the code that writes its file: a log
-  entry (`sync-entry.v1.schema.json`, A8.10's example), and in it the cluster's records
-  (`sync-cluster-record.v1.schema.json`, A8.9); the song record (`sync-record.v1.schema.json`), the
-  cluster (`sync-cluster.v1.schema.json`), the listings (`sync-listings.v1.schema.json`), the changes
-  set aside (`sync-aside.v1.schema.json`), the batch being applied (`sync-batch.v1.schema.json`),
-  the claim (`sync-claim.v1.schema.json`) and a sharer's log file (`sync-shared.v1.schema.json`), in
-  `.musikata/sync/` (A8.11 to A8.18); and the messages
-  between copies (`sync-message.v1.schema.json`, A8.6). The shared `settings.json` gains a `sync`
-  group (R13.12: on or off, the port, the addresses added, paused, the speed limit, whether this
-  computer has been reached; and the two switches of R20.8, which Settings shows under General,
-  R13.2); `ignored.json` entries gain `tags`,
-  and `size` and `sha256` for a file with neither audio hash nor tags (R20.24, below); and a history
-  entry gains `from`, the computer a received batch came from (A3.5). Each is added within `format`
-  1, as above. The cluster's entries never change form, so every version reads them (A8.9).
+  entry (`sync-entry.v1.schema.json`, A8.10's example and every kind's changes), and in it the
+  cluster's records (`sync-cluster-record.v1.schema.json`, A8.9); the song record
+  (`sync-record.v1.schema.json`), the cluster (`sync-cluster.v1.schema.json`), the listings
+  (`sync-listings.v1.schema.json`), the changes set aside (`sync-aside.v1.schema.json`), the batch
+  being applied (`sync-batch.v1.schema.json`), the claim (`sync-claim.v1.schema.json`) and a
+  sharer's log file (`sync-shared.v1.schema.json`), in `.musikata/sync/` (A8.11 to A8.18), its
+  `blobs/` raw bytes named by their hash, no schema; beside the key in the shared settings folder,
+  the folder this computer pairs each cluster in (`sync-folders.v1.schema.json`, A8.9); and the
+  messages between copies (`sync-message.v1.schema.json`, A8.6, A8.8, A8.10, A8.12). The shared
+  `settings.json` gains a `sync` group (R13.12: on or off, the port, the addresses added, paused,
+  the speed limit, whether this computer has been reached; and the two switches of R20.8, which
+  Settings shows under General, R13.2); `ignored.json` entries gain `tags`, and `size` and `sha256`
+  for a file with neither audio hash nor tags (R20.24, below); and a history entry gains `from`, the
+  computer a received batch came from, and a choice's entry the listing's values (A3.5). Each is
+  added within `format` 1, as above. The cluster's entries never change form, so every version reads
+  them (A8.9).
 
 `root.json` (`root.v1.schema.json`):
 
@@ -477,5 +481,20 @@ out again from the records whenever it is read, never read back:
     {"kind": "introduction", "cluster": "26dd92e3370d8c5488b42323ff5f5954f56e44a3fc755dc0ae50d7331b53de43", "computer": "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c", "key": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394", "name": "Laptop", "replaces": "0000000000000000000000000000000000000000000000000000000000000000", "introducer": "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e", "time": "2026-12-11T15:01:00.000Z", "signature": "c242adc5bbd87ae0c88072902560052e81faf5edaa18197ffb193601beaadc03a5c0f70b5b4c78f85b69741078c26e7918d823373881d6644982a0da2b5cc501"},
     {"kind": "name", "cluster": "26dd92e3370d8c5488b42323ff5f5954f56e44a3fc755dc0ae50d7331b53de43", "signer": "6a3803d5f059902a1c6dafbc9ba4729212f7caac08634cc3ae76b27529f03827", "name": "Studio laptop", "time": "2026-12-11T15:02:00.000Z", "signature": "b5c9e70a2c11bdaacbf06dbc6cb7c9726127941ce38c33465191cc422d0f930907d017ad95e66c217e21ee10825c6048fc890283acc1ffefdbedca96b6f85a00"}
   ]
+}
+```
+
+`sync-folders.json`, beside the key in the shared settings folder (`sync-folders.v1.schema.json`),
+names for each cluster, by its id, the index (A2.9) of the one folder this computer pairs in it, so
+a copy of that folder elsewhere on this computer isn't paired by the `cluster.json` it carries
+(A8.9). Only this computer reads it:
+
+```json
+{
+  "format": 1,
+  "folders": {
+    "26dd92e3370d8c5488b42323ff5f5954f56e44a3fc755dc0ae50d7331b53de43":
+      "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+  }
 }
 ```

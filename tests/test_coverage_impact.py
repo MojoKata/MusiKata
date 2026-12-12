@@ -190,6 +190,32 @@ def test_no_green_run_or_no_table_stops_it_saying_why():
         ci.main(["1", "2"], gh=Gh(unmeasured={2}))  # a run given by id whose job failed
 
 
+def test_since_takes_the_areas_of_what_changed_from_a_ref_to_the_head_run(capsys):
+    """A stacked pull request from a fork lists its predecessors' files as its own: --since names
+    the predecessor, and the areas are those of the diff from it to the head run's commit."""
+    asked = []
+
+    def fake_git(args):
+        asked.append(args)
+        return "src/musikata_core/tags.py\ndocs/process/ci.md\n"
+
+    def fake_gh(args):
+        if args[:2] == ["run", "view"] and "headSha" in args:
+            return json.dumps({"headSha": "c" * 40})
+        return Gh()(args)
+
+    assert (
+        ci.main(["--pr", "44", "1", "2", "--since", "pairing-app"], gh=fake_gh, git=fake_git) == 0
+    )
+    out = capsys.readouterr().out
+    assert asked == [["diff", "--name-only", "pairing-app..." + "c" * 40]]
+    assert "| tags | 98.9% / 96.0% |" in out  # the diff's area, though it moved little
+
+
+def test_changed_since_lists_the_diffs_paths():
+    assert ci.changed_since(lambda a: "a.py\nb/c.py\n", "x", "y") == ["a.py", "b/c.py"]
+
+
 def test_it_wants_a_pr_or_two_runs():
     for argv in ([], ["1"], ["--pr", "4", "1"]):
         with pytest.raises(SystemExit):
