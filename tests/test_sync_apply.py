@@ -37,7 +37,10 @@ A, B, C = log_id(1), log_id(2), log_id(3)
 PA, PB, PC = computer_id(1), computer_id(2), computer_id(3)
 WHO = {A: (PA, "Desktop"), B: (PB, "Laptop"), C: (PC, "Studio-PC")}
 ONE, TWO = "Lumen Drift/Glass Harbor/01 Tidewater.flac", "Lumen Drift/Glass Harbor/02 Undertow.flac"
-F1, F2 = song_file("one", year=2019, genre="Electronic"), song_file("two", year=2019)
+F1 = dataclasses.replace(
+    song_file("one", year=2019, genre="Electronic"), nonsound=digest("one's other frames")
+)
+F2 = dataclasses.replace(song_file("two", year=2019), nonsound=digest("two's other frames"))
 BASE = Library({ONE: F1, TWO: F2})
 ME = computer_id(9)
 
@@ -154,6 +157,19 @@ def test_a_change_outside_musikatas_fields_rewrites_the_file_then_its_tags():
     )
     assert kinds(p) == [(OUTSIDE, ONE), (TAGS, ONE)]
     assert p.steps[0].now.sha256 is None  # its fields differ from the bytes fetched
+
+
+def test_an_outside_change_waits_for_the_rows_fingerprint_and_the_rest_flows():
+    """A row whose non-sound fingerprint the scan hasn't worked out yet can't be checked against
+    an outside change: it waits for it (a cover or lyrics added here since were replaced, not in
+    the trash), while its tags are written."""
+    mine = {k: dataclasses.replace(r, nonsound=None) for k, r in rows(BASE).items()}
+    out = merge.land(BASE, [
+        entry(A, 1, logs.OUTSIDE, song() | {"sha256": digest("gain"), "nonsound": digest("ns")}),
+        entry(B, 1, logs.TAGS, song() | {"fields": {"year": 1}}, seen={A: 1}),
+    ])  # fmt: skip
+    assert kinds(apply.plan(mine, out)) == [(TAGS, ONE)]
+    assert kinds(apply.plan(rows(BASE), out)) == [(OUTSIDE, ONE), (TAGS, ONE)]
 
 
 def test_a_file_that_isnt_a_song_changed_in_place_is_replaced():
@@ -537,29 +553,16 @@ def test_a_file_changed_here_since_its_record_is_scanned_first_never_written_ove
 
 
 @pytest.mark.parametrize("kind", FETCHED)
-@pytest.mark.parametrize(("over", "stops"), [(0, False), (1, True)])
-def test_a_file_needs_room_above_the_floor_and_the_run_says_how_much_more(kind, over, stops):
+def test_a_file_fetched_is_never_asked_for_room_again_at_its_place(kind):
+    """Its bytes are on the disk already, under their waiting name: the rename writes nothing, so
+    a disk past the floor doesn't stop it (it stopped for room, "2 GB more", the file left
+    waiting). The room is asked at the fetch (#179's S6); a disk that fills all the same stops the
+    run for room at the step (ENOSPC)."""
     p, _ = one(kind)
     disk = FakeDisk(dict(BASE.files))
-    size = p.steps[0].file.size
-    disk.size, disk.free = 100 * GB, room.floor(100 * GB) + size - over  # exactly, and a byte short
+    disk.size, disk.free = 100 * GB, room.floor(100 * GB) - 1
     ran = go(p, disk)
-    if not stops:
-        assert ran.stopped is None and ran.done == p.steps
-        return
-    assert (ran.stopped, ran.needed) == (apply.ROOM, 1) and ran.done == ()
-
-
-def test_room_short_for_one_file_of_many_counts_what_is_left():
-    news = [song_file(f"new {i}") for i in range(3)]
-    e = entry(B, 1, logs.FILE, *({"path": f"N/{i}.flac", "sha256": f.sha256, "size": 10**9,
-                                 "hash": f.hash} for i, f in enumerate(news)))  # fmt: skip
-    p, _ = planned(BASE, e)
-    disk = FakeDisk(dict(BASE.files))
-    disk.size, disk.free = 100 * GB, 5 * GB + int(1.5 * GB)  # room for one: 2 more needed
-    ran = go(p, disk)
-    assert ran.stopped == apply.ROOM and [s.path for s in ran.done] == ["N/0.flac"]
-    assert ran.needed == 2 * 10**9 - int(0.5 * GB) and len(ran.waiting) == 2
+    assert ran.stopped is None and ran.done == p.steps
 
 
 @pytest.mark.parametrize("kind", FETCHED)
@@ -595,6 +598,95 @@ def test_a_new_name_held_by_a_file_the_record_doesnt_hold_is_scanned_first(kind,
     ran = go(p, disk)
     assert (ran.stopped, ran.detail) == (apply.RESCAN, "New/03 Café.flac")
     assert disk.files[there] == mine and disk.refused == 0
+
+
+def two_songs_tagged():
+    """ONE moved to a name a file the scan doesn't read holds, and TWO tagged."""
+    return planned(BASE, entry(B, 1, logs.MOVE, {"from": ONE, "to": "New/x.flac", "hash": F1.hash}),
+                   entry(B, 2, logs.TAGS, song(TWO, F2) | {"fields": {"year": 3}}))  # fmt: skip
+
+
+def test_a_stop_for_a_scan_that_found_nothing_sets_the_song_aside_and_the_rest_flow():
+    """A new name held by something the scan doesn't read (a folder, a file in a folder holding
+    .musikataignore): the run stops for a scan once; after a scan that logged nothing there, the
+    song is set aside as a name and the rest flow (the run stopped there on every run, and no
+    step after it was tried). The same for a file the scan reads as the record says but that
+    isn't, and for a name taken at the last moment."""
+    p, _ = two_songs_tagged()
+    disk = FakeDisk(dict(BASE.files) | {"New/X.flac": song_file("a folder, say")})
+    first = go(p, disk)
+    assert (first.stopped, first.detail) == (apply.RESCAN, "New/x.flac") and first.done == ()
+    ran = apply.run(p, disk, rows(BASE), asides.Aside(), library=LIBRARY, computer=ME, now=T,
+                    scanned=["New/x.flac"])  # fmt: skip
+    assert ran.stopped is None and [s.kind for s in ran.done] == [TAGS]
+    assert ran.aside.changes[ONE, F1.hash].reason == asides.NAME
+    p, _ = one(TAGS)
+    disk = FakeDisk(dict(BASE.files) | {ONE: dataclasses.replace(F1, fields={"year": 9})})
+    ran = apply.run(p, disk, rows(BASE), asides.Aside(), library=LIBRARY, computer=ME, now=T,
+                    scanned=[ONE])  # fmt: skip
+    assert ran.stopped is None and ran.aside.changes[ONE, F1.hash].reason == asides.FAILED
+    p, _ = one(MOVE)
+    disk = FakeDisk(dict(BASE.files))
+    disk.fail[("move", ONE)] = FileExistsError(errno.EEXIST, "taken")
+    ran = apply.run(p, disk, rows(BASE), asides.Aside(), library=LIBRARY, computer=ME, now=T,
+                    scanned=[MOVED])  # fmt: skip
+    assert ran.stopped is None and ran.aside.changes[ONE, F1.hash].reason == asides.NAME
+
+
+def test_a_linked_folder_not_reached_gets_no_step_and_is_said_away():
+    """R20.16: a linked folder without its mark (its drive away, an empty mount point) gets no
+    step, no write and no trash, and the run says it is away; the rest flow, and batch.json
+    names none of its steps. Recovery leaves its steps as they were (a trash there read as made
+    brought the song back from the scan once the drive was back)."""
+    linked = "Linked/a.flac"
+    base = Library(dict(BASE.files) | {linked: song_file("linked")})
+    p, _ = planned(base, entry(B, 1, logs.TRASH, song(linked, base.files[linked])),
+                   entry(B, 2, logs.TAGS, song() | {"fields": {"year": 4}}))  # fmt: skip
+    disk = FakeDisk(dict(base.files))
+    disk.away_links = {"Linked"}
+    ran = apply.run(p, disk, rows(base), asides.Aside(), library=LIBRARY, computer=ME, now=T)
+    assert ran.stopped is None and ran.away == ("Linked",) and [s.kind for s in ran.done] == [TAGS]
+    assert [s.kind for s in ran.waiting] == [TRASH] and linked in disk.files
+    assert [x["path"] for x in disk.batch["steps"]] == [ONE]
+    crashed = apply.batch_of(apply.batch_doc(p.steps, ME, T))
+    gone = lambda q: None if q == linked else disk.look(q)  # noqa: E731 - its drive away
+    assert linked in apply.recover(crashed, rows(base), gone, away=disk.away)
+    assert linked not in apply.recover(crashed, rows(base), gone)  # as it read before
+
+
+def test_batch_json_names_only_the_steps_whose_bytes_are_here():
+    """A fill of 50,000 songs wrote all their steps, 34 MB, at every run, each finding nothing
+    more had come."""
+    tags = entry(B, 2, logs.TAGS, song() | {"fields": {"year": 1}})
+    p, _ = planned(BASE, ONE_STEP[PLACE](), tags)
+    disk = FakeDisk(dict(BASE.files))
+    disk.unfetched = {NEW}
+    ran = go(p, disk)
+    assert [x["kind"] for x in disk.batch["steps"]] == [TAGS] and [s.kind for s in ran.done] == [
+        TAGS
+    ]
+    disk.unfetched = set()
+    disk.batch = None
+    nothing = go(apply.Plan(), disk)
+    assert nothing.done == () and disk.batch is None
+
+
+def test_a_song_set_aside_after_its_move_is_kept_by_its_new_name():
+    """Moved in this run, its tags then failing: it is set aside where it is now, so the next plan
+    finds it there, and one set aside before keeps when it first failed and its tries."""
+    e1 = entry(B, 1, logs.MOVE, {"from": ONE, "to": MOVED, "hash": F1.hash})
+    e2 = entry(B, 2, logs.TAGS, {"path": MOVED, "hash": F1.hash, "fields": {"year": 5}})
+    p, out = planned(BASE, e1, e2)
+    disk = FakeDisk(dict(BASE.files))
+    disk.fail[("tags", MOVED)] = PermissionError(errno.EACCES, "read-only")
+    before = asides.Aside().put((ONE, F1.hash), asides.IN_USE, "busy", T - 1000)
+    ran = apply.run(p, disk, rows(BASE), before, library=LIBRARY, computer=ME, now=T,
+                    )  # fmt: skip
+    assert list(ran.aside.changes) == [(MOVED, F1.hash)]
+    c = ran.aside.changes[MOVED, F1.hash]
+    assert (c.reason, c.since, c.tries) == (asides.READ_ONLY, T - 1000, 2)
+    again = apply.plan(ran.rows, out, aside=ran.aside)
+    assert [s.song for s in again.waiting] == [(MOVED, F1.hash)]
 
 
 @pytest.mark.parametrize("kind", NEW_NAME)
@@ -1177,6 +1269,8 @@ def test_the_folder_looks_at_a_file_and_the_names_one_with_a_path(tmp_path):
     assert folder.named("x/Café.flac") == [unicodedata.normalize("NFD", "x/Café.flac")]
     assert folder.named("nowhere/a.flac") == [] and folder.named("Tidewater.flac") == []
     write(root / "top.flac", "top")
+    assert folder.named("TOP.flac") == []  # the root listed once this run
+    folder.save_batch({"steps": []})  # the next run lists it again
     assert folder.named("TOP.flac") == ["top.flac"]
     assert folder.same("top.flac", "top.flac") and not folder.same("top.flac", "x/Tidewater.flac")
     assert not folder.same("top.flac", "none.flac")  # nothing there: not one file
@@ -1229,6 +1323,38 @@ def test_the_folder_moves_places_rewrites_trashes_and_writes_tags(tmp_path):
         folder.place(nothing)
     with pytest.raises(FileNotFoundError):
         folder.rewrite(nothing)
+
+
+def test_a_linked_folder_is_reached_only_with_this_librarys_mark(tmp_path):
+    """The scan marks each linked folder it reaches (`.musikata-link`, the library's id), once:
+    a linked folder whose mark is gone (its drive unmounted, the link leading to the empty mount
+    point) or another library's is away, and nothing is written under it; a folder that isn't a
+    link needs none."""
+    from musikata_core import scanner
+
+    root = a_root(tmp_path)
+    drive = tmp_path / "drive"
+    write_song(drive / "Album" / "a.flac", "one")
+    os.symlink(drive, root / "Linked")
+    write_song(root / "Plain" / "b.flac", "two")
+    folder = a_folder(root)
+    tree = scanner.Tree()
+    list(scanner.walk(str(root), tree=tree))
+    assert tree.links == {"Linked"}
+    assert folder.away("Linked/Album/a.flac") == "Linked" and folder.away("Plain/b.flac") is None
+    assert apply.mark_links(str(root), tree.links, LIBRARY) == ["Linked"]
+    assert apply.mark_links(str(root), tree.links, LIBRARY) == []  # once
+    assert folder.away("Linked/Album/a.flac") is None and folder.away("top.flac") is None
+    os.rename(drive, tmp_path / "unmounted")
+    (tmp_path / "drive").mkdir()  # the empty mount point
+    assert folder.away("Linked/Album/new.flac") == "Linked"
+    write(drive / apply.LINK_MARK, json.dumps({"format": 1, "id": computer_id(7)}))
+    assert folder.away("Linked/x.flac") == "Linked"  # another library's
+    (root / ".musikata" / "root.json").unlink()
+    assert folder.away("Linked/x.flac") == "Linked"  # no library here to be
+    assert apply.mark_links(str(root), ["Gone"], LIBRARY) == [] and not (root / "Gone").exists()
+    (root / "Locked").mkdir(mode=0o555)
+    assert apply.mark_links(str(root), ["Locked"], LIBRARY) == []  # can't be written: said
 
 
 def test_a_drive_without_a_trash_refuses_a_delete(tmp_path):

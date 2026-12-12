@@ -133,6 +133,13 @@ def _found(
     return None
 
 
+def _printed(f: merge.File) -> merge.File:
+    """A song with its non-sound fingerprint, worked out from its bytes when not given."""
+    if f.hash is None or f.nonsound is not None:
+        return f
+    return dataclasses.replace(f, nonsound=digest(f"{f.sha256} other frames"))
+
+
 def file_of(r: record.Row) -> merge.File:
     """A row as the folder model's file."""
     assert r.sha256 is not None
@@ -164,6 +171,7 @@ class FakeDisk:
         self.ops = 0
         self.refused = 0
         self.order: list[tuple[str, str]] = []  # each operation, as made
+        self.away_links: set[str] = set()  # linked folders not reached
 
     def _op(self, kind: str, path: str) -> None:
         if self.crash_at is not None and self.ops >= self.crash_at:
@@ -200,6 +208,9 @@ class FakeDisk:
 
     def same(self, path: str, other: str) -> bool:
         return path == other
+
+    def away(self, path: str) -> str | None:
+        return next((f for f in sorted(self.away_links) if path.startswith(f + "/")), None)
 
     def fetched(self, step: apply.Step) -> bool:
         return step.dest not in self.unfetched
@@ -699,6 +710,9 @@ class Sim:
     def start(self, base: merge.Library, empty: tuple[int, ...] = ()) -> None:
         """Every copy's folder begins as `base` (what pairing and a first fill leave), but those
         in `empty`, newcomers whose folders are empty until they `fill`."""
+        base = merge.Library(
+            {p: _printed(f) for p, f in base.files.items()}, base.values
+        )  # every song's fingerprint worked out, as the scan's backfill does (A8.12)
         self.base = base
         self.wholes |= {f.sha256: f.hash for f in base.files.values()}
         for c in self.copies:
@@ -826,11 +840,13 @@ class Sim:
         f = song_file(content, **fields)
         sha = digest(f"{content} other whole") if other else f.sha256
         change = {"path": path, "sha256": sha, "size": f.size, "hash": f.hash}
+        change["nonsound"] = digest(f"{sha} other frames")
         return self.change(i, logs.FILE, [change | {"fields": fields}])
 
     def replace(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
         f = song_file(content, **fields)
         new = {"sha256": f.sha256, "size": f.size, "hash": f.hash, "fields": fields}
+        new["nonsound"] = digest(f"{f.sha256} other frames")
         return self.change(i, logs.REPLACE, [self._song(i, path) | {"new": new}])
 
     def outside(self, i: int, path: str, what: str) -> logs.Entry:

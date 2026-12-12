@@ -214,3 +214,18 @@ def test_aside_json_that_cant_be_set_aside_or_written_says_why(tmp_path, monkeyp
 
 def test_the_changes_dataclass_names_its_song():
     assert Change("a", "b" * 64, asides.NAME).song == ("a", "b" * 64)
+
+
+def test_a_runs_songs_set_aside_at_once_and_one_kept_under_its_new_name():
+    """`put_all` is `put` of each at once (one sort of the changes, not one per song: 20,000
+    failing steps were 53 s); `rekey` keeps a song moved since under its new name, its first
+    failure and tries as they were."""
+    one, two = ("a/1.flac", "h1"), ("a/2.flac", "h2")
+    a = asides.Aside().put(one, asides.IN_USE, "busy", 10)
+    b = a.put_all({one: (asides.READ_ONLY, "ro"), two: (asides.FAILED, "x")}, 20)
+    assert b == a.put(one, asides.READ_ONLY, "ro", 20).put(two, asides.FAILED, "x", 20)
+    assert a.put_all({}, 30) is a
+    moved = b.rekey(one, ("b/1.flac", "h1"))
+    c = moved.changes["b/1.flac", "h1"]
+    assert (c.path, c.since, c.tries) == ("b/1.flac", 10, 2) and one not in moved.changes
+    assert b.rekey(("nowhere", "h"), ("x", "h")) is b

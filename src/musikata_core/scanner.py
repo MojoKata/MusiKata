@@ -139,6 +139,7 @@ class Tree:
     passed: set[str] = field(default_factory=set)
     reals: set[str] = field(default_factory=set)
     unreachable: set[str] = field(default_factory=set)  # links leading nowhere (R2.10)
+    links: set[str] = field(default_factory=set)  # the linked folders reached (R2.3.2)
 
 
 @dataclass
@@ -200,6 +201,11 @@ def own(name: str, folder: str) -> bool:
     return not folder and name in (OWN, LOST_FOUND)
 
 
+def is_link(path: str) -> bool:
+    """Whether `path` (a system path) is a link joining a folder (R2.3.2)."""
+    return _link(path)
+
+
 def full_path(root: str, rel: str) -> str:
     """A path under the root (with /, "" for the root itself) as the system's path."""
     return os.path.join(root, *rel.split("/")) if rel else root
@@ -257,6 +263,8 @@ def walk(
             return
         if any(entry.name == IGNORE for entry in entries):
             return
+        if rel and _link(folder):
+            tree.links.add(rel)
         tree.folders[rel] = real
         if reached is not None:
             reached(rel, real, listed)
