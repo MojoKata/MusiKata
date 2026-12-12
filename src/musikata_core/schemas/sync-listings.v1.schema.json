@@ -68,6 +68,9 @@
           "items": {
             "$ref": "#/$defs/row"
           }
+        },
+        "trashed": {
+          "type": "boolean"
         }
       },
       "required": [

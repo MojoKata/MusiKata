@@ -34,7 +34,18 @@ makes changes as entries from what its folder holds (`edit`, `rate`, `move`, `tr
 once every entry it had seen is applied (`merge.ready`), and whatever it applies, its own or what
 arrives, lands through `merge.land` over every entry it has applied; a file
 gone from its folder goes into its trash when the merge says a rule sent it there, and is counted
-`lost` when not.
+`lost` when not (each file found again by path and whole hash, two copies of one file two), and
+each file in a folder checked to hold a whole hash some file of its audio was made with
+(`impossible` when not).
+
+It carries the song record (#179, S4): each copy's record (`record.Record`) is what its folder held
+when it last logged, brought up to date with every batch it lands (A8.13). A copy's scan finds its
+folder changed outside MusiKata (`scan`, given the folder as it now is on its disk): the difference
+against its record is logged as entries, landed as any, and the record taken from it; a file it
+logs `missing` stays in the library (it isn't a delete) and is kept `away` from its own disk and
+record. A newcomer with an empty folder fills from another copy's snapshot (`fill`): the sender's
+record in `record` messages framed as the wire frames them, the plan's files fetched as its own
+base, and its log carried on from the snapshot's positions, so the entries after come as any.
 
 **The network.** A connection is a pair of sessions, caller and listener, wired through the network:
 each frame is delivered after its own delay, so frames of different connections cross, while one
@@ -48,10 +59,11 @@ from __future__ import annotations
 import hashlib
 import heapq
 import random
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import cluster, keys, merge, pairing, session, wire
+from musikata_core.sync import cluster, keys, merge, pairing, record, session, wire
 from musikata_core.sync import log as logs
 from musikata_core.sync.session import Closed, Learned, LogReceived, Me, Ready, Role, Session
 
@@ -64,6 +76,7 @@ NAMES = ("Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic", "Garage",
 PATHS = tuple(
     f"{a}/{t}.flac" for a in ("Lumen Drift", "Marrow Oak") for t in ("Tidewater", "Kindling")
 )
+TWIN = "Lumen Drift/tidewater.flac"  # PATHS[0] but for case: a name the strictest rule makes one
 
 
 def digest(text: str) -> str:
@@ -75,6 +88,45 @@ def song_file(content: str, added: int = 0, **fields: object) -> merge.File:
     return merge.File(
         digest(content + " whole"), len(content), digest(content), fields, None, added
     )
+
+
+def rows_of(library: merge.Library | dict[str, merge.File]) -> list[tuple[str, record.Row]]:
+    """A folder model's files as the scan's rows."""
+    files = library.files if isinstance(library, merge.Library) else library
+    return [
+        (p, record.Row(p, f.size, f.hash, f.sha256, f.nonsound, f.fields, f.added or None))
+        for p, f in sorted(files.items())
+    ]
+
+
+def _found(
+    path: str,
+    f: merge.File,
+    after: list[tuple[str, merge.File]],
+    ruled: list[tuple[str, merge.Trashed]],
+) -> str | None:
+    """Where a file a folder held is after a landing, found by path and whole hash: "here" (the
+    same path and bytes, the same bytes elsewhere, or changed in place by an entry, its origin the
+    same) or "trash" (a rule sent it there, by path and bytes, else its origin); None: lost. The
+    match is taken out of its list, so two copies of one file are two."""
+    tests: list[Callable[[str, merge.File], bool]] = [
+        lambda p, g: (p, g.sha256) == (path, f.sha256),
+        lambda p, g: g.sha256 == f.sha256,
+        lambda p, g: g.origin == f.origin,
+    ]
+    for test in tests:
+        for where, pool in (("here", after), ("trash", ruled)):
+            for i, (p, g) in enumerate(pool):
+                if test(p, g):
+                    del pool[i]
+                    return where
+    return None
+
+
+def file_of(r: record.Row) -> merge.File:
+    """A row as the folder model's file."""
+    assert r.sha256 is not None
+    return merge.File(r.sha256, r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0)
 
 
 def computer_id(n: int) -> str:
@@ -169,8 +221,15 @@ class Copy:
     folder: merge.Library = field(default_factory=merge.Library)  # once `Sim.start` gave it
     trash: list[merge.File] = field(default_factory=list)
     lost: list[merge.File] = field(default_factory=list)  # gone from the folder, not by a rule
+    impossible: list[tuple[str, merge.File]] = field(
+        default_factory=list
+    )  # one audio's whole hash on another's
     outcome: merge.Outcome | None = None
     parsed: dict[tuple[str, int], logs.Entry] = field(default_factory=dict)
+    record: record.Record | None = None  # the song record, once `Sim.start` gave a library
+    base: merge.Library | None = None  # its own base: what a snapshot filled it with
+    away: set[str] = field(default_factory=set)  # origins its scans found missing: not on its disk
+    since: dict[str, int] = field(default_factory=dict)  # each log's position its snapshot holds
 
     @property
     def computer(self) -> str:
@@ -278,6 +337,7 @@ class Sim:
         self.made: list[tuple[int, cluster.Removal, int]] = []  # who removed what, of whom
         self.last: tuple[pairing.Pairing, pairing.Pairing] | None = None  # pair_live's last two
         self.base: merge.Library | None = None  # the library every copy's folder starts from
+        self.wholes: dict[str, str | None] = {}  # each whole hash made, to its audio hash
 
     # ----- what copies do
 
@@ -471,6 +531,10 @@ class Sim:
 
     def _made(self, i: int, entry: logs.Entry) -> logs.Entry:
         c = self.copies[i]
+        for x in entry.obj["changes"]:  # each whole hash the entry names, with its audio
+            new = x.get("new", x) if entry.kind == logs.REPLACE else x
+            if entry.kind in (logs.FILE, logs.REPLACE, logs.OUTSIDE) and "sha256" in new:
+                self.wholes.setdefault(new["sha256"], new.get("hash"))
         assert c.keeper.keep(entry)
         c.log.add(entry, c.clock.ms())
         c.log.mark_applied(entry.log, entry.n)
@@ -504,18 +568,24 @@ class Sim:
 
     # ----- the folders
 
-    def start(self, base: merge.Library) -> None:
-        """Every copy's folder begins as `base` (what pairing and a first fill leave)."""
+    def start(self, base: merge.Library, empty: tuple[int, ...] = ()) -> None:
+        """Every copy's folder begins as `base` (what pairing and a first fill leave), but those
+        in `empty`, newcomers whose folders are empty until they `fill`."""
         self.base = base
+        self.wholes |= {f.sha256: f.hash for f in base.files.values()}
         for c in self.copies:
-            c.folder, c.trash, c.lost, c.outcome = base, [], [], None
+            mine = merge.Library() if c.n in empty else base
+            c.folder, c.trash, c.lost, c.outcome = mine, [], [], None
+            c.record = record.start(LIBRARY, c.log.own, c.computer, [r for _, r in rows_of(mine)])
+            c.base, c.away, c.since = (mine if c.n in empty else None), set(), {}
 
     def applied(self, i: int) -> list[logs.Entry]:
         """The entries copy `i` has applied."""
         c = self.copies[i]
         out = []
         for identity, chain in c.log.chains.items():
-            for n in range(chain.base + 1, min(c.log.applied.get(identity, 0), chain.highest) + 1):
+            first = max(chain.base, c.since.get(identity, 0)) + 1  # a snapshot holds those before
+            for n in range(first, min(c.log.applied.get(identity, 0), chain.highest) + 1):
                 out.append(self._entry(i, identity, n))
         return out
 
@@ -529,15 +599,21 @@ class Sim:
         if self.base is None:
             return
         c = self.copies[i]
-        out = merge.land(self.base, self.applied(i), self.ahead(i))
-        before = {f.origin: f for f in c.folder.files.values()}
-        after = {f.origin for f in out.library.files.values()}
-        ruled = {f.origin for f in out.trashed}
-        for origin, f in before.items():
-            if origin not in after:
-                (c.trash if origin in ruled else c.lost).append(f)
-        c.trash = [f for f in c.trash if f.origin not in after]
+        out = merge.land(c.base or self.base, self.applied(i), self.ahead(i))
+        after = list(out.library.files.items())
+        ruled = [(t.path, t) for t in out.trashed]
+        for path, f in sorted(c.folder.files.items()):  # each file found again, once
+            where = _found(path, f, after, ruled)
+            if where != "here":
+                (c.lost if where is None else c.trash).append(f)
+        now = {f.origin for f in out.library.files.values()}
+        c.trash = [f for f in c.trash if f.origin not in now]
+        for path, f in out.library.files.items():  # a whole hash is one audio's: no file made up
+            if self.wholes.get(f.sha256, f.hash) != f.hash:
+                c.impossible.append((path, f))
         c.folder, c.outcome = out.library, out
+        if c.record is not None:  # brought up to date in the batch's step (A8.13)
+            c.record = c.record.after(c.log, dict(rows_of(self.disk(i))))
 
     def change(self, i: int, kind: str, changes: list[dict[str, object]]) -> logs.Entry:
         """Copy `i` logs a change of `kind` it made, and lands it."""
@@ -563,9 +639,14 @@ class Sim:
     def trash(self, i: int, path: str) -> logs.Entry:
         return self.change(i, logs.TRASH, [self._song(i, path)])
 
-    def add(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
+    def add(
+        self, i: int, path: str, content: str, *, other: bool = False, **fields: object
+    ) -> logs.Entry:
+        """Copy `i` adds a song whose audio is `content`; `other`, a file of that audio with
+        other bytes (another rip's tags, a copy edited elsewhere)."""
         f = song_file(content, **fields)
-        change = {"path": path, "sha256": f.sha256, "size": f.size, "hash": f.hash}
+        sha = digest(f"{content} other whole") if other else f.sha256
+        change = {"path": path, "sha256": sha, "size": f.size, "hash": f.hash}
         return self.change(i, logs.FILE, [change | {"fields": fields}])
 
     def replace(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
@@ -574,7 +655,7 @@ class Sim:
         return self.change(i, logs.REPLACE, [self._song(i, path) | {"new": new}])
 
     def outside(self, i: int, path: str, what: str) -> logs.Entry:
-        whole = digest(f"{path} {what} whole")
+        whole = digest(f"{self._song(i, path)['hash']} {what} whole")  # one audio's
         change = {"sha256": whole, "nonsound": digest(what)}
         return self.change(i, logs.OUTSIDE, [self._song(i, path) | change])
 
@@ -592,6 +673,60 @@ class Sim:
         lines = [[p, files[p].ident if p in files else None] for p in songs]
         return self.change(i, logs.PLAYLIST, [{"path": path, "lines": lines}])
 
+    # ----- the record: scans and snapshots
+
+    def disk(self, i: int) -> merge.Library:
+        """What copy `i`'s disk holds: its folder but the files its scans found missing."""
+        c = self.copies[i]
+        files = {p: f for p, f in c.folder.files.items() if f.origin not in c.away}
+        return merge.Library(files, c.folder.values)
+
+    def scan(self, i: int, files: dict[str, merge.File], **kw: object) -> record.Difference:
+        """Copy `i`'s scan finds its disk holding `files` (changed outside MusiKata): the difference
+        against its record logged, entry by entry (`kw` as `record.difference` takes them), and the
+        record taken from it."""
+        c = self.copies[i]
+        assert c.record is not None
+        before = c.folder.files
+        diff = record.difference(
+            c.record.rows, dict(rows_of(files)), whole=lambda p: files[p].sha256, **kw
+        )  # type: ignore[arg-type]
+        for change in diff.changes:
+            if change.kind == logs.MISSING:
+                c.away |= {before[x["path"]].origin for x in change.changes}
+            self.change(i, change.kind, [dict(x) for x in change.changes])
+        c.record = c.record.after(c.log, diff.rows)
+        self.log.append(f"{i} scans: {len(diff.changes)} entries")
+        return diff
+
+    def fill(self, i: int, j: int, *, back_in: bool = False) -> record.Plan:
+        """Newcomer `i` fills from copy `j`'s snapshot (A8.10): `j`'s record sent in `record`
+        messages through the wire's frames, gathered, planned against what `i` holds; the files
+        to fetch and those that agree become its base, and its log carries on from the snapshot's
+        positions, nothing logged."""
+        src, c = self.copies[j], self.copies[i]
+        assert src.record is not None and c.record is not None
+        reader, gather = wire.Reader(), record.Assembler()
+        snap = None
+        for message in record.parts(src.record):
+            for item in reader.feed(wire.encode(message)):
+                assert isinstance(item, dict)
+                snap = gather.feed(item)
+        assert snap is not None
+        mine = dict(rows_of(self.disk(i)))
+        plan = record.plan(snap.rows, mine, back_in=back_in)
+        files = {r.path: file_of(r) for r in plan.fetch} | {
+            m.path: file_of(m) for _, m in plan.agree
+        }
+        c.base, c.away = merge.Library(dict(sorted(files.items()))), set()
+        c.folder = c.base
+        assert record.carry_on(c.log, snap.seen) == []
+        c.since = {k: n for k, (n, _) in snap.seen.items()}
+        c.record = c.record.after(c.log, dict(rows_of(c.base)))
+        self.log.append(f"{i} fills from {j}: {len(plan.fetch)} fetched")
+        self._apply(i)
+        return plan
+
     def random_changes(self, count: int, copies: list[int] | None = None) -> None:
         """The seed's changes: `count` of them, each on a copy (of `copies`) from what its folder
         holds, time passing and the network delivering between them."""
@@ -600,8 +735,11 @@ class Sim:
             i = rng.choice(copies if copies is not None else range(len(self.copies)))
             files = sorted(self.copies[i].folder.files)
             roll = rng.random()
-            if not files or roll < 0.1:
-                self.add(i, rng.choice(PATHS), f"new {rng.randrange(4)}", year=rng.randrange(3))
+            if not files or roll < 0.1:  # at a name one with another but for case, of an audio
+                # another file holds with other bytes, now and then
+                path = rng.choice((*PATHS, TWIN))
+                other = rng.random() < 0.3
+                self.add(i, path, f"new {rng.randrange(4)}", other=other, year=rng.randrange(3))
             elif roll < 0.35:
                 field_ = rng.choice(("year", "genre", "title"))
                 self.edit(i, rng.choice(files), **{field_: rng.randrange(4)})
@@ -859,11 +997,11 @@ class Sim:
                 self.connect_all()
             self.run(until=self.now + self.rng.randint(0, 60))
 
-    def heal(self, rounds: int = 16) -> None:
-        """Every copy joined, faults off, and copies connecting until neither a record nor a mark
-        of delivery moves for two rounds (a call blocked by the other's, open in its place, is
-        made in the next)."""
-        self.cut_off.clear()
+    def heal(self, rounds: int = 16, without: tuple[int, ...] = ()) -> None:
+        """Every copy joined (but those `without`, left cut off), faults off, and copies
+        connecting until neither a record nor a mark of delivery moves for two rounds (a call
+        blocked by the other's, open in its place, is made in the next)."""
+        self.cut_off.intersection_update(without)
         self.drop = self.duplicate = 0.0
         self.run()
         quiet = 0

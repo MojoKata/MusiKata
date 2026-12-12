@@ -263,3 +263,22 @@ def test_listings_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is
         written = json.load(f)
     assert written == example
     jsonschema.validate(written, schema)
+
+
+def test_record_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.12: A2.10's example reads back as a record whose file is the example, and what
+    `store.save_record` writes is held to the schema."""
+    from musikata_core.sync import record, store
+
+    schema = _schema("sync-record.v1.schema.json")
+    example = EXAMPLES["sync-record.v1.schema.json"]
+    found = record.from_file(example)
+    assert found.problems == () and found.record.to_file() == example
+    root = str(tmp_path)
+    assert store.save_record(root, found.record, store.MISSING) == ""
+    with open(store.record_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example
+    jsonschema.validate(written, schema)
+    rule = {"path": "Playlists/Top.m3u8", "size": 9, "sha256": "ab" * 32, "rule": {"rating": 4}}
+    jsonschema.validate(written | {"songs": [rule], "compare": True, "shared": {}}, schema)

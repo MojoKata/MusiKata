@@ -16,6 +16,7 @@ that depends on that order, or a value that loses without a listing, is a librar
 copy to copy or a change gone with no one told (A8.20; testing.md, "Shapes": `sync.merge`)."""
 
 import itertools
+import posixpath
 import random
 
 import pytest
@@ -259,6 +260,10 @@ def check_pair(k1, k2, same_song, same_field, after, times):
         assert len(out.library.files) == 2  # the song kept, wherever it is, whatever its audio
     if k1 == k2 == "replace":
         set1.pop((ONE, "year"), None)
+    if same_song and {k1, k2} == {"replace", "outside"}:  # the old rip changed: both kept, the
+        # old one placed when it was, the new one renamed
+        assert len(out.library.files) == 3 and out.trashed == ()
+        assert [c.field for c in out.conflicts if c.field == FILES] == [FILES]
     for key in set1.keys() & set2.keys():
         if merge.canonical(set1[key]) == merge.canonical(set2[key]):
             continue
@@ -756,8 +761,17 @@ def test_entries_of_kinds_landed_elsewhere_and_of_a_newer_format_change_nothing(
 # ---------- properties
 
 
-def random_entries(seed, count):
-    """`count` entries of three copies, each made after a random part of what the others made."""
+TWIN = "lumen drift/glass harbor/01 tidewater.flac"  # ONE but for case: another song
+F3 = song_file("twin", year=2018)
+COPY = "Copies/01 Tidewater.flac"  # another file of ONE's audio
+F4 = merge.File(digest("one copy whole"), 2, F1.hash, {"year": 2017})
+WIDE = Library({**BASE.files, TWIN: F3, COPY: F4}, BASE.values)  # the pool's base
+POOL = {**SONGS, 2: (TWIN, F3), 3: (COPY, F4)}
+
+
+def random_entries(seed, count, pool=SONGS):
+    """`count` entries of three copies, each made after a random part of what the others made,
+    each on a song of `pool`."""
     rng = random.Random(seed)
     made = {A: [], B: [], C: []}
     out = []
@@ -765,9 +779,11 @@ def random_entries(seed, count):
         log = rng.choice((A, B, C))
         seen = {k: rng.randint(0, len(v)) for k, v in made.items() if k != log and v}
         kind = rng.choice(KINDS[:10])
-        path, f = SONGS[rng.randrange(2)]
+        path, f = pool[rng.randrange(len(pool))]
+        name = rng.choice((None, "\U0001f600" * 64)) if kind in logs.PLACING else None
         e = entry(log, len(made[log]) + 1, rng.randint(0, 600_000), kind,
-                  change(kind, rng.randrange(3), path, f, rng.randrange(2)), seen=seen)  # fmt: skip
+                  change(kind, rng.randrange(3), path, f, rng.randrange(2)), seen=seen,
+                  name=name)  # fmt: skip
         made[log].append(e)
         out.append(e)
     return out
@@ -778,13 +794,14 @@ def random_entries(seed, count):
 def test_any_set_of_entries_lands_the_same_in_any_order_or_twice_and_loses_no_file(
     seed, count, rnd
 ):
-    entries = random_entries(seed, count)
-    first = land(BASE, entries)
-    shuffled = entries * 2
-    rnd.shuffle(shuffled)
-    assert land(BASE, shuffled) == first
-    kept = {f.origin for f in first.library.files.values()} | {f.origin for f in first.trashed}
-    assert origins(BASE, entries) <= kept
+    for base, pool in ((BASE, SONGS), (WIDE, POOL)):
+        entries = random_entries(seed, count, pool)
+        first = land(base, entries)
+        shuffled = entries * 2
+        rnd.shuffle(shuffled)
+        assert land(base, shuffled) == first
+        kept = {f.origin for f in first.library.files.values()} | {f.origin for f in first.trashed}
+        assert origins(base, entries) <= kept
 
 
 # ---------- the edges of one file found with another
@@ -797,9 +814,10 @@ def test_a_name_cut_to_its_bytes_keeps_whole_characters():
     assert last.removesuffix(" (Laptop).flac") == "𝄞" * ((255 - 14) // 4)
 
 
-def test_a_file_moved_onto_the_same_file_is_one_and_its_edits_and_names_go_with_it():
-    """A copy of ONE added elsewhere, an album edit over both, then moved onto ONE: one file,
-    the earlier add's, every name either was known by finding it."""
+def test_a_file_moved_onto_the_same_file_is_two_files_its_edits_and_names_going_with_each():
+    """Finding 8: a copy of ONE added elsewhere, an album edit over both, then moved onto ONE: two
+    files at one path, the moved one renamed, each with its edits and every name it was known by
+    (a move never makes two files one: they may have been changed apart)."""
     y = "Copies/01 Tidewater.flac"
     c = {"path": y, "sha256": F1.sha256, "size": F1.size, "hash": F1.hash,
          "fields": dict(F1.fields), "added": logs.iso(T + 99)}  # fmt: skip
@@ -807,13 +825,12 @@ def test_a_file_moved_onto_the_same_file_is_one_and_its_edits_and_names_go_with_
     both = [song(ONE) | {"fields": {"title": "T"}}, song(y) | {"fields": {"title": "T"}}]
     a2 = entry(A, 2, 1, "tags", *both)
     a3 = entry(A, 3, 2, "move", {"from": y, "to": ONE, "hash": F1.hash})
-    b = entry(B, 1, 9, "tags", {"path": "Elsewhere.flac", "hash": F1.hash, "fields": {"year": 1}},
-              seen={A: 3})  # fmt: skip
-    out = outcomes(BASE, [a1, a2, a3, b])
-    assert set(out.library.files) == {ONE, TWO} and out.conflicts == ()
-    f = out.library.files[ONE]
-    assert (f.added, f.fields["title"], f.fields["year"]) == (0, "T", 1)
-    assert (y, F1.hash) in out.names[ONE]
+    out = outcomes(BASE, [a1, a2, a3])
+    moved = "Lumen Drift/Glass Harbor/01 Tidewater (Desktop).flac"
+    assert set(out.library.files) == {ONE, TWO, moved}
+    assert [c.field for c in out.conflicts] == [FILES]
+    assert out.library.files[ONE].fields["title"] == out.library.files[moved].fields["title"] == "T"
+    assert (y, F1.hash) in out.names[moved] and out.library.files[moved].added == T + 99
 
 
 def test_the_same_file_added_at_one_path_later_keeps_the_first_adds_time():
@@ -926,6 +943,7 @@ def test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing(c
     left a folder but into its trash, by a rule; every value that lost listed; the entries
     applied twice land as once."""
     sim = a_sim(copies, seed, drop=drop, skew_ms=299_000)
+    sim.copies[-1].name = "\U0001f600" * 64  # a long name of four-byte characters: the rename fits
     for _ in range(4):
         sim.random_changes(4)
         if sim.rng.random() < 0.5:
@@ -937,7 +955,7 @@ def test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing(c
     outs = [agreed(c.outcome) for c in sim.copies]
     assert all(o == outs[0] for o in outs), sim.log
     for i, c in enumerate(sim.copies):
-        assert c.lost == [], sim.log
+        assert c.lost == [] and c.impossible == [], sim.log
         assert unlisted(sim, i) == [], sim.log
         applied = sim.applied(i)
         assert land(sim.base, applied * 2, sim.ahead(i)) == c.outcome
@@ -1038,3 +1056,577 @@ def test_an_entry_whose_past_was_dropped_here_is_applied():
     assert merge.ready({}, [c], floor={B: 4}) == {C: 1}
     assert merge.ready({}, [b6], floor={B: 5}) == {B: 6}
     assert merge.ready({}, [b6]) == {}  # 1 to 5 not here: waits
+
+
+# ---------- review findings (#204)
+
+
+def test_case_twins_in_the_base_both_moved_and_one_added_beside_them_then_trashed():
+    """Finding 1: two paths one name but for case (a folder from a filesystem that tells case
+    apart) are two songs: both moved, each lands; a file added at one of their names is renamed
+    as two files at one path are; both trashed then, nothing raises and nothing is lost."""
+    x, y = song_file("x", title="X"), song_file("y", title="Y")
+    twins = Library({"a/Song.flac": x, "a/song.flac": y})
+    m1 = entry(A, 1, 0, "move", {"from": "a/Song.flac", "to": "b/1.flac", "hash": x.hash})
+    m2 = entry(A, 2, 1, "move", {"from": "a/song.flac", "to": "b/2.flac", "hash": y.hash})
+    out = outcomes(twins, [m1, m2])
+    assert set(out.library.files) == {"b/1.flac", "b/2.flac"}
+    one = Library({"a/Song.flac": x})
+    f = {"path": "a/song.flac", "sha256": y.sha256, "size": 1, "hash": y.hash}
+    added = entry(B, 1, 0, "file", f)
+    assert set(outcomes(one, [added]).library.files) == {"a/Song.flac", "a/song (Laptop).flac"}
+    gone = [
+        added,
+        entry(B, 2, 1, "trash", {"path": "a/song (Laptop).flac", "hash": y.hash}),
+        entry(A, 1, 5, "trash", {"path": "a/Song.flac", "hash": x.hash}, seen={B: 2}),
+    ]
+    out = outcomes(one, gone)
+    assert out.library.files == {} and {f.sha256 for f in out.trashed} == {x.sha256, y.sha256}
+
+
+def test_a_rename_never_takes_the_name_of_a_case_twin_still_there():
+    """Finding 1: one of two names one but for case moved away, the other still holds the name:
+    a file renamed beside them takes the next free name, never the twin's path."""
+    x, y, w, z = (song_file(c) for c in "xywz")
+    base = Library({"a/S (Laptop).flac": x, "a/s (laptop).flac": y, "a/S.flac": w})
+    m = entry(A, 1, 0, "move", {"from": "a/s (laptop).flac", "to": "b/away.flac", "hash": y.hash})
+    f = entry(B, 1, 5, "file", {"path": "a/S.flac", "sha256": z.sha256, "size": 1, "hash": z.hash})
+    out = outcomes(base, [m, f])
+    files = out.library.files
+    assert files["a/S (Laptop).flac"] == x and files["a/S (Laptop 2).flac"].sha256 == z.sha256
+    assert set(files) == {"a/S (Laptop).flac", "a/S (Laptop 2).flac", "a/S.flac", "b/away.flac"}
+
+
+@pytest.mark.parametrize("first", ["outside", "replace"])
+def test_a_replace_and_an_outside_change_made_apart_keep_both_files_at_its_path(first):
+    """Finding 2: a better rip put in on one copy, the old rip's ReplayGain changed on another
+    apart: neither is lost, nor a file made of one's audio and the other's bytes. The two are
+    two files at one path, the later placed renamed, whichever lands first; nothing to the trash."""
+    x = song_file("x", title="X")
+    rip = song_file("x better rip")
+    base = Library({"a/X.flac": x})
+    new = {"sha256": rip.sha256, "size": 9, "hash": rip.hash}
+    gain = {"path": "a/X.flac", "hash": x.hash, "sha256": digest("x gain"), "nonsound": digest("g")}
+    replace = {"path": "a/X.flac", "hash": x.hash, "new": new}
+    if first == "outside":  # the replace comes after an entry more, so lands after
+        lead = entry(A, 1, 0, "settings", {"setting": "s", "value": 1})
+        r, o = entry(A, 2, 10, "replace", replace), entry(B, 1, 5, "outside", gain)
+    else:
+        lead = entry(B, 1, 0, "settings", {"setting": "s", "value": 1})
+        r, o = entry(A, 1, 10, "replace", replace), entry(B, 2, 5, "outside", gain)
+    out = outcomes(base, [lead, r, o])
+    files = out.library.files
+    assert set(files) == {"a/X.flac", "a/X (Desktop).flac"} and out.trashed == ()
+    kept, renamed_ = files["a/X.flac"], files["a/X (Desktop).flac"]
+    assert (kept.hash, kept.sha256, kept.nonsound) == (x.hash, digest("x gain"), digest("g"))
+    assert (renamed_.hash, renamed_.sha256) == (rip.hash, rip.sha256)
+    assert [c.field for c in out.conflicts] == [FILES]
+
+
+def test_an_outside_change_naming_audio_the_song_never_had_is_passed_by():
+    """Finding 2: an outside change is kept only while it names the song's audio."""
+    o = entry(A, 1, 0, "outside", {"path": ONE, "hash": digest("other audio"),
+                                   "sha256": digest("w"), "nonsound": digest("n")})  # fmt: skip
+    out = outcomes(BASE, [o])
+    assert out.library == BASE and [p.why for p in out.passed] == [
+        "names audio the song doesn't hold"
+    ]
+
+
+@pytest.mark.parametrize(
+    "path, name, last",
+    [
+        ("a/Song.flac", "😀" * 64, "Song (" + "😀" * 25 + ").flac"),
+        ("a/x." + "й" * 124, "Laptop", None),
+        ("a/1." + "長" * 83, "Laptop", None),
+        ("a/x." + "e" * 250, "L", None),
+        ("a/name.", "Laptop", "name (Laptop)"),
+        ("a/x.flac ", "Laptop", "x (Laptop).flac"),
+        ("a/x.tar.gz", "Laptop", "x.tar (Laptop).gz"),
+    ],
+)
+def test_the_rename_returns_for_any_name_and_extension_within_the_strictest_lengths(
+    path, name, last
+):
+    """Finding 3 (and 12's extension): a display name of four-byte characters, or an extension
+    long or not Latin, left no room for the name, and the rename never returned on any copy. The
+    name put in is cut to 100 bytes, an "extension" past 16 characters is the name's, a trailing
+    dot or space dropped, and the result fits R12.1.1's 120 characters and 255 bytes."""
+    out = renamed(path, name, lambda k: False)
+    folder, got = out.rsplit("/", 1)
+    assert folder == "a" and len(got) <= 120 and len(got.encode()) <= 255
+    assert not got.endswith((" ", ".")) and f" ({suffix_name(name)})" in got
+    if last is not None:
+        assert got == last
+
+
+@settings(deadline=None)
+@given(
+    st.lists(st.text(st.characters(exclude_categories=("Cs",), exclude_characters="/\x00"),
+                     min_size=1, max_size=140), min_size=1, max_size=3),
+    st.text(st.characters(exclude_categories=("Cs",)), max_size=255),
+    st.integers(0, 3),
+)  # fmt: skip
+def test_any_path_and_name_rename_into_the_same_folder_within_the_lengths(parts, name, taken):
+    """Finding 3: any path, any display name, any names taken: the rename returns, in the same
+    folder, under 120 characters and 255 bytes, never a name taken, and the same every time."""
+    path, held = "/".join(parts), set()
+    for _ in range(taken):
+        held.add(merge.name_key(renamed(path, name, held.__contains__)))
+    out = renamed(path, name, held.__contains__)
+    folder, last = posixpath.split(out)
+    assert folder == posixpath.split(merge.nfc(path))[0]
+    assert len(last) <= 120 and len(last.encode()) <= 255
+    assert merge.name_key(out) not in held and out == renamed(path, name, held.__contains__)
+
+
+X4 = song_file("x", title="X")
+XD = merge.File(digest("x other whole"), 1, X4.hash, {"title": "X dup"})  # the same audio
+
+
+def test_a_change_after_its_authors_losing_move_finds_the_song_by_where_it_moved_it():
+    """Finding 4: Desktop renamed X (a move that lost to Laptop's later one made apart), moved the
+    other file of X's audio, then trashed X by the name it gave it: X is found by that name (a
+    losing move's `to` is a name of its song), never the other file of its audio. The trash,
+    apart from Laptop's move, loses to it: X stays, listed; the other file is untouched."""
+    base = Library({"a/X.flac": X4, "z/compilation/X.flac": XD})
+    a1 = entry(A, 1, 0, "settings", {"setting": "s", "value": 1})
+    a2 = entry(A, 2, 10, "move", {"from": "a/X.flac", "to": "a/X renamed.flac", "hash": X4.hash})
+    a3 = entry(
+        A, 3, 20, "move", {"from": "z/compilation/X.flac", "to": "z/c.flac", "hash": X4.hash}
+    )
+    a4 = entry(A, 4, 30, "trash", {"path": "a/X renamed.flac", "hash": X4.hash})
+    b1 = entry(B, 1, 15, "move", {"from": "a/X.flac", "to": "b/X.flac", "hash": X4.hash})
+    out = outcomes(base, [a1, a2, a3, a4, b1])
+    assert out.library.files == {"b/X.flac": X4, "z/c.flac": XD} and out.trashed == ()
+    assert [(c.field, c.song[0]) for c in out.conflicts if c.field == TRASH] == [
+        (TRASH, "b/X.flac")
+    ]
+
+
+def test_a_change_made_apart_from_a_move_and_a_new_file_of_that_audio_finds_the_moved_song():
+    """Finding 4: X moved away and another file of its audio put at its old path; a tag edit made
+    apart, naming X at its old path, lands on X where it went, not on the newcomer there."""
+    base = Library({"a/X.flac": X4})
+    a1 = entry(A, 1, 0, "move", {"from": "a/X.flac", "to": "b/X.flac", "hash": X4.hash})
+    a2 = entry(A, 2, 1, "file", {"path": "a/X.flac", "sha256": XD.sha256, "size": 1,
+                                 "hash": XD.hash, "fields": {"title": "X dup"}})  # fmt: skip
+    b0 = entry(B, 1, 40, "settings", {"setting": "s", "value": 1})  # so B's edit lands last
+    b1 = entry(B, 2, 50, "tags", {"path": "a/X.flac", "hash": X4.hash, "fields": {"title": "B"}})
+    out = outcomes(base, [a1, a2, b0, b1])
+    files = out.library.files
+    assert files["b/X.flac"].fields["title"] == "B" and files["a/X.flac"].fields["title"] == "X dup"
+
+
+def test_a_change_found_only_by_audio_several_files_hold_is_passed_by_not_guessed():
+    """Finding 4: a song named by a path no file was ever known by, and an audio hash two files
+    hold: which one is meant can't be told, so the change is passed by (couldn't apply), the
+    same on every copy and whatever order the base's paths sort in."""
+    nfd = "é/X.flac"
+    trash = entry(A, 1, 0, "trash", {"path": "gone/elsewhere.flac", "hash": X4.hash})
+    for base in (Library({"f/X.flac": X4, "é/X.flac": XD}), Library({"f/X.flac": X4, nfd: XD})):
+        out = outcomes(base, [trash])
+        assert set(out.library.files) == {"f/X.flac", "é/X.flac"} and out.trashed == ()
+        assert [p.why for p in out.passed] == ["names audio several files hold: which is unknown"]
+    one = outcomes(Library({"f/X.flac": X4}), [trash])  # one file of that audio: found
+    assert one.library.files == {} and [t.sha256 for t in one.trashed] == [X4.sha256]
+
+
+def test_a_name_two_files_held_is_the_one_its_author_saw_there():
+    """Finding 4: X moved to b/2 on Desktop and another file of X's audio added there apart on
+    Laptop: two files at one path, Laptop's renamed. A third copy that saw both edits X by its
+    name, b/2: its view had X there, so X takes the edit, though Laptop's file was named b/2 by
+    a later entry. A junk change and a newer format's entry in its past change nothing."""
+    base = Library({"a/1.flac": X4})
+    a1 = entry(A, 1, 10, "move", {"from": "a/1.flac", "to": "b/2.flac", "hash": X4.hash})
+    newer = logs.read(logs.canonical(
+        {"format": 2, "log": B, "n": 1, "prev": logs.NONE, "kind": "tags", "changes": []}
+    ))  # fmt: skip
+    b2 = logs.make(B, 2, newer.fingerprint, PB, T + 20, {B: 1}, "file", "", [
+        "junk", {"path": "b/2.flac", "sha256": XD.sha256, "size": 1, "hash": XD.hash}
+    ], name="Laptop")  # fmt: skip
+    c1 = entry(C, 1, 30, "tags", {"path": "b/2.flac", "hash": X4.hash, "fields": {"title": "C"}},
+               seen={A: 1, B: 2})  # fmt: skip
+    out = land(base, [a1, newer, b2, c1])
+    assert out.library.files["b/2.flac"].fields["title"] == "C"
+    assert out.library.files["b/2 (Laptop).flac"].sha256 == XD.sha256
+
+
+def test_a_name_no_file_holds_in_its_authors_view_is_the_latest_known_by_it():
+    """Finding 4: two files were known by one name and both moved away before the author named
+    it: its own view holds none there, so the latest known by that name is taken."""
+    base = Library({"q.flac": X4})
+    a1 = entry(A, 1, 0, "move", {"from": "q.flac", "to": "r.flac", "hash": X4.hash})
+    b1 = entry(B, 1, 5, "file", {"path": "q.flac", "sha256": XD.sha256, "size": 1,
+                                 "hash": XD.hash}, seen={A: 1})  # fmt: skip
+    b2 = entry(B, 2, 6, "move", {"from": "q.flac", "to": "s.flac", "hash": XD.hash})
+    c1 = entry(C, 1, 9, "tags", {"path": "q.flac", "hash": X4.hash, "fields": {"title": "C"}},
+               seen={A: 1, B: 2})  # fmt: skip
+    out = outcomes(base, [a1, b1, b2, c1])
+    assert out.library.files["s.flac"].fields["title"] == "C"
+
+
+def test_a_file_moved_off_its_renamed_name_stays_where_it_went_when_the_plain_one_goes():
+    """Finding 5: Laptop's file at a/S.flac, renamed "(Laptop)" beside the one there, moved away
+    by Studio-PC, which then trashed the plain one: the moved file stays where it went, and the
+    two are no longer files at one path."""
+    x, y = song_file("x"), song_file("y")
+    base = Library({"a/S.flac": x})
+    b1 = entry(
+        B, 1, 10, "file", {"path": "a/S.flac", "sha256": y.sha256, "size": 1, "hash": y.hash}
+    )
+    c1 = entry(C, 1, 20, "move", {"from": "a/S (Laptop).flac", "to": "elsewhere/Mine.flac",
+                                  "hash": y.hash}, seen={B: 1})  # fmt: skip
+    c2 = entry(C, 2, 30, "trash", {"path": "a/S.flac", "hash": x.hash}, seen={B: 1})
+    out = outcomes(base, [b1, c1])
+    assert set(out.library.files) == {"a/S.flac", "elsewhere/Mine.flac"}
+    assert [c.field for c in out.conflicts] == []
+    out = outcomes(base, [b1, c1, c2])
+    assert set(out.library.files) == {"elsewhere/Mine.flac"}
+    assert [(t.path, t.sha256) for t in out.trashed] == [("a/S.flac", x.sha256)]
+
+
+@pytest.mark.parametrize(
+    "to",
+    [
+        "../../outside.flac", "/etc/cron.d/x", "a/../../up.flac", "C:/Windows/x.flac",
+        "c:x.flac", "a\\b.flac", "a//b.flac", "a/./b.flac", "a/x.flac/", "a/\x00b.flac",
+        ".musikata/sync/cluster.json", ".MusiKata/x.flac",
+    ],
+)  # fmt: skip
+def test_a_change_naming_a_path_not_under_the_root_or_in_musikatas_own_is_passed_by(to):
+    """Finding 6: a path an entry names outside the root, or under its `.musikata`, is never
+    landed (a move, a new file, a value's key): passed by as couldn't apply."""
+    y = song_file("y")
+    changes = [
+        entry(A, 1, 0, "move", {"from": ONE, "to": to, "hash": F1.hash}),
+        entry(B, 1, 0, "file", {"path": to, "sha256": y.sha256, "size": 1, "hash": y.hash}),
+        entry(C, 1, 0, "exclude", {"path": to}),
+    ]
+    out = outcomes(BASE, changes)
+    assert out.library == BASE
+    assert [p.why for p in out.passed] == ["isn't a path under the root"] * 3
+
+
+def test_an_exact_duplicate_trashed_is_reported_trashed_at_its_path():
+    """Finding 8: of two copies of one file, the one trashed is in the trash, by its path, though
+    a file of its bytes stays."""
+    base = Library({"a/X.flac": X4, "b/X copy.flac": X4})
+    out = outcomes(base, [entry(A, 1, 0, "trash", {"path": "b/X copy.flac", "hash": X4.hash})])
+    assert out.library.files == {"a/X.flac": X4}
+    assert out.trashed == (merge.Trashed(**X4.__dict__, path="b/X copy.flac"),)
+
+
+def test_two_copies_tagged_apart_and_moved_to_one_path_on_two_computers_stay_two():
+    """Finding 8: two exact copies of one file, each tagged since, moved to one path by two
+    computers apart: two files, each keeping its tags; none lost unlisted."""
+    base = Library({"album/S.flac": X4, "best of/S.flac": X4})
+    e1 = entry(A, 1, 0, "tags", {"path": "album/S.flac", "hash": X4.hash,
+                                 "fields": {"album": "Album", "rating": 5}})  # fmt: skip
+    e2 = entry(A, 2, 1, "tags", {"path": "best of/S.flac", "hash": X4.hash,
+                                 "fields": {"album": "Best Of", "rating": 2}})  # fmt: skip
+    m1 = entry(A, 3, 10, "move", {"from": "album/S.flac", "to": "all/S.flac", "hash": X4.hash})
+    m2 = entry(B, 1, 20, "move", {"from": "best of/S.flac", "to": "all/S.flac", "hash": X4.hash},
+               seen={A: 2})  # fmt: skip
+    out = outcomes(base, [e1, e2, m1, m2])
+    files = out.library.files
+    assert set(files) == {"all/S.flac", "all/S (Laptop).flac"} and out.trashed == ()
+    assert {f.fields["album"] for f in files.values()} == {"Album", "Best Of"}
+
+
+def test_the_same_file_added_twice_with_other_kept_values_is_one_file_and_each_value_listed():
+    """Findings 8 and 11: one file added at one path on two computers is one file (a file entry
+    on a file unchanged since); where their values kept beside it differ (a rating), the latest
+    lands and both are listed. A file entry on a file changed since is a second file."""
+    n = "a/N.flac"
+    add_n = {"path": n, "sha256": X4.sha256, "size": 1, "hash": X4.hash}
+    fa = entry(A, 1, 10, "file", add_n | {"fields": {"rating": 5, "title": "N"}})
+    fb = entry(B, 1, 20, "file", add_n | {"fields": {"rating": 1, "title": "N"}})
+    out = outcomes(Library(), [fa, fb])
+    assert set(out.library.files) == {n} and out.library.files[n].fields["rating"] == 1
+    (c,) = out.conflicts
+    assert (c.field, [i.value for i in c.items]) == ("rating", [1, 5])
+    base = Library({n: X4})
+    edited = entry(A, 1, 0, "tags", {"path": n, "hash": X4.hash, "fields": {"title": "Edited"}})
+    again = entry(B, 1, 5, "file", add_n | {"fields": dict(X4.fields)})
+    out = outcomes(base, [edited, again])
+    assert set(out.library.files) == {n, "a/N (Laptop).flac"}
+
+
+def test_one_entry_setting_a_field_twice_lands_its_later_change():
+    twice = entry(
+        A, 1, 0, "tags", song() | {"fields": {"year": 1}}, song() | {"fields": {"year": 2}}
+    )
+    out = outcomes(BASE, [twice])
+    assert out.library.files[ONE].fields["year"] == 2 and out.conflicts == ()
+
+
+def test_a_file_added_on_one_from_before_the_log_with_another_kept_value_sets_it():
+    """Finding 8: a file entry joining a file from before the log, the same bytes, gives its own
+    kept values (a rating), as a change of them would."""
+    base = Library({"a/N.flac": X4})
+    add_n = {"path": "a/N.flac", "sha256": X4.sha256, "size": 1, "hash": X4.hash}
+    out = outcomes(base, [entry(A, 1, 0, "file", add_n | {"fields": {"title": "X", "rating": 4}})])
+    assert set(out.library.files) == {"a/N.flac"}
+    assert out.library.files["a/N.flac"].fields == {"title": "X", "rating": 4}
+
+
+def test_a_move_that_loses_still_moves_the_song_to_the_winner_where_it_left_it():
+    """Laptop moved X to b (late clock), Desktop apart to d, and Studio-PC, after its own b, on
+    to e with a slow clock: the latest move apart is Desktop's d. The song is at d, wherever the
+    move that landed last had left it."""
+    base = Library({"a/X.flac": X4})
+    c1 = entry(C, 1, 50, "move", {"from": "a/X.flac", "to": "b/X.flac", "hash": X4.hash})
+    a1 = entry(A, 1, 10, "move", {"from": "a/X.flac", "to": "d/X.flac", "hash": X4.hash})
+    c2 = entry(C, 2, 5, "move", {"from": "b/X.flac", "to": "e/X.flac", "hash": X4.hash})
+    out = outcomes(base, [c1, a1, c2])
+    assert set(out.library.files) == {"d/X.flac"}
+    (c,) = out.conflicts
+    assert (c.field, [i.value for i in c.items]) == (PLACE, ["d/X.flac", "e/X.flac"])
+
+
+def test_one_entrys_moves_land_as_a_set_a_swap_and_a_chain():
+    """Finding 12: Organize swapping two names, or numbering a run of songs up by one, in one save:
+    the moves land together, no file colliding with one about to leave."""
+    x, y, w = song_file("x"), song_file("y"), song_file("w")
+    base = Library({"a/01.flac": x, "a/02.flac": y})
+    swap = entry(A, 1, 0, "move", {"from": "a/01.flac", "to": "a/02.flac", "hash": x.hash},
+                 {"from": "a/02.flac", "to": "a/01.flac", "hash": y.hash})  # fmt: skip
+    out = outcomes(base, [swap])
+    assert out.library.files == {"a/01.flac": y, "a/02.flac": x} and out.conflicts == ()
+    base = Library({"a/01.flac": x, "a/02.flac": y, "a/03.flac": w})
+    chain = entry(A, 1, 0, "move", *(
+        {"from": f"a/0{i}.flac", "to": f"a/0{i + 1}.flac", "hash": f.hash}
+        for i, f in ((1, x), (2, y), (3, w))
+    ))  # fmt: skip
+    out = outcomes(base, [chain])
+    assert out.library.files == {"a/02.flac": x, "a/03.flac": y, "a/04.flac": w}
+
+
+RIP = song_file("x rip")
+RIP_NEW = {"sha256": RIP.sha256, "size": 1, "hash": RIP.hash}
+
+
+def test_a_replacement_split_off_a_song_trashed_since_keeps_only_the_new_file():
+    """Finding 2, the split: an outside change and then a trash made after seeing it, and apart
+    from both a replacement: the old file, changed and trashed by one who saw it so, goes to the
+    trash; the new rip, which no trash saw, stays at the path."""
+    rip = RIP
+    base = Library({"a/X.flac": X4})
+    gain = {"path": "a/X.flac", "hash": X4.hash, "sha256": digest("g"), "nonsound": digest("n")}
+    a1 = entry(A, 1, 5, "outside", gain)
+    b1 = entry(B, 1, 10, "trash", {"path": "a/X.flac", "hash": X4.hash}, seen={A: 1})
+    c1 = entry(C, 1, 0, "settings", {"setting": "s", "value": 1})
+    c2 = entry(C, 2, 1, "settings", {"setting": "s", "value": 2})
+    c3 = entry(C, 3, 20, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": RIP_NEW})
+    out = outcomes(base, [a1, b1, c1, c2, c3])
+    assert {p: f.sha256 for p, f in out.library.files.items()} == {"a/X.flac": rip.sha256}
+    assert [(t.path, t.sha256) for t in out.trashed] == [("a/X.flac", digest("g"))]
+
+
+def test_a_change_naming_the_old_audio_after_a_split_lands_on_the_old_file():
+    """Finding 2, the split: once a replacement and an outside change made apart left two files,
+    an edit naming the old audio lands on the old file, not the new rip."""
+    rip = RIP
+    base = Library({"a/X.flac": X4})
+    a1 = entry(A, 1, 10, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": RIP_NEW})
+    b1 = entry(B, 1, 0, "settings", {"setting": "s", "value": 1})
+    b2 = entry(B, 2, 5, "outside", {"path": "a/X.flac", "hash": X4.hash, "sha256": digest("g"),
+                                    "nonsound": digest("n")})  # fmt: skip
+    b3 = entry(B, 3, 6, "tags", {"path": "a/X.flac", "hash": X4.hash, "fields": {"title": "B"}})
+    out = outcomes(base, [a1, b1, b2, b3])
+    by_audio = {f.hash: f for f in out.library.files.values()}
+    assert by_audio[X4.hash].fields["title"] == "B" and by_audio[rip.hash].fields["title"] == "X"
+
+
+def test_a_renamed_song_split_in_two_puts_the_second_file_beside_the_plain_name():
+    """Finding 2, the split: a song renamed beside another at its path, then split by changes made
+    apart, adds its second file at the plain name (renamed " (Desktop 2)"), never a rename of a
+    rename."""
+    w = song_file("w")
+    base = Library({"p.flac": w, "q.flac": X4})
+    a1 = entry(A, 1, 0, "move", {"from": "q.flac", "to": "p.flac", "hash": X4.hash})
+    a2 = entry(A, 2, 10, "replace", {"path": "p (Desktop).flac", "hash": X4.hash, "new": RIP_NEW})
+    b1 = entry(B, 1, 5, "outside", {"path": "q.flac", "hash": X4.hash, "sha256": digest("g"),
+                                    "nonsound": digest("n")})  # fmt: skip
+    out = outcomes(base, [a1, a2, b1])
+    assert set(out.library.files) == {"p.flac", "p (Desktop).flac", "p (Desktop 2).flac"}
+
+
+def test_two_outside_changes_made_apart_send_the_losers_file_to_the_trash_and_list_both():
+    """Finding 11: ReplayGain on one copy, another program's frames on another, apart: the latest
+    lands, and the other's file, overwritten on its copy, goes to the trash there (as a replaced
+    file does), both listed."""
+    oa = entry(A, 1, 10, "outside", song() | {"sha256": digest("A gain"), "nonsound": digest("a")})
+    ob = entry(B, 1, 5, "outside", song() | {"sha256": digest("B frames"), "nonsound": digest("b")})
+    out = outcomes(BASE, [oa, ob])
+    assert out.library.files[ONE].sha256 == digest("A gain")
+    assert [(t.path, t.sha256, t.hash) for t in out.trashed] == [(ONE, digest("B frames"), F1.hash)]
+    assert [c.field for c in out.conflicts] == [merge.OUTSIDE]
+
+
+def test_a_trashed_songs_listings_say_it_was_trashed():
+    """Finding 11: a year set two ways, then the song trashed by a copy that saw both, and another
+    file put at its path: the year's listing says its song was trashed, not the file there now."""
+    y = song_file("y")
+    c1 = tags(A, 1, 0, year=1)
+    c2 = tags(B, 1, 1, year=2)
+    c3 = entry(C, 1, 5, "trash", song(), seen={A: 1, B: 1})
+    c4 = entry(C, 2, 6, "file", {"path": ONE, "sha256": y.sha256, "size": 1, "hash": y.hash})
+    out = outcomes(BASE, [c1, c2, c3, c4])
+    (c,) = out.conflicts
+    assert c.field == "year" and c.trashed and c.song == (ONE, F1.hash)
+    assert out.library.files[ONE].sha256 == y.sha256
+
+
+def test_a_value_kept_under_a_path_in_another_unicode_form_is_one_value():
+    """Finding 12: the base's exclusion of a folder named in NFD (as macOS scans it) and an entry
+    including it named in NFC are one value."""
+    nfd = "e\u0301/Live"
+    base = Library({}, {("excluded", nfd): True})
+    out = outcomes(base, [entry(A, 1, 0, "include", {"path": "\u00e9/Live"})])
+    assert out.library.values == {("excluded", "\u00e9/Live"): False}
+
+
+def test_ready_never_moves_what_was_applied_back():
+    """Finding 12: an entry held at or below what a copy applied, its log's floor above it,
+    leaves what was applied as it was."""
+    es = [entry(A, n, 0, "tags") for n in range(1, 12)]
+    assert merge.ready({A: 10}, [es[2]], {A: 5}) == {A: 10}
+    assert merge.ready({A: 10}, [es[5]], {A: 5}) == {A: 10}
+    assert merge.ready({A: 2}, [es[5], es[6]], {A: 5}) == {A: 7}
+
+
+def test_a_line_keeps_its_extinf_by_path_and_hash_before_either_alone():
+    """Finding 12: a song moved P to Q and another now at P: the moved song's line keeps its
+    #EXTINF (path and hash first, then hash, then path), not the song now at its old path."""
+    lines = [("P", "hx", "#EXTINF:215,Lumen Drift - Tidewater")]
+    assert write_list(lines, [("Q", "hx"), ("P", "hy")]) == [
+        ("Q", "hx", "#EXTINF:215,Lumen Drift - Tidewater"),
+        ("P", "hy", None),
+    ]
+    two = [("P", "hx", "x1"), ("P", "hy", "y1")]
+    assert write_list(two, [("P", "hy"), ("P", "hx")]) == [("P", "hy", "y1"), ("P", "hx", "x1")]
+
+
+# ---------- the work landing does (finding 7): counted, not timed
+
+
+class _Counted(dict):
+    """A song table that counts walks over every song."""
+
+    walks = 0
+
+    def values(self):
+        _Counted.walks += 1
+        return super().values()
+
+
+def test_trashing_many_songs_never_walks_every_song_per_trash(monkeypatch):
+    """Finding 7: a save trashing 500 of 2,000 songs: the plain name's return looks up the files
+    renamed from a path, never walking every song per trash (a walk per trash was 23 s for 5,000
+    over 50,000)."""
+    init = merge._Landing.__init__
+
+    def counted(self, *a, **k):
+        init(self, *a, **k)
+        self.songs = _Counted(self.songs)
+
+    monkeypatch.setattr(merge._Landing, "__init__", counted)
+    base = Library({f"a/{i:04}.flac": song_file(str(i)) for i in range(2000)})
+    paths = sorted(base.files)[:500]
+    _Counted.walks = 0
+    out = land(base, [entry(A, 1, 0, "trash", *({"path": p, "hash": base.files[p].hash}
+                                                  for p in paths))])  # fmt: skip
+    assert len(out.trashed) == 500 and _Counted.walks < 10
+
+
+def test_many_edits_of_one_song_and_trashes_made_apart_cost_in_proportion(monkeypatch):
+    """Finding 7: 3,000 edits of one song and 3 trashes made apart: the trash rule and the names
+    the song is known by ask before-and-after a few times per entry, never once per pair."""
+    calls = 0
+    before = merge.Causal.before
+
+    def counted(self, a, b):
+        nonlocal calls
+        calls += 1
+        return before(self, a, b)
+
+    monkeypatch.setattr(merge.Causal, "before", counted)
+    k = 3000
+    es = [tags(A, n, n, year=n) for n in range(1, k + 1)]
+    es += [entry(B, n, n, "trash", song()) for n in range(1, 4)]
+    out = land(Library({ONE: F1}), es)
+    assert out.library.files[ONE].fields["year"] == k and calls < 20 * k
+
+
+def test_ready_over_two_logs_taking_turns_reads_each_entry_a_few_times():
+    """Finding 7: 4,000 entries of two logs, each having seen the other's last: each entry looked
+    at a few times, not once per pass over every entry held (16,000 were 13.8 s)."""
+
+    class Held:
+        reads = 0
+
+        def __init__(self, log, n, seen):
+            self.log, self._n, self.seen = log, n, seen
+
+        @property
+        def n(self):
+            Held.reads += 1
+            return self._n
+
+    es = [Held((A, B)[n % 2], (n + 1) // 2, {(B, A)[n % 2]: n // 2} if n > 1 else {})
+          for n in range(1, 4001)]  # fmt: skip
+    assert merge.ready({}, es) == {A: 2000, B: 2000} and Held.reads < 10 * 4000
+
+
+def test_write_list_looks_each_line_up(monkeypatch):
+    """Finding 7: a list of 2,000 lines written over 2,000 others, reversed: each path made NFC a
+    few times, never once per pair of lines (10,000 against 10,000 others was 11 s)."""
+    calls = 0
+    nfc = merge.nfc
+
+    def counted(path):
+        nonlocal calls
+        calls += 1
+        return nfc(path)
+
+    monkeypatch.setattr(merge, "nfc", counted)
+    lines = [(f"p{i}.flac", digest(str(i)), f"#EXTINF {i}") for i in range(2000)]
+    out = write_list(lines, [(p, h) for p, h, _ in reversed(lines)])
+    assert out == list(reversed(lines)) and calls < 10 * 2000
+
+
+def test_a_change_naming_audio_a_split_off_file_replaced_since_finds_that_file():
+    """Finding 2, the split: Studio-PC put in a rip; Laptop, apart, changed the old file's
+    frames (splitting it off) and then put in its own rip over that; Desktop, having seen only
+    Laptop's frames, changed them again. Desktop's change lands on the old audio Laptop's rip
+    took off, kept beside it: nothing is passed by and no rip is lost."""
+    r1, r2 = song_file("rip one"), song_file("rip two")
+    base = Library({"a/X.flac": X4})
+    c1 = entry(C, 1, 45, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": {
+        "sha256": r1.sha256, "size": 1, "hash": r1.hash}})  # fmt: skip
+    b1 = entry(B, 1, 0, "settings", {"setting": "s", "value": 1})
+    gain = {"path": "a/X.flac", "hash": X4.hash, "nonsound": digest("n")}
+    b2 = entry(B, 2, 45, "outside", gain | {"sha256": digest("B gain")})
+    b3 = entry(B, 3, 95, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": {
+        "sha256": r2.sha256, "size": 1, "hash": r2.hash}})  # fmt: skip
+    a1 = entry(A, 1, 100, "outside", gain | {"sha256": digest("A gain")}, seen={B: 2})
+    out = outcomes(base, [c1, b1, b2, b3, a1])
+    assert out.passed == ()
+    shas = {f.sha256 for f in out.library.files.values()}
+    assert {r1.sha256, r2.sha256, digest("A gain")} <= shas
+
+
+def test_a_name_only_its_authors_view_held_is_found_there_not_passed_by():
+    """Finding 4: Desktop moved one file of X's audio onto another, renamed " (Desktop)" beside
+    it; Laptop, having seen that, rated it by that name. Apart, Studio-PC had trashed the other,
+    so where every copy lands it the name was never made, and two files hold the audio: Laptop's
+    own view says which (the hash alone would not), and the rating lands there."""
+    base = Library({"a/1.flac": X4, "a/2.flac": XD})
+    c1 = entry(C, 1, 0, "trash", {"path": "a/1.flac", "hash": X4.hash})
+    a1 = entry(A, 1, 10, "move", {"from": "a/2.flac", "to": "a/1.flac", "hash": XD.hash})
+    b1 = entry(B, 1, 20, "rating", {"path": "a/1 (Desktop).flac", "hash": XD.hash, "stars": 4},
+               seen={A: 1})  # fmt: skip
+    out = outcomes(base, [c1, a1, b1])
+    assert out.passed == () and out.library.files["a/1.flac"].fields["rating"] == 4

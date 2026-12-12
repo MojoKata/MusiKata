@@ -15,7 +15,9 @@ computers make one listing, not one a pair, and a value an entry replaced after 
 none (`merge`'s frontier).
 
 **The same entries over several songs** (an album's year set two ways) are one listing: its songs
-those the entries both touched, each row the songs its value covers. Its **id** is the SHA-256 of
+those the entries both touched, each row a value as it stands on the songs it covers (landed there
+or not, and set by which entries), so a save whose values cross over songs (one numbered 2 and 1,
+another apart 3 and 2) says each song's landed and lost values. Its **id** is the SHA-256 of
 its field, its key (a value beside the files') and its entries (each log identity and number), so
 every copy names it alike, and a listing whose entries change (a third value set apart) is a new
 one. An entry marked ahead that landed a value over another is a listing of its own (`ahead`), the
@@ -26,8 +28,9 @@ one of whose entries is no longer held (dropped once stable, A8.10) stays as it 
 values are no longer anywhere else; settling it is #180's (`settle`, `unsettle`).
 
 **listings.json** (`sync-listings.v1.schema.json`, A2.10), read in its shapes: a listing or row
-missing what it needs, or of another type, dropped and said; the fields this version doesn't know
-kept, the file's, each listing's and each row's."""
+missing what it needs, or of another type, set apart and said, and written back as it was; the
+fields this version doesn't know kept, the file's, each listing's and each row's, through a
+listing worked out again."""
 
 from __future__ import annotations
 
@@ -43,7 +46,7 @@ from musikata_core.sync.merge import Conflict, Ref, canonical
 FORMAT = 1
 Song = tuple[str, str | None]  # a song's path and audio hash (a file's at one path: no hash)
 
-_LISTING = ("id", "field", "key", "songs", "rows", "ahead")
+_LISTING = ("id", "field", "key", "songs", "rows", "ahead", "trashed")
 _ROW = ("value", "computers", "entries", "time", "songs", "landed")
 
 
@@ -63,8 +66,9 @@ class Row:
 
 @dataclass(frozen=True)
 class Listing:
-    """A listing: its id, field, key (a value beside the files'), songs, rows, and whether it is an
-    entry marked ahead's."""
+    """A listing: its id, field, key (a value beside the files'), songs, rows, whether it is an
+    entry marked ahead's, and whether its songs went to the trash since (`songs` where they
+    were)."""
 
     id: str
     field: str
@@ -73,15 +77,21 @@ class Listing:
     key: str | None = None
     ahead: bool = False
     extra: Mapping[str, Any] = dataclasses.field(default_factory=dict, compare=False)
+    trashed: bool = False
 
     @property
     def entries(self) -> frozenset[Ref]:
         return frozenset(r for row in self.rows for r in row.entries)
 
 
-def listing_id(name: str, key: str | None, entries: Iterable[Ref], ahead: bool = False) -> str:
-    """A listing's id, the same on every copy: its field, key and entries."""
+def listing_id(
+    name: str, key: str | None, entries: Iterable[Ref], ahead: bool = False, trashed: bool = False
+) -> str:
+    """A listing's id, the same on every copy: its field, key and entries (and, for one whose
+    songs were trashed since, that: its songs' other listings are apart)."""
     doc = [name, key, sorted([list(r) for r in set(entries)]), ahead]
+    if trashed:
+        doc.append("trashed")
     return hashlib.sha256(canonical(doc).encode()).hexdigest()
 
 
@@ -92,26 +102,30 @@ def _refs(c: Conflict) -> frozenset[Ref]:
 def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
     """The listings of `merge`'s conflicts: those of one field set by the same entries on several
     songs grouped into one, each value a row; in order of id."""
-    groups: dict[tuple[str, str | None, bool, frozenset[Ref]], list[Conflict]] = {}
+    groups: dict[tuple[str, str | None, bool, frozenset[Ref], bool], list[Conflict]] = {}
     for c in conflicts:
-        groups.setdefault((c.field, c.key, c.ahead, _refs(c)), []).append(c)
+        groups.setdefault((c.field, c.key, c.ahead, _refs(c), c.trashed), []).append(c)
     out = []
-    for (name, key, ahead, refs), cs in groups.items():
-        rows: dict[str, dict[str, Any]] = {}
+    for (name, key, ahead, refs, trashed), cs in groups.items():
+        rows: dict[tuple[str, bool, frozenset[Ref]], dict[str, Any]] = {}
         for c in cs:
-            for i, item in enumerate(c.items):
+            won = canonical(c.items[0].value) if c.landed else None
+            values: dict[str, list[Any]] = {}  # each value on this song: its items
+            for item in c.items:
+                values.setdefault(canonical(item.value), []).append(item)
+            for text, items in values.items():
+                setters = [i for i in items if i.ref[1]]
+                entries = frozenset(i.ref for i in setters)
                 row = rows.setdefault(
-                    canonical(item.value),
-                    {"value": item.value, "computers": set(), "entries": set(), "time": None,
-                     "songs": set(), "landed": False},
+                    (text, text == won, entries),
+                    {"value": items[0].value, "computers": set(), "entries": set(entries),
+                     "time": None, "songs": set(), "landed": text == won},
                 )  # fmt: skip
-                if item.ref[1]:
-                    row["computers"].add(item.computer)
-                    row["entries"].add(item.ref)
-                    row["time"] = max(row["time"] or 0, item.time)
+                for i in setters:
+                    row["computers"].add(i.computer)
+                    row["time"] = max(row["time"] or 0, i.time)
                 if c.song is not None:
                     row["songs"].add(c.song)
-                row["landed"] |= c.landed and i == 0
         songs = sorted({c.song for c in cs if c.song is not None}, key=_song_key)
         made = tuple(
             sorted(
@@ -126,13 +140,17 @@ def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
                     )
                     for r in rows.values()
                 ),  # fmt: skip
-                key=lambda r: (-(r.time or 0), canonical(r.value)),
+                key=lambda r: (-(r.time or 0), canonical(r.value), [_song_key(x) for x in r.songs]),
             )
         )
-        out.append(
-            Listing(listing_id(name, key, refs, ahead), name, made, tuple(songs), key, ahead)
-        )
+        lid = listing_id(name, key, refs, ahead, trashed)
+        out.append(Listing(lid, name, made, tuple(songs), key, ahead, trashed=trashed))
     return sorted(out, key=lambda x: x.id)
+
+
+def _row_key(r: Row) -> tuple[str, bool, tuple[Ref, ...], tuple[Song, ...]]:
+    """A row as one worked out again is the same row: its value where it stands."""
+    return (canonical(r.value), r.landed, r.entries, r.songs)
 
 
 def _song_key(s: Song) -> tuple[str, str]:
@@ -142,10 +160,22 @@ def _song_key(s: Song) -> tuple[str, str]:
 def combine(
     kept: Iterable[Listing], found: Iterable[Listing], held: Collection[Ref]
 ) -> list[Listing]:
-    """The listings to keep: those `found` from the entries held now, and each one kept before an
-    entry of which is no longer `held` (dropped: its values are nowhere else); in order of id."""
-    out = {x.id: x for x in kept if not x.entries <= set(held)}
+    """The listings to keep: those `found` from the entries held now, each keeping the fields a
+    later version added to the one kept under its id (and to its rows, each the same value where
+    it stands); each one kept
+    before an entry of which is no longer `held` (dropped: its values are nowhere else); and each
+    of no entry (one copy's own, as "Only on this computer"); in order of id."""
+    kept = list(kept)
+    before = {x.id: x for x in kept}
+    out = {x.id: x for x in kept if not x.entries or not x.entries <= set(held)}
     for x in found:
+        old = before.get(x.id)
+        if old is not None:
+            extras = {_row_key(r): r.extra for r in old.rows}
+            rows = tuple(
+                dataclasses.replace(r, extra=extras.get(_row_key(r), r.extra)) for r in x.rows
+            )
+            x = dataclasses.replace(x, rows=rows, extra={**old.extra, **x.extra})
         out[x.id] = x
     return [out[k] for k in sorted(out)]
 
@@ -166,8 +196,13 @@ def _row_json(r: Row) -> dict[str, Any]:
     return out | dict(r.extra)
 
 
-def to_file(listings: Sequence[Listing], extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """`listings.json`'s content: the listings, and the fields of the file kept as read."""
+def to_file(
+    listings: Sequence[Listing],
+    extra: Mapping[str, Any] | None = None,
+    unread: Sequence[Any] = (),
+) -> dict[str, Any]:
+    """`listings.json`'s content: the listings, then those this version couldn't read as they
+    were (`unread`), and the fields of the file kept as read."""
     items = []
     for x in listings:
         item: dict[str, Any] = {"id": x.id, "field": x.field}
@@ -177,19 +212,24 @@ def to_file(listings: Sequence[Listing], extra: Mapping[str, Any] | None = None)
             item["songs"] = [_song_json(s) for s in x.songs]
         if x.ahead:
             item["ahead"] = True
+        if x.trashed:
+            item["trashed"] = True
         item["rows"] = [_row_json(r) for r in x.rows]
         items.append(item | dict(x.extra))
-    return {"format": FORMAT, **dict(extra or {}), "listings": items}
+    return {"format": FORMAT, **dict(extra or {}), "listings": items + list(unread)}
 
 
 @dataclass(frozen=True)
 class Kept:
-    """`listings.json` as read: its listings, the file's fields this version doesn't know, and
-    what was dropped, for the log."""
+    """`listings.json` as read: its listings, the file's fields this version doesn't know, what
+    was dropped, for the log, and each listing it couldn't read, as it was (written back with
+    the rest: never lost to a save); `whole` false when its listings aren't a list at all."""
 
     listings: tuple[Listing, ...]
     extra: Mapping[str, Any]
     problems: tuple[str, ...]
+    unread: tuple[Any, ...] = ()
+    whole: bool = True
 
 
 class _Wrong(ValueError):
@@ -253,7 +293,8 @@ def _listing_of(v: Any) -> Listing:
     if len(rows) < 2:
         raise _Wrong(f"listing {lid}: fewer than two rows")
     extra = {k: x for k, x in v.items() if k not in _LISTING}
-    return Listing(lid, name, rows, songs, key, v.get("ahead") is True, extra)
+    trashed = v.get("trashed") is True
+    return Listing(lid, name, rows, songs, key, v.get("ahead") is True, extra, trashed)
 
 
 def from_file(data: Mapping[str, Any] | None) -> Kept:
@@ -264,17 +305,18 @@ def from_file(data: Mapping[str, Any] | None) -> Kept:
     extra = {k: v for k, v in data.items() if k not in ("format", "listings")}
     raw = data.get("listings", [])
     if not isinstance(raw, list):
-        return Kept((), extra, ("listings isn't a list",))
-    out, problems, ids = [], [], set()
+        return Kept((), extra, ("listings isn't a list",), whole=False)
+    out, problems, ids, unread = [], [], set(), []
     for v in raw:
         try:
             x = _listing_of(v)
         except _Wrong as why:
             problems.append(str(why))
+            unread.append(v)
             continue
         if x.id in ids:
             problems.append(f"listing {x.id} twice: the first kept")
             continue
         ids.add(x.id)
         out.append(x)
-    return Kept(tuple(out), extra, tuple(problems))
+    return Kept(tuple(out), extra, tuple(problems), tuple(unread))
