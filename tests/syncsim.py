@@ -363,7 +363,7 @@ class Copy:
     fill_plan: record.Plan | None = None  # the plan once they came
     back_in: bool = False  # compared back in: what only it holds is listed on it alone
     apart: dict[str, merge.File] = field(default_factory=dict)  # held for the comparison, or
-    # only here: its own files a fill left out of the library, kept on its disk and counted
+    # only here: its own files a fill found otherwise or alone, kept where they are and counted
 
     @property
     def computer(self) -> str:
@@ -791,6 +791,8 @@ class Sim:
                                 computer=c.computer, now=c.clock.ms())  # fmt: skip
                 c.ran.append(ran)
                 c.record = c.record.after(c.log, ran.rows)
+                if ran.stopped is None:  # the record kept, never read back from the disk: what
+                    assert set(c.record.rows) == set(c.disk.files), "the record isn't the disk"
                 c.set_aside = ran.aside.moot(p.songs)
                 if c.disk.crash_at == len(p.steps) + 1:
                     raise Crash("between the record saved and batch.json removed")
@@ -923,7 +925,8 @@ class Sim:
         positions, nothing logged; the entries `j` keeps then come by the exchange, and once `i`
         has applied what `j` had (`record.caught_up`), what it holds is planned against the
         library they land (`fill_plan`): what it lacks fetched, what agrees kept, what differs
-        or only it holds kept apart on its disk (`apart`)."""
+        held where it is (its changes waiting behind the comparison) and what only it holds left
+        as it is, both counted (`apart`)."""
         src, c = self.copies[j], self.copies[i]
         assert c.record is not None
         base, seen = self.merge_base(j)
@@ -952,10 +955,15 @@ class Sim:
             return False
         mine = dict(rows_of(self.disk(i)))
         p = record.plan(record.library_rows(out.library), mine, back_in=c.back_in)
-        kept = {m.path for _, m in p.agree}
-        for path in sorted(set(mine) - kept):
-            c.apart[path] = c.disk.files.pop(path)
-        c.record = c.record.after(c.log, {m.path: m for _, m in p.agree})
+        for h in p.held:  # held for the comparison: its changes wait behind it (A8.12, A8.17)
+            if h.mine is not None:
+                c.set_aside = c.set_aside.hold(
+                    (h.mine.path, h.mine.ident or ""), "first pairing", c.clock.ms()
+                )
+                c.apart[h.mine.path] = c.disk.files[h.mine.path]
+        for r in p.here:  # only here: offered, or listed on it alone; it stays as it is
+            c.apart[r.path] = c.disk.files[r.path]
+        c.record = c.record.after(c.log, mine)  # every file it holds, its own kept where it is
         c.fill_plan, c.filling = p, None
         self.log.append(f"{i} planned its fill: {len(p.fetch)} to fetch")
         return True

@@ -1484,3 +1484,30 @@ def test_a_newcomer_filled_from_a_sender_behind_another_copy_ends_as_the_others(
     sim = _fill_world(4, apart)
     views = [contents(c.folder) for c in sim.copies]
     assert views[0] == views[1] == views[2], sim.log
+
+
+def test_a_copy_filled_while_holding_files_keeps_those_that_differ_or_only_it_holds():
+    """Compared back in, a copy holds one song alike, one with another year and one only it holds:
+    the one alike agrees, the one that differs is held where it is (its changes waiting behind the
+    comparison) and the one only it holds stays, listed on it alone: both counted, never left out
+    of the model (they were, uncounted)."""
+    from syncsim import PATHS, Sim
+
+    a, b = PATHS[0], PATHS[1]
+    sim = Sim(2, seed=1, skew_ms=0)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.start(merge.Library({a: sounding("a", year=1), b: sounding("b", year=2)}))
+    c = sim.copies[1]
+    mine = {a: sounding("a", year=1), b: sounding("b", year=1977), "Mine/only.flac": sounding("m")}
+    c.folder, c.disk.files = merge.Library(mine), dict(mine)
+    c.record = record.fresh(LIBRARY, c.log.own, c.computer)
+    sim.fill(1, 0, back_in=True)
+    sim.heal()
+    p = c.fill_plan
+    assert [t.path for t, _ in p.agree] == [a] and [(h.theirs.path, h.how) for h in p.held] == [
+        (b, "tags")]  # fmt: skip
+    assert [r.path for r in p.alone] == ["Mine/only.flac"]
+    assert sorted(c.apart) == sorted([b, "Mine/only.flac"]) and c.apart[b] == mine[b]
+    assert c.lost == [] and c.disk.files == mine  # nothing written over, nothing left out
+    assert c.set_aside.changes[b, mine[b].hash].reason == "listing"

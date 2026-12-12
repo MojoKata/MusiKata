@@ -1901,3 +1901,37 @@ def test_one_file_added_on_two_computers_and_trashed_on_one_stays_listed():
     assert {(i.ref, i.kind) for i in listing.items} == {((A, 1), "file"), ((B, 2), "trash")}
     alone = outcomes(Library(), [entry(B, 1, 20, "file", add), es[2]])
     assert alone.library.files == {} and not conflicts(alone, TRASH)
+
+
+# ---------- the stricter oracle: which change landed on which file, from the outcomes alone
+
+# what a split song (a replacement made apart from another change) still leaves: a trash some of
+# its files keep against unlisted, or a file of it in the trash by a rule the oracle reads otherwise
+OPEN = frozenset({"SPLIT-TRASH-UNLISTED", "TRASH-UNLISTED", "TRASH-RULE", "WRONG-TRASH"})
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("kinds", "kw"),
+    [
+        ("no replace/outside", {}),
+        ("no replace/outside", {"twins": True}),
+        ("all kinds", {"unique_outside": True}),
+        ("all kinds", {"twins": True, "unique_outside": True}),
+        ("edit outside replace sync", {}),
+    ],
+)
+@settings(deadline=None)
+@given(seed=st.integers(0, 100_000))
+def test_three_copies_changing_apart_put_every_change_on_the_file_its_author_meant(seed, kinds, kw):
+    """The stricter oracle (`tests/mergeoracle.py`): every file carries a token only it holds and
+    every change a value no other sets, so which change landed on which file is read from the
+    outcomes alone, against the file its author changed. Three copies change and sync at random:
+    no wrong song, no file lost, no value lost unlisted, no copy different, every field the latest
+    and every place the latest move's; without replacements, no problem at all."""
+    import mergeoracle
+
+    w = mergeoracle.run(seed, mergeoracle.KINDSETS[kinds], **kw)
+    found = {cls for cls, _ in w.problems}
+    allowed = OPEN if "replace" in mergeoracle.KINDSETS[kinds] else frozenset()
+    assert found <= allowed, (found, [p for p in w.problems if p[0] not in allowed][:3], w.trail)
