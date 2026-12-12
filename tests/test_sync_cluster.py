@@ -451,6 +451,10 @@ def test_a_record_that_doesnt_check_is_refused_with_why_and_nothing_changes(make
     assert added.records is B_IN and not added.kept
 
 
+def test_checking_a_record_whose_signer_no_record_brings_says_so():
+    assert cluster.check(intro("C", "D"), CLUSTER, START.key_of) == UNKNOWN_SIGNER
+
+
 def test_a_signature_cut_short_or_not_hexadecimal_is_refused_before_it_is_checked():
     doc = intro("A", "C").to_json()
     for bad in (doc["signature"][:-2], doc["signature"][:-1], "zz" + doc["signature"][2:]):
@@ -1942,3 +1946,144 @@ def test_removals_a_removed_key_wrote_under_a_members_id_are_none_of_its_own(mon
     assert records.own_removals(ID["C"]) == () and not calls
     left = held(intro("A", "B"), intro("A", "C"), LEAVE_B)
     assert LEAVE_B in left.own_removals(ID["B"])
+
+
+# ---------- the review's lows (findings 7 to 10)
+
+
+def test_a_removal_is_delivered_once_the_removed_computer_paired_again_holds_it():
+    """Finding 7: once the removed computer is paired again under a new key, the old key never
+    calls again; a key of the removed computer's id holding the removal delivers it."""
+    records = held(intro("A", "B"), R_AB, intro("A", "B", T + 20, key=NEW))
+    assert records.work_out().member(ID["B"]).fingerprint == NEW_FP  # its line was removed
+    assert cluster.delivered(records, ID["A"], NEW_FP, [R_AB.fingerprint]) == {R_AB.fingerprint}
+    assert not cluster.deliveries(records, ID["A"], {R_AB.fingerprint})
+
+
+def test_a_removed_computer_calling_with_a_key_made_again_is_handed_its_ids_removals():
+    """Finding 8: refused "not in the cluster" with nothing, it read itself paired for ever."""
+    listener = held(intro("A", "B"), intro("A", "C"), R_AB)
+    mine = held(intro("A", "B"), intro("A", "C"))  # what B held, before its key was lost
+    pipe = Pipe(caller="B", listener="A", caller_records=mine, caller_key=NEW,
+                listener_records=listener).run()  # fmt: skip
+    (closed,) = pipe.closed("listener")
+    assert closed.reason == session.NOT_IN_CLUSTER and R_AB.fingerprint in closed.handed
+    after = pipe.caller.records.work_out()
+    assert not after.paired(ID["B"])
+    notice = after.notice(NEW_FP, ID["B"].upper())
+    assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")
+    assert after.notice(NEW_FP) is None and after.notice(NEW_FP, ID["C"]) is None
+    assert listener.removals_of_id(ID["C"]) == () and listener.removals_of_id(ID["E"]) == ()
+
+
+@pytest.mark.parametrize(
+    ("taker", "counts"),
+    [
+        (intro("B", "C", T + 9, key=KEY["H"]), False),  # another member's id, no `replaces`
+        (intro("B", "C", T + 9, replaces=FP["C"], key=KEY["H"]), True),  # replacing its key
+        (intro("B", "C", T + 9), True),  # its own key again
+        (intro("B", "A", T + 9, key=KEY["H"]), False),  # the founder's id
+    ],
+)
+def test_an_introduction_takes_a_members_id_only_by_replacing_its_key(taker, counts):
+    """Finding 9: any member could sign an introduction of another key under a member's id, and
+    that member was out with no removal and no notice. One member per id (R20.9): an
+    introduction under an id another key holds counts only replacing that key."""
+    for order in itertools.permutations([intro("A", "B"), intro("A", "C"), taker]):
+        added = START.add(order)
+        assert (taker.fingerprint in added.records) is counts
+        if not counts:
+            assert [r.reason for r in added.refused] == [cluster.TAKES_ID]
+            c = added.records.work_out()
+            assert c.member(ID["C"]).fingerprint == FP["C"]
+            assert c.member(ID["A"]).fingerprint == FP["A"]
+
+
+def test_an_id_whose_keys_are_all_removed_is_free_for_a_new_key():
+    records = held(intro("A", "B"), R_AB, intro("A", "B", T + 9, key=NEW))
+    assert records.work_out().member(ID["B"]).fingerprint == NEW_FP
+
+
+def test_a_self_removal_is_delivered_only_to_a_key_a_record_brings():
+    """Finding 10: any key, one no record brings, counted as holding it."""
+    left = held(intro("A", "B"), LEAVE_B)
+    assert cluster.delivered(left, ID["B"], FP["E"], [LEAVE_B.fingerprint]) == frozenset()
+    assert cluster.delivered(left, ID["B"].upper(), FP["A"], [LEAVE_B.fingerprint]) == {
+        LEAVE_B.fingerprint
+    }
+
+
+def test_a_proofs_records_that_would_take_the_listener_out_are_refused():
+    """Finding 10: a proof's records taking the listener out were kept, and it welcomed on."""
+    records = held(intro("A", "B"), intro("A", "C"))
+    listener = Session(Role.LISTENER, Me(ID["A"], "Desktop", KEY["A"]), session.Cluster(),
+                       Clock(), nonce=b"\x09" * 32, records=records)  # fmt: skip
+    caller = Session(Role.CALLER, Me(ID["B"], "Laptop", KEY["B"]), session.Cluster(), Clock(),
+                     why=session.SYNC, other_key=KEY["A"].public, records=records)  # fmt: skip
+    hello = caller.start().send
+    step = listener.start()
+    step = listener.receive(b"".join(wire.encode(m) for m in hello))
+    proof = caller.receive(step.bytes()).send
+    assert proof[0]["type"] == "proof"  # its records aren't signed: a hostile caller's own
+    proof[0]["records"] = [removal("B", "A", [intro("A", "C")], T + 9).to_json()]
+    step = listener.receive(wire.encode(proof[0]))
+    assert not any(isinstance(e, Learned) for e in step.events)
+    assert listener.records is records and listener.ready
+
+
+def test_a_time_is_ascii_digits_only():
+    """Finding 10: `\\d` read Arabic-Indic digits as the same record, a form the schema refuses."""
+    doc = FOUNDING.to_json()
+    with pytest.raises(RecordError, match="time"):
+        cluster.parse(doc | {"time": doc["time"].replace("2", "٢")})
+
+
+def test_the_files_notice_and_delivered_marks_name_removals_only():
+    """Finding 10: the founding's fingerprint was taken as a notice, or a mark of delivery."""
+    kept = cluster.from_file(a_file(held(intro("A", "B")), notice={"removal": CLUSTER},
+                                    delivered=[CLUSTER]))  # fmt: skip
+    assert kept.notice is None and kept.delivered == frozenset()
+    assert len(kept.problems) == 2
+
+
+def test_the_founding_kept_is_the_one_held_its_unknown_fields_joined():
+    added = START.add([{**FOUNDING.to_json(), "x": 1}])
+    assert added.records.founding.extra == added.records.held[CLUSTER].extra == {"x": 1}
+    merged = START.merge(added.records)
+    assert merged.founding.extra == {"x": 1}
+
+
+def test_this_computers_id_is_written_in_lower_case_and_looked_up_in_either():
+    """Finding 10: an id in capitals founded a cluster it was never a member of: records keep ids
+    in lower case and sessions compare them as written (A8.6), so this computer's id is lower
+    case, and the cluster's lookups take either."""
+    with pytest.raises(ValueError, match="lower case"):
+        Me(ID["A"].upper(), "Desktop", KEY["A"])
+    upper = cluster.found(KEY["A"], LIBRARY, ID["A"].upper(), "Desktop", T)
+    c = Records.start(upper).add([intro("A", "B")]).records.work_out()
+    assert c.paired(ID["A"].upper()) and c.member(ID["A"].upper()).computer == ID["A"]
+
+
+def test_a_removed_keys_introduction_stands_whatever_the_clocks_said():
+    """B left, lost its key and was paired again by C, whose clock ran behind: the new key's
+    introduction is the earlier, but B's old introduction stands, and its self-removal with it
+    (the simulation found it dropped, and the removal never handed over)."""
+    leave = removal("B", "B", [], T + 60)
+    records = held(intro("A", "C"), intro("A", "B", T + 50), leave, intro("C", "B", T, key=NEW))
+    assert leave.fingerprint in records
+    assert records.work_out().member(ID["B"]).fingerprint == NEW_FP
+
+
+def test_a_removal_by_a_key_that_took_its_ids_line_carries_what_freed_the_line():
+    """The founder left, lost its key and was paired again by C: its new key removes B. B, holding
+    nothing of that, is handed the removal with the founder's leaving (what frees the founder's id
+    for the new key), and is told; the simulation found it refused, and B never told."""
+    leave_a = removal("A", "A", [intro("A", "B"), intro("A", "C")], T + 2)
+    again = intro("C", "A", T + 3, key=NEW)
+    gone_b = cluster.remove(NEW, CLUSTER, FP["B"], ID["B"], [], T + 4)
+    full = held(intro("A", "B"), intro("A", "C"), leave_a, again, gone_b)
+    proof = full.removal_proof(FP["B"])
+    assert leave_a in proof and again in proof
+    told = held(intro("A", "B"), intro("A", "C")).add_removals(r.to_json() for r in proof)
+    notice = told.records.work_out().notice(FP["B"])
+    assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")

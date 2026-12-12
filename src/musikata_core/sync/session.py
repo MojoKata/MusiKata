@@ -129,6 +129,8 @@ class Me:
     log_format: int = LOG_FORMAT
 
     def __post_init__(self) -> None:
+        if self.computer != self.computer.lower():  # compared as written: A2.8 writes lower case
+            raise ValueError(f"this computer's id is written in lower case: {self.computer!r}")
         if not wire.clean(self.name, wire.MAX_NAME).strip():
             raise ValueError(f"a display name with something to show: {self.name!r}")
 
@@ -743,6 +745,10 @@ class Session:
         cluster = whole.records.to_session()
         if not (whole.kept and cluster.standing(computer, fingerprint) is Standing.MEMBER):
             added = self.records.add_removals(carried)
+        if self.records.work_out().is_in(self._own) and not added.records.work_out().is_in(
+            self._own
+        ):  # a proof's records never take this side out: they come in a `records`, once ready
+            return (), self.records
         if added.kept:
             self._learned(step, added)
         held = added.records.held
@@ -810,11 +816,8 @@ class Session:
                 return
             have, self._their_have = frozenset(self._their_have), set()
             self.theirs |= have
-            self._send_lacking(step, have)
-            # it holds some this side lacks: ask for them, unless what this side holds was said
-            # already (the other has it, and answers it; saying it again would go on for ever)
-            if have - self.records.fingerprints and self.records.fingerprints != self._said_have:
-                self._say_have(step)
+            self._send_lacking(step, have)  # never answered with `records` again: this side said
+            # what it holds when ready and each time it changed, so the other has it already
 
     def _send_lacking(self, step: Step, have: frozenset[str]) -> None:
         """The records the other lacks, one message at a time: the first not yet sent on this
@@ -910,6 +913,9 @@ class Session:
         shown = shown or self.records
         if reason in (REMOVED, NOT_IN_CLUSTER) and fingerprint and shown is not None:
             proof = {r.fingerprint: r for r in shown.removal_proof(fingerprint)}
+            if computer is not None:  # the id it proved a key for: its keys' removals
+                for r in shown.removals_of_id(computer):
+                    proof.setdefault(r.fingerprint, r)
         for record in taken:
             proof.setdefault(record.fingerprint, record)
         reason_said = f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED

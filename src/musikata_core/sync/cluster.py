@@ -76,6 +76,7 @@ REMOVED, LEFT, VOID = "removed", "left", "void"
 # why a record is refused
 ANOTHER_CLUSTER = "another cluster"
 TOO_BIG = "too big to pass on"
+TAKES_ID = "takes a member's id without replacing its key"
 REMOVED_NAME = "a name by a removed key"
 REMOVED_AGAIN = "a removed key's removal of a key it has removed already"
 REMOVED_UNKNOWN = "a removed key's removal of a key no record brings"
@@ -88,7 +89,9 @@ BAD_SIGNATURE = "bad signature"
 _UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
 _HEX128 = re.compile(r"[0-9a-fA-F]{128}")
-_TIME = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z")
+_TIME = re.compile(
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{3})Z"
+)
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
@@ -415,6 +418,7 @@ def _settle(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
                 if (r.remover, r.removed) in first:
                     drop[r.fingerprint] = REMOVED_AGAIN
                 first.setdefault((r.remover, r.removed), r)
+        drop |= _takers(founding, held)
         rest = [r for r in held.values() if r.fingerprint not in drop and r is not founding]
         by_signer: dict[str, list[Record]] = {}
         for r in rest:
@@ -437,6 +441,40 @@ def _settle(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
         if not drop:
             return dropped
         dropped |= drop
+
+
+def _founding_of(held: Mapping[str, Record], cluster: str) -> Founding:
+    """The founding as held: its unknown fields joined with the others' (Records.founding is
+    always this one)."""
+    founding = held[cluster]
+    assert isinstance(founding, Founding)
+    return founding
+
+
+def _takers(founding: Founding, held: Mapping[str, Record]) -> dict[str, str]:
+    """Introductions taking an id another key holds without replacing it (A8.9, R20.9: one
+    member per id): an id's line is the key the founding (for its id) or its first introduction
+    (time, then fingerprint) brings, and a later introduction under the id counts only when it
+    brings a key the line has, replaces one, or every key of the line is removed (the computer
+    removed, then paired again with a new key); one bringing a removed key always stands (it is out
+    already, and its removals and the records that make them count are kept)."""
+    removed = {r.removed for r in held.values() if isinstance(r, Removal)}
+    lines: dict[str, list[Introduction]] = {}
+    for r in held.values():
+        if isinstance(r, Introduction):
+            lines.setdefault(r.computer, []).append(r)
+    out: dict[str, str] = {}
+    for cid, group in lines.items():
+        group.sort(key=lambda i: (i.time, i.fingerprint))
+        line = {founding.signer} if cid == founding.computer else {group[0].newcomer}
+        for i in group:
+            if i.newcomer in removed:  # out already: it takes no line, and its records stand
+                continue
+            if i.newcomer in line or i.replaces in line or line <= removed:
+                line.add(i.newcomer)
+            else:
+                out[i.fingerprint] = TAKES_ID
+    return out
 
 
 def _unbrought(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
@@ -808,7 +846,11 @@ class Records:
             ]
             kept = [r for r in kept if r.fingerprint not in dropped]
             seen -= set(dropped)
-        records = Records(self.founding, held) if kept or joined or held != self.held else self
+        records = (
+            Records(_founding_of(held, self.cluster), held)
+            if kept or joined or held != self.held
+            else self
+        )
         kept_sorted = tuple(sorted(kept, key=_sort_key))
         return Added(records, kept_sorted, tuple(refused), frozenset(seen))
 
@@ -822,19 +864,14 @@ class Records:
         held_removals = [fp for fp in full.seen if isinstance(full.records.held[fp], Removal)]
         if not removals:
             return Added(self, (), full.refused, frozenset(held_removals))
-        c = full.records.work_out()
-        keep: dict[str, Record] = {}
-        for remover in sorted({r.remover for r in removals}):  # each remover's chain once
-            for link in full.records._chain(remover, c.known_depth, c.introductions_of):
-                keep.setdefault(link.fingerprint, link)
-        keep |= {r.fingerprint: r for r in removals}
+        keep = {r.fingerprint: r for r in full.records._justified(removals)}
         held = dict(self.held)
         new = [r for fp, r in keep.items() if fp not in held]  # checked already: not again
         held |= {r.fingerprint: r for r in new}
         dropped = _settle(self.founding, held)
         kept = tuple(sorted((r for r in new if r.fingerprint not in dropped), key=_sort_key))
-        records = Records(self.founding, held) if kept else self
-        return Added(records, kept, full.refused, frozenset(held_removals))
+        records = Records(_founding_of(held, self.cluster), held) if kept else self
+        return Added(records, kept, full.refused, frozenset(held_removals) & records.fingerprints)
 
     def merge(self, other: Records) -> Records:
         """The union of two copies' sets of one cluster (commutative, associative, idempotent).
@@ -852,7 +889,7 @@ class Records:
                 held[fp], changed = replace(held[fp], extra=merged), True
         if changed:
             _settle(self.founding, held)
-        return Records(self.founding, held) if changed else self
+        return Records(_founding_of(held, self.cluster), held) if changed else self
 
     def lacking(self, have: Iterable[str]) -> tuple[Record, ...]:
         """The records held whose fingerprints aren't in `have` (the other's), the founding and the
@@ -882,7 +919,7 @@ class Records:
         founding (A8.9), each chosen by the shortest chain (ties by time, then fingerprint); empty
         when the key isn't vouched."""
         c = self.work_out()
-        return self._chain(fingerprint.lower(), c.depth, c.vouching_intros)
+        return self._justified(self._chain(fingerprint.lower(), c.depth, c.vouching_intros))
 
     def removal_proof(self, fingerprint: str) -> tuple[Record, ...]:
         """What a refused key is handed, the records that put it out (A8.9): for a removed key,
@@ -908,6 +945,50 @@ class Records:
                 out.setdefault(r.fingerprint, r)
         for removal in sorted(removals, key=_sort_key):
             out[removal.fingerprint] = removal
+        return self._justified(out.values())
+
+    def _justified(self, records: Iterable[Record]) -> tuple[Record, ...]:
+        """Records, then what makes each count on a copy holding less (A8.9's one member per id):
+        for an introduction, the others under its id and the removals of their keys, each with the
+        introductions that make its signer known; in their order, what they need after."""
+        c = self.work_out()
+        under: dict[str, list[Introduction]] = {}
+        for i in (r for r in self.held.values() if isinstance(r, Introduction)):
+            under.setdefault(i.computer, []).append(i)
+        out: dict[str, Record] = {}
+        work, brought, lined = list(records), {self.founding.signer}, set()
+        while work:
+            r = work.pop(0)
+            if r.fingerprint in out:
+                continue
+            out[r.fingerprint] = r
+            if r.signer not in brought:  # a signer no record here brings yet: its chain, once
+                brought.add(r.signer)
+                work += self._chain(r.signer, c.known_depth, c.introductions_of)
+            if isinstance(r, Introduction):
+                brought.add(r.newcomer)
+                if r.computer not in lined:  # each id's line once: the others under it, and
+                    lined.add(r.computer)  # the removals of their keys
+                    others = [i.newcomer for i in sorted(under[r.computer], key=_sort_key)]
+                    work += [i for i in under[r.computer] if i.newcomer != r.newcomer]
+                    if r.computer == self.founding.computer:  # the founder's id: its key too
+                        others.append(self.founding.signer)
+                    for k in others:
+                        if k != r.newcomer:
+                            work += c.removals_of.get(k, ())
+        return tuple(out.values())
+
+    def removals_of_id(self, computer: str) -> tuple[Record, ...]:
+        """What a proved caller claiming this id is handed when refused: the records that put out
+        each key the records bring under the id and remove (A8.9), so a computer that lost its
+        key and made a new one still hears it was unpaired. Empty while the id is a member."""
+        c = self.work_out()
+        cid = computer.lower()
+        if c.member(cid) is not None:
+            return ()
+        out: dict[str, Record] = {}
+        for fp in sorted(k for k, i in c.computer_of.items() if i == cid and k in c.removed):
+            out |= {r.fingerprint: r for r in self.removal_proof(fp) if r.fingerprint not in out}
         return tuple(out.values())
 
     def own_removals(self, computer: str) -> tuple[Record, ...]:
@@ -916,6 +997,7 @@ class Records:
         with the records that make it count; so a call made under a new key still hands it over.
         A removal another key signed naming its id is none of its own."""
         c = self.work_out()
+        computer = computer.lower()
         mine = {fp for fp, g in c.vouching_intros.items() if any(i.computer == computer for i in g)}
         if self.founding.computer == computer:
             mine.add(self.founding.signer)
@@ -1058,7 +1140,9 @@ class Cluster:
     introductions_of: Mapping[str, Sequence[Introduction]] = field(repr=False)
 
     def member(self, computer: str) -> Member | None:
-        return next((m for m in self.members if m.computer == computer), None)
+        """The member of this id, in either case (records keep ids in lower case)."""
+        cid = computer.lower()
+        return next((m for m in self.members if m.computer == cid), None)
 
     def member_by_key(self, fingerprint: str) -> Member | None:
         fp = fingerprint.lower()
@@ -1078,13 +1162,20 @@ class Cluster:
             self.library, {m.computer: m.fingerprint for m in self.members}, self.removed
         )
 
-    def notice(self, fingerprint: str) -> Notice | None:
+    def notice(self, fingerprint: str, computer: str | None = None) -> Notice | None:
         """What this computer's copy says once its key (`fingerprint`) is out: the first removal
         naming it (time, then fingerprint), LEFT when it signed it itself, else REMOVED; for a key
         no removal names that is known but not vouched, VOID: the removal that voids the nearest
         introduction on its way back to the founding (its introducer's removed, the pairing
-        unlisted). None while it is in, or no record brings it."""
+        unlisted). With this computer's id, a key no record brings (one made again after it was
+        lost) takes the notice of a key the records bring under that id. None while it is in, or
+        no record brings it."""
         fp = fingerprint.lower()
+        if computer is not None and fp not in self.known and self.member(computer) is None:
+            cid = computer.lower()
+            mine_ = [k for k, c in sorted(self.computer_of.items()) if c == cid]
+            told = [n for n in (self.notice(k) for k in mine_) if n is not None]
+            return min(told, key=lambda n: (n.time, n.removal), default=None)
         mine = self.removals_of.get(fp, ())
         if mine:
             first = min(mine, key=lambda r: (r.time, r.fingerprint))
@@ -1215,9 +1306,8 @@ def _work_out(records: Records) -> Cluster:
             computer_of[fp] = latest.computer
             names[fp] = latest.name
             joined[fp] = (latest.time, latest.fingerprint)
-    for fp, newest in newest_name.items():
-        if fp in known:
-            names[fp] = newest.name
+    for fp, newest in newest_name.items():  # every record held is signed by a known key
+        names[fp] = newest.name
     # one member per id: the key whose introduction is the latest
     by_id: dict[str, str] = {}
     for fp in sorted(inside):
@@ -1276,6 +1366,7 @@ def deliveries(records: Records, computer: str, delivered: Iterable[str]) -> tup
     holds it; its own (Unpair this computer), to each other member, until one holds it. A call to
     a removed key ends in a refusal carrying the removal; one to a member, in the records passed."""
     c = records.work_out()
+    computer = computer.lower()
     done = {d.lower() for d in delivered}
     out: list[Delivery] = []
     for r in c.removals:
@@ -1292,16 +1383,22 @@ def deliveries(records: Records, computer: str, delivered: Iterable[str]) -> tup
 def delivered(records: Records, computer: str, key: str, holds: Iterable[str]) -> frozenset[str]:
     """Of the removals this copy (`computer`) made, those delivered now that the computer with
     `key` is known to hold `holds` (a session's `theirs`, or the records its refusal carried and
-    the connection closed gracefully after): a removal of another once the removed key holds it;
-    its own once any other holds it."""
+    the connection closed gracefully after): a removal of another once a key of the removed
+    computer (its id's, by the records) holds it; its own once another computer's key the
+    records bring holds it."""
     c = records.work_out()
+    computer = computer.lower()
     fp, held = key.lower(), {h.lower() for h in holds}
     return frozenset(
         r.fingerprint
         for r in c.removals
         if r.fingerprint in held
         and c.computer_of.get(r.remover) == computer
-        and (r.removed == fp or (r.remover == r.removed and c.computer_of.get(fp) != computer))
+        and (
+            r.removed == fp
+            or c.computer_of.get(fp) == r.computer != computer  # a key of the removed computer
+            or (r.remover == r.removed and c.computer_of.get(fp) not in (None, computer))
+        )
     )
 
 
@@ -1367,7 +1464,7 @@ def from_file(data: object) -> Kept:
     raw = data.get("notice")
     if isinstance(raw, Mapping):
         fp = raw.get("removal")
-        if isinstance(fp, str) and fp.lower() in records:
+        if isinstance(fp, str) and isinstance(records.held.get(fp.lower()), Removal):
             notice, closed = fp.lower(), raw.get("closed") is True
         else:
             problems.append("the notice's removal isn't held: dropped")
@@ -1375,7 +1472,9 @@ def from_file(data: object) -> Kept:
     delivered: frozenset[str] = frozenset()
     if isinstance(done, list):
         delivered = frozenset(
-            d.lower() for d in done if isinstance(d, str) and d.lower() in records
+            d.lower()
+            for d in done
+            if isinstance(d, str) and isinstance(records.held.get(d.lower()), Removal)
         )
         if len(delivered) != len(done):
             problems.append("a delivered mark whose removal isn't held: dropped")
