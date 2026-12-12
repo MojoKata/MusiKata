@@ -1280,3 +1280,25 @@ def test_a_file_moved_off_its_renamed_name_stays_where_it_went_when_the_plain_on
     assert [c.field for c in out.conflicts] == []
     out = outcomes(base, [b1, c1, c2])
     assert set(out.library.files) == {"elsewhere/Mine.flac"} and out.trashed == (x,)
+
+
+@pytest.mark.parametrize(
+    "to",
+    [
+        "../../outside.flac", "/etc/cron.d/x", "a/../../up.flac", "C:/Windows/x.flac",
+        "c:x.flac", "a\\b.flac", "a//b.flac", "a/./b.flac", "a/x.flac/", "a/\x00b.flac",
+        ".musikata/sync/cluster.json", ".MusiKata/x.flac",
+    ],
+)  # fmt: skip
+def test_a_change_naming_a_path_not_under_the_root_or_in_musikatas_own_is_passed_by(to):
+    """Finding 6: a path an entry names outside the root, or under its `.musikata`, is never
+    landed (a move, a new file, a value's key): passed by as couldn't apply."""
+    y = song_file("y")
+    changes = [
+        entry(A, 1, 0, "move", {"from": ONE, "to": to, "hash": F1.hash}),
+        entry(B, 1, 0, "file", {"path": to, "sha256": y.sha256, "size": 1, "hash": y.hash}),
+        entry(C, 1, 0, "exclude", {"path": to}),
+    ]
+    out = outcomes(BASE, changes)
+    assert out.library == BASE
+    assert [p.why for p in out.passed] == ["isn't a path under the root"] * 3

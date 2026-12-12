@@ -71,6 +71,7 @@ from __future__ import annotations
 
 import json
 import posixpath
+import re
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -398,6 +399,26 @@ def _str(c: Mapping[str, Any], key: str) -> str:
     if not isinstance(v, str) or not v:
         raise _Bad(f"{key} isn't text")
     return v
+
+
+_DRIVE = re.compile(r"[A-Za-z]:")
+
+
+def _path(c: Mapping[str, Any], key: str) -> str:
+    """A path a change names, NFC: under the root, with `/` between its parts, none of them
+    empty, `.` or `..`, no drive, backslash or NUL (as `history.under_root`), and not in the
+    root's `.musikata` (MusiKata's own files, in any case); else _Bad, the change passed by."""
+    v = _str(c, key)
+    parts = v.split("/")
+    if (
+        "\\" in v
+        or "\0" in v
+        or _DRIVE.match(v)
+        or any(p in ("", ".", "..") for p in parts)
+        or parts[0].casefold() == ".musikata"
+    ):
+        raise _Bad("isn't a path under the root")
+    return nfc(v)
 
 
 def _opt_str(c: Mapping[str, Any], key: str) -> str | None:
@@ -733,7 +754,7 @@ class _Landing:
     def _song(self, c: Mapping[str, Any], key: str = "path") -> _Song:
         """The song a change names, known by that name from then on (the name its author saw it
         by, which another entry made there may name it by too)."""
-        path, ident = nfc(_str(c, key)), _opt_str(c, "hash")
+        path, ident = _path(c, key), _opt_str(c, "hash")
         s = self._resolve(path, ident)
         if s is None:
             raise _Bad("names no song here")
@@ -745,7 +766,7 @@ class _Landing:
         kind = e.kind
         if kind in _VALUES:
             scope, key_field, value_of = _VALUES[kind]
-            key = _str(c, key_field)
+            key = _path(c, key_field) if key_field == "path" else _str(c, key_field)
             frontier = self.values.get((scope, key), [])
             old = self.base_values.get((scope, key))
             self.values[scope, key] = self._set(frontier, e, value_of(c), old)
@@ -756,12 +777,12 @@ class _Landing:
                 and (x[1] is None or isinstance(x[1], str)) for x in lines
             ):  # fmt: skip
                 raise _Bad("lines isn't a list of paths and hashes")
-            key = nfc(_str(c, "path"))
+            key = _path(c, "path")
             frontier = self.values.get((LIST, key), [])
             old = self.base_values.get((LIST, key))
             self.values[LIST, key] = self._set(frontier, e, [list(x) for x in lines], old)
         elif kind == logs.FILE:
-            f, path = _file(c, e.time), nfc(_str(c, "path"))
+            f, path = _file(c, e.time), _path(c, "path")
             self._learn(self._new(path, f, e), path, f.ident)  # where its author put it
         elif kind == logs.TAGS:
             s, fields = self._song(c), _fields(c)
@@ -778,7 +799,7 @@ class _Landing:
             self._keep(s, e)
         elif kind == logs.OUTSIDE:
             now, ident = (_str(c, "sha256"), _opt_str(c, "nonsound")), _opt_str(c, "hash")
-            found = self._resolve(nfc(_str(c, "path")), ident)
+            found = self._resolve(_path(c, "path"), ident)
             if found is not None and ident not in (
                 None, found.file.ident, *(f.ident for f, _ in found.old)
             ):  # fmt: skip
@@ -790,7 +811,7 @@ class _Landing:
             s.outside = self._set(s.outside, e, now, (s.file.sha256, s.file.nonsound))
             self._keep(s, e)
         elif kind == logs.MOVE:
-            s, to = self._song(c, "from"), nfc(_str(c, "to"))
+            s, to = self._song(c, "from"), _path(c, "to")
             self._learn(s, to, _opt_str(c, "hash") or s.file.ident)  # its author knows it
             # there, by the audio it saw, winning or not
             s.place = self._set(s.place, e, to, s.path)
@@ -805,7 +826,7 @@ class _Landing:
             f = _file(new, e.time)
             self._replace(s, e, f)
             if not s.trashed and s.file.ident == f.ident:  # its author knows it where it named it
-                self._learn(s, nfc(_str(c, "path")), f.ident)
+                self._learn(s, _path(c, "path"), f.ident)
         elif kind == logs.TRASH:
             s = self._song(c)
             s.trashes.append(e)
