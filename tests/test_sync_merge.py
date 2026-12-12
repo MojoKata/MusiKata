@@ -16,6 +16,7 @@ that depends on that order, or a value that loses without a listing, is a librar
 copy to copy or a change gone with no one told (A8.20; testing.md, "Shapes": `sync.merge`)."""
 
 import itertools
+import posixpath
 import random
 
 import pytest
@@ -1125,3 +1126,50 @@ def test_an_outside_change_naming_audio_the_song_never_had_is_passed_by():
     assert out.library == BASE and [p.why for p in out.passed] == [
         "names audio the song doesn't hold"
     ]
+
+
+@pytest.mark.parametrize(
+    "path, name, last",
+    [
+        ("a/Song.flac", "😀" * 64, "Song (" + "😀" * 25 + ").flac"),
+        ("a/x." + "й" * 124, "Laptop", None),
+        ("a/1." + "長" * 83, "Laptop", None),
+        ("a/x." + "e" * 250, "L", None),
+        ("a/name.", "Laptop", "name (Laptop)"),
+        ("a/x.flac ", "Laptop", "x (Laptop).flac"),
+        ("a/x.tar.gz", "Laptop", "x.tar (Laptop).gz"),
+    ],
+)
+def test_the_rename_returns_for_any_name_and_extension_within_the_strictest_lengths(
+    path, name, last
+):
+    """Finding 3 (and 12's extension): a display name of four-byte characters, or an extension
+    long or not Latin, left no room for the name, and the rename never returned on any copy. The
+    name put in is cut to 100 bytes, an "extension" past 16 characters is the name's, a trailing
+    dot or space dropped, and the result fits R12.1.1's 120 characters and 255 bytes."""
+    out = renamed(path, name, lambda k: False)
+    folder, got = out.rsplit("/", 1)
+    assert folder == "a" and len(got) <= 120 and len(got.encode()) <= 255
+    assert not got.endswith((" ", ".")) and f" ({suffix_name(name)})" in got
+    if last is not None:
+        assert got == last
+
+
+@settings(deadline=None)
+@given(
+    st.lists(st.text(st.characters(exclude_categories=("Cs",), exclude_characters="/\x00"),
+                     min_size=1, max_size=140), min_size=1, max_size=3),
+    st.text(st.characters(exclude_categories=("Cs",)), max_size=255),
+    st.integers(0, 3),
+)  # fmt: skip
+def test_any_path_and_name_rename_into_the_same_folder_within_the_lengths(parts, name, taken):
+    """Finding 3: any path, any display name, any names taken: the rename returns, in the same
+    folder, under 120 characters and 255 bytes, never a name taken, and the same every time."""
+    path, held = "/".join(parts), set()
+    for _ in range(taken):
+        held.add(merge.name_key(renamed(path, name, held.__contains__)))
+    out = renamed(path, name, held.__contains__)
+    folder, last = posixpath.split(out)
+    assert folder == posixpath.split(merge.nfc(path))[0]
+    assert len(last) <= 120 and len(last.encode()) <= 255
+    assert merge.name_key(out) not in held and out == renamed(path, name, held.__contains__)

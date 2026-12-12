@@ -86,6 +86,8 @@ SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST = (
 SCOPES = frozenset({SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST})
 KEEPING = frozenset({logs.TAGS, logs.RATING, logs.MOVE, logs.REPLACE, logs.OUTSIDE})
 NAME_MAX = 64  # characters of a computer's name a rename puts in
+NAME_BYTES = 100  # and bytes of UTF-8: with the extension, room is left for the name's start
+EXT_MAX = 16  # characters of an extension kept as one; past it, a dot in the name
 NO_NAME = "Another computer"  # a rename's name when its computer's cleans to nothing
 
 # a value's change: its kind's scope, the key's field in the change, the value's
@@ -308,8 +310,10 @@ class Outcome:
 
 
 def _cut(text: str, chars: int, size: int) -> str:
+    """`text` cut to at most `chars` characters and `size` bytes of UTF-8 (none below 0), whole
+    characters."""
     text = text[: max(chars, 0)]
-    while len(text.encode("utf-8")) > size:
+    while len(text.encode("utf-8")) > max(size, 0):
         text = text[:-1]
     return text
 
@@ -317,17 +321,21 @@ def _cut(text: str, chars: int, size: int) -> str:
 def suffix_name(name: str) -> str:
     """A computer's display name as a rename puts it in: R12.1.1's replacements under the
     strictest rule (refused characters to `_`, no dots or spaces at its ends, a device name given
-    a `_`), at most NAME_MAX characters, NO_NAME when nothing is left."""
+    a `_`), at most NAME_MAX characters and NAME_BYTES bytes, NO_NAME when nothing is left."""
     cleaned = patterns.clean_part(name)
-    return _cut(cleaned, NAME_MAX, 4 * NAME_MAX).rstrip(" .") or NO_NAME
+    return _cut(cleaned, NAME_MAX, NAME_BYTES).rstrip(" .") or NO_NAME
 
 
 def renamed(path: str, name: str, taken: Callable[[str], bool]) -> str:
     """`path` with ` (<name>)` before its extension, ` (<name> 2)`, ` (<name> 3)` and on while the
     name is `taken` (asked by `name_key`); its last part cut to the strictest length (R12.1.1's 120
-    characters and 255 bytes) at the end of the name before the suffix."""
+    characters and 255 bytes) at the end of the name before the suffix. An "extension" past
+    EXT_MAX characters is the name's, and a trailing dot or space is dropped (Windows drops them),
+    so the suffix always fits."""
     folder, last = posixpath.split(nfc(path))
-    stem, ext = posixpath.splitext(last)
+    stem, ext = posixpath.splitext(last.rstrip(" ."))
+    if len(ext) > EXT_MAX:
+        stem, ext = stem + ext, ""
     who = suffix_name(name)
     k = 1
     while True:
