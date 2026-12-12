@@ -76,7 +76,6 @@ REMOVED, LEFT, VOID = "removed", "left", "void"
 # why a record is refused
 ANOTHER_CLUSTER = "another cluster"
 TOO_BIG = "too big to pass on"
-TAKES_ID = "takes a member's id without replacing its key"
 REMOVED_NAME = "a name by a removed key"
 REMOVED_AGAIN = "a removed key's removal of a key it has removed already"
 REMOVED_UNKNOWN = "a removed key's removal of a key no record brings"
@@ -418,7 +417,6 @@ def _settle(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
                 if (r.remover, r.removed) in first:
                     drop[r.fingerprint] = REMOVED_AGAIN
                 first.setdefault((r.remover, r.removed), r)
-        drop |= _takers(founding, held)
         rest = [r for r in held.values() if r.fingerprint not in drop and r is not founding]
         by_signer: dict[str, list[Record]] = {}
         for r in rest:
@@ -451,19 +449,20 @@ def _founding_of(held: Mapping[str, Record], cluster: str) -> Founding:
     return founding
 
 
-def _takers(founding: Founding, held: Mapping[str, Record]) -> dict[str, str]:
-    """Introductions taking an id another key holds without replacing it (A8.9, R20.9: one
-    member per id): an id's line is the key the founding (for its id) or its first introduction
-    (time, then fingerprint) brings, and a later introduction under the id counts only when it
-    brings a key the line has, replaces one, or every key of the line is removed (the computer
-    removed, then paired again with a new key); one bringing a removed key always stands (it is out
-    already, and its removals and the records that make them count are kept)."""
+def _takers(founding: Founding, held: Mapping[str, Record]) -> set[str]:
+    """Introductions taking an id another key holds without replacing it, which count for
+    nothing (A8.9, R20.9: one member per id), as a function of the set held: an id's line is the
+    key its founding or its first introduction (time, then fingerprint) brings, and a later
+    introduction under the id counts only when it brings a key of the line, replaces one, or
+    every key of the line is removed (a computer removed, then paired again with a new key); one
+    bringing a removed key always stands, as it takes no line. Held, not dropped, so what copies
+    hold never hangs on the order records came in."""
     removed = {r.removed for r in held.values() if isinstance(r, Removal)}
     lines: dict[str, list[Introduction]] = {}
     for r in held.values():
         if isinstance(r, Introduction):
             lines.setdefault(r.computer, []).append(r)
-    out: dict[str, str] = {}
+    out: set[str] = set()
     for cid, group in lines.items():
         group.sort(key=lambda i: (i.time, i.fingerprint))
         line = {founding.signer} if cid == founding.computer else {group[0].newcomer}
@@ -473,7 +472,7 @@ def _takers(founding: Founding, held: Mapping[str, Record]) -> dict[str, str]:
             if i.newcomer in line or i.replaces in line or line <= removed:
                 line.add(i.newcomer)
             else:
-                out[i.fingerprint] = TAKES_ID
+                out.add(i.fingerprint)
     return out
 
 
@@ -933,7 +932,7 @@ class Records:
         if fp in c.removed:
             removals = list(c.removals_of[fp])
             shown: tuple[Record, ...] = ()
-        elif fp in c.known and fp not in c.vouched:
+        elif fp in c.known and fp not in c.vouched and _voiding(c, fp):
             removals = sorted({r for i, r in _voiding(c, fp)}, key=_sort_key)
             shown = self._chain(fp, c.known_depth, c.introductions_of)
             shown += tuple(sorted({i for i, r in _voiding(c, fp)} - set(shown), key=_sort_key))
@@ -953,8 +952,10 @@ class Records:
         introductions that make its signer known; in their order, what they need after."""
         c = self.work_out()
         under: dict[str, list[Introduction]] = {}
-        for i in (r for r in self.held.values() if isinstance(r, Introduction)):
-            under.setdefault(i.computer, []).append(i)
+        for i in sorted(
+            (r for r in self.held.values() if isinstance(r, Introduction)), key=_sort_key
+        ):
+            under.setdefault(i.computer, []).append(i)  # in one order, whatever the arrival
         out: dict[str, Record] = {}
         work, brought, lined = list(records), {self.founding.signer}, set()
         while work:
@@ -969,7 +970,7 @@ class Records:
                 brought.add(r.newcomer)
                 if r.computer not in lined:  # each id's line once: the others under it, and
                     lined.add(r.computer)  # the removals of their keys
-                    others = [i.newcomer for i in sorted(under[r.computer], key=_sort_key)]
+                    others = [i.newcomer for i in under[r.computer]]
                     work += [i for i in under[r.computer] if i.newcomer != r.newcomer]
                     if r.computer == self.founding.computer:  # the founder's id: its key too
                         others.append(self.founding.signer)
@@ -1181,9 +1182,10 @@ class Cluster:
             first = min(mine, key=lambda r: (r.time, r.fingerprint))
             kind = LEFT if first.remover == fp else REMOVED
             return Notice(kind, self.names[first.remover], first.time, first.fingerprint)
-        if fp not in self.known or fp in self.vouched:
+        voiding = [] if fp not in self.known or fp in self.vouched else _voiding(self, fp)
+        if not voiding:  # in, unknown, or out only by an introduction taking another's id
             return None
-        intro, removal = _voiding(self, fp)[0]
+        intro, removal = voiding[0]
         return Notice(
             VOID, self.names[removal.remover], removal.time, removal.fingerprint,
             self.names[intro.introducer],
@@ -1282,9 +1284,13 @@ def _work_out(records: Records) -> Cluster:
         if i.introducer in removed_by
         and any(i.fingerprint not in r.listed for r in removed_by[i.introducer])
     )
-    # 3. vouched: the founder's key, and each key a non-void introduction by a vouched key brings
+    # 3. vouched: the founder's key, and each key a non-void introduction by a vouched key brings;
+    # an introduction taking another key's id without replacing it counts for nothing (one member
+    # per id), though the key it brings is known
+    takers = frozenset(_takers(founding, records.held))
     vouching = {
-        fp: [i for i in group if i.fingerprint not in void] for fp, group in by_newcomer.items()
+        fp: [i for i in group if i.fingerprint not in void and i.fingerprint not in takers]
+        for fp, group in by_newcomer.items()
     }
     depth = _depths(founder, vouching)
     vouched = frozenset(depth)

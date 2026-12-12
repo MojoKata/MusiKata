@@ -1988,15 +1988,15 @@ def test_a_removed_computer_calling_with_a_key_made_again_is_handed_its_ids_remo
 def test_an_introduction_takes_a_members_id_only_by_replacing_its_key(taker, counts):
     """Finding 9: any member could sign an introduction of another key under a member's id, and
     that member was out with no removal and no notice. One member per id (R20.9): an
-    introduction under an id another key holds counts only replacing that key."""
+    introduction under an id another key holds counts only replacing that key; else it is held
+    and counts for nothing, so what copies hold never hangs on the order records came in."""
     for order in itertools.permutations([intro("A", "B"), intro("A", "C"), taker]):
-        added = START.add(order)
-        assert (taker.fingerprint in added.records) is counts
+        c = START.add(order).records.work_out()
+        assert (taker.newcomer in {m.fingerprint for m in c.members}) is counts
         if not counts:
-            assert [r.reason for r in added.refused] == [cluster.TAKES_ID]
-            c = added.records.work_out()
             assert c.member(ID["C"]).fingerprint == FP["C"]
             assert c.member(ID["A"]).fingerprint == FP["A"]
+            assert taker.newcomer in c.known and taker.newcomer not in c.vouched
 
 
 def test_an_id_whose_keys_are_all_removed_is_free_for_a_new_key():
@@ -2087,3 +2087,36 @@ def test_a_removal_by_a_key_that_took_its_ids_line_carries_what_freed_the_line()
     told = held(intro("A", "B"), intro("A", "C")).add_removals(r.to_json() for r in proof)
     notice = told.records.work_out().notice(FP["B"])
     assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")
+
+
+TANGLED = [
+    intro("A", "B", T + 1),
+    intro("A", "C", T + 2),
+    intro("B", "D", T + 3),
+    intro("D", "C", T + 4, key=KEY["H"]),  # takes C's id without replacing its key
+    removal("H", "C", [], T + 5),  # then removes C: the id's line is free, the taking counts
+    removal("A", "B", [intro("B", "D", T + 3)], T + 6),
+    named("H", "h", T + 7),
+    removal("B", "B", [], T + 8),
+    named("D", "d", T + 9),
+]
+
+
+@given(st.permutations(TANGLED), st.lists(st.integers(1, 4), min_size=1, max_size=9))
+def test_records_offered_in_any_batches_until_nothing_moves_are_held_and_read_alike(order, sizes):
+    """Review finding 10 (t06): records came in batches the reviewer's way, each offered again
+    until nothing moved; dropping an introduction that took an id until the removal freeing it came
+    left copies stuck on different sets. Now any batching ends on the one set, read the one way."""
+    alike = START.add(TANGLED).records
+    held_ = START
+    while True:
+        before, at, i = held_.fingerprints, 0, 0
+        while at < len(order):
+            step = sizes[i % len(sizes)]
+            held_ = held_.add(r.to_json() for r in order[at : at + step]).records
+            at, i = at + step, i + 1
+        if held_.fingerprints == before:
+            break
+    assert held_.fingerprints == alike.fingerprints
+    assert members_of(held_) == members_of(alike)
+    assert cluster.to_file(Kept(held_)) == cluster.to_file(Kept(alike))
