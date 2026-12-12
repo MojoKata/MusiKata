@@ -803,10 +803,16 @@ class Requests:
         self._aborted = 0  # requests ended early since the last reset
         self._busy_until: float | None = None  # unknown callers told "busy" until then
 
-    def pick(self, fingerprint: str | None) -> None:
-        """This computer's panel opened on a computer (its key as TLS showed it), or closed."""
+    def pick(self, fingerprint: str | None) -> Request | None:
+        """This computer's panel opened on a computer (its key as TLS showed it), or closed. A
+        pick drops a request open from elsewhere, as Find computers does: it is returned for the
+        app to drop (its caller told BUSY)."""
         self.picked = None if fingerprint is None else fingerprint.lower()
         self._instead = False
+        if fingerprint is None:
+            return None
+        dropped, self.open = self.open, None
+        return dropped
 
     def ignoring(self, fingerprint: str, address: str = "") -> bool:
         """Whether Cancel ignores this key, or this caller's address (its host, the port aside),
@@ -841,11 +847,8 @@ class Requests:
         caller not a `member` while backing off, a request open until its pairing ends, its
         minutes included, the panel on another pick)."""
         fp = fingerprint.lower()
-        if self.ignoring(fp, address) or (not member and self.backing_off()):
-            return BUSY
-        if self.picked is not None:
-            if self.picked != fp:
-                return BUSY
+        if self.picked is not None and self.picked == fp:  # the computer the person picked here:
+            # before any ignore or back-off, so picking it always gets through
             if session.kept(self.computer, computer, own_called=True):
                 return CROSSED
             if self._instead:
@@ -853,7 +856,9 @@ class Requests:
             self._instead = True
             self.open = Request(fp, computer, address, self.clock.monotonic())
             return INSTEAD
-        if self.open is not None:
+        if self.ignoring(fp, address) or (not member and self.backing_off()):
+            return BUSY
+        if self.picked is not None or self.open is not None:
             return BUSY
         self.open = Request(fp, computer, address, self.clock.monotonic())
         return SHOW
@@ -875,9 +880,11 @@ class Requests:
 
     def find(self) -> Request | None:
         """Find computers pressed here: the request open from elsewhere, which the app drops (its
-        caller told BUSY), or None; the back-off reset."""
+        caller told BUSY), or None; the back-off reset, and every key and address Cancel ignores
+        forgotten: the person here is choosing whom to pair with."""
         dropped, self.open = self.open, None
         self.reset()
+        self._ignored = {}
         return dropped
 
 
@@ -1089,7 +1096,7 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         return None if e.they_pressed or unpressed_request else (f"{name} didn't answer", _NOTHING)
     if reason == BUSY:
         return (
-            (f"{name} is busy.", "Press Find computers there, then try again.")
+            (f"{name} is busy.", "Press Find computers there and pick this computer.")
             if e.by_other
             else None
         )

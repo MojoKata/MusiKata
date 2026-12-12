@@ -932,7 +932,7 @@ def test_find_computers_here_replaces_a_request_from_elsewhere():
     duo.a.closed(BUSY, True)
     assert duo.b.requests.open is None and pairing.ended_text(duo.b.ending, "Laptop") is None
     assert pairing.ended_text(duo.a.ending, "Desktop") == (
-        "Desktop is busy.", "Press Find computers there, then try again.",
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
     )  # fmt: skip
 
 
@@ -1147,7 +1147,7 @@ def test_the_listener_busy_closes_the_callers_panel_with_busy():
     pipe = Pipe(facts(A_ID), facts(B_ID), requests=r).start()
     assert pipe.b.ended == BUSY and pipe.a.ending == Ending(BUSY, True, True)
     assert pairing.ended_text(pipe.a.ending, "Desktop") == (
-        "Desktop is busy.", "Press Find computers there, then try again.",
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
     )  # fmt: skip
 
 
@@ -1703,8 +1703,8 @@ def test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_ow
     """t05 item 2: a caller renewing its request each minute held the one slot and the owner's
     own laptop was told busy 30 times of 30. Each request it lets time out now backs off every
     unknown caller, so it gets the slot ever more rarely; the owner's laptop, told "Desktop is
-    busy. Press Find computers there, then try again.", gets in once Find computers is pressed
-    on Desktop."""
+    busy. Press Find computers there and pick this computer.", gets in once Find computers is
+    pressed on Desktop."""
     clock = Clock()
     r = Requests(B_ID, clock)
     held = []
@@ -1722,7 +1722,7 @@ def test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_ow
     laptop = Duo(requests=r).begin()
     assert laptop.b.ended == BUSY and r.backing_off()
     assert pairing.ended_text(laptop.a.ending, "Desktop") == (
-        "Desktop is busy.", "Press Find computers there, then try again.",
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
     )  # fmt: skip
     r.find()
     assert Duo(requests=r).begin().b.shown
@@ -1862,3 +1862,91 @@ def test_a_members_own_key_under_another_members_id_moves_no_one(again):
     assert p.again == again and not pairing.new_key(records.work_out(), A_ID, fp(C_KEY))
     assert p.ended == session.MALFORMED and p.ending.detail == "a member's key under another id"
     assert p.records is None
+
+
+# ---------- no lock-out of the computers the person picks (re-review of S2, finding 2)
+
+LOW_ID = "00000000-0000-4000-8000-000000000001"  # a caller id lower than this computer's
+HIGH_ID = "ffffffff-0000-4000-8000-000000000002"  # this computer's, above every caller's
+
+
+@pytest.mark.parametrize("held", ["backing off", "key ignored", "address ignored", "nothing"])
+def test_the_picked_computer_gets_through_whatever_is_ignored_or_held_back(held):
+    """b02 items 2 and 4, b06 item 2: the key this computer's panel is on is asked about before
+    Cancel's list and the back-off: its call crossing this computer's own is kept as the crossing
+    rule says, never "busy"."""
+    r, clock = a_requests(HIGH_ID)
+    if held == "backing off":
+        strikes(r, clock, 6)
+    elif held == "key ignored":
+        r.ask(fp(A_KEY), LOW_ID, "192.168.1.41:50000")
+        r.cancel(fp(A_KEY), "192.168.1.41:50000")
+    elif held == "address ignored":  # another key, from the laptop's address, cancelled
+        r.ask(fp(M_KEY), C_ID, "192.168.1.41:61234")
+        r.cancel(fp(M_KEY), "192.168.1.41:61234")
+    r.pick(fp(A_KEY))
+    assert r.ask(fp(A_KEY), LOW_ID, "192.168.1.41:50001") == INSTEAD
+    r2, clock2 = a_requests(LOW_ID)  # the lower id here: its own call is the one kept
+    strikes(r2, clock2, 6)
+    r2.pick(fp(A_KEY))
+    assert r2.ask(fp(A_KEY), HIGH_ID, "a") == CROSSED
+
+
+def test_find_computers_forgets_what_cancel_ignored():
+    """b02 item 2: a request from the laptop's address under another key, cancelled: the real
+    laptop was busy for 30 minutes, even after Find computers; Find computers now forgets it."""
+    r, clock = a_requests()
+    r.ask(fp(M_KEY), C_ID, "192.168.1.41:61234")
+    r.cancel(fp(M_KEY), "192.168.1.41:61234")
+    assert r.ask(fp(A_KEY), A_ID, "192.168.1.41:50000") == BUSY
+    r.find()
+    assert not r.ignoring(fp(M_KEY), "192.168.1.41:1")
+    assert r.ask(fp(A_KEY), A_ID, "192.168.1.41:50000") == SHOW
+
+
+def test_a_pick_drops_a_request_open_from_elsewhere():
+    """b02 item 5: a request open, then a pick (Pair again on a line, no Find first) and the
+    picked key's call back: two were live at once. A pick drops the open one, as Find does."""
+    r, _ = a_requests(HIGH_ID)
+    assert r.ask(fp(C_KEY), C_ID, "c") == SHOW
+    dropped = r.pick(fp(M_KEY))
+    assert dropped.fingerprint == fp(C_KEY) and r.open is None
+    assert r.ask(fp(M_KEY), LOW_ID, "m") == INSTEAD and r.open.fingerprint == fp(M_KEY)
+    assert r.pick(None) is None and r.pick(fp(A_KEY)).fingerprint == fp(M_KEY)
+
+
+@pytest.mark.parametrize("find", [True, False])
+def test_a_flood_of_requests_never_keeps_out_computers_that_pick_each_other(find):
+    """b02 items 1 and 1b: an attacker calling the moment the back-off lets it, holding the slot
+    its minute, kept the owner's laptop busy 30 times of 30 (60 of 60 with no Find). The busy line
+    now says to pick this computer there: the laptop, picked here, is never busy."""
+    clock = Clock()
+    r = Requests(HIGH_ID, clock)
+    live, busy, through = None, 0, 0
+    for minute in range(30):
+        if find:
+            r.find()
+        r.pick(fp(A_KEY))  # the person picks the laptop here, as the busy line says there
+        for second in range(60):
+            if live is not None:
+                live.tick()
+                live = None if live.ended else live
+            if live is None and not r.backing_off():
+                key = keys.key_from_seed(hashlib.sha256(b"f%d.%d" % (minute, second)).digest())
+                live = Pairing(Me(HIGH_ID, "Desktop", B_KEY), clock, lambda: facts(HIGH_ID),
+                               requests=r, random=numbers(NB))  # fmt: skip
+                if not live.begin(False, B_KEY, key.public, C_ID):
+                    live = None
+            if second == 30:
+                laptop = Pairing(Me(HIGH_ID, "Desktop", B_KEY), clock, lambda: facts(HIGH_ID),
+                                 requests=r, random=numbers(NB))  # fmt: skip
+                laptop.begin(False, B_KEY, A_KEY.public, LOW_ID)
+                busy += laptop.ended == BUSY
+                through += laptop.instead
+                laptop.closed(session.LOST, False)
+            clock.advance(1.0)
+        r.pick(None)
+    assert busy == 0 and through == 30
+    assert pairing.ended_text(Ending(BUSY, True), "Desktop") == (
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
+    )  # fmt: skip
