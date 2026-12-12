@@ -129,7 +129,8 @@ def wire_items(frames, reader):
 class Pipe:
     """Two copies' exchanges over the wire's bytes, both ways, a round at a time: what each said
     in one round is read by the other in the next. `queued` is the most bytes one side gave at
-    once (what the edge holds for the other, A8.6's 4 MiB)."""
+    once (what the edge holds for the other, A8.6's 4 MiB). A side's Broken closes the connection,
+    as the engine does: nothing more is read either way (`closed`)."""
 
     def __init__(self, a, b):
         self.copies = (a, b)
@@ -139,6 +140,7 @@ class Pipe:
         self.queued = 0
         self.rounds = 0
         self.frames = [[], []]  # what each side read, round by round
+        self.closed = False
 
     def start(self):
         self.pending = [self._out(0, self.ex[0].start()), self._out(1, self.ex[1].start())]
@@ -146,6 +148,8 @@ class Pipe:
 
     def _out(self, side, out):
         self.events[side].extend(out.events)
+        if any(isinstance(e, logs.Broken) for e in out.events):
+            self.closed = True
         if any(isinstance(e, Stored) for e in out.events):  # applied at once, and said
             log = self.copies[side].log
             for identity in list(log.chains):
@@ -162,7 +166,7 @@ class Pipe:
         """Rounds until neither side says anything; `cut(side, items)` true ends the connection
         before `side` reads them."""
         for _ in range(rounds):
-            if not any(self.pending):
+            if self.closed or not any(self.pending):
                 return self
             to_b, to_a = self.pending
             items = [wire_items(to_a, self.readers[0]), wire_items(to_b, self.readers[1])]
@@ -1115,7 +1119,8 @@ def test_a_stream_whose_bytes_arent_its_fingerprint_is_refused():
     named = wire.Entry(None, A, 1, "ab" * 32, len(e.data))
     parts = [wire.Data(e.data[i : i + wire.MAX_DATA]) for i in range(0, len(e.data), wire.MAX_DATA)]
     out = ex.receive([named, *parts])
-    assert out.events == [Refused(logs.NOT_ITS_FINGERPRINT, A, 1)]
+    assert out.events[0] == Refused(logs.NOT_ITS_FINGERPRINT, A, 1)
+    assert [type(e) for e in out.events] == [Refused, logs.Broken]  # the connection closes
     assert b.log.highest(A) == 0 and not b.keeper.waits
 
 
@@ -1219,7 +1224,8 @@ def test_a_stream_resumed_past_a_waiting_file_lost_starts_again():
     out = ex.receive(
         [wire.Entry(None, A, 1, e.fingerprint, len(e.data), 1000), wire.Data(e.data[1000:])]
     )
-    assert out.events == [Refused(logs.NOT_WRITTEN, A, 1)] and b.log.highest(A) == 0
+    assert out.events[0] == Refused(logs.NOT_WRITTEN, A, 1) and b.log.highest(A) == 0
+    assert [type(e) for e in out.events] == [Refused, logs.Broken] and ex.pump().send == []
 
 
 def test_data_with_no_entry_named_is_passed_by():
@@ -1271,7 +1277,7 @@ def test_an_entry_that_cant_be_stored_or_read_is_said_and_the_rest_go_on():
     a.write(2)
     b.keeper.fail.add("keep")
     pipe = exchanged(a, b)
-    assert pipe.of(1, Refused) == [Refused(logs.NOT_STORED, A, 1)]  # and 2 waits on it
+    assert pipe.of(1, Refused) == [Refused(logs.NOT_STORED, A, 1)] and pipe.closed
     b.keeper.fail.clear()
     a.keeper.fail.add("read")
     pipe = exchanged(a, b)
@@ -1281,6 +1287,55 @@ def test_an_entry_that_cant_be_stored_or_read_is_said_and_the_rest_go_on():
     assert exchanged(a, b) and b.log.highest(A) == 0
     a.keeper.entries[A, 1] = b"{}"  # its bytes no longer its fingerprint
     assert exchanged(a, b) and b.log.highest(A) == 0
+
+
+@pytest.mark.parametrize("fails", ["keep", "write", "fingerprint"])
+def test_an_entry_that_cant_be_kept_closes_the_connection_and_the_next_brings_the_log(fails):
+    """Review finding 4: an entry refused once (a full disk, a file a scanner held) stalled its log
+    for the connection's life: the sender had moved past it, and every later entry was a gap,
+    passed by. The receiver closes the connection (Broken, after the Refused), and the next one
+    brings the whole log; a stream resumes from its waiting file."""
+    size = 300 if fails == "keep" else INLINE_MAX + 100
+    a, b = Copy(A, PC1), Copy(B, PC2)
+    a.write(1, pad=size)
+    a.write(4)
+    count = itertools.count()
+    if fails == "keep":
+        real_keep = b.keeper.keep
+        b.keeper.keep = lambda e: next(count) > 0 and real_keep(e)
+    elif fails == "write":
+        real_write = b.keeper.write_waiting
+        b.keeper.write_waiting = lambda *args: next(count) != 1 and real_write(*args)
+    else:
+        real_finish = b.keeper.finish_waiting
+        b.keeper.finish_waiting = lambda *args: b"x" if next(count) == 0 else real_finish(*args)
+    why = {"keep": logs.NOT_STORED, "write": logs.NOT_WRITTEN}.get(fails, logs.NOT_ITS_FINGERPRINT)
+    pipe = exchanged(a, b)
+    assert pipe.closed and pipe.of(1, Refused) == [Refused(why, A, 1)]
+    assert [type(e) for e in pipe.events[1]][-2:] == [Refused, logs.Broken]
+    assert b.log.highest(A) == 0
+    pipe = exchanged(a, b)
+    assert not pipe.closed and b.log.highest(A) == 5 and held(a) <= held(b)
+    assert not b.keeper.waits
+
+
+def test_a_copy_whose_store_fails_once_closes_and_takes_the_log_on_the_next_connection():
+    """Review finding 4, in the simulation (s5_refused_stall.py): one store failing on an open
+    connection left the other copy 25 entries ahead for as long as it stayed up."""
+    sim = paired(2)
+    sim._call(0, 1)  # one connection
+    sim.run()
+    keeper = sim.copies[1].keeper
+    real, count = keeper.keep, itertools.count()
+    keeper.keep = lambda e: next(count) > 0 and real(e)
+    for _ in range(5):
+        sim.write(0)
+    sim.run()
+    refused = sim.log_events(1, Refused)
+    assert [r.reason for r in refused] == [logs.NOT_STORED] and sim.log_events(1, logs.Broken)
+    assert sim.held(0) != sim.held(1) and not sim._links_of(1)  # closed, not left stalled
+    sim.heal()
+    assert sim.held(0) == sim.held(1)
 
 
 def test_a_big_entry_that_cant_be_read_halfway_breaks_the_connection():
@@ -1419,9 +1474,11 @@ def test_two_sessions_piped_in_memory_exchange_their_logs_a_big_entry_among_them
             send(side, exchanges[side].receive(items))
 
     def send(side, out):
+        s = sessions[side]
         for m in out.send:
-            s = sessions[side]
             handle(side, s.send_data(m.chunk) if isinstance(m, wire.Data) else s.send(m))
+        if any(isinstance(e, logs.Broken) for e in out.events):  # as the engine closes on it
+            handle(side, s.close(session.BROKEN))
 
     handle(1, sessions[1].start())
     handle(0, sessions[0].start())

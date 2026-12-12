@@ -23,7 +23,8 @@ ends with.
 It carries the log (#179, S1): each copy holds a `log.Log` of abstract entries in a MemoryKeeper,
 makes entries in its own log (`write`, one past a message's 1 MiB with `big`), and runs an
 `log.Exchange` on each connection once ready, every entry it stores passed on to its other
-connections (a copy between two others relays), applied at once unless held at a newer format.
+connections (a copy between two others relays), applied at once unless held at a newer format; the
+exchange's Broken closes its connection, as the engine does.
 
 It carries a folder per copy (#179, S2), once `start` gives the library every copy begins from: each
 copy's folder is an in-memory model (path to whole hash, audio hash, fields, non-sound
@@ -633,17 +634,16 @@ class Sim:
         says sent through its session while the connection is ready."""
         c, s = self.copies[side], link.sessions[side]
         other = link.listener if side == link.caller else link.caller
-        grew = False
+        grew = broken = False
         for event in out.events:
             c.events.append((other, event))
-            if isinstance(event, logs.Stored):
-                grew = True
-            elif isinstance(event, logs.Broken):  # pragma: no cover - a keeper read failing
-                self._step(link, side, s.close(session.BROKEN))
-                return
+            grew = grew or isinstance(event, logs.Stored)
+            broken = broken or isinstance(event, logs.Broken)
         if grew:
             self._apply(side)
-        for item in out.send:
+        if broken:  # closed, as the engine closes it: the copies connect again later
+            self._step(link, side, s.close(session.BROKEN))
+        for item in [] if broken else out.send:
             if not s.ready:
                 break
             sent = s.send_data(item.chunk) if isinstance(item, wire.Data) else s.send(item)

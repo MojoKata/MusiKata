@@ -51,7 +51,10 @@ copy is (Behind). A copy that applied more of a log than it holds (its files los
 from the other's first entry kept. An entry whose message would pass 1 MiB is sent named, its bytes
 in data frames from where the receiver's waiting file stops (`have`'s `waiting`: those of entries
 it can take next), which the receiver writes as they come when its log can take the entry next
-(`Log.takes`; else they are passed by) and checks against the fingerprint once whole.
+(`Log.takes`; else they are passed by) and checks against the fingerprint once whole. An entry the
+other sent that can't be kept here (not stored, its waiting file not written, its bytes not its
+fingerprint) closes the connection (Broken): the other has moved past it, and the next connection
+sends it again.
 
 **Dropping** (A8.10): an entry is stable when every member but this copy has said it has applied it
 (in a `have`'s `applied`, or in an entry it made, by its `seen`) at a moment after which this copy
@@ -892,8 +895,12 @@ class Refused:
 
 @dataclass(frozen=True)
 class Broken:
-    """This side can't go on (a held entry past a message can't be read halfway): close the
-    connection."""
+    """This side can't go on: whoever runs the exchange closes the connection (the engine; in the
+    tests the simulation and the pipes), and the copies connect again after A8.6's wait, the next
+    `have` saying what this copy holds. A held entry past a message can't be read halfway, or an
+    entry the other sent couldn't be kept here (NOT_STORED, NOT_WRITTEN, NOT_ITS_FINGERPRINT, said
+    in a Refused before it): the other has moved past it, and every later entry of its log would
+    be passed by as a gap for the connection's life."""
 
     reason: str
 
@@ -956,6 +963,7 @@ class Exchange:
         self._shown: set[str] = set()  # logs forked whose entry showing it was sent
         self._out: _Stream | None = None
         self._in: _Stream | None = None
+        self.broken = False  # Broken said: nothing more is taken or said
 
     @property
     def unacked(self) -> int:
@@ -982,6 +990,8 @@ class Exchange:
         send."""
         out = Out()
         for item in items:
+            if self.broken:
+                break
             if isinstance(item, wire.Have):
                 self._have(out, item)
             elif isinstance(item, wire.Entry):
@@ -1060,8 +1070,9 @@ class Exchange:
         if s.write and not self.log.takes(s.log, s.n):
             s.write = False  # come meanwhile through another connection: the rest passed by
         if s.write and not self.keeper.write_waiting(s.log, s.n, s.fp, s.at, data.chunk):
-            s.write = False
-            out.events.append(Refused(NOT_WRITTEN, s.log, s.n))
+            self._in = None
+            self._refuse(out, NOT_WRITTEN, s.log, s.n)
+            return
         s.at += len(data.chunk)
         if s.at >= s.size:
             self._finish(out)
@@ -1075,7 +1086,7 @@ class Exchange:
         data = self.keeper.finish_waiting(s.log, s.n, s.fp)
         if data is None or fingerprint(data) != s.fp:
             self.keeper.drop_waiting(s.log, s.n, s.fp)
-            out.events.append(Refused(NOT_ITS_FINGERPRINT, s.log, s.n))
+            self._refuse(out, NOT_ITS_FINGERPRINT, s.log, s.n)
             return
         try:
             entry = read(data)
@@ -1098,10 +1109,22 @@ class Exchange:
         if verdict != NEW:
             return
         if not self.keeper.keep(entry):
-            out.events.append(Refused(NOT_STORED, entry.log, entry.n))
+            self._refuse(out, NOT_STORED, entry.log, entry.n)
             return
         added = self.log.add(entry, _now_ms(self.clock))
         out.events.append(Stored(entry, added.ahead))
+
+    def _refuse(self, out: Out, reason: str, identity: str, n: int) -> None:
+        """An entry the other sent couldn't be kept here: said, and the connection closed (Broken),
+        or the other, which has moved past it, would send every later one of its log for nothing."""
+        out.events.append(Refused(reason, identity, n))
+        self._break(out, f"{identity} {n} {reason}")
+
+    def _break(self, out: Out, reason: str) -> None:
+        self.broken = True
+        self._out = None
+        self._said = None  # nothing more is said: the connection closes
+        out.events.append(Broken(reason))
 
     # ----- what goes out
 
@@ -1163,9 +1186,7 @@ class Exchange:
         size = min(wire.MAX_DATA, s.size - s.at)
         chunk = self.keeper.read(s.log, s.n, s.at, size)
         if chunk is None or len(chunk) != size:
-            self._out = None
-            out.events.append(Broken(f"{s.log} {s.n} can't be read past {s.at} bytes"))
-            self._said = None  # nothing more is said: the connection closes
+            self._break(out, f"{s.log} {s.n} can't be read past {s.at} bytes")
             return False
         out.send.append(Data(chunk))
         self._sent += size
