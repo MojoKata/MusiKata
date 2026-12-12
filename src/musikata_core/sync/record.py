@@ -149,7 +149,7 @@ class Row:
         out yet is no difference)."""
         return (
             self.key == other.key
-            and canonical(dict(self.fields)) == canonical(dict(other.fields))
+            and _set_fields(self.fields) == _set_fields(other.fields)
             and (None in (self.nonsound, other.nonsound) or self.nonsound == other.nonsound)
         )
 
@@ -169,6 +169,11 @@ class Row:
         return out
 
 
+def _set_fields(fields: Mapping[str, Any]) -> str:
+    """Fields in one form, a field null the same as one absent (no value either way)."""
+    return canonical({k: v for k, v in fields.items() if v is not None})
+
+
 def _hex(v: object, name: str) -> str | None:
     if v is None:
         return None
@@ -182,10 +187,10 @@ def row_of(v: object) -> Row:
     if not isinstance(v, dict):
         raise RecordError("a row isn't an object")
     path, size = v.get("path"), v.get("size", 0)
-    if not isinstance(path, str) or not path or path != wire.clean(path, len(path)):
-        raise RecordError("a row's path isn't text without control characters")
-    if path.startswith("/") or ".." in path.split("/") or "" in path.split("/"):
-        raise RecordError(f"{path!r:.80} isn't a path under the root")
+    if not isinstance(path, str):
+        raise RecordError("a row's path isn't text")
+    if (why := merge.path_wrong(path)) is not None:  # a path, not display text: any name a
+        raise RecordError(f"{path!r:.80} {why}")  # filesystem holds, control characters too
     if type(size) is not int or not 0 <= size <= wire.MAX_FILE:
         raise RecordError(f"{path!r:.80}: size isn't a number of bytes")
     h, sha, nonsound = _hex(v.get("hash"), "hash"), _hex(v.get("sha256"), "sha256"), None
@@ -231,6 +236,7 @@ class Record:
     rows: Mapping[str, Row] = field(default_factory=dict)
     compare: bool = False
     extra: Mapping[str, Any] = field(default_factory=dict)
+    unread: tuple[Any, ...] = ()  # rows a later version wrote this one can't read: kept as they are
 
     def after(self, log: logs.Log, rows: Mapping[str, Row], computer: str | None = None) -> Record:
         """The record once what it differed in is logged (or a batch applied): its rows, and its
@@ -261,7 +267,7 @@ class Record:
             out["shared"] = dict(sorted(self.shared.items()))
         if self.compare:
             out["compare"] = True
-        out["songs"] = [self.rows[p].to_json() for p in sorted(self.rows)]
+        out["songs"] = [self.rows[p].to_json() for p in sorted(self.rows)] + list(self.unread)
         return out | {k: v for k, v in self.extra.items() if k not in out}
 
 
@@ -346,12 +352,13 @@ def from_file(data: Mapping[str, Any] | None) -> Found:
             raise RecordError("songs isn't a list")
     except RecordError as e:
         return Found(None, (f"it isn't a song record ({e}): the folder is compared again",))
-    rows, problems = {}, []
+    rows, problems, unread = {}, [], []
     for v in songs:
         try:
             r = row_of(v)
         except RecordError as e:
-            problems.append(f"a row passed by: {e}")
+            problems.append(f"a row kept unread: {e}")
+            unread.append(v)
             continue
         if r.path in rows:
             problems.append(f"{r.path!r:.80} twice: the first kept")
@@ -359,7 +366,9 @@ def from_file(data: Mapping[str, Any] | None) -> Found:
         rows[r.path] = r
     extra = {k: v for k, v in data.items() if k not in (*_TOP, "songs")}
     compare = data.get("compare") is True
-    record = Record(library, identity, computer, n, fp, seen, dict(shared), rows, compare, extra)
+    record = Record(
+        library, identity, computer, n, fp, seen, dict(shared), rows, compare, extra, tuple(unread)
+    )
     return Found(record, tuple(problems))
 
 
@@ -693,11 +702,14 @@ def difference(
     old: dict[str, Row] = {}  # the record's rows the difference looks at
     new: dict[str, Row] = {}  # the scan's
     compare, waiting = [], []
+    away: dict[str, Row] = {}  # the record's rows under a folder that can't be reached
     for path, r in record.items():
         if is_excluded(path):
             continue  # forgotten: the exclusion travels apart
         if is_unreachable(path) or is_included(path):
             rows[path] = r
+            if is_unreachable(path):
+                away[path] = r
         elif nfc(path) not in made:
             old[path] = r
     for path in sorted(scanned):  # what sync made is the baseline at its paths, never the scan
@@ -708,7 +720,8 @@ def difference(
         if is_excluded(path) or is_unreachable(path):
             continue
         if is_included(path):
-            compare.append(path)
+            compare.append(path)  # compared, never logged: the record holds it from now on
+            rows[path] = r
         elif nfc(path) in made and path in old and _sync_made(old[path], r):
             rows[path] = r  # sync's own: taken, never logged
             del old[path]
@@ -748,6 +761,13 @@ def difference(
             moves.append((p, paired[p]))
         else:
             gone.append(p)
+    for p in sorted(away):  # moved out of a folder that can't be reached now: a move from there
+        came_there = by_key.get(away[p].key)
+        if came_there and away[p].ident is not None:
+            to = came_there.pop(0)
+            moves.append((p, to))
+            old[p] = away[p]
+            del rows[p]
     moved_to = {to: frm for frm, to in moves}
     out: dict[str, list[dict[str, Any]]] = {k: [] for k in ORDER}
 
@@ -764,6 +784,9 @@ def difference(
         if before.song != now.song:  # the same bytes, read as a song once: still that song
             song = before if before.song else now
             return replace(song, path=now.path, sha256=now.sha256 or before.sha256)
+        if before.playlist and not now.playlist:  # read as no playlist this time (cut short
+            waiting.append(now.path)  # while written): it waits, as an unreadable song does
+            return before
         if before.playlist or now.playlist:
             if canonical(before.rule) != canonical(now.rule):
                 out[logs.RULE].append({"path": now.path, "rule": now.rule})
@@ -778,7 +801,10 @@ def difference(
         if fields:
             out[logs.TAGS].append(_named(now) | {"fields": fields})
             return replace(now, nonsound=nonsound)
-        if nonsound != before.nonsound and before.nonsound is not None:
+        outside = nonsound != before.nonsound and before.nonsound is not None
+        if before.nonsound is None and None not in (before.sha256, now.sha256):
+            outside = before.sha256 != now.sha256  # no fingerprint yet: its bytes tell
+        if outside:
             done = hashed(now)
             if done is None:
                 waiting.append(now.path)
@@ -811,12 +837,18 @@ def difference(
                 continue
             out[logs.FILE].append(_new(done))
             rows[path] = done
+    unhashed = {(scanned[p].song, scanned[p].size) for p in waiting if p in scanned
+                and scanned[p].ident is None}  # fmt: skip
     for path in gone:
         if path in new and path not in moved_to:
             continue  # replaced, above
         r = old[path]
         if merge.nfc(path) in held:
             rows[path] = r  # R2.10.1's question open: kept, nothing logged
+            continue
+        if (r.song, r.size) in unhashed or unreachable:  # moved where it can't be told yet: to
+            rows[path] = r  # a file not hashed yet, or a folder that can't be reached; it waits
+            waiting.append(path)
             continue
         out[logs.MISSING].append(_named(r) | {"size": r.size})
     changes = [c for kind in ORDER for c in _entries(kind, out[kind])]
@@ -1039,7 +1071,7 @@ def plan(theirs: Mapping[str, Row], mine: Mapping[str, Row], *, back_in: bool = 
     for p in sorted(theirs):
         t = theirs[p]
         key = name_key(p)
-        m = names.get(key)
+        m = p if p in mine and p not in matched else names.get(key)  # the exact path first
         if m is not None and m not in matched:
             matched.add(m)
             taken.add(key)

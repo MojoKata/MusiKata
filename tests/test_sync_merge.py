@@ -1298,7 +1298,8 @@ def test_a_file_moved_off_its_renamed_name_stays_where_it_went_when_the_plain_on
     [
         "../../outside.flac", "/etc/cron.d/x", "a/../../up.flac", "C:/Windows/x.flac",
         "c:x.flac", "a\\b.flac", "a//b.flac", "a/./b.flac", "a/x.flac/", "a/\x00b.flac",
-        ".musikata/sync/cluster.json", ".MusiKata/x.flac",
+        ".musikata/sync/cluster.json", ".MusiKata/x.flac", ".musikata./x.flac",
+        ".musikata /x.flac", ".MUSIKATA. ./x.flac", ".musikata. /x",
     ],
 )  # fmt: skip
 def test_a_change_naming_a_path_not_under_the_root_or_in_musikatas_own_is_passed_by(to):
@@ -1863,3 +1864,40 @@ def test_a_trash_reaches_every_file_of_a_song_split_by_a_replacement_it_never_sa
     assert rip["hash"] in {t.hash for t in out.trashed}
     assert any((A, 1) in {i.ref for i in c.items} and (B, 2) in {i.ref for i in c.items}
                for c in conflicts(out, TRASH))  # fmt: skip
+
+
+def test_a_renamed_file_back_from_the_trash_beside_its_taken_name_is_renamed_from_the_plain():
+    """Laptop moves a file onto p/Y ("(Laptop)"), trashes it, and moves another there, which
+    takes "(Laptop)"; Desktop's edit apart brings the first back: beside the plain name, " (Laptop
+    2)", never "(Laptop) (Laptop)"."""
+    y = merge.File(digest("Y"), 40, digest("audio Y"), {"title": "Y"}, None, 1)
+    x1 = merge.File(digest("X1"), 40, digest("audio X1"), {"title": "X1"}, None, 2)
+    x2 = merge.File(digest("X2"), 40, digest("audio X2"), {"title": "X2"}, None, 3)
+    base = Library({"p/Y.flac": y, "a/1.flac": x1, "a/2.flac": x2})
+    es = [
+        entry(B, 1, 10, "move", {"from": "a/1.flac", "to": "p/Y.flac", "hash": x1.hash}),
+        entry(B, 2, 20, "trash", {"path": "p/Y (Laptop).flac", "hash": x1.hash}),
+        entry(B, 3, 30, "move", {"from": "a/2.flac", "to": "p/Y.flac", "hash": x2.hash}),
+        entry(A, 1, 1, "settings", {"setting": "s", "value": 1}),
+        entry(A, 2, 2, "settings", {"setting": "s", "value": 2}),
+        entry(A, 3, 35, "tags", {"path": "a/1.flac", "hash": x1.hash, "fields": {"title": "e"}}),
+    ]
+    out = land(base, es)
+    assert set(out.library.files) == {"p/Y.flac", "p/Y (Laptop).flac", "p/Y (Laptop 2).flac"}
+    assert out.library.files["p/Y (Laptop 2).flac"].fields["title"] == "e"
+
+
+def test_one_file_added_on_two_computers_and_trashed_on_one_stays_listed():
+    """Desktop adds N; Laptop, apart, adds the same file at the same path and trashes it: one
+    file, which Desktop's add keeps against Laptop's trash, listed (it went everywhere unlisted)."""
+    n = song_file("N", title="N")
+    add = {"path": "new/N.flac", "sha256": n.sha256, "size": n.size, "hash": n.hash,
+           "fields": {"title": "N"}}  # fmt: skip
+    es = [entry(A, 1, 10, "file", add), entry(B, 1, 20, "file", add),
+          entry(B, 2, 30, "trash", {"path": "new/N.flac", "hash": n.hash})]  # fmt: skip
+    out = outcomes(Library(), es)
+    assert list(out.library.files) == ["new/N.flac"]
+    (listing,) = conflicts(out, TRASH)
+    assert {(i.ref, i.kind) for i in listing.items} == {((A, 1), "file"), ((B, 2), "trash")}
+    alone = outcomes(Library(), [entry(B, 1, 20, "file", add), es[2]])
+    assert alone.library.files == {} and not conflicts(alone, TRASH)

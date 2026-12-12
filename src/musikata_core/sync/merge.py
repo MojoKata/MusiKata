@@ -447,20 +447,27 @@ def _str(c: Mapping[str, Any], key: str) -> str:
 _DRIVE = re.compile(r"[A-Za-z]:")
 
 
+def path_wrong(path: str) -> str | None:
+    """Why `path` isn't a path a change or a row may name (None when it is): under the root, with
+    `/` between its parts, none of them empty, `.` or `..`, no drive, backslash or NUL (as
+    `history.under_root`), and not in the root's `.musikata` in any case or Unicode form, nor as
+    Windows reads it (`.musikata.` and `.musikata ` are it there: trailing dots and spaces go).
+    One check for the merge's changes and the record's and a snapshot's rows."""
+    parts = path.split("/")
+    if not path or "\\" in path or "\0" in path or _DRIVE.match(path):
+        return "isn't a path under the root"
+    if any(p in ("", ".", "..") for p in parts):
+        return "isn't a path under the root"
+    if name_key(parts[0]).rstrip(" .") == ".musikata":
+        return "isn't a path under the root"
+    return None
+
+
 def _path(c: Mapping[str, Any], key: str) -> str:
-    """A path a change names, NFC: under the root, with `/` between its parts, none of them
-    empty, `.` or `..`, no drive, backslash or NUL (as `history.under_root`), and not in the
-    root's `.musikata` (MusiKata's own files, in any case); else _Bad, the change passed by."""
+    """A path a change names, NFC (`path_wrong`); else _Bad, the change passed by."""
     v = _str(c, key)
-    parts = v.split("/")
-    if (
-        "\\" in v
-        or "\0" in v
-        or _DRIVE.match(v)
-        or any(p in ("", ".", "..") for p in parts)
-        or parts[0].casefold() == ".musikata"
-    ):
-        raise _Bad("isn't a path under the root")
+    if (why := path_wrong(v)) is not None:
+        raise _Bad(why)
     return nfc(v)
 
 
@@ -784,6 +791,10 @@ class _Landing:
                 had = [Item(p.ref, p.computer, p.time, theirs.get(key), p.kind)]
             assert s.placer is not None  # a file entry's
             into.fields[key] = self._set(had, s.placer, mine.get(key), theirs.get(key))
+        assert s.placer is not None  # each add keeps the file against a trash made apart
+        for add in (into.placer, s.placer):  # from it: one computer's trash of its own add
+            if add is not None and add.kind == logs.FILE:  # never takes another's with it
+                self._keep(into, add)
 
     def _resolve(self, path: str, ident: str | None) -> _Song | None:
         """The song the entry landing names: the one known by its name (path and hash) in its
@@ -1153,7 +1164,12 @@ class _Landing:
                 self._occupy(first, s.path)
         elif not trashed and s.trashed:
             s.trashed = False
-            self._put(s, s.path)
+            at = s.path  # back at its name; one renamed whose name was taken since, beside the
+            if s.plain is not None and self._occupant(s, at) is not None:  # plain name again
+                self._renamed(s, None)
+                at = s.files_with or at
+                s.files_with = None
+            self._put(s, at)
 
     # ----- what lost
 

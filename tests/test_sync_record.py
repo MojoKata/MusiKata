@@ -140,7 +140,8 @@ def test_a_record_whose_envelope_isnt_one_is_no_record_and_says_why(change):
         "a row",
         {"size": 1, "hash": digest("a")},
         {"path": "", "hash": digest("a")},
-        {"path": "a\x07.flac", "hash": digest("a")},
+        {"path": "a\\b.flac", "hash": digest("a")},
+        {"path": ".musikata./x.flac", "hash": digest("a")},
         {"path": "/abs.flac", "hash": digest("a")},
         {"path": "../up.flac", "hash": digest("a")},
         {"path": "a//b.flac", "hash": digest("a")},
@@ -155,12 +156,24 @@ def test_a_record_whose_envelope_isnt_one_is_no_record_and_says_why(change):
         {"path": "a.m3u8", "sha256": digest("a"), "lines": "x"},
     ],
 )
-def test_a_row_that_isnt_one_is_dropped_and_said_the_rest_kept(row):
+def test_a_row_that_isnt_one_is_kept_unread_and_said_the_rest_read(row):
+    """A row this version can't read (a later one's, or broken) is kept as it is and written
+    back, never dropped (it was, and its file was logged new after every start)."""
     data = a_record().to_file()
     data["songs"] = [row, *data["songs"]]
     found = record.from_file(data)
     assert found.record is not None and found.record.rows == a_record().rows
-    assert len(found.problems) == 1 and "passed by" in found.problems[0]
+    assert len(found.problems) == 1 and "kept unread" in found.problems[0]
+    assert found.record.unread == (row,) and row in found.record.to_file()["songs"]
+
+
+def test_a_rows_path_is_a_path_not_display_text():
+    """A name with a control or bidi character, which any filesystem holds, is read back as it was
+    written (it was refused, and its file logged new after every start)."""
+    odd = [song("a\x07.flac", "1"), song("b/\u202ex.flac", "2"), song("c/x\n.flac", "3")]
+    r = dataclasses.replace(a_record(), rows=by_path(*odd))
+    found = record.from_file(json.loads(json.dumps(r.to_file())))
+    assert found.problems == () and found.record.rows == r.rows
 
 
 def test_a_path_twice_keeps_the_first_and_a_row_reads_in_upper_case_hex_as_lower():
@@ -776,6 +789,36 @@ def test_a_file_of_shared_audio_moved_off_a_path_another_file_now_holds_is_that_
     assert [x["path"] for x in kinds_[logs.MISSING]] == ["A/s4.flac"]
 
 
+def test_a_playlist_read_as_none_once_waits_and_loses_nothing():
+    """A smart playlist cut short while written reads as no playlist: it waits, as an unreadable
+    song does (its rule was logged null, and every copy's playlist file trashed by the next
+    scan's replace); read again unchanged, nothing is logged."""
+    smart = Row(LIST, 10, None, digest("v1"), None, {}, None, None, {"rating": 4})
+    garbled = Row(LIST, 4, None, digest("garbled"))
+    d = difference({LIST: smart}, {LIST: garbled}, whole=whole)
+    assert d.changes == () and d.waiting == (LIST,) and d.rows[LIST] == smart
+    assert difference(d.rows, {LIST: smart}, whole=whole).changes == ()
+    plain = Row(LIST, 10, None, digest("v1"), lines=(("A/s.flac", digest("one")),))
+    d = difference({LIST: plain}, {LIST: garbled}, whole=whole)
+    assert d.changes == () and d.rows[LIST] == plain
+
+
+def test_a_field_null_is_the_same_as_absent_in_two_rows():
+    assert song(year=None).same_as(song()) and not song(year=1).same_as(song())
+
+
+def test_the_plan_matches_the_exact_path_before_a_case_twin():
+    """The receiver holds the case twins a/Song.flac and a/song.flac as the sender does: each
+    agrees with its own (one was held as a name clash); a sender holding only a/song.flac agrees
+    with it, never matched to a/Song.flac as two files at one path."""
+    twins = by_path(song("a/Song.flac", "1"), song("a/song.flac", "2"))
+    p = plan(twins, twins)
+    assert sorted(t.path for t, _ in p.agree) == ["a/Song.flac", "a/song.flac"] and not p.held
+    p = plan(by_path(song("a/song.flac", "2")), twins)
+    assert [(t.path, m.path) for t, m in p.agree] == [("a/song.flac", "a/song.flac")]
+    assert [r.path for r in p.here] == ["a/Song.flac"] and not p.held
+
+
 def test_r2_10_1s_question_open_remove_and_keep_them():
     """Open: nothing gone logged, the record keeps them; Remove: logged as missing; Keep them:
     nothing, and the record still holds them, so the next scan finds them or asks again."""
@@ -794,7 +837,42 @@ def test_a_folder_excluded_is_forgotten_and_one_included_again_compared_never_lo
     diff = difference(by_path(inside, outside_), by_path(outside_), excluded=["Old"])
     assert diff.changes == () and diff.rows == by_path(outside_)
     back = difference(diff.rows, by_path(inside, outside_), included=["Old/"])
-    assert back.changes == () and back.compare == ("Old/a.flac",) and back.rows == diff.rows
+    assert back.changes == () and back.compare == ("Old/a.flac",)
+    assert back.rows == by_path(inside, outside_)  # the record holds it: compared, never logged
+    assert difference(back.rows, by_path(inside, outside_)).changes == ()  # a restart after
+
+
+def test_a_song_moved_into_or_out_of_a_folder_that_cant_be_reached_is_never_file_and_missing():
+    """Moved into a linked folder whose drive is away: the song gone waits (it was logged missing,
+    then a file when the drive came back); moved out of one: a move from there (it was a new
+    file, then missing)."""
+    into = difference(by_path(song("A/s.flac")), {}, unreachable=["NAS"])
+    assert into.changes == () and into.waiting == ("A/s.flac",) and "A/s.flac" in into.rows
+    out = difference(by_path(song("NAS/s.flac")), by_path(song("B/s.flac")), unreachable=["NAS"])
+    assert kinds(out) == [(logs.MOVE, [{"from": "NAS/s.flac", "to": "B/s.flac",
+                                        "hash": digest("one")}])]  # fmt: skip
+    assert sorted(out.rows) == ["B/s.flac"]
+
+
+def test_a_file_gone_while_a_new_one_of_its_size_waits_on_its_hash_waits_too():
+    """A booklet moved while its whole hash can't be worked out (locked): missing now and a new
+    file at the next scan, as it was, or a move once hashed."""
+    rec = by_path(other("A/booklet.pdf", "booklet"), song("A/s.flac"))
+    scan = by_path(Row("B/booklet.pdf", 50, None, None), song("A/s.flac"))
+    d = difference(rec, scan, whole=lambda p: None)
+    assert d.changes == () and "A/booklet.pdf" in d.rows
+    d2 = difference(d.rows, by_path(other("B/booklet.pdf", "booklet"), song("A/s.flac")))
+    assert [c.kind for c in d2.changes] == [logs.MOVE]
+
+
+def test_a_song_without_a_fingerprint_yet_changed_outside_is_told_by_its_whole_hash():
+    """The record has no fingerprint for it yet but its whole hash: the scan finding other bytes
+    with the same fields is an outside change (it took any silently)."""
+    before = song(sha=digest("w1"), nonsound=None)
+    now = dataclasses.replace(before, sha256=digest("w2"), nonsound=digest("n2"))
+    assert [c.kind for c in difference(by_path(before), by_path(now)).changes] == [logs.OUTSIDE]
+    same = dataclasses.replace(before, nonsound=digest("n2"))
+    assert difference(by_path(before), by_path(same)).changes == ()
 
 
 def test_the_whole_root_unreachable_keeps_everything():
