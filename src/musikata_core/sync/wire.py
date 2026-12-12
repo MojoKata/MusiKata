@@ -562,6 +562,144 @@ def parse(message: Message) -> Kind | Unrecognized:
     return kind.parse(message)
 
 
+# ---------- the pairing's kinds of message (A8.8)
+#
+# The session hands a `pair` connection's messages of these types to the pairing (`pairing`), which
+# reads them with `parse_pairing`; they aren't the session's own kinds, so on any other connection,
+# or before the pairing begins, they are as unknown to it as any type (`records`, the session's
+# kind, it hands to the pairing too while pairing).
+
+
+def _bool(message: Message, name: str) -> bool:
+    value = _field(message, name)
+    if type(value) is not bool:
+        raise MessageError(f"{message['type']}: {name} not true or false")
+    return value
+
+
+@dataclass(frozen=True)
+class Commit:
+    """Each side's first pairing message: its display name (all either learns of the other before
+    the words are confirmed, R20.10) and its commit, the SHA-256 that binds its random number to
+    both keys before either is revealed (A8.8)."""
+
+    type: ClassVar[str] = "commit"
+    name: str
+    commit: bytes
+
+    @classmethod
+    def parse(cls, message: Message) -> Commit:
+        return cls(_text(message, "name", MAX_NAME), _hex(message, "commit", 32))
+
+    def to_wire(self) -> Message:
+        return {"type": self.type, "name": clean(self.name, MAX_NAME), "commit": self.commit.hex()}
+
+
+@dataclass(frozen=True)
+class Reveal:
+    """A side's random number, sent once it holds the other's commit (A8.8)."""
+
+    type: ClassVar[str] = "reveal"
+    number: bytes
+
+    @classmethod
+    def parse(cls, message: Message) -> Reveal:
+        return cls(_hex(message, "number", 32))
+
+    def to_wire(self) -> Message:
+        return {"type": self.type, "number": self.number.hex()}
+
+
+@dataclass(frozen=True)
+class Confirm:
+    """Pair pressed on the side that sends it, its words compared."""
+
+    type: ClassVar[str] = "confirm"
+
+    @classmethod
+    def parse(cls, message: Message) -> Confirm:
+        return cls()
+
+    def to_wire(self) -> Message:
+        return {"type": self.type}
+
+
+@dataclass(frozen=True)
+class Facts:
+    """What a side says of its copy once both confirms crossed (A8.8): its computer id, its library
+    id, the cluster it is paired in (absent when none), the cluster whose records it holds but is
+    out of (re-keyed or removed: absent when none), whether its folder is empty, the library's size
+    and its disk's size and free space, in bytes."""
+
+    type: ClassVar[str] = "facts"
+    computer: str
+    library: str
+    cluster: str | None
+    former: str | None
+    empty: bool
+    size: int
+    disk: int
+    free: int
+
+    @classmethod
+    def parse(cls, message: Message) -> Facts:
+        def fingerprint(name: str) -> str | None:
+            return _hex(message, name, 32).hex() if name in message else None
+
+        return cls(
+            _text(message, "computer", MAX_ID),
+            _text(message, "library", MAX_ID),
+            fingerprint("cluster"),
+            fingerprint("former"),
+            _bool(message, "empty"),
+            _int(message, "size", 0, MAX_FILE),
+            _int(message, "disk", 0, MAX_FILE),
+            _int(message, "free", 0, MAX_FILE),
+        )
+
+    def to_wire(self) -> Message:
+        out: Message = {"type": self.type, "computer": self.computer, "library": self.library}
+        if self.cluster is not None:
+            out["cluster"] = self.cluster
+        if self.former is not None:
+            out["former"] = self.former
+        out |= {"empty": self.empty, "size": self.size, "disk": self.disk, "free": self.free}
+        return out
+
+
+@dataclass(frozen=True)
+class Joined:
+    """The newcomer's last word: it holds its introduction, and sends its `name` record (A8.9)."""
+
+    type: ClassVar[str] = "joined"
+    name: Message
+
+    @classmethod
+    def parse(cls, message: Message) -> Joined:
+        value = _field(message, "name")
+        if not isinstance(value, dict):
+            raise MessageError("joined: name not an object")
+        return cls(value)
+
+    def to_wire(self) -> Message:
+        return {"type": self.type, "name": self.name}
+
+
+PairingKind = Commit | Reveal | Confirm | Facts | Records | Joined
+PAIRING_KINDS: dict[str, type[PairingKind]] = {
+    k.type: k for k in (Commit, Reveal, Confirm, Facts, Records, Joined)
+}
+
+
+def parse_pairing(message: Message) -> PairingKind:
+    """A pairing's message as its kind; MessageError when its fields aren't what the kind needs or
+    its type isn't one of the pairing's."""
+    kind = PAIRING_KINDS.get(message["type"])
+    if kind is None:
+        raise MessageError(f"{message['type']}: not a pairing's message")
+    return kind.parse(message)
+
+
 def read_all(stream: bytes) -> list[Message | Data | Broken]:
     """Every item of a whole stream, a frame cut short at its end included."""
     reader = Reader()

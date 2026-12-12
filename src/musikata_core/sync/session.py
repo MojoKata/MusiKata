@@ -28,8 +28,9 @@ The steps, the listener's side and the caller's:
    Explain was pressed for, which is told the reason too; the listener's Closed keeps it, with the
    id claimed and the key's fingerprint. A caller refusing the listener's key says the same.
 4. `pair`: the caller proves its key over no library (""), and both hand the connection to the
-   pairing (A8.8), behind the Pairing interface; its messages go to it, and only in this step, and
-   the connection closes when its request ends (unanswered for a minute, refused, cancelled).
+   pairing (A8.8), behind the Pairing interface; its messages (of the types it names, `records`
+   among them) go to it, and only in this step, and the connection closes when its request ends
+   (unanswered for a minute, refused, cancelled, paired); however it closes, the pairing is told.
 5. Once welcomed, both are ready: the messages of the types `passes` names (the log's, the
    transfer's) and their files' data go up as events. The listener asks the caller's clock at
    once (until it is answered the offset is unknown: no ClockCompared yet, and `peers` waits); each
@@ -168,11 +169,14 @@ class Cluster:
 
 class Pairing(Protocol):
     """The pairing's steps (A8.8, `pairing`'s), which the session hands a `pair` connection to once
-    the caller's key is proved. It gives the messages to send; once its request is over (unanswered
+    the caller's key is proved: the other's key (TLS's, or the caller's proof's) and its id when it
+    said one (the caller's). It gives the messages to send; once its request is over (unanswered
     for a minute, refused, cancelled, or paired) `ended` says why, and the session closes with that
     reason. Its own timer (the minute) is its `deadline`, on the session's clock; the session's
     tick calls its tick. What is done to it from outside (Pair or Cancel pressed) is followed by a
-    session tick, which sends what it then has to say and closes if it ended."""
+    session tick, which sends what it then has to say and closes if it ended. However a `pair`
+    connection closes (the other's bye, the connection lost, a step out of turn, a refusal),
+    `closed` tells it why, and whether the other said so."""
 
     types: frozenset[str]  # the types of message it takes
 
@@ -182,11 +186,15 @@ class Pairing(Protocol):
     @property
     def deadline(self) -> float | None: ...
 
-    def begin(self, calling: bool, own: keys.Key, other: bytes) -> list[Message]: ...
+    def begin(
+        self, calling: bool, own: keys.Key, other: bytes, computer: str | None
+    ) -> list[Message]: ...
 
     def receive(self, message: Message) -> list[Message]: ...
 
     def tick(self) -> list[Message]: ...
+
+    def closed(self, reason: str, by_other: bool) -> None: ...
 
 
 # ---------- events
@@ -561,6 +569,9 @@ class Session:
                     self._learned(step, added)
             reason, _, detail = kind.reason.partition(": ")
             self._close(step, reason, detail, by_other=True, say=False)
+        elif self._step == _PAIRING and message["type"] in self._pairing_types:
+            assert self._pairing is not None  # its messages, `records` too, are the pairing's
+            self._from_pairing(step, self._pairing.receive(message))
         elif isinstance(kind, wire.Unrecognized):
             self._other_type(step, message)
         elif self._step not in _PROVED and isinstance(kind, wire.Ping | wire.Unknown):
@@ -594,14 +605,16 @@ class Session:
             return False
         return True
 
+    @property
+    def _pairing_types(self) -> frozenset[str]:
+        return frozenset() if self._pairing is None else self._pairing.types
+
     def _other_type(self, step: Step, message: Message) -> None:
-        """A type no kind of the session's has: the pairing's, the layer above's, or unknown."""
+        """A type no kind of the session's has: the pairing's (out of its step: the pairing takes
+        its own while pairing), the layer above's, or unknown."""
         type_ = message["type"]
-        if self._pairing is not None and type_ in self._pairing.types:
-            if self._step != _PAIRING:
-                self._close(step, OUT_OF_STEP, type_)
-                return
-            self._from_pairing(step, self._pairing.receive(message))
+        if type_ in self._pairing_types:
+            self._close(step, OUT_OF_STEP, type_)
         elif type_ in self._passes:
             if self._step != _READY:
                 self._close(step, OUT_OF_STEP, type_)
@@ -790,7 +803,7 @@ class Session:
             have = frozenset(h.lower() for h in message.have)
             self.theirs |= have
             lacking = self.records.lacking(have)
-            for chunk in _chunks(lacking):
+            for chunk in chunks(lacking):
                 self._send(step, wire.Records(records=chunk).to_wire())
             if have - self.records.fingerprints:  # it holds some this side lacks: ask for them
                 self._say_have(step)
@@ -829,7 +842,8 @@ class Session:
         self.other = computer
         step.events.append(PairingBegun(self.other_key, computer))
         calling = self.role is Role.CALLER
-        self._from_pairing(step, self._pairing.begin(calling, self.me.key, self.other_key))
+        begun = self._pairing.begin(calling, self.me.key, self.other_key, computer)
+        self._from_pairing(step, begun)
 
     def _from_pairing(self, step: Step, messages: list[Message]) -> None:
         """The pairing's messages sent; once its request is over, the connection closes with it."""
@@ -883,6 +897,7 @@ class Session:
         reason_said = f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED
         bye = _fitted(wire.Bye(reason_said, tuple(r.to_json() for r in proof.values())))
         self._send(step, bye.to_wire())
+        self._tell_pairing(reason, False)
         self._step = _CLOSED
         handed = tuple(proof)[: len(bye.records)]
         step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint, handed))
@@ -899,9 +914,15 @@ class Session:
     ) -> None:
         if say:
             self._send(step, wire.Bye(f"{reason}: {detail}" if detail else reason).to_wire())
+        self._tell_pairing(reason, by_other)
         self._step = _CLOSED
         who = computer if computer is not None else self.other
         step.events.append(Closed(reason, by_other, detail, who, self._heard))
+
+    def _tell_pairing(self, reason: str, by_other: bool) -> None:
+        """A `pair` connection closing tells its pairing why, whatever closed it."""
+        if self._pairing is not None and self.why == PAIR:
+            self._pairing.closed(reason, by_other)
 
     def _utc(self) -> int:
         return round(self.clock.now().timestamp() * 1000)
@@ -926,7 +947,7 @@ def _fitted[M: (wire.Proof, wire.Bye)](message: M) -> M:
     return message if len(kept) == len(message.records) else replace(message, records=tuple(kept))
 
 
-def _chunks(records: Iterable[Any]) -> list[tuple[Message, ...]]:
+def chunks(records: Iterable[Any]) -> list[tuple[Message, ...]]:
     """Records to send, as `records` messages of at most 1 MiB each, in their order; one that
     could never fit (a removal listing tens of thousands of introductions) is passed by."""
     out: list[tuple[Message, ...]] = []

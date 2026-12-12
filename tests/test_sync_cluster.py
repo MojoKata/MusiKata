@@ -1314,7 +1314,7 @@ def test_records_past_a_messages_1_mib_go_in_several_and_one_that_never_fits_is_
     many = [intro("A", "B", T, name="n" * 255)] * 2000  # 2,000 of 700 bytes: past 1 MiB
     huge = cluster.remove(KEY["A"], CLUSTER, FP["C"], ID["C"], [f"{i:064x}" for i in range(20000)],
                           T)  # fmt: skip
-    chunks = session._chunks([*many, huge])
+    chunks = session.chunks([*many, huge])
     assert len(chunks) >= 2 and sum(map(len, chunks)) == len(many)
     for chunk in chunks:
         wire.encode(wire.Records(records=chunk).to_wire())  # within 1 MiB

@@ -119,8 +119,9 @@ class FakePairing:
             return None
         return self.since + 60.0
 
-    def begin(self, calling, own, other):
+    def begin(self, calling, own, other, computer):
         self.begun.append((calling, own.public, other))
+        self.computer = computer
         self.since = self.clock.monotonic() if self.clock else None
         return [{"type": "commit", "calling": calling}]
 
@@ -139,6 +140,9 @@ class FakePairing:
 
     def cancel(self):
         self.ended = "cancelled"
+
+    def closed(self, reason, by_other):
+        self.told = (reason, by_other)
 
 
 def members(*pairs, library=LIBRARY, removed=()):
@@ -710,6 +714,10 @@ def test_pair_proves_the_callers_key_over_no_library_and_hands_both_to_the_pairi
     ]
     assert link.outcome("listener") == ("closed", "words didn't match")
     assert link.outcome("caller") == ("told", "words didn't match")
+    # each pairing is told how its connection closed, and was given the caller's id when said
+    assert link.pairing["listener"].told == ("words didn't match", False)
+    assert link.pairing["caller"].told == ("words didn't match", True)
+    assert (link.pairing["listener"].computer, link.pairing["caller"].computer) == (CALLER_ID, None)
 
 
 def test_pairings_messages_outside_pairing_are_out_of_step_and_its_steps_need_a_pairing():
