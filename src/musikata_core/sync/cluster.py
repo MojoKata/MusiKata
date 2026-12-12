@@ -1,0 +1,1103 @@
+"""The cluster (A8.9, R20.9, R20.12): its four signed records, who is in as a function of the set of
+records a copy holds, the records passed between copies, and `cluster.json`'s content. Plain data
+in and out, no network, no file and no clock: the time a record is made at is passed in, and the
+file's bytes are `store`'s to read and write.
+
+    founding = found(key, library, computer, "Desktop", now_ms)
+    records = Records.start(founding)              # the cluster's id is the founding's fingerprint
+    intro = introduce(key, records.cluster, laptop_id, laptop_key.public, "Laptop", now_ms)
+    added = records.add([intro.to_json(), ...])    # each checked: Added(records, kept, refused)
+    added.records.work_out().members               # who is in, the same whatever the order
+    added.records.to_session()                     # what a connection checks a key against
+    records.lacking(their_fingerprints)            # what to send the other
+    records.vouching(fp)                           # a newcomer's introduction, back to the founding
+    records.removal_proof(fp)                      # the removals naming a key, and their removers'
+    to_file(records, notice) / from_file(data)     # cluster.json's content, as plain data
+
+**The records**, each signed by one computer's key after its own context (`keys.FOUNDING` …), over a
+fixed binary layout: the fields in the order A8.9 lists them, a UUID as its 16 bytes, a public key
+or fingerprint as its 32, a time as UTC milliseconds in 8 bytes big-endian, text as its UTF-8 bytes
+after their length in 2 bytes (at most 255 bytes), a list as its count in 2 bytes then its items.
+A record travels and is kept as JSON: its `kind`, its fields (UUIDs and hexadecimal in lower case,
+the time as ISO 8601 with milliseconds), and its `signature` in hexadecimal; a JSON field this
+version doesn't know is kept with it and never signed. A record's fingerprint is the SHA-256 of its
+signed bytes (context included) and its signature. Upper-case hexadecimal and UUIDs read as the
+same bytes, so as the same record, and are written back in lower case.
+
+**Which records are held.** A copy keeps a record only when it checks: its form (every field there,
+of its type, within its limits), its cluster (the founding's fingerprint; a record naming another is
+passed by), and its signature, by the key its signer's fingerprint names among the keys of the
+records already held or checked with it: the founder's, and each introduction's newcomer. So a
+record signed by a key no introduction from the founding brings is refused ("unknown signer"), and
+comes again from the other at a later exchange, once the introduction that brings its key has come.
+Every record held is then signed by a key that is **known** (A8.9's first step), so every removal
+held **counts**.
+
+**Who is in** (A8.9's three steps, each reading only the one before): known, then the removals
+(all count) and the introductions they void (signed by a removed key and not listed in every removal
+of it), then **vouched** (the founder's key, and each key a non-void introduction signed by a
+vouched key brings). A vouched key is **in** until a removal names it or an introduction that
+vouches replaces it. Two keys in under one computer id (two copies pairing it again at once, each
+replacing its old key) keep the one whose introduction is the latest (time, then fingerprint), so
+an id is one member. A member's id and name are its latest vouching introduction's (or the
+founding's), its name then the newest `name` record it signed (time, then fingerprint). Its
+**order** (the default colour's place in the palette, A8.19) is its id's place among the founding's
+id and then every introduction's, by time and fingerprint, removed ones counted."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, ClassVar
+
+from musikata_core.sync import keys, session, wire
+
+FOUNDING, INTRODUCTION, REMOVAL, NAME = keys.FOUNDING, keys.INTRODUCTION, keys.REMOVAL, keys.NAME
+KINDS = (FOUNDING, INTRODUCTION, REMOVAL, NAME)
+FORMAT = 1  # cluster.json's
+MAX_TEXT = 255  # bytes of UTF-8: a display name
+MAX_LIST = 65535  # items of a list: a removal's introductions
+NONE = "0" * 64  # an introduction replacing no key
+MAX_TIME = wire.MAX_TIME
+
+# why a record is refused
+ANOTHER_CLUSTER = "another cluster"
+UNKNOWN_SIGNER = "unknown signer"
+BAD_SIGNATURE = "bad signature"
+
+_UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+_HEX64 = re.compile(r"[0-9a-fA-F]{64}")
+_HEX128 = re.compile(r"[0-9a-fA-F]{128}")
+_TIME = re.compile(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})\.(\d{3})Z")
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+class RecordError(ValueError):
+    """A record that isn't one: a field missing, `null`, of another type or past its limit, or a
+    kind this version doesn't know. The text says why."""
+
+
+# ---------- fields: their JSON and their signed bytes
+
+
+def iso(ms: int) -> str:
+    """A time in UTC milliseconds as a record's JSON writes it: `2026-12-11T20:45:12.120Z`."""
+    t = _EPOCH + timedelta(milliseconds=ms)
+    return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{ms % 1000:03d}Z"
+
+
+def _ms(text: object, name: str) -> int:
+    if not isinstance(text, str) or not (m := _TIME.fullmatch(text)):
+        raise RecordError(f"{name} isn't a time as 2026-12-11T20:45:12.120Z")
+    year, month, day, hour, minute, second, milli = (int(g) for g in m.groups())
+    try:
+        t = datetime(year, month, day, hour, minute, second, tzinfo=UTC)
+    except ValueError:
+        raise RecordError(f"{name} isn't a date: {text}") from None
+    ms = (t - _EPOCH) // timedelta(milliseconds=1) + milli
+    if not 0 <= ms <= MAX_TIME:
+        raise RecordError(f"{name} before 1970")
+    return ms
+
+
+def _uuid(text: object, name: str) -> str:
+    if not isinstance(text, str) or not _UUID.fullmatch(text):
+        raise RecordError(f"{name} isn't a UUID")
+    return text.lower()
+
+
+def _hex(text: object, name: str) -> str:
+    if not isinstance(text, str) or not _HEX64.fullmatch(text):
+        raise RecordError(f"{name} isn't 32 bytes in hexadecimal")
+    return text.lower()
+
+
+def _text(value: object, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise RecordError(f"{name} isn't text with something to show")
+    try:
+        size = len(value.encode())
+    except UnicodeEncodeError:
+        raise RecordError(f"{name} isn't UTF-8") from None
+    if size > MAX_TEXT:
+        raise RecordError(f"{name} is {size} bytes, past {MAX_TEXT}")
+    if wire.clean(value, len(value)) != value:
+        raise RecordError(f"{name} holds a control or bidi character")
+    return value
+
+
+def cut_name(name: str) -> str:
+    """A display name as a record carries it: its control and bidi characters taken out, cut to
+    255 bytes of UTF-8 at a character's end."""
+    raw = wire.clean(name, len(name)).encode("utf-8", "replace")[:MAX_TEXT]
+    return raw.decode("utf-8", "ignore")
+
+
+def _b_uuid(text: str) -> bytes:
+    return bytes.fromhex(text.replace("-", ""))
+
+
+def _b_text(text: str) -> bytes:
+    raw = text.encode()
+    return len(raw).to_bytes(2, "big") + raw
+
+
+def _b_time(ms: int) -> bytes:
+    return ms.to_bytes(8, "big")
+
+
+def _b_list(items: Sequence[str]) -> bytes:
+    return len(items).to_bytes(2, "big") + b"".join(bytes.fromhex(i) for i in items)
+
+
+def _field(obj: Mapping[str, Any], name: str) -> Any:
+    if name not in obj:
+        raise RecordError(f"no {name}")
+    if obj[name] is None:
+        raise RecordError(f"{name} is null")
+    return obj[name]
+
+
+# ---------- the records
+
+
+class _Record:
+    """What every record has: its kind and fields, its signature, and the JSON fields this version
+    doesn't know (kept, never signed, never compared: two copies of one record are one record)."""
+
+    kind: ClassVar[str]
+    _fields: ClassVar[tuple[str, ...]]
+    if TYPE_CHECKING:
+        signature: bytes
+        extra: Mapping[str, Any]
+        time: int
+
+        @property
+        def signer(self) -> str:
+            """The fingerprint of the key that signs it."""
+
+        def body(self) -> bytes:
+            """The fields in their fixed layout, as signed after the context."""
+
+    @property
+    def signed(self) -> bytes:
+        """The bytes signed: the context, then the fields (A8.9)."""
+        return keys.context(self.kind) + self.body()
+
+    @cached_property
+    def fingerprint(self) -> str:
+        """The SHA-256 of its signed bytes and its signature, in lower-case hexadecimal."""
+        return hashlib.sha256(self.signed + self.signature).hexdigest()
+
+    def to_json(self) -> dict[str, Any]:
+        """As it travels and is kept: its kind, fields and signature, and what it didn't know."""
+        out: dict[str, Any] = {"kind": self.kind}
+        for name in self._fields:
+            value = getattr(self, name)
+            if name == "time":
+                value = iso(value)
+            elif name == "key":
+                value = value.hex()
+            elif name == "introductions":
+                value = list(value)
+            elif name == "replaces" and value is None:
+                value = NONE
+            out[name] = value
+        out["signature"] = self.signature.hex()
+        return {**self.extra, **out}
+
+
+@dataclass(frozen=True)
+class Founding(_Record):
+    """The cluster's first record: the library id kept, and the founder (A8.9)."""
+
+    kind: ClassVar[str] = FOUNDING
+    _fields: ClassVar[tuple[str, ...]] = ("library", "computer", "key", "name", "time")
+    library: str
+    computer: str
+    key: bytes
+    name: str
+    time: int
+    signature: bytes = field(repr=False)
+    extra: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    def body(self) -> bytes:
+        return (
+            _b_uuid(self.library)
+            + _b_uuid(self.computer)
+            + self.key
+            + _b_text(self.name)
+            + _b_time(self.time)
+        )
+
+    @property
+    def signer(self) -> str:
+        return keys.fingerprint(self.key)
+
+    @property
+    def cluster(self) -> str:
+        """The cluster's id: its own fingerprint."""
+        return self.fingerprint
+
+
+@dataclass(frozen=True)
+class Introduction(_Record):
+    """A newcomer brought in by the introducer, which signs it; `replaces` is the fingerprint of
+    the key it takes the place of (a known computer paired again with a new key), or None."""
+
+    kind: ClassVar[str] = INTRODUCTION
+    _fields: ClassVar[tuple[str, ...]] = (
+        "cluster",
+        "computer",
+        "key",
+        "name",
+        "replaces",
+        "introducer",
+        "time",
+    )
+    cluster: str
+    computer: str
+    key: bytes
+    name: str
+    replaces: str | None
+    introducer: str
+    time: int
+    signature: bytes = field(repr=False)
+    extra: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    def body(self) -> bytes:
+        return (
+            bytes.fromhex(self.cluster)
+            + _b_uuid(self.computer)
+            + self.key
+            + _b_text(self.name)
+            + bytes.fromhex(self.replaces or NONE)
+            + bytes.fromhex(self.introducer)
+            + _b_time(self.time)
+        )
+
+    @property
+    def signer(self) -> str:
+        return self.introducer
+
+    @property
+    def newcomer(self) -> str:
+        """The fingerprint of the key it brings."""
+        return keys.fingerprint(self.key)
+
+
+@dataclass(frozen=True)
+class Removal(_Record):
+    """A key taken out, signed by the remover (the removed computer itself for Unpair this
+    computer), listing the introductions signed by the removed key that the remover held."""
+
+    kind: ClassVar[str] = REMOVAL
+    _fields: ClassVar[tuple[str, ...]] = (
+        "cluster",
+        "removed",
+        "computer",
+        "introductions",
+        "remover",
+        "time",
+    )
+    cluster: str
+    removed: str
+    computer: str
+    introductions: tuple[str, ...]
+    remover: str
+    time: int
+    signature: bytes = field(repr=False)
+    extra: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    def body(self) -> bytes:
+        return (
+            bytes.fromhex(self.cluster)
+            + bytes.fromhex(self.removed)
+            + _b_uuid(self.computer)
+            + _b_list(self.introductions)
+            + bytes.fromhex(self.remover)
+            + _b_time(self.time)
+        )
+
+    @property
+    def signer(self) -> str:
+        return self.remover
+
+
+@dataclass(frozen=True)
+class Name(_Record):
+    """A computer's display name, signed by its own key; the newest wins (A8.9)."""
+
+    kind: ClassVar[str] = NAME
+    _fields: ClassVar[tuple[str, ...]] = ("cluster", "signer", "name", "time")
+    cluster: str
+    signer: str  # the computer's fingerprint
+    name: str
+    time: int
+    signature: bytes = field(repr=False)
+    extra: Mapping[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    def body(self) -> bytes:
+        return (
+            bytes.fromhex(self.cluster)
+            + bytes.fromhex(self.signer)
+            + _b_text(self.name)
+            + _b_time(self.time)
+        )
+
+
+Record = Founding | Introduction | Removal | Name
+RECORDS = (Founding, Introduction, Removal, Name)
+_BY_KIND: dict[str, type[_Record]] = {c.kind: c for c in RECORDS}
+_ORDER = {FOUNDING: 0, INTRODUCTION: 1, NAME: 2, REMOVAL: 3}  # how they are listed and sent
+
+
+def _sort_key(r: Record) -> tuple[int, int, str]:
+    return (_ORDER[r.kind], r.time, r.fingerprint)
+
+
+# ---------- reading one
+
+
+def parse(obj: object) -> Record:
+    """A record from its JSON (as `to_json` writes it, or as another version did), its form checked:
+    RecordError when a field is missing, `null`, of another type or past its limit, or its kind is
+    one this version doesn't know. Its cluster and signature are `check`'s."""
+    if not isinstance(obj, Mapping):
+        raise RecordError("not an object")
+    kind = obj.get("kind")
+    if kind not in KINDS:
+        raise RecordError(f"a kind this version doesn't know: {kind!r:.40}")
+    signature_text = _field(obj, "signature")
+    if not isinstance(signature_text, str) or not _HEX128.fullmatch(signature_text):
+        raise RecordError("signature isn't 64 bytes in hexadecimal")
+    signature = bytes.fromhex(signature_text)
+    cls: type[_Record] = _BY_KIND[kind]
+    known = {"kind", "signature", *cls._fields}
+    extra = {k: v for k, v in obj.items() if k not in known}
+    if kind == FOUNDING:
+        return Founding(
+            _uuid(_field(obj, "library"), "library"),
+            _uuid(_field(obj, "computer"), "computer"),
+            bytes.fromhex(_hex(_field(obj, "key"), "key")),
+            _text(_field(obj, "name"), "name"),
+            _ms(_field(obj, "time"), "time"),
+            signature,
+            extra,
+        )
+    cluster = _hex(_field(obj, "cluster"), "cluster")
+    if kind == INTRODUCTION:
+        key = bytes.fromhex(_hex(_field(obj, "key"), "key"))
+        replaces = _hex(_field(obj, "replaces"), "replaces")
+        if replaces == keys.fingerprint(key):
+            raise RecordError("replaces its own key")
+        return Introduction(
+            cluster,
+            _uuid(_field(obj, "computer"), "computer"),
+            key,
+            _text(_field(obj, "name"), "name"),
+            None if replaces == NONE else replaces,
+            _hex(_field(obj, "introducer"), "introducer"),
+            _ms(_field(obj, "time"), "time"),
+            signature,
+            extra,
+        )
+    if kind == REMOVAL:
+        listed = _field(obj, "introductions")
+        if not isinstance(listed, list) or len(listed) > MAX_LIST:
+            raise RecordError(f"introductions isn't a list of at most {MAX_LIST}")
+        return Removal(
+            cluster,
+            _hex(_field(obj, "removed"), "removed"),
+            _uuid(_field(obj, "computer"), "computer"),
+            tuple(_hex(i, "an introduction listed") for i in listed),
+            _hex(_field(obj, "remover"), "remover"),
+            _ms(_field(obj, "time"), "time"),
+            signature,
+            extra,
+        )
+    return Name(
+        cluster,
+        _hex(_field(obj, "signer"), "signer"),
+        _text(_field(obj, "name"), "name"),
+        _ms(_field(obj, "time"), "time"),
+        signature,
+        extra,
+    )
+
+
+def check(record: Record, cluster: str, key_of: Callable[[str], bytes | None]) -> str | None:
+    """Why a record whose form is checked isn't one of this cluster's, or None when it is: it names
+    another cluster (a founding: is another), its signer's key isn't among those `key_of` gives,
+    or its signature isn't that key's over its signed bytes after its kind's context."""
+    if (record.fingerprint if isinstance(record, Founding) else record.cluster) != cluster:
+        return ANOTHER_CLUSTER
+    key = record.key if isinstance(record, Founding) else key_of(record.signer)
+    if key is None:
+        return UNKNOWN_SIGNER
+    if not keys.verify(key, record.kind, record.body(), record.signature):
+        return BAD_SIGNATURE
+    return None
+
+
+# ---------- making one
+
+
+def _make[R: Record](key: keys.Key, record: R) -> R:
+    return replace(record, signature=keys.sign(key, record.kind, record.body()))
+
+
+def _name(name: str) -> str:
+    cut = cut_name(name)
+    if not cut.strip():
+        raise ValueError(f"a display name with something to show: {name!r}")
+    return cut
+
+
+def _time(ms: int) -> int:
+    if type(ms) is not int or not 0 <= ms <= MAX_TIME:
+        raise ValueError(f"a time in UTC milliseconds from 1970 to 9999: {ms!r}")
+    return ms
+
+
+def found(key: keys.Key, library: str, computer: str, name: str, time: int) -> Founding:
+    """The founding, signed by the founder (`key`): the copy whose library id is kept (A8.8)."""
+    return _make(
+        key,
+        Founding(
+            _uuid(library, "library"),
+            _uuid(computer, "computer"),
+            key.public,
+            _name(name),
+            _time(time),
+            b"",
+        ),
+    )
+
+
+def introduce(
+    key: keys.Key,
+    cluster: str,
+    computer: str,
+    public: bytes,
+    name: str,
+    time: int,
+    replaces: str | None = None,
+) -> Introduction:
+    """A newcomer's introduction, signed by the introducer (`key`); `replaces`, the fingerprint the
+    cluster held for the newcomer's id when it has a new key (R20.12)."""
+    if len(public) != keys.KEY_BYTES:
+        raise ValueError("a newcomer's public key is 32 bytes")
+    if replaces is not None and _hex(replaces, "replaces") == keys.fingerprint(public):
+        raise ValueError("an introduction replaces another key than its own")
+    return _make(
+        key,
+        Introduction(
+            _hex(cluster, "cluster"),
+            _uuid(computer, "computer"),
+            bytes(public),
+            _name(name),
+            None if replaces is None else replaces.lower(),
+            keys.fingerprint(key.public),
+            _time(time),
+            b"",
+        ),
+    )
+
+
+def remove(
+    key: keys.Key,
+    cluster: str,
+    removed: str,
+    computer: str,
+    introductions: Iterable[str],
+    time: int,
+) -> Removal:
+    """A removal of the key `removed` (computer `computer`), signed by the remover (`key`), listing
+    the introductions signed by that key that the remover holds (`Records.removal` finds them)."""
+    listed = tuple(sorted({_hex(i, "an introduction") for i in introductions}))
+    if len(listed) > MAX_LIST:
+        raise ValueError(f"a removal lists at most {MAX_LIST} introductions")
+    return _make(
+        key,
+        Removal(
+            _hex(cluster, "cluster"),
+            _hex(removed, "removed"),
+            _uuid(computer, "computer"),
+            listed,
+            keys.fingerprint(key.public),
+            _time(time),
+            b"",
+        ),
+    )
+
+
+def rename(key: keys.Key, cluster: str, name: str, time: int) -> Name:
+    """A computer's display name, signed by its own key (`key`)."""
+    return _make(
+        key,
+        Name(_hex(cluster, "cluster"), keys.fingerprint(key.public), _name(name), _time(time), b""),
+    )
+
+
+# ---------- the set a copy holds
+
+
+@dataclass(frozen=True)
+class Refused:
+    """A record not kept, and why: the reason `parse` or `check` gave."""
+
+    record: object
+    reason: str
+
+
+@dataclass(frozen=True)
+class Added:
+    """What adding records gave: the records now held, those new among them, those refused."""
+
+    records: Records
+    kept: tuple[Record, ...] = ()
+    refused: tuple[Refused, ...] = ()
+
+
+def _merge_extra(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]:
+    """Two copies' unknown fields of one record, joined: a field either has, and of a field both
+    have, the value whose JSON sorts first, so any order of merging keeps the same."""
+    out = dict(a)
+    for k, v in b.items():
+        if k not in out or _canon(v) < _canon(out[k]):
+            out[k] = v
+    return out
+
+
+def _canon(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+@dataclass(frozen=True)
+class Records:
+    """The set of a cluster's records a copy holds, each checked: its founding, and every other
+    by its fingerprint. Adding and merging give a new set; who is in is `work_out`'s."""
+
+    founding: Founding
+    held: Mapping[str, Record]
+
+    @classmethod
+    def start(cls, founding: Founding) -> Records:
+        """The set holding a founding alone. RecordError when its signature isn't its own key's."""
+        reason = check(founding, founding.fingerprint, lambda _: None)
+        if reason is not None:
+            raise RecordError(reason)
+        return cls(founding, {founding.fingerprint: founding})
+
+    @property
+    def cluster(self) -> str:
+        """The cluster's id: the founding's fingerprint."""
+        return self.founding.fingerprint
+
+    @property
+    def library(self) -> str:
+        return self.founding.library
+
+    @cached_property
+    def fingerprints(self) -> frozenset[str]:
+        return frozenset(self.held)
+
+    def __iter__(self) -> Iterator[Record]:
+        return iter(sorted(self.held.values(), key=_sort_key))
+
+    def __len__(self) -> int:
+        return len(self.held)
+
+    def __contains__(self, fingerprint: object) -> bool:
+        return fingerprint in self.held
+
+    @cached_property
+    def _keys(self) -> dict[str, bytes]:
+        """Each known key by its fingerprint: the founder's and every newcomer's."""
+        out = {self.founding.signer: self.founding.key}
+        for r in self.held.values():
+            if isinstance(r, Introduction):
+                out[r.newcomer] = r.key
+        return out
+
+    def key_of(self, fingerprint: str) -> bytes | None:
+        """The public key a known fingerprint names, or None."""
+        return self._keys.get(fingerprint.lower()) if isinstance(fingerprint, str) else None
+
+    def add(self, items: Iterable[object]) -> Added:
+        """Records from another copy (their JSON, or records), each read and checked against this
+        cluster and the keys held or brought by those that check with them; the rest refused with
+        why. Those held already are kept once, their unknown fields joined."""
+        refused: list[Refused] = []
+        pending: dict[str, Record] = {}
+        for item in items:
+            try:
+                record = item if isinstance(item, RECORDS) else parse(item)
+            except RecordError as e:
+                refused.append(Refused(item, str(e)))
+                continue
+            if record.fingerprint in pending:
+                prior = pending[record.fingerprint]
+                record = replace(record, extra=_merge_extra(prior.extra, record.extra))
+            pending[record.fingerprint] = record
+        held = dict(self.held)
+        known = dict(self._keys)
+        kept: list[Record] = []
+        joined = False  # a held record's unknown fields joined with another copy's
+        while True:  # a record's signer may be brought by another among them: until none moves
+            moved = False
+            for fp, record in list(pending.items()):
+                if fp in held:
+                    del pending[fp]
+                    merged = _merge_extra(held[fp].extra, record.extra)
+                    if merged != dict(held[fp].extra):
+                        held[fp] = replace(held[fp], extra=merged)
+                        joined = True
+                    continue
+                reason = check(record, self.cluster, known.get)
+                if reason == UNKNOWN_SIGNER:
+                    continue
+                del pending[fp]
+                if reason is not None:
+                    refused.append(Refused(record, reason))
+                    continue
+                held[fp] = record
+                kept.append(record)
+                moved = True
+                if isinstance(record, Introduction):
+                    known.setdefault(record.newcomer, record.key)
+            if not moved:
+                break
+        refused += [Refused(r, UNKNOWN_SIGNER) for r in pending.values()]
+        records = Records(self.founding, held) if kept or joined else self
+        return Added(records, tuple(sorted(kept, key=_sort_key)), tuple(refused))
+
+    def merge(self, other: Records) -> Records:
+        """The union of two copies' sets of one cluster (commutative, associative, idempotent).
+        ValueError for another cluster's."""
+        if other.cluster != self.cluster:
+            raise ValueError("records of two clusters don't merge")
+        held = dict(self.held)
+        changed = False
+        for fp, r in other.held.items():
+            if fp not in held:
+                held[fp], changed = r, True
+                continue
+            merged = _merge_extra(held[fp].extra, r.extra)
+            if merged != dict(held[fp].extra):
+                held[fp], changed = replace(held[fp], extra=merged), True
+        return Records(self.founding, held) if changed else self
+
+    def lacking(self, have: Iterable[str]) -> tuple[Record, ...]:
+        """The records held whose fingerprints aren't in `have` (the other's), the founding and the
+        introductions first, so each comes after the key that signs it."""
+        theirs = {h.lower() for h in have if isinstance(h, str)}
+        return tuple(r for r in self if r.fingerprint not in theirs)
+
+    def to_json(self) -> list[dict[str, Any]]:
+        return [r.to_json() for r in self]
+
+    @cached_property
+    def _worked_out(self) -> Cluster:
+        return _work_out(self)
+
+    def work_out(self) -> Cluster:
+        """Who is in, from these records alone (A8.9)."""
+        return self._worked_out
+
+    def to_session(self) -> session.Cluster:
+        """What a connection checks a key against (`session.Cluster`)."""
+        return self.work_out().to_session()
+
+    # ----- the records shown to another copy
+
+    def vouching(self, fingerprint: str) -> tuple[Record, ...]:
+        """The records that vouch for a key: its introduction, and its introducer's, back to the
+        founding (A8.9), each chosen by the shortest chain (ties by time, then fingerprint); empty
+        when the key isn't vouched."""
+        c = self.work_out()
+        return self._chain(fingerprint.lower(), c.depth, c.vouching_intros)
+
+    def removal_proof(self, fingerprint: str) -> tuple[Record, ...]:
+        """What a refused key is handed (A8.9): every removal naming it, after the records that make
+        each remover's key known (its introductions back to the founding); empty when none names
+        it."""
+        fp = fingerprint.lower()
+        c = self.work_out()
+        removals = [r for r in self.held.values() if isinstance(r, Removal) and r.removed == fp]
+        out: dict[str, Record] = {}
+        for removal in sorted(removals, key=_sort_key):
+            for r in self._chain(removal.remover, c.known_depth, c.introductions_of):
+                out.setdefault(r.fingerprint, r)
+        for removal in sorted(removals, key=_sort_key):
+            out[removal.fingerprint] = removal
+        return tuple(out.values())
+
+    def _chain(
+        self,
+        fp: str,
+        depth: Mapping[str, int],
+        intros: Mapping[str, Sequence[Introduction]],
+    ) -> tuple[Record, ...]:
+        if fp not in depth:
+            return ()
+        chain: list[Record] = []
+        while fp != self.founding.signer:
+            best = min(
+                (i for i in intros[fp] if depth.get(i.introducer, -2) == depth[fp] - 1),
+                key=lambda i: (i.time, i.fingerprint),
+            )
+            chain.append(best)
+            fp = best.introducer
+        return (self.founding, *reversed(chain))
+
+    def removal(self, key: keys.Key, removed: str, time: int) -> Removal:
+        """A removal of the key `removed` by `key`, listing every introduction it signed that these
+        records hold. ValueError when no record held brings that key."""
+        fp = removed.lower()
+        computer = self.work_out().computer_of.get(fp)
+        if computer is None:
+            raise ValueError(f"no record held brings the key {removed}")
+        listed = (
+            r.fingerprint
+            for r in self.held.values()
+            if isinstance(r, Introduction) and r.introducer == fp
+        )
+        return remove(key, self.cluster, fp, computer, listed, time)
+
+
+def take(items: Iterable[object], cluster: str | None = None) -> Added | None:
+    """A set made from records alone (a newcomer's records from its introducer, a file read): the
+    founding whose fingerprint is `cluster`, or the one founding among them when none is named;
+    None when there is no such founding, or several and none named."""
+    founds: dict[str, Founding] = {}
+    rest: list[object] = []
+    for item in items:
+        try:
+            record = item if isinstance(item, RECORDS) else parse(item)
+        except RecordError:
+            rest.append(item)
+            continue
+        if (
+            isinstance(record, Founding)
+            and check(record, record.fingerprint, lambda _: None) is None
+        ):
+            founds.setdefault(record.fingerprint, record)
+        rest.append(record)
+    if cluster is not None:
+        founding = founds.get(cluster.lower())
+    else:
+        founding = next(iter(founds.values())) if len(founds) == 1 else None
+    if founding is None:
+        return None
+    return Records.start(founding).add(rest)
+
+
+# ---------- who is in
+
+
+@dataclass(frozen=True)
+class Member:
+    """A computer in the cluster: its id, display name, public key and its fingerprint, the
+    fingerprint of the key that introduced it (None for the founder's), and its order (its default
+    colour's place, A8.19)."""
+
+    computer: str
+    name: str
+    key: bytes
+    fingerprint: str
+    introducer: str | None
+    order: int
+
+
+@dataclass(frozen=True)
+class Notice:
+    """What a copy that is out says (R20.12): whether it left (Unpair this computer) or was
+    unpaired, by whom (the remover's name), when, and the removal's fingerprint."""
+
+    left: bool
+    by: str
+    time: int
+    removal: str
+
+
+@dataclass(frozen=True)
+class Cluster:
+    """Who is in, worked out from a set of records (A8.9): each step's keys, by fingerprint."""
+
+    cluster: str
+    library: str
+    members: tuple[Member, ...]
+    known: frozenset[str]
+    removed: frozenset[str]  # every key a removal names
+    void: frozenset[str]  # the fingerprints of the void introductions
+    vouched: frozenset[str]
+    replaced: frozenset[str]  # keys an introduction that vouches replaces
+    names: Mapping[str, str]  # each known key's latest name, members or not
+    computer_of: Mapping[str, str]  # each known key's computer id
+    removals: tuple[Removal, ...]
+    depth: Mapping[str, int] = field(repr=False)  # each vouched key's steps from the founder
+    known_depth: Mapping[str, int] = field(repr=False)
+    vouching_intros: Mapping[str, Sequence[Introduction]] = field(repr=False)
+    introductions_of: Mapping[str, Sequence[Introduction]] = field(repr=False)
+
+    def member(self, computer: str) -> Member | None:
+        return next((m for m in self.members if m.computer == computer), None)
+
+    def member_by_key(self, fingerprint: str) -> Member | None:
+        fp = fingerprint.lower()
+        return next((m for m in self.members if m.fingerprint == fp), None)
+
+    def paired(self, computer: str) -> bool:
+        """Whether a copy is paired (R20.9): its id a member's, with at least one other."""
+        return self.member(computer) is not None and len(self.members) >= 2
+
+    def is_in(self, fingerprint: str) -> bool:
+        return self.member_by_key(fingerprint) is not None
+
+    def to_session(self) -> session.Cluster:
+        """What a connection checks a key against: the library id, each member's id and
+        fingerprint, and every key removed."""
+        return session.Cluster(
+            self.library, {m.computer: m.fingerprint for m in self.members}, self.removed
+        )
+
+    def notice(self, fingerprint: str) -> Notice | None:
+        """What this computer's copy says once its key (`fingerprint`) is removed: the first removal
+        naming it (time, then fingerprint), as left when it signed it itself; None while no removal
+        names it."""
+        fp = fingerprint.lower()
+        mine = [r for r in self.removals if r.removed == fp]
+        if not mine:
+            return None
+        first = min(mine, key=lambda r: (r.time, r.fingerprint))
+        return Notice(first.remover == fp, self.names[first.remover], first.time, first.fingerprint)
+
+
+def _latest[R: Record](records: Iterable[R]) -> R | None:
+    return max(records, key=lambda r: (r.time, r.fingerprint), default=None)
+
+
+def _depths(founder: str, intros: Mapping[str, Sequence[Introduction]]) -> dict[str, int]:
+    """Each key reachable from the founder through these introductions, by its fewest steps."""
+    by_introducer: dict[str, list[Introduction]] = {}
+    for group in intros.values():
+        for i in group:
+            by_introducer.setdefault(i.introducer, []).append(i)
+    depth = {founder: 0}
+    frontier = [founder]
+    while frontier:
+        nxt = []
+        for fp in frontier:
+            for i in by_introducer.get(fp, ()):
+                if i.newcomer not in depth:
+                    depth[i.newcomer] = depth[fp] + 1
+                    nxt.append(i.newcomer)
+        frontier = nxt
+    return depth
+
+
+def _member(
+    records: Records,
+    fp: str,
+    computer: str,
+    name: str,
+    vouching: Mapping[str, Sequence[Introduction]],
+    order: Mapping[str, int],
+) -> Member:
+    latest = _latest(vouching.get(fp, ()))
+    introducer = None if fp == records.founding.signer or latest is None else latest.introducer
+    key = records.key_of(fp)
+    assert key is not None
+    return Member(computer, name, key, fp, introducer, order[computer])
+
+
+def _work_out(records: Records) -> Cluster:
+    founding = records.founding
+    founder = founding.signer
+    intros = [r for r in records.held.values() if isinstance(r, Introduction)]
+    removals = tuple(
+        sorted(
+            (r for r in records.held.values() if isinstance(r, Removal)),
+            key=lambda r: (r.time, r.fingerprint),
+        )
+    )
+    names_signed = [r for r in records.held.values() if isinstance(r, Name)]
+    # 1. known: the founder's key, and every key an introduction by a known key brings (every
+    # record held is signed by a known key: `add` keeps no other)
+    by_newcomer: dict[str, list[Introduction]] = {}
+    for i in intros:
+        by_newcomer.setdefault(i.newcomer, []).append(i)
+    known_depth = _depths(founder, by_newcomer)
+    known = frozenset(known_depth)
+    # 2. the removals (each counts: its remover is known) and the introductions they void
+    removed_by: dict[str, list[Removal]] = {}
+    for r in removals:
+        if r.remover in known:
+            removed_by.setdefault(r.removed, []).append(r)
+    void = frozenset(
+        i.fingerprint
+        for i in intros
+        if i.introducer in removed_by
+        and any(i.fingerprint not in r.introductions for r in removed_by[i.introducer])
+    )
+    # 3. vouched: the founder's key, and each key a non-void introduction by a vouched key brings
+    vouching = {
+        fp: [i for i in group if i.fingerprint not in void] for fp, group in by_newcomer.items()
+    }
+    depth = _depths(founder, vouching)
+    vouched = frozenset(depth)
+    vouching = {fp: [i for i in g if i.introducer in vouched] for fp, g in vouching.items()}
+    vouching = {fp: g for fp, g in vouching.items() if g}
+    # in: vouched, until a removal names it or an introduction that vouches replaces it
+    replaced = frozenset(i.replaces for g in vouching.values() for i in g if i.replaces is not None)
+    removed = frozenset(removed_by)
+    inside = vouched - removed - replaced
+    # who each key is: its id and name from its latest vouching introduction (or the founding),
+    # then its newest `name`; a key only known takes its latest introduction's
+    computer_of: dict[str, str] = {founder: founding.computer}
+    names: dict[str, str] = {founder: founding.name}
+    joined: dict[str, tuple[int, str]] = {founder: (founding.time, founding.fingerprint)}
+    for fp, group in by_newcomer.items():
+        latest = _latest(vouching.get(fp) or group)
+        assert latest is not None
+        if fp != founder:
+            computer_of[fp] = latest.computer
+            names[fp] = latest.name
+            joined[fp] = (latest.time, latest.fingerprint)
+    for fp in known:
+        newest = _latest(n for n in names_signed if n.signer == fp)
+        if newest is not None:
+            names[fp] = newest.name
+    # one member per id: the key whose introduction is the latest
+    by_id: dict[str, str] = {}
+    for fp in sorted(inside):
+        other = by_id.get(computer_of[fp])
+        if other is None or joined[fp] > joined[other]:
+            by_id[computer_of[fp]] = fp
+    # the order of ids: the founding's, then every introduction's by time and fingerprint
+    order: dict[str, int] = {founding.computer: 0}
+    for i in sorted(intros, key=lambda i: (i.time, i.fingerprint)):
+        order.setdefault(i.computer, len(order))
+    members = tuple(
+        sorted(
+            (
+                _member(records, fp, computer, names[fp], vouching, order)
+                for computer, fp in by_id.items()
+            ),
+            key=lambda m: m.order,
+        )
+    )
+    return Cluster(
+        records.cluster,
+        founding.library,
+        members,
+        known,
+        removed,
+        void,
+        vouched,
+        replaced,
+        names,
+        computer_of,
+        removals,
+        depth,
+        known_depth,
+        vouching,
+        by_newcomer,
+    )
+
+
+# ---------- cluster.json
+
+
+@dataclass(frozen=True)
+class Kept:
+    """cluster.json's content as read: the records (None when there are none it can use), the
+    notice's state (the removal it is about, and whether it was closed), the fields this version
+    doesn't know (the file's own, and each member's by its key), and what was wrong, for the log."""
+
+    records: Records | None
+    notice: str | None = None  # the fingerprint of the removal the notice is about
+    closed: bool = False
+    unknown: Mapping[str, Any] = field(default_factory=dict)
+    member_unknown: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    problems: tuple[str, ...] = ()
+
+
+_FILE_FIELDS = ("format", "cluster", "library", "members", "removed", "records", "notice")
+_MEMBER_FIELDS = ("computer", "name", "key", "introducer", "order")
+
+
+def from_file(data: object) -> Kept:
+    """cluster.json's content (the object `store.parse_json` read; None when the file is missing
+    or broken): its records read and checked, those that fail dropped and said; what is worked out
+    from them (the members, the keys removed) never read, as the records say it; the notice kept
+    while its removal is held; fields it doesn't know kept."""
+    if not isinstance(data, Mapping):
+        return Kept(None)
+    problems: list[str] = []
+    unknown = {k: v for k, v in data.items() if k not in _FILE_FIELDS}
+    items = data.get("records")
+    if not isinstance(items, list):
+        return Kept(None, unknown=unknown, problems=("records isn't a list",))
+    named = data.get("cluster")
+    named = named if isinstance(named, str) and _HEX64.fullmatch(named) else None
+    added = take(items, named)
+    if added is None:
+        return Kept(None, unknown=unknown, problems=("no founding of its cluster",))
+    problems += [f"a record dropped: {r.reason}" for r in added.refused]
+    records = added.records
+    member_unknown: dict[str, dict[str, Any]] = {}
+    members = data.get("members")
+    for m in members if isinstance(members, list) else ():
+        key = m.get("key") if isinstance(m, Mapping) else None
+        if isinstance(m, Mapping) and isinstance(key, str) and _HEX64.fullmatch(key):
+            extra = {k: v for k, v in m.items() if k not in _MEMBER_FIELDS}
+            if extra:
+                member_unknown[keys.fingerprint(bytes.fromhex(key))] = extra
+    notice, closed = None, False
+    raw = data.get("notice")
+    if isinstance(raw, Mapping):
+        fp = raw.get("removal")
+        if isinstance(fp, str) and fp.lower() in records:
+            notice, closed = fp.lower(), raw.get("closed") is True
+        else:
+            problems.append("the notice's removal isn't held: dropped")
+    return Kept(records, notice, closed, unknown, member_unknown, tuple(problems))
+
+
+def to_file(kept: Kept) -> dict[str, Any]:
+    """cluster.json's content: the cluster id and library id, each member (id, name, public key,
+    introducer, order), every key removed, every record, the notice's state, and the fields this
+    version doesn't know as they were read. ValueError without records: there is no file then."""
+    if kept.records is None:
+        raise ValueError("cluster.json holds a cluster's records")
+    c = kept.records.work_out()
+    out: dict[str, Any] = dict(kept.unknown)
+    out |= {
+        "format": FORMAT,
+        "cluster": c.cluster,
+        "library": c.library,
+        "members": [
+            {
+                **kept.member_unknown.get(m.fingerprint, {}),
+                "computer": m.computer,
+                "name": m.name,
+                "key": m.key.hex(),
+                "introducer": m.introducer,
+                "order": m.order,
+            }
+            for m in c.members
+        ],
+        "removed": sorted(c.removed),
+        "records": kept.records.to_json(),
+    }
+    if kept.notice is not None:
+        out["notice"] = {"removal": kept.notice, "closed": kept.closed}
+    return out

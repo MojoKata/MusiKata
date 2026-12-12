@@ -452,3 +452,30 @@ beside the songs is a file of the entry with its old bytes' hash (`image`, `null
 none) and its new one's (`new_image`), as is a song's `.lrc` that a save of its lyrics wrote
 (R17.5), whose lyrics in its tags are its field `lyrics`. Old pictures, images and lyrics are kept in
 `history/images/` as old covers are.
+
+The cluster, `.musikata/sync/cluster.json` (`sync-cluster.v1.schema.json`), holds the cluster's
+records (A8.9) and what is worked out from them: the cluster's id (its founding's fingerprint) and
+the library id; each member's id, display name, public key, the fingerprint of the key that
+introduced it (`null` for the founder's) and its `order`, its default colour's place (A8.19); every
+key a removal names; and every record, its kind, its fields and its signature, each signed over
+A8.9's fixed layout, its time UTC to the millisecond. A copy that is out adds `notice`, the removal
+its notice is about and whether it was closed (R20.12). The members and the keys removed are worked
+out again from the records whenever it is read, never read back:
+
+```json
+{
+  "format": 1,
+  "cluster": "26dd92e3370d8c5488b42323ff5f5954f56e44a3fc755dc0ae50d7331b53de43",
+  "library": "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f",
+  "members": [
+    {"computer": "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d", "name": "Desktop", "key": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c", "introducer": null, "order": 0},
+    {"computer": "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c", "name": "Studio laptop", "key": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394", "introducer": "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e", "order": 1}
+  ],
+  "removed": [],
+  "records": [
+    {"kind": "founding", "library": "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f", "computer": "b2c4e6a8-1d3f-4a5b-8c7d-9e0f1a2b3c4d", "key": "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c", "name": "Desktop", "time": "2026-12-11T15:00:00.000Z", "signature": "3155cfe01eb50d3dbb5fb3ee9e9cd31f879866e6e73675e18668b097026efec827fad9d65208da879e175808fb27145700dfa12af89d79ff8a0b76ac3cd3ba04"},
+    {"kind": "introduction", "cluster": "26dd92e3370d8c5488b42323ff5f5954f56e44a3fc755dc0ae50d7331b53de43", "computer": "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c", "key": "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394", "name": "Laptop", "replaces": "0000000000000000000000000000000000000000000000000000000000000000", "introducer": "34750f98bd59fcfc946da45aaabe933be154a4b5094e1c4abf42866505f3c97e", "time": "2026-12-11T15:01:00.000Z", "signature": "c242adc5bbd87ae0c88072902560052e81faf5edaa18197ffb193601beaadc03a5c0f70b5b4c78f85b69741078c26e7918d823373881d6644982a0da2b5cc501"},
+    {"kind": "name", "cluster": "26dd92e3370d8c5488b42323ff5f5954f56e44a3fc755dc0ae50d7331b53de43", "signer": "6a3803d5f059902a1c6dafbc9ba4729212f7caac08634cc3ae76b27529f03827", "name": "Studio laptop", "time": "2026-12-11T15:02:00.000Z", "signature": "b5c9e70a2c11bdaacbf06dbc6cb7c9726127941ce38c33465191cc422d0f930907d017ad95e66c217e21ee10825c6048fc890283acc1ffefdbedca96b6f85a00"}
+  ]
+}
+```

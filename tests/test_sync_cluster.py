@@ -1,0 +1,1336 @@
+"""The cluster (src/musikata_core/sync/cluster.py; A8.9, R20.9, R20.12): each record made and
+checked, its signed bytes against fixed vectors and the test's own construction of A8.9's layout;
+every field's shapes (missing, `null`, empty, of another type, in upper case, at its limit and one
+past, fields it doesn't know); signatures by another key, after another kind's context, cut short;
+records of another cluster; who is in from tables of record sets (chains, removals listing and not
+listing, removals made apart, removing each other and oneself, keys replaced, names) and from any
+order and duplication of them (Hypothesis); merging; the records passed between copies, a
+newcomer's vouching records and a removed computer's proof; `cluster.json` in its shapes; and two
+sessions passing records in memory.
+
+Why: who is in decides who gets the whole library and may change it on every computer. A record
+that checks where it shouldn't is a stranger let in; two copies that work out different members
+from the same records never agree again; a layout that drifts makes every record kept so far fail
+its check on the next version (testing.md, "Shapes": `sync.cluster`)."""
+
+import hashlib
+import itertools
+import json
+import os
+from datetime import UTC, datetime
+
+import jsonschema
+import pytest
+from hypothesis import example, given
+from hypothesis import strategies as st
+
+from musikata_core.sync import cluster, keys, session, store, wire
+from musikata_core.sync.cluster import (
+    ANOTHER_CLUSTER,
+    BAD_SIGNATURE,
+    UNKNOWN_SIGNER,
+    Kept,
+    RecordError,
+    Records,
+)
+from musikata_core.sync.session import (
+    NOT_ACCEPTED,
+    REMOVED,
+    Closed,
+    Learned,
+    Me,
+    Ready,
+    Role,
+    Session,
+    Standing,
+)
+
+KEY = {n: keys.key_from_seed(bytes([i + 1]) * 32) for i, n in enumerate("ABCDEFGH")}
+FP = {n: keys.fingerprint(k.public) for n, k in KEY.items()}
+ID = {n: f"{c * 8}-0000-4000-8000-00000000000{i + 1}" for i, (n, c) in enumerate(
+    zip("ABCDEFGH", "abcdef01", strict=True))}  # fmt: skip
+NAMES = dict(zip("ABCDEFGH", ["Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic",
+                              "Garage", "Office"], strict=True))  # fmt: skip
+LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+OTHER_LIBRARY = "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c"
+T = 1797001200000  # 2026-12-11T15:00:00.000Z
+NEW = keys.key_from_seed(b"\x77" * 32)  # a computer's new key, paired again
+NEW_FP = keys.fingerprint(NEW.public)
+
+
+def founding(by="A", time=T, library=LIBRARY):
+    return cluster.found(KEY[by], library, ID[by], NAMES[by], time)
+
+
+FOUNDING = founding()
+CLUSTER = FOUNDING.fingerprint
+START = Records.start(FOUNDING)
+
+
+def intro(by, who, time=T, replaces=None, key=None, cid=CLUSTER, name=None):
+    public = (key or KEY[who]).public
+    return cluster.introduce(
+        KEY[by], cid, ID[who], public, name or NAMES[who], time, replaces
+    )  # fmt: skip
+
+
+def removal(by, who, listed=(), time=T, cid=CLUSTER, fp=None):
+    return cluster.remove(
+        KEY[by], cid, fp or FP[who], ID[who], [r.fingerprint for r in listed], time
+    )
+
+
+def named(by, name, time=T, cid=CLUSTER, key=None):
+    return cluster.rename(key or KEY[by], cid, name, time)
+
+
+def held(*records, start=START):
+    added = start.add(records)
+    assert not added.refused, added.refused
+    return added.records
+
+
+def who(records):
+    """The members as (letter, name), in their order."""
+    letter = {v: k for k, v in FP.items()} | {NEW_FP: "new"}
+    return [(letter[m.fingerprint], m.name) for m in records.work_out().members]
+
+
+# ---------- each record, its layout and its signature
+
+
+def uuid_bytes(text):
+    return bytes.fromhex(text.replace("-", ""))
+
+
+def text_bytes(text):
+    raw = text.encode()
+    return len(raw).to_bytes(2, "big") + raw
+
+
+def ms(value):
+    return value.to_bytes(8, "big")
+
+
+def test_each_kinds_signed_bytes_are_its_context_then_its_fields_in_a8_9s_layout():
+    """A8.9: the context and a NUL, then each field in order: a UUID's 16 bytes, a key or a
+    fingerprint's 32, text after its length in 2 bytes, a list after its count in 2, a time in 8."""
+    i = intro("A", "B", T + 1, replaces=FP["C"])
+    r = removal("A", "B", [i], T + 2)
+    n = named("B", "Lap", T + 3)
+    assert FOUNDING.signed == (
+        b"MusiKata founding v1\0" + uuid_bytes(LIBRARY) + uuid_bytes(ID["A"]) + KEY["A"].public
+        + text_bytes("Desktop") + ms(T)
+    )  # fmt: skip
+    assert i.signed == (
+        b"MusiKata introduction v1\0" + bytes.fromhex(CLUSTER) + uuid_bytes(ID["B"])
+        + KEY["B"].public + text_bytes("Laptop") + bytes.fromhex(FP["C"])
+        + bytes.fromhex(FP["A"]) + ms(T + 1)
+    )  # fmt: skip
+    assert r.signed == (
+        b"MusiKata removal v1\0" + bytes.fromhex(CLUSTER) + bytes.fromhex(FP["B"])
+        + uuid_bytes(ID["B"]) + (1).to_bytes(2, "big") + bytes.fromhex(i.fingerprint)
+        + bytes.fromhex(FP["A"]) + ms(T + 2)
+    )  # fmt: skip
+    assert n.signed == (
+        b"MusiKata name v1\0" + bytes.fromhex(CLUSTER) + bytes.fromhex(FP["B"])
+        + text_bytes("Lap") + ms(T + 3)
+    )  # fmt: skip
+    assert intro("A", "B").signed[-40:-8] == bytes.fromhex(FP["A"])
+    assert intro("A", "B").signed[-72:-40] == bytes(32)  # replacing none: all zeros
+
+
+# the signed bytes' SHA-256 and the records' fingerprints, for fixed keys, ids and times: any
+# change to the layout or the contexts fails here (every record kept so far would fail its check)
+VECTORS = {
+    "founding": (
+        "48b6d788632c491f2e2512c16eb326b52a674f19973ca82ef3a33bd943ea8596",
+        "a17a545b8983787df83771a30f7e4d01d6316be58457f766172eee9f2087e21f",
+    ),
+    "introduction": (
+        "8135553cbcfb5448077ec5e6ae0e57dd852f897b909da66ba99d53bffe7b4f53",
+        "acac278a9031f684e49b3a5eef2ede997002e2f2d1f8bfc6cf2ece1a74b2148f",
+    ),
+    "removal": (
+        "ae4842bd46f0d26f6a01368e27c4b071431695deba24fc39da8c6387f6fdfaed",
+        "b41ee63ff5ab3d9b46fdfcf3d8271f68da8af7408053720e72cfe3c93bf6b70c",
+    ),
+    "name": (
+        "404f278fad1728b81590585d91ef8b76e45bb1e241eece9638fef8f0b96f33b9",
+        "8d1e4c694ac3fa086f621ffbf76e9c9c97b1281d3717e5f52cbc275b4cda5d6d",
+    ),
+}
+
+
+def test_each_kind_matches_its_fixed_vector():
+    i = intro("A", "B", T + 1, replaces=FP["C"])
+    records = [FOUNDING, i, removal("A", "B", [i], T + 2), named("B", "Lap", T + 3)]
+    for record in records:
+        signed, fingerprint = VECTORS[record.kind]
+        assert hashlib.sha256(record.signed).hexdigest() == signed, record.kind
+        assert record.fingerprint == fingerprint, record.kind
+        assert record.fingerprint == hashlib.sha256(record.signed + record.signature).hexdigest()
+
+
+def test_each_record_is_signed_by_its_signer_after_its_kinds_context():
+    i = intro("A", "B")
+    for record, key in [
+        (FOUNDING, KEY["A"]),
+        (i, KEY["A"]),
+        (removal("A", "B", [i]), KEY["A"]),
+        (named("B", "Lap"), KEY["B"]),
+    ]:
+        assert keys.verify(key.public, record.kind, record.body(), record.signature)
+        assert record.signer == keys.fingerprint(key.public)
+        others = [k for k in cluster.KINDS if k != record.kind] + [keys.PROOF]
+        assert not any(keys.verify(key.public, k, record.body(), record.signature) for k in others)
+
+
+def test_a_record_written_as_json_reads_back_as_itself():
+    i = intro("A", "B", replaces=FP["C"])
+    for record in [FOUNDING, i, removal("A", "B", [i]), named("B", "Lap"), intro("A", "C")]:
+        doc = json.loads(json.dumps(record.to_json()))
+        assert cluster.parse(doc) == record
+        assert cluster.parse(doc).to_json() == record.to_json()
+
+
+def test_a_records_json_holds_its_kind_fields_and_signature_in_lower_case_hex():
+    doc = intro("A", "B").to_json()
+    assert doc == {
+        "kind": "introduction",
+        "cluster": CLUSTER,
+        "computer": ID["B"],
+        "key": KEY["B"].public.hex(),
+        "name": "Laptop",
+        "replaces": "0" * 64,
+        "introducer": FP["A"],
+        "time": "2026-12-11T15:00:00.000Z",
+        "signature": doc["signature"],
+    }
+    assert len(doc["signature"]) == 128 and doc["signature"] == doc["signature"].lower()
+
+
+@pytest.mark.parametrize(
+    ("time", "text"),
+    [
+        (0, "1970-01-01T00:00:00.000Z"),
+        (T + 7, "2026-12-11T15:00:00.007Z"),
+        (cluster.MAX_TIME, "9999-12-31T23:59:59.999Z"),
+        (951782400000, "2000-02-29T00:00:00.000Z"),
+    ],
+)
+def test_a_time_is_utc_milliseconds_written_as_iso_8601(time, text):
+    assert cluster.iso(time) == text
+    record = intro("A", "B", time)
+    assert record.to_json()["time"] == text
+    assert cluster.parse(record.to_json()).time == time
+
+
+# ---------- the shapes of a record's JSON
+
+GOOD = {
+    "founding": FOUNDING.to_json(),
+    "introduction": intro("A", "B", replaces=FP["C"]).to_json(),
+    "removal": removal("A", "B", [intro("A", "C")]).to_json(),
+    "name": named("B", "Lap").to_json(),
+}
+FIELDS = {kind: [k for k in doc if k != "kind"] for kind, doc in GOOD.items()}
+
+
+@pytest.mark.parametrize(("kind", "name"), [(k, f) for k, fs in FIELDS.items() for f in fs])
+def test_a_field_missing_or_null_is_refused(kind, name):
+    doc = dict(GOOD[kind])
+    del doc[name]
+    with pytest.raises(RecordError, match=f"no {name}"):
+        cluster.parse(doc)
+    with pytest.raises(RecordError, match=f"{name} is null"):
+        cluster.parse({**GOOD[kind], name: None})
+
+
+WRONG = {
+    "library": ["", "0b6fd2a4", LIBRARY + "0", LIBRARY.replace("-", ""), "{" + LIBRARY + "}", 1],
+    "computer": ["", " ", ID["A"][:-1], "urn:uuid:" + ID["A"], 7, ["x"]],
+    "key": ["", "ab" * 31, "ab" * 33, "zz" * 32, 0, True, KEY["A"].public.hex()[:-1] + "g"],
+    "cluster": ["", "ab" * 31, CLUSTER + "0", "0x" + CLUSTER[2:], 3, {"a": 1}],
+    "replaces": ["", "ab" * 31, False, [FP["C"]]],
+    "introducer": ["", "-" * 64, 1.5],
+    "removed": ["", "ab", 0],
+    "remover": ["", "ab" * 32 + " "],
+    "signer": ["", "ab" * 31, []],
+    "introductions": ["", "ab" * 32, {"a": 1}, ["ab"], [None], [1], ["ab" * 32 + "0"]],
+    "name": [
+        "",
+        "   ",
+        5,
+        True,
+        ["Laptop"],
+        "a\x00b",
+        "a\nb",
+        "‮evil",
+        "x" * 256,
+        "é" * 128,
+        "\ud800",
+    ],  # fmt: skip
+    "time": [
+        0,
+        T,
+        "",
+        "2026-12-11T15:00:00Z",
+        "2026-12-11T15:00:00.000+00:00",
+        "2026-12-11 15:00:00.000Z",
+        "2026-12-11T15:00:00.0000Z",
+        "2026-02-30T15:00:00.000Z",
+        "10000-01-01T00:00:00.000Z",
+        "-001-01-01T00:00:00.000Z",
+        "2026-12-11t15:00:00.000z",
+        "1969-12-31T23:59:59.999Z",
+        "0000-01-01T00:00:00.000Z",
+        "noon",
+    ],
+    "signature": ["", "ab" * 63, "ab" * 65, "zz" * 64, 0, "ab" * 32],
+}
+
+
+@pytest.mark.parametrize(
+    ("kind", "name", "value"),
+    [(k, f, v) for k, fs in FIELDS.items() for f in fs for v in WRONG[f]],
+)
+def test_a_field_of_another_type_empty_or_past_its_limit_is_refused(kind, name, value):
+    with pytest.raises(RecordError):
+        cluster.parse({**GOOD[kind], name: value})
+
+
+@pytest.mark.parametrize("obj", [None, [], "founding", 1, {"kind": "Founding"}, {"kind": "join"},
+                                 {"kind": None}, {"kind": ["name"]}, {}])  # fmt: skip
+def test_anything_but_a_record_of_a_kind_it_knows_is_refused(obj):
+    with pytest.raises(RecordError):
+        cluster.parse(obj)
+
+
+def test_a_record_in_upper_case_hex_and_uuids_is_the_same_record_written_back_in_lower_case():
+    """Shapes: in upper case. The signed bytes are the same, so the record is too."""
+    i = intro("A", "B", replaces=FP["C"])
+    doc = {k: v.upper() if k not in ("kind", "name", "time") else v for k, v in i.to_json().items()}
+    assert doc["computer"] == ID["B"].upper() and doc["introducer"] == FP["A"].upper()
+    read = cluster.parse(doc)
+    assert read == i and read.fingerprint == i.fingerprint
+    assert read.to_json() == i.to_json()
+    assert held(read).work_out().member(ID["B"]) is not None
+
+
+def test_a_field_it_doesnt_know_is_kept_never_signed_and_the_record_still_checks():
+    """Shapes: a JSON field it doesn't know (a later version's): kept with the record, written
+    back, never signed, and two copies of one record differing only there are one record."""
+    i = intro("A", "B")
+    doc = {"later": {"colour": "#ff8800"}, **i.to_json(), "z": [1, 2]}
+    read = cluster.parse(doc)
+    assert read == i and read.fingerprint == i.fingerprint
+    assert read.extra == {"later": {"colour": "#ff8800"}, "z": [1, 2]}
+    assert read.to_json() == doc
+    records = held(read)
+    assert records.work_out().member(ID["B"]) is not None
+    assert next(r for r in records if r == i).to_json() == doc
+    assert held(i, read).held[i.fingerprint].extra == read.extra
+
+
+def test_two_copies_of_a_record_with_different_unknown_fields_join_the_same_in_any_order():
+    i = intro("A", "B")
+    x = cluster.parse({**i.to_json(), "a": 1, "b": [2]})
+    y = cluster.parse({**i.to_json(), "a": 0, "c": "z"})
+    for first, second in [(x, y), (y, x)]:
+        records = held(first).add([second]).records
+        assert records.held[i.fingerprint].extra == {"a": 0, "b": [2], "c": "z"}
+        assert held(first).merge(held(second)) == held(second).merge(held(first))
+    assert held(x).add([x]).records == held(x)
+
+
+# ---------- the limits
+
+FOUR = "𝄞"  # four bytes of UTF-8
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("L" * 255, "L" * 255),
+        ("L" * 256, "L" * 255),
+        (FOUR * 63 + "abc", FOUR * 63 + "abc"),  # 255 bytes
+        (FOUR * 64, FOUR * 63),  # 256 bytes: cut at the character's end, 252
+        ("é" * 128, "é" * 127),  # 256 bytes of two-byte characters: 254
+        ("a" * 254 + "é", "a" * 254),  # the last character would end past 255
+        ("Lap‮top\x00", "Laptop"),  # control and bidi characters taken out
+    ],
+)
+def test_a_display_name_is_cut_to_255_bytes_at_a_characters_end(name, kept):
+    assert cluster.cut_name(name) == kept
+    for record in (intro("A", "B", name=name), named("B", name), cluster.found(KEY["A"], LIBRARY,
+                   ID["A"], name, T)):  # fmt: skip
+        assert record.name == kept
+        assert len(kept.encode()) <= 255
+        assert cluster.parse(record.to_json()).name == kept
+
+
+def test_a_name_of_256_bytes_signed_by_another_program_is_refused():
+    doc = intro("A", "B").to_json() | {"name": FOUR * 64}
+    with pytest.raises(RecordError, match="256 bytes, past 255"):
+        cluster.parse(doc)
+
+
+def test_a_name_with_nothing_to_show_isnt_made():
+    for bad in ("", "   ", "\x00\x01"):
+        with pytest.raises(ValueError, match="something to show"):
+            named("B", bad)
+
+
+def test_a_removal_lists_65535_introductions_and_not_one_more():
+    listed = [f"{i:064x}" for i in range(65536)]
+    r = cluster.remove(KEY["A"], CLUSTER, FP["B"], ID["B"], listed[:65535], T)
+    assert len(r.introductions) == 65535
+    assert r.signed[len(b"MusiKata removal v1\0") + 64 + 16 :][:2] == b"\xff\xff"
+    assert cluster.parse(r.to_json()) == r
+    assert cluster.check(r, CLUSTER, held(intro("A", "B")).key_of) is None
+    with pytest.raises(ValueError, match="at most 65535"):
+        cluster.remove(KEY["A"], CLUSTER, FP["B"], ID["B"], listed, T)
+    with pytest.raises(RecordError, match="at most 65535"):
+        cluster.parse(r.to_json() | {"introductions": listed})
+
+
+@pytest.mark.parametrize("time", [-1, cluster.MAX_TIME + 1, 1.5, True, "0"])
+def test_a_time_out_of_range_isnt_made(time):
+    with pytest.raises(ValueError, match="UTC milliseconds"):
+        named("B", "Lap", time)
+
+
+def test_making_a_record_from_what_isnt_one_is_musikatas_mistake():
+    with pytest.raises(RecordError):
+        cluster.found(KEY["A"], "not a uuid", ID["A"], "Desktop", T)
+    with pytest.raises(ValueError, match="32 bytes"):
+        cluster.introduce(KEY["A"], CLUSTER, ID["B"], b"short", "Laptop", T)
+    with pytest.raises(ValueError, match="another key than its own"):
+        intro("A", "B", replaces=FP["B"])
+    with pytest.raises(RecordError, match="replaces its own key"):
+        cluster.parse(intro("A", "B").to_json() | {"replaces": FP["B"]})
+
+
+# ---------- checking: the signature and the cluster
+
+
+def resigned(record, key=None, kind=None, body=None):
+    """The record signed again: by another key, after another context, or over other bytes."""
+    signature = keys.sign(key or KEY["A"], kind or record.kind, body or record.body())
+    return record.to_json() | {"signature": signature.hex()}
+
+
+B_IN = held(intro("A", "B"))
+
+
+@pytest.mark.parametrize(
+    ("make", "reason"),
+    [
+        (lambda: resigned(intro("A", "C"), key=KEY["C"]), BAD_SIGNATURE),  # by another key
+        (lambda: resigned(intro("A", "C"), kind=cluster.REMOVAL), BAD_SIGNATURE),
+        (lambda: resigned(intro("A", "C"), kind=keys.PROOF), BAD_SIGNATURE),
+        (lambda: resigned(intro("A", "C"), body=b"x" * 10), BAD_SIGNATURE),
+        (lambda: intro("A", "C").to_json() | {"name": "Changed"}, BAD_SIGNATURE),
+        (lambda: intro("A", "C").to_json() | {"time": cluster.iso(T + 1)}, BAD_SIGNATURE),
+        (lambda: intro("A", "C").to_json() | {"signature": "00" * 64}, BAD_SIGNATURE),
+        (lambda: named("B", "Lap").to_json() | {"signer": FP["A"]}, BAD_SIGNATURE),
+        (lambda: resigned(named("B", "Lap"), key=KEY["A"]), BAD_SIGNATURE),  # B's name by A
+        (lambda: intro("C", "D"), UNKNOWN_SIGNER),  # a stranger's
+        (lambda: named("C", "Studio"), UNKNOWN_SIGNER),
+        (lambda: removal("C", "B"), UNKNOWN_SIGNER),
+        (lambda: intro("A", "C", cid=FP["A"]), ANOTHER_CLUSTER),
+        (lambda: founding("B"), ANOTHER_CLUSTER),  # a second founding: another cluster's
+        (lambda: founding("A", T + 1), ANOTHER_CLUSTER),
+        (lambda: founding("A", library=OTHER_LIBRARY), ANOTHER_CLUSTER),
+    ],
+)
+def test_a_record_that_doesnt_check_is_refused_with_why_and_nothing_changes(make, reason):
+    added = B_IN.add([make()])
+    assert [r.reason for r in added.refused] == [reason]
+    assert added.records is B_IN and not added.kept
+
+
+def test_a_signature_cut_short_or_not_hexadecimal_is_refused_before_it_is_checked():
+    doc = intro("A", "C").to_json()
+    for bad in (doc["signature"][:-2], doc["signature"][:-1], "zz" + doc["signature"][2:]):
+        added = B_IN.add([doc | {"signature": bad}])
+        assert added.refused[0].reason == "signature isn't 64 bytes in hexadecimal"
+
+
+def test_a_founding_that_isnt_signed_by_its_own_key_starts_no_cluster():
+    bad = cluster.parse(resigned(FOUNDING, key=KEY["B"]))
+    with pytest.raises(RecordError, match=BAD_SIGNATURE):
+        Records.start(bad)
+    assert cluster.take([bad.to_json()]) is None
+
+
+def test_the_cluster_id_is_the_foundings_fingerprint_and_every_other_record_names_it():
+    assert START.cluster == FOUNDING.fingerprint == FOUNDING.cluster
+    assert START.library == LIBRARY
+    for record in (intro("A", "B"), removal("A", "B"), named("A", "D")):
+        assert record.cluster == CLUSTER
+
+
+def test_a_record_whose_signers_key_comes_with_it_is_checked_in_any_order():
+    i, j = intro("A", "B"), intro("B", "C")
+    n = named("C", "Studio")
+    for order in itertools.permutations([n.to_json(), j.to_json(), i.to_json()]):
+        added = START.add(order)
+        assert not added.refused and len(added.kept) == 3
+
+
+def test_a_record_whose_signers_introduction_failed_its_check_is_refused_too():
+    forged = resigned(intro("A", "C"), key=KEY["C"])
+    added = START.add([forged, named("C", "Studio").to_json(), intro("C", "D").to_json()])
+    assert sorted(r.reason for r in added.refused) == [BAD_SIGNATURE, UNKNOWN_SIGNER,
+                                                       UNKNOWN_SIGNER]  # fmt: skip
+    assert len(added.records) == 1
+
+
+def test_a_record_not_a_record_and_one_of_a_kind_it_doesnt_know_are_refused_and_said():
+    added = START.add([{"kind": "colour", "cluster": CLUSTER}, "x", None, intro("A", "B")])
+    assert [r.reason for r in added.refused] == [
+        "a kind this version doesn't know: 'colour'",
+        "not an object",
+        "not an object",
+    ]
+    assert len(added.kept) == 1
+
+
+# ---------- who is in: tables
+
+
+def removal_of_b_listing_c():
+    return removal("A", "B", [intro("B", "C", T + 1)], T + 2)
+
+
+SETS = {
+    "the founding alone": ([], [("A", "Desktop")]),
+    "A brings B": ([intro("A", "B")], [("A", "Desktop"), ("B", "Laptop")]),
+    "A brings B, B brings C": (
+        [intro("A", "B"), intro("B", "C", T + 1)],
+        [("A", "Desktop"), ("B", "Laptop"), ("C", "Studio-PC")],
+    ),
+    "B removed after seeing C join: C stands": (
+        [intro("A", "B"), intro("B", "C", T + 1), removal_of_b_listing_c()],
+        [("A", "Desktop"), ("C", "Studio-PC")],
+    ),
+    "B removed before seeing C join: C void": (
+        [intro("A", "B"), intro("B", "C", T + 1), removal("A", "B", [], T + 2)],
+        [("A", "Desktop")],
+    ),
+    "two removals of B, C listed in one only: void": (
+        [
+            intro("A", "B"),
+            intro("A", "D"),
+            intro("B", "C", T + 1),
+            removal("A", "B", [intro("B", "C", T + 1)], T + 2),
+            removal("D", "B", [], T + 2),
+        ],
+        [("A", "Desktop"), ("D", "Media-PC")],
+    ),
+    "two removals of B, C listed in both: stands": (
+        [
+            intro("A", "B"),
+            intro("A", "D"),
+            intro("B", "C", T + 1),
+            removal("A", "B", [intro("B", "C", T + 1)], T + 2),
+            removal("D", "B", [intro("B", "C", T + 1)], T + 3),
+        ],
+        [("A", "Desktop"), ("D", "Media-PC"), ("C", "Studio-PC")],  # D's introduction is first
+    ),
+    "two removals of others made apart: both stand": (
+        [intro("A", "B"), intro("A", "C"), intro("A", "D"), removal("B", "C"), removal("C", "D")],
+        [("A", "Desktop"), ("B", "Laptop")],
+    ),
+    "B and C remove each other apart: both out": (
+        [intro("A", "B"), intro("A", "C"), removal("B", "C"), removal("C", "B")],
+        [("A", "Desktop")],
+    ),
+    "B removes itself (Unpair this computer)": (
+        [intro("A", "B"), intro("A", "C"), removal("B", "B")],
+        [("A", "Desktop"), ("C", "Studio-PC")],
+    ),
+    "the founder removed, its introductions listed": (
+        [intro("A", "B"), intro("A", "C"), removal("B", "A", [intro("A", "B"), intro("A", "C")])],
+        [("B", "Laptop"), ("C", "Studio-PC")],
+    ),
+    "the founder removed by one that lists only itself": (
+        [intro("A", "B"), intro("A", "C"), removal("B", "A", [intro("A", "B")])],
+        [("B", "Laptop")],
+    ),
+    "a removed key's later introduction is void": (
+        [intro("A", "B"), removal("A", "B", [], T), intro("B", "C", T + 5)],
+        [("A", "Desktop")],
+    ),
+    "a removed key's later removal counts (A8.9: its remover is known)": (
+        [intro("A", "B"), intro("A", "D"), removal("A", "B", [], T), removal("B", "D", [], T + 5)],
+        [("A", "Desktop")],
+    ),
+    "that void newcomer's removals count too (known, voids aside)": (
+        [
+            intro("A", "B"),
+            intro("A", "D"),
+            removal("A", "B", [], T),
+            intro("B", "C", T + 5),
+            removal("C", "D", [], T + 6),
+        ],
+        [("A", "Desktop")],
+    ),
+    "a key replaced in place: the new one in, the old one's introductions standing": (
+        [intro("A", "B"), intro("B", "C", T + 1), intro("A", "B", T + 2, FP["B"], NEW)],
+        [("A", "Desktop"), ("new", "Laptop"), ("C", "Studio-PC")],
+    ),
+    "a key replaced, then the new one removed": (
+        [
+            intro("A", "B"),
+            intro("A", "B", T + 2, FP["B"], NEW),
+            cluster.remove(KEY["A"], CLUSTER, NEW_FP, ID["B"], [], T + 3),
+        ],
+        [("A", "Desktop")],
+    ),
+    "paired again after its removal with a new key": (
+        [intro("A", "B"), removal("A", "B", [], T + 1), intro("A", "B", T + 2, key=NEW)],
+        [("A", "Desktop"), ("new", "Laptop")],
+    ),
+    "paired again after its removal with its old key: still out": (
+        [intro("A", "B"), removal("A", "B", [], T + 1), intro("A", "B", T + 2)],
+        [("A", "Desktop")],
+    ),
+    "the founder's key replaced": (
+        [intro("A", "B"), intro("B", "A", T + 1, FP["A"], NEW)],
+        [("new", "Desktop"), ("B", "Laptop")],
+    ),
+    "the founder introduced again: its founding's id and name stay": (
+        [intro("A", "B"), intro("B", "A", T + 1, name="Elsewhere")],
+        [("A", "Desktop"), ("B", "Laptop")],
+    ),
+    "one introduced twice: once": (
+        [intro("A", "B"), intro("A", "B", T + 9), intro("A", "C")],
+        [("A", "Desktop"), ("B", "Laptop"), ("C", "Studio-PC")],
+    ),
+    "two new keys for one id at once: the later introduction keeps the id": (
+        [
+            intro("A", "B"),
+            intro("A", "C"),
+            intro("A", "B", T + 4, FP["B"], NEW),
+            intro("C", "B", T + 3, FP["B"], KEY["H"]),
+        ],
+        [("A", "Desktop"), ("new", "Laptop"), ("C", "Studio-PC")],
+    ),
+    "two new keys for one id at once, the other later": (
+        [
+            intro("A", "B"),
+            intro("A", "C"),
+            intro("A", "B", T + 3, FP["B"], NEW),
+            intro("C", "B", T + 4, FP["B"], KEY["H"]),
+        ],
+        [("A", "Desktop"), ("H", "Laptop"), ("C", "Studio-PC")],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(SETS))
+def test_who_is_in_follows_a8_9s_three_steps(case):
+    records, members = SETS[case]
+    assert who(held(*records)) == members
+
+
+@pytest.mark.parametrize("case", list(SETS))
+def test_who_is_in_is_the_same_in_every_order_the_records_come_in(case):
+    records, members = SETS[case]
+    for order in itertools.islice(itertools.permutations(records), 24):
+        assert who(held(*order)) == members
+        one_by_one = START
+        for r in order:  # one at a time: one whose signer's key hasn't come is refused for now
+            one_by_one = one_by_one.add([r]).records
+        assert who(one_by_one.add(order).records) == members  # and kept at the next exchange
+
+
+def test_a_removal_by_a_key_no_introduction_brings_never_counts_in_a_set_made_by_hand():
+    """`add` keeps no record signed by a key it doesn't know; a set built some other way still
+    counts only the removals whose removers are known (A8.9's second step)."""
+    stray = removal("E", "B")
+    by_hand = Records(FOUNDING, {**held(intro("A", "B")).held, stray.fingerprint: stray})
+    assert who(by_hand) == [("A", "Desktop"), ("B", "Laptop")]
+    assert by_hand.work_out().removed == frozenset()
+
+
+def test_the_steps_known_removed_void_and_vouched_are_each_given():
+    c = held(intro("A", "B"), intro("B", "C", T + 1), removal("A", "B", [], T + 2)).work_out()
+    assert c.known == {FP["A"], FP["B"], FP["C"]}
+    assert c.removed == {FP["B"]}
+    assert c.void == {intro("B", "C", T + 1).fingerprint}
+    assert c.vouched == {FP["A"], FP["B"]}
+    assert c.names[FP["C"]] == "Studio-PC" and c.computer_of[FP["C"]] == ID["C"]
+
+
+def test_a_member_is_its_id_name_key_introducer_and_order():
+    c = held(intro("A", "B"), intro("B", "C", T + 1)).work_out()
+    a, b, cc = c.members
+    assert (a.computer, a.name, a.key, a.fingerprint, a.introducer, a.order) == (
+        ID["A"], "Desktop", KEY["A"].public, FP["A"], None, 0)  # fmt: skip
+    assert (b.introducer, b.order, cc.introducer, cc.order) == (FP["A"], 1, FP["B"], 2)
+    assert c.member(ID["C"]) == cc and c.member_by_key(FP["C"].upper()) == cc
+    assert c.member("nobody") is None and c.member_by_key(FP["D"]) is None
+
+
+def test_the_order_is_the_foundings_then_the_introductions_by_time_and_fingerprint():
+    """A8.19: a computer's default colour never changes: removed members keep their places, and a
+    key replaced keeps its computer's."""
+    records = held(
+        intro("A", "D", T + 3),
+        intro("A", "B", T + 1),
+        intro("A", "C", T + 2),
+        removal("A", "B", [], T + 4),
+        intro("A", "D", T + 5, FP["D"], NEW),
+    )
+    order = {m.computer: m.order for m in records.work_out().members}
+    assert order == {ID["A"]: 0, ID["C"]: 2, ID["D"]: 3}
+    tie = [intro("A", "B", T), intro("A", "C", T)]
+    first = min(tie, key=lambda i: i.fingerprint)
+    assert held(*tie).work_out().member(first.computer).order == 1
+
+
+NAMED = {
+    "the introduction's name until it signs one": ([], "Laptop"),
+    "its newest name": ([named("B", "Lap", T + 5), named("B", "Old", T + 1)], "Lap"),
+    "a name older than its introduction still wins (the newest name record)": (
+        [named("B", "Early", T - 5)],
+        "Early",
+    ),
+    "a tie by time: the higher fingerprint": (
+        [named("B", "One", T + 5), named("B", "Two", T + 5)],
+        max([named("B", "One", T + 5), named("B", "Two", T + 5)], key=lambda r: r.fingerprint).name,
+    ),
+    "another member's name record names only it": ([named("A", "Mine", T + 9)], "Laptop"),
+}
+
+
+@pytest.mark.parametrize("case", list(NAMED))
+def test_a_members_name_is_the_newest_it_signed(case):
+    records, name = NAMED[case]
+    c = held(intro("A", "B"), *records).work_out()
+    assert c.member(ID["B"]).name == name
+
+
+def test_a_name_by_a_removed_or_void_key_names_no_member_but_says_who_removed():
+    c = held(
+        intro("A", "B"),
+        removal("A", "B", [], T + 1),
+        named("B", "Gone", T + 2),
+        intro("B", "C", T + 3),
+        named("C", "Void", T + 4),
+    ).work_out()
+    assert [m.name for m in c.members] == ["Desktop"]
+    assert c.names[FP["B"]] == "Gone" and c.names[FP["C"]] == "Void"
+
+
+@pytest.mark.parametrize(
+    ("records", "computer", "paired"),
+    [
+        ([], "A", False),  # alone
+        ([intro("A", "B")], "A", True),
+        ([intro("A", "B")], "B", True),
+        ([intro("A", "B")], "C", False),
+        ([intro("A", "B"), removal("A", "B")], "A", False),  # every other removed
+        ([intro("A", "B"), removal("A", "B")], "B", False),
+        ([intro("A", "B"), intro("A", "C"), removal("A", "B")], "C", True),
+    ],
+)
+def test_a_copy_is_paired_when_its_id_is_a_member_with_at_least_one_other(
+    records, computer, paired
+):
+    assert held(*records).work_out().paired(ID[computer]) is paired
+
+
+def test_to_session_gives_the_library_each_members_id_and_key_and_every_key_removed():
+    records = held(intro("A", "B"), intro("A", "C"), removal("A", "C"),
+                   intro("A", "B", T + 5, FP["B"], NEW))  # fmt: skip
+    s = records.to_session()
+    assert s == session.Cluster(LIBRARY, {ID["A"]: FP["A"], ID["B"]: NEW_FP}, frozenset({FP["C"]}))
+    assert s.standing(ID["C"], FP["C"]) is Standing.REMOVED
+    assert s.standing(ID["B"], NEW_FP) is Standing.MEMBER
+    assert s.standing(ID["B"], FP["B"]) is Standing.NEW_KEY  # the old key: refused
+    assert s.standing(ID["D"], FP["D"]) is Standing.STRANGER
+
+
+def test_the_notice_names_the_first_removal_of_this_computers_key_and_its_remover():
+    records = held(intro("A", "B"), intro("A", "C"), removal("C", "B", [], T + 9),
+                   removal("A", "B", [], T + 3))  # fmt: skip
+    notice = records.work_out().notice(FP["B"])
+    assert (notice.left, notice.by, notice.time) == (False, "Desktop", T + 3)
+    assert notice.removal == removal("A", "B", [], T + 3).fingerprint
+    assert records.work_out().notice(FP["C"]) is None
+    left = held(intro("A", "B"), removal("B", "B", [], T + 2)).work_out().notice(FP["B"])
+    assert (left.left, left.by) == (True, "Laptop")
+
+
+# ---------- who is in: properties
+
+POOL = [
+    intro("A", "B", T + 1),
+    intro("A", "C", T + 2),
+    intro("B", "D", T + 3),
+    intro("C", "E", T + 4),
+    intro("D", "F", T + 5),
+    intro("A", "B", T + 6, FP["B"], NEW),
+    removal("A", "B", [intro("B", "D", T + 3)], T + 7),
+    removal("C", "B", [], T + 8),
+    removal("E", "C", [intro("C", "E", T + 4)], T + 9),
+    removal("D", "D", [intro("D", "F", T + 5)], T + 10),
+    removal("B", "A", [intro("A", "B", T + 1), intro("A", "C", T + 2)], T + 11),
+    named("B", "Lap", T + 12),
+    named("C", "Studio", T + 13),
+    named("F", "Den2", T + 14),
+    intro("E", "G", T + 15),
+    removal("G", "E", [], T + 16),
+]
+subsets = st.lists(st.sampled_from(POOL), max_size=24)
+
+
+def members_of(records):
+    return [(m.computer, m.fingerprint, m.name, m.order) for m in records.work_out().members]
+
+
+@given(subsets, st.randoms(use_true_random=False))
+@example([], None)
+def test_any_order_and_any_duplication_of_a_set_gives_the_same_members(chosen, rnd):
+    one = START.add(chosen).records
+    shuffled = chosen * 2
+    if rnd is not None:
+        rnd.shuffle(shuffled)
+    other = START.add(r.to_json() for r in shuffled).records
+    assert members_of(other) == members_of(one)
+    by_one = START
+    for r in shuffled:  # one at a time, then all again: the next exchange brings the refused
+        by_one = by_one.add([r.to_json()]).records
+    assert members_of(by_one.add(shuffled).records) == members_of(one)
+    assert other.fingerprints == one.fingerprints
+
+
+@given(subsets, subsets, subsets)
+def test_merging_is_commutative_associative_and_idempotent(a, b, c):
+    x, y, z = (START.add(s).records for s in (a, b, c))
+    assert x.merge(y).fingerprints == y.merge(x).fingerprints
+    assert x.merge(y).merge(z).fingerprints == x.merge(y.merge(z)).fingerprints
+    assert x.merge(x) == x and x.merge(START) == x
+    assert members_of(x.merge(y)) == members_of(y.merge(x))
+    assert members_of(x.merge(y)) == members_of(START.add([*x, *y]).records)
+
+
+@given(subsets)
+def test_dump_then_parse_changes_nothing(chosen):
+    records = START.add(chosen).records
+    kept = Kept(records)
+    doc = json.loads(json.dumps(cluster.to_file(kept)))
+    back = cluster.from_file(doc)
+    assert back.records == records and not back.problems
+    assert cluster.to_file(back) == doc
+
+
+json_values = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats(allow_nan=False) | st.text(),
+    lambda inner: st.lists(inner, max_size=4) | st.dictionaries(st.text(), inner, max_size=4),
+    max_leaves=12,
+)
+
+
+@given(st.sampled_from(list(GOOD.values())), st.sampled_from(sorted({*itertools.chain(
+    *FIELDS.values()), "kind"})), json_values)  # fmt: skip
+def test_any_value_in_any_field_is_read_or_refused_never_an_error_of_another_kind(doc, name, value):
+    try:
+        record = cluster.parse({**doc, name: value})
+    except RecordError:
+        return
+    START.add([record])  # checked: kept or refused, never raising
+
+
+@given(json_values)
+def test_any_json_at_all_is_refused_as_a_record_or_a_file_never_raising(value):
+    added = START.add([value])
+    assert len(added.records) == 1
+    kept = cluster.from_file(value)
+    assert kept.records is None or kept.records.cluster
+
+
+# ---------- merging, and the records passed between copies
+
+
+def test_merging_two_clusters_records_is_musikatas_mistake():
+    with pytest.raises(ValueError, match="two clusters"):
+        START.merge(Records.start(founding("B")))
+
+
+@pytest.mark.parametrize(
+    ("mine", "theirs"),
+    [
+        ([intro("A", "B")], [intro("A", "B")]),  # the same
+        ([intro("A", "B"), intro("B", "C", T + 1)], [intro("A", "B")]),  # more
+        ([intro("A", "B")], [intro("A", "B"), intro("B", "C", T + 1)]),  # fewer
+        ([intro("A", "B"), named("B", "x")], [intro("A", "C"), removal("C", "C")]),  # different
+        ([], [intro("A", "B")]),
+    ],
+)
+def test_each_sends_what_the_other_lacks_and_both_then_hold_the_same(mine, theirs):
+    a, b = held(*mine), held(*theirs)
+    to_b, to_a = a.lacking(b.fingerprints), b.lacking(a.fingerprints)
+    assert {r.fingerprint for r in to_b} == a.fingerprints - b.fingerprints
+    a2, b2 = a.add([r.to_json() for r in to_a]).records, b.add([r.to_json() for r in to_b]).records
+    assert a2.fingerprints == b2.fingerprints == a.fingerprints | b.fingerprints
+    assert members_of(a2) == members_of(b2)
+    assert a2.lacking(b2.fingerprints) == ()
+
+
+def test_what_is_sent_comes_founding_first_then_introductions_so_each_follows_its_signer():
+    records = held(named("B", "x", T + 9), removal("A", "C", [], T + 1), intro("B", "C", T + 2),
+                   intro("A", "B", T + 5))  # fmt: skip
+    kinds = [r.kind for r in records.lacking([])]
+    assert kinds == ["founding", "introduction", "introduction", "name", "removal"]
+    assert [r.kind for r in records.lacking([FOUNDING.fingerprint.upper()])][0] == "introduction"
+
+
+def test_adding_what_is_held_already_changes_nothing():
+    records = held(intro("A", "B"))
+    again = records.add([r.to_json() for r in records])
+    assert again.records is records and not again.kept and not again.refused
+
+
+def test_a_removal_lists_the_removed_keys_introductions_the_remover_holds():
+    records = held(intro("A", "B"), intro("B", "C", T + 1), intro("B", "D", T + 2), intro("A", "E"))
+    r = records.removal(KEY["A"], FP["B"].upper(), T + 3)
+    assert set(r.introductions) == {intro("B", "C", T + 1).fingerprint,
+                                    intro("B", "D", T + 2).fingerprint}  # fmt: skip
+    assert r.computer == ID["B"] and r.remover == FP["A"] and r.removed == FP["B"]
+    with pytest.raises(ValueError, match="no record held brings"):
+        records.removal(KEY["A"], FP["G"], T)
+
+
+# ---------- a newcomer's vouching records, and a removed computer's proof
+
+
+def test_a_newcomers_vouching_records_are_its_introduction_back_to_the_founding():
+    i, j, k = intro("A", "B"), intro("B", "C", T + 1), intro("C", "D", T + 2)
+    records = held(i, j, k, intro("A", "E"), named("D", "x"))
+    assert records.vouching(FP["D"]) == (FOUNDING, i, j, k)
+    assert records.vouching(FP["A"]) == (FOUNDING,)
+    assert records.vouching(FP["G"]) == ()
+    assert held(i, removal("A", "B")).vouching(FP["B"]) == (FOUNDING, i)  # vouched, if out
+
+
+def test_the_shortest_vouching_chain_is_chosen_and_never_a_void_one():
+    long = [intro("A", "B"), intro("B", "C", T + 1), intro("C", "D", T + 2)]
+    short = intro("A", "D", T + 5)
+    assert held(*long, short).vouching(FP["D"]) == (FOUNDING, short)
+    voided = held(*long, intro("A", "E"), removal("E", "B", [intro("B", "C", T + 1)], T + 3))
+    assert voided.vouching(FP["D"]) == (FOUNDING, *long)
+    void = held(*long, intro("A", "E"), removal("E", "B", [], T + 3))
+    assert void.vouching(FP["D"]) == ()
+
+
+def copy_of(*records):
+    """Another copy holding only these records of the cluster."""
+    return held(*records)
+
+
+@pytest.mark.parametrize(
+    ("vouching", "in_after"),
+    [
+        (lambda full: [r.to_json() for r in full.vouching(FP["C"])], True),
+        (lambda full: [r.to_json() for r in full.vouching(FP["C"])][::-1], True),
+        (lambda full: [resigned(intro("B", "C", T + 1), key=KEY["C"])], False),  # forged
+        (lambda full: [intro("A", "C", cid=founding("B").fingerprint).to_json()], False),
+        (lambda full: [intro("D", "C").to_json()], False),  # by a stranger
+        (lambda full: [], False),
+    ],
+)
+def test_a_newcomers_vouching_records_are_checked_against_a_copys_own(vouching, in_after):
+    full = held(intro("A", "B"), intro("B", "C", T + 1))
+    other = copy_of()  # the founder's copy, which hasn't heard of B or C
+    added = other.add(vouching(full))
+    assert added.records.work_out().is_in(FP["C"]) is in_after
+
+
+def test_a_removed_computers_proof_is_the_removals_naming_it_after_their_removers_chains():
+    i, j = intro("A", "B"), intro("B", "C", T + 1)
+    r1, r2 = removal("C", "D", [], T + 3), removal("A", "D", [], T + 4)
+    records = held(i, j, intro("A", "D"), r1, r2, named("C", "x"))
+    proof = records.removal_proof(FP["D"])
+    assert proof == (FOUNDING, i, j, r1, r2)
+    assert records.removal_proof(FP["B"]) == ()
+
+
+@pytest.mark.parametrize(
+    ("proof", "out"),
+    [
+        ("the removal and its remover's chain", True),
+        ("the removal alone, its remover unknown here", False),
+        ("forged", False),
+        ("of another cluster", False),
+    ],
+)
+def test_a_removed_computer_checks_the_removal_it_is_handed_against_its_own(proof, out):
+    """The refused side (D) holds only its own introduction; C, who removed it, came later."""
+    i, j, d = intro("A", "B"), intro("B", "C", T + 1), intro("A", "D")
+    full = held(i, j, d, removal("C", "D", [], T + 3))
+    mine = copy_of(d)
+    handed = {
+        "the removal and its remover's chain": full.removal_proof(FP["D"]),
+        "the removal alone, its remover unknown here": [removal("C", "D", [], T + 3)],
+        "forged": [i, j, cluster.parse(resigned(removal("C", "D", [], T + 3), key=KEY["E"]))],
+        "of another cluster": [removal("C", "D", [], T + 3, cid=FP["E"])],
+    }[proof]
+    after = mine.add([r.to_json() for r in handed]).records.work_out()
+    assert (not after.is_in(FP["D"])) is out
+    assert (after.notice(FP["D"]) is not None) is out
+
+
+# ---------- a set from records alone
+
+
+def test_a_set_is_made_from_the_one_founding_among_records_or_the_named_one():
+    records = [intro("A", "B").to_json(), FOUNDING.to_json()]
+    assert cluster.take(records).records.fingerprints == held(intro("A", "B")).fingerprints
+    two = [*records, founding("B").to_json()]
+    assert cluster.take(two) is None
+    assert cluster.take(two, CLUSTER).records.cluster == CLUSTER
+    assert cluster.take(two, CLUSTER.upper()).records.cluster == CLUSTER
+    assert cluster.take(two, founding("B").fingerprint).refused[0].reason == ANOTHER_CLUSTER
+    assert cluster.take([intro("A", "B")]) is None
+    assert cluster.take(records, FP["C"]) is None
+    assert cluster.take(["junk", FOUNDING]).refused[0].reason == "not an object"
+
+
+# ---------- cluster.json
+
+SCHEMA = os.path.join(
+    os.path.dirname(cluster.__file__), "..", "schemas", "sync-cluster.v1.schema.json"
+)
+
+
+def schema():
+    with open(SCHEMA) as f:
+        return json.load(f)
+
+
+def a_file(records=None, **more):
+    records = records or held(intro("A", "B"), intro("A", "C"), removal("A", "C"),
+                              named("B", "Lap"))  # fmt: skip
+    return json.loads(json.dumps({**cluster.to_file(Kept(records)), **more}))
+
+
+def test_cluster_json_holds_the_records_and_what_is_worked_out_from_them():
+    doc = a_file()
+    assert doc["format"] == 1 and doc["cluster"] == CLUSTER and doc["library"] == LIBRARY
+    assert doc["members"] == [
+        {"computer": ID["A"], "name": "Desktop", "key": KEY["A"].public.hex(), "introducer": None,
+         "order": 0},
+        {"computer": ID["B"], "name": "Lap", "key": KEY["B"].public.hex(), "introducer": FP["A"],
+         "order": 1},
+    ]  # fmt: skip
+    assert doc["removed"] == [FP["C"]]
+    assert [r["kind"] for r in doc["records"]] == ["founding", "introduction", "introduction",
+                                                   "name", "removal"]  # fmt: skip
+    jsonschema.validate(doc, schema())
+
+
+def test_cluster_json_with_a_notice_is_held_to_its_schema():
+    records = held(intro("A", "B"), removal("A", "B", [], T + 1))
+    notice = records.work_out().notice(FP["B"]).removal
+    doc = a_file(records, notice={"removal": notice, "closed": False})
+    assert cluster.to_file(cluster.from_file(doc)) == doc
+    jsonschema.validate(doc, schema())
+
+
+def test_cluster_json_missing_or_broken_holds_no_records():
+    for data in (None, store.parse_json("{", 1).data, store.parse_json("[]", 1).data):
+        assert cluster.from_file(data) == Kept(None)
+    with pytest.raises(ValueError, match="holds a cluster's records"):
+        cluster.to_file(Kept(None))
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        ({"records": None}, "records isn't a list"),
+        ({"records": {"a": 1}}, "records isn't a list"),
+        ({"records": []}, "no founding of its cluster"),
+        ({"cluster": FP["E"]}, "no founding of its cluster"),
+    ],
+)
+def test_cluster_json_without_records_it_can_use_is_said(change, problem):
+    kept = cluster.from_file(a_file() | change)
+    assert kept.records is None and kept.problems == (problem,)
+
+
+def test_cluster_json_from_a_newer_version_is_read_and_not_written():
+    text = json.dumps(a_file(format=2, later={"x": 1}))
+    read = store.parse_json(text, cluster.FORMAT)
+    assert read.state == store.NEWER and not read.writable
+    kept = cluster.from_file(read.data)
+    assert who(kept.records) == [("A", "Desktop"), ("B", "Lap")]
+    assert kept.unknown == {"later": {"x": 1}}
+
+
+def test_cluster_json_keeps_the_fields_it_doesnt_know_at_every_level():
+    doc = a_file(later=[1, {"a": None}])
+    doc["members"][1]["colour"] = "#ff8800"
+    doc["records"][1]["signed_later"] = True
+    kept = cluster.from_file(doc)
+    out = cluster.to_file(kept)
+    assert out["later"] == [1, {"a": None}]
+    assert out["members"][1]["colour"] == "#ff8800"
+    assert out["records"][1]["signed_later"] is True
+    assert kept.records.work_out().member(ID["B"]) is not None
+
+
+def test_cluster_json_reads_its_members_from_the_records_never_from_the_file():
+    doc = a_file()
+    doc["members"] = [{"computer": ID["E"], "name": "Intruder", "key": KEY["E"].public.hex()},
+                      "junk", {"key": "zz"}]  # fmt: skip
+    doc["removed"] = []
+    doc["library"] = OTHER_LIBRARY
+    kept = cluster.from_file(doc)
+    assert who(kept.records) == [("A", "Desktop"), ("B", "Lap")]
+    assert cluster.to_file(kept)["removed"] == [FP["C"]]
+    assert cluster.to_file(kept)["library"] == LIBRARY
+
+
+def test_cluster_json_records_that_fail_their_check_are_dropped_and_said():
+    doc = a_file()
+    doc["records"][1] = doc["records"][1] | {"name": "Changed"}  # B's introduction: broken
+    doc["records"].append({"kind": "colour"})
+    doc["records"].append(intro("A", "D", cid=FP["E"]).to_json())
+    kept = cluster.from_file(doc)
+    assert who(kept.records) == [("A", "Desktop")]
+    assert sorted(kept.problems) == sorted([
+        "a record dropped: bad signature",
+        "a record dropped: unknown signer",  # B's name: its key came with the broken one
+        "a record dropped: a kind this version doesn't know: 'colour'",
+        f"a record dropped: {ANOTHER_CLUSTER}",
+    ])  # fmt: skip
+
+
+def test_the_notice_closed_is_kept_across_a_restart_and_goes_when_paired_again():
+    records = held(intro("A", "B"), removal("A", "B", [], T + 1))
+    removal_fp = records.work_out().notice(FP["B"]).removal
+    closed = Kept(records, removal_fp, closed=True)
+    back = cluster.from_file(json.loads(json.dumps(cluster.to_file(closed))))
+    assert (back.notice, back.closed) == (removal_fp, True)
+    paired_again = Kept(records.add([intro("A", "B", T + 2, key=NEW)]).records)
+    assert "notice" not in cluster.to_file(paired_again)  # a copy paired again replaces the file
+
+
+@pytest.mark.parametrize(
+    "notice", [{"removal": FP["E"], "closed": True}, {"removal": 5}, {"closed": True}]
+)
+def test_a_notice_whose_removal_isnt_held_is_dropped_and_said(notice):
+    kept = cluster.from_file(a_file(notice=notice))
+    assert kept.notice is None and kept.problems == ("the notice's removal isn't held: dropped",)
+
+
+def test_a_notice_closed_written_as_anything_but_true_is_open():
+    records = held(intro("A", "B"), removal("A", "B", [], T + 1))
+    fp = records.work_out().notice(FP["B"]).removal
+    for closed in ("true", 1, None):
+        doc = a_file(records, notice={"removal": fp, "closed": closed})
+        assert cluster.from_file(doc).closed is False
+
+
+# ---------- two sessions passing records (A8.6, A8.9)
+
+
+class Clock:
+    def __init__(self):
+        self.wall = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
+        self.mono = 1000.0
+
+    def now(self):
+        return self.wall
+
+    def monotonic(self):
+        return self.mono
+
+
+class Pipe:
+    """Two sessions wired to each other in memory, caller and listener, each with its records."""
+
+    def __init__(self, caller="B", listener="A", caller_records=None, listener_records=None,
+                 caller_key=None):  # fmt: skip
+        ck = caller_key or KEY[caller]
+        self.events = {"caller": [], "listener": []}
+        self.sent = {"caller": [], "listener": []}
+        self.caller = Session(
+            Role.CALLER, Me(ID[caller], NAMES[caller], ck), session.Cluster(), Clock(),
+            why=session.SYNC, other_key=KEY[listener].public, records=caller_records,
+        )  # fmt: skip
+        self.listener = Session(
+            Role.LISTENER, Me(ID[listener], NAMES[listener], KEY[listener]), session.Cluster(),
+            Clock(), nonce=b"\x09" * 32, records=listener_records,
+        )  # fmt: skip
+        self.queue = []
+
+    def side(self, name):
+        return self.caller if name == "caller" else self.listener
+
+    def out(self, name, step):
+        self.events[name] += step.events
+        self.sent[name] += step.send
+        if step.send:
+            self.queue.append(("listener" if name == "caller" else "caller", step.bytes()))
+
+    def run(self):
+        self.out("listener", self.listener.start())
+        self.out("caller", self.caller.start())
+        return self.flow()
+
+    def flow(self):
+        while self.queue:
+            to, data = self.queue.pop(0)
+            self.out(to, self.side(to).receive(data))
+        return self
+
+    def learned(self, name):
+        return [r for e in self.events[name] if isinstance(e, Learned) for r in e.kept]
+
+    def closed(self, name):
+        return [e for e in self.events[name] if isinstance(e, Closed)]
+
+
+def test_two_ready_sessions_pass_each_other_the_records_each_lacks():
+    full = held(intro("A", "B"), intro("A", "C"), named("C", "x"))
+    b_side = held(intro("A", "B"), named("B", "Lap", T + 4))
+    pipe = Pipe(caller_records=b_side, listener_records=held(intro("A", "B"), intro("A", "C"),
+                                                             named("C", "x")))  # fmt: skip
+    pipe.run()
+    assert any(isinstance(e, Ready) for e in pipe.events["caller"])
+    assert pipe.caller.records.fingerprints == pipe.listener.records.fingerprints
+    assert pipe.caller.records.fingerprints == full.fingerprints | b_side.fingerprints
+    assert {r.kind for r in pipe.learned("caller")} == {"introduction", "name"}
+    assert [r.name for r in pipe.learned("listener")] == ["Lap"]
+    assert not pipe.closed("caller") and not pipe.closed("listener")
+    assert pipe.caller.theirs >= pipe.caller.records.fingerprints
+    types = [m["type"] for m in pipe.sent["caller"] + pipe.sent["listener"]]
+    assert types.count("records") >= 2
+
+
+def test_sessions_holding_the_same_records_say_so_and_send_none():
+    records = held(intro("A", "B"))
+    pipe = Pipe(caller_records=records, listener_records=records).run()
+    sent = [m for m in pipe.sent["caller"] + pipe.sent["listener"] if m["type"] == "records"]
+    assert [sorted(m) for m in sent] == [["have", "type"], ["have", "type"]]
+    assert not pipe.learned("caller") and not pipe.learned("listener")
+
+
+def test_a_newcomer_calling_a_copy_that_lacks_its_introduction_is_let_in_by_its_vouching_records():
+    full = held(intro("A", "B"), intro("B", "C", T + 1))
+    pipe = Pipe(caller="C", listener="A", caller_records=full, listener_records=START).run()
+    proof = next(m for m in pipe.sent["caller"] if m["type"] == "proof")
+    assert [r["kind"] for r in proof["records"]] == ["founding", "introduction", "introduction"]
+    assert any(isinstance(e, Ready) for e in pipe.events["listener"])
+    assert pipe.listener.records.fingerprints == full.fingerprints
+
+
+def test_a_newcomers_forged_vouching_records_let_nothing_in_and_are_passed_by():
+    forged = cluster.parse(resigned(intro("A", "C"), key=KEY["C"]))  # C's own, as A's
+    shown = Records(FOUNDING, {FOUNDING.fingerprint: FOUNDING, forged.fingerprint: forged})
+    pipe = Pipe(caller="C", listener="A", caller_records=shown, listener_records=START).run()
+    proof = next(m for m in pipe.sent["caller"] if m["type"] == "proof")
+    assert len(proof["records"]) == 2
+    assert [e.reason for e in pipe.closed("listener")] == [session.NOT_IN_CLUSTER]
+    assert pipe.listener.records is START
+    assert not any(isinstance(e, Learned) for e in pipe.events["listener"])
+
+
+def test_a_removed_caller_is_handed_its_removal_and_learns_it_is_out():
+    full = held(intro("A", "B"), intro("A", "C"), intro("C", "D", T + 1),
+                removal("D", "B", [], T + 2))  # fmt: skip
+    pipe = Pipe(caller="B", listener="A", caller_records=held(intro("A", "B")),
+                listener_records=full).run()  # fmt: skip
+    bye = next(m for m in pipe.sent["listener"] if m["type"] == "bye")
+    assert bye["reason"] == NOT_ACCEPTED
+    assert [r["kind"] for r in bye["records"]] == ["founding", "introduction", "introduction",
+                                                   "removal"]  # fmt: skip
+    (closed,) = pipe.closed("caller")
+    assert closed.by_other and closed.reason == NOT_ACCEPTED
+    after = pipe.caller.records.work_out()
+    assert not after.is_in(FP["B"]) and after.notice(FP["B"]).by == "Media-PC"
+    assert [e.reason for e in pipe.closed("listener")] == [REMOVED]
+
+
+def test_a_forged_removal_in_a_bye_takes_no_one_out():
+    mine = held(intro("A", "B"))
+    caller = Session(Role.CALLER, Me(ID["B"], "Laptop", KEY["B"]), session.Cluster(), Clock(),
+                     why=session.SYNC, other_key=KEY["A"].public, records=mine)  # fmt: skip
+    caller.start()
+    forged = cluster.parse(resigned(removal("A", "B"), key=KEY["E"]))
+    step = caller.receive(wire.encode(wire.Bye(NOT_ACCEPTED, (forged.to_json(),)).to_wire()))
+    (learned,) = [e for e in step.events if isinstance(e, Learned)]
+    assert not learned.kept and learned.refused[0].reason == BAD_SIGNATURE
+    assert caller.records.work_out().is_in(FP["B"])
+
+
+def test_records_arriving_mid_connection_that_remove_the_other_end_it_with_the_proof():
+    records = held(intro("A", "B"), intro("A", "C"))
+    pipe = Pipe(caller_records=records, listener_records=records).run()
+    grown = records.add([removal("C", "B", [], T + 5)]).records
+    pipe.out("listener", pipe.listener.hold(grown))
+    pipe.flow()
+    assert [e.reason for e in pipe.closed("listener")] == [REMOVED]
+    assert not pipe.caller.records.work_out().is_in(FP["B"])
+    assert pipe.caller.closed
+
+
+def test_records_arriving_that_remove_this_side_end_the_connection():
+    records = held(intro("A", "B"), intro("A", "C"))
+    pipe = Pipe(caller_records=records, listener_records=records).run()
+    pipe.out("caller", pipe.caller.hold(records.add([removal("C", "A", [], T + 5)]).records))
+    pipe.flow()
+    assert [(e.reason, e.detail) for e in pipe.closed("listener")] == [
+        (REMOVED, session.THIS_COMPUTER)]  # fmt: skip
+
+
+def test_hold_says_records_again_only_when_they_grew():
+    records = held(intro("A", "B"))
+    pipe = Pipe(caller_records=records, listener_records=records).run()
+    assert pipe.caller.hold(records).send == []
+    grown = records.add([named("B", "New", T + 9)]).records
+    (said,) = pipe.caller.hold(grown).send
+    assert said["type"] == "records" and grown.held.keys() == set(said["have"])
+
+
+def test_a_session_without_records_answers_records_as_a_type_it_doesnt_know():
+    pipe = Pipe(caller_records=held(intro("A", "B")), listener_records=None)
+    pipe.listener = Session(Role.LISTENER, Me(ID["A"], "Desktop", KEY["A"]), held(
+        intro("A", "B")).to_session(), Clock(), nonce=b"\x09" * 32)  # fmt: skip
+    pipe.run()
+    assert {"type": "unknown", "of": "records"} in pipe.sent["listener"]
+    assert not pipe.closed("caller")
+
+
+def test_records_past_a_messages_1_mib_go_in_several_and_one_that_never_fits_is_passed_by():
+    many = [intro("A", "B", T, name="n" * 255)] * 2000  # 2,000 of 700 bytes: past 1 MiB
+    huge = cluster.remove(KEY["A"], CLUSTER, FP["C"], ID["C"], [f"{i:064x}" for i in range(20000)],
+                          T)  # fmt: skip
+    chunks = session._chunks([*many, huge])
+    assert len(chunks) >= 2 and sum(map(len, chunks)) == len(many)
+    for chunk in chunks:
+        wire.encode(wire.Records(records=chunk).to_wire())  # within 1 MiB
+    big = wire.Bye(NOT_ACCEPTED, tuple(r.to_json() for r in many))
+    fitted = session._fitted(big)
+    assert (
+        0 < len(fitted.records) < len(many) and fitted.records == big.records[: len(fitted.records)]
+    )
+    wire.encode(fitted.to_wire())
+    small = wire.Bye(NOT_ACCEPTED, (FOUNDING.to_json(),))
+    assert session._fitted(small) is small
+
+
+def test_any_time_a_records_message_comes_before_ready_it_is_out_of_step():
+    records = held(intro("A", "B"))
+    listener = Session(Role.LISTENER, Me(ID["A"], "Desktop", KEY["A"]), session.Cluster(),
+                       Clock(), nonce=b"\x09" * 32, records=records)  # fmt: skip
+    listener.start()
+    step = listener.receive(wire.encode(wire.Records(have=()).to_wire()))
+    assert [e.reason for e in step.events if isinstance(e, Closed)] == [session.OUT_OF_STEP]

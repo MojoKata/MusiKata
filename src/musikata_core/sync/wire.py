@@ -304,6 +304,14 @@ def clean(text: str, most: int) -> str:
     return _UNSAFE.sub("", text)[:most]
 
 
+def _objects(message: Message, name: str) -> tuple[Message, ...]:
+    """A list of objects (the cluster's records, A8.9: what each holds is `cluster`'s to check)."""
+    value = _field(message, name)
+    if not isinstance(value, list) or not all(isinstance(v, dict) for v in value):
+        raise MessageError(f"{message['type']}: {name} not a list of objects")
+    return tuple(value)
+
+
 def _hex(message: Message, name: str, size: int) -> bytes:
     value = _field(message, name)
     if not isinstance(value, str) or len(value) != 2 * size or not set(value) <= _HEX:
@@ -368,13 +376,15 @@ class Name:
 class Proof:
     """The caller's proof of its key (A8.6): its id, the library it asks for ("" to pair), its
     public key, and its signature as `keys.PROOF` over the listener's fingerprint, that library
-    and the listener's nonce."""
+    and the listener's nonce; for `sync`, the cluster's records that vouch for it (A8.9), when it
+    has them."""
 
     type: ClassVar[str] = "proof"
     computer: str
     library: str
     key: bytes
     signature: bytes
+    records: tuple[Message, ...] = ()
 
     @classmethod
     def parse(cls, message: Message) -> Proof:
@@ -383,16 +393,20 @@ class Proof:
             _text(message, "library", MAX_ID, blank=True),
             _hex(message, "key", 32),
             _hex(message, "signature", 64),
+            _objects(message, "records") if "records" in message else (),
         )
 
     def to_wire(self) -> Message:
-        return {
+        out: Message = {
             "type": self.type,
             "computer": self.computer,
             "library": self.library,
             "key": self.key.hex(),
             "signature": self.signature.hex(),
         }
+        if self.records:
+            out["records"] = list(self.records)
+        return out
 
 
 @dataclass(frozen=True)
@@ -413,17 +427,23 @@ class Welcome:
 
 @dataclass(frozen=True)
 class Bye:
-    """Said before closing: why, as the side closing sees it."""
+    """Said before closing: why, as the side closing sees it; refusing a key the cluster's records
+    remove, the removals naming it with the records that vouch for their removers (A8.9)."""
 
     type: ClassVar[str] = "bye"
     reason: str
+    records: tuple[Message, ...] = ()
 
     @classmethod
     def parse(cls, message: Message) -> Bye:
-        return cls(_text(message, "reason", MAX_REASON))
+        records = _objects(message, "records") if "records" in message else ()
+        return cls(_text(message, "reason", MAX_REASON), records)
 
     def to_wire(self) -> Message:
-        return {"type": self.type, "reason": clean(self.reason, MAX_REASON)}
+        out: Message = {"type": self.type, "reason": clean(self.reason, MAX_REASON)}
+        if self.records:
+            out["records"] = list(self.records)
+        return out
 
 
 @dataclass(frozen=True)
@@ -470,6 +490,40 @@ class ClockReply:
 
 
 @dataclass(frozen=True)
+class Records:
+    """The cluster's records passed between connected copies (A8.9): `have`, the fingerprints of
+    those the sender holds (answered with the records it lacks), and `records`, records the other
+    lacked; either or both."""
+
+    type: ClassVar[str] = "records"
+    have: tuple[str, ...] | None = None
+    records: tuple[Message, ...] = ()
+
+    @classmethod
+    def parse(cls, message: Message) -> Records:
+        if "have" not in message and "records" not in message:
+            raise MessageError("records: neither have nor records")
+        have = None
+        if "have" in message:
+            value = message["have"]
+            if not isinstance(value, list) or not all(
+                isinstance(h, str) and len(h) == 64 and set(h) <= _HEX for h in value
+            ):
+                raise MessageError("records: have not a list of fingerprints")
+            have = tuple(value)
+        records = _objects(message, "records") if "records" in message else ()
+        return cls(have, records)
+
+    def to_wire(self) -> Message:
+        out: Message = {"type": self.type}
+        if self.have is not None:
+            out["have"] = list(self.have)
+        if self.records or self.have is None:
+            out["records"] = list(self.records)
+        return out
+
+
+@dataclass(frozen=True)
 class Unknown:
     """The answer to a message whose type this MusiKata doesn't know (A8.6); never answered."""
 
@@ -493,9 +547,9 @@ class Unrecognized:
     message: Message
 
 
-Kind = Hello | Name | Proof | Welcome | Bye | Ping | Clock | ClockReply | Unknown
+Kind = Hello | Name | Proof | Welcome | Bye | Ping | Clock | ClockReply | Records | Unknown
 KINDS: dict[str, type[Kind]] = {
-    k.type: k for k in (Hello, Name, Proof, Welcome, Bye, Ping, Clock, ClockReply, Unknown)
+    k.type: k for k in (Hello, Name, Proof, Welcome, Bye, Ping, Clock, ClockReply, Records, Unknown)
 }
 
 
