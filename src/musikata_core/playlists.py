@@ -1228,14 +1228,18 @@ class Store:
             self._log_written(new, data, True)
             return Changed(copy, made)
 
-    def delete(self, playlist: int, trash: Callable[[str], bool]) -> Changed:
+    def delete(self, playlist: int, trash: Callable[[str], str | bool | None]) -> Changed:
         """The playlist's file moved to the system's trash (R8.4; asked first, R6.8), and taken
         out of the index; the songs it named are untouched."""
         with self._lock:
             path, _kind = self._row(playlist)
             full = full_path(self.root, path)
             sha = self._whole(full) if self.journal is not None else None  # before it goes
-            if os.path.exists(full) and not trash(full):
+            from .sync import journal  # the scan reads playlists: imported once both are
+
+            j = self.journal  # while paired, where the trash put it kept (A8.14)
+            kept = journal.kept_trash(self.root, trash, lambda: j is not None and j.logging)
+            if os.path.exists(full) and not kept(full):
                 raise PlaylistError(f"{name_of(path)} couldn't be moved to the trash")
             self.index.write(lambda c: forget(c, [path])).result()
             log.info("moved the playlist %s to the trash", path)

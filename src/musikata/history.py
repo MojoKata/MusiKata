@@ -226,6 +226,15 @@ def question_of(plan: Plan) -> dict[str, object]:
     }
 
 
+def kept_trash(history: ChangeHistory | None, trash: art.Trash) -> art.Trash:
+    """`trash` (art.to_trash_at) keeping, while the library is paired (its history's journal logs),
+    where the trash put each file it moves in trashed.json, as Move to trash does
+    (sync.journal.kept_trash, A8.14); `trash` itself without a history."""
+    if history is None:
+        return trash
+    return history.kept(trash)
+
+
 def names_text(names: Sequence[str]) -> str:
     """Computers' names in a sentence: "Laptop", "Laptop and Studio-PC", "A, B and C"."""
     if len(names) < 2:
@@ -357,7 +366,7 @@ class ChangeHistory(QObject):
         look: Callable[[str, bool], history.Current] | None = None,
         available: Callable[[], bool] = lambda: True,
         plays: history.PlaysBack | None = None,
-        trash: art.Trash = art.to_trash,
+        trash: art.Trash = art.to_trash_at,
     ) -> None:
         """`available` says whether the root is there: while it isn't, undo changes no file and
         says why (R2.10). `trash` moves a file to the system's trash: a song a received batch
@@ -500,6 +509,13 @@ class ChangeHistory(QObject):
 
     # ---------- undoing ----------
 
+    def kept(self, trash: art.Trash) -> art.Trash:
+        """`trash` keeping where the trash put each file in trashed.json while the library is
+        paired (`journal` logs): sync.journal.kept_trash (A8.14)."""
+        return sync_journal.kept_trash(
+            self._root, trash, lambda: self.journal is not None and self.journal.logging
+        )
+
     def recording(self, undoes: str | None = None, keep: bool = True) -> Recording:
         """What a save's batch is given (tags.Batch's `record`): its entry kept in the history,
         and, whatever the history, the save refused while the root is read-only (R1.5.2,
@@ -641,7 +657,7 @@ class ChangeHistory(QObject):
 
         write = self._writer or save_one
 
-        plays, follow, trash = self.plays, self.follow, self._trash
+        plays, follow, trash = self.plays, self.follow, self.kept(self._trash)
         in_trash, deleted = len(planned.in_trash), len(planned.deleted)
 
         def job() -> None:

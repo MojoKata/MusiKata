@@ -66,7 +66,7 @@ from musikata_core.tags.read import EXTENSIONS
 
 from . import covers
 from .edittags import FEW, failed_rows
-from .history import ChangeHistory
+from .history import ChangeHistory, kept_trash
 from .models import Searcher
 from .preview import failed_text, progress_text
 
@@ -493,7 +493,8 @@ class AlbumArt(QObject):
     """The Album art dialog as the window sees it. `read` gives this thread's reading connection
     to the root's index; `history` keeps each save and says its message (R4.9, R6.7); `saved` is
     told of the songs written (Library.saved). `write` writes one song (ratings.Writing, or
-    safe.save, unless a test's); `trash` moves a file to the system's trash (art.to_trash). A save
+    safe.save, unless a test's); `trash` moves a file to the system's trash (art.to_trash_at;
+    while paired, where it went kept for sync, history.kept_trash). A save
     runs on `executor` (its own thread when None). `available` says whether the root is there
     (R2.10): nothing is saved while it isn't."""
 
@@ -510,7 +511,7 @@ class AlbumArt(QObject):
         write: Callable[[Job], Written],
         history: ChangeHistory | None = None,
         saved: Callable[[Sequence[Written]], object] | None = None,
-        trash: art.Trash = art.to_trash,
+        trash: art.Trash = art.to_trash_at,
         executor: Executor | None = None,
         images: ArtImages | None = None,
         available: Callable[[], bool] = lambda: True,
@@ -1050,7 +1051,7 @@ class AlbumArt(QObject):
 
     def _start(self, jobs: list[Job], description: str, close_after: bool) -> None:
         record = self._history.recording() if self._history is not None else None
-        write = art.writer(self._write, self._trash)
+        write = art.writer(self._write, kept_trash(self._history, self._trash))
         batch: Batch[Written | ImageWritten] = Batch(
             jobs, write, self._progressed.emit, record=record, action="album-art",
             description=description,

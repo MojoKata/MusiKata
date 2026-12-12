@@ -12,6 +12,7 @@ Why: the history is shown and undone from the GUI thread while the reading and w
 a thread of their own; a message that offers an Undo that does nothing, a question that never
 comes, or a list that never shows another computer's save leaves the user without their way back."""
 
+import hashlib
 import json
 import os
 import shutil
@@ -40,7 +41,7 @@ from musikata.history import (
     value_text,
     view_rows,
 )
-from musikata_core import db, history, scanner, settings, tags
+from musikata_core import art, db, history, scanner, settings, tags
 from musikata_core.history import Entry, FileChange, FileUndo, Lost, Plan, Recording, Row
 from musikata_core.tags import Batch, Failed, Job, Outcome
 
@@ -595,3 +596,31 @@ def test_the_added_question_names_every_computer_and_counts_the_songs():
                                                            "lost": "The music folder"}]  # fmt: skip
     assert history_bridge.names_text([]) == "another computer"
     assert history_bridge.names_text(["A", "B"]) == "A and B"
+
+
+def test_every_trash_a_save_makes_keeps_its_place_for_sync_while_paired(root, changes, tmp_path):
+    """A8.14: the trash of Album art, the lyrics, Find covers, Clean up and Undo goes through the
+    history's `kept`: while the library is paired, where the trash put a file is kept in
+    trashed.json, as Move to trash keeps it; not while unpaired, and none without a history."""
+    from musikata_core.sync import apply
+
+    music, index, paths = root
+    bin_ = tmp_path / "Bin"
+    bin_.mkdir()
+
+    def to_trash_at(full):
+        to = str(bin_ / os.path.basename(full))
+        shutil.move(full, to)
+        return to
+
+    cover = os.path.join(music, "LD", "cover.jpg")
+    with open(cover, "wb") as f:
+        f.write(b"old cover")
+    assert art.save_image(cover, b"new cover", changes.kept(to_trash_at)).before == b"old cover"
+    assert apply.load_binned(music) == []  # not paired: nothing kept
+    changes.journal = FakeJournal()
+    art.save_image(cover, b"newer cover", changes.kept(to_trash_at))
+    (kept,) = apply.load_binned(music)
+    assert (kept.path, kept.sha256) == ("LD/cover.jpg", hashlib.sha256(b"new cover").hexdigest())
+    assert history_bridge.kept_trash(None, to_trash_at) is to_trash_at
+    assert history_bridge.kept_trash(changes, to_trash_at) is not to_trash_at

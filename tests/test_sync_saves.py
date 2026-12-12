@@ -325,7 +325,21 @@ def test_every_change_a_playlist_s_store_makes_is_logged_and_no_scan_logs_it_aga
                  [SONG])  # fmt: skip
     copy = store.duplicate(made.playlist)
     store.rename(copy.playlist, "Road Trip 2")
-    store.delete(made.playlist, gone)
+    bin_ = os.path.join(os.path.dirname(lib.root), "Bin")
+    os.makedirs(bin_)
+
+    def to_trash_at(full: str) -> str:
+        to = os.path.join(bin_, os.path.basename(full))
+        shutil.move(full, to)
+        return to
+
+    trip_sha = lib.look("Playlists/Road Trip.m3u8").sha256
+    store.delete(made.playlist, to_trash_at)  # where the trash put it kept for sync (A8.14)
+    from musikata_core.sync import apply
+
+    (kept,) = apply.load_binned(lib.root)
+    assert (kept.path, kept.sha256, kept.trash) == (
+        "Playlists/Road Trip.m3u8", trip_sha, os.path.join(bin_, "Road Trip.m3u8"))  # fmt: skip
     got = [(e.kind, [c.get("path", c.get("to")) for c in e.obj["changes"]])
            for e in lib.entries(0)]  # fmt: skip
     trip, best_path = "Playlists/Road Trip.m3u8", "Playlists/Best.m3u8"

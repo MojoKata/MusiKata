@@ -61,7 +61,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from musikata_core import history, rootfiles, scanner
+from musikata_core import art, history, rootfiles, scanner
 from musikata_core.art import ImageWritten
 from musikata_core.organize import Moved, Trashed
 from musikata_core.sync import apply
@@ -701,7 +701,7 @@ def _brought_up(rec: records.Record, log_: logs.Log, rows: Mapping[str, Row]) ->
 
 # ---------- Move to trash, kept where the trash put it (decision 2 of Dec 12, A8.14)
 
-TrashAt = Callable[[str], "str | bool | None"]  # moves to the trash: where it went, or whether
+TrashAt = art.Trash  # moves to the trash: where it went, or whether
 
 
 def _contents(

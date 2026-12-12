@@ -700,7 +700,8 @@ class ImageWritten:
     mtime_ns: int = 0
 
 
-Trash = Callable[[str], bool]  # moves a file to the system's trash: whether it did
+Trash = Callable[[str], "str | bool | None"]  # moves a file to the system's trash: whether it did
+# (or where it went, `to_trash_at`)
 
 
 def to_trash(path: str) -> bool:

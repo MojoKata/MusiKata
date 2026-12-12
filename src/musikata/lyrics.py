@@ -32,7 +32,7 @@ from musikata_core.online.lyrics import Asked
 from musikata_core.tags import Batch, Failed, Job, Outcome, TagReadError, Written
 from musikata_core.tags import read as read_tags
 
-from .history import LYRICS, READ_ONLY, ChangeHistory
+from .history import LYRICS, READ_ONLY, ChangeHistory, kept_trash
 from .models import time_text
 from .preview import failed_text
 
@@ -229,7 +229,7 @@ class Lyrics(QObject):
         setting: Callable[[], str] | None = None,
         available: Callable[[], bool] = lambda: True,
         legacy: str = "cp1252",
-        trash: art.Trash = art.to_trash,
+        trash: art.Trash = art.to_trash_at,
         read: Callable[[str, str], Loaded] = load,
         parent: QObject | None = None,
     ) -> None:
@@ -423,7 +423,8 @@ class Lyrics(QObject):
         what = description_of(self._title(), found is not None, self._text)
         record = self._history.recording() if self._history is not None else None
         batch: Batch[Written | art.ImageWritten] = Batch(
-            jobs, art.writer(self._write, self._trash), record=record, action=LYRICS,
+            jobs, art.writer(self._write, kept_trash(self._history, self._trash)), record=record,
+            action=LYRICS,
             description=what,
         )  # fmt: skip
         self._saving, self._problem = True, ""
