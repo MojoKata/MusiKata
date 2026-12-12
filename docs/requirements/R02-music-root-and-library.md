@@ -184,7 +184,7 @@ each with its count, and then names the kind chosen, with its count, as every ch
 (R20.23). Under **Sync** the problems are a grid, a row each, and a row opens its panel on the right
 in place of the Problems panel, as R20.23 says, not headings with their songs. Under **All**, the
 library's headings come first, then a **Sync** section, in the chips' order: its heading ("Sync ·
-8") over the grid's first few rows, then "…and N more", which lists the rest in place, as a
+8") over the grid's first 3 rows, then "…and N more", which lists the rest in place, as a
 heading's songs do (`L40-attention-sync`'s inset). At the line's right
 end, outside what scrolls, are the songs the chosen chip's
 problems are about ("212 songs", "1 song"); under **Sync** narrowed by the search box or the kind
@@ -404,7 +404,8 @@ asks before taking them out of the library ("12,040 songs are missing from ~/Mus
 from the library?", **Keep them** / **Remove**), since a folder renamed or a share half mounted
 looks the same as songs deleted; fewer are taken out without asking. In a paired library,
 **Remove** takes them out of this computer's index only, and they are listed as missing, never
-removed from another copy (R20.15).
+removed from another copy (R20.15). Until **Remove** is pressed, no other copy hears that they are
+gone, and after **Keep them** none does.
 
 R2.11. **Removing songs.** **Move to trash** in the ⋯ and right-click menus of songs, albums and
 folders, and Delete in the library views, moves the files to the system's trash after asking,
@@ -418,7 +419,8 @@ R2.11.1. A folder under the root can be kept out of the library without removing
 **Exclude** in its right-click menu, or **Exclude this folder** in the header's ⋮ while it is open,
 writes the `.musikataignore` of R2.3.1, and Settings lists the folders excluded among the folders
 to skip (R13.2). In a paired library the exclusion reaches every copy, and no file is touched
-(R20.15).
+(R20.15); including the folder again compares its songs with the other copies' (R20.14), so a song
+changed elsewhere meanwhile is listed, never sent over theirs.
 
 R2.12. **The same song more than once.** Needs attention's group "Same song more than once", and
 the Problems panel for each copy (R2.8.1), list exact copies (the same audio, by its hash, A2.3)
