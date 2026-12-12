@@ -934,6 +934,10 @@ from musikata_core.scanner import Listed, holds_nothing, listing  # noqa: E402
         ([Listed(""), Listed("a", unreadable=True)], (), False),
         ([Listed(""), Listed(".hidden", True, unreadable=True)], (), True),
         ([Listed("", files=((".musikataignore", False), ("x.mp3", False)))], (), True),
+        ([Listed(""), Listed("lost+found", unreadable=True)], (), True),  # a new drive's
+        ([Listed(""), Listed("lost+found", files=(("#1234", False),))], (), True),
+        ([Listed(""), Listed("a"), Listed("a/lost+found", unreadable=True)], (), False),
+        ([Listed(""), Listed("Lost+Found", unreadable=True)], (), False),
     ],
 )
 def test_a_root_is_empty_when_it_holds_no_file_the_scan_wouldnt_skip(listed, skip, empty):
@@ -965,6 +969,25 @@ def test_the_listing_of_a_real_folder_follows_links_once_and_passes_by_what_the_
     assert holds_nothing(found)
     (tmp_path / "a" / "cover.jpg").write_text("")
     assert not holds_nothing(listing(str(tmp_path), ()))
+
+
+def test_a_new_drives_lost_and_found_at_the_root_is_passed_by(tmp_path):
+    """The review of S3, finding 10: a new ext4 drive's lost+found, which only the system may
+    read, made every new drive "not empty" (and "holds another library"); the root's own is
+    passed by, and any other folder that can't be read still counts."""
+    lost = tmp_path / "lost+found"
+    lost.mkdir()
+    lost.chmod(0)
+    try:
+        assert empty_root(tmp_path)
+        (tmp_path / "Music").mkdir()
+        (tmp_path / "Music" / "lost+found").mkdir()
+        (tmp_path / "Music" / "lost+found").chmod(0)
+        assert not empty_root(tmp_path) or os.access(tmp_path / "Music" / "lost+found", os.R_OK)
+    finally:
+        lost.chmod(0o700)
+        if (tmp_path / "Music" / "lost+found").exists():
+            (tmp_path / "Music" / "lost+found").chmod(0o700)
 
 
 def empty_root(root, skip=()):

@@ -285,6 +285,9 @@ class Listed:
     unreadable: bool = False
 
 
+LOST_FOUND = "lost+found"  # a file system's own folder at a drive's top (ext4's, and others')
+
+
 def listing(root: str, skip: Iterable[str]) -> Iterator[Listed]:
     """Every folder under the root the walk enters, each before the folders in it, lazily, with
     its files: pruned exactly where `walk` passes by (hidden folders, the folders the settings
@@ -332,9 +335,10 @@ def listing(root: str, skip: Iterable[str]) -> Iterator[Listed]:
 def holds_nothing(listed: Iterable[Listed], skip: Iterable[str] = ()) -> bool:
     """Whether a root is empty (R20.11, A8.8): it holds no file the scan wouldn't skip (R2.3.1),
     by a listing whose folders come before the folders in them. Skipped: hidden files and folders,
-    a folder holding .musikataignore, the folders the settings skip, the root's .musikata, and
-    whatever is in those. A folder that couldn't be read, and isn't skipped, may hold anything:
-    not empty."""
+    a folder holding .musikataignore, the folders the settings skip, the root's .musikata, the
+    root's own `lost+found` (a drive's, its file system's own, never music: a new drive's, which
+    only the system may read, would make it never empty), and whatever is in those. Any other
+    folder that couldn't be read may hold anything: not empty."""
     skipped_paths = {s.strip("/") for s in skip}
     skipped: set[str] = set()
     for f in listed:
@@ -343,7 +347,7 @@ def holds_nothing(listed: Iterable[Listed], skip: Iterable[str] = ()) -> bool:
         if (
             (parent is not None and parent in skipped)
             or f.hidden
-            or f.folder == ".musikata"
+            or f.folder in (".musikata", LOST_FOUND)
             or f.folder in skipped_paths
             or IGNORE in names
         ):
