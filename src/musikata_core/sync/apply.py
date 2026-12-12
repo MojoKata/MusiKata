@@ -52,15 +52,19 @@ moment stops the run for a scan; a full disk stops it for room.
 
 **Crash recovery** (`recover`): a crash leaves `batch.json`. At the next start, before any scan,
 each of its steps is looked at on the disk: done when its path (a move's new path) holds what it
-was to hold, a trash when nothing is there or what a later step put there. The record takes each
-step done as sync's, and keeps any path holding something else for the scan to log; the batch is
-then planned again, and each step done is no longer in it. An entry applied twice is passed by
-(the merge lands a set). No step is half made: each is one rename, one trash or one safe write."""
+was to hold or what a later step of the same file made of it, a trash when nothing is there or
+what a later step put there; a move's old name left beside it, the same file, is removed. The
+record takes each step done as sync's, and keeps any path holding something else for the scan to
+log; the batch is then planned again, and each step done is no longer in it. An entry applied
+twice is passed by (the merge lands a set). No step is half made: each is one rename, one trash
+or one safe write (a move across drives: a copy checked and renamed in, then the original
+removed)."""
 
 from __future__ import annotations
 
 import ctypes
 import errno
+import filecmp
 import heapq
 import os
 import shutil
@@ -543,26 +547,49 @@ def batch_of(data: Mapping[str, Any]) -> Batch:
     return Batch(computer, started, tuple(out))
 
 
-def recover(batch: Batch, rows: Mapping[str, Row], look: Callable[[str], Row | None]
-            ) -> dict[str, Row]:  # fmt: skip
+def recover(
+    batch: Batch,
+    rows: Mapping[str, Row],
+    look: Callable[[str], Row | None],
+    leftover: Callable[[str, str], None] | None = None,
+) -> dict[str, Row]:
     """The record's rows once each step `batch` names that the disk shows done (`look(path)`:
     what a path holds now, None when nothing) is taken as sync's (the module's "Crash
-    recovery"); a path holding anything else is left for the scan."""
+    recovery"); a path holding anything else is left for the scan. A step is done when its path
+    holds what it was to hold or what a later step of the same file made of it (a move then its
+    tags: the move done too); a trash when nothing is there or a later step's file is. A move
+    done whose old name is still there (a crash between a hard link and the old name's removal,
+    or a copy across drives and the original's) has `leftover(old, new)` remove the old name when
+    it is that file."""
     out = dict(rows)
-    for i, s in enumerate(batch.steps):
+    later_at: dict[str, list[Row]] = {}  # each path: what the steps after put there, last first
+    for i in range(len(batch.steps) - 1, -1, -1):
+        s = batch.steps[i]
         if s.kind == TRASH:
             there = look(s.path)
-            later = [x.now for x in batch.steps[i + 1 :] if x.dest == s.path and x.now is not None]
+            later = later_at.get(s.path, [])
             if there is None or any(there.same_as(n) for n in later):
                 out.pop(s.path, None)
+        later_at.setdefault(s.dest, [])
+        if s.now is not None:
+            later_at[s.dest] = [s.now, *later_at[s.dest]]
+    made_of: dict[str, list[tuple[int, Row]]] = {}  # each path: the rewrites and tags made there
+    for i, s in enumerate(batch.steps):
+        if s.kind in (OUTSIDE, TAGS) and s.now is not None:
+            made_of.setdefault(s.path, []).append((i, s.now))
+    for i, s in enumerate(batch.steps):
+        if s.kind == TRASH:
             continue
         assert s.now is not None
         there = look(s.dest)
-        if there is None or not there.same_as(s.now):
+        then = [s.now] + [n for j, n in made_of.get(s.dest, ()) if j > i]
+        if there is None or not any(there.same_as(n) for n in then):
             continue
         held = out.get(s.path)
         if s.kind == MOVE and held is not None and s.was is not None and held.same_as(s.was):
             out.pop(s.path)
+            if leftover is not None and look(s.path) is not None:
+                leftover(s.path, s.dest)
         out[s.dest] = there
     return dict(sorted(out.items()))
 
@@ -773,8 +800,8 @@ def rename_new(src: str, dst: str, platform: str = sys.platform) -> None:
             itself = os.path.samefile(src, dst)
         except OSError:
             itself = False
-        if not itself:
-            raise
+        if not itself or name_key(src) != name_key(dst):
+            raise  # another file, or the file's own hard link under another name
         os.rename(src, dst)  # a rename of case only, the file itself at the name
 
 
@@ -798,7 +825,11 @@ def _rename_new(src: str, dst: str, platform: str) -> None:
             raise FileExistsError(errno.EEXIST, "a file is there", dst) from None
         os.rename(src, dst)
         return
-    os.unlink(src)
+    try:
+        os.unlink(src)
+    except OSError:  # the old name can't go (its folder read-only): the new one taken back
+        os.unlink(dst)
+        raise
 
 
 class Folder:
@@ -918,8 +949,40 @@ class Folder:
             raise asides.CantTrash(errno.EIO, "it couldn't be moved to the trash", full)
 
     def move(self, path: str, to: str) -> None:
-        dst = os.path.join(self.folder_of(to), to.rpartition("/")[2])
-        rename_new(self.full(path), dst)
+        """Renamed, never over a file; across drives (a linked folder on another), copied beside
+        its new name, checked, renamed into it, then the original removed."""
+        src, dst = self.full(path), os.path.join(self.folder_of(to), to.rpartition("/")[2])
+        try:
+            rename_new(src, dst)
+        except OSError as e:
+            if e.errno != errno.EXDEV:
+                raise
+            self._across(src, dst)
+
+    @staticmethod
+    def _across(src: str, dst: str) -> None:
+        folder, name = os.path.split(dst)
+        half = os.path.join(folder, f".{name}.musikata-moving")
+        shutil.copy2(src, half)
+        try:
+            if not filecmp.cmp(src, half, shallow=False):
+                raise OSError(errno.EIO, "the copy isn't the file", dst)
+            rename_new(half, dst)
+        except BaseException:
+            os.unlink(half)
+            raise
+        os.unlink(src)
+
+    def leftover(self, path: str, to: str) -> None:
+        """A move's old name still there once the move is made (recovery): removed when it is the
+        file at its new name (a hard link) or a copy of it byte for byte (across drives)."""
+        src, dst = self.full(path), self.full(to)
+        try:
+            one = os.path.samefile(src, dst) or filecmp.cmp(src, dst, shallow=False)
+        except OSError:
+            return
+        if one:
+            os.unlink(src)
 
     def place(self, step: Step) -> None:
         w = self._waiting(step)

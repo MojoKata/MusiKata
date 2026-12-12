@@ -817,6 +817,134 @@ def test_recovery_takes_a_trash_whose_path_a_later_step_filled():
     assert mine["R/r.flac"].ident == song_file("r again").hash and "G/g.flac" not in mine
 
 
+@pytest.mark.parametrize("crash", ["before the tags", "after them"])
+def test_recovery_of_a_move_then_its_tags_leaves_no_ghost_row(crash):
+    """A rename with a retag, the commonest batch: once its tags are written the moved file no
+    longer holds the move's own row, and the move is done all the same (its old path's row was
+    kept, a ghost the next scan logged missing to every copy)."""
+    e1 = entry(B, 1, logs.MOVE, {"from": ONE, "to": "Moved/one.flac", "hash": F1.hash})
+    e2 = entry(B, 2, logs.TAGS, {"path": "Moved/one.flac", "hash": F1.hash, "fields": {"year": 7}})
+    p, out = planned(BASE, e1, e2)
+    assert kinds(p) == [(MOVE, ONE, "Moved/one.flac"), (TAGS, "Moved/one.flac")]
+    disk = FakeDisk(dict(BASE.files))
+    disk.crash_at = 2 if crash == "before the tags" else 3
+    with pytest.raises(Crash):
+        if crash == "after them":
+            disk.crash_at = None
+            go(p, disk)
+            raise Crash("before the record was saved")
+        go(p, disk)
+    mine = apply.recover(apply.batch_of(disk.batch), rows(BASE), disk.look)
+    assert sorted(mine) == sorted(disk.files)
+    ran = restart(BASE, out, disk, rows(BASE))
+    assert sorted(ran.rows) == sorted(disk.files)
+    assert (
+        record.difference(ran.rows, dict(rows_of(disk.files)), whole=lambda q: None).changes == ()
+    )
+
+
+def test_recovery_removes_a_moves_old_name_left_beside_it(tmp_path):
+    """A move made as a hard link then the old name's removal (no exclusive rename), cut between
+    the two; or across drives, cut between the copy's rename and the original's removal: the
+    record takes the move, and the old name goes when it is that file (its next scan logged it
+    a new file, a duplicate on every copy); another file there stays, for the scan."""
+    root = a_root(tmp_path)
+    write_song(root / "old" / "a.flac", "one")
+    write_song(root / "old" / "b.flac", "two")
+    write_song(root / "old" / "c.flac", "three")
+    (root / "new").mkdir()
+    os.link(root / "old" / "a.flac", root / "new" / "a.flac")  # cut after the link
+    write_song(root / "new" / "b.flac", "two")  # cut after the copy across drives
+    write_song(root / "new" / "c.flac", "three")
+    write_song(root / "old" / "c.flac", "three, changed by hand")
+    folder = apply.Folder(str(root), read=song_reader, trash=bool, waiting=lambda s: None,
+                          write_tags=song_tags([]))  # fmt: skip
+    was = {
+        n: dataclasses.replace(song_reader(str(root / "new" / f"{n}.flac")), path=f"old/{n}.flac")
+        for n in "abc"
+    }
+    steps = [apply.Step(MOVE, f"old/{n}.flac", (f"old/{n}.flac", was[n].hash), to=f"new/{n}.flac",
+                        was=was[n], now=dataclasses.replace(was[n], path=f"new/{n}.flac"))
+             for n in "abc"]  # fmt: skip
+    batch = apply.batch_of(apply.batch_doc(steps, ME, T))
+    look = lambda q: (lambda r: r and dataclasses.replace(r, path=q))(folder.look(q))  # noqa: E731
+    mine = apply.recover(batch, {f"old/{n}.flac": was[n] for n in "abc"}, look, folder.leftover)
+    assert sorted(mine) == ["new/a.flac", "new/b.flac", "new/c.flac"]
+    assert not (root / "old" / "a.flac").exists() and not (root / "old" / "b.flac").exists()
+    assert (root / "old" / "c.flac").exists()  # not the moved file: the scan logs it, new
+    folder.leftover("gone.flac", "new/a.flac")  # nothing there: nothing done
+
+
+def test_a_link_whose_old_name_cant_be_removed_is_taken_back(tmp_path, monkeypatch):
+    """Without the exclusive rename, a move is a hard link then the old name's removal; the old
+    folder read-only, the removal is refused: the new name is taken back, so the file is under
+    one name and the move is set aside (it was under both, and the next scan logged the new name
+    as a new file)."""
+    monkeypatch.setattr(apply, "_EXCL", None)
+    a = write(tmp_path / "old" / "a", "a")
+    real = os.unlink
+
+    def refused(path, *args, **kw):
+        if str(path) == str(a):
+            raise PermissionError(errno.EACCES, "read-only", str(path))
+        return real(path, *args, **kw)
+
+    monkeypatch.setattr(os, "unlink", refused)
+    with pytest.raises(PermissionError):
+        apply.rename_new(str(a), str(tmp_path / "b"))
+    assert a.exists() and not (tmp_path / "b").exists()
+
+
+def test_a_rename_onto_the_files_own_hard_link_by_another_name_is_refused(tmp_path):
+    """Not a rename of case only: the file's other name is a file at the new name, never renamed
+    over (POSIX makes such a rename nothing, and it read as made with the old name still there)."""
+    a = write(tmp_path / "a", "a")
+    os.link(a, tmp_path / "hard")
+    with pytest.raises(FileExistsError):
+        apply.rename_new(str(a), str(tmp_path / "hard"))
+    assert a.exists() and (tmp_path / "hard").exists()
+
+
+def test_a_move_across_drives_copies_checks_renames_then_removes(tmp_path, monkeypatch):
+    """A linked folder on another drive: the rename can't cross (EXDEV, set aside as failed at
+    every try, the song's later changes waiting for ever); the file is copied beside its new name,
+    checked, renamed into it, then the original removed. A copy that isn't the file is removed
+    and the move refused; a name taken is never written over."""
+    root = a_root(tmp_path)
+    write_song(root / "a.flac", "one")
+    write_song(root / "b.flac", "two")
+    write_song(root / "Linked" / "b.flac", "theirs")
+    folder = a_folder(root)
+    real = apply.rename_new
+
+    def across(src, dst, *a):
+        if ".musikata-moving" not in src:
+            raise OSError(errno.EXDEV, "Invalid cross-device link", src)
+        return real(src, dst, *a)
+
+    monkeypatch.setattr(apply, "rename_new", across)
+    folder.move("a.flac", "Linked/a.flac")
+    assert not (root / "a.flac").exists() and song_reader(str(root / "Linked" / "a.flac"))
+    with pytest.raises(FileExistsError):
+        folder.move("b.flac", "Linked/b.flac")
+    assert (root / "b.flac").exists() and sorted(os.listdir(root / "Linked")) == [
+        "a.flac",
+        "b.flac",
+    ]
+    monkeypatch.setattr(apply.filecmp, "cmp", lambda *a, **k: False)
+    with pytest.raises(OSError, match="isn't the file"):
+        folder.move("b.flac", "Linked/c.flac")
+    assert (root / "b.flac").exists() and sorted(os.listdir(root / "Linked")) == [
+        "a.flac",
+        "b.flac",
+    ]
+    monkeypatch.setattr(
+        apply, "rename_new", lambda *a: (_ for _ in ()).throw(OSError(errno.EIO, "io"))
+    )
+    with pytest.raises(OSError, match="io"):
+        folder.move("b.flac", "Linked/d.flac")
+
+
 AT = "2026-12-12T09:00:00.000Z"
 
 

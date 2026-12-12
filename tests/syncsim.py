@@ -789,6 +789,7 @@ class Sim:
                 c.disk.crash_at = None
                 if c.disk.batch is not None:  # the next start: batch.json read back
                     rows = apply.recover(apply.batch_of(c.disk.batch), c.record.rows, c.disk.look)
+                    assert set(rows) == set(c.disk.files), "the recovered record isn't the disk"
                     c.record = dataclasses.replace(c.record, rows=rows)
                     c.disk.drop_batch()
         raise AssertionError(f"copy {i} crashed {restarts} times in a row")  # pragma: no cover
