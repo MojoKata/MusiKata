@@ -1,0 +1,54 @@
+# Hypothesis's deep run (docs/process/testing.md, "Properties" and "CI"): every property test of
+# tier 1 (`-m hypothesis`) under HYPOTHESIS_PROFILE=deep, thousands of random examples each
+# instead of tier 1's fixed 50 (tests/conftest.py), in tier 1's container (scripts/test-tier1.sh),
+# once a week and by hand (Actions, deep, Run workflow), never on a push or a pull request, so it
+# never holds up a merge. A failure opens nothing by itself: the run shows red in Actions, and its
+# log names the failing example, which becomes an `@example` on its test. Each action is pinned by
+# its commit SHA, as the repository requires (genesis.md, 5).
+name: deep
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"     # Mondays, 06:41 UTC, after the services run
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash      # bash -eo pipefail: a script piped through tee fails the step when it fails
+
+concurrency:
+  group: deep
+  cancel-in-progress: false
+
+jobs:
+  deep:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      HYPOTHESIS_PROFILE: deep
+      # tier 1's image, kept between runs as the tier1 job keeps it, under the same key
+      MUSIKATA_IMAGE_CACHE: ${{ github.workspace }}/build/image-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true      # coworker/
+      # the tier1 job's caches, under its keys: master's, which a scheduled run reads
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            build/python-cache
+            build/site-packages-*
+          key: tier1-${{ hashFiles('packaging/versions.env') }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: build/image-cache
+          key: tier1-image-${{ hashFiles('scripts/lib-tier1.sh', 'packaging/versions.env') }}
+      - run: COWORKER_UNATTENDED=1 coworker/bin/coworker status --no-network   # the coworker protocol, unattended
+      - name: the properties, deep
+        run: mkdir -p build && sh scripts/test-tier1.sh -m hypothesis 2>&1 | tee build/ci-deep.log
+      - if: failure()
+        run: sh scripts/ci-tail.sh build/ci-deep.log deep

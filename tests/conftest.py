@@ -29,10 +29,14 @@ from musikata import garbage
 from musikata_core.clock import SystemClock
 
 # Hypothesis (docs/process/testing.md, "Properties"): tier 1 tries a fixed 50 examples a property,
-# so a run is fast and never flaky; HYPOTHESIS_PROFILE=deep, weekly and before a release, thousands
+# so a run is fast and never flaky; HYPOTHESIS_PROFILE=deep, weekly (CI's deep workflow) and before
+# a release, thousands of random ones. A property takes its count from the profile, never its own,
+# or the deep run would try no more of it. The deep run looks for inputs that break a rule, not for
+# slow ones: an example slowed by a busy runner isn't a finding (no deadline; speed is checked
+# apart, "Speed tests run alone").
 settings.register_profile("tier1", max_examples=50, derandomize=True, database=None)
-settings.register_profile("deep", max_examples=5000, database=None)
-settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "tier1"))
+settings.register_profile("deep", max_examples=5000, database=None, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE") or "tier1")
 
 # Qt draws offscreen, as in tier 1's container: the windows the tests open need no display, and
 # none shows on the desktop of whoever runs them
@@ -153,6 +157,28 @@ def pytest_collectreport(report):
 
 
 _root = ROOT  # the folder test ids are relative to: pytest's rootdir (pytest_configure)
+
+
+# ---- how many workers `-n auto` starts ----
+# One and a half per core, rounded (docs/process/testing.md, "In parallel"): the tests wait often
+# (Qt's event loop, QML incubating, child processes, PulseAudio, the disk, sync over loopback), so
+# a worker per core left the cores idle part of the time; the speed tests run alone, after, so the
+# extra workers never touch what they time. MUSIKATA_WORKERS as a number still wins: the scripts
+# pass it to -n as it is, and only `auto` comes here.
+def auto_workers(cores):
+    """The workers `-n auto` starts on `cores` cores: 1.5 a core, halves rounded up, at least 1."""
+    return max(1, (3 * cores + 1) // 2)
+
+
+def cores():
+    """The cores this process may run on (its affinity, where the system has one)."""
+    if hasattr(os, "sched_getaffinity"):
+        return len(os.sched_getaffinity(0))
+    return os.cpu_count() or 1
+
+
+def pytest_xdist_auto_num_workers(config):
+    return auto_workers(cores())
 
 
 # Qt keeps the QML it compiles in a disk cache under XDG_CACHE_HOME, which own_home makes each

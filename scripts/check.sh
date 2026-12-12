@@ -8,10 +8,10 @@
 #
 # The tools come from the development environment, .venv by default (development.md, "Running from
 # source"); MUSIKATA_VENV names another. The fast tests run in parallel, in MUSIKATA_WORKERS
-# processes (pytest-xdist): `auto`, the default, one per core; a number; 0 in pytest's own; the
-# speed tests among them run alone after the rest. Their
-# temporary folders are in memory where the system has /dev/shm and TMPDIR isn't set (on a disk,
-# their fsyncs take most of the time), and only the last run's are kept.
+# processes (pytest-xdist): `auto`, the default, one and a half per core (tests/conftest.py); a
+# number; 0 in pytest's own; the speed tests among them run alone after the rest. Their temporary
+# folders are in memory where the system has /dev/shm and TMPDIR isn't set (on a disk, their
+# fsyncs take most of the time), and only the last run's are kept.
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 cd "$HERE"

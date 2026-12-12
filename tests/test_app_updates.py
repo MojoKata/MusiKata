@@ -217,7 +217,7 @@ def test_the_recorded_notes_show_whole_and_safe(qapp):
     assert "f88ff8f38f698ba96b360cda9118de7a6aa158e36276a9291aad02b2e6f82b5c" in html
 
 
-@settings(derandomize=True, max_examples=50, deadline=None)
+@settings(deadline=None)
 @given(st.text(alphabet=st.sampled_from(list("![]()<>`*_ \n#imgsrc=\"'/:hts.x\\")), max_size=80))
 def test_no_notes_at_all_make_an_image(qapp, text):
     html = updates.notes_html(text)

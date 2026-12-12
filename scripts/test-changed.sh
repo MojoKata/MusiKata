@@ -8,10 +8,10 @@
 #   scripts/test-changed.sh -k EXPR [ARGS]   the tests whose names match, in every file
 #
 # Other args go to pytest (-m "not slow", -x, --lf). The tests run in MUSIKATA_WORKERS processes
-# (pytest-xdist): `auto`, the default, one per core; a number; 0 in pytest's own; the speed tests
-# among them alone after the rest. MUSIKATA_BASE
-# names the branch the change is from (master). The tools come from .venv, or the environment
-# MUSIKATA_VENV names, and the tests' temporary folders are in memory, as check.sh's.
+# (pytest-xdist): `auto`, the default, one and a half per core (tests/conftest.py); a number; 0 in
+# pytest's own; the speed tests among them alone after the rest. MUSIKATA_BASE names the branch the
+# change is from (master). The tools come from .venv, or the environment MUSIKATA_VENV names, and
+# the tests' temporary folders are in memory, as check.sh's.
 set -eu
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 cd "$HERE"
