@@ -20,7 +20,8 @@ SCHEMAS = os.path.join(ROOT, "src", "musikata_core", "schemas")
 def _examples():
     """{schema file: the example JSON} from A2.10: each ```json block after a line naming its
     schema."""
-    with open(os.path.join(ROOT, "docs", "architecture", "A2-library-and-scanning.md")) as f:
+    folder = os.path.join(ROOT, "docs", "architecture", "A2-library-and-scanning")
+    with open(os.path.join(folder, "A2.10-formats.md")) as f:
         text = f.read()
     part = text[text.index("A2.10. **The formats.**") :]
     found = {}
