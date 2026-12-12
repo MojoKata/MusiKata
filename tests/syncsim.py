@@ -53,6 +53,14 @@ record. A newcomer with an empty folder fills from another copy's snapshot (`fil
 record in `record` messages framed as the wire frames them, the plan's files fetched as its own
 base, and its log carried on from the snapshot's positions, so the entries after come as any.
 
+It moves files through the transfer (#179, S6), with `transfer` set: each file's bytes made from its
+hashes (`bytes_of`: the bytes before and after its audio from its whole hash, its audio from its
+audio hash), a copy's own new files its own (`FakeDisk.local`), every other's fetched through a
+`transfer.Exchange` on each connection into its disk's waiting files (`FakeFiles`, from
+`FakeSource`s) in parts of a few bytes, so a break falls at any frame, and placed only once
+checked (`FakeDisk.unchecked` counts any that wasn't); a copy restarts (`restart`) from its waiting
+files, pauses and resumes, and the network's ticks pump each connection at its deadline.
+
 **The network.** A connection is a pair of sessions, caller and listener, wired through the network:
 each frame is delivered after its own delay, so frames of different connections cross, while one
 connection's keep their order (TCP's). TCP loses nothing silently, so a drop is the connection cut
@@ -72,10 +80,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import apply, cluster, keys, merge, pairing, record, session, wire
+from musikata_core.sync import apply, cluster, keys, merge, pairing, record, session, transfer, wire
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
-from musikata_core.sync.session import Closed, Learned, LogReceived, Me, Ready, Role, Session
+from musikata_core.sync.session import (
+    Closed,
+    Learned,
+    LogReceived,
+    Me,
+    Ready,
+    Received,
+    Role,
+    Session,
+)
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
@@ -139,6 +156,32 @@ def file_of(r: record.Row) -> merge.File:
     return merge.File(r.sha256, r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0)
 
 
+def _stream(seed: str, n: int) -> bytes:
+    block = hashlib.sha256(seed.encode()).digest()
+    return (block * (n // len(block) + 1))[:n]
+
+
+def layout(size: int) -> tuple[int, int]:
+    """Where a simulated file of `size` bytes holds its audio: after 4 bytes, before the last 4."""
+    head = min(4, size)
+    return head, size - min(4, size - head)
+
+
+def bytes_of(sha256: str, audio: str | None, size: int) -> bytes:
+    """A simulated file's bytes: those before and after its audio made from its whole hash, its
+    audio from its audio hash (two files of one audio share it), `size` of them in all."""
+    start, end = layout(size)
+    return (
+        _stream(sha256, start)
+        + _stream(audio or sha256, end - start)
+        + _stream(sha256 + " tail", size - end)
+    )
+
+
+def file_bytes(f: merge.File) -> bytes:
+    return bytes_of(f.sha256, f.hash, f.size)
+
+
 class Crash(BaseException):
     """A copy stopping dead mid-batch: nothing after it runs."""
 
@@ -164,6 +207,16 @@ class FakeDisk:
         self.ops = 0
         self.refused = 0
         self.order: list[tuple[str, str]] = []  # each operation, as made
+        # the transfer's (#179, S6), with `transfer` set: the waiting files, the whole hashes made
+        # here, each file's modification time, whether a file's waiting bytes are fetched and
+        # checked (the copy's `Transfers.ready`), and the files placed unchecked (never)
+        self.transfer = False
+        self.waits: dict[str, bytearray] = {}
+        self.local: set[str] = set()
+        self.mtime: dict[str, int] = {}
+        self.now_ms: Callable[[], int] = lambda: 0
+        self.ready: Callable[[str, str], bool] = lambda path, sha: False
+        self.unchecked: list[str] = []
 
     def _op(self, kind: str, path: str) -> None:
         if self.crash_at is not None and self.ops >= self.crash_at:
@@ -199,7 +252,23 @@ class FakeDisk:
         return sorted(q for q in self.files if merge.name_key(q) == merge.name_key(path))
 
     def fetched(self, step: apply.Step) -> bool:
-        return step.dest not in self.unfetched
+        if step.dest in self.unfetched:
+            return False
+        if not self.transfer:
+            return True
+        assert step.file is not None
+        return step.file.sha256 in self.local or self.ready(step.dest, step.file.sha256)
+
+    def _take(self, step: apply.Step) -> None:
+        """A place's or a rewrite's bytes: this copy's own, or its waiting file, checked."""
+        if not self.transfer:
+            return
+        assert step.file is not None
+        data = self.waits.pop(step.dest, None)
+        mine = step.file.sha256 in self.local
+        if not mine and (data is None or bytes(data) != file_bytes(step.file)):
+            self.unchecked.append(step.dest)
+        self.mtime[step.dest] = self.now_ms()
 
     def save_batch(self, doc: object) -> bool:
         self._op("batch", "")
@@ -219,17 +288,21 @@ class FakeDisk:
         self._op("move", path)
         self._free(to, but=path)
         self.files[to] = self.files.pop(path)
+        if path in self.mtime:
+            self.mtime[to] = self.mtime.pop(path)
 
     def place(self, step: apply.Step) -> None:
         self._op("place", step.path)
         self._free(step.path)
         assert step.file is not None
+        self._take(step)
         self.files[step.path] = step.file
         self.free -= step.file.size
 
     def rewrite(self, step: apply.Step) -> None:
         self._op("outside", step.path)
         assert step.file is not None
+        self._take(step)
         f = self.files[step.path]
         self.files[step.path] = dataclasses.replace(
             f, sha256=step.file.sha256, nonsound=step.file.nonsound
@@ -238,6 +311,90 @@ class FakeDisk:
     def write_tags(self, path: str, fields: dict[str, object]) -> None:
         self._op("tags", path)
         self.files[path] = dataclasses.replace(self.files[path], fields=dict(fields))
+        if self.transfer:
+            self.mtime[path] = self.now_ms()
+
+
+class FakeFiles:
+    """A copy's waiting files on its FakeDisk (`transfer.Files`): its whole hash is the want's when
+    its bytes are the want's file's (`bytes_of`), and the splice writes the bytes outside the
+    sender's audio around the disk's own file's audio."""
+
+    def __init__(self, disk: FakeDisk) -> None:
+        self.disk = disk
+        self.blobs: dict[str, bytearray] = {}
+
+    def _of(self, w: transfer.Want) -> dict[str, bytearray]:
+        return self.blobs if w.kind == transfer.PICTURE else self.disk.waits
+
+    def _name(self, w: transfer.Want) -> str:
+        return w.sha256 if w.kind == transfer.PICTURE else w.path
+
+    def held(self, w: transfer.Want) -> int | None:
+        data = self._of(w).get(self._name(w))
+        return None if data is None else len(data)
+
+    def write(self, w: transfer.Want, at: int, chunk: bytes) -> bool:
+        data = self._of(w).setdefault(self._name(w), bytearray())
+        if len(data) < at:
+            return False
+        data[at : at + len(chunk)] = chunk
+        return True
+
+    def check(self, w: transfer.Want) -> str | None:
+        data = self._of(w).get(self._name(w))
+        if data is None:
+            return None
+        whole = bytes_of(w.sha256, w.hash, w.size)
+        return w.sha256 if bytes(data) == whole else hashlib.sha256(data).hexdigest()
+
+    def splice(self, w: transfer.Want, start: int, end: int, size: int) -> bool:
+        own = self.disk.files.get(w.path)
+        if own is None:
+            return False
+        o_start, o_end = layout(own.size)
+        if o_end - o_start != end - start:
+            return False
+        data = self.disk.waits[w.path]
+        audio = file_bytes(own)[o_start:o_end]
+        self.disk.waits[w.path] = bytearray(data[:start] + audio + data[start:])
+        return True
+
+    def drop(self, w: transfer.Want) -> None:
+        self._of(w).pop(self._name(w), None)
+
+    def done(self, w: transfer.Want) -> None:
+        pass
+
+    def listing(self) -> list[tuple[bool, str]]:
+        return sorted([(False, p) for p in self.disk.waits] + [(True, s) for s in self.blobs])
+
+    def space(self) -> tuple[int, int]:
+        return self.disk.size, self.disk.free
+
+
+class FakeSource:
+    """A copy's files on its FakeDisk as the transfer offers them (`transfer.Source`)."""
+
+    def __init__(self, disk: FakeDisk) -> None:
+        self.disk = disk
+
+    def find(self, ask: transfer.Ask) -> transfer.Held | None:
+        paths = sorted(p for p, f in self.disk.files.items() if f.sha256 == ask.sha256)
+        paths.sort(key=lambda p: p != ask.path)
+        for p in paths:
+            f = self.disk.files[p]
+            start, end = layout(f.size)
+            return transfer.Held(p, f.size, self.disk.mtime.get(p, 0), start, end)
+        return None
+
+    def look(self, held: transfer.Held) -> tuple[int, int] | None:
+        f = self.disk.files.get(held.where)
+        return None if f is None else (f.size, self.disk.mtime.get(held.where, 0))
+
+    def read(self, held: transfer.Held, at: int, n: int) -> bytes | None:
+        f = self.disk.files.get(held.where)
+        return None if f is None else file_bytes(f)[at : at + n]
 
 
 def computer_id(n: int) -> str:
@@ -345,6 +502,10 @@ class Copy:
     held: tuple[apply.Hold, ...] = ()  # the many deletes its latest plan held
     retry: frozenset[tuple[str, str]] = frozenset()  # songs set aside its next batch tries again
     since: dict[str, int] = field(default_factory=dict)  # each log's position its snapshot holds
+    transfers: transfer.Transfers | None = None  # with the sim's `transfer`: its fetches
+    paused: bool = False  # Pause sync, kept across restarts
+    wants: list[transfer.Want] = field(default_factory=list)  # what its latest batch waits for
+    moved: list[object] = field(default_factory=list)  # the transfer's events, by the other copy
 
     @property
     def computer(self) -> str:
@@ -379,6 +540,9 @@ class Link:
     kept: dict[int, set[int]] = field(default_factory=dict)  # each side's pairing records kept
     cut: str = ""  # a type of message the connection is cut before delivering
     exchanges: dict[int, logs.Exchange] = field(default_factory=dict)  # each side's, once ready
+    tex: dict[int, transfer.Exchange] = field(default_factory=dict)  # the transfer's, once ready
+    mux: dict[int, transfer.Mux] = field(default_factory=dict)  # each side's frames out
+    ticks: dict[int, int] = field(default_factory=dict)  # each side's next tick, when one waits
 
 
 @dataclass(frozen=True)
@@ -430,6 +594,10 @@ class Sim:
         duplicate: float = 0.0,
         skew_ms: int = 299_000,
         crash: float = 0.0,
+        transfer: bool = False,
+        part: int = 3,
+        span: int = 7,
+        limit: int | None = None,
     ):
         self.rng = random.Random(seed)
         self.now = 0
@@ -457,6 +625,11 @@ class Sim:
         self.crash = crash  # how likely a batch is to crash at a step of the seed's choosing
         self.crashes = 0
         self.scanning: set[int] = set()
+        self.transfer, self.part, self.span, self.limit = transfer, part, span, limit
+        self.restarts = 0
+        if transfer:
+            for c in self.copies:
+                self._transfers(c)
 
     # ----- what copies do
 
@@ -697,6 +870,8 @@ class Sim:
             mine = merge.Library() if c.n in empty else base
             c.folder, c.trash, c.lost, c.outcome = mine, [], [], None
             c.disk, c.set_aside = FakeDisk(dict(mine.files)), asides.Aside()
+            if self.transfer:
+                self._transfers(c)
             c.record = record.start(LIBRARY, c.log.own, c.computer, [r for _, r in rows_of(mine)])
             c.base, c.since = (mine if c.n in empty else None), {}
 
@@ -725,6 +900,7 @@ class Sim:
         before = sorted(c.disk.files.items())
         trashed = len(c.disk.trashed)
         self._make(i, out)
+        again = self._want(i)
         after = list(c.disk.files.items())
         binned = list(c.disk.trashed[trashed:])
         for path, f in before:  # each file found again, once: on its disk or in its trash
@@ -744,6 +920,8 @@ class Sim:
             merge.Library(dict(sorted(c.disk.files.items())), out.library.values),
             out,
         )
+        if again:  # waiting files found whole: placed now
+            self._land(i)
 
     def _make(self, i: int, out: merge.Outcome, restarts: int = 8) -> None:
         """What `out` lands made of copy `i`'s disk (A8.13): planned from its record, run, the
@@ -772,6 +950,11 @@ class Sim:
                     raise Crash("between the record saved and batch.json removed")
                 c.disk.drop_batch()
                 c.retry = frozenset()
+                if self.transfer:  # what the batch still waits for: fetched by the transfer
+                    done = {id(s) for s in ran.done}
+                    c.wants = transfer.wants_of(
+                        [s for s in p.steps if id(s) not in done], have=c.disk.local
+                    )
                 return
             except Crash as e:
                 self.crashes += 1
@@ -814,16 +997,19 @@ class Sim:
         other bytes (another rip's tags, a copy edited elsewhere)."""
         f = song_file(content, **fields)
         sha = digest(f"{content} other whole") if other else f.sha256
+        self.copies[i].disk.local.add(sha)  # its own file: its bytes are here
         change = {"path": path, "sha256": sha, "size": f.size, "hash": f.hash}
         return self.change(i, logs.FILE, [change | {"fields": fields}])
 
     def replace(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
         f = song_file(content, **fields)
+        self.copies[i].disk.local.add(f.sha256)
         new = {"sha256": f.sha256, "size": f.size, "hash": f.hash, "fields": fields}
         return self.change(i, logs.REPLACE, [self._song(i, path) | {"new": new}])
 
     def outside(self, i: int, path: str, what: str) -> logs.Entry:
         whole = digest(f"{self._song(i, path)['hash']} {what} whole")  # one audio's
+        self.copies[i].disk.local.add(whole)
         change = {"sha256": whole, "nonsound": digest(what)}
         return self.change(i, logs.OUTSIDE, [self._song(i, path) | change])
 
@@ -893,14 +1079,24 @@ class Sim:
         assert snap is not None
         mine = dict(rows_of(self.disk(i)))
         plan = record.plan(snap.rows, mine, back_in=back_in)
+        if self.transfer:  # a song whose whole hash its record forgot (a tag written there):
+            # the sender's file's, as it works it out to offer it (the owner's question, S6)
+            held = src.disk.files
+            fetch = [
+                r if r.sha256 is not None else dataclasses.replace(r, sha256=held[r.path].sha256)
+                for r in plan.fetch
+            ]
+            plan = dataclasses.replace(plan, fetch=tuple(fetch))
         files = {r.path: file_of(r) for r in plan.fetch} | {
             m.path: file_of(m) for _, m in plan.agree
         }
         c.base = merge.Library(dict(sorted(files.items())))
-        c.folder, c.disk.files = c.base, dict(c.base.files)
+        if not self.transfer:
+            c.folder, c.disk.files = c.base, dict(c.base.files)
         assert record.carry_on(c.log, snap.seen) == []
         c.since = {k: n for k, (n, _) in snap.seen.items()}
-        c.record = c.record.after(c.log, dict(rows_of(c.base)))
+        # with the transfer, the files it lacks come through it, placed by its batch
+        c.record = c.record.after(c.log, dict(rows_of(c.disk.files if self.transfer else c.base)))
         self.log.append(f"{i} fills from {j}: {len(plan.fetch)} fetched")
         self._apply(i)
         return plan
@@ -959,14 +1155,112 @@ class Sim:
             self._apply(side)
         if broken:  # closed, as the engine closes it: the copies connect again later
             self._step(link, side, s.close(session.BROKEN))
-        for item in [] if broken else out.send:
+        sent = [] if broken else out.send
+        self._send_items(link, side, link.mux[side].log(sent) if side in link.mux else sent)
+        if grew:
+            self._log_grew(side, but=link)
+
+    def _send_items(self, link: Link, side: int, items: list[wire.Message | wire.Data]) -> None:
+        """Messages and data frames of the layer above sent through the side's session, while it
+        is ready; and the side's next tick, when its transfer waits on time."""
+        s = link.sessions[side]
+        for item in items:
             if not s.ready:
                 break
             sent = s.send_data(item.chunk) if isinstance(item, wire.Data) else s.send(item)
             for message in sent.send:
                 self._send(link, side, message)
-        if grew:
-            self._log_grew(side, but=link)
+        if side in link.tex:
+            self._tick(link, side)
+
+    # ----- the transfer (#179, S6)
+
+    def _transfers(self, c: Copy) -> None:
+        """Copy `c`'s transfers made anew over its disk's waiting files (at start, or a restart),
+        paused as it was."""
+        c.disk.transfer, c.disk.now_ms = True, c.clock.ms
+        bucket = transfer.Bucket(self.limit, c.clock.monotonic())
+        c.transfers = transfer.Transfers(FakeFiles(c.disk), c.clock, bucket, paused=c.paused)
+        c.disk.ready = c.transfers.ready
+
+    def _want(self, i: int) -> bool:
+        """What copy `i`'s batch waits for handed to its transfers, and its connections pumped:
+        whether some waiting file was whole already (the batch is made again)."""
+        c = self.copies[i]
+        if not self.transfer:
+            return False
+        assert c.transfers is not None
+        events = c.transfers.want(c.wants)
+        c.moved += [(None, e) for e in events]
+        for other in self.copies:
+            if other.transfers is not None:
+                other.transfers.changed()  # a copy that held no file of a hash may now
+        self._tx_pump(i)
+        return any(isinstance(e, transfer.Fetched) for e in events)
+
+    def _tx_pump(self, i: int) -> None:
+        for link in self._links_of(i):
+            if i in link.tex:
+                self._send_items(link, i, link.mux[i].pump())
+                self._tx_out(link, i, link.tex[i].pump())
+
+    def _tx_out(self, link: Link, side: int, out: transfer.Out) -> None:
+        """What a transfer exchange gave: its events kept, a file fetched placed by the batch, what
+        it says sent through the frames out."""
+        c = self.copies[side]
+        other = link.listener if side == link.caller else link.caller
+        c.moved += [(other, e) for e in out.events]
+        self._send_items(link, side, link.mux[side].transfer(out.send))
+        if any(isinstance(e, transfer.Fetched) for e in out.events):
+            self.log.append(f"{side} fetched {len(out.events)} from {other}")
+            self._land(side)
+        elif any(isinstance(e, transfer.FREED) for e in out.events):
+            for other_link in self._links_of(side):  # the fetch freed: another may take it
+                if other_link is not link and side in other_link.tex:
+                    self._tx_out(other_link, side, other_link.tex[side].pump())
+
+    def _tick(self, link: Link, side: int) -> None:
+        """The side's next tick queued at its transfer's deadline, unless one comes sooner."""
+        times = [d for d in (link.tex[side].deadline(), link.mux[side].deadline()) if d is not None]
+        if not times or not link.open:
+            return
+        at = max(self.now + 1, -(-round(min(times) * 1_000_000) // 1000))
+        if link.ticks.get(side, at + 1) <= at:
+            return
+        link.ticks[side] = at
+        self.seq += 1
+        heapq.heappush(self.queue, (at, self.seq, side, link, side, b""))
+
+    def restart(self, i: int) -> None:
+        """Copy `i` stops and starts again: its connections dropped, its transfers made anew from
+        its disk's waiting files, a pause kept."""
+        c = self.copies[i]
+        for link in self._links_of(i):
+            self._end(link)
+        self._transfers(c)
+        assert c.transfers is not None
+        c.moved.append((None, ("swept", c.transfers.want(c.wants), c.transfers.sweep())))
+        self.restarts += 1
+        self.log.append(f"{i} restarts")
+        self._land(i)
+
+    def pause(self, i: int) -> None:
+        c = self.copies[i]
+        c.paused = True
+        assert c.transfers is not None
+        c.transfers.pause()
+        self._tx_pump(i)
+
+    def resume(self, i: int) -> None:
+        c = self.copies[i]
+        c.paused = False
+        assert c.transfers is not None
+        c.transfers.resume()
+        self._tx_pump(i)
+
+    def waiting(self) -> dict[int, list[str]]:
+        """Each copy's waiting files left."""
+        return {c.n: sorted(c.disk.waits) for c in self.copies if c.disk.waits}
 
     def held(self, i: int) -> frozenset[tuple[str, int, str]]:
         """Every entry copy `i` holds: its log, number and fingerprint."""
@@ -1020,6 +1314,7 @@ class Sim:
             other_key=b.key.public,
             records=a.records,
             aside=a.aside,
+            passes=transfer.TYPES if self.transfer else frozenset(),
         )
         listener = Session(
             Role.LISTENER,
@@ -1029,6 +1324,7 @@ class Sim:
             nonce=self.rng.randbytes(32),
             records=b.records,
             aside=b.aside,
+            passes=transfer.TYPES if self.transfer else frozenset(),
         )
         link = Link(i, j, {i: caller, j: listener})
         self.links.append(link)
@@ -1043,13 +1339,27 @@ class Sim:
         for message in step.send:
             self._send(link, side, message)
         items: list[wire.Have | wire.Entry | wire.Data] = []
+        moved: list[wire.Message | wire.Data] = []
         for event in step.events:
             if isinstance(event, Ready):
                 c = self.copies[side]
+                if self.transfer:
+                    assert c.transfers is not None
+                    link.mux[side] = transfer.Mux(c.transfers.bucket, c.clock)
+                    link.tex[side] = transfer.Exchange(
+                        c.transfers, FakeSource(c.disk), event.computer, part=self.part,
+                        span=self.span,
+                    )  # fmt: skip
                 ex = link.exchanges[side] = logs.Exchange(c.log, c.keeper, c.clock, event.computer)
                 self._log_out(link, side, ex.start())
+                if side in link.tex:
+                    self._tx_out(link, side, link.tex[side].pump())
             elif isinstance(event, LogReceived):
                 items.append(event.item)
+                if isinstance(event.item, wire.Data) and side in link.mux:
+                    link.mux[side].received(event.item.chunk)
+            elif isinstance(event, Received):
+                moved.append(event.item)
             elif isinstance(event, Learned):
                 self._learned(side, link.sessions[side])
             elif isinstance(event, Closed):
@@ -1057,6 +1367,8 @@ class Sim:
                 self._closed(link, side)
         if items and side in link.exchanges:
             self._log_out(link, side, link.exchanges[side].receive(items))
+        if moved and side in link.tex:
+            self._tx_out(link, side, link.tex[side].receive(moved))
         if side in link.pairings:
             self._pairing_step(link, side)
 
@@ -1082,6 +1394,14 @@ class Sim:
         """A session closed: the connection goes once what it said last is delivered (the other
         side's bye is read before the end); the other told it ended."""
         link.open = False
+        self._tx_ended(link)
+
+    def _tx_ended(self, link: Link) -> None:
+        """A connection ended: its transfers' fetches freed for the copies' other connections."""
+        for side, ex in list(link.tex.items()):
+            if not ex.ended:
+                ex.end()
+                self._tx_pump(side)
 
     def _end(self, link: Link) -> None:
         """The connection cut: both sessions told, what was in flight lost."""
@@ -1090,6 +1410,7 @@ class Sim:
         link.open = False
         for side, s in link.sessions.items():
             self._step(link, side, s.end())
+        self._tx_ended(link)
 
     def _learned(self, i: int, s: Session) -> None:
         c = self.copies[i]
@@ -1113,6 +1434,13 @@ class Sim:
             self.now = max(self.now, at)
             s = link.sessions[to]
             if s.closed:
+                continue
+            if not frame:  # a tick: the side's transfer pumped at its deadline
+                if link.ticks.get(to) == at:
+                    del link.ticks[to]
+                if link.open and to in link.tex:
+                    self._send_items(link, to, link.mux[to].pump())
+                    self._tx_out(link, to, link.tex[to].pump())
                 continue
             if self.drop and self.rng.random() < self.drop:
                 self._end(link)

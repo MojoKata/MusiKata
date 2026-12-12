@@ -894,11 +894,19 @@ class Folder:
 
     def rewrite(self, step: Step) -> None:
         """The fetched file put in place of the one it changes outside MusiKata's fields: the same
-        song, just checked against the record (as a save's safe write replaces its file)."""
+        song, just checked against the record (as a save's safe write replaces its file); then the
+        fields this copy holds for it written again where the sender's file holds others (edited
+        here, unseen by the sender: A8.14), so the file holds what its row says."""
         w = self._waiting(step)
         if w is None:
             raise FileNotFoundError(errno.ENOENT, "its bytes aren't here", step.path)
-        os.replace(w, self.full(step.path))
+        full = self.full(step.path)
+        os.replace(w, full)
+        if step.now is None:
+            return
+        found = self._read(full)
+        if found is None or canonical(dict(found.fields)) != canonical(dict(step.now.fields)):
+            self._write_tags(full, step.now.fields)
 
     def write_tags(self, path: str, fields: Mapping[str, Any]) -> None:
         self._write_tags(self.full(path), fields)

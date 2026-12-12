@@ -1098,6 +1098,25 @@ def test_the_folder_moves_places_rewrites_trashes_and_writes_tags(tmp_path):
         folder.rewrite(nothing)
 
 
+def test_an_outside_change_put_in_place_writes_again_the_fields_edited_here(tmp_path):
+    """Shapes (`sync.transfer`): fields edited here that the sender hadn't seen are written
+    again once its file, changed outside MusiKata's fields, is put in place; fields the same
+    are left as the file holds them."""
+    root = a_root(tmp_path)
+    tags = []
+    fetched = write(tmp_path / "in" / "a.musikata-sync", "a, louder")
+    folder = a_folder(root, tags=tags, waiting=lambda s: str(fetched))
+    write(root / "a.flac", "a")
+    mine = record.Row("a.flac", fields={"year": 2020})
+    folder.rewrite(apply.Step(OUTSIDE, "a.flac", ("a.flac", "h"), now=mine))
+    assert (root / "a.flac").read_text() == "a, louder"
+    assert tags == [(str(root / "a.flac"), {"year": 2020})]  # the reader here holds no fields
+    fetched = write(tmp_path / "in" / "a.musikata-sync", "a, louder still")
+    tags.clear()
+    folder.rewrite(apply.Step(OUTSIDE, "a.flac", ("a.flac", "h"), now=record.Row("a.flac")))
+    assert tags == []  # the same fields: nothing written
+
+
 def test_a_drive_without_a_trash_refuses_a_delete(tmp_path):
     root = a_root(tmp_path)
     write(root / "a.flac", "a")
