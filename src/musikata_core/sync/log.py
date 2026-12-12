@@ -34,23 +34,28 @@ refused (`forks`). An entry of a newer format is held, and neither it nor any la
 is applied (`applicable`); a cluster's entry is applied all the same (its `record`, which `cluster`
 checks).
 
-**The exchange** (one per connection): each side says `have` whole once ready, then for the logs
-that change as it stores entries, with `got`, the entry bytes it received. Each sends, once it has
-the other's whole `have`, the entries the other lacks, oldest first per log, at most WINDOW bytes
-past what the other said it got, so what waits to be sent stays within A8.6's 4 MiB. A `have`
-whose fingerprint differs from this copy's at that `n` is a fork; one below the first entry kept
-here is **too far behind** (TooFar: it is compared back in, A8.12), and one whose `first` is past
-what this copy holds says this copy is (Behind). An entry whose message would pass 1 MiB is sent
-named, its bytes in data frames from where the receiver's waiting file stops (`have`'s `waiting`),
-which the receiver writes as they come and checks against the fingerprint once whole.
+**The exchange** (one per connection): each side says `have` whole once ready (what it holds of each
+log and has applied), then for the logs that change as it stores and applies entries, with `got`,
+the entry bytes it received. Each sends, once it has the other's whole `have`, the entries the other
+lacks, oldest first per log, at most WINDOW bytes past what the other said it got, so what waits to
+be sent stays within A8.6's 4 MiB. A `have` whose fingerprint differs from this copy's at that `n`
+is a fork; one that applied less than the first entry kept here is **too far behind** (TooFar: it is
+compared back in, A8.12), and one whose `first` is past what this copy holds and applied says this
+copy is (Behind). A copy that applied more of a log than it holds (its files lost) takes it again
+from the other's first entry kept. An entry whose message would pass 1 MiB is sent named, its bytes
+in data frames from where the receiver's waiting file stops (`have`'s `waiting`), which the receiver
+writes as they come and checks against the fingerprint once whole.
 
-**Dropping** (A8.10): an entry is stable when every member but this copy has said it has it (in a
-`have`, or in an entry it made, by its `seen`) at a moment after which this copy has applied
-everything that member then held (its **witness**); anything still to come was made after it.
-Stable entries are dropped, and so is an entry stored here a year ago or more (by this copy's
-clock: `stored`, kept beside the log), but never one this copy hasn't applied (its change would be
-lost); always a prefix of a log, so the chain stays whole. An entry whose `time` is more than 5
-minutes past this copy's clock when it is stored is marked **ahead**."""
+**Dropping** (A8.10): an entry is stable when every member but this copy has said it has applied it
+(in a `have`'s `applied`, or in an entry it made, by its `seen`) at a moment after which this copy
+has applied everything that member then had, of the same chains (its **witness**: the fingerprint a
+`have` gives of its highest, an entry its own, matching this copy's); anything still to come was
+made after it. Holding isn't having applied: a member holding an entry of a newer format, or
+applying behind storing, makes its next change without it. A log forked here is never stable. Stable
+entries are dropped, and so is an entry stored here a year ago or more (by this copy's clock:
+`stored`, kept beside the log), but never one this copy hasn't applied (its change would be lost);
+always a prefix of a log, so the chain stays whole. An entry whose `time` is more than 5 minutes
+past this copy's clock when it is stored is marked **ahead**."""
 
 from __future__ import annotations
 
@@ -375,6 +380,11 @@ class Chain:
         else:
             self.stored.append([n, n, ms, ms])
 
+    def _rebase(self, n: int, fp: str) -> None:
+        """Held from `n` on, its fingerprint `fp`, what was held below passed by."""
+        self.base, self.base_fp, self.fps = n, fp, []
+        self.newer, self.stored, self.ahead = None, [], set()
+
 
 @dataclass(frozen=True)
 class Fork:
@@ -394,12 +404,21 @@ class Added:
 
 
 @dataclass
+class _Witness:
+    """What a member had applied of each log when it said so, and where it said it, its chain's
+    fingerprint at an `n` (a `have`'s highest, an entry's own), which this copy's must match."""
+
+    applied: dict[str, int]
+    chains: dict[str, tuple[int, str]]
+
+
+@dataclass
 class _Witnesses:
-    """One member's witnesses: what it held (or had seen) when it said so, each a log identity to a
-    number; `covered`, the highest of those this copy has applied everything of."""
+    """One member's witnesses not yet satisfied; `covered`, each log's highest of those this copy
+    has applied everything of, on the same chain."""
 
     covered: dict[str, int] = field(default_factory=dict)
-    waiting: list[dict[str, int]] = field(default_factory=list)
+    waiting: list[_Witness] = field(default_factory=list)
 
 
 class Log:
@@ -425,12 +444,15 @@ class Log:
         return self.chain(identity).fingerprint_at(n)
 
     def have(self) -> list[wire.Held]:
-        """What this copy holds of each log, in order of identity: what `have` says."""
+        """What this copy holds and has applied of each log, in order of identity: what `have`
+        says."""
         out = []
         for identity in sorted(self.chains):  # each held from 1 on at least (`begin`, `add`)
             c = self.chains[identity]
             first = c.base + 1 if c.base else None
-            out.append(wire.Held(identity, c.highest, c.fps[-1] if c.fps else c.base_fp, first))
+            fp = c.fps[-1] if c.fps else c.base_fp
+            applied = self.applied.get(identity, 0)
+            out.append(wire.Held(identity, c.highest, fp, first, applied))
         return out
 
     def held(self) -> Iterator[tuple[str, int, str]]:
@@ -442,7 +464,9 @@ class Log:
     # ----- taking
 
     def check(self, entry: Entry) -> str:
-        """What `entry` is to this copy: NEW, DUPLICATE, OLD, GAP or FORK."""
+        """What `entry` is to this copy: NEW, DUPLICATE, OLD, GAP or FORK. One past the next of a
+        log this copy has applied up to the one before it is NEW: the files of entries it applied
+        were lost, and the log is held again from it (`add`)."""
         c = self.chain(entry.log)
         held = c.fingerprint_at(entry.n)
         if entry.n < c.base:
@@ -450,13 +474,19 @@ class Log:
         if held is not None:
             return DUPLICATE if held == entry.fingerprint else FORK
         if entry.n > c.highest + 1:
-            return GAP
+            return NEW if self._lost(c, entry.n) else GAP
         return NEW if entry.prev == c.fingerprint_at(c.highest) else FORK
+
+    def _lost(self, c: Chain, n: int) -> bool:
+        """Whether entry `n` follows what this copy applied though it holds less of it."""
+        return c.highest < n - 1 <= self.applied.get(c.identity, 0)
 
     def add(self, entry: Entry, stored_ms: int) -> Added:
         """A NEW entry (`check`) taken, stored here at `stored_ms` by this copy's clock: marked
         ahead when its time is more than 5 minutes past it; its author's witness kept."""
         c = self.chains.setdefault(entry.log, Chain(entry.log))
+        if self._lost(c, entry.n):
+            c._rebase(entry.n - 1, entry.prev)
         if entry.n != c.highest + 1:
             raise ValueError(f"{entry.log} {entry.n} isn't the next of {c.highest}")
         c.fps.append(entry.fingerprint)
@@ -469,7 +499,7 @@ class Log:
         if entry.computer is not None and entry.seen is not None:
             seen = dict(entry.seen)
             seen[entry.log] = max(seen.get(entry.log, 0), entry.n)
-            self.witness(entry.computer, seen)
+            self.witness(entry.computer, seen, {entry.log: (entry.n, entry.fingerprint)})
         return Added(entry, ahead)
 
     def fork(self, identity: str, n: int, other: str) -> Fork:
@@ -536,27 +566,53 @@ class Log:
 
     # ----- dropping
 
-    def witness(self, member: str, held: Mapping[str, int]) -> None:
-        """A member said it holds (or had seen) these: a witness for the drop rule."""
+    def witness(
+        self,
+        member: str,
+        applied: Mapping[str, int],
+        chains: Mapping[str, tuple[int, str]] | None = None,
+    ) -> None:
+        """A member said what it has applied of each log (in a `have`, or by an entry's `seen`)
+        and, where it can, its chain's fingerprint at an `n` (`chains`): a witness for the drop
+        rule. A log forked here is left out."""
         w = self._witnesses.setdefault(member, _Witnesses())
-        w.waiting.append({k: v for k, v in held.items() if v})
+        chains = {k: v for k, v in (chains or {}).items() if k not in self.forks}
+        applied = {k: v for k, v in applied.items() if v and k not in self.forks}
+        w.waiting.append(_Witness(applied, chains))
         if len(w.waiting) > MAX_WITNESSES:  # the oldest, satisfied first, kept, and the latest
             del w.waiting[-2]
+
+    def _satisfied(self, witness: _Witness) -> bool:
+        """Whether this copy has applied all the witness says, on the same chains: a log forked
+        here left out, a fingerprint at an `n` dropped here taken as it is."""
+        for k, v in witness.applied.items():
+            if k in self.forks:
+                continue
+            if self.applied.get(k, 0) < v:
+                return False
+            if k not in witness.chains:
+                continue
+            n, fp = witness.chains[k]
+            c = self.chain(k)
+            if n >= c.base and c.fingerprint_at(n) != fp:  # another chain, or not held yet
+                return False
+        return True
 
     def _fold(self, w: _Witnesses) -> None:
         """The witnesses this copy has now applied everything of, folded into `covered`."""
         waiting = []
-        for held in w.waiting:
-            if all(self.applied.get(k, 0) >= v for k, v in held.items()):
-                for k, v in held.items():
+        for witness in w.waiting:
+            if self._satisfied(witness):
+                for k, v in witness.applied.items():
                     w.covered[k] = max(w.covered.get(k, 0), v)
             else:
-                waiting.append(held)
+                waiting.append(witness)
         w.waiting = waiting
 
     def stable(self, members: Iterable[str]) -> dict[str, int]:
         """Each log's highest entry that is stable: every member (but this copy) has said it has
-        it, at a moment after which this copy has applied all that member then held."""
+        applied it, at a moment after which this copy has applied all that member then had, on
+        the same chains. A log forked here is never stable."""
         covered = []
         for m in members:
             w = self._witnesses.setdefault(m, _Witnesses())
@@ -564,6 +620,8 @@ class Log:
             covered.append(w.covered)
         out = {}
         for identity in self.chains:
+            if identity in self.forks:
+                continue
             upto = min(self.applied.get(identity, 0), self.highest(identity))
             out[identity] = min([upto, *(c.get(identity, 0) for c in covered)])
         return out
@@ -579,7 +637,10 @@ class Log:
                 if first != old + 1 or now_ms - to_ms < YEAR_MS:
                     break
                 old = last
-            upto = min(self.applied.get(identity, 0), c.highest, max(stable[identity], old))
+            if identity in self.forks:
+                old = c.base
+            year = max(stable.get(identity, 0), old)
+            upto = min(self.applied.get(identity, 0), c.highest, year)
             if upto > c.base:
                 out[identity] = upto
         return out
@@ -815,12 +876,13 @@ class Exchange:
         self.window = window
         self.heard = False  # the other's whole `have` came
         self.their: dict[str, tuple[int, str]] = {}
+        self.their_applied: dict[str, int | None] = {}  # None: an older copy's, which says none
         self.forked: set[str] = set()  # logs forked with the other: neither sent nor taken
         self._parts: list[wire.Held] = []  # the other's whole `have`, while more follow
         self._resume: dict[tuple[str, int, str], int] = {}  # its waiting files
         self._next: dict[str, int] = {}  # each log's next entry to send
         self._sent = self._acked = self._got = self._said_got = 0
-        self._said: dict[str, tuple[int, str]] | None = None  # what this side last said it holds
+        self._said: dict[str, wire.Held] | None = None  # what this side last said of each log
         self._far: set[str] = set()  # logs the other is too far behind on, said
         self._behind: set[str] = set()  # logs this copy is too far behind on, said
         self._stuck: set[str] = set()  # logs whose next entry can't be read here
@@ -837,7 +899,7 @@ class Exchange:
         """The connection is ready: this side's whole `have`, and its waiting files."""
         out = Out()
         held = self.log.have()
-        self._said = {h.log: (h.n, h.fingerprint) for h in held}
+        self._said = {h.log: h for h in held}
         waiting = tuple(self.keeper.waiting()[: wire.MAX_WAITING])
         chunks = [held[i : i + HAVE_CHUNK] for i in range(0, len(held), HAVE_CHUNK)] or [[]]
         for i, part in enumerate(chunks):
@@ -861,8 +923,8 @@ class Exchange:
         return out
 
     def pump(self) -> Out:
-        """The log grew (entries stored through another connection, or made here): tell the
-        other, and send what it lacks."""
+        """The log grew (entries stored through another connection, or made here) or more of it
+        was applied: tell the other, and send what it lacks."""
         out = Out()
         self._pump(out)
         return out
@@ -882,14 +944,17 @@ class Exchange:
             logs = list(have.logs)
         for h in logs:
             self.their[h.log] = (h.n, h.fingerprint)
+            self.their_applied[h.log] = h.applied
             mine = self.log.fingerprint_at(h.log, h.n)
             if mine is not None and mine != h.fingerprint:
                 self._fork(out, h.log, h.n)
-            highest = self.log.highest(h.log)
-            if h.first is not None and h.first > highest + 1 and h.log not in self._behind:
+            had = max(self.log.highest(h.log), self.log.applied.get(h.log, 0))
+            if h.first is not None and h.first > had + 1 and h.log not in self._behind:
                 self._behind.add(h.log)
                 out.events.append(Behind(h.log, h.first))
-        self.log.witness(self.other, {k: n for k, (n, _) in self.their.items()})
+        applied = {k: v for k, v in self.their_applied.items() if v is not None}
+        if len(applied) == len(self.their):  # an older copy's `have` witnesses nothing
+            self.log.witness(self.other, applied, self.their)
 
     def _fork(self, out: Out, identity: str, n: int) -> None:
         if identity in self.forked:
@@ -979,14 +1044,15 @@ class Exchange:
             self._send(out)
 
     def _say(self, out: Out) -> None:
-        """`have` for the logs that changed since this side last said, and what it got."""
+        """`have` for the logs held or applied further since this side last said, and what it
+        got."""
         assert self._said is not None
-        changed = [h for h in self.log.have() if self._said.get(h.log) != (h.n, h.fingerprint)]
+        changed = [h for h in self.log.have() if self._said.get(h.log) != h]
         if not changed and self._got == self._said_got:
             return
         for i in range(0, max(len(changed), 1), HAVE_CHUNK):
             out.send.append(wire.Have(tuple(changed[i : i + HAVE_CHUNK]), (), self._got).to_wire())
-        self._said |= {h.log: (h.n, h.fingerprint) for h in changed}
+        self._said |= {h.log: h for h in changed}
         self._said_got = self._got
 
     def _send(self, out: Out) -> None:
@@ -1056,9 +1122,11 @@ class Exchange:
             n = max(self._next.get(identity, 0), their + 1)
             if n > c.highest:
                 continue
-            if n <= c.base:
-                self._far.add(identity)
-                out.events.append(TooFar(identity, their))
-                continue
+            if n <= c.base:  # too far behind, unless it applied what was dropped (its files lost)
+                if (self.their_applied.get(identity) or 0) < c.base:
+                    self._far.add(identity)
+                    out.events.append(TooFar(identity, their))
+                    continue
+                n = c.base + 1  # it holds the log again from there (`Log.check`)
             return identity, n
         return None

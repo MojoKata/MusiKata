@@ -555,18 +555,22 @@ def _fingerprint(message: Message, item: Mapping[str, Any], name: str) -> str:
 
 @dataclass(frozen=True)
 class Held:
-    """What a copy holds of one log: its highest `n`, that entry's fingerprint, and the first `n`
-    it still holds when it dropped any (absent: from 1)."""
+    """What a copy holds of one log: its highest `n`, that entry's fingerprint, the first `n` it
+    still holds when it dropped any (absent: from 1), and the highest `n` it has applied (absent
+    from an older copy's: the drop rule's witness, A8.10)."""
 
     log: str
     n: int
     fingerprint: str
     first: int | None = None
+    applied: int | None = None
 
     def to_wire(self) -> Message:
         out: Message = {"log": self.log, "n": self.n, "fingerprint": self.fingerprint}
         if self.first is not None:
             out["first"] = self.first
+        if self.applied is not None:
+            out["applied"] = self.applied
         return out
 
 
@@ -602,10 +606,11 @@ def _log_id(message: Message, item: Mapping[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class Have:
-    """What the sender holds of each log (A8.10): said whole when ready, `more` while another `have`
-    carries the rest, then again for the logs that changed as it stores entries; its waiting files
-    (an entry past a message partly come, which a sender resumes); and `got`, the bytes of entries
-    it received on this connection, which the sender's window counts against."""
+    """What the sender holds and has applied of each log (A8.10): said whole when ready, `more`
+    while another `have` carries the rest, then again for the logs that changed as it stores
+    entries; its waiting files (an entry past a message partly come, which a sender resumes); and
+    `got`, the bytes of entries it received on this connection, which the sender's window counts
+    against."""
 
     type: ClassVar[str] = "have"
     logs: tuple[Held, ...] = ()
@@ -618,15 +623,18 @@ class Have:
         logs, names = [], set()
         for item in _items(message, "logs", MAX_HAVE_LOGS):
             log = _log_id(message, item)
-            n, first = item.get("n"), item.get("first")
+            n, first, applied = item.get("n"), item.get("first"), item.get("applied")
             if not _number(n, 0, MAX_N):
                 raise MessageError(f"have: n not a number from 0 to {MAX_N}")
             if first is not None and not _number(first, 1, n + 1):
                 raise MessageError("have: first not a number from 1 to one past n")
+            if applied is not None and not _number(applied, 0, MAX_N):
+                raise MessageError(f"have: applied not a number from 0 to {MAX_N}")
             if log in names:
                 raise MessageError(f"have: {log} twice")
             names.add(log)
-            logs.append(Held(log, n, _fingerprint(message, item, "fingerprint"), first))
+            fp = _fingerprint(message, item, "fingerprint")
+            logs.append(Held(log, n, fp, first, applied))
         waiting = []
         for item in _items(message, "waiting", MAX_WAITING):
             n, at = item.get("n"), item.get("at")

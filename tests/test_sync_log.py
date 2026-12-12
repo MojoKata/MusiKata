@@ -146,11 +146,12 @@ class Pipe:
 
     def _out(self, side, out):
         self.events[side].extend(out.events)
-        if any(isinstance(e, Stored) for e in out.events):  # applied at once
+        if any(isinstance(e, Stored) for e in out.events):  # applied at once, and said
             log = self.copies[side].log
             for identity in list(log.chains):
                 for n in log.applicable(identity):
                     log.mark_applied(identity, n)
+            out.send += self.ex[side].pump().send
         size = sum(
             len(m.chunk) if isinstance(m, wire.Data) else len(wire.encode(m)) for m in out.send
         )
@@ -433,9 +434,9 @@ def test_a_log_begun_from_a_snapshot_takes_entries_after_its_start():
     copy = Copy(B)
     copy.log.begin(A, 3, made[2].fingerprint.upper())
     assert copy.log.applied[A] == 3 and copy.log.check(made[3]) == NEW
-    assert copy.log.have() == [wire.Held(A, 3, made[2].fingerprint, 4)]
+    assert copy.log.have() == [wire.Held(A, 3, made[2].fingerprint, 4, 3)]
     copy.hold(made[3:])
-    assert copy.log.have() == [wire.Held(A, 5, made[4].fingerprint, 4)]
+    assert copy.log.have() == [wire.Held(A, 5, made[4].fingerprint, 4, 5)]
     with pytest.raises(ValueError, match="held already"):
         copy.log.begin(A, 9, NONE)
     with pytest.raises(ValueError, match="isn't an entry's number"):
@@ -542,8 +543,8 @@ def test_a_have_says_each_log_first_kept_and_upper_case_fingerprints_read_the_sa
     copy.write(2)
     copy.log.drop(B, 1)
     assert [h.to_wire() for h in copy.log.have()] == [
-        {"log": A, "n": 2, "fingerprint": copy.log.fingerprint_at(A, 2)},
-        {"log": B, "n": 3, "fingerprint": copy.log.fingerprint_at(B, 3), "first": 2},
+        {"log": A, "n": 2, "fingerprint": copy.log.fingerprint_at(A, 2), "applied": 2},
+        {"log": B, "n": 3, "fingerprint": copy.log.fingerprint_at(B, 3), "first": 2, "applied": 3},
     ]
     upper = {
         "type": "have",
@@ -606,6 +607,24 @@ def test_a_copy_too_far_behind_is_told_by_both_sides():
     assert pipe.of(0, TooFar) == [TooFar(A, 0)] and pipe.of(1, Behind) == [Behind(A, 5)]
 
 
+def test_a_copy_that_lost_the_files_of_entries_it_applied_isnt_too_far_behind():
+    """Shapes: a copy whose files of entries it applied were lost (it holds less of a log than it
+    applied), the other having dropped them: not too far behind, it holds the log again from the
+    other's first entry kept (review finding 11: too far judged by what is applied)."""
+    a, b = Copy(A, PC1), Copy(B, PC2)
+    made = a.write(6)
+    b.hold(made[:2])
+    b.log.mark_applied(A, 6)  # it applied 3 to 6, their files since lost
+    a.log.drop(A, 5)
+    pipe = exchanged(a, b)
+    assert not pipe.of(0, TooFar) and not pipe.of(1, Behind)
+    assert b.log.chain(A).base == 5 and held(b) == {(A, 6, made[5].fingerprint)}
+    a.write(1)
+    exchanged(a, b)
+    assert b.log.highest(A) == 7
+    assert b.log.check(chain(B, 3, computer=PC2)[2]) == GAP  # applied none of it: a gap
+
+
 def test_a_have_said_in_parts_is_taken_once_whole():
     many = Copy(A, PC1)
     for i in range(logs.HAVE_CHUNK + 5):
@@ -638,7 +657,7 @@ def test_an_entry_every_member_has_is_dropped():
     assert a.log.drops({PC2, PC3}, NOW) == {A: 3, B: 3, C: 3}
     for identity, upto in a.log.drops({PC2, PC3}, NOW).items():
         a.log.drop(identity, upto)
-    assert a.log.have() == [wire.Held(i, 3, a.log.fingerprint_at(i, 3), 4) for i in (A, B, C)]
+    assert a.log.have() == [wire.Held(i, 3, a.log.fingerprint_at(i, 3), 4, 3) for i in (A, B, C)]
     assert not list(a.log.held())
 
 
@@ -661,7 +680,10 @@ def test_an_entry_a_member_has_waits_until_this_copy_applied_what_that_member_ha
     ex = Exchange(a.log, a.keeper, a.clock, PC2)
     ex.start()
     have = wire.Have(
-        (wire.Held(A, 2, a.log.fingerprint_at(A, 2)), wire.Held(B, 2, b.log.fingerprint_at(B, 2)))
+        (
+            wire.Held(A, 2, a.log.fingerprint_at(A, 2), applied=2),
+            wire.Held(B, 2, b.log.fingerprint_at(B, 2), applied=2),
+        )
     )
     ex.receive([have])
     assert a.log.drops({PC2}, NOW) == {}  # B's own 1 and 2 not yet here
@@ -739,6 +761,200 @@ def test_a_member_that_says_so_often_keeps_its_first_witnesses_and_its_latest():
         a.log.witness(PC2, {B: 1, C: n})  # C: a log never here, so none is satisfied
     a.log.witness(PC2, {B: 2})
     assert a.log.stable({PC2}) == {B: 2}
+
+
+def test_an_entry_a_member_holds_but_hasnt_applied_isnt_stable():
+    """Shapes: one a member holds but hasn't applied (here of a newer format: its next entry, made
+    without it, would be concurrent with it, review finding 1); a `have` from an older copy, which
+    says nothing of what it applied, witnesses nothing."""
+    desktop = Copy(A, PC1)
+    (first,) = desktop.write(1)
+    obj = json.loads(first.data) | {"format": 2, "n": 2, "prev": first.fingerprint}
+    second = logs.read(logs.canonical(obj))
+    desktop.hold([second], applied=False)
+    desktop.log.mark_applied(A, 2)  # a newer version made it
+    old, third = Copy(B, PC2), Copy(C, PC3)
+    exchanged(desktop, old)
+    exchanged(desktop, third)
+    third.log.mark_applied(A, 2)  # a newer version too
+    exchanged(old, third)
+    exchanged(desktop, third)
+    assert old.log.highest(A) == 2 and old.log.applied[A] == 1
+    assert third.log.drops({PC1, PC2}, NOW) == {A: 1}
+    assert old.write(1)[0].seen[A] == 1  # made without A 2, which third keeps
+    older = Copy(B, PC2).hold([first])
+    ex = older.exchange(third)
+    ex.start()
+    ex.receive([wire.Have((wire.Held(A, 1, first.fingerprint),))])  # no `applied`
+    assert older.log.stable({PC3}) == {A: 0}
+    ex.receive([wire.Have((wire.Held(A, 1, first.fingerprint, applied=1),))])
+    assert older.log.stable({PC3}) == {A: 1}
+
+
+@pytest.mark.parametrize(("mine", "theirs"), [(3, 3), (1, 3), (3, 1)])
+def test_a_forked_log_is_never_stable_and_holds_no_other_back(mine, theirs):
+    """Shapes: a forked log (two folders writing one identity from a common start: neither side
+    drops what the other never had), whichever branch is longer, and the other logs stable all the
+    same (review finding 5)."""
+    common = chain(C, 2, computer=PC3)
+    one, two = Copy(A, PC1).hold(common), Copy(B, PC2).hold(common)
+    one.hold(forked(common, mine, computer=PC1)[2:])
+    two.hold(forked(common, theirs, computer=PC2)[2:])
+    one.write(2)
+    exchanged(one, two)
+    assert C in one.log.forks and C in two.log.forks
+    assert one.log.drops({PC2}, NOW + 2 * YEAR_MS) == {A: 2}
+    assert two.log.drops({PC1}, NOW + 2 * YEAR_MS) == {A: 2}
+
+
+def test_a_members_witness_on_another_chain_is_never_folded():
+    """Shapes: a member says it holds a log to 5 by a fingerprint of another chain than the 3 to 5
+    this copy then gets from a third copy (a fork not seen yet): never stable against it."""
+    common = chain(C, 2, computer=PC3)
+    mine, theirs = forked(common, 3, computer=PC1)[2:], forked(common, 3, computer=PC2)[2:]
+    for later, dropped in ((mine, {}), (theirs, {C: 5})):
+        x = Copy(A, PC1).hold(common)
+        ex = x.exchange(Copy(B, PC2))
+        ex.start()
+        ex.receive([wire.Have((wire.Held(C, 5, theirs[-1].fingerprint, applied=5),))])
+        x.hold(later)
+        assert x.log.drops({PC2}, NOW) == dropped
+
+
+def test_a_witness_below_the_first_entry_kept_is_taken_as_it_is():
+    a = Copy(A, PC1)
+    made = a.write(4)
+    a.log.witness(PC2, {A: 4}, {A: (4, made[3].fingerprint)})
+    a.log.drop(A, 3)
+    a.log.witness(PC3, {A: 2}, {A: (2, "ab" * 32)})  # dropped here: nothing to compare
+    assert a.log.stable({PC2, PC3}) == {A: 2}
+
+
+def drop_run(seed, lag, steps=300):
+    """Three or four copies writing, connecting, cutting, dropping and restarting (every witness
+    forgotten) at random, applying at once or lagging behind storing; each entry a copy stores
+    checked against those it dropped already. Gives each concurrent pair found, and the events no
+    healthy cluster gives. The review's s13 simulation, its files in memory."""
+    rng = __import__("random").Random(seed)
+    count = 3 + seed % 2
+    copies = [Copy(log_id(i + 1), computer_id(i + 1)) for i in range(count)]
+    members = [c.computer for c in copies]
+    made, links, bad, odd = {}, {}, [], []
+    marks = [{} for _ in copies]
+    dropped = [{} for _ in copies]
+
+    def apply(i):
+        log = copies[i].log
+        for identity in list(log.chains):
+            for n in log.applicable(identity):
+                log.mark_applied(identity, n)
+        tell(i)
+
+    def tell(i, but=None):
+        for key, link in list(links.items()):
+            if i in key and link is not but:
+                side = key.index(i)
+                out(link, side, link["ex"][side].pump())
+
+    def out(link, side, o):
+        i = link["key"][side]
+        stored = [e.entry for e in o.events if isinstance(e, Stored)]
+        odd.extend(e for e in o.events if not isinstance(e, Stored))
+        for f in stored:
+            for other, upto in dropped[i].items():
+                if other == f.log:
+                    continue
+                for k in range(f.seen.get(other, 0) + 1, upto + 1):
+                    if made[other, k].seen.get(f.log, 0) < f.n:
+                        bad.append((i, (other, k), (f.log, f.n)))
+        link["q"][1 - side] += [m if isinstance(m, wire.Data) else wire.parse(m) for m in o.send]
+        if stored:
+            if lag:
+                tell(i, but=link)
+            else:
+                apply(i)
+
+    def connect(i, j):
+        key = (min(i, j), max(i, j))
+        if key in links:
+            return
+        x, y = copies[key[0]], copies[key[1]]
+        link = links[key] = {"key": key, "q": [[], []], "ex": (x.exchange(y), y.exchange(x))}
+        out(link, 0, link["ex"][0].start())
+        out(link, 1, link["ex"][1].start())
+
+    def write(i):
+        x = copies[i]
+        x.clock.ms += 1000
+        (e,) = x.write(1)
+        made[e.log, e.n] = e
+        tell(i)
+
+    def drop(i):
+        x = copies[i]
+        others = [m for m in members if m != x.computer]
+        for identity, upto in x.log.drops(others, x.clock.ms).items():
+            x.log.drop(identity, upto)
+            marks[i][identity] = logs.Marks.of(x.log.chains[identity])
+            for k in [k for k in x.keeper.entries if k[0] == identity and k[1] <= upto]:
+                del x.keeper.entries[k]
+            dropped[i][identity] = upto
+
+    def crash(i):
+        for key in [k for k in links if i in k]:
+            del links[key]
+        x = copies[i]
+        entries = {}
+        for identity, n in x.keeper.entries:
+            entries.setdefault(identity, []).append(made[identity, n])
+        x.log, _ = logs.restore(x.log.own, entries, marks[i], x.log.applied, x.clock.ms)
+
+    def deliver(key, side, k):
+        link = links[key]
+        items, link["q"][side][:k] = link["q"][side][:k], []
+        out(link, side, link["ex"][side].receive(items))
+
+    for _ in range(steps):
+        roll, i, j = rng.random(), rng.randrange(count), rng.randrange(count)
+        if roll < 0.25:
+            write(i)
+        elif roll < 0.40 and i != j:
+            connect(i, j)
+        elif roll < 0.43:
+            links.pop((min(i, j), max(i, j)), None)
+        elif roll < 0.55 and lag:
+            apply(i)
+        elif roll < 0.70:
+            drop(i)
+        elif roll < 0.73:
+            crash(i)
+        elif busy := [(k, s) for k, link in links.items() for s in (0, 1) if link["q"][s]]:
+            key, side = rng.choice(busy)
+            deliver(key, side, rng.randint(1, 6))
+    for key in list(links):  # healed: every pair connected until quiet, all applied
+        del links[key]
+    for i, j in itertools.combinations(range(count), 2):
+        connect(i, j)
+    while busy := [(k, s) for k, link in links.items() for s in (0, 1) if link["q"][s]]:
+        deliver(*busy[0], 6)
+    for i in range(count):
+        apply(i)
+    tops = [
+        {k: (c.highest, c.fingerprint_at(c.highest)) for k, c in x.log.chains.items()}
+        for x in copies
+    ]
+    return bad, odd, all(t == tops[0] for t in tops), sum(len(d) for d in dropped)
+
+
+@pytest.mark.slow  # 300 steps of three or four copies a run: tens of milliseconds each
+@settings(deadline=None)
+@given(st.integers(0, 10**6), st.booleans())
+def test_no_entry_is_ever_stored_concurrent_with_one_dropped(seed, lag):
+    """A8.11 leans on the drop rule: once an entry is stable nothing can arrive concurrent with it
+    (review finding 1: a member that held an entry but hadn't applied it witnessed it). Copies
+    healed after it hold the same chains, none too far behind, forked or refused."""
+    bad, odd, same, _ = drop_run(seed, lag)
+    assert not bad and not odd and same
 
 
 # ---------- entries from a clock ahead
