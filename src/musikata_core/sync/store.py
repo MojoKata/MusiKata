@@ -49,9 +49,12 @@ can't be read is never written; one broken (cut short, not JSON) holds no record
 use, and is set aside as `cluster.json.broken` (the latest kept) before a pairing writes it anew.
 
 **The listings**, `.musikata/sync/listings.json` (A8.11), read through `listings.from_file`
-(`load_listings`: a listing not of its shape dropped and logged, unknown fields kept) and written
-whole through `listings.to_file` (`save_listings`), never over a newer format's or one that
-couldn't be read whole, since the values in it are kept nowhere else.
+(`load_listings`: a listing not of its shape set apart and logged, and written back as it was;
+unknown fields kept) and written whole through `listings.to_file` (`save_listings`), never over a
+newer format's or one that couldn't be read, since the values in it are kept nowhere else; one
+broken (cut short, not JSON, its listings not a list) is set aside as `listings.json.broken` (the
+latest kept) and a fresh one written. A sync file holding NaN, Infinity or a lone surrogate, which
+no JSON writes back, is broken.
 
 **The song record**, `.musikata/sync/record.json` (A8.12), read through `record.from_file`
 (`load_record`: a row not of its shape dropped and logged, unknown fields kept) and written whole
@@ -335,13 +338,15 @@ def parse_json(text: str, current: int) -> Read:
     """A sync file's content in whatever shape it was left: a BOM before it read past; not JSON,
     nested past wire's MAX_DEPTH (checked before parsing, so the same on any system, whatever
     depth its parser reaches), or not an object, BROKEN; `format` missing or not a whole number,
-    read as `current`; above it, NEWER."""
+    read as `current`; above it, NEWER. NaN, Infinity or a lone surrogate (`\\ud800`), which no
+    JSON writes back, are BROKEN too."""
     text = text.removeprefix("\ufeff")
     if wire.depth(text) > wire.MAX_DEPTH:
         return Read(None, BROKEN, f"it is nested past {wire.MAX_DEPTH}")
     try:
-        data = json.loads(text)
-    except ValueError as e:
+        data = json.loads(text, parse_constant=_no_constant)
+        json.dumps(data, ensure_ascii=False).encode("utf-8")  # a lone surrogate: not writable
+    except (ValueError, UnicodeEncodeError) as e:
         return Read(None, BROKEN, f"it isn't JSON ({e})")
     if not isinstance(data, dict):
         return Read(None, BROKEN, "it isn't a JSON object")
@@ -353,6 +358,11 @@ def parse_json(text: str, current: int) -> Read:
         return Read(data, OK)
     problems = () if fmt is None else (f"format isn't a number: {fmt!r}; read as {current}",)
     return Read(data, OK, problems=problems)
+
+
+def _no_constant(name: str) -> object:
+    """NaN and Infinity, which JSON hasn't: what holds them isn't JSON."""
+    raise ValueError(f"{name} isn't a JSON value")
 
 
 def read_json(path: str, current: int) -> Read:
@@ -595,9 +605,9 @@ class ListingsFile:
 
     @property
     def writable(self) -> bool:
-        """Never over a newer format's or one that couldn't be read whole: its listings would be
-        lost, and they are kept nowhere else."""
-        return self.state in (OK, MISSING)
+        """Never over a newer format's or one that couldn't be read: its listings would be lost,
+        and they are kept nowhere else; a broken one is set aside first."""
+        return self.state in (OK, MISSING, BROKEN)
 
 
 def load_listings(root: str) -> ListingsFile:
@@ -609,18 +619,39 @@ def load_listings(root: str) -> ListingsFile:
     kept = listings.from_file(found.data)
     for problem in kept.problems:
         log.warning("%s: %s", path, problem)
+    if found.state == OK and not kept.whole:  # its listings not a list: set aside, not lost
+        return ListingsFile(kept, BROKEN, "its listings aren't a list")
     return ListingsFile(kept, found.state, found.detail)
 
 
 def save_listings(root: str, found: ListingsFile, items: list[listings.Listing]) -> str:
-    """listings.json written whole over the file last read as `found` (its unknown fields kept):
-    "" once written, else why not (a newer format's, or one that couldn't be read whole: never
-    written over; a write that failed)."""
+    """listings.json written whole over the file last read as `found` (its unknown fields and
+    the listings this version couldn't read kept): "" once written, else why not (a newer
+    format's, or one that couldn't be read: never written over; a write that failed). A broken
+    one is set aside as `listings.json.broken` first."""
     if not found.writable:
         return f"listings.json is {found.state}: it isn't written over"
     path = listings_path(root)
-    if not write_json(path, listings.to_file(items, found.kept.extra), listings.FORMAT):
+    if found.state == BROKEN:
+        why = _set_aside(path, LISTINGS_FILE)
+        if why:
+            return why
+    data = listings.to_file(items, found.kept.extra, found.kept.unread)
+    if not write_json(path, data, listings.FORMAT):
         return f"{path} couldn't be written"
+    return ""
+
+
+def _set_aside(path: str, name: str) -> str:
+    """A broken sync file moved to `<name>.broken` (the latest kept) before a fresh one is
+    written: "" once done or with none there, else why not."""
+    try:
+        os.replace(path, path + BROKEN_SUFFIX)
+    except FileNotFoundError:
+        return ""
+    except OSError as e:
+        return f"{name} is broken and can't be set aside: {_why(e)}"
+    log.warning("%s was broken: set aside as %s", path, name + BROKEN_SUFFIX)
     return ""
 
 
@@ -671,13 +702,9 @@ def save_record(root: str, kept: record.Record, state: str) -> str:
     if state == UNREADABLE:
         return "record.json can't be read, so it isn't written over"
     if state == BROKEN:
-        try:
-            os.replace(path, path + BROKEN_SUFFIX)
-        except FileNotFoundError:
-            pass
-        except OSError as e:
-            return f"record.json is broken and can't be set aside: {_why(e)}"
-        log.warning("%s was broken: set aside as %s", path, RECORD_FILE + BROKEN_SUFFIX)
+        why = _set_aside(path, RECORD_FILE)
+        if why:
+            return why
     data = kept.to_file()
     body = json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
     if not write_bytes(path, body.encode("utf-8")):

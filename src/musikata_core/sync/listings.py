@@ -28,8 +28,9 @@ one of whose entries is no longer held (dropped once stable, A8.10) stays as it 
 values are no longer anywhere else; settling it is #180's (`settle`, `unsettle`).
 
 **listings.json** (`sync-listings.v1.schema.json`, A2.10), read in its shapes: a listing or row
-missing what it needs, or of another type, dropped and said; the fields this version doesn't know
-kept, the file's, each listing's and each row's."""
+missing what it needs, or of another type, set apart and said, and written back as it was; the
+fields this version doesn't know kept, the file's, each listing's and each row's, through a
+listing worked out again."""
 
 from __future__ import annotations
 
@@ -141,6 +142,11 @@ def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
     return sorted(out, key=lambda x: x.id)
 
 
+def _row_key(r: Row) -> tuple[str, bool, tuple[Ref, ...], tuple[Song, ...]]:
+    """A row as one worked out again is the same row: its value where it stands."""
+    return (canonical(r.value), r.landed, r.entries, r.songs)
+
+
 def _song_key(s: Song) -> tuple[str, str]:
     return (s[0], s[1] or "")
 
@@ -148,10 +154,22 @@ def _song_key(s: Song) -> tuple[str, str]:
 def combine(
     kept: Iterable[Listing], found: Iterable[Listing], held: Collection[Ref]
 ) -> list[Listing]:
-    """The listings to keep: those `found` from the entries held now, and each one kept before an
-    entry of which is no longer `held` (dropped: its values are nowhere else); in order of id."""
-    out = {x.id: x for x in kept if not x.entries <= set(held)}
+    """The listings to keep: those `found` from the entries held now, each keeping the fields a
+    later version added to the one kept under its id (and to its rows, each the same value where
+    it stands); each one kept
+    before an entry of which is no longer `held` (dropped: its values are nowhere else); and each
+    of no entry (one copy's own, as "Only on this computer"); in order of id."""
+    kept = list(kept)
+    before = {x.id: x for x in kept}
+    out = {x.id: x for x in kept if not x.entries or not x.entries <= set(held)}
     for x in found:
+        old = before.get(x.id)
+        if old is not None:
+            extras = {_row_key(r): r.extra for r in old.rows}
+            rows = tuple(
+                dataclasses.replace(r, extra=extras.get(_row_key(r), r.extra)) for r in x.rows
+            )
+            x = dataclasses.replace(x, rows=rows, extra={**old.extra, **x.extra})
         out[x.id] = x
     return [out[k] for k in sorted(out)]
 
@@ -172,8 +190,13 @@ def _row_json(r: Row) -> dict[str, Any]:
     return out | dict(r.extra)
 
 
-def to_file(listings: Sequence[Listing], extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """`listings.json`'s content: the listings, and the fields of the file kept as read."""
+def to_file(
+    listings: Sequence[Listing],
+    extra: Mapping[str, Any] | None = None,
+    unread: Sequence[Any] = (),
+) -> dict[str, Any]:
+    """`listings.json`'s content: the listings, then those this version couldn't read as they
+    were (`unread`), and the fields of the file kept as read."""
     items = []
     for x in listings:
         item: dict[str, Any] = {"id": x.id, "field": x.field}
@@ -185,17 +208,20 @@ def to_file(listings: Sequence[Listing], extra: Mapping[str, Any] | None = None)
             item["ahead"] = True
         item["rows"] = [_row_json(r) for r in x.rows]
         items.append(item | dict(x.extra))
-    return {"format": FORMAT, **dict(extra or {}), "listings": items}
+    return {"format": FORMAT, **dict(extra or {}), "listings": items + list(unread)}
 
 
 @dataclass(frozen=True)
 class Kept:
-    """`listings.json` as read: its listings, the file's fields this version doesn't know, and
-    what was dropped, for the log."""
+    """`listings.json` as read: its listings, the file's fields this version doesn't know, what
+    was dropped, for the log, and each listing it couldn't read, as it was (written back with
+    the rest: never lost to a save); `whole` false when its listings aren't a list at all."""
 
     listings: tuple[Listing, ...]
     extra: Mapping[str, Any]
     problems: tuple[str, ...]
+    unread: tuple[Any, ...] = ()
+    whole: bool = True
 
 
 class _Wrong(ValueError):
@@ -270,17 +296,18 @@ def from_file(data: Mapping[str, Any] | None) -> Kept:
     extra = {k: v for k, v in data.items() if k not in ("format", "listings")}
     raw = data.get("listings", [])
     if not isinstance(raw, list):
-        return Kept((), extra, ("listings isn't a list",))
-    out, problems, ids = [], [], set()
+        return Kept((), extra, ("listings isn't a list",), whole=False)
+    out, problems, ids, unread = [], [], set(), []
     for v in raw:
         try:
             x = _listing_of(v)
         except _Wrong as why:
             problems.append(str(why))
+            unread.append(v)
             continue
         if x.id in ids:
             problems.append(f"listing {x.id} twice: the first kept")
             continue
         ids.add(x.id)
         out.append(x)
-    return Kept(tuple(out), extra, tuple(problems))
+    return Kept(tuple(out), extra, tuple(problems), tuple(unread))

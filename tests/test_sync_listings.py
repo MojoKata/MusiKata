@@ -295,23 +295,81 @@ def test_store_keeps_the_files_unknown_fields_and_logs_what_it_drops(tmp_path, c
         assert json.load(f)["later"] is True
 
 
+def test_a_newer_listings_json_is_never_written_over(tmp_path):
+    root = str(tmp_path)
+    os.makedirs(store.sync_dir(root))
+    path, content = store.listings_path(root), b'{"format": 2, "listings": []}'
+    with open(path, "wb") as f:
+        f.write(content)
+    found = store.load_listings(root)
+    assert found.state == store.NEWER and not found.writable
+    assert store.save_listings(root, found, []) == "listings.json is newer: it isn't written over"
+    with open(path, "rb") as f:
+        assert f.read() == content
+
+
 @pytest.mark.parametrize(
-    "content, state",
-    [(b"{not json", store.BROKEN), (b'{"format": 2, "listings": []}', store.NEWER)],
+    "content",
+    [
+        b"{not json",
+        b"",
+        b'{"format": 1, "listings": {"a": 1}}',
+        b'{"format": 1, "listings": [], "x": NaN}',
+        b'{"format": 1, "listings": [], "x": "\\ud800"}',
+    ],
+    ids=["not json", "empty", "listings an object", "NaN", "a lone surrogate"],
 )
-def test_a_listings_json_broken_or_newer_is_never_written_over(tmp_path, content, state):
+def test_a_broken_listings_json_is_set_aside_and_a_fresh_one_written(tmp_path, content):
+    """Finding 10: one cut short, not JSON, its listings not a list, or holding what JSON can't
+    write back (NaN, a lone surrogate) is set aside as `listings.json.broken`, never lost, and the
+    listings worked out now are written fresh."""
     root = str(tmp_path)
     os.makedirs(store.sync_dir(root))
     path = store.listings_path(root)
     with open(path, "wb") as f:
         f.write(content)
     found = store.load_listings(root)
-    assert found.state == state and not found.writable
-    assert (
-        store.save_listings(root, found, []) == f"listings.json is {state}: it isn't written over"
-    )
-    with open(path, "rb") as f:
+    assert found.state == store.BROKEN and found.writable
+    xs = listed([tags(A, 1, 9, year=2020), tags(B, 1, 3, year=2021)])
+    assert store.save_listings(root, found, xs) == ""
+    with open(path + store.BROKEN_SUFFIX, "rb") as f:
         assert f.read() == content
+    assert list(store.load_listings(root).kept.listings) == xs
+
+
+def test_a_listing_that_cant_be_read_is_carried_through_a_save_untouched(tmp_path):
+    """Finding 10: a listing of a shape this version can't read (a bad time in a row, one row)
+    is dropped from what it works with but written back as it was, never lost to a save."""
+    root = str(tmp_path)
+    os.makedirs(store.sync_dir(root))
+    odd = a_listing(id="f" * 64)
+    odd["rows"][0]["time"] = "2026-13-45T00:00:00Z"
+    row = {"value": 1999, "computers": [], "entries": [], "songs": [], "landed": False}
+    single = {"id": "e" * 64, "field": "year", "rows": [row]}
+    with open(store.listings_path(root), "w", encoding="utf-8") as f:
+        json.dump(doc(a_listing(), odd, single), f)
+    found = store.load_listings(root)
+    assert len(found.kept.listings) == 1 and found.kept.unread == (odd, single)
+    assert store.save_listings(root, found, list(found.kept.listings)) == ""
+    with open(store.listings_path(root), encoding="utf-8") as f:
+        assert json.load(f)["listings"][1:] == [odd, single]
+
+
+def test_combine_keeps_a_kept_listings_unknown_fields_and_the_listings_of_no_entry():
+    """Finding 10: a listing worked out again keeps the fields a later version added to it and
+    its rows; and a listing of no entry (one copy's own, "Only on this computer") stays."""
+    a, b = tags(A, 1, 9, year=2020), tags(B, 1, 3, year=2021)
+    (x,) = listed([a, b])
+    item = to_file([x])["listings"][0]
+    item["later"] = "kept"
+    item["rows"][0]["note"] = "also"
+    (kept,) = from_file(doc(item)).listings
+    (again,) = combine([kept], [x], {(A, 1), (B, 1)})
+    assert again == x and to_file([again])["listings"][0] == item
+    alone = Listing(
+        "d" * 64, "only", (Row(1, (), (), None, (), False), Row(2, (), (), None, (), False))
+    )
+    assert combine([alone], [], {(A, 1)}) == [alone]
 
 
 def test_a_listings_json_that_cant_be_written_says_so(tmp_path, monkeypatch):
