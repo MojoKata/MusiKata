@@ -198,6 +198,9 @@ class FakeDisk:
     def named(self, path: str) -> list[str]:
         return sorted(q for q in self.files if merge.name_key(q) == merge.name_key(path))
 
+    def same(self, path: str, other: str) -> bool:
+        return path == other
+
     def fetched(self, step: apply.Step) -> bool:
         return step.dest not in self.unfetched
 

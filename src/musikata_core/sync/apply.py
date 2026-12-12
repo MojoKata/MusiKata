@@ -196,18 +196,18 @@ def _steps_of(r: Row, p: str, f: merge.File, trashed: Mapping[tuple[str, str], m
             Step(TRASH, r.path, song, was=r, by=old.by, trashed=(old.path, old.ident)),
             Step(PLACE, p, song, now=row_of(p, f), file=f),
         ]
-    out, cur = [], r
+    out, cur = [], r  # at the row's own path while it stays: the name as the disk spells it
     if nfc(r.path) != p:
         cur = replace(r, path=p)
         out.append(Step(MOVE, r.path, song, to=p, was=r, now=cur))
     if r.song and f.nonsound is not None and r.nonsound != f.nonsound:
         whole = f.sha256 if _fields(cur.fields, f.fields) else None
         new = replace(cur, nonsound=f.nonsound, sha256=whole)
-        out.append(Step(OUTSIDE, p, song, was=cur, now=new, file=f))
+        out.append(Step(OUTSIDE, cur.path, song, was=cur, now=new, file=f))
         cur = new
     if not _fields(cur.fields, f.fields):
         new = replace(cur, fields=dict(f.fields), sha256=None if cur.song else cur.sha256)
-        out.append(Step(TAGS, p, song, was=cur, now=new))
+        out.append(Step(TAGS, cur.path, song, was=cur, now=new))
     return out
 
 
@@ -588,6 +588,9 @@ class Disk(Protocol):
     def named(self, path: str) -> list[str]:
         """The paths in `path`'s folder of its name key (A8.15), itself among them if there."""
 
+    def same(self, path: str, other: str) -> bool:
+        """Whether two paths name one file (a name the disk spells another way, case aside)."""
+
     def fetched(self, step: Step) -> bool:
         """Whether the bytes a place or an outside change puts are here, whole."""
 
@@ -669,7 +672,7 @@ def run(
         return no
     if not disk.save_batch(batch_doc(steps, computer, now)):
         return stop(0, UNRECORDED, "batch.json couldn't be written")
-    leaving = {nfc(s.path) for s in steps if s.kind in (TRASH, MOVE)}
+    leaving = {name_key(s.path) for s in steps if s.kind in (TRASH, MOVE)}
     for i, s in enumerate(steps):
         if s.song in blocked:
             waiting.append(s)
@@ -689,15 +692,15 @@ def run(
                 return stop(i, ROOM, s.dest, room.short_by(rest, size, free))
         if s.was is not None and not disk.matches(s.path, s.was):
             return stop(i, RESCAN, s.path)  # changed here since the record: scanned first
-        if s.kind in (MOVE, PLACE):
-            src = nfc(s.path) if s.kind == MOVE else None
-            others = [x for x in map(nfc, disk.named(s.dest)) if x != src]
-            known = {nfc(k) for k in out} if others else set()
-            if any(x not in known for x in others):
+        if s.kind in (MOVE, PLACE):  # names compared by key: a disk spells them its own way
+            src = s.path if s.kind == MOVE else None
+            others = [x for x in disk.named(s.dest) if src is None or not disk.same(x, src)]
+            known = {name_key(k) for k in out} if others else set()
+            if any(name_key(x) not in known for x in others):
                 return stop(i, RESCAN, s.dest)  # a file the record doesn't hold there
             if others:
                 blocked.add(s.song)
-                if any(x in leaving for x in others):
+                if any(name_key(x) in leaving for x in others):
                     waiting.append(s)  # still to leave: the next batch
                 else:
                     why = f"{others[0]} holds its name in this folder"
@@ -724,7 +727,7 @@ def run(
             aside = aside.put(s.song, *asides.reason_of(e), now)
             continue
         _after(out, s)
-        leaving.discard(nfc(s.path))
+        leaving.discard(name_key(s.path))
         done.append(s)
     made = {s.song for s in done} - blocked
     return Ran(out, tuple(done), aside.cleared(made), None, "", 0, tuple(waiting))
@@ -820,7 +823,34 @@ class Folder:
         self._waiting, self._claimed = waiting, claimed
 
     def full(self, path: str) -> str:
-        return scanner.full_path(self.root, path)
+        """`path` on the disk: as given when it is there, else each part that is there in another
+        Unicode form (a copy from a Mac keeps NFD) as the disk spells it."""
+        exact = scanner.full_path(self.root, path)
+        if os.path.lexists(exact):
+            return exact
+        return self._spelled(path.split("/"))
+
+    def _spelled(self, parts: Sequence[str]) -> str:
+        cur = self.root
+        for part in parts:
+            here = os.path.join(cur, part)
+            if not os.path.lexists(here):
+                try:
+                    names = sorted(os.listdir(cur))
+                except OSError:
+                    names = []
+                key = nfc(part)
+                here = next((os.path.join(cur, n) for n in names if nfc(n) == key), here)
+            cur = here
+        return cur
+
+    def folder_of(self, path: str) -> str:
+        """The full path of `path`'s folder, each part that is there as the disk spells it (one
+        part in another Unicode form is that folder, never a second one beside it), made as
+        needed."""
+        folder = self._spelled(path.split("/")[:-1])
+        os.makedirs(folder, exist_ok=True)
+        return folder
 
     @property
     def batch_path(self) -> str:
@@ -852,6 +882,14 @@ class Folder:
         key = name_key(name)
         return sorted(f"{folder}/{n}" if folder else n for n in names if name_key(n) == key)
 
+    def same(self, path: str, other: str) -> bool:
+        if path == other:
+            return True
+        try:
+            return os.path.samefile(self.full(path), self.full(other))
+        except OSError:
+            return False
+
     def fetched(self, step: Step) -> bool:
         w = self._waiting(step)
         return w is not None and os.path.isfile(w)
@@ -880,16 +918,14 @@ class Folder:
             raise asides.CantTrash(errno.EIO, "it couldn't be moved to the trash", full)
 
     def move(self, path: str, to: str) -> None:
-        dst = self.full(to)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        dst = os.path.join(self.folder_of(to), to.rpartition("/")[2])
         rename_new(self.full(path), dst)
 
     def place(self, step: Step) -> None:
         w = self._waiting(step)
         if w is None:
             raise FileNotFoundError(errno.ENOENT, "its bytes aren't here", step.path)
-        dst = self.full(step.path)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        dst = os.path.join(self.folder_of(step.path), step.path.rpartition("/")[2])
         rename_new(w, dst)
 
     def rewrite(self, step: Step) -> None:

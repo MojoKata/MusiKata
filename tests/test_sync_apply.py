@@ -18,7 +18,9 @@ not, never made twice (testing.md, "Shapes": `sync.apply`, `sync.room`)."""
 
 import dataclasses
 import errno
+import json
 import os
+import pathlib
 import unicodedata
 
 import pytest
@@ -277,7 +279,7 @@ def test_rows_in_nfd_are_found_by_their_nfc_names():
     assert apply.plan(mine, merge.land(base, [])).steps == ()
     e = entry(A, 1, logs.TAGS, {"path": nfc, "hash": F1.hash, "fields": {"year": 1}})
     p = apply.plan(mine, merge.land(base, [e]))
-    assert kinds(p) == [(TAGS, nfc)] and p.steps[0].was.path == nfd
+    assert kinds(p) == [(TAGS, nfd)] and p.steps[0].was.path == nfd  # where the disk has it
 
 
 # ---------- many deletes (R20.16)
@@ -1048,6 +1050,9 @@ def test_the_folder_looks_at_a_file_and_the_names_one_with_a_path(tmp_path):
     assert folder.named("nowhere/a.flac") == [] and folder.named("Tidewater.flac") == []
     write(root / "top.flac", "top")
     assert folder.named("TOP.flac") == ["top.flac"]
+    assert folder.same("top.flac", "top.flac") and not folder.same("top.flac", "x/Tidewater.flac")
+    assert not folder.same("top.flac", "none.flac")  # nothing there: not one file
+    assert folder.full("x/Café.flac") == str(root / "x" / unicodedata.normalize("NFD", "Café.flac"))
 
 
 def test_the_folder_keeps_batch_json_and_reads_it_back(tmp_path):
@@ -1132,6 +1137,111 @@ def test_a_batch_made_on_a_real_folder_end_to_end(tmp_path):
     assert (root / "y" / "a.flac").read_text() == "x/a.flac"
     assert (root / "x" / "n.flac").read_text() == new
     assert folder.load_batch() is not None  # until the record is saved
+
+
+class CaseBlind(apply.Folder):
+    """A folder on a filesystem that sets case aside (NTFS, APFS, exFAT), modelled on this one:
+    a path not there as given is found whatever its parts' case, as those systems find it."""
+
+    def _spelled(self, parts):
+        cur = self.root
+        for part in parts:
+            names = os.listdir(cur) if os.path.isdir(cur) else []
+            cur = os.path.join(cur, next((n for n in sorted(names)
+                                          if n.casefold() == part.casefold()), part))  # fmt: skip
+        return cur
+
+
+def write_song(path, audio, fields=None):
+    """A song file for these tests: its audio and its fields as JSON."""
+    return write(path, json.dumps([audio, fields or {}]))
+
+
+def song_reader(full):
+    try:
+        with open(full, encoding="utf-8") as f:
+            audio, fields = json.load(f)
+    except OSError:
+        return None
+    return record.Row("x", 3, digest(audio), None, None, fields)
+
+
+def song_tags(seen):
+    def write_tags(full, fields):
+        with open(full, encoding="utf-8") as f:
+            audio, _ = json.load(f)
+        write(pathlib.Path(full), json.dumps([audio, dict(fields)]))
+        seen.append((full, dict(fields)))
+
+    return write_tags
+
+
+def _scanned(folder, paths):
+    return {k: dataclasses.replace(folder.look(k), path=k) for k in paths}
+
+
+def test_a_folder_renamed_in_case_only_moves_its_file_on_a_case_blind_disk(tmp_path):
+    """Another copy renamed ABBA/ to Abba/; here the disk sets case aside and lists the folder
+    under the new spelling: the file itself, by key and as one file, is the move's own source,
+    never a file the record doesn't hold (the run stopped for a scan at it on every run, and no
+    step after it was tried)."""
+    root = a_root(tmp_path)
+    write_song(root / "ABBA" / "01.flac", "one")
+    write_song(root / "Zed" / "z.flac", "zed", {"year": 1})
+    f1 = merge.File(digest("one whole"), 3, digest("one"))
+    fz = merge.File(digest("zed whole"), 3, digest("zed"), {"year": 1})
+    base = Library({"ABBA/01.flac": f1, "Zed/z.flac": fz})
+    tags = []
+    folder = CaseBlind(str(root), read=song_reader, trash=bool, waiting=lambda s: None,
+                       write_tags=song_tags(tags))  # fmt: skip
+    mine = _scanned(folder, base.files)
+    es = [
+        entry(B, 1, logs.MOVE, {"from": "ABBA/01.flac", "to": "Abba/01.flac", "hash": f1.hash}),
+        entry(B, 2, logs.TAGS, {"path": "Zed/z.flac", "hash": fz.hash, "fields": {"year": 2}}),
+    ]
+    p = apply.plan(mine, merge.land(base, es))
+    assert folder.named("Abba/01.flac") == ["Abba/01.flac"]  # as the disk lists it: one file
+    ran = apply.run(p, folder, mine, asides.Aside(), library=LIBRARY, computer=ME, now=T)
+    assert ran.stopped is None and [s.kind for s in ran.done] == [MOVE, TAGS]
+    assert [f for _, f in tags] == [{"year": 2}] and (root / "ABBA" / "01.flac").exists()
+
+
+def test_a_file_the_disk_names_in_nfd_is_changed_where_it_is_and_no_twin_folder_made(tmp_path):
+    """On a disk that keeps names byte for byte (ext4, NTFS), a folder copied from a Mac holds
+    NFD: a tags step acts at the row's own path, and a move into that folder goes into it, never
+    into a second folder of the NFC spelling (every run stopped for a scan at the NFC path)."""
+    nfc_path = "Café/01 Été.flac"
+    nfd_path = unicodedata.normalize("NFD", nfc_path)
+    root = a_root(tmp_path)
+    write_song(root / nfd_path, "one", {"year": 2019})
+    write_song(root / "Abba" / "02.flac", "two", {"year": 1})
+    f1 = merge.File(digest("one whole"), 3, digest("one"), {"year": 2019})
+    f2 = merge.File(digest("two whole"), 3, digest("two"), {"year": 1})
+    base = Library({nfc_path: f1, "Abba/02.flac": f2})
+    tags = []
+    folder = apply.Folder(str(root), read=song_reader, trash=bool, waiting=lambda s: None,
+                          write_tags=song_tags(tags))  # fmt: skip
+    mine = {
+        nfd_path: dataclasses.replace(rows(base)[nfc_path], path=nfd_path, sha256=None),
+        "Abba/02.flac": dataclasses.replace(rows(base)["Abba/02.flac"], sha256=None),
+    }
+    es = [
+        entry(B, 1, logs.TAGS, {"path": nfc_path, "hash": f1.hash, "fields": {"year": 2020}}),
+        entry(B, 2, logs.MOVE, {"from": "Abba/02.flac", "to": "Café/02.flac", "hash": f2.hash}),
+        entry(B, 3, logs.TAGS, {"path": "Café/02.flac", "hash": f2.hash, "fields": {"year": 2}}),
+    ]
+    p = apply.plan(mine, merge.land(base, es))
+    ran = apply.run(p, folder, mine, asides.Aside(), library=LIBRARY, computer=ME, now=T)
+    assert ran.stopped is None and len(ran.done) == 3
+    assert sorted(n for n in os.listdir(root) if not n.startswith(".")) == [
+        "Abba",
+        unicodedata.normalize("NFD", "Café"),
+    ]
+    assert sorted(ran.rows) == sorted(["Café/02.flac", nfd_path]) and len(ran.rows) == 2
+    assert [f for f, _ in tags] == [
+        str(root / nfd_path),
+        str(root / unicodedata.normalize("NFD", "Café") / "02.flac"),
+    ]
 
 
 # ---------- the simulation: copies applying through the plan, crashing and starting again
