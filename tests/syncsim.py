@@ -25,6 +25,16 @@ makes entries in its own log (`write`, one past a message's 1 MiB with `big`), a
 `log.Exchange` on each connection once ready, every entry it stores passed on to its other
 connections (a copy between two others relays), applied at once unless held at a newer format.
 
+It carries a folder per copy (#179, S2), once `start` gives the library every copy begins from: each
+copy's folder is an in-memory model (path to whole hash, audio hash, fields, non-sound
+fingerprint, `merge.File`) with the values kept beside the files, and a trash of its own. A copy
+makes changes as entries from what its folder holds (`edit`, `rate`, `move`, `trash`, `add`,
+`replace`, `outside`, `value`, `playlist`, or the seed's own, `random_changes`), applies an entry
+once every entry it had seen is applied (`merge.ready`), and whatever it applies, its own or what
+arrives, lands through `merge.land` over every entry it has applied; a file
+gone from its folder goes into its trash when the merge says a rule sent it there, and is counted
+`lost` when not.
+
 **The network.** A connection is a pair of sessions, caller and listener, wired through the network:
 each frame is delivered after its own delay, so frames of different connections cross, while one
 connection's keep their order (TCP's). TCP loses nothing silently, so a drop is the connection cut
@@ -34,12 +44,13 @@ until joined again."""
 
 from __future__ import annotations
 
+import hashlib
 import heapq
 import random
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import cluster, keys, pairing, session, wire
+from musikata_core.sync import cluster, keys, merge, pairing, session, wire
 from musikata_core.sync import log as logs
 from musikata_core.sync.session import Closed, Learned, LogReceived, Me, Ready, Role, Session
 
@@ -47,6 +58,22 @@ T0 = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
 GB = 1_000_000_000
 NAMES = ("Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic", "Garage", "Office")
+
+
+PATHS = tuple(
+    f"{a}/{t}.flac" for a in ("Lumen Drift", "Marrow Oak") for t in ("Tidewater", "Kindling")
+)
+
+
+def digest(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def song_file(content: str, added: int = 0, **fields: object) -> merge.File:
+    """A song whose audio is `content`: its hashes made from it, its fields given."""
+    return merge.File(
+        digest(content + " whole"), len(content), digest(content), fields, None, added
+    )
 
 
 def computer_id(n: int) -> str:
@@ -138,6 +165,11 @@ class Copy:
     log: logs.Log = field(default_factory=lambda: logs.Log(""))
     keeper: MemoryKeeper = field(default_factory=MemoryKeeper)
     events: list[tuple[int, object]] = field(default_factory=list)  # the log's, by the other copy
+    folder: merge.Library = field(default_factory=merge.Library)  # once `Sim.start` gave it
+    trash: list[merge.File] = field(default_factory=list)
+    lost: list[merge.File] = field(default_factory=list)  # gone from the folder, not by a rule
+    outcome: merge.Outcome | None = None
+    parsed: dict[tuple[str, int], logs.Entry] = field(default_factory=dict)
 
     @property
     def computer(self) -> str:
@@ -244,6 +276,7 @@ class Sim:
         self.log: list[str] = []
         self.made: list[tuple[int, cluster.Removal, int]] = []  # who removed what, of whom
         self.last: tuple[pairing.Pairing, pairing.Pairing] | None = None  # pair_live's last two
+        self.base: merge.Library | None = None  # the library every copy's folder starts from
 
     # ----- what copies do
 
@@ -433,20 +466,161 @@ class Sim:
         changes = [{"path": f"song {c.log.highest(c.log.own) + 1}.flac", "pad": "x" * big}]
         name = {"name": c.name} if kind in logs.PLACING else {}
         entry = c.log.make(c.computer, c.clock.ms(), kind, "a change", changes, **name, **fields)
+        return self._made(i, entry)
+
+    def _made(self, i: int, entry: logs.Entry) -> logs.Entry:
+        c = self.copies[i]
         assert c.keeper.keep(entry)
         c.log.add(entry, c.clock.ms())
         c.log.mark_applied(entry.log, entry.n)
-        self.log.append(f"{i} writes {entry.n}")
+        self.log.append(f"{i} writes {entry.n} ({entry.kind})")
+        self._land(i)
         self._log_grew(i)
         return entry
 
     def _apply(self, i: int) -> None:
-        """What copy `i` can apply, applied (the abstract entries change nothing else)."""
+        """What copy `i` can apply, applied: with folders, each entry once every entry it had
+        seen is (`merge.ready`), and its folder landed again."""
         c = self.copies[i]
-        for identity in list(c.log.chains):
-            ready = c.log.applicable(identity)
-            if ready:
-                c.log.mark_applied(identity, ready[-1])
+        if self.base is None:
+            for identity in list(c.log.chains):
+                ready = c.log.applicable(identity)
+                if ready:
+                    c.log.mark_applied(identity, ready[-1])
+            return
+        held = [self._entry(i, k, n) for k in c.log.chains for n in c.log.applicable(k)]
+        floor = {k: chain.base for k, chain in c.log.chains.items()}
+        for identity, n in merge.ready(c.log.applied, held, floor).items():
+            c.log.mark_applied(identity, n)
+        self._land(i)
+
+    def _entry(self, i: int, identity: str, n: int) -> logs.Entry:
+        c = self.copies[i]
+        e = c.parsed.get((identity, n))
+        if e is None:
+            e = c.parsed[identity, n] = logs.read(c.keeper.entries[identity, n])
+        return e
+
+    # ----- the folders
+
+    def start(self, base: merge.Library) -> None:
+        """Every copy's folder begins as `base` (what pairing and a first fill leave)."""
+        self.base = base
+        for c in self.copies:
+            c.folder, c.trash, c.lost, c.outcome = base, [], [], None
+
+    def applied(self, i: int) -> list[logs.Entry]:
+        """The entries copy `i` has applied."""
+        c = self.copies[i]
+        out = []
+        for identity, chain in c.log.chains.items():
+            for n in range(chain.base + 1, min(c.log.applied.get(identity, 0), chain.highest) + 1):
+                out.append(self._entry(i, identity, n))
+        return out
+
+    def ahead(self, i: int) -> set[tuple[str, int]]:
+        c = self.copies[i]
+        return {(k, n) for k, chain in c.log.chains.items() for n in chain.ahead}
+
+    def _land(self, i: int) -> None:
+        """Copy `i`'s folder as the entries it has applied make it: a file gone into its trash when
+        a rule sent it there (else counted lost), one back from it taken out."""
+        if self.base is None:
+            return
+        c = self.copies[i]
+        out = merge.land(self.base, self.applied(i), self.ahead(i))
+        before = {f.origin: f for f in c.folder.files.values()}
+        after = {f.origin for f in out.library.files.values()}
+        ruled = {f.origin for f in out.trashed}
+        for origin, f in before.items():
+            if origin not in after:
+                (c.trash if origin in ruled else c.lost).append(f)
+        c.trash = [f for f in c.trash if f.origin not in after]
+        c.folder, c.outcome = out.library, out
+
+    def change(self, i: int, kind: str, changes: list[dict[str, object]]) -> logs.Entry:
+        """Copy `i` logs a change of `kind` it made, and lands it."""
+        c = self.copies[i]
+        name = {"name": c.name} if kind in logs.PLACING else {}
+        entry = c.log.make(c.computer, c.clock.ms(), kind, f"a {kind}", changes, **name)
+        return self._made(i, entry)
+
+    def _song(self, i: int, path: str) -> dict[str, object]:
+        f = self.copies[i].folder.files[path]
+        return {"path": path, "hash": f.ident}
+
+    def edit(self, i: int, path: str, **fields: object) -> logs.Entry:
+        return self.change(i, logs.TAGS, [self._song(i, path) | {"fields": fields}])
+
+    def rate(self, i: int, path: str, stars: int) -> logs.Entry:
+        return self.change(i, logs.RATING, [self._song(i, path) | {"stars": stars}])
+
+    def move(self, i: int, path: str, to: str) -> logs.Entry:
+        song = self._song(i, path)
+        return self.change(i, logs.MOVE, [{"from": path, "to": to, "hash": song["hash"]}])
+
+    def trash(self, i: int, path: str) -> logs.Entry:
+        return self.change(i, logs.TRASH, [self._song(i, path)])
+
+    def add(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
+        f = song_file(content, **fields)
+        change = {"path": path, "sha256": f.sha256, "size": f.size, "hash": f.hash}
+        return self.change(i, logs.FILE, [change | {"fields": fields}])
+
+    def replace(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
+        f = song_file(content, **fields)
+        new = {"sha256": f.sha256, "size": f.size, "hash": f.hash, "fields": fields}
+        return self.change(i, logs.REPLACE, [self._song(i, path) | {"new": new}])
+
+    def outside(self, i: int, path: str, what: str) -> logs.Entry:
+        whole = digest(f"{path} {what} whole")
+        change = {"sha256": whole, "nonsound": digest(what)}
+        return self.change(i, logs.OUTSIDE, [self._song(i, path) | change])
+
+    def value(self, i: int, kind: str, key: str, value: object = None) -> logs.Entry:
+        """A setting (`settings`), an exclusion and its inclusion, a dismissal and its restore."""
+        change: dict[str, object] = {"setting": key, "value": value}
+        if kind in (logs.EXCLUDE, logs.INCLUDE):
+            change = {"path": key}
+        elif kind in (logs.DISMISS, logs.RESTORE):
+            change = {"key": key}
+        return self.change(i, kind, [change])
+
+    def playlist(self, i: int, path: str, songs: list[str]) -> logs.Entry:
+        files = self.copies[i].folder.files
+        lines = [[p, files[p].ident if p in files else None] for p in songs]
+        return self.change(i, logs.PLAYLIST, [{"path": path, "lines": lines}])
+
+    def random_changes(self, count: int, copies: list[int] | None = None) -> None:
+        """The seed's changes: `count` of them, each on a copy (of `copies`) from what its folder
+        holds, time passing and the network delivering between them."""
+        rng = self.rng
+        for _ in range(count):
+            i = rng.choice(copies if copies is not None else range(len(self.copies)))
+            files = sorted(self.copies[i].folder.files)
+            roll = rng.random()
+            if not files or roll < 0.1:
+                self.add(i, rng.choice(PATHS), f"new {rng.randrange(4)}", year=rng.randrange(3))
+            elif roll < 0.35:
+                field_ = rng.choice(("year", "genre", "title"))
+                self.edit(i, rng.choice(files), **{field_: rng.randrange(4)})
+            elif roll < 0.45:
+                self.rate(i, rng.choice(files), rng.randrange(6))
+            elif roll < 0.6:
+                self.move(i, rng.choice(files), rng.choice(PATHS))
+            elif roll < 0.7:
+                self.trash(i, rng.choice(files))
+            elif roll < 0.76:
+                path = rng.choice(files)  # another rip of that file, one of three
+                origin = self.copies[i].folder.files[path].origin
+                self.replace(i, path, f"rip {origin} {rng.randrange(3)}")
+            elif roll < 0.82:
+                self.outside(i, rng.choice(files), f"gain {rng.randrange(3)}")
+            elif roll < 0.9:
+                self.playlist(i, "Road Trip.m3u8", rng.sample(files, min(len(files), 3)))
+            else:
+                self.value(i, logs.SETTINGS, "tags.history_days", rng.choice((30, 90)))
+            self.run(until=self.now + rng.randint(0, 30))
 
     def _log_grew(self, i: int, but: Link | None = None) -> None:
         """Copy `i`'s log grew: each of its other connections told, and sent what it lacks."""

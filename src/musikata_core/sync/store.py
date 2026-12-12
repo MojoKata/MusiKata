@@ -48,6 +48,11 @@ its records, the notice, the marks of delivery and the records kept aside. One t
 can't be read is never written; one broken (cut short, not JSON) holds no records this copy can
 use, and is set aside as `cluster.json.broken` (the latest kept) before a pairing writes it anew.
 
+**The listings**, `.musikata/sync/listings.json` (A8.11), read through `listings.from_file`
+(`load_listings`: a listing not of its shape dropped and logged, unknown fields kept) and written
+whole through `listings.to_file` (`save_listings`), never over a newer format's or one that
+couldn't be read whole, since the values in it are kept nowhere else.
+
 **Which folder syncs each cluster here** (A8.9): `sync-folders.json` in the shared settings folder,
 beside the key, names for each cluster the index (A2.9) of the one folder this computer pairs in it
 (`load_folders`, `save_folders`), so a library folder copied to a second place on this computer,
@@ -84,7 +89,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from musikata_core.sync import cluster, keys, wire
+from musikata_core.sync import cluster, keys, listings, wire
 from musikata_core.sync import log as logs
 
 log = logging.getLogger(__name__)
@@ -94,6 +99,7 @@ BROKEN_SUFFIX = ".broken"
 REMOVED_KEY = "sync-key-{}.removed.pem"  # a key this computer's records put out, set aside
 SYNC_DIR = "sync"  # in a root's .musikata (A2.8)
 CLUSTER_FILE = "cluster.json"
+LISTINGS_FILE = "listings.json"
 FOLDERS_FILE = "sync-folders.json"  # in the shared settings folder: the folder of each cluster
 FOLDERS_FORMAT = 1
 
@@ -539,6 +545,54 @@ def save_cluster(root: str, kept: cluster.Kept, state: str) -> str:
             return f"cluster.json is broken and can't be set aside: {_why(e)}"
         log.warning("%s was broken: set aside as %s", path, CLUSTER_FILE + BROKEN_SUFFIX)
     if not write_json(path, cluster.to_file(kept), cluster.FORMAT):
+        return f"{path} couldn't be written"
+    return ""
+
+
+# ---------- the listings (A8.11)
+
+
+def listings_path(root: str) -> str:
+    """Where a root keeps its listings: `<root>/.musikata/sync/listings.json`."""
+    return os.path.join(sync_dir(root), LISTINGS_FILE)
+
+
+@dataclass(frozen=True)
+class ListingsFile:
+    """listings.json as read: its content (`listings.Kept`), the file's state (a Read's) and what
+    was wrong."""
+
+    kept: listings.Kept
+    state: str
+    detail: str = ""
+
+    @property
+    def writable(self) -> bool:
+        """Never over a newer format's or one that couldn't be read whole: its listings would be
+        lost, and they are kept nowhere else."""
+        return self.state in (OK, MISSING)
+
+
+def load_listings(root: str) -> ListingsFile:
+    """The root's listings.json, read in its shapes (`read_json`) and its listings checked
+    (`listings.from_file`: one that isn't a listing dropped, unknown fields kept); what was wrong
+    is logged."""
+    path = listings_path(root)
+    found = read_json(path, listings.FORMAT)
+    kept = listings.from_file(found.data)
+    for problem in kept.problems:
+        log.warning("%s: %s", path, problem)
+    return ListingsFile(kept, found.state, found.detail)
+
+
+def save_listings(root: str, found: ListingsFile, items: list[listings.Listing]) -> str:
+    """listings.json written whole over the file last read as `found` (its unknown fields kept):
+    "" once written, else why not (a newer format's, or one that couldn't be read whole: never
+    written over; a write that failed)."""
+    if not found.writable:
+        return f"listings.json is {found.state}: it isn't written over"
+    path = listings_path(root)
+    if not write_json(path, listings.to_file(items, found.kept.extra), listings.FORMAT):
         return f"{path} couldn't be written"
     return ""
 

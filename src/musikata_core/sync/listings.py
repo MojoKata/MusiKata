@@ -1,0 +1,280 @@
+"""The listings as data (A8.11, R20.21, R20.23): what lost when changes were made apart, worked out
+from the entries by `merge` on every copy alike, grouped here into listings, and `listings.json`'s
+content. Plain data in and out; the file is `store`'s.
+
+    found = worked_out(merge.land(base, entries).conflicts)
+    kept = combine(stored, found, held)            # those whose entries are gone stay as they were
+    doc = to_file(kept, extra); read = from_file(doc)
+
+**A listing** is one song's field (a tag, `rating`, `outside`), its `place`, its `trash`, its
+`files` at one path, or one value kept beside the files (`field` its scope: a setting, an exclusion,
+a dismissal, a smart playlist's rule, a member's colour, an ordinary playlist's `list`; `key` which
+one). It holds a **row** per distinct value: the value, the computers whose entries set it and
+those entries, the latest of their times, the songs it covers, and whether it landed. Three
+computers make one listing, not one a pair, and a value an entry replaced after seeing it is in
+none (`merge`'s frontier).
+
+**The same entries over several songs** (an album's year set two ways) are one listing: its songs
+those the entries both touched, each row the songs its value covers. Its **id** is the SHA-256 of
+its field, its key (a value beside the files') and its entries (each log identity and number), so
+every copy names it alike, and a listing whose entries change (a third value set apart) is a new
+one. An entry marked ahead that landed a value over another is a listing of its own (`ahead`), the
+value it replaced a row with no entry.
+
+**Kept** (`combine`): what the entries held now work out replaces what was kept, but a kept listing
+one of whose entries is no longer held (dropped once stable, A8.10) stays as it was, since its
+values are no longer anywhere else; settling it is #180's (`settle`, `unsettle`).
+
+**listings.json** (`sync-listings.v1.schema.json`, A2.10), read in its shapes: a listing or row
+missing what it needs, or of another type, dropped and said; the fields this version doesn't know
+kept, the file's, each listing's and each row's."""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from musikata_core.sync import log as logs
+from musikata_core.sync.merge import Conflict, Ref, canonical
+
+FORMAT = 1
+Song = tuple[str, str | None]  # a song's path and audio hash (a file's at one path: no hash)
+
+_LISTING = ("id", "field", "key", "songs", "rows", "ahead")
+_ROW = ("value", "computers", "entries", "time", "songs", "landed")
+
+
+@dataclass(frozen=True)
+class Row:
+    """One value of a listing: who set it (`computers`, `entries`), when (the latest of them; None
+    for the value from before, an ahead listing's), the songs it covers, and whether it landed."""
+
+    value: Any
+    computers: tuple[str, ...]
+    entries: tuple[Ref, ...]
+    time: int | None
+    songs: tuple[Song, ...]
+    landed: bool
+    extra: Mapping[str, Any] = dataclasses.field(default_factory=dict, compare=False)
+
+
+@dataclass(frozen=True)
+class Listing:
+    """A listing: its id, field, key (a value beside the files'), songs, rows, and whether it is an
+    entry marked ahead's."""
+
+    id: str
+    field: str
+    rows: tuple[Row, ...]
+    songs: tuple[Song, ...] = ()
+    key: str | None = None
+    ahead: bool = False
+    extra: Mapping[str, Any] = dataclasses.field(default_factory=dict, compare=False)
+
+    @property
+    def entries(self) -> frozenset[Ref]:
+        return frozenset(r for row in self.rows for r in row.entries)
+
+
+def listing_id(name: str, key: str | None, entries: Iterable[Ref], ahead: bool = False) -> str:
+    """A listing's id, the same on every copy: its field, key and entries."""
+    doc = [name, key, sorted([list(r) for r in set(entries)]), ahead]
+    return hashlib.sha256(canonical(doc).encode()).hexdigest()
+
+
+def _refs(c: Conflict) -> frozenset[Ref]:
+    return frozenset(i.ref for i in c.items if i.ref[1])
+
+
+def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
+    """The listings of `merge`'s conflicts: those of one field set by the same entries on several
+    songs grouped into one, each value a row; in order of id."""
+    groups: dict[tuple[str, str | None, bool, frozenset[Ref]], list[Conflict]] = {}
+    for c in conflicts:
+        groups.setdefault((c.field, c.key, c.ahead, _refs(c)), []).append(c)
+    out = []
+    for (name, key, ahead, refs), cs in groups.items():
+        rows: dict[str, dict[str, Any]] = {}
+        for c in cs:
+            for i, item in enumerate(c.items):
+                row = rows.setdefault(
+                    canonical(item.value),
+                    {"value": item.value, "computers": set(), "entries": set(), "time": None,
+                     "songs": set(), "landed": False},
+                )  # fmt: skip
+                if item.ref[1]:
+                    row["computers"].add(item.computer)
+                    row["entries"].add(item.ref)
+                    row["time"] = max(row["time"] or 0, item.time)
+                if c.song is not None:
+                    row["songs"].add(c.song)
+                row["landed"] |= c.landed and i == 0
+        songs = sorted({c.song for c in cs if c.song is not None}, key=_song_key)
+        made = tuple(
+            sorted(
+                (
+                    Row(
+                        r["value"],
+                        tuple(sorted(r["computers"])),
+                        tuple(sorted(r["entries"])),
+                        r["time"],
+                        tuple(sorted(r["songs"], key=_song_key)),
+                        r["landed"],
+                    )
+                    for r in rows.values()
+                ),  # fmt: skip
+                key=lambda r: (-(r.time or 0), canonical(r.value)),
+            )
+        )
+        out.append(
+            Listing(listing_id(name, key, refs, ahead), name, made, tuple(songs), key, ahead)
+        )
+    return sorted(out, key=lambda x: x.id)
+
+
+def _song_key(s: Song) -> tuple[str, str]:
+    return (s[0], s[1] or "")
+
+
+def combine(
+    kept: Iterable[Listing], found: Iterable[Listing], held: Collection[Ref]
+) -> list[Listing]:
+    """The listings to keep: those `found` from the entries held now, and each one kept before an
+    entry of which is no longer `held` (dropped: its values are nowhere else); in order of id."""
+    out = {x.id: x for x in kept if not x.entries <= set(held)}
+    for x in found:
+        out[x.id] = x
+    return [out[k] for k in sorted(out)]
+
+
+# ---------- listings.json
+
+
+def _song_json(s: Song) -> dict[str, Any]:
+    return {"path": s[0]} | ({"hash": s[1]} if s[1] else {})
+
+
+def _row_json(r: Row) -> dict[str, Any]:
+    out: dict[str, Any] = {"value": r.value, "computers": list(r.computers)}
+    out["entries"] = [list(e) for e in r.entries]
+    if r.time is not None:
+        out["time"] = logs.iso(r.time)
+    out |= {"songs": [_song_json(s) for s in r.songs], "landed": r.landed}
+    return out | dict(r.extra)
+
+
+def to_file(listings: Sequence[Listing], extra: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """`listings.json`'s content: the listings, and the fields of the file kept as read."""
+    items = []
+    for x in listings:
+        item: dict[str, Any] = {"id": x.id, "field": x.field}
+        if x.key is not None:
+            item["key"] = x.key
+        if x.songs:
+            item["songs"] = [_song_json(s) for s in x.songs]
+        if x.ahead:
+            item["ahead"] = True
+        item["rows"] = [_row_json(r) for r in x.rows]
+        items.append(item | dict(x.extra))
+    return {"format": FORMAT, **dict(extra or {}), "listings": items}
+
+
+@dataclass(frozen=True)
+class Kept:
+    """`listings.json` as read: its listings, the file's fields this version doesn't know, and
+    what was dropped, for the log."""
+
+    listings: tuple[Listing, ...]
+    extra: Mapping[str, Any]
+    problems: tuple[str, ...]
+
+
+class _Wrong(ValueError):
+    pass
+
+
+def _song_of(v: Any) -> Song:
+    if not isinstance(v, dict) or not isinstance(v.get("path"), str) or not v["path"]:
+        raise _Wrong("a song without its path")
+    h = v.get("hash")
+    if h is not None and not isinstance(h, str):
+        raise _Wrong("a song's hash isn't text")
+    return (v["path"], h)
+
+
+def _list(v: Any, what: str) -> list[Any]:
+    if not isinstance(v, list):
+        raise _Wrong(f"{what} isn't a list")
+    return v
+
+
+def _row_of(v: Any) -> Row:
+    if not isinstance(v, dict) or "value" not in v:
+        raise _Wrong("a row without its value")
+    computers = _list(v.get("computers", []), "computers")
+    if not all(isinstance(c, str) for c in computers):
+        raise _Wrong("a row's computers aren't ids")
+    entries = []
+    for e in _list(v.get("entries", []), "entries"):
+        if not (isinstance(e, list) and len(e) == 2 and isinstance(e[0], str)
+                and type(e[1]) is int and e[1] > 0):  # fmt: skip
+            raise _Wrong("a row's entry isn't a log and a number")
+        entries.append((e[0], e[1]))
+    time = None
+    if v.get("time") is not None:
+        try:
+            time = logs._ms(v["time"])
+        except logs.EntryError:
+            raise _Wrong("a row's time isn't a time") from None
+    songs = tuple(_song_of(s) for s in _list(v.get("songs", []), "songs"))
+    landed = v.get("landed", False)
+    if not isinstance(landed, bool):
+        raise _Wrong("a row's landed isn't true or false")
+    extra = {k: x for k, x in v.items() if k not in _ROW}
+    return Row(v["value"], tuple(computers), tuple(entries), time, songs, landed, extra)
+
+
+def _listing_of(v: Any) -> Listing:
+    if not isinstance(v, dict):
+        raise _Wrong("a listing isn't an object")
+    lid, name, key = v.get("id"), v.get("field"), v.get("key")
+    if not isinstance(lid, str) or not lid or not isinstance(name, str) or not name:
+        raise _Wrong("a listing without its id or field")
+    if key is not None and not isinstance(key, str):
+        raise _Wrong(f"listing {lid}: its key isn't text")
+    try:
+        songs = tuple(_song_of(s) for s in _list(v.get("songs", []), "songs"))
+        rows = tuple(_row_of(r) for r in _list(v.get("rows"), "rows"))
+    except _Wrong as why:
+        raise _Wrong(f"listing {lid}: {why}") from None
+    if len(rows) < 2:
+        raise _Wrong(f"listing {lid}: fewer than two rows")
+    extra = {k: x for k, x in v.items() if k not in _LISTING}
+    return Listing(lid, name, rows, songs, key, v.get("ahead") is True, extra)
+
+
+def from_file(data: Mapping[str, Any] | None) -> Kept:
+    """`listings.json`'s content (None: no file, or one that couldn't be read): its listings,
+    each one that isn't a listing dropped and said; the file's other fields kept."""
+    if data is None:
+        return Kept((), {}, ())
+    extra = {k: v for k, v in data.items() if k not in ("format", "listings")}
+    raw = data.get("listings", [])
+    if not isinstance(raw, list):
+        return Kept((), extra, ("listings isn't a list",))
+    out, problems, ids = [], [], set()
+    for v in raw:
+        try:
+            x = _listing_of(v)
+        except _Wrong as why:
+            problems.append(str(why))
+            continue
+        if x.id in ids:
+            problems.append(f"listing {x.id} twice: the first kept")
+            continue
+        ids.add(x.id)
+        out.append(x)
+    return Kept(tuple(out), extra, tuple(problems))
