@@ -61,6 +61,14 @@ audio hash), a copy's own new files its own (`FakeDisk.local`), every other's fe
 checked (`FakeDisk.unchecked` counts any that wasn't); a copy restarts (`restart`) from its waiting
 files, pauses and resumes, and the network's ticks pump each connection at its deadline.
 
+It saves through the journal (#179, S8): a copy's own change (`edit`, `move`, `add`, …) is written
+to its disk first, as MusiKata's save writes it (`_save`), then logged through `sync.journal`'s
+Journal, which makes the entry and brings the copy's record up with it, so its next batch has
+nothing to make of it and no scan logs it again (`saves` counts them). A change no save could make
+(a move or a new file onto a name a file holds, a change to a file still being fetched) is logged
+as it came and landed as any entry, as the seed's two files at one path need; and a receiver lands
+a save in parts only once it holds them all (`journal.complete`).
+
 **The network.** A connection is a pair of sessions, caller and listener, wired through the network:
 each frame is delivered after its own delay, so frames of different connections cross, while one
 connection's keep their order (TCP's). TCP loses nothing silently, so a drop is the connection cut
@@ -80,7 +88,18 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import apply, cluster, keys, merge, pairing, record, session, transfer, wire
+from musikata_core.sync import (
+    apply,
+    cluster,
+    journal,
+    keys,
+    merge,
+    pairing,
+    record,
+    session,
+    transfer,
+    wire,
+)
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
 from musikata_core.sync.session import (
@@ -598,6 +617,7 @@ class Sim:
         part: int = 3,
         span: int = 7,
         limit: int | None = None,
+        through: bool = True,
     ):
         self.rng = random.Random(seed)
         self.now = 0
@@ -625,6 +645,9 @@ class Sim:
         self.crash = crash  # how likely a batch is to crash at a step of the seed's choosing
         self.crashes = 0
         self.scanning: set[int] = set()
+        # a copy's own changes saved as MusiKata saves: written, then logged through the journal
+        # (#179, S8); off, logged alone and written as any entry lands (#179 S2's model)
+        self.through, self.saves = through, 0
         self.transfer, self.part, self.span, self.limit = transfer, part, span, limit
         self.restarts = 0
         if transfer:
@@ -823,13 +846,18 @@ class Sim:
 
     def _made(self, i: int, entry: logs.Entry) -> logs.Entry:
         c = self.copies[i]
+        assert c.keeper.keep(entry)
+        c.log.add(entry, c.clock.ms())
+        c.log.mark_applied(entry.log, entry.n)
+        return self._logged(i, entry)
+
+    def _logged(self, i: int, entry: logs.Entry) -> logs.Entry:
+        """An entry copy `i` made, kept and applied: landed (a scan's once all are logged) and
+        passed on."""
         for x in entry.obj["changes"]:  # each whole hash the entry names, with its audio
             new = x.get("new", x) if entry.kind == logs.REPLACE else x
             if entry.kind in (logs.FILE, logs.REPLACE, logs.OUTSIDE) and "sha256" in new:
                 self.wholes.setdefault(new["sha256"], new.get("hash"))
-        assert c.keeper.keep(entry)
-        c.log.add(entry, c.clock.ms())
-        c.log.mark_applied(entry.log, entry.n)
         self.log.append(f"{i} writes {entry.n} ({entry.kind})")
         if i not in self.scanning:  # a scan's entries land together, once all are logged
             self._land(i)
@@ -847,6 +875,7 @@ class Sim:
                     c.log.mark_applied(identity, ready[-1])
             return
         held = [self._entry(i, k, n) for k in c.log.chains for n in c.log.applicable(k)]
+        held = journal.complete(held)  # a save in parts lands as one (A8.10)
         floor = {k: chain.base for k, chain in c.log.chains.items()}
         for identity, n in merge.ready(c.log.applied, held, floor).items():
             c.log.mark_applied(identity, n)
@@ -967,11 +996,96 @@ class Sim:
         raise AssertionError(f"copy {i} crashed {restarts} times in a row")  # pragma: no cover
 
     def change(self, i: int, kind: str, changes: list[dict[str, object]]) -> logs.Entry:
-        """Copy `i` logs a change of `kind` it made, and lands it."""
+        """Copy `i` makes a change of `kind` and lands it: as MusiKata saves (#179, S8), written
+        to its disk first (`_save`), then logged through the journal, which brings its record up
+        with it, so its next plan has nothing to make of it; a scan's (its disk changed already,
+        its record taken from the difference) logged as found."""
         c = self.copies[i]
+        if (self.through and self.base is not None and c.record is not None
+                and i not in self.scanning and self._saveable(c, kind, changes)):  # fmt: skip
+            return self._saved(i, kind, changes)
         name = {"name": c.name} if kind in logs.PLACING else {}
         entry = c.log.make(c.computer, c.clock.ms(), kind, f"a {kind}", changes, **name)
         return self._made(i, entry)
+
+    def _saved(self, i: int, kind: str, changes: list[dict[str, object]]) -> logs.Entry:
+        c = self.copies[i]
+        assert c.record is not None
+        self._save(c, kind, changes)
+        j = journal.Journal(now_ms=c.clock.ms, name=lambda: c.name)
+        j.attach(c.log, c.keeper, c.computer, record=c.record, look=c.disk.look)
+        got = j.log([journal.Wrote(kind, x) for x in changes])
+        assert got.entries and not got.stopped, got.stopped
+        c.record = j.record
+        (entry,) = got.entries
+        self.saves += 1
+        return self._logged(i, entry)
+
+    @staticmethod
+    def _saveable(c: Copy, kind: str, changes: list[dict[str, object]]) -> bool:
+        """Whether MusiKata's own save could make the change on copy `c`'s disk: never a move or
+        a new file onto a name a file holds (R12.4), nor a change to a file its disk doesn't hold
+        yet. One it couldn't (the seed's two files at one path, a change to a file still being
+        fetched) is logged as it came, as a change another way would be, and landed as any."""
+        files = c.disk.files
+
+        def taken(path: str, but: str | None = None) -> bool:
+            return any(merge.name_key(q) == merge.name_key(path) for q in files if q != but)
+
+        for x in changes:
+            path = str(x.get("path", ""))
+            if kind == logs.MOVE and (
+                x["from"] not in files or taken(str(x["to"]), str(x["from"]))
+            ):
+                return False
+            if kind == logs.FILE and taken(path):
+                return False
+            if kind in (logs.TAGS, logs.TRASH, logs.REPLACE, logs.OUTSIDE) and path not in files:
+                return False
+        return True
+
+    def _save(self, c: Copy, kind: str, changes: list[dict[str, object]]) -> None:
+        """What MusiKata's save writes of a change on copy `c`'s disk before it is logged: fields
+        (a field cleared gone), a move, a trash (into its trash), a new file, replaced audio (the
+        old file to its trash) and a change outside MusiKata's fields; a rating, a playlist's list
+        and the values kept beside the files are no file of the folder."""
+        files, at = c.disk.files, c.clock.ms()
+        for x in changes:
+            path = str(x.get("path", ""))
+            if kind == logs.TAGS and path in files:
+                fields = {**files[path].fields, **dict(x["fields"])}  # type: ignore[arg-type]
+                files[path] = dataclasses.replace(
+                    files[path], fields={k: v for k, v in fields.items() if v is not None}
+                )
+            elif kind == logs.MOVE and x["from"] in files:
+                files[str(x["to"])] = files.pop(str(x["from"]))
+            elif kind == logs.TRASH and path in files:
+                gone = files.pop(path)
+                c.disk.trashed.append((path, gone))
+                c.trash.append(gone)
+            elif kind == logs.FILE:
+                files[path] = self._file(x, at)
+            elif kind == logs.REPLACE and path in files:
+                old = files.pop(path)
+                c.disk.trashed.append((path, old))
+                c.trash.append(old)
+                files[path] = self._file(x["new"], at)  # type: ignore[arg-type]
+            elif kind == logs.OUTSIDE and path in files:
+                files[path] = dataclasses.replace(
+                    files[path], sha256=str(x["sha256"]), nonsound=x.get("nonsound")
+                )  # type: ignore[arg-type]
+
+    @staticmethod
+    def _file(x: dict[str, object], at: int) -> merge.File:
+        fields = {k: v for k, v in dict(x.get("fields") or {}).items() if v is not None}  # type: ignore[call-overload]
+        return merge.File(
+            str(x["sha256"]),
+            int(x["size"]),
+            x.get("hash"),
+            fields,  # type: ignore[arg-type,call-overload]
+            x.get("nonsound"),
+            at,
+        )  # type: ignore[arg-type]
 
     def _song(self, i: int, path: str) -> dict[str, object]:
         f = self.copies[i].folder.files[path]

@@ -618,3 +618,66 @@ def test_sync_s_history_entries_are_written_unless_the_history_is_off_and_read_b
     back = history.read(history.folder_of(root), kept.name)
     assert isinstance(back, history.Entry)
     assert back.from_ == (computer_id(2),) and back.files[0].added and back.problems == ()
+
+
+# ---------- the simulation's copies, saving through the journal
+
+
+def test_the_simulation_s_copies_save_through_the_journal_so_no_scan_logs_a_save_again():
+    """syncsim: a copy's change is written to its disk first, as a save writes it, then logged
+    through the journal, its record brought up with it; a change MusiKata couldn't save (a move
+    onto a name a file holds) is logged as it came. Every copy ends the same."""
+    from syncsim import PATHS, rows_of
+    from test_sync_merge import a_sim, held
+
+    sim = a_sim(3, 7)
+    for change in (
+        lambda: sim.edit(0, PATHS[0], year=9, title="Low Water"),
+        lambda: sim.rate(1, PATHS[1], 4),
+        lambda: sim.add(2, "New/Neap Tide.flac", "neap", year=3),
+        lambda: sim.move(0, PATHS[1], "Elsewhere/Kindling.flac"),
+        lambda: sim.outside(1, PATHS[0], "gain"),
+        lambda: sim.replace(2, "New/Neap Tide.flac", "neap again"),
+        lambda: sim.value(0, logs.EXCLUDE, "Live"),
+        lambda: sim.trash(1, "Elsewhere/Kindling.flac"),
+    ):
+        change()
+        sim.heal()
+    assert sim.saves == 8
+    for c in sim.copies:
+        assert c.record is not None
+        diff = record.difference(c.record.rows, dict(rows_of(c.disk.files)),
+                                 whole=lambda p: None)  # fmt: skip
+        assert diff.changes == () and diff.waiting == (), c.n
+    sim.move(2, PATHS[0], "New/Neap Tide.flac")  # a name a file holds: no save makes it
+    assert sim.saves == 8
+    sim.heal()
+    disks = [held(c.disk.files) for c in sim.copies]
+    assert all(d == disks[0] for d in disks)
+    assert all(c.lost == [] and c.impossible == [] for c in sim.copies)
+
+
+def test_a_save_in_parts_lands_on_another_copy_only_once_it_holds_every_part():
+    """A8.10: a save of two kinds is two entries, marked as its parts; a copy holding the first
+    alone applies neither, and both once the second comes."""
+    from syncsim import PATHS
+    from test_sync_merge import a_sim
+
+    sim = a_sim(2, 3)
+    sim.cut(1)
+    c0, c1 = sim.copies
+    j = Journal(now_ms=c0.clock.ms, name=lambda: c0.name)
+    j.attach(c0.log, c0.keeper, c0.computer, record=c0.record, look=c0.disk.look)
+    hash_ = c0.disk.files[PATHS[0]].hash
+    got = j.log([Wrote("tags", {"path": PATHS[0], "hash": hash_, "fields": {"year": 7}}),
+                 Wrote("rating", {"path": PATHS[0], "hash": hash_, "stars": 5})])  # fmt: skip
+    first, second = got.entries
+    for e in (first, second):
+        c1.keeper.keep(e)
+        c1.log.add(e, c1.clock.ms())
+        sim._apply(1)
+        if e is first:
+            assert c1.log.applied.get(c0.log.own, 0) == 0
+            assert c1.disk.files[PATHS[0]].fields.get("year") == 1
+    assert c1.log.applied[c0.log.own] == 2
+    assert dict(c1.disk.files[PATHS[0]].fields) == {"year": 7, "rating": 5}

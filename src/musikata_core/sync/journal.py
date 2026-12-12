@@ -500,7 +500,8 @@ def _touched(wrote: Iterable[Wrote]) -> list[str]:
         c = w.change
         if w.kind == logs.MOVE:
             out |= {str(c["from"]): None, str(c["to"]): None}
-        elif w.kind in (logs.TAGS, logs.FILE, logs.REPLACE, logs.TRASH, logs.PLAYLIST, logs.RULE):
+        elif w.kind in (logs.TAGS, logs.FILE, logs.REPLACE, logs.OUTSIDE, logs.TRASH,
+                        logs.PLAYLIST, logs.RULE):  # fmt: skip
             out[str(c["path"])] = None
     return list(out)
 
