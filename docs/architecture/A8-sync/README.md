@@ -19,7 +19,7 @@ that moves bytes between them (A8.20).
 | A8.9 | [The cluster](A8.09-cluster.md) |
 | A8.10 | [The log](A8.10-log.md) |
 | A8.11 | [Latest, and the merge](A8.11-merge.md) |
-| A8.12 | [What a scan logs, and the song record](A8.12-scan-and-song-record.md) |
+| A8.12 | [What a scan logs, the song record and the comparison](A8.12-scan-and-song-record.md) |
 | A8.13 | [Applying a batch](A8.13-applying-a-batch.md) |
 | A8.14 | [Moving files](A8.14-moving-files.md) |
 | A8.15 | [Names across filesystems](A8.15-names-across-filesystems.md) |
