@@ -14,6 +14,7 @@ Why: pairing is where a computer gets the whole library; its logic is tested in 
 the records on disk before they are sent, a removal delivered and its notice kept (testing.md,
 "Shapes": `sync.net`, `sync.engine`, `sync.store`)."""
 
+import contextlib
 import json
 import os
 import time
@@ -758,6 +759,58 @@ def test_unpairing_a_computer_away_tells_it_when_it_comes_back(make, tmp_path):
     assert laptop.state().notice.line.startswith("Studio unpaired this computer on ")
     assert wait_until(lambda: studio.state().cluster.owed == 0)
     assert on_disk(studio).delivered
+
+
+@slow
+def test_a_removal_isnt_delivered_by_tls_goodbye_alone_only_once_its_key_says_it_holds_it(
+    make, tmp_path
+):
+    """A8.9 (the review of S3, finding 7): Laptop, removed while away and holding itself in,
+    calls and closes as its proof goes out, never reading Studio's refusal: Studio doesn't count
+    the removal delivered (it did on TLS's goodbye); once Laptop runs again, Studio's call hands
+    it the removal and Laptop's bye says it holds it, and only then is it delivered."""
+    import asyncio
+
+    from musikata_core.sync import net
+    from musikata_core.sync.session import Me, Role, Session
+
+    studio, laptop = two_paired(make, tmp_path)
+    held = on_disk(laptop).records
+    folder = laptop._root
+    laptop.close()
+    studio.unpair(IDS["Laptop"])
+    assert wait_until(lambda: studio.state().cluster.owed == 1)
+    port = port_of(studio)
+
+    class Clock:
+        def now(self):
+            return datetime.now(UTC)
+
+        def monotonic(self):
+            return time.monotonic()
+
+    async def quits_as_it_proves():
+        ctx = net.client_context()
+        r, w = await asyncio.open_connection("127.0.0.1", port, ssl=ctx, server_hostname="")
+        other = keys.peer_public_key(w.get_extra_info("ssl_object").getpeercert(True))
+        me = Me(IDS["Laptop"], "Laptop", KEYS["Laptop"])
+        s = Session(Role.CALLER, me, held.to_session(), Clock(), why=session.SYNC,
+                    other_key=other, records=held)  # fmt: skip
+        w.write(s.start().bytes())
+        w.write(s.receive(await r.read(65536)).bytes())  # Studio's hello: the proof goes out
+        w.close()  # quits: TLS's goodbye, nothing more read
+        with contextlib.suppress(Exception):
+            await w.wait_closed()
+        return s
+
+    s = asyncio.run(quits_as_it_proves())
+    assert not s.closed and not s.records.work_out().removals
+    time.sleep(0.5)  # nothing to wait for: the delivery must not come
+    assert studio.state().cluster.owed == 1
+    laptop2 = make("Laptop", folder)
+    studio.add_address("127.0.0.1", port_of(laptop2))
+    assert wait_until(lambda: laptop2.state().notice is not None)
+    assert wait_until(lambda: studio.state().cluster.owed == 0)
 
 
 @slow

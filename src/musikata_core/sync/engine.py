@@ -630,7 +630,6 @@ class Engine:
         self.requests = pairing.Requests(computer, self.clock)
         self._panel: _Open | None = None  # the pairing panel's
         self._request: _Open | None = None  # a request from another computer
-        self._handed: dict[net.Link, tuple[str, tuple[str, ...]]] = {}  # a refusal's records
         self._spreading = False
 
     def _empty(self) -> peers.Snapshot:
@@ -731,7 +730,6 @@ class Engine:
             on_reached=self.on_reached,
             on_error=self._edge_failed,
             on_event=self._event,
-            on_gone=self._gone,
             pairing_for=self._pairing_for,
             may_send=self._may_send,
             **self._net_options,
@@ -1162,19 +1160,10 @@ class Engine:
         elif isinstance(ev, session.Closed) and s is not None:
             if s.why == session.PAIR:
                 self._pairing_closed(link)
-            elif s.other_key is not None:
-                fp = keys.fingerprint(s.other_key)
-                self._handed[link] = (fp, ev.handed)
-                self._delivered(fp, s.theirs)
+            elif s.other_key is not None:  # delivered once that key says it holds them (A8.9)
+                self._delivered(keys.fingerprint(s.other_key), s.theirs)
             else:  # a caller refused before its proof: whoever it is, it holds what it carried
                 self._carried_back(s.theirs)
-
-    def _gone(self, link: net.Link) -> None:
-        """A connection gone: a refusal that carried a removal, closed with TLS's goodbye, has
-        delivered it (A8.9)."""
-        fp, handed = self._handed.pop(link, ("", ()))
-        if fp and handed and link.graceful:
-            self._delivered(fp, handed)
 
     def _carried_back(self, holds: Iterable[str]) -> None:
         """A caller that refused this copy before proving itself carried back removals in its

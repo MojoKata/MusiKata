@@ -493,8 +493,6 @@ class Sim:
                 continue
             self._step(link, to, s.receive(frame))
             self._delivered(to, s)
-            if link.bye.get(side) == seq:  # its last word read: the connection closed gracefully
-                self._delivered(side, None, link.handed.get(side, ()), self.copies[to].fp)
         else:  # pragma: no cover - only a runaway exchange gets here
             raise AssertionError(f"still exchanging after {steps} deliveries: {self.log[-5:]}")
         if until is not None:

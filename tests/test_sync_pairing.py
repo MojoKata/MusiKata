@@ -2049,8 +2049,10 @@ def listener_refusing(records, aside, caller_key, computer, library=LIB_A):
     )
     proof = wire.Proof(computer, library, caller_key.public, sig).to_wire()
     step = s.receive(wire.encode(proof))
-    closed = next(e for e in step.events if isinstance(e, Closed))
     bye = next(m for m in step.send if m["type"] == "bye")
+    if not s.closed:  # a removed key's: waiting for its bye (A8.9), which never comes here
+        step = s.end()
+    closed = next(e for e in step.events if isinstance(e, Closed))
     return closed, bye
 
 
