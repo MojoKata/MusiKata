@@ -707,7 +707,11 @@ class _Landing:
         if ident == s.file.ident or any(f.ident == ident for f, _ in s.old):
             return s
         kin = [self._live(x) for x in self.kin.get(_root(s.born), ())]
-        return next((x for x in kin if x.file.ident == ident), s)
+        tests: list[Callable[[_Song], bool]] = [
+            lambda x: x.file.ident == ident,
+            lambda x: any(f.ident == ident for f, _ in x.old),  # and replaced since
+        ]
+        return next((x for test in tests for x in kin if test(x)), s)
 
     def _in_view(self, path: str, ident: str) -> _Song | None:
         """The song at `path` with `ident` in the view of the author of the entry landing (the
@@ -726,6 +730,7 @@ class _Landing:
         tests: list[Callable[[_Song], bool]] = [
             lambda x: x.born == born and x.file.ident == ident,
             lambda x: x.file.ident == ident,  # split off it since (changes made apart)
+            lambda x: any(f.ident == ident for f, _ in x.old),  # and replaced since
             lambda x: x.born == born,
         ]
         return next((x for test in tests for x in kin if test(x)), None)

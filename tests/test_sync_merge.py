@@ -1595,3 +1595,38 @@ def test_write_list_looks_each_line_up(monkeypatch):
     lines = [(f"p{i}.flac", digest(str(i)), f"#EXTINF {i}") for i in range(2000)]
     out = write_list(lines, [(p, h) for p, h, _ in reversed(lines)])
     assert out == list(reversed(lines)) and calls < 10 * 2000
+
+
+def test_a_change_naming_audio_a_split_off_file_replaced_since_finds_that_file():
+    """Finding 2, the split: Studio-PC put in a rip; Laptop, apart, changed the old file's
+    frames (splitting it off) and then put in its own rip over that; Desktop, having seen only
+    Laptop's frames, changed them again. Desktop's change lands on the old audio Laptop's rip
+    took off, kept beside it: nothing is passed by and no rip is lost."""
+    r1, r2 = song_file("rip one"), song_file("rip two")
+    base = Library({"a/X.flac": X4})
+    c1 = entry(C, 1, 45, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": {
+        "sha256": r1.sha256, "size": 1, "hash": r1.hash}})  # fmt: skip
+    b1 = entry(B, 1, 0, "settings", {"setting": "s", "value": 1})
+    gain = {"path": "a/X.flac", "hash": X4.hash, "nonsound": digest("n")}
+    b2 = entry(B, 2, 45, "outside", gain | {"sha256": digest("B gain")})
+    b3 = entry(B, 3, 95, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": {
+        "sha256": r2.sha256, "size": 1, "hash": r2.hash}})  # fmt: skip
+    a1 = entry(A, 1, 100, "outside", gain | {"sha256": digest("A gain")}, seen={B: 2})
+    out = outcomes(base, [c1, b1, b2, b3, a1])
+    assert out.passed == ()
+    shas = {f.sha256 for f in out.library.files.values()}
+    assert {r1.sha256, r2.sha256, digest("A gain")} <= shas
+
+
+def test_a_name_only_its_authors_view_held_is_found_there_not_passed_by():
+    """Finding 4: Desktop moved one file of X's audio onto another, renamed " (Desktop)" beside
+    it; Laptop, having seen that, rated it by that name. Apart, Studio-PC had trashed the other,
+    so where every copy lands it the name was never made, and two files hold the audio: Laptop's
+    own view says which (the hash alone would not), and the rating lands there."""
+    base = Library({"a/1.flac": X4, "a/2.flac": XD})
+    c1 = entry(C, 1, 0, "trash", {"path": "a/1.flac", "hash": X4.hash})
+    a1 = entry(A, 1, 10, "move", {"from": "a/2.flac", "to": "a/1.flac", "hash": XD.hash})
+    b1 = entry(B, 1, 20, "rating", {"path": "a/1 (Desktop).flac", "hash": XD.hash, "stars": 4},
+               seen={A: 1})  # fmt: skip
+    out = outcomes(base, [c1, a1, b1])
+    assert out.passed == () and out.library.files["a/1.flac"].fields["rating"] == 4
