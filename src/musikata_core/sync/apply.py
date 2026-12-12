@@ -222,6 +222,18 @@ def _steps_of(r: Row, p: str, f: merge.File, trashed: Mapping[tuple[str, str], m
     return out
 
 
+def _its_bytes(r: Row, f: merge.File | None) -> bool:
+    """Whether the file `f` is the row's own bytes (its whole hash known, and `f`'s or `f`'s
+    first)."""
+    return f is not None and r.sha256 is not None and r.sha256 in (f.sha256, f.origin)
+
+
+def _one_file(r: Row, f: merge.File) -> bool:
+    """Whether the row is the library's file `f`, by its bytes or by when it was added (files of
+    one audio, each added by its own entry)."""
+    return _its_bytes(r, f) or (r.added is not None and r.added == f.added)
+
+
 def _likeness(r: Row, p: str, f: merge.File) -> tuple[bool, bool, bool, str, str]:
     """How unlike row `r` the library's file `f` at `p` is, least first: added when it was
     (files of one audio with other bytes, each placed by its own entry), at its path, of its
@@ -318,6 +330,14 @@ def plan(
         same = [p for p in cands if files[p].ident == r.ident]
         if not same and name not in trashed:
             continue
+        binned_as = trashed.get(name)
+        if (
+            same
+            and binned_as is not None
+            and _one_file(r, binned_as)
+            and not any(_one_file(r, files[p]) for p in same)
+        ):
+            continue  # it is the file that went to the trash: the one now known so is another
         for p in same or cands:
             edges.append((not same, _likeness(r, p, files[p]), r, p))
     paired: set[str] = set()
@@ -330,9 +350,10 @@ def plan(
         if r.ident is None or r.path in paired:
             continue
         name = (nfc(r.path), r.ident)
-        if name in trashed:
-            gone.append((r, trashed[name]))
-        else:
+        found = trashed.get(name)
+        if found is not None and (r.sha256 is None or _its_bytes(r, found)):
+            gone.append((r, found))
+        else:  # (another file of that audio was known by its name: this one is found by its bytes)
             loose.append(r)
     free: dict[tuple[bool, str], list[str]] = {}
     for p in sorted(files):

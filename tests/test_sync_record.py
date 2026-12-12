@@ -23,7 +23,7 @@ import os
 import time
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from syncsim import LIBRARY, computer_id, digest, log_id, rows_of, song_file
 
@@ -1035,10 +1035,12 @@ def changed_folder(folder, ops):
 
 @settings(deadline=None)
 @given(disk_ops())
+@example(spec=(1, 0, [("replace", 0, 0), ("case", 0, 0)]))  # renamed beside a case twin missing
 def test_the_difference_logged_and_landed_holds_every_file_the_scan_found(spec):
     """Whatever was done to a folder outside MusiKata, the scan's difference, logged and landed by
     the merge over the record, holds every file the scan found with its content, at its path or,
-    where a file found missing still holds that path (missing isn't a delete), renamed beside it;
+    where a file found missing still holds that path or its name in another case (missing isn't a
+    delete), renamed beside it;
     and every file found missing is still in the library. The record taken is the folder."""
     songs, files, ops = spec
     before = a_folder(songs, files)
@@ -1052,7 +1054,8 @@ def test_the_difference_logged_and_landed_holds_every_file_the_scan_found(spec):
         mine = (r.ident, merge.canonical(dict(r.fields)))
         f = out.get(path)
         if f is None or (f.ident, merge.canonical(f.fields)) != mine:
-            assert path in missing and mine in content, (path, diff.changes)
+            held = {merge.name_key(m) for m in missing}  # one name, case set aside (A8.11)
+            assert merge.name_key(path) in held and mine in content, (path, diff.changes)
             continue
         was = [b for b in before.values() if b.key == r.key]
         if was and was[0].fields == r.fields:  # its fields unchanged: outside's fingerprint lands

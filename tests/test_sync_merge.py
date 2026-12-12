@@ -20,7 +20,7 @@ import posixpath
 import random
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from syncsim import computer_id, digest, log_id, song_file
 
@@ -941,6 +941,8 @@ def unlisted(sim, i):
 @pytest.mark.parametrize("copies", [2, 3, 4])
 @settings(deadline=None)
 @given(seed=st.integers(0, 2**32 - 1), drop=st.sampled_from([0.0, 0.02]))
+@example(seed=194, drop=0.02)  # a row known by a name a trashed file of its audio had
+@example(seed=111090798, drop=0.0)  # a row that is the file trashed, its name another's now
 def test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing(copies, seed, drop):
     """A8.20's properties over the seed's own scenario (changes of every kind on every copy, from
     what each folder holds, copies cut off and joined, connections dropped, entries delivered
