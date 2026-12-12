@@ -165,3 +165,17 @@ def test_cluster_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_
     assert cluster.to_file(kept) == example
     jsonschema.validate(cluster.to_file(kept), schema)
     assert [m.name for m in kept.records.work_out().members] == ["Desktop", "Studio laptop"]
+
+
+def test_sync_folders_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.9: what `store.save_folders` writes is A2.10's format, and A2.10's example reads back as
+    the folders it names."""
+    from musikata_core.sync import store
+
+    example = EXAMPLES["sync-folders.v1.schema.json"]
+    (tmp_path / store.FOLDERS_FILE).write_text(json.dumps(example), encoding="utf-8")
+    assert store.load_folders(str(tmp_path)) == example["folders"]
+    assert store.save_folders(str(tmp_path), example["folders"])
+    written = json.loads((tmp_path / store.FOLDERS_FILE).read_text(encoding="utf-8"))
+    assert written == example
+    jsonschema.validate(written, _schema("sync-folders.v1.schema.json"))

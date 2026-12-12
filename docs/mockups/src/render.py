@@ -5789,7 +5789,7 @@ def s08_sync_refused(p):
     pointer(p, sx + 2, sy + 2)
 
 
-PAIR_W, PAIR_H = 540, 276
+PAIR_W, PAIR_H = 540, 300
 
 
 def para_h(w, s, size=12, weight=400):
@@ -5799,16 +5799,19 @@ def para_h(w, s, size=12, weight=400):
 
 def pair_dialog(p, x, y, same_name=False, who="Desktop", addr="192.168.1.37", words="otter · plank · zesty",
                 sub="It gets your whole library and can change it on every computer.", title=None):
-    """The pairing request (R20.10): the question, the three words large and plain, Pair, and Cancel
-    as the default button; `same_name`, the line when a paired copy already has that name; `title`
-    and `sub`, a computer the cluster knows by another key asking again."""
+    """The pairing request (R20.10): the question, the address it came from on a line of its own
+    (a name can't pass for it: the review of S3, finding 13), the three words large and plain, Pair,
+    and Cancel as the default button; `same_name`, the line when a paired copy already has that
+    name; `title` and `sub`, a computer the cluster knows by another key asking again."""
     w = PAIR_W
     sub_h = para_h(w - 56, sub, 13.5)
     h = PAIR_H + (34 if same_name else 0) + (sub_h - para_h(w - 56, "It gets your whole library.", 13.5))
     shadow(p, x, y, w, h, 16, 28)
     rect(p, x, y, w, h, 16, "surface", "borderStrong")
-    text(p, x + 28, y + 22, title or f"Pair with '{who}' at {addr}?", 18, "text", 700, w=w - 56)
-    yy = y + 56
+    text(p, x + 28, y + 22, title or f"Pair with '{who}'?", 18, "text", 700, w=w - 56)
+    icon(p, "computer", x + 36, y + 64, 14, "muted")
+    text(p, x + 50, y + 53, f"From {addr}", 13, "muted", h=22, w=w - 78)
+    yy = y + 82
     yy += para(p, x + 28, yy, w - 56, sub, 13.5, "#c9cdd8") + 12
     if same_name:
         icon(p, "attention", x + 36, yy + 11, 15, "warn", 1.8)
@@ -5826,12 +5829,13 @@ def pair_dialog(p, x, y, same_name=False, who="Desktop", addr="192.168.1.37", wo
 
 
 REKEY = {"who": "Laptop", "addr": "192.168.1.41", "words": "bison · amber · quote",
-         "title": "Pair 'Laptop' again at 192.168.1.41?", "sub": "It has a new key."}
+         "title": "Pair 'Laptop' again?", "sub": "It has a new key."}
 
 
 def x09_pair_request(p):
-    """The pairing request over the library (R20.10), at any time: "Pair with 'Desktop' at
-    192.168.1.37?…", the three words, Cancel the default; beside it, smaller, the same dialog when a
+    """The pairing request over the library (R20.10), at any time: "Pair with 'Desktop'?", "From
+    192.168.1.37" on its own line, what pairing means, the three words, Cancel the default; beside
+    it, smaller, the same dialog when a
     paired copy is already named Desktop, and when a computer the cluster knows by another key asks
     again."""
     l01_albums(p, sync="synced")
@@ -5959,7 +5963,7 @@ ENDINGS = (   # what ends a pairing, as the panel says it (R20.10, R20.11), each
     ("THE WORDS DIDN'T MATCH", ("warn", "The words didn't match", "Nothing changed. Pair again for new words.")),
     ("DESKTOP PRESSED CANCEL", ("warn", "Desktop cancelled", "Nothing changed.")),
     ("NO ANSWER IN A MINUTE", ("warn", "Desktop didn't answer", "Nothing changed.")),
-    ("DESKTOP PAIRING WITH ANOTHER", ("warn", "Desktop is busy.", "Press Find computers there, then try again.")),
+    ("DESKTOP PAIRING WITH ANOTHER", ("warn", "Desktop is busy.", "Press Find computers there and pick this computer.")),
     ("NO ANSWER AT ITS ADDRESS", ("warn", "Couldn't reach Desktop.", "Press Find computers there.")),
     ("NOT ENOUGH ROOM HERE", ("warn", "212 GB needed, 180 GB free", "There isn't room here for Desktop's library. "
                               "Nothing was written.")),

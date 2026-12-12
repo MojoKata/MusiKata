@@ -73,7 +73,7 @@ class Copy:
     records: cluster.Records | None = None
     rekeys: int = 0
     delivered: set[str] = field(default_factory=set)  # the removals it made, delivered
-    aside: cluster.Records | None = None  # a cluster it was alone in, kept for its removals
+    aside: tuple[cluster.Aside, ...] = ()  # clusters it left, kept for the removals it made
 
     @property
     def computer(self) -> str:
@@ -299,8 +299,10 @@ class Sim:
             if records is not None and id(records) not in link.kept.setdefault(side, set()):
                 link.kept[side].add(id(records))
                 self._keep(side, records)
-        if p.aside is not None:  # it joined another cluster: the one it was alone in kept aside
-            self.copies[side].aside = p.aside
+        if p.aside is not None and id(p.aside) not in link.kept[side]:  # a cluster it left
+            link.kept[side].add(id(p.aside))
+            c = self.copies[side]
+            c.aside = cluster.keep_aside(c.aside, p.aside, c.computer, c.delivered)
 
     def _keep(self, i: int, records: cluster.Records) -> None:
         c = self.copies[i]
@@ -376,8 +378,8 @@ class Sim:
                 continue
             computers = [m.computer for m in c.records.work_out().members] if c.inside else []
             owed = cluster.deliveries(c.records, c.computer, c.delivered)
-            if c.aside is not None:
-                owed += cluster.deliveries(c.aside, c.computer, c.delivered)
+            for a in c.aside:
+                owed += a.owed(c.computer, c.delivered)
             computers += [d.computer for d in owed]
             for computer in dict.fromkeys(computers):
                 j = next((d.n for d in self.copies if d.computer == computer), None)
@@ -491,8 +493,6 @@ class Sim:
                 continue
             self._step(link, to, s.receive(frame))
             self._delivered(to, s)
-            if link.bye.get(side) == seq:  # its last word read: the connection closed gracefully
-                self._delivered(side, None, link.handed.get(side, ()), self.copies[to].fp)
         else:  # pragma: no cover - only a runaway exchange gets here
             raise AssertionError(f"still exchanging after {steps} deliveries: {self.log[-5:]}")
         if until is not None:
@@ -511,8 +511,9 @@ class Sim:
                 return
             holds, key = tuple(s.theirs), keys.fingerprint(s.other_key)
         c.delivered |= cluster.delivered(c.records, c.computer, key, holds)
-        if c.aside is not None:
-            c.delivered |= cluster.delivered(c.aside, c.computer, key, holds)
+        for a in c.aside:
+            c.delivered |= a.delivered(c.computer, key, holds)
+        c.aside = cluster.keep_aside(c.aside, None, c.computer, c.delivered)  # delivered: dropped
 
     # ----- scenarios
 

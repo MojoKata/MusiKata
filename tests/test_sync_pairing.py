@@ -932,7 +932,7 @@ def test_find_computers_here_replaces_a_request_from_elsewhere():
     duo.a.closed(BUSY, True)
     assert duo.b.requests.open is None and pairing.ended_text(duo.b.ending, "Laptop") is None
     assert pairing.ended_text(duo.a.ending, "Desktop") == (
-        "Desktop is busy.", "Press Find computers there, then try again.",
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
     )  # fmt: skip
 
 
@@ -1016,15 +1016,12 @@ def test_the_panels_and_the_requests_texts():
     )
     assert pairing.waiting_text("Desktop") == "Waiting for Desktop to press Pair"
     assert pairing.shows_text("Desktop") == "Desktop shows the same three words"
-    assert (
-        pairing.request_title("Desktop", "192.168.1.37") == "Pair with 'Desktop' at 192.168.1.37?"
-    )
+    assert pairing.request_title("Desktop") == "Pair with 'Desktop'?"  # the name quoted
+    assert pairing.request_from("192.168.1.37") == "From 192.168.1.37"  # on a line of its own
     assert (
         pairing.request_text() == "It gets your whole library and can change it on every computer."
     )
-    assert pairing.request_title("Laptop", "192.168.1.41", again=True) == (
-        "Pair 'Laptop' again at 192.168.1.41?"
-    )
+    assert pairing.request_title("Laptop", again=True) == "Pair 'Laptop' again?"
     assert pairing.request_text(again=True) == "It has a new key."
     assert pairing.paired_text("Desktop") == ("Paired with Desktop", "")
 
@@ -1147,7 +1144,7 @@ def test_the_listener_busy_closes_the_callers_panel_with_busy():
     pipe = Pipe(facts(A_ID), facts(B_ID), requests=r).start()
     assert pipe.b.ended == BUSY and pipe.a.ending == Ending(BUSY, True, True)
     assert pairing.ended_text(pipe.a.ending, "Desktop") == (
-        "Desktop is busy.", "Press Find computers there, then try again.",
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
     )  # fmt: skip
 
 
@@ -1665,7 +1662,7 @@ def test_a_machine_in_the_middle_gets_eleven_guesses_in_its_first_hour_then_six_
     r = Requests(B_ID, clock)
     shown_at = []
     for second in range(7200):
-        key = keys.key_from_seed(hashlib.sha256(b"m%d" % second).digest())
+        key = M_KEY if second % 2 else C_KEY  # a key per call costs time, and changes nothing here
         p = Pairing(Me(B_ID, "Desktop", B_KEY), clock, lambda: facts(B_ID), requests=r,
                     random=numbers(NB))  # fmt: skip
         if p.begin(False, B_KEY, key.public, C_ID):  # shown: its commit, and soon its reveal
@@ -1703,8 +1700,8 @@ def test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_ow
     """t05 item 2: a caller renewing its request each minute held the one slot and the owner's
     own laptop was told busy 30 times of 30. Each request it lets time out now backs off every
     unknown caller, so it gets the slot ever more rarely; the owner's laptop, told "Desktop is
-    busy. Press Find computers there, then try again.", gets in once Find computers is pressed
-    on Desktop."""
+    busy. Press Find computers there and pick this computer.", gets in once Find computers is
+    pressed on Desktop."""
     clock = Clock()
     r = Requests(B_ID, clock)
     held = []
@@ -1722,7 +1719,7 @@ def test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_ow
     laptop = Duo(requests=r).begin()
     assert laptop.b.ended == BUSY and r.backing_off()
     assert pairing.ended_text(laptop.a.ending, "Desktop") == (
-        "Desktop is busy.", "Press Find computers there, then try again.",
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
     )  # fmt: skip
     r.find()
     assert Duo(requests=r).begin().b.shown
@@ -1793,5 +1790,326 @@ def test_a_lone_newcomer_joining_another_cluster_keeps_its_old_one_aside():
     )  # fmt: skip
     duo.begin().press("a").press("b")
     assert duo.a.stage is Stage.PAIRED and duo.a.records.cluster == theirs.cluster
-    assert duo.a.aside is mine and duo.b.aside is None
-    assert cluster.deliveries(mine, A_ID, ())  # still owed, from aside
+    assert duo.a.aside == cluster.Aside(mine, fp(A_KEY)) and duo.b.aside is None
+    assert duo.a.aside.owed(A_ID, ())  # still owed, from aside
+
+
+# ---------- the re-key question, asked only where it is asked (re-review of S2, finding 1)
+
+
+def desktop_listening(records, requests=None, again=None):
+    """Desktop (B, a member of `records`) answering a call, its Requests and `again` as given."""
+    mine = facts(B_ID, cluster=records.cluster)
+    return Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: mine, lambda: records,
+                   requests=requests, again=again, random=numbers(NB))  # fmt: skip
+
+
+def answered(p, key, computer, name="Phone"):
+    """A caller under `key`, saying `computer`, through Pair on both and its facts."""
+    out = p.begin(False, B_KEY, key.public, computer)
+    if p.ended:
+        return out
+    n = b"\x77" * 32
+    p.receive(wire.Commit(name, pairing.commitment(n, key.public, B_KEY.public)).to_wire())
+    p.receive(wire.Reveal(n).to_wire())
+    p.pair()
+    p.tick()
+    p.receive(wire.Confirm().to_wire())
+    return p.receive(facts(computer, empty=True, size=0).to_wire())
+
+
+def test_a_request_asks_the_re_key_naming_the_member_as_the_records_hold_it():
+    """b05 item 3: a key of its own under Laptop's id, its commit naming itself "Phone": the
+    request asks "Pair 'Laptop' again …", the member as this copy's records name it."""
+    records = three()
+    p = desktop_listening(records, Requests(B_ID, Clock()))
+    answered(p, M_KEY, A_ID, name="Phone")
+    assert p.again == A_ID and p.asked_name == "Laptop" and p.other_name == "Phone"
+    assert pairing.request_title(p.asked_name, again=True) == "Pair 'Laptop' again?"
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_call_kept_in_the_panels_place_re_keys_only_what_pair_again_asked(asked):
+    """b05 item 4: Desktop's panel on "Phone" (its key), Phone calls back under Laptop's lower id
+    and is kept in the panel's place: no request asked "It has a new key", so Pair on both ends
+    "new key" with Laptop's key in; a panel opened by Pair again on Laptop's line re-keys it."""
+    records = three()
+    r = Requests(B_ID, Clock())
+    r.pick(fp(M_KEY))
+    p = desktop_listening(records, r, again=A_ID if asked else None)
+    answered(p, M_KEY, A_ID)
+    assert p.instead
+    if asked:
+        assert p.records.work_out().member(A_ID).fingerprint == fp(M_KEY)
+        return
+    assert p.again is None and p.ended == pairing.NEW_KEY and p.records is None
+    assert records.work_out().member(A_ID).fingerprint == fp(A_KEY)
+
+
+@pytest.mark.parametrize("again", [None, A_ID])
+def test_a_members_own_key_under_another_members_id_moves_no_one(again):
+    """b05 item 5: Studio-PC's own key (C) calling under the founder Laptop's id (A): it is never
+    asked about as a new key, and even with Pair again pressed on Laptop's line the pairing ends;
+    no member moves."""
+    records = three()
+    p = desktop_listening(records, Requests(B_ID, Clock()), again=again)
+    answered(p, C_KEY, A_ID)
+    assert p.again == again and not pairing.new_key(records.work_out(), A_ID, fp(C_KEY))
+    assert p.ended == session.MALFORMED and p.ending.detail == "a member's key under another id"
+    assert p.records is None
+
+
+# ---------- no lock-out of the computers the person picks (re-review of S2, finding 2)
+
+LOW_ID = "00000000-0000-4000-8000-000000000001"  # a caller id lower than this computer's
+HIGH_ID = "ffffffff-0000-4000-8000-000000000002"  # this computer's, above every caller's
+
+
+@pytest.mark.parametrize("held", ["backing off", "key ignored", "address ignored", "nothing"])
+def test_the_picked_computer_gets_through_whatever_is_ignored_or_held_back(held):
+    """b02 items 2 and 4, b06 item 2: the key this computer's panel is on is asked about before
+    Cancel's list and the back-off: its call crossing this computer's own is kept as the crossing
+    rule says, never "busy"."""
+    r, clock = a_requests(HIGH_ID)
+    if held == "backing off":
+        strikes(r, clock, 6)
+    elif held == "key ignored":
+        r.ask(fp(A_KEY), LOW_ID, "192.168.1.41:50000")
+        r.cancel(fp(A_KEY), "192.168.1.41:50000")
+    elif held == "address ignored":  # another key, from the laptop's address, cancelled
+        r.ask(fp(M_KEY), C_ID, "192.168.1.41:61234")
+        r.cancel(fp(M_KEY), "192.168.1.41:61234")
+    r.pick(fp(A_KEY))
+    assert r.ask(fp(A_KEY), LOW_ID, "192.168.1.41:50001") == INSTEAD
+    r2, clock2 = a_requests(LOW_ID)  # the lower id here: its own call is the one kept
+    strikes(r2, clock2, 6)
+    r2.pick(fp(A_KEY))
+    assert r2.ask(fp(A_KEY), HIGH_ID, "a") == CROSSED
+
+
+def test_find_computers_forgets_what_cancel_ignored():
+    """b02 item 2: a request from the laptop's address under another key, cancelled: the real
+    laptop was busy for 30 minutes, even after Find computers; Find computers now forgets it."""
+    r, clock = a_requests()
+    r.ask(fp(M_KEY), C_ID, "192.168.1.41:61234")
+    r.cancel(fp(M_KEY), "192.168.1.41:61234")
+    assert r.ask(fp(A_KEY), A_ID, "192.168.1.41:50000") == BUSY
+    r.find()
+    assert not r.ignoring(fp(M_KEY), "192.168.1.41:1")
+    assert r.ask(fp(A_KEY), A_ID, "192.168.1.41:50000") == SHOW
+
+
+def test_a_pick_drops_a_request_open_from_elsewhere():
+    """b02 item 5: a request open, then a pick (Pair again on a line, no Find first) and the
+    picked key's call back: two were live at once. A pick drops the open one, as Find does."""
+    r, _ = a_requests(HIGH_ID)
+    assert r.ask(fp(C_KEY), C_ID, "c") == SHOW
+    dropped = r.pick(fp(M_KEY))
+    assert dropped.fingerprint == fp(C_KEY) and r.open is None
+    assert r.ask(fp(M_KEY), LOW_ID, "m") == INSTEAD and r.open.fingerprint == fp(M_KEY)
+    assert r.pick(None) is None and r.pick(fp(A_KEY)).fingerprint == fp(M_KEY)
+
+
+@pytest.mark.parametrize("find", [True, False])
+def test_a_flood_of_requests_never_keeps_out_computers_that_pick_each_other(find):
+    """b02 items 1 and 1b: an attacker calling the moment the back-off lets it, holding the slot
+    its minute, kept the owner's laptop busy 30 times of 30 (60 of 60 with no Find). The busy line
+    now says to pick this computer there: the laptop, picked here, is never busy."""
+    clock = Clock()
+    r = Requests(HIGH_ID, clock)
+    live, busy, through = None, 0, 0
+    for minute in range(30):
+        if find:
+            r.find()
+        r.pick(fp(A_KEY))  # the person picks the laptop here, as the busy line says there
+        for second in range(60):
+            if live is not None:
+                live.tick()
+                live = None if live.ended else live
+            if live is None and not r.backing_off():
+                key = keys.key_from_seed(hashlib.sha256(b"f%d.%d" % (minute, second)).digest())
+                live = Pairing(Me(HIGH_ID, "Desktop", B_KEY), clock, lambda: facts(HIGH_ID),
+                               requests=r, random=numbers(NB))  # fmt: skip
+                if not live.begin(False, B_KEY, key.public, C_ID):
+                    live = None
+            if second == 30:
+                laptop = Pairing(Me(HIGH_ID, "Desktop", B_KEY), clock, lambda: facts(HIGH_ID),
+                                 requests=r, random=numbers(NB))  # fmt: skip
+                laptop.begin(False, B_KEY, A_KEY.public, LOW_ID)
+                busy += laptop.ended == BUSY
+                through += laptop.instead
+                laptop.closed(session.LOST, False)
+            clock.advance(1.0)
+        r.pick(None)
+    assert busy == 0 and through == 30
+    assert pairing.ended_text(Ending(BUSY, True), "Desktop") == (
+        "Desktop is busy.", "Press Find computers there and pick this computer.",
+    )  # fmt: skip
+
+
+@pytest.mark.parametrize(("every", "shown"), [(3600, 11), (600, 6 * 6), (60, 3 * 60), (10, 360)])
+def test_the_bound_is_per_start_over_as_r20_10_states_it(every, shown):
+    """b06 item 1 (re-review of S2, finding 4): R20.10 states the bound per start-over: each
+    Find computers pressed here lets in at most 3 guesses in its first minute, 6 in its first 10
+    and 11 in its first hour. A caller dropping each request at once, calling every tenth of a
+    second for an hour, while Find computers is pressed every `every` seconds."""
+    clock = Clock()
+    r = Requests(B_ID, clock)
+    got = 0
+    for tenth in range(36000):
+        if tenth % (every * 10) == 0:
+            r.find()
+        fingerprint = hashlib.sha256(b"b%d" % tenth).hexdigest()  # a fresh key each call
+        if r.ask(fingerprint, C_ID, "10.0.0.9:4000") == SHOW:  # shown: a guess, then dropped
+            got += 1
+            r.aborted()  # as the pairing tells it (test_which_ends_of_a_request_back_off)
+            r.ended(fingerprint)
+        clock.advance(0.1)
+    assert got == shown
+
+
+# ---------- the clusters kept aside (re-review of S2, findings 3 and 5)
+
+T_ASIDE = 1_765_000_000_000
+D_KEY, L_KEY, PHONE_KEY, PLANTED_KEY = (
+    keys.key_from_seed(bytes([n]) * 32) for n in (40, 41, 42, 43)
+)
+D_ID, L_ID, PHONE_ID = A_ID, C_ID, M_ID
+
+
+def desktop_c1(left=False):
+    """C1: Desktop founded it with Laptop, then unpaired Laptop (and, `left`, itself)."""
+    r = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE))
+    r = r.add([cluster.introduce(D_KEY, r.cluster, L_ID, L_KEY.public, "Laptop", T_ASIDE + 1)])
+    r = r.records
+    r = r.add([r.removal(D_KEY, fp(L_KEY), T_ASIDE + 2)]).records
+    if left:
+        r = r.add([r.removal(D_KEY, fp(D_KEY), T_ASIDE + 3)]).records
+    return r
+
+
+def test_keep_aside_one_per_cluster_while_a_removal_is_owed_at_most_eight():
+    c1 = desktop_c1()
+    a = cluster.Aside(c1, fp(D_KEY))
+    (owed,) = a.owed(D_ID, ())
+    assert owed.computer == L_ID
+    assert cluster.keep_aside((a,), a, D_ID, ()) == (a,)  # one per cluster
+    assert cluster.keep_aside((a,), None, D_ID, {owed.removal}) == ()  # delivered: dropped
+    others = []
+    for n in range(10):
+        r = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 10 + n))
+        r = r.add([cluster.introduce(D_KEY, r.cluster, L_ID, L_KEY.public, "L", T_ASIDE + 30)])
+        r = r.records
+        others.append(cluster.Aside(r.add([r.removal(D_KEY, fp(L_KEY), T_ASIDE + 40)]).records,
+                                    fp(D_KEY)))  # fmt: skip
+    kept = cluster.keep_aside(others[:9], others[9], D_ID, ())
+    assert kept == tuple(others[2:]) and len(kept) == cluster.MAX_ASIDE  # the oldest went first
+    assert a.proof(fp(PHONE_KEY)) == () and a.removes(fp(L_KEY)) and not a.removes(fp(D_KEY))
+
+
+def test_this_copys_key_in_a_cluster_it_leaves():
+    """Its own key while that is in; else the key under its id that removed itself (it left, then
+    made a new key); else its own key."""
+    new = fp(B_KEY)
+    assert cluster.aside_key(desktop_c1(), D_ID, fp(D_KEY)) == fp(D_KEY)
+    assert cluster.aside_key(desktop_c1(left=True), D_ID, new) == fp(D_KEY)
+    assert cluster.aside_key(desktop_c1(), L_ID, new) == new
+
+
+def test_a_copy_out_of_its_cluster_founding_anew_keeps_the_old_one_aside():
+    """b04 part D (finding 5a): Desktop unpaired Laptop, then left C1 itself, made a new key and
+    paired Studio-PC as founder of a new cluster: nothing was kept aside, and Laptop was never
+    told. The old cluster is kept aside, under the key Desktop signed with there."""
+    c1 = desktop_c1(left=True)
+    duo = Duo(
+        a_facts=facts(D_ID, former=c1.cluster), a_records=c1,
+        b_facts=facts(B_ID, empty=True, size=0), a_key=keys.key_from_seed(b"\x44" * 32),
+    )  # fmt: skip
+    duo.begin().press("a").press("b")
+    assert duo.a.outcome.founds and duo.a.outcome.caller_introduces
+    assert duo.a.records.cluster != c1.cluster
+    assert duo.a.aside == cluster.Aside(c1, fp(D_KEY))
+    assert [d.computer for d in duo.a.aside.owed(D_ID, ())] == [L_ID]
+
+
+def listener_refusing(records, aside, caller_key, computer, library=LIB_A):
+    """Desktop listening for `sync` with these records and asides; a caller's proof under
+    `caller_key` and `computer`: Desktop's Closed and its bye."""
+    s = Session(Role.LISTENER, Me(D_ID, "Desktop", D_KEY), session.Cluster(), Clock(),
+                nonce=b"\x05" * 32, records=records, aside=aside)  # fmt: skip
+    s.start()
+    s.receive(wire.encode(wire.Hello((1,), 1, 0, why="sync").to_wire()))
+    sig = keys.sign(
+        caller_key, keys.PROOF, session.proof_message(D_KEY.public, library, b"\x05" * 32)
+    )
+    proof = wire.Proof(computer, library, caller_key.public, sig).to_wire()
+    step = s.receive(wire.encode(proof))
+    bye = next(m for m in step.send if m["type"] == "bye")
+    if not s.closed:  # a removed key's: waiting for its bye (A8.9), which never comes here
+        step = s.end()
+    closed = next(e for e in step.events if isinstance(e, Closed))
+    return closed, bye
+
+
+def test_a_refusal_hands_a_key_under_the_removed_id_the_removal_kept_aside():
+    """b04 part E (finding 5b): the laptop, unpaired from a cluster Desktop left, calls under a new
+    key: refused, its bye carried the removal of its id when C1 was Desktop's own, nothing when
+    C1 was aside. Now the aside's removals of that id go with it too."""
+    y = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 100))
+    aside = (cluster.Aside(desktop_c1(), fp(D_KEY)),)
+    new_laptop = keys.key_from_seed(b"\x45" * 32)
+    closed, bye = listener_refusing(y, aside, new_laptop, L_ID)
+    assert closed.reason == session.NOT_IN_CLUSTER
+    kinds = [r["kind"] for r in bye["records"]]
+    assert kinds[-1] == "removal" and bye["records"][-1]["computer"] == L_ID
+    closed, bye = listener_refusing(y, aside, L_KEY, L_ID)  # its old key: removed, told so
+    assert closed.reason == session.REMOVED and bye["records"][-1]["removed"] == fp(L_KEY)
+
+
+def test_only_removals_this_copy_signed_in_a_cluster_it_left_are_handed_out():
+    """b04 part B (finding 5c): a cluster that held, under Desktop's id, a key Desktop never had
+    (planted by a hostile member) and a "removal" of the phone by it: once aside, deliveries
+    listed calls to the phone, and Desktop refused the phone as removed. Only what Desktop's own
+    key there signed counts."""
+    r = cluster.Records.start(cluster.found(PLANTED_KEY, LIB_A, M_ID, "Studio", T_ASIDE))
+    r = r.add([
+        cluster.introduce(PLANTED_KEY, r.cluster, D_ID, D_KEY.public, "Desktop", T_ASIDE + 1),
+        cluster.introduce(PLANTED_KEY, r.cluster, PHONE_ID, PHONE_KEY.public, "Phone", T_ASIDE + 2),
+        cluster.introduce(PLANTED_KEY, r.cluster, D_ID, C_KEY.public, "Desktop", T_ASIDE + 3),
+    ]).records  # fmt: skip
+    r = r.add([cluster.remove(C_KEY, r.cluster, fp(PHONE_KEY), PHONE_ID, (), T_ASIDE + 4)]).records
+    assert [d.computer for d in cluster.deliveries(r, D_ID, ())] == [PHONE_ID]  # any key, its id
+    aside = (cluster.Aside(r, fp(D_KEY)),)
+    assert aside[0].owed(D_ID, ()) == () and not aside[0].removes(fp(PHONE_KEY))
+    y = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 100))
+    closed, bye = listener_refusing(y, aside, PHONE_KEY, PHONE_ID)
+    assert closed.reason == session.NOT_IN_CLUSTER and "records" not in bye
+
+
+def test_a_second_copy_here_says_so():
+    """R20.11 (the review of S3, finding 4): the folder to fill would be a second copy of a
+    library another folder on this computer holds."""
+    e = pairing.Ending(pairing.HELD_HERE)
+    assert pairing.ended_text(e, "Desktop") == (
+        "Another folder on this computer syncs Desktop's library.",
+        "Pairing a second copy of it comes in a later version. Nothing changed.",
+    )
+
+
+def test_a_library_whose_size_cant_be_read_isnt_taken_by_an_empty_folder():
+    """The review of S3, finding 9: a size that can't be read was said as 0, and the room check
+    passed; it is said as too large for any disk, and the pairing ends saying so on both."""
+    o = outcome(facts(A_ID, LIB_A, size=pairing.UNKNOWN_SIZE), facts(B_ID, LIB_B, empty=True))
+    assert o.kind is Kind.NO_ROOM and o.needed == pairing.UNKNOWN_SIZE
+    here = pairing.Ending(pairing.NO_ROOM, filled_here=True, needed=pairing.UNKNOWN_SIZE)
+    there = pairing.Ending(pairing.NO_ROOM, filled_here=False, needed=pairing.UNKNOWN_SIZE)
+    assert pairing.ended_text(here, "Desktop") == (
+        "The size of Desktop's library couldn't be read.",
+        "Nothing was written.",
+    )
+    assert pairing.ended_text(there, "Laptop") == (
+        "This library's size couldn't be read.",
+        "Nothing was written.",
+    )
+    same = outcome(facts(A_ID, LIB_A, size=pairing.UNKNOWN_SIZE), facts(B_ID, LIB_A))
+    assert same.kind is not Kind.NO_ROOM  # a copy of the library takes nothing in
