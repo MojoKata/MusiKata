@@ -522,6 +522,7 @@ class _Song:
     old: list[tuple[File, _E | None]] = field(default_factory=list)  # replaced: file, placer
     born: tuple[Any, ...] = ()  # where it came from: the base's path, the entry that added it
     standing: list[_E] = field(default_factory=list)  # its trashes after every keeping change
+    adds: list[_E] = field(default_factory=list)  # the file entries found one file in it
 
 
 def _touches(e: logs.Entry) -> tuple[set[str], set[str]]:
@@ -791,10 +792,9 @@ class _Landing:
                 had = [Item(p.ref, p.computer, p.time, theirs.get(key), p.kind)]
             assert s.placer is not None  # a file entry's
             into.fields[key] = self._set(had, s.placer, mine.get(key), theirs.get(key))
-        assert s.placer is not None  # each add keeps the file against a trash made apart
-        for add in (into.placer, s.placer):  # from it: one computer's trash of its own add
-            if add is not None and add.kind == logs.FILE:  # never takes another's with it
-                self._keep(into, add)
+        for add in (into.placer, s.placer):  # each add, for a trash made apart from it: listed
+            if add is not None and add.kind == logs.FILE and add not in into.adds:
+                into.adds.append(add)
 
     def _resolve(self, path: str, ident: str | None) -> _Song | None:
         """The song the entry landing names: the one known by its name (path and hash) in its
@@ -1224,7 +1224,15 @@ class _Landing:
         apart = self.causal.apart
         trashes = [t for t in s.trashes if any(apart(t.ref, k.ref) for k in s.keeps)]
         keeps = [k for k in s.keeps if any(apart(k.ref, t.ref) for t in s.trashes)]
-        if not trashes or s.trashed:
+        if s.trashed:  # one of the adds found one file made apart from its trash: listed, the
+            first = min(s.standing, key=lambda x: x.latest)  # trash landed (an add keeps none)
+            adds = [a for a in s.adds if apart(a.ref, first.ref)]
+            if not adds:
+                return []
+            items = [Item(first.ref, first.computer, first.time, TRASH, TRASH)]
+            items += [Item(a.ref, a.computer, a.time, a.kind, a.kind) for a in adds]
+            return [Conflict(TRASH, song, None, tuple(items), trashed=True)]
+        if not trashes:
             return []
         items = [Item(k.ref, k.computer, k.time, k.kind, k.kind) for k in keeps]
         items.sort(key=lambda x: (-x.time, x.ref))

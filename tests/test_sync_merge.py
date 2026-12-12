@@ -1889,18 +1889,20 @@ def test_a_renamed_file_back_from_the_trash_beside_its_taken_name_is_renamed_fro
     assert out.library.files["p/Y (Laptop 2).flac"].fields["title"] == "e"
 
 
-def test_one_file_added_on_two_computers_and_trashed_on_one_stays_listed():
+def test_one_file_added_on_two_computers_and_trashed_on_one_is_listed():
     """Desktop adds N; Laptop, apart, adds the same file at the same path and trashes it: one
-    file, which Desktop's add keeps against Laptop's trash, listed (it went everywhere unlisted)."""
+    file, in the trash (an add isn't a change that keeps a song, A8.11), and the trash listed
+    against Desktop's add made apart from it (it went everywhere unlisted)."""
     n = song_file("N", title="N")
     add = {"path": "new/N.flac", "sha256": n.sha256, "size": n.size, "hash": n.hash,
            "fields": {"title": "N"}}  # fmt: skip
     es = [entry(A, 1, 10, "file", add), entry(B, 1, 20, "file", add),
           entry(B, 2, 30, "trash", {"path": "new/N.flac", "hash": n.hash})]  # fmt: skip
     out = outcomes(Library(), es)
-    assert list(out.library.files) == ["new/N.flac"]
+    assert out.library.files == {} and {t.sha256 for t in out.trashed} == {n.sha256}
     (listing,) = conflicts(out, TRASH)
-    assert {(i.ref, i.kind) for i in listing.items} == {((A, 1), "file"), ((B, 2), "trash")}
+    assert listing.trashed and [(i.ref, i.kind) for i in listing.items] == [
+        ((B, 2), "trash"), ((A, 1), "file")]  # fmt: skip
     alone = outcomes(Library(), [entry(B, 1, 20, "file", add), es[2]])
     assert alone.library.files == {} and not conflicts(alone, TRASH)
 
