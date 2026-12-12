@@ -347,7 +347,8 @@ def test_replaced_audio_and_an_undos_trashes_count_toward_the_20():
     p, _ = planned(lib, undo, replaced)
     assert p.steps == () and len(p.held) == 1 and len(p.held[0].songs) == 21
     assert {s.kind for s in p.held[0].steps} == {TRASH, PLACE}  # a replacement held whole
-    p, _ = planned(lib, undo, replaced, settled=dict.fromkeys(p.held[0].songs, "trash"))
+    chosen = apply.Choices(songs=dict.fromkeys(p.held[0].songs, ((T, A, 1), "trash")))
+    p, _ = planned(lib, undo, replaced, settled=chosen)
     assert len(p.steps) == 24 and p.held == ()
 
 
@@ -376,9 +377,11 @@ def test_a_settle_choosing_move_to_trash_plans_them_and_keep_them_keeps_them():
     for value, steps, kept in (("trash", 25, ()), ("keep", 0, hold.songs)):
         settle = entry(C, 1, logs.SETTLE, apply.settle_change(hold, value), seen={B: 1})
         chosen = apply.settled([settle])
-        assert chosen == dict.fromkeys(hold.songs, value)
+        when = (settle.time, C, 1)
+        assert chosen.songs == dict.fromkeys(hold.songs, (when, value))
+        assert chosen.entries == {(B, 1): (when, value)}
         p, _ = planned(lib, e, settle, settled=chosen)
-        assert len(p.steps) == steps and p.held == () and p.kept == kept
+        assert len(p.steps) == steps and p.held == () and p.kept == kept and p.send == ()
 
 
 def test_the_latest_settle_of_a_song_wins_and_one_not_of_its_shape_is_passed_by():
@@ -390,8 +393,35 @@ def test_the_latest_settle_of_a_song_wins_and_one_not_of_its_shape_is_passed_by(
                  change | {"value": "keep", "songs": "all"},
                  change | {"value": "keep", "songs": [{"path": 3}]})  # fmt: skip
     other = entry(B, 1, logs.TAGS, change | {"value": "keep"})
-    assert apply.settled([late, early, junk, other]) == {s1: "trash"}
-    assert apply.settled([early, late]) == {s1: "trash"}
+    bad_refs = entry(A, 3, logs.SETTLE, change | {"value": "keep", "entries": [["x"], [3, 1], 7]},
+                     time=-5)  # fmt: skip
+    assert {k: v for k, (_, v) in apply.settled([late, early, junk, other, bad_refs]).songs.items()
+            } == {s1: "trash"}  # fmt: skip
+    assert apply.settled([early, late]).songs[s1][1] == "trash"
+    assert apply.settled([early, late, bad_refs]).entries == {}
+    bare = apply.Step(TRASH, "x.flac", ("x.flac", "h"))  # no entry or song to choose by
+    assert apply.settled([early]).of(bare) is None
+
+
+def test_keep_them_on_a_copy_holding_fewer_of_the_deletes_keeps_them_all_everywhere():
+    """A copy holding 30 of one computer's 45 deletes chooses Keep them: the settle names the
+    delete's entries, so a copy holding all 45 keeps all 45 (it trashed the 15 the settle's songs
+    didn't name, unasked), sends back the 15 the choosing copy couldn't, and the same holds for a
+    song of those deletes that arrives later."""
+    lib = Library({f"Many/{i:04d}.flac": song_file(f"many {i}") for i in range(45)})
+    paths = sorted(lib.files)
+    e = entry(B, 1, logs.TRASH, *({"path": p, "hash": lib.files[p].hash} for p in paths))
+    out = merge.land(lib, [e])
+    assert [len(h.songs) for h in apply.plan(rows(lib), out, mine=ME).held] == [45]
+    there = apply.plan({p: rows(lib)[p] for p in paths[:30]}, out, mine=PC)
+    keep = entry(C, 1, logs.SETTLE, apply.settle_change(there.held[0], apply.KEEP), seen={B: 1})
+    p = apply.plan(rows(lib), out, mine=ME, settled=apply.settled([keep]))
+    assert len(p.kept) == 45 and p.held == () and not [s for s in p.steps if s.kind == TRASH]
+    assert [song[0] for song in p.send] == paths[30:]
+    trash_it = entry(A, 1, logs.SETTLE, apply.settle_change(there.held[0], apply.TRASH_IT),
+                     seen={B: 1, C: 1}, time=5)  # fmt: skip
+    p = apply.plan(rows(lib), out, mine=ME, settled=apply.settled([keep, trash_it]))
+    assert len([s for s in p.steps if s.kind == TRASH]) == 45 and p.kept == ()
 
 
 def test_keep_them_sends_the_files_back_as_new_files():

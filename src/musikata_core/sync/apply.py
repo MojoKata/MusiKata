@@ -32,9 +32,12 @@ flow on. A song this copy's own scans found missing (`away`) isn't fetched back.
 `trash`, a `replace`'s old file, an Undo's trashes, which are trashes as any), counted on this copy
 over what it still has to make, past LIMIT songs, are held (`held`): one listing per computer
 (`Hold.listing`, "Laptop removed 1,204 songs"), not made until settled. A `settle` of it
-(`settled`) chooses `trash` (they are made) or `keep` (they stay here, `kept`; the copy that chose
-it sends them back to the others as new files, `send_back`). Each copy counts its own, so the
-listing shows where they pass LIMIT, and the choice reaches the others as any change does.
+(`settled`) names the computer's delete entries and chooses `trash` (they are made) or `keep`
+(they stay here, `kept`, every song those entries trash, on every copy, those that arrive later
+included; the copy that chose it sends its songs back to the others as new files, `send_back`, and
+each other copy those it kept that the settle didn't name, `Plan.send`). Each copy counts its
+own, so the listing shows where they pass LIMIT, and the choice reaches the others as any change
+does.
 
 **The run** (`run`), each step in turn: `root.json` is read and must hold the paired library (else
 nothing more is written: an empty mount point is never filled, R2.10), the claim must be this
@@ -70,7 +73,7 @@ import os
 import shutil
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from musikata_core import roots, scanner
@@ -168,6 +171,7 @@ class Plan:
     waiting: tuple[Step, ...] = ()
     held: tuple[Hold, ...] = ()
     kept: tuple[Song, ...] = ()
+    send: tuple[Song, ...] = ()  # kept, but no `keep` named it: this copy sends it back too
     fetch: tuple[tuple[str, merge.File], ...] = ()
     stray: tuple[Row, ...] = ()
 
@@ -277,7 +281,7 @@ def plan(
     *,
     aside: asides.Aside | None = None,
     retry: Collection[Song] = (),
-    settled: Mapping[Song, str] | None = None,
+    settled: Choices | None = None,
     away: Collection[tuple[str, str]] = (),
     mine: str | None = None,
 ) -> Plan:
@@ -287,7 +291,7 @@ def plan(
     `keep`), never this computer's own (`mine`: made here already); the library's files named by a
     name in `away` (this copy's own `missing`) not fetched back."""
     aside = aside or asides.Aside()
-    settled = settled or {}
+    settled = settled or Choices()
     files = out.library.files
     index: dict[tuple[str, str], list[str]] = {}
     for p in sorted(out.names):
@@ -367,13 +371,15 @@ def plan(
     # many deletes: each computer's trashes past LIMIT songs held, unless settled
     held_songs: dict[Song, str] = {}  # a song held: by whose hold
     kept: list[Song] = []
+    kept_steps: list[Step] = []
     counts: dict[str, set[Song]] = {}
     for s in every:
         if s.kind == TRASH and s.trashed is not None:
-            choice = settled.get(s.trashed)
+            choice = settled.of(s)
             if choice == KEEP:
                 held_songs[s.song] = ""
                 kept.append(s.trashed)
+                kept_steps.append(s)
             elif choice != TRASH_IT and s.by is not None and s.by.computer != mine:
                 counts.setdefault(s.by.computer, set()).add(s.trashed)
     holds: list[Hold] = []
@@ -408,7 +414,8 @@ def plan(
     ordered += sorted((s for s in now if s.kind in (PLACE, OUTSIDE)), key=lambda s: s.path)
     ordered += sorted((s for s in now if s.kind == TAGS), key=lambda s: s.path)
     fetch = tuple((s.dest, s.file) for s in ordered if s.file is not None)
-    return Plan(tuple(ordered), tuple(later), tuple(holds), tuple(sorted(kept)), fetch,
+    send = tuple(sorted({s.song for s in kept_steps if s.trashed not in settled.named}))
+    return Plan(tuple(ordered), tuple(later), tuple(holds), tuple(sorted(kept)), send, fetch,
                 tuple(stray))  # fmt: skip
 
 
@@ -421,11 +428,36 @@ def _song_of(v: Any) -> Song | None:
     return None
 
 
-def settled(entries: Iterable[logs.Entry]) -> dict[Song, str]:
-    """Each song a many-deletes `settle` chose for (`{"field": "deletes", "key": computer,
-    "songs": [{"path", "hash"}], "value": "trash" | "keep"}`), the latest choice of each; a
-    change not of that shape passed by."""
-    chosen: dict[Song, tuple[tuple[int, str, int], str]] = {}
+When = tuple[int, str, int]  # a settle's time, log identity and number: the latest wins
+
+
+@dataclass(frozen=True)
+class Choices:
+    """The many-deletes settles applied (A8.13): each delete entry's latest choice (`entries`:
+    the whole delete, every song it sends to the trash, those that arrive later included), each
+    song's (`songs`: a settle that named only its songs, as older ones did), each with when it was
+    made, and the songs a `keep` named (the choosing copy sends those back)."""
+
+    entries: Mapping[Ref, tuple[When, str]] = field(default_factory=dict)
+    songs: Mapping[Song, tuple[When, str]] = field(default_factory=dict)
+    named: frozenset[Song] = frozenset()
+
+    def of(self, s: Step) -> str | None:
+        """A trash step's choice: the latest of its entry's and its song's."""
+        found = [self.songs.get(s.trashed)] if s.trashed is not None else []
+        if s.by is not None:
+            found.append(self.entries.get(s.by.ref))
+        chosen = [x for x in found if x is not None]
+        return max(chosen)[1] if chosen else None
+
+
+def settled(entries: Iterable[logs.Entry]) -> Choices:
+    """The many-deletes settles among `entries` (`{"field": "deletes", "key": computer, "entries":
+    [[log, n]], "songs": [{"path", "hash"}], "value": "trash" | "keep"}`): the latest choice of each
+    delete entry and of each song; a change not of that shape passed by."""
+    by_entry: dict[Ref, tuple[When, str]] = {}
+    by_song: dict[Song, tuple[When, str]] = {}
+    named: set[Song] = set()
     for e in entries:
         if e.kind != logs.SETTLE or not e.readable or e.time is None:
             continue
@@ -433,21 +465,36 @@ def settled(entries: Iterable[logs.Entry]) -> dict[Song, str]:
         for c in changes if isinstance(changes, list) else ():
             if not isinstance(c, dict) or c.get("field") != DELETES:
                 continue
-            value, songs = c.get("value"), c.get("songs")
+            value, songs, refs = c.get("value"), c.get("songs", []), c.get("entries", [])
             if value not in (TRASH_IT, KEEP) or not isinstance(songs, list):
                 continue
             when = (e.time, e.log, e.n)
+            for v in refs if isinstance(refs, list) else ():
+                if (
+                    isinstance(v, list)
+                    and len(v) == 2
+                    and isinstance(v[0], str)
+                    and type(v[1]) is int
+                ):
+                    ref = (v[0].lower(), v[1])
+                    by_entry[ref] = max(by_entry.get(ref, (when, value)), (when, value))
             for v in songs:
                 song = _song_of(v)
-                if song is not None and (song not in chosen or chosen[song][0] < when):
-                    chosen[song] = (when, value)
-    return {k: v for k, (_, v) in sorted(chosen.items())}
+                if song is not None:
+                    by_song[song] = max(by_song.get(song, (when, value)), (when, value))
+                    if value == KEEP:
+                        named.add(song)
+    return Choices(dict(sorted(by_entry.items())), dict(sorted(by_song.items())), frozenset(named))
 
 
 def settle_change(hold: Hold, value: str) -> dict[str, Any]:
-    """A many-deletes `settle`'s change: the hold's songs and the choice."""
+    """A many-deletes `settle`'s change: the computer, its delete entries (the choice covers every
+    song they send to the trash, on every copy, those that arrive later included), the hold's
+    songs as this copy holds them, and the choice."""
     songs = [{"path": p, "hash": h} for p, h in hold.songs]
-    return {"field": DELETES, "key": hold.computer, "songs": songs, "value": value}
+    refs = [[log, n] for log, n in hold.entries]
+    return {"field": DELETES, "key": hold.computer, "entries": refs, "songs": songs,
+            "value": value}  # fmt: skip
 
 
 def away(entries: Iterable[logs.Entry], computer: str) -> frozenset[tuple[str, str]]:
