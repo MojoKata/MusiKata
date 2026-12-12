@@ -518,6 +518,23 @@ def test_a_folder_not_empty_at_that_moment_is_refused_and_nothing_written(make, 
 
 
 @slow
+def test_pair_pressed_while_sync_is_off_calls_no_one_and_off_lets_finds_list_go(make, tmp_path):
+    """The review of S3, finding 8: a line listed before sync was turned off, picked after,
+    called out all the same; now it says sync is off, and turning off empties Find's list."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    studio.add_address("127.0.0.1", port_of(laptop))
+    found(studio, "Laptop")
+    studio.set_on(False)
+    assert wait_until(lambda: studio.state().port is None and studio.state().found == ())
+    studio.pair(FPS["Laptop"])
+    assert wait_until(lambda: "sync is off" in studio.state().error)
+    assert studio.state().pairing is None
+    time.sleep(0.3)  # nothing to wait for: no request may come
+    assert laptop.state().request is None
+
+
+@slow
 def test_a_press_names_the_pairing_it_was_for_and_one_for_another_does_nothing(make, tmp_path):
     """The review of S3, finding 6: each pairing shown has its serial; Pair or Close naming one
     no longer shown (a request cut and another in its place) does nothing, and the one shown

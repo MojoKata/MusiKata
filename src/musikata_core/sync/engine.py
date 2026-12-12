@@ -1032,6 +1032,7 @@ class Engine:
         await self.net.stop_finding()
         self._finding = False
         self._asked.clear()
+        self._answers.clear()  # what was found then: picked while off, it called out anyway
         self._changed()
 
     # ----- pairing, unpairing and the notice (the app's calls, any thread)
@@ -1211,12 +1212,14 @@ class Engine:
     # ----- pairing, on the sync thread
 
     def _can_pair(self) -> str:
-        """Why this copy can't pair now ("" when it can): no music folder, no key, or a
-        cluster.json it may not write."""
+        """Why this copy can't pair now ("" when it can): no music folder, no key, sync off, or
+        a cluster.json it may not write."""
         if self._root is None:
             return "no music folder is open"
         if self._key is None or self.net is None:
             return self._key_error or "sync isn't running"
+        if self.peers is None or not self.peers.on:
+            return "sync is off"
         if not self._file.writable:
             return self._file.detail or "cluster.json can't be written"
         return ""
