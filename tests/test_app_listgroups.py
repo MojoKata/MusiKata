@@ -111,7 +111,7 @@ def test_one_height_for_every_row_is_each_rows_own():
         )
 
 
-@settings(derandomize=True, max_examples=50, deadline=None)
+@settings(deadline=None)
 @given(
     rows=st.lists(
         st.tuples(st.sampled_from(["", "A", "B", "C"]), st.integers(10, 80)),

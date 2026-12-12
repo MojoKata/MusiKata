@@ -1506,6 +1506,18 @@ def test_disk_files_write_resume_check_and_drop_beside_the_place(root):
     assert size >= free > 0
 
 
+def test_disk_files_read_a_waiting_songs_audio_hash_as_its_places_kind(root):
+    files = transfer.DiskFiles(root)
+    song = b"ID3\x04\x00\x00" + bytes([0, 0, 0, 2]) + b"ab" + body(40)
+    w = Want(FILE, "", "A/x.mp3", len(song), "a" * 64)
+    assert files.audio(w) is None  # no waiting file
+    files.write(w, 0, song)
+    path = files.path(w)
+    with open(path + ".copy.mp3", "wb") as f:
+        f.write(song)
+    assert files.audio(w) == scanner.audio_hash(path + ".copy.mp3", "mp3")
+
+
 def test_disk_files_list_waiting_files_and_skip_the_roots_own_folder(root):
     files = transfer.DiskFiles(root)
     for path in ("A/.1.flac.musikata-sync", ".top.mp3.musikata-sync", "A/B/.x.musikata-sync",

@@ -43,7 +43,7 @@ DAY_MS = 24 * 60 * 60 * 1000  # failing this long: listed
 IN_USE = "in use"  # open in another program (Windows)
 READ_ONLY = "read-only"  # the file, its folder or its drive can't be written
 NO_TRASH = "no trash"  # its drive has no trash: a delete waits
-NAME = "name"  # a name this folder can't hold
+NAME = "name"  # a name this folder can't hold, or one a file the scan doesn't read holds
 FAILED = "failed"  # any other error, said in `detail`
 LISTING = "listing"  # held by a first pairing's listing until settled (A8.12)
 UNHELD = "unheld"  # no copy's folder nor any trash holds its bytes (A8.14): listed at once
@@ -135,6 +135,32 @@ class Aside:
         else:
             new = replace(was, reason=reason, detail=detail, tried=now, tries=was.tries + 1)
         return self._with({**self.changes, song: new})
+
+    def put_all(self, failed: Mapping[Song, tuple[str, str]], now: int) -> Aside:
+        """`put` of each song in `failed` (its reason and detail) at once: a run's, never a sort
+        of every change per song (20,000 failing steps were 53 s)."""
+        if not failed:
+            return self
+        changes = dict(self.changes)
+        for song, (reason, detail) in failed.items():
+            was = changes.get(song)
+            if was is None:
+                changes[song] = Change(song[0], song[1], reason, detail, now, now)
+            else:
+                changes[song] = replace(
+                    was, reason=reason, detail=detail, tried=now, tries=was.tries + 1
+                )
+        return self._with(changes)
+
+    def rekey(self, song: Song, now_at: Song) -> Aside:
+        """`song` set aside and since moved (its move made, a later change failing): kept under
+        its new name, its first failure and its tries as they were."""
+        was = self.changes.get(song)
+        if was is None:
+            return self
+        changes = {k: c for k, c in self.changes.items() if k != song}
+        changes[now_at] = replace(was, path=now_at[0], hash=now_at[1])
+        return self._with(changes)
 
     def hold(self, song: Song, listing: str, now: int) -> Aside:
         """`song` held by a first pairing's listing (A8.12) until it is settled."""

@@ -20,7 +20,7 @@ import posixpath
 import random
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from syncsim import computer_id, digest, log_id, song_file
 
@@ -941,6 +941,8 @@ def unlisted(sim, i):
 @pytest.mark.parametrize("copies", [2, 3, 4])
 @settings(deadline=None)
 @given(seed=st.integers(0, 2**32 - 1), drop=st.sampled_from([0.0, 0.02]))
+@example(seed=194, drop=0.02)  # a row known by a name a trashed file of its audio had
+@example(seed=111090798, drop=0.0)  # a row that is the file trashed, its name another's now
 def test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing(copies, seed, drop):
     """A8.20's properties over the seed's own scenario (changes of every kind on every copy, from
     what each folder holds, copies cut off and joined, connections dropped, entries delivered
@@ -1298,7 +1300,8 @@ def test_a_file_moved_off_its_renamed_name_stays_where_it_went_when_the_plain_on
     [
         "../../outside.flac", "/etc/cron.d/x", "a/../../up.flac", "C:/Windows/x.flac",
         "c:x.flac", "a\\b.flac", "a//b.flac", "a/./b.flac", "a/x.flac/", "a/\x00b.flac",
-        ".musikata/sync/cluster.json", ".MusiKata/x.flac",
+        ".musikata/sync/cluster.json", ".MusiKata/x.flac", ".musikata./x.flac",
+        ".musikata /x.flac", ".MUSIKATA. ./x.flac", ".musikata. /x",
     ],
 )  # fmt: skip
 def test_a_change_naming_a_path_not_under_the_root_or_in_musikatas_own_is_passed_by(to):
@@ -1431,9 +1434,10 @@ def test_a_replacement_split_off_a_song_trashed_since_keeps_only_the_new_file():
     assert [(t.path, t.sha256) for t in out.trashed] == [("a/X.flac", digest("g"))]
 
 
-def test_a_change_naming_the_old_audio_after_a_split_lands_on_the_old_file():
-    """Finding 2, the split: once a replacement and an outside change made apart left two files,
-    an edit naming the old audio lands on the old file, not the new rip."""
+def test_a_change_made_apart_from_the_replacement_that_split_a_song_lands_on_both_files():
+    """The owner's decision A (A8.11): once a replacement and an outside change made apart left
+    two files, an edit naming the old audio made without seeing the replacement lands on the old
+    file and on the new rip alike (it reached only the old file)."""
     rip = RIP
     base = Library({"a/X.flac": X4})
     a1 = entry(A, 1, 10, "replace", {"path": "a/X.flac", "hash": X4.hash, "new": RIP_NEW})
@@ -1443,7 +1447,12 @@ def test_a_change_naming_the_old_audio_after_a_split_lands_on_the_old_file():
     b3 = entry(B, 3, 6, "tags", {"path": "a/X.flac", "hash": X4.hash, "fields": {"title": "B"}})
     out = outcomes(base, [a1, b1, b2, b3])
     by_audio = {f.hash: f for f in out.library.files.values()}
-    assert by_audio[X4.hash].fields["title"] == "B" and by_audio[rip.hash].fields["title"] == "X"
+    assert by_audio[X4.hash].fields["title"] == "B" and by_audio[rip.hash].fields["title"] == "B"
+    seen = entry(B, 4, 30, "tags", {"path": "a/X.flac", "hash": X4.hash, "fields": {"year": 1}},
+                 seen={A: 1})  # after seeing the split: on the file it names only  # fmt: skip
+    out = outcomes(base, [a1, b1, b2, b3, seen])
+    by_audio = {f.hash: f for f in out.library.files.values()}
+    assert by_audio[X4.hash].fields["year"] == 1 and "year" not in by_audio[rip.hash].fields
 
 
 def test_a_renamed_song_split_in_two_puts_the_second_file_beside_the_plain_name():
@@ -1637,3 +1646,296 @@ def test_a_name_only_its_authors_view_held_is_found_there_not_passed_by():
                seen={A: 1})  # fmt: skip
     out = outcomes(base, [c1, a1, b1])
     assert out.passed == () and out.library.files["a/1.flac"].fields["rating"] == 4
+
+
+def test_a_name_only_a_change_made_apart_gave_finds_that_song_all_the_same():
+    """Desktop tags a song by a name nothing it had seen gave (path and audio), which Laptop's
+    move made apart gave: the one song so known, as no view of Desktop's holds it."""
+    b1 = entry(B, 1, 10, "move", {"from": ONE, "to": "x/1.flac", "hash": F1.hash})
+    a1 = entry(A, 1, 20, "tags", {"path": "x/1.flac", "hash": F1.hash, "fields": {"year": 7}})
+    out = outcomes(BASE, [b1, a1])
+    assert out.passed == () and out.library.files["x/1.flac"].fields["year"] == 7
+
+
+# ---------- the authors' views: built once each, over what their entries can touch
+
+
+def _count_views(monkeypatch):
+    """Counts the views worked out (`_view_of`) and the base files each landing starts from."""
+    seen = {"views": 0, "files": []}
+    view_of = merge._Landing._view_of
+    init = merge._Landing.__init__
+
+    def counted_view(self, ref):
+        seen["views"] += 1
+        return view_of(self, ref)
+
+    def counted_init(self, base, *a, **k):
+        seen["files"].append(len(base.files))
+        init(self, base, *a, **k)
+
+    monkeypatch.setattr(merge._Landing, "_view_of", counted_view)
+    monkeypatch.setattr(merge._Landing, "__init__", counted_init)
+    return seen
+
+
+def test_each_authors_view_is_worked_out_once_however_deep(monkeypatch):
+    """Two files of one audio: one moved away from a path and the other moved to it, then 24
+    edits of the song at that path, each needing its author's view, and each view the views of
+    the edits before it: one view per entry, shared by the landing and every view in it (one
+    each per landing was 2^k: 16 edits 65,535 views)."""
+    seen = _count_views(monkeypatch)
+    x1 = merge.File(digest("X album copy"), 40, X4.hash, {"title": "album copy"}, None, 2)
+    x2 = merge.File(digest("X compilation copy"), 41, X4.hash, {"title": "compilation"}, None, 3)
+    base = Library({"a/1.flac": x1, "b/2.flac": x2})
+    es = [
+        entry(A, 1, 10, "move", {"from": "a/1.flac", "to": "c/1.flac", "hash": X4.hash}),
+        entry(A, 2, 20, "move", {"from": "b/2.flac", "to": "a/1.flac", "hash": X4.hash}),
+    ]
+    k = 24
+    es += [
+        entry(A, 3 + i, 30 + i, "tags", {"path": "a/1.flac", "hash": X4.hash, "fields": {
+            "title": f"edit {i}"}}) for i in range(k)
+    ]  # fmt: skip
+    out = land(base, es)
+    assert out.library.files["a/1.flac"].fields["title"] == f"edit {k - 1}"
+    assert out.library.files["c/1.flac"].fields["title"] == "album copy"
+    assert seen["views"] <= k + 2
+
+
+def test_a_view_lands_only_the_files_and_entries_joined_to_what_its_entry_names(monkeypatch):
+    """2,000 songs in folders of 100, and 30 pairs of one audio (an album's copy and a
+    compilation's, each compilation in a folder of its own), each pair swapped by one computer
+    and then edited: every edit needs its author's view, and each view starts from the files of
+    its own pair's two folders, never the whole library (each view of all 2,000 was 175 s for 10
+    pairs at 50,000 songs)."""
+    seen = _count_views(monkeypatch)
+    files = {f"a{i // 100:02}/{i:04}.flac": song_file(f"s {i}", title=str(i)) for i in range(2000)}
+    k = 30
+    pairs = []
+    for j in range(k):
+        album = f"a{j * 50 // 100:02}/{j * 50:04}.flac"
+        comp = f"comp{j}/{j * 50:04}.flac"
+        files[comp] = merge.File(digest(f"comp {j}"), 1, files[album].hash, {"title": "comp"})
+        pairs.append((album, comp, files[album].hash))
+    base = Library(files)
+    es, n = [], 0
+    for album, comp, h in pairs:
+        n += 1
+        es.append(entry(A, n, n, "move", {"from": album, "to": comp, "hash": h},
+                        {"from": comp, "to": album, "hash": h}))  # fmt: skip
+    for album, _, h in pairs:
+        n += 1
+        es.append(entry(A, n, n, "tags", {"path": album, "hash": h, "fields": {"title": "e"}}))
+    out = land(base, es)
+    assert all(out.library.files[album].fields["title"] == "e" for album, _, _ in pairs)
+    assert all(
+        out.library.files[comp].fields["title"] == str(int(album[-9:-5]))
+        for album, comp, _ in pairs
+    )  # the album's copy, swapped there
+    assert 0 < seen["views"] <= 2 * k
+    whole, *views = seen["files"]
+    assert whole == len(files) and max(views) <= 2 * 100 + 1
+
+
+# ---------- rule B: a file named by the entry that put its bytes there
+
+
+@pytest.mark.parametrize("last", ["tags", "trash"])
+def test_a_change_on_audio_several_files_hold_lands_on_the_file_its_author_meant(last):
+    """Studio-PC trashes p/Y, then moves an album's copy and a compilation's copy of one audio
+    there (the second renamed "(Studio-PC)"), then changes the compilation copy by that name;
+    Laptop, apart, edits Y, which keeps it at p/Y: every rename shifts by one, and the name its
+    author gave now names the album copy on every copy. Rule B finds the file in its author's view
+    and then by the entry that put its bytes there: the compilation copy takes the change."""
+    y = merge.File(digest("Y whole"), 30, digest("audio Y"), {"title": "Y"}, None, 1)
+    x1 = merge.File(digest("X album copy"), 40, digest("audio X"), {"title": "album"}, None, 2)
+    x2 = merge.File(digest("X comp copy"), 41, digest("audio X"), {"title": "comp"}, None, 3)
+    base = Library({"p/Y.flac": y, "a/1.flac": x1, "a/2.flac": x2})
+    h = x1.hash
+    c1 = entry(C, 1, 10, "trash", {"path": "p/Y.flac", "hash": y.hash})
+    c2 = entry(C, 2, 20, "move", {"from": "a/1.flac", "to": "p/Y.flac", "hash": h})
+    c3 = entry(C, 3, 30, "move", {"from": "a/2.flac", "to": "p/Y.flac", "hash": h})
+    mine = land(base, [c1, c2, c3])
+    assert mine.library.files["p/Y (Studio-PC).flac"].origin == x2.sha256
+    named = {"path": "p/Y (Studio-PC).flac", "hash": h}
+    fields = {"fields": {"title": "edited"}} if last == "tags" else {}
+    c4 = entry(C, 4, 40, last, named | fields)
+    b1 = entry(B, 1, 15, "tags", {"path": "p/Y.flac", "hash": y.hash, "fields": {"title": "kept"}})
+    out = outcomes(base, [c1, c2, c3, c4, b1])
+    album = [f for f in out.library.files.values() if f.origin == x1.sha256]
+    assert album and album[0].fields["title"] == "album"
+    if last == "tags":
+        (comp,) = [f for f in out.library.files.values() if f.origin == x2.sha256]
+        assert comp.fields["title"] == "edited"
+    else:
+        assert [t.origin for t in out.trashed] == [x2.sha256]
+
+
+def test_a_change_made_apart_from_a_replacement_of_shared_audio_finds_the_replaced_song():
+    """Two files of one audio; Laptop replaces the first's audio, Desktop apart edits it by the
+    audio it knew: rule B finds the file Desktop meant by the entry that put its bytes there,
+    replaced since (the new rip at its path), never the other file of that audio."""
+    x1 = merge.File(digest("X 1"), 40, digest("audio X"), {"title": "one"}, None, 2)
+    x2 = merge.File(digest("X 2"), 41, digest("audio X"), {"title": "two"}, None, 3)
+    base = Library({"a/1.flac": x1, "b/2.flac": x2})
+    rip = {"sha256": digest("rip"), "size": 5, "hash": digest("audio rip")}
+    b1 = entry(B, 1, 10, "replace", {"path": "a/1.flac", "hash": x1.hash, "new": rip})
+    a1 = entry(A, 1, 20, "tags", {"path": "a/1.flac", "hash": x1.hash, "fields": {"year": 9}})
+    out = outcomes(base, [b1, a1])
+    assert out.library.files["b/2.flac"].fields == {"title": "two"}
+    assert out.library.files["a/1.flac"].fields["year"] == 9
+
+
+# ---------- a song a replacement split in two (the owner's decision A)
+
+
+def _split_world():
+    x = merge.File(digest("X whole"), 40, digest("audio X"), {"title": "X", "year": 1999}, None, 1)
+    named = {"path": "a/X.flac", "hash": x.hash}
+    rip = {"sha256": digest("rip whole"), "size": 50, "hash": digest("rip audio")}
+    return Library({"a/X.flac": x}), x, named, rip
+
+
+def test_a_trash_made_apart_from_the_replacement_that_split_a_song_is_listed():
+    """Laptop changes the song outside MusiKata's fields (ReplayGain) and sets its year; Desktop,
+    having seen both, trashes it; Studio-PC replaced its audio apart from all three. The old file
+    goes to the trash (its trash came after its own changes), the new rip stays, holding Laptop's
+    year, and the trash that lost to the replacement is listed (it was listed nowhere, and the
+    year never reached the rip)."""
+    base, x, named, rip = _split_world()
+    b1 = entry(B, 1, 10, "outside", named | {"sha256": digest("X gain"), "nonsound": digest("g")})
+    b2 = entry(B, 2, 20, "tags", named | {"fields": {"year": 2001}})
+    a1 = entry(A, 1, 30, "trash", named, seen={B: 2})
+    c1 = entry(C, 1, 40, "replace", named | {"new": rip})
+    out = outcomes(base, [b1, b2, a1, c1])
+    (kept,) = out.library.files.values()
+    assert kept.hash == rip["hash"] and kept.fields["year"] == 2001
+    assert [t.hash for t in out.trashed] == [x.hash]
+    (listing,) = conflicts(out, TRASH)
+    assert {(i.ref, i.kind) for i in listing.items} == {((C, 1), "replace"), ((A, 1), "trash")}
+
+
+def test_a_trash_of_one_rip_made_apart_from_another_replacement_lands_on_both_and_is_listed():
+    """Desktop replaces the audio and then trashes its rip; Studio-PC replaced it apart: Desktop's
+    rip goes, Studio-PC's stays, and the trash that lost to Studio-PC's replacement is listed."""
+    base, x, named, rip = _split_world()
+    rip2 = {"sha256": digest("rip 2 whole"), "size": 51, "hash": digest("rip 2 audio")}
+    a1 = entry(A, 1, 10, "replace", named | {"new": rip})
+    a2 = entry(A, 2, 20, "trash", {"path": "a/X.flac", "hash": rip["hash"]})
+    c1 = entry(C, 1, 15, "replace", named | {"new": rip2})
+    out = outcomes(base, [a1, a2, c1])
+    assert [f.hash for f in out.library.files.values()] == [rip2["hash"]]
+    assert sorted(t.hash for t in out.trashed) == sorted([x.hash, rip["hash"]])
+    assert [(i.ref, i.kind) for c in conflicts(out, TRASH) for i in c.items] == [
+        ((C, 1), "replace"), ((A, 2), "trash")]  # fmt: skip
+
+
+def test_a_file_found_one_with_another_goes_to_the_trash_never_out_of_the_folder():
+    """Laptop adds the same bytes twice where another file is ("(Laptop)", "(Laptop 2)"); Desktop
+    trashes that file apart: the first takes the plain name back and the second is the same file
+    there, one with it. The second, a file on Laptop's disk, is reported in the trash (it left
+    the folder in neither)."""
+    p = "a/Tidewater.flac"
+    base = Library({p: song_file("tidewater", year=1)})
+    rip = song_file("another song")
+    new = {"path": p, "sha256": rip.sha256, "size": rip.size, "hash": rip.hash, "fields": {}}
+    f1, f2 = entry(B, 1, 10, "file", new), entry(B, 2, 20, "file", new)
+    tr = entry(A, 1, 15, "trash", {"path": p, "hash": base.files[p].hash})
+    laptop = land(base, [f1, f2])
+    assert len(laptop.library.files) == 3
+    out = outcomes(base, [f1, f2, tr])
+    assert list(out.library.files) == [p]
+    assert len(out.library.files) + len(out.trashed) == len(laptop.library.files)
+    assert {t.sha256 for t in out.trashed} == {base.files[p].sha256, rip.sha256}
+
+
+def test_a_trash_reaches_every_file_of_a_song_split_by_a_replacement_it_never_saw():
+    """Laptop replaces the audio and trashes its rip; Studio-PC changed the old file outside
+    MusiKata's fields apart (the old file kept beside the rip), and Desktop replaced that old
+    file apart from all of it: Laptop's trash never saw Desktop's replacement, so it lands on
+    Desktop's rip too, which the replacement keeps, and is listed (it was listed nowhere)."""
+    base, x, named, rip = _split_world()
+    rip2 = {"sha256": digest("rip 2 whole"), "size": 51, "hash": digest("rip 2 audio")}
+    b1 = entry(B, 1, 10, "replace", named | {"new": rip})
+    b2 = entry(B, 2, 60, "trash", {"path": "a/X.flac", "hash": rip["hash"]})
+    c1 = entry(C, 1, 55, "outside", named | {"sha256": digest("X gain"), "nonsound": digest("g")})
+    a1 = entry(A, 1, 60, "replace", named | {"new": rip2})
+    out = outcomes(base, [b1, b2, c1, a1])
+    assert rip2["hash"] in {f.hash for f in out.library.files.values()}
+    assert rip["hash"] in {t.hash for t in out.trashed}
+    assert any((A, 1) in {i.ref for i in c.items} and (B, 2) in {i.ref for i in c.items}
+               for c in conflicts(out, TRASH))  # fmt: skip
+
+
+def test_a_renamed_file_back_from_the_trash_beside_its_taken_name_is_renamed_from_the_plain():
+    """Laptop moves a file onto p/Y ("(Laptop)"), trashes it, and moves another there, which
+    takes "(Laptop)"; Desktop's edit apart brings the first back: beside the plain name, " (Laptop
+    2)", never "(Laptop) (Laptop)"."""
+    y = merge.File(digest("Y"), 40, digest("audio Y"), {"title": "Y"}, None, 1)
+    x1 = merge.File(digest("X1"), 40, digest("audio X1"), {"title": "X1"}, None, 2)
+    x2 = merge.File(digest("X2"), 40, digest("audio X2"), {"title": "X2"}, None, 3)
+    base = Library({"p/Y.flac": y, "a/1.flac": x1, "a/2.flac": x2})
+    es = [
+        entry(B, 1, 10, "move", {"from": "a/1.flac", "to": "p/Y.flac", "hash": x1.hash}),
+        entry(B, 2, 20, "trash", {"path": "p/Y (Laptop).flac", "hash": x1.hash}),
+        entry(B, 3, 30, "move", {"from": "a/2.flac", "to": "p/Y.flac", "hash": x2.hash}),
+        entry(A, 1, 1, "settings", {"setting": "s", "value": 1}),
+        entry(A, 2, 2, "settings", {"setting": "s", "value": 2}),
+        entry(A, 3, 35, "tags", {"path": "a/1.flac", "hash": x1.hash, "fields": {"title": "e"}}),
+    ]
+    out = land(base, es)
+    assert set(out.library.files) == {"p/Y.flac", "p/Y (Laptop).flac", "p/Y (Laptop 2).flac"}
+    assert out.library.files["p/Y (Laptop 2).flac"].fields["title"] == "e"
+
+
+def test_one_file_added_on_two_computers_and_trashed_on_one_is_listed():
+    """Desktop adds N; Laptop, apart, adds the same file at the same path and trashes it: one
+    file, in the trash (an add isn't a change that keeps a song, A8.11), and the trash listed
+    against Desktop's add made apart from it (it went everywhere unlisted)."""
+    n = song_file("N", title="N")
+    add = {"path": "new/N.flac", "sha256": n.sha256, "size": n.size, "hash": n.hash,
+           "fields": {"title": "N"}}  # fmt: skip
+    es = [entry(A, 1, 10, "file", add), entry(B, 1, 20, "file", add),
+          entry(B, 2, 30, "trash", {"path": "new/N.flac", "hash": n.hash})]  # fmt: skip
+    out = outcomes(Library(), es)
+    assert out.library.files == {} and {t.sha256 for t in out.trashed} == {n.sha256}
+    (listing,) = conflicts(out, TRASH)
+    assert listing.trashed and [(i.ref, i.kind) for i in listing.items] == [
+        ((B, 2), "trash"), ((A, 1), "file")]  # fmt: skip
+    alone = outcomes(Library(), [entry(B, 1, 20, "file", add), es[2]])
+    assert alone.library.files == {} and not conflicts(alone, TRASH)
+
+
+# ---------- the stricter oracle: which change landed on which file, from the outcomes alone
+
+# what a split song (a replacement made apart from another change) still leaves: a trash some of
+# its files keep against unlisted, or a file of it in the trash by a rule the oracle reads otherwise
+OPEN = frozenset({"SPLIT-TRASH-UNLISTED", "TRASH-UNLISTED", "TRASH-RULE", "WRONG-TRASH"})
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize(
+    ("kinds", "kw"),
+    [
+        ("no replace/outside", {}),
+        ("no replace/outside", {"twins": True}),
+        ("all kinds", {"unique_outside": True}),
+        ("all kinds", {"twins": True, "unique_outside": True}),
+        ("edit outside replace sync", {}),
+    ],
+)
+@settings(deadline=None)
+@given(seed=st.integers(0, 100_000))
+def test_three_copies_changing_apart_put_every_change_on_the_file_its_author_meant(seed, kinds, kw):
+    """The stricter oracle (`tests/mergeoracle.py`): every file carries a token only it holds and
+    every change a value no other sets, so which change landed on which file is read from the
+    outcomes alone, against the file its author changed. Three copies change and sync at random:
+    no wrong song, no file lost, no value lost unlisted, no copy different, every field the latest
+    and every place the latest move's; without replacements, no problem at all."""
+    import mergeoracle
+
+    w = mergeoracle.run(seed, mergeoracle.KINDSETS[kinds], **kw)
+    found = {cls for cls, _ in w.problems}
+    allowed = OPEN if "replace" in mergeoracle.KINDSETS[kinds] else frozenset()
+    assert found <= allowed, (found, [p for p in w.problems if p[0] not in allowed][:3], w.trail)

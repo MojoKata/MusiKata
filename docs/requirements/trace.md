@@ -1541,7 +1541,7 @@ A table row is traced whole, its cells as written.
 | R20.14 | This covers a folder restored from a backup, a cloned computer and a copied folder | test_the_checks_before_logging |
 | R20.14 | A shared folder taken over by its claim (R20.20) is not "never synced". - Compared back in, a copy offers what only it holds | test_the_checks_before_logging, test_the_plan_agrees_holds_what_differs_and_offers_what_only_this_copy_holds, later: #179 |
 | R20.14 | Songs it holds that no other copy does may be songs the others moved to the trash while it was away, so they aren't sent: they are listed on it alone, a row each ("Only on this computer", R20.23), with Send to every computer and Move to trash | test_the_plan_agrees_holds_what_differs_and_offers_what_only_this_copy_holds, later: #180 |
-| R20.14 | What it lacks comes to it, and songs that differ are listed on every copy. - What a copy held before the log (the library a folder filled from already held, or what is older than the oldest entry kept) travels as the sender's song record, in parts, with how far it had seen each log; the receiver fetches the files it lacks, and nothing is logged for them. - A library's id changes only by pairing (A2.9). - The record is written whole, as the root's own files are (A2.8), at most once a minute and never on the window's thread, and also in the same step as each batch sync applies (R20.16, A8.12, A8.13) | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole, test_the_log_carries_on_from_the_snapshots_positions, test_a_record_saved_is_read_back_and_a_broken_one_set_aside_first, later: #179, later: #180 |
+| R20.14 | What it lacks comes to it, and songs that differ are listed on every copy. - What a copy held before the log (the library a folder filled from already held, or what is older than the oldest entry kept) travels as the sender's song record, in parts, with how far it had seen each log; the receiver fetches the files it lacks, and nothing is logged for them. - A library's id changes only by pairing (A2.9). - The record is written whole, as the root's own files are (A2.8), at most once a minute and never on the window's thread, and also in the same step as each batch sync applies (R20.16, A8.12, A8.13) | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole, test_the_log_carries_on_from_the_snapshots_base, test_a_newcomer_filled_at_any_moment_ends_as_the_others_with_their_listings, test_a_record_saved_is_read_back_and_a_broken_one_set_aside_first, later: #179, later: #180 |
 
 ## 20.15. What moves
 
@@ -1586,6 +1586,7 @@ A table row is traced whole, its cells as written.
 | R20.16 | "Couldn't apply: 2 changes from Laptop"), saying why, with Retry | test_each_reason_from_the_error_a_step_met, later: #180 |
 | R20.16 | A delete is never done on a drive with no trash. - The folder must be there | test_a_drive_without_a_trash_refuses_a_delete, test_a_step_that_fails_is_set_aside_with_why_and_the_rest_flow |
 | R20.16 | Sync writes nothing unless the folder's root.json with the paired library id can be read | test_root_json_missing_unreadable_or_anothers_writes_nothing, test_root_json_and_the_claim_are_read_again_before_each_step |
+| R20.16 | Nor does it write in a linked folder (R2.3.2) without the mark of this library the scan leaves in it the first time it reaches it | test_a_linked_folder_not_reached_gets_no_step_and_is_said_away, test_a_linked_folder_is_reached_only_with_this_librarys_mark, later: #179 |
 
 ## 20.17. File names
 
@@ -1611,8 +1612,8 @@ A table row is traced whole, its cells as written.
 | Item | Sentence starts | Shown by |
 |---|---|---|
 | R20.19 | Room, pause and speed. - The room rule | statement |
-| R20.19 | Sync never fills a disk past 10 % free, or 5 GB if that is less, checked before each file | test_a_file_needs_room_above_the_floor_and_the_run_says_how_much_more, test_room_short_for_one_file_of_many_counts_what_is_left, test_room_short_asks_nothing_says_what_more_is_needed_and_carries_on_once_there_is |
-| R20.19 | At that floor it stops, the card's tooltip says how much more room is needed | test_room_short_for_one_file_of_many_counts_what_is_left, test_room_short_counts_every_file_left, later: #179 |
+| R20.19 | Sync never fills a disk past 10 % free, or 5 GB if that is less, checked before each file | test_the_floor_is_the_lesser_of_10_percent_and_5_gb, test_free_space_at_just_above_and_just_below_the_floor, test_a_file_fetched_is_never_asked_for_room_again_at_its_place, test_room_short_asks_nothing_says_what_more_is_needed_and_carries_on_once_there_is, later: #179 |
+| R20.19 | At that floor it stops, the card's tooltip says how much more room is needed | test_a_size_larger_than_all_the_room_there_is, test_room_short_counts_every_file_left, later: #179 |
 | R20.19 | The tooltip then says "Paused", and a pause lasts across restarts. - A speed limit on the Sync page | test_pause_mid_file_keeps_the_waiting_file_and_resume_after_a_restart_finishes, test_the_simulation_pauses_mid_fill_and_resumes_after_a_restart, later: #179 |
 | R20.19 | Off (the default) or a number of MB/s | test_the_speed_limit_is_off_or_megabytes_a_second, test_the_bucket_arithmetic, test_one_limit_over_what_a_copy_sends_and_receives, test_the_logs_data_frames_go_as_the_bucket_lets_them_and_those_received_count, later: #179 |
 

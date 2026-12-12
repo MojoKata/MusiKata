@@ -23,7 +23,7 @@ import os
 import time
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from syncsim import LIBRARY, computer_id, digest, log_id, rows_of, song_file
 
@@ -140,7 +140,8 @@ def test_a_record_whose_envelope_isnt_one_is_no_record_and_says_why(change):
         "a row",
         {"size": 1, "hash": digest("a")},
         {"path": "", "hash": digest("a")},
-        {"path": "a\x07.flac", "hash": digest("a")},
+        {"path": "a\\b.flac", "hash": digest("a")},
+        {"path": ".musikata./x.flac", "hash": digest("a")},
         {"path": "/abs.flac", "hash": digest("a")},
         {"path": "../up.flac", "hash": digest("a")},
         {"path": "a//b.flac", "hash": digest("a")},
@@ -155,12 +156,24 @@ def test_a_record_whose_envelope_isnt_one_is_no_record_and_says_why(change):
         {"path": "a.m3u8", "sha256": digest("a"), "lines": "x"},
     ],
 )
-def test_a_row_that_isnt_one_is_dropped_and_said_the_rest_kept(row):
+def test_a_row_that_isnt_one_is_kept_unread_and_said_the_rest_read(row):
+    """A row this version can't read (a later one's, or broken) is kept as it is and written
+    back, never dropped (it was, and its file was logged new after every start)."""
     data = a_record().to_file()
     data["songs"] = [row, *data["songs"]]
     found = record.from_file(data)
     assert found.record is not None and found.record.rows == a_record().rows
-    assert len(found.problems) == 1 and "passed by" in found.problems[0]
+    assert len(found.problems) == 1 and "kept unread" in found.problems[0]
+    assert found.record.unread == (row,) and row in found.record.to_file()["songs"]
+
+
+def test_a_rows_path_is_a_path_not_display_text():
+    """A name with a control or bidi character, which any filesystem holds, is read back as it was
+    written (it was refused, and its file logged new after every start)."""
+    odd = [song("a\x07.flac", "1"), song("b/\u202ex.flac", "2"), song("c/x\n.flac", "3")]
+    r = dataclasses.replace(a_record(), rows=by_path(*odd))
+    found = record.from_file(json.loads(json.dumps(r.to_file())))
+    assert found.problems == () and found.record.rows == r.rows
 
 
 def test_a_path_twice_keeps_the_first_and_a_row_reads_in_upper_case_hex_as_lower():
@@ -328,8 +341,113 @@ def test_an_earlier_entry_a_member_holds_otherwise_is_a_fork_through_this_copys_
 
 
 def test_every_why_has_words_for_the_list_of_copies():
-    for why in (MISSING, OTHER, NEVER, BEHIND, FORKED, NEWER, UNHEARD):
+    for why in (MISSING, OTHER, NEVER, BEHIND, FORKED, NEWER, UNHEARD, record.CUT, record.LOST):
         assert record.WHY[why]
+
+
+def test_a_fresh_identity_still_waits_on_its_comparison_after_a_batch_lands():
+    """A batch applied before the comparison brings the record's rows up but leaves it waiting:
+    the next scan logs nothing (it logged the whole library as new files once the batch's close
+    ended the wait); only the comparison's end (`compared`) lets it log."""
+    log = logs.Log(log_id(7))
+    waiting = record.fresh(LIBRARY, log_id(7), ME)
+    got = waiting.after(log, by_path(song("New/from-laptop.flac", "nine")))
+    assert got.compare and judged(got, synced=log_id(7), heard={}).what == COMPARE
+    assert judged(got.compared(), synced=log_id(7), heard={}).what == LOG
+
+
+def _logged(log, diff, t0=1_765_465_200_000):
+    out = []
+    for change in diff.changes:
+        kw = {"name": "Desktop"} if change.kind in logs.PLACING else {}
+        e = log.make(ME, t0 + log.highest(log.own), change.kind, change.description,
+                     change.changes, **kw)  # fmt: skip
+        log.add(e, 0)
+        log.mark_applied(log.own, e.n)
+        out.append(e)
+    return out
+
+
+def test_a_crash_between_logging_a_scan_and_writing_the_record_brings_it_up_logging_nothing():
+    """A scan's entries logged, then a crash before record.json was written: at the next start
+    the record is behind its own log (UP), brought up from the entries past it, and the scan logs
+    nothing again (it logged the same changes a second time, and their echo then won over a
+    change made elsewhere meanwhile)."""
+    rows = by_path(song("A/1.flac", "one", title="a"), song("A/2.flac", "two"), other("A/c.jpg"),
+                   other("A/list.m3u8", "l1"))  # fmt: skip
+    rows["A/list.m3u8"] = dataclasses.replace(rows["A/list.m3u8"], lines=(("A/1.flac", None),))
+    log = logs.Log(OWN)
+    rec = record.start(LIBRARY, OWN, ME, rows.values()).after(log, rows)
+    scan = by_path(
+        song("B/1.flac", "one", title="b"),  # moved and retitled
+        dataclasses.replace(other("A/c.jpg"), path="A/c.jpg"),
+        song("A/3.flac", "three", sha=digest("3 whole")),  # new
+        dataclasses.replace(song("A/2.flac", "rip"), sha256=digest("rip whole")),  # replaced
+        dataclasses.replace(rows["A/list.m3u8"], lines=(("B/1.flac", None),)),
+    )
+    scan["A/c.jpg"] = other("A/c.jpg", "c2")  # changed in place: a replace of a file
+    diff = difference(rec.rows, scan, whole=whole)
+    entries = _logged(log, diff)
+    assert len(entries) > 2
+    mine = lambda n: log.fingerprint_at(OWN, n)  # noqa: E731
+    v = check(rec, library=LIBRARY, synced=OWN, heard={}, mine=mine, own=(1, log.highest(OWN)))
+    assert v.what == record.UP
+    up = record.bring_up(rec, entries)
+    assert (up.n, up.fingerprint) == (log.highest(OWN), entries[-1].fingerprint)
+    assert up.seen[OWN] == (up.n, up.fingerprint)
+    assert difference(up.rows, scan, whole=whole).changes == ()
+    assert check(up, library=LIBRARY, synced=OWN, heard={}, mine=mine,
+                 own=(1, log.highest(OWN))).what == LOG  # fmt: skip
+
+
+def test_bring_up_takes_each_kind_a_scan_logs_and_passes_by_the_rest():
+    rows = by_path(song("A/1.flac", "one", title="a"), song("A/2.flac", "two", sha=digest("w2")))
+    rows["P/x.m3u8"] = Row("P/x.m3u8", 5, None, digest("p"), rule={"genre": "Pop"})
+    rec = Record(LIBRARY, OWN, ME, rows=rows)
+    log = logs.Log(OWN)
+    changes = [
+        (logs.OUTSIDE, [{"path": "A/1.flac", "hash": digest("one"), "sha256": digest("o"),
+                         "nonsound": digest("gain")}]),
+        (logs.TAGS, [{"path": "A/2.flac", "hash": digest("two"), "fields": {"year": 3}}]),
+        (logs.RULE, [{"path": "P/x.m3u8", "rule": {"genre": "Rock"}}]),
+        (logs.MISSING, [{"path": "A/1.flac", "hash": digest("one"), "size": 100}]),
+        (logs.SETTINGS, [{"setting": "x", "value": 1}]),
+        (logs.RATING, [{"path": "A/2.flac", "hash": digest("two"), "stars": 3}]),  # ratings.json's
+        (logs.MOVE, [{"from": "nowhere.flac", "to": "x.flac", "hash": digest("x")}]),
+        (logs.FILE, [{"path": "../bad.flac", "sha256": digest("b")}, "not a change"]),
+    ]  # fmt: skip
+    entries = []
+    for kind, cs in changes:
+        kw = {"name": "Desktop"} if kind in logs.PLACING else {}
+        e = log.make(ME, 1_765_465_200_000, kind, kind, cs, **kw)
+        log.add(e, 0)
+        entries.append(e)
+    other_log = logs.make(THEIRS, 1, logs.NONE, ME, 0, {}, logs.TAGS, "t", [])
+    up = record.bring_up(rec, [*entries, other_log])
+    assert sorted(up.rows) == ["A/2.flac", "P/x.m3u8"]
+    assert up.rows["A/2.flac"].fields == {"year": 3} and up.rows["A/2.flac"].sha256 is None
+    assert up.rows["P/x.m3u8"].rule == {"genre": "Rock"}
+    assert record.bring_up(rec, [other_log]) is rec
+
+
+@pytest.mark.parametrize(
+    "own,mine,verdict",
+    [
+        ((1, 5), {3: digest("entry 3")}.get, (record.UP, "")),
+        ((5, 9), {3: digest("entry 3")}.get, (FRESH, record.LOST)),  # entries 4 gone
+        ((1, 5), {3: digest("another 3")}.get, (FRESH, FORKED)),
+        ((1, 5), None, (FRESH, record.LOST)),
+        ((1, 3), None, (LOG, "")),  # not behind
+    ],
+)
+def test_a_record_behind_its_own_log(own, mine, verdict):
+    assert tuple(dataclasses.astuple(judged(own=own, mine=mine))) == verdict
+
+
+def test_a_batch_cut_short_whose_record_cant_be_read_takes_a_fresh_identity():
+    """batch.json left at start and unreadable: its half-made writes can't be told from this
+    computer's, so the folder is compared, never logged as this computer's changes."""
+    assert tuple(dataclasses.astuple(judged(cut=True))) == (FRESH, record.CUT)
 
 
 def test_a_record_after_logging_takes_its_counter_positions_and_rows_from_the_log():
@@ -337,7 +455,7 @@ def test_a_record_after_logging_takes_its_counter_positions_and_rows_from_the_lo
     e = log.make(ME, 1_765_465_200_000, logs.TAGS, "Year on 1 song", [{"path": SONG}])
     log.add(e, 0)
     log.mark_applied(OWN, 1)
-    r = record.fresh(LIBRARY, OWN, ME).after(log, by_path(song()))
+    r = record.fresh(LIBRARY, OWN, ME).after(log, by_path(song())).compared()
     assert (r.n, r.fingerprint, r.seen, r.compare) == (
         1,
         e.fingerprint,
@@ -548,7 +666,7 @@ def test_whats_left_out_logs_nothing(is_song, case, left_out):
     kw = {
         "held": {"held": paths},
         "unreachable": {"unreachable": [folder]},
-        "made": {"made": paths},
+        "made": {"made": {p: by_path(*after).get(p) for p in paths}},
     }[left_out]
     diff = difference(by_path(*before), by_path(*after), whole=whole, **kw)
     if left_out == "held":
@@ -560,6 +678,145 @@ def test_whats_left_out_logs_nothing(is_song, case, left_out):
         return
     assert diff.changes == ()
     assert diff.rows == by_path(*(before if left_out == "unreachable" else after))
+
+
+def _nfd(p):
+    import unicodedata
+
+    return unicodedata.normalize("NFD", p)
+
+
+ACCENTED = "Beyoncé/Déjà Vu.flac"
+
+
+def test_a_scan_reading_names_in_another_unicode_form_logs_nothing():
+    """The record holds NFC (a snapshot's, a batch's), the scan reads NFD (macOS): the same files,
+    nothing logged (each accented path was logged as a move, which won over a real move made
+    apart), the rows taken under the scan's spelling."""
+    rec = by_path(song(ACCENTED, year=2006), other("Beyoncé/cover.jpg"))
+    scan = by_path(song(_nfd(ACCENTED), year=2006), other(_nfd("Beyoncé/cover.jpg")))
+    d = difference(rec, scan, whole=whole)
+    assert d.changes == () and sorted(d.rows) == sorted(scan)
+    changed = by_path(song(_nfd(ACCENTED), year=2007), other(_nfd("Beyoncé/cover.jpg")))
+    assert kinds(difference(rec, changed, whole=whole)) == [
+        (logs.TAGS, [{"path": _nfd(ACCENTED), "hash": digest("one"), "fields": {"year": 2007}}])
+    ]
+
+
+def test_two_forms_of_one_name_that_are_two_files_stay_two():
+    """On Linux both forms can be files: each matched by its exact path first."""
+    both = by_path(song(ACCENTED, "one"), song(_nfd(ACCENTED), "two"))
+    assert difference(both, both, whole=whole).changes == ()
+    gone = difference(both, by_path(song(_nfd(ACCENTED), "two")), whole=whole)
+    assert kinds(gone) == [(logs.MISSING, [{"path": ACCENTED, "hash": digest("one"), "size": 100}])]
+
+
+@pytest.mark.parametrize("kw", ["excluded", "unreachable", "included", "held", "made"])
+def test_folders_and_paths_given_in_another_form_are_the_scans(kw):
+    """An exclusion, an unreachable or included folder, R2.10.1's question and a batch's paths
+    named in NFC over a record and a scan in NFD: each applies (an NFC exclusion over an NFD
+    record had every song logged missing)."""
+    rec = by_path(song(_nfd(ACCENTED), year=2006))
+    scan = by_path(song(_nfd("Beyoncé/new.flac"), "two"))
+    given = {
+        "excluded": {"excluded": ["Beyoncé"]},
+        "unreachable": {"unreachable": ["Beyoncé"]},
+        "included": {"included": ["Beyoncé"]},
+        "held": {"held": [ACCENTED]},
+        "made": {"made": {ACCENTED: None, "Beyoncé/new.flac": scan[_nfd("Beyoncé/new.flac")]}},
+    }[kw]
+    d = difference(rec, scan, whole=whole, **given)
+    assert [c.kind for c in d.changes] == ([logs.FILE] if kw == "held" else [])
+    assert record.under(_nfd("Beyoncé/x.flac"), ["Beyoncé"])
+
+
+def test_a_change_at_a_path_a_batch_names_is_logged_unless_it_is_what_the_batch_made():
+    """A batch (crashed) was to set the year on A/s.flac and fetch B/new.flac; before MusiKata
+    started again the user retitled A/s.flac and put a song of their own at B/new.flac: both are
+    the user's, logged against what the batch said (both were taken as sync's)."""
+    rec = by_path(song("A/s.flac", title="a"))
+    said = {
+        "A/s.flac": song("A/s.flac", title="a", year=2001),
+        "B/new.flac": song("B/new.flac", "fetched", sha=digest("fetched whole")),
+    }
+    as_made = by_path(*said.values())
+    d = difference(rec, as_made, made=said, whole=whole)
+    assert d.changes == () and d.rows == as_made
+    users = by_path(song("A/s.flac", title="the user's", year=2001),
+                    song("B/new.flac", "the user's own", sha=digest("own whole")))  # fmt: skip
+    d = difference(rec, users, made=said, whole=whole)
+    assert [(c.kind, [x["path"] for x in c.changes]) for c in d.changes] == [
+        (logs.REPLACE, ["B/new.flac"]), (logs.TAGS, ["A/s.flac"])]  # fmt: skip
+    assert d.changes[1].changes[0]["fields"] == {"title": "the user's"}
+    trashed = difference(rec, by_path(song("A/s.flac", "mine")), made={"A/s.flac": None},
+                         whole=whole)  # fmt: skip
+    assert [c.kind for c in trashed.changes] == [logs.FILE]  # put there after the batch's trash
+
+
+def test_a_scan_begun_before_the_record_was_last_written_is_stale():
+    assert record.stale(10, 11) and not record.stale(11, 11) and not record.stale(12, 11)
+
+
+def test_files_of_one_audio_pair_their_moves_by_their_own_bytes_first():
+    """An album's copy and a compilation's of one audio: one deleted, the other moved. The move is
+    the bytes that moved (the deleted one's was logged moved, the live one missing and, elsewhere,
+    trashed)."""
+    rec = by_path(
+        song("X/s.flac", "one", sha=digest("x whole"), nonsound="nx", album="X"),
+        song("Y/s.flac", "one", sha=digest("y whole"), nonsound="ny", album="Comp"),
+    )
+    scan = by_path(song("Z/s.flac", "one", sha=digest("y whole"), nonsound="ny", album="Comp"))
+    d = difference(rec, scan, whole=whole)
+    assert [(c.kind, [x.get("from", x.get("path")) for x in c.changes]) for c in d.changes] == [
+        (logs.MOVE, ["Y/s.flac"]), (logs.MISSING, ["X/s.flac"])]  # fmt: skip
+    unknown = {p: dataclasses.replace(r, sha256=None) for p, r in rec.items()}  # by fingerprint
+    d = difference(unknown, {"Z/s.flac": dataclasses.replace(scan["Z/s.flac"], sha256=None)},
+                   whole=whole)  # fmt: skip
+    assert d.changes[0].changes[0]["from"] == "Y/s.flac"
+
+
+def test_a_file_of_shared_audio_moved_off_a_path_another_file_now_holds_is_that_move():
+    """A/s4 and a/s3 share audio: the user deletes A/s4, moves a/s3 away and puts another song at
+    a/s3. The move is a/s3's (its path now another file's), never A/s4's with a replace at a/s3,
+    which trashed the live file everywhere while the deleted one's bytes lived on."""
+    rec = by_path(song("A/s4.flac", "one", album="A"), song("a/s3.flac", "one", album="B"))
+    scan = by_path(song("b/s3.flac", "one", nonsound="m", album="B2"),
+                   song("a/s3.flac", "other", sha=digest("o whole")))  # fmt: skip
+    d = difference(rec, scan, whole=whole)
+    kinds_ = {c.kind: [dict(x) for x in c.changes] for c in d.changes}
+    assert [x["from"] for x in kinds_[logs.MOVE]] == ["a/s3.flac"]
+    assert logs.REPLACE not in kinds_ and [x["path"] for x in kinds_[logs.FILE]] == ["a/s3.flac"]
+    assert [x["path"] for x in kinds_[logs.MISSING]] == ["A/s4.flac"]
+
+
+def test_a_playlist_read_as_none_once_waits_and_loses_nothing():
+    """A smart playlist cut short while written reads as no playlist: it waits, as an unreadable
+    song does (its rule was logged null, and every copy's playlist file trashed by the next
+    scan's replace); read again unchanged, nothing is logged."""
+    smart = Row(LIST, 10, None, digest("v1"), None, {}, None, None, {"rating": 4})
+    garbled = Row(LIST, 4, None, digest("garbled"))
+    d = difference({LIST: smart}, {LIST: garbled}, whole=whole)
+    assert d.changes == () and d.waiting == (LIST,) and d.rows[LIST] == smart
+    assert difference(d.rows, {LIST: smart}, whole=whole).changes == ()
+    plain = Row(LIST, 10, None, digest("v1"), lines=(("A/s.flac", digest("one")),))
+    d = difference({LIST: plain}, {LIST: garbled}, whole=whole)
+    assert d.changes == () and d.rows[LIST] == plain
+
+
+def test_a_field_null_is_the_same_as_absent_in_two_rows():
+    assert song(year=None).same_as(song()) and not song(year=1).same_as(song())
+
+
+def test_the_plan_matches_the_exact_path_before_a_case_twin():
+    """The receiver holds the case twins a/Song.flac and a/song.flac as the sender does: each
+    agrees with its own (one was held as a name clash); a sender holding only a/song.flac agrees
+    with it, never matched to a/Song.flac as two files at one path."""
+    twins = by_path(song("a/Song.flac", "1"), song("a/song.flac", "2"))
+    p = plan(twins, twins)
+    assert sorted(t.path for t, _ in p.agree) == ["a/Song.flac", "a/song.flac"] and not p.held
+    p = plan(by_path(song("a/song.flac", "2")), twins)
+    assert [(t.path, m.path) for t, m in p.agree] == [("a/song.flac", "a/song.flac")]
+    assert [r.path for r in p.here] == ["a/Song.flac"] and not p.held
 
 
 def test_r2_10_1s_question_open_remove_and_keep_them():
@@ -580,7 +837,42 @@ def test_a_folder_excluded_is_forgotten_and_one_included_again_compared_never_lo
     diff = difference(by_path(inside, outside_), by_path(outside_), excluded=["Old"])
     assert diff.changes == () and diff.rows == by_path(outside_)
     back = difference(diff.rows, by_path(inside, outside_), included=["Old/"])
-    assert back.changes == () and back.compare == ("Old/a.flac",) and back.rows == diff.rows
+    assert back.changes == () and back.compare == ("Old/a.flac",)
+    assert back.rows == by_path(inside, outside_)  # the record holds it: compared, never logged
+    assert difference(back.rows, by_path(inside, outside_)).changes == ()  # a restart after
+
+
+def test_a_song_moved_into_or_out_of_a_folder_that_cant_be_reached_is_never_file_and_missing():
+    """Moved into a linked folder whose drive is away: the song gone waits (it was logged missing,
+    then a file when the drive came back); moved out of one: a move from there (it was a new
+    file, then missing)."""
+    into = difference(by_path(song("A/s.flac")), {}, unreachable=["NAS"])
+    assert into.changes == () and into.waiting == ("A/s.flac",) and "A/s.flac" in into.rows
+    out = difference(by_path(song("NAS/s.flac")), by_path(song("B/s.flac")), unreachable=["NAS"])
+    assert kinds(out) == [(logs.MOVE, [{"from": "NAS/s.flac", "to": "B/s.flac",
+                                        "hash": digest("one")}])]  # fmt: skip
+    assert sorted(out.rows) == ["B/s.flac"]
+
+
+def test_a_file_gone_while_a_new_one_of_its_size_waits_on_its_hash_waits_too():
+    """A booklet moved while its whole hash can't be worked out (locked): missing now and a new
+    file at the next scan, as it was, or a move once hashed."""
+    rec = by_path(other("A/booklet.pdf", "booklet"), song("A/s.flac"))
+    scan = by_path(Row("B/booklet.pdf", 50, None, None), song("A/s.flac"))
+    d = difference(rec, scan, whole=lambda p: None)
+    assert d.changes == () and "A/booklet.pdf" in d.rows
+    d2 = difference(d.rows, by_path(other("B/booklet.pdf", "booklet"), song("A/s.flac")))
+    assert [c.kind for c in d2.changes] == [logs.MOVE]
+
+
+def test_a_song_without_a_fingerprint_yet_changed_outside_is_told_by_its_whole_hash():
+    """The record has no fingerprint for it yet but its whole hash: the scan finding other bytes
+    with the same fields is an outside change (it took any silently)."""
+    before = song(sha=digest("w1"), nonsound=None)
+    now = dataclasses.replace(before, sha256=digest("w2"), nonsound=digest("n2"))
+    assert [c.kind for c in difference(by_path(before), by_path(now)).changes] == [logs.OUTSIDE]
+    same = dataclasses.replace(before, nonsound=digest("n2"))
+    assert difference(by_path(before), by_path(same)).changes == ()
 
 
 def test_the_whole_root_unreachable_keeps_everything():
@@ -743,10 +1035,12 @@ def changed_folder(folder, ops):
 
 @settings(deadline=None)
 @given(disk_ops())
+@example(spec=(1, 0, [("replace", 0, 0), ("case", 0, 0)]))  # renamed beside a case twin missing
 def test_the_difference_logged_and_landed_holds_every_file_the_scan_found(spec):
     """Whatever was done to a folder outside MusiKata, the scan's difference, logged and landed by
     the merge over the record, holds every file the scan found with its content, at its path or,
-    where a file found missing still holds that path (missing isn't a delete), renamed beside it;
+    where a file found missing still holds that path or its name in another case (missing isn't a
+    delete), renamed beside it;
     and every file found missing is still in the library. The record taken is the folder."""
     songs, files, ops = spec
     before = a_folder(songs, files)
@@ -760,7 +1054,8 @@ def test_the_difference_logged_and_landed_holds_every_file_the_scan_found(spec):
         mine = (r.ident, merge.canonical(dict(r.fields)))
         f = out.get(path)
         if f is None or (f.ident, merge.canonical(f.fields)) != mine:
-            assert path in missing and mine in content, (path, diff.changes)
+            held = {merge.name_key(m) for m in missing}  # one name, case set aside (A8.11)
+            assert merge.name_key(path) in held and mine in content, (path, diff.changes)
             continue
         was = [b for b in before.values() if b.key == r.key]
         if was and was[0].fields == r.fields:  # its fields unchanged: outside's fingerprint lands
@@ -779,10 +1074,22 @@ def many_rows(n):
     ))  # fmt: skip
 
 
+def a_snapshot(rows, values=None, seen=None):
+    """A snapshot of a merge base holding `rows` (each with a whole hash) and `values`."""
+    files = {p: merge.File(r.sha256 or whole(p), r.size, r.hash, dict(r.fields), r.nonsound, 0)
+             for p, r in rows.items()}  # fmt: skip
+    base = merge.Library(files, values or {("setting", "tags.history_days"): 90})
+    seen = {THEIRS: (7, digest("theirs 7"))} if seen is None else seen
+    return record.snapshot(LIBRARY, OWN, base, seen, {OWN: (3, digest("entry 3"))} | seen)
+
+
 def test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole():
-    r = dataclasses.replace(a_record(), rows=many_rows(6000))
-    messages = parts(r)
+    """The sender's merge base, its files with their whole hashes and its values, how far it holds
+    each log and how far the sender had applied each, in parts of one id and format."""
+    snap = a_snapshot(many_rows(6000), {("setting", "a"): 1, ("rule", "x.m3u8"): {"genre": "Pop"}})
+    messages = parts(snap)
     assert len(messages) > 1
+    assert {(m["format"], m["id"]) for m in messages} == {(record.FORMAT, snap.id)}
     reader, gather = wire.Reader(), Assembler()
     got = None
     for m in messages:
@@ -790,25 +1097,49 @@ def test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole():
         (item,) = reader.feed(wire.encode(m))
         got = gather.feed(item)
         assert (got is None) == (m is not messages[-1])
-    assert got == record.Snapshot(LIBRARY, OWN, r.seen, r.rows)
+    assert got == snap and all(r.sha256 for r in got.rows.values())
+    assert got.base == merge.Library(
+        {p: merge.File(r.sha256, r.size, r.hash, dict(r.fields), r.nonsound, 0)
+         for p, r in sorted(got.rows.items())}, dict(snap.values))  # fmt: skip
+
+
+def test_a_snapshots_id_is_its_content_so_two_snapshots_parts_never_mix():
+    one, two = a_snapshot(many_rows(100)), a_snapshot(many_rows(101))
+    assert one.id == a_snapshot(many_rows(100)).id != two.id
+    a, b = parts(one, room=3000), parts(two, room=3000)
+    gather = Assembler()
+    gather.feed(a[0])
+    with pytest.raises(RecordError, match="another snapshot"):
+        gather.feed(b[1] | {"parts": a[0]["parts"]})
+
+
+def test_a_snapshot_of_a_newer_format_is_refused_saying_to_update():
+    (only,) = parts(a_snapshot({}))
+    with pytest.raises(RecordError, match="newer format"):
+        Assembler().feed(only | {"format": record.FORMAT + 1})
 
 
 def test_a_snapshot_packs_each_message_to_its_room_and_an_empty_one_is_one_message():
-    r = dataclasses.replace(a_record(), rows=many_rows(300))
-    small = parts(r, room=4000)
+    snap = a_snapshot(
+        many_rows(300), {("list", f"p{i}.m3u8"): [["a", None]] * 20 for i in range(9)}
+    )
+    small = parts(snap, room=4000)
     assert all(record._size(m) <= 4000 for m in small) and len(small) > 5
     gather = Assembler()
     for m in small[:-1]:
         assert gather.feed(m) is None
-    assert gather.feed(small[-1]).rows == r.rows
-    (only,) = parts(dataclasses.replace(a_record(), rows={}))
+    last = gather.feed(small[-1])
+    assert last.rows == snap.rows and last.values == snap.values
+    (only,) = parts(a_snapshot({}, {}))
     assert Assembler().feed(only).rows == {}
 
 
-def test_a_row_past_what_a_message_carries_is_refused():
+def test_a_row_or_a_value_past_what_a_message_carries_is_refused():
     big = song(lyrics="x" * 5000)
     with pytest.raises(RecordError, match="past what a message carries"):
-        parts(dataclasses.replace(a_record(), rows=by_path(big)), room=4000)
+        parts(a_snapshot(by_path(big)), room=4000)
+    with pytest.raises(RecordError, match="past what a message carries"):
+        parts(a_snapshot({}, {("list", "big.m3u8"): [["x" * 90, None]] * 50}), room=4000)
 
 
 @pytest.mark.parametrize(
@@ -819,21 +1150,36 @@ def test_a_row_past_what_a_message_carries_is_refused():
         lambda ms: [ms[0] | {"type": "records"}],
         lambda ms: [ms[0] | {"part": "0"}],
         lambda ms: [ms[0] | {"parts": 0}],
+        lambda ms: [ms[0] | {"format": "1"}],
+        lambda ms: [{k: v for k, v in ms[0].items() if k != "id"}],
+        lambda ms: [ms[0], ms[1] | {"id": digest("another")}],
         lambda ms: [ms[0], ms[1] | {"library": computer_id(7)}],
         lambda ms: [ms[0], ms[1] | {"parts": 9}],
         lambda ms: [ms[0] | {"log": "x"}],
         lambda ms: [ms[0] | {"seen": {"x": 1}}],
+        lambda ms: [ms[0] | {"upto": {"x": 1}}],
         lambda ms: [ms[0] | {"songs": "none"}],
+        lambda ms: [ms[0] | {"values": {}}],
+        lambda ms: [ms[0] | {"values": [["nowhere", "k", 1]]}],
+        lambda ms: [ms[0] | {"values": [["setting", 3, 1]]}],
         lambda ms: [ms[0] | {"songs": [{"path": "../x", "hash": digest("x")}]}],
+        lambda ms: [ms[0] | {"songs": [{"path": "x.flac", "hash": digest("x")}]}],  # no whole
         lambda ms: [ms[0], ms[1] | {"songs": ms[0]["songs"][:1]}],  # a path twice
     ],
 )
 def test_a_snapshot_message_that_isnt_the_next_part_of_one_is_refused(spoil):
-    ms = parts(dataclasses.replace(a_record(), rows=many_rows(100)), room=3000)
+    ms = parts(a_snapshot(many_rows(100)), room=3000)
     gather = Assembler()
     with pytest.raises(RecordError):
         for m in spoil(ms):
             gather.feed(m)
+
+
+def test_a_copys_merge_base_holds_each_log_from_its_chains_base():
+    log = logs.Log(OWN)
+    log.begin(THEIRS, 7, digest("theirs 7"))
+    log.add(logs.make(log_id(3), 1, logs.NONE, computer_id(3), 0, {}, logs.TAGS, "t", []), 0)
+    assert record.bases(log) == {THEIRS: (7, digest("theirs 7"))}
 
 
 def test_the_plan_fills_an_empty_folder_with_every_file_fetched():
@@ -925,9 +1271,11 @@ def test_any_two_libraries_plan_deletes_nothing_and_overwrites_nothing(both):
     assert not set(fetched) & {merge.name_key(x) for x in mine}
 
 
-def test_the_log_carries_on_from_the_snapshots_positions():
-    """A log held none of begun there: entries up to it passed by, the next taken; one held less
-    or more marked applied up to it; a fingerprint not the one held there said, that log left."""
+def test_the_log_carries_on_from_the_snapshots_base():
+    """A log held none of begun at the base: entries up to it passed by, the next taken; one held
+    less or more counted applied up to it (a receiver that applied more keeps it, its entries
+    landing over the base); a fingerprint not the one held there, or a log dropped here past the
+    base, said, that log left."""
     a, b, c = log_id(5), log_id(6), log_id(7)
     sender = logs.Log(a)
     made = []
@@ -942,8 +1290,14 @@ def test_the_log_carries_on_from_the_snapshots_positions():
     seen = {a: (2, made[1].fingerprint), b: (5, digest("b5")), OWN: (9, digest("own")),
             c: (1, digest("not held"))}  # fmt: skip
     receiver.add(logs.make(c, 1, logs.NONE, computer_id(7), 0, {}, logs.TAGS, "t", []), 0)
+    d = log_id(8)
+    receiver.begin(d, 9, digest("d9"))  # dropped here past the snapshot's base
+    seen[d] = (4, digest("d4"))
     problems = carry_on(receiver, seen)
-    assert problems == [f"{c} 1: the snapshot's isn't the entry held here"]
+    assert problems == [
+        f"{c} 1: the snapshot's isn't the entry held here",
+        f"{d} 4: dropped here past the snapshot's base",
+    ]
     assert receiver.check(made[0]) == logs.OLD and receiver.check(made[1]) == logs.DUPLICATE
     assert receiver.check(made[2]) == logs.NEW
     assert receiver.applied[a] == 2 and receiver.applied[b] == 5 and OWN not in receiver.applied
@@ -974,13 +1328,14 @@ def test_50000_songs_are_differenced_sent_and_planned_in_seconds():
     took = time.process_time() - start
     assert {c.kind: len(c.changes) for c in diff.changes} == {logs.MOVE: 5000, logs.TAGS: 7143}
     assert took < 5, took
-    r = dataclasses.replace(a_record(), rows=diff.rows)
+    sent = {p: dataclasses.replace(r, sha256=whole(p)) for p, r in diff.rows.items()}
+    snap = a_snapshot(sent)
     start = time.process_time()
     gather = Assembler()
-    for m in parts(r):
+    for m in parts(snap):
         got = gather.feed(m)
     took = time.process_time() - start
-    assert got.rows == diff.rows and took < 5, took
+    assert got.rows == snap.rows and len(got.rows) == len(sent) and took < 5, took
     start = time.process_time()
     p = plan(got.rows, scanned)
     took = time.process_time() - start
@@ -1072,10 +1427,12 @@ def test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing(se
     sim.scan(1, disk)
     sim.heal(without=(2,))
     made_before = {c.n: c.log.highest(c.log.own) for c in sim.copies}
-    p = sim.fill(2, 1)
+    sim.fill(2, 1)
+    assert sim.copies[2].folder.files == {}  # waiting on the entries its sender keeps
+    sim.heal()
+    p = sim.copies[2].fill_plan
     assert {r.path for r in p.fetch} == set(sim.copies[1].folder.files) and not p.held
     assert {c.n: c.log.highest(c.log.own) for c in sim.copies} == made_before
-    sim.heal()
     files = sorted(sim.copies[0].folder.files)
     sim.edit(0, files[0], year=1234)
     sim.add(2, PATHS[3] + ".new.flac", "from the newcomer", year=5)
@@ -1083,3 +1440,77 @@ def test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing(se
     views = [contents(c.folder) for c in sim.copies]
     assert views[0] == views[1] == views[2], sim.log
     assert sim.copies[2].lost == []
+
+
+def _fill_world(seed, apart):
+    """Two old copies change, synced for a while then (when `apart`) cut off from each other; a
+    newcomer fills from copy 1's snapshot at that moment; everything then syncs."""
+    sim = a_sim(3, seed, empty=(2,))
+    sim.random_changes(6, copies=[0, 1])
+    sim.heal(without=(2,))
+    if apart:
+        sim.cut(0)
+        sim.cut(1)
+    sim.random_changes(6, copies=[0, 1])
+    if not apart:
+        sim.heal(without=(2,))
+    sim.fill(2, 1)
+    sim.heal()
+    return sim
+
+
+@pytest.mark.slow
+@settings(deadline=None)
+@given(st.integers(0, 10_000), st.booleans())
+def test_a_newcomer_filled_at_any_moment_ends_as_the_others_with_their_listings(seed, apart):
+    """A8.10's snapshot is the sender's merge base, so the newcomer lands the same entries over
+    the same base as every copy: whatever was made apart when the snapshot was cut (a year set
+    two ways, a trash against an edit, a move two ways, a song another copy's scan found
+    missing), the newcomer ends holding what the others hold, with the same listings, losing
+    nothing. (Its rows the sender's current ones, it differed in 108 worlds of 300 cut apart, and
+    its listings in 177 of 300 cut in sync.)"""
+    sim = _fill_world(seed, apart)
+    views = [contents(c.folder) for c in sim.copies]
+    assert views[0] == views[1] == views[2], sim.log
+
+    def listed(c):
+        return sorted((x.field, str(x.song), x.items) for x in c.outcome.conflicts)
+
+    assert listed(sim.copies[2]) == listed(sim.copies[1]) == listed(sim.copies[0])
+    assert all(c.lost == [] for c in sim.copies)
+
+
+@pytest.mark.parametrize("apart", [False, True])
+def test_a_newcomer_filled_from_a_sender_behind_another_copy_ends_as_the_others(apart):
+    """One fixed world of each kind on every run: seed 4, cut apart, left the newcomer lacking a
+    file the others held when the snapshot sent the sender's rows."""
+    sim = _fill_world(4, apart)
+    views = [contents(c.folder) for c in sim.copies]
+    assert views[0] == views[1] == views[2], sim.log
+
+
+def test_a_copy_filled_while_holding_files_keeps_those_that_differ_or_only_it_holds():
+    """Compared back in, a copy holds one song alike, one with another year and one only it holds:
+    the one alike agrees, the one that differs is held where it is (its changes waiting behind the
+    comparison) and the one only it holds stays, listed on it alone: both counted, never left out
+    of the model (they were, uncounted)."""
+    from syncsim import PATHS, Sim
+
+    a, b = PATHS[0], PATHS[1]
+    sim = Sim(2, seed=1, skew_ms=0)
+    sim.found(0)
+    sim.pair(0, 1)
+    sim.start(merge.Library({a: sounding("a", year=1), b: sounding("b", year=2)}))
+    c = sim.copies[1]
+    mine = {a: sounding("a", year=1), b: sounding("b", year=1977), "Mine/only.flac": sounding("m")}
+    c.folder, c.disk.files = merge.Library(mine), dict(mine)
+    c.record = record.fresh(LIBRARY, c.log.own, c.computer)
+    sim.fill(1, 0, back_in=True)
+    sim.heal()
+    p = c.fill_plan
+    assert [t.path for t, _ in p.agree] == [a] and [(h.theirs.path, h.how) for h in p.held] == [
+        (b, "tags")]  # fmt: skip
+    assert [r.path for r in p.alone] == ["Mine/only.flac"]
+    assert sorted(c.apart) == sorted([b, "Mine/only.flac"]) and c.apart[b] == mine[b]
+    assert c.lost == [] and c.disk.files == mine  # nothing written over, nothing left out
+    assert c.set_aside.changes[b, mine[b].hash].reason == "listing"

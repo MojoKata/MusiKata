@@ -268,13 +268,13 @@ def test_versions_are_ordered_as_pep_440_orders_them():
     assert not update.is_prerelease("1.0.post2") and not update.is_prerelease("1.0")
 
 
-@settings(derandomize=True, max_examples=50, deadline=None)
+@settings(deadline=None)
 @given(st.permutations(ORDERED))
 def test_any_order_of_versions_sorts_back_to_pep_440s(versions):
     assert sorted(versions, key=update.version_key) == ORDERED
 
 
-@settings(derandomize=True, max_examples=50, deadline=None)
+@settings(deadline=None)
 @given(st.text(max_size=30))
 def test_any_text_is_a_version_or_none_and_never_fails(text):
     key = update.version_key(text)
