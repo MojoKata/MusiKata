@@ -707,13 +707,27 @@ def to_trash(path: str) -> bool:
     """Moves the file at `path` to the system's trash (Qt's, A1.2). On Linux the user's own trash
     folder is made first when it isn't there, as the freedesktop.org trash asks, since Qt gives up
     without it."""
+    _trash_folder()
+    return bool(QFile.moveToTrash(path))
+
+
+def _trash_folder() -> None:
     if sys.platform.startswith("linux"):
         data = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.GenericDataLocation)
         try:
             os.makedirs(os.path.join(data, "Trash"), exist_ok=True)
         except OSError as e:
             log.warning("the trash folder in %s couldn't be made: %s", data, e)
-    return bool(QFile.moveToTrash(path))
+
+
+def to_trash_at(path: str) -> str | None:
+    """Moves the file at `path` to the system's trash, as `to_trash`, and says where it went (sync
+    keeps it, to restore a song an edit brings back, A8.14); None when it couldn't be moved."""
+    _trash_folder()
+    f = QFile(path)
+    if not f.moveToTrash():
+        return None
+    return f.fileName()
 
 
 def _read_file(path: str) -> bytes | None:

@@ -11,7 +11,7 @@ import threading
 
 import numpy as np
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 from PySide6.QtGui import QColor, QImage
 from waits import WAIT
@@ -75,7 +75,6 @@ def test_the_bars_are_black_over_a_light_strip_and_white_over_a_dark_one(colour,
 
 
 @given(st.tuples(*[st.integers(0, 255)] * 3))
-@settings(max_examples=50, derandomize=True)
 def test_the_shade_picked_contrasts_more_with_the_strip_than_the_other(rgb):
     # R2.6.1's "readable on any cover": the shade that contrasts more, by WCAG's ratio
     shade = tints.shade_of(np.array([rgb], np.uint8))
@@ -101,7 +100,6 @@ def test_a_cover_of_greys_black_and_white_has_no_colour(colours):
     assert tints.tint_of(None) == ""
 
 
-@settings(max_examples=50, derandomize=True)
 @given(st.tuples(*[st.integers(0, 255)] * 3))
 def test_every_tint_keeps_the_faintest_text_readable_over_it(colour):
     """R18.4: muted text at 4.5:1 or more over any tint, whatever the cover's hue."""

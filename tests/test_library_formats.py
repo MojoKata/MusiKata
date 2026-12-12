@@ -18,11 +18,13 @@ SCHEMAS = os.path.join(ROOT, "src", "musikata_core", "schemas")
 
 
 def _examples():
-    """{schema file: the example JSON} from A2.10: each ```json block after a line naming its
-    schema."""
+    """{schema file: the example JSON} from A2.10 and A2.11 (sync's files beside a batch, split
+    from it): each ```json block after a line naming its schema."""
     folder = os.path.join(ROOT, "docs", "architecture", "A2-library-and-scanning")
     with open(os.path.join(folder, "A2.10-formats.md")) as f:
         text = f.read()
+    with open(os.path.join(folder, "A2.11-sync-batch-files.md")) as f:
+        text += "\n" + f.read()
     part = text[text.index("A2.10. **The formats.**") :]
     found = {}
     names = list(re.finditer(r"\(`([\w-]+\.v\d+\.schema\.json)`\)", part))
@@ -301,6 +303,26 @@ def test_batch_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_re
         jsonschema.validate(json.load(f), schema)
 
 
+def test_trashed_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.14: A2.10's example reads back as where the trash put each file (once those files are
+    there), and what `apply.save_binned` writes is held to the schema."""
+    from musikata_core.sync import apply
+
+    schema = _schema("sync-trashed.v1.schema.json")
+    example = json.loads(json.dumps(EXAMPLES["sync-trashed.v1.schema.json"]))
+    root = str(tmp_path / "Music")
+    for f in example["files"]:  # the trash's places, here
+        f["trash"] = str(tmp_path / "Trash" / os.path.basename(f["trash"]))
+        os.makedirs(os.path.dirname(f["trash"]), exist_ok=True)
+        open(f["trash"], "wb").close()
+    assert apply.save_binned(root, [apply.Binned(**f) for f in example["files"]])
+    with open(apply.binned_path(root), encoding="utf-8") as fh:
+        written = json.load(fh)
+    assert written == example
+    jsonschema.validate(written, schema)
+    assert [b.to_json() for b in apply.load_binned(root)] == example["files"]
+
+
 def test_aside_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
     """A8.17: A2.10's example reads back as the changes set aside whose file is the example, and
     what `store.save_aside` writes is held to the schema."""
@@ -316,3 +338,39 @@ def test_aside_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_re
         written = json.load(f)
     assert written == example
     jsonschema.validate(written, schema)
+
+
+def test_claim_json_as_musikata_writes_it_is_held_to_its_schema_and_a2_10s_is_read(tmp_path):
+    """A8.18: A2.10's example reads back as a claim whose file is the example, and what taking
+    the claim writes is held to the schema."""
+    from musikata_core.sync import claim
+
+    schema = _schema("sync-claim.v1.schema.json")
+    example = EXAMPLES["sync-claim.v1.schema.json"]
+    found = claim.claim_of(example)
+    assert found is not None and found.to_file() == example
+    root = str(tmp_path)
+    assert claim.take(root, found.computer, claim.Found(found))
+    with open(claim.claim_path(root), encoding="utf-8") as f:
+        written = json.load(f)
+    assert written == example | {"counter": example["counter"] + 1}
+    jsonschema.validate(written, schema)
+
+
+def test_a_sharers_saves_as_musikata_writes_them_are_held_to_their_schema_and_a2_10s_is_read(
+    tmp_path,
+):
+    """A8.18: A2.10's example reads back as a sharer's saves whose file is the example, and what
+    a save writes is held to the schema."""
+    from musikata_core.sync import claim
+
+    schema = _schema("sync-shared.v1.schema.json")
+    example = EXAMPLES["sync-shared.v1.schema.json"]
+    me = example["computer"]
+    saves = claim.saves_of(example, me)
+    assert saves.problems == () and saves.to_file() == example
+    root = str(tmp_path)
+    move = {"from": "a.flac", "to": "b.flac", "hash": "ab" * 32}
+    assert claim.save(root, me, "move", 1_765_532_467_300, "Moved 1 file", [move], "Laptop")
+    with open(claim.shared_path(root, me), encoding="utf-8") as f:
+        jsonschema.validate(json.load(f), schema)

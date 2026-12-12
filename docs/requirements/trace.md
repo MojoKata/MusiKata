@@ -1541,7 +1541,8 @@ A table row is traced whole, its cells as written.
 | R20.14 | This covers a folder restored from a backup, a cloned computer and a copied folder | test_the_checks_before_logging |
 | R20.14 | A shared folder taken over by its claim (R20.20) is not "never synced". - Compared back in, a copy offers what only it holds | test_the_checks_before_logging, test_the_plan_agrees_holds_what_differs_and_offers_what_only_this_copy_holds, later: #179 |
 | R20.14 | Songs it holds that no other copy does may be songs the others moved to the trash while it was away, so they aren't sent: they are listed on it alone, a row each ("Only on this computer", R20.23), with Send to every computer and Move to trash | test_the_plan_agrees_holds_what_differs_and_offers_what_only_this_copy_holds, later: #180 |
-| R20.14 | What it lacks comes to it, and songs that differ are listed on every copy. - What a copy held before the log (the library a folder filled from already held, or what is older than the oldest entry kept) travels as the sender's song record, in parts, with how far it had seen each log; the receiver fetches the files it lacks, and nothing is logged for them. - A library's id changes only by pairing (A2.9). - The record is written whole, as the root's own files are (A2.8), at most once a minute and never on the window's thread, and also in the same step as each batch sync applies (R20.16, A8.12, A8.13) | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole, test_the_log_carries_on_from_the_snapshots_positions, test_a_record_saved_is_read_back_and_a_broken_one_set_aside_first, later: #179, later: #180 |
+| R20.14 | What it lacks comes to it, and songs that differ are listed on every copy. - What a copy held before the log (the library a folder filled from already held, or what is older than the oldest entry kept) travels as the sender's merge base, the library before the entries it still keeps, in parts, with how far that base holds each log; those entries then come by the exchange as any others, so the receiver lands the same changes as every copy | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole, test_the_log_carries_on_from_the_snapshots_base, test_a_newcomer_filled_at_any_moment_ends_as_the_others_with_their_listings |
+| R20.14 | The receiver fetches the files it lacks, and nothing is logged for them. - A library's id changes only by pairing (A2.9). - The record is written whole, as the root's own files are (A2.8), at most once a minute and never on the window's thread, and also in the same step as each batch sync applies (R20.16, A8.12, A8.13) | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_the_simulation_fills_a_newcomer_through_the_transfer_with_breaks_and_crashes, test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole, test_the_log_carries_on_from_the_snapshots_base, test_a_newcomer_filled_at_any_moment_ends_as_the_others_with_their_listings, test_a_record_saved_is_read_back_and_a_broken_one_set_aside_first, later: #179, later: #180 |
 
 ## 20.15. What moves
 
@@ -1586,16 +1587,17 @@ A table row is traced whole, its cells as written.
 | R20.16 | "Couldn't apply: 2 changes from Laptop"), saying why, with Retry | test_each_reason_from_the_error_a_step_met, later: #180 |
 | R20.16 | A delete is never done on a drive with no trash. - The folder must be there | test_a_drive_without_a_trash_refuses_a_delete, test_a_step_that_fails_is_set_aside_with_why_and_the_rest_flow |
 | R20.16 | Sync writes nothing unless the folder's root.json with the paired library id can be read | test_root_json_missing_unreadable_or_anothers_writes_nothing, test_root_json_and_the_claim_are_read_again_before_each_step |
+| R20.16 | Nor does it write in a linked folder (R2.3.2) without the mark of this library the scan leaves in it the first time it reaches it | test_a_linked_folder_not_reached_gets_no_step_and_is_said_away, test_a_linked_folder_is_reached_only_with_this_librarys_mark, later: #179 |
 
 ## 20.17. File names
 
 | Item | Sentence starts | Shown by |
 |---|---|---|
-| R20.17 | File names. - Each music folder's filesystem is probed | later: #179 |
-| R20.17 | The probe writes its files in .musikata, or for a linked folder inside it | later: #179 |
-| R20.17 | Only if every copy tells case apart do ABBA/ and Abba/ live side by side. - Paths are compared in one Unicode form | test_a_new_name_held_by_a_file_the_record_doesnt_hold_is_scanned_first, test_rows_in_nfd_are_found_by_their_nfc_names, test_a_new_name_held_by_a_file_that_stays_sets_the_song_aside_as_a_name, later: #179 |
-| R20.17 | "Can't be named on Laptop: 14 songs") with Rename everywhere | later: #179 |
-| R20.17 | A stricter copy joining has its clashes listed when it pairs | later: #179 |
+| R20.17 | File names. - Each music folder's filesystem is probed | test_the_probe_finds_what_each_filesystem_allows, test_the_probe_finds_windows_260_from_its_roots_own_path, test_the_probe_on_this_computers_disk_writes_in_its_own_folder_and_removes_it, later: #179 |
+| R20.17 | The probe writes its files in .musikata, or for a linked folder inside it | test_the_probe_on_this_computers_disk_writes_in_its_own_folder_and_removes_it, test_a_linked_folders_probe_is_hidden_in_it, test_a_probe_stopped_halfway_leaves_its_files_for_the_next_which_removes_them, test_a_probe_that_cant_write_tells_nothing |
+| R20.17 | Only if every copy tells case apart do ABBA/ and Abba/ live side by side. - Paths are compared in one Unicode form | test_case_twins_live_side_by_side_only_when_every_copy_tells_them_apart, test_case_twins_in_the_library_wait_written_nowhere_while_some_copy_sets_case_aside, test_the_strictest_rule_over_any_set_of_filesystems, test_a_name_key_never_splits_what_a_copy_holds_as_one_file, test_a_name_key_never_joins_what_every_copy_keeps_apart, test_names_in_nfc_and_nfd_on_one_copy_are_one_name_on_every_copy, test_a_new_name_held_by_a_file_the_record_doesnt_hold_is_scanned_first, test_rows_in_nfd_are_found_by_their_nfc_names, test_a_new_name_held_by_a_file_that_stays_sets_the_song_aside_as_a_name, test_copies_on_every_kind_of_filesystem_end_the_same_and_overwrite_nothing |
+| R20.17 | "Can't be named on Laptop: 14 songs") with Rename everywhere | test_a_name_the_rule_refuses_clashes_with_why_and_one_not_a_path_is_invalid, test_a_stricter_copy_joining_has_its_clashes_listed_at_once, test_rename_everywhere_cleans_with_r12_1_1s_replacements_and_joins_the_folder_spelled, test_rename_everywheres_names_are_unique_and_every_copy_can_make_them, test_copies_on_every_kind_of_filesystem_end_the_same_and_overwrite_nothing, later: #180 |
+| R20.17 | A stricter copy joining has its clashes listed when it pairs | test_a_stricter_copy_joining_has_its_clashes_listed_at_once, test_each_members_latest_allow_counts_and_a_member_with_none_is_the_strictest |
 
 ## 20.18. Filling an empty folder
 
@@ -1604,17 +1606,26 @@ A table row is traced whole, its cells as written.
 | R20.18 | Filling an empty folder | statement |
 | R20.18 | Songs show up as they arrive and play at once | test_the_simulation_fills_a_newcomer_through_the_transfer_with_breaks_and_crashes, later: #179 |
 | R20.18 | They come a whole album at a time, in the sender's folder order, and the card's tooltip and progress line show how far it has got (R20.7) | test_a_fill_comes_album_by_album_in_the_senders_folder_order, test_albums_come_whole_in_the_senders_folder_order, later: #179 |
-| R20.18 | What the library held before its log comes as the sender's song record (R20.14), so filling logs nothing new on either computer | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_the_plan_fills_an_empty_folder_with_every_file_fetched |
+| R20.18 | What the library held before its log comes as the sender's merge base and the entries it still keeps (R20.14), so filling logs nothing new on either computer | test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing, test_the_plan_fills_an_empty_folder_with_every_file_fetched |
 
 ## 20.19. Room, pause and speed
 
 | Item | Sentence starts | Shown by |
 |---|---|---|
 | R20.19 | Room, pause and speed. - The room rule | statement |
-| R20.19 | Sync never fills a disk past 10 % free, or 5 GB if that is less, checked before each file | test_a_file_needs_room_above_the_floor_and_the_run_says_how_much_more, test_room_short_for_one_file_of_many_counts_what_is_left, test_room_short_asks_nothing_says_what_more_is_needed_and_carries_on_once_there_is |
-| R20.19 | At that floor it stops, the card's tooltip says how much more room is needed | test_room_short_for_one_file_of_many_counts_what_is_left, test_room_short_counts_every_file_left, later: #179 |
+| R20.19 | Sync never fills a disk past 10 % free, or 5 GB if that is less, checked before each file | test_the_floor_is_the_lesser_of_10_percent_and_5_gb, test_free_space_at_just_above_and_just_below_the_floor, test_a_file_fetched_is_never_asked_for_room_again_at_its_place, test_room_short_asks_nothing_says_what_more_is_needed_and_carries_on_once_there_is, later: #179 |
+| R20.19 | At that floor it stops, the card's tooltip says how much more room is needed | test_a_size_larger_than_all_the_room_there_is, test_room_short_counts_every_file_left, later: #179 |
 | R20.19 | The tooltip then says "Paused", and a pause lasts across restarts. - A speed limit on the Sync page | test_pause_mid_file_keeps_the_waiting_file_and_resume_after_a_restart_finishes, test_the_simulation_pauses_mid_fill_and_resumes_after_a_restart, later: #179 |
 | R20.19 | Off (the default) or a number of MB/s | test_the_speed_limit_is_off_or_megabytes_a_second, test_the_bucket_arithmetic, test_one_limit_over_what_a_copy_sends_and_receives, test_the_logs_data_frames_go_as_the_bucket_lets_them_and_those_received_count, later: #179 |
+
+## 20.20. A folder shared by two computers
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.20 | A folder shared by two computers (A2.8). - One computer syncs a shared folder at a time | test_two_taking_at_once_the_last_write_holds_it_and_the_other_writes_nothing, test_sync_from_this_computer_takes_at_once_and_the_old_claimer_stops_before_its_next_batch |
+| R20.20 | It claims the folder in its .musikata with its computer id, renews the claim while it runs, and reads it again before each batch. - The other shows "Synced by Studio-PC" | test_renewing_raises_the_counter_and_taking_reads_it_back, test_a_claim_renewed_each_minute_is_never_taken, test_sync_from_this_computer_takes_at_once_and_the_old_claimer_stops_before_its_next_batch, later: #179 |
+| R20.20 | It always writes its saves as log entries in a file of its own in the folder's .musikata | test_the_other_sharers_move_to_trash_is_logged_as_a_trash_and_its_save_as_its_change, test_a_sharers_saves_as_musikata_writes_them_are_held_to_their_schema_and_a2_10s_is_read, test_a_counter_still_for_ten_minutes_on_the_takers_own_clock_is_taken, test_claim_json_missing_broken_or_naming_a_computer_that_doesnt_share_it, later: #179 |
+| R20.20 | The song record and log identity go with the claim | test_the_taker_carries_on_the_log_and_the_record, test_a_sharer_that_takes_the_claim_logs_what_is_left_in_its_own_file_first |
 
 ## 20.21. Changes made without seeing each other
 
@@ -1622,7 +1633,7 @@ A table row is traced whole, its cells as written.
 |---|---|---|
 | R20.21 | Changes made without seeing each other are settled at once, the same way on every copy, and what a person might want back is listed | test_every_pair_of_change_kinds_lands_the_same_in_any_order_nothing_lost_and_listed, test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing, test_any_set_of_entries_lands_the_same_in_any_order_or_twice_and_loses_no_file, later: #180 |
 | R20.21 | "Latest" is by the copies' clocks, which R20.4 keeps within 5 minutes of each other. - Three or more computers in one disagreement are one listing | test_one_field_set_two_ways_the_latest_wins_and_both_are_listed, test_clocks_tied_the_greater_log_identity_is_latest, test_three_copies_apart_are_one_conflict_with_every_value, test_four_computers_two_agreeing_are_one_listing_of_three_rows, test_three_copies_each_pair_apart_make_one_listing_of_three_on_every_copy |
-| R20.21 | A value that a later change replaced after seeing it is not listed. - What beats a trash | test_a_value_set_after_seeing_another_replaces_it_unlisted, test_three_copies_one_replacing_another_after_seeing_it_leaves_two_values, test_a_trash_loses_to_each_change_that_keeps_a_song_made_apart |
+| R20.21 | A value that a later change replaced after seeing it is not listed. - What beats a trash | test_a_value_set_after_seeing_another_replaces_it_unlisted, test_three_copies_one_replacing_another_after_seeing_it_leaves_two_values, test_a_trash_loses_to_each_change_that_keeps_a_song_made_apart, test_a_song_back_from_the_trash_is_restored_from_this_copys_own_trash_first, test_a_song_back_from_trashes_that_hold_it_no_more_is_listed_couldnt_apply |
 | R20.21 | A dismissal or an exclusion doesn't keep it. - Two files at one path, whether added or moved there | test_a_trash_beats_what_doesnt_keep_a_song, test_two_files_added_at_one_path_both_stay_the_later_renamed, test_a_file_moved_onto_another_at_its_place_is_renamed_as_the_later |
 | R20.21 | Identical files (the same hash of the whole file) are one file, which counts from its earliest add. - The name added is the same on every copy | test_the_same_file_added_at_one_path_twice_is_one_file_from_its_earliest_add, test_the_same_file_added_at_one_path_later_keeps_the_first_adds_time, test_the_name_added_is_cleaned_under_the_strictest_rule, test_the_rename_takes_the_name_in_the_entry_not_the_one_now, test_two_files_added_at_one_path_apart_are_renamed_alike_on_every_copy |
 | R20.21 | " (Laptop 2)", " (Laptop 3)" and so on when the name is taken. - The plain name comes back | test_a_name_taken_counts_on_case_set_aside, test_three_files_at_one_path_take_the_name_then_two_then_three, test_two_renames_in_one_set_take_their_names_in_order |

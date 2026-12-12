@@ -3,8 +3,12 @@ job's wait and run time, the run's wall time from its start to the `ci` gate's e
 
 Why: a run's time crept from 6 to 12 minutes over a few weeks with nobody looking, since GitHub
 shows each job's time but not the run's against a limit; the gate's table and warning say it on
-every run, and the trend shows where it went."""
+every run, and the trend shows where it went. Beside each run, the speed phase's time, the same
+work on every run: CI's runners differ about twice in speed (the same 11 speed tests took 23.6 s
+on one and 46 s on another, Dec 11), so a run over the budget on a slow runner looks like a
+regression unless the runner's speed is shown beside it."""
 
+import itertools
 import json
 import os
 import re
@@ -24,10 +28,14 @@ def at(s):
     return f"2026-12-10T15:{10 + (54 + s) // 60:02d}:{(54 + s) % 60:02d}Z"
 
 
+JOB_IDS = itertools.count(150593507782)  # each job its own id, as GitHub's are
+
+
 def api_job(name, created, started=None, done=None, conclusion="success", status="completed"):
     """A job as the API lists it: one started has a runner and its steps."""
     ran = started is not None and conclusion != "skipped"
     return {
+        "id": next(JOB_IDS),
         "name": name,
         "created_at": at(created),
         "started_at": at(started) if started is not None else None,
@@ -177,19 +185,89 @@ def test_the_table_lists_each_job_then_the_wall_time_the_slowest_job_and_the_lon
     assert "version" not in out  # skipped: it never asked for a runner
     assert out.endswith(
         "Wall time 5m 36s, against a budget of 7 minutes: within. Slowest job: tier1 4m 57s; "
-        "longest wait for a runner 0m 02s.\n"
+        "longest wait for a runner 0m 02s; the speed phase, the runner's gauge, —.\n"
+    )
+    timed = ct.replace(ct.run_of(RUN, JOBS, now=0), speed=59.28)
+    assert "longest wait for a runner 0m 02s; the speed phase, the runner's gauge, 0m 59s.\n" in (
+        ct.table(timed, 7)
     )
     assert "Slowest job: —" in ct.table(ct.Run(1, "", [], 3), 7)
 
 
 def test_the_trend_has_a_line_per_run():
-    runs = [ct.run_of(RUN, JOBS, now=0), ct.Run(2, "push master", [], 500)]
+    runs = [ct.run_of(RUN, JOBS, now=0), ct.Run(2, "push master", [], 500, speed=44.7)]
     lines = ct.trend(runs, 7).splitlines()
+    assert lines[0].endswith("| Longest wait | Speed phase |")
     assert (
         lines[2]
-        == "| 48577004572 | pull_request disc-166 | 5m 36s | within | tier1 4m 57s | 0m 02s |"
+        == "| 48577004572 | pull_request disc-166 | 5m 36s | within | tier1 4m 57s | 0m 02s | — |"
     )
-    assert lines[3] == "| 2 | push master | 8m 20s | over | — | 0m 00s |"
+    assert lines[3] == "| 2 | push master | 8m 20s | over | — | 0m 00s | 0m 45s |"
+
+
+# a job's log as GitHub keeps it: each line stamped, the tools' colours kept (tier1's, run
+# 48962125679, #207)
+LOG = """2026-12-12T10:20:47.7096946Z 9257 passed, 4 warnings in 265.40s (0:04:25)
+2026-12-12T10:20:48.1271252Z == the speed tests, alone
+2026-12-12T10:21:00.0000000Z \x1b[32m.\x1b[0m\x1b[32m.\x1b[0m                       [100%]
+2026-12-12T10:21:48.7841350Z 13 passed, 9257 deselected, 1 warning in 59.28s
+2026-12-12T10:21:50.0236260Z 40 data files
+"""
+
+
+def test_the_speed_phase_is_the_time_pytest_gives_the_run_after_its_line():
+    assert ct.speed_phase(LOG) == 59.28  # not the parallel run's 265.40, before the line
+    failed = LOG.replace("13 passed", "1 failed, 12 passed")
+    assert ct.speed_phase(failed) == 59.28  # a failure took its time all the same
+    assert ct.speed_phase("1 failed in 3s\n== the speed tests, alone\n2 failed in 4.5s\n") == 4.5
+    assert ct.speed_phase(LOG.replace("== the speed tests, alone", "")) is None  # no speed run
+    assert ct.speed_phase("== the speed tests, alone\nKilled\n") is None  # it never said
+
+
+def test_the_speed_phase_is_read_from_the_tour_jobs_log_else_tier1s():
+    jobs = [api_job("tier1", 1, 3, 300), api_job("tour", 1, 3, 200), api_job("ci", 1, 3, 9)]
+    logs = {jobs[0]["id"]: LOG, jobs[1]["id"]: LOG.replace("59.28s", "31.5s")}
+    calls = []
+
+    def gh(args):
+        calls.append(args)
+        return logs[int(args[-1].split("/")[-2])]
+
+    assert ct.speed_of(gh, "fork/MusiKata", jobs) == 31.5  # the tour's, where it runs now
+    assert calls == [
+        [
+            "api",
+            "--allow-escape-sequences",
+            f"repos/fork/MusiKata/actions/jobs/{jobs[1]['id']}/logs",
+        ]
+    ]
+    logs[jobs[1]["id"]] = "the tour, no speed run\n"  # a run from before Dec 12: tier1's
+    assert ct.speed_of(gh, "r", jobs) == 59.28
+    unfinished = [dict(j, completed_at=None) for j in jobs]
+    assert ct.speed_of(gh, "r", unfinished) is None
+
+
+def test_a_gh_too_old_for_the_flag_is_asked_without_it_and_a_log_it_cant_read_is_none():
+    jobs = [api_job("tour", 1, 3, 200)]
+    calls = []
+
+    def old(args):
+        calls.append(args)
+        if "--allow-escape-sequences" in args:
+            raise ct.subprocess.CalledProcessError(1, ["gh", *args])
+        return LOG
+
+    assert ct.speed_of(old, "r", jobs) == 59.28 and len(calls) == 2
+
+    def broken(args):
+        raise ct.subprocess.CalledProcessError(1, ["gh", *args])
+
+    assert ct.speed_of(broken, "r", jobs) is None
+
+    def garbled(args):
+        raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+
+    assert ct.speed_of(garbled, "r", jobs) is None  # and the table is written all the same
 
 
 class Gh:
@@ -207,6 +285,8 @@ class Gh:
             return json.dumps({"total_count": len(self.jobs), "jobs": self.jobs})
         if "/workflows/ci.yml/runs?" in path:
             return json.dumps({"workflow_runs": [{"id": 48577004572}, {"id": 48577004572}]})
+        if args[-1].endswith("/logs"):
+            return LOG if f"/jobs/{self.jobs[1]['id']}/" in args[-1] else "no speed run\n"
         raise AssertionError(args)
 
 
@@ -224,6 +304,7 @@ def test_in_the_gate_it_writes_the_table_to_the_summary_and_warns_when_over(tmp_
     out = capsys.readouterr().out
     assert summary.read_text().startswith("### Time\n\nRun 48577004572")
     assert "Wall time 10m 00s" in out and out.splitlines()[-1].startswith("::warning")
+    assert "the speed phase, the runner's gauge, 0m 59s" in out.splitlines()[-1]  # the tour's log
     assert fake.calls[1] == [
         "api",
         "repos/fork/MusiKata/actions/runs/48577004572/attempts/1/jobs?per_page=100",
@@ -237,6 +318,7 @@ def test_runs_by_id_or_the_last_n_print_a_table_each_and_the_trend(capsys):
     assert ct.main(["48577004572"], gh=fake, env={}) == 0
     out = capsys.readouterr().out
     assert out.count("| Job |") == 1 and "| Run | For | Wall |" in out
+    assert out.rstrip().endswith("| 0m 59s |")  # the speed phase, beside the run
     assert fake.calls[1][1].endswith("/attempts/2/jobs?per_page=100")  # the latest attempt
     assert fake.calls[0][1].startswith(f"repos/{ct.REPO}/")
     fake = Gh()
