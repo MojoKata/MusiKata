@@ -491,7 +491,8 @@ def test_cluster_json_is_written_whole_and_read_back_the_same(tmp_path):
     records = two_members()
     removal = records.removal(made(), keys.fingerprint(OTHER_KEY.public), 3_000)
     records = records.add([removal]).records
-    aside = cluster.Records.start(cluster.found(made(), LIB, ME, "Studio", 500))
+    left = cluster.Records.start(cluster.found(made(), LIB, ME, "Studio", 500))
+    aside = (cluster.Aside(left, keys.fingerprint(made().public)),)
     kept = cluster.Kept(records, delivered=frozenset({removal.fingerprint}), aside=aside)
     assert store.load_cluster(str(tmp_path)).state == MISSING
     assert store.save_cluster(str(tmp_path), kept, MISSING) == ""
@@ -499,7 +500,9 @@ def test_cluster_json_is_written_whole_and_read_back_the_same(tmp_path):
     assert back.state == OK and back.writable
     assert back.kept.records.fingerprints == records.fingerprints
     assert back.kept.delivered == {removal.fingerprint}
-    assert back.kept.aside.fingerprints == aside.fingerprints
+    assert [(a.key, a.records.fingerprints) for a in back.kept.aside] == [
+        (aside[0].key, left.fingerprints)
+    ]
     written = json.loads(_text(store.cluster_path(str(tmp_path))))
     assert written["format"] == 1 and written["library"] == LIB
     assert {m["computer"] for m in written["members"]} == {ME}

@@ -139,19 +139,19 @@ def test_the_deliveries_owed_and_done_over_the_records_and_those_aside():
     r = chain("Laptop", "Media")
     removal = r.removal(KEYS["Studio"], FPS["Laptop"], T0 + 9)
     r = r.add([removal]).records
-    assert engine.owed_keys(r, None, IDS["Studio"], ()) == {FPS["Laptop"]}
-    assert engine.owed_keys(r, None, IDS["Studio"], (removal.fingerprint,)) == frozenset()
-    assert engine.owed_keys(r, None, IDS["Media"], ()) == frozenset()  # not its removal
-    got = engine.now_delivered(r, None, IDS["Studio"], FPS["Laptop"], {removal.fingerprint})
+    assert engine.owed_keys(r, (), IDS["Studio"], ()) == {FPS["Laptop"]}
+    assert engine.owed_keys(r, (), IDS["Studio"], (removal.fingerprint,)) == frozenset()
+    assert engine.owed_keys(r, (), IDS["Media"], ()) == frozenset()  # not its removal
+    got = engine.now_delivered(r, (), IDS["Studio"], FPS["Laptop"], {removal.fingerprint})
     assert got == {removal.fingerprint}
-    assert (
-        engine.now_delivered(r, None, IDS["Studio"], FPS["Media"], {removal.fingerprint}) == set()
-    )
+    assert engine.now_delivered(r, (), IDS["Studio"], FPS["Media"], {removal.fingerprint}) == set()
     own = r.removal(KEYS["Media"], FPS["Media"], T0 + 10)
-    mine = r.add([own]).records
-    assert engine.owed_keys(None, mine, IDS["Media"], ()) == {FPS["Studio"]}
-    got = engine.now_delivered(None, mine, IDS["Media"], FPS["Studio"], {own.fingerprint})
+    left = (cluster.Aside(r.add([own]).records, FPS["Media"]),)
+    assert engine.owed_keys(None, left, IDS["Media"], ()) == {FPS["Studio"]}
+    got = engine.now_delivered(None, left, IDS["Media"], FPS["Studio"], {own.fingerprint})
     assert got == {own.fingerprint}
+    # aside, only the removals this copy signed there count: not Studio's of Laptop
+    assert engine.owed_keys(None, left, IDS["Studio"], ()) == frozenset()
 
 
 ZONE = timezone(timedelta(hours=-6))
@@ -522,7 +522,7 @@ def test_cancel_on_the_request_ends_both_and_ignores_the_caller(make, tmp_path):
     assert wait_until(lambda: stage(studio) == "ended")
     assert studio.state().pairing.lines == (
         "Laptop is busy.",
-        "Press Find computers there, then try again.",
+        "Press Find computers there and pick this computer.",
     )
     assert laptop.state().request is None
 

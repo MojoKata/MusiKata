@@ -746,7 +746,7 @@ class Net:
         # the cluster's records (A8.9) and those kept aside, given to every session made: None
         # while this copy holds none, its `cluster` alone then checking keys
         self.records: records_.Records | None = None
-        self.aside: records_.Records | None = None
+        self.aside: tuple[records_.Aside, ...] = ()
         self.networks = networks
         self.passes = passes
         self.queue_cap = queue_cap

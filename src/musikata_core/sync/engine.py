@@ -381,33 +381,35 @@ def members_of(records: clusters.Records | None, computer: str) -> tuple[Member,
 
 def owed_keys(
     records: clusters.Records | None,
-    aside: clusters.Records | None,
+    aside: Iterable[clusters.Aside],
     computer: str,
     delivered: Iterable[str],
 ) -> frozenset[str]:
-    """The keys this copy still calls to deliver the removals it made (`cluster.deliveries`, over
-    its records and those kept aside)."""
+    """The keys this copy still calls to deliver the removals it made (`cluster.deliveries` over
+    its records, and over each cluster it left, those it signed there)."""
     done = tuple(delivered)
     out: set[str] = set()
-    for held in (records, aside):
-        if held is not None:
-            out |= {d.key for d in clusters.deliveries(held, computer, done)}
+    if records is not None:
+        out |= {d.key for d in clusters.deliveries(records, computer, done)}
+    for a in aside:
+        out |= {d.key for d in a.owed(computer, done)}
     return frozenset(out)
 
 
 def now_delivered(
     records: clusters.Records | None,
-    aside: clusters.Records | None,
+    aside: Iterable[clusters.Aside],
     computer: str,
     key: str,
     holds: Iterable[str],
 ) -> frozenset[str]:
-    """Of the removals this copy made (in its records and those aside), those the computer with
-    `key` is now known to hold."""
+    """Of the removals this copy made (in its records, and those it signed in each cluster it
+    left), those the computer with `key` is now known to hold."""
     held, out = tuple(holds), frozenset[str]()
-    for records_ in (records, aside):
-        if records_ is not None:
-            out |= clusters.delivered(records_, computer, key, held)
+    if records is not None:
+        out |= clusters.delivered(records, computer, key, held)
+    for a in aside:
+        out |= a.delivered(computer, key, held)
     return out
 
 
@@ -568,7 +570,7 @@ class Engine:
         self._file = store.ClusterFile(clusters.Kept(None), store.MISSING)
         self._kept = clusters.Kept(None)
         self.records: clusters.Records | None = None
-        self.aside: clusters.Records | None = None
+        self.aside: tuple[clusters.Aside, ...] = ()
         self._marks: dict[str, str] = {}
         self._problem = ""  # why cluster.json or the folders file couldn't be written
         self._key: keys.Key | None = None
@@ -883,11 +885,7 @@ class Engine:
             self._asked.clear()
             if on:
                 self._answers.clear()
-                dropped = self.requests.find()  # replaces a request from elsewhere (A8.8)
-                if dropped is not None and self._request is not None:
-                    self._request.p.drop(pairing.BUSY)
-                    self._poke(self._request)
-                    self._request = None
+                self._drop_request(self.requests.find())  # replaces one from elsewhere (A8.8)
                 self._renew_if_out()
             self._changed()
 
@@ -1141,7 +1139,9 @@ class Engine:
     def _delivered(self, fp: str, holds: Iterable[str]) -> None:
         done = now_delivered(self.records, self.aside, self.computer, fp, holds)
         if done - self._kept.delivered and self._kept.records is not None:
-            self._kept = replace(self._kept, delivered=self._kept.delivered | done)
+            delivered = self._kept.delivered | done
+            aside = clusters.keep_aside(self._kept.aside, None, self.computer, delivered)
+            self._kept = replace(self._kept, delivered=delivered, aside=aside)
             self._records_changed()
 
     def _unpair(self, computer: str) -> None:
@@ -1223,6 +1223,14 @@ class Engine:
             self._request = _Open(p, False, "", pairing.host_of(link.address), link)
         self._changed()
 
+    def _drop_request(self, dropped: pairing.Request | None) -> None:
+        """A request from elsewhere replaced (Find computers, or a pick here): its pairing ends,
+        its caller told "busy"."""
+        if dropped is not None and self._request is not None:
+            self._request.p.drop(pairing.BUSY)
+            self._poke(self._request)
+            self._request = None
+
     def _poke(self, o: _Open) -> None:
         if o.link is not None and self.net is not None:
             self.net.poke(o.link)
@@ -1279,7 +1287,7 @@ class Engine:
             again=computer, random=self._random,
         )  # fmt: skip
         self._panel = _Open(p, True, name, address)
-        self.requests.pick(fp)
+        self._drop_request(self.requests.pick(fp))
         if target is None:
             p.drop(session.LOST)  # "Couldn't reach Laptop. Press Find computers there."
         else:
@@ -1339,14 +1347,16 @@ class Engine:
         if p.introducing:
             mine = self.records
             new = mine.merge(held) if mine is not None and mine.cluster == held.cluster else held
-            aside = self.aside
         elif p.stage is pairing.Stage.PAIRED and p.outcome is not None:
             if p.outcome.fills and not root.adopt(p.outcome.library):
                 p.unkept("this folder isn't empty now")
                 return False
-            new, aside = held, p.aside if p.aside is not None else self.aside
+            new = held
         else:
             return True
+        # the cluster it leaves (joining another, or founding anew out of its old one) kept aside
+        # for the removals it signed there, until delivered (A8.9)
+        aside = clusters.keep_aside(self._kept.aside, p.aside, self.computer, self._kept.delivered)
         if self._kept.records is not None and new.fingerprints == self._kept.records.fingerprints:
             return True
         marks = {**self._marks, new.cluster: root.index()}
