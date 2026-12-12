@@ -1436,12 +1436,17 @@ A table row is traced whole, its cells as written.
 | R20.12 | The page says that unpairing doesn't take the music off that computer | test_a_known_computer_with_a_new_key_says_so_until_it_connects_again, test_a_known_id_with_a_new_key_is_refused_naming_the_computer, test_the_copies_are_listed_with_their_colours_and_the_unpairing_note_only_when_any |
 | R20.12 | Pair it again." Pairing it again replaces the key in place | later: #177 |
 | R20.12 | Press Find computers there." - A computer whose shared settings folder was lost comes back as a new computer | later: #177 |
-| R20.12 | The music stays on Laptop.", S12-sync-unpair), then removes the computer from the cluster on every copy | later: #177 |
-| R20.12 | It then stops calling, its card's sync icon goes | later: #177 |
+| R20.12 | The music stays on Laptop.", S12-sync-unpair), then removes the computer from the cluster on every copy | test_a_removal_reaches_every_copy_and_the_removed_computer_is_told_by_its_refusal, test_a_remover_calling_the_computer_it_removed_hands_it_the_removal, test_a_removal_waits_for_the_removed_computer_and_is_handed_over_when_it_returns, test_whom_a_copy_still_calls_to_deliver_a_removal_it_made_in_every_order, test_a_removed_caller_is_handed_its_removal_and_learns_it_is_out, later: #177 |
+| R20.12 | It then stops calling, its card's sync icon goes, and its Sync page says, in the list's place, "Desktop unpaired | test_the_notice_names_the_first_removal_of_this_computers_key_and_its_remover, test_a_stranded_newcomers_notice_names_its_introducer_and_the_remover_in_every_order, later: #177 |
 | R20.12 | It no longer syncs with the others | later: #177 |
 | R20.12 | The music stays here; | later: #177 |
 | R20.12 | Find computers pairs it again." (S11-sync-unpaired) | later: #177 |
-| R20.12 | The music stays here.", S12-sync-unpair), and takes this computer out of the cluster on every copy | later: #177 |
+| R20.12 | Two computers that unpaired each other without hearing of it are each told so. - A pairing that came too late is told too. | test_two_copies_that_removed_each_other_each_hand_over_their_removal_and_both_are_told, test_two_copies_that_removed_each_other_with_no_third_both_get_their_notice, test_any_scenario_on_any_network_agrees_once_connected |
+| R20.12 | A computer paired by a copy that was unpaired before that pairing reached the others is refused by them | test_a_stranded_newcomer_calling_a_copy_holding_the_voiding_removal_is_told, test_a_stranded_newcomer_called_by_a_member_is_told_by_the_callers_refusal, test_the_records_that_put_a_key_out_are_handed_and_checked_by_its_own_copy, test_any_scenario_on_any_network_agrees_once_connected |
+| R20.12 | It then stops calling, its card's sync icon goes, and its Sync page says, in the list's place, "Laptop was unpaired before | test_a_stranded_newcomers_notice_names_its_introducer_and_the_remover_in_every_order, test_a_void_notice_points_at_the_removal_that_voids_it, test_a_stranded_newcomer_is_told_and_stops_listing_itself_paired, later: #177 |
+| R20.12 | Find computers pairs it again." (the computer that paired it, and the one that unpaired that computer). - Unpair this computer | later: #177 |
+| R20.12 | The music stays here.", S12-sync-unpair), and takes this computer out of the cluster on every copy | test_unpair_this_computer_is_handed_to_a_copy_and_from_it_to_the_others, later: #177 |
+| R20.12 | Its calls carry the removal until a copy holds it, even when this computer's key is lost | test_a_self_removal_under_a_lost_key_is_carried_by_a_call_with_the_new_key_and_taken, test_a_self_removal_carried_with_the_key_still_held_is_taken_and_refused_as_removed, test_a_computer_that_left_and_then_lost_its_key_still_hands_over_its_removal, test_whom_a_copy_still_calls_to_deliver_a_removal_it_made_in_every_order |
 | R20.12 | Its Sync page then says, in the list's place, "This computer left sync | later: #177 |
 | R20.12 | Find computers pairs it again." - Each notice closes with an × at its top right | later: #177 |
 | R20.12 | It lasts across restarts until closed, and goes when the computer is paired again | later: #177 |

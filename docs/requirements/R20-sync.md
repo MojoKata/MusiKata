@@ -211,16 +211,25 @@ R20.12. **The list of copies, and keys.**
 - **Unpair** asks first ("Unpair Laptop? It takes Laptop out of sync on every copy. The music stays
   on Laptop.", `S12-sync-unpair`), then removes the computer from the cluster on every copy as each
   hears of it, and works while that computer is away.
-- **A removed computer is told** when it next calls a copy: the refusal carries the signed removal,
-  which it checks against its own records (R20.9). It then stops calling, its card's sync icon goes,
-  and its Sync page says, in the list's place, "Desktop unpaired this computer on Dec 11. It no
-  longer syncs with the others. The music stays here; Find computers pairs it again."
-  (`S11-sync-unpaired`).
+- **A removed computer is told** when it next calls a copy, or when the copy that removed it calls
+  it, as that copy does until the removed computer holds the removal: the refusal carries the signed
+  removal, which it checks against its own records (R20.9). It then stops calling, its card's sync
+  icon goes, and its Sync page says, in the list's place, "Desktop unpaired this computer on Dec 11.
+  It no longer syncs with the others. The music stays here; Find computers pairs it again."
+  (`S11-sync-unpaired`). Two computers that unpaired each other without hearing of it are each told
+  so.
+- **A pairing that came too late is told too.** A computer paired by a copy that was unpaired before
+  that pairing reached the others is refused by them, and the refusal carries the removal that
+  voids its pairing, which it checks the same way. It then stops calling, its card's sync icon goes,
+  and its Sync page says, in the list's place, "Laptop was unpaired before its pairing of this
+  computer reached Studio-PC. Find computers pairs it again." (the computer that paired it, and the
+  one that unpaired that computer).
 - **Unpair this computer,** a row after Name and port while the library is paired, asks first
   ("Unpair this computer? It stops syncing with Desktop, Studio-PC and Media-PC. The music stays
   here.", `S12-sync-unpair`), and takes this computer out of the cluster on every copy, as each
-  hears of it. Its Sync page then says, in the list's place, "This computer left sync on Dec 11. The
-  music stays here; Find computers pairs it again."
+  hears of it. Its calls carry the removal until a copy holds it, even when this computer's key is
+  lost and made again meanwhile. Its Sync page then says, in the list's place, "This computer left
+  sync on Dec 11. The music stays here; Find computers pairs it again."
 - **Each notice closes with an ×** at its top right. It lasts across restarts until closed, and goes
   when the computer is paired again.
 - **Each computer's colour.** Each copy's line has a colour swatch, which sets the colour of that
