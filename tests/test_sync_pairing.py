@@ -13,6 +13,7 @@ the middle in, or change a computer that only said no (testing.md, "Shapes": `sy
 
 import hashlib
 import itertools
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -341,8 +342,8 @@ def test_every_pair_of_standings_by_every_pair_of_folders(standings, fa, fb):
     (ea, la), (eb, lb) = FOLDERS[fa], FOLDERS[fb]
     if fa == fb == "another":
         lb = "9" + LIB_B[1:]  # each holding a library of its own
-    a = facts(A_ID, la, standing(standings, "a"), ea)
-    b = facts(B_ID, lb, standing(standings, "b"), eb)
+    a = replace(facts(A_ID, la, standing(standings, "a"), ea), holds=True)
+    b = replace(facts(B_ID, lb, standing(standings, "b"), eb), holds=True)
     got = outcome(a, b)
     kind, intro = expected(standings, a, b)
     assert got.kind is kind
@@ -799,12 +800,44 @@ def test_a_known_computer_with_a_new_key_is_paired_again_in_place():
 
 
 def test_paired_already_writes_nothing():
-    c = "c" * 64
-    duo = Duo(a_facts=facts(A_ID, cluster=c), b_facts=facts(B_ID, cluster=c)).begin()
+    records = three()
+    duo = Duo(
+        a_facts=facts(A_ID, cluster=records.cluster), a_records=records,
+        b_facts=facts(B_ID, cluster=records.cluster), b_records=records,
+    ).begin()  # fmt: skip
     duo.press("a").press("b")
+    assert duo.a.outcome.kind is Kind.ALREADY
     assert duo.a.stage is duo.b.stage is Stage.PAIRED
     assert duo.a.records is duo.b.records is None
     assert pairing.paired_text("Desktop", duo.a) == ("Paired with Desktop", "")
+
+
+def test_one_cluster_is_paired_already_only_when_each_sides_records_hold_the_other_in():
+    """Review of S2, finding 6 (t07 item 1): Studio-PC, unpaired by Laptop while away and never
+    told, pairs again; and a stranger's fresh key says the cluster's id. Neither is "paired
+    already": each side hands the proof that puts the other out, the removed computer keeps it
+    and learns it was unpaired, and the pairing ends; nothing else is written."""
+    records = three()
+    removed = records.add([records.removal(A_KEY, fp(C_KEY), 1_765_000_000_009)]).records
+    for key, theirs in ((C_KEY, records), (M_KEY, None)):
+        duo = Duo(
+            a_facts=facts(A_ID, cluster=records.cluster), a_records=removed,
+            b_facts=facts(C_ID, cluster=records.cluster), b_records=theirs, b_key=key,
+        )  # fmt: skip
+        duo.begin().press("a").press("b")
+        assert duo.a.outcome.kind is Kind.NOT_PAIRED
+        assert duo.a.ended == duo.b.ended == pairing.NOT_PAIRED
+        assert duo.a.records is duo.b.records is None and duo.a.learned is None
+        assert pairing.ended_text(duo.a.ending, "Studio-PC") == (
+            "Studio-PC isn't paired here.",
+            NOTHING,
+        )
+        assert [m["type"] for m in duo.said["a"]][-1] == "records"
+        if theirs is not None:  # the removed computer is told, and keeps the removal
+            assert duo.b.learned.work_out().notice(fp(C_KEY)).kind == cluster.REMOVED
+            assert pairing.ended_text(duo.b.ending, "Laptop") == (
+                "Laptop unpaired this computer.", "Find computers pairs it again.",
+            )  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -1066,7 +1099,7 @@ class Pipe:
         (facts(A_ID, empty=True), facts(B_ID), PAIRED, PAIRED),  # B founds, A fills
         (facts(A_ID), facts(B_ID, empty=True), PAIRED, PAIRED),  # A founds
         (facts(A_ID, empty=True, size=0), facts(B_ID, LIB_B, empty=True, size=0), PAIRED, PAIRED),
-        (facts(A_ID, cluster="c" * 64), facts(B_ID, cluster="c" * 64), PAIRED, PAIRED),
+        (facts(A_ID, cluster="c" * 64), facts(B_ID, cluster="c" * 64), "not paired", "not paired"),
         (facts(A_ID, cluster="c" * 64), facts(B_ID, cluster="d" * 64), CLUSTERS, CLUSTERS),
         (facts(A_ID, LIB_A), facts(B_ID, LIB_B), "another library", "another library"),
         (facts(A_ID, empty=True, free=10 * GB), facts(B_ID), "no room", "no room"),
@@ -1368,7 +1401,7 @@ def test_the_removal_travels_in_the_sessions_bye_and_reaches_the_newcomers_pairi
     pipe.start().press("a").press("b")
     bye = pipe.sent["b"][-1]
     assert bye["type"] == "bye" and bye["reason"] == pairing.REMOVED and bye["records"]
-    assert pipe.a.ending == Ending(pairing.REMOVED, True, True, True, 0, 0, True, True)
+    assert pipe.a.ending == Ending(pairing.REMOVED, True, True, True, 0, 0, True, True, "", False)
     assert pipe.a.learned is not None and pipe.a.learned.fingerprints == removed.fingerprints
 
 

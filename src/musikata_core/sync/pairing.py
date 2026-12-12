@@ -57,7 +57,7 @@ import hashlib
 import hmac
 import os
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from importlib import resources
 
@@ -88,6 +88,7 @@ NO_ROOM = "no room"
 BAD_RECORDS = "bad records"
 REMOVED = session.REMOVED  # the newcomer's key is one the introducer's records removed
 THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
+NOT_PAIRED = "not paired"  # one cluster said, but a side's records don't hold the other in
 NEW_KEY = session.NEW_KEY  # the newcomer's id held here with another key, and no one was asked
 
 
@@ -97,6 +98,7 @@ class Kind(Enum):
     ALREADY = "paired already"  # both in one cluster: nothing written
     JOIN = "join"  # the introducer brings the newcomer in (founding first when it founds)
     REKEY = "re-key"  # the same, the newcomer's id kept with its new key: paired again in place
+    NOT_PAIRED = NOT_PAIRED  # one cluster said, not held in: the records passed, then it ends
     ANOTHER_CLUSTER = ANOTHER_CLUSTER
     ANOTHER_LIBRARY = ANOTHER_LIBRARY
     NO_ROOM = NO_ROOM
@@ -124,7 +126,8 @@ class Facts:
     the cluster it is paired in (its key a member, with another: None when it isn't); the cluster
     whose records it holds and is out of (its key removed or replaced: None when none); whether its
     folder is empty (no file the scan wouldn't skip, R2.3.1); the library's size; its disk's size
-    and free space, in bytes."""
+    and free space, in bytes; and whether its records hold the other's proved key in (`holds`: the
+    pairing says it, not the app)."""
 
     computer: str
     library: str
@@ -134,16 +137,19 @@ class Facts:
     disk: int
     free: int
     former: str | None = None
+    holds: bool = False
 
     def to_wire(self) -> Message:
         return wire.Facts(
             self.computer, self.library, self.cluster, self.former,
-            self.empty, self.size, self.disk, self.free,
+            self.empty, self.size, self.disk, self.free, self.holds,
         ).to_wire()  # fmt: skip
 
     @classmethod
     def from_wire(cls, f: wire.Facts) -> Facts:
-        return cls(f.computer, f.library, f.cluster, f.empty, f.size, f.disk, f.free, f.former)
+        return cls(
+            f.computer, f.library, f.cluster, f.empty, f.size, f.disk, f.free, f.former, f.holds
+        )
 
 
 @dataclass(frozen=True)
@@ -164,15 +170,18 @@ class Outcome:
 
 def outcome(caller: Facts, listener: Facts) -> Outcome:
     """A8.8's table, a plain function of the caller's facts and the listener's, so both sides work
-    out the same: a copy in a cluster keeps its library and introduces the other; two clusters end
-    it; neither in one, the copy holding a library founds (the caller when both hold one, or when
-    both are empty) and the other joins; a folder holding another library ends it (until #180); an
-    empty newcomer without room ends it."""
+    out the same: a copy in a cluster keeps its library and introduces the other; one cluster is
+    paired already when each side's records hold the other in, else it ends once the records that
+    put a side out are passed; two clusters end it; neither in one, the copy holding a library
+    founds (the caller when both hold one, or when both are empty) and the other joins; a folder
+    holding another library ends it (until #180); an empty newcomer without room ends it."""
     if caller.computer == listener.computer:
         return Outcome(Kind.THIS_COMPUTER)
     if caller.cluster is not None and listener.cluster is not None:
-        same = caller.cluster == listener.cluster
-        return Outcome(Kind.ALREADY if same else Kind.ANOTHER_CLUSTER)
+        if caller.cluster != listener.cluster:
+            return Outcome(Kind.ANOTHER_CLUSTER)
+        held = caller.holds and listener.holds  # paired already only as both sides' records say
+        return Outcome(Kind.ALREADY if held else Kind.NOT_PAIRED)
     founds = caller.cluster is None and listener.cluster is None
     if not founds:
         calling = caller.cluster is not None
@@ -274,6 +283,8 @@ class Ending:
     pressed: bool = False
     they_pressed: bool = False
     detail: str = ""
+    held_there: bool = True  # the other's records hold this computer in (its facts said so)
+    held_here: bool = True  # this computer's records hold the other in
 
 
 class Pairing:
@@ -496,10 +507,15 @@ class Pairing:
         """Both confirms crossed: this side's facts go, and a new minute starts for the rest."""
         self.stage = Stage.EXCHANGING
         self._since = self.clock.monotonic()
-        self.mine = self._facts()
+        self.mine = replace(self._facts(), holds=self._holds_other())
         out.append(self.mine.to_wire())
         if self.theirs is not None:  # pragma: no cover - the other's facts follow its confirm
             self._decide(out)
+
+    def _holds_other(self) -> bool:
+        """Whether this copy's records hold the other's proved key in."""
+        held = self._records()
+        return held is not None and held.work_out().is_in(keys.fingerprint(self.other_key))
 
     def _their_facts(self, facts: wire.Facts, out: list[Message]) -> bool:
         if self.stage is not Stage.EXCHANGING or self.theirs is not None:
@@ -516,7 +532,12 @@ class Pairing:
         assert self.mine is not None and self.theirs is not None
         caller, listener = (self.mine, self.theirs) if self.calling else (self.theirs, self.mine)
         self.outcome = result = outcome(caller, listener)
-        if result.kind.ends:
+        if result.kind is Kind.NOT_PAIRED:  # each side hands what puts the other out, then ends
+            held = self._records()
+            proof = () if held is None else out_proof(held, keys.fingerprint(self.other_key))
+            fitted = session.chunks(proof)[:1] or [()]
+            out.append(wire.Records(records=fitted[0]).to_wire())
+        elif result.kind.ends:
             self._end(result.kind.value)
         elif result.kind is Kind.ALREADY:
             self._paired()
@@ -579,6 +600,10 @@ class Pairing:
     def _records_in(self, message: wire.Records, out: list[Message]) -> bool:
         if self.stage is not Stage.EXCHANGING or self.outcome is None or self.introducing:
             return False
+        if self.outcome.kind is Kind.NOT_PAIRED:  # the other's proof read: a removal is taken
+            self._learn(message.records)
+            self._end(NOT_PAIRED)
+            return True
         assert self._own is not None and self.theirs is not None
         self._received += message.records
         expected = self.theirs.cluster  # None when it founded: its one founding
@@ -638,6 +663,8 @@ class Pairing:
             self.pressed,
             self.they_pressed,
             detail,
+            self.theirs is None or self.theirs.holds,
+            self.mine is None or self.mine.holds,
         )
         self.stage = Stage.ENDED
         self._release()
@@ -926,6 +953,10 @@ def ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         if e.calling:
             return "This folder's library syncs with other computers.", "Unpair it there first."
         return f"{name}'s library syncs with other computers.", ""
+    if reason == NOT_PAIRED:
+        if e.held_here:  # held here, not there: the other's records put this computer out
+            return f"{name} unpaired this computer.", "Find computers pairs it again."
+        return f"{name} isn't paired here.", _NOTHING
     if reason == REMOVED:
         if e.by_other:
             return f"{name} unpaired this computer.", "Find computers pairs it again."
