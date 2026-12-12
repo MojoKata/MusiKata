@@ -285,46 +285,60 @@ class Listed:
     unreadable: bool = False
 
 
-def listing(root: str) -> Iterator[Listed]:
-    """Every folder under the root, each before the folders in it, lazily, with its files: links
-    followed as the walk follows them, one leading back to a folder already listed passed by.
-    What counts is `holds_nothing`'s to say."""
+LOST_FOUND = "lost+found"  # a file system's own folder at a drive's top (ext4's, and others')
+
+
+def listing(root: str, skip: Iterable[str]) -> Iterator[Listed]:
+    """Every folder under the root the walk enters, each before the folders in it, lazily, with
+    its files: pruned exactly where `walk` passes by (hidden folders, the folders the settings
+    skip, and below a folder holding .musikataignore, which is listed with it), links followed as
+    the walk follows them, one leading back to a folder already entered passed by, so the walk
+    and the listing pass by the same links. A folder whose entries couldn't all be looked at is
+    unreadable, what it holds unknown. What counts is `holds_nothing`'s to say, given the same
+    `skip`: a listing not pruned by it passes by other links than the walk does."""
+    skipped = {s.strip("/") for s in skip}
     reals: set[str] = set()
 
-    def go(folder: str, rel: str, hidden: bool) -> Iterator[Listed]:
+    def go(folder: str, rel: str) -> Iterator[Listed]:
         real = os.path.realpath(folder)
         if real in reals:
             return
-        reals.add(real)
+        reals.add(real)  # as the walk adds it, before it looks inside
         try:
             entries = sorted(os.scandir(folder), key=lambda e: e.name)
         except OSError:
-            yield Listed(rel, hidden, unreadable=True)
+            yield Listed(rel, unreadable=True)
             return
         files: list[tuple[str, bool]] = []
-        folders: list[tuple[str, str, bool]] = []
+        folders: list[tuple[str, str]] = []
+        unreadable = False
         for entry in entries:
+            path = f"{rel}/{entry.name}" if rel else entry.name
             try:
                 seen = _hidden(entry)
                 if entry.is_dir():  # follows links (R2.3.2)
-                    folders.append((entry.path, entry.name, seen))
+                    if not seen and path not in skipped:
+                        folders.append((entry.path, path))
                 else:
                     files.append((entry.name, seen))
-            except OSError:  # gone since the listing
-                continue
-        yield Listed(rel, hidden, tuple(files))
-        for path, name, seen in folders:
-            yield from go(path, f"{rel}/{name}" if rel else name, seen)
+            except OSError:  # gone, or a link that can't be looked at now: may hold anything
+                unreadable = True
+        yield Listed(rel, False, tuple(files), unreadable)
+        if any(entry.name == IGNORE for entry in entries):
+            return
+        for path, under in folders:
+            yield from go(path, under)
 
-    yield from go(root, "", False)
+    yield from go(root, "")
 
 
 def holds_nothing(listed: Iterable[Listed], skip: Iterable[str] = ()) -> bool:
     """Whether a root is empty (R20.11, A8.8): it holds no file the scan wouldn't skip (R2.3.1),
     by a listing whose folders come before the folders in them. Skipped: hidden files and folders,
-    a folder holding .musikataignore, the folders the settings skip, the root's .musikata, and
-    whatever is in those. A folder that couldn't be read, and isn't skipped, may hold anything:
-    not empty."""
+    a folder holding .musikataignore, the folders the settings skip, the root's .musikata, the
+    root's own `lost+found` (a drive's, its file system's own, never music: a new drive's, which
+    only the system may read, would make it never empty), and whatever is in those. Any other
+    folder that couldn't be read may hold anything: not empty."""
     skipped_paths = {s.strip("/") for s in skip}
     skipped: set[str] = set()
     for f in listed:
@@ -333,7 +347,7 @@ def holds_nothing(listed: Iterable[Listed], skip: Iterable[str] = ()) -> bool:
         if (
             (parent is not None and parent in skipped)
             or f.hidden
-            or f.folder == ".musikata"
+            or f.folder in (".musikata", LOST_FOUND)
             or f.folder in skipped_paths
             or IGNORE in names
         ):

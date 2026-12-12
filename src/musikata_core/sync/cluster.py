@@ -68,7 +68,10 @@ MAX_RECORDS = 16384  # records a cluster keeps, its founding included
 MAX_EXTRA_FIELDS = 16  # unknown fields kept with one record
 MAX_EXTRA_BYTES = 4096  # their JSON, together
 NONE = "0" * 64  # an introduction replacing no key
-MAX_TIME = wire.MAX_TIME
+# a record's time, read or made: from 1970 to the end of 3000, which a date can be shown for on
+# every platform and in every zone (Windows' local time ends early in 3001; Python's at 9999,
+# which a zone east of UTC passes)
+MAX_TIME = 32535215999999  # 3000-12-31 23:59:59.999 UTC, in milliseconds since 1970
 
 # a notice's kinds (R20.12)
 REMOVED, LEFT, VOID = "removed", "left", "void"
@@ -118,7 +121,7 @@ def _ms(text: object, name: str) -> int:
         raise RecordError(f"{name} isn't a date: {text}") from None
     ms = (t - _EPOCH) // timedelta(milliseconds=1) + milli
     if not 0 <= ms <= MAX_TIME:
-        raise RecordError(f"{name} before 1970")
+        raise RecordError(f"{name} before 1970 or after 3000")
     return ms
 
 
@@ -599,7 +602,7 @@ def _name(name: str) -> str:
 
 def _time(ms: int) -> int:
     if type(ms) is not int or not 0 <= ms <= MAX_TIME:
-        raise ValueError(f"a time in UTC milliseconds from 1970 to 9999: {ms!r}")
+        raise ValueError(f"a time in UTC milliseconds from 1970 to 3000: {ms!r}")
     return ms
 
 
@@ -1503,6 +1506,8 @@ class Kept:
     delivered: frozenset[str] = frozenset()  # the removals this copy made that are delivered
     # the clusters this copy left, kept aside only to hand out the removals it made there (A8.9)
     aside: tuple[Aside, ...] = ()
+    # records of kinds a later version made, kept as read and written back (A2.10), never used
+    later: tuple[Mapping[str, Any], ...] = ()
 
 
 _FILE_FIELDS = (
@@ -1523,7 +1528,8 @@ def from_file(data: object) -> Kept:
     """cluster.json's content (the object `store.parse_json` read; None when the file is missing
     or broken): its records read and checked, those that fail dropped and said; what is worked out
     from them (the members, the keys removed) never read, as the records say it; the notice kept
-    while its removal is held; fields it doesn't know kept."""
+    while its removal is held; fields it doesn't know kept, and records of kinds it doesn't know
+    (a later version's) kept as they are, to be written back (A2.10)."""
     if not isinstance(data, Mapping):
         return Kept(None)
     problems: list[str] = []
@@ -1533,6 +1539,12 @@ def from_file(data: object) -> Kept:
         return Kept(None, unknown=unknown, problems=("records isn't a list",))
     named = data.get("cluster")
     named = named if isinstance(named, str) and _HEX64.fullmatch(named) else None
+    later = tuple(
+        i for i in items if isinstance(i, Mapping) and isinstance(i.get("kind"), str)
+        and i["kind"] not in KINDS
+    )[:MAX_OUT]  # fmt: skip
+    passed = {id(i) for i in later}
+    items = [i for i in items if id(i) not in passed]
     added = take(items, named)
     if added is None:
         return Kept(None, unknown=unknown, problems=("no founding of its cluster",))
@@ -1585,8 +1597,9 @@ def from_file(data: object) -> Kept:
     elif done is not None:
         problems.append("delivered isn't a list: dropped")
     return Kept(
-        records, notice, closed, unknown, member_unknown, tuple(problems), delivered, tuple(aside)
-    )
+        records, notice, closed, unknown, member_unknown, tuple(problems), delivered, tuple(aside),
+        later,
+    )  # fmt: skip
 
 
 def to_file(kept: Kept) -> dict[str, Any]:
@@ -1614,7 +1627,7 @@ def to_file(kept: Kept) -> dict[str, Any]:
             for m in c.members
         ],
         "removed": sorted(c.removed),
-        "records": kept.records.to_json(),
+        "records": [*kept.records.to_json(), *kept.later],
     }
     if kept.notice is not None:
         out["notice"] = {"removal": kept.notice, "closed": kept.closed}

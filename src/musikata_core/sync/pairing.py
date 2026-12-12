@@ -94,12 +94,15 @@ CROSSED = "crossed"
 ANOTHER_CLUSTER = "another cluster"
 ANOTHER_LIBRARY = session.ANOTHER_LIBRARY
 NO_ROOM = "no room"
+UNKNOWN_SIZE = wire.MAX_FILE  # a library whose size can't be read: no disk has room for it
 BAD_RECORDS = "bad records"
 REMOVED = session.REMOVED  # the newcomer's key is one the introducer's records removed
 THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
 NOT_PAIRED = "not paired"  # one cluster said, but a side's records don't hold the other in
 NEW_KEY = session.NEW_KEY  # the newcomer's id held here with another key, and no one was asked
 NOT_KEPT = "not kept"  # what this side was to keep couldn't be written: nothing of it said
+# the folder to fill would be a second copy of a library another folder here holds (A2.9; #180)
+HELD_HERE = "held here"
 
 
 class Kind(Enum):
@@ -526,14 +529,15 @@ class Pairing:
             self.requests.cancel(keys.fingerprint(self.other_key), self.address)
         self._end(CANCELLED)
 
-    def unkept(self, detail: str = "") -> None:
+    def unkept(self, detail: str = "", reason: str = NOT_KEPT) -> None:
         """What this side was to keep (the introducer's records before it sends them, the
         newcomer's before its `joined`) couldn't be written: the pairing ends here, whatever stage
         it reached, and the edge says none of what that step gave ("Couldn't pair with Desktop.
-        Nothing changed.")."""
+        Nothing changed."); or, HELD_HERE, the folder to fill would be a second copy of a library
+        another folder on this computer holds, which is said so."""
         if self.stage is not Stage.ENDED:
             self.records = self.aside = None  # nothing of it kept: "Nothing changed."
-            self._end(NOT_KEPT, detail=detail)
+            self._end(reason, detail=detail)
 
     def drop(self, reason: str) -> None:
         """Ended from outside, never shown here: CROSSED (the other pairing of two crossing kept),
@@ -1055,6 +1059,7 @@ def waiting_text(name: str) -> str:
 
 
 ARRIVES = "The library arrives an album at a time."
+UNNAMED = "that computer"  # one picked that no answer or record names any more
 
 
 def paired_text(name: str, p: Pairing | None = None) -> tuple[str, str]:
@@ -1066,10 +1071,16 @@ def paired_text(name: str, p: Pairing | None = None) -> tuple[str, str]:
     return f"Paired with {name}: {room.needed_text(o.needed, o.free)}", ARRIVES
 
 
-def request_title(name: str, address: str, again: bool = False) -> str:
-    """The request's question (X09): "Pair with 'Desktop' at 192.168.1.37?", or for a computer the
-    cluster knows by another key, "Pair 'Laptop' again at 192.168.1.41?"."""
-    return f"Pair '{name}' again at {address}?" if again else f"Pair with '{name}' at {address}?"
+def request_title(name: str, again: bool = False) -> str:
+    """The request's question (X09): "Pair with 'Desktop'?", or for a computer the cluster knows
+    by another key, "Pair 'Laptop' again?"; the name quoted, as the other computer says it, and
+    its address on a line of its own (`request_from`), where no name can pass for it."""
+    return f"Pair '{name}' again?" if again else f"Pair with '{name}'?"
+
+
+def request_from(address: str) -> str:
+    """The request's address line, under its question (X09): "From 192.168.1.37"."""
+    return f"From {address}"
 
 
 def request_text(again: bool = False) -> str:
@@ -1118,6 +1129,10 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
             if e.by_other
             else None
         )
+    if reason == NO_ROOM and e.needed >= UNKNOWN_SIZE:
+        if e.filled_here:
+            return f"The size of {name}'s library couldn't be read.", "Nothing was written."
+        return "This library's size couldn't be read.", "Nothing was written."
     if reason == NO_ROOM:
         sizes = room.needed_text(e.needed, e.free)
         if e.filled_here:
@@ -1143,6 +1158,10 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         if e.by_other:
             return f"{name} knows this computer by another key.", _NOTHING
         return peers.new_key_text(name), _NOTHING
+    if reason == HELD_HERE:
+        return f"Another folder on this computer syncs {name}'s library.", (
+            "Pairing a second copy of it comes in a later version. Nothing changed."
+        )
     if reason in _UNREACHED:
         return f"Couldn't reach {name}.", "Press Find computers there."
     return f"Couldn't pair with {name}.", _NOTHING

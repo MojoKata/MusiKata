@@ -351,6 +351,11 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
     name no one else has, flushed, moved over: A2.8), its folder made; False, logged, when it
     can't be. The temporary file is made exclusively, so nothing put at its name is followed."""
     body = json.dumps({**data, "format": current}, indent=2, ensure_ascii=False) + "\n"
+    return write_bytes(path, body.encode("utf-8"))
+
+
+def write_bytes(path: str, body: bytes) -> bool:
+    """`body` written whole to `path` as `write_json` writes; False, logged, when it can't be."""
     folder = os.path.dirname(path)
     tmp, made = "", False
     try:
@@ -367,7 +372,7 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
                 continue
         else:
             raise FileExistsError(errno.EEXIST, "no free temporary name", tmp)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(body)
             f.flush()
             os.fsync(f.fileno())
@@ -381,6 +386,31 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
     return True
 
 
+def read_bytes(path: str) -> bytes | None:
+    """A file's bytes as they are, to put back (`put_back`); None when there is none or it can't
+    be read."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def put_back(path: str, body: bytes | None) -> bool:
+    """A file put back as `read_bytes` found it: its bytes written whole, or, None, the file
+    removed. False, logged, when it can't be."""
+    if body is not None:
+        return write_bytes(path, body)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log.warning("couldn't remove %s: %s", path, _why(e))
+        return False
+    return True
+
+
 # ---------- a new key, before pairing again (A8.4, A8.9)
 
 
@@ -390,9 +420,17 @@ def renew_key(
     """A new key in place of `old`, which this computer's records put out (removed or replaced),
     made before it pairs again: the old key file set aside as `sync-key-<16 hex>.removed.pem`
     (never deleted: the computer's other libraries still know it by it), then a new key made as
-    `load_key` makes one. KeyStoreError when the old one can't be set aside or the new one made;
-    the old key file is then where it was."""
+    `load_key` makes one. When the key file no longer holds `old` (another MusiKata renewed it
+    first), it is left as it is and its key used (`load_key`). KeyStoreError when the old one
+    can't be set aside or the new one made; the old key file is then where it was."""
     path = key_path(folder)
+    try:
+        held = keys.key_from_pem(_read_key_file(path))
+    except KeyStoreError, keys.KeyFileError:
+        held = None  # lost or broken meanwhile: load_key makes or mends it
+    if held is None or held.public != old.public:
+        log.info("this computer's key was renewed already: %s is used as it is", path)
+        return load_key(folder, new_key=new_key)
     aside = os.path.join(folder, REMOVED_KEY.format(keys.fingerprint(old.public)[:16]))
     try:
         os.replace(path, aside)
@@ -401,7 +439,13 @@ def renew_key(
     except OSError as e:
         raise KeyStoreError(f"{path} can't be set aside for a new key: {_why(e)}") from e
     log.info("this computer's key was put out of a cluster: set aside as %s", aside)
-    return _make(folder, path, new_key, f"set aside as {os.path.basename(aside)}")
+    try:
+        return _make(folder, path, new_key, f"set aside as {os.path.basename(aside)}")
+    except KeyStoreError:
+        with contextlib.suppress(OSError):  # the old one put back, unless another took its place
+            if not os.path.exists(path):
+                os.replace(aside, path)
+        raise
 
 
 # ---------- cluster.json (A8.9)
@@ -438,7 +482,30 @@ def load_cluster(root: str) -> ClusterFile:
     kept = cluster.from_file(found.data)
     for problem in kept.problems:
         log.warning("%s: %s", path, problem)
+    if found.state == OK and kept.records is None:  # nothing in it usable: set aside, not lost
+        return ClusterFile(kept, BROKEN, "it holds no records that can be used")
     return ClusterFile(kept, found.state, found.detail)
+
+
+def set_aside_cluster(root: str) -> str:
+    """A cluster.json that isn't this copy's own (another computer's, or a copy of the folder
+    paired elsewhere) set aside before this copy writes its own: moved to the first free
+    `cluster.json.other`, `cluster.json.other-2`, …; "" once done (or with none there), else why
+    not."""
+    path = cluster_path(root)
+    for n in range(1, 100):
+        aside = path + (".other" if n == 1 else f".other-{n}")
+        if os.path.lexists(aside):
+            continue
+        try:
+            os.replace(path, aside)
+        except FileNotFoundError:
+            return ""
+        except OSError as e:
+            return f"cluster.json isn't this computer's and can't be set aside: {_why(e)}"
+        log.warning("%s isn't this computer's own: set aside as %s", path, os.path.basename(aside))
+        return ""
+    return "cluster.json isn't this computer's and there's no room to set it aside"
 
 
 def save_cluster(root: str, kept: cluster.Kept, state: str) -> str:

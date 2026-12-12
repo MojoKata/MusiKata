@@ -14,10 +14,13 @@ Why: pairing is where a computer gets the whole library; its logic is tested in 
 the records on disk before they are sent, a removal delivered and its notice kept (testing.md,
 "Shapes": `sync.net`, `sync.engine`, `sync.store`)."""
 
+import contextlib
 import json
+import os
 import time
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from waits import WAIT_S
@@ -176,6 +179,19 @@ def test_the_notices_words_with_the_date_on_this_computers_calendar(kind, line, 
     assert engine.notice_texts(n, ZONE) == (line, detail)
 
 
+@pytest.mark.parametrize("zone", [timezone(timedelta(hours=9)), ZONE, UTC, None])
+def test_a_notices_date_the_system_cant_show_is_left_out(zone):
+    """The review of S3, finding 2: a removal dated at the calendar's end overflows the date east
+    of UTC (and on Windows at any date past its own end); the notice says it without the date."""
+    n = cluster.Notice(cluster.REMOVED, "Studio", 253402300799999, "ab" * 32)
+    line, _ = engine.notice_texts(n, zone)
+    assert line in ("Studio unpaired this computer.", "Studio unpaired this computer on Dec 31.")
+    if zone == timezone(timedelta(hours=9)):
+        assert line == "Studio unpaired this computer."
+    left = cluster.Notice(cluster.LEFT, "Studio", 253402300799999, "ab" * 32)
+    assert engine.notice_texts(left, timezone(timedelta(hours=9)))[0] == "This computer left sync."
+
+
 def test_the_unpair_questions_name_the_computers():
     """R20.12, S12."""
     assert engine.unpair_question("Laptop") == (
@@ -235,7 +251,7 @@ def test_the_panel_and_the_request_show_the_words_and_their_lines():
     assert panel.lines == (
         "Check that Laptop shows the same three words, then press Pair on both.",
     )
-    assert request.title == "Pair with 'Studio' at 10.0.0.5?"
+    assert request.title == "Pair with 'Studio'?" and request.address == "10.0.0.5"
     assert request.lines == (
         "It gets your whole library and can change it on every computer.",
         "Studio shows the same three words",
@@ -259,7 +275,7 @@ def test_the_request_asks_about_a_name_clash_and_a_new_key():
                                   "Studio", T0 + 2)]).records  # fmt: skip
     _, b2, _ = piped(r2)
     said = engine.shown(b2, False, "10.0.0.5", view=r2.work_out())
-    assert said.again and said.title == "Pair 'Studio' again at 10.0.0.5?"
+    assert said.again and said.title == "Pair 'Studio' again?"
     assert said.lines[0] == "It has a new key."
 
 
@@ -405,6 +421,22 @@ def on_disk(e):
 
 
 @slow
+def test_what_the_state_shows_failing_neither_freezes_nor_ends_sync(make, monkeypatch):
+    """The review of S3, finding 2: what the dialogs and the notice show raising, at start and
+    after, leaves them out and says so; the sync thread runs on and each change is shown."""
+    monkeypatch.setattr(Engine, "_shown", lambda self: 1 / 0)
+    laptop = make("Laptop")
+    assert wait_until(lambda: laptop.state().port is not None)
+    assert "ZeroDivisionError" in laptop.state().error and laptop.state().notice is None
+    assert laptop._thread is not None and laptop._thread.is_alive()
+    laptop.find(True)
+    assert wait_until(lambda: laptop.state().finding)
+    monkeypatch.undo()
+    laptop.find(False)
+    assert wait_until(lambda: not laptop.state().finding and laptop.state().cluster is None)
+
+
+@slow
 def test_pairing_by_address_founds_joins_and_writes_cluster_json_on_both(make, tmp_path):
     """R20.10, R20.11, A8.8: an address added is asked its name and listed "Added"; the words
     match on both; the copy holding a library founds and the empty one joins, taking its library
@@ -422,7 +454,7 @@ def test_pairing_by_address_founds_joins_and_writes_cluster_json_on_both(make, t
     assert studio.state().pairing.lines[0] == "Paired with Laptop"
     assert laptop.state().request.over
     assert laptop_folder.library() == LIB  # the empty folder took the library id
-    assert (tmp_path / "Laptop" / "roots" / LIB).is_dir()  # its index went with it
+    assert (tmp_path / "Laptop" / "roots" / LIB / "index.json").is_file()  # recorded under it
     for e in (studio, laptop):
         kept = on_disk(e)
         assert kept.records.library == LIB
@@ -484,6 +516,149 @@ def test_a_folder_not_empty_at_that_moment_is_refused_and_nothing_written(make, 
     assert folder.library() != LIB
     assert not store.cluster_path(folder.root).endswith("x") and on_disk(laptop).records is None
     assert store.load_folders(laptop.folder) == {}
+
+
+@slow
+def test_a_pairing_keeps_the_marks_another_musikata_wrote_since_this_one_read_them(make, tmp_path):
+    """The review of S3, finding 12: sync-folders.json was written from the marks read at start,
+    losing a mark another MusiKata (its own data folder) wrote meanwhile, whose folder then read
+    unpaired; the marks are read again as the pairing writes its own."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    other = "cd" * 32
+    assert store.save_folders(laptop.folder, {other: "another-index"})  # after Laptop read them
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    marks = store.load_folders(laptop.folder)
+    assert marks[other] == "another-index" and on_disk(laptop).records.cluster in marks
+
+
+@slow
+def test_pair_again_leaves_find_off_and_a_pick_no_longer_found_is_named_still(make, tmp_path):
+    """The review of S3, finding 13: Pair again turned Find computers on for its search and left
+    it on; a pick no longer among the answers had no name ("Couldn't reach ."): named as the
+    cluster holds it, else "that computer"."""
+    studio, laptop = two_paired(make, tmp_path)
+    assert wait_until(lambda: not studio.state().finding)
+    studio.pair("ee" * 32, again=True)  # a key heard nowhere: the search ends at once
+    assert wait_until(lambda: stage(studio) == "ended")
+    assert studio.call(lambda: not studio._finding) and wait_until(
+        lambda: not studio.state().finding
+    )
+    assert studio.state().pairing.lines[0] == "Couldn't reach that computer."
+    studio.answer(CLOSE)
+    laptop.close()
+    studio.pair(FPS["Laptop"])  # a member, not among the answers now
+    assert wait_until(lambda: stage(studio) == "ended")
+    assert studio.state().pairing.title == "Pair with Laptop"
+
+
+@slow
+def test_a_pair_pressed_again_while_the_first_searches_takes_its_place(make, monkeypatch):
+    """The review of S3, finding 13: two presses, the first still searching for Pair again's
+    computer, each made a panel, the first's pairing left open with none showing it."""
+    studio = make("Studio", None)
+    found_none = []
+
+    async def newer_pressed(self, fp):  # a later press comes while this one searches
+        self._pairs += 1
+        found_none.append(fp)
+
+    monkeypatch.setattr(Engine, "_heard_by", newer_pressed)
+    studio.pair("ee" * 32, again=True)
+    assert wait_until(lambda: found_none == ["ee" * 32])
+    time.sleep(0.2)  # nothing to wait for: no panel may come of the first press
+    assert studio.state().pairing is None
+
+
+@slow
+def test_a_removal_the_records_cant_keep_is_said_not_made(make, tmp_path, monkeypatch):
+    """The review of S3, finding 13: Unpair whose removal the records refuse (their caps) went on
+    as if it were kept."""
+    studio, laptop = two_paired(make, tmp_path)
+    real = cluster.Records.add
+
+    def refusing(self, items, **kw):
+        added = real(self, items, **kw)
+        if any(getattr(r, "kind", "") == "removal" for r in items):
+            return cluster.Added(self)
+        return added
+
+    monkeypatch.setattr(cluster.Records, "add", refusing)
+    studio.unpair(IDS["Laptop"])
+    assert wait_until(lambda: "couldn't be kept" in studio.state().error)
+    assert studio.state().cluster.owed == 0 and not on_disk(studio).records.work_out().removals
+
+
+@slow
+def test_pair_pressed_while_sync_is_off_calls_no_one_and_off_lets_finds_list_go(make, tmp_path):
+    """The review of S3, finding 8: a line listed before sync was turned off, picked after,
+    called out all the same; now it says sync is off, and turning off empties Find's list."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    studio.add_address("127.0.0.1", port_of(laptop))
+    found(studio, "Laptop")
+    studio.set_on(False)
+    assert wait_until(lambda: studio.state().port is None and studio.state().found == ())
+    studio.pair(FPS["Laptop"])
+    assert wait_until(lambda: "sync is off" in studio.state().error)
+    assert studio.state().pairing is None
+    time.sleep(0.3)  # nothing to wait for: no request may come
+    assert laptop.state().request is None
+
+
+@slow
+def test_a_press_names_the_pairing_it_was_for_and_one_for_another_does_nothing(make, tmp_path):
+    """The review of S3, finding 6: each pairing shown has its serial; Pair or Close naming one
+    no longer shown (a request cut and another in its place) does nothing, and the one shown
+    is pressed by its own."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    studio.add_address("127.0.0.1", port_of(laptop))
+    found(studio, "Laptop")
+    studio.pair(FPS["Laptop"])
+    words_on_both(studio, laptop)
+    panel, request = studio.state().pairing.serial, laptop.state().request.serial
+    assert panel > 0 and request > 0 and panel != request
+    laptop.answer(PAIR, request + 1000)
+    laptop.answer(CLOSE, request + 1000)
+    studio.answer(PAIR, panel)
+    assert wait_until(lambda: stage(studio) == "waiting")
+    assert laptop.state().request is not None and laptop.state().request.stage == "words"
+    laptop.answer(PAIR, request)
+    assert wait_until(lambda: laptop.state().request.stage == "paired")
+
+
+@slow
+def test_a_cluster_json_that_cant_be_written_leaves_the_folders_id_and_marks_as_they_were(
+    make, tmp_path, monkeypatch
+):
+    """A8.8 (the review of S3, finding 5): the newcomer's records and its mark are written
+    before its empty folder takes the id; cluster.json failing, the id isn't taken, its index
+    stays, and the mark written before it is put back: "Nothing changed." holds."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    folder = music(tmp_path, "Laptop")
+    was = folder.library()
+    (tmp_path / "Laptop" / "roots" / was).mkdir(parents=True)
+    laptop = make("Laptop", folder)
+    real = store.write_json
+
+    def failing(path, data, current):
+        if path.endswith("cluster.json") and os.sep + "Laptop" + os.sep in path:
+            return False
+        return real(path, data, current)
+
+    monkeypatch.setattr(store, "write_json", failing)
+    laptop.add_address("127.0.0.1", port_of(studio))
+    found(laptop, "Studio")
+    laptop.pair(FPS["Studio"])
+    words_on_both(laptop, studio)
+    laptop.answer(PAIR)
+    studio.answer(PAIR)
+    assert wait_until(lambda: stage(laptop) == "ended")
+    assert laptop.state().pairing.lines == ("Couldn't pair with Studio.", "Nothing changed.")
+    assert folder.library() == was and (tmp_path / "Laptop" / "roots" / was).is_dir()
+    assert store.load_folders(laptop.folder) == {} and on_disk(laptop).records is None
+    assert not os.path.exists(store.folders_path(laptop.folder))  # there was none: none put back
 
 
 @slow
@@ -591,6 +766,52 @@ def two_paired(make, tmp_path, **laptop_kw):
 
 
 @slow
+def test_a_second_folder_paired_with_a_library_another_folder_here_holds_ends_and_keeps_its_id(
+    make, tmp_path
+):
+    """A2.9, R20.11 (the review of S3, finding 4): Laptop's folder A holds Studio's library; an
+    empty folder B on Laptop would be its second copy there: the pairing ends, B saying another
+    folder here syncs Studio's library, and B keeps its id and index, nothing written."""
+    from musikata_core import roots
+
+    base = str(tmp_path / "Laptop" / "roots")
+
+    def opened(place):
+        folder = tmp_path / "Laptop" / place
+        (folder / ".musikata").mkdir(parents=True, exist_ok=True)
+        return RootFolder(
+            str(folder), base, index=roots.find_index(str(folder), base, ShiftClock()).key
+        )
+
+    a = opened("A")
+    studio, laptop = two_paired(make, tmp_path, folder=a)
+    assert a.library() == LIB and roots.held_elsewhere(str(tmp_path / "Laptop" / "B"), LIB, base)
+    laptop.close()
+    b = opened("B")
+    was = b.library()
+    laptop_b = make("Laptop", b)
+    at = port_of(laptop_b)
+    studio.add_address("127.0.0.1", at)
+    studio.find(True)
+    assert wait_until(
+        lambda: any(
+            f.key == FPS["Laptop"] and f.address.endswith(f":{at}") for f in studio.state().found
+        )
+    )
+    studio.pair(FPS["Laptop"])
+    words_on_both(studio, laptop_b)
+    studio.answer(PAIR)
+    laptop_b.answer(PAIR)
+    assert wait_until(lambda: laptop_b.state().request.stage == "ended")
+    assert laptop_b.state().request.lines == (
+        "Another folder on this computer syncs Studio's library.",
+        "Pairing a second copy of it comes in a later version. Nothing changed.",
+    )
+    assert b.library() == was and b.index() != LIB and on_disk(laptop_b).records is None
+    assert wait_until(lambda: stage(studio) == "ended")
+
+
+@slow
 def test_unpair_this_computer_is_delivered_and_the_notice_says_it_left(make, tmp_path):
     """R20.12, A8.9: Laptop's removal of itself is held by Studio, which drops it; Laptop owes
     nothing more, stops calling, and says it left until its × is pressed."""
@@ -627,6 +848,117 @@ def test_unpairing_a_computer_away_tells_it_when_it_comes_back(make, tmp_path):
     assert laptop.state().notice.line.startswith("Studio unpaired this computer on ")
     assert wait_until(lambda: studio.state().cluster.owed == 0)
     assert on_disk(studio).delivered
+
+
+@slow
+def test_a_removal_isnt_delivered_by_tls_goodbye_alone_only_once_its_key_says_it_holds_it(
+    make, tmp_path
+):
+    """A8.9 (the review of S3, finding 7): Laptop, removed while away and holding itself in,
+    calls and closes as its proof goes out, never reading Studio's refusal: Studio doesn't count
+    the removal delivered (it did on TLS's goodbye); once Laptop runs again, Studio's call hands
+    it the removal and Laptop's bye says it holds it, and only then is it delivered."""
+    import asyncio
+
+    from musikata_core.sync import net
+    from musikata_core.sync.session import Me, Role, Session
+
+    studio, laptop = two_paired(make, tmp_path)
+    held = on_disk(laptop).records
+    folder = laptop._root
+    laptop.close()
+    studio.unpair(IDS["Laptop"])
+    assert wait_until(lambda: studio.state().cluster.owed == 1)
+    port = port_of(studio)
+
+    class Clock:
+        def now(self):
+            return datetime.now(UTC)
+
+        def monotonic(self):
+            return time.monotonic()
+
+    async def quits_as_it_proves():
+        ctx = net.client_context()
+        r, w = await asyncio.open_connection("127.0.0.1", port, ssl=ctx, server_hostname="")
+        other = keys.peer_public_key(w.get_extra_info("ssl_object").getpeercert(True))
+        me = Me(IDS["Laptop"], "Laptop", KEYS["Laptop"])
+        s = Session(Role.CALLER, me, held.to_session(), Clock(), why=session.SYNC,
+                    other_key=other, records=held)  # fmt: skip
+        w.write(s.start().bytes())
+        w.write(s.receive(await r.read(65536)).bytes())  # Studio's hello: the proof goes out
+        w.close()  # quits: TLS's goodbye, nothing more read
+        with contextlib.suppress(Exception):
+            await w.wait_closed()
+        return s
+
+    s = asyncio.run(quits_as_it_proves())
+    assert not s.closed and not s.records.work_out().removals
+    time.sleep(0.5)  # nothing to wait for: the delivery must not come
+    assert studio.state().cluster.owed == 1
+    laptop2 = make("Laptop", folder)
+    studio.add_address("127.0.0.1", port_of(laptop2))
+    assert wait_until(lambda: laptop2.state().notice is not None)
+    assert wait_until(lambda: studio.state().cluster.owed == 0)
+
+
+@slow
+def test_a_lost_folders_file_is_written_again_from_the_cluster_json_that_holds_this_computer(
+    make, tmp_path
+):
+    """The review of S3, finding 3 (option A): sync-folders.json lost, Studio read its folder as
+    unpaired, founded anew over its cluster.json and never told Laptop. A cluster.json holding
+    this computer's id in under its key, of the folder's library, whose cluster no mark names, is
+    this folder's: the mark is written again, and the removal owed is still delivered."""
+    studio_folder = music(tmp_path, "Studio", LIB, ["a.mp3"])
+    studio = make("Studio", studio_folder)
+    laptop = make("Laptop")
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    studio.answer(CLOSE)
+    laptop.answer(CLOSE)
+    laptop_root = laptop._root
+    laptop.close()
+    studio.unpair(IDS["Laptop"])
+    assert wait_until(lambda: studio.state().cluster.owed == 1)
+    c1 = on_disk(studio).records.cluster
+    studio.close()
+    os.remove(store.folders_path(str(tmp_path / "Studio" / "settings")))
+    studio2 = make("Studio", studio_folder, settings=tmp_path / "Studio" / "settings")
+    assert wait_until(lambda: studio2.state().cluster is not None)
+    assert studio2.state().cluster.owed == 1 and on_disk(studio2).records.cluster == c1
+    assert store.load_folders(str(tmp_path / "Studio" / "settings")) == {c1: studio_folder.index()}
+    laptop2 = make("Laptop", laptop_root, settings=tmp_path / "Laptop" / "settings")
+    studio2.add_address("127.0.0.1", port_of(laptop2))
+    assert wait_until(lambda: laptop2.state().notice is not None)
+    assert wait_until(lambda: studio2.state().cluster.owed == 0)
+
+
+@slow
+def test_a_cluster_json_not_this_copys_own_is_set_aside_before_a_pairing_writes(make, tmp_path):
+    """The review of S3, finding 3: a folder whose cluster.json holds a cluster this computer
+    isn't in (copied from another computer) is unpaired here; a pairing sets that file aside,
+    never writing over it, and the fields it didn't know are carried over."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    studio.close()
+    laptop.close()
+    copied = music(tmp_path, "Media", LIB, ["a.mp3"])  # Studio's folder copied to Media
+    src = store.cluster_path(str(tmp_path / "Studio" / "music"))
+    data = json.loads(Path(src).read_text(encoding="utf-8"))
+    data["later"] = {"kept": True}
+    os.makedirs(os.path.dirname(store.cluster_path(copied.root)))
+    with open(store.cluster_path(copied.root), "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    media = make("Media", copied)
+    assert wait_until(lambda: media.state().port is not None)
+    assert media.state().cluster is None
+    desk = make("Laptop", music(tmp_path, "Desk"), settings=tmp_path / "Desk" / "settings")
+    pair_by_address(media, desk, "Media", "Laptop")
+    aside = store.cluster_path(copied.root) + ".other"
+    assert json.loads(Path(aside).read_text(encoding="utf-8"))["cluster"] == data["cluster"]
+    now = json.loads(Path(store.cluster_path(copied.root)).read_text(encoding="utf-8"))
+    assert now["cluster"] != data["cluster"] and now["later"] == {"kept": True}
 
 
 @slow
@@ -750,27 +1082,26 @@ def test_a_copy_of_the_folder_elsewhere_here_isnt_paired(make, tmp_path):
 
 @slow
 def test_a_removed_computer_makes_a_new_key_before_it_pairs_again(make, tmp_path):
-    """A8.4, A8.9, R20.9: Laptop, unpaired by Studio and told, presses Find computers: its key
-    is set aside as a removed key and a new one made, under which Studio pairs it again (its old
-    removal never catching the new pairing)."""
+    """A8.4, A8.9, R20.9, decision 4: Laptop, unpaired by Studio and told, presses Find computers,
+    which makes no key (the review of S3, finding 13: it made one); Pair on Studio's line sets its
+    key aside as a removed key and makes a new one, under which it pairs again (its old removal
+    never catching the new pairing)."""
     studio, laptop = two_paired(make, tmp_path)
     studio.unpair(IDS["Laptop"])
     assert advancing(lambda: laptop.state().notice is not None, studio, laptop)
     new = keys.key_from_seed(bytes([42]) * 32)
     laptop._new_key = lambda: new
-    laptop.find(True)
+    laptop.add_address("127.0.0.1", port_of(studio))
+    found(laptop, "Studio")
+    assert laptop.call(lambda: laptop.state().fingerprint) == FPS["Laptop"]  # Find: no new key
+    laptop.pair(FPS["Studio"])
     newfp = keys.fingerprint(new.public)
     assert wait_until(lambda: laptop.state().fingerprint == newfp)
     aside = tmp_path / "Laptop" / "settings" / store.REMOVED_KEY.format(FPS["Laptop"][:16])
     assert keys.key_from_pem(aside.read_bytes()).public == KEYS["Laptop"].public
-    laptop.find(True)  # again: the new key isn't out, so it stays
-    assert laptop.call(lambda: laptop.state().fingerprint) == newfp
-    studio.find(True)
-    assert wait_until(lambda: any(f.key == newfp for f in studio.state().found))
-    studio.pair(newfp)
-    words_on_both(studio, laptop)
-    studio.answer(PAIR)
+    words_on_both(laptop, studio)
     laptop.answer(PAIR)
+    studio.answer(PAIR)
     assert wait_until(lambda: laptop.state().cluster is not None and laptop.state().cluster.paired)
     assert laptop.state().notice is None
     member = on_disk(studio).records.work_out().member(IDS["Laptop"])
@@ -868,7 +1199,51 @@ def test_a_root_folders_size_is_its_songs_in_the_index_and_its_disks_room(tmp_pa
     total, free = plain.disk()
     assert total >= free > 0
     assert plain.index() == LIB and RootFolder(folder.root, "", index="k").index() == "k"
+    assert not plain.empty()  # no file now, but its index lists songs
+
+
+def test_a_root_whose_index_still_lists_songs_isnt_empty(tmp_path):
+    """The review of S3, finding 1's guard: a folder holding nothing the scan counts now, whose
+    index still lists songs (gone since its last scan, or behind a link that can't be listed as
+    it was), isn't taken as new; an index that can't be read counts as listing them."""
+    import sqlite3
+
+    folder = music(tmp_path, "Studio", LIB)
+    plain = RootFolder(folder.root, folder.roots_base)
     assert plain.empty()
+    index = tmp_path / "Studio" / "roots" / LIB
+    index.mkdir(parents=True)
+    c = sqlite3.connect(index / "musikata.db")
+    c.execute("CREATE TABLE song (path TEXT, size INTEGER)")
+    c.commit()
+    assert plain.empty()  # an index with no songs
+    c.execute("INSERT INTO song VALUES ('Albums/a.flac', 5)")
+    c.commit()
+    c.close()
+    assert not plain.empty()
+    (index / "musikata.db").write_bytes(b"not a database")
+    assert not plain.empty()
+    assert plain.size() is None  # can't be read: not 0 (the review of S3, finding 9)
+
+
+def test_a_root_folders_size_while_its_first_scan_runs_is_the_scans_walks(tmp_path):
+    """R2.1, R20.11, A8.8: a folder chosen at the first start is paired while its first scan
+    runs, the index holding only what it has read so far; until that scan ends, the size is the
+    songs the scan's walk finds (R2.2's kinds, R2.3.1's skips), and after it, the index's."""
+    folder = music(tmp_path, "Studio", LIB, ["a.mp3", "b.flac"])
+    root = tmp_path / "Studio" / "music"
+    (root / "notes.txt").write_bytes(b"not a song")
+    (root / ".hidden").mkdir()
+    (root / ".hidden" / "c.mp3").write_bytes(b"hidden song")
+    (root / "Skipped").mkdir()
+    (root / "Skipped" / "d.mp3").write_bytes(b"a song skipped")
+    done = []
+    scanning = RootFolder(
+        folder.root, folder.roots_base, skip=["Skipped"], scanned=lambda: bool(done)
+    )
+    assert scanning.size() == 8 and not scanning.empty()  # "song" twice; the index has none
+    done.append(1)
+    assert scanning.size() == 0  # the scan ended: the index's, which this test never filled
 
 
 @slow

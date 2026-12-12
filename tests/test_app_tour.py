@@ -253,7 +253,10 @@ def test_what_is_loading_is_what_a_visible_item_says(shell):
 def test_each_screen_is_of_one_state_and_a_run_takes_those_of_its_own():
     states = {step.get("state", "library") for _, step in tour.STEPS}
     assert states == {"library", "first-run", "unavailable"}
-    assert tour.screens("first-run") == ["X01-first-run", "S04-settings-first-start"]
+    assert tour.screens("first-run") == [
+        "X01-first-run", "S04-settings-first-start", "X10-first-run-pair",
+        "X10-first-run-pair-words", "X10-first-run-pair-waiting", "X10-first-run-pair-paired",
+    ]  # fmt: skip
     assert tour.screens("unavailable") == ["X02-root-unavailable"]
     assert tour.state_of(None) == "first-run"
 
@@ -262,11 +265,13 @@ def test_a_first_start_tours_its_window_alone(tmp_path, qtbot, qapp):
     first = app.first_start({"HOME": str(tmp_path), "MUSIKATA_DATA": str(tmp_path / "d")})
     codes = []
     t = tour.Tour(first.window, None, str(tmp_path / "tour"), "", codes.append, zoom=first.zoom,
-                  prefs=first.prefs)  # fmt: skip
+                  prefs=first.prefs, first=first.first)  # fmt: skip
     t.start()
     qtbot.waitUntil(lambda: bool(codes), timeout=WAIT)
     assert codes == [0] and t.faults == []
-    assert shots(t) == both("X01-first-run", "S04-settings-first-start")
+    assert shots(t) == both("X01-first-run", "S04-settings-first-start", "X10-first-run-pair",
+                            "X10-first-run-pair-words", "X10-first-run-pair-waiting",
+                            "X10-first-run-pair-paired")  # fmt: skip
     first.close()
 
 

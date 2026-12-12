@@ -80,6 +80,9 @@ PROTOCOL_VERSIONS = (1,)
 LOG_FORMAT = 1
 PING_AFTER = 30.0  # seconds of saying nothing before a ping
 SILENT_FOR = 90.0  # seconds of hearing nothing before the connection ends
+# seconds a caller that refused a removed key, handing it the removals, waits for its bye saying
+# what it holds now (A8.9): the removals are delivered once it says so, never on TLS's goodbye
+ANSWER_FOR = 10.0
 CLOCK_EVERY = 600.0  # seconds between comparisons of the clocks
 CLOCK_OFF_MS = 5 * 60 * 1000  # further apart than this, sync with that copy pauses
 
@@ -360,7 +363,7 @@ def kept(own: str, other: str, own_called: bool) -> bool:
 
 # ---------- the session
 
-_START, _HELLO, _NAME, _PROOF, _WELCOME, _PAIRING, _READY, _CLOSED = range(8)
+_START, _HELLO, _NAME, _PROOF, _WELCOME, _PAIRING, _READY, _CLOSED, _ANSWER = range(9)
 _GREETING = (_HELLO, _NAME, _PROOF, _WELCOME)  # the steps before ready or pairing (a role's own)
 _PROVED = (_PAIRING, _READY)  # the other has proved itself: any bytes from it count as heard
 
@@ -426,6 +429,9 @@ class Session:
         self._compared: float | None = None  # when the clocks were last compared
         self._asks: deque[float] = deque()  # when the clock was asked, each answer still to come
         self._data_up = False  # whether the data of the file last named goes up, or is passed by
+        # a refusal that handed a removed key its removals, said once its bye answers (_ANSWER)
+        self._refused: Closed | None = None
+        self._answer_by = 0.0
 
     @property
     def closed(self) -> bool:
@@ -453,6 +459,8 @@ class Session:
         A tick at this time always does something (tick compares against these same sums)."""
         if self._step in (_START, _CLOSED):
             return None
+        if self._step == _ANSWER:
+            return self._answer_by
         times = [self._silent_at()]
         times += [
             t for t in (self._greeting_at(), self._clock_at(), self._ping_at()) if t is not None
@@ -517,7 +525,9 @@ class Session:
     def end(self) -> Step:
         """The connection ended under it (the other closed, or the network went)."""
         step = Step()
-        if not self.closed:
+        if self._step == _ANSWER:
+            self._answered(step)
+        elif not self.closed:
             broken = self._reader.end()
             if broken is None:
                 self._close(step, LOST, say=False)
@@ -532,6 +542,10 @@ class Session:
         if self._step in (_START, _CLOSED):
             return step
         now = self.clock.monotonic()
+        if self._step == _ANSWER:
+            if now >= self._answer_by:  # never answered: not known to hold them
+                self._answered(step)
+            return step
         greeting, clock, ping = self._greeting_at(), self._clock_at(), self._ping_at()
         if greeting is not None and now >= greeting:  # before the proof, its 90 s alone count
             self._close(step, TIMED_OUT, "greeting")
@@ -561,7 +575,9 @@ class Session:
     def close(self, reason: str) -> Step:
         """This side ends the connection (sync turned off, the other connection kept)."""
         step = Step()
-        if not self.closed:
+        if self._step == _ANSWER:
+            self._answered(step)
+        elif not self.closed:
             self._close(step, reason)
         return step
 
@@ -584,7 +600,15 @@ class Session:
         try:
             kind = wire.parse(message)
         except wire.MessageError as e:
-            self._close(step, MALFORMED, str(e))
+            if self._step == _ANSWER:
+                self._answered(step)
+            else:
+                self._close(step, MALFORMED, str(e))
+            return
+        if self._step == _ANSWER:  # the removed key's bye: the removals it holds now, or nothing
+            if isinstance(kind, wire.Bye) and kind.records:
+                self.theirs |= self._held_of(kind.records)
+            self._answered(step)
             return
         if isinstance(kind, wire.Bye):
             if kind.records and self.records is not None:
@@ -595,6 +619,13 @@ class Session:
                 if added.kept or added.refused:
                     self._learned(step, added)
             reason, _, detail = kind.reason.partition(": ")
+            if (
+                self.why == SYNC and kind.records and self._own_removed()
+            ):  # refused, handed its removals: it says it holds them now (A8.9)
+                assert self.records is not None
+                held = tuple(r.to_json() for r in self.records.removal_proof(self._own))
+                said = _fitted(wire.Bye(f"{REMOVED}: {THIS_COMPUTER}", held))
+                self._send(step, said.to_wire())
             self._close(step, reason, detail, by_other=True, say=False, records=kind.records)
         elif self._step == _PAIRING and message["type"] in self._pairing_types:
             assert self._pairing is not None  # its messages, `records` too, are the pairing's
@@ -817,6 +848,10 @@ class Session:
     def _own(self) -> str:
         return keys.fingerprint(self.me.key.public)
 
+    def _own_removed(self) -> bool:
+        """Whether this copy's records remove its own key."""
+        return self.records is not None and self._own in self.records.work_out().removed
+
     def _say_have(self, step: Step) -> None:
         """`records` with the fingerprints held, in messages of HAVE_CHUNK each, all but the last
         saying more follow."""
@@ -958,9 +993,35 @@ class Session:
         bye = _fitted(wire.Bye(reason_said, tuple(r.to_json() for r in proof.values())))
         self._send(step, bye.to_wire())
         self._tell_pairing(reason, False)
-        self._step = _CLOSED
         handed = tuple(proof)[: len(bye.records)]
-        step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint, handed))
+        closed = Closed(reason, False, "", computer, self._heard, fingerprint, handed)
+        if self.why == SYNC and reason == REMOVED and handed:
+            # its bye said, the connection kept a while for the other's, which says what it holds
+            self._step, self._refused = _ANSWER, closed
+            self._answer_by = self.clock.monotonic() + ANSWER_FOR
+            return
+        self._step = _CLOSED
+        step.events.append(closed)
+
+    def _held_of(self, records: tuple[Message, ...]) -> frozenset[str]:
+        """Of the removals the refusal handed, those the removed key's bye says it holds (by
+        fingerprint; in whichever cluster they are, this one or one this copy left)."""
+        from musikata_core.sync import cluster as clusters  # it imports this module
+
+        assert self._refused is not None
+        said = set()
+        for record in records:
+            try:
+                said.add(clusters.parse(record).fingerprint)
+            except clusters.RecordError:
+                continue
+        return frozenset(said) & frozenset(self._refused.handed)
+
+    def _answered(self, step: Step) -> None:
+        """The refusal waiting for the removed key's bye said, whatever came (`_ANSWER`)."""
+        assert self._refused is not None
+        self._step = _CLOSED
+        step.events.append(self._refused)
 
     def _aside_removed(self, fingerprint: str) -> bool:
         """Whether a removal this copy signed in a cluster it left removes this key."""

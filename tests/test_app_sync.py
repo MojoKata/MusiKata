@@ -684,7 +684,7 @@ def panel(stage, calling=True, lines=(), **fields):
     title = (
         pairing.panel_title("Desktop")
         if calling
-        else pairing.request_title("Desktop", "192.168.1.37", fields.get("again", False))
+        else pairing.request_title("Desktop", fields.get("again", False))
     )
     over = stage in ("paired", "ended")
     values = dict(words=WORDS if stage in ("words", "waiting") else (), title=title, over=over)
@@ -728,7 +728,7 @@ def panel(stage, calling=True, lines=(), **fields):
         ),
         (  # X09: the request, Pair and Cancel
             panel("words", False, [pairing.request_text(), pairing.shows_text("Desktop")]),
-            dict(title="Pair with 'Desktop' at 192.168.1.37?", calling=False,
+            dict(title="Pair with 'Desktop'?", calling=False, **{"from": "From 192.168.1.37"},
                  detail="It gets your whole library and can change it on every computer.",
                  words="maple · drift · onion", wordsLine="Desktop shows the same three words",
                  clash="", pair=True, cancel=True),
@@ -741,7 +741,7 @@ def panel(stage, calling=True, lines=(), **fields):
         ),
         (  # X09: a computer the cluster knows by another key
             panel("words", False, [pairing.request_text(True)], again=True),
-            dict(title="Pair 'Desktop' again at 192.168.1.37?", detail="It has a new key.",
+            dict(title="Pair 'Desktop' again?", detail="It has a new key.",
                  pair=True),
         ),
         (  # the request, Pair pressed here
@@ -1161,13 +1161,13 @@ def test_a_pick_pair_again_and_the_dialogs_buttons_reach_the_engine(bridge):
     bridge.pick("d1" * 32)
     bridge.pick("")
     bridge.pairAgain("cd" * 32)
-    bridge.pair()
-    bridge.cancel()
+    bridge.pair(7)
+    bridge.cancel(8)
     assert made.calls[1:] == [
         ("pair", "d1" * 32),
         ("pair", "cd" * 32, True),
-        ("answer", engine.PAIR),
-        ("answer", engine.CLOSE),
+        ("answer", engine.PAIR, 7),  # each names the pairing its dialog shows
+        ("answer", engine.CLOSE, 8),
     ]
     bridge.set_blocked(sync_app.READ_ONLY)  # R20.1: nothing paired from a readonly root
     bridge.pick("d1" * 32)
@@ -1569,21 +1569,21 @@ def test_the_pairing_controls_clicked_do_what_they_say_and_cancel_is_the_default
     done(("pair", "f1" * 32))
     click(shell, find(shell, "syncPairAgain_1"))
     done(("pair", "ab" * 32, True))
-    take(replace(PAIRED_STATE, pairing=panel("words", lines=["x"])))
+    take(replace(PAIRED_STATE, pairing=panel("words", lines=["x"], serial=4)))
     assert find(shell, "pairingPanel").isVisible()
     click(shell, find(shell, "pairingPair"))
-    done(("answer", engine.PAIR))
+    done(("answer", engine.PAIR, 4))  # the pairing it shows named
     click(shell, find(shell, "pairingCancel"))
-    done(("answer", engine.CLOSE))
-    take(state(request=panel("words", False, ["x"])))
+    done(("answer", engine.CLOSE, 4))
+    take(state(request=panel("words", False, ["x"], serial=5)))
     card = find(shell, "pairRequest")
     assert card.isVisible() and card.hasActiveFocus()
     n = len(made.calls)
     QTest.keyClick(shell.window, Qt.Key.Key_Return)  # Cancel, the default
-    done(("answer", engine.CLOSE))
+    done(("answer", engine.CLOSE, 5))
     click(shell, find(shell, "requestPair"))
-    done(("answer", engine.PAIR))
-    assert made.calls[n:] == [("answer", engine.CLOSE), ("answer", engine.PAIR)]
+    done(("answer", engine.PAIR, 5))
+    assert made.calls[n:] == [("answer", engine.CLOSE, 5), ("answer", engine.PAIR, 5)]
     take(PAIRED_STATE)
     assert not find(shell, "pairRequest").isVisible()
     click(shell, find(shell, "syncLeave"))
@@ -1712,9 +1712,12 @@ def test_two_bridges_pair_their_engines_over_tls_on_loopback(tmp_path, qtbot):
         qtbot.waitUntil(lambda: words(laptop, "requestShown") != "", timeout=WAIT)
         qtbot.waitUntil(lambda: words(studio, "panelShown") != "", timeout=WAIT)
         assert words(studio, "panelShown") == words(laptop, "requestShown") and asked == [1]
-        assert laptop.property("requestShown")["title"].startswith("Pair with 'Studio' at ")
-        studio.pair()
-        laptop.pair()
+        assert laptop.property("requestShown")["title"] == "Pair with 'Studio'?"
+        assert laptop.property("requestShown")["from"].startswith("From 127.0.0.1")
+        serial = lambda b, which: b.property(which)["serial"]  # noqa: E731
+        assert serial(studio, "panelShown") > 0 and serial(laptop, "requestShown") > 0
+        studio.pair(serial(studio, "panelShown"))
+        laptop.pair(serial(laptop, "requestShown"))
         status = lambda b, which: b.property(which)["status"]  # noqa: E731
         qtbot.waitUntil(lambda: status(studio, "panelShown") == "paired", timeout=WAIT)
         qtbot.waitUntil(lambda: status(laptop, "requestShown") == "paired", timeout=WAIT)
@@ -1722,8 +1725,8 @@ def test_two_bridges_pair_their_engines_over_tls_on_loopback(tmp_path, qtbot):
         filled = laptop.property("requestShown")
         assert filled["line"].startswith("Paired with Studio: ") and filled["close"] == "Done"
         assert moved == []  # its dialog still open
-        studio.cancel()
-        laptop.cancel()
+        studio.cancel(serial(studio, "panelShown"))
+        laptop.cancel(serial(laptop, "requestShown"))
         qtbot.waitUntil(lambda: moved == [1], timeout=WAIT)
         assert folders["Laptop"].library() == LIB
         for b, other in ((studio, "Laptop"), (laptop, "Studio")):
@@ -1786,7 +1789,8 @@ def test_the_tours_sync_screens_draw_what_their_mockups_draw(bridge):
     assert seen["S10"][1]["line"] == "The words didn't match"
     assert seen["S11"][0]["notice"]["line"].startswith("Desktop unpaired this computer on ")
     assert seen["S12"][3]["title"] == "Unpair this computer?"
-    assert seen["X09"][2]["title"] == "Pair with 'Desktop' at 192.168.1.37?"
+    assert seen["X09"][2]["title"] == "Pair with 'Desktop'?"
+    assert seen["X09"][2]["from"] == "From 192.168.1.37"
     assert bridge.property("cardShown")["shown"]  # X09: the library paired
     bridge.go(*tour.sync_shown(None, NOW))
     assert bridge.state is None and not bridge.property("cardShown")["shown"]

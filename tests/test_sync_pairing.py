@@ -1016,15 +1016,12 @@ def test_the_panels_and_the_requests_texts():
     )
     assert pairing.waiting_text("Desktop") == "Waiting for Desktop to press Pair"
     assert pairing.shows_text("Desktop") == "Desktop shows the same three words"
-    assert (
-        pairing.request_title("Desktop", "192.168.1.37") == "Pair with 'Desktop' at 192.168.1.37?"
-    )
+    assert pairing.request_title("Desktop") == "Pair with 'Desktop'?"  # the name quoted
+    assert pairing.request_from("192.168.1.37") == "From 192.168.1.37"  # on a line of its own
     assert (
         pairing.request_text() == "It gets your whole library and can change it on every computer."
     )
-    assert pairing.request_title("Laptop", "192.168.1.41", again=True) == (
-        "Pair 'Laptop' again at 192.168.1.41?"
-    )
+    assert pairing.request_title("Laptop", again=True) == "Pair 'Laptop' again?"
     assert pairing.request_text(again=True) == "It has a new key."
     assert pairing.paired_text("Desktop") == ("Paired with Desktop", "")
 
@@ -1828,9 +1825,7 @@ def test_a_request_asks_the_re_key_naming_the_member_as_the_records_hold_it():
     p = desktop_listening(records, Requests(B_ID, Clock()))
     answered(p, M_KEY, A_ID, name="Phone")
     assert p.again == A_ID and p.asked_name == "Laptop" and p.other_name == "Phone"
-    assert pairing.request_title(p.asked_name, "192.168.1.66", again=True) == (
-        "Pair 'Laptop' again at 192.168.1.66?"
-    )
+    assert pairing.request_title(p.asked_name, again=True) == "Pair 'Laptop' again?"
 
 
 @pytest.mark.parametrize("asked", [False, True])
@@ -2049,8 +2044,10 @@ def listener_refusing(records, aside, caller_key, computer, library=LIB_A):
     )
     proof = wire.Proof(computer, library, caller_key.public, sig).to_wire()
     step = s.receive(wire.encode(proof))
-    closed = next(e for e in step.events if isinstance(e, Closed))
     bye = next(m for m in step.send if m["type"] == "bye")
+    if not s.closed:  # a removed key's: waiting for its bye (A8.9), which never comes here
+        step = s.end()
+    closed = next(e for e in step.events if isinstance(e, Closed))
     return closed, bye
 
 
@@ -2087,3 +2084,32 @@ def test_only_removals_this_copy_signed_in_a_cluster_it_left_are_handed_out():
     y = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 100))
     closed, bye = listener_refusing(y, aside, PHONE_KEY, PHONE_ID)
     assert closed.reason == session.NOT_IN_CLUSTER and "records" not in bye
+
+
+def test_a_second_copy_here_says_so():
+    """R20.11 (the review of S3, finding 4): the folder to fill would be a second copy of a
+    library another folder on this computer holds."""
+    e = pairing.Ending(pairing.HELD_HERE)
+    assert pairing.ended_text(e, "Desktop") == (
+        "Another folder on this computer syncs Desktop's library.",
+        "Pairing a second copy of it comes in a later version. Nothing changed.",
+    )
+
+
+def test_a_library_whose_size_cant_be_read_isnt_taken_by_an_empty_folder():
+    """The review of S3, finding 9: a size that can't be read was said as 0, and the room check
+    passed; it is said as too large for any disk, and the pairing ends saying so on both."""
+    o = outcome(facts(A_ID, LIB_A, size=pairing.UNKNOWN_SIZE), facts(B_ID, LIB_B, empty=True))
+    assert o.kind is Kind.NO_ROOM and o.needed == pairing.UNKNOWN_SIZE
+    here = pairing.Ending(pairing.NO_ROOM, filled_here=True, needed=pairing.UNKNOWN_SIZE)
+    there = pairing.Ending(pairing.NO_ROOM, filled_here=False, needed=pairing.UNKNOWN_SIZE)
+    assert pairing.ended_text(here, "Desktop") == (
+        "The size of Desktop's library couldn't be read.",
+        "Nothing was written.",
+    )
+    assert pairing.ended_text(there, "Laptop") == (
+        "This library's size couldn't be read.",
+        "Nothing was written.",
+    )
+    same = outcome(facts(A_ID, LIB_A, size=pairing.UNKNOWN_SIZE), facts(B_ID, LIB_A))
+    assert same.kind is not Kind.NO_ROOM  # a copy of the library takes nothing in

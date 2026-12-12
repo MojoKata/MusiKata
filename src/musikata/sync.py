@@ -40,8 +40,8 @@ reach it (`network_changed`, from `QNetworkInformation` in `app`).
 - **The card's sync icon** (R20.7, L39-sync-card) shows once the library is paired, and only then:
   its tooltip is the state's; the green line runs only while songs move (#179).
 - **A folder given another library id** by pairing (R20.11: an empty folder takes the other's)
-  has its index moved under the new id (A2.9): once the panel and the request are closed, the app
-  opens the root again over it (`indexMoved`)."""
+  has its index under the new id from then on (A2.9): once the panel and the request are closed,
+  the app opens the root again, under that id (`indexMoved`)."""
 
 from __future__ import annotations
 
@@ -331,7 +331,8 @@ EXCHANGING = "Pairing with {name}"  # both pressed Pair: the facts and the recor
 CLOSED_PANEL: dict[str, Any] = {
     "open": False, "calling": True, "title": "", "who": "", "name": "", "address": "",
     "detail": "", "clash": "", "words": "", "wordsLine": "", "status": "", "line": "",
-    "lineDetail": "", "pill": "", "pair": False, "cancel": False, "close": "",
+    "lineDetail": "", "pill": "", "pair": False, "cancel": False, "close": "", "serial": 0,
+    "from": "",
 }  # fmt: skip
 
 
@@ -380,6 +381,9 @@ def panel_of(shown: engine.Shown | None) -> dict[str, Any]:
         "pair": stage == pairing.Stage.WORDS.value,
         "cancel": not shown.over,
         "close": "Done" if status == "paired" else "Close" if status == "ended" else "",
+        "serial": shown.serial,  # what its buttons name: a press for another is let go
+        # the request's address, on its own line under its question (X09)
+        "from": pairing.request_from(shown.address) if not shown.calling and shown.address else "",
     }
 
 
@@ -624,7 +628,7 @@ class EngineLike(Protocol):
 
     def pair(self, key: str, again: bool = False) -> None: ...
 
-    def answer(self, choice: str) -> None: ...
+    def answer(self, choice: str, serial: int | None = None) -> None: ...
 
     def unpair(self, computer: str) -> None: ...
 
@@ -903,19 +907,20 @@ class Sync(QObject):
         if self._engine is not None and key and not self._shown.blocked:
             self._engine.pair(key, True)
 
-    @Slot()
-    def pair(self) -> None:
-        """Pair pressed on the panel or the request: the words compared (R20.10)."""
+    @Slot(int)
+    def pair(self, serial: int) -> None:
+        """Pair pressed on the panel or the request showing the pairing `serial`
+        (`panelShown.serial`): the words compared (R20.10)."""
         if self._engine is not None:
-            self._engine.answer(engine.PAIR)
+            self._engine.answer(engine.PAIR, serial)
 
-    @Slot()
-    def cancel(self) -> None:
-        """Cancel on the panel or the request (R20.10), or Done or Close once it is over: the
-        pairing cancelled if it isn't over (a request's caller ignored for 30 minutes), and
-        closed."""
+    @Slot(int)
+    def cancel(self, serial: int) -> None:
+        """Cancel on the panel or the request showing the pairing `serial` (R20.10), or Done or
+        Close once it is over: the pairing cancelled if it isn't over (a request's caller ignored
+        for 30 minutes), and closed."""
         if self._engine is not None:
-            self._engine.answer(engine.CLOSE)
+            self._engine.answer(engine.CLOSE, serial)
 
     @Slot(str)
     def askUnpair(self, computer: str) -> None:  # noqa: N802
@@ -997,6 +1002,11 @@ class Sync(QObject):
     @property
     def state(self) -> engine.State | None:
         return self._state
+
+    @property
+    def moved(self) -> bool:
+        """Whether the folder took another library id, its index moved (`indexMoved` said)."""
+        return self._moved
 
     @property
     def config(self) -> settings.Sync:

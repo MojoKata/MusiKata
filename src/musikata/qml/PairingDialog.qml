@@ -6,7 +6,8 @@ import "."
 // picked in Find computers (`shown.calling`, S09-sync-pairing, S10-sync-pairing-ended), and the
 // request another computer's pick brings up here (X09-pair-request), whatever is open. The panel
 // says "Pair with Desktop" over the computer and its address; the request asks "Pair with
-// 'Desktop' at 192.168.1.37?" with what it means, and the name-clash warning in amber. Both show
+// 'Desktop'?", "From 192.168.1.37" on its own line, what it means, and the name-clash warning in
+// amber. Both show
 // the three words, large, and the line under them while they are compared; then the wait, Paired
 // in green with the room line, or why it ended in amber. Pair while the words are compared, Cancel
 // until it is over, then Done or Close; the request's Cancel is its default button, rightmost and
@@ -22,7 +23,7 @@ Item {
     visible: dialog.shown.open === true
     onVisibleChanged: if (visible) card.forceActiveFocus()
 
-    function cancel() { dialog.sync.cancel() }
+    function cancel() { dialog.sync.cancel(dialog.shown.serial) }  // for the pairing shown
 
     Scrim { }  // the window behind, dimmed and out of reach: the pairing is answered here
     FocusScope {
@@ -56,6 +57,20 @@ Item {
                 text: dialog.shown.title || ""
                 color: Theme.text
                 font { family: Theme.sans; pixelSize: dialog.calling ? 20 : 22; weight: Font.Bold }
+            }
+            Row {  // the request's address, on its own line, where no name can pass for it (X09)
+                objectName: "requestFrom"
+                visible: (dialog.shown.from || "") !== ""
+                width: parent.width
+                spacing: 8
+                Icon { name: "computer"; size: 15; color: Theme.muted; anchors.verticalCenter: parent.verticalCenter }
+                Text {
+                    width: parent.width - 23
+                    elide: Text.ElideRight
+                    text: dialog.shown.from || ""
+                    color: Theme.muted
+                    font { family: Theme.sans; pixelSize: 14 }
+                }
             }
             Text {  // the request's line under its question (X09)
                 objectName: "requestDetail"
@@ -222,7 +237,7 @@ Item {
                     primary: dialog.calling
                     label: qsTr("Pair")
                     tip: qsTr("The words match on both computers")
-                    onClicked: dialog.sync.pair()
+                    onClicked: dialog.sync.pair(dialog.shown.serial)
                 }
                 Btn {
                     objectName: "requestCancel"

@@ -269,6 +269,26 @@
               "time",
               "signature"
             ]
+          },
+          {
+            "type": "object",
+            "description": "A record of a kind a later version made, kept as it was read and written back (A2.10)",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "not": {
+                  "enum": [
+                    "founding",
+                    "introduction",
+                    "removal",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "kind"
+            ]
           }
         ]
       },
