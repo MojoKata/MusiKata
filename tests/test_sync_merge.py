@@ -1845,3 +1845,21 @@ def test_a_file_found_one_with_another_goes_to_the_trash_never_out_of_the_folder
     assert list(out.library.files) == [p]
     assert len(out.library.files) + len(out.trashed) == len(laptop.library.files)
     assert {t.sha256 for t in out.trashed} == {base.files[p].sha256, rip.sha256}
+
+
+def test_a_trash_reaches_every_file_of_a_song_split_by_a_replacement_it_never_saw():
+    """Laptop replaces the audio and trashes its rip; Studio-PC changed the old file outside
+    MusiKata's fields apart (the old file kept beside the rip), and Desktop replaced that old
+    file apart from all of it: Laptop's trash never saw Desktop's replacement, so it lands on
+    Desktop's rip too, which the replacement keeps, and is listed (it was listed nowhere)."""
+    base, x, named, rip = _split_world()
+    rip2 = {"sha256": digest("rip 2 whole"), "size": 51, "hash": digest("rip 2 audio")}
+    b1 = entry(B, 1, 10, "replace", named | {"new": rip})
+    b2 = entry(B, 2, 60, "trash", {"path": "a/X.flac", "hash": rip["hash"]})
+    c1 = entry(C, 1, 55, "outside", named | {"sha256": digest("X gain"), "nonsound": digest("g")})
+    a1 = entry(A, 1, 60, "replace", named | {"new": rip2})
+    out = outcomes(base, [b1, b2, c1, a1])
+    assert rip2["hash"] in {f.hash for f in out.library.files.values()}
+    assert rip["hash"] in {t.hash for t in out.trashed}
+    assert any((A, 1) in {i.ref for i in c.items} and (B, 2) in {i.ref for i in c.items}
+               for c in conflicts(out, TRASH))  # fmt: skip

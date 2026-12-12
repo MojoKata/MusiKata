@@ -1066,11 +1066,21 @@ class _Landing:
     def _also(self, s: _Song, e: _E) -> list[_Song]:
         """The other files of the song `s` is a file of, split off by a replacement made apart from
         `e`: a change its author made without seeing the song split lands on both (A8.11)."""
+        group, todo = {s.sid}, [s.sid]  # the song's files, through every split of it
+        while todo:
+            at = todo.pop()
+            for _, a, b in self.splits:
+                for y in (a, b) if at in (a, b) else ():
+                    if y not in group:
+                        group.add(y)
+                        todo.append(y)
         out: dict[int, _Song] = {}
-        for r, a, b in self.splits:
-            if s.sid in (a, b) and self.causal.apart(r.ref, e.ref):
-                x = self._live(b if s.sid == a else a)
-                out[x.sid] = x
+        for r, a, b in self.splits:  # each split its author didn't see: both its files
+            if a in group and self.causal.apart(r.ref, e.ref):
+                for y in (a, b):
+                    song = self._live(y)
+                    out[song.sid] = song
+        out.pop(s.sid, None)
         return list(out.values())
 
     def _spin(self, s: _Song, f: File, e: _E | None, names: set[tuple[str, str]]) -> _Song:
@@ -1217,11 +1227,6 @@ class _Landing:
             for p, f, e, sid in self.replaced
         ]
         gone = set()
-        for sid in sorted(self.merged):  # a file found one with another: its own copy goes to
-            s, e = self.songs[sid], self.songs[sid].placer  # the trash (A8.11)
-            assert e is not None  # a file entry's
-            by = Item(e.ref, e.computer, e.time, None, e.kind)
-            trashed.append((s.path, s.file, by, frozenset(s.names)))
         for s in self.songs.values():
             if s.sid in self.merged:
                 continue
@@ -1240,6 +1245,11 @@ class _Landing:
             else:
                 files[s.path] = self._now(s)
                 names[s.path] = frozenset(s.names)
+        for sid in sorted(self.merged):  # a file found one with another: its own copy goes to
+            s, e = self.songs[sid], self.songs[sid].placer  # the trash (A8.11), after a rule's
+            assert e is not None  # a file entry's       # (the same bytes there: the rule's kept)
+            by = Item(e.ref, e.computer, e.time, None, e.kind)
+            trashed.append((s.path, s.file, by, frozenset(s.names)))
         values = dict(self.base_values)
         for k, frontier in self.values.items():
             values[k] = self._winner(frontier).value
