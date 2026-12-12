@@ -443,6 +443,35 @@ def test_a_log_begun_from_a_snapshot_takes_entries_after_its_start():
         copy.log.begin(C, 0, NONE)
 
 
+def test_a_log_restored_past_its_marks_is_held_from_its_lowest_entry():
+    """Review finding 2: marks missing or saved before a drop held nothing of a log whose files
+    start past them. Held from the lowest entry when everything before it was applied here."""
+    made = chain(A, 6)
+    log, problems = logs.restore(B, {A: made[3:]}, {}, {A: 6}, NOW)
+    c = log.chains[A]
+    assert (c.base, c.base_fp, c.highest) == (3, made[2].fingerprint, 6) and len(problems) == 1
+    log, _ = logs.restore(B, {A: made[3:]}, {A: logs.Marks(1, made[0].fingerprint)}, {A: 6}, NOW)
+    assert log.chains[A].base == 3
+    log, problems = logs.restore(B, {A: made[3:]}, {}, {A: 2}, NOW)  # 3 not applied: comes again
+    assert A not in log.chains and problems == [f"{A} 4 isn't next: it and those after come again"]
+
+
+def test_the_own_log_held_to_less_than_it_made_makes_nothing_until_it_is_whole():
+    """Review findings 2 and 3: an own log whose latest files were lost began again at its
+    highest held (at 1 when none was), forking the log the others hold. It makes nothing until
+    what it made is held again."""
+    made = chain(A, 3)
+    log, _ = logs.restore(A, {A: made[:2]}, {}, {A: 3}, NOW)
+    assert log.own_cut()
+    with pytest.raises(logs.OwnLogCut, match="held to 2 of 3"):
+        log.make(PC1, NOW, "tags", "next")
+    empty, _ = logs.restore(A, {}, {}, {A: 3}, NOW)
+    with pytest.raises(logs.OwnLogCut, match="held to 0 of 3"):
+        empty.make(PC1, NOW, "tags", "next")
+    log.add(made[2], NOW)
+    assert not log.own_cut() and log.make(PC1, NOW, "tags", "next").n == 4
+
+
 def test_what_this_copy_has_seen_goes_in_its_next_entry():
     copy = Copy(A).hold(chain(B, 3, computer=PC2))
     (e,) = copy.write()

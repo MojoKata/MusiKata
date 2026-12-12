@@ -32,7 +32,13 @@ the next: it waits, and comes again), or a FORK (another entry at a number held,
 isn't the entry before: two folders writing one identity), whose chain here is kept and the other
 refused (`forks`). An entry of a newer format is held, and neither it nor any later entry of its log
 is applied (`applicable`); a cluster's entry is applied all the same (its `record`, which `cluster`
-checks).
+checks). This copy makes an entry of its own log only while it holds all it made of it
+(`own_cut`): one whose latest files were lost waits for the others to send them back.
+
+**Across restarts** (`restore`): a log is held from the base its marks name, or, when the entry
+after it isn't there but a later one is and this copy applied everything before that one (marks
+lost, or saved before a drop), from that entry, its `prev` the base. An entry the marks don't cover
+is marked ahead from its `time` against when its file was written.
 
 **The exchange** (one per connection): each side says `have` whole once ready (what it holds of each
 log and has applied), then for the logs that change as it stores and applies entries, with `got`,
@@ -121,6 +127,12 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 class EntryError(ValueError):
     """Bytes that aren't an entry: not canonical JSON, or a field missing, of another type or out of
     range. The text says why."""
+
+
+class OwnLogCut(ValueError):
+    """This copy's own log is held to less than it made (its files lost or broken since): its next
+    entry would fork the log the others hold. It waits until the others send the rest back
+    (`Log.own_cut`)."""
 
 
 # ---------- an entry
@@ -527,6 +539,13 @@ class Log:
         """What this copy has applied of each log: an entry's `seen`."""
         return {k: v for k, v in self.applied.items() if v}
 
+    def own_cut(self) -> bool:
+        """Whether this copy holds less of its own log than it made (applied): its files of the
+        latest were lost or broken, and the others may hold them. It makes nothing until they are
+        sent back, or its next entry would fork the log (A8.12 says when the folder takes a fresh
+        log identity instead)."""
+        return self.highest(self.own) < self.applied.get(self.own, 0)
+
     def make(
         self,
         computer: str,
@@ -536,7 +555,11 @@ class Log:
         changes: Iterable[Any] = (),
         **fields: Any,
     ) -> Entry:
-        """This copy's next entry, in its own log, `seen` what it has applied."""
+        """This copy's next entry, in its own log, `seen` what it has applied. OwnLogCut while it
+        holds less of its own log than it made (`own_cut`)."""
+        if self.own_cut():
+            made = self.applied[self.own]
+            raise OwnLogCut(f"{self.own} is held to {self.highest(self.own)} of {made} made here")
         c = self.chain(self.own)
         prev = c.fingerprint_at(c.highest)
         assert prev is not None
@@ -679,20 +702,37 @@ def restore(
     marks: Mapping[str, Marks],
     applied: Mapping[str, int],
     now_ms: int,
+    written: Mapping[tuple[str, int], int] | None = None,
 ) -> tuple[Log, list[str]]:
     """A copy's log from what its files hold: each log's entries (in any order), its marks (base,
-    when stored, ahead), and what it has applied. A log is held from its base to the first entry
-    missing, broken or not following: those after it come again from the others. Gives what was
-    passed by and why."""
+    when stored, ahead), what it has applied, and when each entry's file was written by this
+    copy's clock (`written`, as far as it is known). A log is held from its base to the first entry
+    missing, broken or not following: those after it come again from the others. When the entry
+    after the marks' base isn't there but a later one is, and this copy applied everything before
+    that one (the marks lost, cut short or saved before a drop, or the files of applied entries
+    lost), the log is held from that entry, its `prev` the base. An entry the marks don't cover (a
+    crash before they were saved) is marked stored now, and ahead when its `time` is past when its
+    file was written by more than AHEAD_MS. Gives what was passed by and why."""
     log = Log(own)
     problems = []
     for identity in sorted(set(entries) | set(marks)):
         mark = marks.get(identity, Marks())
-        c = log.chains[identity] = Chain(identity, mark.base, mark.base_fp)
-        for e in sorted(entries.get(identity, ()), key=lambda e: e.n):
+        found = sorted(entries.get(identity, ()), key=lambda e: e.n)
+        above = [e for e in found if e.n > mark.base]
+        base, base_fp = mark.base, mark.base_fp
+        if above and above[0].n > base + 1 and applied.get(identity, 0) >= above[0].n - 1:
+            base, base_fp = above[0].n - 1, above[0].prev
+            problems.append(
+                f"{identity}: entries {mark.base + 1} to {base} aren't here: held from "
+                f"{base + 1}, as applied"
+            )
+        c = log.chains[identity] = Chain(identity, base, base_fp)
+        times = {}
+        for e in found:
             verdict = log.check(e)
             if verdict == NEW:
                 c.fps.append(e.fingerprint)
+                times[e.n] = e.time
                 if not e.readable and c.newer is None:
                     c.newer = e.n
                 continue
@@ -703,11 +743,16 @@ def restore(
         held = range(c.base + 1, c.highest + 1)
         c.stored = [r for r in mark.stored if r[0] in held and r[1] in held]
         known = {n for r in c.stored for n in range(r[0], r[1] + 1)}
-        for n in held:  # a store not marked (a crash before the marks were written): now
-            if n not in known:
-                c._store(n, now_ms)
-        c.stored.sort()
         c.ahead = {n for n in mark.ahead if n in held}
+        for n in held:  # a store not marked (a crash before the marks were written): now
+            if n in known:
+                continue
+            c._store(n, now_ms)
+            at = min(now_ms, (written or {}).get((identity, n), now_ms))
+            t = times[n]
+            if t is not None and t - at > AHEAD_MS:
+                c.ahead.add(n)
+        c.stored.sort()
         if not c.highest and not c.base:
             del log.chains[identity]
     log.applied = {k: v for k, v in applied.items() if v}

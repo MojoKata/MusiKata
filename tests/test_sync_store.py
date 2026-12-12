@@ -774,6 +774,8 @@ NOW_MS = 1765465200000
 
 
 def test_entries_are_kept_as_their_bytes_one_file_each_and_read_back(tmp_path):
+    from musikata_core.sync import log as logs
+
     files = store.LogFiles(str(tmp_path))
     made_ = log_entries(LOG_A, 3)
     assert all(files.keep(e) for e in made_)
@@ -782,8 +784,8 @@ def test_entries_are_kept_as_their_bytes_one_file_each_and_read_back(tmp_path):
     assert files.size(LOG_A, 2) == len(made_[1].data) and files.read(LOG_A, 2) == made_[1].data
     assert files.read(LOG_A, 2, 3, 5) == made_[1].data[3:8]
     assert files.size(LOG_A, 9) is None and files.read(LOG_A, 9) is None
-    files.drop(LOG_A, 1, 2)
-    assert sorted(os.listdir(path.parent)) == ["3.json"]
+    files.drop(logs.Chain(LOG_A, 2, made_[1].fingerprint))
+    assert sorted(os.listdir(path.parent)) == ["3.json", "marks.json"]
 
 
 def test_waiting_files_are_written_where_they_stop_and_listed_to_resume(tmp_path):
@@ -815,8 +817,7 @@ def test_a_log_is_loaded_with_its_marks_its_base_and_what_was_applied(tmp_path):
         loaded.add(e, NOW_MS + i * 2 * 86_400_000)
     loaded.chains[LOG_A].ahead.add(4)
     loaded.drop(LOG_A, 1)
-    files.drop(LOG_A, 1, 1)
-    assert files.save_marks(loaded.chains[LOG_A])
+    assert files.drop(loaded.chains[LOG_A])
     found = store.load_log(str(tmp_path), LOG_B, {LOG_A: 3}, NOW_MS + 10**9)
     c = found.log.chains[LOG_A]
     assert (c.base, c.base_fp, c.fps) == (
@@ -992,3 +993,188 @@ def test_a_newer_formats_entries_are_read_held_and_those_dropped_but_left_passed
     found = store.load_log(str(tmp_path), LOG_B, {LOG_A: 2}, NOW_MS)
     assert found.log.highest(LOG_A) == 3 and found.log.chains[LOG_A].base == 1
     assert found.log.newer() == {LOG_A: 3} and found.problems == ()
+
+
+def _own_log(tmp_path, count=6):
+    """This copy's own log (LOG_A) of `count` entries, kept as files."""
+    files = store.LogFiles(str(tmp_path))
+    made_ = log_entries(LOG_A, count)
+    for e in made_:
+        assert files.keep(e)
+    return files, made_
+
+
+@pytest.mark.parametrize("marks", ["missing", "cut short", "older than the files"])
+def test_marks_lost_or_older_than_the_files_take_the_base_from_the_lowest_file(tmp_path, marks):
+    """Review finding 2: marks.json missing, cut short or saved before a drop (the files of 1 to 3
+    gone) held nothing of the log, and the own log's next entry was 1, written over 4.json. The
+    base is the lowest file's `prev` when this copy applied everything before it."""
+    files, made_ = _own_log(tmp_path)
+    path = os.path.join(files.folder, LOG_A, store.MARKS_FILE)
+    assert files.save_marks(logs_chain(made_, 0))  # marks with no base
+    for n in (1, 2, 3):
+        os.unlink(files.path(LOG_A, n))
+    if marks == "missing":
+        os.unlink(path)
+    elif marks == "cut short":
+        with open(path, "r+b") as f:
+            f.truncate(10)
+    found = store.load_log(str(tmp_path), LOG_A, {LOG_A: 6}, NOW_MS)
+    c = found.log.chains[LOG_A]
+    assert (c.base, c.base_fp, c.highest) == (3, made_[2].fingerprint, 6)
+    assert found.cut == 0 and any("held from 4" in p for p in found.problems)
+    nxt = found.log.make("00000009-0000-4000-8000-000000000009", NOW_MS, "tags", "next", [])
+    assert (nxt.n, nxt.prev) == (7, made_[5].fingerprint)
+    other = store.load_log(str(tmp_path), LOG_B, {LOG_A: 2}, NOW_MS)  # 3 never applied here
+    assert LOG_A not in other.log.chains and other.cut == 0
+
+
+def logs_chain(made_, upto):
+    """A chain of `made_` dropped up to `upto`: what the marks of a drop name."""
+    from musikata_core.sync import log as logs
+
+    held = logs.Log(LOG_B)
+    for e in made_:
+        held.add(e, NOW_MS)
+    if upto:
+        held.drop(LOG_A, upto)
+    return held.chains[LOG_A]
+
+
+def test_a_drop_saves_the_marks_before_it_removes_a_file(tmp_path, monkeypatch):
+    """Review finding 2: a crash between removing a dropped entry's file and saving the marks left
+    marks older than the files. The marks go first; none removed when they can't be saved."""
+    files, made_ = _own_log(tmp_path)
+    marks = os.path.join(files.folder, LOG_A, store.MARKS_FILE)
+    os.mkdir(marks)  # can't be written over
+    assert not files.drop(logs_chain(made_, 3))
+    assert sorted(os.listdir(os.path.dirname(marks))) == [
+        *(f"{n}.json" for n in range(1, 7)),
+        "marks.json",
+    ]
+    os.rmdir(marks)
+    seen = []
+    real = store.put_back
+
+    def remove(path, body):
+        with open(marks, encoding="utf-8") as f:
+            seen.append(json.load(f)["base"]["n"])
+        return real(path, body)
+
+    monkeypatch.setattr(store, "put_back", remove)
+    folder = os.path.join(files.folder, LOG_A)
+    with open(os.path.join(folder, f"2.{'ab' * 32}.waiting"), "wb") as f:
+        f.write(b"x")
+    assert files.drop(logs_chain(made_, 3))
+    assert seen == [3, 3, 3, 3]  # the marks named the base before each file went
+    assert sorted(os.listdir(folder)) == ["4.json", "5.json", "6.json", "marks.json"]
+    found = store.load_log(str(tmp_path), LOG_B, {LOG_A: 6}, NOW_MS)
+    assert found.log.chains[LOG_A].base == 3 and found.problems == ()
+
+
+@pytest.mark.parametrize("lost", ["a middle entry broken", "the latest lost"])
+def test_the_own_log_cut_makes_nothing_until_the_others_send_the_rest(tmp_path, lost):
+    """Review finding 3: after an entry of the own log was lost or broken, the next local change
+    took its number and wrote over entries never sent; the own log forked. Now the cut is said, the
+    log makes nothing, and once another copy sends what was lost it goes on."""
+    from musikata_core.sync import log as logs
+
+    files, made_ = _own_log(tmp_path)
+    if lost == "a middle entry broken":
+        with open(files.path(LOG_A, 3), "r+b") as f:
+            f.truncate(20)
+    else:
+        os.unlink(files.path(LOG_A, 6))
+    before = {n: files.read(LOG_A, n) for n in (4, 5)}  # never sent: never written over
+    found = store.load_log(str(tmp_path), LOG_A, {LOG_A: 6}, NOW_MS)
+    assert found.cut == 6 and found.log.own_cut()
+    assert any("its own log held to" in p for p in found.problems)
+    with pytest.raises(logs.OwnLogCut):
+        found.log.make("00000009-0000-4000-8000-000000000009", NOW_MS, "tags", "next", [])
+    for e in made_[found.log.highest(LOG_A) :]:  # the others send the rest
+        assert found.log.check(e) == logs.NEW and files.keep(e)
+        found.log.add(e, NOW_MS)
+    assert not found.log.own_cut()
+    assert {n: files.read(LOG_A, n) for n in before} == before
+    assert [files.read(LOG_A, n) for n in (3, 6)] == [made_[2].data, made_[5].data]
+    nxt = found.log.make("00000009-0000-4000-8000-000000000009", NOW_MS, "tags", "next", [])
+    assert (nxt.n, nxt.prev) == (7, made_[5].fingerprint)
+    none = store.load_log(str(tmp_path / "empty"), LOG_A, {LOG_A: 6}, NOW_MS)
+    assert none.cut == 6  # never begun again at 1
+
+
+def test_an_entry_file_is_written_once_and_never_over_another_entry(tmp_path, monkeypatch):
+    """Review finding 3: `keep` wrote over a file holding another entry of that number. The same
+    bytes are left as they are; another entry of that log and number is refused, kept as found; a
+    file that isn't that entry (cut short, or another entry misnamed) is replaced."""
+    files, made_ = _own_log(tmp_path, 2)
+    writes = []
+    real = store.write_bytes
+    monkeypatch.setattr(store, "write_bytes", lambda p, b: (writes.append(p), real(p, b))[1])
+    assert files.keep(made_[1]) and writes == []
+    theirs = log_entries(LOG_A, 2, kind="trash")[1]
+    assert not files.keep(theirs) and files.read(LOG_A, 2) == made_[1].data
+    with open(files.path(LOG_A, 2), "r+b") as f:
+        f.truncate(9)
+    assert files.keep(made_[1]) and files.read(LOG_A, 2) == made_[1].data
+    with open(files.path(LOG_A, 2), "wb") as f:
+        f.write(made_[0].data)
+    assert files.keep(made_[1]) and files.read(LOG_A, 2) == made_[1].data
+
+
+def test_a_file_written_has_its_folder_flushed_after_the_rename(tmp_path, monkeypatch):
+    """Review finding 3: `write_bytes` flushed the file but not its folder, so a power cut could
+    lose the rename (an entry, or the marks). A folder that can't be flushed is left as it is."""
+    flushed = []
+    real = os.fsync
+
+    def fsync(fd):
+        flushed.append(stat.S_ISDIR(os.fstat(fd).st_mode))
+        return real(fd)
+
+    monkeypatch.setattr(os, "fsync", fsync)
+    assert store.write_bytes(str(tmp_path / "a" / "x.json"), b"{}")
+    assert flushed == [False, True]
+
+    def refuse(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(22, "not on this filesystem")
+        return real(fd)
+
+    monkeypatch.setattr(os, "fsync", refuse)
+    assert store.write_bytes(str(tmp_path / "a" / "x.json"), b"[]")
+    assert (tmp_path / "a" / "x.json").read_bytes() == b"[]"
+
+
+@pytest.mark.parametrize(
+    ("ahead_s", "later_s", "marked"),
+    [(10 * 60, 0, True), (10 * 60, 8 * 60, True), (4 * 60, 0, False), (10 * 60, -3600, True)],
+)
+def test_an_ahead_mark_lost_by_a_crash_is_made_again_when_read(tmp_path, ahead_s, later_s, marked):
+    """Review finding 11: an entry marked ahead when stored lost its mark when the copy crashed
+    before saving the marks. It is marked again when read, its `time` against when its file was
+    written (or now, when that is later: a clock set back meanwhile)."""
+    from musikata_core.sync import log as logs
+
+    files = store.LogFiles(str(tmp_path))
+    stored_s = NOW_MS // 1000
+    e = logs.make(
+        LOG_A,
+        1,
+        logs.NONE,
+        "00000009-0000-4000-8000-000000000009",
+        (stored_s + ahead_s) * 1000,
+        {},
+        "tags",
+        "x",
+        [],
+    )
+    assert files.keep(e)
+    os.utime(files.path(LOG_A, 1), (stored_s, stored_s))
+    found = store.load_log(str(tmp_path), LOG_B, {}, (stored_s + max(later_s, 0)) * 1000)
+    assert (found.log.chains[LOG_A].ahead == {1}) == marked
+    held = logs.Log(LOG_B)
+    held.add(e, stored_s * 1000)
+    held.chains[LOG_A].ahead.clear()  # the marks say it isn't: they are kept as they say
+    assert files.save_marks(held.chains[LOG_A])
+    assert store.load_log(str(tmp_path), LOG_B, {}, NOW_MS).log.chains[LOG_A].ahead == set()
