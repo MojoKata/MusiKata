@@ -1727,3 +1727,52 @@ def test_a_view_lands_only_the_files_and_entries_joined_to_what_its_entry_names(
     assert 0 < seen["views"] <= 2 * k
     whole, *views = seen["files"]
     assert whole == len(files) and max(views) <= 2 * 100 + 1
+
+
+# ---------- rule B: a file named by the entry that put its bytes there
+
+
+@pytest.mark.parametrize("last", ["tags", "trash"])
+def test_a_change_on_audio_several_files_hold_lands_on_the_file_its_author_meant(last):
+    """Studio-PC trashes p/Y, then moves an album's copy and a compilation's copy of one audio
+    there (the second renamed "(Studio-PC)"), then changes the compilation copy by that name;
+    Laptop, apart, edits Y, which keeps it at p/Y: every rename shifts by one, and the name its
+    author gave now names the album copy on every copy. Rule B finds the file in its author's view
+    and then by the entry that put its bytes there: the compilation copy takes the change."""
+    y = merge.File(digest("Y whole"), 30, digest("audio Y"), {"title": "Y"}, None, 1)
+    x1 = merge.File(digest("X album copy"), 40, digest("audio X"), {"title": "album"}, None, 2)
+    x2 = merge.File(digest("X comp copy"), 41, digest("audio X"), {"title": "comp"}, None, 3)
+    base = Library({"p/Y.flac": y, "a/1.flac": x1, "a/2.flac": x2})
+    h = x1.hash
+    c1 = entry(C, 1, 10, "trash", {"path": "p/Y.flac", "hash": y.hash})
+    c2 = entry(C, 2, 20, "move", {"from": "a/1.flac", "to": "p/Y.flac", "hash": h})
+    c3 = entry(C, 3, 30, "move", {"from": "a/2.flac", "to": "p/Y.flac", "hash": h})
+    mine = land(base, [c1, c2, c3])
+    assert mine.library.files["p/Y (Studio-PC).flac"].origin == x2.sha256
+    named = {"path": "p/Y (Studio-PC).flac", "hash": h}
+    fields = {"fields": {"title": "edited"}} if last == "tags" else {}
+    c4 = entry(C, 4, 40, last, named | fields)
+    b1 = entry(B, 1, 15, "tags", {"path": "p/Y.flac", "hash": y.hash, "fields": {"title": "kept"}})
+    out = outcomes(base, [c1, c2, c3, c4, b1])
+    album = [f for f in out.library.files.values() if f.origin == x1.sha256]
+    assert album and album[0].fields["title"] == "album"
+    if last == "tags":
+        (comp,) = [f for f in out.library.files.values() if f.origin == x2.sha256]
+        assert comp.fields["title"] == "edited"
+    else:
+        assert [t.origin for t in out.trashed] == [x2.sha256]
+
+
+def test_a_change_made_apart_from_a_replacement_of_shared_audio_finds_the_replaced_song():
+    """Two files of one audio; Laptop replaces the first's audio, Desktop apart edits it by the
+    audio it knew: rule B finds the file Desktop meant by the entry that put its bytes there,
+    replaced since (the new rip at its path), never the other file of that audio."""
+    x1 = merge.File(digest("X 1"), 40, digest("audio X"), {"title": "one"}, None, 2)
+    x2 = merge.File(digest("X 2"), 41, digest("audio X"), {"title": "two"}, None, 3)
+    base = Library({"a/1.flac": x1, "b/2.flac": x2})
+    rip = {"sha256": digest("rip"), "size": 5, "hash": digest("audio rip")}
+    b1 = entry(B, 1, 10, "replace", {"path": "a/1.flac", "hash": x1.hash, "new": rip})
+    a1 = entry(A, 1, 20, "tags", {"path": "a/1.flac", "hash": x1.hash, "fields": {"year": 9}})
+    out = outcomes(base, [b1, a1])
+    assert out.library.files["b/2.flac"].fields == {"title": "two"}
+    assert out.library.files["a/1.flac"].fields["year"] == 9

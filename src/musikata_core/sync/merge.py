@@ -30,12 +30,14 @@ rules below never ask which came first among entries made apart, only which is l
 
 **What each change does** (A8.10's kinds; the changes of other kinds are other modules', and
 passed by here). A song is named as A2.8 does, by path and audio hash (a file that isn't a song, by
-path and whole hash), and found as its author knew it: by a name (path and hash) it was known by in
-the entries that author had seen (where the base had it, where an entry put it or moved it, a
-losing move's `to` included, the latest such), and when two files were known so, by working out
-the author's own view (the base and what it had seen, landed alike) and taking the file there;
-else by its hash alone, when one file holds it (several: passed by, as which is meant can't be
-told); else the file at the path (replaced since):
+path and whole hash), and found as its author knew it. A file is named by the entry that put its
+bytes there (the base's path, a `file` entry, a `replace`'s new file), the same in every view (rule
+B): when the hash a change names is or was held by more than one file, the song is the file at its
+path in its author's own view (the base and what it had seen, landed alike), found here by that
+entry; else by a name (path and hash) it was known by in the entries that author had seen (where
+the base had it, where an entry put it or moved it, a losing move's `to` included, the latest
+such); else by its hash alone, when one file holds it (several: passed by, as which is meant can't
+be told); else the file at the path (replaced since):
 
 - `tags` sets fields (`fields`, null clearing one), `rating` the field `rating` (`stars`): **per
   field**, each field's values kept while no later entry replaced them after seeing them (its
@@ -633,6 +635,13 @@ class _Landing:
         self.groups: dict[str, list[int]] = {}  # files at one path: their songs
         self.read: dict[Ref, _E] = {}  # the entries landed, as read
         self.renamed_from: dict[str, set[int]] = {}  # each plain path: the songs renamed from it
+        # rule B: each file by the entry that put its bytes there (the base's path, a `file`
+        # entry, a `replace`'s new file), the same in every view: its key, each key's file, a
+        # file found one with another (its key, the other's), and each replaced file's key
+        self.made_by: dict[int, tuple[Any, ...]] = {}
+        self.by_key: dict[tuple[Any, ...], int] = {}
+        self.alias: dict[tuple[Any, ...], tuple[Any, ...]] = {}
+        self.old_keys: dict[int, list[tuple[File, tuple[Any, ...]]]] = {}
         self._base = True  # the base's songs keep their paths
         for path in sorted(base.files, key=lambda p: (nfc(p), p)):
             self._new(nfc(path), base.files[path], None)
@@ -652,7 +661,15 @@ class _Landing:
             self._occupy(s, path)
         else:
             self._put(s, path, join=not self._base)
+        if s.sid in self.merged:  # the file already there: one file, known by both entries
+            self.alias[s.born] = self.made_by[self._live(s.sid).sid]
+        else:
+            self._key(s.sid, s.born)
         return s
+
+    def _key(self, sid: int, key: tuple[Any, ...]) -> None:
+        self.made_by[sid] = key
+        self.by_key[key] = sid
 
     def _name(self, s: _Song) -> None:
         s.names.add((s.path, s.file.ident))
@@ -774,6 +791,11 @@ class _Landing:
         sid = self.at.get(path)
         if ident is None:
             return None if sid is None else self.songs[sid]
+        songs = {self._live(x).sid for x in self.hashed.get(ident, ())}
+        if len(songs) > 1:
+            found = self._by_entry(path, ident)  # rule B: an audio several files hold or held
+            if found is not None:
+                return found
         holders: dict[int, list[Ref | None]] = {}  # each live song known so: the entries that did
         for x, gave in self.named.get((path, ident), {}).items():
             holders.setdefault(self._live(x).sid, []).extend(gave)
@@ -784,22 +806,33 @@ class _Landing:
         if holders:
             seen = {x: [r for r in refs if self._saw(r)] for x, refs in holders.items()}
             seen = {x: refs for x, refs in seen.items() if refs}
-            if len(seen) != 1:  # two held it, or none its author saw: which held it in its view
-                found = self._in_view(path, ident)
-                if found is not None:
-                    return found
-            pool = seen or holders
+            pool = seen or holders  # the audio one file's: the latest that named it so
             x = max(pool, key=lambda x: max(self._when(r) for r in pool[x]))
             return self._split(self.songs[x], ident)
-        songs = {self._live(x).sid for x in self.hashed.get(ident, ())}
-        if len(songs) > 1:
-            found = self._in_view(path, ident)
-            if found is None:
-                raise _Bad("names audio several files hold: which is unknown")
-            return found
+        if len(songs) > 1:  # and not in its author's view: which is unknown, nothing guessed
+            raise _Bad("names audio several files hold: which is unknown")
         if songs:
             return self.songs[songs.pop()]
         return None if sid is None else self._split(self._live(sid), ident)
+
+    def _by_entry(self, path: str, ident: str) -> _Song | None:
+        """Rule B: the file at `path` with `ident` in the view of the author of the entry landing,
+        found here by the entry that put its bytes there (replaced since apart from it: the file
+        that holds them now); None when that view holds no such file there."""
+        view = self._view()
+        sid = view.at.get(path)
+        if sid is None or view.songs[sid].file.ident != ident:
+            return None
+        key = view.made_by[sid]
+        key = self.alias.get(key, key)
+        here = self.by_key.get(key)
+        if here is not None:
+            return self._live(here)
+        replaced = (
+            x for x, olds in sorted(self.old_keys.items()) if any(k == key for _, k in olds)
+        )
+        other = next(replaced, None)  # every key is here or replaced here: the same entries landed
+        return None if other is None else self._live(other)
 
     def _split(self, s: _Song, ident: str) -> _Song:
         """`s`, or the file split off it since that holds `ident` (changes made apart left two
@@ -813,27 +846,14 @@ class _Landing:
         ]
         return next((x for test in tests for x in kin if test(x)), s)
 
-    def _in_view(self, path: str, ident: str) -> _Song | None:
-        """The song at `path` with `ident` in the view of the author of the entry landing (the
-        base and the entries it had seen, landed as it landed them), found here by where it came
-        from; None when that view holds no such song there."""
+    def _view(self) -> _Landing:
+        """The view of the author of the entry landing, worked out once for the set."""
         ref = self.landing
         assert ref is not None
         view = self.shared.views.get(ref)
         if view is None:
             view = self.shared.views[ref] = self._view_of(ref)
-        sid = view.at.get(path)
-        if sid is None or view.songs[sid].file.ident != ident:
-            return None
-        born = view.songs[sid].born
-        kin = [self._live(x) for x in self.kin.get(_root(born), ())]
-        tests: list[Callable[[_Song], bool]] = [
-            lambda x: x.born == born and x.file.ident == ident,
-            lambda x: x.file.ident == ident,  # split off it since (changes made apart)
-            lambda x: any(f.ident == ident for f, _ in x.old),  # and replaced since
-            lambda x: x.born == born,
-        ]
-        return next((x for test in tests for x in kin if test(x)), None)
+        return view
 
     def _view_of(self, ref: Ref) -> _Landing:
         """What the author of `ref` held when it made it: the base and the entries it had seen,
@@ -1029,6 +1049,9 @@ class _Landing:
         self.replaced = [x for x in self.replaced if x[1] is not old]
         kept = File(now[0], old.size, old.hash, old.fields, now[1], old.added, old.origin)
         spun = self._spin(s, kept, placer, {n for n in s.names if n[1] == ident})
+        key = next(k for f, k in self.old_keys[s.sid] if f is old)
+        self.old_keys[s.sid] = [(f, k) for f, k in self.old_keys[s.sid] if f is not old]
+        self._key(spun.sid, key)
         spun.outside = self._set([], e, now, (old.sha256, old.nonsound))
         self._keep(spun, e)
 
@@ -1057,14 +1080,19 @@ class _Landing:
             fields = {**self._now(s).fields, **new.fields}
             new = File(**{**new.__dict__, "fields": fields})
             apart = [e]
+        key = ("rip", e.ref, self.change)
         if apart:  # two replacements made apart: two files at one path, the new one its own
             # (it keeps the new file, not the one it never saw replaced or changed)
             spun = self._spin(s, new, e, {(s.path, new.ident)})
+            self._key(spun.sid, key)
             self._keep(spun, e)
             return spun
         gone = self._now(s)
         self.replaced.append((s.path, gone, e, s.sid))
         s.old.append((gone, s.placer))
+        self.old_keys.setdefault(s.sid, []).append((gone, self.made_by[s.sid]))
+        self.by_key.pop(self.made_by[s.sid], None)
+        self._key(s.sid, key)
         for name, value in sorted(new.fields.items()):  # the new file's own; the rest stay
             s.fields[name] = self._set(s.fields.get(name, []), e, value, s.file.fields.get(name))
         s.outside = []
