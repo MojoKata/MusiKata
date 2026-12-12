@@ -368,7 +368,7 @@ def test_an_index_of_slice_8_gains_whether_each_folder_groups_albums_and_is_read
     c.execute("PRAGMA user_version = 15")
     c.execute("INSERT INTO song (path, size, mtime_ns, path_state) VALUES ('a.flac', 1, 5, 1)")
     c.execute("INSERT INTO folder (path, name, name_key, fold) VALUES ('', '', '', '')")
-    assert db.migrate(c) == len(db.MIGRATIONS) == 20
+    assert db.migrate(c) == len(db.MIGRATIONS) == 21
     assert c.execute("SELECT mtime_ns, path_state FROM song").fetchall() == [(-1, 1)]
     assert c.execute("SELECT grouping FROM folder").fetchall() == [(None,)]
     c.close()
@@ -383,7 +383,7 @@ def test_an_index_of_slice_9_gains_r2_13s_articles_and_no_key_changes(tmp_path):
         step(c)
     c.execute("PRAGMA user_version = 16")
     c.execute("INSERT INTO song (path, size, mtime_ns) VALUES ('a.flac', 1, 5)")
-    assert db.migrate(c) == len(db.MIGRATIONS) == 20
+    assert db.migrate(c) == len(db.MIGRATIONS) == 21
     assert c.execute("SELECT text FROM article ORDER BY position").fetchall() == [
         ("The",), ("A",), ("An",)]  # fmt: skip
     assert c.execute("SELECT mtime_ns FROM song").fetchall() == [(5,)]
@@ -397,7 +397,7 @@ def test_an_index_of_slice_9_gains_the_lookup_cache_and_nothing_is_read_again(tm
         step(c)
     c.execute("PRAGMA user_version = 17")
     c.execute("INSERT INTO song (path, size, mtime_ns) VALUES ('a.flac', 1, 5)")
-    assert db.migrate(c) == len(db.MIGRATIONS) == 20
+    assert db.migrate(c) == len(db.MIGRATIONS) == 21
     assert c.execute("SELECT count(*) FROM lookup").fetchone() == (0,)
     columns = [r[1] for r in c.execute("PRAGMA table_info(lookup)")]
     assert columns == ["request", "fetched", "body", "file", "size"]
@@ -416,7 +416,7 @@ def test_an_index_of_slice_10_gains_why_a_file_couldnt_be_read_and_nothing_is_re
         step(c)
     c.execute("PRAGMA user_version = 18")
     c.execute("INSERT INTO song (path, size, mtime_ns, error) VALUES ('a.flac', 1, 5, 'denied')")
-    assert db.migrate(c) == len(db.MIGRATIONS) == 20
+    assert db.migrate(c) == len(db.MIGRATIONS) == 21
     assert c.execute("SELECT mtime_ns, error, error_cause FROM song").fetchall() == [
         (5, "denied", None)
     ]
@@ -434,7 +434,7 @@ def test_an_index_of_slice_10_gains_the_kind_each_files_first_bytes_say_and_noth
         step(c)
     c.execute("PRAGMA user_version = 19")
     c.execute("INSERT INTO song (path, size, mtime_ns) VALUES ('a.flac', 1, 5)")
-    assert db.migrate(c) == len(db.MIGRATIONS) == 20
+    assert db.migrate(c) == len(db.MIGRATIONS) == 21
     assert c.execute("SELECT mtime_ns, head_kind FROM song").fetchall() == [(5, None)]
     plan = " ".join(
         str(r)
@@ -443,4 +443,35 @@ def test_an_index_of_slice_10_gains_the_kind_each_files_first_bytes_say_and_noth
         )
     )
     assert "song_unchecked" in plan
+    c.close()
+
+
+def test_an_index_of_sync_gains_every_files_hash_and_each_songs_fingerprint_reading_nothing_again(
+    tmp_path,
+):
+    """Version 21 (R20.15, A8.12): each song's non-sound fingerprint, NULL for every song the
+    index had, worked out by the next scan (scanner.fingerprint) through the partial index of
+    those lacking one that read; and the files that aren't songs, none until the next scan hashes
+    them; nothing is read again."""
+    c = db.connect(str(tmp_path / "musikata.db"))
+    for step in db.MIGRATIONS[:20]:
+        step(c)
+    c.execute("PRAGMA user_version = 20")
+    c.execute("INSERT INTO song (path, size, mtime_ns) VALUES ('a.flac', 1, 5)")
+    assert db.migrate(c) == len(db.MIGRATIONS) == 21
+    assert c.execute("SELECT mtime_ns, nonsound FROM song").fetchall() == [(5, None)]
+    assert c.execute("SELECT count(*) FROM file").fetchone() == (0,)
+    columns = [r[1] for r in c.execute("PRAGMA table_info(file)")]
+    assert columns == ["path", "size", "mtime_ns", "sha256"]
+    plan = " ".join(
+        str(r)
+        for r in c.execute(
+            "EXPLAIN QUERY PLAN SELECT path, kind FROM song WHERE nonsound IS NULL"
+            " AND error IS NULL"
+        )
+    )
+    assert "song_unfingerprinted" in plan
+    c.execute("INSERT INTO file (path, size, mtime_ns) VALUES ('cover.jpg', 1, 5)")
+    with pytest.raises(sqlite3.IntegrityError):  # one row a path
+        c.execute("INSERT INTO file (path, size, mtime_ns) VALUES ('cover.jpg', 2, 6)")
     c.close()

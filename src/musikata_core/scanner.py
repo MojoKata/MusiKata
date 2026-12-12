@@ -5,6 +5,11 @@ elsewhere with the same audio hash, which is a move: its row keeps its id and th
 on it. The playlists the walk finds are read when new or changed, and those gone taken out
 (playlists.refresh, R8.1.2).
 
+Sync carries every file the scan doesn't skip (R20.15), so the walk yields them all, songs and
+not: each other file is kept in the index by its whole hash (`file`), hashed on the workers when new
+or changed, and each song with its non-sound fingerprint (A8.12): what the song record (A8.12)
+compares to tell a change outside MusiKata's fields from none.
+
 A partial scan (A2.4) does the same for the folders a watched change named (`Scope`): each named
 folder's own files, and the folders new under it, walked whole; the folders already known (walked
 before, and watched) are passed by, as their own watches report their changes. A move still has
@@ -21,7 +26,9 @@ takes them out then. Fewer are taken out without asking."""
 
 from __future__ import annotations
 
+import functools
 import hashlib
+import itertools
 import logging
 import os
 import sqlite3
@@ -51,12 +58,15 @@ from .clock import Clock, SystemClock
 from .rootfiles import path_under as path_under  # A2.8's naming, here as ever
 from .tags import EXTENSIONS, AudioInfo, TagReadError, Tags, Written, is_leftover, pictures
 from .tags import read as read_tags
-from .tags.safe import remove_stale
+from .tags.safe import TMP, remove_stale
 
 log = logging.getLogger(__name__)
 BATCH = 200  # files read and written at a time (A2.2)
 HASHED = 64 * 1024  # bytes of audio at each end the audio hash reads (A2.3)
 IGNORE = ".musikataignore"  # a folder holding one is skipped (R2.3.1)
+OWN = ".musikata"  # the root's own folder (R2.3.1, A2.8)
+WAITING = ".musikata-sync"  # a transfer's waiting file's suffix (A8.14)
+LOST_FOUND = "lost+found"  # a file system's own folder at a drive's top (ext4's, and others')
 ASK_OVER = 20  # more songs gone than this, and over a quarter, wait on the user (R2.10.1)
 NOT_SCORED = "?"  # a Read whose text's encoding wasn't scored on the worker
 # told of each folder a walk lists: its path under the root, its real path, its modification time
@@ -65,11 +75,14 @@ Reached = Callable[[str, str, int], None]
 
 @dataclass(frozen=True)
 class Seen:
-    """A file the walk found: its path under the root (with /), size and modification time."""
+    """A file the walk found: its path under the root (with /), size and modification time, and
+    whether it is a song (R2.2's kinds, by its extension) or another file the scan doesn't skip (a
+    cover, a cue sheet, a playlist, a booklet: R20.15)."""
 
     path: str
     size: int
     mtime_ns: int
+    song: bool = True
 
 
 @dataclass
@@ -90,7 +103,8 @@ class Read:
     `error`, exact, and its `cause` in words' terms (unreadable.CAUSES, R2.8), or
     misnamed.CAUSE for a file whose first bytes are another kind than its name says, which isn't
     read as that kind (R2.3); `head_kind`, the kind its first bytes say (misnamed.found_of; None:
-    not looked at, so the row keeps what it has)."""
+    not looked at, so the row keeps what it has); and its non-sound fingerprint (`nonsound`, A8.12;
+    None: not worked out, as for a file MusiKata wrote itself, which the next scan works out)."""
 
     seen: Seen
     tags: Tags | None = None
@@ -102,6 +116,7 @@ class Read:
     encoding: str | None = NOT_SCORED
     cause: str | None = None
     head_kind: str | None = None
+    nonsound: str | None = None
 
 
 @dataclass(frozen=True)
@@ -150,6 +165,8 @@ class Result:
     held: list[str] = field(default_factory=list, repr=False)
     songs: int = 0
     playlists: int = 0  # the playlists read, new or changed (R8.1.2)
+    hashed: int = 0  # the files that aren't songs hashed, new or changed (R20.15, A8.12)
+    fingerprinted: int = 0  # the songs whose non-sound fingerprint was worked out apart (A8.12)
 
 
 # ---------- walking ----------
@@ -172,6 +189,17 @@ def _link(path: str) -> bool:
     return os.path.islink(path) or bool(getattr(os.path, "isjunction", bool)(path))
 
 
+def own(name: str, folder: str) -> bool:
+    """Whether a file or folder named `name`, in `folder` (a path under the root, "" the root),
+    is MusiKata's or sync's own, never the library's, by its name alone, whatever the system hides
+    (R2.3.1, R20.15): the root's .musikata (A2.8), a safe write's copy (`*.musikata-tmp`, A3.4),
+    a transfer's waiting file (`*.musikata-sync`, A8.14), and the root's `lost+found`, its file
+    system's own (fragments a disk check found, never music)."""
+    if name.endswith((TMP, WAITING)):
+        return True
+    return not folder and name in (OWN, LOST_FOUND)
+
+
 def full_path(root: str, rel: str) -> str:
     """A path under the root (with /, "" for the root itself) as the system's path."""
     return os.path.join(root, *rel.split("/")) if rel else root
@@ -190,14 +218,18 @@ def walk(
     cues: dict[str, list[art.Image]] | None = None,
     lists: dict[str, list[playlists.Found]] | None = None,
 ) -> Iterator[Seen]:
-    """Every audio file under root (R2.2's kinds), skipping hidden files and folders, folders
-    holding .musikataignore, the folders the settings skip (paths under the root), and the root's
-    .musikata (R2.3.1). The copies a safe write left behind (A3.4; tags.is_leftover), hidden too,
-    are removed when they were last touched long enough before `now`, a time (none: kept). Links
-    are followed like folders; one leading back to a folder already walked is skipped, and the
-    log says so (R2.3.2). `images`, when given, gets each folder walked (with no images: an empty
-    list) and its images (R5.1's kinds), for its albums' covers; `cues`, likewise, its `.cue`
-    sheets, for an album in one file (A2.6), and `lists` its playlists (R8.1.2).
+    """Every file under root the scan doesn't skip (R2.3.1, R20.15): the songs (R2.2's kinds,
+    `Seen.song`) and every other file, skipping hidden files and folders, folders holding
+    .musikataignore, the folders the settings skip (paths under the root), and MusiKata's and
+    sync's own files by their names, whatever the system hides (`own`): the root's .musikata, a
+    safe write's copy, a transfer's waiting file, and the root's own `lost+found`. The copies a
+    safe write left behind (A3.4; tags.is_leftover) are removed when they were last touched long
+    enough before `now`, a time (none: kept). Links are followed like folders; one leading back
+    to a folder already walked is skipped, and the log says so (R2.3.2), and one that leads
+    nowhere, named as anything but a song, is a folder that can't be reached (R2.10). `images`, when
+    given, gets each folder walked (with no images: an empty list) and its images (R5.1's kinds),
+    for its albums' covers; `cues`, likewise, its `.cue` sheets, for an album in one file (A2.6),
+    and `lists` its playlists (R8.1.2); each is yielded too, as a file that isn't a song.
 
     A partial scan (A2.4) walks from `start`, a folder under the root, and passes by the folders
     `known` under it; `tree`, when given, gets the folders walked and passed, and its real paths
@@ -241,41 +273,125 @@ def walk(
                 continue
             try:
                 # its stat can find it gone since the listing, as a file can go at any time
-                if _hidden(entry) or path in skipped:
+                if own(entry.name, rel) or _hidden(entry) or path in skipped:
                     continue
                 if entry.is_dir():  # follows links (R2.3.2)
                     if path in known:
                         tree.passed.add(path)
                     else:
                         yield from go(entry.path, path)
-                elif os.path.splitext(entry.name)[1].lower() in EXTENSIONS:
-                    st = entry.stat()
-                    yield Seen(path, st.st_size, st.st_mtime_ns)
-                elif art.is_image(entry.name):
-                    if images is not None:
-                        st = entry.stat()
-                        images[rel].append(art.Image(entry.name, st.st_size, st.st_mtime_ns))
-                elif entry.name.lower().endswith(attention.CUE):
-                    if cues is not None:
-                        st = entry.stat()
-                        cues[rel].append(art.Image(entry.name, st.st_size, st.st_mtime_ns))
-                elif playlists.kind_of(entry.name) is not None:
-                    if lists is not None:
-                        st = entry.stat()
-                        lists[rel].append(playlists.Found(entry.name, st.st_size, st.st_mtime_ns))
-                elif _link(entry.path) and not os.path.exists(entry.path):
+                    continue
+                song = os.path.splitext(entry.name)[1].lower() in EXTENSIONS
+                if not song and _link(entry.path) and not os.path.exists(entry.path):
                     # a link to a folder whose drive isn't there: its songs are kept (R2.10)
                     tree.unreachable.add(path)
                     log.warning("the linked folder %s can't be reached; its songs are kept", path)
+                    continue
+                st = entry.stat()
+                if not song:
+                    _aside(entry.name, st, images, cues, lists, rel)
+                yield Seen(path, st.st_size, st.st_mtime_ns, song)
             except OSError as err:
                 log.warning("couldn't read %s: %s", path, err)
 
     yield from go(full_path(root, start), start)
 
 
+@dataclass(frozen=True)
+class Listed:
+    """A folder under the root as `listing` finds it: its path under the root ("" the root itself,
+    with /), whether it is hidden, its files (each name with whether it is hidden), and whether it
+    couldn't be read (what it holds unknown)."""
+
+    folder: str
+    hidden: bool = False
+    files: tuple[tuple[str, bool], ...] = ()
+    unreadable: bool = False
+
+
+def listing(root: str, skip: Iterable[str]) -> Iterator[Listed]:
+    """Every folder under the root the walk enters, each before the folders in it, lazily, with
+    its files: pruned exactly where `walk` passes by (hidden folders, the folders the settings
+    skip, and below a folder holding .musikataignore, which is listed with it), links followed as
+    the walk follows them, one leading back to a folder already entered passed by, so the walk
+    and the listing pass by the same links. A folder whose entries couldn't all be looked at is
+    unreadable, what it holds unknown. What counts is `holds_nothing`'s to say, given the same
+    `skip`: a listing not pruned by it passes by other links than the walk does."""
+    skipped = {s.strip("/") for s in skip}
+    reals: set[str] = set()
+
+    def go(folder: str, rel: str) -> Iterator[Listed]:
+        real = os.path.realpath(folder)
+        if real in reals:
+            return
+        reals.add(real)  # as the walk adds it, before it looks inside
+        try:
+            entries = sorted(os.scandir(folder), key=lambda e: e.name)
+        except OSError:
+            yield Listed(rel, unreadable=True)
+            return
+        files: list[tuple[str, bool]] = []
+        folders: list[tuple[str, str]] = []
+        unreadable = False
+        for entry in entries:
+            path = f"{rel}/{entry.name}" if rel else entry.name
+            try:
+                seen = _hidden(entry)
+                if entry.is_dir():  # follows links (R2.3.2)
+                    if not seen and path not in skipped:
+                        folders.append((entry.path, path))
+                else:
+                    files.append((entry.name, seen))
+            except OSError:  # gone, or a link that can't be looked at now: may hold anything
+                unreadable = True
+        yield Listed(rel, False, tuple(files), unreadable)
+        if any(entry.name == IGNORE for entry in entries):
+            return
+        for path, under in folders:
+            yield from go(path, under)
+
+    yield from go(root, "")
+
+
+def holds_nothing(listed: Iterable[Listed], skip: Iterable[str] = ()) -> bool:
+    """Whether a root is empty (R20.11, A8.8): it holds no file the scan wouldn't skip (R2.3.1),
+    by a listing whose folders come before the folders in them: none that `walk` would yield.
+    Skipped: hidden files and folders, a folder holding .musikataignore, the folders (and files)
+    the settings skip, MusiKata's and sync's own (`own`: the root's .musikata, a safe write's
+    copy, a transfer's waiting file, the root's own `lost+found`, a drive's, its file system's
+    own, never music: a new drive's, which only the system may read, would make it never empty),
+    and whatever is in those. Any other folder that couldn't be read may hold anything: not
+    empty."""
+    skipped_paths = {s.strip("/") for s in skip}
+    skipped: set[str] = set()
+    for f in listed:
+        parent = f.folder.rpartition("/")[0] if "/" in f.folder else ("" if f.folder else None)
+        names = {name for name, _ in f.files}
+        if (
+            (parent is not None and parent in skipped)
+            or f.hidden
+            or (parent is not None and own(f.folder.rpartition("/")[2], parent))
+            or f.folder in skipped_paths
+            or IGNORE in names
+        ):
+            skipped.add(f.folder)
+            continue
+        if f.unreadable or any(
+            not hidden and not own(n, f.folder) and _join(f.folder, n) not in skipped_paths
+            for n, hidden in f.files
+        ):
+            return False
+    return True
+
+
+def _join(folder: str, name: str) -> str:
+    return f"{folder}/{name}" if folder else name
+
+
 def outside(root: str, folder: str, skip: Iterable[str] = ()) -> bool:
     """Whether a folder under the root is out of the library now: not there, or it or a folder
-    above it hidden, skipped by the settings or holding .musikataignore (R2.3.1)."""
+    above it hidden, skipped by the settings, MusiKata's or sync's own (`own`) or holding
+    .musikataignore (R2.3.1)."""
     skipped = {s.strip("/") for s in skip}
     if not os.path.isdir(root) or os.path.exists(os.path.join(root, IGNORE)):
         return True
@@ -283,6 +399,8 @@ def outside(root: str, folder: str, skip: Iterable[str] = ()) -> bool:
     for n, name in enumerate(parts):
         path = full_path(root, "/".join(parts[: n + 1]))
         if name.startswith(".") or "/".join(parts[: n + 1]) in skipped:
+            return True
+        if own(name, "/".join(parts[:n])):
             return True
         try:
             if _hidden_attribute(os.stat(path, follow_symlinks=False)):
@@ -311,6 +429,26 @@ def under(path: str, folders: Collection[str]) -> bool:
     return any(path == f or path.startswith(f + "/") for f in folders)
 
 
+def _aside(
+    name: str,
+    st: os.stat_result,
+    images: dict[str, list[art.Image]] | None,
+    cues: dict[str, list[art.Image]] | None,
+    lists: dict[str, list[playlists.Found]] | None,
+    folder: str,
+) -> None:
+    """A file that isn't a song noted in its folder's list beside the walk, when it is one of
+    theirs and that list is kept: an image (R5.1), a cue sheet (A2.6), a playlist (R8.1.2)."""
+    if art.is_image(name):
+        if images is not None:
+            images[folder].append(art.Image(name, st.st_size, st.st_mtime_ns))
+    elif name.lower().endswith(attention.CUE):
+        if cues is not None:
+            cues[folder].append(art.Image(name, st.st_size, st.st_mtime_ns))
+    elif playlists.kind_of(name) is not None and lists is not None:
+        lists[folder].append(playlists.Found(name, st.st_size, st.st_mtime_ns))
+
+
 def walk_scope(
     root: str,
     scope: Scope,
@@ -322,10 +460,10 @@ def walk_scope(
     cues: dict[str, list[art.Image]] | None = None,
     lists: dict[str, list[playlists.Found]] | None = None,
 ) -> Iterator[Seen]:
-    """The audio files a partial scan sees (A2.4): each named folder's own files and those of the
-    folders new under it, each named folder walked once, whether named or found new under another.
-    A named folder out of the library now (`outside`) is walked not at all. `reached`, `now`,
-    `cues` and `lists`: as for `walk`."""
+    """The files a partial scan sees (A2.4), songs and not, as `walk` yields them: each named
+    folder's own files and those of the folders new under it, each named folder walked once,
+    whether named or found new under another. A named folder out of the library now (`outside`)
+    is walked not at all. `reached`, `now`, `cues` and `lists`: as for `walk`."""
     tree = tree if tree is not None else Tree()
     named = sorted(scope.folders)
     # the known folders count as walked (R2.3.2), but for the named ones, walked again here
@@ -473,29 +611,82 @@ def _ogg_audio(f: BinaryIO, size: int) -> int:
     return 0
 
 
+def _audio_digest(f: BinaryIO, start: int, end: int) -> str:
+    h = hashlib.sha256((end - start).to_bytes(8, "little"))
+    f.seek(start)
+    h.update(f.read(min(HASHED, end - start)))
+    if end - start > HASHED:
+        f.seek(max(start + HASHED, end - HASHED))
+        h.update(f.read(end - max(start + HASHED, end - HASHED)))
+    return h.hexdigest()
+
+
+CHUNK = 1 << 20  # bytes read at a time to hash a file's whole, or what isn't its sound
+
+
+def _chunks(f: BinaryIO, start: int, end: int) -> Iterator[bytes]:
+    """The bytes from `start` to `end`, a chunk at a time."""
+    f.seek(start)
+    left = end - start
+    while left > 0:
+        chunk = f.read(min(left, CHUNK))
+        if not chunk:
+            return
+        yield chunk
+        left -= len(chunk)
+
+
+def _nonsound_digest(f: BinaryIO, size: int, start: int, end: int) -> str:
+    h = hashlib.sha256(start.to_bytes(8, "little"))
+    for chunk in itertools.chain(_chunks(f, 0, start), _chunks(f, end, size)):
+        h.update(chunk)
+    return h.hexdigest()
+
+
 def audio_hash(path: str, kind: str) -> str:
     """A2.3's hash: the first and last 64 KB of the audio, and its length, so retagging a file
     doesn't change it and two copies of a song match."""
     size = os.path.getsize(path)
     with open(path, "rb") as f:
         start, end = audio_range(f, size, kind)
-        h = hashlib.sha256((end - start).to_bytes(8, "little"))
-        f.seek(start)
-        h.update(f.read(min(HASHED, end - start)))
-        if end - start > HASHED:
-            f.seek(max(start + HASHED, end - HASHED))
-            h.update(f.read(end - max(start + HASHED, end - HASHED)))
-    return h.hexdigest()
+        return _audio_digest(f, start, end)
+
+
+def nonsound(path: str, kind: str) -> str:
+    """The non-sound fingerprint (A8.12): SHA-256 of the bytes before the audio's start, as an
+    8-byte little-endian count, then those bytes and the bytes after its end (`audio_range`). It
+    changes when anything outside the audio frames does (a tag, a picture, ReplayGain, another
+    program's frame, a block moved from the file's start to its end), and never when nothing
+    does."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        start, end = audio_range(f, size, kind)
+        return _nonsound_digest(f, size, start, end)
+
+
+def hashes(path: str, kind: str) -> tuple[str, str]:
+    """A song's audio hash (A2.3) and non-sound fingerprint (A8.12), from one opening of it."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        start, end = audio_range(f, size, kind)
+        return _audio_digest(f, start, end), _nonsound_digest(f, size, start, end)
+
+
+def whole_hash(path: str) -> str:
+    """SHA-256 of the whole file (A8.10's `sha256`): what names a file that isn't a song, and
+    stands for its non-sound fingerprint too (A8.12)."""
+    with open(path, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 # ---------- reading and writing ----------
 
 
 def read_one(root: str, seen: Seen) -> Read:
-    """A worker's job (docs/process/coding.md, "Jobs are plain functions"): one file's tags and
-    audio hash, or why they couldn't be read. Its first bytes are looked at first (R2.3): a file
-    whose bytes are another kind than its name says isn't read as that kind, which might "read"
-    it wrongly, but kept as one to rename (`misread`)."""
+    """A worker's job (docs/process/coding.md, "Jobs are plain functions"): one file's tags, audio
+    hash and non-sound fingerprint (A8.12), or why they couldn't be read. Its first bytes are
+    looked at first (R2.3): a file whose bytes are another kind than its name says isn't read as
+    that kind, which might "read" it wrongly, but kept as one to rename (`misread`)."""
     path = os.path.join(root, *seen.path.split("/"))
     head = unreadable.head_of(path)
     found = misnamed.found_of(head[0] if head is not None else None)
@@ -504,8 +695,9 @@ def read_one(root: str, seen: Seen) -> Read:
     try:
         t, info = read_tags(path)
         cover = attention.cover_of(pictures(path)) if t.has_cover else None
-        return Read(seen, t, info, audio_hash(path, info.kind), cover=cover,
-                    encoding=encodings.flag(t), head_kind=found)  # fmt: skip
+        digest, outside = hashes(path, info.kind)
+        return Read(seen, t, info, digest, cover=cover, encoding=encodings.flag(t),
+                    head_kind=found, nonsound=outside)  # fmt: skip
     except TagReadError as e:
         return Read(seen, error=str(e), cause=unreadable.why(e, path), head_kind=found)
     except OSError as e:
@@ -520,13 +712,16 @@ def read_one(root: str, seen: Seen) -> Read:
 def misread(seen: Seen, path: str, found: str) -> Read:
     """A file whose first bytes are the kind `found`, not the one its name says (R2.8's Wrong
     extension): not read, kept as a file to rename (misnamed.CAUSE) with its audio hash as that
-    kind has it (A2.3), so a rename outside MusiKata is a move that keeps its row."""
+    kind has it (A2.3), so a rename outside MusiKata is a move that keeps its row, and its
+    non-sound fingerprint as that kind has it (A8.12)."""
+    digest: str | None
+    outside: str | None
     try:
-        digest: str | None = audio_hash(path, found)
+        digest, outside = hashes(path, found)
     except OSError:
-        digest = None
+        digest = outside = None
     return Read(seen, audio_hash=digest, error=misnamed.error_of(seen.path, found),
-                cause=misnamed.CAUSE, head_kind=found)  # fmt: skip
+                cause=misnamed.CAUSE, head_kind=found, nonsound=outside)  # fmt: skip
 
 
 def read_again(root: str, index: db.Index, workers: Executor, path: str) -> Read | None:
@@ -607,7 +802,8 @@ def _values(r: Read) -> dict[str, object]:
         "kind": i.kind if i else None, "length": i.length if i else None,
         "bitrate": i.bitrate if i else None, "sample_rate": i.sample_rate if i else None,
         "channels": i.channels if i else None, "bits": i.bits or None if i else None,
-        "audio_hash": r.audio_hash, "error": r.error, "error_cause": r.cause,
+        "audio_hash": r.audio_hash, "nonsound": r.nonsound, "error": r.error,
+        "error_cause": r.cause,
         **_place(r.seen.path),
     }  # fmt: skip
     row.update({name: getattr(t, name) for name in db.FIELDS})
@@ -690,7 +886,9 @@ def wrote(c: sqlite3.Connection, root: str, written: Iterable[Written]) -> Resul
     each updated from what its file was read back as, with the size and modification time the
     write left it with, so no scan reads it again (`plan`). A file outside the root is passed
     by, and the log says so. A song whose rating ratings.json keeps (R10.3) keeps its file's
-    rating as it was: the rating it reads as is the one kept there (ratings.Writing)."""
+    rating as it was: the rating it reads as is the one kept there (ratings.Writing). Its
+    non-sound fingerprint is left to the next scan to work out (`fingerprint`): the write changed
+    it, and it isn't read here."""
     batch = []
     rule = c.execute("SELECT everything FROM rating_rule").fetchone()
     write_ratings = not (rule and rule[0])
@@ -715,7 +913,7 @@ def wrote(c: sqlite3.Connection, root: str, written: Iterable[Written]) -> Resul
 ROW = ("size", "mtime_ns", "kind", "length", "bitrate", "sample_rate", "channels", "bits",
        "audio_hash", "error", "error_cause", *db.FIELDS, "file_rating", "artist_nk",
        "albumartist_nk", "album_nk", "cover_key", "cover_width", "cover_height", "cue", "copy_key",
-       "latin1", "encoding", "head_kind")  # fmt: skip
+       "latin1", "encoding", "head_kind", "nonsound")  # fmt: skip
 
 
 def take_over(c: sqlite3.Connection, old: str, new: str, touched: albums.Touched) -> bool:
@@ -837,14 +1035,15 @@ def remove(root: str, index: db.Index, paths: Collection[str]) -> int:
 
 def forget(index: db.Index, folder: str) -> int:
     """Takes the songs beneath `folder` (a path under the root) out of the index whether their
-    files are there or not, with the folders' rows: a folder ignored (R2.11.1) leaves the library
-    at once. The number taken out."""
+    files are there or not, with the folders' rows and the other files' (R20.15): a folder
+    ignored (R2.11.1) leaves the library at once. The number of songs taken out."""
 
     def write(c: sqlite3.Connection) -> int:
         known = [p for (p,) in c.execute(
             "SELECT path FROM song WHERE path >= ? AND path < ?", (folder + "/", folder + "0")
         )]  # fmt: skip
         _remove(c, known, {}, None)
+        c.execute("DELETE FROM file WHERE path >= ? AND path < ?", (folder + "/", folder + "0"))
         return len(known)
 
     taken: int = index.write(write).result()
@@ -913,6 +1112,135 @@ def ignore(root: str, folder: str) -> str:
     return path
 
 
+# ---------- the files that aren't songs, and the songs' fingerprints (A8.12, R20.15) ----------
+
+
+@dataclass(frozen=True)
+class Hashed:
+    """A file that isn't a song, hashed on a worker: its whole hash, or why it couldn't be."""
+
+    seen: Seen
+    sha256: str | None = None
+    error: str | None = None
+
+
+def hash_one(root: str, seen: Seen) -> Hashed:
+    """A worker's job: the whole hash of one file that isn't a song (`whole_hash`)."""
+    try:
+        return Hashed(seen, whole_hash(full_path(root, seen.path)))
+    except OSError as e:
+        return Hashed(seen, error=e.strerror or str(e))
+
+
+def fingerprint_one(root: str, path: str, kind: str) -> tuple[str, int, int, str] | None:
+    """A worker's job: the non-sound fingerprint of the song at `path` (A8.12), read as `kind`,
+    with the size and modification time its file had just before (path, size, time,
+    fingerprint); None when it can't be read."""
+    full = full_path(root, path)
+    try:
+        st = os.stat(full)
+        return path, st.st_size, st.st_mtime_ns, nonsound(full, kind)
+    except OSError as e:
+        log.warning("couldn't work out what of %s isn't sound: %s", full, e)
+        return None
+
+
+def _file_rows(
+    c: sqlite3.Connection, scope: Scope | None, tree: Tree
+) -> list[tuple[str, int, int, bool]]:
+    """(path, size, modification time, whether it has no whole hash) of the files that aren't
+    songs a scan answers for: all of them, or a partial scan's (`in_scope`), as `_rows`."""
+    cols = "SELECT path, size, mtime_ns, sha256 IS NULL FROM file"
+    if scope is None or "" in scope.folders:
+        rows = c.execute(cols).fetchall()
+    else:
+        rows = []
+        for f in sorted(scope.folders):
+            rows += c.execute(f"{cols} WHERE path >= ? AND path < ?", (f + "/", f + "0"))
+    if scope is None:
+        return rows
+    return [r for r in rows if in_scope(r[0].rpartition("/")[0], scope, tree)]
+
+
+def _write_files(c: sqlite3.Connection, batch: Iterable[Hashed]) -> None:
+    c.executemany(
+        "INSERT INTO file (path, size, mtime_ns, sha256) VALUES (?, ?, ?, ?) ON CONFLICT (path)"
+        " DO UPDATE SET size = excluded.size, mtime_ns = excluded.mtime_ns,"
+        " sha256 = excluded.sha256",
+        [(h.seen.path, h.seen.size, h.seen.mtime_ns, h.sha256) for h in batch],
+    )
+
+
+def index_files(
+    root: str,
+    index: db.Index,
+    workers: Executor,
+    seen: Iterable[Seen],
+    scope: Scope | None = None,
+    tree: Tree | None = None,
+    keep_gone: bool = False,
+) -> tuple[int, int]:
+    """The files that aren't songs into the index (`file`, A2.1), as the songs go: those whose size
+    or modification time differ from their row, new ones and those that couldn't be hashed hashed
+    whole on the workers, in batches, each written in one transaction (an unchanged file costs one
+    stat), and the rows of those not seen taken out, but those beneath a link that leads nowhere
+    (R2.10) and, with `keep_gone` (the root gone, or songs' removal waiting on the user, R2.10.1),
+    every one. How many were hashed and how many taken out."""
+    tree = tree if tree is not None else Tree()
+    rows = _file_rows(index.read(), scope, tree)
+    indexed = {p: (s, m) for p, s, m, _ in rows}
+    work = plan([s for s in seen if not s.song], indexed, failed={p for p, *_, f in rows if f})
+    for i in range(0, len(work.read), BATCH):
+        part = work.read[i : i + BATCH]
+        batch = list(workers.map(hash_one, [root] * len(part), part))
+        for h in batch:
+            if h.error is not None:
+                log.warning("couldn't read %s: %s", full_path(root, h.seen.path), h.error)
+        index.write(functools.partial(_write_files, batch=batch)).result()
+    gone = [] if keep_gone else [p for p in work.gone if not under(p, tree.unreachable)]
+
+    def remove(c: sqlite3.Connection) -> None:
+        c.executemany("DELETE FROM file WHERE path = ?", [(p,) for p in gone])
+
+    if gone:
+        index.write(remove).result()
+    return len(work.read), len(gone)
+
+
+def fingerprint(root: str, index: db.Index, workers: Executor, seen: Iterable[Seen]) -> int:
+    """The non-sound fingerprints (A8.12) the index lacks of the songs `seen` that read: those
+    MusiKata wrote itself since (`wrote`), and every song of an index from before it kept them
+    (db's version 21), worked out on the workers in batches. A fingerprint is kept only while the
+    song's row has the size and modification time its file had when it was worked out, so a song
+    changed meanwhile is left to the next scan. How many were kept."""
+    songs = {s.path for s in seen if s.song}
+    todo = [
+        (p, k)
+        for p, k in index.read().execute(
+            "SELECT path, kind FROM song WHERE nonsound IS NULL AND error IS NULL"
+        )
+        if p in songs and k is not None
+    ]
+    kept = 0
+    for i in range(0, len(todo), BATCH):
+        part = todo[i : i + BATCH]
+        paths, kinds = [p for p, _k in part], [k for _p, k in part]
+        found = [f for f in workers.map(fingerprint_one, [root] * len(part), paths, kinds) if f]
+
+        def write(c: sqlite3.Connection, b: list[tuple[str, int, int, str]] = found) -> int:
+            done = 0
+            for path, size, mtime_ns, digest in b:
+                done += c.execute(
+                    "UPDATE song SET nonsound = ? WHERE path = ? AND size = ? AND mtime_ns = ?"
+                    " AND nonsound IS NULL",
+                    (digest, path, size, mtime_ns),
+                ).rowcount
+            return done
+
+        kept += index.write(write).result()
+    return kept
+
+
 def asks_first(gone: int, songs: int) -> bool:
     """Whether taking out `gone` songs of a library of `songs` waits on the user's answer
     (R2.10.1): when they are more than a quarter of it and more than ASK_OVER."""
@@ -934,13 +1262,15 @@ def scan(
     clock: Clock | None = None,
 ) -> Result:
     """One scan of the root into its index (A2.2), or, given a `scope`, of the folders it names
-    (A2.4). progress(done, of) after each batch, for the root's card (R2.3). `expected`: files
-    MusiKata wrote itself, not read again (`plan`). `copied`: copies made while watching, by audio
-    hash, which a song whose file went takes over (`take_over`); the result's are those still
-    standing, with the new ones. `reached`: each folder as the walk lists it (`walk`), so that
-    watching it starts then, not once the scan has ended (A2.4). The copies safe writes left
-    behind (A3.4) are removed as the walk meets them, when last touched tags.safe.LEFTOVER
-    seconds before `clock`'s time (the system's, unless given).
+    (A2.4): its songs, and every other file it doesn't skip by its whole hash (`index_files`,
+    R20.15), with each song's non-sound fingerprint (A8.12; `fingerprint` for those the index
+    lacks). progress(done, of) after each batch of songs, for the root's card (R2.3).
+    `expected`: files MusiKata wrote itself, not read again (`plan`). `copied`: copies made while
+    watching, by audio hash, which a song whose file went takes over (`take_over`); the result's
+    are those still standing, with the new ones. `reached`: each folder as the walk lists it
+    (`walk`), so that watching it starts then, not once the scan has ended (A2.4). The copies
+    safe writes left behind (A3.4) are removed as the walk meets them, when last touched
+    tags.safe.LEFTOVER seconds before `clock`'s time (the system's, unless given).
 
     A root that isn't there changes nothing (`Result.missing`), and the songs beneath a link that
     leads nowhere stay (`Result.unreachable`) (R2.10). When the songs gone are more than a quarter
@@ -959,10 +1289,11 @@ def scan(
     cues: dict[str, list[art.Image]] = {}
     lists: dict[str, list[playlists.Found]] = {}
     if scope is None:
-        seen = list(walk(root, skip, images, tree=tree, reached=reached, now=now, cues=cues,
-                         lists=lists))  # fmt: skip
+        walked = list(walk(root, skip, images, tree=tree, reached=reached, now=now, cues=cues,
+                           lists=lists))  # fmt: skip
     else:
-        seen = list(walk_scope(root, scope, skip, images, tree, reached, now, cues, lists))
+        walked = list(walk_scope(root, scope, skip, images, tree, reached, now, cues, lists))
+    seen = [s for s in walked if s.song]
     attention.measure(root, images, attention.known_sizes(c))  # the covers' sizes (R5.6)
     rows = _rows(c, scope, tree)
     indexed = {p: (s, m) for p, s, m, _h, _f in rows}
@@ -1039,6 +1370,10 @@ def scan(
         return scope is None or in_scope(folder, scope, tree)
 
     total.playlists = playlists.refresh(root, index, lists, answered)[0]
+    # every other file the walk saw, by its whole hash, and the songs' fingerprints (A8.12)
+    keep_gone = total.missing or bool(total.held)
+    total.hashed = index_files(root, index, workers, walked, scope, tree, keep_gone)[0]
+    total.fingerprinted = fingerprint(root, index, workers, seen)
     used = {hashes[p] for p in taken}
     total.copied = {h: p for h, p in copies.items() if h not in used and p not in gone}
     took = clock.monotonic() - started

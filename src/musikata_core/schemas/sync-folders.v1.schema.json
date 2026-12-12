@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MojoKata/MusiKata/schemas/sync-folders.v1.schema.json",
+  "title": "sync-folders.json, beside the key in the shared settings folder: the folder this computer pairs each cluster in, by its index (A8.9)",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "folders": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "required": [
+    "format",
+    "folders"
+  ]
+}
