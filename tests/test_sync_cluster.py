@@ -1210,7 +1210,8 @@ def test_two_ready_sessions_pass_each_other_the_records_each_lacks():
     assert {r.kind for r in pipe.learned("caller")} == {"introduction", "name"}
     assert [r.name for r in pipe.learned("listener")] == ["Lap"]
     assert not pipe.closed("caller") and not pipe.closed("listener")
-    assert pipe.caller.theirs >= pipe.caller.records.fingerprints
+    assert pipe.caller.theirs == full.fingerprints  # what the other said it holds or sent
+    assert named("B", "Lap", T + 4).fingerprint not in pipe.caller.theirs  # only sent to it
     types = [m["type"] for m in pipe.sent["caller"] + pipe.sent["listener"]]
     assert types.count("records") >= 2
 
@@ -1334,3 +1335,280 @@ def test_any_time_a_records_message_comes_before_ready_it_is_out_of_step():
     listener.start()
     step = listener.receive(wire.encode(wire.Records(have=()).to_wire()))
     assert [e.reason for e in step.events if isinstance(e, Closed)] == [session.OUT_OF_STEP]
+
+
+# ---------- out: a stranded newcomer, removals delivered, a self-removal under a lost key
+
+
+def notice_of(records, who):
+    n = records.work_out().notice(FP[who])
+    return None if n is None else (n.kind, n.by, n.introducer)
+
+
+VOIDED = {
+    "its introducer removed by a removal not listing it": (
+        [intro("A", "B"), intro("B", "C", T + 1), removal("A", "B", [], T + 2)],
+        "C",
+        (cluster.VOID, "Desktop", "Laptop"),
+    ),
+    "two removals of its introducer, one listing it": (
+        [
+            intro("A", "B"),
+            intro("A", "D"),
+            intro("B", "C", T + 1),
+            removal("A", "B", [intro("B", "C", T + 1)], T + 2),
+            removal("D", "B", [], T + 3),
+        ],
+        "C",
+        (cluster.VOID, "Media-PC", "Laptop"),
+    ),
+    "a key it brought in turn: the nearest void introduction": (
+        [intro("A", "B"), intro("B", "C", T + 1), intro("C", "D", T + 2),
+         removal("A", "B", [], T + 3)],
+        "D",
+        (cluster.VOID, "Desktop", "Laptop"),
+    ),
+    "voided, then removed itself: the removal": (
+        [intro("A", "B"), intro("B", "C", T + 1), removal("A", "B", [], T + 2),
+         removal("A", "C", [], T + 4)],
+        "C",
+        (cluster.REMOVED, "Desktop", ""),
+    ),
+    "voided, and it left: left": (
+        [intro("A", "B"), intro("B", "C", T + 1), removal("A", "B", [], T + 2),
+         removal("C", "C", [], T + 4)],
+        "C",
+        (cluster.LEFT, "Studio-PC", ""),
+    ),
+    "brought by two, both removed unlisting it: the earlier pairing": (
+        [intro("A", "B"), intro("A", "D"), intro("B", "C", T + 1), intro("D", "C", T + 2),
+         removal("A", "B", [], T + 3), removal("A", "D", [], T + 4)],
+        "C",
+        (cluster.VOID, "Desktop", "Laptop"),
+    ),
+    "listed: in, no notice": (
+        [intro("A", "B"), intro("B", "C", T + 1), removal_of_b_listing_c()],
+        "C",
+        None,
+    ),
+    "a key replaced: no notice": (
+        [intro("A", "B"), intro("A", "B", T + 2, FP["B"], NEW)],
+        "B",
+        None,
+    ),
+    "a key no record brings: none": ([intro("A", "B")], "E", None),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(VOIDED))
+def test_a_stranded_newcomers_notice_names_its_introducer_and_the_remover_in_every_order(case):
+    """R20.12: "Laptop was unpaired before its pairing of this computer reached Studio-PC.": the
+    computer whose introduction of it is void, and who removed that computer."""
+    records, who_, notice = VOIDED[case]
+    for order in itertools.islice(itertools.permutations(records), 24):
+        assert notice_of(START.add(order).records, who_) == notice
+
+
+def test_a_void_notice_points_at_the_removal_that_voids_it():
+    r = removal("A", "B", [], T + 2)
+    c = held(intro("A", "B"), intro("B", "C", T + 1), r).work_out()
+    n = c.notice(FP["C"])
+    assert (n.removal, n.time, n.left) == (r.fingerprint, T + 2, False)
+    assert not c.paired(ID["C"])  # its card's sync icon goes, as for a removed computer
+
+
+@pytest.mark.parametrize("case", [k for k, v in VOIDED.items() if v[2] is not None])
+def test_the_records_that_put_a_key_out_are_handed_and_checked_by_its_own_copy(case):
+    """A8.9: the refusal of a key the records put out carries them: a removal naming it, or the
+    removals voiding its introductions with its introductions back to the founding, each after
+    its remover's; the refused copy, holding only what it held when paired, works out the same
+    notice."""
+    records, who_, notice = VOIDED[case]
+    full = held(*records)
+    mine = START.add([r for r in records if r.kind == "introduction"]).records
+    handed = full.removal_proof(FP[who_])
+    assert handed and handed[0] == FOUNDING
+    assert [r.kind for r in handed].count("removal") >= 1
+    after = mine.add([r.to_json() for r in handed]).records
+    assert notice_of(after, who_) == notice
+
+
+def test_no_records_are_handed_for_a_key_that_is_in_or_unknown():
+    records = held(intro("A", "B"), intro("A", "B", T + 2, FP["B"], NEW))
+    assert records.removal_proof(NEW_FP) == records.removal_proof(FP["B"]) == ()
+    assert records.removal_proof(FP["E"]) == ()
+
+
+def test_taking_removals_alone_keeps_each_with_its_removers_introductions_and_nothing_else():
+    carried = [intro("A", "B"), intro("B", "C", T + 1), removal("C", "B", [], T + 2),
+               named("B", "x"), intro("A", "D")]  # fmt: skip
+    added = START.add_removals(r.to_json() for r in carried)
+    assert {r.kind for r in added.kept} == {"introduction", "removal"}
+    assert added.records.fingerprints == {
+        FOUNDING.fingerprint, carried[0].fingerprint, carried[1].fingerprint, carried[2].fingerprint
+    }  # fmt: skip
+    assert added.seen == {carried[2].fingerprint}
+    none = START.add_removals([intro("A", "B").to_json()])
+    assert none.records is START and not none.kept and not none.seen
+    again = added.records.add_removals([carried[2]])
+    assert again.records is added.records and again.seen == {carried[2].fingerprint}
+
+
+def test_adding_says_every_record_among_them_now_held_new_or_not():
+    records = held(intro("A", "B"))
+    added = records.add([intro("A", "B"), named("B", "x"), intro("C", "D"), "junk"])
+    assert added.seen == {intro("A", "B").fingerprint, named("B", "x").fingerprint}
+
+
+# the removals a copy must still deliver, and to whom (A8.9)
+
+R_AB = removal("A", "B", [], T + 1)
+R_BA = removal("B", "A", [], T + 2)
+LEAVE_B = removal("B", "B", [], T + 3)
+DELIVERIES = {
+    "a removal of another: to it": ([intro("A", "B"), R_AB], "A", (), [(R_AB, "B", FP["B"])]),
+    "delivered: none": ([intro("A", "B"), R_AB], "A", (R_AB.fingerprint,), []),
+    "made by another: none for this copy": ([intro("A", "B"), R_AB], "C", (), []),
+    "the removed computer delivers nothing": ([intro("A", "B"), R_AB], "B", (), []),
+    "two removed each other: each its own": (
+        [intro("A", "B"), intro("A", "C"), R_AB, R_BA], "B", (), [(R_BA, "A", FP["A"])]),
+    "its own removal: to every other member": (
+        [intro("A", "B"), intro("A", "C"), LEAVE_B], "B", (),
+        [(LEAVE_B, "A", FP["A"]), (LEAVE_B, "C", FP["C"])]),
+    "its own, under a key it has since lost: still": (
+        [intro("A", "B"), intro("A", "C"), LEAVE_B, intro("C", "B", T + 9, key=NEW)], "B", (),
+        [(LEAVE_B, "A", FP["A"]), (LEAVE_B, "C", FP["C"])]),
+    "its own, delivered: none": (
+        [intro("A", "B"), LEAVE_B], "B", (LEAVE_B.fingerprint.upper(),), []),
+    "its own with no other member: none": ([intro("A", "B"), R_AB, removal("A", "A")], "A",
+                                           (R_AB.fingerprint,), []),
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("case", list(DELIVERIES))
+def test_whom_a_copy_still_calls_to_deliver_a_removal_it_made_in_every_order(case):
+    records, me, done, want = DELIVERIES[case]
+    expected = [cluster.Delivery(r.fingerprint, ID[c], fp) for r, c, fp in want]
+    for order in itertools.islice(itertools.permutations(records), 24):
+        assert list(cluster.deliveries(START.add(order).records, ID[me], done)) == expected
+
+
+@pytest.mark.parametrize(
+    ("records", "me", "key", "holds", "done"),
+    [
+        ([intro("A", "B"), R_AB], "A", FP["B"], [R_AB], [R_AB]),  # the removed holds it
+        ([intro("A", "B"), intro("A", "C"), R_AB], "A", FP["C"], [R_AB], []),  # another does
+        ([intro("A", "B"), R_AB], "A", FP["B"], [], []),
+        ([intro("A", "B"), R_AB], "B", FP["A"], [R_AB], []),  # not this copy's
+        ([intro("A", "B"), LEAVE_B], "B", FP["A"], [LEAVE_B], [LEAVE_B]),  # its own: any other
+        ([intro("A", "B"), LEAVE_B, intro("A", "B", T + 9, key=NEW)], "B", NEW_FP, [LEAVE_B], []),
+    ],
+)
+def test_a_removal_is_delivered_once_the_computer_it_goes_to_is_known_to_hold_it(
+    records, me, key, holds, done
+):
+    held_ = held(*records)
+    got = cluster.delivered(held_, ID[me], key.upper(), [r.fingerprint.upper() for r in holds])
+    assert got == {r.fingerprint for r in done}
+
+
+def test_cluster_json_keeps_the_removals_delivered_and_drops_marks_it_cant_use():
+    records = held(intro("A", "B"), R_AB)
+    doc = a_file(records)
+    assert "delivered" not in doc
+    kept = cluster.from_file(a_file(records, delivered=[R_AB.fingerprint.upper()]))
+    assert kept.delivered == {R_AB.fingerprint} and not kept.problems
+    out = cluster.to_file(kept)
+    assert out["delivered"] == [R_AB.fingerprint]
+    jsonschema.validate(out, schema())
+    assert cluster.from_file(out) == kept
+    stale = cluster.from_file(a_file(records, delivered=[FP["E"], R_AB.fingerprint, 3]))
+    assert stale.delivered == {R_AB.fingerprint}
+    assert stale.problems == ("a delivered mark whose removal isn't held: dropped",)
+    assert cluster.from_file(a_file(records, delivered="x")).problems == (
+        "delivered isn't a list: dropped",)  # fmt: skip
+
+
+# each refusal carrying its records, two sessions piped
+
+
+def test_a_stranded_newcomer_calling_a_copy_holding_the_voiding_removal_is_told():
+    full = held(intro("A", "B"), intro("B", "C", T + 1))
+    listener = held(intro("A", "B"), removal("A", "B", [], T + 2))  # never heard of C's joining
+    pipe = Pipe(caller="C", listener="A", caller_records=full, listener_records=listener).run()
+    (closed,) = pipe.closed("listener")
+    assert closed.reason == session.NOT_IN_CLUSTER and closed.handed
+    bye = next(m for m in pipe.sent["listener"] if m["type"] == "bye")
+    assert bye["reason"] == NOT_ACCEPTED
+    assert [r["kind"] for r in bye["records"]].count("removal") == 1
+    assert notice_of(pipe.caller.records, "C") == (cluster.VOID, "Desktop", "Laptop")
+    assert pipe.listener.records is listener  # its records pass by: C isn't let in
+
+
+def test_a_stranded_newcomer_called_by_a_member_is_told_by_the_callers_refusal():
+    full = held(intro("A", "B"), intro("B", "C", T + 1))
+    member = full.add([removal("A", "B", [], T + 2)]).records
+    pipe = Pipe(caller="A", listener="C", caller_records=member, listener_records=full).run()
+    assert [e.reason for e in pipe.closed("caller")] == [session.NOT_IN_CLUSTER]
+    assert notice_of(pipe.listener.records, "C") == (cluster.VOID, "Desktop", "Laptop")
+
+
+def test_a_remover_calling_the_computer_it_removed_hands_it_the_removal():
+    records = held(intro("A", "B"), R_AB)
+    pipe = Pipe(caller="A", listener="B", caller_records=records,
+                listener_records=held(intro("A", "B"))).run()  # fmt: skip
+    (closed,) = pipe.closed("caller")
+    assert closed.reason == REMOVED and R_AB.fingerprint in closed.handed
+    assert cluster.delivered(records, ID["A"], FP["B"], closed.handed) == {R_AB.fingerprint}
+    assert notice_of(pipe.listener.records, "B") == (cluster.REMOVED, "Desktop", "")
+
+
+def test_two_copies_that_removed_each_other_each_hand_over_their_removal_and_both_are_told():
+    base = [intro("A", "B"), intro("A", "C")]
+    a, b = held(*base, R_AB), held(*base, R_BA)
+    one = Pipe(caller="A", listener="B", caller_records=a, listener_records=b).run()
+    two = Pipe(caller="B", listener="A", caller_records=one.listener.records,
+               listener_records=a).run()  # fmt: skip
+    assert notice_of(one.listener.records, "B") == (cluster.REMOVED, "Desktop", "")
+    assert notice_of(two.listener.records, "A") == (cluster.REMOVED, "Laptop", "")
+    for pipe in (one, two):
+        assert pipe.caller.closed and pipe.listener.closed
+
+
+def test_a_self_removal_under_a_lost_key_is_carried_by_a_call_with_the_new_key_and_taken():
+    """The listener refuses the new key, takes the removal it carries, drops the member, and its
+    refusal carries the removal back: the caller knows it is delivered."""
+    mine = held(intro("A", "B"), intro("A", "C"), LEAVE_B)
+    pipe = Pipe(caller="B", listener="A", caller_records=mine, caller_key=NEW,
+                listener_records=held(intro("A", "B"), intro("A", "C"))).run()  # fmt: skip
+    proof = next(m for m in pipe.sent["caller"] if m["type"] == "proof")
+    assert LEAVE_B.to_json() in proof["records"]
+    (learned,) = [e for e in pipe.events["listener"] if isinstance(e, Learned)]
+    assert LEAVE_B in learned.kept
+    assert pipe.listener.records.work_out().member(ID["B"]) is None
+    assert [e.reason for e in pipe.closed("listener")] == [session.NOT_IN_CLUSTER]
+    assert LEAVE_B.fingerprint in pipe.caller.theirs
+    assert cluster.delivered(mine, ID["B"], FP["A"], pipe.caller.theirs) == {LEAVE_B.fingerprint}
+
+
+def test_a_self_removal_carried_with_the_key_still_held_is_taken_and_refused_as_removed():
+    mine = held(intro("A", "B"), intro("A", "C"), LEAVE_B)
+    pipe = Pipe(caller="B", listener="A", caller_records=mine,
+                listener_records=held(intro("A", "B"), intro("A", "C"))).run()  # fmt: skip
+    assert [e.reason for e in pipe.closed("listener")] == [REMOVED]
+    assert LEAVE_B.fingerprint in pipe.caller.theirs
+    assert not pipe.listener.records.work_out().is_in(FP["B"])
+
+
+def test_a_refused_callers_records_other_than_removals_and_forged_removals_are_not_taken():
+    forged = cluster.parse(resigned(removal("B", "C"), key=KEY["E"]))
+    stray = named("B", "Not kept", T + 9)
+    mine = Records(FOUNDING, {**held(intro("A", "B"), LEAVE_B, stray).held,
+                              forged.fingerprint: forged})  # fmt: skip
+    listener = held(intro("A", "B"), intro("A", "C"))
+    pipe = Pipe(caller="B", listener="A", caller_records=mine, caller_key=NEW,
+                listener_records=listener)  # fmt: skip
+    pipe.run()
+    assert stray.fingerprint not in pipe.listener.records
+    assert forged.fingerprint not in pipe.listener.records
+    assert LEAVE_B.fingerprint in pipe.listener.records

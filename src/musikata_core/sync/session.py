@@ -271,6 +271,7 @@ class Closed:
     computer: str | None = None
     heard: float = 0.0
     fingerprint: str | None = None  # the other's key, when a proof or its key was refused
+    handed: tuple[str, ...] = ()  # the records its refusal carried, by fingerprint (A8.9)
 
 
 Event = (
@@ -377,7 +378,9 @@ class Session:
         self.records = records
         if records is not None:
             self.cluster = records.to_session()
-        self.theirs: frozenset[str] = frozenset()  # the records the other holds, as far as known
+        # the records the other is known to hold: those it said it has, sent or carried in its bye;
+        # never those only sent to it, which a connection cut may lose
+        self.theirs: frozenset[str] = frozenset()
         self.why = why
         self.other_key = other_key
         self.other: str | None = None  # the other's computer id, once said
@@ -553,6 +556,7 @@ class Session:
         if isinstance(kind, wire.Bye):
             if kind.records and self.records is not None:
                 added = self.records.add(kind.records)
+                self.theirs |= added.seen  # the other holds what it carried
                 if added.kept or added.refused:
                     self._learned(step, added)
             reason, _, detail = kind.reason.partition(": ")
@@ -632,8 +636,11 @@ class Session:
                 removed = self.cluster.has_removed(keys.fingerprint(self.other_key))
                 self._refuse(step, REMOVED if removed else NOT_IN_CLUSTER, None, self.other_key)
                 return
-            vouching = () if self.records is None else self.records.vouching(self._own)
-            self._prove(step, self.cluster.library, hello.nonce, vouching)
+            carried: tuple[Any, ...] = ()
+            if self.records is not None:  # its vouching records, and its own removals, if any
+                carried = self.records.vouching(self._own)
+                carried += self.records.own_removals(self.me.computer)
+            self._prove(step, self.cluster.library, hello.nonce, carried)
             self._step = _WELCOME
 
     def _listener_hello(self, step: Step, hello: wire.Hello) -> None:
@@ -671,7 +678,7 @@ class Session:
         signature = keys.sign(
             self.me.key, keys.PROOF, proof_message(self.other_key, library, nonce)
         )
-        vouching = tuple(r.to_json() for r in records)
+        vouching = tuple({r.fingerprint: r.to_json() for r in records}.values())
         proof = wire.Proof(self.me.computer, library, self.me.key.public, signature, vouching)
         self._send(step, _fitted(proof).to_wire())
 
@@ -696,12 +703,15 @@ class Session:
             self._begin_pairing(step, proof.computer)
             return
         fingerprint = keys.fingerprint(proof.key)
+        taken: tuple[Any, ...] = ()
+        shown = self.records
         if proof.records and self.records is not None:
-            self._vouched(step, proof.computer, fingerprint, proof.records)
+            taken, shown = self._vouched(step, proof.computer, fingerprint, proof.records)
         standing = self.cluster.standing(proof.computer, fingerprint)
         if standing is not Standing.MEMBER:
             reason = {Standing.NEW_KEY: NEW_KEY, Standing.REMOVED: REMOVED}
-            self._refuse(step, reason.get(standing, NOT_IN_CLUSTER), proof.computer, proof.key)
+            why = reason.get(standing, NOT_IN_CLUSTER)
+            self._refuse(step, why, proof.computer, proof.key, taken, shown)
             return
         self.other = proof.computer
         self._send(step, wire.Welcome(self.me.computer, self.cluster.library).to_wire())
@@ -709,15 +719,25 @@ class Session:
         self._ask_clock(step)
 
     def _vouched(
-        self, step: Step, computer: str, fingerprint: str, vouching: tuple[Message, ...]
-    ) -> None:
-        """The records a caller's proof carries, checked against this side's: kept when the key
-        they vouch for is then a member's, and passed by otherwise (A8.9)."""
+        self, step: Step, computer: str, fingerprint: str, carried: tuple[Message, ...]
+    ) -> tuple[tuple[Any, ...], cluster_.Records]:
+        """The records a caller's proof carries, checked against this side's: all kept when the
+        key they vouch for is then a member's; otherwise its removals alone, taken on their
+        signatures whoever carries them, even on a call refused (A8.9). Gives the removals among
+        them now held, which a refusal carries back so the caller knows they were delivered, and
+        this side's records with all those that checked, which say why a key they bring is out
+        (a newcomer's introduction this side hadn't, void here)."""
         assert self.records is not None
-        added = self.records.add(vouching)
-        cluster = added.records.to_session()
-        if added.kept and cluster.standing(computer, fingerprint) is Standing.MEMBER:
+        whole = self.records.add(carried)
+        added = whole
+        cluster = whole.records.to_session()
+        if not (whole.kept and cluster.standing(computer, fingerprint) is Standing.MEMBER):
+            added = self.records.add_removals(carried)
+        if added.kept:
             self._learned(step, added)
+        held = added.records.held
+        taken = tuple(held[fp] for fp in sorted(added.seen) if held[fp].kind == keys.REMOVAL)
+        return taken, whole.records.merge(added.records)
 
     def _learned(self, step: Step, added: cluster_.Added) -> None:
         self.records = added.records
@@ -761,7 +781,7 @@ class Session:
             return
         if message.records:
             added = self.records.add(message.records)
-            self.theirs |= {r.fingerprint for r in added.kept}
+            self.theirs |= added.seen
             if added.kept or added.refused:
                 self._learned(step, added)
             if self._still_in(step):
@@ -772,7 +792,6 @@ class Session:
             lacking = self.records.lacking(have)
             for chunk in _chunks(lacking):
                 self._send(step, wire.Records(records=chunk).to_wire())
-            self.theirs |= {r.fingerprint for r in lacking}
             if have - self.records.fingerprints:  # it holds some this side lacks: ask for them
                 self._say_have(step)
 
@@ -836,21 +855,37 @@ class Session:
         step.send.append(message)
         self._said = self.clock.monotonic()
 
-    def _refuse(self, step: Step, reason: str, computer: str | None, key: bytes | None) -> None:
+    def _refuse(
+        self,
+        step: Step,
+        reason: str,
+        computer: str | None,
+        key: bytes | None,
+        taken: tuple[Any, ...] = (),
+        shown: cluster_.Records | None = None,
+    ) -> None:
         """A proof, or the other's key, refused: the other is told only NOT_ACCEPTED, unless its
-        key is one Explain was pressed for (A8.6); this side's Closed keeps the precise reason, the
-        id claimed and the key's fingerprint."""
+        key is one Explain was pressed for (A8.6). A key the records put out (removed, or its
+        introductions void) is handed the records that do (`removal_proof`), and removals taken
+        from its proof go back with them; this side's Closed keeps the precise reason, the id
+        claimed, the key's fingerprint and the records its bye carried. `shown`, the records the
+        proof is drawn from: this side's, with those the caller's proof carried that check."""
         fingerprint = None if key is None else keys.fingerprint(key)
         explained = fingerprint is not None and any(
             keys.same_fingerprint(fingerprint, f) for f in self._explain
         )
-        proof: tuple[Message, ...] = ()
-        if reason == REMOVED and fingerprint is not None and self.records is not None:
-            proof = tuple(r.to_json() for r in self.records.removal_proof(fingerprint))
-        bye = wire.Bye(f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED, proof)
-        self._send(step, _fitted(bye).to_wire())
+        proof: dict[str, Any] = {}
+        shown = shown or self.records
+        if reason in (REMOVED, NOT_IN_CLUSTER) and fingerprint and shown is not None:
+            proof = {r.fingerprint: r for r in shown.removal_proof(fingerprint)}
+        for record in taken:
+            proof.setdefault(record.fingerprint, record)
+        reason_said = f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED
+        bye = _fitted(wire.Bye(reason_said, tuple(r.to_json() for r in proof.values())))
+        self._send(step, bye.to_wire())
         self._step = _CLOSED
-        step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint))
+        handed = tuple(proof)[: len(bye.records)]
+        step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint, handed))
 
     def _close(
         self,

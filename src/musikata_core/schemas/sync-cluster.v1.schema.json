@@ -290,6 +290,14 @@
         "removal",
         "closed"
       ]
+    },
+    "delivered": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      },
+      "description": "The removals this copy made that the computer each goes to is known to hold, by fingerprint (A8.9): it calls no more to deliver them"
     }
   },
   "required": [
