@@ -1333,6 +1333,7 @@ A table row is traced whole, its cells as written.
 |---|---|---|
 | R20.6 | The Sync page, a group of Settings (R13.12, S06-settings-sync), holds, in order | test_the_groups_are_s01s_in_its_order_and_each_row_has_a_name_a_line_and_a_control, test_the_page_draws_each_state_of_the_mockups_and_the_empty_ones_without_a_fault |
 | R20.6 | Sync on or off; this computer's display name and address, and the port | test_the_page_draws_each_state_of_the_mockups_and_the_empty_ones_without_a_fault, test_the_switch_find_add_explain_and_dismiss_clicked_do_what_they_say, test_the_page_while_on_shows_the_address_the_firewalls_command_and_never_reached, test_a_name_and_a_port_typed_are_kept_and_given_to_the_engine_or_say_why_not |
+| R20.6 | Unpair this computer, while it is paired (R20.12) | later: #177 |
 | R20.6 | Find computers and Add by address…; the list of copies, each with its colour (R20.12) | test_find_computers_lists_each_answer_by_name_and_address_and_says_when_none_came, test_add_by_address_keeps_it_tries_it_and_remove_takes_it_off, test_the_copies_are_listed_with_their_colours_and_the_unpairing_note_only_when_any, test_the_switch_find_add_explain_and_dismiss_clicked_do_what_they_say, later: #177 |
 | R20.6 | Pause sync / Resume and the speed limit (R20.19); and the firewall help (R20.5) | test_the_page_while_on_shows_the_address_the_firewalls_command_and_never_reached, later: #179 |
 | R20.6 | The line before sync is first turned on (R20.5) shows under Sync until then | test_the_page_before_sync_has_run_says_it_is_off_with_the_first_line_and_the_ports |
@@ -1346,6 +1347,7 @@ A table row is traced whole, its cells as written.
 | R20.2 | The private key stays in the shared settings folder (R1.5), never in a music folder | test_a_missing_key_is_made_written_private_and_read_back_the_same, test_a_key_others_can_read_or_write_is_made_private_again_and_used |
 | R20.2 | The computer's id stays the one it has (A2.8), and wherever a copy trusts it, the key's fingerprint is kept beside that id | test_the_fingerprint_is_the_sha256_of_the_public_key_in_lower_case_hex, test_any_keys_certificate_gives_back_its_key_and_fingerprint, later: #177 |
 | R20.2 | A computer whose key is lost or replaced while its settings stay makes a new key under the same id (R20.12) | test_a_key_lost_while_the_settings_stay_is_made_again, test_a_key_file_that_isnt_a_key_is_set_aside_and_a_new_one_made |
+| R20.2 | One key serves every library the computer has | later: #177 |
 | R20.2 | A computer whose shared settings folder is lost loses its id too, and comes back as a new computer | later: #177 |
 
 ## 20.3. Finding each other
@@ -1412,5 +1414,15 @@ A table row is traced whole, its cells as written.
 | R20.12 | A copy's line also says when its clock is off (R20.4), when a firewall may be blocking it (R20.5) | test_a_copys_clock_is_off_past_5_minutes_either_way, test_a_copys_clock_line_names_it, test_a_copy_that_cant_be_connected_to_may_be_blocked_by_a_firewall, test_a_copy_writing_a_newer_log_format_says_update_here_until_it_doesnt, test_a_copy_speaking_only_newer_versions_says_update_here_too, test_a_copys_line_says_its_state_and_the_first_thing_that_needs_a_look, test_the_copies_are_listed_with_their_colours_and_the_unpairing_note_only_when_any, later: #179 |
 | R20.12 | The page says that unpairing doesn't take the music off that computer | test_a_known_computer_with_a_new_key_says_so_until_it_connects_again, test_a_known_id_with_a_new_key_is_refused_naming_the_computer, test_the_copies_are_listed_with_their_colours_and_the_unpairing_note_only_when_any |
 | R20.12 | Pair it again." Pairing it again replaces the key in place | later: #177 |
-| R20.12 | Each copy's line has a colour swatch | later: #177 |
+| R20.12 | Press Find computers there." - A computer whose shared settings folder was lost comes back as a new computer | later: #177 |
+| R20.12 | The music stays on Laptop.", S12-sync-unpair), then removes the computer from the cluster on every copy | later: #177 |
+| R20.12 | It then stops calling, its card's sync icon goes | later: #177 |
+| R20.12 | It no longer syncs with the others | later: #177 |
+| R20.12 | The music stays here; | later: #177 |
+| R20.12 | Find computers pairs it again." (S11-sync-unpaired) | later: #177 |
+| R20.12 | The music stays here.", S12-sync-unpair), and takes this computer out of the cluster on every copy | later: #177 |
+| R20.12 | Its Sync page then says, in the list's place, "This computer left sync | later: #177 |
+| R20.12 | Find computers pairs it again." - Each notice closes with an × at its top right | later: #177 |
+| R20.12 | It lasts across restarts until closed, and goes when the computer is paired again | later: #177 |
+| R20.12 | Each copy's line has a colour swatch | later: #177, later: #179 |
 | R20.12 | By default each computer has a colour of its own | later: #177 |

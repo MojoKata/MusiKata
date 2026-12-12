@@ -206,8 +206,8 @@ files and messages (A8). Each is JSON in UTF-8, and each has a JSON Schema in
   the folder (A8.18); the folder's other sync files the computer that syncs it (A2.8, A8.18); a sync
   message, each side its own.
 - **Sync's formats** (A8), each with its schema, written with the code that writes its file: a log
-  entry (`sync-entry.v1.schema.json`, A8.10's example), and in it an introduction
-  (`sync-introduction.v1.schema.json`, A8.9); the song record (`sync-record.v1.schema.json`), the
+  entry (`sync-entry.v1.schema.json`, A8.10's example), and in it the cluster's records
+  (`sync-cluster-record.v1.schema.json`, A8.9); the song record (`sync-record.v1.schema.json`), the
   cluster (`sync-cluster.v1.schema.json`), the listings (`sync-listings.v1.schema.json`), the changes
   set aside (`sync-aside.v1.schema.json`), the batch being applied (`sync-batch.v1.schema.json`),
   the claim (`sync-claim.v1.schema.json`) and a sharer's log file (`sync-shared.v1.schema.json`), in

@@ -77,6 +77,7 @@ R13.11. **Lyrics**: where saved lyrics go: **Beside the song as .lrc** (the defa
 song's tags**, or **Both** (R17.4).
 
 R13.12. **Sync** (`S06-settings-sync`): sync on or off, this computer's name, address and port,
-**Find computers** and **Add by address…**, the list of copies with each one's colour and
-**Unpair**, **Pause sync**, the speed limit, and the firewall help, as R20.6 lists them. A root that
+**Unpair this computer**, **Find computers** and **Add by address…**, the list of copies with each
+one's colour and **Unpair**, **Pause sync**, the speed limit, and the firewall help, as R20.6 lists
+them. A root that
 can't be written shows "Music root is readonly" here, with **Find computers** disabled (R20.1).
