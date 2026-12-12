@@ -259,6 +259,10 @@ def check_pair(k1, k2, same_song, same_field, after, times):
         assert len(out.library.files) == 2  # the song kept, wherever it is, whatever its audio
     if k1 == k2 == "replace":
         set1.pop((ONE, "year"), None)
+    if same_song and {k1, k2} == {"replace", "outside"}:  # the old rip changed: both kept, the
+        # old one placed when it was, the new one renamed
+        assert len(out.library.files) == 3 and out.trashed == ()
+        assert [c.field for c in out.conflicts if c.field == FILES] == [FILES]
     for key in set1.keys() & set2.keys():
         if merge.canonical(set1[key]) == merge.canonical(set2[key]):
             continue
@@ -945,7 +949,7 @@ def test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing(c
     outs = [agreed(c.outcome) for c in sim.copies]
     assert all(o == outs[0] for o in outs), sim.log
     for i, c in enumerate(sim.copies):
-        assert c.lost == [], sim.log
+        assert c.lost == [] and c.impossible == [], sim.log
         assert unlisted(sim, i) == [], sim.log
         applied = sim.applied(i)
         assert land(sim.base, applied * 2, sim.ahead(i)) == c.outcome
@@ -1085,3 +1089,39 @@ def test_a_rename_never_takes_the_name_of_a_case_twin_still_there():
     files = out.library.files
     assert files["a/S (Laptop).flac"] == x and files["a/S (Laptop 2).flac"].sha256 == z.sha256
     assert set(files) == {"a/S (Laptop).flac", "a/S (Laptop 2).flac", "a/S.flac", "b/away.flac"}
+
+
+@pytest.mark.parametrize("first", ["outside", "replace"])
+def test_a_replace_and_an_outside_change_made_apart_keep_both_files_at_its_path(first):
+    """Finding 2: a better rip put in on one copy, the old rip's ReplayGain changed on another
+    apart: neither is lost, nor a file made of one's audio and the other's bytes. The two are
+    two files at one path, the later placed renamed, whichever lands first; nothing to the trash."""
+    x = song_file("x", title="X")
+    rip = song_file("x better rip")
+    base = Library({"a/X.flac": x})
+    new = {"sha256": rip.sha256, "size": 9, "hash": rip.hash}
+    gain = {"path": "a/X.flac", "hash": x.hash, "sha256": digest("x gain"), "nonsound": digest("g")}
+    replace = {"path": "a/X.flac", "hash": x.hash, "new": new}
+    if first == "outside":  # the replace comes after an entry more, so lands after
+        lead = entry(A, 1, 0, "settings", {"setting": "s", "value": 1})
+        r, o = entry(A, 2, 10, "replace", replace), entry(B, 1, 5, "outside", gain)
+    else:
+        lead = entry(B, 1, 0, "settings", {"setting": "s", "value": 1})
+        r, o = entry(A, 1, 10, "replace", replace), entry(B, 2, 5, "outside", gain)
+    out = outcomes(base, [lead, r, o])
+    files = out.library.files
+    assert set(files) == {"a/X.flac", "a/X (Desktop).flac"} and out.trashed == ()
+    kept, renamed_ = files["a/X.flac"], files["a/X (Desktop).flac"]
+    assert (kept.hash, kept.sha256, kept.nonsound) == (x.hash, digest("x gain"), digest("g"))
+    assert (renamed_.hash, renamed_.sha256) == (rip.hash, rip.sha256)
+    assert [c.field for c in out.conflicts] == [FILES]
+
+
+def test_an_outside_change_naming_audio_the_song_never_had_is_passed_by():
+    """Finding 2: an outside change is kept only while it names the song's audio."""
+    o = entry(A, 1, 0, "outside", {"path": ONE, "hash": digest("other audio"),
+                                   "sha256": digest("w"), "nonsound": digest("n")})  # fmt: skip
+    out = outcomes(BASE, [o])
+    assert out.library == BASE and [p.why for p in out.passed] == [
+        "names audio the song doesn't hold"
+    ]

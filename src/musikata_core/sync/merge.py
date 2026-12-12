@@ -34,7 +34,10 @@ path and whole hash), and found by the path it is at, else a path and hash it wa
 - `file` (`path`, `sha256`, `size`, `hash` for a song, `fields`, `nonsound`, `added`) places a new
   file, `replace` (`path`, `hash`, `new`: the new file's) the song's new audio at its path, its old
   file to the trash; `outside` (`path`, `hash`, `sha256`, `nonsound`) the whole hash and non-sound
-  fingerprint a change outside MusiKata's fields left (its field `outside`);
+  fingerprint a change outside MusiKata's fields left (its field `outside`), kept only while it
+  names the song's audio: a replacement and an outside change made apart keep both files (the
+  old one changed, placed when it was, and the new rip, two files at one path), one naming audio
+  the song never held is passed by;
 - **two files at one path**, placed there by a `file`, `replace` or `move` with different content:
   both kept, the later placed renamed (`renamed`) after its entry's `name`, the one from before the
   log the earliest; one file when both arrived as the same (one whole hash when placed, `origin`),
@@ -429,6 +432,7 @@ class _Song:
     plain: str | None = None  # the path it was renamed from
     names: set[tuple[str, str]] = field(default_factory=set)
     files_with: str | None = None  # the plain path of the files at one path it is among
+    old: list[tuple[File, _E | None]] = field(default_factory=list)  # replaced: file, placer
 
 
 class _Landing:
@@ -664,7 +668,16 @@ class _Landing:
             s.fields[RATING] = self._set(s.fields.get(RATING, []), e, stars, old)
             self._keep(s, e)
         elif kind == logs.OUTSIDE:
-            s, now = self._song(c), (_str(c, "sha256"), _opt_str(c, "nonsound"))
+            now, ident = (_str(c, "sha256"), _opt_str(c, "nonsound")), _opt_str(c, "hash")
+            found = self._resolve(nfc(_str(c, "path")), ident)
+            if found is not None and ident not in (
+                None, found.file.ident, *(f.ident for f, _ in found.old)
+            ):  # fmt: skip
+                raise _Bad("names audio the song doesn't hold")
+            s = self._song(c)
+            if ident is not None and ident != s.file.ident:
+                self._outside_old(s, e, ident, now)
+                return
             s.outside = self._set(s.outside, e, now, (s.file.sha256, s.file.nonsound))
             self._keep(s, e)
         elif kind == logs.MOVE:
@@ -685,17 +698,44 @@ class _Landing:
             self._judge(s)
         # other kinds are other modules' (the cluster's, the listings', the record's): passed by
 
+    def _outside_old(self, s: _Song, e: _E, ident: str, now: tuple[str, str | None]) -> None:
+        """An outside change of audio the song held before a replacement made apart from it: that
+        file is kept, changed, beside the new one, placed when it was (two files at one path, the
+        new rip the later, renamed), never in the trash."""
+        old, placer = next(x for x in s.old if x[0].ident == ident)
+        s.old.remove((old, placer))
+        self.replaced = [f for f in self.replaced if f is not old]
+        kept = File(now[0], old.size, old.hash, old.fields, now[1], old.added, old.origin)
+        spun = self._spin(s, kept, placer, {n for n in s.names if n[1] == ident})
+        spun.outside = self._set([], e, now, (old.sha256, old.nonsound))
+        self._keep(spun, e)
+
+    def _spin(self, s: _Song, f: File, e: _E | None, names: set[tuple[str, str]]) -> _Song:
+        """A second file split off song `s` by changes made apart (`f`, placed by `e`, known by
+        `names`), at its path: two files at one path."""
+        spun = _Song(len(self.songs), s.path, f, e)
+        self.songs[spun.sid] = spun
+        spun.names |= names
+        for n in names:
+            self.named[n] = spun.sid
+        self._put(spun, s.path)
+        return spun
+
     def _replace(self, s: _Song, e: _E, new: File) -> None:
         apart = [r for r in s.replaces if not self.causal.before(r.ref, e.ref)]
+        changed = [x for x in s.outside if not self.causal.before(x.ref, e.ref)]
         s.replaces.append(e)
+        if changed and not apart:  # the old file changed apart from it: both files kept
+            fields = {**self._now(s).fields, **new.fields}
+            new = File(**{**new.__dict__, "fields": fields})
+            apart = [e]
         if apart:  # two replacements made apart: two files at one path
-            spun = _Song(len(self.songs), s.path, new, e)
-            self.songs[spun.sid] = spun
-            spun.names.add((s.path, new.ident))
-            self._put(spun, s.path)
+            self._spin(s, new, e, {(s.path, new.ident)})
             self._keep(s, e)
             return
-        self.replaced.append(self._now(s))
+        gone = self._now(s)
+        self.replaced.append(gone)
+        s.old.append((gone, s.placer))
         for name, value in sorted(new.fields.items()):  # the new file's own; the rest stay
             s.fields[name] = self._set(s.fields.get(name, []), e, value, s.file.fields.get(name))
         s.outside = []

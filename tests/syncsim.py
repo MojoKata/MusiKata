@@ -34,7 +34,8 @@ makes changes as entries from what its folder holds (`edit`, `rate`, `move`, `tr
 once every entry it had seen is applied (`merge.ready`), and whatever it applies, its own or what
 arrives, lands through `merge.land` over every entry it has applied; a file
 gone from its folder goes into its trash when the merge says a rule sent it there, and is counted
-`lost` when not.
+`lost` when not, and each file in a folder checked to hold a whole hash some file of its audio was
+made with (`impossible` when not).
 
 It carries the song record (#179, S4): each copy's record (`record.Record`) is what its folder held
 when it last logged, brought up to date with every batch it lands (A8.13). A copy's scan finds its
@@ -193,6 +194,9 @@ class Copy:
     folder: merge.Library = field(default_factory=merge.Library)  # once `Sim.start` gave it
     trash: list[merge.File] = field(default_factory=list)
     lost: list[merge.File] = field(default_factory=list)  # gone from the folder, not by a rule
+    impossible: list[tuple[str, merge.File]] = field(
+        default_factory=list
+    )  # one audio's whole hash on another's
     outcome: merge.Outcome | None = None
     parsed: dict[tuple[str, int], logs.Entry] = field(default_factory=dict)
     record: record.Record | None = None  # the song record, once `Sim.start` gave a library
@@ -306,6 +310,7 @@ class Sim:
         self.made: list[tuple[int, cluster.Removal, int]] = []  # who removed what, of whom
         self.last: tuple[pairing.Pairing, pairing.Pairing] | None = None  # pair_live's last two
         self.base: merge.Library | None = None  # the library every copy's folder starts from
+        self.wholes: dict[str, str | None] = {}  # each whole hash made, to its audio hash
 
     # ----- what copies do
 
@@ -499,6 +504,10 @@ class Sim:
 
     def _made(self, i: int, entry: logs.Entry) -> logs.Entry:
         c = self.copies[i]
+        for x in entry.obj["changes"]:  # each whole hash the entry names, with its audio
+            new = x.get("new", x) if entry.kind == logs.REPLACE else x
+            if entry.kind in (logs.FILE, logs.REPLACE, logs.OUTSIDE) and "sha256" in new:
+                self.wholes.setdefault(new["sha256"], new.get("hash"))
         assert c.keeper.keep(entry)
         c.log.add(entry, c.clock.ms())
         c.log.mark_applied(entry.log, entry.n)
@@ -536,6 +545,7 @@ class Sim:
         """Every copy's folder begins as `base` (what pairing and a first fill leave), but those
         in `empty`, newcomers whose folders are empty until they `fill`."""
         self.base = base
+        self.wholes |= {f.sha256: f.hash for f in base.files.values()}
         for c in self.copies:
             mine = merge.Library() if c.n in empty else base
             c.folder, c.trash, c.lost, c.outcome = mine, [], [], None
@@ -570,6 +580,9 @@ class Sim:
             if origin not in after:
                 (c.trash if origin in ruled else c.lost).append(f)
         c.trash = [f for f in c.trash if f.origin not in after]
+        for path, f in out.library.files.items():  # a whole hash is one audio's: no file made up
+            if self.wholes.get(f.sha256, f.hash) != f.hash:
+                c.impossible.append((path, f))
         c.folder, c.outcome = out.library, out
         if c.record is not None:  # brought up to date in the batch's step (A8.13)
             c.record = c.record.after(c.log, dict(rows_of(self.disk(i))))
@@ -609,7 +622,7 @@ class Sim:
         return self.change(i, logs.REPLACE, [self._song(i, path) | {"new": new}])
 
     def outside(self, i: int, path: str, what: str) -> logs.Entry:
-        whole = digest(f"{path} {what} whole")
+        whole = digest(f"{self._song(i, path)['hash']} {what} whole")  # one audio's
         change = {"sha256": whole, "nonsound": digest(what)}
         return self.change(i, logs.OUTSIDE, [self._song(i, path) | change])
 
