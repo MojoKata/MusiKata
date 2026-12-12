@@ -374,7 +374,7 @@ def test_a_computer_with_a_new_key_is_paired_again_live_in_place(seed):
     assert sim.pair_live(0, 1), sim.log[-1]
     pa, pb = sim.last
     assert pa.outcome.kind is pairing.Kind.REKEY and pa.again == sim.copies[1].computer
-    assert old in sim.copies[0].view().replaced
+    assert old in sim.copies[0].view().replaced and old in sim.copies[0].view().removed
     v = settled(sim)
     assert v.agreed and v.inside == frozenset(range(3)) and not sim.gaps()
 

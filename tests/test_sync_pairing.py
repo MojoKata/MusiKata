@@ -795,6 +795,7 @@ def test_a_known_computer_with_a_new_key_is_paired_again_in_place():
     view = duo.a.records.work_out()
     member = view.member(A_ID)
     assert member.fingerprint == fp(A_KEY) and fp(old) in view.replaced
+    assert fp(old) in view.removed  # S1's `rekeyed`: the old key can bring no one in after
     assert [m.computer for m in view.members] == [B_ID, A_ID]
     assert pairing.new_key(records.work_out(), A_ID, fp(A_KEY))
 
@@ -1369,6 +1370,7 @@ def test_a_members_id_under_another_key_is_paired_again_only_when_the_user_was_a
     if asked:
         view = duo.a.records.work_out()
         assert view.member(C_ID).fingerprint == fp(M_KEY) and fp(C_KEY) in view.replaced
+        assert fp(C_KEY) in view.removed
         return
     assert duo.a.ended == pairing.NEW_KEY and duo.a.records is None
     assert pairing.ended_text(duo.a.ending, "Studio-PC") == (

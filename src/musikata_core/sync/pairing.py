@@ -29,13 +29,13 @@ request to the Pairing's state.
 5. Both work out the **outcome** from the two (`outcome`, a plain function of them, the same on
    both sides) before anything is written; one that ends the pairing ends it on both.
 6. **Joining:** the introducer signs the founding first when it founds, then the newcomer's
-   introduction (replacing the key its records hold for the newcomer's id, if any; none when the
-   newcomer is already in, so pairing again adds nothing), keeps them (`records`: the edge writes
-   them before it sends what that step gave), and sends `records`, every record it holds. The
-   newcomer checks them: its own key in, under its own id, beside the introducer's, in a cluster of
-   the library the outcome kept. It is then **paired**: it keeps them, signs its `name`, and sends
-   it in `joined`, and the introducer is paired on `joined`. Until the newcomer holds its
-   introduction nothing has changed on it.
+   introduction (for a member's id with a new key, `Records.rekeyed`: replacing its old key and
+   removing it; none when the newcomer is already in, so pairing again adds nothing), keeps them
+   (`records`: the edge writes them before it sends what that step gave), and sends `records`, every
+   record it holds. The newcomer checks them: its own key in, under its own id, beside the
+   introducer's, in a cluster of the library the outcome kept. It is then **paired**: it keeps them,
+   signs its `name`, and sends it in `joined`, and the introducer is paired on `joined`. Until the
+   newcomer holds its introduction nothing has changed on it.
 
 The minute: from the pairing's start until both confirms cross, then again until it is paired; at
 its end the request closes ("didn't answer"). Anything out of step or malformed ends the pairing.
@@ -626,13 +626,12 @@ class Pairing:
         if member is not None and member.fingerprint != newcomer and self.again != member.computer:
             self._end(NEW_KEY)  # a member's id under another key: only when the user was asked
             return
-        if member is None or member.fingerprint != newcomer:
-            replaces = None if member is None else member.fingerprint
-            intro = cluster.introduce(
-                self._own, held.cluster, self.theirs.computer, self.other_key, self.other_name,
-                now, replaces,
-            )  # fmt: skip
+        computer, name = self.theirs.computer, self.other_name
+        if member is None:
+            intro = cluster.introduce(self._own, held.cluster, computer, self.other_key, name, now)
             held = held.add([intro]).records
+        elif member.fingerprint != newcomer:  # paired again in place: the old key also removed
+            held = held.add(held.rekeyed(self._own, computer, self.other_key, name, now)).records
         self.records = held
         for chunk in session.chunks(held):
             out.append(wire.Records(records=chunk).to_wire())
