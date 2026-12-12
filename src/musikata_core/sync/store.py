@@ -71,7 +71,9 @@ not canonical, or whose name isn't its `n` (or its folder its log) is passed by,
 after it come again from the other copies; a sync tool's conflicted copy (`12 (Desktop's
 conflicted copy).json`, `12.sync-conflict-….json`, `12-Desktop.json`) is no entry, and one holding
 another entry at a number held is a fork found here; a folder that isn't a log's, and files that
-aren't the log's (`.DS_Store`, `desktop.ini`, a temporary file), are passed by.
+aren't the log's (`.DS_Store`, `desktop.ini`, a temporary file), are passed by. A waiting file of an
+entry held or dropped (a crash between storing it and removing the file) is removed, and one past
+what an entry may be (`wire.MAX_ENTRY`) is never listed.
 
 **A new key** (A8.4, A8.9): before this computer pairs a library whose records remove or replace its
 key, `renew_key` sets the key file aside as `sync-key-<fingerprint>.removed.pem` (never deleted:
@@ -725,7 +727,9 @@ class LogFiles:
                 if m := _WAITING_NAME.fullmatch(name):
                     with contextlib.suppress(OSError):
                         size = os.stat(os.path.join(self.folder, identity, name)).st_size
-                        out.append(wire.Waiting(identity, int(m.group(1)), m.group(2), size))
+                        n = int(m.group(1))
+                        if size <= wire.MAX_ENTRY and n <= wire.MAX_N:  # else no entry: passed by
+                            out.append(wire.Waiting(identity, n, m.group(2), size))
         return sorted(out, key=lambda w: (w.log, w.n, w.fingerprint))
 
     def write_waiting(self, identity: str, n: int, fp: str, at: int, chunk: bytes) -> bool:
@@ -800,6 +804,7 @@ def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> Lo
     problems: list[str] = []
     copies: list[tuple[str, logs.Entry]] = []
     written: dict[tuple[str, int], int] = {}
+    waits: list[tuple[str, int, str]] = []
     for identity in _listdir(folder):
         where = os.path.join(folder, identity)
         if not _LOG_NAME.fullmatch(identity) or not os.path.isdir(where):
@@ -814,9 +819,12 @@ def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> Lo
                     marks[identity], said = logs.Marks.from_json(found.data)
                     problems += [f"{identity}/{name}: {p}" for p in said]
                 continue
+            if w := _WAITING_NAME.fullmatch(name):
+                waits.append((identity, int(w.group(1)), path))
+                continue
             m = _ENTRY_NAME.fullmatch(name)
             if m is None and not name.endswith(".json") or name.startswith("."):
-                continue  # not the log's: a waiting file, a temporary one, another program's
+                continue  # not the log's: a temporary file, another program's
             entry, at = _read_entry(path)
             if isinstance(entry, str):
                 problems.append(f"{identity}/{name}: {entry}")
@@ -831,6 +839,9 @@ def load_log(root: str, own: str, applied: Mapping[str, int], now_ms: int) -> Lo
                 written[identity, entry.n] = at
     found_log, passed = logs.restore(own, entries, marks, applied, now_ms, written)
     problems += passed
+    for identity, n, path in waits:  # held, or dropped: what a crash or another branch left
+        if n <= found_log.highest(identity):
+            put_back(path, None)
     cut = found_log.applied.get(own, 0) if found_log.own_cut() else 0
     if cut:
         has = found_log.highest(own)

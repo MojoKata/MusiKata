@@ -1150,6 +1150,48 @@ def test_a_stream_of_an_entry_held_already_or_forked_is_passed_by():
     assert out.events == [Forked(A, 1)] and not b.keeper.waits
 
 
+def test_a_stream_is_written_only_for_the_next_entry_of_its_log():
+    """Review finding 8: a stream naming any log and number was written before anything was
+    checked: an unknown log at n 10^9 left its bytes on disk for good, and entry 3 offered to a copy
+    holding none was written whole, then passed by. It is written only for an entry its log can
+    take next (`Log.takes`), the restarted chain of a copy that lost the files of entries it
+    applied among them."""
+    size = INLINE_MAX + 100
+    e1 = big(size)
+    e2 = big(size, n=2, prev=e1.fingerprint)
+    e3 = big(size, n=3, prev=e2.fingerprint)
+
+    def stream(copy, e, identity=A, n=None, fp=None, total=None):
+        ex = copy.exchange(Copy(A, PC1))
+        ex.start()
+        named = wire.Entry(None, identity, n or e.n, fp or e.fingerprint, total or len(e.data))
+        chunks = [e.data[i : i + wire.MAX_DATA] for i in range(0, len(e.data), wire.MAX_DATA)]
+        return ex.receive([named, *map(wire.Data, chunks)])
+
+    b = Copy(B, PC2)
+    writes = []
+    real = b.keeper.write_waiting
+    b.keeper.write_waiting = lambda *args: writes.append(args[:2]) or real(*args)
+    assert stream(b, e3).events == [] and b.log.highest(A) == 0
+    assert stream(b, e1, C, 10**9, "ab" * 32, 1 << 26).events == []
+    assert writes == [] and not b.keeper.waits
+    b.log.applied[A] = 2  # applied 1 and 2, their files lost: 3 is taken, held from it
+    assert stream(b, e3).events == [Stored(e3)] and not b.keeper.waits and writes
+    assert (b.log.chains[A].base, b.log.highest(A)) == (2, 3)
+
+
+def test_a_have_says_the_waiting_files_of_entries_next_here_first():
+    """Review finding 8: `have` said the first 64 waiting files by log identity, so 64 stale ones
+    hid the one an exchange could resume. It says those of entries this copy can take next."""
+    e = big(INLINE_MAX + 100, identity=B)
+    b = Copy(A, PC2)
+    for k in range(70):
+        b.keeper.waits[log_id(0), k + 2, f"{k:064x}"] = bytearray(b"stale")  # past the next
+    b.keeper.waits[B, 1, e.fingerprint] = bytearray(e.data[:100])
+    (have,) = b.exchange(Copy(B, PC1)).start().send
+    assert [(w["log"], w["n"], w["at"]) for w in have["waiting"]] == [(B, 1, 100)]
+
+
 def test_a_stream_already_whole_here_is_finished_without_data():
     e = big(INLINE_MAX + 100)
     b = Copy(B, PC2)

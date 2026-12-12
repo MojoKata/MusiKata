@@ -1178,3 +1178,33 @@ def test_an_ahead_mark_lost_by_a_crash_is_made_again_when_read(tmp_path, ahead_s
     held.chains[LOG_A].ahead.clear()  # the marks say it isn't: they are kept as they say
     assert files.save_marks(held.chains[LOG_A])
     assert store.load_log(str(tmp_path), LOG_B, {}, NOW_MS).log.chains[LOG_A].ahead == set()
+
+
+def test_waiting_files_of_entries_held_or_dropped_are_removed_when_read(tmp_path):
+    """Review finding 8: nothing but its own stream finishing removed a waiting file, so one a
+    crash left between keeping its entry and removing it, or another branch's, stayed and was said
+    in every `have`. Those of entries held or dropped go when the log is read; the rest stay."""
+    files, made_ = _own_log(tmp_path, 4)
+    assert files.drop(logs_chain(made_, 1))
+    folder = os.path.join(files.folder, LOG_A)
+    names = [f"{n}.{'ab' * 32}.waiting" for n in (1, 3, 5, 7)]  # dropped, held, next, past it
+    for name in names:
+        with open(os.path.join(folder, name), "wb") as f:
+            f.write(b"part")
+    store.load_log(str(tmp_path), LOG_B, {LOG_A: 4}, NOW_MS)
+    assert [(w.n, w.at) for w in files.waiting()] == [(5, 4), (7, 4)]
+
+
+def test_a_waiting_file_past_what_an_entry_may_be_is_never_said(tmp_path):
+    """Review finding 8: a waiting file past 64 MiB (or numbered past what an entry may be) went
+    into `have`, which every other copy refused as malformed. It is passed by."""
+    files = store.LogFiles(str(tmp_path))
+    folder = os.path.join(files.folder, LOG_A)
+    os.makedirs(folder)
+    with open(os.path.join(folder, f"7.{'ab' * 32}.waiting"), "wb") as f:
+        f.truncate(store.wire.MAX_ENTRY + 1)
+    with open(os.path.join(folder, f"9999999999999999.{'ab' * 32}.waiting"), "wb") as f:
+        f.write(b"x")
+    with open(os.path.join(folder, f"8.{'ab' * 32}.waiting"), "wb") as f:
+        f.truncate(store.wire.MAX_ENTRY)
+    assert files.waiting() == [store.wire.Waiting(LOG_A, 8, "ab" * 32, store.wire.MAX_ENTRY)]

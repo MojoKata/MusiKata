@@ -49,8 +49,9 @@ is a fork; one that applied less than the first entry kept here is **too far beh
 compared back in, A8.12), and one whose `first` is past what this copy holds and applied says this
 copy is (Behind). A copy that applied more of a log than it holds (its files lost) takes it again
 from the other's first entry kept. An entry whose message would pass 1 MiB is sent named, its bytes
-in data frames from where the receiver's waiting file stops (`have`'s `waiting`), which the receiver
-writes as they come and checks against the fingerprint once whole.
+in data frames from where the receiver's waiting file stops (`have`'s `waiting`: those of entries
+it can take next), which the receiver writes as they come when its log can take the entry next
+(`Log.takes`; else they are passed by) and checks against the fingerprint once whole.
 
 **Dropping** (A8.10): an entry is stable when every member but this copy has said it has applied it
 (in a `have`'s `applied`, or in an entry it made, by its `seen`) at a moment after which this copy
@@ -495,6 +496,12 @@ class Log:
         if entry.n > c.highest + 1:
             return NEW if self._lost(c, entry.n) else GAP
         return NEW if entry.prev == c.fingerprint_at(c.highest) else FORK
+
+    def takes(self, identity: str, n: int) -> bool:
+        """Whether an entry numbered `n` of a log can be NEW here (`check`, before its bytes are
+        read): the next, or past it following what this copy applied."""
+        c = self.chain(identity)
+        return n == c.highest + 1 or self._lost(c, n)
 
     def _lost(self, c: Chain, n: int) -> bool:
         """Whether entry `n` follows what this copy applied though it holds less of it."""
@@ -956,15 +963,17 @@ class Exchange:
         return self._sent - self._acked
 
     def start(self) -> Out:
-        """The connection is ready: this side's whole `have`, and its waiting files."""
+        """The connection is ready: this side's whole `have`, and its waiting files of entries
+        it can take next (`Log.takes`: others wait until they can, and hide none of these)."""
         out = Out()
         held = self.log.have()
         self._said = {h.log: h for h in held}
-        waiting = tuple(self.keeper.waiting()[: wire.MAX_WAITING])
+        waiting = [w for w in self.keeper.waiting() if self.log.takes(w.log, w.n)]
+        waiting = waiting[: wire.MAX_WAITING]
         chunks = [held[i : i + HAVE_CHUNK] for i in range(0, len(held), HAVE_CHUNK)] or [[]]
         for i, part in enumerate(chunks):
             last = i == len(chunks) - 1
-            have = wire.Have(tuple(part), waiting if last else (), 0, not last)
+            have = wire.Have(tuple(part), tuple(waiting) if last else (), 0, not last)
             out.send.append(have.to_wire())
         return out
 
@@ -1036,7 +1045,7 @@ class Exchange:
             return
         held = self.log.fingerprint_at(message.log, message.n)
         s = _Stream(message.log, message.n, message.fingerprint, message.size, message.at)
-        s.write = held is None and message.log not in self.forked
+        s.write = self.log.takes(s.log, s.n) and s.log not in self.forked  # else passed by
         if held is not None and held != message.fingerprint:
             self._fork(out, message.log, message.n)
         self._in = s
@@ -1048,7 +1057,7 @@ class Exchange:
         if s is None:  # the session passes data only after the entry naming it
             return
         self._got += len(data.chunk)
-        if s.write and self.log.fingerprint_at(s.log, s.n) is not None:
+        if s.write and not self.log.takes(s.log, s.n):
             s.write = False  # come meanwhile through another connection: the rest passed by
         if s.write and not self.keeper.write_waiting(s.log, s.n, s.fp, s.at, data.chunk):
             s.write = False
