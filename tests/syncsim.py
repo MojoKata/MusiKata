@@ -345,6 +345,11 @@ class Copy:
     held: tuple[apply.Hold, ...] = ()  # the many deletes its latest plan held
     retry: frozenset[tuple[str, str]] = frozenset()  # songs set aside its next batch tries again
     since: dict[str, int] = field(default_factory=dict)  # each log's position its snapshot holds
+    filling: record.Snapshot | None = None  # a snapshot taken, its plan waiting on the entries
+    fill_plan: record.Plan | None = None  # the plan once they came
+    back_in: bool = False  # compared back in: what only it holds is listed on it alone
+    apart: dict[str, merge.File] = field(default_factory=dict)  # held for the comparison, or
+    # only here: its own files a fill left out of the library, kept on its disk and counted
 
     @property
     def computer(self) -> str:
@@ -722,6 +727,8 @@ class Sim:
             return
         c = self.copies[i]
         out = merge.land(c.base or self.base, self.applied(i), self.ahead(i))
+        if c.filling is not None and not self._planned(i, out):
+            return  # its folder waits for the entries its snapshot's sender kept
         before = sorted(c.disk.files.items())
         trashed = len(c.disk.trashed)
         self._make(i, out)
@@ -877,33 +884,61 @@ class Sim:
         self.log.append(f"{i} scans: {len(diff.changes)} entries")
         return diff
 
-    def fill(self, i: int, j: int, *, back_in: bool = False) -> record.Plan:
-        """Newcomer `i` fills from copy `j`'s snapshot (A8.10): `j`'s record sent in `record`
-        messages through the wire's frames, gathered, planned against what `i` holds; the files
-        to fetch and those that agree become its base, and its log carries on from the snapshot's
-        positions, nothing logged."""
+    def merge_base(self, j: int) -> tuple[merge.Library, dict[str, tuple[int, str]]]:
+        """Copy `j`'s merge base (the library before the entries it keeps) and how far it holds
+        each log: the simulation drops no entry, so it is what started it (the founding library,
+        or the snapshot it filled from) and that snapshot's positions."""
+        c = self.copies[j]
+        assert self.base is not None
+        seen = {}
+        for k, n in c.since.items():
+            fp = c.log.fingerprint_at(k, n)
+            assert fp is not None
+            seen[k] = (n, fp)
+        return c.base or self.base, seen
+
+    def fill(self, i: int, j: int, *, back_in: bool = False) -> record.Snapshot:
+        """Newcomer `i` fills from copy `j`'s snapshot (A8.10): `j`'s merge base sent in `record`
+        messages through the wire's frames and gathered, its log carried on from the base's
+        positions, nothing logged; the entries `j` keeps then come by the exchange, and once `i`
+        has applied what `j` had (`record.caught_up`), what it holds is planned against the
+        library they land (`fill_plan`): what it lacks fetched, what agrees kept, what differs
+        or only it holds kept apart on its disk (`apart`)."""
         src, c = self.copies[j], self.copies[i]
-        assert src.record is not None and c.record is not None
+        assert c.record is not None
+        base, seen = self.merge_base(j)
+        snap = record.snapshot(LIBRARY, src.log.own, base, seen, record.positions(src.log))
         reader, gather = wire.Reader(), record.Assembler()
-        snap = None
-        for message in record.parts(src.record):
+        got = None
+        for message in record.parts(snap):
             for item in reader.feed(wire.encode(message)):
                 assert isinstance(item, dict)
-                snap = gather.feed(item)
-        assert snap is not None
-        mine = dict(rows_of(self.disk(i)))
-        plan = record.plan(snap.rows, mine, back_in=back_in)
-        files = {r.path: file_of(r) for r in plan.fetch} | {
-            m.path: file_of(m) for _, m in plan.agree
-        }
-        c.base = merge.Library(dict(sorted(files.items())))
-        c.folder, c.disk.files = c.base, dict(c.base.files)
+                got = gather.feed(item)
+        assert got == snap
+        c.base = snap.base
         assert record.carry_on(c.log, snap.seen) == []
         c.since = {k: n for k, (n, _) in snap.seen.items()}
-        c.record = c.record.after(c.log, dict(rows_of(c.base)))
-        self.log.append(f"{i} fills from {j}: {len(plan.fetch)} fetched")
+        c.filling, c.back_in = snap, back_in
+        self.log.append(f"{i} fills from {j}: a base of {len(snap.rows)} files")
         self._apply(i)
-        return plan
+        return snap
+
+    def _planned(self, i: int, out: merge.Outcome) -> bool:
+        """Copy `i`, filling, plans what it holds against `out` once it has caught up with its
+        snapshot's sender; False while it waits."""
+        c = self.copies[i]
+        assert c.filling is not None and c.record is not None
+        if not record.caught_up(c.log, c.filling.upto):
+            return False
+        mine = dict(rows_of(self.disk(i)))
+        p = record.plan(record.library_rows(out.library), mine, back_in=c.back_in)
+        kept = {m.path for _, m in p.agree}
+        for path in sorted(set(mine) - kept):
+            c.apart[path] = c.disk.files.pop(path)
+        c.record = c.record.after(c.log, {m.path: m for _, m in p.agree})
+        c.fill_plan, c.filling = p, None
+        self.log.append(f"{i} planned its fill: {len(p.fetch)} to fetch")
+        return True
 
     def random_changes(self, count: int, copies: list[int] | None = None) -> None:
         """The seed's changes: `count` of them, each on a copy (of `copies`) from what its folder

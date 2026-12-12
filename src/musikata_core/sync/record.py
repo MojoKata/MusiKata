@@ -9,9 +9,11 @@ dicts; the file is `store`'s, the whole hash of a song a passed-in function's (`
     for change in diff.changes: log.make(computer, now, change.kind, change.description,
                                          change.changes, name=...)      # the logging edge's
     record = record.after(log, diff.rows)         # written with the entries it logged
-    messages = parts(record)                      # the snapshot, each under a message's 1 MiB
-    snapshot = Assembler().feed(m) ...            # the receiver's, part by part
-    p = plan(snapshot.rows, mine, back_in=False); carry_on(log, snapshot.seen)
+    snap = snapshot(library, identity, base, bases(log), positions(log))  # the merge base
+    messages = parts(snap)                        # each under a message's 1 MiB
+    snap = Assembler().feed(m) ...                # the receiver's, part by part
+    carry_on(log, snap.seen)                      # its logs begun at the base's positions
+    if caught_up(log, snap.upto): p = plan(library_rows(merge.land(snap.base, kept)), mine)
 
 **A row** is a file the scan doesn't skip, by its path: its size, its audio hash (a song's), its
 whole hash (a file that isn't a song's always; a song's when it is known: a song's whole hash
@@ -48,17 +50,23 @@ restored) nor another entry at its number (forked: a cloned computer, a copied f
 Otherwise nothing is logged: a newer format's waits for this MusiKata to be updated; the others
 take a fresh log identity (`fresh`) and are compared with another copy before logging again.
 
-**The snapshot** (A8.10, decision 2): the sender's record in `record` messages, each under 1 MiB,
-the first carrying how far it had seen each log (`n` and fingerprint); the receiver gathers them
-(`Assembler`), plans (`plan`): a file it lacks is fetched by path and hash, logging nothing; one it
-holds alike agrees; one that differs (in fields, in place, as another file at its path, or a name
-another file of the snapshot takes on a filesystem that sets case aside) is held for the
-comparison (#180 lists it); and one only it holds is offered to the others, or, compared back in,
-listed on it alone (R20.14). Nothing in a plan deletes or writes over a file. `carry_on` starts its
-log where the snapshot left off, so the entries after it come as any others."""
+**The snapshot** (A8.10): the sender's merge base, the library before the entries it still keeps
+(its files with their whole hashes, and the values kept beside them), with how far it holds each
+log (its chains' bases) and how far the sender had applied each, in `record` messages under 1 MiB
+of one format and one id. The receiver gathers them (`Assembler`), takes the base as its own merge
+base and its logs from those positions (`carry_on`), so the entries the sender keeps come by the
+exchange and `merge.land(base, entries)` has the same inputs as on every copy; a receiver that
+applied more of some log keeps it, its entries landing over the base. Once it has applied what
+the sender had (`caught_up`), it plans what it holds against the library they land (`plan`): a
+file it lacks is fetched by path and whole hash, logging nothing; one it holds alike agrees; one
+that differs (in fields, in place, as another file at its path, or a name another file of the
+library takes on a filesystem that sets case aside) is held for the comparison (#180 lists it);
+and one only it holds is offered to the others, or, compared back in, listed on it alone
+(R20.14). Nothing in a plan deletes or writes over a file."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -66,7 +74,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from musikata_core.sync import log as logs
-from musikata_core.sync import wire
+from musikata_core.sync import merge, wire
 from musikata_core.sync.merge import canonical, name_key
 
 FORMAT = 1
@@ -656,58 +664,127 @@ def difference(
 # ---------- the snapshot
 
 
-def parts(record: Record, room: int = wire.MAX_JSON) -> list[wire.Message]:
-    """The record as a snapshot's `record` messages, each at most `room` bytes of JSON (a
-    message's 1 MiB): every one names the library, the log identity and its place among them, the
-    first how far the record had seen each log (`n` and fingerprint), and each as many rows as fit.
-    RecordError for a row past what one message carries."""
-    head: dict[str, Any] = {"type": TYPE, "library": record.library, "log": record.log}
-    seen = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(record.seen.items())}
-    first = head | {"seen": seen}
-    most = {"part": logs.MAX_N, "parts": logs.MAX_N, "songs": []}  # the widest numbers
-    groups: list[list[dict[str, Any]]] = [[]]
-    size = _size(first | most)
-    for p in sorted(record.rows):
-        r = record.rows[p].to_json()
-        cost = _size(r) + 1
-        if groups[-1] and size + cost > room:
-            groups.append([])
-            size = _size(head | most)
-        if size + cost > room:
-            raise RecordError(f"{p!r:.80}'s row is past what a message carries")
-        groups[-1].append(r)
-        size += cost
-    k = len(groups)
-    return [
-        (first if i == 0 else head) | {"part": i, "parts": k, "songs": g}
-        for i, g in enumerate(groups)
-    ]
-
-
 @dataclass(frozen=True)
 class Snapshot:
-    """A snapshot as the receiver gathered it: the sender's library and log identity, how far it
-    had seen each log, and its rows."""
+    """A snapshot (A8.10): the sender's library id and log identity; its **merge base**, the
+    library before the entries it still keeps (`rows`, each file by its path with its whole hash,
+    and `values`, those kept beside the files by scope and key); how far that base holds each log
+    (`seen`: each chain's base, `n` and fingerprint, a log the base holds none of left out); how
+    far the sender had applied each when it sent it (`upto`); and its id, the SHA-256 of all that,
+    so the parts of two snapshots never mix."""
 
     library: str
     log: str
     seen: Mapping[str, tuple[int, str]]
     rows: Mapping[str, Row]
+    values: Mapping[tuple[str, str], Any] = field(default_factory=dict)
+    upto: Mapping[str, tuple[int, str]] = field(default_factory=dict)
+    id: str = ""
+
+    @property
+    def base(self) -> merge.Library:
+        """The merge base as `merge.land` takes it."""
+        files = {
+            p: merge.File(r.sha256 or "", r.size, r.hash, dict(r.fields), r.nonsound, r.added or 0)
+            for p, r in sorted(self.rows.items())
+        }  # fmt: skip
+        return merge.Library(files, dict(self.values))
+
+
+def library_rows(library: merge.Library) -> dict[str, Row]:
+    """A library's files as rows, each with its whole hash: what a snapshot sends of its base,
+    and what a receiver plans its own files against once it has landed the kept entries."""
+    return {
+        p: Row(p, f.size, f.hash, f.sha256, f.nonsound if f.hash else None, f.fields, f.added)
+        for p, f in sorted(library.files.items())
+    }  # fmt: skip
+
+
+def _positions_json(seen: Mapping[str, tuple[int, str]]) -> dict[str, Any]:
+    return {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(seen.items())}
+
+
+def snapshot(
+    library: str,
+    identity: str,
+    base: merge.Library,
+    seen: Mapping[str, tuple[int, str]],
+    upto: Mapping[str, tuple[int, str]],
+) -> Snapshot:
+    """The snapshot a copy sends (A8.10): its merge base `base` (the library before the entries
+    it still keeps), `seen` how far that base holds each log (`bases`: its chains' bases), and
+    `upto` how far it has applied each (`positions`)."""
+    rows = library_rows(base)
+    values = dict(sorted(base.values.items()))
+    body = {
+        "library": library,
+        "log": identity,
+        "seen": _positions_json(seen),
+        "upto": _positions_json(upto),
+        "songs": [rows[p].to_json() for p in rows],
+        "values": [[sc, k, v] for (sc, k), v in values.items()],
+    }
+    sid = hashlib.sha256(canonical(body).encode()).hexdigest()
+    return Snapshot(library, identity, dict(seen), rows, values, dict(upto), sid)
+
+
+def bases(log: logs.Log) -> dict[str, tuple[int, str]]:
+    """How far a copy's merge base holds each log: each chain's base (the last entry dropped, or
+    where a snapshot began it) with its fingerprint, a log dropped none of left out."""
+    return {k: (c.base, c.base_fp) for k, c in sorted(log.chains.items()) if c.base}
+
+
+def parts(snap: Snapshot, room: int = wire.MAX_JSON) -> list[wire.Message]:
+    """A snapshot as `record` messages, each at most `room` bytes of JSON (a message's 1 MiB):
+    every one names the format, the snapshot's id, the library, the log identity and its place
+    among them, the first how far the base holds each log and how far the sender had applied
+    each, and each as many of the base's rows (`songs`) and values (`values`, each its scope, key
+    and value) as fit. RecordError for one past what one message carries."""
+    head: dict[str, Any] = {"type": TYPE, "format": FORMAT, "id": snap.id}
+    head |= {"library": snap.library, "log": snap.log}
+    first = head | {"seen": _positions_json(snap.seen), "upto": _positions_json(snap.upto)}
+    most = {"part": logs.MAX_N, "parts": logs.MAX_N, "songs": [], "values": []}  # the widest
+    groups: list[list[tuple[str, Any]]] = [[]]
+    size = _size(first | most)
+    items: list[tuple[str, Any, str]] = [
+        ("songs", snap.rows[p].to_json(), p) for p in sorted(snap.rows)
+    ]
+    items += [("values", [sc, k, v], f"{sc} {k}") for (sc, k), v in sorted(snap.values.items())]
+    for where, item, name in items:
+        cost = _size({"x": item}) - _size({"x": None}) + 5  # the item, a comma, its share
+        if groups[-1] and size + cost > room:
+            groups.append([])
+            size = _size(head | most)
+        if size + cost > room:
+            raise RecordError(f"{name!r:.80} is past what a message carries")
+        groups[-1].append((where, item))
+        size += cost
+    k = len(groups)
+    return [
+        (first if i == 0 else head)
+        | {"part": i, "parts": k}
+        | {w: [x for where, x in g if where == w] for w in ("songs", "values")}
+        for i, g in enumerate(groups)
+    ]
 
 
 class Assembler:
     """A snapshot's messages gathered in order (a connection keeps it): `feed` gives the snapshot
     once the last part is in, None before; RecordError when a message isn't the next part of
-    one snapshot, or holds a row that isn't one (the snapshot is then refused whole)."""
+    one snapshot (another id, library, log or count; a newer format's: update here), or holds a
+    row without its whole hash, a path that isn't one under the root, or a value that isn't one
+    (the snapshot is then refused whole)."""
 
     def __init__(self) -> None:
-        self._head: tuple[str, str, int] | None = None
+        self._head: tuple[str, str, int, str] | None = None
         self._seen: dict[str, tuple[int, str]] = {}
+        self._upto: dict[str, tuple[int, str]] = {}
         self._rows: dict[str, Row] = {}
+        self._values: dict[tuple[str, str], Any] = {}
         self._next = 0
 
     def feed(self, message: Mapping[str, Any]) -> Snapshot | None:
-        part, count = message.get("part"), message.get("parts")
+        part, count, form = message.get("part"), message.get("parts"), message.get("format")
         if (
             message.get("type") != TYPE
             or type(part) is not int
@@ -716,24 +793,43 @@ class Assembler:
             or part != self._next
         ):
             raise RecordError(f"not part {self._next} of a snapshot")
+        if type(form) is not int or form < 1:
+            raise RecordError("a snapshot's part has no format")
+        if form > FORMAT:
+            raise RecordError("a snapshot of a newer format: update MusiKata here")
         library, identity = _uuid(message, "library"), _uuid(message, "log")
+        sid = _hex(message.get("id"), "id")
+        if sid is None:
+            raise RecordError("a snapshot's part has no id")
         if part == 0:
-            self._head = (library, identity, count)
+            self._head = (library, identity, count, sid)
             self._seen = _seen_of(message.get("seen", {}), "seen")
-        elif self._head != (library, identity, count):
+            self._upto = _seen_of(message.get("upto", {}), "upto")
+        elif self._head != (library, identity, count, sid):
             raise RecordError("a part of another snapshot")
-        songs = message.get("songs")
-        if not isinstance(songs, list):
-            raise RecordError("songs isn't a list")
+        songs, values = message.get("songs", []), message.get("values", [])
+        if not isinstance(songs, list) or not isinstance(values, list):
+            raise RecordError("songs or values isn't a list")
         for v in songs:
             r = row_of(v)
+            if r.sha256 is None:
+                raise RecordError(f"{r.path!r:.80} has no whole hash to fetch it by")
             if r.path in self._rows:
                 raise RecordError(f"{r.path!r:.80} twice in one snapshot")
             self._rows[r.path] = r
+        for v in values:
+            if not (
+                isinstance(v, list) and len(v) == 3 and v[0] in merge.SCOPES
+                and isinstance(v[1], str)
+            ):  # fmt: skip
+                raise RecordError("a value isn't its scope, key and value")
+            self._values[v[0], v[1]] = v[2]
         self._next += 1
         if self._next < count:
             return None
-        return Snapshot(library, identity, self._seen, self._rows)
+        return Snapshot(
+            library, identity, self._seen, self._rows, self._values, self._upto, sid
+        )  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -809,20 +905,33 @@ def plan(theirs: Mapping[str, Row], mine: Mapping[str, Row], *, back_in: bool = 
 
 
 def carry_on(log: logs.Log, seen: Mapping[str, tuple[int, str]]) -> list[str]:
-    """The receiver's log started where the snapshot left off (A8.10): a log it holds none of
-    begun there (`log.begin`), one it holds marked applied up to there, so the entries after come
-    as any others; its own log left as it is. Gives what couldn't be (a fingerprint that isn't
-    the one it holds there: a fork, said, that log left as it is)."""
+    """The receiver's log carried on from a snapshot's base (A8.10): a log it holds none of begun
+    there (`log.begin`), one it holds counted applied up to there (the base holds those entries,
+    and a receiver that applied more keeps it: its entries past the base land over it), so the
+    entries the sender still keeps come by the exchange and land over the base as on the sender;
+    its own log left as it is. Gives what couldn't be (a fingerprint that isn't the one held
+    there: a fork; a log dropped here past the base: its entries between are gone), each said,
+    that log left as it is."""
     problems = []
     for identity, (n, fp) in sorted(seen.items()):
         if identity == log.own:
             continue
-        if not log.highest(identity) and not log.chain(identity).base:
+        chain = log.chain(identity)
+        if not chain.highest and not chain.base:
             log.begin(identity, n, fp)
             continue
         held = log.fingerprint_at(identity, n)
         if held is not None and held != fp:
             problems.append(f"{identity} {n}: the snapshot's isn't the entry held here")
             continue
+        if chain.base > n:
+            problems.append(f"{identity} {n}: dropped here past the snapshot's base")
+            continue
         log.mark_applied(identity, n)
     return problems
+
+
+def caught_up(log: logs.Log, upto: Mapping[str, tuple[int, str]]) -> bool:
+    """Whether a receiver has applied as much of each log as the snapshot's sender had when it
+    sent it (`Snapshot.upto`): only then is its library the sender's, or later, and planned."""
+    return all(log.applied.get(k, 0) >= n for k, (n, _) in upto.items())

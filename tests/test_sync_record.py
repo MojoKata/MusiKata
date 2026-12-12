@@ -779,10 +779,22 @@ def many_rows(n):
     ))  # fmt: skip
 
 
+def a_snapshot(rows, values=None, seen=None):
+    """A snapshot of a merge base holding `rows` (each with a whole hash) and `values`."""
+    files = {p: merge.File(r.sha256 or whole(p), r.size, r.hash, dict(r.fields), r.nonsound, 0)
+             for p, r in rows.items()}  # fmt: skip
+    base = merge.Library(files, values or {("setting", "tags.history_days"): 90})
+    seen = {THEIRS: (7, digest("theirs 7"))} if seen is None else seen
+    return record.snapshot(LIBRARY, OWN, base, seen, {OWN: (3, digest("entry 3"))} | seen)
+
+
 def test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole():
-    r = dataclasses.replace(a_record(), rows=many_rows(6000))
-    messages = parts(r)
+    """The sender's merge base, its files with their whole hashes and its values, how far it holds
+    each log and how far the sender had applied each, in parts of one id and format."""
+    snap = a_snapshot(many_rows(6000), {("setting", "a"): 1, ("rule", "x.m3u8"): {"genre": "Pop"}})
+    messages = parts(snap)
     assert len(messages) > 1
+    assert {(m["format"], m["id"]) for m in messages} == {(record.FORMAT, snap.id)}
     reader, gather = wire.Reader(), Assembler()
     got = None
     for m in messages:
@@ -790,25 +802,49 @@ def test_a_snapshot_goes_in_messages_under_a_message_and_comes_back_whole():
         (item,) = reader.feed(wire.encode(m))
         got = gather.feed(item)
         assert (got is None) == (m is not messages[-1])
-    assert got == record.Snapshot(LIBRARY, OWN, r.seen, r.rows)
+    assert got == snap and all(r.sha256 for r in got.rows.values())
+    assert got.base == merge.Library(
+        {p: merge.File(r.sha256, r.size, r.hash, dict(r.fields), r.nonsound, 0)
+         for p, r in sorted(got.rows.items())}, dict(snap.values))  # fmt: skip
+
+
+def test_a_snapshots_id_is_its_content_so_two_snapshots_parts_never_mix():
+    one, two = a_snapshot(many_rows(100)), a_snapshot(many_rows(101))
+    assert one.id == a_snapshot(many_rows(100)).id != two.id
+    a, b = parts(one, room=3000), parts(two, room=3000)
+    gather = Assembler()
+    gather.feed(a[0])
+    with pytest.raises(RecordError, match="another snapshot"):
+        gather.feed(b[1] | {"parts": a[0]["parts"]})
+
+
+def test_a_snapshot_of_a_newer_format_is_refused_saying_to_update():
+    (only,) = parts(a_snapshot({}))
+    with pytest.raises(RecordError, match="newer format"):
+        Assembler().feed(only | {"format": record.FORMAT + 1})
 
 
 def test_a_snapshot_packs_each_message_to_its_room_and_an_empty_one_is_one_message():
-    r = dataclasses.replace(a_record(), rows=many_rows(300))
-    small = parts(r, room=4000)
+    snap = a_snapshot(
+        many_rows(300), {("list", f"p{i}.m3u8"): [["a", None]] * 20 for i in range(9)}
+    )
+    small = parts(snap, room=4000)
     assert all(record._size(m) <= 4000 for m in small) and len(small) > 5
     gather = Assembler()
     for m in small[:-1]:
         assert gather.feed(m) is None
-    assert gather.feed(small[-1]).rows == r.rows
-    (only,) = parts(dataclasses.replace(a_record(), rows={}))
+    last = gather.feed(small[-1])
+    assert last.rows == snap.rows and last.values == snap.values
+    (only,) = parts(a_snapshot({}, {}))
     assert Assembler().feed(only).rows == {}
 
 
-def test_a_row_past_what_a_message_carries_is_refused():
+def test_a_row_or_a_value_past_what_a_message_carries_is_refused():
     big = song(lyrics="x" * 5000)
     with pytest.raises(RecordError, match="past what a message carries"):
-        parts(dataclasses.replace(a_record(), rows=by_path(big)), room=4000)
+        parts(a_snapshot(by_path(big)), room=4000)
+    with pytest.raises(RecordError, match="past what a message carries"):
+        parts(a_snapshot({}, {("list", "big.m3u8"): [["x" * 90, None]] * 50}), room=4000)
 
 
 @pytest.mark.parametrize(
@@ -819,21 +855,36 @@ def test_a_row_past_what_a_message_carries_is_refused():
         lambda ms: [ms[0] | {"type": "records"}],
         lambda ms: [ms[0] | {"part": "0"}],
         lambda ms: [ms[0] | {"parts": 0}],
+        lambda ms: [ms[0] | {"format": "1"}],
+        lambda ms: [{k: v for k, v in ms[0].items() if k != "id"}],
+        lambda ms: [ms[0], ms[1] | {"id": digest("another")}],
         lambda ms: [ms[0], ms[1] | {"library": computer_id(7)}],
         lambda ms: [ms[0], ms[1] | {"parts": 9}],
         lambda ms: [ms[0] | {"log": "x"}],
         lambda ms: [ms[0] | {"seen": {"x": 1}}],
+        lambda ms: [ms[0] | {"upto": {"x": 1}}],
         lambda ms: [ms[0] | {"songs": "none"}],
+        lambda ms: [ms[0] | {"values": {}}],
+        lambda ms: [ms[0] | {"values": [["nowhere", "k", 1]]}],
+        lambda ms: [ms[0] | {"values": [["setting", 3, 1]]}],
         lambda ms: [ms[0] | {"songs": [{"path": "../x", "hash": digest("x")}]}],
+        lambda ms: [ms[0] | {"songs": [{"path": "x.flac", "hash": digest("x")}]}],  # no whole
         lambda ms: [ms[0], ms[1] | {"songs": ms[0]["songs"][:1]}],  # a path twice
     ],
 )
 def test_a_snapshot_message_that_isnt_the_next_part_of_one_is_refused(spoil):
-    ms = parts(dataclasses.replace(a_record(), rows=many_rows(100)), room=3000)
+    ms = parts(a_snapshot(many_rows(100)), room=3000)
     gather = Assembler()
     with pytest.raises(RecordError):
         for m in spoil(ms):
             gather.feed(m)
+
+
+def test_a_copys_merge_base_holds_each_log_from_its_chains_base():
+    log = logs.Log(OWN)
+    log.begin(THEIRS, 7, digest("theirs 7"))
+    log.add(logs.make(log_id(3), 1, logs.NONE, computer_id(3), 0, {}, logs.TAGS, "t", []), 0)
+    assert record.bases(log) == {THEIRS: (7, digest("theirs 7"))}
 
 
 def test_the_plan_fills_an_empty_folder_with_every_file_fetched():
@@ -925,9 +976,11 @@ def test_any_two_libraries_plan_deletes_nothing_and_overwrites_nothing(both):
     assert not set(fetched) & {merge.name_key(x) for x in mine}
 
 
-def test_the_log_carries_on_from_the_snapshots_positions():
-    """A log held none of begun there: entries up to it passed by, the next taken; one held less
-    or more marked applied up to it; a fingerprint not the one held there said, that log left."""
+def test_the_log_carries_on_from_the_snapshots_base():
+    """A log held none of begun at the base: entries up to it passed by, the next taken; one held
+    less or more counted applied up to it (a receiver that applied more keeps it, its entries
+    landing over the base); a fingerprint not the one held there, or a log dropped here past the
+    base, said, that log left."""
     a, b, c = log_id(5), log_id(6), log_id(7)
     sender = logs.Log(a)
     made = []
@@ -942,8 +995,14 @@ def test_the_log_carries_on_from_the_snapshots_positions():
     seen = {a: (2, made[1].fingerprint), b: (5, digest("b5")), OWN: (9, digest("own")),
             c: (1, digest("not held"))}  # fmt: skip
     receiver.add(logs.make(c, 1, logs.NONE, computer_id(7), 0, {}, logs.TAGS, "t", []), 0)
+    d = log_id(8)
+    receiver.begin(d, 9, digest("d9"))  # dropped here past the snapshot's base
+    seen[d] = (4, digest("d4"))
     problems = carry_on(receiver, seen)
-    assert problems == [f"{c} 1: the snapshot's isn't the entry held here"]
+    assert problems == [
+        f"{c} 1: the snapshot's isn't the entry held here",
+        f"{d} 4: dropped here past the snapshot's base",
+    ]
     assert receiver.check(made[0]) == logs.OLD and receiver.check(made[1]) == logs.DUPLICATE
     assert receiver.check(made[2]) == logs.NEW
     assert receiver.applied[a] == 2 and receiver.applied[b] == 5 and OWN not in receiver.applied
@@ -974,13 +1033,14 @@ def test_50000_songs_are_differenced_sent_and_planned_in_seconds():
     took = time.process_time() - start
     assert {c.kind: len(c.changes) for c in diff.changes} == {logs.MOVE: 5000, logs.TAGS: 7143}
     assert took < 5, took
-    r = dataclasses.replace(a_record(), rows=diff.rows)
+    sent = {p: dataclasses.replace(r, sha256=whole(p)) for p, r in diff.rows.items()}
+    snap = a_snapshot(sent)
     start = time.process_time()
     gather = Assembler()
-    for m in parts(r):
+    for m in parts(snap):
         got = gather.feed(m)
     took = time.process_time() - start
-    assert got.rows == diff.rows and took < 5, took
+    assert got.rows == snap.rows and len(got.rows) == len(sent) and took < 5, took
     start = time.process_time()
     p = plan(got.rows, scanned)
     took = time.process_time() - start
@@ -1072,10 +1132,12 @@ def test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing(se
     sim.scan(1, disk)
     sim.heal(without=(2,))
     made_before = {c.n: c.log.highest(c.log.own) for c in sim.copies}
-    p = sim.fill(2, 1)
+    sim.fill(2, 1)
+    assert sim.copies[2].folder.files == {}  # waiting on the entries its sender keeps
+    sim.heal()
+    p = sim.copies[2].fill_plan
     assert {r.path for r in p.fetch} == set(sim.copies[1].folder.files) and not p.held
     assert {c.n: c.log.highest(c.log.own) for c in sim.copies} == made_before
-    sim.heal()
     files = sorted(sim.copies[0].folder.files)
     sim.edit(0, files[0], year=1234)
     sim.add(2, PATHS[3] + ".new.flac", "from the newcomer", year=5)
@@ -1083,3 +1145,50 @@ def test_a_newcomer_filled_from_a_snapshot_ends_as_the_others_logging_nothing(se
     views = [contents(c.folder) for c in sim.copies]
     assert views[0] == views[1] == views[2], sim.log
     assert sim.copies[2].lost == []
+
+
+def _fill_world(seed, apart):
+    """Two old copies change, synced for a while then (when `apart`) cut off from each other; a
+    newcomer fills from copy 1's snapshot at that moment; everything then syncs."""
+    sim = a_sim(3, seed, empty=(2,))
+    sim.random_changes(6, copies=[0, 1])
+    sim.heal(without=(2,))
+    if apart:
+        sim.cut(0)
+        sim.cut(1)
+    sim.random_changes(6, copies=[0, 1])
+    if not apart:
+        sim.heal(without=(2,))
+    sim.fill(2, 1)
+    sim.heal()
+    return sim
+
+
+@pytest.mark.slow
+@settings(deadline=None)
+@given(st.integers(0, 10_000), st.booleans())
+def test_a_newcomer_filled_at_any_moment_ends_as_the_others_with_their_listings(seed, apart):
+    """A8.10's snapshot is the sender's merge base, so the newcomer lands the same entries over
+    the same base as every copy: whatever was made apart when the snapshot was cut (a year set
+    two ways, a trash against an edit, a move two ways, a song another copy's scan found
+    missing), the newcomer ends holding what the others hold, with the same listings, losing
+    nothing. (Its rows the sender's current ones, it differed in 108 worlds of 300 cut apart, and
+    its listings in 177 of 300 cut in sync.)"""
+    sim = _fill_world(seed, apart)
+    views = [contents(c.folder) for c in sim.copies]
+    assert views[0] == views[1] == views[2], sim.log
+
+    def listed(c):
+        return sorted((x.field, str(x.song), x.items) for x in c.outcome.conflicts)
+
+    assert listed(sim.copies[2]) == listed(sim.copies[1]) == listed(sim.copies[0])
+    assert all(c.lost == [] for c in sim.copies)
+
+
+@pytest.mark.parametrize("apart", [False, True])
+def test_a_newcomer_filled_from_a_sender_behind_another_copy_ends_as_the_others(apart):
+    """One fixed world of each kind on every run: seed 4, cut apart, left the newcomer lacking a
+    file the others held when the snapshot sent the sender's rows."""
+    sim = _fill_world(4, apart)
+    views = [contents(c.folder) for c in sim.copies]
+    assert views[0] == views[1] == views[2], sim.log
