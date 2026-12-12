@@ -18,8 +18,9 @@ where it is in this folder while its change waits; a new file's, where it is to 
 a song stops playing (`STOPPED`), those at its path. A song held by a first pairing's listing
 (`LISTING`, A8.12) isn't tried: it waits until the listing is settled (`released`), then its
 changes go on in order. A change still failing a day after it was first set aside is listed
-(`listed`: at 24 hours, not before). A later entry that leaves nothing to make of a song (its tags
-set back, say) makes it moot: `moot` drops it.
+(`listed`: at 24 hours, not before); a song whose bytes no copy's folder nor any trash holds
+(`UNHELD`, A8.14) at once, as Couldn't apply. A later entry that leaves nothing to make of a song
+(its tags set back, say) makes it moot: `moot` drops it.
 
 **aside.json** (`sync-aside.v1.schema.json`, A2.10), read in its shapes: a change missing what it
 needs, or of another type, kept as it was and said, never dropped; the fields this version doesn't
@@ -45,7 +46,8 @@ NO_TRASH = "no trash"  # its drive has no trash: a delete waits
 NAME = "name"  # a name this folder can't hold, or one a file the scan doesn't read holds
 FAILED = "failed"  # any other error, said in `detail`
 LISTING = "listing"  # held by a first pairing's listing until settled (A8.12)
-REASONS = frozenset({IN_USE, READ_ONLY, NO_TRASH, NAME, FAILED, LISTING})
+UNHELD = "unheld"  # no copy's folder nor any trash holds its bytes (A8.14): listed at once
+REASONS = frozenset({IN_USE, READ_ONLY, NO_TRASH, NAME, FAILED, LISTING, UNHELD})
 
 # what tries songs again
 START, SCAN, RETRY, STOPPED = "start", "scan", "retry", "stopped"
@@ -197,10 +199,11 @@ class Aside:
         )  # fmt: skip
 
     def listed(self, now: int) -> tuple[Change, ...]:
-        """The changes failing for a day or more, listed in Needs attention (R20.23)."""
+        """The changes failing for a day or more, listed in Needs attention (R20.23); one whose
+        bytes no copy holds (UNHELD) at once, as Couldn't apply."""
         return tuple(
             c for _, c in sorted(self.changes.items())
-            if c.reason != LISTING and now - c.since >= DAY_MS
+            if c.reason == UNHELD or (c.reason != LISTING and now - c.since >= DAY_MS)
         )  # fmt: skip
 
 
