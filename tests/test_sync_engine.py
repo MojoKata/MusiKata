@@ -568,6 +568,18 @@ def test_a_request_unanswered_for_a_minute_closes_and_the_panel_says_so(make, tm
     assert wait_until(lambda: laptop.state().request is None)
 
 
+def advancing(condition, *engines):
+    """Waits for the condition, moving the engines' clocks 5 seconds on whenever it isn't so yet
+    after a moment: the retries peers waits for come at once (no test waits on real time)."""
+    end = time.monotonic() + WAIT_S
+    while time.monotonic() < end:
+        if wait_until(condition, 0.2):
+            return True
+        for e in engines:
+            advance(e, 5.0)
+    return condition()
+
+
 def two_paired(make, tmp_path, **laptop_kw):
     studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
     laptop = make("Laptop", **laptop_kw)
@@ -587,8 +599,8 @@ def test_unpair_this_computer_is_delivered_and_the_notice_says_it_left(make, tmp
     assert wait_until(lambda: laptop.state().notice is not None)
     assert laptop.state().notice.kind == cluster.LEFT
     assert laptop.state().notice.line.startswith("This computer left sync on ")
-    assert wait_until(lambda: not studio.state().cluster.paired)
-    assert wait_until(lambda: laptop.state().cluster.owed == 0)
+    assert advancing(lambda: not studio.state().cluster.paired, studio, laptop)
+    assert advancing(lambda: laptop.state().cluster.owed == 0, studio, laptop)
     assert not laptop.state().cluster.paired and laptop.state().peers.copies == ()
     laptop.close_notice()
     assert wait_until(lambda: laptop.state().notice.closed)
@@ -743,7 +755,7 @@ def test_a_removed_computer_makes_a_new_key_before_it_pairs_again(make, tmp_path
     removal never catching the new pairing)."""
     studio, laptop = two_paired(make, tmp_path)
     studio.unpair(IDS["Laptop"])
-    assert wait_until(lambda: laptop.state().notice is not None)
+    assert advancing(lambda: laptop.state().notice is not None, studio, laptop)
     new = keys.key_from_seed(bytes([42]) * 32)
     laptop._new_key = lambda: new
     laptop.find(True)
