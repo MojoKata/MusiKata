@@ -34,6 +34,10 @@ a = Analysis(  # noqa: F821
     datas=[
         (os.path.join(SRC, "musikata", "qml"), "musikata/qml"),
         (os.path.join(SRC, "musikata_core", "schemas"), "musikata_core/schemas"),
+        (  # pairing's word list (A8.8): the one data file beside the sync's code
+            os.path.join(SRC, "musikata_core", "sync", "eff_short_wordlist_1.txt"),
+            "musikata_core/sync",
+        ),
         *(licenses if LICENSES else []),
     ],
     hiddenimports=hidden,

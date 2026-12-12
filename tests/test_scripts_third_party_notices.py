@@ -208,3 +208,17 @@ def test_write_names_fpcalc_and_writes_nothing_when_its_pins_disagree(
     assert tpn.main(["write", str(tmp_path / "b")]) == 1
     assert "no one version of fpcalc" in capsys.readouterr().err
     assert not (tmp_path / "b").exists()
+
+
+def test_effs_word_list_is_named_with_its_cc_by_license_in_every_build():
+    """A8.8, A6.6: every build carries EFF's short word list #1 for pairing's words, under CC BY
+    3.0 US, which asks for its author, its license and where it came from."""
+    text = tpn.words()
+    assert text.startswith(f"{tpn.RULE}\nEFF's short word list #1\n{tpn.RULE}\n")
+    flat = " ".join(text.split())
+    for needed in ("Electronic Frontier Foundation", "CC BY 3.0 US",
+                   "https://creativecommons.org/licenses/by/3.0/us/legalcode",
+                   "eff_short_wordlist_1.txt"):  # fmt: skip
+        assert needed in flat
+    assert "EFF's short word list #1" in tpn.notices({}, [])
+    assert os.path.exists(os.path.join(ROOT, "src", "musikata_core", "sync", tpn.WORD_LIST))
