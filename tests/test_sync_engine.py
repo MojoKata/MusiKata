@@ -869,3 +869,47 @@ def test_a_root_folders_size_is_its_songs_in_the_index_and_its_disks_room(tmp_pa
     assert total >= free > 0
     assert plain.index() == LIB and RootFolder(folder.root, "", index="k").index() == "k"
     assert plain.empty()
+
+
+@slow
+def test_a_pick_here_drops_a_request_open_from_elsewhere(make, tmp_path):
+    """A8.8: Laptop shows Studio's request when its user picks Media: the request goes, Studio's
+    panel saying Laptop is busy, and Laptop's own pairing goes on."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    media = make("Media")
+    studio.add_address("127.0.0.1", port_of(laptop))
+    found(studio, "Laptop")
+    laptop.add_address("127.0.0.1", port_of(media))
+    found(laptop, "Media")
+    studio.pair(FPS["Laptop"])
+    words_on_both(studio, laptop)
+    laptop.pair(FPS["Media"])
+    assert wait_until(lambda: stage(studio) == "ended")
+    assert studio.state().pairing.lines[0] == "Laptop is busy."
+    assert wait_until(lambda: laptop.state().request is None)
+    assert wait_until(lambda: stage(laptop) == "words")
+
+
+@slow
+def test_a_lone_copy_joining_another_cluster_keeps_the_one_it_left_aside(make, tmp_path):
+    """A8.9: Studio, alone after unpairing Laptop (away), joins Media's cluster with others in
+    it; the cluster it left is kept aside under its key there, for the removal it still owes."""
+    studio, laptop = two_paired(make, tmp_path)
+    laptop.set_on(False)
+    studio.unpair(IDS["Laptop"])
+    assert wait_until(lambda: studio.state().cluster.owed == 1)
+    left = on_disk(studio).records.cluster
+    media = make("Media", music(tmp_path, "Media", LIB, ["m.mp3"]))
+    other = make("Other")
+    pair_by_address(media, other, "Media", "Other")
+    media.answer(CLOSE)  # its panel let go of: a request may come
+    assert wait_until(lambda: media.state().pairing is None)
+    studio.add_address("127.0.0.1", port_of(media))
+    found(studio, "Media")
+    studio.pair(FPS["Media"])
+    paired(studio, media)
+    kept = on_disk(studio)
+    assert kept.records.cluster != left
+    assert [(a.records.cluster, a.key) for a in kept.aside] == [(left, FPS["Studio"])]
+    assert studio.state().cluster.owed == 1
