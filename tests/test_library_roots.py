@@ -95,14 +95,22 @@ def test_a_root_mounted_at_another_path_keeps_its_index(tmp_path):
     assert index["path"] == os.path.realpath(moved)
 
 
-def test_a_copy_beside_its_original_gets_an_id_and_index_of_its_own(tmp_path):
+def test_a_copy_keeps_its_id_and_gets_an_index_of_its_own_by_its_path(tmp_path):
+    """A2.9: a copy found beside its original keeps the library id (it changes only by pairing,
+    R20.11), and its index is its own, kept under the id and its path, found again at its next
+    open; the original keeps its index (the review of S3, finding 4: a new id was written)."""
     root, base = _root(tmp_path), str(tmp_path / "roots")
     first = roots.find_index(root, base, FakeClock())
     copy = str(tmp_path / "Copy")
     shutil.copytree(root, copy)
     second = roots.find_index(copy, base, FakeClock())
-    assert second.key != first.key and roots.root_id(copy) == second.key
-    assert roots.root_id(root) == first.key
+    assert second.key != first.key and second.key == roots.copy_key(first.key, copy)
+    assert roots.root_id(copy) == roots.root_id(root) == first.key and second.writable
+    assert roots.find_index(copy, base, FakeClock()) == second
+    assert roots.find_index(root, base, FakeClock()) == first
+    index = json.loads((tmp_path / "roots" / second.key / "index.json").read_text())
+    assert index["path"] == os.path.realpath(copy)
+    assert roots.recorded(copy, base) == roots.Found(second.folder, second.key, False)
 
 
 def test_root_json_keeps_fields_a_later_version_added_when_an_id_is_written(tmp_path):
@@ -238,6 +246,26 @@ def test_a_root_holding_the_id_already_is_left_as_it_is(tmp_path):
     assert asked == []
 
 
+def test_a_library_another_root_here_holds_isnt_taken_and_nothing_written(tmp_path, caplog):
+    """A2.9, R20.11: the empty root would be that library's second copy on this computer, whose
+    index A2.9 keys by its path: refused, nothing written (the review of S3, finding 4)."""
+    root, base, caches, old = opened(tmp_path)
+    other = tmp_path / "other"
+    (other / ".musikata").mkdir(parents=True)
+    (other / ".musikata" / "root.json").write_text(json.dumps({"format": 1, "id": NEW}))
+    assert roots.find_index(str(other), str(base), FakeClock()).key == NEW
+    before = (root / ".musikata" / "root.json").read_text()
+    asked = []
+    caplog.set_level("INFO")
+    assert roots.held_elsewhere(str(root), NEW, str(base)) == os.path.realpath(other)
+    assert roots.held_elsewhere(str(other), NEW, str(base)) is None  # itself
+    assert not roots.adopt(str(root), NEW, str(base), lambda: asked.append(1) or True, str(caches))
+    assert (root / ".musikata" / "root.json").read_text() == before and asked == []
+    assert (base / old).is_dir() and "holds that library already" in caplog.text
+    shutil.rmtree(other)  # that root gone: its index is a long-gone root's, left to the sweep
+    assert roots.held_elsewhere(str(root), NEW, str(base)) is None
+
+
 def test_another_index_of_that_library_here_leaves_the_old_one_to_the_sweep(tmp_path, caplog):
     root, base, caches, old = opened(tmp_path)
     (base / NEW).mkdir()
@@ -267,6 +295,16 @@ def test_a_root_json_that_cant_be_written_refuses_the_id(tmp_path, monkeypatch):
     monkeypatch.setattr(roots, "_write_json", lambda path, data, why: False)
     assert not roots.adopt(str(root), NEW, str(base), lambda: True)
     assert (base / old).is_dir()
+
+
+def test_a_copys_index_moves_under_the_id_it_takes(tmp_path):
+    """The index a copy has by its path (A2.9) is the one that moves when it takes an id."""
+    root, base, caches, old = opened(tmp_path)
+    key = roots.copy_key(old, str(root))
+    (base / key).mkdir()
+    (base / key / "musikata.db").write_text("the copy's")
+    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches), key)
+    assert (base / NEW / "musikata.db").read_text() == "the copy's" and (base / old).is_dir()
 
 
 def test_a_root_with_no_id_of_its_own_moves_its_path_keyed_index(tmp_path):

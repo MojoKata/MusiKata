@@ -620,6 +620,52 @@ def two_paired(make, tmp_path, **laptop_kw):
 
 
 @slow
+def test_a_second_folder_paired_with_a_library_another_folder_here_holds_ends_and_keeps_its_id(
+    make, tmp_path
+):
+    """A2.9, R20.11 (the review of S3, finding 4): Laptop's folder A holds Studio's library; an
+    empty folder B on Laptop would be its second copy there: the pairing ends, B saying another
+    folder here syncs Studio's library, and B keeps its id and index, nothing written."""
+    from musikata_core import roots
+
+    base = str(tmp_path / "Laptop" / "roots")
+
+    def opened(place):
+        folder = tmp_path / "Laptop" / place
+        (folder / ".musikata").mkdir(parents=True, exist_ok=True)
+        return RootFolder(
+            str(folder), base, index=roots.find_index(str(folder), base, ShiftClock()).key
+        )
+
+    a = opened("A")
+    studio, laptop = two_paired(make, tmp_path, folder=a)
+    assert a.library() == LIB and roots.held_elsewhere(str(tmp_path / "Laptop" / "B"), LIB, base)
+    laptop.close()
+    b = opened("B")
+    was = b.library()
+    laptop_b = make("Laptop", b)
+    at = port_of(laptop_b)
+    studio.add_address("127.0.0.1", at)
+    studio.find(True)
+    assert wait_until(
+        lambda: any(
+            f.key == FPS["Laptop"] and f.address.endswith(f":{at}") for f in studio.state().found
+        )
+    )
+    studio.pair(FPS["Laptop"])
+    words_on_both(studio, laptop_b)
+    studio.answer(PAIR)
+    laptop_b.answer(PAIR)
+    assert wait_until(lambda: laptop_b.state().request.stage == "ended")
+    assert laptop_b.state().request.lines == (
+        "Another folder on this computer syncs Studio's library.",
+        "Pairing a second copy of it comes in a later version. Nothing changed.",
+    )
+    assert b.library() == was and b.index() != LIB and on_disk(laptop_b).records is None
+    assert wait_until(lambda: stage(studio) == "ended")
+
+
+@slow
 def test_unpair_this_computer_is_delivered_and_the_notice_says_it_left(make, tmp_path):
     """R20.12, A8.9: Laptop's removal of itself is held by Studio, which drops it; Laptop owes
     nothing more, stops calling, and says it left until its × is pressed."""

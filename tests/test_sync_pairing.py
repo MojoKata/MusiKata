@@ -2087,3 +2087,13 @@ def test_only_removals_this_copy_signed_in_a_cluster_it_left_are_handed_out():
     y = cluster.Records.start(cluster.found(D_KEY, LIB_A, D_ID, "Desktop", T_ASIDE + 100))
     closed, bye = listener_refusing(y, aside, PHONE_KEY, PHONE_ID)
     assert closed.reason == session.NOT_IN_CLUSTER and "records" not in bye
+
+
+def test_a_second_copy_here_says_so():
+    """R20.11 (the review of S3, finding 4): the folder to fill would be a second copy of a
+    library another folder on this computer holds."""
+    e = pairing.Ending(pairing.HELD_HERE)
+    assert pairing.ended_text(e, "Desktop") == (
+        "Another folder on this computer syncs Desktop's library.",
+        "Pairing a second copy of it comes in a later version. Nothing changed.",
+    )

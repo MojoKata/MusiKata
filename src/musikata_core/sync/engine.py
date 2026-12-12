@@ -254,6 +254,8 @@ class Folder(Protocol):
 
     def adopt(self, library: str) -> bool: ...
 
+    def held_elsewhere(self, library: str) -> bool: ...
+
 
 class RootFolder:
     """A Folder on the disk: root.json and the index under `roots_base` (`roots`; `index` its key
@@ -328,9 +330,15 @@ class RootFolder:
         usage = shutil.disk_usage(self.root)
         return usage.total, usage.free
 
+    def held_elsewhere(self, library: str) -> bool:
+        """Whether another folder on this computer holds `library` (`roots.held_elsewhere`)."""
+        return roots.held_elsewhere(self.root, library, self.roots_base) is not None
+
     def adopt(self, library: str) -> bool:
         """The library id taken (`roots.adopt`); the index is kept under it from now on."""
-        if not roots.adopt(self.root, library, self.roots_base, self.empty, self.caches_base):
+        if not roots.adopt(
+            self.root, library, self.roots_base, self.empty, self.caches_base, self.index()
+        ):
             return False
         self._index = library
         return True
@@ -1387,6 +1395,9 @@ class Engine:
             mine = self.records
             new = mine.merge(held) if mine is not None and mine.cluster == held.cluster else held
         elif p.stage is pairing.Stage.PAIRED and p.outcome is not None:
+            if p.outcome.fills and root.held_elsewhere(p.outcome.library):
+                p.unkept("another folder here holds that library", pairing.HELD_HERE)
+                return False
             if p.outcome.fills and not root.adopt(p.outcome.library):
                 p.unkept("this folder isn't empty now")
                 return False

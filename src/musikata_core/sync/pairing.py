@@ -100,6 +100,8 @@ THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
 NOT_PAIRED = "not paired"  # one cluster said, but a side's records don't hold the other in
 NEW_KEY = session.NEW_KEY  # the newcomer's id held here with another key, and no one was asked
 NOT_KEPT = "not kept"  # what this side was to keep couldn't be written: nothing of it said
+# the folder to fill would be a second copy of a library another folder here holds (A2.9; #180)
+HELD_HERE = "held here"
 
 
 class Kind(Enum):
@@ -526,14 +528,15 @@ class Pairing:
             self.requests.cancel(keys.fingerprint(self.other_key), self.address)
         self._end(CANCELLED)
 
-    def unkept(self, detail: str = "") -> None:
+    def unkept(self, detail: str = "", reason: str = NOT_KEPT) -> None:
         """What this side was to keep (the introducer's records before it sends them, the
         newcomer's before its `joined`) couldn't be written: the pairing ends here, whatever stage
         it reached, and the edge says none of what that step gave ("Couldn't pair with Desktop.
-        Nothing changed.")."""
+        Nothing changed."); or, HELD_HERE, the folder to fill would be a second copy of a library
+        another folder on this computer holds, which is said so."""
         if self.stage is not Stage.ENDED:
             self.records = self.aside = None  # nothing of it kept: "Nothing changed."
-            self._end(NOT_KEPT, detail=detail)
+            self._end(reason, detail=detail)
 
     def drop(self, reason: str) -> None:
         """Ended from outside, never shown here: CROSSED (the other pairing of two crossing kept),
@@ -1143,6 +1146,10 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         if e.by_other:
             return f"{name} knows this computer by another key.", _NOTHING
         return peers.new_key_text(name), _NOTHING
+    if reason == HELD_HERE:
+        return f"Another folder on this computer syncs {name}'s library.", (
+            "Pairing a second copy of it comes in a later version. Nothing changed."
+        )
     if reason in _UNREACHED:
         return f"Couldn't reach {name}.", "Press Find computers there."
     return f"Couldn't pair with {name}.", _NOTHING

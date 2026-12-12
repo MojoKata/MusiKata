@@ -1,6 +1,7 @@
 """A root's id and finding its index (A2.9, R1.5): the index and caches of a root are kept under
 its id, made when it's first opened and kept in <root>/.musikata/root.json, so a drive given
-another letter or mount point keeps its index, and a copy of a root gets one of its own."""
+another letter or mount point keeps its index, and a copy of a root, keeping its id, gets one of
+its own, kept under the id and its path."""
 
 from __future__ import annotations
 
@@ -71,10 +72,16 @@ def path_key(root: str) -> str:
     return "path-" + hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:16]
 
 
+def copy_key(library: str, root: str) -> str:
+    """The folder name of a second copy's index (A2.9): its library id, which it keeps, and a hash
+    of its path."""
+    return f"{library}-at-{hashlib.sha256(os.path.realpath(root).encode()).hexdigest()[:16]}"
+
+
 def decide(recorded: str | None, root: str, recorded_holds_same_id: bool) -> str:
     """What opening `root` under an id whose index last opened it at `recorded` means: "use" (the
     same path, or a new index), "moved" (the old path no longer holds a root with this id) or
-    "copy" (it still does, so this is a copy and needs an id of its own)."""
+    "copy" (it still does, so this is a second copy of that library, with an index of its own)."""
     if recorded is None or os.path.normcase(recorded) == os.path.normcase(root):
         return "use"
     return "copy" if recorded_holds_same_id else "moved"
@@ -151,11 +158,9 @@ def find_index(root: str, base: str, clock: Clock) -> Found:
         recorded = recorded if isinstance(recorded, str) else None
         same = recorded is not None and root_id(recorded) == key
         what = decide(recorded, root, same)
-        if what == "copy":
-            new = _new_id(root, _read_json(meta_path))
+        if what == "copy":  # it keeps its id: a library's id changes only by pairing (R20.11)
             log.info("%s is a copy of %s: it gets an index of its own", root, recorded)
-            key = new or path_key(root)
-            writable = new is not None
+            key = copy_key(key, root)
         elif what == "moved":
             log.info("%s was at %s: its index follows it", root, recorded)
     else:
@@ -167,25 +172,45 @@ def find_index(root: str, base: str, clock: Clock) -> Found:
     return Found(folder, key, writable)
 
 
+def held_elsewhere(root: str, library: str, base: str) -> str | None:
+    """Another root on this computer holding `library` (A2.9): the path its index under that id
+    last opened it at, while that path still holds a root with that id and isn't `root`; else
+    None."""
+    recorded = (_read_json(os.path.join(base, library, "index.json")) or {}).get("path")
+    if not isinstance(recorded, str):
+        return None
+    if os.path.normcase(recorded) == os.path.normcase(os.path.realpath(root)):
+        return None
+    return recorded if root_id(recorded) == library else None
+
+
 def adopt(
     root: str,
     library: str,
     base: str,
     empty: Callable[[], bool],
     caches: str | None = None,
+    index: str | None = None,
 ) -> bool:
     """The library id pairing gives an empty root (R20.11, A2.9, A2.10): `empty()` asked again
-    right before, and nothing written unless it holds; then root.json's id rewritten (its other
-    fields kept) and the root's index and caches (under `base` and `caches`) moved under the new
-    id, its index going with it. Where the new id's place is taken (another copy of that library
-    on this computer) or the move fails (a file held open on Windows), the old index is left to
-    the 180-day sweep and the root gets a new one at its next open, which loses nothing an empty
-    root held. False when it isn't empty or root.json can't be written."""
+    right before, and nothing written unless it holds and no other root here holds that library
+    (`held_elsewhere`: the root would be its second copy, whose index A2.9 keys by its path, and
+    pairing a second copy waits for #180); then root.json's id rewritten (its other fields kept)
+    and the root's index and caches (under `base` and `caches`, its key `index`, else its id or
+    its path's hash) moved under the new id, its index going with it. Where the new id's place
+    holds an index of a root no longer there, or the move fails (a file held open on Windows),
+    the old index is left to the 180-day sweep and the root gets a new one at its next open, which
+    loses nothing an empty root held. False when it isn't empty, another root here holds that
+    library, or root.json can't be written."""
     meta = os.path.join(root, ".musikata", "root.json")
     data = _read_json(meta)
-    old = root_id(root) or path_key(root)
-    if old == library:
+    old = index or root_id(root) or path_key(root)
+    if root_id(root) == library:
         return True
+    other = held_elsewhere(root, library, base)
+    if other is not None:
+        log.info("%s holds that library already: %s keeps its library id", other, root)
+        return False
     if not empty():
         log.info("%s isn't empty: it keeps its library id", root)
         return False
