@@ -1220,3 +1220,93 @@ def test_pair_again_finds_the_refused_key_heard_else_the_refused_host_on_this_po
     assert pairing.pair_again(fp(C_KEY), heard, "192.168.1.99", 22718) == ("192.168.1.99", 22718)
     assert pairing.unreached_text("Laptop") == "Couldn't reach Laptop. Press Find computers there."
     assert pairing.address_text("fe80::1") == "fe80::1"
+
+
+# ---------- what the other says of itself: checked before it is signed (review of S2, finding 2)
+
+
+@pytest.mark.parametrize(
+    "computer", ["not-a-uuid", B_ID.upper(), "", "b2b2b2b2-0000-4000-8000-00000000000"]
+)
+def test_facts_name_their_computer_by_a_lower_case_uuid_or_end_the_pairing(computer):
+    """A listener saying an id that isn't a lower-case UUID (one in upper case passed "this
+    computer" and was lower-cased by the introduction into the introducer's own) ends the pairing
+    as malformed on the caller, never raising out of its session."""
+    pipe = Pipe(facts(A_ID), facts(computer, empty=True, size=0)).start()
+    pipe.press("a").press("b")  # never raises
+    assert pipe.a.ended == session.MALFORMED and "UUID" in pipe.a.ending.detail
+    assert pipe.a.records is None and pipe.sa.closed
+    with pytest.raises(wire.MessageError, match="UUID in lower case"):
+        wire.Facts.parse({**good("facts"), "library": LIB_A.upper()})
+
+
+def test_a_name_blank_once_cut_to_255_bytes_ends_at_the_commit():
+    """A name wire takes (something to show in 255 characters) that is blank once cut to the 255
+    bytes a record carries: refused where the commit is read, before anything else."""
+    blank = " " * 200 + "x"
+    duo = Duo()
+    duo.b.begin(False, B_KEY, A_KEY.public, A_ID)
+    commit = pairing.commitment(NA, A_KEY.public, B_KEY.public)
+    assert duo.b.receive(wire.Commit(blank, commit).to_wire()) == []
+    assert duo.b.ended == session.MALFORMED and "blank" in duo.b.ending.detail
+    long = "é" * 200  # 400 bytes: cut at a character's end, as the introduction will carry it
+    duo = Duo()
+    duo.b.begin(False, B_KEY, A_KEY.public, A_ID)
+    duo.b.receive(wire.Commit(long, commit).to_wire())
+    assert duo.b.other_name == "é" * 127
+
+
+def test_what_the_records_refuse_to_sign_ends_the_pairing_as_malformed_never_raising():
+    """The introducer's own facts naming a library that isn't an id: `found` refuses it, and the
+    pairing ends as malformed on its side; nothing raises out of the session."""
+    pipe = Pipe(facts(A_ID, empty=True, size=0), facts(B_ID, "not-a-library"))
+    pipe.start().press("a").press("b")
+    assert pipe.b.ended == session.MALFORMED and "introduction" in pipe.b.ending.detail
+    assert pipe.b.records is None and pipe.a.records is None
+
+
+def three(t=1_765_000_000_000):
+    """Records of a cluster founded by A (Laptop) with B (Desktop) and C (Studio-PC)."""
+    records = cluster.Records.start(cluster.found(A_KEY, LIB_A, A_ID, "Laptop", t))
+    for computer, key, name, at in ((B_ID, B_KEY, "Desktop", 1), (C_ID, C_KEY, "Studio-PC", 2)):
+        intro = cluster.introduce(A_KEY, records.cluster, computer, key.public, name, t + at)
+        records = records.add([intro]).records
+    return records
+
+
+@pytest.mark.parametrize("asked", [False, True])
+def test_a_members_id_under_another_key_is_paired_again_only_when_the_user_was_asked(asked):
+    """A listener saying member C's id under its own key: the caller replaces C's key only when
+    its user pressed Pair again on C's line ("It has a new key"); otherwise it ends, C's key in."""
+    records = three()
+    duo = Duo(
+        a_facts=facts(A_ID, cluster=records.cluster), a_records=records,
+        b_facts=facts(C_ID, empty=True, size=0), b_key=M_KEY,
+    )  # fmt: skip
+    duo.a.again = C_ID if asked else None
+    duo.begin().press("a").press("b")
+    if asked:
+        view = duo.a.records.work_out()
+        assert view.member(C_ID).fingerprint == fp(M_KEY) and fp(C_KEY) in view.replaced
+        return
+    assert duo.a.ended == pairing.NEW_KEY and duo.a.records is None
+    assert pairing.ended_text(duo.a.ending, "Studio-PC") == (
+        "Studio-PC has a new key. Pair it again.", NOTHING,
+    )  # fmt: skip
+    assert pairing.ended_text(duo.b.ending, "Laptop") == (
+        "Laptop knows this computer by another key.", NOTHING,
+    )  # fmt: skip
+
+
+def test_a_request_asking_it_has_a_new_key_lets_the_listener_pair_it_again():
+    """The listener's request asks "Pair 'Laptop' again …? It has a new key." when its records
+    hold the caller's id with another key: that is the user asked."""
+    records = three()
+    p = Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: facts(B_ID), lambda: records,
+                random=numbers(NB))  # fmt: skip
+    p.begin(False, B_KEY, M_KEY.public, C_ID)
+    assert p.again == C_ID
+    q = Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: facts(B_ID), lambda: records,
+                random=numbers(NB))  # fmt: skip
+    q.begin(False, B_KEY, C_KEY.public, C_ID)
+    assert q.again is None

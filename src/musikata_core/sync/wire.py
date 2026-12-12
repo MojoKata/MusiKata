@@ -570,6 +570,18 @@ def parse(message: Message) -> Kind | Unrecognized:
 # kind, it hands to the pairing too while pairing).
 
 
+_LOWER_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+def _uuid(message: Message, name: str) -> str:
+    """A computer's or a library's id as A2.8 writes it: a UUID in lower case, nothing else (an id
+    goes into a signed record, and ids are compared exactly as written)."""
+    value = _field(message, name)
+    if not isinstance(value, str) or not _LOWER_UUID.fullmatch(value):
+        raise MessageError(f"{message['type']}: {name} not a UUID in lower case")
+    return value
+
+
 def _bool(message: Message, name: str) -> bool:
     value = _field(message, name)
     if type(value) is not bool:
@@ -626,10 +638,10 @@ class Confirm:
 
 @dataclass(frozen=True)
 class Facts:
-    """What a side says of its copy once both confirms crossed (A8.8): its computer id, its library
-    id, the cluster it is paired in (absent when none), the cluster whose records it holds but is
-    out of (re-keyed or removed: absent when none), whether its folder is empty, the library's size
-    and its disk's size and free space, in bytes."""
+    """What a side says of its copy once both confirms crossed (A8.8): its computer id and its
+    library id (each a UUID in lower case), the cluster it is paired in (absent when none), the
+    cluster whose records it holds but is out of (re-keyed or removed: absent when none), whether
+    its folder is empty, the library's size and its disk's size and free space, in bytes."""
 
     type: ClassVar[str] = "facts"
     computer: str
@@ -647,8 +659,8 @@ class Facts:
             return _hex(message, name, 32).hex() if name in message else None
 
         return cls(
-            _text(message, "computer", MAX_ID),
-            _text(message, "library", MAX_ID),
+            _uuid(message, "computer"),
+            _uuid(message, "library"),
             fingerprint("cluster"),
             fingerprint("former"),
             _bool(message, "empty"),

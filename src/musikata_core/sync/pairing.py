@@ -88,6 +88,7 @@ NO_ROOM = "no room"
 BAD_RECORDS = "bad records"
 REMOVED = session.REMOVED  # the newcomer's key is one the introducer's records removed
 THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
+NEW_KEY = session.NEW_KEY  # the newcomer's id held here with another key, and no one was asked
 
 
 class Kind(Enum):
@@ -261,7 +262,8 @@ class Pairing:
     session's `Pairing` interface wants it. `facts` and `records` are asked when wanted: this
     copy's facts once both confirmed, and its cluster's records (None when it holds none). A
     listener's is given the computer's `requests`, which may answer the call "busy" or "crossed",
-    and the address it called from; `random` gives the 32 random bytes (os.urandom)."""
+    and the address it called from; `again`, the computer the user pressed Pair again for (a
+    caller's); `random` gives the 32 random bytes (os.urandom)."""
 
     types = frozenset(wire.PAIRING_KINDS)
 
@@ -274,9 +276,13 @@ class Pairing:
         *,
         requests: Requests | None = None,
         address: str = "",
+        again: str | None = None,
         random: Callable[[int], bytes] = os.urandom,
     ) -> None:
         self.me, self.clock = me, clock
+        # the id of the computer the user agreed to pair again with a new key (R20.12): Pair again
+        # on its line (the caller's), or the request that asked "It has a new key" (the listener's)
+        self.again = again
         self._facts, self._records, self._random = facts, records, random
         self.requests, self.address = requests, address
         self.stage = Stage.COMMITTING
@@ -331,6 +337,10 @@ class Pairing:
                 self._end(answer)
                 return []
             self.shown = True
+        held = self._records()
+        view = None if held is None else held.work_out()
+        if not calling and computer and new_key(view, computer, keys.fingerprint(other)):
+            self.again = computer  # the request asks "Pair 'Laptop' again …? It has a new key."
         self._number = self._random(NUMBER_BYTES)
         if len(self._number) != NUMBER_BYTES:
             raise ValueError(f"a pairing's number is {NUMBER_BYTES} random bytes")
@@ -412,7 +422,11 @@ class Pairing:
         if self._their_commit is not None:
             return False
         assert self._own is not None
-        self._their_commit, self.other_name = commit.commit, commit.name
+        name = cluster.cut_name(commit.name)  # as an introduction would carry it
+        if not name.strip():
+            self._end(session.MALFORMED, detail="commit: a name blank once cut")
+            return True
+        self._their_commit, self.other_name = commit.commit, name
         out.append(wire.Reveal(self._number).to_wire())
         return True
 
@@ -486,7 +500,14 @@ class Pairing:
 
     def _introduce(self, result: Outcome, out: list[Message]) -> None:
         """The introducer's step: founding first when it founds, then the newcomer's introduction
-        unless the records hold it in already; every record sent."""
+        unless the records hold it in already; every record sent. What the records refuse to sign
+        (an id or a name that isn't one) ends the pairing as malformed, never raising."""
+        try:
+            self._sign_in(result, out)
+        except ValueError as e:  # cluster.RecordError among them
+            self._end(session.MALFORMED, detail=f"introduction: {e}")
+
+    def _sign_in(self, result: Outcome, out: list[Message]) -> None:
         assert self._own is not None and self.theirs is not None and self.mine is not None
         now = self._now_ms()
         held = None if result.founds else self._records()
@@ -501,6 +522,9 @@ class Pairing:
             self._end(REMOVED)
             return
         member = view.member(self.theirs.computer)
+        if member is not None and member.fingerprint != newcomer and self.again != member.computer:
+            self._end(NEW_KEY)  # a member's id under another key: only when the user was asked
+            return
         if member is None or member.fingerprint != newcomer:
             replaces = None if member is None else member.fingerprint
             intro = cluster.introduce(
@@ -862,6 +886,10 @@ def ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         if e.calling:
             return "This folder's library syncs with other computers.", "Unpair it there first."
         return f"{name}'s library syncs with other computers.", ""
+    if reason == NEW_KEY:
+        if e.by_other:
+            return f"{name} knows this computer by another key.", _NOTHING
+        return peers.new_key_text(name), _NOTHING
     if reason in _UNREACHED:
         return f"Couldn't reach {name}.", "Press Find computers there."
     return f"Couldn't pair with {name}.", _NOTHING
