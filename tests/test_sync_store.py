@@ -464,3 +464,197 @@ def test_a_write_that_fails_leaves_the_old_file_and_no_temporary_one(tmp_path, m
 def test_a_write_into_a_folder_that_cant_be_made_says_no(tmp_path):
     (tmp_path / ".musikata").write_text("a file, not a folder")
     assert not write_json(str(tmp_path / ".musikata" / "sync" / "x.json"), {}, 1)
+
+
+# ---------- cluster.json, the folders file and a new key (#177's S3)
+
+LIB = "7a1c0e1e-1111-4a4a-8888-000000000000"
+ME = "aaaaaaaa-0000-4000-8000-000000000000"
+OTHER = "bbbbbbbb-0000-4000-8000-000000000000"
+OTHER_KEY = keys.key_from_seed(bytes([9]) * 32)
+
+
+def two_members():
+    from musikata_core.sync import cluster
+
+    founding = cluster.found(made(), LIB, ME, "Studio", 1_000)
+    records = cluster.Records.start(founding)
+    intro = cluster.introduce(made(), records.cluster, OTHER, OTHER_KEY.public, "Laptop", 2_000)
+    return records.add([intro]).records
+
+
+def test_cluster_json_is_written_whole_and_read_back_the_same(tmp_path):
+    """A2.8, A8.9: the records, the notice's state, the delivery marks and the records kept aside
+    are written whole, then read back as written."""
+    from musikata_core.sync import cluster
+
+    records = two_members()
+    removal = records.removal(made(), keys.fingerprint(OTHER_KEY.public), 3_000)
+    records = records.add([removal]).records
+    left = cluster.Records.start(cluster.found(made(), LIB, ME, "Studio", 500))
+    aside = (cluster.Aside(left, keys.fingerprint(made().public)),)
+    kept = cluster.Kept(records, delivered=frozenset({removal.fingerprint}), aside=aside)
+    assert store.load_cluster(str(tmp_path)).state == MISSING
+    assert store.save_cluster(str(tmp_path), kept, MISSING) == ""
+    back = store.load_cluster(str(tmp_path))
+    assert back.state == OK and back.writable
+    assert back.kept.records.fingerprints == records.fingerprints
+    assert back.kept.delivered == {removal.fingerprint}
+    assert [(a.key, a.records.fingerprints) for a in back.kept.aside] == [
+        (aside[0].key, left.fingerprints)
+    ]
+    written = json.loads(_text(store.cluster_path(str(tmp_path))))
+    assert written["format"] == 1 and written["library"] == LIB
+    assert {m["computer"] for m in written["members"]} == {ME}
+
+
+@pytest.mark.parametrize("text", ["", "{", "[]", '"x"', "null", '{"records": 4}', "\x00"])
+def test_a_broken_cluster_json_holds_no_records_and_is_set_aside_before_a_write(tmp_path, text):
+    """A broken file (cut short, not JSON, not an object, no records list) gives no records; a
+    pairing's write sets it aside as cluster.json.broken, never deleting it."""
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    found = store.load_cluster(str(tmp_path))
+    assert found.kept.records is None
+    kept = store.cluster.Kept(two_members())
+    assert store.save_cluster(str(tmp_path), kept, found.state) == ""
+    if found.state == BROKEN:
+        assert _text(path + ".broken") == text
+    assert store.load_cluster(str(tmp_path)).kept.records.fingerprints == two_members().fingerprints
+
+
+def test_a_newer_or_unreadable_cluster_json_is_never_written_over(tmp_path):
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    newer = {"format": 2, "records": [r.to_json() for r in two_members()]}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(newer, f)
+    found = store.load_cluster(str(tmp_path))
+    assert found.state == NEWER and not found.writable
+    assert found.kept.records is not None  # read all the same
+    kept = store.cluster.Kept(two_members())
+    assert "newer" in store.save_cluster(str(tmp_path), kept, NEWER)
+    assert "can't be read" in store.save_cluster(str(tmp_path), kept, UNREADABLE)
+    assert json.loads(_text(path))["format"] == 2
+
+
+def test_a_broken_cluster_json_that_cant_be_set_aside_isnt_written(tmp_path, monkeypatch):
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("{")
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    why = store.save_cluster(str(tmp_path), store.cluster.Kept(two_members()), BROKEN)
+    assert "set aside" in why and _text(path) == "{"
+
+
+def test_a_cluster_json_whose_write_fails_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr(store, "write_json", lambda path, data, fmt: False)
+    why = store.save_cluster(str(tmp_path), store.cluster.Kept(two_members()), MISSING)
+    assert "couldn't be written" in why
+
+
+def test_a_records_dropped_from_cluster_json_are_said_in_the_log(tmp_path, caplog):
+    records = [r.to_json() for r in two_members()]
+    records[1] = {**records[1], "signature": "00" * 64}
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "records": records}, f)
+    found = store.load_cluster(str(tmp_path))
+    assert len(found.kept.records) == 1
+    assert "a record dropped" in caplog.text
+
+
+CID = "ab" * 32
+
+
+def _text(path):
+    with open(path, encoding="utf-8") as f:
+        return f.read()
+
+
+@pytest.mark.parametrize(
+    "content, marks",
+    [
+        (None, {}),
+        ("", {}),
+        ("[]", {}),
+        ('{"folders": 3}', {}),
+        ('{"folders": {"x": "k"}}', {}),
+        ('{"folders": {"' + CID.upper() + '": "key"}}', {CID: "key"}),
+        ('{"folders": {"' + CID + '": ""}}', {}),
+        ('{"folders": {"' + CID + '": 7}}', {}),
+        ('{"format": 9, "folders": {"' + CID + '": "k"}}', {CID: "k"}),
+    ],
+)
+def test_the_folders_file_in_its_shapes(tmp_path, content, marks):
+    """A8.9: which folder this computer pairs each cluster in; missing, broken, of other types,
+    newer (read), an id in capitals (read in lower case), an empty or non-text folder (passed
+    by)."""
+    if content is not None:
+        (tmp_path / store.FOLDERS_FILE).write_text(content, encoding="utf-8")
+    assert store.load_folders(str(tmp_path)) == marks
+
+
+def test_the_folders_file_is_written_whole_keeping_what_it_doesnt_know(tmp_path):
+    (tmp_path / store.FOLDERS_FILE).write_text('{"later": [1], "folders": {}}', encoding="utf-8")
+    assert store.save_folders(str(tmp_path), {CID: "k1"})
+    data = json.loads((tmp_path / store.FOLDERS_FILE).read_text(encoding="utf-8"))
+    assert data == {"later": [1], "folders": {CID: "k1"}, "format": 1}
+    assert store.load_folders(str(tmp_path)) == {CID: "k1"}
+
+
+def test_a_broken_folders_file_is_set_aside_and_a_newer_one_never_written(tmp_path, monkeypatch):
+    path = tmp_path / store.FOLDERS_FILE
+    path.write_text("{", encoding="utf-8")
+    assert store.save_folders(str(tmp_path), {CID: "k"})
+    assert (tmp_path / (store.FOLDERS_FILE + ".broken")).read_text(encoding="utf-8") == "{"
+    path.write_text('{"format": 2, "folders": {}}', encoding="utf-8")
+    assert not store.save_folders(str(tmp_path), {CID: "k"})
+    path.write_text("{", encoding="utf-8")
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    assert not store.save_folders(str(tmp_path), {CID: "k"})
+
+
+def test_a_new_key_sets_the_old_one_aside_as_removed_and_never_deletes_it(tmp_path):
+    """A8.4, A8.9: a computer its records put out makes a new key before it pairs again; the old
+    key file is set aside under its fingerprint, still a key, never deleted."""
+    old = load_key(str(tmp_path), new_key=made).key
+    new_one = keys.key_from_seed(bytes([7]) * 32)
+    found = store.renew_key(str(tmp_path), old, new_key=lambda: new_one)
+    assert found.made and found.key.public == new_one.public
+    aside = tmp_path / store.REMOVED_KEY.format(keys.fingerprint(old.public)[:16])
+    assert keys.key_from_pem(aside.read_bytes()).public == old.public
+    assert found.mended == f"set aside as {aside.name}"
+    assert load_key(str(tmp_path)).key.public == new_one.public
+
+
+def test_a_new_key_is_made_when_the_old_file_went_meanwhile(tmp_path):
+    old = load_key(str(tmp_path), new_key=made).key
+    os.unlink(tmp_path / KEY_FILE)
+    found = store.renew_key(str(tmp_path), old)
+    assert found.made and found.key.public != old.public
+
+
+def test_a_key_that_cant_be_set_aside_stays_and_says_why(tmp_path, monkeypatch):
+    old = load_key(str(tmp_path), new_key=made).key
+
+    def refuse(a, b):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "replace", refuse)
+    with pytest.raises(KeyStoreError, match="set aside"):
+        store.renew_key(str(tmp_path), old)
+    monkeypatch.undo()
+    assert load_key(str(tmp_path)).key.public == old.public
