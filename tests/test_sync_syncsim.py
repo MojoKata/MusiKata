@@ -14,9 +14,9 @@ covers": Sync; A8.20's simulation)."""
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from syncsim import Sim
+from syncsim import Sim, computer_id
 
-from musikata_core.sync import cluster, keys
+from musikata_core.sync import cluster, keys, pairing
 
 
 def names(sim, i):
@@ -354,3 +354,77 @@ def test_a_copy_paired_already_pairs_again_without_writing():
     assert sim.pair_live(0, 1)
     assert sim.copies[0].records.fingerprints == before
     assert "paired" in sim.log[-1]
+
+
+def three_paired(seed):
+    sim = Sim(3, seed=seed)
+    assert sim.pair_live(0, 1) and sim.pair_live(0, 2)
+    sim.heal()
+    return sim
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_computer_with_a_new_key_is_paired_again_live_in_place(seed):
+    """Its key lost, its id kept: it holds the cluster's records it is out of, and pairs again
+    with a copy whose request asks "It has a new key"; the introduction replaces its old key."""
+    sim = three_paired(seed)
+    old = sim.copies[1].fp
+    sim.rekey(1)
+    assert sim.pair_live(0, 1), sim.log[-1]
+    pa, pb = sim.last
+    assert pa.outcome.kind is pairing.Kind.REKEY and pa.again == sim.copies[1].computer
+    assert old in sim.copies[0].view().replaced
+    v = settled(sim)
+    assert v.agreed and v.inside == frozenset(range(3)) and not sim.gaps()
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_removed_computer_pairing_again_is_told_then_pairs_under_a_new_key(seed):
+    """Unpaired while away and never told, it pairs again: not "paired already", it is handed the
+    removal and keeps it (its notice); under its old key it is refused as removed, handed it
+    again; with a new key it is paired, and the copies converge."""
+    sim = three_paired(seed)
+    sim.cut(1)
+    assert sim.remove(0, 1)
+    sim.join(1)
+    assert sim.copies[1].inside  # untold
+    assert not sim.pair_live(0, 1)
+    pa, pb = sim.last
+    assert pa.ended == pb.ended == pairing.NOT_PAIRED
+    assert not sim.copies[1].inside and sim.copies[1].view().notice(sim.copies[1].fp)
+    assert not sim.pair_live(0, 1)  # told now, its old key: removed, never introduced again
+    assert sim.last[0].ended == pairing.REMOVED and sim.last[0].farewell
+    sim.rekey(1)
+    assert sim.pair_live(0, 1), sim.log[-1]
+    v = settled(sim)
+    assert v.agreed and v.inside == frozenset(range(3)) and not v.stranded
+
+
+def test_a_newcomer_holding_this_library_joins_and_one_holding_another_is_refused():
+    sim = Sim(4, seed=4)
+    assert sim.pair_live(0, 1)
+    assert sim.pair_live(0, 2, empty=False)  # its folder holds this library: joins, unfilled
+    assert sim.last[0].outcome == pairing.Outcome(
+        pairing.Kind.JOIN, False, False, False, sim.copies[0].records.library
+    )
+    assert not sim.pair_live(0, 3, empty=False, library=computer_id(77))
+    assert sim.last[0].ended == pairing.ANOTHER_LIBRARY and sim.copies[3].records is None
+    v = settled(sim)
+    assert v.inside == frozenset({0, 1, 2}) and v.agreed
+
+
+@pytest.mark.parametrize("cut", ["records", "joined"])
+def test_the_introducer_keeps_the_introduction_whether_or_not_the_newcomer_gets_it(cut):
+    """A8.8 step 6: the introducer keeps its records as it signs them, before they reach the
+    newcomer; a connection cut before they arrive leaves the newcomer as it was, the introducer
+    holding it; cut before `joined`, the newcomer is paired too. Pairing again adds nothing."""
+    sim = Sim(2, seed=11)
+    assert not sim.pair_live(0, 1, cut=cut)
+    pa, pb = sim.last
+    assert pa.ended == "connection lost" and pa.records is not None and sim.holds_in(0, 1)
+    assert pa.ending.kept
+    assert (sim.copies[1].records is None) is (cut == "records")
+    before = len(sim.copies[0].records)
+    assert sim.pair_live(0, 1)
+    intros = [r for r in sim.copies[0].records if r.kind == "introduction"]
+    assert len(intros) == 1 and len(sim.copies[0].records) >= before

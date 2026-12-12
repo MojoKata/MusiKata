@@ -104,7 +104,8 @@ class Link:
     bye: dict[int, int] = field(default_factory=dict)  # each side's bye, by its frame's number
     handed: dict[int, tuple[str, ...]] = field(default_factory=dict)  # the records each bye carried
     pairings: dict[int, pairing.Pairing] = field(default_factory=dict)  # a `pair` connection's
-    kept: dict[int, bool] = field(default_factory=dict)  # each side's pairing records kept
+    kept: dict[int, set[int]] = field(default_factory=dict)  # each side's pairing records kept
+    cut: str = ""  # a type of message the connection is cut before delivering
 
 
 @dataclass(frozen=True)
@@ -174,6 +175,7 @@ class Sim:
         self.seq = 0
         self.log: list[str] = []
         self.made: list[tuple[int, cluster.Removal, int]] = []  # who removed what, of whom
+        self.last: tuple[pairing.Pairing, pairing.Pairing] | None = None  # pair_live's last two
 
     # ----- what copies do
 
@@ -215,17 +217,26 @@ class Sim:
         self.log.append(f"{i} pairs {j}")
         return True
 
-    def pair_live(self, i: int, j: int) -> bool:
-        """`j`, its folder empty, pairs with `i` over the network: `j` calls with `pair`, both
-        press Pair once the words show, and each keeps what its pairing ends with (A8.8). True
-        when both ended paired; a connection cut on the way leaves `j` as it was."""
+    def pair_live(
+        self, i: int, j: int, *, empty: bool = True, library: str | None = None, cut: str = ""
+    ) -> bool:
+        """`j` pairs with `i` over the network: `j` calls with `pair`, both press Pair once the
+        words show (A8.8). `j`'s folder is empty, or holds `library` (this library's by default):
+        its facts say the cluster it is paired in, or the one whose records it holds but is out
+        of (a key replaced or removed: paired again in place). The introducer keeps its records
+        as soon as it signs them, before they reach the other; the newcomer once it holds its
+        introduction; a side handed a removal of its own key keeps it. True when both ended
+        paired; a connection cut on the way leaves `j` as it was (`cut`: cut as the first message
+        of that type is about to be delivered). `last` is the two pairings."""
         a, b = self.copies[i], self.copies[j]
         if i == j or i in self.cut_off or j in self.cut_off:
             return False
         a_in, b_in = self._paired_in(a), self._paired_in(b)
         mine = pairing.Facts(a.computer, LIBRARY, a_in, False, 100 * GB, 2000 * GB, 1000 * GB)
-        library = LIBRARY if b_in else computer_id(1000 + j)
-        theirs = pairing.Facts(b.computer, library, b_in, True, 0, 2000 * GB, 1000 * GB)
+        former = b.records.cluster if b.records is not None and b_in is None else None
+        held = library or (LIBRARY if b.records is not None or not empty else computer_id(1000 + j))
+        size = 0 if empty else 50 * GB
+        theirs = pairing.Facts(b.computer, held, b_in, empty, size, 2000 * GB, 1000 * GB, former)
         pa = pairing.Pairing(
             Me(a.computer, a.name, a.key), a.clock, lambda: mine,
             lambda: a.records if a_in else None, random=self.rng.randbytes,
@@ -242,7 +253,7 @@ class Sim:
             Role.LISTENER, Me(a.computer, a.name, a.key), session.Cluster(), a.clock,
             nonce=self.rng.randbytes(32), pairing=pa,
         )  # fmt: skip
-        link = Link(j, i, {j: caller, i: listener}, pairings={j: pb, i: pa})
+        link = Link(j, i, {j: caller, i: listener}, pairings={j: pb, i: pa}, cut=cut)
         self.links.append(link)
         self._step(link, i, listener.start())
         self._step(link, j, caller.start())
@@ -250,6 +261,7 @@ class Sim:
         if link.open:  # pragma: no cover - a pairing always ends: paired, or its connection cut
             self._end(link)
         done = pa.stage is pb.stage is pairing.Stage.PAIRED
+        self.last = (pa, pb)
         self.log.append(f"{j} pairs with {i} live: {pa.ended}, {pb.ended}")
         return done
 
@@ -262,17 +274,23 @@ class Sim:
 
     def _pairing_step(self, link: Link, side: int) -> None:
         """A `pair` connection's side: Pair pressed once the words show (they match: no one is in
-        the middle here); once its pairing is over, the copy keeps the records it ended with."""
+        the middle here); the records its pairing has to keep kept at once, in the step that
+        made them (the introducer's before they are delivered to the other, A8.8 step 6), and a
+        removal of its own key the other's bye handed it."""
         p = link.pairings[side]
         if p.stage is pairing.Stage.WORDS and not p.pressed:
             p.pair()
             self._step(link, side, link.sessions[side].tick())
-        if p.records is not None and p.ended is not None and not link.kept.get(side):
-            link.kept[side] = True
-            c = self.copies[side]
-            same = c.records is not None and c.records.cluster == p.records.cluster
-            c.records = c.records.merge(p.records) if same and c.records else p.records
-            self._held(side)
+        for records in (p.records, p.learned):
+            if records is not None and id(records) not in link.kept.setdefault(side, set()):
+                link.kept[side].add(id(records))
+                self._keep(side, records)
+
+    def _keep(self, i: int, records: cluster.Records) -> None:
+        c = self.copies[i]
+        same = c.records is not None and c.records.cluster == records.cluster
+        c.records = c.records.merge(records) if same and c.records else records
+        self._held(i)
 
     def rekey(self, j: int) -> None:
         c = self.copies[j]
@@ -443,6 +461,13 @@ class Sim:
                 continue
             if self.drop and self.rng.random() < self.drop:
                 self._end(link)
+                continue
+            if link.cut == "cut":  # cut: nothing after reaches either side
+                continue
+            if link.cut and wire.read_all(frame)[0].get("type") == link.cut:
+                link.cut, link.open = "cut", False
+                for side_, s_ in link.sessions.items():
+                    self._step(link, side_, s_.end())
                 continue
             self._step(link, to, s.receive(frame))
             self._delivered(to, s)
