@@ -312,7 +312,7 @@ WRONG = [
     ("format", [None, "1", 0, 1.0, True]),
     ("log", [None, "0B6FD2A4-7C1E-4F3B-9E8D-2A1C5B7D9E0F", "x", 1]),
     ("n", [None, 0, -1, "2", 2.0, logs.MAX_N + 1]),
-    ("prev", [None, NONE, "ab" * 31, "zz" * 32, 1]),
+    ("prev", [None, NONE, "ab" * 31, "zz" * 32, "AB" * 32, 1]),
     ("kind", [None, "", "k" * 65, "a‮b", 1]),
     ("computer", [None, "B2C4E6A8-1D3F-4A5B-8C7D-9E0F1A2B3C4D", "Desktop"]),
     (
@@ -393,13 +393,37 @@ def test_kinds_and_fields_it_doesnt_know_are_kept_byte_for_byte():
     assert logs.from_object(json.loads(data)).data == data
 
 
-def test_an_upper_case_prev_is_the_same_fingerprint():
-    """Shapes: fingerprints in upper case."""
+def test_a_prev_in_upper_case_isnt_an_entry():
+    """Shapes: a `prev` in upper case (review finding 11: it was read as the same fingerprint, so
+    one entry had two byte forms, two fingerprints, and both were NEW after the entry before)."""
     first, second = chain(A, 2)
-    upper = logs.read(logs.canonical(json.loads(second.data) | {"prev": first.fingerprint.upper()}))
-    assert upper.prev == first.fingerprint
-    copy = Copy(B).hold([first])
-    assert copy.log.check(upper) == NEW
+    obj = json.loads(second.data) | {"prev": first.fingerprint.upper()}
+    with pytest.raises(EntryError, match="prev isn't 32 bytes in hexadecimal, in lower case"):
+        logs.read(logs.canonical(obj))
+    with pytest.raises(EntryError, match="lower case"):
+        logs.from_object(obj)
+    assert Copy(B).hold([first]).log.check(second) == NEW
+
+
+@pytest.mark.parametrize(
+    ("name", "kept"),
+    [
+        ("Den\u200e PC", "Den PC"),  # a bidi mark
+        ("Tab\there", "Tabhere"),
+        ("x" * 300, "x" * logs.MAX_NAME),
+        ("é" * 200, "é" * 127),  # cut at a character's end: 254 bytes
+        ("  ", "  "),
+    ],
+)
+def test_a_display_name_is_cleaned_before_its_entry_is_made(name, kept):
+    """Review finding 11: `make` raised on a display name with a bidi mark or past 255 bytes, and
+    the save's entry was lost (s12_misc.py 6). It cleans the name: its control and bidi characters
+    out, cut to 255 bytes at a character's end."""
+    log = Log(A)
+    e = log.make(PC1, NOW, "file", "a song added", [], name=name)
+    assert e.obj["name"] == kept and len(kept.encode()) <= logs.MAX_NAME
+    with pytest.raises(EntryError, match="name"):  # nothing left of it
+        log.make(PC1, NOW, "file", "a song added", [], name="\u202e\n")
 
 
 # ---------- the chain

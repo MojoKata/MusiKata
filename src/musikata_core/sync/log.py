@@ -15,7 +15,9 @@ clock: the files are `store`'s (behind Keeper), the connection `session`'s, the 
 text as itself (not `\\u` escapes but those JSON needs), numbers as Python writes them, its fields
 in the order written (A8.10's example's); its bytes are those of `json.dumps(obj,
 ensure_ascii=False, separators=(",", ":"))`, so an entry carried whole inside a message comes out
-the same bytes, and its **fingerprint**, their SHA-256, is the same on every copy. Bytes that
+the same bytes, and its **fingerprint**, their SHA-256, is the same on every copy. That form is
+fixed for every format, a newer one's included: an entry carried whole is made again from its
+parsed JSON (`from_object`), so one written otherwise would change its bytes on the way. Bytes that
 aren't canonical aren't an entry. Entries aren't signed: A8.10 has a fingerprint vouch for its log
 up to it (`prev`), and only a proved member's connection carries them (A8.6). Every format reads
 the envelope, `format`, `log` (a UUID in lower case), `n` (from 1), `prev` (the fingerprint of the
@@ -128,6 +130,7 @@ NEW, DUPLICATE, OLD, GAP, FORK = "new", "duplicate", "old", "gap", "fork"
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _HEX64 = re.compile(r"[0-9a-fA-F]{64}")
+_LOWER64 = re.compile(r"[0-9a-f]{64}")  # an entry's `prev`: one entry, one byte form
 _TIME = re.compile(
     r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})\.([0-9]{3})Z"
 )
@@ -292,10 +295,12 @@ def _uuid(obj: Mapping[str, Any], name: str) -> str:
 
 
 def _fp(obj: Mapping[str, Any], name: str) -> str:
+    """A fingerprint in lower case only: in upper case the same entry would have other bytes, and
+    another fingerprint (a fork, once both travel)."""
     value = obj.get(name)
-    if not isinstance(value, str) or not _HEX64.fullmatch(value):
-        raise EntryError(f"{name} isn't 32 bytes in hexadecimal")
-    return value.lower()
+    if not isinstance(value, str) or not _LOWER64.fullmatch(value):
+        raise EntryError(f"{name} isn't 32 bytes in hexadecimal, in lower case")
+    return value
 
 
 def _entry(obj: Mapping[str, Any], data: bytes) -> Entry:
@@ -344,11 +349,13 @@ def make(
 ) -> Entry:
     """An entry, its fields in A8.10's order (`name` for one that places a file, `record` for a
     cluster's, and `extra`, fields a later version adds, last). EntryError when it isn't one, or
-    when its bytes are past MAX_ENTRY, which no copy could take: the writer splits such a save."""
+    when its bytes are past MAX_ENTRY, which no copy could take: the writer splits such a save.
+    `name`, this computer's display name, is cleaned first (`clean_name`): a save is never lost for
+    its author's name."""
     obj: dict[str, Any] = {"format": FORMAT, "log": log, "n": n, "prev": prev}
     obj["computer"] = computer
     if name is not None:
-        obj["name"] = name
+        obj["name"] = clean_name(name)
     obj |= {"time": iso(time), "seen": dict(sorted(seen.items())), "kind": kind}
     obj |= {"description": description, "changes": list(changes)}
     if record is not None:
@@ -360,6 +367,13 @@ def make(
             f"{len(data)} bytes, past {MAX_ENTRY}: the writer splits a save this large (A8.10)"
         )
     return read(data)
+
+
+def clean_name(name: str) -> str:
+    """A display name as an entry carries it: its control and bidi characters taken out, cut to
+    MAX_NAME bytes of UTF-8 at a character's end. A name nothing is left of stays empty, and `make`
+    refuses it (the session refuses a blank display name before any is used)."""
+    return wire.clean(name, len(name)).encode()[:MAX_NAME].decode(errors="ignore")
 
 
 def records_of(entries: Iterable[Entry]) -> list[Mapping[str, Any]]:

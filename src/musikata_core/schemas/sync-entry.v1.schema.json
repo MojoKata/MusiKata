@@ -15,7 +15,8 @@
       "minimum": 1
     },
     "prev": {
-      "$ref": "#/$defs/sha256"
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
     },
     "computer": {
       "$ref": "#/$defs/uuid"
