@@ -328,8 +328,113 @@ def test_an_earlier_entry_a_member_holds_otherwise_is_a_fork_through_this_copys_
 
 
 def test_every_why_has_words_for_the_list_of_copies():
-    for why in (MISSING, OTHER, NEVER, BEHIND, FORKED, NEWER, UNHEARD):
+    for why in (MISSING, OTHER, NEVER, BEHIND, FORKED, NEWER, UNHEARD, record.CUT, record.LOST):
         assert record.WHY[why]
+
+
+def test_a_fresh_identity_still_waits_on_its_comparison_after_a_batch_lands():
+    """A batch applied before the comparison brings the record's rows up but leaves it waiting:
+    the next scan logs nothing (it logged the whole library as new files once the batch's close
+    ended the wait); only the comparison's end (`compared`) lets it log."""
+    log = logs.Log(log_id(7))
+    waiting = record.fresh(LIBRARY, log_id(7), ME)
+    got = waiting.after(log, by_path(song("New/from-laptop.flac", "nine")))
+    assert got.compare and judged(got, synced=log_id(7), heard={}).what == COMPARE
+    assert judged(got.compared(), synced=log_id(7), heard={}).what == LOG
+
+
+def _logged(log, diff, t0=1_765_465_200_000):
+    out = []
+    for change in diff.changes:
+        kw = {"name": "Desktop"} if change.kind in logs.PLACING else {}
+        e = log.make(ME, t0 + log.highest(log.own), change.kind, change.description,
+                     change.changes, **kw)  # fmt: skip
+        log.add(e, 0)
+        log.mark_applied(log.own, e.n)
+        out.append(e)
+    return out
+
+
+def test_a_crash_between_logging_a_scan_and_writing_the_record_brings_it_up_logging_nothing():
+    """A scan's entries logged, then a crash before record.json was written: at the next start
+    the record is behind its own log (UP), brought up from the entries past it, and the scan logs
+    nothing again (it logged the same changes a second time, and their echo then won over a
+    change made elsewhere meanwhile)."""
+    rows = by_path(song("A/1.flac", "one", title="a"), song("A/2.flac", "two"), other("A/c.jpg"),
+                   other("A/list.m3u8", "l1"))  # fmt: skip
+    rows["A/list.m3u8"] = dataclasses.replace(rows["A/list.m3u8"], lines=(("A/1.flac", None),))
+    log = logs.Log(OWN)
+    rec = record.start(LIBRARY, OWN, ME, rows.values()).after(log, rows)
+    scan = by_path(
+        song("B/1.flac", "one", title="b"),  # moved and retitled
+        dataclasses.replace(other("A/c.jpg"), path="A/c.jpg"),
+        song("A/3.flac", "three", sha=digest("3 whole")),  # new
+        dataclasses.replace(song("A/2.flac", "rip"), sha256=digest("rip whole")),  # replaced
+        dataclasses.replace(rows["A/list.m3u8"], lines=(("B/1.flac", None),)),
+    )
+    scan["A/c.jpg"] = other("A/c.jpg", "c2")  # changed in place: a replace of a file
+    diff = difference(rec.rows, scan, whole=whole)
+    entries = _logged(log, diff)
+    assert len(entries) > 2
+    mine = lambda n: log.fingerprint_at(OWN, n)  # noqa: E731
+    v = check(rec, library=LIBRARY, synced=OWN, heard={}, mine=mine, own=(1, log.highest(OWN)))
+    assert v.what == record.UP
+    up = record.bring_up(rec, entries)
+    assert (up.n, up.fingerprint) == (log.highest(OWN), entries[-1].fingerprint)
+    assert up.seen[OWN] == (up.n, up.fingerprint)
+    assert difference(up.rows, scan, whole=whole).changes == ()
+    assert check(up, library=LIBRARY, synced=OWN, heard={}, mine=mine,
+                 own=(1, log.highest(OWN))).what == LOG  # fmt: skip
+
+
+def test_bring_up_takes_each_kind_a_scan_logs_and_passes_by_the_rest():
+    rows = by_path(song("A/1.flac", "one", title="a"), song("A/2.flac", "two", sha=digest("w2")))
+    rows["P/x.m3u8"] = Row("P/x.m3u8", 5, None, digest("p"), rule={"genre": "Pop"})
+    rec = Record(LIBRARY, OWN, ME, rows=rows)
+    log = logs.Log(OWN)
+    changes = [
+        (logs.OUTSIDE, [{"path": "A/1.flac", "hash": digest("one"), "sha256": digest("o"),
+                         "nonsound": digest("gain")}]),
+        (logs.TAGS, [{"path": "A/2.flac", "hash": digest("two"), "fields": {"year": 3}}]),
+        (logs.RULE, [{"path": "P/x.m3u8", "rule": {"genre": "Rock"}}]),
+        (logs.MISSING, [{"path": "A/1.flac", "hash": digest("one"), "size": 100}]),
+        (logs.SETTINGS, [{"setting": "x", "value": 1}]),
+        (logs.RATING, [{"path": "A/2.flac", "hash": digest("two"), "stars": 3}]),  # ratings.json's
+        (logs.MOVE, [{"from": "nowhere.flac", "to": "x.flac", "hash": digest("x")}]),
+        (logs.FILE, [{"path": "../bad.flac", "sha256": digest("b")}, "not a change"]),
+    ]  # fmt: skip
+    entries = []
+    for kind, cs in changes:
+        kw = {"name": "Desktop"} if kind in logs.PLACING else {}
+        e = log.make(ME, 1_765_465_200_000, kind, kind, cs, **kw)
+        log.add(e, 0)
+        entries.append(e)
+    other_log = logs.make(THEIRS, 1, logs.NONE, ME, 0, {}, logs.TAGS, "t", [])
+    up = record.bring_up(rec, [*entries, other_log])
+    assert sorted(up.rows) == ["A/2.flac", "P/x.m3u8"]
+    assert up.rows["A/2.flac"].fields == {"year": 3} and up.rows["A/2.flac"].sha256 is None
+    assert up.rows["P/x.m3u8"].rule == {"genre": "Rock"}
+    assert record.bring_up(rec, [other_log]) is rec
+
+
+@pytest.mark.parametrize(
+    "own,mine,verdict",
+    [
+        ((1, 5), {3: digest("entry 3")}.get, (record.UP, "")),
+        ((5, 9), {3: digest("entry 3")}.get, (FRESH, record.LOST)),  # entries 4 gone
+        ((1, 5), {3: digest("another 3")}.get, (FRESH, FORKED)),
+        ((1, 5), None, (FRESH, record.LOST)),
+        ((1, 3), None, (LOG, "")),  # not behind
+    ],
+)
+def test_a_record_behind_its_own_log(own, mine, verdict):
+    assert tuple(dataclasses.astuple(judged(own=own, mine=mine))) == verdict
+
+
+def test_a_batch_cut_short_whose_record_cant_be_read_takes_a_fresh_identity():
+    """batch.json left at start and unreadable: its half-made writes can't be told from this
+    computer's, so the folder is compared, never logged as this computer's changes."""
+    assert tuple(dataclasses.astuple(judged(cut=True))) == (FRESH, record.CUT)
 
 
 def test_a_record_after_logging_takes_its_counter_positions_and_rows_from_the_log():
@@ -337,7 +442,7 @@ def test_a_record_after_logging_takes_its_counter_positions_and_rows_from_the_lo
     e = log.make(ME, 1_765_465_200_000, logs.TAGS, "Year on 1 song", [{"path": SONG}])
     log.add(e, 0)
     log.mark_applied(OWN, 1)
-    r = record.fresh(LIBRARY, OWN, ME).after(log, by_path(song()))
+    r = record.fresh(LIBRARY, OWN, ME).after(log, by_path(song())).compared()
     assert (r.n, r.fingerprint, r.seen, r.compare) == (
         1,
         e.fingerprint,
@@ -548,7 +653,7 @@ def test_whats_left_out_logs_nothing(is_song, case, left_out):
     kw = {
         "held": {"held": paths},
         "unreachable": {"unreachable": [folder]},
-        "made": {"made": paths},
+        "made": {"made": {p: by_path(*after).get(p) for p in paths}},
     }[left_out]
     diff = difference(by_path(*before), by_path(*after), whole=whole, **kw)
     if left_out == "held":
@@ -560,6 +665,83 @@ def test_whats_left_out_logs_nothing(is_song, case, left_out):
         return
     assert diff.changes == ()
     assert diff.rows == by_path(*(before if left_out == "unreachable" else after))
+
+
+def _nfd(p):
+    import unicodedata
+
+    return unicodedata.normalize("NFD", p)
+
+
+ACCENTED = "Beyoncé/Déjà Vu.flac"
+
+
+def test_a_scan_reading_names_in_another_unicode_form_logs_nothing():
+    """The record holds NFC (a snapshot's, a batch's), the scan reads NFD (macOS): the same files,
+    nothing logged (each accented path was logged as a move, which won over a real move made
+    apart), the rows taken under the scan's spelling."""
+    rec = by_path(song(ACCENTED, year=2006), other("Beyoncé/cover.jpg"))
+    scan = by_path(song(_nfd(ACCENTED), year=2006), other(_nfd("Beyoncé/cover.jpg")))
+    d = difference(rec, scan, whole=whole)
+    assert d.changes == () and sorted(d.rows) == sorted(scan)
+    changed = by_path(song(_nfd(ACCENTED), year=2007), other(_nfd("Beyoncé/cover.jpg")))
+    assert kinds(difference(rec, changed, whole=whole)) == [
+        (logs.TAGS, [{"path": _nfd(ACCENTED), "hash": digest("one"), "fields": {"year": 2007}}])
+    ]
+
+
+def test_two_forms_of_one_name_that_are_two_files_stay_two():
+    """On Linux both forms can be files: each matched by its exact path first."""
+    both = by_path(song(ACCENTED, "one"), song(_nfd(ACCENTED), "two"))
+    assert difference(both, both, whole=whole).changes == ()
+    gone = difference(both, by_path(song(_nfd(ACCENTED), "two")), whole=whole)
+    assert kinds(gone) == [(logs.MISSING, [{"path": ACCENTED, "hash": digest("one"), "size": 100}])]
+
+
+@pytest.mark.parametrize("kw", ["excluded", "unreachable", "included", "held", "made"])
+def test_folders_and_paths_given_in_another_form_are_the_scans(kw):
+    """An exclusion, an unreachable or included folder, R2.10.1's question and a batch's paths
+    named in NFC over a record and a scan in NFD: each applies (an NFC exclusion over an NFD
+    record had every song logged missing)."""
+    rec = by_path(song(_nfd(ACCENTED), year=2006))
+    scan = by_path(song(_nfd("Beyoncé/new.flac"), "two"))
+    given = {
+        "excluded": {"excluded": ["Beyoncé"]},
+        "unreachable": {"unreachable": ["Beyoncé"]},
+        "included": {"included": ["Beyoncé"]},
+        "held": {"held": [ACCENTED]},
+        "made": {"made": {ACCENTED: None, "Beyoncé/new.flac": scan[_nfd("Beyoncé/new.flac")]}},
+    }[kw]
+    d = difference(rec, scan, whole=whole, **given)
+    assert [c.kind for c in d.changes] == ([logs.FILE] if kw == "held" else [])
+    assert record.under(_nfd("Beyoncé/x.flac"), ["Beyoncé"])
+
+
+def test_a_change_at_a_path_a_batch_names_is_logged_unless_it_is_what_the_batch_made():
+    """A batch (crashed) was to set the year on A/s.flac and fetch B/new.flac; before MusiKata
+    started again the user retitled A/s.flac and put a song of their own at B/new.flac: both are
+    the user's, logged against what the batch said (both were taken as sync's)."""
+    rec = by_path(song("A/s.flac", title="a"))
+    said = {
+        "A/s.flac": song("A/s.flac", title="a", year=2001),
+        "B/new.flac": song("B/new.flac", "fetched", sha=digest("fetched whole")),
+    }
+    as_made = by_path(*said.values())
+    d = difference(rec, as_made, made=said, whole=whole)
+    assert d.changes == () and d.rows == as_made
+    users = by_path(song("A/s.flac", title="the user's", year=2001),
+                    song("B/new.flac", "the user's own", sha=digest("own whole")))  # fmt: skip
+    d = difference(rec, users, made=said, whole=whole)
+    assert [(c.kind, [x["path"] for x in c.changes]) for c in d.changes] == [
+        (logs.REPLACE, ["B/new.flac"]), (logs.TAGS, ["A/s.flac"])]  # fmt: skip
+    assert d.changes[1].changes[0]["fields"] == {"title": "the user's"}
+    trashed = difference(rec, by_path(song("A/s.flac", "mine")), made={"A/s.flac": None},
+                         whole=whole)  # fmt: skip
+    assert [c.kind for c in trashed.changes] == [logs.FILE]  # put there after the batch's trash
+
+
+def test_a_scan_begun_before_the_record_was_last_written_is_stale():
+    assert record.stale(10, 11) and not record.stale(11, 11) and not record.stale(12, 11)
 
 
 def test_r2_10_1s_question_open_remove_and_keep_them():

@@ -37,8 +37,10 @@ R2.10.1's question names while it is open (`held`: nothing gone logged, the reco
 what lies under a folder that can't be reached (`unreachable`: a link leading nowhere, a share not
 mounted; the record keeps it); a folder excluded (`excluded`: the record forgets it, nothing
 logged, as the exclusion travels apart); a folder included again (`included`: compared with another
-copy instead, never logged over theirs); and the paths a batch record names (`made`: a difference
-sync made itself is taken into the record, never logged, A8.13). A song read as unreadable where the
+copy instead, never logged over theirs); and the paths a batch record names (`made`: what the
+scan finds there taken into the record when it is what the batch said it would hold, A8.13;
+anything else logged against what it said). Paths are compared in NFC, the exact path first
+(A8.15: a scan reads names as its filesystem keeps them). A song read as unreadable where the
 record held it a song, and a file whose whole hash or a new song's isn't known yet, waits: nothing
 is logged for it and the record keeps what it held, so the next scan finds it again.
 
@@ -47,8 +49,11 @@ member holds of the folder's log identity, and only when the record is there and
 not of a newer format, this computer synced it last (its index keeps the identity, A2.9) or took it
 over by the claim (A8.18), no member holds a later entry of that identity (behind: a backup
 restored) nor another entry at its number (forked: a cloned computer, a copied folder run on two).
-Otherwise nothing is logged: a newer format's waits for this MusiKata to be updated; the others
-take a fresh log identity (`fresh`) and are compared with another copy before logging again.
+A record behind its own log (a crash before record.json was written) is brought up from the own
+log's entries past it (`bring_up`), logging nothing again. Otherwise nothing is logged: a newer
+format's waits for this MusiKata to be updated; the others (a `batch.json` left that can't be read
+among them) take a fresh log identity (`fresh`) and are compared with another copy before logging
+again; a fresh identity's comparison stays pending through the batches applied meanwhile.
 
 **The snapshot** (A8.10): the sender's merge base, the library before the entries it still keeps
 (its files with their whole hashes, and the values kept beside them), with how far it holds each
@@ -228,7 +233,8 @@ class Record:
 
     def after(self, log: logs.Log, rows: Mapping[str, Row], computer: str | None = None) -> Record:
         """The record once what it differed in is logged (or a batch applied): its rows, and its
-        counter and positions as `log` holds them now; the comparison done."""
+        counter and positions as `log` holds them now. A comparison it waits on still waits: only
+        the comparison's end clears it (`compared`)."""
         own = log.own
         n = log.highest(own)
         fp = log.fingerprint_at(own, n) or logs.NONE
@@ -240,8 +246,11 @@ class Record:
             fingerprint=fp,
             seen=positions(log),
             rows=dict(sorted(rows.items())),
-            compare=False,
         )
+
+    def compared(self) -> Record:
+        """The record once the comparison it waited on is done: the scan logs again."""
+        return replace(self, compare=False)
 
     def to_file(self) -> dict[str, Any]:
         out: dict[str, Any] = {"format": FORMAT, "library": self.library, "log": self.log}
@@ -361,8 +370,9 @@ WAIT = "wait"  # no member's word on this identity yet, or a newer format's reco
 COMPARE = "compare"  # a fresh identity waiting on its comparison: nothing logged
 FRESH = "fresh"  # take a fresh identity (`fresh`), then compare: nothing logged
 # why a folder takes a fresh identity, or waits
-MISSING, OTHER, NEVER, BEHIND, FORKED, NEWER, UNHEARD = (
-    "missing", "other", "never", "behind", "forked", "newer", "unheard"
+UP = "up"  # behind its own log (a crash before record.json was written): brought up (`bring_up`)
+MISSING, OTHER, NEVER, BEHIND, FORKED, NEWER, UNHEARD, CUT, LOST = (
+    "missing", "other", "never", "behind", "forked", "newer", "unheard", "cut", "lost"
 )  # fmt: skip
 WHY = {
     MISSING: "its song record is missing or can't be read",
@@ -372,12 +382,15 @@ WHY = {
     FORKED: "its song record is also another computer's (a cloned computer, a copied folder?)",
     NEWER: "its song record is from a newer MusiKata: update here",
     UNHEARD: "no other computer reached yet",
+    CUT: "a batch sync was applying was cut short, and its record can't be read",
+    LOST: "its song record is behind this folder's own log, whose entries since are gone",
 }
 
 
 @dataclass(frozen=True)
 class Verdict:
-    """What the checks say: LOG, WAIT, COMPARE or FRESH, and why (a key of WHY, "" for LOG)."""
+    """What the checks say: LOG, UP, WAIT, COMPARE or FRESH, and why (a key of WHY, "" for LOG
+    and UP)."""
 
     what: str
     why: str = ""
@@ -393,6 +406,8 @@ def check(
     newer: bool = False,
     forked: bool = False,
     mine: Callable[[int], str | None] | None = None,
+    own: tuple[int, int] | None = None,
+    cut: bool = False,
 ) -> Verdict:
     """Whether a scan's difference may be logged (A8.12's checks). `record` as read (None: missing
     or not a record), `library` the paired one, `synced` the log identity this computer's index
@@ -400,7 +415,12 @@ def check(
     given of entries of the record's identity, by `n` (their highest and any other they showed;
     None before any member's word), `claimed` the folder taken over by its claim (A8.18), `newer`
     record.json of a newer format (read, never written), `forked` this copy's log found a fork
-    of that identity, and `mine` this copy's fingerprint of an entry of it by `n` (its chain)."""
+    of that identity, `mine` this copy's fingerprint of an entry of it by `n` (its chain), `own`
+    the first and last number this copy holds of its own log (its base + 1 and its highest), and
+    `cut` a `batch.json` left at start that can't be read (a crash mid-batch whose steps can't be
+    told: what it half made must not be logged as this computer's). A record behind its own log
+    (a crash between logging and writing record.json) is UP: brought up from the own log's entries
+    past it (`bring_up`), never logged again; FRESH when those entries are gone."""
     if newer:
         return Verdict(WAIT, NEWER)
     if record is None:
@@ -409,8 +429,17 @@ def check(
         return Verdict(FRESH, OTHER)
     if record.log != synced and not claimed:
         return Verdict(FRESH, NEVER)
+    if cut:
+        return Verdict(FRESH, CUT)
     if record.compare:
         return Verdict(COMPARE)
+    if own is not None and own[1] > record.n:
+        if own[0] > record.n + 1:
+            return Verdict(FRESH, LOST)
+        ours = logs.NONE if not record.n else mine(record.n) if mine is not None else None
+        if ours != record.fingerprint:
+            return Verdict(FRESH, FORKED if ours is not None else LOST)
+        return Verdict(UP)
     if heard is None:
         return Verdict(WAIT, UNHEARD)
     if any(n > record.n for n in heard):
@@ -421,6 +450,56 @@ def check(
     if forked:
         return Verdict(FRESH, FORKED)
     return Verdict(LOG)
+
+
+def bring_up(record: Record, entries: Sequence[logs.Entry]) -> Record:
+    """`record` brought up from its own log's entries past its counter (`entries`, in order: a
+    scan's or a save's, logged before a crash kept record.json from being written): each change
+    taken into the rows as the folder already holds it, nothing logged again, its counter and
+    fingerprint the last entry's. Changes of kinds that don't touch a file are passed by."""
+    rows = dict(record.rows)
+    last = None
+    for e in entries:
+        if e.log != record.log or not e.readable:
+            continue
+        last = e
+        for c in e.obj.get("changes") or ():
+            if isinstance(c, dict):
+                _take(rows, e.kind, c)
+    if last is None:
+        return record
+    seen = dict(record.seen) | {record.log: (last.n, last.fingerprint)}
+    return replace(
+        record, n=last.n, fingerprint=last.fingerprint, seen=seen, rows=dict(sorted(rows.items()))
+    )
+
+
+def _take(rows: dict[str, Row], kind: str, c: Mapping[str, Any]) -> None:
+    """One change of this folder's own entry taken into the rows; one not of a row's shape (from
+    an entry this copy logged, so it never is) passed by."""
+    try:
+        if kind in (logs.FILE, logs.REPLACE):
+            new = dict(c["new"]) | {"path": c["path"]} if kind == logs.REPLACE else dict(c)
+            r = row_of(new)
+            rows[r.path] = r
+        elif kind == logs.MOVE and c.get("from") in rows:
+            rows[c["to"]] = replace(rows.pop(c["from"]), path=c["to"])
+        elif kind == logs.MISSING:
+            rows.pop(str(c.get("path")), None)
+        elif c.get("path") in rows:
+            r = rows[c["path"]]
+            if kind == logs.TAGS:
+                fields = dict(r.fields) | dict(c["fields"])
+                fields = {k: v for k, v in fields.items() if v is not None}
+                rows[r.path] = replace(r, fields=fields, sha256=None if r.song else r.sha256)
+            elif kind == logs.OUTSIDE:
+                rows[r.path] = replace(r, sha256=c["sha256"], nonsound=c.get("nonsound"))
+            elif kind == logs.PLAYLIST:
+                rows[r.path] = replace(r, lines=tuple((x[0], x[1]) for x in c["lines"]))
+            elif kind == logs.RULE:
+                rows[r.path] = replace(r, rule=c.get("rule"))
+    except KeyError, TypeError, RecordError:
+        return
 
 
 # ---------- the difference
@@ -448,8 +527,53 @@ class Difference:
 
 
 def under(path: str, folders: Collection[str]) -> bool:
-    """Whether `path` is one of `folders` or below one ("" the whole root)."""
-    return any(not f or path == f or path.startswith(f.rstrip("/") + "/") for f in folders)
+    """Whether `path` is one of `folders` or below one ("" the whole root), each in NFC."""
+    return within(folders)(path)
+
+
+def within(folders: Collection[str]) -> Callable[[str], bool]:
+    """`under` for many paths: each path's folders looked up, never every folder walked (2,000
+    excluded folders were 15 s over 50,000 songs)."""
+    keys = {merge.nfc(f).rstrip("/") for f in folders}
+    if "" in keys:
+        return lambda path: True
+    if not keys:
+        return lambda path: False
+
+    def test(path: str) -> bool:
+        parts = merge.nfc(path).split("/")
+        return any("/".join(parts[:i]) in keys for i in range(1, len(parts) + 1))
+
+    return test
+
+
+def stale(scan_started: int, record_written: int) -> bool:
+    """Whether a scan began before the record was last written (UTC ms): a batch closed while
+    it ran, so the files it read before the batch would read as changes undoing what sync
+    applied. The logging edge (#179's S8, the scan's logging; S9, the engine's batches) drops
+    such a scan and scans again, before `difference`."""
+    return scan_started < record_written
+
+
+def _same_form(record: Mapping[str, Row], scanned: Mapping[str, Row]) -> dict[str, Row]:
+    """The record's rows, each the scan finds under another Unicode form of its path (and not
+    under its own) taken under the scan's spelling: the same file, as its filesystem keeps it."""
+    out = dict(record)
+    spare: dict[str, str] = {}
+    for p in sorted(record, reverse=True):
+        if p not in scanned:
+            spare[merge.nfc(p)] = p
+    for p in sorted(scanned):
+        q = spare.pop(merge.nfc(p), None) if p not in out else None
+        if q is not None:
+            out[p] = replace(out.pop(q), path=p)
+    return out
+
+
+def _sync_made(said: Row, found: Row) -> bool:
+    """Whether the scan finds at a batch's path what the batch said it would hold (A8.13): its
+    ident and whole hash when it said one, its fields, its non-sound fingerprint when known."""
+    return said.same_as(found) and (said.sha256 is None or found.sha256 in (None, said.sha256))
 
 
 def _kept(before: Row, now: Row) -> bool:
@@ -535,33 +659,46 @@ def difference(
     unreachable: Collection[str] = (),
     excluded: Collection[str] = (),
     included: Collection[str] = (),
-    made: Collection[str] = (),
+    made: Mapping[str, Row | None] | None = None,
     whole: Callable[[str], str | None] | None = None,
 ) -> Difference:
     """The scan's difference against the record (the module's "The difference"): `record` and
     `scanned` rows by path; `held` the paths R2.10.1's open question names; `unreachable`,
-    `excluded` and `included` folders; `made` the paths a batch record names; `whole(path)` a
-    song's whole hash (None while it can't be worked out), asked only for a new song's file or a
-    change outside MusiKata's fields when its row doesn't hold it."""
-    made, held = set(made), set(held)
+    `excluded` and `included` folders; `made` what a batch record says each path it names holds
+    once sync made it (a row, or None: nothing); `whole(path)` a song's whole hash (None while it
+    can't be worked out), asked only for a new song's file or a change outside MusiKata's fields
+    when its row doesn't hold it. Paths are compared in NFC, the exact path first: a record and a
+    scan that spell one name in two forms (macOS keeps NFD) are one file, and two files of two
+    forms (Linux keeps both) stay two."""
+    nfc = merge.nfc
+    made = {nfc(p): r for p, r in (made or {}).items()}
+    held = {nfc(p) for p in held}
+    is_excluded, is_unreachable = within(excluded), within(unreachable)
+    is_included = within(included)
+    record = _same_form(record, scanned)
     rows: dict[str, Row] = {}
     old: dict[str, Row] = {}  # the record's rows the difference looks at
     new: dict[str, Row] = {}  # the scan's
     compare, waiting = [], []
     for path, r in record.items():
-        if under(path, excluded):
+        if is_excluded(path):
             continue  # forgotten: the exclusion travels apart
-        if under(path, unreachable) or under(path, included):
+        if is_unreachable(path) or is_included(path):
             rows[path] = r
-        elif path not in made:
+        elif nfc(path) not in made:
             old[path] = r
+    for path in sorted(scanned):  # what sync made is the baseline at its paths, never the scan
+        now = made.get(nfc(path))
+        if now is not None and not is_excluded(path) and not is_unreachable(path):
+            old[path] = replace(now, path=path)
     for path, r in scanned.items():
-        if under(path, excluded) or under(path, unreachable):
+        if is_excluded(path) or is_unreachable(path):
             continue
-        if under(path, included):
+        if is_included(path):
             compare.append(path)
-        elif path in made:
+        elif nfc(path) in made and path in old and _sync_made(old[path], r):
             rows[path] = r  # sync's own: taken, never logged
+            del old[path]
         elif r.ident is None or (
             r.hash is None and path in old and old[path].song and r.sha256 != old[path].sha256
         ):
@@ -652,7 +789,7 @@ def difference(
         if path in new and path not in moved_to:
             continue  # replaced, above
         r = old[path]
-        if path in held:
+        if merge.nfc(path) in held:
             rows[path] = r  # R2.10.1's question open: kept, nothing logged
             continue
         out[logs.MISSING].append(_named(r) | {"size": r.size})
