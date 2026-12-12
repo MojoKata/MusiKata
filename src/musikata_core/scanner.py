@@ -273,6 +273,77 @@ def walk(
     yield from go(full_path(root, start), start)
 
 
+@dataclass(frozen=True)
+class Listed:
+    """A folder under the root as `listing` finds it: its path under the root ("" the root itself,
+    with /), whether it is hidden, its files (each name with whether it is hidden), and whether it
+    couldn't be read (what it holds unknown)."""
+
+    folder: str
+    hidden: bool = False
+    files: tuple[tuple[str, bool], ...] = ()
+    unreadable: bool = False
+
+
+def listing(root: str) -> Iterator[Listed]:
+    """Every folder under the root, each before the folders in it, lazily, with its files: links
+    followed as the walk follows them, one leading back to a folder already listed passed by.
+    What counts is `holds_nothing`'s to say."""
+    reals: set[str] = set()
+
+    def go(folder: str, rel: str, hidden: bool) -> Iterator[Listed]:
+        real = os.path.realpath(folder)
+        if real in reals:
+            return
+        reals.add(real)
+        try:
+            entries = sorted(os.scandir(folder), key=lambda e: e.name)
+        except OSError:
+            yield Listed(rel, hidden, unreadable=True)
+            return
+        files: list[tuple[str, bool]] = []
+        folders: list[tuple[str, str, bool]] = []
+        for entry in entries:
+            try:
+                seen = _hidden(entry)
+                if entry.is_dir():  # follows links (R2.3.2)
+                    folders.append((entry.path, entry.name, seen))
+                else:
+                    files.append((entry.name, seen))
+            except OSError:  # gone since the listing
+                continue
+        yield Listed(rel, hidden, tuple(files))
+        for path, name, seen in folders:
+            yield from go(path, f"{rel}/{name}" if rel else name, seen)
+
+    yield from go(root, "", False)
+
+
+def holds_nothing(listed: Iterable[Listed], skip: Iterable[str] = ()) -> bool:
+    """Whether a root is empty (R20.11, A8.8): it holds no file the scan wouldn't skip (R2.3.1),
+    by a listing whose folders come before the folders in them. Skipped: hidden files and folders,
+    a folder holding .musikataignore, the folders the settings skip, the root's .musikata, and
+    whatever is in those. A folder that couldn't be read, and isn't skipped, may hold anything:
+    not empty."""
+    skipped_paths = {s.strip("/") for s in skip}
+    skipped: set[str] = set()
+    for f in listed:
+        parent = f.folder.rpartition("/")[0] if "/" in f.folder else ("" if f.folder else None)
+        names = {name for name, _ in f.files}
+        if (
+            (parent is not None and parent in skipped)
+            or f.hidden
+            or f.folder == ".musikata"
+            or f.folder in skipped_paths
+            or IGNORE in names
+        ):
+            skipped.add(f.folder)
+            continue
+        if f.unreadable or any(not hidden for _, hidden in f.files):
+            return False
+    return True
+
+
 def outside(root: str, folder: str, skip: Iterable[str] = ()) -> bool:
     """Whether a folder under the root is out of the library now: not there, or it or a folder
     above it hidden, skipped by the settings or holding .musikataignore (R2.3.1)."""
