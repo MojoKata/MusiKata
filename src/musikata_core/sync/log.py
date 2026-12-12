@@ -46,7 +46,8 @@ the entry bytes it received. Each sends, once it has the other's whole `have`, t
 lacks, oldest first per log, at most WINDOW bytes past what the other said it got, so what waits to
 be sent stays within A8.6's 4 MiB. A `have` whose fingerprint differs from this copy's at that `n`
 is a fork; one that applied less than the first entry kept here is **too far behind** (TooFar: it is
-compared back in, A8.12), and one whose `first` is past what this copy holds and applied says this
+compared back in, A8.12, and sent the log again once a later `have` says it caught up past that
+entry), and one whose `first` is past what this copy holds and applied says this
 copy is (Behind). A copy that applied more of a log than it holds (its files lost) takes it again
 from the other's first entry kept. An entry whose message would pass 1 MiB is sent named, its bytes
 in data frames from where the receiver's waiting file stops (`have`'s `waiting`: those of entries
@@ -54,7 +55,9 @@ it can take next), which the receiver writes as they come when its log can take 
 (`Log.takes`; else they are passed by) and checks against the fingerprint once whole. An entry the
 other sent that can't be kept here (not stored, its waiting file not written, its bytes not its
 fingerprint) closes the connection (Broken): the other has moved past it, and the next connection
-sends it again.
+sends it again. A held entry this side can't send (its file can't be read, its bytes aren't its
+fingerprint, or it is past MAX_ENTRY, which `make` refuses) stops its log on this connection, said
+(Stuck).
 
 **Dropping** (A8.10): an entry is stable when every member but this copy has said it has applied it
 (in a `have`'s `applied`, or in an entry it made, by its `seen`) at a moment after which this copy
@@ -337,7 +340,8 @@ def make(
     extra: Mapping[str, Any] | None = None,
 ) -> Entry:
     """An entry, its fields in A8.10's order (`name` for one that places a file, `record` for a
-    cluster's, and `extra`, fields a later version adds, last). EntryError when it isn't one."""
+    cluster's, and `extra`, fields a later version adds, last). EntryError when it isn't one, or
+    when its bytes are past MAX_ENTRY, which no copy could take: the writer splits such a save."""
     obj: dict[str, Any] = {"format": FORMAT, "log": log, "n": n, "prev": prev}
     obj["computer"] = computer
     if name is not None:
@@ -347,7 +351,12 @@ def make(
     if record is not None:
         obj["record"] = dict(record)
     obj |= dict(extra or {})
-    return read(canonical(obj))
+    data = canonical(obj)
+    if len(data) > MAX_ENTRY:
+        raise EntryError(
+            f"{len(data)} bytes, past {MAX_ENTRY}: the writer splits a save this large (A8.10)"
+        )
+    return read(data)
 
 
 def records_of(entries: Iterable[Entry]) -> list[Mapping[str, Any]]:
@@ -885,6 +894,17 @@ class Behind:
 
 
 @dataclass(frozen=True)
+class Stuck:
+    """A held entry this side can't send (its file can't be read, its bytes aren't its fingerprint,
+    or it is past MAX_ENTRY): its log goes no further to the other on this connection, the next
+    one tries again."""
+
+    log: str
+    n: int
+    reason: str
+
+
+@dataclass(frozen=True)
 class Refused:
     """An entry the other sent that isn't kept, and why."""
 
@@ -905,7 +925,7 @@ class Broken:
     reason: str
 
 
-Event = Stored | Forked | TooFar | Behind | Refused | Broken
+Event = Stored | Forked | TooFar | Behind | Stuck | Refused | Broken
 
 # why an entry is refused
 MALFORMED = "not an entry"
@@ -913,6 +933,9 @@ NOT_ITS_FINGERPRINT = "its bytes aren't its fingerprint"
 NOT_NAMED = "not the entry its message named"
 NOT_STORED = "couldn't be stored"
 NOT_WRITTEN = "its waiting file couldn't be written"
+# why a held entry can't be sent
+UNREADABLE = "its file can't be read"
+TOO_BIG = f"past {MAX_ENTRY} bytes"
 
 
 @dataclass
@@ -1024,6 +1047,8 @@ class Exchange:
         for h in logs:
             self.their[h.log] = (h.n, h.fingerprint)
             self.their_applied[h.log] = h.applied
+            if max(h.n, h.applied or 0) >= self.log.chain(h.log).base:  # caught up elsewhere
+                self._far.discard(h.log)
             mine = self.log.fingerprint_at(h.log, h.n)
             if mine is not None and mine != h.fingerprint:
                 self._fork(out, h.log, h.n)
@@ -1161,8 +1186,8 @@ class Exchange:
             self._next[identity] = n + 1
             fp = self.log.fingerprint_at(identity, n)
             size = self.keeper.size(identity, n)
-            if size is None:
-                self._stuck.add(identity)
+            if size is None or size > MAX_ENTRY:
+                self._stick(out, identity, n, UNREADABLE if size is None else TOO_BIG)
                 continue
             if size > INLINE_MAX:
                 at = self._resume.pop((identity, n, fp or ""), 0)
@@ -1174,10 +1199,14 @@ class Exchange:
                 continue
             data = self.keeper.read(identity, n)
             if data is None or fingerprint(data) != fp:
-                self._stuck.add(identity)
+                self._stick(out, identity, n, UNREADABLE if data is None else NOT_ITS_FINGERPRINT)
                 continue
             out.send.append(wire.Entry(json.loads(data)).to_wire())
             self._sent += len(data)
+
+    def _stick(self, out: Out, identity: str, n: int, reason: str) -> None:
+        self._stuck.add(identity)
+        out.events.append(Stuck(identity, n, reason))
 
     def _frame(self, out: Out) -> bool:
         """The next data frame of the entry being streamed; False when it can't be read."""

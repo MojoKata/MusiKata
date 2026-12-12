@@ -640,6 +640,24 @@ def test_a_copy_too_far_behind_is_told_by_both_sides():
     assert pipe.of(0, TooFar) == [TooFar(A, 0)] and pipe.of(1, Behind) == [Behind(A, 5)]
 
 
+def test_a_copy_too_far_behind_that_catches_up_elsewhere_is_sent_the_rest():
+    """Review finding 10: too far behind was decided once per connection; a copy that caught up
+    through another connection meanwhile was never sent the entries after on this one
+    (s12_misc.py 2). Its `have` past the first entry kept clears it."""
+    a, b, c = Copy(A, PC1), Copy(B, PC2), Copy(C, PC3)
+    made = c.write(6)
+    a.hold(made)
+    b.hold(made[:2])
+    a.log.drop(C, 4)
+    pipe = Pipe(a, b).start().run()
+    assert pipe.of(0, TooFar) == [TooFar(C, 2)] and pipe.of(1, Behind) == [Behind(C, 5)]
+    b.hold(made[2:])  # from c, through another connection
+    a.hold(c.write(2))
+    pipe.pending = [pipe._out(0, pipe.ex[0].pump()), pipe._out(1, pipe.ex[1].pump())]
+    pipe.run()
+    assert b.log.highest(C) == 8 and pipe.of(0, TooFar) == [TooFar(C, 2)]
+
+
 def test_a_copy_that_lost_the_files_of_entries_it_applied_isnt_too_far_behind():
     """Shapes: a copy whose files of entries it applied were lost (it holds less of a log than it
     applied), the other having dropped them: not too far behind, it holds the log again from the
@@ -1281,12 +1299,35 @@ def test_an_entry_that_cant_be_stored_or_read_is_said_and_the_rest_go_on():
     b.keeper.fail.clear()
     a.keeper.fail.add("read")
     pipe = exchanged(a, b)
-    assert b.log.highest(A) == 0  # stuck on this connection: nothing sent
+    assert b.log.highest(A) == 0  # stuck on this connection: nothing sent, said (finding 10)
+    assert pipe.of(0, logs.Stuck) == [logs.Stuck(A, 1, logs.UNREADABLE)]
     a.keeper.fail.clear()
     del a.keeper.entries[A, 1]
-    assert exchanged(a, b) and b.log.highest(A) == 0
+    pipe = exchanged(a, b)
+    assert b.log.highest(A) == 0 and pipe.of(0, logs.Stuck) == [logs.Stuck(A, 1, logs.UNREADABLE)]
     a.keeper.entries[A, 1] = b"{}"  # its bytes no longer its fingerprint
-    assert exchanged(a, b) and b.log.highest(A) == 0
+    pipe = exchanged(a, b)
+    assert b.log.highest(A) == 0
+    assert pipe.of(0, logs.Stuck) == [logs.Stuck(A, 1, logs.NOT_ITS_FINGERPRINT)]
+
+
+def test_an_entry_past_max_entry_is_never_made_and_one_held_is_stuck_said(monkeypatch):
+    """Review finding 6: an entry past 64 MiB (a save of about 400,000 songs) could be made and
+    kept, and its named message closed every connection as malformed. `make` refuses it (the
+    writer splits such a save, A8.10); one held all the same is never sent: its log is stuck,
+    said, and the other logs go on."""
+    a = Copy(A, PC1)
+    (held_big,) = a.write(1, pad=3000)
+    b_entries = chain(B, 2, computer=PC2)
+    a.hold(b_entries)
+    monkeypatch.setattr(logs, "MAX_ENTRY", 2000)
+    with pytest.raises(EntryError, match="past 2000"):
+        a.write(1, pad=3000)
+    assert a.log.highest(A) == 1 and a.write(1, pad=100)
+    other = Copy(C, PC3)
+    pipe = exchanged(a, other)
+    assert pipe.of(0, logs.Stuck) == [logs.Stuck(A, 1, logs.TOO_BIG)]
+    assert other.log.highest(A) == 0 and other.log.highest(B) == 2 and len(held_big.data) > 2000
 
 
 @pytest.mark.parametrize("fails", ["keep", "write", "fingerprint"])
