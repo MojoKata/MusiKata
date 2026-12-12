@@ -407,3 +407,13 @@ def test_one_saves_values_crossing_over_songs_keep_each_songs_landed_and_lost_va
         (2, True, ((TWO, F2.hash),), ((B, 1),)),
         (1, False, ((TWO, F2.hash),), ((A, 1),)),
     }
+
+
+def test_a_trashed_songs_listing_says_so_and_reads_back():
+    """Finding 11: a field set two ways on a song trashed since by a copy that saw both: its
+    listing says its song was trashed, written and read back so."""
+    c3 = entry(C, 1, 5, "trash", song(), seen={A: 1, B: 1})
+    (x,) = listed([tags(A, 1, 0, year=1), tags(B, 1, 1, year=2), c3])
+    assert x.trashed and x.songs == ((ONE, F1.hash),)
+    assert to_file([x])["listings"][0]["trashed"] is True
+    assert from_file(json.loads(json.dumps(to_file([x])))).listings == (x,)

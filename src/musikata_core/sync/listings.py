@@ -46,7 +46,7 @@ from musikata_core.sync.merge import Conflict, Ref, canonical
 FORMAT = 1
 Song = tuple[str, str | None]  # a song's path and audio hash (a file's at one path: no hash)
 
-_LISTING = ("id", "field", "key", "songs", "rows", "ahead")
+_LISTING = ("id", "field", "key", "songs", "rows", "ahead", "trashed")
 _ROW = ("value", "computers", "entries", "time", "songs", "landed")
 
 
@@ -66,8 +66,9 @@ class Row:
 
 @dataclass(frozen=True)
 class Listing:
-    """A listing: its id, field, key (a value beside the files'), songs, rows, and whether it is an
-    entry marked ahead's."""
+    """A listing: its id, field, key (a value beside the files'), songs, rows, whether it is an
+    entry marked ahead's, and whether its songs went to the trash since (`songs` where they
+    were)."""
 
     id: str
     field: str
@@ -76,15 +77,21 @@ class Listing:
     key: str | None = None
     ahead: bool = False
     extra: Mapping[str, Any] = dataclasses.field(default_factory=dict, compare=False)
+    trashed: bool = False
 
     @property
     def entries(self) -> frozenset[Ref]:
         return frozenset(r for row in self.rows for r in row.entries)
 
 
-def listing_id(name: str, key: str | None, entries: Iterable[Ref], ahead: bool = False) -> str:
-    """A listing's id, the same on every copy: its field, key and entries."""
+def listing_id(
+    name: str, key: str | None, entries: Iterable[Ref], ahead: bool = False, trashed: bool = False
+) -> str:
+    """A listing's id, the same on every copy: its field, key and entries (and, for one whose
+    songs were trashed since, that: its songs' other listings are apart)."""
     doc = [name, key, sorted([list(r) for r in set(entries)]), ahead]
+    if trashed:
+        doc.append("trashed")
     return hashlib.sha256(canonical(doc).encode()).hexdigest()
 
 
@@ -95,11 +102,11 @@ def _refs(c: Conflict) -> frozenset[Ref]:
 def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
     """The listings of `merge`'s conflicts: those of one field set by the same entries on several
     songs grouped into one, each value a row; in order of id."""
-    groups: dict[tuple[str, str | None, bool, frozenset[Ref]], list[Conflict]] = {}
+    groups: dict[tuple[str, str | None, bool, frozenset[Ref], bool], list[Conflict]] = {}
     for c in conflicts:
-        groups.setdefault((c.field, c.key, c.ahead, _refs(c)), []).append(c)
+        groups.setdefault((c.field, c.key, c.ahead, _refs(c), c.trashed), []).append(c)
     out = []
-    for (name, key, ahead, refs), cs in groups.items():
+    for (name, key, ahead, refs, trashed), cs in groups.items():
         rows: dict[tuple[str, bool, frozenset[Ref]], dict[str, Any]] = {}
         for c in cs:
             won = canonical(c.items[0].value) if c.landed else None
@@ -136,9 +143,8 @@ def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
                 key=lambda r: (-(r.time or 0), canonical(r.value), [_song_key(x) for x in r.songs]),
             )
         )
-        out.append(
-            Listing(listing_id(name, key, refs, ahead), name, made, tuple(songs), key, ahead)
-        )
+        lid = listing_id(name, key, refs, ahead, trashed)
+        out.append(Listing(lid, name, made, tuple(songs), key, ahead, trashed=trashed))
     return sorted(out, key=lambda x: x.id)
 
 
@@ -206,6 +212,8 @@ def to_file(
             item["songs"] = [_song_json(s) for s in x.songs]
         if x.ahead:
             item["ahead"] = True
+        if x.trashed:
+            item["trashed"] = True
         item["rows"] = [_row_json(r) for r in x.rows]
         items.append(item | dict(x.extra))
     return {"format": FORMAT, **dict(extra or {}), "listings": items + list(unread)}
@@ -285,7 +293,8 @@ def _listing_of(v: Any) -> Listing:
     if len(rows) < 2:
         raise _Wrong(f"listing {lid}: fewer than two rows")
     extra = {k: x for k, x in v.items() if k not in _LISTING}
-    return Listing(lid, name, rows, songs, key, v.get("ahead") is True, extra)
+    trashed = v.get("trashed") is True
+    return Listing(lid, name, rows, songs, key, v.get("ahead") is True, extra, trashed)
 
 
 def from_file(data: Mapping[str, Any] | None) -> Kept:

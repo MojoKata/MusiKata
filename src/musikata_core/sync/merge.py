@@ -72,6 +72,7 @@ is data from another computer, so nothing in it raises."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import posixpath
 import re
@@ -284,7 +285,9 @@ class Conflict:
     `outside`, `place`, `trash`, `files`) or one value beside the files (`field` its scope, `key`
     its key). `song` is the song's path and hash now (`files`: the plain path, and no hash);
     `items` each value with its entry, the one landed first (none for `files`, where all stay);
-    `ahead`: an entry marked ahead landed its value over `items[1]`'s, which it may have seen."""
+    `ahead`: an entry marked ahead landed its value over `items[1]`'s, which it may have seen;
+    `trashed`: the song went to the trash since, `song` where it was then (another file may be
+    there now)."""
 
     field: str
     song: tuple[str, str | None] | None
@@ -292,6 +295,7 @@ class Conflict:
     items: tuple[Item, ...]
     landed: bool = True
     ahead: bool = False
+    trashed: bool = False  # its song went to the trash since: `song` is where it was
 
 
 @dataclass(frozen=True)
@@ -972,10 +976,12 @@ class _Landing:
         live = [s for s in self.songs.values() if s.sid not in self.merged]
         for s in live:
             song = (s.path, s.file.ident)
+            mine: list[Conflict] = []
             for name, frontier in sorted(s.fields.items()):
-                out += self._lost(name, song, None, frontier)
-            out += self._lost(OUTSIDE, song, None, s.outside)
-            out += self._lost(PLACE, song, None, s.place)
+                mine += self._lost(name, song, None, frontier)
+            mine += self._lost(OUTSIDE, song, None, s.outside)
+            mine += self._lost(PLACE, song, None, s.place)
+            out += [dataclasses.replace(c, trashed=True) for c in mine] if s.trashed else mine
             out += self._trash(s, song)
         for (scope, key), frontier in sorted(self.values.items()):
             out += self._lost(scope, None, key, frontier)
@@ -1029,6 +1035,13 @@ class _Landing:
         for s in self.songs.values():
             if s.sid in self.merged:
                 continue
+            if len(s.outside) > 1:  # outside changes made apart: each loser's file overwritten
+                win, f = self._winner(s.outside), self._now(s)
+                for x in s.outside:
+                    if x is not win:
+                        sha, nonsound = x.value
+                        lost = File(sha, f.size, f.hash, f.fields, nonsound, f.added, f.origin)
+                        trashed.append((s.path, lost))
             if s.trashed:
                 trashed.append((s.path, self._now(s)))
                 gone |= s.names

@@ -1448,3 +1448,29 @@ def test_a_renamed_song_split_in_two_puts_the_second_file_beside_the_plain_name(
                                     "nonsound": digest("n")})  # fmt: skip
     out = outcomes(base, [a1, a2, b1])
     assert set(out.library.files) == {"p.flac", "p (Desktop).flac", "p (Desktop 2).flac"}
+
+
+def test_two_outside_changes_made_apart_send_the_losers_file_to_the_trash_and_list_both():
+    """Finding 11: ReplayGain on one copy, another program's frames on another, apart: the latest
+    lands, and the other's file, overwritten on its copy, goes to the trash there (as a replaced
+    file does), both listed."""
+    oa = entry(A, 1, 10, "outside", song() | {"sha256": digest("A gain"), "nonsound": digest("a")})
+    ob = entry(B, 1, 5, "outside", song() | {"sha256": digest("B frames"), "nonsound": digest("b")})
+    out = outcomes(BASE, [oa, ob])
+    assert out.library.files[ONE].sha256 == digest("A gain")
+    assert [(t.path, t.sha256, t.hash) for t in out.trashed] == [(ONE, digest("B frames"), F1.hash)]
+    assert [c.field for c in out.conflicts] == [merge.OUTSIDE]
+
+
+def test_a_trashed_songs_listings_say_it_was_trashed():
+    """Finding 11: a year set two ways, then the song trashed by a copy that saw both, and another
+    file put at its path: the year's listing says its song was trashed, not the file there now."""
+    y = song_file("y")
+    c1 = tags(A, 1, 0, year=1)
+    c2 = tags(B, 1, 1, year=2)
+    c3 = entry(C, 1, 5, "trash", song(), seen={A: 1, B: 1})
+    c4 = entry(C, 2, 6, "file", {"path": ONE, "sha256": y.sha256, "size": 1, "hash": y.hash})
+    out = outcomes(BASE, [c1, c2, c3, c4])
+    (c,) = out.conflicts
+    assert c.field == "year" and c.trashed and c.song == (ONE, F1.hash)
+    assert out.library.files[ONE].sha256 == y.sha256
