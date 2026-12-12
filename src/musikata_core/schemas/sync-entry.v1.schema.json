@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/MojoKata/MusiKata/schemas/sync-entry.v1.schema.json",
+  "title": "A sync log entry, .musikata/sync/log/<log identity>/<n>.json: written once as its canonical JSON and never changed, its bytes the same on every copy (A8.10)",
+  "type": "object",
+  "properties": {
+    "format": {
+      "const": 1
+    },
+    "log": {
+      "$ref": "#/$defs/uuid"
+    },
+    "n": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "prev": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "computer": {
+      "$ref": "#/$defs/uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1
+    },
+    "time": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+    },
+    "seen": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "kind": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "description": {
+      "type": "string"
+    },
+    "changes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/change"
+      }
+    },
+    "record": {
+      "type": "object",
+      "required": [
+        "kind"
+      ]
+    }
+  },
+  "required": [
+    "format",
+    "log",
+    "n",
+    "prev",
+    "computer",
+    "time",
+    "seen",
+    "kind",
+    "description",
+    "changes"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "file",
+              "replace",
+              "move"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "founding",
+              "introduction",
+              "removal",
+              "name"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "record"
+        ]
+      }
+    }
+  ],
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$"
+    },
+    "change": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "hash": {
+          "$ref": "#/$defs/sha256"
+        },
+        "fields": {
+          "type": "object"
+        }
+      }
+    }
+  }
+}

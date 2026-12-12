@@ -42,7 +42,7 @@ from musikata.sync import (
     tries_text,
 )
 from musikata_core import settings
-from musikata_core.sync import engine, firewall, peers, session
+from musikata_core.sync import engine, firewall, pairing, peers, session
 from musikata_core.sync.peers import (
     Address,
     Copy,
@@ -110,6 +110,17 @@ def a_refusal(
 ):
     key = fingerprint or f"address:{address}"
     return Refusal(key, reason, address, computer, fingerprint, at, attempts, explained_for)
+
+
+def member(name, order, this=False):
+    return engine.Member(name.lower(), name, order, this, f"{order + 1:02x}" * 32)
+
+
+def standing(paired=True, me="Studio-PC", others=("Desktop", "Laptop", "Media-PC")):
+    """The cluster as the engine shows it: this computer founded it, the others introduced after,
+    in order."""
+    names = (me, *others)
+    return engine.Standing(paired, tuple(member(n, i, n == me) for i, n in enumerate(names)))
 
 
 def shown(**fields):
@@ -479,13 +490,20 @@ def test_find_computers_lists_each_answer_by_name_and_address_and_says_when_none
     questions are under way and nothing answered, it is looking; none, no other computer found
     yet; a Public network says pairing works only by address there."""
     found = (
-        engine.Found("Desktop", "192.168.1.37:22718"),
-        engine.Found("Media-PC", "[fd12::7]:22718", paired=True),
+        engine.Found("Desktop", "192.168.1.37", key="d1" * 32),
+        engine.Found("Media-PC", "fd12::7", paired=True, key="e1" * 32, pill="Paired"),
+        engine.Found("Office-PC", "10.8.0.6:22718", key="f1" * 32, pill="Added"),
     )
     page = page_of(state(finding=True, found=found), shown(), NOW, ZONE)
-    assert [(f["text"], f["paired"]) for f in page["found"]] == [
-        ("Desktop · 192.168.1.37", False),
-        ("Media-PC · fd12::7", True),
+    assert [(f["text"], f["pill"], f["key"]) for f in page["found"]] == [
+        ("Desktop · 192.168.1.37", "", "d1" * 32),
+        ("Media-PC · fd12::7", "Paired", "e1" * 32),
+        ("Office-PC · 10.8.0.6:22718", "Added", "f1" * 32),
+    ]
+    assert [f["pillTip"] for f in page["found"]] == [
+        "",
+        "Already one of this library's computers",
+        "An address added by hand",
     ]
     assert page["finding"] and page["findStatus"] == "" and page["findPublic"] == ""
     looking = page_of(state(finding=True, asking=2), shown(), NOW, ZONE)
@@ -656,6 +674,240 @@ def test_the_cards_icon_shows_only_once_paired_and_never_on_a_root_that_cant_be_
     )
 
 
+# ---------- pairing (S09, S10, X09) ----------
+
+WORDS = ("maple", "drift", "onion")
+
+
+def panel(stage, calling=True, lines=(), **fields):
+    """The panel (`calling`) or the request as the engine shows it, on Desktop at 192.168.1.37."""
+    title = (
+        pairing.panel_title("Desktop")
+        if calling
+        else pairing.request_title("Desktop", fields.get("again", False))
+    )
+    over = stage in ("paired", "ended")
+    values = dict(words=WORDS if stage in ("words", "waiting") else (), title=title, over=over)
+    values.update(fields)
+    return engine.Shown(calling, "Desktop", "192.168.1.37", stage, lines=tuple(lines), **values)
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [
+        (  # S09: the words, Cancel and Pair
+            panel("words", lines=[pairing.check_text("Desktop")]),
+            dict(title="Pair with Desktop", who="Desktop · 192.168.1.37", status="",
+                 words="maple · drift · onion",
+                 wordsLine=pairing.check_text("Desktop"),
+                 pair=True, cancel=True, close="", detail="", clash="", pill=""),
+        ),
+        (  # S09: Pair pressed here
+            panel("waiting", lines=[pairing.waiting_text("Desktop")]),
+            dict(status="waiting", line="Waiting for Desktop to press Pair", lineDetail="",
+                 words="maple · drift · onion", pair=False, cancel=True, close=""),
+        ),
+        (  # before the words: reaching the other
+            panel("committing"),
+            dict(status="reaching", line="Reaching Desktop", words="", pair=False, cancel=True),
+        ),
+        (  # both pressed: the facts and records under way
+            panel("exchanging"),
+            dict(status="waiting", line="Pairing with Desktop", words="", pair=False, cancel=True),
+        ),
+        (  # S09: paired, the room line on the computer filled
+            panel("paired", lines=["Paired with Desktop: 212 GB needed, 640 GB free",
+                                   pairing.ARRIVES]),
+            dict(status="paired", line="Paired with Desktop: 212 GB needed, 640 GB free",
+                 lineDetail="The library arrives an album at a time.", pill="Paired",
+                 pair=False, cancel=False, close="Done", words=""),
+        ),
+        (  # paired, on the computer whose library is kept: no room line
+            panel("paired", lines=["Paired with Desktop"]),
+            dict(status="paired", line="Paired with Desktop", lineDetail="", close="Done"),
+        ),
+        (  # X09: the request, Pair and Cancel
+            panel("words", False, [pairing.request_text(), pairing.shows_text("Desktop")]),
+            dict(title="Pair with 'Desktop'?", calling=False, **{"from": "From 192.168.1.37"},
+                 detail="It gets your whole library and can change it on every computer.",
+                 words="maple · drift · onion", wordsLine="Desktop shows the same three words",
+                 clash="", pair=True, cancel=True),
+        ),
+        (  # X09: a paired copy of that name already
+            panel("words", False, [pairing.request_text(), pairing.shows_text("Desktop")],
+                  clash=True),
+            dict(clash="You already have a computer named Desktop. Is this a new one?",
+                 pair=True),
+        ),
+        (  # X09: a computer the cluster knows by another key
+            panel("words", False, [pairing.request_text(True)], again=True),
+            dict(title="Pair 'Desktop' again?", detail="It has a new key.",
+                 pair=True),
+        ),
+        (  # the request, Pair pressed here
+            panel("waiting", False, [pairing.waiting_text("Desktop")]),
+            dict(status="waiting", line="Waiting for Desktop to press Pair", pair=False,
+                 detail="It gets your whole library and can change it on every computer."),
+        ),
+        (  # the request, paired: Done
+            panel("paired", False, ["Paired with Desktop"]),
+            dict(status="paired", close="Done", detail="", cancel=False),
+        ),
+    ],
+)  # fmt: skip
+def test_the_panel_and_the_request_show_each_stage_and_its_buttons(given, want):
+    """R20.10, R20.11, S09, X09: the words while they are compared, Pair until it is pressed,
+    Cancel until it is over, then Done; the request's question, its line and its warnings."""
+    got = sync_app.panel_of(given)
+    assert got["open"]
+    assert {k: got[k] for k in want} == want
+
+
+ENDINGS = [
+    (pairing.Ending(pairing.WORDS), "The words didn't match",
+     "Nothing changed. Pair again for new words."),
+    (pairing.Ending(pairing.CANCELLED, by_other=True), "Desktop cancelled", "Nothing changed."),
+    (pairing.Ending(pairing.UNANSWERED, pressed=True), "Desktop didn't answer", "Nothing changed."),
+    (pairing.Ending(pairing.BUSY, by_other=True), "Desktop is busy.",
+     "Press Find computers there and pick this computer."),
+    (pairing.Ending(session.LOST), "Couldn't reach Desktop.", "Press Find computers there."),
+    (pairing.Ending(pairing.NO_ROOM, filled_here=True, needed=212 * 10**9, free=180 * 10**9),
+     "212 GB needed, 180 GB free",
+     "There isn't room here for Desktop's library. Nothing was written."),
+    (pairing.Ending(pairing.ANOTHER_LIBRARY), "This folder holds another library.",
+     "Pairing it with Desktop's comes in a later version."),
+    (pairing.Ending(pairing.ANOTHER_CLUSTER), "This folder's library syncs with other computers.",
+     "Unpair it there first."),
+    (pairing.Ending(pairing.ANOTHER_CLUSTER, calling=False),
+     "Desktop's library syncs with other computers.", ""),
+    (pairing.Ending(pairing.NOT_KEPT), "Couldn't pair with Desktop.", "Nothing changed."),
+]  # fmt: skip
+
+
+@pytest.mark.parametrize(("ending", "line", "detail"), ENDINGS)
+def test_each_ending_says_why_in_amber_with_close(ending, line, detail):
+    """R20.10, R20.11, S10: each ending's line and what follows, Close its only button."""
+    said = pairing.ended_text(ending, "Desktop")
+    got = sync_app.panel_of(panel("ended", ending.calling, [t for t in said or () if t]))
+    assert (got["status"], got["line"], got["lineDetail"]) == ("ended", line, detail)
+    assert (got["close"], got["cancel"], got["pair"], got["words"]) == ("Close", False, False, "")
+
+
+def test_a_pairing_over_with_nothing_to_say_and_none_are_closed():
+    """R20.10: a side that never pressed Pair closes without a word."""
+    assert not sync_app.panel_of(None)["open"]
+    assert not sync_app.panel_of(panel("ended"))["open"]
+    assert sync_app.panel_of(panel("ended")) == sync_app.CLOSED_PANEL
+
+
+# ---------- the copies, the notice and Unpair's questions (S06, S11, S12) ----------
+
+
+def test_the_copies_are_the_clusters_members_by_order_with_their_colours_and_state():
+    """R20.12, A8.19, S06: the members but this computer, by their order, each its colour by that
+    order (this computer's its own), its state from the peers' snapshot, "Not seen yet" before
+    any; its key for Pair, offered on a copy that refused this computer as having a new key
+    (S08)."""
+    copies = [
+        a_copy("Laptop", new_key=True, computer="laptop"),
+        a_copy("Desktop", seen=NOW - timedelta(days=2), computer="desktop"),
+        a_copy("Media-PC", refused=session.NEW_KEY, computer="media-pc"),
+    ]
+    others = ("Studio-PC", "Desktop", "Media-PC", "Den-PC")
+    given = state(snap(copies=copies), cluster=standing(me="Laptop", others=others))
+    page = page_of(given, shown(), NOW, ZONE)
+    assert [(c["name"], c["colour"], c["status"], c["pair"]) for c in page["copies"]] == [
+        ("Studio-PC", 1, "Not seen yet", False),
+        ("Desktop", 2, "Last seen Dec 9", False),
+        ("Media-PC", 3, "Last seen yesterday", True),
+        ("Den-PC", 4, "Not seen yet", False),
+    ]
+    assert page["copies"][2]["detail"] == (
+        "Media-PC refused this computer: it knows this computer by another key. Pair it again."
+    )
+    assert page["copies"][2]["key"] == "04" * 32 and page["copies"][0]["computer"] == "studio-pc"
+    assert page["colour"] == 0 and page["paired"] and page["leave"]
+    assert page["leaveLine"] == (
+        "Take it out of this library's sync on every copy. The music stays here."
+    )
+    assert page["unpairNote"] == "Unpairing doesn't take the music off that computer."
+
+
+def test_a_copy_not_paired_lists_no_copies_and_offers_no_unpair_this_computer():
+    """R20.6, R20.12: Unpair this computer only while paired; no list once out, the notice in its
+    place (S11), this computer keeping its colour."""
+    given = state(snap(copies=[a_copy("Desktop")]), cluster=standing(False, me="Laptop"))
+    page = page_of(given, shown(), NOW, ZONE)
+    assert page["copies"] == [] and not page["paired"] and not page["leave"]
+    assert page["leaveLine"] == "" and page["unpairNote"] == "" and page["colour"] == 0
+    blocked = page_of(state(cluster=standing()), shown(blocked=sync_app.READ_ONLY), NOW, ZONE)
+    assert blocked["paired"] and not blocked["leave"]  # R20.1: nothing can be done there
+
+
+@pytest.mark.parametrize(
+    ("notice", "line", "detail"),
+    [
+        (engine.Notice("removed", "Desktop unpaired this computer on Dec 11.",
+                       "It no longer syncs with the others. The music stays here; Find computers "
+                       "pairs it again."),
+         "Desktop unpaired this computer on Dec 11",
+         "It no longer syncs with the others. The music stays here; Find computers pairs it "
+         "again."),
+        (engine.Notice("left", "This computer left sync on Dec 11.",
+                       "The music stays here; Find computers pairs it again."),
+         "This computer left sync on Dec 11",
+         "The music stays here; Find computers pairs it again."),
+        (engine.Notice("void", "Laptop was unpaired before its pairing of this computer reached "
+                       "Studio-PC.", "Find computers pairs it again."),
+         "Laptop was unpaired before its pairing of this computer reached Studio-PC",
+         "Find computers pairs it again."),
+    ],
+)  # fmt: skip
+def test_the_notice_takes_the_lists_place_until_its_x_closes_it(notice, line, detail):
+    """R20.12, S11: each notice as its heading and what follows; closed, gone."""
+    page = page_of(state(cluster=standing(False), notice=notice), shown(), NOW, ZONE)
+    assert page["notice"] == {"shown": True, "line": line, "detail": detail}
+    assert page["copies"] == []
+    closed = page_of(state(notice=replace(notice, closed=True)), shown(), NOW, ZONE)
+    assert closed["notice"]["shown"] is False
+
+
+def test_unpairs_questions_name_the_computers_and_ask_nothing_of_a_stranger():
+    """R20.12, S12: a copy's line's question names it; Unpair this computer's names the others by
+    their order; none for a computer not in the cluster, this computer's own line, or a copy not
+    paired."""
+    cluster = standing(me="Laptop", others=("Desktop", "Studio-PC", "Media-PC"))
+    assert sync_app.unpair_asked(cluster, "media-pc") == {
+        "open": True,
+        "title": "Unpair Media-PC?",
+        "detail": "It takes Media-PC out of sync on every copy. The music stays on Media-PC.",
+        "computer": "media-pc",
+    }
+    assert sync_app.leave_asked(cluster) == {
+        "open": True,
+        "title": "Unpair this computer?",
+        "detail": "It stops syncing with Desktop, Studio-PC and Media-PC. The music stays here.",
+        "computer": "",
+    }
+    assert sync_app.unpair_asked(cluster, "kitchen") is None
+    assert sync_app.unpair_asked(cluster, "laptop") is None
+    assert sync_app.unpair_asked(None, "desktop") is None
+    assert sync_app.leave_asked(standing(False)) is None and sync_app.leave_asked(None) is None
+    assert sync_app.asked("No question here") == ("No question here", "")
+
+
+def test_the_cards_icon_follows_the_cluster_paired_and_goes_once_out(bridge):
+    """R20.7, R20.12, S11: the icon once the engine says the library is paired; gone once this
+    computer is out."""
+    bridge.setOn(True)
+    bridge._take(state(cluster=standing()))
+    assert bridge.property("cardShown")["shown"]
+    bridge._take(state(cluster=standing(False)))
+    assert not bridge.property("cardShown")["shown"]
+    bridge._take(state())
+    assert not bridge.property("cardShown")["shown"]
+
+
 # ---------- the bridge, over a fake engine ----------
 
 
@@ -782,6 +1034,9 @@ def test_add_by_address_keeps_it_tries_it_and_remove_takes_it_off(bridge):
     assert bridge.property("pageShown")["addError"].startswith("A host name or an address")
     bridge.addAddress("10.0.0.5")  # the port this computer's, when none is typed
     assert ("add_address", "10.0.0.5", 22719) in made.calls
+    # asked its name with Find's (R20.10, #177 item 13): Find computers pressed for it
+    assert made.calls[-2:] == [("add_address", "10.0.0.5", 22719), ("find", True)]
+    bridge._take(state(finding=True))
     bridge.addAddress("10.0.0.5:22718")
     assert bridge.property("pageShown")["addError"] == "10.0.0.5:22718 is added already"
     bridge.addAddress("[fd12::5]:22720")
@@ -822,8 +1077,9 @@ def test_a_root_found_read_only_stops_sync_and_back_writable_starts_it(qapp):
     """R20.1, R1.5.2: blocked, nothing runs nor can be turned on, and the card shows nothing;
     writable again, sync runs as its setting says."""
     maker = Maker()
-    b = Sync(settings.Sync(on=True), "Studio-PC", maker, blocked=sync_app.READ_ONLY, paired=True)
+    b = Sync(settings.Sync(on=True), "Studio-PC", maker, blocked=sync_app.READ_ONLY)
     try:
+        b._take(state(cluster=standing()))  # paired, as a State from before said
         assert maker.made == [] and not b.property("cardShown")["shown"]
         b.setOn(False)
         b.find()
@@ -846,13 +1102,14 @@ def test_the_network_changed_reaches_the_engine_and_after_close_states_are_dropp
     made = bridge.maker.made[0]
     bridge.network_changed()
     assert made.calls[-1] == ("network_changed",)
-    bridge.set_paired(True)
+    paired = state(cluster=standing())
+    bridge._take(paired)
     assert bridge.property("cardShown")["shown"]
     bridge.close()
     assert made.calls[-1] == ("close",)
     made.on_state(state())
     qtbot.wait(50)  # queued, and dropped: the bridge is closed
-    assert bridge.state is None
+    assert bridge.state is paired
 
 
 def test_a_command_copied_is_on_the_clipboard(bridge):
@@ -860,12 +1117,137 @@ def test_a_command_copied_is_on_the_clipboard(bridge):
     assert QGuiApplication.clipboard().text() == "sudo ufw allow 22718/tcp"
 
 
-def test_the_real_engine_is_made_with_the_key_folder_the_id_and_zeroconf(tmp_path):
-    make = sync_app.engine_maker(str(tmp_path), "id-1")
+def test_the_real_engine_is_made_with_the_key_folder_the_id_the_root_and_zeroconf(tmp_path):
+    """A8.19: the engine on the music folder, its index's key as the app opened it (A2.9)."""
+    root = engine.RootFolder(str(tmp_path / "Music"), str(tmp_path / "roots"), index="key-1")
+    make = sync_app.engine_maker(str(tmp_path), "id-1", root)
     e = make(engine.Config(), lambda s: None, lambda: None)
     assert isinstance(e, engine.Engine) and e.folder == str(tmp_path) and e.computer == "id-1"
-    assert type(e.finder).__name__ == "ZeroconfFinder" and e.cluster == session.Cluster()
+    assert type(e.finder).__name__ == "ZeroconfFinder" and e._root is root
+    assert root.index() == "key-1"
     e.close()
+    other = sync_app.engine_maker(str(tmp_path), "id-1", finder=lambda: None)
+    assert other(engine.Config(), lambda s: None, lambda: None).finder is None
+
+
+def test_a_folder_holding_a_cluster_makes_the_engine_at_once_while_sync_is_off(tmp_path, qapp):
+    """R20.7, R20.12: a folder that was paired shows its card's icon, its copies and its notice
+    while sync is off, so its engine is made at once (it listens only once sync is on)."""
+    assert not sync_app.holds_cluster(str(tmp_path))
+    (tmp_path / ".musikata" / "sync").mkdir(parents=True)
+    (tmp_path / ".musikata" / "sync" / "cluster.json").write_text("{}")
+    assert sync_app.holds_cluster(str(tmp_path))
+    maker = Maker()
+    b = Sync(settings.Sync(on=False), "Laptop", maker, held=True)
+    try:
+        [made] = maker.made
+        assert made.config.on is False and made.calls == [("start",)]
+        b._take(state(snap(on=False), cluster=standing()))
+        card = b.property("cardShown")
+        assert (card["shown"], card["tip"]) == (True, "Sync is off")
+    finally:
+        b.close()
+    blocked = Sync(settings.Sync(), "Laptop", maker, blocked=sync_app.READ_ONLY, held=True)
+    assert len(maker.made) == 1  # R20.1: never on a root that can't be written
+    blocked.close()
+
+
+def test_a_pick_pair_again_and_the_dialogs_buttons_reach_the_engine(bridge):
+    """R20.10, R20.12: a row picked pairs with its key; Pair again with the refused key, again;
+    the panel's and the request's Pair, and their Cancel, Done and Close (each closes it)."""
+    bridge.pick("d1" * 32)  # no engine yet: nothing
+    bridge.setOn(True)
+    made = bridge.maker.made[0]
+    bridge.pick("d1" * 32)
+    bridge.pick("")
+    bridge.pairAgain("cd" * 32)
+    bridge.pair(7)
+    bridge.cancel(8)
+    assert made.calls[1:] == [
+        ("pair", "d1" * 32),
+        ("pair", "cd" * 32, True),
+        ("answer", engine.PAIR, 7),  # each names the pairing its dialog shows
+        ("answer", engine.CLOSE, 8),
+    ]
+    bridge.set_blocked(sync_app.READ_ONLY)  # R20.1: nothing paired from a readonly root
+    bridge.pick("d1" * 32)
+    bridge.pairAgain("cd" * 32)
+    assert made.calls[-1] == ("set_on", False)
+
+
+def test_unpair_asks_first_and_only_its_unpair_unpairs(bridge):
+    """R20.12, S12: Unpair on a copy's line and Unpair this computer each ask first; Cancel, the
+    default, does nothing; Unpair unpairs that computer, or this one; a question left open as this
+    copy goes out closes."""
+    bridge.setOn(True)
+    made = bridge.maker.made[0]
+    bridge._take(state(cluster=standing()))
+    assert not bridge.property("questionShown")["open"]
+    bridge.askUnpair("laptop")
+    question = bridge.property("questionShown")
+    assert (question["title"], question["computer"]) == ("Unpair Laptop?", "laptop")
+    assert bridge.property("dialogOpen")
+    bridge.answerUnpair(False)
+    assert not bridge.property("questionShown")["open"] and made.calls == [("start",)]
+    bridge.askUnpair("laptop")
+    bridge.answerUnpair(True)
+    bridge.askLeave()
+    assert bridge.property("questionShown")["title"] == "Unpair this computer?"
+    bridge.answerUnpair(True)
+    assert made.calls[1:] == [("unpair", "laptop"), ("unpair_self",)]
+    bridge.askLeave()
+    bridge._take(state(cluster=standing(False)))  # out meanwhile: nothing left to ask
+    assert not bridge.property("questionShown")["open"]
+    bridge.answerUnpair(True)
+    assert made.calls[-1] == ("unpair_self",) and len(made.calls) == 3
+    bridge.askUnpair("kitchen")  # not in the cluster: no question
+    assert not bridge.property("questionShown")["open"]
+
+
+def test_the_notices_x_reaches_the_engine(bridge):
+    bridge.closeNotice()  # no engine: nothing
+    bridge.setOn(True)
+    bridge.closeNotice()
+    assert bridge.maker.made[0].calls[-1] == ("close_notice",)
+
+
+def test_a_request_coming_up_is_said_once_so_the_window_opens_over_it(bridge, qtbot):
+    """R20.10, #177's decision 12: the window opens with the request on top; said as it comes,
+    not again while it stays."""
+    asked = []
+    bridge.requested.connect(lambda: asked.append(1))
+    bridge.setOn(True)
+    request = panel("words", False, [pairing.request_text()])
+    bridge._take(state(request=request))
+    bridge._take(state(request=request))
+    assert asked == [1] and bridge.property("requestShown")["open"]
+    assert bridge.property("dialogOpen")
+    bridge._take(state())
+    bridge._take(state(request=request))
+    assert asked == [1, 1]
+
+
+def test_a_folder_given_another_id_is_opened_again_once_its_dialogs_are_closed(qapp):
+    """R20.11, A2.9: an empty folder takes the other's library id and its index moves under it;
+    the root is opened again over it once the panel and the request are closed, once."""
+    maker = Maker()
+    b = Sync(settings.Sync(on=True), "Laptop", maker, index="old-key")
+    moved = []
+    b.indexMoved.connect(lambda: moved.append(1))
+    try:
+        b._take(state(index="old-key"))
+        b._take(state(index="new-key", pairing=panel("paired", lines=["Paired with Desktop"])))
+        assert moved == []  # Done not pressed yet
+        b._take(state(index="new-key"))
+        b._take(state(index="new-key"))
+        assert moved == [1]
+    finally:
+        b.close()
+    unknown = Sync(settings.Sync(on=True), "Laptop", maker)  # no index given: nothing to compare
+    unknown.indexMoved.connect(lambda: moved.append(2))
+    unknown._take(state(index="new-key"))
+    assert moved == [1]
+    unknown.close()
 
 
 # ---------- the page and the card in the window ----------
@@ -952,14 +1334,50 @@ S08_STATE = state(
 )
 
 
+FOUND = (
+    engine.Found("Media-PC", "192.168.1.45", True, "e1" * 32, "Paired"),
+    engine.Found("Den-PC", "192.168.1.60", False, "d1" * 32, ""),
+    engine.Found("Office-PC", "10.8.0.6:22718", False, "f1" * 32, "Added"),
+)
+PAIRED_STATE = replace(S06_STATE, cluster=standing(), finding=True, found=FOUND)
+ROOM = ["Paired with Desktop: 212 GB needed, 640 GB free", pairing.ARRIVES]
+
+
+def ended(i):
+    ending, line, detail = ENDINGS[i]
+    return panel("ended", ending.calling, [t for t in (line, detail) if t])
+
+
+LEFT = engine.Notice("left", "This computer left sync on Dec 11.", "The music stays here; Find "
+                     "computers pairs it again.")  # fmt: skip
+# the dialogs (S09, S10, X09, S12) and the paired page's states (S06, S11), each over the page
+DIALOG_STATES = {
+    "paired": (PAIRED_STATE, {}),
+    "s09": (replace(PAIRED_STATE, pairing=panel("words", lines=["x"])), {}),
+    "s09-waiting": (state(pairing=panel("waiting", lines=["x"])), {}),
+    "s09-paired": (state(pairing=panel("paired", lines=ROOM)), {}),
+    "s10-room": (state(pairing=ended(5)), {}),
+    "s10-cluster": (state(pairing=ended(7)), {}),
+    "s10-busy": (state(pairing=ended(3)), {}),
+    "x09": (state(request=panel("words", False, ["x"], clash=True)), {}),
+    "x09-again": (state(request=panel("words", False, ["x"], again=True)), {}),
+    "x09-ended": (state(request=replace(ended(8), calling=False)), {}),
+    "s11": (state(cluster=standing(False), notice=LEFT), {}),
+    "s12": (PAIRED_STATE, {"question": sync_app.leave_asked(standing())}),
+    "s12-copy": (PAIRED_STATE, {"question": sync_app.unpair_asked(standing(), "media-pc")}),
+}
+
+
 @pytest.mark.slow
 def test_the_page_draws_each_state_of_the_mockups_and_the_empty_ones_without_a_fault(
     shell, qtbot, qtlog
 ):
     """S06, S08 and the page's other states, in both themes at the mockups' size and the design
     point (R6.2.1): off and never run; on with S06's copies and refusals; S08's refused lines;
-    Find computers' answers on a Public network; read-only; every text in its box, no QML
-    warning."""
+    Find computers' answers on a Public network; read-only; paired, Find's rows with their pills,
+    the copies with Unpair and Unpair this computer; the pairing panel at each stage and its
+    longest endings (S09, S10), the request with its warnings (X09), the notice (S11) and Unpair's
+    questions (S12): every text in its box, no QML warning."""
     open_sync(shell, qtbot)
     b = shell.sync
     states = {
@@ -982,6 +1400,7 @@ def test_the_page_draws_each_state_of_the_mockups_and_the_empty_ones_without_a_f
             ),
             {"adding": True},
         ),
+        **DIALOG_STATES,
     }
     for theme in ("dark", "light"):
         shell.prefs.setTheme(theme)
@@ -991,6 +1410,8 @@ def test_the_page_draws_each_state_of_the_mockups_and_the_empty_ones_without_a_f
                 lambda s=size: (shell.window.width(), shell.window.height()) == s, timeout=WAIT
             )
             for name, (given, more) in states.items():
+                more = dict(more)
+                b._question = more.pop("question", None)
                 b._shown = replace(
                     b._shown,
                     **{"blocked": "", "adding": False, **more},
@@ -1063,8 +1484,7 @@ def test_the_cards_icon_shows_once_paired_its_tooltip_the_state_and_a_click_open
     assert not icon.isVisible()
     b = shell.sync
     b.setOn(True)
-    b._take(state(snap(copies=[a_copy(presence=Presence.ONLINE)])))
-    b.set_paired(True)
+    b._take(state(snap(copies=[a_copy(presence=Presence.ONLINE)]), cluster=standing()))
     qtbot.waitUntil(lambda: icon.isVisible(), timeout=WAIT)
     assert b.property("cardShown")["tip"] == "Fully synced"
     assert not find(shell, "rootSyncLine").isVisible()  # no songs move (#179)
@@ -1124,3 +1544,254 @@ def test_the_tray_icons_tooltip_is_the_cards_sync_state_once_it_shows_else_the_f
     assert sync_app.tray_state({"shown": True, "tip": "Fully synced"}, "~/Music") == "Fully synced"
     assert sync_app.tray_state({"shown": False, "tip": ""}, "~/Music") == "~/Music"
     assert sync_app.tray_state({}, "") == ""
+
+
+@pytest.mark.slow
+def test_the_pairing_controls_clicked_do_what_they_say_and_cancel_is_the_default(shell, qtbot):
+    """R20.10, R20.12, S06, S09, S11, S12, X09: a row of Find computers clicked picks it; the
+    panel's Pair and Cancel; the request's Enter is its Cancel, the default, and its Pair pairs;
+    Unpair this computer and a copy's Unpair ask first, Enter cancelling and Unpair unpairing;
+    Pair again on a refused line; the notice's × closes it."""
+    open_sync(shell, qtbot)
+    b = shell.sync
+    b.setOn(True)
+    made = b._make.made[0]
+
+    def take(given):
+        b._take(given)
+        settle(shell, qtbot)
+
+    def done(call):
+        qtbot.waitUntil(lambda: made.calls[-1] == call, timeout=WAIT)
+
+    take(PAIRED_STATE)
+    click(shell, find(shell, "syncFound_2"))
+    done(("pair", "f1" * 32))
+    click(shell, find(shell, "syncPairAgain_1"))
+    done(("pair", "ab" * 32, True))
+    take(replace(PAIRED_STATE, pairing=panel("words", lines=["x"], serial=4)))
+    assert find(shell, "pairingPanel").isVisible()
+    click(shell, find(shell, "pairingPair"))
+    done(("answer", engine.PAIR, 4))  # the pairing it shows named
+    click(shell, find(shell, "pairingCancel"))
+    done(("answer", engine.CLOSE, 4))
+    take(state(request=panel("words", False, ["x"], serial=5)))
+    card = find(shell, "pairRequest")
+    assert card.isVisible() and card.hasActiveFocus()
+    n = len(made.calls)
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)  # Cancel, the default
+    done(("answer", engine.CLOSE, 5))
+    click(shell, find(shell, "requestPair"))
+    done(("answer", engine.PAIR, 5))
+    assert made.calls[n:] == [("answer", engine.CLOSE, 5), ("answer", engine.PAIR, 5)]
+    take(PAIRED_STATE)
+    assert not find(shell, "pairRequest").isVisible()
+    click(shell, find(shell, "syncLeave"))
+    qtbot.waitUntil(lambda: find(shell, "unpairQuestion").isVisible(), timeout=WAIT)
+    assert find(shell, "unpairTitle").property("text") == "Unpair this computer?"
+    QTest.keyClick(shell.window, Qt.Key.Key_Return)  # Cancel, the default
+    qtbot.waitUntil(lambda: not find(shell, "unpairQuestion").isVisible(), timeout=WAIT)
+    assert ("unpair_self",) not in made.calls
+    click(shell, find(shell, "syncCopyUnpair_2"))
+    qtbot.waitUntil(lambda: find(shell, "unpairQuestion").isVisible(), timeout=WAIT)
+    assert find(shell, "unpairTitle").property("text") == "Unpair Media-PC?"
+    click(shell, find(shell, "unpairYes"))
+    done(("unpair", "media-pc"))
+    take(state(cluster=standing(False), notice=LEFT))
+    assert find(shell, "syncNoticeLine").property("text") == "This computer left sync on Dec 11"
+    assert not find(shell, "leaveRow").isVisible()
+    click(shell, find(shell, "syncNoticeClose"))
+    done(("close_notice",))
+
+
+# ---------- the session: the window over a request, and the root opened again ----------
+
+
+@pytest.fixture
+def running(tmp_path, qtbot):
+    env = {"MUSIKATA_DATA": str(tmp_path / "data"), "HOME": str(tmp_path)}
+    s = app.Session(env, FakeClock(), False, lambda: ThreadPoolExecutor(1))
+    music = tmp_path / "Music"
+    music.mkdir()
+    s.start(str(music))
+    s.show()
+    qtbot.waitUntil(lambda: not s.library.scanning, timeout=WAIT)
+    yield s
+    s.close()
+
+
+@pytest.mark.slow
+def test_a_request_opens_the_window_over_whatever_is_open(running, qtbot):
+    """R20.10, #177's decision 12: released, the window is asked for as Open asks (`lifted`);
+    the mini player goes to full size, where the request has its room."""
+    lifted = []
+    running.lifted.connect(lambda: lifted.append(1))
+    shell = running.shell
+    shell.mini.toggle()
+    qtbot.waitUntil(lambda: shell.mini.property("opened"), timeout=WAIT)
+    shell.sync.requested.emit()
+    qtbot.waitUntil(lambda: not shell.mini.property("opened"), timeout=WAIT)
+    assert lifted == []
+    running.release()
+    shell.sync.requested.emit()
+    assert lifted == [1]
+
+
+@pytest.mark.slow
+def test_a_folder_given_another_id_opens_again_its_settings_at_sync(running, qtbot):
+    """R20.11, A2.9: once the panel is closed, the root opens again in the window's place, over
+    its index where it is now, and Settings, open at Sync, opens there again; released, it opens
+    again as the window is made."""
+    old = running.shell
+    app.open_settings(old.prefs, "sync")
+    old.sync.indexMoved.emit()
+    qtbot.waitUntil(lambda: running.shell is not old, timeout=WAIT)
+    new = running.shell
+    assert new.prefs.property("opened") and new.prefs.property("group") == "sync"
+    qtbot.waitUntil(lambda: not running.library.scanning, timeout=WAIT)
+    running.release()
+    new.sync.indexMoved.emit()
+    qtbot.wait(20)
+    assert running.shell is new  # no window: nothing yet
+    running.reopen()
+    assert running.shell is not new and running.window.isVisible()
+    assert running.shell.prefs.property("group") == "sync"
+
+
+# ---------- two bridges, each over a real engine, pairing on loopback ----------
+
+
+@pytest.mark.slow
+def test_two_bridges_pair_their_engines_over_tls_on_loopback(tmp_path, qtbot):
+    """R20.10, R20.11, R20.12, A8.19: what the page and the dialogs do reaches real engines, and
+    what the engines do comes back: Studio adds Laptop's address and finds it "Added", picks it,
+    Laptop's request comes up, both show the same words and press Pair; both are paired, the
+    room line on Laptop, whose empty folder took Studio's library id and is opened again once its
+    dialog is done; both cards show the icon, each lists the other, and Unpair this computer on
+    Laptop leaves it out, its notice in the list's place."""
+    from test_sync_engine import IDS, KEYS, LIB, ShiftClock, music
+
+    from musikata_core.sync import lan, store
+
+    def maker(who, folder):
+        keys_at = tmp_path / who / "settings"
+        store.load_key(str(keys_at), new_key=lambda: KEYS[who])
+
+        def make(config, on_state, on_reached):
+            return engine.Engine(
+                str(keys_at), IDS[who], replace(config, port=0), root=folder, host="127.0.0.1",
+                addresses=lambda: ["127.0.0.1"], ask_firewall=lambda: "inactive\ninactive\n",
+                ask_public=lambda: lan.UNKNOWN, clock=ShiftClock(), zone=UTC,
+                on_state=on_state, on_reached=on_reached,
+            )  # fmt: skip
+
+        return make
+
+    folders = {
+        "Studio": music(tmp_path, "Studio", LIB, ["a.mp3"]),
+        "Laptop": music(tmp_path, "Laptop"),
+    }
+    bridges = {
+        who: Sync(settings.Sync(on=True), who, maker(who, f), clock=FakeClock(NOW),
+                  index=f.index(), platform="linux")
+        for who, f in folders.items()
+    }  # fmt: skip
+    studio, laptop = bridges["Studio"], bridges["Laptop"]
+    asked, moved = [], []
+    laptop.requested.connect(lambda: asked.append(1))
+    laptop.indexMoved.connect(lambda: moved.append(1))
+    try:
+        qtbot.waitUntil(lambda: laptop.state is not None and bool(laptop.state.port), timeout=WAIT)
+        studio.addAddress(f"127.0.0.1:{laptop.state.port}")
+        page = lambda: studio.property("pageShown")  # noqa: E731
+        qtbot.waitUntil(lambda: [f["pill"] for f in page()["found"]] == ["Added"], timeout=WAIT)
+        [row] = page()["found"]
+        assert row["name"] == "Laptop"
+        studio.pick(row["key"])
+        words = lambda b, which: b.property(which)["words"]  # noqa: E731
+        qtbot.waitUntil(lambda: words(laptop, "requestShown") != "", timeout=WAIT)
+        qtbot.waitUntil(lambda: words(studio, "panelShown") != "", timeout=WAIT)
+        assert words(studio, "panelShown") == words(laptop, "requestShown") and asked == [1]
+        assert laptop.property("requestShown")["title"] == "Pair with 'Studio'?"
+        assert laptop.property("requestShown")["from"].startswith("From 127.0.0.1")
+        serial = lambda b, which: b.property(which)["serial"]  # noqa: E731
+        assert serial(studio, "panelShown") > 0 and serial(laptop, "requestShown") > 0
+        studio.pair(serial(studio, "panelShown"))
+        laptop.pair(serial(laptop, "requestShown"))
+        status = lambda b, which: b.property(which)["status"]  # noqa: E731
+        qtbot.waitUntil(lambda: status(studio, "panelShown") == "paired", timeout=WAIT)
+        qtbot.waitUntil(lambda: status(laptop, "requestShown") == "paired", timeout=WAIT)
+        assert studio.property("panelShown")["line"] == "Paired with Laptop"
+        filled = laptop.property("requestShown")
+        assert filled["line"].startswith("Paired with Studio: ") and filled["close"] == "Done"
+        assert moved == []  # its dialog still open
+        studio.cancel(serial(studio, "panelShown"))
+        laptop.cancel(serial(laptop, "requestShown"))
+        qtbot.waitUntil(lambda: moved == [1], timeout=WAIT)
+        assert folders["Laptop"].library() == LIB
+        for b, other in ((studio, "Laptop"), (laptop, "Studio")):
+            qtbot.waitUntil(lambda b=b: b.property("cardShown")["shown"], timeout=WAIT)
+            assert [c["name"] for c in b.property("pageShown")["copies"]] == [other]
+            assert not b.property("panelShown")["open"] and not b.property("requestShown")["open"]
+        laptop.askLeave()
+        assert laptop.property("questionShown")["detail"].startswith("It stops syncing with Studio")
+        laptop.answerUnpair(True)
+        qtbot.waitUntil(lambda: laptop.property("pageShown")["notice"]["shown"], timeout=WAIT)
+        assert laptop.property("pageShown")["copies"] == []
+        assert not laptop.property("cardShown")["shown"]
+    finally:
+        for b in bridges.values():
+            b.close()
+
+
+def test_one_key_serves_every_library_each_folder_paired_apart(tmp_path):
+    """R20.2, R20.9: the engine of each music folder (a USB drive's beside the home one) reads
+    the one key in the shared settings folder, and keeps its own folder's cluster."""
+    made = []
+    for name in ("Music", "USB"):
+        folder = engine.RootFolder(str(tmp_path / name), str(tmp_path / "roots"), index=name)
+        (tmp_path / name).mkdir()
+        e = sync_app.engine_maker(str(tmp_path / "settings"), "id-1", folder, lambda: None)(
+            engine.Config(), lambda s: None, lambda: None
+        )
+        made.append(e)
+        e.start()
+    try:
+        prints = {e.state().fingerprint for e in made}
+        assert len(prints) == 1 and prints != {""}
+        assert [e._root.index() for e in made] == ["Music", "USB"]
+        assert [e.state().cluster for e in made] == [None, None]  # neither paired yet
+    finally:
+        for e in made:
+            e.close()
+
+
+def test_the_tours_sync_screens_draw_what_their_mockups_draw(bridge):
+    """A1.6, S06, S09 to S12, X09: each Sync screen of the tour shown through the bridge as its
+    mockup draws it, on a root that can be written, no engine made; any other screen as before
+    sync ran."""
+    bridge.set_blocked(sync_app.READ_ONLY)  # the tour's demo library, mounted read-only
+    seen = {}
+    for screen in ("S06", "S09", "S10", "S11", "S12", "X09"):
+        bridge.go(*tour.sync_shown(screen, NOW))
+        seen[screen] = (
+            bridge.property("pageShown"),
+            bridge.property("panelShown"),
+            bridge.property("requestShown"),
+            bridge.property("questionShown"),
+        )
+    page, _, _, _ = seen["S06"]
+    assert page["name"] == "Studio-PC" and page["blocked"] == "" and page["leave"]
+    assert [f["pill"] for f in page["found"]] == ["Paired", "", "Added"]
+    assert [c["name"] for c in page["copies"]] == ["Desktop", "Laptop", "Media-PC"]
+    assert [r["pairAgain"] for r in page["refusals"]] == [False, True]
+    assert seen["S09"][1]["words"] == "maple · drift · onion" and seen["S09"][1]["pair"]
+    assert seen["S10"][1]["line"] == "The words didn't match"
+    assert seen["S11"][0]["notice"]["line"].startswith("Desktop unpaired this computer on ")
+    assert seen["S12"][3]["title"] == "Unpair this computer?"
+    assert seen["X09"][2]["title"] == "Pair with 'Desktop'?"
+    assert seen["X09"][2]["from"] == "From 192.168.1.37"
+    assert bridge.property("cardShown")["shown"]  # X09: the library paired
+    bridge.go(*tour.sync_shown(None, NOW))
+    assert bridge.state is None and not bridge.property("cardShown")["shown"]
+    assert bridge.maker.made == []

@@ -4,13 +4,17 @@ import "."
 
 // Settings › Sync (R13.12, R20.6, S06-settings-sync), its rows in R20.6's order: Sync on or off,
 // with the line before it is first turned on (R20.5); Name and port, this computer's colour, name
-// and port and its address, or why the port can't be opened (R20.4); Find computers and Add by
-// address…, what Find computers found (R20.10) and the addresses added (R20.3); the list of copies,
-// each with its colour, and the note on unpairing (R20.12), only while there are any; Refused, a
-// line per key refused with Pair again, Explain and Dismiss (A8.6), only while there are any; and
-// the firewall help (R20.5), with the Public network's line (A8.5). A root that can't be written
-// says so at the top, and Find computers and Add by address… wait (R20.1). What it shows and does
-// is the bridge's (musikata.sync); this only lays it out.
+// and port and its address, or why the port can't be opened (R20.4); Unpair this computer while
+// the library is paired (R20.12), which asks first; Find computers and Add by address…, what Find
+// computers found, each row picked to pair with it, "Paired" or "Added" its pill (R20.10), and the
+// addresses added (R20.3); the list of copies, each with its colour and Unpair, which asks first,
+// and the note on unpairing (R20.12), only while there are any, or in its place the notice of this
+// computer unpaired or gone (S11), closed by its ×; Refused, a line per key refused with Pair
+// again, Explain and Dismiss (A8.6), only while there are any; and the firewall help (R20.5), with
+// the Public network's line (A8.5). A root that can't be written says so at the top, and Find
+// computers and Add by address… wait (R20.1). The pairing panel and the questions are dialogs over
+// the window (Main.qml). What it shows and does is the bridge's (musikata.sync); this only lays it
+// out.
 Column {
     id: page
     required property var sync
@@ -253,6 +257,45 @@ Column {
         Rule { anchors.bottom: parent.bottom }
     }
 
+    // ---------- Unpair this computer (R20.12), while paired ----------
+
+    Item {
+        objectName: "leaveRow"
+        visible: page.shown.leave
+        width: page.width
+        height: visible ? Math.max(leaveWords.height, 36) + 26 : 0
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Unpair this computer")
+        Column {
+            id: leaveWords
+            y: 13
+            width: parent.width - leaveButton.width - 24
+            spacing: 4
+            Text {
+                text: qsTr("Unpair this computer")
+                color: Theme.text
+                font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold }
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: page.shown.leaveLine
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+        }
+        Btn {
+            id: leaveButton
+            objectName: "syncLeave"
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            height: 34
+            label: qsTr("Unpair")
+            tip: qsTr("Take this computer out of sync on every copy; it asks first")
+            onClicked: page.sync.askLeave()
+        }
+        Rule { anchors.bottom: parent.bottom }
+    }
+
     // ---------- Find computers and Add by address… ----------
 
     Item { width: 1; height: 14 }
@@ -289,30 +332,72 @@ Column {
         topPadding: 8
         text: page.shown.findStatus
     }
-    Repeater {  // what Find computers found (R20.10)
-        objectName: "syncFound"
-        model: page.shown.found
-        Item {
-            id: foundRow
-            required property var modelData
-            width: page.width
-            height: 30
-            Accessible.role: Accessible.ListItem
-            Accessible.name: foundRow.modelData.text
-            Text {
-                id: foundText
-                x: 4
-                anchors.verticalCenter: parent.verticalCenter
-                text: foundRow.modelData.text
-                color: Theme.text
-                font { family: Theme.sans; pixelSize: 13 }
-            }
-            Chip {
-                anchors { left: foundText.right; leftMargin: 10; verticalCenter: parent.verticalCenter }
-                visible: foundRow.modelData.paired
-                tone: "ok"
-                label: qsTr("Paired")
-                tip: qsTr("Already in this library's computers")
+    Item { width: 1; height: 10; visible: page.shown.found.length > 0 }
+    Rectangle {  // what Find computers found (R20.10), each row picked to pair with it
+        objectName: "syncFoundList"
+        visible: page.shown.found.length > 0
+        width: page.width
+        height: foundColumn.height + 2
+        radius: 10
+        color: Theme.surface
+        border.color: Theme.border
+        Column {
+            id: foundColumn
+            y: 1
+            width: parent.width
+            Repeater {
+                objectName: "syncFound"
+                model: page.shown.found
+                Rectangle {
+                    id: foundRow
+                    required property var modelData
+                    required property int index
+                    objectName: "syncFound_" + foundRow.index
+                    width: foundColumn.width
+                    height: 40
+                    radius: 10
+                    color: foundHover.hovered ? Theme.hover : "transparent"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: foundRow.modelData.text
+                    Accessible.description: [foundRow.modelData.pill, qsTr("Pair with this computer")].filter(t => t).join(" · ")
+                    HoverHandler { id: foundHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: page.sync.pick(foundRow.modelData.key) }
+                    Ring { onActivated: page.sync.pick(foundRow.modelData.key) }
+                    ToolTip.visible: foundHover.hovered
+                    ToolTip.text: qsTr("Pair with this computer")
+                    ToolTip.delay: 400
+                    Rectangle { visible: foundRow.index > 0; x: 12; width: parent.width - 24; height: 1; color: Theme.border }
+                    Icon {
+                        id: foundIcon
+                        x: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "computer"
+                        size: 16
+                        color: Theme.muted
+                    }
+                    Text {
+                        id: foundName
+                        anchors { left: foundIcon.right; leftMargin: 10; verticalCenter: parent.verticalCenter }
+                        text: foundRow.modelData.name
+                        color: Theme.text
+                        font { family: Theme.sans; pixelSize: 13; weight: Font.DemiBold }
+                    }
+                    Text {
+                        anchors { left: foundName.right; right: foundPill.left; rightMargin: 10; baseline: foundName.baseline }
+                        elide: Text.ElideRight
+                        text: " · " + foundRow.modelData.address
+                        color: Theme.muted
+                        font { family: Theme.sans; pixelSize: 13 }
+                    }
+                    Chip {
+                        id: foundPill
+                        anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                        visible: foundRow.modelData.pill !== ""
+                        tone: foundRow.modelData.paired ? "quiet" : "accent"
+                        label: foundRow.modelData.pill
+                        tip: foundRow.modelData.pillTip
+                    }
+                }
             }
         }
     }
@@ -400,9 +485,66 @@ Column {
     // ---------- the copies (R20.12) ----------
 
     Caps {
-        visible: page.shown.copies.length > 0
+        visible: page.shown.copies.length > 0 || page.shown.notice.shown
         text: qsTr("COPIES")
         Accessible.ignored: true
+    }
+    Rectangle {  // why this computer is out, in the list's place (S11), until its × closes it
+        objectName: "syncNotice"
+        visible: page.shown.notice.shown
+        width: page.width
+        height: noticeWords.height + 28
+        radius: 10
+        color: Theme.warnSoft
+        border.color: Qt.rgba(Theme.warn.r, Theme.warn.g, Theme.warn.b, 0.6)
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: page.shown.notice.line
+        Accessible.description: page.shown.notice.detail
+        Icon {
+            x: 16
+            y: 16
+            name: "attention"
+            size: 18
+            color: Theme.warn
+        }
+        Column {
+            id: noticeWords
+            x: 46
+            y: 14
+            width: parent.width - x - 52
+            spacing: 4
+            Text {
+                objectName: "syncNoticeLine"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: page.shown.notice.line
+                color: Theme.text
+                font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold }
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: page.shown.notice.detail
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+        }
+        Item {
+            objectName: "syncNoticeClose"
+            anchors { right: parent.right; rightMargin: 8; top: parent.top; topMargin: 8 }
+            width: 28
+            height: 28
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
+            Rectangle { anchors.fill: parent; radius: 14; color: noticeCloseHover.hovered ? Theme.hover : "transparent" }
+            Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted }
+            HoverHandler { id: noticeCloseHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: page.sync.closeNotice() }
+            Ring { onActivated: page.sync.closeNotice() }
+            ToolTip.visible: noticeCloseHover.hovered
+            ToolTip.text: qsTr("Close")
+            ToolTip.delay: 400
+        }
     }
     Rectangle {
         objectName: "syncCopies"
@@ -480,12 +622,25 @@ Column {
                         color: Theme.muted
                         font { family: Theme.sans; pixelSize: 12 }
                     }
-                    Btn {
+                    Row {
                         id: unpair
                         anchors { right: parent.right; rightMargin: 10; top: parent.top; topMargin: 6 }
-                        height: 28
-                        label: qsTr("Unpair")
-                        later: qsTr("Pairing comes in a later version")
+                        spacing: 8
+                        Btn {  // S08: a copy that refused this computer as having a new key
+                            objectName: "syncCopyPair_" + copyRow.index
+                            visible: copyRow.modelData.pair === true
+                            height: 28
+                            label: qsTr("Pair")
+                            tip: qsTr("Pair with this computer again, under its new key")
+                            onClicked: page.sync.pairAgain(copyRow.modelData.key)
+                        }
+                        Btn {
+                            objectName: "syncCopyUnpair_" + copyRow.index
+                            height: 28
+                            label: qsTr("Unpair")
+                            tip: qsTr("Take this computer out of sync on every copy; it asks first")
+                            onClicked: page.sync.askUnpair(copyRow.modelData.computer)
+                        }
                     }
                 }
             }
@@ -548,10 +703,12 @@ Column {
                         anchors { right: parent.right; rightMargin: 10; bottom: parent.bottom; bottomMargin: 6 }
                         spacing: 8
                         Btn {
+                            objectName: "syncPairAgain_" + refusal.index
                             visible: refusal.modelData.pairAgain
                             height: 24
                             label: qsTr("Pair again")
-                            later: qsTr("Pairing comes in a later version")
+                            tip: qsTr("Pair with this computer again, under its new key")
+                            onClicked: page.sync.pairAgain(refusal.modelData.fingerprint)
                         }
                         Chip {  // Explain's time left, in its place
                             visible: refusal.modelData.explaining !== ""
