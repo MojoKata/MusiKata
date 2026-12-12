@@ -6,7 +6,7 @@ Why: a field that says the songs share a value they don't, or an edit that write
 field the user left alone, changes many files at once in a way the user never asked for; and a
 count of what will change that doesn't match what Save writes makes the user trust neither."""
 
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from musikata_core.tags import Job, Tags, edit
@@ -149,7 +149,6 @@ def test_the_rating_is_its_stars_mixed_until_set_and_0_clears_it():
     assert change_of("rating", "9", shown["rating"], rated[2]) == {}
 
 
-@settings(max_examples=50, derandomize=True)
 @given(
     st.lists(st.sampled_from(["Lumen Drift", "lumen drift", "Mara Okafor", None]), min_size=1,
              max_size=6),

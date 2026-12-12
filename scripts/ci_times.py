@@ -9,8 +9,11 @@ and its run time, and the run's wall time, from the run's start to the `ci` gate
 The budget is the one ci.md's "Time budget" names, read from there, so the number lives in one
 place. A run is over it when its wall time is; when the wall time less its longest wait for a runner
 is within it, the runners' queue made the difference, which isn't ours to fix, and the warning says
-so. GitHub is read through `gh api` (GH_TOKEN; the workflow's `actions: read` lets a fork's pull
-request read its own run's jobs); the repository is GITHUB_REPOSITORY's, or REPO."""
+so. Beside each run, the speed phase's time: the speed tests run alone, the same work on every run,
+from the log of the job that ran them (`tour`; `tier1` before Dec 12, 2026), a gauge of the runner's
+speed, so a slow runner can be told from a regression. GitHub is read through `gh api` (GH_TOKEN;
+the workflow's `actions: read` lets a fork's pull request read its own run's jobs and their logs);
+the repository is GITHUB_REPOSITORY's, or REPO."""
 
 from __future__ import annotations
 
@@ -22,7 +25,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 REPO = "MojoKata/MusiKata"
@@ -31,6 +34,10 @@ GATE = "ci"  # the job the master ruleset requires: the run's end, for the budge
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOC = os.path.join(ROOT, "docs", "process", "ci.md")
 SECTION = "## Time budget"
+# the line scripts/tier1-pytest.sh starts the speed run with, and the jobs whose log may hold it,
+# the job that runs it now first
+SPEED_MARK = "== the speed tests, alone"
+SPEED_JOBS = ("tour", "tier1")
 
 
 def seconds(stamp: str) -> float:
@@ -79,6 +86,7 @@ class Run:
     title: str
     jobs: list[Job]
     wall: float
+    speed: float | None = None  # the speed phase's seconds, the runner's gauge (None: not found)
 
     @property
     def slowest(self) -> Job | None:
@@ -134,6 +142,17 @@ def run_of(api_run: dict, api_jobs: list[dict], now: float) -> Run:
     return Run(int(api_run["id"]), title, jobs, wall)
 
 
+def speed_phase(log: str) -> float | None:
+    """The seconds pytest says the speed run took, from a job's log: the summary line ("13 passed,
+    9257 deselected, 1 warning in 59.28s") after SPEED_MARK; None when the log has no speed run, or
+    it never said."""
+    _, mark, after = log.partition(SPEED_MARK)
+    if not mark:
+        return None
+    m = re.search(r"\b\d+ (?:passed|failed)\b[^\n]* in (\d+(?:\.\d+)?)s\b", after)
+    return float(m.group(1)) if m else None
+
+
 def verdict(run: Run, minutes: float) -> str:
     """ "within" the budget; over it only by the runners' "queue" (the wall time less the longest
     wait is within); or "over"."""
@@ -161,7 +180,8 @@ def table(run: Run, minutes: float) -> str:
         "",
         f"Wall time {span(run.wall)}, against a budget of {amount(minutes)} minutes: "
         f"{verdict(run, minutes)}. Slowest job: {_slowest(run)}; "
-        f"longest wait for a runner {span(run.longest_queue)}.",
+        f"longest wait for a runner {span(run.longest_queue)}; "
+        f"the speed phase, the runner's gauge, {span(run.speed)}.",
     ]
     return "\n".join(rows) + "\n"
 
@@ -169,13 +189,13 @@ def table(run: Run, minutes: float) -> str:
 def trend(runs: list[Run], minutes: float) -> str:
     """A row per run: its wall time, its verdict, its slowest job and its longest wait."""
     rows = [
-        "| Run | For | Wall | Budget | Slowest job | Longest wait |",
-        "|---|---|---:|---|---|---:|",
+        "| Run | For | Wall | Budget | Slowest job | Longest wait | Speed phase |",
+        "|---|---|---:|---|---|---:|---:|",
     ]
     for r in runs:
         rows.append(
             f"| {r.id} | {r.title} | {span(r.wall)} | {verdict(r, minutes)} "
-            f"| {_slowest(r)} | {span(r.longest_queue)} |"
+            f"| {_slowest(r)} | {span(r.longest_queue)} | {span(r.speed)} |"
         )
     return "\n".join(rows) + "\n"
 
@@ -196,6 +216,8 @@ def warning(run: Run, minutes: float) -> str | None:
         )
     slow = run.slowest
     named = f"{slow.name} ran {span(slow.ran)}" if slow else "no job ran"
+    if run.speed is not None:
+        named += f"; the speed phase, the runner's gauge, {span(run.speed)}"
     return f"{head}: a regression to raise with the owner ({named})"
 
 
@@ -217,6 +239,27 @@ def fetch(
         gh(["api", f"repos/{repo}/actions/runs/{run_id}/attempts/{n}/jobs?per_page=100"])
     )
     return api_run, jobs["jobs"]
+
+
+def speed_of(gh: Gh, repo: str, api_jobs: list[dict]) -> float | None:
+    """The speed phase's seconds, from the log of the first finished job of SPEED_JOBS that holds
+    it; None when none does or a log can't be read (a log is GitHub's, and may lag its job's end).
+    The log keeps the colours of the tools' output, which `gh api` passes only when asked to; a
+    `gh` too old to know that flag is asked without it."""
+    named = {j["name"]: j for j in api_jobs if j.get("id") and j.get("completed_at")}
+    for name in SPEED_JOBS:
+        if name not in named:
+            continue
+        path = f"repos/{repo}/actions/jobs/{named[name]['id']}/logs"
+        for args in (["api", "--allow-escape-sequences", path], ["api", path]):
+            try:
+                found = speed_phase(gh(args))
+            except (subprocess.CalledProcessError, OSError, ValueError):  # ValueError: not UTF-8
+                continue
+            if found is not None:
+                return found
+            break
+    return None
 
 
 def last(gh: Gh, repo: str, n: int, event: str | None) -> list[int]:
@@ -247,7 +290,7 @@ def main(
     repo = env.get("GITHUB_REPOSITORY") or REPO
     if a.gate:
         api_run, api_jobs = fetch(gh, repo, env["GITHUB_RUN_ID"], env.get("GITHUB_RUN_ATTEMPT"))
-        run = run_of(api_run, api_jobs, now())
+        run = replace(run_of(api_run, api_jobs, now()), speed=speed_of(gh, repo, api_jobs))
         out = table(run, minutes)
         sys.stdout.write(out)
         if env.get("GITHUB_STEP_SUMMARY"):
@@ -258,7 +301,10 @@ def main(
             print(line)
         return 0
     ids = a.runs or last(gh, repo, a.last, a.event)
-    runs = [run_of(*fetch(gh, repo, i), now()) for i in ids]
+    runs = []
+    for i in ids:
+        api_run, api_jobs = fetch(gh, repo, i)
+        runs.append(replace(run_of(api_run, api_jobs, now()), speed=speed_of(gh, repo, api_jobs)))
     for run in runs:
         sys.stdout.write(table(run, minutes) + "\n")
     sys.stdout.write(trend(runs, minutes))

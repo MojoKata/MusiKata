@@ -9,7 +9,7 @@ stops at the end are each heard at once, and only by chance in the app."""
 import random
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from musikata_core.audio import queue
@@ -262,7 +262,6 @@ def test_a_lap_while_shuffling_keeps_the_order_shuffle_off_returns_to():
     assert q.remove(q.upcoming[-1].key)
 
 
-@settings(max_examples=50, derandomize=True)
 @given(st.integers(1, 30), st.integers(0, 2**32 - 1), st.integers(1, 3))
 def test_shuffle_plays_every_song_once_before_any_plays_again(n, seed, laps):
     q = seeded(seed)

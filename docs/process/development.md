@@ -42,11 +42,11 @@ log (R14.5).
 ## Running the tests
 
 No run runs more tests than its moment needs, and none runs them one after another when they can
-run side by side. Each test runs in parallel with the others, in pytest-xdist's workers, one per
-core: `MUSIKATA_WORKERS` sets how many (a number, `auto` for one per core, the default, or `0` for
-all in pytest's own process, one after another), in each of the scripts below and in tier 1
-([`testing.md`](testing.md), "Speed"). The rules, which agents keep as people do (their briefs
-point here):
+run side by side. Each test runs in parallel with the others, in pytest-xdist's workers, one and a
+half per core: `MUSIKATA_WORKERS` sets how many (a number, `auto` for one and a half per core,
+rounded, the default, or `0` for all in pytest's own process, one after another), in each of the
+scripts below and in tier 1 ([`testing.md`](testing.md), "In parallel"). The rules, which agents
+keep as people do (their briefs point here):
 
 1. **While working,** run the tests of what you touched, and nothing more:
 
@@ -71,7 +71,7 @@ point here):
    broad, touching `tests/conftest.py`, a fixture many tests share, the tooling the tests run on or
    a pinned dependency, or to reproduce a failure CI found; and never twice without a change
    between the runs. A change that adds or reworks Qt tests runs it once squeezed
-   (`MUSIKATA_CPUS=2 MUSIKATA_WORKERS=4`) before its pull request ([`testing.md`](testing.md),
+   (`MUSIKATA_CPUS=2 MUSIKATA_WORKERS=6`) before its pull request ([`testing.md`](testing.md),
    "In parallel").
 
 ## Before each commit

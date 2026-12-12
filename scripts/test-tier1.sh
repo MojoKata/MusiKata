@@ -8,18 +8,22 @@
 # writes its data to build/tier1/coverage/, for scripts/coverage_report.py (docs/process/ci.md,
 # "Coverage").
 #
-# The tests run in parallel (pytest-xdist, docs/process/testing.md, "Speed"): MUSIKATA_WORKERS
-# processes, `auto` (the default) one per core, a number that many, 0 all in pytest's own process,
-# one after another. The tests share nothing but the sound device, which mixes their streams, so
-# any test may go to any worker, and a worker that runs out takes tests queued for a busy one
-# (--dist worksteal): the run doesn't end on one worker's queue behind a long test. The speed
-# tests are left out of it and run alone after it, one at a time (scripts/tier1-pytest.sh). The
-# container's /tmp, where each test's folder and home are, is in memory (a tmpfs): on a disk, the
-# fsyncs of the index's and the safe writes' tests made most of a run's time.
+# The tests run in parallel (pytest-xdist, docs/process/testing.md, "In parallel"): MUSIKATA_WORKERS
+# processes, `auto` (the default) one and a half per core (tests/conftest.py), a number that many,
+# 0 all in pytest's own process, one after another. The tests share nothing but the sound device,
+# which mixes their streams, so any test may go to any worker, and a worker that runs out takes
+# tests queued for a busy one (--dist worksteal): the run doesn't end on one worker's queue behind
+# a long test. The speed tests are left out of it and run alone after it, one at a time
+# (scripts/tier1-pytest.sh); MUSIKATA_SPEED=apart runs only the parallel part, MUSIKATA_SPEED=only
+# only the speed tests, as CI's tier1 and tour jobs do. The container's /tmp, where each test's
+# folder and home are, is in memory (a tmpfs): on a disk, the fsyncs of the index's and the safe
+# writes' tests made most of a run's time. HYPOTHESIS_PROFILE=deep tries thousands of examples a
+# property instead of tier 1's fixed 50 (tests/conftest.py; CI's weekly deep run, with
+# `-m hypothesis`).
 #
 # MUSIKATA_CPUS=N limits the container to N cores' worth of time (docker's --cpus; unset, or 0,
 # no limit, the default), so a run here can be as pressed as CI's 4-core runner, or more:
-# MUSIKATA_CPUS=2 with MUSIKATA_WORKERS=4 finds the tests that wait on the wrong thing before CI
+# MUSIKATA_CPUS=2 with MUSIKATA_WORKERS=6 finds the tests that wait on the wrong thing before CI
 # does (docs/process/testing.md, "In parallel"). `auto` counts the machine's cores, not the limit.
 #
 # A run that takes over 15 minutes (a whole run takes a few) is ended with SIGABRT, sent to pytest
@@ -50,7 +54,8 @@ if [ -n "${MUSIKATA_CLOCK:-}" ]; then
     FAKETIME=+$((to - now))
     echo "== the clock at $(date -u -d "@$to" '+%Y-%m-%d %H:%M') UTC${MUSIKATA_TZ:+, TZ=$MUSIKATA_TZ}" >&2
 fi
-export FAKETIME MUSIKATA_TZ="${MUSIKATA_TZ:-}" MUSIKATA_COVERAGE="${MUSIKATA_COVERAGE:-}" MUSIKATA_WORKERS="${MUSIKATA_WORKERS:-auto}"
+export FAKETIME MUSIKATA_TZ="${MUSIKATA_TZ:-}" MUSIKATA_COVERAGE="${MUSIKATA_COVERAGE:-}" MUSIKATA_WORKERS="${MUSIKATA_WORKERS:-auto}" \
+    MUSIKATA_SPEED="${MUSIKATA_SPEED:-}" HYPOTHESIS_PROFILE="${HYPOTHESIS_PROFILE:-tier1}"
 # what a measured run writes, in build/tier1/ (/out in the container)
 OUT="$HERE/build/tier1"
 mkdir -p "$OUT"
@@ -62,6 +67,7 @@ mkdir -p "$OUT"
 # needs a name for its uid).
 exec docker run --rm --cpus="${MUSIKATA_CPUS:-0}" --tmpfs /tmp:exec,mode=1777 --user "$(id -u):$(id -g)" -e HOME=/tmp/home -e QT_QPA_PLATFORM=offscreen -e PYTHONDONTWRITEBYTECODE=1 \
     -e MUSIKATA_SKIPS="${MUSIKATA_SKIPS-tier1}" -e FAKETIME -e MUSIKATA_TZ -e MUSIKATA_COVERAGE -e MUSIKATA_WORKERS \
+    -e MUSIKATA_SPEED -e HYPOTHESIS_PROFILE \
     -v "$HERE:/src:ro" -v "$SITE:/site:ro" -v "$OUT:/out" "$IMG" sh -c \
     'id -un >/dev/null 2>&1 || echo "tier1:x:$(id -u):$(id -g):tier 1:$HOME:/bin/sh" >> /etc/passwd
     export XDG_RUNTIME_DIR="$(mktemp -d)" && pulseaudio --daemonize=yes -n --exit-idle-time=-1 --use-pid-file=no --log-level=error \
