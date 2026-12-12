@@ -99,6 +99,7 @@ REMOVED = session.REMOVED  # the newcomer's key is one the introducer's records 
 THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
 NOT_PAIRED = "not paired"  # one cluster said, but a side's records don't hold the other in
 NEW_KEY = session.NEW_KEY  # the newcomer's id held here with another key, and no one was asked
+NOT_KEPT = "not kept"  # what this side was to keep couldn't be written: nothing of it said
 
 
 class Kind(Enum):
@@ -518,6 +519,15 @@ class Pairing:
             self.requests.cancel(keys.fingerprint(self.other_key), self.address)
         self._end(CANCELLED)
 
+    def unkept(self, detail: str = "") -> None:
+        """What this side was to keep (the introducer's records before it sends them, the
+        newcomer's before its `joined`) couldn't be written: the pairing ends here, whatever stage
+        it reached, and the edge says none of what that step gave ("Couldn't pair with Desktop.
+        Nothing changed.")."""
+        if self.stage is not Stage.ENDED:
+            self.records = self.aside = None  # nothing of it kept: "Nothing changed."
+            self._end(NOT_KEPT, detail=detail)
+
     def drop(self, reason: str) -> None:
         """Ended from outside, never shown here: CROSSED (the other pairing of two crossing kept),
         BUSY (a request from elsewhere replaced by Find computers here)."""
@@ -742,7 +752,7 @@ class Pairing:
         )
         before, self.stage = self.stage, Stage.ENDED
         # a request ended before its words were confirmed, not by the person here: back off
-        ours = not by_other and reason in (CANCELLED, BUSY, CROSSED)
+        ours = not by_other and reason in (CANCELLED, BUSY, CROSSED, NOT_KEPT)
         if self.shown and before is not Stage.EXCHANGING and not ours and self.requests:
             self.requests.aborted()
         self._release()

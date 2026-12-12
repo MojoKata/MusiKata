@@ -442,6 +442,12 @@ class Session:
         return self._step in _PROVED
 
     @property
+    def pairing(self) -> bool:
+        """Whether the connection is handed to its pairing: proved only as holding a key, so the
+        edge counts it against its cap all the same, never closing it for room (A8.6)."""
+        return self._step == _PAIRING
+
+    @property
     def deadline(self) -> float | None:
         """When `tick` is next wanted, on the monotonic clock; None before start and once closed.
         A tick at this time always does something (tick compares against these same sums)."""

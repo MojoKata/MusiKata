@@ -21,7 +21,22 @@ What it joins, and what is still to come:
 - **The key** from the shared settings folder (`store.load_key`): made when missing, made private,
   set aside when broken; when it can't be used, or its certificate can't be loaded into TLS, sync
   stays off and the State says why.
-- **The cluster** (A8.9's, from its file when that is built) passed in, with the members' names.
+- **The cluster** (A8.9): with a music folder (`root`, a Folder), its `cluster.json` read at start
+  through `store` and written after each change: a pairing's records, those another copy passed,
+  a removal made here, a mark of delivery, the notice closed. Its records are this copy's only
+  while `sync-folders.json`, beside the key, names this folder's index for that cluster and the
+  folder holds that library (`owns`): a folder copied to a second place here isn't paired.
+  Without a folder, a fixed cluster is passed in, with the members' names (tests of the edge).
+- **Pairing** (A8.8): `pair` calls a computer Find computers listed (or, again, one refused as
+  having a new key), and the panel follows it (`State.pairing`); a computer's `pair` call is
+  answered by a listener Pairing with this computer's Requests, shown as `State.request`;
+  `answer` presses Pair or Cancel, or closes. What the pairing keeps is written before the step
+  that sends it (the introducer's records, the newcomer's `joined`), an empty folder taking the
+  library id first (`Folder.adopt`); a computer whose records put its key out makes a new key
+  before it pairs again (`store.renew_key`). The facts are gathered when wanted (`facts_of`).
+- **Unpairing and delivering** (A8.9): `unpair` and `unpair_self` sign a removal; this copy calls
+  whom `cluster.deliveries` says until the removal is held (peers' owed keys), and stops calling
+  the others once it is out, showing the notice (`State.notice`) until closed.
 - **The firewall help** (A8.7): on Linux `systemctl is-active ufw firewalld` is asked once sync is
   on, on a thread of its own under a timeout, and `firewall` makes the help from what it said.
 - **The network** (`net`), `peers` and the sessions; this computer's addresses from its interfaces,
@@ -41,23 +56,29 @@ again. `close` waits a few seconds at most: name lookups and systemctl run on da
 nothing at quit waits on them. Once closed, the app's calls do nothing, and `start` again is
 refused (a new Engine is made instead).
 
-No log, merge or transfer yet: those come with their mechanisms (#178's later slices)."""
+No log, merge or transfer yet: those come with their mechanisms (#179)."""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
 import logging
+import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
-from collections.abc import Callable, Coroutine, Mapping
+from collections.abc import Callable, Coroutine, Iterable, Mapping
 from concurrent.futures import Future
-from dataclasses import dataclass, replace
-from typing import Any
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, tzinfo
+from typing import Any, Protocol
 
+from musikata_core import roots, scanner
 from musikata_core.clock import Clock, SystemClock
-from musikata_core.sync import firewall, keys, lan, net, peers, store
+from musikata_core.sync import cluster as clusters
+from musikata_core.sync import firewall, keys, lan, net, pairing, peers, session, store
 from musikata_core.sync.session import Cluster, Me
 
 log = logging.getLogger(__name__)
@@ -66,6 +87,8 @@ SYSTEMCTL_S = 5.0  # seconds systemctl has to answer before the help names the p
 STOP_S = 3.0  # seconds the thread has to close everything when the engine closes
 CALL_S = 30.0  # seconds a test's `call` waits for the sync thread
 TIMER_RESTARTS = 10  # the timer started again this many times at most, then the error stands
+AGAIN_S = 10.0  # seconds Pair again waits for the computers heard to give their names
+PAIR, CANCEL, CLOSE = "pair", "cancel", "close"  # what `answer` is given
 
 
 @dataclass(frozen=True)
@@ -101,16 +124,75 @@ class State:
     finding: bool = False  # Find computers pressed, until it is let go of (or sync turns off)
     found: tuple[Found, ...] = ()  # what Find computers was answered, in the order answered
     asking: int = 0  # Find computers' questions under way
+    pairing: Shown | None = None  # the pairing panel (S09, S10), while it is open
+    request: Shown | None = None  # a request from another computer (X09), while it is open
+    cluster: Standing | None = None  # this copy's cluster, when it holds one's records
+    notice: Notice | None = None  # why this copy is out (S11), until closed
 
 
 @dataclass(frozen=True)
 class Found:
-    """A MusiKata Find computers heard and asked (A8.5, R20.10): its display name, the address it
-    answered on ("host:port"), and whether its key is a member's of this library's cluster."""
+    """A line of Find computers' list (A8.5, A8.8, R20.10): its display name, its address as the
+    list shows it, whether its key is a member's of this library's cluster, the key's fingerprint
+    (what `pair` is given), and its pill ("Paired", "Added" or "")."""
 
     name: str
     address: str
     paired: bool = False
+    key: str = ""
+    pill: str = ""
+
+
+@dataclass(frozen=True)
+class Shown:
+    """The pairing panel or the request, as a plain function of its Pairing (`shown`): whether this
+    computer called (the panel), the other's name and address, the stage, the words, whether it
+    asks "It has a new key" and "Is this a new one?", its title and its lines now, and whether it
+    is over (Done or Close)."""
+
+    calling: bool
+    name: str
+    address: str
+    stage: str
+    words: tuple[str, ...] = ()
+    again: bool = False
+    clash: bool = False
+    title: str = ""
+    lines: tuple[str, ...] = ()
+    over: bool = False
+
+
+@dataclass(frozen=True)
+class Member:
+    """A line of the list of copies (R20.12): the computer's id and name, its order (its default
+    colour's place, A8.19), and whether it is this computer."""
+
+    computer: str
+    name: str
+    order: int
+    this: bool = False
+
+
+@dataclass(frozen=True)
+class Standing:
+    """This copy's cluster: whether it is paired (R20.9), its members by order, how many removals
+    it still has to deliver, and why its file can't be written ("" when it can)."""
+
+    paired: bool
+    members: tuple[Member, ...] = ()
+    owed: int = 0
+    problem: str = ""
+
+
+@dataclass(frozen=True)
+class Notice:
+    """Why this copy is out (R20.12, S11): its kind (`cluster.REMOVED`, `LEFT`, `VOID`), its line
+    and what follows, and whether its × was pressed."""
+
+    kind: str
+    line: str
+    detail: str
+    closed: bool = False
 
 
 def systemctl(timeout: float = SYSTEMCTL_S) -> str | None:
@@ -147,6 +229,275 @@ async def on_daemon[T](fn: Callable[[], T], timeout: float) -> T | None:
         return None
 
 
+# ---------- the music folder, as pairing needs it (a thin edge, passed in)
+
+
+class Folder(Protocol):
+    """The music folder sync keeps (A8.8): where it is, its library id (root.json's), the key of
+    its index (A2.9), whether it is empty (no file the scan wouldn't skip), the library's size,
+    its disk's size and free space, and the other's library id taken (only while empty)."""
+
+    root: str
+
+    def library(self) -> str: ...
+
+    def index(self) -> str: ...
+
+    def empty(self) -> bool: ...
+
+    def size(self) -> int: ...
+
+    def disk(self) -> tuple[int, int]: ...
+
+    def adopt(self, library: str) -> bool: ...
+
+
+class RootFolder:
+    """A Folder on the disk: root.json and the index under `roots_base` (`roots`; `index` its key
+    as `roots.find_index` found it, else the root's id), the scan's skip rules
+    (`scanner.holds_nothing`, with the folders the settings skip), the index's songs for the size,
+    and the system's disk usage."""
+
+    def __init__(
+        self,
+        root: str,
+        roots_base: str,
+        caches_base: str | None = None,
+        skip: Iterable[str] = (),
+        index: str | None = None,
+    ) -> None:
+        self.root, self.roots_base, self.caches_base = root, roots_base, caches_base
+        self.skip = tuple(skip)
+        self._index = index
+
+    def library(self) -> str:
+        return roots.root_id(self.root) or ""
+
+    def index(self) -> str:
+        if self._index is not None:
+            return self._index
+        return roots.root_id(self.root) or roots.path_key(self.root)
+
+    def empty(self) -> bool:
+        return scanner.holds_nothing(scanner.listing(self.root), self.skip)
+
+    def size(self) -> int:
+        """The songs' bytes as the index lists them; 0 when it can't be read."""
+        path = os.path.join(self.roots_base, self.index(), "musikata.db")
+        try:
+            c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                (total,) = c.execute("SELECT coalesce(SUM(size), 0) FROM song").fetchone()
+            finally:
+                c.close()
+        except sqlite3.Error as e:
+            log.warning("the library's size couldn't be read from %s: %s", path, e)
+            return 0
+        return int(total)
+
+    def disk(self) -> tuple[int, int]:
+        usage = shutil.disk_usage(self.root)
+        return usage.total, usage.free
+
+    def adopt(self, library: str) -> bool:
+        """The library id taken (`roots.adopt`); the index is kept under it from now on."""
+        if not roots.adopt(self.root, library, self.roots_base, self.empty, self.caches_base):
+            return False
+        self._index = library
+        return True
+
+
+# ---------- plain functions of the records, for the edge
+
+
+def owns(
+    records: clusters.Records | None, marks: Mapping[str, str], index: str, library: str
+) -> bool:
+    """Whether a folder's cluster.json is this computer's to act on (A8.9): this computer named the
+    folder's index (A2.9) as the one it pairs that cluster in (`sync-folders.json`), and the
+    folder holds the cluster's library. A copy of the folder elsewhere on this computer has
+    another index, so it isn't paired by the cluster.json it carries."""
+    return (
+        records is not None and marks.get(records.cluster) == index and records.library == library
+    )
+
+
+def is_in(records: clusters.Records | None, computer: str, fingerprint: str) -> bool:
+    """Whether this computer is a member under this key."""
+    if records is None:
+        return False
+    me = records.work_out().member(computer)
+    return me is not None and keys.same_fingerprint(me.fingerprint, fingerprint)
+
+
+def is_paired(records: clusters.Records | None, computer: str, fingerprint: str) -> bool:
+    """R20.9's paired, for the folder this computer owns: its id a member under its key now, with
+    at least one other."""
+    if records is None or not is_in(records, computer, fingerprint):
+        return False
+    return len(records.work_out().members) >= 2
+
+
+def needs_new_key(records: clusters.Records | None, fingerprint: str) -> bool:
+    """Whether the records remove or replace this key: the computer makes a new one before it
+    pairs again (A8.4, A8.9)."""
+    if records is None:
+        return False
+    c, fp = records.work_out(), fingerprint.lower()
+    return fp in c.removed or fp in c.replaced
+
+
+def facts_of(
+    records: clusters.Records | None,
+    computer: str,
+    fingerprint: str,
+    library: str,
+    empty: bool,
+    size: int,
+    disk: int,
+    free: int,
+) -> pairing.Facts:
+    """This copy's facts for a pairing (A8.8): its cluster when its records hold it in under this
+    key (alone in it or not), else the cluster whose records name its id but leave it out (removed,
+    replaced, or a key made new since); the folder and the room as given."""
+    if records is None:
+        return pairing.Facts(computer, library, None, empty, size, disk, free)
+    c = records.work_out()
+    inside = is_in(records, computer, fingerprint)
+    named = computer.lower() in c.computer_of.values()
+    return pairing.Facts(
+        computer, library, c.cluster if inside else None, empty, size, disk, free,
+        None if inside or not named else c.cluster, alone=inside and len(c.members) == 1,
+    )  # fmt: skip
+
+
+def members_of(records: clusters.Records | None, computer: str) -> tuple[Member, ...]:
+    """The list of copies (R20.12), by order (the default colours' order, A8.19)."""
+    if records is None:
+        return ()
+    found = sorted(records.work_out().members, key=lambda m: (m.order, m.computer))
+    return tuple(Member(m.computer, m.name, m.order, m.computer == computer.lower()) for m in found)
+
+
+def owed_keys(
+    records: clusters.Records | None,
+    aside: clusters.Records | None,
+    computer: str,
+    delivered: Iterable[str],
+) -> frozenset[str]:
+    """The keys this copy still calls to deliver the removals it made (`cluster.deliveries`, over
+    its records and those kept aside)."""
+    done = tuple(delivered)
+    out: set[str] = set()
+    for held in (records, aside):
+        if held is not None:
+            out |= {d.key for d in clusters.deliveries(held, computer, done)}
+    return frozenset(out)
+
+
+def now_delivered(
+    records: clusters.Records | None,
+    aside: clusters.Records | None,
+    computer: str,
+    key: str,
+    holds: Iterable[str],
+) -> frozenset[str]:
+    """Of the removals this copy made (in its records and those aside), those the computer with
+    `key` is now known to hold."""
+    held, out = tuple(holds), frozenset[str]()
+    for records_ in (records, aside):
+        if records_ is not None:
+            out |= clusters.delivered(records_, computer, key, held)
+    return out
+
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_AGAIN = "Find computers pairs it again."
+
+
+def notice_texts(n: clusters.Notice, zone: tzinfo | None = None) -> tuple[str, str]:
+    """The notice's line and what follows (R20.12, S11), its date on this computer's calendar
+    (`zone`; None, the system's)."""
+    when = datetime.fromtimestamp(n.time / 1000, UTC).astimezone(zone)
+    day = f"{_MONTHS[when.month - 1]} {when.day}"
+    if n.kind == clusters.LEFT:
+        return f"This computer left sync on {day}.", f"The music stays here; {_AGAIN}"
+    if n.kind == clusters.VOID:
+        line = f"{n.introducer} was unpaired before its pairing of this computer reached {n.by}."
+        return line, _AGAIN
+    line = f"{n.by} unpaired this computer on {day}."
+    return line, f"It no longer syncs with the others. The music stays here; {_AGAIN}"
+
+
+def unpair_question(name: str) -> str:
+    """Each copy line's Unpair asks first (R20.12, S12)."""
+    return f"Unpair {name}? It takes {name} out of sync on every copy. The music stays on {name}."
+
+
+def leave_question(names: Iterable[str]) -> str:
+    """Unpair this computer asks first, naming the others (R20.12, S12)."""
+    listed = list(names)
+    said = listed[0] if len(listed) == 1 else f"{', '.join(listed[:-1])} and {listed[-1]}"
+    return f"Unpair this computer? It stops syncing with {said}. The music stays here."
+
+
+def shown(
+    p: pairing.Pairing,
+    calling: bool,
+    address: str,
+    name: str = "",
+    view: clusters.Cluster | None = None,
+) -> Shown:
+    """What the panel (`calling`) or the request shows of a pairing (S09, S10, X09): the other's
+    name (from its commit, else `name`, what Find computers or the refusal said), its address, the
+    stage, the words, the request's new-key and name-clash questions, the title and the lines now
+    (the words' line, the wait, paired with its room line, or why it ended), and whether it is
+    over."""
+    who = p.other_name or name or address
+    again = not calling and p.again is not None
+    clash = (
+        not calling
+        and bool(p.other_name)
+        and pairing.name_clash(p.other_name, view, p.other_computer or "")
+    )
+    title = pairing.panel_title(who) if calling else pairing.request_title(who, address, again)
+    lines: tuple[str, ...] = ()
+    over = p.stage in (pairing.Stage.PAIRED, pairing.Stage.ENDED)
+    if p.stage is pairing.Stage.PAIRED:
+        lines = tuple(t for t in pairing.paired_text(who, p) if t)
+    elif p.stage is pairing.Stage.ENDED and p.ending is not None:
+        said = pairing.ended_text(p.ending, who)
+        lines = tuple(t for t in said if t) if said is not None else ()
+    elif p.stage is pairing.Stage.WAITING:
+        lines = (pairing.waiting_text(who),)
+    elif p.stage is pairing.Stage.WORDS:
+        lines = (pairing.check_text(who) if calling else pairing.shows_text(who),)
+        if not calling:
+            lines = (pairing.request_text(again), *lines)
+            if clash:
+                lines = (*lines, pairing.clash_text(who))
+    words = tuple(p.words) if p.words is not None else ()
+    return Shown(calling, who, address, p.stage.value, words, again, clash, title, lines, over)
+
+
+def _pairing_of(link: net.Link) -> pairing.Pairing | None:
+    p = link.pairing
+    return p if isinstance(p, pairing.Pairing) else None
+
+
+@dataclass
+class _Open:
+    """A pairing this computer shows: the Pairing, its connection once made, the name and address
+    to show until the other's commit, and the cluster's view to check names against."""
+
+    p: pairing.Pairing
+    calling: bool
+    name: str = ""
+    address: str = ""
+    link: net.Link | None = None
+    kept: frozenset[str] = field(default_factory=frozenset)  # the records it kept, last
+
+
 class Engine:
     """Sync for one computer: its id, the shared settings folder its key is kept in (`folder`),
     the app's settings, the cluster and the members' names. `finder` is the mDNS (None: none, as
@@ -159,9 +510,13 @@ class Engine:
         folder: str,
         computer: str,
         config: Config,
-        cluster: Cluster,
-        names: Mapping[str, str],
+        cluster: Cluster | None = None,
+        names: Mapping[str, str] | None = None,
         *,
+        root: Folder | None = None,
+        zone: tzinfo | None = None,
+        new_key: Callable[[], keys.Key] = keys.new_key,
+        random: Callable[[int], bytes] = os.urandom,
         clock: Clock | None = None,
         finder: net.Finder | None = None,
         host: str = "",
@@ -175,7 +530,8 @@ class Engine:
         net_options: Mapping[str, Any] | None = None,
     ) -> None:
         self.folder, self.computer, self.config = folder, computer, config
-        self.cluster, self.names = cluster, dict(names)
+        self.cluster, self.names = cluster or Cluster(), dict(names or {})
+        self._root, self._zone, self._new_key, self._random = root, zone, new_key, random
         self.clock = clock if clock is not None else SystemClock()
         self.finder, self.host = finder, host
         self.on_state, self.on_reached = on_state, on_reached
@@ -205,8 +561,22 @@ class Engine:
         self._restarts = 0
         self._finding = False
         self._asked: set[str] = set()  # the instances Find computers has asked, while finding
-        self._found: dict[str, Found] = {}
+        self._answers: dict[str, pairing.Answer] = {}  # Find computers' answers, by what was asked
         self._asking = 0
+        # the cluster (A8.9): cluster.json as read and kept, its records (None when this copy
+        # holds none of its own) and those kept aside, and which folder pairs each cluster here
+        self._file = store.ClusterFile(clusters.Kept(None), store.MISSING)
+        self._kept = clusters.Kept(None)
+        self.records: clusters.Records | None = None
+        self.aside: clusters.Records | None = None
+        self._marks: dict[str, str] = {}
+        self._problem = ""  # why cluster.json or the folders file couldn't be written
+        self._key: keys.Key | None = None
+        self.requests = pairing.Requests(computer, self.clock)
+        self._panel: _Open | None = None  # the pairing panel's
+        self._request: _Open | None = None  # a request from another computer
+        self._handed: dict[net.Link, tuple[str, tuple[str, ...]]] = {}  # a refusal's records
+        self._spreading = False
 
     def _empty(self) -> peers.Snapshot:
         return peers.Peers(self.computer, {}, self.clock, port=self.config.port).snapshot()
@@ -270,6 +640,9 @@ class Engine:
             log.warning("sync can't run: %s", e)
             return
         self._fingerprint = keys.fingerprint(found.key.public)
+        self._key = found.key
+        if self._root is not None:
+            self._load_cluster()
         try:
             server = net.server_context(self.folder, found.key)
         except (OSError, ValueError) as e:  # ssl.SSLError is an OSError
@@ -299,13 +672,35 @@ class Engine:
             on_change=self._changed,
             on_reached=self.on_reached,
             on_error=self._edge_failed,
+            on_event=self._event,
+            on_gone=self._gone,
+            pairing_for=self._pairing_for,
+            may_send=self._may_send,
             **self._net_options,
         )
+        self.net.records, self.net.aside = self.records, self.aside
+        self.peers.set_owed(self._owed(), self._out())
         for host, port in self.config.addresses:
             self._add(host, port)
 
     def _members(self) -> dict[str, str]:
+        if self.records is not None:
+            if self._out():
+                return {}
+            c = self.records.work_out()
+            return {m.computer: m.name for m in c.members if m.computer != self.computer}
         return {c: self.names.get(c, c) for c in self.cluster.members if c != self.computer}
+
+    def _out(self) -> bool:
+        """This copy holds its cluster's records and isn't in it (removed, left, or stranded)."""
+        return self.records is not None and not is_in(self.records, self.computer, self._fp)
+
+    @property
+    def _fp(self) -> str:
+        return self._fingerprint
+
+    def _owed(self) -> frozenset[str]:
+        return owed_keys(self.records, self.aside, self.computer, self._kept.delivered)
 
     def _failed(self, what: str, e: BaseException) -> None:
         self._error = f"{what}: {type(e).__name__}: {e}"
@@ -487,34 +882,54 @@ class Engine:
             self._finding = on
             self._asked.clear()
             if on:
-                self._found.clear()
+                self._answers.clear()
+                dropped = self.requests.find()  # replaces a request from elsewhere (A8.8)
+                if dropped is not None and self._request is not None:
+                    self._request.p.drop(pairing.BUSY)
+                    self._poke(self._request)
+                    self._request = None
+                self._renew_if_out()
             self._changed()
 
         self._later(change)
 
     def _ask_heard(self) -> None:
-        """While finding, each instance heard not yet asked is asked (on the sync thread)."""
+        """While finding, each instance heard and each address added not yet asked is asked (on
+        the sync thread)."""
         if not self._finding or self.peers is None or self.net is None or not self.peers.on:
             return
-        for instance in self.peers.instances:
-            if instance not in self._asked:
-                self._asked.add(instance)
-                self._spawn(self._ask(instance), "asking a computer its name")
+        asked: list[tuple[str, peers.Target]] = [
+            (i, peers.Instance(i)) for i in self.peers.instances
+        ]
+        added = [t.target for t in self.peers.snapshot().targets]
+        asked += [(f"address:{a.host}:{a.port}", a) for a in added if isinstance(a, peers.Address)]
+        for tag, target in asked:
+            if tag not in self._asked:
+                self._asked.add(tag)
+                self._asking += 1  # under way from now: Pair again waits for it
+                self._spawn(self._ask(tag, target), "asking a computer its name")
 
-    async def _ask(self, instance: str) -> None:
+    async def _ask(self, tag: str, target: peers.Target) -> None:
         assert self.net is not None
-        self._asking += 1
         try:
-            answered = await self.net.ask(peers.Instance(instance))
+            answered = await self.net.ask(target)
         finally:
             self._asking -= 1
-        mine = answered is not None and keys.same_fingerprint(
-            answered.fingerprint, self._fingerprint
-        )
-        if answered is not None and self._finding and instance in self._asked and not mine:
-            paired = self.cluster.member_of(answered.fingerprint) is not None
-            self._found[instance] = Found(answered.name, answered.address, paired)
+        mine = answered is not None and keys.same_fingerprint(answered.fingerprint, self._fp)
+        if answered is not None and self._finding and tag in self._asked and not mine:
+            host, _, port = answered.address.rpartition(":")
+            added = isinstance(target, peers.Address)
+            self._answers[tag] = pairing.Answer(
+                answered.name, host, int(port), answered.fingerprint, added
+            )
         self._changed()
+
+    def _found(self) -> tuple[Found, ...]:
+        rows = pairing.listed(self._answers.values(), self.cluster.members.values())
+        return tuple(
+            Found(r.name, r.address, r.pill == pairing.PAIRED_PILL, r.answer.key, r.pill)
+            for r in rows
+        )
 
     def explain(self, fingerprint: str) -> None:
         self._later(lambda: self._act(lambda p: p.explain(fingerprint)))
@@ -567,6 +982,434 @@ class Engine:
         self._asked.clear()
         self._changed()
 
+    # ----- pairing, unpairing and the notice (the app's calls, any thread)
+
+    def pair(self, key: str, again: bool = False) -> None:
+        """Pair pressed on a line of Find computers (its key's fingerprint, `Found.key`), or Pair
+        again on a refusal's line (its key, `again`: found among the computers heard by its key,
+        else the host it called from on this computer's port, R20.12). The panel follows it in
+        `State.pairing`; one open before is cancelled."""
+        self._later(lambda: self._spawn(self._pair(key, again), "pairing"))
+
+    def answer(self, choice: str) -> None:
+        """The panel's or the request's buttons: PAIR (the words compared), CANCEL, or CLOSE (Done
+        or Close: the pairing cancelled if not over, and let go of)."""
+        self._later(lambda: self._answer(choice))
+
+    def unpair(self, computer: str) -> None:
+        """Unpair on a copy's line (R20.12): a removal of its key, signed here, kept and passed on;
+        this copy calls the removed computer until it holds it."""
+        self._later(lambda: self._unpair(computer))
+
+    def unpair_self(self) -> None:
+        """Unpair this computer (R20.12): a removal of this computer's own key; its calls carry it
+        until another copy holds it, and the notice says it left."""
+        self._later(lambda: self._unpair(self.computer))
+
+    def close_notice(self) -> None:
+        """The notice's × (R20.12): closed, and kept closed across restarts."""
+
+        def close() -> None:
+            if self._kept.notice is not None and not self._kept.closed:
+                self._kept = replace(self._kept, closed=True)
+                self._save()
+
+        self._later(close)
+
+    # ----- the cluster, on the sync thread
+
+    def _load_cluster(self) -> None:
+        """cluster.json read; its records this copy's only when it owns them (`owns`)."""
+        root = self._root
+        assert root is not None
+        self._file = store.load_cluster(root.root)
+        self._marks = store.load_folders(self.folder)
+        kept = self._file.kept
+        if kept.records is not None and not owns(
+            kept.records, self._marks, root.index(), root.library()
+        ):
+            log.info("%s: its cluster.json isn't this computer's own; not paired here", root.root)
+            kept = clusters.Kept(None)
+        self._kept = kept
+        self._take_records()
+        self._check_out()
+
+    def _take_records(self) -> None:
+        self.records, self.aside = self._kept.records, self._kept.aside
+        if self.records is not None:
+            self.cluster = self.records.to_session()
+            self.names = {m.computer: m.name for m in self.records.work_out().members}
+        elif self._root is not None:
+            self.cluster, self.names = Cluster(), {}
+
+    def _check_out(self) -> None:
+        """Once this copy is out, the removal its notice is about kept in cluster.json (shown
+        until its × is pressed, R20.12)."""
+        if not self._out():
+            return
+        assert self.records is not None
+        n = self.records.work_out().notice(self._fp, self.computer)
+        if n is not None and self._kept.notice != n.removal:
+            self._kept = replace(self._kept, notice=n.removal, closed=False)
+            self._save()
+
+    def _save(self) -> bool:
+        root = self._root
+        if root is None or self._kept.records is None:
+            return True
+        why = store.save_cluster(root.root, self._kept, self._file.state)
+        self._problem = why
+        if why:
+            log.warning("sync's cluster couldn't be kept: %s", why)
+        else:
+            self._file = store.ClusterFile(self._kept, store.OK)
+        self._changed()
+        return not why
+
+    def _records_changed(self, saved: bool = False) -> None:
+        """The records changed (taken from another copy, a removal made here, a pairing, a mark
+        of delivery): kept, and every part told: the sessions (gossip, soon), peers' members and
+        the deliveries still owed."""
+        self._take_records()
+        self._check_out()
+        if not saved:
+            self._save()
+        if self.net is not None:
+            self.net.cluster, self.net.aside = self.cluster, self.aside
+            self.net.records = self.records
+        self._act(lambda p: p.set_members(self._members()))
+        self._act(lambda p: p.set_owed(self._owed(), self._out()))
+        if not self._spreading and self._loop is not None:
+            self._spreading = True
+            self._loop.call_soon(self._spread)
+        self._changed()
+
+    def _spread(self) -> None:
+        """Every open session given the records as they stand (A8.9's gossip)."""
+        self._spreading = False
+        if self.net is not None and self.records is not None:
+            self.net.hold(self.records)
+
+    def _event(self, link: net.Link, ev: session.Event) -> None:
+        """A session's event, after peers had it: records learned kept, a pairing begun shown, a
+        connection's end counted for the deliveries."""
+        s = link.session
+        if isinstance(ev, session.PairingBegun):
+            self._begun(link)
+        elif isinstance(ev, session.Learned) and s is not None and s.records is not None:
+            mine = self.records
+            if mine is not None and s.records.cluster == mine.cluster:
+                merged = mine.merge(s.records)
+                if merged.fingerprints != mine.fingerprints:
+                    self._kept = replace(self._kept, records=merged)
+                    self._records_changed()
+        elif isinstance(ev, session.Closed) and s is not None:
+            if s.why == session.PAIR:
+                self._pairing_closed(link)
+            elif s.other_key is not None:
+                fp = keys.fingerprint(s.other_key)
+                self._handed[link] = (fp, ev.handed)
+                self._delivered(fp, s.theirs)
+            else:  # a caller refused before its proof: whoever it is, it holds what it carried
+                self._carried_back(s.theirs)
+
+    def _gone(self, link: net.Link) -> None:
+        """A connection gone: a refusal that carried a removal, closed with TLS's goodbye, has
+        delivered it (A8.9)."""
+        fp, handed = self._handed.pop(link, ("", ()))
+        if fp and handed and link.graceful:
+            self._delivered(fp, handed)
+
+    def _carried_back(self, holds: Iterable[str]) -> None:
+        """A caller that refused this copy before proving itself carried back removals in its
+        `bye`: a removal of this computer by itself among them is held by another copy (only one
+        that holds it can carry it), so Unpair this computer is delivered (A8.9)."""
+        if self.records is None:
+            return
+        c, held = self.records.work_out(), {h.lower() for h in holds}
+        own = frozenset(
+            r.fingerprint
+            for r in c.removals
+            if r.fingerprint in held
+            and r.remover == r.removed
+            and c.computer_of.get(r.remover) == self.computer.lower()
+        )
+        if own - self._kept.delivered:
+            self._kept = replace(self._kept, delivered=self._kept.delivered | own)
+            self._records_changed()
+
+    def _delivered(self, fp: str, holds: Iterable[str]) -> None:
+        done = now_delivered(self.records, self.aside, self.computer, fp, holds)
+        if done - self._kept.delivered and self._kept.records is not None:
+            self._kept = replace(self._kept, delivered=self._kept.delivered | done)
+            self._records_changed()
+
+    def _unpair(self, computer: str) -> None:
+        if self.records is None or self._key is None or self._out():
+            self._error = "this copy isn't paired: there is no one to unpair"
+            self._changed()
+            return
+        member = self.records.work_out().member(computer)
+        if member is None:
+            self._error = f"{computer} isn't in this library's cluster"
+            self._changed()
+            return
+        removal = self.records.removal(self._key, member.fingerprint, self._now_ms())
+        self._kept = replace(self._kept, records=self.records.add([removal]).records)
+        self._records_changed()
+
+    def _now_ms(self) -> int:
+        return round(self.clock.now().timestamp() * 1000)
+
+    # ----- pairing, on the sync thread
+
+    def _can_pair(self) -> str:
+        """Why this copy can't pair now ("" when it can): no music folder, no key, or a
+        cluster.json it may not write."""
+        if self._root is None:
+            return "no music folder is open"
+        if self._key is None or self.net is None:
+            return self._key_error or "sync isn't running"
+        if not self._file.writable:
+            return self._file.detail or "cluster.json can't be written"
+        return ""
+
+    def _pairing_for(self, address: str) -> pairing.Pairing | None:
+        """A listener's Pairing for a call from `address`, with this computer's Requests; None
+        (the call refused, "not pairing") while this copy can't pair."""
+        if self._can_pair() or self.net is None:
+            return None
+        return pairing.Pairing(
+            self.net.me, self.clock, self._facts, lambda: self.records,
+            requests=self.requests, address=address, random=self._random,
+        )  # fmt: skip
+
+    def _facts(self) -> pairing.Facts:
+        """This copy's facts, gathered when both confirmed (A8.8); what can't be asked is said
+        so that it pairs nothing wrongly: not empty, no room."""
+        root = self._root
+        assert root is not None
+        try:
+            empty = root.empty()
+        except OSError as e:
+            log.warning("whether %s is empty couldn't be told: %s", root.root, e)
+            empty = False
+        try:
+            disk, free = root.disk()
+        except OSError as e:
+            log.warning("%s's free space couldn't be asked: %s", root.root, e)
+            disk, free = 0, 0
+        size = root.size()
+        return facts_of(
+            self.records, self.computer, self._fp, root.library(), empty, size, disk, free
+        )
+
+    def _begun(self, link: net.Link) -> None:
+        """A `pair` connection handed to its pairing: the panel's own call, a request shown, or
+        the picked computer's call back kept in the panel's place (its own call dropped)."""
+        p = _pairing_of(link)
+        if p is None:
+            return
+        self._act(lambda q: q.forget(link))
+        if link.calling:
+            if self._panel is not None and self._panel.p is p:
+                self._panel.link = link
+        elif p.ended is None and p.shown and p.instead and self._panel is not None:
+            own = self._panel
+            own.p.drop(pairing.CROSSED)
+            self._poke(own)
+            self._panel = _Open(p, True, own.name, own.address, link)
+        elif p.ended is None and p.shown:
+            self._request = _Open(p, False, "", pairing.host_of(link.address), link)
+        self._changed()
+
+    def _poke(self, o: _Open) -> None:
+        if o.link is not None and self.net is not None:
+            self.net.poke(o.link)
+
+    def _answer(self, choice: str) -> None:
+        o = self._panel if self._panel is not None else self._request
+        if o is None:
+            return
+        if choice == PAIR:
+            o.p.pair()
+        elif choice in (CANCEL, CLOSE):
+            o.p.cancel()
+        self._poke(o)
+        if choice == CLOSE:
+            if o is self._panel:
+                self._panel = None
+                self.requests.pick(None)
+            else:
+                self._request = None
+        self._changed()
+
+    async def _pair(self, key: str, again: bool) -> None:
+        why = self._can_pair()
+        if why:
+            self._error = f"pairing can't start: {why}"
+            self._changed()
+            return
+        assert self.net is not None
+        self._renew_if_out()
+        fp = key.lower()
+        if self._panel is not None:
+            self._answer(CLOSE)
+        self.requests.reset()  # Pair pressed here starts the back-off over (A8.8)
+        name, address, computer = "", "", None
+        target: tuple[str, int] | None = None
+        if again:
+            refusal = next((r for r in self._refusals() if r.fingerprint == fp), None)
+            computer = refusal.computer if refusal is not None else None
+            name = self.names.get(computer or "", "") or (computer or "")
+            heard = await self._heard_by(fp)
+            if heard is not None:
+                target = (heard.host, heard.port)
+            elif refusal is not None and refusal.address:
+                target = (pairing.host_of(refusal.address), self.net.port or self.config.port)
+        else:
+            heard = next((a for a in self._answers.values() if a.key.lower() == fp), None)
+            if heard is not None:
+                name, target = heard.name, (heard.host, heard.port)
+                address = pairing.Answer(
+                    heard.name, heard.host, heard.port, fp, heard.added
+                ).address
+        p = pairing.Pairing(
+            self.net.me, self.clock, self._facts, lambda: self.records,
+            again=computer, random=self._random,
+        )  # fmt: skip
+        self._panel = _Open(p, True, name, address)
+        self.requests.pick(fp)
+        if target is None:
+            p.drop(session.LOST)  # "Couldn't reach Laptop. Press Find computers there."
+        else:
+            self.net.pair(target, p, fp, lambda: self._unreached(p))
+        self._changed()
+
+    def _refusals(self) -> tuple[peers.Refusal, ...]:
+        return self.peers.snapshot().refusals if self.peers is not None else ()
+
+    async def _heard_by(self, fp: str) -> pairing.Answer | None:
+        """Pair again's search (A8.8): the computers heard asked their names, as Find computers
+        asks them, until the refused key answers or every one has, AGAIN_S at most."""
+        if not self._finding:
+            self._finding = True
+            self._asked.clear()
+            self._answers.clear()
+        self._ask_heard()
+        end = self.clock.monotonic() + AGAIN_S
+        while True:
+            found = next((a for a in self._answers.values() if a.key.lower() == fp), None)
+            if found is not None or self._asking == 0 or self.clock.monotonic() >= end:
+                return found
+            await asyncio.sleep(0.05)
+
+    def _unreached(self, p: pairing.Pairing) -> None:
+        p.drop(session.LOST)
+        self._changed()
+
+    def _renew_if_out(self) -> None:
+        """A new key before pairing again, when this computer's records remove or replace its key
+        (A8.4, A8.9): the old one set aside, the edge's identity changed."""
+        if self._key is None or self.net is None or not needs_new_key(self.records, self._fp):
+            return
+        try:
+            found = store.renew_key(self.folder, self._key, new_key=self._new_key)
+            server = net.server_context(self.folder, found.key)
+        except (store.KeyStoreError, OSError, ValueError) as e:
+            self._key_error = f"a new key couldn't be made: {e}"
+            log.warning("sync: %s", self._key_error)
+            return
+        self._key, self._fingerprint = found.key, keys.fingerprint(found.key.public)
+        self.net.set_identity(replace(self.net.me, key=found.key), server)
+        self._act(lambda q: q.set_owed(self._owed(), self._out()))
+        self._changed()
+
+    def _may_send(self, link: net.Link) -> bool:
+        p = _pairing_of(link)
+        return p is None or self._keep(p)
+
+    def _keep(self, p: pairing.Pairing) -> bool:
+        """What a pairing holds, kept before the step that says it (A8.8): the introducer's records
+        before it sends them, the newcomer's before its `joined`, an empty folder taking the
+        library id first. False, the pairing ended (`unkept`), when it can't be."""
+        held, root = p.records, self._root
+        if held is None or root is None:
+            return True
+        if p.introducing:
+            mine = self.records
+            new = mine.merge(held) if mine is not None and mine.cluster == held.cluster else held
+            aside = self.aside
+        elif p.stage is pairing.Stage.PAIRED and p.outcome is not None:
+            if p.outcome.fills and not root.adopt(p.outcome.library):
+                p.unkept("this folder isn't empty now")
+                return False
+            new, aside = held, p.aside if p.aside is not None else self.aside
+        else:
+            return True
+        if self._kept.records is not None and new.fingerprints == self._kept.records.fingerprints:
+            return True
+        marks = {**self._marks, new.cluster: root.index()}
+        if marks != self._marks and not store.save_folders(self.folder, marks):
+            p.unkept("sync-folders.json couldn't be written")
+            self._problem = "sync-folders.json couldn't be written"
+            return False
+        self._marks = marks
+        kept = replace(self._kept, records=new, notice=None, closed=False, aside=aside)
+        why = store.save_cluster(root.root, kept, self._file.state)
+        if why:
+            p.unkept(why)
+            self._problem = why
+            return False
+        self._file, self._kept, self._problem = store.ClusterFile(kept, store.OK), kept, ""
+        self._records_changed(saved=True)
+        return True
+
+    def _pairing_closed(self, link: net.Link) -> None:
+        """A pairing's connection closed: what it learned of this computer's key kept (A8.9)."""
+        p = _pairing_of(link)
+        if p is None:
+            return
+        self._keep(p)
+        learned, mine = p.learned, self.records
+        if learned is not None and mine is not None and learned.cluster == mine.cluster:
+            merged = mine.merge(learned)
+            if merged.fingerprints != mine.fingerprints:
+                self._kept = replace(self._kept, records=merged)
+                self._records_changed()
+        if self._request is not None and self._request.p is p and not self._request.p.pressed:
+            said = shown(p, False, self._request.address)
+            if not said.lines:  # never answered here: its dialog closes without a word
+                self._request = None
+        self._changed()
+
+    def _shown(self) -> tuple[Shown | None, Shown | None, Standing | None, Notice | None]:
+        """The panel, the request, the cluster and the notice, for the State."""
+        view = self.records.work_out() if self.records is not None else None
+        panel = request = None
+        if self._panel is not None:
+            o = self._panel
+            panel = shown(o.p, True, o.address, o.name, view)
+        if self._request is not None:
+            o = self._request
+            request = shown(o.p, False, o.address, o.name, view)
+        standing = None
+        if self.records is not None or self._problem:
+            standing = Standing(
+                is_paired(self.records, self.computer, self._fp),
+                members_of(self.records, self.computer),
+                len(self._owed()),
+                self._problem,
+            )
+        notice = None
+        if self._out() and self._kept.notice is not None:
+            assert self.records is not None
+            n = self.records.work_out().notice(self._fp, self.computer)
+            if n is not None:
+                line, detail = notice_texts(n, self._zone)
+                notice = Notice(n.kind, line, detail, self._kept.closed)
+        return panel, request, standing, notice
+
     def _changed(self) -> None:
         """A change: one State made for every change made by the time the loop gets to it."""
         if self._loop is None:
@@ -598,8 +1441,9 @@ class Engine:
             self._public.public,
             self._public.reason,
             self._finding,
-            tuple(self._found.values()),
+            self._found(),
             self._asking,
+            *self._shown(),
         )
         with self._lock:
             self._state = state
