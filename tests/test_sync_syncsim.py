@@ -301,3 +301,56 @@ def test_any_scenario_on_any_network_agrees_once_connected(copies, seed, drop):
         assert sim.copies[a].records.fingerprints == sim.copies[b].records.fingerprints
     for i in v.inside:
         assert sim.copies[i].view().is_in(keys.fingerprint(sim.copies[i].key.public))
+
+
+# ---------- pairing over the network (#177, S2)
+
+
+@pytest.mark.parametrize("n", [2, 3, 5])
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_newcomers_paired_live_into_a_cluster_then_gossip_converges(n, seed):
+    """A8.8 end to end in the simulation: copy 0 founds by pairing copy 1, each later newcomer
+    pairs with a copy already in (any of them, the seed's choice), the pairing's records kept as
+    it ends; then the copies gossip until every two hold each other in, alike."""
+    sim = Sim(n, seed=seed)
+    assert sim.pair_live(0, 1)
+    for k in range(2, n):
+        introducer = sim.rng.choice([i for i in range(k) if sim.copies[i].inside])
+        assert sim.pair_live(introducer, k), sim.log[-1]
+        assert sim.holds_in(k, introducer) and sim.holds_in(introducer, k)
+    v = settled(sim)
+    assert v.agreed and v.inside == frozenset(range(n))
+    assert len(v.mutual) == n * (n - 1) // 2 and not v.untold and not v.stranded
+    assert not sim.gaps()
+    # the library founded is the founder's, and every copy holds every name it signed
+    view = sim.copies[n - 1].view()
+    assert view.library == sim.copies[0].records.library
+    assert sorted(m.name for m in view.members) == sorted(c.name for c in sim.copies)
+
+
+@pytest.mark.parametrize("seed", range(6))
+def test_pairing_again_after_a_connection_cut_is_harmless(seed):
+    """The network drops connections while newcomers pair: a pairing cut leaves the newcomer as
+    it was (or paired, once it holds its introduction), and pairing again until it is in adds no
+    record twice; the copies then converge."""
+    sim = Sim(3, seed=seed, drop=0.15)
+    for introducer, newcomer in ((0, 1), (1, 2)):
+        for _ in range(40):
+            if sim.pair_live(introducer, newcomer) or sim.holds_in(newcomer, newcomer):
+                break
+        else:  # pragma: no cover - a 15 % drop lets one of 40 tries through
+            raise AssertionError(sim.log[-5:])
+    v = settled(sim)
+    assert v.agreed and v.inside == frozenset(range(3)) and not sim.gaps()
+    records = sim.copies[0].records
+    intros = [r for r in records if r.kind == "introduction"]
+    assert sorted(r.computer for r in intros) == sorted({r.computer for r in intros})
+
+
+def test_a_copy_paired_already_pairs_again_without_writing():
+    sim = Sim(2, seed=9)
+    assert sim.pair_live(0, 1)
+    before = sim.copies[0].records.fingerprints
+    assert sim.pair_live(0, 1)
+    assert sim.copies[0].records.fingerprints == before
+    assert "paired" in sim.log[-1]

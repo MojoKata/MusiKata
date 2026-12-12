@@ -13,10 +13,12 @@ again. One seed drives all of it, so a failure is replayed from its seed.
     sim.heal()                         # every copy joined, no faults, until nothing changes
     sim.verdict()                      # the records' cluster, who is in it, who is stranded
 
-In this slice it carries the cluster's records only (#177, S1): introducing, removing, renaming and
-leaving on any copy, and the records passed when copies connect (A8.9). Pairing itself is S2's: a
-copy is paired here by being handed its introducer's records with its introduction, as A8.8's last
-step leaves it.
+It carries the cluster's records (#177, S1): introducing, removing, renaming and leaving on any
+copy, and the records passed when copies connect (A8.9). A copy is paired either by being handed
+its introducer's records with its introduction, as A8.8's last step leaves it (`pair`), or by a
+whole pairing over the network (`pair_live`, #177 S2): the newcomer calls with `pair`, both sides'
+`pairing.Pairing` press Pair once they show the words, and each keeps the records its pairing
+ends with.
 
 **The network.** A connection is a pair of sessions, caller and listener, wired through the network:
 each frame is delivered after its own delay, so frames of different connections cross, while one
@@ -31,11 +33,12 @@ import random
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import cluster, keys, session, wire
+from musikata_core.sync import cluster, keys, pairing, session, wire
 from musikata_core.sync.session import Closed, Learned, Me, Role, Session
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+GB = 1_000_000_000
 NAMES = ("Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic", "Garage", "Office")
 
 
@@ -100,6 +103,8 @@ class Link:
     open: bool = True
     bye: dict[int, int] = field(default_factory=dict)  # each side's bye, by its frame's number
     handed: dict[int, tuple[str, ...]] = field(default_factory=dict)  # the records each bye carried
+    pairings: dict[int, pairing.Pairing] = field(default_factory=dict)  # a `pair` connection's
+    kept: dict[int, bool] = field(default_factory=dict)  # each side's pairing records kept
 
 
 @dataclass(frozen=True)
@@ -209,6 +214,65 @@ class Sim:
         self._held(j)
         self.log.append(f"{i} pairs {j}")
         return True
+
+    def pair_live(self, i: int, j: int) -> bool:
+        """`j`, its folder empty, pairs with `i` over the network: `j` calls with `pair`, both
+        press Pair once the words show, and each keeps what its pairing ends with (A8.8). True
+        when both ended paired; a connection cut on the way leaves `j` as it was."""
+        a, b = self.copies[i], self.copies[j]
+        if i == j or i in self.cut_off or j in self.cut_off:
+            return False
+        a_in, b_in = self._paired_in(a), self._paired_in(b)
+        mine = pairing.Facts(a.computer, LIBRARY, a_in, False, 100 * GB, 2000 * GB, 1000 * GB)
+        library = LIBRARY if b_in else computer_id(1000 + j)
+        theirs = pairing.Facts(b.computer, library, b_in, True, 0, 2000 * GB, 1000 * GB)
+        pa = pairing.Pairing(
+            Me(a.computer, a.name, a.key), a.clock, lambda: mine,
+            lambda: a.records if a_in else None, random=self.rng.randbytes,
+        )  # fmt: skip
+        pb = pairing.Pairing(
+            Me(b.computer, b.name, b.key), b.clock, lambda: theirs, lambda: b.records,
+            random=self.rng.randbytes,
+        )  # fmt: skip
+        caller = Session(
+            Role.CALLER, Me(b.computer, b.name, b.key), session.Cluster(), b.clock,
+            why=session.PAIR, other_key=a.key.public, pairing=pb,
+        )  # fmt: skip
+        listener = Session(
+            Role.LISTENER, Me(a.computer, a.name, a.key), session.Cluster(), a.clock,
+            nonce=self.rng.randbytes(32), pairing=pa,
+        )  # fmt: skip
+        link = Link(j, i, {j: caller, i: listener}, pairings={j: pb, i: pa})
+        self.links.append(link)
+        self._step(link, i, listener.start())
+        self._step(link, j, caller.start())
+        self.run()
+        if link.open:  # pragma: no cover - a pairing always ends: paired, or its connection cut
+            self._end(link)
+        done = pa.stage is pb.stage is pairing.Stage.PAIRED
+        self.log.append(f"{j} pairs with {i} live: {pa.ended}, {pb.ended}")
+        return done
+
+    @staticmethod
+    def _paired_in(c: Copy) -> str | None:
+        """The cluster a copy is paired in, as its facts say it: its key in, with another."""
+        view = c.view()
+        paired = view is not None and c.inside and view.paired(c.computer)
+        return view.cluster if paired and view is not None else None
+
+    def _pairing_step(self, link: Link, side: int) -> None:
+        """A `pair` connection's side: Pair pressed once the words show (they match: no one is in
+        the middle here); once its pairing is over, the copy keeps the records it ended with."""
+        p = link.pairings[side]
+        if p.stage is pairing.Stage.WORDS and not p.pressed:
+            p.pair()
+            self._step(link, side, link.sessions[side].tick())
+        if p.records is not None and p.ended is not None and not link.kept.get(side):
+            link.kept[side] = True
+            c = self.copies[side]
+            same = c.records is not None and c.records.cluster == p.records.cluster
+            c.records = c.records.merge(p.records) if same and c.records else p.records
+            self._held(side)
 
     def rekey(self, j: int) -> None:
         c = self.copies[j]
@@ -326,6 +390,8 @@ class Sim:
             elif isinstance(event, Closed):
                 link.handed[side] = event.handed
                 self._closed(link, side)
+        if side in link.pairings:
+            self._pairing_step(link, side)
 
     def _send(self, link: Link, side: int, message: wire.Message) -> None:
         to = link.listener if side == link.caller else link.caller
