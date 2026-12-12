@@ -871,6 +871,26 @@ def test_a_root_folders_size_is_its_songs_in_the_index_and_its_disks_room(tmp_pa
     assert plain.empty()
 
 
+def test_a_root_folders_size_while_its_first_scan_runs_is_the_scans_walks(tmp_path):
+    """R2.1, R20.11, A8.8: a folder chosen at the first start is paired while its first scan
+    runs, the index holding only what it has read so far; until that scan ends, the size is the
+    songs the scan's walk finds (R2.2's kinds, R2.3.1's skips), and after it, the index's."""
+    folder = music(tmp_path, "Studio", LIB, ["a.mp3", "b.flac"])
+    root = tmp_path / "Studio" / "music"
+    (root / "notes.txt").write_bytes(b"not a song")
+    (root / ".hidden").mkdir()
+    (root / ".hidden" / "c.mp3").write_bytes(b"hidden song")
+    (root / "Skipped").mkdir()
+    (root / "Skipped" / "d.mp3").write_bytes(b"a song skipped")
+    done = []
+    scanning = RootFolder(
+        folder.root, folder.roots_base, skip=["Skipped"], scanned=lambda: bool(done)
+    )
+    assert scanning.size() == 8 and not scanning.empty()  # "song" twice; the index has none
+    done.append(1)
+    assert scanning.size() == 0  # the scan ended: the index's, which this test never filled
+
+
 @slow
 def test_a_pick_here_drops_a_request_open_from_elsewhere(make, tmp_path):
     """A8.8: Laptop shows Studio's request when its user picks Media: the request goes, Studio's

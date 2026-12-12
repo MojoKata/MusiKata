@@ -259,7 +259,9 @@ class RootFolder:
     """A Folder on the disk: root.json and the index under `roots_base` (`roots`; `index` its key
     as `roots.find_index` found it, else the root's id), the scan's skip rules
     (`scanner.holds_nothing`, with the folders the settings skip), the index's songs for the size,
-    and the system's disk usage."""
+    and the system's disk usage. `scanned` says whether the app's first scan of the root has
+    ended: until it has (a folder just chosen at the first start, R2.1), the index holds only what
+    the scan has read so far, so the size is the songs the scan's own walk finds instead."""
 
     def __init__(
         self,
@@ -268,10 +270,12 @@ class RootFolder:
         caches_base: str | None = None,
         skip: Iterable[str] = (),
         index: str | None = None,
+        scanned: Callable[[], bool] | None = None,
     ) -> None:
         self.root, self.roots_base, self.caches_base = root, roots_base, caches_base
         self.skip = tuple(skip)
         self._index = index
+        self.scanned = scanned
 
     def library(self) -> str:
         return roots.root_id(self.root) or ""
@@ -285,7 +289,10 @@ class RootFolder:
         return scanner.holds_nothing(scanner.listing(self.root), self.skip)
 
     def size(self) -> int:
-        """The songs' bytes as the index lists them; 0 when it can't be read."""
+        """The songs' bytes as the index lists them, or, while the first scan hasn't ended, as
+        the scan's walk finds them (R2.2's kinds, R2.3.1's skips); 0 when it can't be read."""
+        if self.scanned is not None and not self.scanned():
+            return sum(seen.size for seen in scanner.walk(self.root, self.skip))
         path = os.path.join(self.roots_base, self.index(), "musikata.db")
         try:
             c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)

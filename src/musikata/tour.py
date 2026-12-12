@@ -42,7 +42,7 @@ from musikata_core import __version__, settings, update
 from musikata_core.online import fingerprint, http
 from musikata_core.sync import cluster as clusters
 from musikata_core.sync import engine as sync_engine
-from musikata_core.sync import firewall, pairing, peers, session
+from musikata_core.sync import firewall, pairing, peers, room, session
 
 from . import layout
 from .about import About
@@ -57,6 +57,7 @@ from .duplicates import Duplicates
 from .edittags import EditTags
 from .encodings import FixEncoding
 from .equalizer import EqualizerPanel
+from .firstrun import FirstRun
 from .genres import Genres
 from .history import ChangeHistory
 from .identify import IdentifyBySound
@@ -210,7 +211,11 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # (Preferences.go: nothing is kept, and the rows are shown as a root that can be written shows
 # them, the demo library being mounted read-only). S04 is Settings on the first start's window
 # (R13.1), as its mockup draws it: over X01, General chosen, its folder's rows waiting for a music
-# folder and its two switches working, while the shared groups have their rows.
+# folder and its two switches working, while the shared groups have their rows. X10 is the first
+# start's last step (R20.10), the folder chosen, as its mockup draws it: Find computers' list with
+# Desktop and Laptop, Laptop picked; then the panel over the step on its words, as the pick opens
+# it; Pair pressed, waiting for Laptop; and paired, the room line and Done (FirstRun.go, over a
+# bridge of its own the tour drives as Sync.go: nothing runs, no folder is opened).
 # X04 has no mockup: ⋮ › Check for updates… (R1.9) over Albums, GitHub played back
 # (`Services`, `release_of`): the next minor version after this one is out, its notes shown with
 # Release page, Later and Update. X05 is ⋮ › About MusiKata (R6.6) over Albums, as its mockup draws
@@ -639,6 +644,13 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("X08-keyboard-shortcuts", {"view": "albums", "shortcuts": True}),
     ("X01-first-run", {"state": "first-run"}),
     ("S04-settings-first-start", {"state": "first-run", "settings": "general"}),
+    ("X10-first-run-pair", {"state": "first-run", "settings": None, "first": "X10"}),
+    ("X10-first-run-pair-words", {"state": "first-run", "settings": None, "first": "X10-words"}),
+    (
+        "X10-first-run-pair-waiting",
+        {"state": "first-run", "settings": None, "first": "X10-waiting"},
+    ),
+    ("X10-first-run-pair-paired", {"state": "first-run", "settings": None, "first": "X10-paired"}),
     ("X02-root-unavailable", {"state": "unavailable", "view": "albums"}),
 ]
 POLL = 20  # ms between looks at whether the covers have loaded
@@ -796,6 +808,7 @@ class Tour(QObject):
         shortcuts: Sheet | None = None,
         problems: ProblemsPanel | None = None,
         sync: Sync | None = None,
+        first: FirstRun | None = None,
     ) -> None:
         super().__init__(window)
         names = [n for n in only.split(",") if n]
@@ -815,6 +828,13 @@ class Tour(QObject):
         self.find_lyrics, self.album_lyrics = find_lyrics, album_lyrics
         self.updates, self.zoom, self.about = updates, zoom, about
         self.shortcuts, self.problems, self.sync = shortcuts, problems, sync
+        # the first start's last step (X10), over a Sync bridge that never makes an engine
+        self.first = first
+        self._first_sync = (
+            Sync(settings.Sync(), "Studio-PC", _no_engine, parent=self)
+            if first is not None
+            else None
+        )
         self._text_size = zoom.text_size if zoom is not None else 100  # put back at the end
         self.faults: list[str] = []
         self.saved: list[str] = []
@@ -896,6 +916,17 @@ class Tour(QObject):
         if self.sync is not None and "view" in step:  # before Settings opens on its page
             toured, name, question = sync_shown(step.get("sync"), self.sync.now())
             self.sync.go(toured, name, question)
+        if (
+            self.first is not None
+            and self._first_sync is not None
+            and step.get("state") == "first-run"
+        ):
+            toured, name, _ = sync_shown(step.get("first"), self._first_sync.now())
+            self._first_sync.go(toured, name)
+            on = "first" in step
+            self.first.go(
+                self._first_sync if on else None, picked=_SYNC_KEYS["Laptop"] if on else ""
+            )
         if self.prefs is not None and ("view" in step or "settings" in step):
             self.prefs.go(step)  # S04's on the first start's window, which has no view
         if self.updates is not None and "view" in step:
@@ -1382,6 +1413,8 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
     as before sync ran."""
     from datetime import timedelta
 
+    if isinstance(screen, str) and screen.startswith("X10"):
+        return _first_pair(screen), "Studio-PC", ""
     if screen not in ("S06", "S09", "S10", "S11", "S12", "X09"):
         return None, "", ""
     me = "Studio-PC" if screen == "S06" else "Laptop"
@@ -1462,3 +1495,39 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
         notice=notice,
     )  # fmt: skip
     return state, me, "this" if screen == "S12" else ""
+
+
+def _no_engine(*_: Any) -> Any:
+    raise AssertionError("a tour's Sync bridge makes no engine")
+
+
+def _first_pair(screen: str) -> sync_engine.State:
+    """The first start's last step (X10) on a new computer: Find computers' list, Laptop picked
+    ("X10"), its panel on the words ("X10-words"), Pair pressed ("X10-waiting"), or paired
+    ("X10-paired")."""
+    found = (
+        sync_engine.Found("Desktop", "192.168.1.37", False, _SYNC_KEYS["Desktop"], ""),
+        sync_engine.Found("Laptop", "192.168.1.41", False, _SYNC_KEYS["Laptop"], ""),
+    )
+    title, words = pairing.panel_title("Laptop"), ("cedar", "quilt", "lunar")
+    panel: sync_engine.Shown | None = None
+    if screen == "X10-paired":
+        line = f"Paired with Laptop: {room.needed_text(212 * 10**9, 640 * 10**9)}"
+        panel = sync_engine.Shown(
+            True, "Laptop", "192.168.1.41", pairing.Stage.PAIRED.value, title=title,
+            lines=(line, pairing.ARRIVES), over=True,
+        )  # fmt: skip
+    elif screen != "X10":
+        stage = pairing.Stage.WAITING if screen == "X10-waiting" else pairing.Stage.WORDS
+        panel = sync_engine.Shown(
+            True, "Laptop", "192.168.1.41", stage.value, words, title=title,
+            lines=(pairing.check_text("Laptop"),),
+        )  # fmt: skip
+    snapshot = peers.Snapshot(
+        True, peers.Port(peers.PortState.LISTENING, peers.PORT),
+        f"This computer: 192.168.1.20:{peers.PORT}", False, (), (), (), None, True,
+    )  # fmt: skip
+    return sync_engine.State(
+        snapshot, peers.PORT, firewall=firewall.help_for("linux", {"ufw"}, peers.PORT),
+        finding=True, found=found, pairing=panel, cluster=sync_engine.Standing(False, (), 0, ""),
+    )  # fmt: skip

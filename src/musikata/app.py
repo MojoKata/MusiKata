@@ -7,8 +7,9 @@ with the PyNaCl and OpenSSL it carries (A8.4) and its mDNS with python-zeroconf 
 window. One MusiKata at a
 time and opening files (R1.6, R1.7) come with the slices that need them (DEVELOP.md).
 
-A run is a `Session`: the first start's window (firstrun.py) until a root is chosen, then the
-window over the root; a root chosen again (Choose another folder…, R2.10) opens in its place. The
+A run is a `Session`: the first start's window (firstrun.py) until a root is chosen and its last
+step, pairing, is done (the root open behind it meanwhile), then the window over the root; a root
+chosen again (Choose another folder…, R2.10) opens in its place. The
 first root opened starts the cleanup of A2.9 on a thread of its own. Each root opens with what was
 playing when it last closed, cued (R1.8), but for the tour, whose screens are the same every run."""
 
@@ -23,6 +24,7 @@ import platform
 import sqlite3
 import sys
 import threading
+import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
@@ -946,8 +948,9 @@ def sync_of(
     settings on the player's keeping thread, as Settings' are; its engine, made the first time
     sync is on, or at once when the root holds a cluster (it was paired: its copies, the card's
     icon and the notice show while sync is off), with this computer's key from the shared settings
-    folder (R20.2) and its id (A2.8), on the root, its index's key (`index`, A2.9) and the folders
-    the scan skips (`skip`, R2.3.1: what an empty folder may still hold, R20.11); kept off while
+    folder (R20.2) and its id (A2.8), on the root, its index's key (`index`, A2.9), the folders
+    the scan skips (`skip`, R2.3.1: what an empty folder may still hold, R20.11) and whether its
+    first scan has ended (the size a pairing tells, `RootFolder`); kept off while
     the root isn't there or can't be written (R20.1), followed as a refused save finds it so; and
     the network's changes passed on (A8.6)."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
@@ -959,8 +962,14 @@ def sync_of(
     def keep_name(display: str) -> None:
         player.remember_settings(lambda: settings.set_computer_name(path, home, display))
 
+    # the first scan of this run ended: until then a pairing's size is the scan's walk's, the
+    # index holding only what it has read so far (a folder just chosen at the first start, R2.1)
+    scanned = threading.Event()
+    library.scanningChanged.connect(lambda: None if library.scanning else scanned.set())
     folder = (
-        sync_engine.RootFolder(root, roots.roots_dir(env), roots.caches_dir(env), skip, index)
+        sync_engine.RootFolder(
+            root, roots.roots_dir(env), roots.caches_dir(env), skip, index, scanned.is_set
+        )
         if root and not missing
         else None
     )
@@ -1684,7 +1693,10 @@ class Session(QObject):
     """A run (R2.1): the first start's window while no root is configured, then the window over
     the root. A root chosen there, or chosen again with Choose another folder… (R2.10), becomes the
     configured root, unless the run's root was given for it only (R2.1.2), and opens in the
-    window's place, its library scanned; the one before closes. `opened` says a root opened.
+    window's place, its library scanned; the one before closes. A root chosen at the first start
+    opens behind its window, scanned and its Sync bridge made, while the window's last step asks
+    whether to pair with another computer (R20.10, X10): Not now, or Done once paired, shows it in
+    the window's place (`finish`). `opened` says a root opened.
     Once the first root is open, the roots not opened for 180 days are removed, but that one, on
     the cleanup's thread (A2.9), which closing waits for. A window closed, its objects deleted,
     `collect` collects the garbage it may have left (garbage.Collector.full, A1.3)."""
@@ -1722,12 +1734,14 @@ class Session(QObject):
 
     @property
     def window(self) -> QQuickWindow:
-        """The window this run shows now."""
+        """The window this run shows now: the first start's while it shows, its last step over
+        the root opened behind it."""
+        if self.first is not None:
+            return self.first.window
         if self.shell is not None:
             assert self.shell.window is not None, "the window is released"
             return self.shell.window
-        assert self.first is not None, "the session hasn't started"
-        return self.first.window
+        raise AssertionError("the session hasn't started")
 
     @property
     def library(self) -> Library | None:
@@ -1740,6 +1754,7 @@ class Session(QObject):
         if root is None:
             self.first = first_start(self._env)
             self.first.first.chosen.connect(self.choose, Qt.ConnectionType.QueuedConnection)
+            self.first.first.finished.connect(self.finish, Qt.ConnectionType.QueuedConnection)
             self._follow(self.first.prefs)
             return
         self._open(root)
@@ -1752,14 +1767,21 @@ class Session(QObject):
     def released(self) -> bool:
         """No window: let go of (`release`), the music playing on, or none at all (the first
         start's let go of)."""
+        if self.first is not None:
+            return False
         if self.shell is not None:
             return self.shell.window is None
-        return self.first is None
+        return True
 
     def release(self) -> None:
         """The window closed with Keep running when no window is open on (R20.8): the window and
         its views let go of, and the music plays on (`Shell.release_window`); the first start's
-        window, with nothing to play, closed whole. `reopen` makes it again."""
+        window, with nothing to play, closed whole. `reopen` makes it again. Closed on its last
+        step, the first start is over, the folder chosen kept: it comes back as the library."""
+        if self.first is not None and self.shell is not None:
+            self.first.close()
+            self.first = None
+            self.opened.emit()
         if self.shell is not None:
             self.shell.release_window()
         elif self.first is not None:
@@ -1799,7 +1821,10 @@ class Session(QObject):
         shell.controls.lift = self.lifted.emit  # the system's Raise, the window released (R20.8)
         if shell.sync is not None:
             shell.sync.requested.connect(self.asked)
-            shell.sync.indexMoved.connect(self.reload, Qt.ConnectionType.QueuedConnection)
+            opened = weakref.ref(shell)  # held weakly: a closed shell's objects go with it (A1.3)
+            shell.sync.indexMoved.connect(
+                lambda: self._moved(opened()), Qt.ConnectionType.QueuedConnection
+            )
         self.shell = shell
         shell.library.rescan()
         if self._cleanup is None:  # its index opened now, or kept as `keep` when it isn't there
@@ -1819,6 +1844,12 @@ class Session(QObject):
         shell = self.shell
         if shell is None:
             return
+        if self.first is not None:  # over the first start's last step
+            window = self.first.window
+            if window.visibility() == QWindow.Visibility.Minimized:
+                windows.show_as(window, QWindow.Visibility.Windowed)
+            window.requestActivate()
+            return
         if shell.window is None:
             self.lifted.emit()
             return
@@ -1828,6 +1859,12 @@ class Session(QObject):
             windows.show_as(shell.window, QWindow.Visibility.Windowed)
         shell.window.requestActivate()
 
+    def _moved(self, shell: Shell | None) -> None:
+        """A Sync bridge said its folder took another library id: the root opened again, unless
+        that bridge's root was opened again already (`finish`)."""
+        if shell is not None and shell is self.shell:
+            self.reload()
+
     def reload(self) -> None:
         """The root opened again in the window's place (R20.11, A2.9): pairing gave its empty
         folder the other copy's library id, and moved its index under that id, so the index is
@@ -1835,7 +1872,7 @@ class Session(QObject):
         meanwhile opens it again as it is made (`reopen`)."""
         if self.root is None or self.shell is None:
             return
-        if self.shell.window is None:
+        if self.shell.window is None or self.first is not None:
             self._reload = True
             return
         prefs = self.shell.prefs
@@ -1848,21 +1885,52 @@ class Session(QObject):
     def show(self) -> None:
         """Shows the window as MusiKata starts: the root's in the mode it closed in (R15.1), or the
         first start's."""
-        if self.shell is not None and self.shell.mini is not None:
+        if self.first is None and self.shell is not None and self.shell.mini is not None:
             self.shell.mini.show()
         else:
             self.window.show()
 
     def choose(self, root: str) -> None:
         """A root chosen (R2.1, R2.10): kept as the configured root, unless the run's was given
-        for it only, and opened in the window's place."""
+        for it only, and opened in the window's place; chosen at the first start, opened behind
+        its window, whose last step asks about pairing over the root's Sync bridge (`finish`)."""
         if self.first is not None:  # what its Settings changed, written first (R13.1)
             self.first.settle()
         if not self.given:
             path, home = settings.shared_path(self._env), home_of(self._env)
             settings.choose_root(path, home, root, computer_name())
+        if self.first is not None and self.shell is None:
+            self.root = root
+            shell = self._open(root)
+            self.first.first.offer(shell.sync, root)
+            return
+        self._replace(root)
+
+    def finish(self) -> None:
+        """The first start's last step done (Not now, or Done once paired, R20.10): the root
+        opened behind it shows in its window's place, or, when pairing gave the folder another
+        library id (R20.11, A2.9), is opened again there first."""
+        if self.first is None or self.shell is None or self.root is None:
+            return
+        moved = self._reload or (self.shell.sync is not None and self.shell.sync.moved)
+        self._reload = False
+        if moved:
+            self._replace(self.root)
+            return
+        first, shell = self.first, self.shell
+        self.first = None
+        if shell.window is not None:
+            place_like(shell.window, first.window)
+        first.close()
+        del first
+        self._collect()
+        self.opened.emit()
+
+    def _replace(self, root: str) -> None:
+        """`root` opened in the window's place: the shell and the first start's window before it
+        closed."""
         old_window = self.window
-        old: Shell | FirstStart | None = self.shell or self.first
+        olds: list[Shell | FirstStart] = [o for o in (self.shell, self.first) if o is not None]
         if self.shell is not None:  # the system's controls go to the new window, by MPRIS's name
             self.shell.controls.close()
         self.first = None
@@ -1872,9 +1940,11 @@ class Session(QObject):
             shell.mini.show()  # it closed as the mini player last time (R15.1)
         elif shell.window is not None:  # made by the load, never released yet
             place_like(shell.window, old_window)
-        if old is not None:
+        for old in olds:
             old.close()
             del old
+        if olds:
+            olds.clear()
             self._collect()
         self.opened.emit()
 
@@ -2173,7 +2243,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             identify=by_sound,
             find_lyrics=find_lyrics, album_lyrics=album_lyrics, updates=updates, zoom=zoom,
             about=about, shortcuts=sheet, problems=session.window.property("problems"),
-            sync=sync,
+            sync=sync, first=session.first.first if session.first is not None else None,
         ).start()  # fmt: skip
     elif not session.released:
         session.show()

@@ -999,6 +999,11 @@ class Sync(QObject):
         return self._state
 
     @property
+    def moved(self) -> bool:
+        """Whether the folder took another library id, its index moved (`indexMoved` said)."""
+        return self._moved
+
+    @property
     def config(self) -> settings.Sync:
         return self._shown.config
 
