@@ -76,6 +76,7 @@ NAMES = ("Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic", "Garage",
 PATHS = tuple(
     f"{a}/{t}.flac" for a in ("Lumen Drift", "Marrow Oak") for t in ("Tidewater", "Kindling")
 )
+TWIN = "Lumen Drift/tidewater.flac"  # PATHS[0] but for case: a name the strictest rule makes one
 
 
 def digest(text: str) -> str:
@@ -638,9 +639,14 @@ class Sim:
     def trash(self, i: int, path: str) -> logs.Entry:
         return self.change(i, logs.TRASH, [self._song(i, path)])
 
-    def add(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
+    def add(
+        self, i: int, path: str, content: str, *, other: bool = False, **fields: object
+    ) -> logs.Entry:
+        """Copy `i` adds a song whose audio is `content`; `other`, a file of that audio with
+        other bytes (another rip's tags, a copy edited elsewhere)."""
         f = song_file(content, **fields)
-        change = {"path": path, "sha256": f.sha256, "size": f.size, "hash": f.hash}
+        sha = digest(f"{content} other whole") if other else f.sha256
+        change = {"path": path, "sha256": sha, "size": f.size, "hash": f.hash}
         return self.change(i, logs.FILE, [change | {"fields": fields}])
 
     def replace(self, i: int, path: str, content: str, **fields: object) -> logs.Entry:
@@ -729,8 +735,11 @@ class Sim:
             i = rng.choice(copies if copies is not None else range(len(self.copies)))
             files = sorted(self.copies[i].folder.files)
             roll = rng.random()
-            if not files or roll < 0.1:
-                self.add(i, rng.choice(PATHS), f"new {rng.randrange(4)}", year=rng.randrange(3))
+            if not files or roll < 0.1:  # at a name one with another but for case, of an audio
+                # another file holds with other bytes, now and then
+                path = rng.choice((*PATHS, TWIN))
+                other = rng.random() < 0.3
+                self.add(i, path, f"new {rng.randrange(4)}", other=other, year=rng.randrange(3))
             elif roll < 0.35:
                 field_ = rng.choice(("year", "genre", "title"))
                 self.edit(i, rng.choice(files), **{field_: rng.randrange(4)})

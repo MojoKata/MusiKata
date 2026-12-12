@@ -780,8 +780,10 @@ def random_entries(seed, count, pool=SONGS):
         seen = {k: rng.randint(0, len(v)) for k, v in made.items() if k != log and v}
         kind = rng.choice(KINDS[:10])
         path, f = pool[rng.randrange(len(pool))]
+        name = rng.choice((None, "\U0001f600" * 64)) if kind in logs.PLACING else None
         e = entry(log, len(made[log]) + 1, rng.randint(0, 600_000), kind,
-                  change(kind, rng.randrange(3), path, f, rng.randrange(2)), seen=seen)  # fmt: skip
+                  change(kind, rng.randrange(3), path, f, rng.randrange(2)), seen=seen,
+                  name=name)  # fmt: skip
         made[log].append(e)
         out.append(e)
     return out
@@ -941,6 +943,7 @@ def test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing(c
     left a folder but into its trash, by a rule; every value that lost listed; the entries
     applied twice land as once."""
     sim = a_sim(copies, seed, drop=drop, skew_ms=299_000)
+    sim.copies[-1].name = "\U0001f600" * 64  # a long name of four-byte characters: the rename fits
     for _ in range(4):
         sim.random_changes(4)
         if sim.rng.random() < 0.5:
