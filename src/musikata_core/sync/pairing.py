@@ -240,6 +240,25 @@ def words(
 # ---------- one pairing, either side
 
 
+def out_proof(records: cluster.Records, fingerprint: str) -> tuple[cluster.Record, ...]:
+    """The records that show a key is out (A8.9): for a removed key, its removals with what makes
+    their removers known (`removal_proof`); for a key an introduction replaced, that introduction
+    after the records that vouch for its newcomer."""
+    fp = fingerprint.lower()
+    proof = records.removal_proof(fp)
+    if proof:
+        return proof
+    replacing = sorted(
+        (r for r in records if isinstance(r, cluster.Introduction) and r.replaces == fp),
+        key=lambda r: (r.time, r.fingerprint),
+    )
+    out: dict[str, cluster.Record] = {}
+    for intro in replacing:
+        for r in (*records.vouching(intro.newcomer), intro):
+            out.setdefault(r.fingerprint, r)
+    return tuple(out.values())
+
+
 @dataclass(frozen=True)
 class Ending:
     """Why a pairing ended, as its panel or request says it: the reason, whether the other said so,
@@ -300,6 +319,10 @@ class Pairing:
             None  # what to keep: the introducer's, then the newcomer's
         )
         self.ending: Ending | None = None
+        # records the other's bye handed this side that it keeps: the removal of its own key, or
+        # the introduction that replaced it, added to its own records of that cluster (A8.9)
+        self.learned: cluster.Records | None = None
+        self.farewell: tuple[Message, ...] = ()  # what this side's bye hands the other
         self.shown = False  # a request this computer's Requests let through
         self._own: keys.Key | None = None
         self._number = b""
@@ -382,11 +405,25 @@ class Pairing:
                 self._end(BAD_RECORDS if self._received else session.TIMED_OUT, detail="minute")
         return out
 
-    def closed(self, reason: str, by_other: bool) -> None:
+    def closed(self, reason: str, by_other: bool, records: tuple[Message, ...] = ()) -> None:
         """The connection closed (the session tells it): the pairing ends with that reason, unless
-        it ended or was paired already."""
-        if self.stage not in (Stage.PAIRED, Stage.ENDED):
-            self._end(reason, by_other)
+        it ended or was paired already. Records the other's bye carried that put this computer's
+        key out of a cluster it holds records of are kept (`learned`): a removal is taken whoever
+        carries it (A8.9)."""
+        if self.stage in (Stage.PAIRED, Stage.ENDED):
+            return
+        if by_other and records:
+            self._learn(records)
+        self._end(reason, by_other)
+
+    def _learn(self, items: tuple[Message, ...]) -> None:
+        own, mine = self._records(), self._own
+        if own is None or mine is None:
+            return
+        added = own.add(items)
+        view, fp = added.records.work_out(), keys.fingerprint(mine.public)
+        if added.kept and (fp in view.removed or fp in view.replaced):
+            self.learned = added.records
 
     # ----- what the user does
 
@@ -518,7 +555,10 @@ class Pairing:
             held = cluster.Records.start(founding)
         view = held.work_out()
         newcomer = keys.fingerprint(self.other_key)
-        if newcomer in view.removed:
+        if newcomer in view.removed or newcomer in view.replaced:
+            # never brought in again: its bye hands it what put it out, and it pairs again under
+            # a new key (A8.4, A8.9)
+            self.farewell = tuple(r.to_json() for r in out_proof(held, newcomer))
             self._end(REMOVED)
             return
         member = view.member(self.theirs.computer)
@@ -886,6 +926,10 @@ def ended_text(e: Ending, name: str) -> tuple[str, str] | None:
         if e.calling:
             return "This folder's library syncs with other computers.", "Unpair it there first."
         return f"{name}'s library syncs with other computers.", ""
+    if reason == REMOVED:
+        if e.by_other:
+            return f"{name} unpaired this computer.", "Find computers pairs it again."
+        return f"{name} was unpaired here.", _NOTHING
     if reason == NEW_KEY:
         if e.by_other:
             return f"{name} knows this computer by another key.", _NOTHING

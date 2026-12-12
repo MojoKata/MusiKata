@@ -174,14 +174,19 @@ class Pairing(Protocol):
     for a minute, refused, cancelled, or paired) `ended` says why, and the session closes with that
     reason. Its own timer (the minute) is its `deadline`, on the session's clock; the session's
     tick calls its tick. What is done to it from outside (Pair or Cancel pressed) is followed by a
-    session tick, which sends what it then has to say and closes if it ended. However a `pair`
-    connection closes (the other's bye, the connection lost, a step out of turn, a refusal),
-    `closed` tells it why, and whether the other said so."""
+    session tick, which sends what it then has to say and closes if it ended; its bye carries the
+    pairing's `farewell`, the records it hands the other as it ends (a removal of the other's key,
+    A8.9). However a `pair` connection closes (the other's bye, the connection lost, a step out of
+    turn, a refusal), `closed` tells it why, whether the other said so, and the records the
+    other's bye carried."""
 
     types: frozenset[str]  # the types of message it takes
 
     @property
     def ended(self) -> str | None: ...
+
+    @property
+    def farewell(self) -> tuple[Message, ...]: ...
 
     @property
     def deadline(self) -> float | None: ...
@@ -194,7 +199,7 @@ class Pairing(Protocol):
 
     def tick(self) -> list[Message]: ...
 
-    def closed(self, reason: str, by_other: bool) -> None: ...
+    def closed(self, reason: str, by_other: bool, records: tuple[Message, ...] = ()) -> None: ...
 
 
 # ---------- events
@@ -568,7 +573,7 @@ class Session:
                 if added.kept or added.refused:
                     self._learned(step, added)
             reason, _, detail = kind.reason.partition(": ")
-            self._close(step, reason, detail, by_other=True, say=False)
+            self._close(step, reason, detail, by_other=True, say=False, records=kind.records)
         elif self._step == _PAIRING and message["type"] in self._pairing_types:
             assert self._pairing is not None  # its messages, `records` too, are the pairing's
             self._from_pairing(step, self._pairing.receive(message))
@@ -851,7 +856,7 @@ class Session:
         for message in messages:
             self._send(step, message)
         if self._pairing.ended is not None:
-            self._close(step, self._pairing.ended)
+            self._close(step, self._pairing.ended, records=self._pairing.farewell)
 
     def _clock_reply(self, step: Step, reply: wire.ClockReply) -> None:
         now = self.clock.monotonic()
@@ -911,18 +916,22 @@ class Session:
         by_other: bool = False,
         say: bool = True,
         computer: str | None = None,
+        records: tuple[Message, ...] = (),
     ) -> None:
+        """Closing: a bye said (with `records`, its pairing's farewell, when this side ends it), or
+        the other's read (with the records it carried, which its pairing is told of)."""
         if say:
-            self._send(step, wire.Bye(f"{reason}: {detail}" if detail else reason).to_wire())
-        self._tell_pairing(reason, by_other)
+            said = wire.Bye(f"{reason}: {detail}" if detail else reason, records)
+            self._send(step, _fitted(said).to_wire())
+        self._tell_pairing(reason, by_other, () if say else records)
         self._step = _CLOSED
         who = computer if computer is not None else self.other
         step.events.append(Closed(reason, by_other, detail, who, self._heard))
 
-    def _tell_pairing(self, reason: str, by_other: bool) -> None:
+    def _tell_pairing(self, reason: str, by_other: bool, records: tuple[Message, ...] = ()) -> None:
         """A `pair` connection closing tells its pairing why, whatever closed it."""
         if self._pairing is not None and self.why == PAIR:
-            self._pairing.closed(reason, by_other)
+            self._pairing.closed(reason, by_other, records)
 
     def _utc(self) -> int:
         return round(self.clock.now().timestamp() * 1000)

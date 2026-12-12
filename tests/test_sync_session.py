@@ -141,7 +141,9 @@ class FakePairing:
     def cancel(self):
         self.ended = "cancelled"
 
-    def closed(self, reason, by_other):
+    farewell = ()
+
+    def closed(self, reason, by_other, records=()):
         self.told = (reason, by_other)
 
 

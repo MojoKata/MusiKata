@@ -200,7 +200,7 @@ class Duo:
             frm, m = queue.pop(0)
             to = "b" if frm == "a" else "a"
             if m is BYE:
-                self.p[to].closed(self.p[frm].ended, True)
+                self.p[to].closed(self.p[frm].ended, True, self.p[frm].farewell)
                 self._bye(to, queue)
                 continue
             self.said[frm].append(m)
@@ -718,21 +718,62 @@ def test_the_connection_cut_after_every_message(n):
         assert again.b.records.work_out().member(A_ID).fingerprint == fp(A_KEY)
 
 
-def test_a_newcomer_removed_by_the_introducers_records_is_refused():
+def test_a_newcomer_removed_by_the_introducers_records_is_refused_and_handed_the_removal():
     """A key the introducer's records removed is never introduced again (A8.9): it ends REMOVED,
-    and the newcomer pairs again under a new key (A8.4)."""
+    and its bye hands the newcomer the removals of its key, which it keeps when they tell it
+    more than it held (decision 8: told then, not at its next sync call); it then pairs again
+    under a new key (A8.4)."""
     t = 1_765_000_000_000
     records = cluster.Records.start(cluster.found(B_KEY, LIB_A, B_ID, "Desktop", t))
-    intro = cluster.introduce(B_KEY, records.cluster, A_ID, A_KEY.public, "Laptop", t + 1)
-    records = records.add([intro]).records
-    records = records.add([records.removal(B_KEY, fp(A_KEY), t + 2)]).records
-    duo = Duo(b_facts=facts(B_ID, cluster=records.cluster), b_records=records)
+    for computer, key, at in ((A_ID, A_KEY, 1), (C_ID, C_KEY, 2)):
+        intro = cluster.introduce(B_KEY, records.cluster, computer, key.public, "X", t + at)
+        records = records.add([intro]).records
+    by_c = records.removal(C_KEY, fp(A_KEY), t + 3)  # Studio-PC unpaired Laptop; Laptop holds it
+    theirs = records.add([by_c]).records
+    by_b = theirs.removal(B_KEY, fp(A_KEY), t + 4)  # and Desktop did too, which Laptop never heard
+    mine = theirs.add([by_b]).records
+    duo = Duo(
+        a_facts=facts(A_ID, former=records.cluster), a_records=theirs,
+        b_facts=facts(B_ID, cluster=records.cluster), b_records=mine,
+    )  # fmt: skip
     duo.begin().press("a").press("b")
-    assert duo.b.ended == pairing.REMOVED and duo.a.records is None
+    assert duo.b.ended == pairing.REMOVED and duo.b.records is None and duo.a.records is None
+    handed = {r["signature"] for r in duo.b.farewell}
+    assert {by_b.signature.hex(), by_c.signature.hex()} <= handed
+    assert by_b.fingerprint in duo.a.learned and duo.a.learned.work_out().notice(fp(A_KEY))
     assert pairing.ended_text(duo.a.ending, "Desktop") == (
-        "Couldn't pair with Desktop.",
-        "Nothing changed.",
+        "Desktop unpaired this computer.", "Find computers pairs it again.",
+    )  # fmt: skip
+    assert pairing.ended_text(duo.b.ending, "Laptop") == ("Laptop was unpaired here.", NOTHING)
+
+
+def test_a_newcomer_under_a_key_its_cluster_replaced_is_refused_as_removed_is():
+    """Review of S2, finding 3 (t03): a computer paired again under a key an introduction replaced
+    (its old key file restored, or a thief's copy of it) would have put its good key out and let
+    no one in; it ends as REMOVED does, handed the introduction that replaced it, and the good
+    key stays in."""
+    t = 1_765_000_000_000
+    old, good_key = A_KEY, keys.key_from_seed(b"\x0b" * 32)
+    records = cluster.Records.start(cluster.found(B_KEY, LIB_A, B_ID, "Desktop", t))
+    records = records.add(
+        [cluster.introduce(B_KEY, records.cluster, A_ID, old.public, "Laptop", t + 1)]
+    ).records
+    replacing = cluster.introduce(
+        B_KEY, records.cluster, A_ID, good_key.public, "Laptop", t + 2, fp(old)
     )
+    records = records.add([replacing]).records
+    before = records.work_out().member(A_ID).fingerprint
+    duo = Duo(
+        a_facts=facts(A_ID, former=records.cluster), a_records=records,
+        b_facts=facts(B_ID, cluster=records.cluster), b_records=records,
+    )  # fmt: skip
+    duo.a.again = duo.b.again = A_ID  # even asked: a replaced key never comes back
+    duo.begin().press("a").press("b")
+    assert duo.b.ended == pairing.REMOVED and duo.b.records is None
+    assert before == fp(good_key) and records.work_out().is_in(fp(good_key))
+    assert replacing.signature.hex() in {r["signature"] for r in duo.b.farewell}
+    assert duo.a.learned is None  # it held them already: nothing new to keep
+    assert pairing.out_proof(records, fp(C_KEY)) == ()  # a key no record names: nothing to show
 
 
 def test_a_known_computer_with_a_new_key_is_paired_again_in_place():
@@ -1310,3 +1351,43 @@ def test_a_request_asking_it_has_a_new_key_lets_the_listener_pair_it_again():
                 random=numbers(NB))  # fmt: skip
     q.begin(False, B_KEY, C_KEY.public, C_ID)
     assert q.again is None
+
+
+def test_the_removal_travels_in_the_sessions_bye_and_reaches_the_newcomers_pairing():
+    """Decision 8 over two sessions: the introducer's bye carries the removal (its pairing's
+    farewell, fitted to a message), and the newcomer's session hands it to its pairing."""
+    t = 1_765_000_000_000
+    records = cluster.Records.start(cluster.found(B_KEY, LIB_A, B_ID, "Desktop", t))
+    records = records.add(
+        [cluster.introduce(B_KEY, records.cluster, A_ID, A_KEY.public, "Laptop", t + 1)]
+    ).records
+    left = records.add([records.removal(A_KEY, fp(A_KEY), t + 2)]).records  # Laptop left
+    removed = left.add([left.removal(B_KEY, fp(A_KEY), t + 3)]).records  # and Desktop removed it
+    pipe = Pipe(facts(A_ID, former=records.cluster), facts(B_ID, cluster=records.cluster),
+                a_records=left, b_records=removed)  # fmt: skip
+    pipe.start().press("a").press("b")
+    bye = pipe.sent["b"][-1]
+    assert bye["type"] == "bye" and bye["reason"] == pairing.REMOVED and bye["records"]
+    assert pipe.a.ending == Ending(pairing.REMOVED, True, True, True, 0, 0, True, True)
+    assert pipe.a.learned is not None and pipe.a.learned.fingerprints == removed.fingerprints
+
+
+def test_a_bye_keeps_only_records_that_put_this_computers_key_out_of_a_cluster_it_holds():
+    """What the other's bye hands is kept only into this side's own records of that cluster, and
+    only when it puts this computer's key out: a copy holding none keeps nothing (a stranger
+    can't give it a cluster), nor records that leave it in."""
+    records = three()
+    removal = records.removal(A_KEY, fp(B_KEY), 1_765_000_000_100)
+    handed = tuple(r.to_json() for r in (*records, removal))
+    for held, expect in ((None, False), (records, True)):
+        p = Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: facts(B_ID), lambda h=held: h,
+                    random=numbers(NB))  # fmt: skip
+        p.begin(True, B_KEY, A_KEY.public, None)
+        p.closed(pairing.REMOVED, True, handed)
+        assert (p.learned is not None) is expect
+    other = records.removal(A_KEY, fp(C_KEY), 1_765_000_000_100)  # Studio-PC's, not Desktop's
+    p = Pairing(Me(B_ID, "Desktop", B_KEY), Clock(), lambda: facts(B_ID), lambda: records,
+                random=numbers(NB))  # fmt: skip
+    p.begin(True, B_KEY, A_KEY.public, None)
+    p.closed(pairing.REMOVED, True, (other.to_json(),))
+    assert p.learned is None and p.ended == pairing.REMOVED
