@@ -5550,18 +5550,27 @@ COPIES_REFUSED = (
     ("faint", "Media-PC", [(" · Last seen yesterday", "muted")]),
 )
 EXPLAIN_TIP = "Tell that computer why for the next 10 minutes"
+# what Find computers found on Studio-PC (R20.10): a paired copy, one to pick, and an address added by hand
+STUDIO_FOUND = (("Media-PC", "192.168.1.45", "Paired", False), ("Den-PC", "192.168.1.60", None, False),
+                ("Office-PC", "10.8.0.6:22718", "Added", False))
 
 
-def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIST, refusals=(), h=680):
-    """Settings › Sync on `me` (R13.12, R20.6), paired, its rows in R20.6's order; returns the
-    content's left and width, and where things were drawn for a tooltip: {"swatch": {name: (x, y)},
-    "explain": [(x, y), …], "copy": {name: (y, h)}}."""
-    l01_albums(p, sync="synced")
+def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIST, refusals=(), h=680, own=True,
+              found=(), notice=None, card="synced"):
+    """Settings › Sync on `me` (R13.12, R20.6), its rows in R20.6's order: `own`, the row Unpair this
+    computer while paired (R20.12); `found`, what Find computers found (R20.10): (name, address,
+    pill or None, picked) each; `notice`, in the list's place once this computer is out of the
+    cluster (R20.12): (title, line). The page scrolls past the dialog's foot. Returns the content's
+    left and width, and where things were drawn for a tooltip: {"swatch": {name: (x, y)},
+    "explain": [(x, y), …], "copy": {name: (y, h)}, "own": (x, y), "close": (x, y)}."""
+    l01_albums(p, sync=card)
     w = 900
     x, y = dialog(p, w, h, "Settings")
     settings_nav(p, x, y, h, "Sync")
     cx, cw = x + 236, w - 236 - 28
     at = {"swatch": {}, "explain": [], "copy": {}}
+    p.save()   # what passes the dialog's foot is scrolled out of view
+    p.setClipRect(QRectF(cx - 4, y + 56, cw + 16, h - 70))
     tx = text(p, cx, y + 70, "Sync", 17, "text", 700)
     chip(p, cx + tx + 12, y + 73, "Shared", "muted", "raised", 22)   # in the shared settings (R13.9)
 
@@ -5597,13 +5606,50 @@ def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIS
         box(cx + cw - 82 - 52, v, 150, me)
         swatch(cx + cw - 82 - 52 - 150 - 22, v + 15, me)
     yy += row(yy, "Name and port", [("This computer: ", "muted"), (address, "text")], name_port, 330)
+    if own:   # while paired (R20.12)
+        ow = tw("Unpair", 12.5, 600) + 32
+
+        def own_button(v):
+            button(p, cx + cw - ow, v + 6, "Unpair", "ghost", h=32, w=ow, size=12.5)
+            at["own"] = (cx + cw - ow / 2, v + 22)
+        yy += row(yy, "Unpair this computer", "Take it out of this library's sync on every copy. The music stays here.",
+                  own_button, ow)
     bw = button(p, cx, yy + 2, "Find computers", "primary", "search", h=34, size=12.5)
     button(p, cx + bw + 10, yy + 2, "Add by address…", "ghost", "plus", h=34, size=12.5)
     yy += 50
+    if found:   # what Find computers found, a click picks one (R20.10)
+        fh = 34
+        rect(p, cx, yy - 6, cw, len(found) * fh, 10, "bg", "border")
+        for i, (name, addr, pill_, picked) in enumerate(found):
+            fy = yy - 6 + i * fh
+            if picked:
+                rect(p, cx + 4, fy + 3, cw - 8, fh - 6, 7, "sel")
+            if i:
+                line(p, cx + 12, fy, cx + cw - 12, fy, "border")
+            icon(p, "computer", cx + 22, fy + fh / 2, 15, "accentHi" if picked else "muted")
+            nw = text(p, cx + 40, fy, name, 12.5, "text", 600, h=fh)
+            text(p, cx + 40 + nw, fy, f" · {addr}", 12, "muted", h=fh)
+            if pill_:
+                fg, bg = {"Paired": ("muted", "raised"), "Added": ("accentHi", "accentSoft")}[pill_]
+                chip(p, cx + cw - 12 - tw(pill_, 11, 600) - 18, fy + 7, pill_, fg, bg, 20, size=11)
+        yy += len(found) * fh + 10
     text(p, cx, yy, "COPIES", 10.5, "faint", 700, h=18)
     yy += 22
+    if notice:   # this computer out of the cluster: the notice in the list's place, closed by its × (R20.12)
+        title, words = notice
+        nh = 30 + 18 + 12
+        rect(p, cx, yy, cw, nh, 10, "warnSoft", col("warn", 0.4))
+        icon(p, "attention", cx + 22, yy + 21, 15, "warn", 1.7)
+        text(p, cx + 42, yy + 10, title, 13.5, "text", 600, h=22, w=cw - 90)
+        text(p, cx + 42, yy + 33, words, 12, "#c9cdd8", h=18, w=cw - 70)
+        icon(p, "close", cx + cw - 20, yy + 20, 12, "muted")
+        at["close"] = (cx + cw - 20, yy + 20)
+        copies = ()
+        yy += nh + 6
+        at["copies_end"] = yy
     heights = [52 if len(c) > 3 else 36 for c in copies]   # a line with a hint under it is taller
-    rect(p, cx, yy, cw, sum(heights), 10, "surface", "border")
+    if copies:
+        rect(p, cx, yy, cw, sum(heights), 10, "surface", "border")
     ly = yy
     for i, (copy_, lh) in enumerate(zip(copies, heights)):
         tone, name, rest = copy_[:3]
@@ -5612,10 +5658,11 @@ def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIS
         copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch, hint=copy_[3] if len(copy_) > 3 else "")
         at["copy"][name] = (ly, lh)
         ly += lh
-    yy = ly + 6
-    at["copies_end"] = ly
-    text(p, cx, yy, "Unpairing doesn't take the music off that computer.", 12, "faint", h=20, w=cw)
-    yy += 30
+    if copies:
+        yy = ly + 6
+        at["copies_end"] = ly
+        text(p, cx, yy, "Unpairing doesn't take the music off that computer.", 12, "faint", h=20, w=cw)
+        yy += 30
     if refusals:   # shown only while there are any (A8.6)
         text(p, cx, yy - 4, "REFUSED", 10.5, "faint", 700, h=18)
         yy += 18
@@ -5657,6 +5704,10 @@ def sync_page(p, me="Studio-PC", address="192.168.1.20:22718", copies=COPIES_LIS
          mono=True)
     icon(p, "copy", cx + cw - 20, cy_ + 17, 15, "muted")
     at["end"] = cy_ + 34
+    p.restore()
+    if at["end"] > y + h - 14:   # the page scrolls: its bar at the right
+        vis = (h - 70) / (at["end"] - y - 56 + 20)
+        rect(p, x + w - 10, y + 60, 4, (h - 78) * vis, 2, "borderStrong")
     return cx, cw, at
 
 
@@ -5694,7 +5745,7 @@ def s06_settings_sync(p):
     limit; the firewall help, ufw's command. Each computer's colour swatch, this one's beside its name,
     the copies' on their lines (#176). Keep running when no window is open and Start at login are
     General's (S07)."""
-    cx, cw, at = sync_page(p, refusals=REFUSALS_LIST, h=764)
+    cx, cw, at = sync_page(p, refusals=REFUSALS_LIST, h=764, found=STUDIO_FOUND)
     px, py = at["explain"][0]
     pw = tw("Pause sync", 12.5, 600) + 54   # the tooltip below, left of Pause sync
     tooltip(p, cx + cw - pw - 12 - tw(EXPLAIN_TIP, 12) - 24, py + 16, EXPLAIN_TIP)
@@ -5707,11 +5758,11 @@ def s08_sync_refused(p):
     reason; the pointer on Laptop's swatch, its tooltip. Inset over the rows below, the same line once
     Desktop's owner pressed Explain: the reason, and Pair, which starts pairing with Desktop again
     (R20.10)."""
-    cx, cw, at = sync_page(p, me="Laptop", address="192.168.1.41:22718", copies=COPIES_REFUSED)
+    cx, cw, at = sync_page(p, me="Laptop", address="192.168.1.41:22718", copies=COPIES_REFUSED, h=764)
     sx, sy = at["swatch"]["Laptop"]
     # inset: Desktop's line explained, over the rows under the list
     iy = at["copies_end"] + 40
-    ih = at["end"] + 10 - iy
+    ih = min(at["end"] + 10, H - 30) - iy
     shadow(p, cx - 8, iy, cw + 16, ih, 12, 18)
     rect(p, cx - 8, iy, cw + 16, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
     text(p, cx + 4, iy + 8, "DESKTOP'S LINE WHEN DESKTOP EXPLAINS (ITS EXPLAIN, FOR 10 MINUTES)", 10, "faint",
@@ -5741,25 +5792,32 @@ def s08_sync_refused(p):
 PAIR_W, PAIR_H = 540, 276
 
 
-def pair_dialog(p, x, y, same_name=False):
+def para_h(w, s, size=12, weight=400):
+    """The height `para` gives `s` wrapped to `w`, without drawing it."""
+    return QFontMetricsF(font(size, weight)).boundingRect(QRectF(0, 0, w, 2000), Qt.TextWordWrap, s).height()
+
+
+def pair_dialog(p, x, y, same_name=False, who="Desktop", addr="192.168.1.37", words="otter · plank · zesty",
+                sub="It gets your whole library and can change it on every computer.", title=None):
     """The pairing request (R20.10): the question, the three words large and plain, Pair, and Cancel
-    as the default button; `same_name`, the line when a paired copy already has that name."""
-    h = PAIR_H + (34 if same_name else 0)
+    as the default button; `same_name`, the line when a paired copy already has that name; `title`
+    and `sub`, a computer the cluster knows by another key asking again."""
     w = PAIR_W
+    sub_h = para_h(w - 56, sub, 13.5)
+    h = PAIR_H + (34 if same_name else 0) + (sub_h - para_h(w - 56, "It gets your whole library.", 13.5))
     shadow(p, x, y, w, h, 16, 28)
     rect(p, x, y, w, h, 16, "surface", "borderStrong")
-    text(p, x + 28, y + 22, "Pair with 'Desktop' at 192.168.1.37?", 18, "text", 700, w=w - 56)
+    text(p, x + 28, y + 22, title or f"Pair with '{who}' at {addr}?", 18, "text", 700, w=w - 56)
     yy = y + 56
-    yy += para(p, x + 28, yy, w - 56, "It gets your whole library and can change it on every computer.", 13.5,
-               "#c9cdd8") + 12
+    yy += para(p, x + 28, yy, w - 56, sub, 13.5, "#c9cdd8") + 12
     if same_name:
         icon(p, "attention", x + 36, yy + 11, 15, "warn", 1.8)
-        text(p, x + 52, yy, "You already have a computer named Desktop. Is this a new one?", 13, "warn", 600,
+        text(p, x + 52, yy, f"You already have a computer named {who}. Is this a new one?", 13, "warn", 600,
              w=w - 80, h=22)
         yy += 34
     rect(p, x + 28, yy, w - 56, 96, 12, "bg", "border")
-    text(p, x + 28, yy + 10, "otter · plank · zesty", 32, "text", 700, w=w - 56, h=52, align="center")
-    text(p, x + 28, yy + 64, "Desktop shows the same three words", 12, "muted", w=w - 56, h=20, align="center")
+    text(p, x + 28, yy + 10, words, 32, "text", 700, w=w - 56, h=52, align="center")
+    text(p, x + 28, yy + 64, f"{who} shows the same three words", 12, "muted", w=w - 56, h=20, align="center")
     fy = y + h - 74
     line(p, x, fy, x + w, fy, "border")
     cw = button(p, x + w - 28 - 110, fy + 17, "Cancel", "primary", w=110, h=40)   # the default button
@@ -5767,69 +5825,292 @@ def pair_dialog(p, x, y, same_name=False):
     return h
 
 
+REKEY = {"who": "Laptop", "addr": "192.168.1.41", "words": "bison · amber · quote",
+         "title": "Pair 'Laptop' again at 192.168.1.41?", "sub": "It has a new key."}
+
+
 def x09_pair_request(p):
     """The pairing request over the library (R20.10), at any time: "Pair with 'Desktop' at
     192.168.1.37?…", the three words, Cancel the default; beside it, smaller, the same dialog when a
-    paired copy is already named Desktop."""
+    paired copy is already named Desktop, and when a computer the cluster knows by another key asks
+    again."""
     l01_albums(p, sync="synced")
     rect(p, 0, 0, W, H, 0, col("scrim", 0.62))
-    x, y = 236, (H - PAIR_H) / 2   # left of the middle, to leave the inset room
+    x, y = 150, (H - PAIR_H) / 2   # left of the middle, to leave the insets room
     pair_dialog(p, x, y)
-    k, ix = 0.76, x + PAIR_W + 40
-    ih = PAIR_H + 34
-    iy = (H - ih * k) / 2 + 14
-    rect(p, ix - 12, iy - 40, PAIR_W * k + 24, ih * k + 52, 12, "bg", "accent", 1.2, dash=[4, 3])
-    text(p, ix + 2, iy - 33, "WITH A COMPUTER OF THAT NAME PAIRED ALREADY", 10, "faint", 700, h=20)
-    zoomed(p, ix, iy, (0, 0, PAIR_W, ih), lambda q: pair_dialog(q, 0, 0, same_name=True), k)
+    k, ix = 0.62, x + PAIR_W + 64
+    rekey_h = pair_dialog_h(**REKEY)
+    for iy, ih, label, draw in (
+            (92, PAIR_H + 34, "WITH A COMPUTER OF THAT NAME PAIRED ALREADY", lambda q: pair_dialog(q, 0, 0, same_name=True)),
+            (92 + (PAIR_H + 34) * k + 74, rekey_h, "A COMPUTER KNOWN BY ANOTHER KEY", lambda q: pair_dialog(q, 0, 0, **REKEY))):
+        rect(p, ix - 12, iy - 40, PAIR_W * k + 24, ih * k + 52, 12, "bg", "accent", 1.2, dash=[4, 3])
+        text(p, ix + 2, iy - 33, label, 10, "faint", 700, h=20)
+        zoomed(p, ix, iy, (0, 0, PAIR_W, ih), draw, k)
+
+
+def pair_dialog_h(**kw):
+    img = QImage(8, 8, QImage.Format_RGB32)
+    q = QPainter(img)
+    try:
+        return pair_dialog(q, 0, 0, **kw)
+    finally:
+        q.end()
+
+
+# ------------------------------------------------------------------ the pairing panel (R20.10, R20.11)
+PANEL_DW = 520   # the panel's width
+WORDS = "maple · drift · onion"
+
+
+def status_h(w, st):
+    return 34 + para_h(w - 64, st[2], 12.5) + 14 if st[2] else 46
+
+
+def status_box(p, x, y, w, st):
+    """What the pairing came to, in the panel: its glyph by its tone, its words and what follows."""
+    tone, title, sub = st
+    h = status_h(w, st)
+    fill, stroke, ic, fg = {"warn": ("warnSoft", col("warn", 0.4), "attention", "warn"),
+                            "ok": ("okSoft", col("ok", 0.4), "check", "ok"),
+                            "wait": ("raised", "border", "sync", "accentHi")}[tone]
+    rect(p, x, y, w, h, 10, fill, stroke)
+    icon(p, ic, x + 22, y + 23, 15, fg, 1.8)
+    text(p, x + 42, y + 12, title, 13.5, "text", 600, h=22, w=w - 56)
+    if sub:
+        para(p, x + 42, y + 36, w - 64, sub, 12.5, "#c9cdd8")
+    return h
+
+
+def pair_panel_h(words=None, status=None, **_):
+    return 92 + (112 if words else 0) + (status_h(PANEL_DW - 56, status) + 16 if status else 0) + 74
+
+
+def pair_panel(p, x, y, who="Desktop", addr="192.168.1.37", words=None, status=None,
+               buttons=(("Cancel", "ghost"), ("Pair", "primary")), press=None, paired=False):
+    """The pairing panel (R20.10, S09): the computer picked and its address, the three words and
+    what to check, then what the pairing came to (`status`: its tone, words and what follows), and
+    its buttons, the last the default. Returns its height and where its buttons are."""
+    w, h = PANEL_DW, pair_panel_h(words, status)
+    shadow(p, x, y, w, h, 16, 28)
+    rect(p, x, y, w, h, 16, "surface", "borderStrong")
+    text(p, x + 28, y + 22, f"Pair with {who}", 18, "text", 700, w=w - 56)
+    icon(p, "computer", x + 36, y + 70, 15, "accentHi")
+    nw = text(p, x + 52, y + 58, who, 13, "text", 600, h=24)
+    tx = x + 52 + nw + text(p, x + 52 + nw, y + 58, f" · {addr}", 12.5, "muted", h=24)
+    if paired:
+        chip(p, tx + 10, y + 59, "Paired", "ok", "okSoft", 22)
+    yy = y + 92
+    if words:
+        rect(p, x + 28, yy, w - 56, 96, 12, "bg", "border")
+        text(p, x + 28, yy + 10, words, 30, "text", 700, w=w - 56, h=52, align="center")
+        text(p, x + 28, yy + 64, f"Check that {who} shows the same three words, then press Pair on both.", 12,
+             "muted", w=w - 56, h=20, align="center")
+        yy += 112
+    if status:
+        yy += status_box(p, x + 28, yy, w - 56, status) + 16
+    fy = y + h - 74
+    line(p, x, fy, x + w, fy, "border")
+    at = {}
+    bx = x + w - 28
+    for label, kind in reversed(buttons):
+        bw = max(100, tw(label, 13, 600) + 40)
+        bx -= bw
+        button(p, bx, fy + 17, label, kind, w=bw, h=40)
+        at[label] = (bx + bw / 2, fy + 37)
+        bx -= 12
+    if press:
+        pointer(p, at[press][0] + 4, at[press][1] + 4)
+    return h, at
+
+
+def panel_inset(p, x, y, k, label, **kw):
+    """A smaller pairing panel in a dashed frame under its label; returns the frame's height."""
+    h = pair_panel_h(**kw)
+    rect(p, x - 12, y - 34, PANEL_DW * k + 24, h * k + 46, 12, "bg", "accent", 1.2, dash=[4, 3])
+    text(p, x + 2, y - 28, label, 10, "faint", 700, h=20, w=PANEL_DW * k)
+    zoomed(p, x, y, (0, 0, PANEL_DW, h), lambda q: pair_panel(q, 0, 0, **kw), k)
+    return h * k + 46
+
+
+WAITING = {"words": WORDS, "status": ("wait", "Waiting for Desktop to press Pair", ""), "buttons": (("Cancel", "ghost"),)}
+PAIRED = {"status": ("ok", "Paired with Desktop: 212 GB needed, 640 GB free", "The library arrives an album at a time."),
+          "buttons": (("Done", "primary"),), "paired": True}
+LAPTOP_FOUND = (("Desktop", "192.168.1.37", None, True), ("Studio-PC", "192.168.1.20", None, False),
+                ("Media-PC", "10.8.0.6:22718", "Added", False))
+LAPTOP_PAGE = {"me": "Laptop", "address": "192.168.1.41:22718", "copies": (), "own": False, "card": None}
+
+
+def s09_sync_pairing(p):
+    """The pairing panel on the computer where Find computers was pressed (R20.10, R20.11): Laptop,
+    its folder empty and not yet paired, picked Desktop from what Find computers found; the three
+    words, the pointer on Pair. Beside it, smaller, the panel once Pair is pressed, waiting for
+    Desktop's, and once both pressed it, paired, with the room line beside "Paired"."""
+    sync_page(p, found=LAPTOP_FOUND, **LAPTOP_PAGE)
+    rect(p, 0, 0, W, H, 0, col("scrim", 0.55))
+    h = pair_panel_h(words=WORDS)
+    pair_panel(p, 70, (H - h) / 2, words=WORDS, press="Pair")
+    k, ix = 0.78, 70 + PANEL_DW + 70
+    y = 120
+    y += panel_inset(p, ix, y, k, "PAIR PRESSED HERE: WAITING FOR DESKTOP", **WAITING) + 40
+    panel_inset(p, ix, y, k, "BOTH PRESSED PAIR: PAIRED, WITH ROOM", **PAIRED)
+
+
+ENDINGS = (   # what ends a pairing, as the panel says it (R20.10, R20.11), each closed by Close
+    ("THE WORDS DIDN'T MATCH", ("warn", "The words didn't match", "Nothing changed. Pair again for new words.")),
+    ("DESKTOP PRESSED CANCEL", ("warn", "Desktop cancelled", "Nothing changed.")),
+    ("NO ANSWER IN A MINUTE", ("warn", "Desktop didn't answer", "Nothing changed.")),
+    ("DESKTOP PAIRING WITH ANOTHER", ("warn", "Desktop is busy. Try again in a minute.", "")),
+    ("NO ANSWER AT ITS ADDRESS", ("warn", "Couldn't reach Desktop.", "Press Find computers there.")),
+    ("NOT ENOUGH ROOM HERE", ("warn", "212 GB needed, 180 GB free", "There isn't room here for Desktop's library. "
+                              "Nothing was written.")),
+    ("THIS FOLDER HOLDS ANOTHER LIBRARY", ("warn", "This folder holds another library.",
+                                           "Pairing it with Desktop's comes in a later version.")),
+    ("THIS LIBRARY IN ANOTHER CLUSTER", ("warn", "This folder's library syncs with other computers.",
+                                         "Unpair it there first.")),
+)
+
+
+def s10_sync_pairing_ended(p):
+    """The pairing panel's endings (R20.10, R20.11) on Laptop, each with Close and nothing changed on
+    either computer: the words didn't match, Desktop cancelled or didn't answer, Desktop busy,
+    Desktop not reached, no room for Desktop's library, a folder holding another library, a library
+    in another cluster."""
+    sync_page(p, found=LAPTOP_FOUND, **LAPTOP_PAGE)
+    rect(p, 0, 0, W, H, 0, col("scrim", 0.94))
+    k, cols = 0.7, 3
+    cw_ = PANEL_DW * k
+    gx = (W - cols * cw_) / (cols + 1)
+    row_y = [62, 0, 0]
+    tallest = max(pair_panel_h(status=st) for _, st in ENDINGS)
+    for r in (1, 2):
+        row_y[r] = row_y[r - 1] + tallest * k + 64
+    for i, (label, st) in enumerate(ENDINGS):
+        r, c = divmod(i, cols)
+        panel_inset(p, gx + c * (cw_ + gx), row_y[r], k, label, status=st, buttons=(("Close", "primary"),))
+    x, y = gx + 2 * (cw_ + gx), row_y[2]
+    para(p, x, y, cw_, "Each ends the pairing on both computers. The other computer's request closes, saying the "
+         "same where it applies: the room's sizes, another library, or \"Laptop's library syncs with other "
+         "computers.\"", 12.5, "#c9cdd8")
+
+
+UNPAIRED = ("Desktop unpaired this computer on Dec 11",
+            "It no longer syncs with the others. The music stays here; Find computers pairs it again.")
+LEFT = ("This computer left sync on Dec 11", "The music stays here; Find computers pairs it again.")
+
+
+def s11_sync_unpaired(p):
+    """Settings › Sync on Laptop once Desktop unpaired it (R20.12): the notice in the list's place,
+    the pointer on its ×, its tooltip; no Unpair this computer, as it isn't paired. Inset, the notice
+    after Unpair this computer, and the card with no sync icon."""
+    cx, cw, at = sync_page(p, me="Laptop", address="192.168.1.41:22718", copies=(), own=False, notice=UNPAIRED,
+                           card=None)
+    iy = at["copies_end"] + 46
+    ih = 196
+    shadow(p, cx - 8, iy, cw + 16, ih, 12, 18)
+    rect(p, cx - 8, iy, cw + 16, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
+    text(p, cx + 4, iy + 8, "AFTER UNPAIR THIS COMPUTER, ITS NOTICE INSTEAD", 10, "faint", 700, h=20)
+    nh = 60
+    rect(p, cx + 4, iy + 34, cw - 8, nh, 10, "warnSoft", col("warn", 0.4))
+    icon(p, "attention", cx + 26, iy + 34 + 21, 15, "warn", 1.7)
+    text(p, cx + 46, iy + 34 + 10, LEFT[0], 13.5, "text", 600, h=22, w=cw - 100)
+    text(p, cx + 46, iy + 34 + 33, LEFT[1], 12, "#c9cdd8", h=18, w=cw - 80)
+    icon(p, "close", cx + cw - 24, iy + 34 + 20, 12, "muted")
+    text(p, cx + 4, iy + 108, "ITS CARD: NO SYNC ICON", 10, "faint", 700, h=20)
+    zoomed(p, cx + 4, iy + 130, (CARD[0] - 4, CARD[1] - 4, CARD[2] + 8, CARD[3] + 8),
+           lambda q: sidebar(q, "Albums", fold=True, sync=None), 0.85)
+    para(p, cx + 4 + (CARD[2] + 8) * 0.85 + 20, iy + 134, cw - (CARD[2] + 8) * 0.85 - 36,
+         "Each notice lasts across restarts until its × closes it, and goes once this computer is paired again.", 12,
+         "faint")
+    xx, xy = at["close"]
+    tooltip(p, xx - tw("Close", 12) - 10, xy + 18, "Close")
+    pointer(p, xx + 2, xy + 3)
+
+
+def confirm(p, x, y, w, title, words, action="Unpair"):
+    """A question before an action (R20.12): its title, what follows, the action and Cancel, the
+    default."""
+    h = 64 + para_h(w - 56, words, 13.5) + 24 + 74
+    shadow(p, x, y, w, h, 16, 28)
+    rect(p, x, y, w, h, 16, "surface", "borderStrong")
+    text(p, x + 28, y + 22, title, 18, "text", 700, w=w - 56)
+    para(p, x + 28, y + 60, w - 56, words, 13.5, "#c9cdd8")
+    fy = y + h - 74
+    line(p, x, fy, x + w, fy, "border")
+    cw = button(p, x + w - 28 - 110, fy + 17, "Cancel", "primary", w=110, h=40)   # the default button
+    button(p, x + w - 28 - cw - 12 - 100, fy + 17, action, "ghost", w=100, h=40)
+    return h
+
+
+def s12_sync_unpair(p):
+    """The questions Unpair asks first (R20.12), over Settings › Sync on Laptop: Unpair this computer's,
+    naming the computers it stops syncing with, and a copy's line's, saying it takes that computer out
+    of sync on every copy."""
+    sync_page(p, me="Laptop", address="192.168.1.41:22718",
+              copies=(("ok", "Desktop", [(" · Online", "muted")]), ("ok", "Studio-PC", [(" · Online", "muted")]),
+                      ("faint", "Media-PC", [(" · Last seen yesterday", "muted")])))
+    rect(p, 0, 0, W, H, 0, col("scrim", 0.72))
+    w = 470
+    for x, label, title, words in (
+            (60, "UNPAIR THIS COMPUTER", "Unpair this computer?",
+             "It stops syncing with Desktop, Studio-PC and Media-PC. The music stays here."),
+            (W - 60 - w, "UNPAIR ON MEDIA-PC'S LINE", "Unpair Media-PC?",
+             "It takes Media-PC out of sync on every copy. The music stays on Media-PC.")):
+        y = 300
+        rect(p, x - 14, y - 40, w + 28, 260, 12, "bg", "accent", 1.2, dash=[4, 3])
+        text(p, x, y - 33, label, 10, "faint", 700, h=20)
+        confirm(p, x, y, w, title, words)
 
 
 def x10_first_run_pair(p):
     """The first start's last step (R20.10), the music folder chosen (X01): "Have MusiKata on another
-    computer?…" with Find computers and Not now; inset, what Find computers finds, one picked and its
-    three words."""
+    computer?…" with Find computers and Not now; under it, what Find computers found, Laptop picked;
+    then, smaller, the pairing panel as S09 draws it: the words, waiting for Laptop, and paired."""
     window(p)
     window_buttons(p, pin_state=None)  # no player yet: no pin
-    g = QRadialGradient(W / 2, 220, 520)
+    g = QRadialGradient(W / 2, 200, 520)
     g.setColorAt(0, col("accent", 0.16)); g.setColorAt(1, col("accent", 0.0))
     rect(p, 0, 0, W, H, 0, g)
     cw_ = tw("~/Music", 12.5, 600) + 66   # the folder chosen in the step before
-    rect(p, W / 2 - cw_ / 2, 30, cw_, 28, 14, "surface", "border")
-    icon(p, "folder", W / 2 - cw_ / 2 + 18, 44, 14, "accentHi")
-    text(p, W / 2 - cw_ / 2 + 32, 30, "~/Music", 12.5, "text", 600, h=28)
-    icon(p, "check", W / 2 + cw_ / 2 - 18, 44, 13, "ok", 2)
-    rect(p, W / 2 - 30, 76, 60, 60, 18, grad(0, 76, 0, 136, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
-    for i, hh in enumerate((12, 24, 35, 19, 28, 14)):
-        rect(p, W / 2 - 19.5 + i * 7.4, 106 - hh / 2, 3.8, hh, 1.9, "#ffffff")
-    text(p, 0, 154, "Have MusiKata on another computer?", 30, "text", 700, w=W, align="center")
-    text(p, 0, 198, "Pair with it to keep your library in step.", 15, "muted", w=W, align="center")
-    icon(p, "computer", W / 2 - 74, 266, 46, "accentHi", 1.4)
-    icon(p, "sync", W / 2, 266, 28, "accentHi", 1.6)
-    icon(p, "computer", W / 2 + 74, 266, 46, "accentHi", 1.4)
-    button(p, W / 2 - 180, 318, "Find computers", "primary", "search", w=170, h=38)
-    button(p, W / 2 + 10, 318, "Not now", "ghost", w=170, h=38)
-    # inset: the list Find computers fills, one picked
-    iw, ih = 640, 290
-    ix, iy = W / 2 - iw / 2, 400
-    rect(p, ix, iy, iw, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
-    text(p, ix + 16, iy + 8, "AFTER FIND COMPUTERS: WHAT IT FOUND, LAPTOP PICKED", 10, "faint", 700, h=20)
-    lx, lw, ly = ix + 24, iw - 48, iy + 38
-    rect(p, lx, ly, lw, 2 * 40, 10, "surface", "border")
-    for i, (name, addr) in enumerate((("Desktop", "192.168.1.37"), ("Laptop", "192.168.1.41"))):
-        ry = ly + i * 40
-        if i == 1:
-            rect(p, lx + 5, ry + 4, lw - 10, 32, 7, "sel")
-        else:
-            line(p, lx + 12, ry + 40, lx + lw - 12, ry + 40, "border")
-        icon(p, "computer", lx + 24, ry + 20, 16, "accentHi" if i == 1 else "muted")
-        nw = text(p, lx + 42, ry, name, 13, "text", 600, h=40)
-        text(p, lx + 42 + nw, ry, f" · {addr}", 12.5, "muted", h=40, mono=False)
-    wy = ly + 2 * 40 + 18
-    text(p, ix, wy, "cedar · quilt · lunar", 30, "text", 700, w=iw, h=46, align="center")
-    text(p, ix, wy + 48, "Check that Laptop shows the same three words, then press Pair on both.", 12.5, "muted",
-         w=iw, h=20, align="center")
-    by = iy + ih - 54
-    pw = button(p, ix + iw - 24 - 110, by, "Pair", "primary", w=110, h=36)
-    button(p, ix + iw - 24 - pw - 10 - 100, by, "Cancel", "ghost", w=100, h=36)
+    rect(p, W / 2 - cw_ / 2, 26, cw_, 28, 14, "surface", "border")
+    icon(p, "folder", W / 2 - cw_ / 2 + 18, 40, 14, "accentHi")
+    text(p, W / 2 - cw_ / 2 + 32, 26, "~/Music", 12.5, "text", 600, h=28)
+    icon(p, "check", W / 2 + cw_ / 2 - 18, 40, 13, "ok", 2)
+    rect(p, W / 2 - 26, 66, 52, 52, 16, grad(0, 66, 0, 118, [(0, "cyan"), (0.55, "accent"), (1, "pink")]))
+    for i, hh in enumerate((10, 21, 30, 16, 24, 12)):
+        rect(p, W / 2 - 17 + i * 6.4, 92 - hh / 2, 3.3, hh, 1.6, "#ffffff")
+    text(p, 0, 130, "Have MusiKata on another computer?", 28, "text", 700, w=W, align="center")
+    text(p, 0, 172, "Pair with it to keep your library in step.", 15, "muted", w=W, align="center")
+    button(p, W / 2 - 180, 210, "Find computers", "primary", "search", w=170, h=38)
+    button(p, W / 2 + 10, 210, "Not now", "ghost", w=170, h=38)
+    # what Find computers found, a click picks one
+    lw, fh = 480, 36
+    lx, ly = W / 2 - lw / 2, 266
+    found = (("Desktop", "192.168.1.37", False), ("Laptop", "192.168.1.41", True))
+    rect(p, lx, ly, lw, len(found) * fh, 10, "surface", "border")
+    for i, (name, addr, picked) in enumerate(found):
+        fy = ly + i * fh
+        if picked:
+            rect(p, lx + 4, fy + 3, lw - 8, fh - 6, 7, "sel")
+        if i:
+            line(p, lx + 12, fy, lx + lw - 12, fy, "border")
+        icon(p, "computer", lx + 22, fy + fh / 2, 15, "accentHi" if picked else "muted")
+        nw = text(p, lx + 40, fy, name, 12.5, "text", 600, h=fh)
+        text(p, lx + 40 + nw, fy, f" · {addr}", 12, "muted", h=fh)
+    # the panel, as on the Sync page (S09), with Laptop picked
+    lap = {"who": "Laptop", "addr": "192.168.1.41"}
+    states = (("LAPTOP PICKED: THE WORDS", {"words": "cedar · quilt · lunar"}),
+              ("PAIR PRESSED: WAITING", {"words": "cedar · quilt · lunar",
+                                         "status": ("wait", "Waiting for Laptop to press Pair", ""),
+                                         "buttons": (("Cancel", "ghost"),)}),
+              ("PAIRED: DONE OPENS THE LIBRARY", {"status": ("ok", "Paired with Laptop: 212 GB needed, 640 GB free",
+                                                            "The library arrives an album at a time."),
+                                                 "buttons": (("Done", "primary"),), "paired": True}))
+    k = 0.66
+    gx = (W - 3 * PANEL_DW * k) / 4
+    for i, (label, kw) in enumerate(states):
+        panel_inset(p, gx + i * (PANEL_DW * k + gx), 400, k, label, **lap, **kw)
+    text(p, 0, H - 36, "A pairing that ends says why, as S10 draws it, and Close comes back to this step.", 12.5,
+         "faint", w=W, align="center")
 
 
 L39_STATES = (   # the card's other states (R20.7) and their tooltips
@@ -6377,6 +6658,10 @@ SCREENS = {
     "S06-settings-sync": s06_settings_sync,
     "S07-settings-general": s07_settings_general,
     "S08-sync-refused": s08_sync_refused,
+    "S09-sync-pairing": s09_sync_pairing,
+    "S10-sync-pairing-ended": s10_sync_pairing_ended,
+    "S11-sync-unpaired": s11_sync_unpaired,
+    "S12-sync-unpair": s12_sync_unpair,
     "M01-mini-players": m01_mini_players,
     "M02-mini-player-menu": m02_mini_player_menu,
     "M03-mini-player-states": m03_mini_player_states,
