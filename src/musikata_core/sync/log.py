@@ -52,10 +52,11 @@ has applied everything that member then had, of the same chains (its **witness**
 `have` gives of its highest, an entry its own, matching this copy's); anything still to come was
 made after it. Holding isn't having applied: a member holding an entry of a newer format, or
 applying behind storing, makes its next change without it. A log forked here is never stable. Stable
-entries are dropped, and so is an entry stored here a year ago or more (by this copy's clock:
-`stored`, kept beside the log), but never one this copy hasn't applied (its change would be lost);
-always a prefix of a log, so the chain stays whole. An entry whose `time` is more than 5 minutes
-past this copy's clock when it is stored is marked **ahead**."""
+entries are dropped, and so is an entry stored here a year ago or more (by this copy's clock, never
+earlier than the store before it: `stored`, kept beside the log) that a member has said it holds,
+but never one this copy hasn't applied (its change would be lost); always a prefix of a log, so the
+chain stays whole. An entry whose `time` is more than 5 minutes past this copy's clock when it is
+stored is marked **ahead**."""
 
 from __future__ import annotations
 
@@ -374,9 +375,13 @@ class Chain:
         return next((r[3] for r in self.stored if r[0] <= n <= r[1]), None)
 
     def _store(self, n: int, ms: int) -> None:
+        """Entry `n` stored at `ms`, never earlier than the run before it: a clock set back can't
+        age an entry toward the year rule."""
         last = self.stored[-1] if self.stored else None
-        if last is not None and last[1] == n - 1 and 0 <= ms - last[2] < DAY_MS:
-            last[1], last[3] = n, max(last[3], ms)
+        if last is not None:
+            ms = max(ms, last[3])
+        if last is not None and last[1] == n - 1 and ms - last[2] < DAY_MS:
+            last[1], last[3] = n, ms
         else:
             self.stored.append([n, n, ms, ms])
 
@@ -415,10 +420,12 @@ class _Witness:
 @dataclass
 class _Witnesses:
     """One member's witnesses not yet satisfied; `covered`, each log's highest of those this copy
-    has applied everything of, on the same chain."""
+    has applied everything of, on the same chain; `said`, each log's highest `n` it said it holds
+    (the year rule drops nothing no member holds)."""
 
     covered: dict[str, int] = field(default_factory=dict)
     waiting: list[_Witness] = field(default_factory=list)
+    said: dict[str, int] = field(default_factory=dict)
 
 
 class Log:
@@ -578,6 +585,8 @@ class Log:
         w = self._witnesses.setdefault(member, _Witnesses())
         chains = {k: v for k, v in (chains or {}).items() if k not in self.forks}
         applied = {k: v for k, v in applied.items() if v and k not in self.forks}
+        for k, n in [*applied.items(), *((k, n) for k, (n, _) in chains.items())]:
+            w.said[k] = max(w.said.get(k, 0), n)
         w.waiting.append(_Witness(applied, chains))
         if len(w.waiting) > MAX_WITNESSES:  # the oldest, satisfied first, kept, and the latest
             del w.waiting[-2]
@@ -628,8 +637,13 @@ class Log:
 
     def drops(self, members: Iterable[str], now_ms: int) -> dict[str, int]:
         """For each log with entries to drop, the last of them: stable, or stored here a year ago
-        or more; never one not applied, always from the first held."""
+        or more and said held by a member; never one not applied, always from the first held.
+        `members` are every member but this copy, never none (every entry would be stable)."""
+        members = list(members)
+        if not members:
+            raise ValueError("no members to drop against: every entry would be stable")
         stable = self.stable(members)
+        said = [self._witnesses[m].said for m in members]
         out = {}
         for identity, c in self.chains.items():
             old = c.base
@@ -639,6 +653,7 @@ class Log:
                 old = last
             if identity in self.forks:
                 old = c.base
+            old = min(old, max(s.get(identity, 0) for s in said))
             year = max(stable.get(identity, 0), old)
             upto = min(self.applied.get(identity, 0), c.highest, year)
             if upto > c.base:

@@ -735,7 +735,8 @@ def test_an_entry_stored_a_year_ago_is_dropped_whatever_its_time_says(
     a = Copy(A, PC1, ms=NOW - stored_ago)
     a.hold(made)
     assert a.log.chains[B].stored_at(1) == NOW - stored_ago and a.log.chains[B].stored_at(3) is None
-    assert a.log.drops({PC3}, NOW) == ({B: 2} if dropped else {})  # PC3 said nothing yet
+    # PC3 said nothing yet: not stable; PC2 made them, so a member holds them
+    assert a.log.drops({PC2, PC3}, NOW) == ({B: 2} if dropped else {})
 
 
 def test_entries_stored_over_days_are_dropped_by_their_own_day():
@@ -745,9 +746,8 @@ def test_entries_stored_over_days_are_dropped_by_their_own_day():
         a.clock.ms = NOW + i * DAY  # a day apart: a run each
         a.hold([e])
     assert [r[:2] for r in a.log.chains[B].stored] == [[1, 1], [2, 2], [3, 3], [4, 4]]
-    assert a.log.drops(set(), NOW + YEAR_MS + DAY) == {B: 4}  # alone, all stable anyway
     assert a.log.drops({PC2}, NOW + YEAR_MS + DAY) == {B: 4}  # PC2 made them: it has them
-    assert a.log.drops({PC3}, NOW + YEAR_MS + DAY) == {B: 2}  # PC3 said nothing: a year
+    assert a.log.drops({PC2, PC3}, NOW + YEAR_MS + DAY) == {B: 2}  # PC3 said nothing: a year
     a.log.drop(B, 2)
     assert [r[:2] for r in a.log.chains[B].stored] == [[3, 3], [4, 4]]
     with pytest.raises(ValueError, match="isn't past"):
@@ -828,6 +828,37 @@ def test_a_witness_below_the_first_entry_kept_is_taken_as_it_is():
     a.log.drop(A, 3)
     a.log.witness(PC3, {A: 2}, {A: (2, "ab" * 32)})  # dropped here: nothing to compare
     assert a.log.stable({PC2, PC3}) == {A: 2}
+
+
+def test_a_store_is_never_stamped_earlier_than_the_one_before():
+    """Shapes: the receiver's clock set back years between stores (review finding 7)."""
+    a = Copy(A, PC1)
+    made = chain(B, 3, computer=PC2)
+    a.hold(made[:1])
+    a.clock.ms = NOW - 3 * YEAR_MS
+    a.hold(made[1:])
+    assert a.log.chains[B].stored == [[1, 3, NOW, NOW]]
+
+
+def test_entries_stored_while_the_clock_was_years_behind_wait_for_a_member_to_hold_them():
+    """Shapes: entries stored while this copy's clock was 3 years behind, the clock right again:
+    none dropped by the year rule before another member has said it holds them (review finding
+    7)."""
+    c = Copy(A, PC1, ms=NOW - 3 * YEAR_MS)
+    made = c.write(3)
+    assert c.log.drops({PC2}, NOW) == {}
+    c.log.witness(PC2, {}, {A: (2, made[1].fingerprint)})  # holds A to 2, applied none of it
+    assert c.log.drops({PC2}, NOW) == {A: 2}
+
+
+def test_drops_with_no_member_is_refused():
+    """Shapes: no members (every entry would be stable: refused, review finding 11)."""
+    c = Copy(A, PC1)
+    c.write(3)
+    with pytest.raises(ValueError, match="no members"):
+        c.log.drops([], NOW)
+    with pytest.raises(ValueError, match="no members"):
+        c.log.drops(iter(()), NOW)
 
 
 def drop_run(seed, lag, steps=300):
