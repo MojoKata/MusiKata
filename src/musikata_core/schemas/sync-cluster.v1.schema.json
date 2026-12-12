@@ -298,6 +298,10 @@
         "pattern": "^[0-9a-f]{64}$"
       },
       "description": "The removals this copy made that the computer each goes to is known to hold, by fingerprint (A8.9): it calls no more to deliver them"
+    },
+    "aside": {
+      "$ref": "#/properties/records",
+      "description": "The records of a cluster this copy was alone in before pairing joined it to another (A8.8), kept only to hand the removals it made there to the computers they remove (A8.9)"
     }
   },
   "required": [

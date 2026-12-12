@@ -2120,3 +2120,22 @@ def test_records_offered_in_any_batches_until_nothing_moves_are_held_and_read_al
     assert held_.fingerprints == alike.fingerprints
     assert members_of(held_) == members_of(alike)
     assert cluster.to_file(Kept(held_)) == cluster.to_file(Kept(alike))
+
+
+def test_cluster_json_keeps_a_cluster_left_aside_with_its_removals_delivered_or_not():
+    """Review of S2, finding 4 (option A): a copy alone in its cluster that joined another keeps
+    the old one's records aside, only to hand out the removals it made there; a delivered mark
+    may name one of those removals; an `aside` that isn't a cluster's records is dropped, said."""
+    old = held(intro("A", "B"), R_AB)
+    new = cluster.Records.start(cluster.found(KEY["C"], LIBRARY, ID["C"], "Studio", T + 50))
+    kept = Kept(new, aside=old, delivered=frozenset({R_AB.fingerprint}))
+    doc = json.loads(json.dumps(cluster.to_file(kept)))
+    assert doc["aside"] == old.to_json() and doc["delivered"] == [R_AB.fingerprint]
+    jsonschema.validate(doc, schema())
+    back = cluster.from_file(doc)
+    assert back.aside.fingerprints == old.fingerprints and back.delivered == {R_AB.fingerprint}
+    assert back.records.cluster == new.cluster and not back.problems
+    for broken in ("x", [], [{"kind": "name"}]):
+        bad = cluster.from_file({**doc, "aside": broken})
+        assert bad.aside is None and "aside isn't a cluster's records: dropped" in bad.problems
+    assert "aside" not in cluster.to_file(Kept(new))

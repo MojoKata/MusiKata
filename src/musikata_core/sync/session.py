@@ -385,6 +385,7 @@ class Session:
         passes: frozenset[str] = frozenset(),
         explain: frozenset[str] = frozenset(),
         records: cluster_.Records | None = None,
+        aside: cluster_.Records | None = None,
     ) -> None:
         if role is Role.CALLER and (not why or other_key is None or len(other_key) != 32):
             raise ValueError("a caller is given why it calls and the listener's 32-byte key")
@@ -396,6 +397,9 @@ class Session:
             raise ValueError("a listener is given 32 random bytes")
         self.role, self.me, self.cluster, self.clock = role, me, cluster, clock
         self.records = records
+        # the records of a cluster this copy was alone in before it joined another, kept only to
+        # hand the removals it made there to the computers they remove (A8.9)
+        self.aside = aside
         if records is not None:
             self.cluster = records.to_session()
         # the records the other is known to hold: those it said it has, sent or carried in its bye;
@@ -663,7 +667,8 @@ class Session:
         else:
             member = self.cluster.member_of(keys.fingerprint(self.other_key))
             if member is None:
-                removed = self.cluster.has_removed(keys.fingerprint(self.other_key))
+                fp = keys.fingerprint(self.other_key)
+                removed = self.cluster.has_removed(fp) or self._aside_removed(fp)
                 self._refuse(step, REMOVED if removed else NOT_IN_CLUSTER, None, self.other_key)
                 return
             carried: tuple[Any, ...] = ()
@@ -738,6 +743,8 @@ class Session:
         if proof.records and self.records is not None:
             taken, shown = self._vouched(step, proof.computer, fingerprint, proof.records)
         standing = self.cluster.standing(proof.computer, fingerprint)
+        if standing is Standing.STRANGER and self._aside_removed(fingerprint):
+            standing = Standing.REMOVED  # removed in the cluster this copy left: told so
         if standing is not Standing.MEMBER:
             reason = {Standing.NEW_KEY: NEW_KEY, Standing.REMOVED: REMOVED}
             why = reason.get(standing, NOT_IN_CLUSTER)
@@ -935,6 +942,9 @@ class Session:
             if computer is not None:  # the id it proved a key for: its keys' removals
                 for r in shown.removals_of_id(computer):
                     proof.setdefault(r.fingerprint, r)
+        if reason == REMOVED and fingerprint and not proof and self._aside_removed(fingerprint):
+            assert self.aside is not None
+            proof = {r.fingerprint: r for r in self.aside.removal_proof(fingerprint)}
         for record in taken:
             proof.setdefault(record.fingerprint, record)
         reason_said = f"{NOT_ACCEPTED}: {reason}" if explained else NOT_ACCEPTED
@@ -944,6 +954,10 @@ class Session:
         self._step = _CLOSED
         handed = tuple(proof)[: len(bye.records)]
         step.events.append(Closed(reason, False, "", computer, self._heard, fingerprint, handed))
+
+    def _aside_removed(self, fingerprint: str) -> bool:
+        """Whether the records kept aside (a cluster this copy left) remove this key."""
+        return self.aside is not None and fingerprint in self.aside.work_out().removed
 
     def _close(
         self,

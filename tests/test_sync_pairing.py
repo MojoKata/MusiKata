@@ -49,6 +49,7 @@ C_KEY = keys.key_from_seed(b"\x03" * 32)
 A_ID = "a1a1a1a1-0000-4000-8000-000000000001"
 B_ID = "b2b2b2b2-0000-4000-8000-000000000002"
 C_ID = "c3c3c3c3-0000-4000-8000-000000000003"
+M_ID = "d4d4d4d4-0000-4000-8000-000000000004"
 LIB_A = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
 LIB_B = "5d1e9a7c-3b2f-4e6d-8a1c-7f9e2b4d6a8c"
 GB = room.GB
@@ -82,8 +83,8 @@ class Clock:
 
 
 def facts(computer, library=LIB_A, cluster=None, empty=False, size=212 * GB, disk=2 * TB,
-          free=TB, former=None):  # fmt: skip
-    return Facts(computer, library, cluster, empty, size, disk, free, former)
+          free=TB, former=None, alone=False):  # fmt: skip
+    return Facts(computer, library, cluster, empty, size, disk, free, former, alone=alone)
 
 
 def numbers(*values):
@@ -1727,3 +1728,72 @@ def test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_ow
     )  # fmt: skip
     r.find()
     assert Duo(requests=r).begin().b.shown
+
+
+# ---------- a copy alone in its cluster (review of S2, finding 4; option A)
+
+
+@pytest.mark.parametrize(
+    ("a_alone", "b_alone", "kind", "caller_introduces"),
+    [
+        (True, False, Kind.JOIN, False),  # the caller, alone, joins the listener's cluster
+        (False, True, Kind.JOIN, True),  # the listener, alone, joins the caller's
+        (True, True, Kind.JOIN, True),  # both alone: the caller's cluster kept
+        (False, False, Kind.ANOTHER_CLUSTER, None),
+    ],
+)
+def test_a_copy_alone_in_another_cluster_joins_the_others(
+    a_alone, b_alone, kind, caller_introduces
+):
+    """Two clusters: a copy alone in its own (its key in, no other member) joins the other's, as
+    a newcomer holding this library; two with others in each still end "another cluster"."""
+    a = facts(A_ID, LIB_A, "c" * 64, alone=a_alone)
+    b = facts(B_ID, LIB_A, "d" * 64, alone=b_alone)
+    got = outcome(a, b)
+    assert (got.kind, got.caller_introduces) == (kind, caller_introduces)
+    if kind is Kind.JOIN:
+        assert not got.founds and got.library == LIB_A
+        other = facts(B_ID, LIB_B, "d" * 64, alone=b_alone)
+        lone = outcome(replace(a, alone=True), replace(other, alone=False))
+        assert lone.kind is Kind.ANOTHER_LIBRARY  # alone, but holding another library
+
+
+@pytest.mark.parametrize("side", ["a", "b"])
+def test_a_copy_left_alone_introduces_into_the_cluster_it_has(side):
+    """A copy alone in its cluster is "in a cluster": paired with a copy in none it introduces
+    into that cluster (never founding anew), on either side of the call."""
+    records = cluster.Records.start(cluster.found(A_KEY, LIB_A, A_ID, "Laptop", 1_765_000_000_000))
+    if side == "a":
+        got = outcome(facts(A_ID, cluster=records.cluster, alone=True), facts(B_ID, empty=True))
+        assert (got.kind, got.caller_introduces, got.founds) == (Kind.JOIN, True, False)
+        return
+    duo = Duo(
+        a_facts=facts(A_ID, cluster=records.cluster, alone=True), a_records=records,
+        b_facts=facts(B_ID, empty=True, size=0),
+    )  # fmt: skip
+    duo.begin().press("a").press("b")
+    assert duo.b.stage is Stage.PAIRED and duo.b.records.cluster == records.cluster
+    assert duo.a.records.founding == records.founding
+
+
+def test_a_lone_newcomer_joining_another_cluster_keeps_its_old_one_aside():
+    """The newcomer was alone in its cluster: it takes the other's, and its old records are kept
+    aside (`aside`), only to hand out the removals it made there."""
+    t = 1_765_000_000_000
+    mine = cluster.Records.start(cluster.found(A_KEY, LIB_A, A_ID, "Laptop", t))
+    mine = mine.add(
+        [cluster.introduce(A_KEY, mine.cluster, C_ID, C_KEY.public, "C", t + 1)]
+    ).records
+    mine = mine.add([mine.removal(A_KEY, fp(C_KEY), t + 2)]).records  # alone now, owing it
+    theirs = cluster.Records.start(cluster.found(B_KEY, LIB_A, B_ID, "Desktop", t))
+    theirs = theirs.add(
+        [cluster.introduce(B_KEY, theirs.cluster, M_ID, M_KEY.public, "M", t + 1)]
+    ).records
+    duo = Duo(
+        a_facts=facts(A_ID, cluster=mine.cluster, alone=True), a_records=mine,
+        b_facts=facts(B_ID, cluster=theirs.cluster), b_records=theirs,
+    )  # fmt: skip
+    duo.begin().press("a").press("b")
+    assert duo.a.stage is Stage.PAIRED and duo.a.records.cluster == theirs.cluster
+    assert duo.a.aside is mine and duo.b.aside is None
+    assert cluster.deliveries(mine, A_ID, ())  # still owed, from aside

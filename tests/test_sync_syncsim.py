@@ -429,3 +429,55 @@ def test_the_introducer_keeps_the_introduction_whether_or_not_the_newcomer_gets_
     assert sim.pair_live(0, 1)
     intros = [r for r in sim.copies[0].records if r.kind == "introduction"]
     assert len(intros) == 1 and len(sim.copies[0].records) >= before
+
+
+# ---------- a copy left alone in its cluster (review of S2, finding 4; option A)
+
+
+def test_a_copy_left_alone_pairs_into_its_own_cluster_and_still_tells_the_one_it_removed():
+    """t06: Desktop and Laptop paired; Laptop away when Desktop unpairs it; Desktop, alone in its
+    cluster, then pairs Studio-PC. It founded a new cluster and dropped the removal it owed, and
+    Laptop held itself in, untold. Now Desktop introduces Studio-PC into the cluster it has, the
+    removal stays owed and is delivered when they meet: no one stranded, no removal unheard."""
+    sim = Sim(3, seed=4)
+    assert sim.pair_live(0, 1)
+    c1 = sim.copies[0].records.cluster
+    sim.cut(1)
+    assert sim.remove(0, 1)
+    assert sim.pair_live(0, 2)
+    assert sim.last[0].outcome.kind is pairing.Kind.JOIN and not sim.last[0].outcome.founds
+    assert sim.copies[0].records.cluster == c1 == sim.copies[2].records.cluster
+    sim.join(1)
+    sim.heal()
+    laptop = sim.copies[1]
+    assert not laptop.inside and laptop.view().notice(laptop.fp).kind == cluster.REMOVED
+    assert not sim.gaps()
+    assert sim.verdict().inside == frozenset({0, 2}) and sim.verdict().agreed
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_a_copy_left_alone_joining_another_cluster_keeps_its_removals_aside_and_delivers_them(seed):
+    """Desktop unpairs Laptop while it is away, then, alone, joins Studio-PC and Media-PC's
+    cluster (they are in it together). Its old cluster is kept aside, only for the removal it
+    owes: Laptop, calling it, is refused with the removal and told, and Desktop's own calls to
+    Laptop go on until it is delivered."""
+    sim = Sim(4, seed=seed)
+    assert sim.pair_live(0, 1) and sim.pair_live(2, 3)
+    old = sim.copies[0].records.cluster
+    sim.cut(1)
+    assert sim.remove(0, 1)
+    assert sim.pair_live(2, 0, empty=False)
+    pa, pb = sim.last
+    assert pa.outcome.kind is pairing.Kind.JOIN and pa.outcome.caller_introduces is False
+    assert sim.copies[0].records.cluster != old and sim.copies[0].aside.cluster == old
+    owed = cluster.deliveries(sim.copies[0].aside, sim.copies[0].computer, sim.copies[0].delivered)
+    assert [d.computer for d in owed] == [sim.copies[1].computer]
+    sim.join(1)
+    sim.heal()
+    laptop = sim.copies[1]
+    assert not laptop.inside and laptop.view().notice(laptop.fp).kind == cluster.REMOVED
+    assert not cluster.deliveries(
+        sim.copies[0].aside, sim.copies[0].computer, sim.copies[0].delivered
+    )
+    v = sim.verdict()
+    assert v.inside == frozenset({0, 2, 3}) and v.agreed and not sim.gaps()

@@ -135,8 +135,10 @@ class Facts:
     the cluster it is paired in (its key a member, with another: None when it isn't); the cluster
     whose records it holds and is out of (its key removed or replaced: None when none); whether its
     folder is empty (no file the scan wouldn't skip, R2.3.1); the library's size; its disk's size
-    and free space, in bytes; and whether its records hold the other's proved key in (`holds`: the
-    pairing says it, not the app)."""
+    and free space, in bytes; whether its records hold the other's proved key in (`holds`: the
+    pairing says it, not the app); and whether no other member is in its cluster (`alone`). A
+    copy's cluster is the one whose records hold its own key in, alone in it or not: a copy left
+    alone keeps it, and the removals it owes (A8.9)."""
 
     computer: str
     library: str
@@ -147,18 +149,20 @@ class Facts:
     free: int
     former: str | None = None
     holds: bool = False
+    alone: bool = False
 
     def to_wire(self) -> Message:
         return wire.Facts(
             self.computer, self.library, self.cluster, self.former,
-            self.empty, self.size, self.disk, self.free, self.holds,
+            self.empty, self.size, self.disk, self.free, self.holds, self.alone,
         ).to_wire()  # fmt: skip
 
     @classmethod
     def from_wire(cls, f: wire.Facts) -> Facts:
         return cls(
-            f.computer, f.library, f.cluster, f.empty, f.size, f.disk, f.free, f.former, f.holds
-        )
+            f.computer, f.library, f.cluster, f.empty, f.size, f.disk, f.free, f.former, f.holds,
+            f.alone,
+        )  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -179,20 +183,25 @@ class Outcome:
 
 def outcome(caller: Facts, listener: Facts) -> Outcome:
     """A8.8's table, a plain function of the caller's facts and the listener's, so both sides work
-    out the same: a copy in a cluster keeps its library and introduces the other; one cluster is
+    out the same: a copy in a cluster, even alone in it, keeps its library and introduces the
+    other (a copy alone in its cluster joining one with others in, both alone the caller's); one
+    cluster is
     paired already when each side's records hold the other in, else it ends once the records that
     put a side out are passed; two clusters end it; neither in one, the copy holding a library
     founds (the caller when both hold one, or when both are empty) and the other joins; a folder
     holding another library ends it (until #180); an empty newcomer without room ends it."""
     if caller.computer == listener.computer:
         return Outcome(Kind.THIS_COMPUTER)
-    if caller.cluster is not None and listener.cluster is not None:
-        if caller.cluster != listener.cluster:
-            return Outcome(Kind.ANOTHER_CLUSTER)
+    both = caller.cluster is not None and listener.cluster is not None
+    if both and caller.cluster == listener.cluster:
         held = caller.holds and listener.holds  # paired already only as both sides' records say
         return Outcome(Kind.ALREADY if held else Kind.NOT_PAIRED)
+    if both and not (caller.alone or listener.alone):
+        return Outcome(Kind.ANOTHER_CLUSTER)
     founds = caller.cluster is None and listener.cluster is None
-    if not founds:
+    if both:  # a copy alone in its cluster joins the other's (the caller's, both alone)
+        calling = listener.alone
+    elif not founds:
         calling = caller.cluster is not None
     elif caller.empty != listener.empty:
         calling = listener.empty  # the one holding a library founds
@@ -350,6 +359,9 @@ class Pairing:
         # records the other's bye handed this side that it keeps: the removal of its own key, or
         # the introduction that replaced it, added to its own records of that cluster (A8.9)
         self.learned: cluster.Records | None = None
+        # the newcomer's: the records of the cluster it was alone in, when it joined another: kept
+        # aside only to hand the removals it made there to the computers they remove (A8.9)
+        self.aside: cluster.Records | None = None
         self.farewell: tuple[Message, ...] = ()  # what this side's bye hands the other
         self.shown = False  # a request this computer's Requests let through
         self.instead = False  # kept in the place of this computer's own call to it (crossing)
@@ -679,6 +691,8 @@ class Pairing:
         old = self._records()
         if old is not None and old.cluster == records.cluster:
             records = records.merge(old)
+        elif old is not None:
+            self.aside = old
         name = cluster.rename(self._own, records.cluster, self.me.name, self._now_ms())
         self.records = records.add([name]).records
         self._paired()

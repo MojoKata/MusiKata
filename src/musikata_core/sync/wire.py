@@ -649,7 +649,8 @@ class Facts:
     library id (each a UUID in lower case), the cluster it is paired in (absent when none), the
     cluster whose records it holds but is out of (re-keyed or removed: absent when none), whether
     its folder is empty, the library's size and its disk's size and free space, in bytes, and
-    whether its records hold the other's proved key in (`holds`, absent when not)."""
+    whether its records hold the other's proved key in (`holds`, absent when not), and whether its
+    cluster holds no other member (`alone`, absent when not)."""
 
     type: ClassVar[str] = "facts"
     computer: str
@@ -661,6 +662,7 @@ class Facts:
     disk: int
     free: int
     holds: bool = False
+    alone: bool = False
 
     @classmethod
     def parse(cls, message: Message) -> Facts:
@@ -677,6 +679,7 @@ class Facts:
             _int(message, "disk", 0, MAX_FILE),
             _int(message, "free", 0, MAX_FILE),
             _bool(message, "holds") if "holds" in message else False,
+            _bool(message, "alone") if "alone" in message else False,
         )
 
     def to_wire(self) -> Message:
@@ -688,6 +691,8 @@ class Facts:
         out |= {"empty": self.empty, "size": self.size, "disk": self.disk, "free": self.free}
         if self.holds:
             out["holds"] = True
+        if self.alone:
+            out["alone"] = True
         return out
 
 

@@ -73,6 +73,7 @@ class Copy:
     records: cluster.Records | None = None
     rekeys: int = 0
     delivered: set[str] = field(default_factory=set)  # the removals it made, delivered
+    aside: cluster.Records | None = None  # a cluster it was alone in, kept for its removals
 
     @property
     def computer(self) -> str:
@@ -238,12 +239,16 @@ class Sim:
         a, b = self.copies[i], self.copies[j]
         if i == j or i in self.cut_off or j in self.cut_off:
             return False
-        a_in, b_in = self._paired_in(a), self._paired_in(b)
-        mine = pairing.Facts(a.computer, LIBRARY, a_in, False, 100 * GB, 2000 * GB, 1000 * GB)
+        (a_in, a_alone), (b_in, b_alone) = self._paired_in(a), self._paired_in(b)
+        mine = pairing.Facts(
+            a.computer, LIBRARY, a_in, False, 100 * GB, 2000 * GB, 1000 * GB, alone=a_alone
+        )
         former = b.records.cluster if b.records is not None and b_in is None else None
         held = library or (LIBRARY if b.records is not None or not empty else computer_id(1000 + j))
         size = 0 if empty else 50 * GB
-        theirs = pairing.Facts(b.computer, held, b_in, empty, size, 2000 * GB, 1000 * GB, former)
+        theirs = pairing.Facts(
+            b.computer, held, b_in, empty, size, 2000 * GB, 1000 * GB, former, alone=b_alone
+        )
         pa = pairing.Pairing(
             Me(a.computer, a.name, a.key), a.clock, lambda: mine,
             lambda: a.records if a_in else None, random=self.rng.randbytes,
@@ -273,11 +278,13 @@ class Sim:
         return done
 
     @staticmethod
-    def _paired_in(c: Copy) -> str | None:
-        """The cluster a copy is paired in, as its facts say it: its key in, with another."""
+    def _paired_in(c: Copy) -> tuple[str | None, bool]:
+        """The cluster a copy's facts say (the one its own key is in, alone or not: a copy left
+        alone keeps it, A8.8), and whether it is alone in it."""
         view = c.view()
-        paired = view is not None and c.inside and view.paired(c.computer)
-        return view.cluster if paired and view is not None else None
+        if view is None or not c.inside:
+            return None, False
+        return view.cluster, len(view.members) == 1
 
     def _pairing_step(self, link: Link, side: int) -> None:
         """A `pair` connection's side: Pair pressed once the words show (they match: no one is in
@@ -292,6 +299,8 @@ class Sim:
             if records is not None and id(records) not in link.kept.setdefault(side, set()):
                 link.kept[side].add(id(records))
                 self._keep(side, records)
+        if p.aside is not None:  # it joined another cluster: the one it was alone in kept aside
+            self.copies[side].aside = p.aside
 
     def _keep(self, i: int, records: cluster.Records) -> None:
         c = self.copies[i]
@@ -367,6 +376,8 @@ class Sim:
                 continue
             computers = [m.computer for m in c.records.work_out().members] if c.inside else []
             owed = cluster.deliveries(c.records, c.computer, c.delivered)
+            if c.aside is not None:
+                owed += cluster.deliveries(c.aside, c.computer, c.delivered)
             computers += [d.computer for d in owed]
             for computer in dict.fromkeys(computers):
                 j = next((d.n for d in self.copies if d.computer == computer), None)
@@ -388,6 +399,7 @@ class Sim:
             why=session.SYNC,
             other_key=b.key.public,
             records=a.records,
+            aside=a.aside,
         )
         listener = Session(
             Role.LISTENER,
@@ -396,6 +408,7 @@ class Sim:
             b.clock,
             nonce=self.rng.randbytes(32),
             records=b.records,
+            aside=b.aside,
         )
         link = Link(i, j, {i: caller, j: listener})
         self.links.append(link)
@@ -498,6 +511,8 @@ class Sim:
                 return
             holds, key = tuple(s.theirs), keys.fingerprint(s.other_key)
         c.delivered |= cluster.delivered(c.records, c.computer, key, holds)
+        if c.aside is not None:
+            c.delivered |= cluster.delivered(c.aside, c.computer, key, holds)
 
     # ----- scenarios
 
