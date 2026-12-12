@@ -35,13 +35,16 @@ def _touch(path, data=b"x"):
 
 
 def test_the_walk_skips_hidden_ignored_and_settings_folders_and_the_roots_own(tmp_path):
+    """R2.3.1, R20.15: every file the scan doesn't skip, songs and every other kind, each saying
+    whether it is a song."""
     r = str(tmp_path)
     for p in ("a/1.mp3", "a/.hidden.mp3", ".hidden/2.mp3", "b/3.flac", "b/notes.txt",
               "skip/4.mp3", "ignored/5.mp3", "ignored/.musikataignore", ".musikata/6.mp3",
               "c/d/7.OPUS"):  # fmt: skip
         _touch(os.path.join(r, p))
-    found = [s.path for s in scanner.walk(r, skip=["skip"])]
-    assert found == ["a/1.mp3", "b/3.flac", "c/d/7.OPUS"]
+    found = [(s.path, s.song) for s in scanner.walk(r, skip=["skip"])]
+    assert found == [("a/1.mp3", True), ("b/3.flac", True), ("b/notes.txt", False),
+                     ("c/d/7.OPUS", True)]  # fmt: skip
 
 
 def _going_after_listing(monkeypatch, *paths):
@@ -101,7 +104,7 @@ def test_the_walk_notes_each_folders_images_for_its_albums_covers(tmp_path):
               "c/folder.webp", "top.jpg"):  # fmt: skip
         _touch(os.path.join(r, p))
     images = {}
-    found = [s.path for s in scanner.walk(r, images=images)]
+    found = [s.path for s in scanner.walk(r, images=images) if s.song]
     assert found == ["a/1.mp3", "b/2.flac"]
     assert {k: sorted(i.name for i in v) for k, v in images.items()} == {
         "a": ["Back.PNG", "cover.jpg"], "b": [], "c": ["folder.webp"], "": ["top.jpg"]
@@ -908,7 +911,7 @@ def test_a_file_gone_when_read_again_keeps_its_row_saying_so_and_no_row_is_made(
 
 # ---------- an empty root: no file the scan wouldn't skip (R20.11, A8.8)
 
-from hypothesis import given, settings  # noqa: E402
+from hypothesis import example, given, settings  # noqa: E402
 from hypothesis import strategies as st  # noqa: E402
 
 from musikata_core.scanner import Listed, holds_nothing, listing  # noqa: E402
@@ -994,7 +997,7 @@ def empty_root(root, skip=()):
     return holds_nothing(listing(str(root), skip), skip)
 
 
-def songs_walked(root, skip=()):
+def walked(root, skip=()):
     return [seen.path for seen in scanner.walk(str(root), skip)]
 
 
@@ -1018,7 +1021,7 @@ def test_a_folder_reached_by_a_visible_link_counts_wherever_else_its_real_path_i
     (c / "Podcasts" / "show" / "ep.mp3").write_bytes(b"x")
     (c / "Show").symlink_to(c / "Podcasts" / "show")
     for root, skip in ((a, ()), (b, ()), (c, ("Podcasts",))):
-        assert songs_walked(root, skip) and not empty_root(root, skip), root.name
+        assert walked(root, skip) and not empty_root(root, skip), root.name
 
 
 def test_an_entry_that_cant_be_looked_at_makes_its_folder_unreadable(tmp_path, monkeypatch):
@@ -1049,7 +1052,7 @@ def test_an_entry_that_cant_be_looked_at_makes_its_folder_unreadable(tmp_path, m
     assert found == [Listed("", unreadable=True)] and not holds_nothing(found)
 
 
-_TREE_NAMES = ("a", "b", ".h", "Skip", "c d")
+_TREE_NAMES = ("a", "b", ".h", "Skip", "c d", "lost+found", "x.musikata-sync")
 
 
 @st.composite
@@ -1057,17 +1060,21 @@ def _trees(draw):
     """A tree's steps: folders, links to folders made so far, .musikataignore, and files."""
     steps = draw(st.lists(st.tuples(st.integers(0, 3), st.integers(0, 50),
                                     st.sampled_from(_TREE_NAMES),
-                                    st.sampled_from((".mp3", ".flac", ".txt"))),
+                                    st.sampled_from((".mp3", ".flac", ".txt", ".musikata-sync",
+                                                     ".musikata-tmp", ""))),
                           max_size=10))  # fmt: skip
     return steps, draw(st.booleans())
 
 
 @settings(deadline=None)
 @given(_trees())
-def test_a_root_the_listing_finds_empty_gives_the_walk_no_song(tree):
-    """Property (the review of S3, finding 1): over trees of folders, links (back up, across,
-    into hidden, ignored or skipped folders), .musikataignore, hidden and skipped folders, a root
-    the listing finds empty is one the scan's walk finds no song in."""
+@example(([(3, 0, "Skip", "")], True))  # a file the settings skip, by its path: found by Hypothesis
+def test_a_root_the_listing_finds_empty_is_one_the_walk_finds_no_file_in(tree):
+    """Property (the review of S3, finding 1; R20.15): over trees of folders, links (back up,
+    across, into hidden, ignored or skipped folders), .musikataignore, hidden and skipped folders,
+    sync's waiting files and safe writes' copies by name, and `lost+found` at the top and below
+    it, a root the listing finds empty is one the scan's walk finds no file in, and one it finds
+    a file in isn't empty: the two agree."""
     import tempfile
 
     steps, skipping = tree
@@ -1095,8 +1102,7 @@ def test_a_root_the_listing_finds_empty_gives_the_walk_no_song(tree):
             else:
                 with open(full + ext, "wb") as f:
                     f.write(b"x")
-        if empty_root(root, skip):
-            assert songs_walked(root, skip) == []
+        assert empty_root(root, skip) is (walked(root, skip) == [])
 
 
 def test_a_folder_that_cant_be_read_is_listed_as_such(tmp_path, monkeypatch):

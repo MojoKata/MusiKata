@@ -316,7 +316,7 @@ class RootFolder:
         the scan's walk finds them (R2.2's kinds, R2.3.1's skips); 0 with no index yet, None when
         the index is there but can't be read."""
         if self.scanned is not None and not self.scanned():
-            return sum(seen.size for seen in scanner.walk(self.root, self.skip))
+            return sum(seen.size for seen in scanner.walk(self.root, self.skip) if seen.song)
         path = os.path.join(self.roots_base, self.index(), "musikata.db")
         if not os.path.exists(path):
             return 0
