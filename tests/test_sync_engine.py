@@ -15,6 +15,7 @@ the records on disk before they are sent, a removal delivered and its notice kep
 "Shapes": `sync.net`, `sync.engine`, `sync.store`)."""
 
 import json
+import os
 import time
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
@@ -513,6 +514,39 @@ def test_a_folder_not_empty_at_that_moment_is_refused_and_nothing_written(make, 
     assert folder.library() != LIB
     assert not store.cluster_path(folder.root).endswith("x") and on_disk(laptop).records is None
     assert store.load_folders(laptop.folder) == {}
+
+
+@slow
+def test_a_cluster_json_that_cant_be_written_leaves_the_folders_id_and_marks_as_they_were(
+    make, tmp_path, monkeypatch
+):
+    """A8.8 (the review of S3, finding 5): the newcomer's records and its mark are written
+    before its empty folder takes the id; cluster.json failing, the id isn't taken, its index
+    stays, and the mark written before it is put back: "Nothing changed." holds."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    folder = music(tmp_path, "Laptop")
+    was = folder.library()
+    (tmp_path / "Laptop" / "roots" / was).mkdir(parents=True)
+    laptop = make("Laptop", folder)
+    real = store.write_json
+
+    def failing(path, data, current):
+        if path.endswith("cluster.json") and os.sep + "Laptop" + os.sep in path:
+            return False
+        return real(path, data, current)
+
+    monkeypatch.setattr(store, "write_json", failing)
+    laptop.add_address("127.0.0.1", port_of(studio))
+    found(laptop, "Studio")
+    laptop.pair(FPS["Studio"])
+    words_on_both(laptop, studio)
+    laptop.answer(PAIR)
+    studio.answer(PAIR)
+    assert wait_until(lambda: stage(laptop) == "ended")
+    assert laptop.state().pairing.lines == ("Couldn't pair with Studio.", "Nothing changed.")
+    assert folder.library() == was and (tmp_path / "Laptop" / "roots" / was).is_dir()
+    assert store.load_folders(laptop.folder) == {} and on_disk(laptop).records is None
+    assert not os.path.exists(store.folders_path(laptop.folder))  # there was none: none put back
 
 
 @slow

@@ -1386,11 +1386,14 @@ class Engine:
 
     def _keep(self, p: pairing.Pairing) -> bool:
         """What a pairing holds, kept before the step that says it (A8.8): the introducer's records
-        before it sends them, the newcomer's before its `joined`, an empty folder taking the
-        library id first. False, the pairing ended (`unkept`), when it can't be."""
+        before it sends them, the newcomer's before its `joined`. An empty folder takes the library
+        id last, once its records and its mark are written, and those are put back as they were
+        when it can't (the folder no longer empty), so a pairing that ends changes nothing. False,
+        the pairing ended (`unkept`), when it can't be kept."""
         held, root = p.records, self._root
         if held is None or root is None:
             return True
+        fills = ""
         if p.introducing:
             mine = self.records
             new = mine.merge(held) if mine is not None and mine.cluster == held.cluster else held
@@ -1398,28 +1401,43 @@ class Engine:
             if p.outcome.fills and root.held_elsewhere(p.outcome.library):
                 p.unkept("another folder here holds that library", pairing.HELD_HERE)
                 return False
-            if p.outcome.fills and not root.adopt(p.outcome.library):
-                p.unkept("this folder isn't empty now")
-                return False
+            fills = (
+                p.outcome.library if p.outcome.fills and p.outcome.library != root.library() else ""
+            )
             new = held
         else:
             return True
         # the cluster it leaves (joining another, or founding anew out of its old one) kept aside
         # for the removals it signed there, until delivered (A8.9)
         aside = clusters.keep_aside(self._kept.aside, p.aside, self.computer, self._kept.delivered)
-        if self._kept.records is not None and new.fingerprints == self._kept.records.fingerprints:
+        if (
+            not fills
+            and self._kept.records is not None
+            and new.fingerprints == self._kept.records.fingerprints
+        ):
             return True
-        marks = {**self._marks, new.cluster: root.index()}
+        before = (self._marks, self._kept, self._file)
+        marks_path, cluster_path = store.folders_path(self.folder), store.cluster_path(root.root)
+        marks_bytes, cluster_bytes = store.read_bytes(marks_path), store.read_bytes(cluster_path)
+        marks = {**self._marks, new.cluster: fills or root.index()}  # its index's key once taken
         if marks != self._marks and not store.save_folders(self.folder, marks):
             p.unkept("sync-folders.json couldn't be written")
             self._problem = "sync-folders.json couldn't be written"
             return False
         self._marks = marks
         kept = replace(self._kept, records=new, notice=None, closed=False, aside=aside)
-        why = store.save_cluster(root.root, kept, self._file.state)
+        why = problem = store.save_cluster(root.root, kept, self._file.state)
+        if not why and fills and not root.adopt(fills):  # the id taken last
+            why = "this folder isn't empty now"
         if why:
+            # put back as they were, so a pairing that ends changes nothing (A8.8)
+            if not store.put_back(marks_path, marks_bytes):
+                log.warning("sync-folders.json couldn't be put back as it was")
+            if not store.put_back(cluster_path, cluster_bytes):
+                log.warning("cluster.json couldn't be put back as it was")
+            self._marks, self._kept, self._file = before
             p.unkept(why)
-            self._problem = why
+            self._problem = problem
             return False
         self._file, self._kept, self._problem = store.ClusterFile(kept, store.OK), kept, ""
         self._records_changed(saved=True)

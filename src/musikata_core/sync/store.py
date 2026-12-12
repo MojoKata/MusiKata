@@ -351,6 +351,11 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
     name no one else has, flushed, moved over: A2.8), its folder made; False, logged, when it
     can't be. The temporary file is made exclusively, so nothing put at its name is followed."""
     body = json.dumps({**data, "format": current}, indent=2, ensure_ascii=False) + "\n"
+    return write_bytes(path, body.encode("utf-8"))
+
+
+def write_bytes(path: str, body: bytes) -> bool:
+    """`body` written whole to `path` as `write_json` writes; False, logged, when it can't be."""
     folder = os.path.dirname(path)
     tmp, made = "", False
     try:
@@ -367,7 +372,7 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
                 continue
         else:
             raise FileExistsError(errno.EEXIST, "no free temporary name", tmp)
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
+        with os.fdopen(fd, "wb") as f:
             f.write(body)
             f.flush()
             os.fsync(f.fileno())
@@ -377,6 +382,31 @@ def write_json(path: str, data: Mapping[str, object], current: int) -> bool:
             with contextlib.suppress(OSError):
                 os.unlink(tmp)
         log.warning("couldn't write %s: %s", path, _why(e))
+        return False
+    return True
+
+
+def read_bytes(path: str) -> bytes | None:
+    """A file's bytes as they are, to put back (`put_back`); None when there is none or it can't
+    be read."""
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def put_back(path: str, body: bytes | None) -> bool:
+    """A file put back as `read_bytes` found it: its bytes written whole, or, None, the file
+    removed. False, logged, when it can't be."""
+    if body is not None:
+        return write_bytes(path, body)
+    try:
+        os.unlink(path)
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log.warning("couldn't remove %s: %s", path, _why(e))
         return False
     return True
 
