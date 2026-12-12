@@ -188,7 +188,8 @@ class Sim:
     def pair(self, i: int, j: int) -> bool:
         """`i` introduces `j`, and `j` takes `i`'s records and signs its name, as pairing ends
         (A8.8). Two copies of one cluster pass each other their records first (A8.8's "paired
-        already"); a copy those records take out makes a new key before it is introduced (A8.9).
+        already"); a copy those records remove or replace makes a new key before it is introduced
+        (A8.9), and a member's id with another key is paired again in place, its old key removed.
         False when `i` isn't in, or `j` is."""
         a, b = self.copies[i], self.copies[j]
         if i == j or not a.inside or a.records is None:
@@ -199,15 +200,21 @@ class Sim:
             self._held(j)
             if b.inside:
                 return False
-            if b.fp in a.records.work_out().removed:
+            view = a.records.work_out()
+            if b.fp in view.removed or b.fp in view.replaced:
                 self.rekey(j)
-        view = a.records.work_out()
-        held = view.member(b.computer)
-        replaces = held.fingerprint if held is not None and held.fingerprint != b.fp else None
-        intro = cluster.introduce(
-            a.key, a.records.cluster, b.computer, b.key.public, b.name, a.clock.ms(), replaces
-        )
-        a.records = a.records.add([intro]).records
+        held = a.records.work_out().member(b.computer)
+        if held is not None and held.fingerprint != b.fp:  # paired again in place (R20.12)
+            made = a.records.rekeyed(a.key, b.computer, b.key.public, b.name, a.clock.ms())
+            self.made.append((i, made[1], j))
+            self.log.append(f"{i} re-keys {j}")
+        else:
+            made = (
+                cluster.introduce(
+                    a.key, a.records.cluster, b.computer, b.key.public, b.name, a.clock.ms()
+                ),
+            )
+        a.records = a.records.add(made).records
         b.records = a.records.add(
             [cluster.rename(b.key, a.records.cluster, b.name, b.clock.ms())]
         ).records

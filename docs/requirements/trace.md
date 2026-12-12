@@ -1424,6 +1424,7 @@ A table row is traced whole, its cells as written.
 | R20.9 | The copies then agree, and the user pairs the wanted one again. - A computer's display | test_two_removals_made_apart_both_stand_on_every_copy, test_a_members_name_is_the_newest_it_signed, test_the_newest_name_wins_on_every_copy_whatever_their_clocks |
 | R20.9 | A removed computer makes a new key when it is paired again, so an old removal never | test_a_removed_computer_paired_again_makes_a_new_key_first, later: #177 |
 | R20.9 | The copies of its other libraries then know it by another key, and ask once to pair it | later: #177 |
+| R20.9 | A computer is in the cluster under one key at a time: another key takes its place only by pairing it again | test_an_introduction_takes_a_members_id_only_by_replacing_its_key, test_pairing_again_in_place_removes_the_old_key_listing_what_it_introduced, test_a_replaced_keys_later_introductions_are_void_and_take_no_ones_id, test_an_id_whose_keys_are_all_removed_is_free_for_a_new_key |
 | R20.9 | A copy of a library in another cluster is unpaired there first. | later: #177 |
 | R20.9 | A copy of this library that was restored or long away is compared back in (R20.14), not | later: #179 |
 

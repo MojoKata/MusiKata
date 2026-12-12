@@ -451,6 +451,10 @@ def test_a_record_that_doesnt_check_is_refused_with_why_and_nothing_changes(make
     assert added.records is B_IN and not added.kept
 
 
+def test_checking_a_record_whose_signer_no_record_brings_says_so():
+    assert cluster.check(intro("C", "D"), CLUSTER, START.key_of) == UNKNOWN_SIGNER
+
+
 def test_a_signature_cut_short_or_not_hexadecimal_is_refused_before_it_is_checked():
     doc = intro("A", "C").to_json()
     for bad in (doc["signature"][:-2], doc["signature"][:-1], "zz" + doc["signature"][2:]):
@@ -716,15 +720,14 @@ def test_a_members_name_is_the_newest_it_signed(case):
 
 
 def test_a_name_by_a_removed_or_void_key_names_no_member_but_says_who_removed():
-    c = held(
-        intro("A", "B"),
-        removal("A", "B", [], T + 1),
-        named("B", "Gone", T + 2),
-        intro("B", "C", T + 3),
-        named("C", "Void", T + 4),
-    ).work_out()
+    """A removed key's names aren't kept (A8.9's caps): it is named by its introduction; a key
+    only void keeps its own."""
+    added = START.add([intro("A", "B"), removal("A", "B", [], T + 1), named("B", "Gone", T + 2),
+                       intro("B", "C", T + 3), named("C", "Void", T + 4)])  # fmt: skip
+    assert [r.reason for r in added.refused] == [cluster.REMOVED_NAME]
+    c = added.records.work_out()
     assert [m.name for m in c.members] == ["Desktop"]
-    assert c.names[FP["B"]] == "Gone" and c.names[FP["C"]] == "Void"
+    assert c.names[FP["B"]] == "Laptop" and c.names[FP["C"]] == "Void"
 
 
 @pytest.mark.parametrize(
@@ -1210,8 +1213,7 @@ def test_two_ready_sessions_pass_each_other_the_records_each_lacks():
     assert {r.kind for r in pipe.learned("caller")} == {"introduction", "name"}
     assert [r.name for r in pipe.learned("listener")] == ["Lap"]
     assert not pipe.closed("caller") and not pipe.closed("listener")
-    assert pipe.caller.theirs == full.fingerprints  # what the other said it holds or sent
-    assert named("B", "Lap", T + 4).fingerprint not in pipe.caller.theirs  # only sent to it
+    assert pipe.caller.theirs == full.fingerprints | b_side.fingerprints  # it said so, grown
     types = [m["type"] for m in pipe.sent["caller"] + pipe.sent["listener"]]
     assert types.count("records") >= 2
 
@@ -1297,8 +1299,9 @@ def test_hold_says_records_again_only_when_they_grew():
     pipe = Pipe(caller_records=records, listener_records=records).run()
     assert pipe.caller.hold(records).send == []
     grown = records.add([named("B", "New", T + 9)]).records
-    (said,) = pipe.caller.hold(grown).send
+    said, pushed = pipe.caller.hold(grown).send
     assert said["type"] == "records" and grown.held.keys() == set(said["have"])
+    assert pushed["records"] == [named("B", "New", T + 9).to_json()]  # what the other lacks
 
 
 def test_a_session_without_records_answers_records_as_a_type_it_doesnt_know():
@@ -1603,7 +1606,7 @@ def test_a_self_removal_carried_with_the_key_still_held_is_taken_and_refused_as_
 def test_a_refused_callers_records_other_than_removals_and_forged_removals_are_not_taken():
     forged = cluster.parse(resigned(removal("B", "C"), key=KEY["E"]))
     stray = named("B", "Not kept", T + 9)
-    mine = Records(FOUNDING, {**held(intro("A", "B"), LEAVE_B, stray).held,
+    mine = Records(FOUNDING, {**held(intro("A", "B"), LEAVE_B).held, stray.fingerprint: stray,
                               forged.fingerprint: forged})  # fmt: skip
     listener = held(intro("A", "B"), intro("A", "C"))
     pipe = Pipe(caller="B", listener="A", caller_records=mine, caller_key=NEW,
@@ -1612,3 +1615,508 @@ def test_a_refused_callers_records_other_than_removals_and_forged_removals_are_n
     assert stray.fingerprint not in pipe.listener.records
     assert forged.fingerprint not in pipe.listener.records
     assert LEAVE_B.fingerprint in pipe.listener.records
+
+
+# ---------- a replaced key (review, finding 1 and 6)
+
+
+def rekeyed_b():
+    """B (Laptop) paired again in place with a new key by A: its introduction and the removal of
+    its old key."""
+    records = held(intro("A", "B"), intro("A", "C"))
+    return records.add(records.rekeyed(KEY["A"], ID["B"], NEW.public, "Laptop", T + 5)).records
+
+
+def test_pairing_again_in_place_removes_the_old_key_listing_what_it_introduced():
+    records = held(intro("A", "B"), intro("B", "D", T + 1))
+    new_intro, gone = records.rekeyed(KEY["A"], ID["B"], NEW.public, "Laptop", T + 5)
+    assert new_intro.replaces == FP["B"] and new_intro.computer == ID["B"]
+    assert (gone.removed, gone.computer, gone.remover) == (FP["B"], ID["B"], FP["A"])
+    assert gone.introductions == (intro("B", "D", T + 1).fingerprint,)
+    after = records.add([new_intro, gone]).records.work_out()
+    assert after.member(ID["B"]).fingerprint == NEW_FP and after.is_in(FP["D"])
+    for bad in (ID["E"], ID["A"]):  # no member, or the member already has the key
+        with pytest.raises(ValueError, match="no member with another key"):
+            records.rekeyed(KEY["A"], bad, KEY["A"].public, "x", T)
+
+
+def test_a_replaced_keys_later_introductions_are_void_and_take_no_ones_id():
+    """Review finding 1: whoever holds the old key (a backup, a stolen laptop re-keyed instead of
+    unpaired) brings no one in after the computer is paired again, nor takes a member's id."""
+    records = rekeyed_b()
+    evil = intro("B", "E", T + 9)
+    take = intro("B", "C", T + 10, replaces=FP["C"], key=KEY["H"])
+    for order in itertools.permutations([evil, take]):
+        c = records.add(order).records.work_out()
+        assert not c.is_in(FP["E"]) and not c.is_in(FP["H"])
+        assert c.member(ID["C"]).fingerprint == FP["C"]
+    assert records.to_session().standing(ID["B"], FP["B"]) is Standing.REMOVED
+
+
+def test_a_newcomer_brought_by_a_replaced_key_is_refused_by_a_copy():
+    records = rekeyed_b()
+    theirs = records.add([intro("B", "E", T + 9)]).records
+    pipe = Pipe(caller="E", listener="A", caller_records=theirs, listener_records=records).run()
+    assert [e.reason for e in pipe.closed("listener")] == [session.NOT_IN_CLUSTER]
+    assert not pipe.listener.records.work_out().is_in(FP["E"])
+    assert notice_of(pipe.caller.records, "E") == (cluster.VOID, "Desktop", "Laptop")
+
+
+def test_a_key_put_back_from_a_backup_and_paired_again_is_refused_with_its_notice():
+    """Review finding 6: B re-keyed to NEW, then its old key restored from a backup and
+    introduced again under its id. Pairing again then makes a new key first (S2); here the old
+    key's outcome is a clear refusal with its notice, never a silent nothing: the removal that
+    re-keying signed names it."""
+    restored = rekeyed_b().add([intro("A", "B", T + 9, replaces=NEW_FP)]).records.work_out()
+    assert restored.to_session().standing(ID["B"], FP["B"]) is Standing.REMOVED
+    notice = restored.notice(FP["B"])
+    assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")
+
+
+# ---------- what is taken before the other proved itself, and unknown fields (review, finding 2)
+
+
+def a_listener_of(records, who="A"):
+    s = Session(Role.LISTENER, Me(ID[who], NAMES[who], KEY[who]), session.Cluster(), Clock(),
+                nonce=b"\x09" * 32, records=records)  # fmt: skip
+    s.start()
+    return s
+
+
+def test_a_bye_before_any_proof_adds_no_unknown_fields_to_records_held():
+    """Review finding 2 (a): a keyless party sending, as its first frame, a bye with the founding
+    (from any copy of cluster.json) and a megabyte of unknown field joins nothing."""
+    records = held(intro("A", "B"))
+    s = a_listener_of(records)
+    padded = {**FOUNDING.to_json(), "junk": "A" * 1_000_000}
+    step = s.receive(
+        wire.encode({"type": "bye", "reason": "x", "records": [padded, {"kind": "name"}]})
+    )
+    assert not s.proved and s.closed
+    assert s.records.held[CLUSTER].extra == {} and s.records.fingerprints == records.fingerprints
+    assert not any(isinstance(e, Learned) and e.kept for e in step.events)
+
+
+def test_a_bye_before_any_proof_gives_removals_only():
+    """Review finding 2 (b): an introduction or a name in an unproved bye is not kept; a removal,
+    with the introductions that make its remover known, is."""
+    records = held(intro("A", "B"), intro("A", "C"))
+    s = a_listener_of(records)
+    carried = [intro("C", "E", T + 1), named("C", "Renamed", T + 2), intro("A", "D"),
+               removal("D", "B", [], T + 3)]  # fmt: skip
+    s.receive(wire.encode(wire.Bye("x", tuple(r.to_json() for r in carried)).to_wire()))
+    assert intro("C", "E", T + 1).fingerprint not in s.records
+    assert named("C", "Renamed", T + 2).fingerprint not in s.records
+    assert {intro("A", "D").fingerprint, removal("D", "B", [], T + 3).fingerprint} <= set(
+        s.records.fingerprints
+    )
+
+
+def test_a_ready_connections_records_keep_their_unknown_fields_and_a_proofs_dont():
+    records = held(intro("A", "B"))
+    later = {**named("B", "Lap", T + 4).to_json(), "later": 1}
+    ready = records.add([later]).records
+    assert ready.held[named("B", "Lap", T + 4).fingerprint].extra == {"later": 1}
+    stripped = records.add([later], extra=False).records
+    assert stripped.held[named("B", "Lap", T + 4).fingerprint].extra == {}
+    assert (
+        records.add_removals([{**removal("A", "B").to_json(), "x": 1}])
+        .records.held[removal("A", "B").fingerprint]
+        .extra
+        == {}
+    )
+
+
+@pytest.mark.parametrize(
+    ("extra", "kept"),
+    [
+        ({f"f{i:02d}": i for i in range(20)}, {f"f{i:02d}": i for i in range(16)}),  # 16 at most
+        ({"a": "x" * 5000, "b": 1}, {}),  # past 4,096 bytes: the rest from there dropped
+        ({"a": 1, "b": "x" * 4100, "c": 2}, {"a": 1}),
+        ({"n": float("nan"), "i": float("inf"), "s": "\ud800", "ok": [1]}, {"ok": [1]}),
+    ],
+)
+def test_a_records_unknown_fields_are_capped_and_only_those_json_can_write_kept(extra, kept):
+    """Review finding 2 and 10: at most 16 unknown fields and 4,096 bytes of them per record,
+    wherever it was read (a message, cluster.json), and none JSON can't write again (NaN, a lone
+    surrogate: they broke sending the record on)."""
+    read = cluster.parse({**intro("A", "B").to_json(), **extra})
+    assert read.extra == kept
+    wire.encode(wire.Records(records=(read.to_json(),)).to_wire())
+    joined = held(read).add([cluster.parse({**intro("A", "B").to_json(), "zz": "y" * 4000})])
+    assert (
+        sum(len(json.dumps(v)) for v in joined.records.held[read.fingerprint].extra.values()) < 4096
+    )
+
+
+# ---------- the caps, and what passes at a time (review, finding 3)
+
+
+def test_a_removed_key_plants_nothing_past_what_the_rules_need():
+    """Review finding 3: a removed key's refused proofs carried 2,000 removals each, all kept: past
+    15,600 records an honest connection raised. Now its removals of one key are one, of keys no
+    record brings none, and its names none."""
+    records = held(intro("A", "B"), intro("A", "C"), intro("A", "E"), removal("A", "B", [], T + 1))
+    spam = [removal("B", "B", [], T + 10 + i) for i in range(50)]
+    spam += [cluster.remove(KEY["B"], CLUSTER, f"{i:064x}", ID["D"], [], T + 100 + i)
+             for i in range(50)]  # fmt: skip
+    spam += [removal("B", "C", [], T + 300 + i) for i in range(50)] + [named("B", "x", T + 9)]
+    added = records.add_removals(r.to_json() for r in spam)
+    by_b = [r for r in added.records if r.signer == FP["B"]]
+    assert sorted((r.kind, r.removed) for r in by_b) == [("removal", FP["B"]), ("removal", FP["C"])]
+    assert min(r.time for r in by_b) == T + 10  # the oldest of each
+    reasons = {r.reason for r in added.refused}
+    assert reasons == {cluster.REMOVED_AGAIN, cluster.REMOVED_UNKNOWN, cluster.REMOVED_NAME}
+    pipe = Pipe(caller="E", listener="A", caller_records=records,
+                listener_records=added.records).run()  # fmt: skip
+    assert any(isinstance(e, Ready) for e in pipe.events["caller"])  # an honest connection
+    assert pipe.caller.records.fingerprints == added.records.fingerprints
+
+
+def test_a_signers_records_are_capped_keeping_its_oldest_and_its_newest_name(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_PER_SIGNER", 3)
+    names_ = [named("A", f"n{i}", T + i) for i in range(5)]
+    intros = [intro("A", w, T + i) for i, w in enumerate("BCDE")]
+    added = START.add([*names_, *intros])
+    by_a = [r for r in added.records if r.signer == FP["A"] and r.kind != "founding"]
+    assert [r.kind for r in by_a] == ["introduction"] * 3
+    assert {r.reason for r in added.refused} == {cluster.PAST_SIGNER}
+    only_names = START.add(names_).records
+    assert [r.name for r in only_names if r.kind == "name"] == ["n4", "n3", "n2"][::-1]
+
+
+def test_records_by_keys_that_arent_members_are_capped_and_members_keep_theirs(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_OUT", 2)
+    base = [intro("A", "B"), intro("A", "C"), removal("A", "B", [], T + 1)]
+    void = [intro("B", w, T + 5 + i) for i, w in enumerate("DEF")]  # void: B removed unlisting
+    added = START.add([*base, *void, named("C", "c", T + 9)])
+    kept = {r.fingerprint for r in added.records}
+    assert sum(i.fingerprint in kept for i in void) == 2
+    assert named("C", "c", T + 9).fingerprint in kept
+    assert [r.reason for r in added.refused] == [cluster.PAST_OUT]
+
+
+def test_the_cluster_keeps_at_most_its_cap_members_records_first(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_RECORDS", 4)
+    added = START.add([intro("A", "B"), intro("A", "C"), named("B", "b", T + 3),
+                       named("C", "c", T + 4)])  # fmt: skip
+    assert len(added.records) == 4 and [r.reason for r in added.refused] == [cluster.PAST_CLUSTER]
+
+
+def test_a_record_whose_signers_introduction_a_cap_dropped_goes_with_it(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_PER_SIGNER", 1)
+    added = START.add([intro("A", "B", T), intro("A", "C", T + 1), named("C", "c", T + 2)])
+    assert intro("A", "C", T + 1).fingerprint not in added.records
+    assert named("C", "c", T + 2).fingerprint not in added.records
+    assert sorted(r.reason for r in added.refused) == [cluster.PAST_SIGNER, UNKNOWN_SIGNER]
+
+
+def test_merging_settles_the_caps_too(monkeypatch):
+    monkeypatch.setattr(cluster, "MAX_PER_SIGNER", 2)
+    a = START.add([intro("A", "B", T)]).records
+    b = START.add([intro("A", "C", T + 1), intro("A", "D", T + 2)]).records
+    assert a.merge(b).fingerprints == b.merge(a).fingerprints
+    assert len([r for r in a.merge(b) if r.kind == "introduction"]) == 2
+
+
+def test_fingerprints_are_said_in_chunks_and_answered_once_all_have_come(monkeypatch):
+    monkeypatch.setattr(session, "HAVE_CHUNK", 2)
+    mine = held(intro("A", "B"), intro("A", "C"), named("B", "b"), named("C", "c"))
+    pipe = Pipe(caller_records=held(intro("A", "B")), listener_records=mine).run()
+    haves = [m for m in pipe.sent["listener"] if m["type"] == "records" and "have" in m]
+    assert [len(m["have"]) for m in haves[:3]] == [2, 2, 1]
+    assert [m.get("more", False) for m in haves[:3]] == [True, True, False]
+    assert pipe.caller.records.fingerprints == mine.fingerprints
+
+
+def test_lacking_records_go_a_message_at_a_time_each_taken_bringing_the_next(monkeypatch):
+    """Review finding 3: a copy lacking more than 4 MiB was sent it all at once, past A8.6's cap on
+    what waits to be sent; now one message, and the other's `records` once it took it brings the
+    next."""
+    monkeypatch.setattr(session, "_ROOM", 1500)  # one record a message
+    mine = held(intro("A", "B"), intro("A", "C"), named("B", "b"), named("C", "c"))
+    pipe = Pipe(caller_records=START, listener_records=mine, caller="B")
+    pipe.caller = Session(Role.CALLER, Me(ID["B"], "Laptop", KEY["B"]), session.Cluster(),
+                          Clock(), why=session.SYNC, other_key=KEY["A"].public,
+                          records=held(intro("A", "B")))  # fmt: skip
+    pipe.out("listener", pipe.listener.start())
+    pipe.out("caller", pipe.caller.start())
+    while pipe.queue:
+        to, data = pipe.queue.pop(0)
+        frames = wire.read_all(data)
+        assert sum(1 for m in frames if isinstance(m, dict) and m.get("records")) <= 1
+        pipe.out(to, pipe.side(to).receive(data))
+    assert pipe.caller.records.fingerprints == mine.fingerprints
+
+
+# ---------- no exchange without end (review, finding 4)
+
+
+def unsendable():
+    """A removal listing so many introductions that no message carries it on."""
+    listed = [f"{i:064x}" for i in range(16_000)]
+    return cluster.remove(KEY["A"], CLUSTER, FP["B"], ID["B"], listed, T + 7)
+
+
+def test_a_record_no_message_could_carry_on_is_refused_on_receipt():
+    r = unsendable()
+    assert len(json.dumps(r.to_json())) > wire.ROOM
+    added = held(intro("A", "B")).add([r.to_json()])
+    assert [x.reason for x in added.refused] == [cluster.TOO_BIG] and not added.kept
+
+
+def test_two_copies_each_holding_a_record_it_cant_send_stop_saying_records():
+    """Review finding 4: each `records` listing one the receiver lacked was answered with another
+    `records`, for ever. Now a side says what it holds again only once it has changed."""
+    base = held(intro("A", "B"), intro("A", "C"))
+    big = unsendable()
+    listed = [f"{i:064x}" for i in range(16_001)]
+    other = cluster.remove(KEY["C"], CLUSTER, FP["B"], ID["B"], listed, T + 8)
+    a = Records(FOUNDING, {**base.held, big.fingerprint: big})  # held before the cap, by hand
+    c = Records(FOUNDING, {**base.held, other.fingerprint: other})
+    pipe = Pipe(caller="C", listener="A", caller_records=c, listener_records=a)
+    pipe.out("listener", pipe.listener.start())
+    pipe.out("caller", pipe.caller.start())
+    for _ in range(50):
+        if not pipe.queue:
+            break
+        to, data = pipe.queue.pop(0)
+        pipe.out(to, pipe.side(to).receive(data))
+    assert not pipe.queue
+    records_said = [
+        m for m in pipe.sent["caller"] + pipe.sent["listener"] if m["type"] == "records"
+    ]
+    assert len(records_said) <= 4
+
+
+# ---------- what a removed key's frames cost (review, finding 5): work counted, never timed
+
+
+def counting(monkeypatch, owner, name):
+    calls = []
+    real = getattr(owner, name)
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, counted)
+    return calls
+
+
+def a_chain(n, first="B"):
+    """`n` introductions, each signed by the key the one before brings, from `first` on."""
+    chain, signer = [], KEY[first]
+    for i in range(n):
+        k = keys.key_from_seed(hashlib.sha256(b"chain%d" % i).digest())
+        chain.append(cluster.introduce(signer, CLUSTER, f"{i:08x}-0000-4000-8000-{i:012x}",
+                                       k.public, "x", T + 100 + i))  # fmt: skip
+        signer = k
+    return chain, signer
+
+
+def test_a_chain_sent_last_first_is_checked_once_a_record(monkeypatch):
+    """Each pass over what waited rescanned it all: n squared checks for a chain sent backwards."""
+    chain, _ = a_chain(150)
+    records = held(intro("A", "B"))
+    calls = counting(monkeypatch, cluster, "check")
+    added = records.add([r.to_json() for r in reversed(chain)])
+    assert len(added.kept) == 150 and len(calls) == 150
+
+
+def test_removals_by_one_remover_walk_its_chain_once(monkeypatch):
+    chain, last = a_chain(40)
+    records = held(intro("A", "B"), *chain)
+    removals = [cluster.remove(last, CLUSTER, i.newcomer, i.computer, [], T + 900)
+                for i in chain[:30]]  # 30 distinct keys: none a second removal of one  # fmt: skip
+    calls = counting(monkeypatch, Records, "_chain")
+    records.add_removals(r.to_json() for r in removals)
+    assert len(calls) == 1
+
+
+def test_removals_a_removed_key_wrote_under_a_members_id_are_none_of_its_own(monkeypatch):
+    """own_removals picked self-removals by the id their remover wrote: a removed key writing an
+    honest member's id made that member carry and prove them on every call."""
+    records = held(intro("A", "B"), intro("A", "C"), removal("A", "B", [], T + 1))
+    forged = [
+        cluster.remove(KEY["B"], CLUSTER, FP["B"], ID["C"], [], T + 10 + i) for i in range(20)
+    ]
+    records = Records(FOUNDING, {**records.held, **{r.fingerprint: r for r in forged}})
+    calls = counting(monkeypatch, Records, "removal_proof")
+    assert records.own_removals(ID["C"]) == () and not calls
+    left = held(intro("A", "B"), intro("A", "C"), LEAVE_B)
+    assert LEAVE_B in left.own_removals(ID["B"])
+
+
+# ---------- the review's lows (findings 7 to 10)
+
+
+def test_a_removal_is_delivered_once_the_removed_computer_paired_again_holds_it():
+    """Finding 7: once the removed computer is paired again under a new key, the old key never
+    calls again; a key of the removed computer's id holding the removal delivers it."""
+    records = held(intro("A", "B"), R_AB, intro("A", "B", T + 20, key=NEW))
+    assert records.work_out().member(ID["B"]).fingerprint == NEW_FP  # its line was removed
+    assert cluster.delivered(records, ID["A"], NEW_FP, [R_AB.fingerprint]) == {R_AB.fingerprint}
+    assert not cluster.deliveries(records, ID["A"], {R_AB.fingerprint})
+
+
+def test_a_removed_computer_calling_with_a_key_made_again_is_handed_its_ids_removals():
+    """Finding 8: refused "not in the cluster" with nothing, it read itself paired for ever."""
+    listener = held(intro("A", "B"), intro("A", "C"), R_AB)
+    mine = held(intro("A", "B"), intro("A", "C"))  # what B held, before its key was lost
+    pipe = Pipe(caller="B", listener="A", caller_records=mine, caller_key=NEW,
+                listener_records=listener).run()  # fmt: skip
+    (closed,) = pipe.closed("listener")
+    assert closed.reason == session.NOT_IN_CLUSTER and R_AB.fingerprint in closed.handed
+    after = pipe.caller.records.work_out()
+    assert not after.paired(ID["B"])
+    notice = after.notice(NEW_FP, ID["B"].upper())
+    assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")
+    assert after.notice(NEW_FP) is None and after.notice(NEW_FP, ID["C"]) is None
+    assert listener.removals_of_id(ID["C"]) == () and listener.removals_of_id(ID["E"]) == ()
+
+
+@pytest.mark.parametrize(
+    ("taker", "counts"),
+    [
+        (intro("B", "C", T + 9, key=KEY["H"]), False),  # another member's id, no `replaces`
+        (intro("B", "C", T + 9, replaces=FP["C"], key=KEY["H"]), True),  # replacing its key
+        (intro("B", "C", T + 9), True),  # its own key again
+        (intro("B", "A", T + 9, key=KEY["H"]), False),  # the founder's id
+    ],
+)
+def test_an_introduction_takes_a_members_id_only_by_replacing_its_key(taker, counts):
+    """Finding 9: any member could sign an introduction of another key under a member's id, and
+    that member was out with no removal and no notice. One member per id (R20.9): an
+    introduction under an id another key holds counts only replacing that key; else it is held
+    and counts for nothing, so what copies hold never hangs on the order records came in."""
+    for order in itertools.permutations([intro("A", "B"), intro("A", "C"), taker]):
+        c = START.add(order).records.work_out()
+        assert (taker.newcomer in {m.fingerprint for m in c.members}) is counts
+        if not counts:
+            assert c.member(ID["C"]).fingerprint == FP["C"]
+            assert c.member(ID["A"]).fingerprint == FP["A"]
+            assert taker.newcomer in c.known and taker.newcomer not in c.vouched
+
+
+def test_an_id_whose_keys_are_all_removed_is_free_for_a_new_key():
+    records = held(intro("A", "B"), R_AB, intro("A", "B", T + 9, key=NEW))
+    assert records.work_out().member(ID["B"]).fingerprint == NEW_FP
+
+
+def test_a_self_removal_is_delivered_only_to_a_key_a_record_brings():
+    """Finding 10: any key, one no record brings, counted as holding it."""
+    left = held(intro("A", "B"), LEAVE_B)
+    assert cluster.delivered(left, ID["B"], FP["E"], [LEAVE_B.fingerprint]) == frozenset()
+    assert cluster.delivered(left, ID["B"].upper(), FP["A"], [LEAVE_B.fingerprint]) == {
+        LEAVE_B.fingerprint
+    }
+
+
+def test_a_proofs_records_that_would_take_the_listener_out_are_refused():
+    """Finding 10: a proof's records taking the listener out were kept, and it welcomed on."""
+    records = held(intro("A", "B"), intro("A", "C"))
+    listener = Session(Role.LISTENER, Me(ID["A"], "Desktop", KEY["A"]), session.Cluster(),
+                       Clock(), nonce=b"\x09" * 32, records=records)  # fmt: skip
+    caller = Session(Role.CALLER, Me(ID["B"], "Laptop", KEY["B"]), session.Cluster(), Clock(),
+                     why=session.SYNC, other_key=KEY["A"].public, records=records)  # fmt: skip
+    hello = caller.start().send
+    step = listener.start()
+    step = listener.receive(b"".join(wire.encode(m) for m in hello))
+    proof = caller.receive(step.bytes()).send
+    assert proof[0]["type"] == "proof"  # its records aren't signed: a hostile caller's own
+    proof[0]["records"] = [removal("B", "A", [intro("A", "C")], T + 9).to_json()]
+    step = listener.receive(wire.encode(proof[0]))
+    assert not any(isinstance(e, Learned) for e in step.events)
+    assert listener.records is records and listener.ready
+
+
+def test_a_time_is_ascii_digits_only():
+    """Finding 10: `\\d` read Arabic-Indic digits as the same record, a form the schema refuses."""
+    doc = FOUNDING.to_json()
+    with pytest.raises(RecordError, match="time"):
+        cluster.parse(doc | {"time": doc["time"].replace("2", "٢")})
+
+
+def test_the_files_notice_and_delivered_marks_name_removals_only():
+    """Finding 10: the founding's fingerprint was taken as a notice, or a mark of delivery."""
+    kept = cluster.from_file(a_file(held(intro("A", "B")), notice={"removal": CLUSTER},
+                                    delivered=[CLUSTER]))  # fmt: skip
+    assert kept.notice is None and kept.delivered == frozenset()
+    assert len(kept.problems) == 2
+
+
+def test_the_founding_kept_is_the_one_held_its_unknown_fields_joined():
+    added = START.add([{**FOUNDING.to_json(), "x": 1}])
+    assert added.records.founding.extra == added.records.held[CLUSTER].extra == {"x": 1}
+    merged = START.merge(added.records)
+    assert merged.founding.extra == {"x": 1}
+
+
+def test_this_computers_id_is_written_in_lower_case_and_looked_up_in_either():
+    """Finding 10: an id in capitals founded a cluster it was never a member of: records keep ids
+    in lower case and sessions compare them as written (A8.6), so this computer's id is lower
+    case, and the cluster's lookups take either."""
+    with pytest.raises(ValueError, match="lower case"):
+        Me(ID["A"].upper(), "Desktop", KEY["A"])
+    upper = cluster.found(KEY["A"], LIBRARY, ID["A"].upper(), "Desktop", T)
+    c = Records.start(upper).add([intro("A", "B")]).records.work_out()
+    assert c.paired(ID["A"].upper()) and c.member(ID["A"].upper()).computer == ID["A"]
+
+
+def test_a_removed_keys_introduction_stands_whatever_the_clocks_said():
+    """B left, lost its key and was paired again by C, whose clock ran behind: the new key's
+    introduction is the earlier, but B's old introduction stands, and its self-removal with it
+    (the simulation found it dropped, and the removal never handed over)."""
+    leave = removal("B", "B", [], T + 60)
+    records = held(intro("A", "C"), intro("A", "B", T + 50), leave, intro("C", "B", T, key=NEW))
+    assert leave.fingerprint in records
+    assert records.work_out().member(ID["B"]).fingerprint == NEW_FP
+
+
+def test_a_removal_by_a_key_that_took_its_ids_line_carries_what_freed_the_line():
+    """The founder left, lost its key and was paired again by C: its new key removes B. B, holding
+    nothing of that, is handed the removal with the founder's leaving (what frees the founder's id
+    for the new key), and is told; the simulation found it refused, and B never told."""
+    leave_a = removal("A", "A", [intro("A", "B"), intro("A", "C")], T + 2)
+    again = intro("C", "A", T + 3, key=NEW)
+    gone_b = cluster.remove(NEW, CLUSTER, FP["B"], ID["B"], [], T + 4)
+    full = held(intro("A", "B"), intro("A", "C"), leave_a, again, gone_b)
+    proof = full.removal_proof(FP["B"])
+    assert leave_a in proof and again in proof
+    told = held(intro("A", "B"), intro("A", "C")).add_removals(r.to_json() for r in proof)
+    notice = told.records.work_out().notice(FP["B"])
+    assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")
+
+
+TANGLED = [
+    intro("A", "B", T + 1),
+    intro("A", "C", T + 2),
+    intro("B", "D", T + 3),
+    intro("D", "C", T + 4, key=KEY["H"]),  # takes C's id without replacing its key
+    removal("H", "C", [], T + 5),  # then removes C: the id's line is free, the taking counts
+    removal("A", "B", [intro("B", "D", T + 3)], T + 6),
+    named("H", "h", T + 7),
+    removal("B", "B", [], T + 8),
+    named("D", "d", T + 9),
+]
+
+
+@given(st.permutations(TANGLED), st.lists(st.integers(1, 4), min_size=1, max_size=9))
+def test_records_offered_in_any_batches_until_nothing_moves_are_held_and_read_alike(order, sizes):
+    """Review finding 10 (t06): records came in batches the reviewer's way, each offered again
+    until nothing moved; dropping an introduction that took an id until the removal freeing it came
+    left copies stuck on different sets. Now any batching ends on the one set, read the one way."""
+    alike = START.add(TANGLED).records
+    held_ = START
+    while True:
+        before, at, i = held_.fingerprints, 0, 0
+        while at < len(order):
+            step = sizes[i % len(sizes)]
+            held_ = held_.add(r.to_json() for r in order[at : at + step]).records
+            at, i = at + step, i + 1
+        if held_.fingerprints == before:
+            break
+    assert held_.fingerprints == alike.fingerprints
+    assert members_of(held_) == members_of(alike)
+    assert cluster.to_file(Kept(held_)) == cluster.to_file(Kept(alike))

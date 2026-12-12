@@ -45,6 +45,7 @@ JSON = 1
 DATA = 2
 MAX_JSON = 1 << 20  # 1 MiB: a JSON message's body at most
 MAX_DATA = 1 << 18  # 256 KiB: a data frame's body at most
+ROOM = MAX_JSON - 4096  # what one item a message carries (a cluster's record) may take
 _MAX_LENGTH = {JSON: MAX_JSON, DATA: MAX_DATA}
 MAX_FILE = 1 << 53  # the most data one message may name: JSON's exact integers
 MAX_DEPTH = 32  # objects and lists inside each other, the message's own object counted
@@ -492,12 +493,13 @@ class ClockReply:
 @dataclass(frozen=True)
 class Records:
     """The cluster's records passed between connected copies (A8.9): `have`, the fingerprints of
-    those the sender holds (answered with the records it lacks), and `records`, records the other
-    lacked; either or both."""
+    those the sender holds (answered with the records it lacks; `more` when another `records`
+    carries the rest of them), and `records`, records the other lacked; either or both."""
 
     type: ClassVar[str] = "records"
     have: tuple[str, ...] | None = None
     records: tuple[Message, ...] = ()
+    more: bool = False
 
     @classmethod
     def parse(cls, message: Message) -> Records:
@@ -512,12 +514,17 @@ class Records:
                 raise MessageError("records: have not a list of fingerprints")
             have = tuple(value)
         records = _objects(message, "records") if "records" in message else ()
-        return cls(have, records)
+        more = message.get("more", False)
+        if type(more) is not bool:
+            raise MessageError("records: more not true or false")
+        return cls(have, records, more)
 
     def to_wire(self) -> Message:
         out: Message = {"type": self.type}
         if self.have is not None:
             out["have"] = list(self.have)
+        if self.more:
+            out["more"] = True
         if self.records or self.have is None:
             out["records"] = list(self.records)
         return out

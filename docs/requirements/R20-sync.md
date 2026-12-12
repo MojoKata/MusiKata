@@ -126,7 +126,9 @@ cluster holds this computer and at least one other.
   - A computer's display name is a record it signs itself, and the newest wins on every copy.
 - **One key per computer** (R20.2). A removed computer makes a new key when it is paired again, so
   an old removal never catches the new pairing. The copies of its other libraries then know it by
-  another key, and ask once to pair it again (R20.10, R20.12).
+  another key, and ask once to pair it again (R20.10, R20.12). A computer is in the cluster under
+  one key at a time: another key takes its place only by pairing it again, which replaces the key
+  it had.
 - **Only a library with a different id joins a cluster as new.** A copy of a library in another
   cluster is unpaired there first. A copy of this library that was restored or long away is
   compared back in (R20.14), not joined.

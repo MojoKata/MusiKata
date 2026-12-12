@@ -141,7 +141,8 @@ def test_a_key_lost_while_paired_is_paired_again_in_place_and_its_old_key_refuse
     v = settled(sim)
     view = sim.copies[2].view()
     assert view.member(sim.copies[1].computer).fingerprint == sim.copies[1].fp != old
-    assert old in view.replaced and v.agreed and len(v.mutual) == 3
+    assert old in view.replaced and old in view.removed  # its old key can bring no one in
+    assert v.agreed and len(v.mutual) == 3 and not sim.gaps()
 
 
 def test_a_removed_computer_paired_again_makes_a_new_key_first():

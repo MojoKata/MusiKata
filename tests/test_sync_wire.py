@@ -475,6 +475,7 @@ EVERY_KIND = [
     wire.Records(records=({"kind": "name", "x": [1]},)),
     wire.Records(have=("ab" * 32,), records=({"kind": "founding"}, {})),
     wire.Records(),
+    wire.Records(have=("ab" * 32,), more=True),
     wire.Proof("c", "l", KEY, SIGNATURE, ({"kind": "introduction"},)),
     wire.Bye("not accepted", ({"kind": "removal"}, {"kind": "founding"})),
 ]
@@ -547,6 +548,7 @@ WRONG = [
     ("unknown", "of", [1, None]),
     ("records", "have", [None, "ab" * 32, [HEX32[:-2]], ["g" * 64], [1], {"a": 1}, [None]]),
     ("records", "records", [None, {}, [1], ["x"], [[]], [None], "records"]),
+    ("records", "more", [None, "true", 1, 0, []]),
     ("proof", "records", [None, {}, [1], [[{}]]]),
     ("bye", "records", [None, "x", [True]]),
 ]
