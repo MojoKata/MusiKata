@@ -331,3 +331,21 @@ def test_values_beside_the_files_set_by_the_same_entries_are_a_listing_each():
     items = (merge.Item((A, 1), PA, 1, 1), merge.Item((B, 1), PB, 2, 2))
     found = worked_out([merge.Conflict("setting", None, k, items) for k in ("a", "b")])
     assert sorted(x.key for x in found) == ["a", "b"]
+
+
+def test_one_saves_values_crossing_over_songs_keep_each_songs_landed_and_lost_value_apart():
+    """Finding 9: Desktop numbered two songs 2 and 1, Laptop apart 3 and 2: value 2 landed on one
+    song and lost on the other, set by a different computer on each. A row holds a value as it
+    stands on its songs (landed or not, and set by which entries), so each song's landed and lost
+    values read straight from the rows."""
+    one, two = song(ONE, F1), song(TWO, F2)
+    a = entry(A, 1, 10, "tags", one | {"fields": {"track": 2}}, two | {"fields": {"track": 1}})
+    b = entry(B, 1, 20, "tags", one | {"fields": {"track": 3}}, two | {"fields": {"track": 2}})
+    (x,) = listed([a, b])
+    rows = {(r.value, r.landed, r.songs, r.entries) for r in x.rows}
+    assert rows == {
+        (3, True, ((ONE, F1.hash),), ((B, 1),)),
+        (2, False, ((ONE, F1.hash),), ((A, 1),)),
+        (2, True, ((TWO, F2.hash),), ((B, 1),)),
+        (1, False, ((TWO, F2.hash),), ((A, 1),)),
+    }

@@ -15,7 +15,9 @@ computers make one listing, not one a pair, and a value an entry replaced after 
 none (`merge`'s frontier).
 
 **The same entries over several songs** (an album's year set two ways) are one listing: its songs
-those the entries both touched, each row the songs its value covers. Its **id** is the SHA-256 of
+those the entries both touched, each row a value as it stands on the songs it covers (landed there
+or not, and set by which entries), so a save whose values cross over songs (one numbered 2 and 1,
+another apart 3 and 2) says each song's landed and lost values. Its **id** is the SHA-256 of
 its field, its key (a value beside the files') and its entries (each log identity and number), so
 every copy names it alike, and a listing whose entries change (a third value set apart) is a new
 one. An entry marked ahead that landed a value over another is a listing of its own (`ahead`), the
@@ -97,21 +99,25 @@ def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
         groups.setdefault((c.field, c.key, c.ahead, _refs(c)), []).append(c)
     out = []
     for (name, key, ahead, refs), cs in groups.items():
-        rows: dict[str, dict[str, Any]] = {}
+        rows: dict[tuple[str, bool, frozenset[Ref]], dict[str, Any]] = {}
         for c in cs:
-            for i, item in enumerate(c.items):
+            won = canonical(c.items[0].value) if c.landed else None
+            values: dict[str, list[Any]] = {}  # each value on this song: its items
+            for item in c.items:
+                values.setdefault(canonical(item.value), []).append(item)
+            for text, items in values.items():
+                setters = [i for i in items if i.ref[1]]
+                entries = frozenset(i.ref for i in setters)
                 row = rows.setdefault(
-                    canonical(item.value),
-                    {"value": item.value, "computers": set(), "entries": set(), "time": None,
-                     "songs": set(), "landed": False},
+                    (text, text == won, entries),
+                    {"value": items[0].value, "computers": set(), "entries": set(entries),
+                     "time": None, "songs": set(), "landed": text == won},
                 )  # fmt: skip
-                if item.ref[1]:
-                    row["computers"].add(item.computer)
-                    row["entries"].add(item.ref)
-                    row["time"] = max(row["time"] or 0, item.time)
+                for i in setters:
+                    row["computers"].add(i.computer)
+                    row["time"] = max(row["time"] or 0, i.time)
                 if c.song is not None:
                     row["songs"].add(c.song)
-                row["landed"] |= c.landed and i == 0
         songs = sorted({c.song for c in cs if c.song is not None}, key=_song_key)
         made = tuple(
             sorted(
@@ -126,7 +132,7 @@ def worked_out(conflicts: Iterable[Conflict]) -> list[Listing]:
                     )
                     for r in rows.values()
                 ),  # fmt: skip
-                key=lambda r: (-(r.time or 0), canonical(r.value)),
+                key=lambda r: (-(r.time or 0), canonical(r.value), [_song_key(x) for x in r.songs]),
             )
         )
         out.append(
