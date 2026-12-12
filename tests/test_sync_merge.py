@@ -1366,3 +1366,35 @@ def test_a_file_added_on_one_from_before_the_log_with_another_kept_value_sets_it
     out = outcomes(base, [entry(A, 1, 0, "file", add_n | {"fields": {"title": "X", "rating": 4}})])
     assert set(out.library.files) == {"a/N.flac"}
     assert out.library.files["a/N.flac"].fields == {"title": "X", "rating": 4}
+
+
+def test_a_move_that_loses_still_moves_the_song_to_the_winner_where_it_left_it():
+    """Laptop moved X to b (late clock), Desktop apart to d, and Studio-PC, after its own b, on
+    to e with a slow clock: the latest move apart is Desktop's d. The song is at d, wherever the
+    move that landed last had left it."""
+    base = Library({"a/X.flac": X4})
+    c1 = entry(C, 1, 50, "move", {"from": "a/X.flac", "to": "b/X.flac", "hash": X4.hash})
+    a1 = entry(A, 1, 10, "move", {"from": "a/X.flac", "to": "d/X.flac", "hash": X4.hash})
+    c2 = entry(C, 2, 5, "move", {"from": "b/X.flac", "to": "e/X.flac", "hash": X4.hash})
+    out = outcomes(base, [c1, a1, c2])
+    assert set(out.library.files) == {"d/X.flac"}
+    (c,) = out.conflicts
+    assert (c.field, [i.value for i in c.items]) == (PLACE, ["d/X.flac", "e/X.flac"])
+
+
+def test_one_entrys_moves_land_as_a_set_a_swap_and_a_chain():
+    """Finding 12: Organize swapping two names, or numbering a run of songs up by one, in one save:
+    the moves land together, no file colliding with one about to leave."""
+    x, y, w = song_file("x"), song_file("y"), song_file("w")
+    base = Library({"a/01.flac": x, "a/02.flac": y})
+    swap = entry(A, 1, 0, "move", {"from": "a/01.flac", "to": "a/02.flac", "hash": x.hash},
+                 {"from": "a/02.flac", "to": "a/01.flac", "hash": y.hash})  # fmt: skip
+    out = outcomes(base, [swap])
+    assert out.library.files == {"a/01.flac": y, "a/02.flac": x} and out.conflicts == ()
+    base = Library({"a/01.flac": x, "a/02.flac": y, "a/03.flac": w})
+    chain = entry(A, 1, 0, "move", *(
+        {"from": f"a/0{i}.flac", "to": f"a/0{i + 1}.flac", "hash": f.hash}
+        for i, f in ((1, x), (2, y), (3, w))
+    ))  # fmt: skip
+    out = outcomes(base, [chain])
+    assert out.library.files == {"a/02.flac": x, "a/03.flac": y, "a/04.flac": w}

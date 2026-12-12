@@ -34,7 +34,9 @@ told); else the file at the path (replaced since):
 - `tags` sets fields (`fields`, null clearing one), `rating` the field `rating` (`stars`): **per
   field**, each field's values kept while no later entry replaced them after seeing them (its
   **frontier**): the latest lands, every other is lost and listed;
-- `move` (`from`, `to`, `hash`) sets the song's place, a field as any: the latest move lands;
+- `move` (`from`, `to`, `hash`) sets the song's place, a field as any: the latest move lands,
+  the song taken there whichever move landed last; one entry's moves land together (a swap, a
+  run numbered up by one), every song leaving freed before any arrives;
 - `file` (`path`, `sha256`, `size`, `hash` for a song, `fields`, `nonsound`, `added`) places a new
   file, `replace` (`path`, `hash`, `new`: the new file's) the song's new audio at its path, its old
   file to the trash; `outside` (`path`, `hash`, `sha256`, `nonsound`) the whole hash and non-sound
@@ -503,6 +505,7 @@ class _Landing:
         self.passed: list[Passed] = []
         self.base_values = dict(base.values)
         self.groups: dict[str, list[int]] = {}  # files at one path: their songs
+        self.read: dict[Ref, _E] = {}  # the entries landed, as read
         self._base = True  # the base's songs keep their paths
         for path in sorted(base.files, key=lambda p: (nfc(p), p)):
             self._new(nfc(path), base.files[path], None)
@@ -627,20 +630,6 @@ class _Landing:
             assert s.placer is not None  # a file entry's
             into.fields[key] = self._set(had, s.placer, mine.get(key), theirs.get(key))
 
-    def _move(self, s: _Song, path: str) -> None:
-        """`s` moved to `path` by a move that won: off a name it was renamed to, it is no longer
-        one of files at one path, and never takes the plain name back."""
-        if path == s.path:
-            return
-        if s.files_with is not None:
-            self.groups[s.files_with].remove(s.sid)
-            s.plain = s.files_with = None
-        if s.trashed:
-            s.path = path
-            return
-        self._free(s)
-        self._put(s, path)
-
     def _resolve(self, path: str, ident: str | None) -> _Song | None:
         """The song the entry landing names: the one known by its name (path and hash) in its
         author's view, its name given by the base or an entry it had seen, the latest such
@@ -762,6 +751,8 @@ class _Landing:
 
     def land(self, e: _E) -> None:
         self.landing = e.ref
+        self.read[e.ref] = e
+        self.moving: dict[int, _Song] = {}  # this entry's moves' songs, placed at its end
         for i, c in enumerate(e.changes):
             self.change = i
             try:
@@ -770,6 +761,40 @@ class _Landing:
                 self._change(e, c)
             except _Bad as why:
                 self.passed.append(Passed(e.ref, i, str(why)))
+        if self.moving:
+            self._go(list(self.moving.values()))
+            for s in self.moving.values():
+                self._keep(s, e)
+
+    def _place(self, e: _E, c: Mapping[str, Any]) -> _Song:
+        """A move's change: its song's place set (the latest move apart wins); its author knows
+        it at `to`, by the audio it saw, winning or not."""
+        s, to = self._song(c, "from"), _path(c, "to")
+        self._learn(s, to, _opt_str(c, "hash") or s.file.ident)
+        s.place = self._set(s.place, e, to, s.path)
+        return s
+
+    def _go(self, songs: list[_Song]) -> None:
+        """Each song where its place's winner put it, all of one entry's moves at once (a swap,
+        a run numbered up by one): every song leaving freed before any arrives. A song already
+        there, or renamed from there, stays."""
+        going = []
+        for s in songs:
+            win = self._winner(s.place)
+            if win.value not in (s.path, s.plain):
+                going.append((s, win))
+        for s, win in going:
+            s.placer = self.read[win.ref]
+            if s.files_with is not None:  # off a name it was renamed to: no plain name back
+                self.groups[s.files_with].remove(s.sid)
+                s.plain = s.files_with = None
+            if s.trashed:
+                s.path = win.value
+            else:
+                self._free(s)
+        for s, win in going:
+            if not s.trashed:
+                self._put(s, win.value)
 
     def _song(self, c: Mapping[str, Any], key: str = "path") -> _Song:
         """The song a change names, known by that name from then on (the name its author saw it
@@ -831,14 +856,8 @@ class _Landing:
             s.outside = self._set(s.outside, e, now, (s.file.sha256, s.file.nonsound))
             self._keep(s, e)
         elif kind == logs.MOVE:
-            s, to = self._song(c, "from"), _path(c, "to")
-            self._learn(s, to, _opt_str(c, "hash") or s.file.ident)  # its author knows it
-            # there, by the audio it saw, winning or not
-            s.place = self._set(s.place, e, to, s.path)
-            if self._winner(s.place).ref == e.ref:
-                s.placer = e
-                self._move(s, to)
-            self._keep(s, e)
+            s = self._place(e, c)
+            self.moving[s.sid] = s
         elif kind == logs.REPLACE:
             s, new = self._song(c), c.get("new")
             if not isinstance(new, dict):
