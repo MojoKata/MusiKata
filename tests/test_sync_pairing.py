@@ -2099,3 +2099,22 @@ def test_a_second_copy_here_says_so():
         "Another folder on this computer syncs Desktop's library.",
         "Pairing a second copy of it comes in a later version. Nothing changed.",
     )
+
+
+def test_a_library_whose_size_cant_be_read_isnt_taken_by_an_empty_folder():
+    """The review of S3, finding 9: a size that can't be read was said as 0, and the room check
+    passed; it is said as too large for any disk, and the pairing ends saying so on both."""
+    o = outcome(facts(A_ID, LIB_A, size=pairing.UNKNOWN_SIZE), facts(B_ID, LIB_B, empty=True))
+    assert o.kind is Kind.NO_ROOM and o.needed == pairing.UNKNOWN_SIZE
+    here = pairing.Ending(pairing.NO_ROOM, filled_here=True, needed=pairing.UNKNOWN_SIZE)
+    there = pairing.Ending(pairing.NO_ROOM, filled_here=False, needed=pairing.UNKNOWN_SIZE)
+    assert pairing.ended_text(here, "Desktop") == (
+        "The size of Desktop's library couldn't be read.",
+        "Nothing was written.",
+    )
+    assert pairing.ended_text(there, "Laptop") == (
+        "This library's size couldn't be read.",
+        "Nothing was written.",
+    )
+    same = outcome(facts(A_ID, LIB_A, size=pairing.UNKNOWN_SIZE), facts(B_ID, LIB_A))
+    assert same.kind is not Kind.NO_ROOM  # a copy of the library takes nothing in

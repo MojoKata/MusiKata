@@ -250,7 +250,7 @@ class Folder(Protocol):
 
     def empty(self) -> bool: ...
 
-    def size(self) -> int: ...
+    def size(self) -> int | None: ...
 
     def disk(self) -> tuple[int, int]: ...
 
@@ -311,12 +311,15 @@ class RootFolder:
             log.warning("whether %s lists songs couldn't be read: %s", path, e)
             return True
 
-    def size(self) -> int:
+    def size(self) -> int | None:
         """The songs' bytes as the index lists them, or, while the first scan hasn't ended, as
-        the scan's walk finds them (R2.2's kinds, R2.3.1's skips); 0 when it can't be read."""
+        the scan's walk finds them (R2.2's kinds, R2.3.1's skips); 0 with no index yet, None when
+        the index is there but can't be read."""
         if self.scanned is not None and not self.scanned():
             return sum(seen.size for seen in scanner.walk(self.root, self.skip))
         path = os.path.join(self.roots_base, self.index(), "musikata.db")
+        if not os.path.exists(path):
+            return 0
         try:
             c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
             try:
@@ -325,7 +328,7 @@ class RootFolder:
                 c.close()
         except sqlite3.Error as e:
             log.warning("the library's size couldn't be read from %s: %s", path, e)
-            return 0
+            return None
         return int(total)
 
     def disk(self) -> tuple[int, int]:
@@ -1236,7 +1239,7 @@ class Engine:
 
     def _facts(self) -> pairing.Facts:
         """This copy's facts, gathered when both confirmed (A8.8); what can't be asked is said
-        so that it pairs nothing wrongly: not empty, no room."""
+        so that it pairs nothing wrongly: not empty, no room, a size that can't be read."""
         root = self._root
         assert root is not None
         try:
@@ -1250,6 +1253,8 @@ class Engine:
             log.warning("%s's free space couldn't be asked: %s", root.root, e)
             disk, free = 0, 0
         size = root.size()
+        if size is None:  # said as too large for any disk: an empty newcomer won't take it
+            size = pairing.UNKNOWN_SIZE
         return facts_of(
             self.records, self.computer, self._fp, root.library(), empty, size, disk, free
         )

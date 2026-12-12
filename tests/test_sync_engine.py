@@ -1093,6 +1093,7 @@ def test_a_root_whose_index_still_lists_songs_isnt_empty(tmp_path):
     assert not plain.empty()
     (index / "musikata.db").write_bytes(b"not a database")
     assert not plain.empty()
+    assert plain.size() is None  # can't be read: not 0 (the review of S3, finding 9)
 
 
 def test_a_root_folders_size_while_its_first_scan_runs_is_the_scans_walks(tmp_path):

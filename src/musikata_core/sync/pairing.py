@@ -94,6 +94,7 @@ CROSSED = "crossed"
 ANOTHER_CLUSTER = "another cluster"
 ANOTHER_LIBRARY = session.ANOTHER_LIBRARY
 NO_ROOM = "no room"
+UNKNOWN_SIZE = wire.MAX_FILE  # a library whose size can't be read: no disk has room for it
 BAD_RECORDS = "bad records"
 REMOVED = session.REMOVED  # the newcomer's key is one the introducer's records removed
 THIS_COMPUTER = session.THIS_COMPUTER  # both sides said one computer id
@@ -1121,6 +1122,10 @@ def _ended_text(e: Ending, name: str) -> tuple[str, str] | None:
             if e.by_other
             else None
         )
+    if reason == NO_ROOM and e.needed >= UNKNOWN_SIZE:
+        if e.filled_here:
+            return f"The size of {name}'s library couldn't be read.", "Nothing was written."
+        return "This library's size couldn't be read.", "Nothing was written."
     if reason == NO_ROOM:
         sizes = room.needed_text(e.needed, e.free)
         if e.filled_here:
