@@ -1612,3 +1612,59 @@ def test_a_refused_callers_records_other_than_removals_and_forged_removals_are_n
     assert stray.fingerprint not in pipe.listener.records
     assert forged.fingerprint not in pipe.listener.records
     assert LEAVE_B.fingerprint in pipe.listener.records
+
+
+# ---------- a replaced key (review, finding 1 and 6)
+
+
+def rekeyed_b():
+    """B (Laptop) paired again in place with a new key by A: its introduction and the removal of
+    its old key."""
+    records = held(intro("A", "B"), intro("A", "C"))
+    return records.add(records.rekeyed(KEY["A"], ID["B"], NEW.public, "Laptop", T + 5)).records
+
+
+def test_pairing_again_in_place_removes_the_old_key_listing_what_it_introduced():
+    records = held(intro("A", "B"), intro("B", "D", T + 1))
+    new_intro, gone = records.rekeyed(KEY["A"], ID["B"], NEW.public, "Laptop", T + 5)
+    assert new_intro.replaces == FP["B"] and new_intro.computer == ID["B"]
+    assert (gone.removed, gone.computer, gone.remover) == (FP["B"], ID["B"], FP["A"])
+    assert gone.introductions == (intro("B", "D", T + 1).fingerprint,)
+    after = records.add([new_intro, gone]).records.work_out()
+    assert after.member(ID["B"]).fingerprint == NEW_FP and after.is_in(FP["D"])
+    for bad in (ID["E"], ID["A"]):  # no member, or the member already has the key
+        with pytest.raises(ValueError, match="no member with another key"):
+            records.rekeyed(KEY["A"], bad, KEY["A"].public, "x", T)
+
+
+def test_a_replaced_keys_later_introductions_are_void_and_take_no_ones_id():
+    """Review finding 1: whoever holds the old key (a backup, a stolen laptop re-keyed instead of
+    unpaired) brings no one in after the computer is paired again, nor takes a member's id."""
+    records = rekeyed_b()
+    evil = intro("B", "E", T + 9)
+    take = intro("B", "C", T + 10, replaces=FP["C"], key=KEY["H"])
+    for order in itertools.permutations([evil, take]):
+        c = records.add(order).records.work_out()
+        assert not c.is_in(FP["E"]) and not c.is_in(FP["H"])
+        assert c.member(ID["C"]).fingerprint == FP["C"]
+    assert records.to_session().standing(ID["B"], FP["B"]) is Standing.REMOVED
+
+
+def test_a_newcomer_brought_by_a_replaced_key_is_refused_by_a_copy():
+    records = rekeyed_b()
+    theirs = records.add([intro("B", "E", T + 9)]).records
+    pipe = Pipe(caller="E", listener="A", caller_records=theirs, listener_records=records).run()
+    assert [e.reason for e in pipe.closed("listener")] == [session.NOT_IN_CLUSTER]
+    assert not pipe.listener.records.work_out().is_in(FP["E"])
+    assert notice_of(pipe.caller.records, "E") == (cluster.VOID, "Desktop", "Laptop")
+
+
+def test_a_key_put_back_from_a_backup_and_paired_again_is_refused_with_its_notice():
+    """Review finding 6: B re-keyed to NEW, then its old key restored from a backup and
+    introduced again under its id. Pairing again then makes a new key first (S2); here the old
+    key's outcome is a clear refusal with its notice, never a silent nothing: the removal that
+    re-keying signed names it."""
+    restored = rekeyed_b().add([intro("A", "B", T + 9, replaces=NEW_FP)]).records.work_out()
+    assert restored.to_session().standing(ID["B"], FP["B"]) is Standing.REMOVED
+    notice = restored.notice(FP["B"])
+    assert (notice.kind, notice.by) == (cluster.REMOVED, "Desktop")

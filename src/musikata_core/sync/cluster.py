@@ -820,6 +820,20 @@ class Records:
         )
         return remove(key, self.cluster, fp, computer, listed, time)
 
+    def rekeyed(
+        self, key: keys.Key, computer: str, public: bytes, name: str, time: int
+    ) -> tuple[Introduction, Removal]:
+        """A member paired again in place with a new key (R20.12), by `key`: the introduction
+        replacing the key the cluster holds for its id, which moves the id's line to the new key,
+        and a removal of the old key listing the introductions by it these records hold, so the
+        old key (a backup's, a stolen laptop's) can bring no one in after (A8.9). ValueError when
+        the id is no member's, or its member already has that key."""
+        held = self.work_out().member(computer)
+        if held is None or held.fingerprint == keys.fingerprint(public):
+            raise ValueError(f"{computer} is no member with another key")
+        intro = introduce(key, self.cluster, computer, public, name, time, held.fingerprint)
+        return intro, self.removal(key, held.fingerprint, time)
+
 
 def take(items: Iterable[object], cluster: str | None = None) -> Added | None:
     """A set made from records alone (a newcomer's records from its introducer, a file read): the
@@ -1044,8 +1058,8 @@ def _work_out(records: Records) -> Cluster:
     vouching = {fp: [i for i in g if i.introducer in vouched] for fp, g in vouching.items()}
     vouching = {fp: g for fp, g in vouching.items() if g}
     # in: vouched, until a removal names it or an introduction that vouches replaces it
-    replaced = frozenset(i.replaces for g in vouching.values() for i in g if i.replaces is not None)
     removed = frozenset(removed_by)
+    replaced = frozenset(i.replaces for g in vouching.values() for i in g if i.replaces is not None)
     inside = vouched - removed - replaced
     # who each key is: its id and name from its latest vouching introduction (or the founding),
     # then its newest `name`; a key only known takes its latest introduction's
