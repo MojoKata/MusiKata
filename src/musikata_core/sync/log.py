@@ -650,6 +650,11 @@ class Log:
         if len(w.waiting) > MAX_WITNESSES:  # the oldest, satisfied first, kept, and the latest
             del w.waiting[-2]
 
+    def said(self, member: str, identity: str) -> int:
+        """The most a member has said it applied of a log (its witnesses), 0 when nothing."""
+        w = self._witnesses.get(member)
+        return w.said.get(identity, 0) if w is not None else 0
+
     def _satisfied(self, witness: _Witness) -> bool:
         """Whether this copy has applied all the witness says, on the same chains: a log forked
         here left out, a fingerprint at an `n` dropped here taken as it is."""
@@ -1279,6 +1284,8 @@ class Exchange:
                 continue
             if n <= c.base:  # too far behind, unless it applied what was dropped (its files lost)
                 if (self.their_applied.get(identity) or 0) < c.base:
+                    if self.log.said(self.other, identity) >= c.base:
+                        continue  # a `have` older than what it has said since: its next will do
                     self._far.add(identity)
                     out.events.append(TooFar(identity, their))
                     continue

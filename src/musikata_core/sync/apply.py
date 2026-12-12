@@ -32,9 +32,12 @@ flow on. A song this copy's own scans found missing (`away`) isn't fetched back.
 `trash`, a `replace`'s old file, an Undo's trashes, which are trashes as any), counted on this copy
 over what it still has to make, past LIMIT songs, are held (`held`): one listing per computer
 (`Hold.listing`, "Laptop removed 1,204 songs"), not made until settled. A `settle` of it
-(`settled`) chooses `trash` (they are made) or `keep` (they stay here, `kept`; the copy that chose
-it sends them back to the others as new files, `send_back`). Each copy counts its own, so the
-listing shows where they pass LIMIT, and the choice reaches the others as any change does.
+(`settled`) names the computer's delete entries and chooses `trash` (they are made) or `keep`
+(they stay here, `kept`, every song those entries trash, on every copy, those that arrive later
+included; the copy that chose it sends its songs back to the others as new files, `send_back`, and
+each other copy those it kept that the settle didn't name, `Plan.send`). Each copy counts its
+own, so the listing shows where they pass LIMIT, and the choice reaches the others as any change
+does.
 
 **The run** (`run`), each step in turn: `root.json` is read and must hold the paired library (else
 nothing more is written: an empty mount point is never filled, R2.10), the claim must be this
@@ -52,26 +55,30 @@ moment stops the run for a scan; a full disk stops it for room.
 
 **Crash recovery** (`recover`): a crash leaves `batch.json`. At the next start, before any scan,
 each of its steps is looked at on the disk: done when its path (a move's new path) holds what it
-was to hold, a trash when nothing is there or what a later step put there. The record takes each
-step done as sync's, and keeps any path holding something else for the scan to log; the batch is
-then planned again, and each step done is no longer in it. An entry applied twice is passed by
-(the merge lands a set). No step is half made: each is one rename, one trash or one safe write."""
+was to hold or what a later step of the same file made of it, a trash when nothing is there or
+what a later step put there; a move's old name left beside it, the same file, is removed. The
+record takes each step done as sync's, and keeps any path holding something else for the scan to
+log; the batch is then planned again, and each step done is no longer in it. An entry applied
+twice is passed by (the merge lands a set). No step is half made: each is one rename, one trash
+or one safe write (a move across drives: a copy checked and renamed in, then the original
+removed)."""
 
 from __future__ import annotations
 
 import ctypes
 import errno
+import filecmp
 import heapq
 import os
 import shutil
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 from musikata_core import roots, scanner
 from musikata_core.sync import aside as asides
-from musikata_core.sync import listings, merge, record, room, store
+from musikata_core.sync import listings, merge, record, store
 from musikata_core.sync import log as logs
 from musikata_core.sync.merge import Item, Ref, canonical, name_key, nfc
 from musikata_core.sync.record import Row
@@ -92,6 +99,7 @@ CLAIM = "claim"  # another computer holds the shared folder's claim
 UNRECORDED = "unrecorded"  # batch.json couldn't be written: nothing written
 ROOM = "room"  # not enough room for a file: carries on once there is
 RESCAN = "rescan"  # a file isn't what the record says, or a path was taken: scan first
+LINK_MARK = ".musikata-link"  # in each linked folder: the library it belongs to (R20.16)
 
 Song = tuple[str, str]  # a path and its hash, as the record names a file
 
@@ -163,6 +171,7 @@ class Plan:
     waiting: tuple[Step, ...] = ()
     held: tuple[Hold, ...] = ()
     kept: tuple[Song, ...] = ()
+    send: tuple[Song, ...] = ()  # kept, but no `keep` named it: this copy sends it back too
     fetch: tuple[tuple[str, merge.File], ...] = ()
     stray: tuple[Row, ...] = ()
 
@@ -196,19 +205,33 @@ def _steps_of(r: Row, p: str, f: merge.File, trashed: Mapping[tuple[str, str], m
             Step(TRASH, r.path, song, was=r, by=old.by, trashed=(old.path, old.ident)),
             Step(PLACE, p, song, now=row_of(p, f), file=f),
         ]
-    out, cur = [], r
+    out, cur = [], r  # at the row's own path while it stays: the name as the disk spells it
     if nfc(r.path) != p:
         cur = replace(r, path=p)
         out.append(Step(MOVE, r.path, song, to=p, was=r, now=cur))
-    if r.song and f.nonsound is not None and r.nonsound != f.nonsound:
+    if r.song and None not in (f.nonsound, r.nonsound) and r.nonsound != f.nonsound:
+        # (a row whose fingerprint the scan hasn't worked out yet can't be checked: its outside
+        # change waits for it, as anything added outside the audio here since would be lost)
         whole = f.sha256 if _fields(cur.fields, f.fields) else None
         new = replace(cur, nonsound=f.nonsound, sha256=whole)
-        out.append(Step(OUTSIDE, p, song, was=cur, now=new, file=f))
+        out.append(Step(OUTSIDE, cur.path, song, was=cur, now=new, file=f))
         cur = new
     if not _fields(cur.fields, f.fields):
         new = replace(cur, fields=dict(f.fields), sha256=None if cur.song else cur.sha256)
-        out.append(Step(TAGS, p, song, was=cur, now=new))
+        out.append(Step(TAGS, cur.path, song, was=cur, now=new))
     return out
+
+
+def _its_bytes(r: Row, f: merge.File | None) -> bool:
+    """Whether the file `f` is the row's own bytes (its whole hash known, and `f`'s or `f`'s
+    first)."""
+    return f is not None and r.sha256 is not None and r.sha256 in (f.sha256, f.origin)
+
+
+def _one_file(r: Row, f: merge.File) -> bool:
+    """Whether the row is the library's file `f`, by its bytes or by when it was added (files of
+    one audio, each added by its own entry)."""
+    return _its_bytes(r, f) or (r.added is not None and r.added == f.added)
 
 
 def _likeness(r: Row, p: str, f: merge.File) -> tuple[bool, bool, bool, str, str]:
@@ -270,7 +293,7 @@ def plan(
     *,
     aside: asides.Aside | None = None,
     retry: Collection[Song] = (),
-    settled: Mapping[Song, str] | None = None,
+    settled: Choices | None = None,
     away: Collection[tuple[str, str]] = (),
     mine: str | None = None,
 ) -> Plan:
@@ -280,7 +303,7 @@ def plan(
     `keep`), never this computer's own (`mine`: made here already); the library's files named by a
     name in `away` (this copy's own `missing`) not fetched back."""
     aside = aside or asides.Aside()
-    settled = settled or {}
+    settled = settled or Choices()
     files = out.library.files
     index: dict[tuple[str, str], list[str]] = {}
     for p in sorted(out.names):
@@ -307,6 +330,14 @@ def plan(
         same = [p for p in cands if files[p].ident == r.ident]
         if not same and name not in trashed:
             continue
+        binned_as = trashed.get(name)
+        if (
+            same
+            and binned_as is not None
+            and _one_file(r, binned_as)
+            and not any(_one_file(r, files[p]) for p in same)
+        ):
+            continue  # it is the file that went to the trash: the one now known so is another
         for p in same or cands:
             edges.append((not same, _likeness(r, p, files[p]), r, p))
     paired: set[str] = set()
@@ -319,9 +350,10 @@ def plan(
         if r.ident is None or r.path in paired:
             continue
         name = (nfc(r.path), r.ident)
-        if name in trashed:
-            gone.append((r, trashed[name]))
-        else:
+        found = trashed.get(name)
+        if found is not None and (r.sha256 is None or _its_bytes(r, found)):
+            gone.append((r, found))
+        else:  # (another file of that audio was known by its name: this one is found by its bytes)
             loose.append(r)
     free: dict[tuple[bool, str], list[str]] = {}
     for p in sorted(files):
@@ -360,13 +392,15 @@ def plan(
     # many deletes: each computer's trashes past LIMIT songs held, unless settled
     held_songs: dict[Song, str] = {}  # a song held: by whose hold
     kept: list[Song] = []
+    kept_steps: list[Step] = []
     counts: dict[str, set[Song]] = {}
     for s in every:
         if s.kind == TRASH and s.trashed is not None:
-            choice = settled.get(s.trashed)
+            choice = settled.of(s)
             if choice == KEEP:
                 held_songs[s.song] = ""
                 kept.append(s.trashed)
+                kept_steps.append(s)
             elif choice != TRASH_IT and s.by is not None and s.by.computer != mine:
                 counts.setdefault(s.by.computer, set()).add(s.trashed)
     holds: list[Hold] = []
@@ -401,7 +435,8 @@ def plan(
     ordered += sorted((s for s in now if s.kind in (PLACE, OUTSIDE)), key=lambda s: s.path)
     ordered += sorted((s for s in now if s.kind == TAGS), key=lambda s: s.path)
     fetch = tuple((s.dest, s.file) for s in ordered if s.file is not None)
-    return Plan(tuple(ordered), tuple(later), tuple(holds), tuple(sorted(kept)), fetch,
+    send = tuple(sorted({s.song for s in kept_steps if s.trashed not in settled.named}))
+    return Plan(tuple(ordered), tuple(later), tuple(holds), tuple(sorted(kept)), send, fetch,
                 tuple(stray))  # fmt: skip
 
 
@@ -414,11 +449,36 @@ def _song_of(v: Any) -> Song | None:
     return None
 
 
-def settled(entries: Iterable[logs.Entry]) -> dict[Song, str]:
-    """Each song a many-deletes `settle` chose for (`{"field": "deletes", "key": computer,
-    "songs": [{"path", "hash"}], "value": "trash" | "keep"}`), the latest choice of each; a
-    change not of that shape passed by."""
-    chosen: dict[Song, tuple[tuple[int, str, int], str]] = {}
+When = tuple[int, str, int]  # a settle's time, log identity and number: the latest wins
+
+
+@dataclass(frozen=True)
+class Choices:
+    """The many-deletes settles applied (A8.13): each delete entry's latest choice (`entries`:
+    the whole delete, every song it sends to the trash, those that arrive later included), each
+    song's (`songs`: a settle that named only its songs, as older ones did), each with when it was
+    made, and the songs a `keep` named (the choosing copy sends those back)."""
+
+    entries: Mapping[Ref, tuple[When, str]] = field(default_factory=dict)
+    songs: Mapping[Song, tuple[When, str]] = field(default_factory=dict)
+    named: frozenset[Song] = frozenset()
+
+    def of(self, s: Step) -> str | None:
+        """A trash step's choice: the latest of its entry's and its song's."""
+        found = [self.songs.get(s.trashed)] if s.trashed is not None else []
+        if s.by is not None:
+            found.append(self.entries.get(s.by.ref))
+        chosen = [x for x in found if x is not None]
+        return max(chosen)[1] if chosen else None
+
+
+def settled(entries: Iterable[logs.Entry]) -> Choices:
+    """The many-deletes settles among `entries` (`{"field": "deletes", "key": computer, "entries":
+    [[log, n]], "songs": [{"path", "hash"}], "value": "trash" | "keep"}`): the latest choice of each
+    delete entry and of each song; a change not of that shape passed by."""
+    by_entry: dict[Ref, tuple[When, str]] = {}
+    by_song: dict[Song, tuple[When, str]] = {}
+    named: set[Song] = set()
     for e in entries:
         if e.kind != logs.SETTLE or not e.readable or e.time is None:
             continue
@@ -426,21 +486,36 @@ def settled(entries: Iterable[logs.Entry]) -> dict[Song, str]:
         for c in changes if isinstance(changes, list) else ():
             if not isinstance(c, dict) or c.get("field") != DELETES:
                 continue
-            value, songs = c.get("value"), c.get("songs")
+            value, songs, refs = c.get("value"), c.get("songs", []), c.get("entries", [])
             if value not in (TRASH_IT, KEEP) or not isinstance(songs, list):
                 continue
             when = (e.time, e.log, e.n)
+            for v in refs if isinstance(refs, list) else ():
+                if (
+                    isinstance(v, list)
+                    and len(v) == 2
+                    and isinstance(v[0], str)
+                    and type(v[1]) is int
+                ):
+                    ref = (v[0].lower(), v[1])
+                    by_entry[ref] = max(by_entry.get(ref, (when, value)), (when, value))
             for v in songs:
                 song = _song_of(v)
-                if song is not None and (song not in chosen or chosen[song][0] < when):
-                    chosen[song] = (when, value)
-    return {k: v for k, (_, v) in sorted(chosen.items())}
+                if song is not None:
+                    by_song[song] = max(by_song.get(song, (when, value)), (when, value))
+                    if value == KEEP:
+                        named.add(song)
+    return Choices(dict(sorted(by_entry.items())), dict(sorted(by_song.items())), frozenset(named))
 
 
 def settle_change(hold: Hold, value: str) -> dict[str, Any]:
-    """A many-deletes `settle`'s change: the hold's songs and the choice."""
+    """A many-deletes `settle`'s change: the computer, its delete entries (the choice covers every
+    song they send to the trash, on every copy, those that arrive later included), the hold's
+    songs as this copy holds them, and the choice."""
     songs = [{"path": p, "hash": h} for p, h in hold.songs]
-    return {"field": DELETES, "key": hold.computer, "songs": songs, "value": value}
+    refs = [[log, n] for log, n in hold.entries]
+    return {"field": DELETES, "key": hold.computer, "entries": refs, "songs": songs,
+            "value": value}  # fmt: skip
 
 
 def away(entries: Iterable[logs.Entry], computer: str) -> frozenset[tuple[str, str]]:
@@ -543,26 +618,57 @@ def batch_of(data: Mapping[str, Any]) -> Batch:
     return Batch(computer, started, tuple(out))
 
 
-def recover(batch: Batch, rows: Mapping[str, Row], look: Callable[[str], Row | None]
-            ) -> dict[str, Row]:  # fmt: skip
+def recover(
+    batch: Batch,
+    rows: Mapping[str, Row],
+    look: Callable[[str], Row | None],
+    leftover: Callable[[str, str], None] | None = None,
+    away: Callable[[str], str | None] | None = None,
+) -> dict[str, Row]:
     """The record's rows once each step `batch` names that the disk shows done (`look(path)`:
     what a path holds now, None when nothing) is taken as sync's (the module's "Crash
-    recovery"); a path holding anything else is left for the scan."""
+    recovery"); a path holding anything else is left for the scan. A step is done when its path
+    holds what it was to hold or what a later step of the same file made of it (a move then its
+    tags: the move done too); a trash when nothing is there or a later step's file is. A move
+    done whose old name is still there (a crash between a hard link and the old name's removal,
+    or a copy across drives and the original's) has `leftover(old, new)` remove the old name when
+    it is that file. A step in a linked folder not reached (`away`) is left as it was: its file
+    can't be looked at, and a trash there read as made would bring the song back from the scan
+    once the drive is back."""
     out = dict(rows)
-    for i, s in enumerate(batch.steps):
+    if away is not None:
+        steps = tuple(
+            s for s in batch.steps if away(s.path) is None and away(s.dest) is None
+        )  # fmt: skip
+        batch = replace(batch, steps=steps)
+    later_at: dict[str, list[Row]] = {}  # each path: what the steps after put there, last first
+    for i in range(len(batch.steps) - 1, -1, -1):
+        s = batch.steps[i]
         if s.kind == TRASH:
             there = look(s.path)
-            later = [x.now for x in batch.steps[i + 1 :] if x.dest == s.path and x.now is not None]
+            later = later_at.get(s.path, [])
             if there is None or any(there.same_as(n) for n in later):
                 out.pop(s.path, None)
+        later_at.setdefault(s.dest, [])
+        if s.now is not None:
+            later_at[s.dest] = [s.now, *later_at[s.dest]]
+    made_of: dict[str, list[tuple[int, Row]]] = {}  # each path: the rewrites and tags made there
+    for i, s in enumerate(batch.steps):
+        if s.kind in (OUTSIDE, TAGS) and s.now is not None:
+            made_of.setdefault(s.path, []).append((i, s.now))
+    for i, s in enumerate(batch.steps):
+        if s.kind == TRASH:
             continue
         assert s.now is not None
         there = look(s.dest)
-        if there is None or not there.same_as(s.now):
+        then = [s.now] + [n for j, n in made_of.get(s.dest, ()) if j > i]
+        if there is None or not any(there.same_as(n) for n in then):
             continue
         held = out.get(s.path)
         if s.kind == MOVE and held is not None and s.was is not None and held.same_as(s.was):
             out.pop(s.path)
+            if leftover is not None and look(s.path) is not None:
+                leftover(s.path, s.dest)
         out[s.dest] = there
     return dict(sorted(out.items()))
 
@@ -587,6 +693,13 @@ class Disk(Protocol):
 
     def named(self, path: str) -> list[str]:
         """The paths in `path`'s folder of its name key (A8.15), itself among them if there."""
+
+    def same(self, path: str, other: str) -> bool:
+        """Whether two paths name one file (a name the disk spells another way, case aside)."""
+
+    def away(self, path: str) -> str | None:
+        """The linked folder `path` lies in that isn't reached (no mark of this library in it:
+        its drive away, or an empty mount point), else None."""
 
     def fetched(self, step: Step) -> bool:
         """Whether the bytes a place or an outside change puts are here, whole."""
@@ -622,6 +735,7 @@ class Ran:
     detail: str = ""
     needed: int = 0
     waiting: tuple[Step, ...] = ()
+    away: tuple[str, ...] = ()  # the linked folders not reached, whose steps wait
 
 
 def _after(rows: dict[str, Row], s: Step) -> None:
@@ -644,17 +758,28 @@ def run(
     library: str,
     computer: str,
     now: int,
+    scanned: Collection[str] = (),
 ) -> Ran:
     """`p`'s steps made on `disk` (the module's "The run"), the record's `rows` and `aside` kept
-    up with them. The caller saves the record (and `aside.json`), then removes `batch.json`."""
+    up with them; `scanned` the paths a scan has looked at since a run last stopped for one there,
+    finding nothing to log (what stops a run there now sets its song aside instead: the scan can
+    change nothing). The caller saves the record (and `aside.json`), then removes `batch.json`."""
     out = dict(rows)
     done: list[Step] = []
     blocked: set[Song] = set()
     waiting: list[Step] = []
     steps = list(p.steps)
+    failed: dict[Song, tuple[str, str]] = {}  # set aside in this run: put once, at its end
+    moved: dict[Song, Song] = {}  # a song moved in this run: its name now
+    away: set[str] = set()
+    looked = {name_key(x) for x in scanned}
 
-    def stop(i: int, why: str, detail: str = "", needed: int = 0) -> Ran:
-        return Ran(out, tuple(done), aside, why, detail, needed, (*waiting, *steps[i:]))
+    def kept() -> asides.Aside:
+        return aside.put_all({moved.get(k, k): v for k, v in failed.items()}, now)
+
+    def stop(i: int, why: str, detail: str = "") -> Ran:
+        rest = (*waiting, *steps[i:])
+        return Ran(out, tuple(done), kept(), why, detail, 0, rest, tuple(sorted(away)))
 
     def unsafe(i: int) -> Ran | None:
         if disk.library() != library:
@@ -663,45 +788,59 @@ def run(
             return stop(i, CLAIM, "another computer syncs this folder")
         return None
 
+    def put_aside(s: Step, reason: str, detail: str) -> None:
+        blocked.add(s.song)
+        failed[s.song] = (reason, detail)
+
+    def unreached(s: Step) -> str | None:
+        return disk.away(s.path) or (disk.away(s.dest) if s.dest != s.path else None)
+
     if not steps:
         return Ran(out, (), aside)
     if (no := unsafe(0)) is not None:
         return no
-    if not disk.save_batch(batch_doc(steps, computer, now)):
+    # what can be made now: a linked folder not reached gets no step, and a file is placed only
+    # from bytes here; batch.json names only those (it named every step of a fill of 50,000)
+    held: dict[int, str | None] = {}
+    for s in steps:
+        link = unreached(s)
+        if link is not None:
+            away.add(link)
+            held[id(s)] = link
+        elif s.kind in (PLACE, OUTSIDE) and not disk.fetched(s):
+            held[id(s)] = None
+    recorded = [s for s in steps if id(s) not in held]
+    if recorded and not disk.save_batch(batch_doc(recorded, computer, now)):
         return stop(0, UNRECORDED, "batch.json couldn't be written")
-    leaving = {nfc(s.path) for s in steps if s.kind in (TRASH, MOVE)}
+    leaving = {name_key(s.path) for s in recorded if s.kind in (TRASH, MOVE)}
     for i, s in enumerate(steps):
-        if s.song in blocked:
+        if s.song in blocked or id(s) in held:
+            blocked.add(s.song)
             waiting.append(s)
             continue
         if i and (no := unsafe(i)) is not None:
             return no
-        if s.kind in (PLACE, OUTSIDE):
-            if not disk.fetched(s):
-                blocked.add(s.song)
-                waiting.append(s)
-                continue
-            assert s.file is not None
-            size, free = disk.space()
-            if not room.fits(s.file.size, size, free):
-                rest = sum(x.file.size for x in steps[i:] if x.file is not None
-                           and x.song not in blocked)  # fmt: skip
-                return stop(i, ROOM, s.dest, room.short_by(rest, size, free))
         if s.was is not None and not disk.matches(s.path, s.was):
+            if name_key(s.path) in looked:  # a scan found nothing: it can't be told otherwise
+                put_aside(s, asides.FAILED, "it isn't what the record says; a scan logged nothing")
+                continue
             return stop(i, RESCAN, s.path)  # changed here since the record: scanned first
-        if s.kind in (MOVE, PLACE):
-            src = nfc(s.path) if s.kind == MOVE else None
-            others = [x for x in map(nfc, disk.named(s.dest)) if x != src]
-            known = {nfc(k) for k in out} if others else set()
-            if any(x not in known for x in others):
+        if s.kind in (MOVE, PLACE):  # names compared by key: a disk spells them its own way
+            src = s.path if s.kind == MOVE else None
+            others = [x for x in disk.named(s.dest) if src is None or not disk.same(x, src)]
+            known = {name_key(k) for k in out} if others else set()
+            strange = [x for x in others if name_key(x) not in known]
+            if strange and name_key(s.dest) in looked:  # a folder, a file the scan doesn't read
+                put_aside(s, asides.NAME, f"{strange[0]} holds its name; the scan doesn't read it")
+                continue
+            if strange:
                 return stop(i, RESCAN, s.dest)  # a file the record doesn't hold there
             if others:
                 blocked.add(s.song)
-                if any(x in leaving for x in others):
+                if any(name_key(x) in leaving for x in others):
                     waiting.append(s)  # still to leave: the next batch
                 else:
-                    why = f"{others[0]} holds its name in this folder"
-                    aside = aside.put(s.song, asides.NAME, why, now)
+                    put_aside(s, asides.NAME, f"{others[0]} holds its name in this folder")
                 continue
         try:
             if s.kind == TRASH:
@@ -716,18 +855,44 @@ def run(
                 assert s.now is not None
                 disk.write_tags(s.path, s.now.fields)
         except FileExistsError, FileNotFoundError:
+            if name_key(s.dest) in looked:
+                put_aside(s, asides.NAME, f"{s.dest} was taken or gone at the last moment")
+                continue
             return stop(i, RESCAN, s.dest)  # taken or gone at the last moment: never written over
         except OSError as e:
             if e.errno in (errno.ENOSPC, errno.EDQUOT):
                 return stop(i, ROOM, s.dest)
-            blocked.add(s.song)
-            aside = aside.put(s.song, *asides.reason_of(e), now)
+            put_aside(s, *asides.reason_of(e))
             continue
         _after(out, s)
-        leaving.discard(nfc(s.path))
+        leaving.discard(name_key(s.path))
         done.append(s)
+        if s.kind == MOVE:  # set aside later, it is named where it is now
+            now_at = (s.dest, s.song[1])
+            moved[s.song] = now_at
+            aside = aside.rekey(s.song, now_at)
     made = {s.song for s in done} - blocked
-    return Ran(out, tuple(done), aside.cleared(made), None, "", 0, tuple(waiting))
+    made |= {moved[x] for x in made if x in moved}
+    return Ran(out, tuple(done), kept().cleared(made), None, "", 0, tuple(waiting),
+               tuple(sorted(away)))  # fmt: skip
+
+
+def mark_links(root: str, links: Iterable[str], library: str) -> list[str]:
+    """Each linked folder the scan reached (`scanner.Tree.links`) marked as this library's: a
+    hidden `.musikata-link` holding its id, written the first time it is reached (the scan's
+    edge calls it after each scan). A linked folder without its mark later gets no step (R20.16):
+    its drive away, the link leads to an empty mount point, and nothing is written under it. A
+    mark written into an empty mount point the drive later covers fails toward doing nothing.
+    Gives the folders marked now."""
+    out = []
+    for rel in sorted(links):
+        folder = scanner.full_path(root, rel)
+        mark = os.path.join(folder, LINK_MARK)
+        if not os.path.isdir(folder) or os.path.lexists(mark):
+            continue  # gone since the scan, or marked
+        if store.write_json(mark, {"id": library}, FORMAT):
+            out.append(rel)
+    return out
 
 
 # ---------- the edge: a rename that never replaces, and the folder on a real disk
@@ -770,8 +935,8 @@ def rename_new(src: str, dst: str, platform: str = sys.platform) -> None:
             itself = os.path.samefile(src, dst)
         except OSError:
             itself = False
-        if not itself:
-            raise
+        if not itself or name_key(src) != name_key(dst):
+            raise  # another file, or the file's own hard link under another name
         os.rename(src, dst)  # a rename of case only, the file itself at the name
 
 
@@ -795,7 +960,11 @@ def _rename_new(src: str, dst: str, platform: str) -> None:
             raise FileExistsError(errno.EEXIST, "a file is there", dst) from None
         os.rename(src, dst)
         return
-    os.unlink(src)
+    try:
+        os.unlink(src)
+    except OSError:  # the old name can't go (its folder read-only): the new one taken back
+        os.unlink(dst)
+        raise
 
 
 class Folder:
@@ -818,9 +987,37 @@ class Folder:
         self.root = root
         self._read, self._trash, self._write_tags = read, trash, write_tags
         self._waiting, self._claimed = waiting, claimed
+        self._listed: dict[str, list[str]] = {}  # each folder's names, this run's (`named`)
 
     def full(self, path: str) -> str:
-        return scanner.full_path(self.root, path)
+        """`path` on the disk: as given when it is there, else each part that is there in another
+        Unicode form (a copy from a Mac keeps NFD) as the disk spells it."""
+        exact = scanner.full_path(self.root, path)
+        if os.path.lexists(exact):
+            return exact
+        return self._spelled(path.split("/"))
+
+    def _spelled(self, parts: Sequence[str]) -> str:
+        cur = self.root
+        for part in parts:
+            here = os.path.join(cur, part)
+            if not os.path.lexists(here):
+                try:
+                    names = sorted(os.listdir(cur))
+                except OSError:
+                    names = []
+                key = nfc(part)
+                here = next((os.path.join(cur, n) for n in names if nfc(n) == key), here)
+            cur = here
+        return cur
+
+    def folder_of(self, path: str) -> str:
+        """The full path of `path`'s folder, each part that is there as the disk spells it (one
+        part in another Unicode form is that folder, never a second one beside it), made as
+        needed."""
+        folder = self._spelled(path.split("/")[:-1])
+        os.makedirs(folder, exist_ok=True)
+        return folder
 
     @property
     def batch_path(self) -> str:
@@ -844,20 +1041,52 @@ class Folder:
         return found is not None and found.same_as(row)
 
     def named(self, path: str) -> list[str]:
+        """Each folder listed once a run (a flat folder of 50,000 was listed per step), again
+        after a step changed it."""
         folder, _, name = path.rpartition("/")
-        try:
-            names = os.listdir(self.full(folder))
-        except OSError:
-            return []
+        names = self._listed.get(folder)
+        if names is None:
+            try:
+                names = self._listed[folder] = os.listdir(self.full(folder))
+            except OSError:
+                return []
         key = name_key(name)
         return sorted(f"{folder}/{n}" if folder else n for n in names if name_key(n) == key)
+
+    def same(self, path: str, other: str) -> bool:
+        if path == other:
+            return True
+        try:
+            return os.path.samefile(self.full(path), self.full(other))
+        except OSError:
+            return False
+
+    def away(self, path: str) -> str | None:
+        parts = path.split("/")[:-1]
+        library = None
+        for n in range(1, len(parts) + 1):
+            rel = "/".join(parts[:n])
+            full = self.full(rel)
+            if not scanner.is_link(full):
+                continue
+            library = library or self.library()
+            found = store.read_json(os.path.join(full, LINK_MARK), FORMAT)
+            data = found.data if isinstance(found.data, dict) else {}
+            if library is None or data.get("id") != library:
+                return rel
+        return None
 
     def fetched(self, step: Step) -> bool:
         w = self._waiting(step)
         return w is not None and os.path.isfile(w)
 
     def save_batch(self, doc: Mapping[str, Any]) -> bool:
+        self._listed.clear()  # a run begins: the folders listed again
         return store.write_json(self.batch_path, doc, FORMAT)
+
+    def _changed(self, *paths: str) -> None:
+        for p in paths:
+            self._listed.pop(p.rpartition("/")[0], None)
 
     def load_batch(self) -> Batch | None:
         """batch.json left by a crash; None when there is none or it can't be read as one."""
@@ -876,20 +1105,53 @@ class Folder:
         full = self.full(path)
         if not os.path.lexists(full):
             raise FileNotFoundError(errno.ENOENT, "it isn't there any more", full)
+        self._changed(path)
         if not self._trash(full):
             raise asides.CantTrash(errno.EIO, "it couldn't be moved to the trash", full)
 
     def move(self, path: str, to: str) -> None:
-        dst = self.full(to)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
-        rename_new(self.full(path), dst)
+        """Renamed, never over a file; across drives (a linked folder on another), copied beside
+        its new name, checked, renamed into it, then the original removed."""
+        src, dst = self.full(path), os.path.join(self.folder_of(to), to.rpartition("/")[2])
+        self._changed(path, to)
+        try:
+            rename_new(src, dst)
+        except OSError as e:
+            if e.errno != errno.EXDEV:
+                raise
+            self._across(src, dst)
+
+    @staticmethod
+    def _across(src: str, dst: str) -> None:
+        folder, name = os.path.split(dst)
+        half = os.path.join(folder, f".{name}.musikata-moving")
+        shutil.copy2(src, half)
+        try:
+            if not filecmp.cmp(src, half, shallow=False):
+                raise OSError(errno.EIO, "the copy isn't the file", dst)
+            rename_new(half, dst)
+        except BaseException:
+            os.unlink(half)
+            raise
+        os.unlink(src)
+
+    def leftover(self, path: str, to: str) -> None:
+        """A move's old name still there once the move is made (recovery): removed when it is the
+        file at its new name (a hard link) or a copy of it byte for byte (across drives)."""
+        src, dst = self.full(path), self.full(to)
+        try:
+            one = os.path.samefile(src, dst) or filecmp.cmp(src, dst, shallow=False)
+        except OSError:
+            return
+        if one:
+            os.unlink(src)
 
     def place(self, step: Step) -> None:
         w = self._waiting(step)
         if w is None:
             raise FileNotFoundError(errno.ENOENT, "its bytes aren't here", step.path)
-        dst = self.full(step.path)
-        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        dst = os.path.join(self.folder_of(step.path), step.path.rpartition("/")[2])
+        self._changed(step.path)
         rename_new(w, dst)
 
     def rewrite(self, step: Step) -> None:
