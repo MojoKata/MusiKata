@@ -55,6 +55,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import hmac
+import json
 import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
@@ -74,6 +75,10 @@ LIST_SIZE = 1296  # EFF's short word list #1: 6^4 words, one per roll of four di
 WORD_COUNT = 3
 MINUTE = 60.0  # seconds a pairing waits on each half of it
 IGNORE_FOR = 30 * 60.0  # seconds Cancel ignores the sender's key
+# what a newcomer takes from its introducer in one pairing, at most: a cluster's records are tens
+# or hundreds (a founding, an introduction and a name per computer, its removals)
+MOST_RECORDS = 10_000
+MOST_RECORD_BYTES = 8 << 20
 
 # why a pairing ended: the reason its connection closes with, the same on both sides
 PAIRED = "paired"
@@ -339,7 +344,12 @@ class Pairing:
         self._number = b""
         self._their_commit: bytes | None = None
         self._their_number: bytes | None = None
-        self._received: list[Message] = []  # the records sent to the newcomer, as they came
+        # the newcomer's: the records taken so far (once their founding came), those not yet
+        # checkable (before the founding, or signed by a key not yet brought), and how many and
+        # how many bytes came, which MOST_RECORDS and MOST_RECORD_BYTES bound
+        self._held: cluster.Records | None = None
+        self._pending: list[object] = []
+        self._came = self._came_bytes = 0
         self._since: float | None = None  # when the current minute started
         self._out: list[Message] = []
 
@@ -413,7 +423,7 @@ class Pairing:
             if self.stage is not Stage.EXCHANGING:
                 self._end(UNANSWERED)
             else:  # the facts or the records never came, or never let this side in
-                self._end(BAD_RECORDS if self._received else session.TIMED_OUT, detail="minute")
+                self._end(BAD_RECORDS if self._came else session.TIMED_OUT, detail="minute")
         return out
 
     def closed(self, reason: str, by_other: bool, records: tuple[Message, ...] = ()) -> None:
@@ -605,12 +615,22 @@ class Pairing:
             self._end(NOT_PAIRED)
             return True
         assert self._own is not None and self.theirs is not None
-        self._received += message.records
-        expected = self.theirs.cluster  # None when it founded: its one founding
-        taken = cluster.take(self._received, expected)
-        if taken is None:
-            return True  # its founding not yet among them: more may come
-        records = taken.records
+        self._came += len(message.records)
+        self._came_bytes += sum(len(json.dumps(r, separators=(",", ":"))) for r in message.records)
+        if self._came > MOST_RECORDS or self._came_bytes > MOST_RECORD_BYTES:
+            self._end(BAD_RECORDS, detail="too many records")
+            return True
+        items = [*self._pending, *message.records]
+        if self._held is None:
+            taken = cluster.take(items, self.theirs.cluster)  # None: it founded, its one founding
+            if taken is None:
+                self._pending = items
+                return True  # its founding not yet among them: more may come
+            added = taken
+        else:
+            added = self._held.add(items)  # only what is new is read and checked
+        self._held = records = added.records
+        self._pending = [r.record for r in added.refused if r.reason == cluster.UNKNOWN_SIGNER]
         view = records.work_out()
         me = view.member(self.me.computer)
         own = keys.fingerprint(self._own.public)

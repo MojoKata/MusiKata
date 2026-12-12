@@ -1424,3 +1424,53 @@ def test_a_bye_keeps_only_records_that_put_this_computers_key_out_of_a_cluster_i
     p.begin(True, B_KEY, A_KEY.public, None)
     p.closed(pairing.REMOVED, True, (other.to_json(),))
     assert p.learned is None and p.ended == pairing.REMOVED
+
+
+# ---------- what a newcomer takes (review of S2, finding 7)
+
+
+def test_a_newcomer_takes_records_up_to_a_bound_and_ends_past_it():
+    """t04: an introducer sending `records` without end (1 MiB of junk each) kept every one and
+    read them all again on each; past MOST_RECORD_BYTES (or MOST_RECORDS) the pairing ends."""
+    a = newcomer_waiting(facts(B_ID, LIB_A, "c" * 64))
+    junk = wire.Records(records=tuple({"kind": "name", "pad": "x" * 1000} for _ in range(1000)))
+    sent = 0
+    while a.stage is Stage.EXCHANGING:
+        a.receive(junk.to_wire())
+        sent += 1
+        assert sent <= pairing.MOST_RECORD_BYTES // 1_000_000 + 1
+    assert a.ended == pairing.BAD_RECORDS and a.ending.detail == "too many records"
+    many = newcomer_waiting(facts(B_ID, LIB_A, "c" * 64))
+    many.receive(wire.Records(records=({},) * (pairing.MOST_RECORDS + 1)).to_wire())
+    assert many.ended == pairing.BAD_RECORDS and many.records is None
+
+
+def test_a_newcomer_adds_each_message_to_what_it_holds_without_reading_the_rest_again(monkeypatch):
+    """The founding taken once; each later message's records added to the set held (with those
+    whose signer hadn't come yet), never all of them read again."""
+    t = 1_765_000_000_000
+    records = cluster.Records.start(cluster.found(B_KEY, LIB_A, B_ID, "Desktop", t))
+    founding = records.founding
+    intro = cluster.introduce(B_KEY, records.cluster, A_ID, A_KEY.public, "Laptop", t + 1)
+    later = cluster.introduce(B_KEY, records.cluster, C_ID, C_KEY.public, "Studio-PC", t + 2)
+    by_c = [
+        cluster.rename(C_KEY, records.cluster, f"S{i}", t + 3 + i).to_json() for i in range(300)
+    ]
+    takes, read = [], []
+    take, add = cluster.take, cluster.Records.add
+    monkeypatch.setattr(cluster, "take", lambda *a: takes.append(1) or take(*a))
+    monkeypatch.setattr(
+        cluster.Records,
+        "add",
+        lambda self, items: read.append(len(items := list(items))) or add(self, items),
+    )
+    a = newcomer_waiting(facts(B_ID, LIB_A, records.cluster))
+    a.receive(wire.Records(records=tuple(by_c)).to_wire())  # before the founding: kept aside
+    a.receive(wire.Records(records=(founding.to_json(),)).to_wire())
+    assert len(takes) == 2 and len(a._pending) == 300  # their signer not brought yet
+    a.receive(wire.Records(records=(later.to_json(),)).to_wire())  # brings Studio-PC's key
+    assert a._pending == [] and len(a._held) == 302
+    read.clear()
+    out = a.receive(wire.Records(records=(intro.to_json(),)).to_wire())
+    assert read[0] == 1 and len(takes) == 2  # only the new one read, none taken again
+    assert [m["type"] for m in out] == ["joined"] and a.stage is Stage.PAIRED
