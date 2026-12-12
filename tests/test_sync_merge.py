@@ -1474,3 +1474,121 @@ def test_a_trashed_songs_listings_say_it_was_trashed():
     (c,) = out.conflicts
     assert c.field == "year" and c.trashed and c.song == (ONE, F1.hash)
     assert out.library.files[ONE].sha256 == y.sha256
+
+
+def test_a_value_kept_under_a_path_in_another_unicode_form_is_one_value():
+    """Finding 12: the base's exclusion of a folder named in NFD (as macOS scans it) and an entry
+    including it named in NFC are one value."""
+    nfd = "e\u0301/Live"
+    base = Library({}, {("excluded", nfd): True})
+    out = outcomes(base, [entry(A, 1, 0, "include", {"path": "\u00e9/Live"})])
+    assert out.library.values == {("excluded", "\u00e9/Live"): False}
+
+
+def test_ready_never_moves_what_was_applied_back():
+    """Finding 12: an entry held at or below what a copy applied, its log's floor above it,
+    leaves what was applied as it was."""
+    es = [entry(A, n, 0, "tags") for n in range(1, 12)]
+    assert merge.ready({A: 10}, [es[2]], {A: 5}) == {A: 10}
+    assert merge.ready({A: 10}, [es[5]], {A: 5}) == {A: 10}
+    assert merge.ready({A: 2}, [es[5], es[6]], {A: 5}) == {A: 7}
+
+
+def test_a_line_keeps_its_extinf_by_path_and_hash_before_either_alone():
+    """Finding 12: a song moved P to Q and another now at P: the moved song's line keeps its
+    #EXTINF (path and hash first, then hash, then path), not the song now at its old path."""
+    lines = [("P", "hx", "#EXTINF:215,Lumen Drift - Tidewater")]
+    assert write_list(lines, [("Q", "hx"), ("P", "hy")]) == [
+        ("Q", "hx", "#EXTINF:215,Lumen Drift - Tidewater"),
+        ("P", "hy", None),
+    ]
+    two = [("P", "hx", "x1"), ("P", "hy", "y1")]
+    assert write_list(two, [("P", "hy"), ("P", "hx")]) == [("P", "hy", "y1"), ("P", "hx", "x1")]
+
+
+# ---------- the work landing does (finding 7): counted, not timed
+
+
+class _Counted(dict):
+    """A song table that counts walks over every song."""
+
+    walks = 0
+
+    def values(self):
+        _Counted.walks += 1
+        return super().values()
+
+
+def test_trashing_many_songs_never_walks_every_song_per_trash(monkeypatch):
+    """Finding 7: a save trashing 500 of 2,000 songs: the plain name's return looks up the files
+    renamed from a path, never walking every song per trash (a walk per trash was 23 s for 5,000
+    over 50,000)."""
+    init = merge._Landing.__init__
+
+    def counted(self, *a, **k):
+        init(self, *a, **k)
+        self.songs = _Counted(self.songs)
+
+    monkeypatch.setattr(merge._Landing, "__init__", counted)
+    base = Library({f"a/{i:04}.flac": song_file(str(i)) for i in range(2000)})
+    paths = sorted(base.files)[:500]
+    _Counted.walks = 0
+    out = land(base, [entry(A, 1, 0, "trash", *({"path": p, "hash": base.files[p].hash}
+                                                  for p in paths))])  # fmt: skip
+    assert len(out.trashed) == 500 and _Counted.walks < 10
+
+
+def test_many_edits_of_one_song_and_trashes_made_apart_cost_in_proportion(monkeypatch):
+    """Finding 7: 3,000 edits of one song and 3 trashes made apart: the trash rule and the names
+    the song is known by ask before-and-after a few times per entry, never once per pair."""
+    calls = 0
+    before = merge.Causal.before
+
+    def counted(self, a, b):
+        nonlocal calls
+        calls += 1
+        return before(self, a, b)
+
+    monkeypatch.setattr(merge.Causal, "before", counted)
+    k = 3000
+    es = [tags(A, n, n, year=n) for n in range(1, k + 1)]
+    es += [entry(B, n, n, "trash", song()) for n in range(1, 4)]
+    out = land(Library({ONE: F1}), es)
+    assert out.library.files[ONE].fields["year"] == k and calls < 20 * k
+
+
+def test_ready_over_two_logs_taking_turns_reads_each_entry_a_few_times():
+    """Finding 7: 4,000 entries of two logs, each having seen the other's last: each entry looked
+    at a few times, not once per pass over every entry held (16,000 were 13.8 s)."""
+
+    class Held:
+        reads = 0
+
+        def __init__(self, log, n, seen):
+            self.log, self._n, self.seen = log, n, seen
+
+        @property
+        def n(self):
+            Held.reads += 1
+            return self._n
+
+    es = [Held((A, B)[n % 2], (n + 1) // 2, {(B, A)[n % 2]: n // 2} if n > 1 else {})
+          for n in range(1, 4001)]  # fmt: skip
+    assert merge.ready({}, es) == {A: 2000, B: 2000} and Held.reads < 10 * 4000
+
+
+def test_write_list_looks_each_line_up(monkeypatch):
+    """Finding 7: a list of 2,000 lines written over 2,000 others, reversed: each path made NFC a
+    few times, never once per pair of lines (10,000 against 10,000 others was 11 s)."""
+    calls = 0
+    nfc = merge.nfc
+
+    def counted(path):
+        nonlocal calls
+        calls += 1
+        return nfc(path)
+
+    monkeypatch.setattr(merge, "nfc", counted)
+    lines = [(f"p{i}.flac", digest(str(i)), f"#EXTINF {i}") for i in range(2000)]
+    out = write_list(lines, [(p, h) for p, h, _ in reversed(lines)])
+    assert out == list(reversed(lines)) and calls < 10 * 2000
