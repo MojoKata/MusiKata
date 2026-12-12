@@ -5535,7 +5535,7 @@ COPIES_LIST = (   # the cluster's other copies (R20.12) on Studio-PC: its state,
 # the keys Studio-PC refused (A8.6, R20.12, #178's walk thru of Dec 11, item 1), latest first: the
 # line, its tries, Pair again (only for a new key), and Explain's time left when it is explaining
 REFUSALS_LIST = (
-    ("A computer at 192.168.1.52 tried to connect as Kitchen-PC, which was unpaired", "2 tries, last 10:44 AM",
+    ("A computer at 192.168.1.52 tried to connect as Kitchen-PC, which was unpaired", "1 try, last 10:44 AM",
      False, "Explaining · 8 min left"),
     ("A computer at 192.168.1.41 tried to connect as Laptop, with a new key", "3 tries, last 10:42 AM",
      True, None),
