@@ -1883,3 +1883,62 @@ def test_two_copies_each_holding_a_record_it_cant_send_stop_saying_records():
         m for m in pipe.sent["caller"] + pipe.sent["listener"] if m["type"] == "records"
     ]
     assert len(records_said) <= 4
+
+
+# ---------- what a removed key's frames cost (review, finding 5): work counted, never timed
+
+
+def counting(monkeypatch, owner, name):
+    calls = []
+    real = getattr(owner, name)
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, name, counted)
+    return calls
+
+
+def a_chain(n, first="B"):
+    """`n` introductions, each signed by the key the one before brings, from `first` on."""
+    chain, signer = [], KEY[first]
+    for i in range(n):
+        k = keys.key_from_seed(hashlib.sha256(b"chain%d" % i).digest())
+        chain.append(cluster.introduce(signer, CLUSTER, f"{i:08x}-0000-4000-8000-{i:012x}",
+                                       k.public, "x", T + 100 + i))  # fmt: skip
+        signer = k
+    return chain, signer
+
+
+def test_a_chain_sent_last_first_is_checked_once_a_record(monkeypatch):
+    """Each pass over what waited rescanned it all: n squared checks for a chain sent backwards."""
+    chain, _ = a_chain(150)
+    records = held(intro("A", "B"))
+    calls = counting(monkeypatch, cluster, "check")
+    added = records.add([r.to_json() for r in reversed(chain)])
+    assert len(added.kept) == 150 and len(calls) == 150
+
+
+def test_removals_by_one_remover_walk_its_chain_once(monkeypatch):
+    chain, last = a_chain(40)
+    records = held(intro("A", "B"), *chain)
+    removals = [cluster.remove(last, CLUSTER, i.newcomer, i.computer, [], T + 900)
+                for i in chain[:30]]  # 30 distinct keys: none a second removal of one  # fmt: skip
+    calls = counting(monkeypatch, Records, "_chain")
+    records.add_removals(r.to_json() for r in removals)
+    assert len(calls) == 1
+
+
+def test_removals_a_removed_key_wrote_under_a_members_id_are_none_of_its_own(monkeypatch):
+    """own_removals picked self-removals by the id their remover wrote: a removed key writing an
+    honest member's id made that member carry and prove them on every call."""
+    records = held(intro("A", "B"), intro("A", "C"), removal("A", "B", [], T + 1))
+    forged = [
+        cluster.remove(KEY["B"], CLUSTER, FP["B"], ID["C"], [], T + 10 + i) for i in range(20)
+    ]
+    records = Records(FOUNDING, {**records.held, **{r.fingerprint: r for r in forged}})
+    calls = counting(monkeypatch, Records, "removal_proof")
+    assert records.own_removals(ID["C"]) == () and not calls
+    left = held(intro("A", "B"), intro("A", "C"), LEAVE_B)
+    assert LEAVE_B in left.own_removals(ID["B"])

@@ -65,6 +65,7 @@ from collections import deque
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from functools import cached_property
 from typing import TYPE_CHECKING, Any, Protocol
 
 from musikata_core.clock import Clock
@@ -162,8 +163,12 @@ class Cluster:
         return Standing.STRANGER
 
     def has_removed(self, fingerprint: str) -> bool:
-        """Whether this key was removed from the cluster."""
-        return any(keys.same_fingerprint(f, fingerprint) for f in self.removed)
+        """Whether this key was removed from the cluster (a set lookup, in either case)."""
+        return isinstance(fingerprint, str) and fingerprint.lower() in self._removed
+
+    @cached_property
+    def _removed(self) -> frozenset[str]:
+        return frozenset(f.lower() for f in self.removed)
 
 
 class Pairing(Protocol):

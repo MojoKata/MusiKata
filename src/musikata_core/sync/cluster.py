@@ -343,6 +343,11 @@ class Removal(_Record):
     def signer(self) -> str:
         return self.remover
 
+    @cached_property
+    def listed(self) -> frozenset[str]:
+        """The introductions it lists, as a set to look each up in."""
+        return frozenset(self.introductions)
+
 
 @dataclass(frozen=True)
 class Name(_Record):
@@ -436,13 +441,14 @@ def _settle(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
 
 def _unbrought(founding: Founding, held: dict[str, Record]) -> dict[str, str]:
     """Records whose signer no introduction left in `held` brings from the founding: dropped."""
-    brought = {founding.signer}
-    intros = [r for r in held.values() if isinstance(r, Introduction)]
-    while True:
-        more = {i.newcomer for i in intros if i.introducer in brought} - brought
-        if not more:
-            break
-        brought |= more
+    by_introducer: dict[str, list[str]] = {}
+    for r in held.values():
+        if isinstance(r, Introduction):
+            by_introducer.setdefault(r.introducer, []).append(r.newcomer)
+    brought, frontier = {founding.signer}, [founding.signer]
+    while frontier:  # each key's introductions read once
+        frontier = [k for f in frontier for k in by_introducer.get(f, ()) if k not in brought]
+        brought |= set(frontier)
     gone = {fp: UNKNOWN_SIGNER for fp, r in held.items() if r.signer not in brought}
     for fp in gone:
         del held[fp]
@@ -769,33 +775,32 @@ class Records:
         kept: list[Record] = []
         seen: set[str] = set()
         joined = False  # a held record's unknown fields joined with another copy's
-        while True:  # a record's signer may be brought by another among them: until none moves
-            moved = False
-            for fp, record in list(pending.items()):
-                if fp in held:
-                    del pending[fp]
-                    seen.add(fp)
-                    merged = _merge_extra(held[fp].extra, record.extra)
-                    if merged != dict(held[fp].extra):
-                        held[fp] = replace(held[fp], extra=merged)
-                        joined = True
-                    continue
-                reason = check(record, self.cluster, known.get) or _too_big(record)
-                if reason == UNKNOWN_SIGNER:
-                    continue
-                del pending[fp]
-                if reason is not None:
-                    refused.append(Refused(record, reason))
-                    continue
-                held[fp] = record
-                kept.append(record)
+        waiting: dict[str, list[Record]] = {}  # by the signer whose key hasn't come yet
+        ready: list[Record] = []
+        for fp, record in pending.items():
+            if fp in held:
                 seen.add(fp)
-                moved = True
-                if isinstance(record, Introduction):
-                    known.setdefault(record.newcomer, record.key)
-            if not moved:
-                break
-        refused += [Refused(r, UNKNOWN_SIGNER) for r in pending.values()]
+                merged = _merge_extra(held[fp].extra, record.extra)
+                if merged != dict(held[fp].extra):
+                    held[fp] = replace(held[fp], extra=merged)
+                    joined = True
+            elif isinstance(record, Founding) or record.signer in known:
+                ready.append(record)
+            else:
+                waiting.setdefault(record.signer, []).append(record)
+        while ready:  # each checked once: one whose signer another brings, once that one is in
+            record = ready.pop()
+            reason = check(record, self.cluster, known.get) or _too_big(record)
+            if reason is not None:
+                refused.append(Refused(record, reason))
+                continue
+            held[record.fingerprint] = record
+            kept.append(record)
+            seen.add(record.fingerprint)
+            if isinstance(record, Introduction) and record.newcomer not in known:
+                known[record.newcomer] = record.key
+                ready += waiting.pop(record.newcomer, [])
+        refused += [Refused(r, UNKNOWN_SIGNER) for group in waiting.values() for r in group]
         if kept:
             dropped = _settle(self.founding, held)
             refused += [
@@ -819,12 +824,17 @@ class Records:
             return Added(self, (), full.refused, frozenset(held_removals))
         c = full.records.work_out()
         keep: dict[str, Record] = {}
-        for r in removals:
-            for link in full.records._chain(r.remover, c.known_depth, c.introductions_of):
+        for remover in sorted({r.remover for r in removals}):  # each remover's chain once
+            for link in full.records._chain(remover, c.known_depth, c.introductions_of):
                 keep.setdefault(link.fingerprint, link)
-            keep[r.fingerprint] = r
-        added = self.add(keep.values(), extra=False)
-        return Added(added.records, added.kept, full.refused, frozenset(held_removals))
+        keep |= {r.fingerprint: r for r in removals}
+        held = dict(self.held)
+        new = [r for fp, r in keep.items() if fp not in held]  # checked already: not again
+        held |= {r.fingerprint: r for r in new}
+        dropped = _settle(self.founding, held)
+        kept = tuple(sorted((r for r in new if r.fingerprint not in dropped), key=_sort_key))
+        records = Records(self.founding, held) if kept else self
+        return Added(records, kept, full.refused, frozenset(held_removals))
 
     def merge(self, other: Records) -> Records:
         """The union of two copies' sets of one cluster (commutative, associative, idempotent).
@@ -884,7 +894,7 @@ class Records:
         fp = fingerprint.lower()
         c = self.work_out()
         if fp in c.removed:
-            removals = [r for r in c.removals if r.removed == fp]
+            removals = list(c.removals_of[fp])
             shown: tuple[Record, ...] = ()
         elif fp in c.known and fp not in c.vouched:
             removals = sorted({r for i, r in _voiding(c, fp)}, key=_sort_key)
@@ -902,13 +912,17 @@ class Records:
 
     def own_removals(self, computer: str) -> tuple[Record, ...]:
         """What this computer's calls carry while it has left (A8.9): each removal it signed of
-        itself, under any of its keys, with the records that make it count; so a call made under a
-        new key still hands it over."""
+        itself, under any key its vouching introductions (or the founding) bring under its id,
+        with the records that make it count; so a call made under a new key still hands it over.
+        A removal another key signed naming its id is none of its own."""
         c = self.work_out()
+        mine = {fp for fp, g in c.vouching_intros.items() if any(i.computer == computer for i in g)}
+        if self.founding.computer == computer:
+            mine.add(self.founding.signer)
         out: dict[str, Record] = {}
-        for r in c.removals:
-            if r.remover == r.removed and r.computer == computer:
-                for record in self.removal_proof(r.removed):
+        for fp in sorted(mine):  # only its own keys, each one's proof once
+            if any(r.remover == fp for r in c.removals_of.get(fp, ())):
+                for record in self.removal_proof(fp):
                     out.setdefault(record.fingerprint, record)
         return tuple(out.values())
 
@@ -1037,6 +1051,7 @@ class Cluster:
     names: Mapping[str, str]  # each known key's latest name, members or not
     computer_of: Mapping[str, str]  # each known key's computer id
     removals: tuple[Removal, ...]
+    removals_of: Mapping[str, tuple[Removal, ...]] = field(repr=False)  # by the key removed
     depth: Mapping[str, int] = field(repr=False)  # each vouched key's steps from the founder
     known_depth: Mapping[str, int] = field(repr=False)
     vouching_intros: Mapping[str, Sequence[Introduction]] = field(repr=False)
@@ -1070,7 +1085,7 @@ class Cluster:
         introduction on its way back to the founding (its introducer's removed, the pairing
         unlisted). None while it is in, or no record brings it."""
         fp = fingerprint.lower()
-        mine = [r for r in self.removals if r.removed == fp]
+        mine = self.removals_of.get(fp, ())
         if mine:
             first = min(mine, key=lambda r: (r.time, r.fingerprint))
             kind = LEFT if first.remover == fp else REMOVED
@@ -1095,9 +1110,8 @@ def _voiding(c: Cluster, fp: str) -> list[tuple[Introduction, Removal]]:
             for i in sorted(c.introductions_of.get(key, ()), key=lambda i: (i.time, i.fingerprint)):
                 if i.fingerprint in c.void:
                     voiding = [
-                        r for r in c.removals
-                        if r.removed == i.introducer and i.fingerprint not in r.introductions
-                    ]  # fmt: skip
+                        r for r in c.removals_of[i.introducer] if i.fingerprint not in r.listed
+                    ]
                     out.append((i, voiding[0]))
                 if i.introducer not in seen:
                     seen.add(i.introducer)
@@ -1154,7 +1168,11 @@ def _work_out(records: Records) -> Cluster:
             key=lambda r: (r.time, r.fingerprint),
         )
     )
-    names_signed = [r for r in records.held.values() if isinstance(r, Name)]
+    newest_name: dict[str, Name] = {}  # each signer's newest
+    for n in (r for r in records.held.values() if isinstance(r, Name)):
+        was = newest_name.get(n.signer)
+        if was is None or (n.time, n.fingerprint) > (was.time, was.fingerprint):
+            newest_name[n.signer] = n
     # 1. known: the founder's key, and every key an introduction by a known key brings (every
     # record held is signed by a known key: `add` keeps no other)
     by_newcomer: dict[str, list[Introduction]] = {}
@@ -1171,7 +1189,7 @@ def _work_out(records: Records) -> Cluster:
         i.fingerprint
         for i in intros
         if i.introducer in removed_by
-        and any(i.fingerprint not in r.introductions for r in removed_by[i.introducer])
+        and any(i.fingerprint not in r.listed for r in removed_by[i.introducer])
     )
     # 3. vouched: the founder's key, and each key a non-void introduction by a vouched key brings
     vouching = {
@@ -1197,9 +1215,8 @@ def _work_out(records: Records) -> Cluster:
             computer_of[fp] = latest.computer
             names[fp] = latest.name
             joined[fp] = (latest.time, latest.fingerprint)
-    for fp in known:
-        newest = _latest(n for n in names_signed if n.signer == fp)
-        if newest is not None:
+    for fp, newest in newest_name.items():
+        if fp in known:
             names[fp] = newest.name
     # one member per id: the key whose introduction is the latest
     by_id: dict[str, str] = {}
@@ -1232,6 +1249,7 @@ def _work_out(records: Records) -> Cluster:
         names,
         computer_of,
         removals,
+        {k: tuple(v) for k, v in removed_by.items()},
         depth,
         known_depth,
         vouching,
