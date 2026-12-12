@@ -1424,6 +1424,9 @@ class Kept:
     member_unknown: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     problems: tuple[str, ...] = ()
     delivered: frozenset[str] = frozenset()  # the removals this copy made that are delivered
+    # the records of a cluster this copy was alone in before it joined another (pairing), kept
+    # only to hand the removals it made there to the computers they remove (A8.9)
+    aside: Records | None = None
 
 
 _FILE_FIELDS = (
@@ -1435,6 +1438,7 @@ _FILE_FIELDS = (
     "records",
     "notice",
     "delivered",
+    "aside",
 )
 _MEMBER_FIELDS = ("computer", "name", "key", "introducer", "order")
 
@@ -1474,19 +1478,28 @@ def from_file(data: object) -> Kept:
             notice, closed = fp.lower(), raw.get("closed") is True
         else:
             problems.append("the notice's removal isn't held: dropped")
+    aside: Records | None = None
+    raw_aside = data.get("aside")
+    if raw_aside is not None:
+        taken = take(raw_aside) if isinstance(raw_aside, list) else None
+        if taken is None:
+            problems.append("aside isn't a cluster's records: dropped")
+        else:
+            aside = taken.records
+    held = {**(aside.held if aside is not None else {}), **records.held}
     done = data.get("delivered")
     delivered: frozenset[str] = frozenset()
     if isinstance(done, list):
         delivered = frozenset(
             d.lower()
             for d in done
-            if isinstance(d, str) and isinstance(records.held.get(d.lower()), Removal)
+            if isinstance(d, str) and isinstance(held.get(d.lower()), Removal)
         )
         if len(delivered) != len(done):
             problems.append("a delivered mark whose removal isn't held: dropped")
     elif done is not None:
         problems.append("delivered isn't a list: dropped")
-    return Kept(records, notice, closed, unknown, member_unknown, tuple(problems), delivered)
+    return Kept(records, notice, closed, unknown, member_unknown, tuple(problems), delivered, aside)
 
 
 def to_file(kept: Kept) -> dict[str, Any]:
@@ -1520,4 +1533,6 @@ def to_file(kept: Kept) -> dict[str, Any]:
         out["notice"] = {"removal": kept.notice, "closed": kept.closed}
     if kept.delivered:
         out["delivered"] = sorted(kept.delivered)
+    if kept.aside is not None:
+        out["aside"] = kept.aside.to_json()
     return out

@@ -33,7 +33,7 @@ version = {attr = "musikata_core.__version__"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-musikata_core = ["schemas/*.json"]
+musikata_core = ["schemas/*.json", "sync/eff_short_wordlist_1.txt"]
 musikata = ["qml/*"]
 
 [tool.ruff]

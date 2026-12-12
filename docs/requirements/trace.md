@@ -1428,6 +1428,56 @@ A table row is traced whole, its cells as written.
 | R20.9 | A copy of a library in another cluster is unpaired there first. | later: #177 |
 | R20.9 | A copy of this library that was restored or long away is compared back in (R20.14), not | later: #179 |
 
+## 20.10. Pairing
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.10 | Pairing. - Find computers on the Sync page lists the MusiKata copies found | later: #177 |
+| R20.10 | A copy elsewhere is reached with Add by address… | later: #177 |
+| R20.10 | Both computers then show the same three words from EFF's short word list | test_the_list_is_effs_short_list_1_its_1296_words_distinct, test_both_sides_show_the_same_words_from_the_keys_proved_and_both_numbers, test_every_word_is_reachable_in_every_place, later: #177 |
+| R20.10 | They are made by commit, then reveal (A8), so a machine in the middle gets one blind guess | test_a_machine_in_the_middle_gets_other_words_on_each_side, test_the_commit_and_the_words_from_fixed_keys_and_numbers, test_a_reveal_replayed_from_another_attempt_is_refused, test_a_reveal_not_matching_its_commit_ends_with_the_words_not_matching, test_a_machine_in_the_middle_gets_eleven_guesses_in_its_first_hour_then_six_an_hour, test_the_back_off_is_10_seconds_doubling_to_10_minutes |
+| R20.10 | The user compares the words and presses Pair on both. - The panel follows the pairing | test_pair_on_one_side_only_waits_and_on_both_pairs, test_pair_pressed_on_both_at_once_crosses_cleanly, later: #177 |
+| R20.10 | Once Pair is pressed there, it says "Waiting for Desktop to press Pair" | test_the_panels_and_the_requests_texts, test_the_room_line_shows_only_on_the_computer_filled, later: #177 |
+| R20.10 | "The words didn't match", "Desktop cancelled", "Desktop didn't answer" | test_every_ending_says_why_or_nothing, test_a_reveal_not_matching_its_commit_ends_with_the_words_not_matching, test_cancel_from_either_side_ends_both, test_a_request_unanswered_for_59_and_61_seconds, test_the_listener_busy_closes_the_callers_panel_with_busy |
+| R20.10 | Press Find computers there, then try again.", "Couldn't reach Desktop. | test_the_listener_busy_closes_the_callers_panel_with_busy, test_a_caller_holding_the_slot_backs_off_and_find_computers_here_lets_the_owner_in, test_the_exchange_has_its_own_minute, test_every_ending_says_why_or_nothing |
+| R20.10 | Press Find computers there.", or what the folders hold (R20.11) | test_every_ending_says_why_or_nothing, test_an_outcome_that_ends_ends_on_both_each_saying_why |
+| R20.10 | "Couldn't pair with Desktop. | test_every_ending_says_why_or_nothing, test_a_bye_is_believed_only_for_what_the_other_may_say_at_that_step |
+| R20.10 | Nothing changed." when the other said something out of turn | test_a_bye_is_believed_only_for_what_the_other_may_say_at_that_step, test_every_message_at_every_step_and_twice |
+| R20.10 | A side that never pressed Pair closes without a word | test_a_request_unanswered_for_59_and_61_seconds, test_every_ending_says_why_or_nothing, later: #177 |
+| R20.10 | A pairing that ends changes nothing on either computer, unless the introducer had kept | test_an_outcome_that_ends_ends_on_both_each_saying_why, test_the_connection_cut_after_every_message, test_once_the_introducer_kept_the_introduction_its_ending_says_so, test_the_introducer_keeps_the_introduction_whether_or_not_the_newcomer_gets_it, later: #177 |
+| R20.10 | "Pair with 'Desktop' at 192.168.1.37? It gets your whole library | test_the_panels_and_the_requests_texts, later: #177 |
+| R20.10 | With no window open (R20.8), the window opens with the request on top. - Cancel is the default | test_cancel_ignores_that_key_for_30_minutes_from_any_address, test_a_request_cancelled_is_ignored_and_paired_frees_the_next, test_cancel_ignores_the_callers_address_as_well_as_its_key, later: #177 |
+| R20.10 | A restart forgets them. - If a paired copy already has that name | test_cancel_ignores_that_key_for_30_minutes_from_any_address, test_the_name_clash_line_compares_names_case_aside, later: #177 |
+| R20.10 | Is this a new one?" - A computer the cluster knows by another key asks | test_the_name_clash_line_compares_names_case_aside, test_the_panels_and_the_requests_texts, test_a_known_computer_with_a_new_key_is_paired_again_in_place, test_one_request_at_a_time_and_busy_while_this_computer_is_pairing, later: #177 |
+| R20.10 | Pair it again." on this computer and "Laptop knows this computer by another key." | test_a_members_id_under_another_key_is_paired_again_only_when_the_user_was_asked, test_a_request_asking_it_has_a_new_key_lets_the_listener_pair_it_again, test_one_request_at_a_time_and_busy_while_this_computer_is_pairing |
+| R20.10 | While this computer is pairing, another computer's request is answered "busy" | test_the_picked_computers_call_back_is_kept_in_the_panels_place_once, test_one_request_at_a_time_and_busy_while_this_computer_is_pairing, test_a_listener_answers_busy_and_crossed_without_a_commit, test_the_listener_busy_closes_the_callers_panel_with_busy |
+| R20.10 | A request unanswered for a minute closes, and pressing Find computers on this computer | test_a_request_is_held_until_its_pairing_ends, test_a_request_unanswered_for_59_and_61_seconds, test_find_computers_here_replaces_a_request_from_elsewhere, test_the_minute_closes_the_session_through_its_tick |
+| R20.10 | When two computers ask each other at once, one of the two pairings goes on | test_two_computers_pairing_each_other_at_once_keep_the_lower_ids_call, test_a_listener_answers_busy_and_crossed_without_a_commit, test_both_sides_show_the_same_words_from_the_keys_proved_and_both_numbers, test_pair_on_one_side_only_waits_and_on_both_pairs, test_the_connection_cut_after_every_message |
+| R20.10 | After a request that ends before its words are confirmed, and not by the user here | test_unknown_callers_are_busy_until_the_back_off_ends_members_never, test_which_ends_of_a_request_back_off, test_the_minute_unanswered_backs_off, test_the_back_off_is_10_seconds_doubling_to_10_minutes, test_a_machine_in_the_middle_gets_eleven_guesses_in_its_first_hour_then_six_an_hour |
+| R20.10 | A pairing done, or Find computers or Pair pressed here, starts it over. - An unpaired | test_the_back_off_is_reset_by_the_person_here_or_a_pairing_completed, test_both_sides_show_the_same_words_from_the_keys_proved_and_both_numbers |
+| R20.10 | Until then nothing has changed on the newcomer, and pairing again is harmless | test_the_connection_cut_after_every_message, test_pairing_again_after_a_connection_cut_is_harmless, test_a_copy_paired_already_pairs_again_without_writing, test_paired_already_writes_nothing, later: #177 |
+| R20.10 | It is the Sync page's pairing, and turns sync on | later: #177 |
+| R20.10 | Find computers lists what it finds under the question | later: #177 |
+
+## 20.11. What pairing does
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.11 | What pairing does, by what the folders hold, decided once both computers have pressed Pair | test_every_pair_of_standings_by_every_pair_of_folders, test_the_outcome_rows_named, test_every_message_at_every_step_and_twice, later: #177 |
+| R20.11 | When both folders are empty and neither is paired, the library id of the computer where | test_the_outcome_rows_named, test_two_sessions_piped_through_a_whole_pairing |
+| R20.11 | An empty folder pairs only if the room rule (R20.19) would still hold | test_the_room_at_a_byte_above_and_a_byte_below_the_floor, test_free_space_at_just_above_and_just_below_the_floor, test_the_floor_is_the_lesser_of_10_percent_and_5_gb |
+| R20.11 | The panel then shows the size needed beside the free space, after "Paired" | test_the_room_line_shows_only_on_the_computer_filled, test_the_texts, later: #177 |
+| R20.11 | Otherwise the pairing ends before anything is written, both computers saying | test_an_outcome_that_ends_ends_on_both_each_saying_why, test_two_sessions_piped_through_a_whole_pairing |
+| R20.11 | Nothing was written." and the other "There isn't room on Laptop for this library | test_an_outcome_that_ends_ends_on_both_each_saying_why |
+| R20.11 | Nothing was written." A disk that fills later stops sync by the room rule | test_an_outcome_that_ends_ends_on_both_each_saying_why, test_every_pair_of_standings_by_every_pair_of_folders, later: #179 |
+| R20.11 | Until #180 builds it, the pairing ends after the words | test_an_outcome_that_ends_ends_on_both_each_saying_why, test_every_pair_of_standings_by_every_pair_of_folders |
+| R20.11 | Pairing it with Desktop's comes in a later version." - A library in another cluster | test_an_outcome_that_ends_ends_on_both_each_saying_why, test_every_pair_of_standings_by_every_pair_of_folders |
+| R20.11 | Unpair it there first.", and the other "Laptop's library syncs with other computers." | test_an_outcome_that_ends_ends_on_both_each_saying_why, test_the_newcomer_takes_the_introducers_records_and_the_introducer_its_name, test_newcomers_paired_live_into_a_cluster_then_gossip_converges, test_one_cluster_is_paired_already_only_when_each_sides_records_hold_the_other_in |
+| R20.11 | A copy left alone in its cluster, every other computer unpaired, keeps that cluster | test_a_copy_left_alone_pairs_into_its_own_cluster_and_still_tells_the_one_it_removed, test_a_copy_left_alone_introduces_into_the_cluster_it_has |
+| R20.11 | Alone, it may instead join a cluster with others in it | test_a_copy_alone_in_another_cluster_joins_the_others, test_a_lone_newcomer_joining_another_cluster_keeps_its_old_one_aside, test_a_copy_left_alone_joining_another_cluster_keeps_its_removals_aside_and_delivers_them, test_cluster_json_keeps_a_cluster_left_aside_with_its_removals_delivered_or_not |
+| R20.11 | Find computers pairs it again." on a computer unpaired while away | test_one_cluster_is_paired_already_only_when_each_sides_records_hold_the_other_in, test_a_removed_computer_pairing_again_is_told_then_pairs_under_a_new_key |
+| R20.11 | Find computers pairs it again." on it, told then, and "Laptop was unpaired here." | test_a_newcomer_removed_by_the_introducers_records_is_refused_and_handed_the_removal, test_a_newcomer_under_a_key_its_cluster_replaced_is_refused_as_removed_is, test_the_removal_travels_in_the_sessions_bye_and_reaches_the_newcomers_pairing, test_a_removed_computer_pairing_again_is_told_then_pairs_under_a_new_key |
+
 ## 20.12. The list of copies, and keys
 
 | Item | Sentence starts | Shown by |

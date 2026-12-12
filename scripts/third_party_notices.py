@@ -15,7 +15,8 @@ installed at its pinned version, or nothing is written. --extra adds a part the 
 elsewhere (the AppImage's xcb-util libraries), with its license text from FILE. Chromaprint's
 fpcalc, which every build carries (A7.3), is named at the version its pins in versions.env give
 (FPCALC_<PLATFORM>_URL), with Chromaprint's own license (packaging/licenses/Chromaprint.txt) and the
-LGPL-2.1 of the FFmpeg built into it.
+LGPL-2.1 of the FFmpeg built into it. EFF's short word list #1, which pairing shows its words from
+(A8.8), is named with its license, CC BY 3.0 US.
 
 A package whose wheel doesn't carry its license's text (PySide6 and shiboken6, whose wheels carry
 only a note for Qt's commercial licensees, and most of PyObjC's) gets it from packaging/licenses/,
@@ -170,6 +171,24 @@ FPCALC = (
 )
 
 
+# EFF's short word list #1, which pairing's three words come from (A8.8), carried unchanged beside
+# the sync's code
+WORD_LIST = "eff_short_wordlist_1.txt"
+WORDS = (
+    "EFF's short word list #1, by the Electronic Frontier Foundation (https://www.eff.org/dice), "
+    "from which pairing's three words are taken, carried unchanged as "
+    f"musikata_core/sync/{WORD_LIST}. It is under the Creative Commons Attribution "
+    "3.0 United States license (CC BY 3.0 US): "
+    "https://creativecommons.org/licenses/by/3.0/us/legalcode. Source: "
+    f"https://www.eff.org/files/2016/09/08/{WORD_LIST}."
+)
+
+
+def words() -> str:
+    """The word list's part of the notices (A8.8, A6.6)."""
+    return section("EFF's short word list #1", fill(WORDS))
+
+
 def fpcalc_version(env: str) -> str:
     """The version of fpcalc the builds carry, from its pins' URLs (the same for every platform,
     or "" when they differ or there are none)."""
@@ -263,6 +282,7 @@ def notices(packages: dict[str, str], extras: list[tuple[str, str]], fpcalc_at: 
         out.append(package(name, dist))
     if fpcalc_at:
         out.append(fpcalc(fpcalc_at))
+    out.append(words())
     for title, path in extras:
         out.append(section(title, read(path)))
     return "".join(out)

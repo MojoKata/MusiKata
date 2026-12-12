@@ -13,10 +13,12 @@ again. One seed drives all of it, so a failure is replayed from its seed.
     sim.heal()                         # every copy joined, no faults, until nothing changes
     sim.verdict()                      # the records' cluster, who is in it, who is stranded
 
-In this slice it carries the cluster's records only (#177, S1): introducing, removing, renaming and
-leaving on any copy, and the records passed when copies connect (A8.9). Pairing itself is S2's: a
-copy is paired here by being handed its introducer's records with its introduction, as A8.8's last
-step leaves it.
+It carries the cluster's records (#177, S1): introducing, removing, renaming and leaving on any
+copy, and the records passed when copies connect (A8.9). A copy is paired either by being handed
+its introducer's records with its introduction, as A8.8's last step leaves it (`pair`), or by a
+whole pairing over the network (`pair_live`, #177 S2): the newcomer calls with `pair`, both sides'
+`pairing.Pairing` press Pair once they show the words, and each keeps the records its pairing
+ends with.
 
 **The network.** A connection is a pair of sessions, caller and listener, wired through the network:
 each frame is delivered after its own delay, so frames of different connections cross, while one
@@ -31,11 +33,12 @@ import random
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from musikata_core.sync import cluster, keys, session, wire
+from musikata_core.sync import cluster, keys, pairing, session, wire
 from musikata_core.sync.session import Closed, Learned, Me, Role, Session
 
 T0 = datetime(2026, 12, 11, 15, 0, tzinfo=UTC)
 LIBRARY = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+GB = 1_000_000_000
 NAMES = ("Desktop", "Laptop", "Studio-PC", "Media-PC", "Den", "Attic", "Garage", "Office")
 
 
@@ -70,6 +73,7 @@ class Copy:
     records: cluster.Records | None = None
     rekeys: int = 0
     delivered: set[str] = field(default_factory=set)  # the removals it made, delivered
+    aside: cluster.Records | None = None  # a cluster it was alone in, kept for its removals
 
     @property
     def computer(self) -> str:
@@ -100,6 +104,9 @@ class Link:
     open: bool = True
     bye: dict[int, int] = field(default_factory=dict)  # each side's bye, by its frame's number
     handed: dict[int, tuple[str, ...]] = field(default_factory=dict)  # the records each bye carried
+    pairings: dict[int, pairing.Pairing] = field(default_factory=dict)  # a `pair` connection's
+    kept: dict[int, set[int]] = field(default_factory=dict)  # each side's pairing records kept
+    cut: str = ""  # a type of message the connection is cut before delivering
 
 
 @dataclass(frozen=True)
@@ -169,6 +176,7 @@ class Sim:
         self.seq = 0
         self.log: list[str] = []
         self.made: list[tuple[int, cluster.Removal, int]] = []  # who removed what, of whom
+        self.last: tuple[pairing.Pairing, pairing.Pairing] | None = None  # pair_live's last two
 
     # ----- what copies do
 
@@ -216,6 +224,89 @@ class Sim:
         self._held(j)
         self.log.append(f"{i} pairs {j}")
         return True
+
+    def pair_live(
+        self, i: int, j: int, *, empty: bool = True, library: str | None = None, cut: str = ""
+    ) -> bool:
+        """`j` pairs with `i` over the network: `j` calls with `pair`, both press Pair once the
+        words show (A8.8). `j`'s folder is empty, or holds `library` (this library's by default):
+        its facts say the cluster it is paired in, or the one whose records it holds but is out
+        of (a key replaced or removed: paired again in place). The introducer keeps its records
+        as soon as it signs them, before they reach the other; the newcomer once it holds its
+        introduction; a side handed a removal of its own key keeps it. True when both ended
+        paired; a connection cut on the way leaves `j` as it was (`cut`: cut as the first message
+        of that type is about to be delivered). `last` is the two pairings."""
+        a, b = self.copies[i], self.copies[j]
+        if i == j or i in self.cut_off or j in self.cut_off:
+            return False
+        (a_in, a_alone), (b_in, b_alone) = self._paired_in(a), self._paired_in(b)
+        mine = pairing.Facts(
+            a.computer, LIBRARY, a_in, False, 100 * GB, 2000 * GB, 1000 * GB, alone=a_alone
+        )
+        former = b.records.cluster if b.records is not None and b_in is None else None
+        held = library or (LIBRARY if b.records is not None or not empty else computer_id(1000 + j))
+        size = 0 if empty else 50 * GB
+        theirs = pairing.Facts(
+            b.computer, held, b_in, empty, size, 2000 * GB, 1000 * GB, former, alone=b_alone
+        )
+        pa = pairing.Pairing(
+            Me(a.computer, a.name, a.key), a.clock, lambda: mine,
+            lambda: a.records if a_in else None, random=self.rng.randbytes,
+        )  # fmt: skip
+        pb = pairing.Pairing(
+            Me(b.computer, b.name, b.key), b.clock, lambda: theirs, lambda: b.records,
+            random=self.rng.randbytes,
+        )  # fmt: skip
+        caller = Session(
+            Role.CALLER, Me(b.computer, b.name, b.key), session.Cluster(), b.clock,
+            why=session.PAIR, other_key=a.key.public, pairing=pb,
+        )  # fmt: skip
+        listener = Session(
+            Role.LISTENER, Me(a.computer, a.name, a.key), session.Cluster(), a.clock,
+            nonce=self.rng.randbytes(32), pairing=pa,
+        )  # fmt: skip
+        link = Link(j, i, {j: caller, i: listener}, pairings={j: pb, i: pa}, cut=cut)
+        self.links.append(link)
+        self._step(link, i, listener.start())
+        self._step(link, j, caller.start())
+        self.run()
+        if link.open:  # pragma: no cover - a pairing always ends: paired, or its connection cut
+            self._end(link)
+        done = pa.stage is pb.stage is pairing.Stage.PAIRED
+        self.last = (pa, pb)
+        self.log.append(f"{j} pairs with {i} live: {pa.ended}, {pb.ended}")
+        return done
+
+    @staticmethod
+    def _paired_in(c: Copy) -> tuple[str | None, bool]:
+        """The cluster a copy's facts say (the one its own key is in, alone or not: a copy left
+        alone keeps it, A8.8), and whether it is alone in it."""
+        view = c.view()
+        if view is None or not c.inside:
+            return None, False
+        return view.cluster, len(view.members) == 1
+
+    def _pairing_step(self, link: Link, side: int) -> None:
+        """A `pair` connection's side: Pair pressed once the words show (they match: no one is in
+        the middle here); the records its pairing has to keep kept at once, in the step that
+        made them (the introducer's before they are delivered to the other, A8.8 step 6), and a
+        removal of its own key the other's bye handed it."""
+        p = link.pairings[side]
+        if p.stage is pairing.Stage.WORDS and not p.pressed:
+            p.pair()
+            self._step(link, side, link.sessions[side].tick())
+        for records in (p.records, p.learned):
+            if records is not None and id(records) not in link.kept.setdefault(side, set()):
+                link.kept[side].add(id(records))
+                self._keep(side, records)
+        if p.aside is not None:  # it joined another cluster: the one it was alone in kept aside
+            self.copies[side].aside = p.aside
+
+    def _keep(self, i: int, records: cluster.Records) -> None:
+        c = self.copies[i]
+        same = c.records is not None and c.records.cluster == records.cluster
+        c.records = c.records.merge(records) if same and c.records else records
+        self._held(i)
 
     def rekey(self, j: int) -> None:
         c = self.copies[j]
@@ -285,6 +376,8 @@ class Sim:
                 continue
             computers = [m.computer for m in c.records.work_out().members] if c.inside else []
             owed = cluster.deliveries(c.records, c.computer, c.delivered)
+            if c.aside is not None:
+                owed += cluster.deliveries(c.aside, c.computer, c.delivered)
             computers += [d.computer for d in owed]
             for computer in dict.fromkeys(computers):
                 j = next((d.n for d in self.copies if d.computer == computer), None)
@@ -306,6 +399,7 @@ class Sim:
             why=session.SYNC,
             other_key=b.key.public,
             records=a.records,
+            aside=a.aside,
         )
         listener = Session(
             Role.LISTENER,
@@ -314,6 +408,7 @@ class Sim:
             b.clock,
             nonce=self.rng.randbytes(32),
             records=b.records,
+            aside=b.aside,
         )
         link = Link(i, j, {i: caller, j: listener})
         self.links.append(link)
@@ -333,6 +428,8 @@ class Sim:
             elif isinstance(event, Closed):
                 link.handed[side] = event.handed
                 self._closed(link, side)
+        if side in link.pairings:
+            self._pairing_step(link, side)
 
     def _send(self, link: Link, side: int, message: wire.Message) -> None:
         to = link.listener if side == link.caller else link.caller
@@ -385,6 +482,13 @@ class Sim:
             if self.drop and self.rng.random() < self.drop:
                 self._end(link)
                 continue
+            if link.cut == "cut":  # cut: nothing after reaches either side
+                continue
+            if link.cut and wire.read_all(frame)[0].get("type") == link.cut:
+                link.cut, link.open = "cut", False
+                for side_, s_ in link.sessions.items():
+                    self._step(link, side_, s_.end())
+                continue
             self._step(link, to, s.receive(frame))
             self._delivered(to, s)
             if link.bye.get(side) == seq:  # its last word read: the connection closed gracefully
@@ -407,6 +511,8 @@ class Sim:
                 return
             holds, key = tuple(s.theirs), keys.fingerprint(s.other_key)
         c.delivered |= cluster.delivered(c.records, c.computer, key, holds)
+        if c.aside is not None:
+            c.delivered |= cluster.delivered(c.aside, c.computer, key, holds)
 
     # ----- scenarios
 
