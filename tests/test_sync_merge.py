@@ -812,9 +812,10 @@ def test_a_name_cut_to_its_bytes_keeps_whole_characters():
     assert last.removesuffix(" (Laptop).flac") == "𝄞" * ((255 - 14) // 4)
 
 
-def test_a_file_moved_onto_the_same_file_is_one_and_its_edits_and_names_go_with_it():
-    """A copy of ONE added elsewhere, an album edit over both, then moved onto ONE: one file,
-    the earlier add's, every name either was known by finding it."""
+def test_a_file_moved_onto_the_same_file_is_two_files_its_edits_and_names_going_with_each():
+    """Finding 8: a copy of ONE added elsewhere, an album edit over both, then moved onto ONE: two
+    files at one path, the moved one renamed, each with its edits and every name it was known by
+    (a move never makes two files one: they may have been changed apart)."""
     y = "Copies/01 Tidewater.flac"
     c = {"path": y, "sha256": F1.sha256, "size": F1.size, "hash": F1.hash,
          "fields": dict(F1.fields), "added": logs.iso(T + 99)}  # fmt: skip
@@ -822,13 +823,12 @@ def test_a_file_moved_onto_the_same_file_is_one_and_its_edits_and_names_go_with_
     both = [song(ONE) | {"fields": {"title": "T"}}, song(y) | {"fields": {"title": "T"}}]
     a2 = entry(A, 2, 1, "tags", *both)
     a3 = entry(A, 3, 2, "move", {"from": y, "to": ONE, "hash": F1.hash})
-    b = entry(B, 1, 9, "tags", {"path": "Elsewhere.flac", "hash": F1.hash, "fields": {"year": 1}},
-              seen={A: 3})  # fmt: skip
-    out = outcomes(BASE, [a1, a2, a3, b])
-    assert set(out.library.files) == {ONE, TWO} and out.conflicts == ()
-    f = out.library.files[ONE]
-    assert (f.added, f.fields["title"], f.fields["year"]) == (0, "T", 1)
-    assert (y, F1.hash) in out.names[ONE]
+    out = outcomes(BASE, [a1, a2, a3])
+    moved = "Lumen Drift/Glass Harbor/01 Tidewater (Desktop).flac"
+    assert set(out.library.files) == {ONE, TWO, moved}
+    assert [c.field for c in out.conflicts] == [FILES]
+    assert out.library.files[ONE].fields["title"] == out.library.files[moved].fields["title"] == "T"
+    assert (y, F1.hash) in out.names[moved] and out.library.files[moved].added == T + 99
 
 
 def test_the_same_file_added_at_one_path_later_keeps_the_first_adds_time():
@@ -1226,7 +1226,7 @@ def test_a_change_found_only_by_audio_several_files_hold_is_passed_by_not_guesse
         assert set(out.library.files) == {"f/X.flac", "é/X.flac"} and out.trashed == ()
         assert [p.why for p in out.passed] == ["names audio several files hold: which is unknown"]
     one = outcomes(Library({"f/X.flac": X4}), [trash])  # one file of that audio: found
-    assert one.library.files == {} and one.trashed == (X4,)
+    assert one.library.files == {} and [t.sha256 for t in one.trashed] == [X4.sha256]
 
 
 def test_a_name_two_files_held_is_the_one_its_author_saw_there():
@@ -1279,7 +1279,8 @@ def test_a_file_moved_off_its_renamed_name_stays_where_it_went_when_the_plain_on
     assert set(out.library.files) == {"a/S.flac", "elsewhere/Mine.flac"}
     assert [c.field for c in out.conflicts] == []
     out = outcomes(base, [b1, c1, c2])
-    assert set(out.library.files) == {"elsewhere/Mine.flac"} and out.trashed == (x,)
+    assert set(out.library.files) == {"elsewhere/Mine.flac"}
+    assert [(t.path, t.sha256) for t in out.trashed] == [("a/S.flac", x.sha256)]
 
 
 @pytest.mark.parametrize(
@@ -1302,3 +1303,66 @@ def test_a_change_naming_a_path_not_under_the_root_or_in_musikatas_own_is_passed
     out = outcomes(BASE, changes)
     assert out.library == BASE
     assert [p.why for p in out.passed] == ["isn't a path under the root"] * 3
+
+
+def test_an_exact_duplicate_trashed_is_reported_trashed_at_its_path():
+    """Finding 8: of two copies of one file, the one trashed is in the trash, by its path, though
+    a file of its bytes stays."""
+    base = Library({"a/X.flac": X4, "b/X copy.flac": X4})
+    out = outcomes(base, [entry(A, 1, 0, "trash", {"path": "b/X copy.flac", "hash": X4.hash})])
+    assert out.library.files == {"a/X.flac": X4}
+    assert out.trashed == (merge.Trashed(**X4.__dict__, path="b/X copy.flac"),)
+
+
+def test_two_copies_tagged_apart_and_moved_to_one_path_on_two_computers_stay_two():
+    """Finding 8: two exact copies of one file, each tagged since, moved to one path by two
+    computers apart: two files, each keeping its tags; none lost unlisted."""
+    base = Library({"album/S.flac": X4, "best of/S.flac": X4})
+    e1 = entry(A, 1, 0, "tags", {"path": "album/S.flac", "hash": X4.hash,
+                                 "fields": {"album": "Album", "rating": 5}})  # fmt: skip
+    e2 = entry(A, 2, 1, "tags", {"path": "best of/S.flac", "hash": X4.hash,
+                                 "fields": {"album": "Best Of", "rating": 2}})  # fmt: skip
+    m1 = entry(A, 3, 10, "move", {"from": "album/S.flac", "to": "all/S.flac", "hash": X4.hash})
+    m2 = entry(B, 1, 20, "move", {"from": "best of/S.flac", "to": "all/S.flac", "hash": X4.hash},
+               seen={A: 2})  # fmt: skip
+    out = outcomes(base, [e1, e2, m1, m2])
+    files = out.library.files
+    assert set(files) == {"all/S.flac", "all/S (Laptop).flac"} and out.trashed == ()
+    assert {f.fields["album"] for f in files.values()} == {"Album", "Best Of"}
+
+
+def test_the_same_file_added_twice_with_other_kept_values_is_one_file_and_each_value_listed():
+    """Findings 8 and 11: one file added at one path on two computers is one file (a file entry
+    on a file unchanged since); where their values kept beside it differ (a rating), the latest
+    lands and both are listed. A file entry on a file changed since is a second file."""
+    n = "a/N.flac"
+    add_n = {"path": n, "sha256": X4.sha256, "size": 1, "hash": X4.hash}
+    fa = entry(A, 1, 10, "file", add_n | {"fields": {"rating": 5, "title": "N"}})
+    fb = entry(B, 1, 20, "file", add_n | {"fields": {"rating": 1, "title": "N"}})
+    out = outcomes(Library(), [fa, fb])
+    assert set(out.library.files) == {n} and out.library.files[n].fields["rating"] == 1
+    (c,) = out.conflicts
+    assert (c.field, [i.value for i in c.items]) == ("rating", [1, 5])
+    base = Library({n: X4})
+    edited = entry(A, 1, 0, "tags", {"path": n, "hash": X4.hash, "fields": {"title": "Edited"}})
+    again = entry(B, 1, 5, "file", add_n | {"fields": dict(X4.fields)})
+    out = outcomes(base, [edited, again])
+    assert set(out.library.files) == {n, "a/N (Laptop).flac"}
+
+
+def test_one_entry_setting_a_field_twice_lands_its_later_change():
+    twice = entry(
+        A, 1, 0, "tags", song() | {"fields": {"year": 1}}, song() | {"fields": {"year": 2}}
+    )
+    out = outcomes(BASE, [twice])
+    assert out.library.files[ONE].fields["year"] == 2 and out.conflicts == ()
+
+
+def test_a_file_added_on_one_from_before_the_log_with_another_kept_value_sets_it():
+    """Finding 8: a file entry joining a file from before the log, the same bytes, gives its own
+    kept values (a rating), as a change of them would."""
+    base = Library({"a/N.flac": X4})
+    add_n = {"path": "a/N.flac", "sha256": X4.sha256, "size": 1, "hash": X4.hash}
+    out = outcomes(base, [entry(A, 1, 0, "file", add_n | {"fields": {"title": "X", "rating": 4}})])
+    assert set(out.library.files) == {"a/N.flac"}
+    assert out.library.files["a/N.flac"].fields == {"title": "X", "rating": 4}

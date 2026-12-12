@@ -34,8 +34,9 @@ makes changes as entries from what its folder holds (`edit`, `rate`, `move`, `tr
 once every entry it had seen is applied (`merge.ready`), and whatever it applies, its own or what
 arrives, lands through `merge.land` over every entry it has applied; a file
 gone from its folder goes into its trash when the merge says a rule sent it there, and is counted
-`lost` when not, and each file in a folder checked to hold a whole hash some file of its audio was
-made with (`impossible` when not).
+`lost` when not (each file found again by path and whole hash, two copies of one file two), and
+each file in a folder checked to hold a whole hash some file of its audio was made with
+(`impossible` when not).
 
 It carries the song record (#179, S4): each copy's record (`record.Record`) is what its folder held
 when it last logged, brought up to date with every batch it lands (A8.13). A copy's scan finds its
@@ -58,6 +59,7 @@ from __future__ import annotations
 import hashlib
 import heapq
 import random
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -94,6 +96,30 @@ def rows_of(library: merge.Library | dict[str, merge.File]) -> list[tuple[str, r
         (p, record.Row(p, f.size, f.hash, f.sha256, f.nonsound, f.fields, f.added or None))
         for p, f in sorted(files.items())
     ]
+
+
+def _found(
+    path: str,
+    f: merge.File,
+    after: list[tuple[str, merge.File]],
+    ruled: list[tuple[str, merge.Trashed]],
+) -> str | None:
+    """Where a file a folder held is after a landing, found by path and whole hash: "here" (the
+    same path and bytes, the same bytes elsewhere, or changed in place by an entry, its origin the
+    same) or "trash" (a rule sent it there, by path and bytes, else its origin); None: lost. The
+    match is taken out of its list, so two copies of one file are two."""
+    tests: list[Callable[[str, merge.File], bool]] = [
+        lambda p, g: (p, g.sha256) == (path, f.sha256),
+        lambda p, g: g.sha256 == f.sha256,
+        lambda p, g: g.origin == f.origin,
+    ]
+    for test in tests:
+        for where, pool in (("here", after), ("trash", ruled)):
+            for i, (p, g) in enumerate(pool):
+                if test(p, g):
+                    del pool[i]
+                    return where
+    return None
 
 
 def file_of(r: record.Row) -> merge.File:
@@ -573,13 +599,14 @@ class Sim:
             return
         c = self.copies[i]
         out = merge.land(c.base or self.base, self.applied(i), self.ahead(i))
-        before = {f.origin: f for f in c.folder.files.values()}
-        after = {f.origin for f in out.library.files.values()}
-        ruled = {f.origin for f in out.trashed}
-        for origin, f in before.items():
-            if origin not in after:
-                (c.trash if origin in ruled else c.lost).append(f)
-        c.trash = [f for f in c.trash if f.origin not in after]
+        after = list(out.library.files.items())
+        ruled = [(t.path, t) for t in out.trashed]
+        for path, f in sorted(c.folder.files.items()):  # each file found again, once
+            where = _found(path, f, after, ruled)
+            if where != "here":
+                (c.lost if where is None else c.trash).append(f)
+        now = {f.origin for f in out.library.files.values()}
+        c.trash = [f for f in c.trash if f.origin not in now]
         for path, f in out.library.files.items():  # a whole hash is one audio's: no file made up
             if self.wholes.get(f.sha256, f.hash) != f.hash:
                 c.impossible.append((path, f))

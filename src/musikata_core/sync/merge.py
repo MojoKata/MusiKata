@@ -44,9 +44,10 @@ told); else the file at the path (replaced since):
   the song never held is passed by;
 - **two files at one path**, placed there by a `file`, `replace` or `move` with different content:
   both kept, the later placed renamed (`renamed`) after its entry's `name`, the one from before the
-  log the earliest; one file when both arrived as the same (one whole hash when placed, `origin`),
-  whatever was done to either since, counting from its earliest add. Two `replace`s of one song
-  made apart are two files at its path;
+  log the earliest; one file only when a `file` entry puts the same bytes (whole hash) where a file
+  was put (by the base or a `file` entry) and nothing changed since, counting from its earliest
+  add, a value kept beside it the two gave otherwise listed; a move never makes two files one.
+  Two `replace`s of one song made apart are two files at its path;
 - `trash` (`path`, `hash`): the song goes to the trash unless a change that keeps it (`tags`,
   `rating`, `move`, `replace`, `outside`) was made apart from the trash, or after it; then the
   change wins, the song stays (and goes back to the copy that removed it) and it is listed. When the
@@ -301,14 +302,22 @@ class Passed:
 
 
 @dataclass(frozen=True)
+class Trashed(File):
+    """A file a rule sent to the trash (Move to trash, a song's old audio), as it was and where."""
+
+    path: str = ""
+
+
+@dataclass(frozen=True)
 class Outcome:
     """What the entries make of the library: the files and values (`library`), the files a rule
-    moved to the trash (Move to trash, a song's old audio), what lost (`conflicts`), the changes
+    moved to the trash, each with where it was (Move to trash, a song's old audio; a file of the
+    same bytes as one that stays included), what lost (`conflicts`), the changes
     passed by, for each path the paths and hashes its file was ever named by (`names`), and
     those the files in the trash were (`gone`)."""
 
     library: Library
-    trashed: tuple[File, ...]
+    trashed: tuple[Trashed, ...]
     conflicts: tuple[Conflict, ...]
     passed: tuple[Passed, ...]
     names: Mapping[str, frozenset[tuple[str, str]]]
@@ -489,7 +498,7 @@ class _Landing:
         self.hashed: dict[str, set[int]] = {}
         self.landing: Ref | None = None  # the entry landing now
         self.merged: dict[int, int] = {}  # a file found one with another: which
-        self.replaced: list[File] = []
+        self.replaced: list[tuple[str, File]] = []  # each old file a replacement took off
         self.values: dict[tuple[str, str], list[Item]] = {}
         self.passed: list[Passed] = []
         self.base_values = dict(base.values)
@@ -512,7 +521,7 @@ class _Landing:
         if self._base and path not in self.at:
             self._occupy(s, path)
         else:
-            self._put(s, path)
+            self._put(s, path, join=not self._base)
         return s
 
     def _name(self, s: _Song) -> None:
@@ -564,16 +573,15 @@ class _Landing:
         log the earliest, then the latest of the entries that placed them."""
         return (*(s.placer.latest if s.placer else (-1, "", 0)), s.sid)
 
-    def _put(self, s: _Song, path: str) -> None:
-        """`s` at `path`: one file with the one there when the same, else the later of the two
-        renamed."""
+    def _put(self, s: _Song, path: str, join: bool = False) -> None:
+        """`s` at `path`: placed by a file entry (`join`) on a file of the same bytes unchanged
+        since, one file with it; else the later of the two renamed (a move never makes two files
+        one: they may have been changed apart)."""
         o = self._occupant(s, path)
         if o is None:
             self._occupy(s, path)
             return
-        if (
-            o.path == path and o.file.origin == s.file.origin
-        ):  # one file, whatever was done to either since
+        if join and o.path == path and self._unchanged(o) and o.file.sha256 == s.file.sha256:
             self._merge(s, o)
             return
         group = self.groups.setdefault(path, [])
@@ -591,20 +599,33 @@ class _Landing:
         name = later.placer.name if later.placer else ""
         self._occupy(later, renamed(target, name, self._taken))
 
+    @staticmethod
+    def _unchanged(s: _Song) -> bool:
+        """Whether `s` is where it was put (the base's, or a file entry's), and nothing changed
+        its bytes since (no field, no outside change, not replaced, not moved there)."""
+        put = s.placer is None or s.placer.kind == logs.FILE
+        return put and not s.fields and not s.outside and s.file.sha256 == s.file.origin
+
     def _merge(self, s: _Song, into: _Song) -> None:
-        """`s` is the file already at its path: one file, counting from its earliest add."""
+        """`s`, just added, is the file already at its path (the same bytes, unchanged since): one
+        file, counting from its earliest add. A value kept beside it that the two adds gave
+        otherwise (a rating) is set as two changes made apart: the latest lands, both listed."""
         self._free(s)
         self.merged[s.sid] = into.sid
         if s.file.added < into.file.added:
             into.file = File(**{**into.file.__dict__, "added": s.file.added})
-        into.names |= s.names
-        for name in s.names:
-            self._learn(into, *name)
-        for f, items in s.fields.items():
-            into.fields[f] = self._frontier(into.fields.get(f, []), *items)
-        into.outside = self._frontier(into.outside, *s.outside)
-        into.trashes += s.trashes
-        into.keeps += s.keeps
+        for known in sorted(s.names):
+            self._learn(into, *known)
+        theirs, mine = into.file.fields, s.file.fields
+        for key in sorted(set(theirs) | set(mine)):
+            if canonical(theirs.get(key)) == canonical(mine.get(key)):
+                continue
+            had = []
+            if into.placer is not None:
+                p = into.placer
+                had = [Item(p.ref, p.computer, p.time, theirs.get(key), p.kind)]
+            assert s.placer is not None  # a file entry's
+            into.fields[key] = self._set(had, s.placer, mine.get(key), theirs.get(key))
 
     def _move(self, s: _Song, path: str) -> None:
         """`s` moved to `path` by a move that won: off a name it was renamed to, it is no longer
@@ -711,10 +732,9 @@ class _Landing:
     def _frontier(self, frontier: list[Item], *items: Item) -> list[Item]:
         """The values kept once `items` are set: each kept while none set after seeing it."""
         out = list(frontier)
-        for item in items:
-            if any(x.ref == item.ref for x in out):
-                continue
-            out = [x for x in out if not self.causal.before(x.ref, item.ref)] + [item]
+        for item in items:  # one entry setting a value twice: its later change
+            out = [x for x in out if x.ref != item.ref and not self.causal.before(x.ref, item.ref)]
+            out.append(item)
         return out
 
     @staticmethod
@@ -839,7 +859,7 @@ class _Landing:
         new rip the later, renamed), never in the trash."""
         old, placer = next(x for x in s.old if x[0].ident == ident)
         s.old.remove((old, placer))
-        self.replaced = [f for f in self.replaced if f is not old]
+        self.replaced = [x for x in self.replaced if x[1] is not old]
         kept = File(now[0], old.size, old.hash, old.fields, now[1], old.added, old.origin)
         spun = self._spin(s, kept, placer, {n for n in s.names if n[1] == ident})
         spun.outside = self._set([], e, now, (old.sha256, old.nonsound))
@@ -870,7 +890,7 @@ class _Landing:
             self._keep(s, e)
             return
         gone = self._now(s)
-        self.replaced.append(gone)
+        self.replaced.append((s.path, gone))
         s.old.append((gone, s.placer))
         for name, value in sorted(new.fields.items()):  # the new file's own; the rest stay
             s.fields[name] = self._set(s.fields.get(name, []), e, value, s.file.fields.get(name))
@@ -968,7 +988,7 @@ class _Landing:
             if s.sid in self.merged:
                 continue
             if s.trashed:
-                trashed.append(self._now(s))
+                trashed.append((s.path, self._now(s)))
                 gone |= s.names
             else:
                 files[s.path] = self._now(s)
@@ -976,20 +996,22 @@ class _Landing:
         values = dict(base.values)
         for k, frontier in self.values.items():
             values[k] = self._winner(frontier).value
-        seen: set[str] = set()
-        kept = []
-        for f in trashed:  # each file once, and none still in the folder
-            if f.origin not in seen and all(f.origin != x.origin for x in files.values()):
-                seen.add(f.origin)
-                kept.append(f)
+        kept: dict[tuple[str, str, int, str], Trashed] = {}
+        for p, f in trashed:  # each file once: a song, and each old file its replacements took off
+            t = Trashed(**f.__dict__, path=p)
+            kept.setdefault(_trash_order(t), t)
         return Outcome(
             Library(dict(sorted(files.items())), dict(sorted(values.items()))),
-            tuple(kept),
+            tuple(kept[k] for k in sorted(kept)),
             tuple(self.conflicts()),
             tuple(self.passed),
             names,
             frozenset(gone),
         )
+
+
+def _trash_order(t: Trashed) -> tuple[str, str, int, str]:
+    return (t.path, t.sha256, t.added, canonical(dict(t.fields)))
 
 
 def _read(e: logs.Entry, ahead: Collection[Ref]) -> _E | None:
