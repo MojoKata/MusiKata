@@ -806,7 +806,9 @@ class Session:
             have, self._their_have = frozenset(self._their_have), set()
             self.theirs |= have
             self._send_lacking(step, have)
-            if have - self.records.fingerprints:  # it holds some this side lacks: ask for them
+            # it holds some this side lacks: ask for them, unless what this side holds was said
+            # already (the other has it, and answers it; saying it again would go on for ever)
+            if have - self.records.fingerprints and self.records.fingerprints != self._said_have:
                 self._say_have(step)
 
     def _send_lacking(self, step: Step, have: frozenset[str]) -> None:
@@ -835,8 +837,9 @@ class Session:
 
     def hold(self, records: cluster_.Records) -> Step:
         """The copy's records as they stand now (grown through another connection, or made here):
-        the session checks keys against them from now on; once ready, it says `records` again so
-        the other asks for what it lacks, and ends when they take either side out."""
+        the session checks keys against them from now on; once ready, it says `records` again and
+        sends the other what it lacks of them, as far as the other said what it holds, and ends
+        when they take either side out."""
         step = Step()
         if self.closed:
             return step
@@ -844,6 +847,7 @@ class Session:
         self.cluster = records.to_session()
         if self.ready and records.fingerprints != self._said_have and not self._still_in(step):
             self._say_have(step)
+            self._send_lacking(step, self.theirs)  # what it grew by, to the other, which said
         return step
 
     def _begin_pairing(self, step: Step, computer: str | None) -> None:
@@ -930,7 +934,7 @@ class Session:
         return round(self.clock.now().timestamp() * 1000)
 
 
-_ROOM = wire.MAX_JSON - 4096  # what a message's records may take, its other fields aside
+_ROOM = wire.ROOM  # what a message's records may take, its other fields aside
 HAVE_CHUNK = 12_000  # fingerprints in one `records` (67 bytes each in JSON: about 800 KB)
 
 

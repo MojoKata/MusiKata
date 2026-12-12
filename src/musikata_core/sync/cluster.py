@@ -75,6 +75,7 @@ REMOVED, LEFT, VOID = "removed", "left", "void"
 
 # why a record is refused
 ANOTHER_CLUSTER = "another cluster"
+TOO_BIG = "too big to pass on"
 REMOVED_NAME = "a name by a removed key"
 REMOVED_AGAIN = "a removed key's removal of a key it has removed already"
 REMOVED_UNKNOWN = "a removed key's removal of a key no record brings"
@@ -535,6 +536,13 @@ def check(record: Record, cluster: str, key_of: Callable[[str], bytes | None]) -
 # ---------- making one
 
 
+def _too_big(record: Record) -> str | None:
+    """Why a record can't be kept: one no message could carry on (wire.ROOM), which the copies
+    holding it would offer each other for ever."""
+    size = len(json.dumps(record.to_json(), ensure_ascii=False, separators=(",", ":")).encode())
+    return TOO_BIG if size > wire.ROOM else None
+
+
 def _make[R: Record](key: keys.Key, record: R) -> R:
     return replace(record, signature=keys.sign(key, record.kind, record.body()))
 
@@ -772,7 +780,7 @@ class Records:
                         held[fp] = replace(held[fp], extra=merged)
                         joined = True
                     continue
-                reason = check(record, self.cluster, known.get)
+                reason = check(record, self.cluster, known.get) or _too_big(record)
                 if reason == UNKNOWN_SIGNER:
                     continue
                 del pending[fp]

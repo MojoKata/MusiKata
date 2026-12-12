@@ -45,6 +45,7 @@ JSON = 1
 DATA = 2
 MAX_JSON = 1 << 20  # 1 MiB: a JSON message's body at most
 MAX_DATA = 1 << 18  # 256 KiB: a data frame's body at most
+ROOM = MAX_JSON - 4096  # what one item a message carries (a cluster's record) may take
 _MAX_LENGTH = {JSON: MAX_JSON, DATA: MAX_DATA}
 MAX_FILE = 1 << 53  # the most data one message may name: JSON's exact integers
 MAX_DEPTH = 32  # objects and lists inside each other, the message's own object counted

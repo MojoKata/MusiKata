@@ -1295,8 +1295,9 @@ def test_hold_says_records_again_only_when_they_grew():
     pipe = Pipe(caller_records=records, listener_records=records).run()
     assert pipe.caller.hold(records).send == []
     grown = records.add([named("B", "New", T + 9)]).records
-    (said,) = pipe.caller.hold(grown).send
+    said, pushed = pipe.caller.hold(grown).send
     assert said["type"] == "records" and grown.held.keys() == set(said["have"])
+    assert pushed["records"] == [named("B", "New", T + 9).to_json()]  # what the other lacks
 
 
 def test_a_session_without_records_answers_records_as_a_type_it_doesnt_know():
@@ -1842,3 +1843,43 @@ def test_lacking_records_go_a_message_at_a_time_each_taken_bringing_the_next(mon
         assert sum(1 for m in frames if isinstance(m, dict) and m.get("records")) <= 1
         pipe.out(to, pipe.side(to).receive(data))
     assert pipe.caller.records.fingerprints == mine.fingerprints
+
+
+# ---------- no exchange without end (review, finding 4)
+
+
+def unsendable():
+    """A removal listing so many introductions that no message carries it on."""
+    listed = [f"{i:064x}" for i in range(16_000)]
+    return cluster.remove(KEY["A"], CLUSTER, FP["B"], ID["B"], listed, T + 7)
+
+
+def test_a_record_no_message_could_carry_on_is_refused_on_receipt():
+    r = unsendable()
+    assert len(json.dumps(r.to_json())) > wire.ROOM
+    added = held(intro("A", "B")).add([r.to_json()])
+    assert [x.reason for x in added.refused] == [cluster.TOO_BIG] and not added.kept
+
+
+def test_two_copies_each_holding_a_record_it_cant_send_stop_saying_records():
+    """Review finding 4: each `records` listing one the receiver lacked was answered with another
+    `records`, for ever. Now a side says what it holds again only once it has changed."""
+    base = held(intro("A", "B"), intro("A", "C"))
+    big = unsendable()
+    listed = [f"{i:064x}" for i in range(16_001)]
+    other = cluster.remove(KEY["C"], CLUSTER, FP["B"], ID["B"], listed, T + 8)
+    a = Records(FOUNDING, {**base.held, big.fingerprint: big})  # held before the cap, by hand
+    c = Records(FOUNDING, {**base.held, other.fingerprint: other})
+    pipe = Pipe(caller="C", listener="A", caller_records=c, listener_records=a)
+    pipe.out("listener", pipe.listener.start())
+    pipe.out("caller", pipe.caller.start())
+    for _ in range(50):
+        if not pipe.queue:
+            break
+        to, data = pipe.queue.pop(0)
+        pipe.out(to, pipe.side(to).receive(data))
+    assert not pipe.queue
+    records_said = [
+        m for m in pipe.sent["caller"] + pipe.sent["listener"] if m["type"] == "records"
+    ]
+    assert len(records_said) <= 4
