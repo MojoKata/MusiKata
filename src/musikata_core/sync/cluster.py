@@ -1506,6 +1506,8 @@ class Kept:
     delivered: frozenset[str] = frozenset()  # the removals this copy made that are delivered
     # the clusters this copy left, kept aside only to hand out the removals it made there (A8.9)
     aside: tuple[Aside, ...] = ()
+    # records of kinds a later version made, kept as read and written back (A2.10), never used
+    later: tuple[Mapping[str, Any], ...] = ()
 
 
 _FILE_FIELDS = (
@@ -1526,7 +1528,8 @@ def from_file(data: object) -> Kept:
     """cluster.json's content (the object `store.parse_json` read; None when the file is missing
     or broken): its records read and checked, those that fail dropped and said; what is worked out
     from them (the members, the keys removed) never read, as the records say it; the notice kept
-    while its removal is held; fields it doesn't know kept."""
+    while its removal is held; fields it doesn't know kept, and records of kinds it doesn't know
+    (a later version's) kept as they are, to be written back (A2.10)."""
     if not isinstance(data, Mapping):
         return Kept(None)
     problems: list[str] = []
@@ -1536,6 +1539,12 @@ def from_file(data: object) -> Kept:
         return Kept(None, unknown=unknown, problems=("records isn't a list",))
     named = data.get("cluster")
     named = named if isinstance(named, str) and _HEX64.fullmatch(named) else None
+    later = tuple(
+        i for i in items if isinstance(i, Mapping) and isinstance(i.get("kind"), str)
+        and i["kind"] not in KINDS
+    )[:MAX_OUT]  # fmt: skip
+    passed = {id(i) for i in later}
+    items = [i for i in items if id(i) not in passed]
     added = take(items, named)
     if added is None:
         return Kept(None, unknown=unknown, problems=("no founding of its cluster",))
@@ -1588,8 +1597,9 @@ def from_file(data: object) -> Kept:
     elif done is not None:
         problems.append("delivered isn't a list: dropped")
     return Kept(
-        records, notice, closed, unknown, member_unknown, tuple(problems), delivered, tuple(aside)
-    )
+        records, notice, closed, unknown, member_unknown, tuple(problems), delivered, tuple(aside),
+        later,
+    )  # fmt: skip
 
 
 def to_file(kept: Kept) -> dict[str, Any]:
@@ -1617,7 +1627,7 @@ def to_file(kept: Kept) -> dict[str, Any]:
             for m in c.members
         ],
         "removed": sorted(c.removed),
-        "records": kept.records.to_json(),
+        "records": [*kept.records.to_json(), *kept.later],
     }
     if kept.notice is not None:
         out["notice"] = {"removal": kept.notice, "closed": kept.closed}

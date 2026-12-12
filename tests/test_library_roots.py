@@ -220,21 +220,51 @@ def opened(tmp_path):
     return root, base, caches, found.key
 
 
-def test_an_empty_root_takes_the_id_its_index_and_caches_moving_with_it(tmp_path):
+def test_an_empty_root_takes_the_id_and_its_open_index_stays_for_the_sweep(tmp_path):
+    """R20.11, A2.9: root.json takes the id, its other fields kept; the index and caches the app
+    has open stay where they are (moved under it, the open index failed its next write: the
+    review of S3, finding 12), and the root opened again under the new id gets one of its own."""
     root, base, caches, old = opened(tmp_path)
-    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches))
+    assert roots.adopt(str(root), NEW, str(base), lambda: True)
     meta = json.loads((root / ".musikata" / "root.json").read_text())
     assert meta == {"format": 1, "id": NEW, "later": 1}  # its other fields kept
-    assert (base / NEW / "musikata.db").read_text() == "index" and not (base / old).exists()
-    assert (caches / NEW).is_dir() and not (caches / old).exists()
+    assert (base / old / "musikata.db").read_text() == "index" and (caches / old).is_dir()
     again = roots.find_index(str(root), str(base), FakeClock())
     assert again.key == NEW and again.folder == str(base / NEW)
+    assert not (base / NEW / "musikata.db").exists()  # a new index, made as the root opens
+
+
+def test_a_root_json_of_a_later_version_isnt_rewritten(tmp_path):
+    """A2.10: a later version's root.json may mean more than this one knows: refused."""
+    root, base, caches, old = opened(tmp_path)
+    meta = root / ".musikata" / "root.json"
+    meta.write_text(json.dumps({"format": 2, "id": old, "future": {"x": 1}}))
+    before = meta.read_text()
+    assert not roots.adopt(str(root), NEW, str(base), lambda: True)
+    assert meta.read_text() == before
+
+
+def test_root_json_is_written_through_a_temporary_file_of_its_own_and_flushed(
+    tmp_path, monkeypatch
+):
+    """A2.8 (the review of S3, finding 12): a fixed temporary name was followed if something was
+    put there; the file wasn't flushed to the disk before it was moved over."""
+    root, base, caches, old = opened(tmp_path)
+    meta = root / ".musikata" / "root.json"
+    trap = tmp_path / "elsewhere"
+    (root / ".musikata" / "root.json.tmp").symlink_to(trap)  # the old fixed name
+    synced = []
+    real = os.fsync
+    monkeypatch.setattr(os, "fsync", lambda fd: (synced.append(fd), real(fd)))
+    assert roots.adopt(str(root), NEW, str(base), lambda: True)
+    assert json.loads(meta.read_text())["id"] == NEW and synced and not trap.exists()
+    assert [n for n in os.listdir(root / ".musikata") if n.endswith(".tmp")] == ["root.json.tmp"]
 
 
 def test_a_root_not_empty_at_that_moment_is_refused_and_nothing_written(tmp_path):
     root, base, caches, old = opened(tmp_path)
     before = (root / ".musikata" / "root.json").read_text()
-    assert not roots.adopt(str(root), NEW, str(base), lambda: False, str(caches))
+    assert not roots.adopt(str(root), NEW, str(base), lambda: False)
     assert (root / ".musikata" / "root.json").read_text() == before
     assert (base / old).is_dir() and not (base / NEW).exists()
 
@@ -259,35 +289,11 @@ def test_a_library_another_root_here_holds_isnt_taken_and_nothing_written(tmp_pa
     caplog.set_level("INFO")
     assert roots.held_elsewhere(str(root), NEW, str(base)) == os.path.realpath(other)
     assert roots.held_elsewhere(str(other), NEW, str(base)) is None  # itself
-    assert not roots.adopt(str(root), NEW, str(base), lambda: asked.append(1) or True, str(caches))
+    assert not roots.adopt(str(root), NEW, str(base), lambda: asked.append(1) or True)
     assert (root / ".musikata" / "root.json").read_text() == before and asked == []
     assert (base / old).is_dir() and "holds that library already" in caplog.text
     shutil.rmtree(other)  # that root gone: its index is a long-gone root's, left to the sweep
     assert roots.held_elsewhere(str(root), NEW, str(base)) is None
-
-
-def test_another_index_of_that_library_here_leaves_the_old_one_to_the_sweep(tmp_path, caplog):
-    root, base, caches, old = opened(tmp_path)
-    (base / NEW).mkdir()
-    (base / NEW / "musikata.db").write_text("the other copy's")
-    caplog.set_level("INFO")
-    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches))
-    assert (base / NEW / "musikata.db").read_text() == "the other copy's"
-    assert (base / old).is_dir() and "is left" in caplog.text
-
-
-def test_an_index_that_cant_move_is_left_and_the_id_taken_all_the_same(tmp_path, monkeypatch):
-    root, base, caches, old = opened(tmp_path)
-
-    def refuse(a, b):
-        if str(a).startswith(str(base)) or str(a).startswith(str(caches)):
-            raise PermissionError(13, "in use")
-        return real(a, b)
-
-    real = os.replace
-    monkeypatch.setattr(os, "replace", refuse)
-    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches))
-    assert roots.root_id(str(root)) == NEW and (base / old).is_dir()
 
 
 def test_a_root_json_that_cant_be_written_refuses_the_id(tmp_path, monkeypatch):
@@ -297,19 +303,9 @@ def test_a_root_json_that_cant_be_written_refuses_the_id(tmp_path, monkeypatch):
     assert (base / old).is_dir()
 
 
-def test_a_copys_index_moves_under_the_id_it_takes(tmp_path):
-    """The index a copy has by its path (A2.9) is the one that moves when it takes an id."""
-    root, base, caches, old = opened(tmp_path)
-    key = roots.copy_key(old, str(root))
-    (base / key).mkdir()
-    (base / key / "musikata.db").write_text("the copy's")
-    assert roots.adopt(str(root), NEW, str(base), lambda: True, str(caches), key)
-    assert (base / NEW / "musikata.db").read_text() == "the copy's" and (base / old).is_dir()
-
-
-def test_a_root_with_no_id_of_its_own_moves_its_path_keyed_index(tmp_path):
+def test_a_root_with_no_id_of_its_own_takes_one(tmp_path):
     root, base = tmp_path / "music", tmp_path / "roots"
     root.mkdir()
     (base / roots.path_key(str(root))).mkdir(parents=True)
     assert roots.adopt(str(root), NEW, str(base), lambda: True)
-    assert (base / NEW).is_dir() and roots.root_id(str(root)) == NEW
+    assert roots.root_id(str(root)) == NEW and (base / roots.path_key(str(root))).is_dir()

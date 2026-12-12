@@ -40,8 +40,8 @@ reach it (`network_changed`, from `QNetworkInformation` in `app`).
 - **The card's sync icon** (R20.7, L39-sync-card) shows once the library is paired, and only then:
   its tooltip is the state's; the green line runs only while songs move (#179).
 - **A folder given another library id** by pairing (R20.11: an empty folder takes the other's)
-  has its index moved under the new id (A2.9): once the panel and the request are closed, the app
-  opens the root again over it (`indexMoved`)."""
+  has its index under the new id from then on (A2.9): once the panel and the request are closed,
+  the app opens the root again, under that id (`indexMoved`)."""
 
 from __future__ import annotations
 

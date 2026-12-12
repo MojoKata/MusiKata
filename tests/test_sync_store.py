@@ -15,7 +15,7 @@ import time
 
 import pytest
 
-from musikata_core.sync import keys, store
+from musikata_core.sync import cluster, keys, store
 from musikata_core.sync.store import (
     BROKEN,
     KEY_FILE,
@@ -658,3 +658,44 @@ def test_a_key_that_cant_be_set_aside_stays_and_says_why(tmp_path, monkeypatch):
         store.renew_key(str(tmp_path), old)
     monkeypatch.undo()
     assert load_key(str(tmp_path)).key.public == old.public
+
+
+def test_a_key_renewed_first_by_another_musikata_is_used_and_the_old_one_kept(tmp_path):
+    """The review of S3, finding 12: a second MusiKata, still holding the old key, renewed it
+    again: the new key was set aside under the old one's name, and the old key lost."""
+    old = load_key(str(tmp_path), new_key=made).key
+    first = keys.key_from_seed(bytes([7]) * 32)
+    store.renew_key(str(tmp_path), old, new_key=lambda: first)
+    aside = tmp_path / store.REMOVED_KEY.format(keys.fingerprint(old.public)[:16])
+    found = store.renew_key(str(tmp_path), old, new_key=lambda: keys.key_from_seed(bytes([8]) * 32))
+    assert found.key.public == first.public and not found.made
+    assert keys.key_from_pem(aside.read_bytes()).public == old.public
+    assert load_key(str(tmp_path)).key.public == first.public
+
+
+def test_a_new_key_that_cant_be_made_puts_the_old_one_back(tmp_path, monkeypatch):
+    """renew_key's word: on KeyStoreError the old key file is where it was."""
+    old = load_key(str(tmp_path), new_key=made).key
+    monkeypatch.setattr(store, "_create_key", lambda folder, path, key: False)
+    monkeypatch.setattr(store, "_read_key_file", lambda path: (_ for _ in ()).throw(
+        KeyStoreError("is being written")))  # fmt: skip
+    with pytest.raises(KeyStoreError):
+        store.renew_key(str(tmp_path), old)
+    monkeypatch.undo()
+    assert load_key(str(tmp_path)).key.public == old.public
+
+
+def test_a_cluster_json_holding_no_usable_records_is_set_aside_before_a_write(tmp_path):
+    """The review of S3, finding 12: a cluster.json whose founding no longer checks (bit rot, a
+    hand edit) read as OK with no records, and a pairing wrote over it; it is set aside first."""
+    records = [r.to_json() for r in two_members()]
+    records[0] = {**records[0], "signature": "00" * 64}  # the founding
+    path = store.cluster_path(str(tmp_path))
+    os.makedirs(os.path.dirname(path))
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"format": 1, "records": records}, f)
+    found = store.load_cluster(str(tmp_path))
+    assert found.kept.records is None and found.state == store.BROKEN and found.writable
+    fresh = cluster.Kept(two_members())
+    assert store.save_cluster(str(tmp_path), fresh, found.state) == ""
+    assert json.loads(_text(path + store.BROKEN_SUFFIX))["records"] == records

@@ -1867,8 +1867,8 @@ class Session(QObject):
 
     def reload(self) -> None:
         """The root opened again in the window's place (R20.11, A2.9): pairing gave its empty
-        folder the other copy's library id, and moved its index under that id, so the index is
-        opened where it is now; Settings, open at Sync, opens there again. A window released
+        folder the other copy's library id, so it is opened under that id, with an index of its
+        own (A2.9); Settings, open at Sync, opens there again. A window released
         meanwhile opens it again as it is made (`reopen`)."""
         if self.root is None or self.shell is None:
             return

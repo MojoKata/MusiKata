@@ -5,10 +5,13 @@ its own, kept under the id and its path."""
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import hashlib
 import json
 import logging
 import os
+import secrets
 import shutil
 import sys
 import uuid
@@ -16,7 +19,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from .clock import Clock
+from .clock import Clock, SystemClock
 
 log = logging.getLogger(__name__)
 KEEP = timedelta(days=180)  # an index not opened for longer is removed (A2.9)
@@ -112,16 +115,34 @@ def _read_json(path: str) -> dict[str, object] | None:
 
 
 def _write_json(path: str, data: Mapping[str, object], why: str) -> bool:
-    """Written to a temporary file beside it and moved over (A2.8), and logged with `why` (R14.1);
-    False, logged, when it can't be."""
-    tmp = path + ".tmp"
+    """Written to a new temporary file beside it, of a name no one else has, made exclusively (so
+    nothing put at its name is followed), flushed to the disk, and moved over (A2.8), and logged
+    with `why` (R14.1); False, logged, when it can't be."""
+    body = (json.dumps(data, indent=2) + "\n").encode("utf-8")
+    folder = os.path.dirname(path)
+    tmp, made = "", False
     try:
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-            f.write("\n")
+        os.makedirs(folder, exist_ok=True)
+        for _ in range(16):
+            tmp = os.path.join(folder, f".{os.path.basename(path)}.{secrets.token_hex(6)}.tmp")
+            try:
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+                fd = os.open(tmp, flags, 0o666)
+                made = True
+                break
+            except FileExistsError:
+                continue
+        else:
+            raise FileExistsError(errno.EEXIST, "no free temporary name", tmp)
+        with os.fdopen(fd, "wb") as f:
+            f.write(body)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     except OSError as e:
+        if made:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
         log.warning("couldn't write %s: %s", path, e)
         return False
     log.info("wrote %s: %s", path, why)
@@ -185,28 +206,26 @@ def held_elsewhere(root: str, library: str, base: str) -> str | None:
 
 
 def adopt(
-    root: str,
-    library: str,
-    base: str,
-    empty: Callable[[], bool],
-    caches: str | None = None,
-    index: str | None = None,
+    root: str, library: str, base: str, empty: Callable[[], bool], clock: Clock | None = None
 ) -> bool:
     """The library id pairing gives an empty root (R20.11, A2.9, A2.10): `empty()` asked again
-    right before, and nothing written unless it holds and no other root here holds that library
+    right before, and nothing written unless it holds, no other root here holds that library
     (`held_elsewhere`: the root would be its second copy, whose index A2.9 keys by its path, and
-    pairing a second copy waits for #180); then root.json's id rewritten (its other fields kept)
-    and the root's index and caches (under `base` and `caches`, its key `index`, else its id or
-    its path's hash) moved under the new id, its index going with it. Where the new id's place
-    holds an index of a root no longer there, or the move fails (a file held open on Windows),
-    the old index is left to the 180-day sweep and the root gets a new one at its next open, which
-    loses nothing an empty root held. False when it isn't empty, another root here holds that
-    library, or root.json can't be written."""
+    pairing a second copy waits for #180) and root.json isn't a later version's; then
+    root.json's id rewritten, its other fields kept, and the root recorded as opened under the new
+    id (its index.json, when that id has no place here yet), so another root taking that id is
+    refused from now on. The index and caches the app has open stay where they are, under the old
+    key, left to the 180-day sweep: the root opened again under the new id gets a new index, which
+    loses nothing an empty root held. False when it isn't empty,
+    another root here holds that library, root.json is a later version's, or it can't be
+    written."""
     meta = os.path.join(root, ".musikata", "root.json")
     data = _read_json(meta)
-    old = index or root_id(root) or path_key(root)
     if root_id(root) == library:
         return True
+    if data is not None and _newer(data.get("format")):
+        log.info("%s's root.json is a later version's: it keeps its library id", root)
+        return False
     other = held_elsewhere(root, library, base)
     if other is not None:
         log.info("%s holds that library already: %s keeps its library id", other, root)
@@ -218,20 +237,18 @@ def adopt(
     fields.update(format=fields.get("format", FORMAT), id=library)
     if not _write_json(meta, fields, "the library id pairing gave it"):
         return False
-    for place in (base, caches):
-        if place is None:
-            continue
-        here, there = os.path.join(place, old), os.path.join(place, library)
-        if not os.path.isdir(here):
-            continue
-        if os.path.exists(there):
-            log.info("%s holds an index of that library already: %s is left", there, here)
-            continue
-        try:
-            os.replace(here, there)
-        except OSError as e:
-            log.warning("couldn't move %s under the new library id: %s; it is left", here, e)
+    place = os.path.join(base, library)
+    if not os.path.exists(place):
+        when = (clock or SystemClock()).now().isoformat()
+        record = {"format": FORMAT, "path": os.path.realpath(root), "opened": when}
+        _write_json(os.path.join(place, "index.json"), record, "the root, under its new id")
     return True
+
+
+def _newer(found: object) -> bool:
+    """Whether root.json's `format` is a later version's (A2.10): rewritten by this one, what it
+    doesn't know of the format could be wrong."""
+    return isinstance(found, int) and not isinstance(found, bool) and found > FORMAT
 
 
 def recorded(root: str, base: str) -> Found | None:

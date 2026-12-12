@@ -420,9 +420,17 @@ def renew_key(
     """A new key in place of `old`, which this computer's records put out (removed or replaced),
     made before it pairs again: the old key file set aside as `sync-key-<16 hex>.removed.pem`
     (never deleted: the computer's other libraries still know it by it), then a new key made as
-    `load_key` makes one. KeyStoreError when the old one can't be set aside or the new one made;
-    the old key file is then where it was."""
+    `load_key` makes one. When the key file no longer holds `old` (another MusiKata renewed it
+    first), it is left as it is and its key used (`load_key`). KeyStoreError when the old one
+    can't be set aside or the new one made; the old key file is then where it was."""
     path = key_path(folder)
+    try:
+        held = keys.key_from_pem(_read_key_file(path))
+    except KeyStoreError, keys.KeyFileError:
+        held = None  # lost or broken meanwhile: load_key makes or mends it
+    if held is None or held.public != old.public:
+        log.info("this computer's key was renewed already: %s is used as it is", path)
+        return load_key(folder, new_key=new_key)
     aside = os.path.join(folder, REMOVED_KEY.format(keys.fingerprint(old.public)[:16]))
     try:
         os.replace(path, aside)
@@ -431,7 +439,13 @@ def renew_key(
     except OSError as e:
         raise KeyStoreError(f"{path} can't be set aside for a new key: {_why(e)}") from e
     log.info("this computer's key was put out of a cluster: set aside as %s", aside)
-    return _make(folder, path, new_key, f"set aside as {os.path.basename(aside)}")
+    try:
+        return _make(folder, path, new_key, f"set aside as {os.path.basename(aside)}")
+    except KeyStoreError:
+        with contextlib.suppress(OSError):  # the old one put back, unless another took its place
+            if not os.path.exists(path):
+                os.replace(aside, path)
+        raise
 
 
 # ---------- cluster.json (A8.9)
@@ -468,6 +482,8 @@ def load_cluster(root: str) -> ClusterFile:
     kept = cluster.from_file(found.data)
     for problem in kept.problems:
         log.warning("%s: %s", path, problem)
+    if found.state == OK and kept.records is None:  # nothing in it usable: set aside, not lost
+        return ClusterFile(kept, BROKEN, "it holds no records that can be used")
     return ClusterFile(kept, found.state, found.detail)
 
 

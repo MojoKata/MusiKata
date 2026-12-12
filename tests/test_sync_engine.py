@@ -453,7 +453,7 @@ def test_pairing_by_address_founds_joins_and_writes_cluster_json_on_both(make, t
     assert studio.state().pairing.lines[0] == "Paired with Laptop"
     assert laptop.state().request.over
     assert laptop_folder.library() == LIB  # the empty folder took the library id
-    assert (tmp_path / "Laptop" / "roots" / LIB).is_dir()  # its index went with it
+    assert (tmp_path / "Laptop" / "roots" / LIB / "index.json").is_file()  # recorded under it
     for e in (studio, laptop):
         kept = on_disk(e)
         assert kept.records.library == LIB
@@ -515,6 +515,20 @@ def test_a_folder_not_empty_at_that_moment_is_refused_and_nothing_written(make, 
     assert folder.library() != LIB
     assert not store.cluster_path(folder.root).endswith("x") and on_disk(laptop).records is None
     assert store.load_folders(laptop.folder) == {}
+
+
+@slow
+def test_a_pairing_keeps_the_marks_another_musikata_wrote_since_this_one_read_them(make, tmp_path):
+    """The review of S3, finding 12: sync-folders.json was written from the marks read at start,
+    losing a mark another MusiKata (its own data folder) wrote meanwhile, whose folder then read
+    unpaired; the marks are read again as the pairing writes its own."""
+    studio = make("Studio", music(tmp_path, "Studio", LIB, ["a.mp3"]))
+    laptop = make("Laptop")
+    other = "cd" * 32
+    assert store.save_folders(laptop.folder, {other: "another-index"})  # after Laptop read them
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    marks = store.load_folders(laptop.folder)
+    assert marks[other] == "another-index" and on_disk(laptop).records.cluster in marks
 
 
 @slow

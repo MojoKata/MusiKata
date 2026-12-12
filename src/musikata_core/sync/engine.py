@@ -341,9 +341,7 @@ class RootFolder:
 
     def adopt(self, library: str) -> bool:
         """The library id taken (`roots.adopt`); the index is kept under it from now on."""
-        if not roots.adopt(
-            self.root, library, self.roots_base, self.empty, self.caches_base, self.index()
-        ):
+        if not roots.adopt(self.root, library, self.roots_base, self.empty):
             return False
         self._index = library
         return True
@@ -1437,8 +1435,11 @@ class Engine:
         before = (self._marks, self._kept, self._file)
         marks_path, cluster_path = store.folders_path(self.folder), store.cluster_path(root.root)
         marks_bytes, cluster_bytes = store.read_bytes(marks_path), store.read_bytes(cluster_path)
-        marks = {**self._marks, new.cluster: fills or root.index()}  # its index's key once taken
-        if marks != self._marks and not store.save_folders(self.folder, marks):
+        # the marks as the file has them now (another MusiKata may have paired a folder since this
+        # one read them), with this cluster's: its index's key once the id is taken
+        on_disk = store.load_folders(self.folder)
+        marks = {**on_disk, new.cluster: fills or root.index()}
+        if marks != on_disk and not store.save_folders(self.folder, marks):
             p.unkept("sync-folders.json couldn't be written")
             self._problem = "sync-folders.json couldn't be written"
             return False

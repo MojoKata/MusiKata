@@ -1121,9 +1121,23 @@ def test_cluster_json_records_that_fail_their_check_are_dropped_and_said():
     assert sorted(kept.problems) == sorted([
         "a record dropped: bad signature",
         "a record dropped: unknown signer",  # B's name: its key came with the broken one
-        "a record dropped: a kind this version doesn't know: 'colour'",
         f"a record dropped: {ANOTHER_CLUSTER}",
     ])  # fmt: skip
+    assert kept.later == ({"kind": "colour"},)  # a later version's: kept (finding 12)
+
+
+def test_a_later_versions_record_kinds_are_written_back_as_read():
+    """A2.10 (the review of S3, finding 12): a record of a kind this version doesn't know was
+    dropped at its next write; it is kept as read, written back, and never used."""
+    doc = a_file()
+    colour = {"kind": "colour", "computer": ID["B"], "colour": "#aa3355", "signature": "00" * 64}
+    doc["records"].append(colour)
+    kept = cluster.from_file(doc)
+    assert kept.later == (colour,) and not kept.problems
+    again = cluster.to_file(kept)
+    assert again["records"][-1] == colour and cluster.from_file(again).later == (colour,)
+    jsonschema.validate(json.loads(json.dumps(again)), schema())
+    assert who(cluster.from_file(again).records) == who(kept.records)
 
 
 def test_the_notice_closed_is_kept_across_a_restart_and_goes_when_paired_again():
