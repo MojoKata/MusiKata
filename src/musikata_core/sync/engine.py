@@ -128,6 +128,7 @@ class State:
     request: Shown | None = None  # a request from another computer (X09), while it is open
     cluster: Standing | None = None  # this copy's cluster, when it holds one's records
     notice: Notice | None = None  # why this copy is out (S11), until closed
+    index: str = ""  # the key of the music folder's index (A2.9): another once it took an id
 
 
 @dataclass(frozen=True)
@@ -165,12 +166,14 @@ class Shown:
 @dataclass(frozen=True)
 class Member:
     """A line of the list of copies (R20.12): the computer's id and name, its order (its default
-    colour's place, A8.19), and whether it is this computer."""
+    colour's place, A8.19), whether it is this computer, and its key's fingerprint (what Pair on
+    its line is given, S08)."""
 
     computer: str
     name: str
     order: int
     this: bool = False
+    key: str = ""
 
 
 @dataclass(frozen=True)
@@ -376,7 +379,10 @@ def members_of(records: clusters.Records | None, computer: str) -> tuple[Member,
     if records is None:
         return ()
     found = sorted(records.work_out().members, key=lambda m: (m.order, m.computer))
-    return tuple(Member(m.computer, m.name, m.order, m.computer == computer.lower()) for m in found)
+    return tuple(
+        Member(m.computer, m.name, m.order, m.computer == computer.lower(), m.fingerprint)
+        for m in found
+    )
 
 
 def owed_keys(
@@ -1391,6 +1397,11 @@ class Engine:
             said = shown(p, False, self._request.address)
             if not said.lines:  # never answered here: its dialog closes without a word
                 self._request = None
+        if self._panel is not None and self._panel.p is p and p.stage is pairing.Stage.ENDED:
+            said = shown(p, True, self._panel.address, self._panel.name)
+            if not said.lines:  # a side that never pressed Pair closes without a word (R20.10)
+                self._panel = None
+                self.requests.pick(None)
         self._changed()
 
     def _shown(self) -> tuple[Shown | None, Shown | None, Standing | None, Notice | None]:
@@ -1454,6 +1465,7 @@ class Engine:
             self._found(),
             self._asking,
             *self._shown(),
+            self._root.index() if self._root is not None else "",
         )
         with self._lock:
             self._state = state

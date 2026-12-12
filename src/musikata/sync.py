@@ -1,36 +1,53 @@
-"""Sync, the app's side (A8.19, R20.1, R20.3 to R20.7, R20.12, R13.12): the bridge between the sync
-engine (`musikata_core.sync.engine`, on a thread of its own) and the Settings › Sync page and the
-music folder's card.
+"""Sync, the app's side (A8.19, R20.1, R20.3 to R20.12, R13.12): the bridge between the sync
+engine (`musikata_core.sync.engine`, on a thread of its own) and the Settings › Sync page, the
+pairing panel, the request, the questions Unpair asks, and the music folder's card.
 
-What the page and the card show are plain functions of the engine's `State` and the settings
-(`page_of`, `card_of` and the texts they are made of), tested for every state without Qt; what a
-typed name, port or address may be are plain functions too (`name_problem`, `port_of_text`,
-`address_of`). `Sync` is the bridge: it holds the settings, makes and starts the engine the first
-time sync is turned on with a music folder open (R13.1: none before), hands it each change from
-the page, and takes each State the engine makes on its thread onto the GUI thread through a queued
-signal (A1.3). "Never reached" cleared by the engine is kept (`on_reached`), and the network's
-changes reach it (`network_changed`, from `QNetworkInformation` in `app`).
+What the page, the dialogs and the card show are plain functions of the engine's `State` and the
+settings (`page_of`, `panel_of`, `card_of` and the texts they are made of), tested for every state
+without Qt; what a typed name, port or address may be are plain functions too (`name_problem`,
+`port_of_text`, `address_of`). `Sync` is the bridge: it holds the settings, makes and starts the
+engine on the music folder (`engine_maker`: its index's key as the app found it, A2.9) the first
+time sync is turned on, or at once when the folder holds a cluster (`held`: it was paired, so the
+card, the copies and the notice show even while sync is off), hands it each change from the page,
+and takes each State the engine makes on its thread onto the GUI thread through a queued signal
+(A1.3). "Never reached" cleared by the engine is kept (`on_reached`), and the network's changes
+reach it (`network_changed`, from `QNetworkInformation` in `app`).
 
 - **A root that can't be written doesn't sync** (R20.1): the page says "Music root is readonly",
   Find computers and Add by address wait, and the engine is kept off; the card shows no icon.
-- **Find computers** (R20.10, A8.5) turns sync on when it is off, then lists what each MusiKata
-  heard answers, by name and address, none "Paired" until #177 pairs; on a network the system
-  calls Public, it says pairing works only by address there (#178's walk thru of Dec 11, item 3).
-- **The list of copies** is the cluster's (#177): empty until then, and the page then shows nothing
-  of it (no heading, no line). Each copy's colour, and this computer's, are drawn from a fixed
-  palette in turn (Theme.qml's `computers`), this computer first, until the cluster keeps them
-  (A8.19, #177).
+- **Find computers** (R20.10, A8.5, A8.8) turns sync on when it is off, then lists what each
+  MusiKata heard answers, by name and address, and each address added, "Paired" or "Added" a pill
+  at its right; a row picked opens the pairing panel on it (`pick`). Add by address… asks the
+  address added its name as Find computers does, so it is listed with those found. On a network
+  the system calls Public, it says pairing works only by address there (#178's walk thru of
+  Dec 11, item 3).
+- **The pairing panel** (S09, S10) and **the request** (X09) are the engine's `pairing` and
+  `request`, each a dialog (`panelShown`, `requestShown`): the words, the wait, Paired with its
+  room line, or why it ended; Pair, Cancel, and Done or Close. A request coming up says so
+  (`requested`), and the app opens the window over it (R20.10, #177's decision 12). Cancel is the
+  request's default button.
+- **The list of copies** is the cluster's (R20.12): the members but this computer, by their order,
+  each its colour from a fixed palette by that order (Theme.qml's `computers`, A8.19), its state
+  from the peers' snapshot, and Unpair, which asks first (`questionShown`, S12, Cancel the
+  default); a copy that refused this computer as having a new key offers Pair (S08). **Unpair this
+  computer** is a row after Name and port while the library is paired, and asks first too.
+- **The notice** (S11): why this copy is out (unpaired by another, left, or stranded), in the
+  list's place, until its × closes it.
 - **Refused** (A8.6, #178's walk thru of Dec 11, item 1): a line per key refused, with Explain and
-  Dismiss, and Pair again for a new key, which waits for pairing (#177): shown disabled, its
-  tooltip saying so. "Explaining · 8 min left" takes Explain's place while it lasts.
+  Dismiss, and Pair again for a new key, which pairs with it again in place. "Explaining · 8 min
+  left" takes Explain's place while it lasts.
 - **Pause sync and the speed limit** (R20.19) are #179's: left out of the page until then.
-- **The card's sync icon** (R20.7, L39-sync-card) shows once the library is paired, and only then
-  (#177 pairs it): its tooltip is the state's; the green line runs only while songs move (#179)."""
+- **The card's sync icon** (R20.7, L39-sync-card) shows once the library is paired, and only then:
+  its tooltip is the state's; the green line runs only while songs move (#179).
+- **A folder given another library id** by pairing (R20.11: an empty folder takes the other's)
+  has its index moved under the new id (A2.9): once the panel and the request are closed, the app
+  opens the root again over it (`indexMoved`)."""
 
 from __future__ import annotations
 
 import logging
 import math
+import os
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -43,7 +60,7 @@ from PySide6.QtGui import QGuiApplication
 
 from musikata_core import settings
 from musikata_core.clock import Clock, SystemClock
-from musikata_core.sync import engine, firewall, peers, session, wire
+from musikata_core.sync import engine, firewall, pairing, peers, session, store, wire
 from musikata_core.sync.peers import Presence, Try
 
 log = logging.getLogger(__name__)
@@ -54,7 +71,6 @@ FIND_PUBLIC = "On a public network, pairing works only by address."  # A8.5
 LOOKING = "Looking for computers"
 NONE_FOUND = "No other computer found yet"
 OFF_LINE = "Sync is off"  # the address line while sync is off: nothing listens
-PAIR_LATER = "Pairing comes in a later version"  # Pair again and Unpair until #177
 UNPAIR_NOTE = "Unpairing doesn't take the music off that computer."  # R20.12
 NAME_TIP = "This computer's name, as your other computers show it"
 COLOUR_TIP = "Colour in Sync's listings"  # S08
@@ -67,6 +83,14 @@ SAY_PUBLIC = "This network is marked Public, so other computers can't find this 
 FULLY_SYNCED = "Fully synced"  # R20.7
 NONE_REACHABLE = "No other computer reachable"  # R20.7
 CARD_OFF = "Sync is off"
+PAIRED_TIP = "Already one of this library's computers"
+ADDED_TIP = "An address added by hand"
+LEAVE_LINE = "Take it out of this library's sync on every copy. The music stays here."  # S06
+UNPAIR_TIP = "Take this computer out of sync on every copy; it asks first"
+LEAVE_TIP = "Take this computer out of sync on every copy; it asks first"
+PAIR_TIP = "Pair with this computer again, under its new key"
+PICK_TIP = "Pair with this computer"
+CLOSE_TIP = "Close"
 
 
 # ---------- the texts, plain functions of the engine's State ----------
@@ -167,7 +191,8 @@ def copy_line(
     """A copy's line (R20.12, S06, S08): its name, Online or "Last seen Dec 9", what needs a look
     (`detail`, amber with the warning glyph: a new key, a refusal, a newer version, its clock off,
     a firewall maybe blocking it, the first that holds) and a quiet hint after it (`hint`: where
-    to see why it refused), and its colour's place in the palette."""
+    to see why it refused), its colour's place in the palette, and whether it offers Pair (`pair`:
+    it refused this computer, explaining that it knows it by another key, S08)."""
     status = "Online" if copy.presence is Presence.ONLINE else peers.last_seen_text(
         copy.last_seen, now, zone)  # fmt: skip
     detail = hint = ""
@@ -191,7 +216,51 @@ def copy_line(
         "warn": detail != "",
         "online": copy.presence is Presence.ONLINE,
         "colour": colour,
+        "key": "",
+        "pair": copy.refused == session.NEW_KEY,
     }
+
+
+def member_line(
+    member: engine.Member,
+    copy: peers.Copy | None,
+    now: datetime,
+    zone: tzinfo | None = None,
+) -> dict[str, Any]:
+    """A member of the cluster as the list of copies shows it (R20.12): its line as the peers'
+    snapshot has it (`copy_line`; "Not seen yet" before any), named as the records name it, its
+    colour by its order (A8.19), and its key, which Pair on the line is given (S08)."""
+    if copy is None:
+        copy = peers.Copy(
+            member.computer, member.name, Presence.AWAY, None, None, None,
+            False, False, False, False, False, None,
+        )  # fmt: skip
+    line = copy_line(replace(copy, name=member.name), now, member.order, zone)
+    return {**line, "computer": member.computer, "key": member.key}
+
+
+def copies_of(
+    state: engine.State | None, now: datetime, zone: tzinfo | None = None
+) -> tuple[list[dict[str, Any]], int]:
+    """The list of copies (R20.12) and this computer's colour: the cluster's other members by
+    their order while this copy is paired, none while it isn't (the notice takes the list's place,
+    S11); without a cluster of its own (an engine given a fixed one), the peers' copies, coloured
+    after this computer's."""
+    snap = state.peers if state is not None else None
+    standing = state.cluster if state is not None else None
+    if standing is None:
+        copies = snap.copies if snap is not None else ()
+        return [copy_line(c, now, i + 1, zone) for i, c in enumerate(copies)], 0
+    me = next((m for m in standing.members if m.this), None)
+    if not standing.paired:
+        return [], me.order if me is not None else 0
+    by_id = {c.computer.lower(): c for c in (snap.copies if snap is not None else ())}
+    lines = [
+        member_line(m, by_id.get(m.computer.lower()), now, zone)
+        for m in standing.members
+        if not m.this
+    ]
+    return lines, me.order if me is not None else 0
 
 
 def target_text(target: peers.TargetState) -> str:
@@ -253,6 +322,131 @@ def address_of(text: str, default_port: int) -> tuple[str, int] | str:
     return host, int(port)
 
 
+# ---------- the pairing panel and the request (S09, S10, X09) ----------
+
+
+REACHING = "Reaching {name}"  # the panel before the words come
+EXCHANGING = "Pairing with {name}"  # both pressed Pair: the facts and the records under way
+
+CLOSED_PANEL: dict[str, Any] = {
+    "open": False, "calling": True, "title": "", "who": "", "name": "", "address": "",
+    "detail": "", "clash": "", "words": "", "wordsLine": "", "status": "", "line": "",
+    "lineDetail": "", "pill": "", "pair": False, "cancel": False, "close": "",
+}  # fmt: skip
+
+
+def panel_of(shown: engine.Shown | None) -> dict[str, Any]:
+    """The pairing panel (`shown.calling`, S09, S10) or the request (X09) as QML shows it, from
+    what the engine shows of the pairing: its title, the computer and its address, the request's
+    line under its question and its name-clash warning, the words and the line under them while
+    they are compared, and a status (`reaching`, `waiting`, `paired` or `ended`) with its line and
+    what follows; its buttons: Pair while the words are compared, Cancel until it is over, then
+    Done once paired or Close once it ended. A pairing over with nothing to say is closed (a side
+    that never pressed Pair closes without a word, R20.10)."""
+    if shown is None or (shown.over and not shown.lines):
+        return dict(CLOSED_PANEL)
+    name, stage = shown.name, shown.stage
+    lines = (*shown.lines, "", "")
+    status, line, after = "", "", ""
+    if stage == pairing.Stage.COMMITTING.value:
+        status, line = "reaching", REACHING.format(name=name)
+    elif stage == pairing.Stage.WAITING.value:
+        status, line = "waiting", pairing.waiting_text(name)
+    elif stage == pairing.Stage.EXCHANGING.value:
+        status, line = "waiting", EXCHANGING.format(name=name)
+    elif stage == pairing.Stage.PAIRED.value:
+        status, line, after = "paired", lines[0], lines[1]
+    elif stage == pairing.Stage.ENDED.value:
+        status, line, after = "ended", lines[0], lines[1]
+    comparing = stage in (pairing.Stage.WORDS.value, pairing.Stage.WAITING.value)
+    asking = not shown.calling and not shown.over
+    return {
+        "open": True,
+        "calling": shown.calling,
+        "title": shown.title,
+        "who": f"{name} · {shown.address}" if shown.address and shown.address != name else name,
+        "name": name,
+        "address": shown.address,
+        "detail": pairing.request_text(shown.again) if asking else "",
+        "clash": pairing.clash_text(name) if asking and shown.clash else "",
+        "words": pairing.words_text(shown.words) if comparing and shown.words else "",
+        "wordsLine": (pairing.check_text(name) if shown.calling else pairing.shows_text(name))
+        if comparing
+        else "",
+        "status": status,
+        "line": line,
+        "lineDetail": after,
+        "pill": pairing.PAIRED_PILL if status == "paired" else "",
+        "pair": stage == pairing.Stage.WORDS.value,
+        "cancel": not shown.over,
+        "close": "Done" if status == "paired" else "Close" if status == "ended" else "",
+    }
+
+
+# ---------- Unpair's questions (S12) and the notice (S11) ----------
+
+
+def asked(question: str) -> tuple[str, str]:
+    """A question as its dialog shows it: its title, up to its question mark, and what follows
+    ("Unpair Laptop?", "It takes Laptop out of sync on every copy. The music stays on Laptop.")."""
+    title, mark, rest = question.partition("? ")
+    return (title + mark.strip(), rest) if mark else (question, "")
+
+
+def unpair_asked(standing: engine.Standing | None, computer: str) -> dict[str, Any] | None:
+    """The question Unpair on a copy's line asks first (R20.12, S12), or None for a computer the
+    cluster doesn't hold."""
+    member = next(
+        (m for m in (standing.members if standing is not None else ()) if m.computer == computer),
+        None,
+    )
+    if member is None or member.this:
+        return None
+    title, detail = asked(engine.unpair_question(member.name))
+    return {"open": True, "title": title, "detail": detail, "computer": member.computer}
+
+
+def leave_asked(standing: engine.Standing | None) -> dict[str, Any] | None:
+    """The question Unpair this computer asks first, naming the others by their order (R20.12,
+    S12); None while this copy isn't paired."""
+    if standing is None or not standing.paired:
+        return None
+    others = [m.name for m in standing.members if not m.this]
+    title, detail = asked(engine.leave_question(others))
+    return {"open": True, "title": title, "detail": detail, "computer": ""}
+
+
+CLOSED_QUESTION: dict[str, Any] = {"open": False, "title": "", "detail": "", "computer": ""}
+
+
+def notice_of(state: engine.State | None) -> dict[str, Any]:
+    """Why this copy is out (R20.12, S11), in the list's place until its × closes it: its line,
+    as a heading (S11 draws it without the sentence's full stop), and what follows."""
+    n = state.notice if state is not None else None
+    if n is None or n.closed:
+        return {"shown": False, "line": "", "detail": ""}
+    return {"shown": True, "line": n.line.rstrip("."), "detail": n.detail}
+
+
+def found_rows(state: engine.State | None) -> list[dict[str, Any]]:
+    """Find computers' rows (R20.10, A8.8, S06): each answer by name and address, each ready to
+    pick (its key, what the pick pairs with), "Paired" or "Added" a pill at its right."""
+    if state is None or not state.finding:
+        return []
+    return [
+        {
+            "name": f.name,
+            "address": f.address,
+            "text": f"{f.name} · {f.address}",
+            "paired": f.paired,
+            "pill": f.pill,
+            "pillTip": PAIRED_TIP if f.pill == pairing.PAIRED_PILL else ADDED_TIP if f.pill else "",
+            "key": f.key,
+        }
+        for f in state.found
+    ]
+
+
 # ---------- the page and the card ----------
 
 
@@ -284,11 +478,7 @@ def page_of(
     snap = state.peers if state is not None else None
     running = on and snap is not None and snap.on
     port_line = peers.port_text(snap.port) if running and snap is not None else ""
-    found = [
-        {"name": f.name, "address": host_of(f.address), "paired": f.paired,
-         "text": f"{f.name} · {host_of(f.address)}"}
-        for f in (state.found if state is not None and state.finding else ())
-    ]  # fmt: skip
+    found = found_rows(state)
     finding = state is not None and state.finding and running
     public = state is not None and state.network_public is True and running
     status = ""
@@ -303,9 +493,9 @@ def page_of(
         words = why or (target_text(target) if target is not None and running else "")
         addresses.append({"index": i, "text": address_text(host, port), "status": words,
                           "warn": bool(why)})  # fmt: skip
-    copies = [
-        copy_line(copy, now, i + 1, zone) for i, copy in enumerate(snap.copies if snap else ())
-    ]
+    copies, colour = copies_of(state, now, zone)
+    paired = state is not None and state.cluster is not None and state.cluster.paired
+    notice = notice_of(state)
     refusals = [refusal_line(r, names, now, zone) for r in (snap.refusals if snap else ())]
     help_ = state.firewall if state is not None and state.firewall is not None else None
     if help_ is None:  # sync not on yet: the ports by name, the firewalls found once it is
@@ -332,7 +522,11 @@ def page_of(
         "portError": typed.get("portError", ""),
         "address": (snap.address if running and snap is not None else OFF_LINE),
         "portProblem": port_line,
-        "colour": 0,
+        "colour": colour,
+        "paired": paired,
+        "leave": paired and can,
+        "leaveLine": LEAVE_LINE if paired and can else "",
+        "notice": notice,
         "findEnabled": can,
         "findTip": FIND_TIP if on else NO_FIND_OFF,
         "finding": finding,
@@ -345,7 +539,7 @@ def page_of(
         "addText": typed.get("add", ""),
         "addresses": addresses,
         "copies": copies,
-        "unpairNote": UNPAIR_NOTE if copies else "",
+        "unpairNote": UNPAIR_NOTE if copies and not notice["shown"] else "",
         "refusals": refusals,
         "firewallText": help_.text,
         "commands": list(help_.commands),
@@ -428,6 +622,16 @@ class EngineLike(Protocol):
 
     def find(self, on: bool) -> None: ...
 
+    def pair(self, key: str, again: bool = False) -> None: ...
+
+    def answer(self, choice: str) -> None: ...
+
+    def unpair(self, computer: str) -> None: ...
+
+    def unpair_self(self) -> None: ...
+
+    def close_notice(self) -> None: ...
+
 
 # makes the engine: its config, then where its States and "reached" go (on the sync thread)
 MakeEngine = Callable[
@@ -436,14 +640,17 @@ MakeEngine = Callable[
 
 
 class Sync(QObject):
-    """The Sync page's and the card's bridge (A8.19). `config` is the shared settings' `sync`
-    group as read, `name` this computer's display name, `make` makes the engine (the first time
-    sync is on with this root open), `keep` keeps a change of the `sync` group's fields and
-    `keep_name` the display name (each on the thread that keeps the shared settings, given by
-    `app`), `blocked` why this root can't sync ("" when it can: R20.1). `paired` says whether the
-    library is paired (#177: never yet)."""
+    """The Sync page's, the pairing dialogs' and the card's bridge (A8.19). `config` is the shared
+    settings' `sync` group as read, `name` this computer's display name, `make` makes the engine
+    (the first time sync is on with this root open, or at once when the folder holds a cluster,
+    `held`), `keep` keeps a change of the `sync` group's fields and `keep_name` the display name
+    (each on the thread that keeps the shared settings, given by `app`), `blocked` why this root
+    can't sync ("" when it can: R20.1), and `index` the key its index was opened under (A2.9),
+    which a pairing that gives the folder another library id changes (`indexMoved`)."""
 
     changed = Signal()
+    requested = Signal()  # a request came up (X09): the app opens the window over it
+    indexMoved = Signal()  # noqa: N815  # the folder took another library id: opened again
     _arrived = Signal(object)  # a State, from the sync thread
     _reached = Signal()  # "never reached" cleared, from the sync thread
 
@@ -457,20 +664,23 @@ class Sync(QObject):
         blocked: str = "",
         clock: Clock | None = None,
         platform: str = sys.platform,
-        paired: bool = False,
+        held: bool = False,
+        index: str = "",
         parent: QObject | None = None,
     ) -> None:
         super().__init__(parent)
         self._shown = Shown(config, name, blocked, platform)
         self._make, self._keep, self._keep_name = make, keep, keep_name
         self._clock = clock if clock is not None else SystemClock()
-        self._paired = paired
+        self._held, self._index = held, index
         self._engine: EngineLike | None = None
         self._state: engine.State | None = None
+        self._question: dict[str, Any] | None = None  # Unpair's, while it asks (S12)
+        self._moved = False  # the index moved under another id, said once
         self._closed = False
         self._arrived.connect(self._take, Qt.ConnectionType.QueuedConnection)
         self._reached.connect(self._was_reached, Qt.ConnectionType.QueuedConnection)
-        if self._runs():
+        if self._makes():
             self._start()
 
     # ---------- the engine
@@ -478,8 +688,13 @@ class Sync(QObject):
     def _runs(self) -> bool:
         return self._shown.config.on and not self._shown.blocked
 
+    def _makes(self) -> bool:
+        """Whether the engine is made now: sync on, or a cluster held (its copies, the card and
+        the notice shown while sync is off), on a root that can be written."""
+        return (self._shown.config.on or self._held) and not self._shown.blocked
+
     def _start(self) -> None:
-        """The engine made and started, once (sync on, this root writable)."""
+        """The engine made and started, once (sync on or a cluster held, this root writable)."""
         if self._engine is not None or self._closed:
             return
         c, name = self._shown.config, self._shown.name
@@ -497,8 +712,18 @@ class Sync(QObject):
     def _take(self, state: engine.State) -> None:
         if self._closed:
             return
+        before = self._state
         self._state = state
+        if state.request is not None and (before is None or before.request is None):
+            self.requested.emit()
+        if self._question is not None and not (state.cluster and state.cluster.paired):
+            self._question = None  # out meanwhile: nothing left to unpair
         self.changed.emit()
+        moved = bool(state.index and self._index and state.index != self._index)
+        if moved and not self._moved and state.pairing is None and state.request is None:
+            self._moved = True
+            log.info("the folder's index moved to %s: the root is opened again", state.index)
+            self.indexMoved.emit()
 
     def _was_reached(self) -> None:
         if self._shown.config.never_reached:
@@ -524,14 +749,9 @@ class Sync(QObject):
         self._shown = replace(self._shown, blocked=blocked)
         if self._engine is not None:
             self._engine.set_on(self._runs())
-        elif self._runs():
+        elif self._makes():
             self._start()
         self.changed.emit()
-
-    def set_paired(self, paired: bool) -> None:
-        if paired != self._paired:
-            self._paired = paired
-            self.changed.emit()
 
     @Slot()
     def network_changed(self) -> None:
@@ -635,6 +855,8 @@ class Sync(QObject):
             self._typed(add="", addError="")
             if self._engine is not None:
                 self._engine.add_address(*found)
+            if not (self._state is not None and self._state.finding):
+                self.find()  # asked its name and listed with Find's (R20.10, #177 item 13)
         self.changed.emit()
 
     @Slot(int)
@@ -666,13 +888,111 @@ class Sync(QObject):
         if clipboard is not None:
             clipboard.setText(text)
 
+    # ---------- pairing, unpairing and the notice
+
+    @Slot(str)
+    def pick(self, key: str) -> None:
+        """A row of Find computers picked (R20.10): the pairing panel opens on it."""
+        if self._engine is not None and key and not self._shown.blocked:
+            self._engine.pair(key)
+
+    @Slot(str)
+    def pairAgain(self, key: str) -> None:  # noqa: N802
+        """Pair again on a refused line (R20.12), or Pair on the line of a copy that refused this
+        computer as having a new key (S08): that computer paired with again, by its key."""
+        if self._engine is not None and key and not self._shown.blocked:
+            self._engine.pair(key, True)
+
+    @Slot()
+    def pair(self) -> None:
+        """Pair pressed on the panel or the request: the words compared (R20.10)."""
+        if self._engine is not None:
+            self._engine.answer(engine.PAIR)
+
+    @Slot()
+    def cancel(self) -> None:
+        """Cancel on the panel or the request (R20.10), or Done or Close once it is over: the
+        pairing cancelled if it isn't over (a request's caller ignored for 30 minutes), and
+        closed."""
+        if self._engine is not None:
+            self._engine.answer(engine.CLOSE)
+
+    @Slot(str)
+    def askUnpair(self, computer: str) -> None:  # noqa: N802
+        """Unpair on a copy's line: it asks first (R20.12, S12)."""
+        self._question = unpair_asked(self._standing(), computer)
+        self.changed.emit()
+
+    @Slot()
+    def askLeave(self) -> None:  # noqa: N802
+        """Unpair this computer: it asks first (R20.12, S12)."""
+        self._question = leave_asked(self._standing())
+        self.changed.emit()
+
+    @Slot(bool)
+    def answerUnpair(self, yes: bool) -> None:  # noqa: N802
+        """Unpair's question answered: Unpair (`yes`), or Cancel, its default."""
+        question, self._question = self._question, None
+        if yes and question is not None and self._engine is not None:
+            if question["computer"]:
+                self._engine.unpair(question["computer"])
+            else:
+                self._engine.unpair_self()
+        self.changed.emit()
+
+    @Slot()
+    def closeNotice(self) -> None:  # noqa: N802
+        """The notice's × (R20.12): closed, across restarts."""
+        if self._engine is not None:
+            self._engine.close_notice()
+
+    def _standing(self) -> engine.Standing | None:
+        return self._state.cluster if self._state is not None else None
+
+    def go(self, state: engine.State | None, name: str = "", question: str = "") -> None:
+        """A tour's step (A1.6): the page, the dialogs and the card drawn from `state`, a State
+        the tour made as a mockup draws it (None: as before sync ran), for this computer named
+        `name`, on a root that can be written (the tour's demo library is mounted read-only), and
+        Unpair's question open on the copy `question` names ("this": Unpair this computer's);
+        nothing runs or is kept, and no engine is made."""
+        on = state is not None and state.peers.on
+        config = replace(self._shown.config, on=on, never_reached=False)
+        self._shown = replace(
+            self._shown, config=config, name=name or self._shown.name, blocked="", adding=False
+        )
+        self._state = state
+        self._question = None
+        if question == "this":
+            self._question = leave_asked(self._standing())
+        elif question:
+            self._question = unpair_asked(self._standing(), question)
+        self.changed.emit()
+
     # ---------- what QML reads
 
     def page(self) -> dict[str, Any]:
         return page_of(self._state, self._shown, self._clock.now())
 
     def card(self) -> dict[str, Any]:
-        return card_of(self._state, self._paired, self._runs(), self._shown.blocked)
+        standing = self._standing()
+        paired = standing is not None and standing.paired
+        return card_of(self._state, paired, self._runs(), self._shown.blocked)
+
+    def panel(self) -> dict[str, Any]:
+        return panel_of(self._state.pairing if self._state is not None else None)
+
+    def request(self) -> dict[str, Any]:
+        return panel_of(self._state.request if self._state is not None else None)
+
+    def question(self) -> dict[str, Any]:
+        return dict(self._question) if self._question is not None else dict(CLOSED_QUESTION)
+
+    def _dialog_open(self) -> bool:
+        return bool(self.panel()["open"] or self.request()["open"] or self._question is not None)
+
+    def now(self) -> datetime:
+        """The time on the bridge's clock, which the page's "Last seen" is told from."""
+        return self._clock.now()
 
     @property
     def state(self) -> engine.State | None:
@@ -684,16 +1004,21 @@ class Sync(QObject):
 
     pageShown = QtProperty(dict, page, notify=changed)  # noqa: N815
     cardShown = QtProperty(dict, card, notify=changed)  # noqa: N815
+    panelShown = QtProperty(dict, panel, notify=changed)  # noqa: N815
+    requestShown = QtProperty(dict, request, notify=changed)  # noqa: N815
+    questionShown = QtProperty(dict, question, notify=changed)  # noqa: N815
+    dialogOpen = QtProperty(bool, _dialog_open, notify=changed)  # noqa: N815
 
 
 def engine_maker(
     folder: str,
     computer: str,
-    cluster: session.Cluster | None = None,
-    names: Mapping[str, str] | None = None,
+    root: engine.Folder | None = None,
+    finder: Callable[[], Any] | None = None,
 ) -> MakeEngine:
     """The real engine's maker: the key in the shared settings folder (`folder`), this computer's
-    id, the cluster (#177: none yet) and its names, mDNS by python-zeroconf (A8.3)."""
+    id, the music folder it pairs and keeps the cluster of (`root`: `engine.RootFolder` over the
+    index the app opened, A2.9), and mDNS by python-zeroconf (A8.3; `finder` makes another)."""
 
     def make(
         config: engine.Config,
@@ -703,11 +1028,18 @@ def engine_maker(
         from musikata_core.sync.net import ZeroconfFinder
 
         return engine.Engine(
-            folder, computer, config, cluster or session.Cluster(), names or {},
-            finder=ZeroconfFinder(), on_state=on_state, on_reached=on_reached,
+            folder, computer, config, root=root,
+            finder=finder() if finder is not None else ZeroconfFinder(),
+            on_state=on_state, on_reached=on_reached,
         )  # fmt: skip
 
     return make
+
+
+def holds_cluster(root: str) -> bool:
+    """Whether the music folder holds a cluster (`.musikata/sync/cluster.json`): it was paired, so
+    the engine is made at once to show its copies, the card's icon and the notice (one stat)."""
+    return os.path.isfile(store.cluster_path(root))
 
 
 def blocked_text(missing: bool, read_only: bool) -> str:
