@@ -43,18 +43,26 @@ environment leaves this list, and R1.1, together.
   analyzers' frames, which count the process's CPU time, and the queries and clicks over tens of
   thousands of songs. Beside busy workers its time is theirs as much as its own, so tier 1,
   `scripts/check.sh` and `scripts/test-changed.sh` leave them out of the parallel run and run them
-  alone after it, one at a time, in the same container and under the same coverage
-  (`MUSIKATA_SPEED`, `tests/conftest.py`; `scripts/tier1-pytest.sh`). Their limits are as they
-  were. So it stays until speed's tolerances get a level of their own.
+  alone after it, one at a time, in the same container (`MUSIKATA_SPEED`, `tests/conftest.py`;
+  `scripts/tier1-pytest.sh`). On CI they run in the `tour` job, after its tour, while the `tier1`
+  job runs the rest ([`ci.md`](ci.md), "Time budget"), and outside coverage: they reached no line
+  or branch the rest doesn't (Dec 12, 2026: the coverage table the same to the branch with and
+  without them), as each times code other tests check. Their limits are as they were. So it stays
+  until speed's tolerances get a level of their own.
 - **Speed.** A unit test runs in under 100 ms, or is marked `slow`. The rest, run by
   `pytest -m "not slow"`, take under 30 seconds, so they can run on every save; the whole of tier 1
   runs in under 5 minutes, and its tests in under 3.5 on CI's four cores. Every run lists its
   slowest tests. Which tests to run when, and how, is [`development.md`](development.md), "Running
   the tests".
-- **In parallel.** The tests run side by side in pytest-xdist's workers, one process per core
-  (`MUSIKATA_WORKERS`: a number, `auto`, the default, or `0` for pytest's own process alone):
-  tier 1, `scripts/check.sh` and `scripts/test-changed.sh` alike. Any test may go to any worker,
-  and a worker that runs out takes the tests queued for a busy one (`--dist worksteal`), so a run
+- **In parallel.** The tests run side by side in pytest-xdist's workers, one and a half processes
+  per core, rounded (`MUSIKATA_WORKERS`: a number, `auto`, the default, or `0` for pytest's own
+  process alone; `auto` is `tests/conftest.py`'s): tier 1, `scripts/check.sh` and
+  `scripts/test-changed.sh` alike, six workers on CI's four cores. The tests wait often, on Qt's
+  event loop, QML incubating, the processes they start, PulseAudio, the disk and sync over
+  loopback, so a worker per core left the cores idle part of the time (2.15 of four busy on
+  average, Dec 11), and the speed tests run alone, after the rest, so the extra workers never
+  touch what they time. Any test may go to any worker, and a worker that runs out takes the tests
+  queued for a busy one (`--dist worksteal`), so a run
   doesn't end waiting on one worker's queue behind a long test; a test never leans on another
   having run before it, in its process or beside it. What a test writes is under its own
   temporary folder, its home included (`own_home`), and pytest gives each worker folders of its
@@ -67,14 +75,15 @@ environment leaves this list, and R1.1, together.
   first scan's views counted at each batch saw two batches at once when the GUI thread fell a
   batch behind. For the same reason a test that leaves a view it has just scrolled waits for QML
   to finish the rows it makes in the background (`incubatingObjectCount`), or Qt says it dropped
-  them; a run of MusiKata in a process of its own has a budget that holds beside three busy
+  them; a run of MusiKata in a process of its own has a budget that holds beside the other busy
   workers (a tour of a few screens: ten minutes, for seconds of work); and a test that times its work is a
   speed test, run alone ("Speed tests run alone", above).
   A test that needs Qt's application (an engine, a window) asks for it (`qapp`, or `qtbot`): run
   first on a worker, one that leaned on an earlier test's made the worker abort.
-  `scripts/test-tier1.sh` with `MUSIKATA_CPUS=2 MUSIKATA_WORKERS=4` presses a run harder than CI
-  does, to find such tests first: a change that adds or reworks Qt tests runs it so once before
-  its pull request. Tests that truly can't run apart would be marked `xdist_group`,
+  `scripts/test-tier1.sh` with `MUSIKATA_CPUS=2 MUSIKATA_WORKERS=6` (three workers a core, twice
+  CI's) presses a run harder than CI does, to find such tests first: a change that adds or reworks
+  Qt tests runs it so once before its pull request. Tests that truly can't run apart would be
+  marked `xdist_group`,
   with the reason, and the runs moved to `--dist loadgroup`, which keeps a group on one worker;
   none needs it.
   The tests' temporary files are in memory, tier 1's on a tmpfs over its container's `/tmp`, and
@@ -114,7 +123,9 @@ environment leaves this list, and R1.1, together.
   written and read); invariants hold (the equalizer's output stays under full scale, play files
   merged in any order sum the same, unknown fields survive a rewrite). In tier 1 each property runs
   a fixed set of about 50 examples (`derandomize`), so it is fast and never flaky; a weekly CI run
-  and one before each release try thousands of random ones. A failing case found that way becomes an
+  and one before each release try thousands of random ones (`HYPOTHESIS_PROFILE=deep`, the `deep`
+  workflow: "CI", below). The count is the profile's (`tests/conftest.py`), so a property names none
+  of its own, or the deep run would try no more of it. A failing case found that way becomes an
   `@example` on its test, so it is checked on every run after.
 - **Mutation testing.** Once a first pass of the code is written, mutmut sweeps `musikata_core` for
   code the tests run but don't check; each survivor is killed by a new test or noted with the reason
@@ -345,7 +356,11 @@ the tour, with its screenshots kept as the run's artifact; the four builds (`app
 `macos-arm64`, `macos-x86_64`), unsigned, each with its `.sha256`; once a week,
 `scripts/check-services.py` against the real services (A7.8), failing the run when one has changed
 (the `services` workflow, `.github/workflows/services.yml`, also started by hand; never on a push
-or a pull request).
+or a pull request); and once a week the property tests under the `deep` profile, thousands of
+random examples each instead of tier 1's fixed 50 (the `deep` workflow,
+`.github/workflows/deep.yml`, also started by hand; never on a push or a pull request). Its
+failure opens nothing by itself: the run shows red in Actions, and its log names the failing
+example, which becomes an `@example` on its test ("Properties", above).
 A `v*` tag builds without caches and, once approved, signs the AppImage and drafts a release
 ([`build-and-release.md`](build-and-release.md)). Beside tier 1, CI measures coverage by area and
 publishes the Pages site, and a failed step posts why ([`ci.md`](ci.md)).

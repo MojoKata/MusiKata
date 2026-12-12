@@ -13,7 +13,9 @@ the tests in parallel ([`testing.md`](testing.md), "In parallel"), in the worker
 (`concurrency = ["thread", "multiprocessing"]`, A1.3) and in every Python process the tests start
 that inherits its environment (`patch = ["subprocess"]`, which is how the xdist workers are
 measured too). A process started with an environment of its own isn't measured. Each process
-writes its own data file.
+writes its own data file. The speed tests run outside it, in the `tour` job ("Time budget"): they
+reached no line or branch the rest of tier 1 doesn't (Dec 12, 2026, the coverage table the same to
+the branch with them and without), as each times code other tests check.
 
 Once the tests pass, the `tier1` job combines the data and runs `scripts/coverage_report.py report
 --check` itself, from the checkout its tests ran on (two commits deep, for the changed lines), and
@@ -138,15 +140,28 @@ around 5 minutes, it may come down to 6.
   cancelled: the table says "cancelled, no runner".
 - **The trend:** `scripts/ci_times.py --last 10` (with `--event pull_request` for pull requests'
   runs), or run ids, prints the same table for each run and a line per run: its wall time, its
-  verdict, its slowest job and its longest wait. It goes through `gh api`, as the user `gh` is
-  signed in as.
+  verdict, its slowest job, its longest wait and its speed phase. It goes through `gh api`, as the
+  user `gh` is signed in as.
+- **The runner's gauge:** the speed phase, the speed tests run alone, does the same work on every
+  run, so its time says how fast the runner was: GitHub's runners differ about twice (the same 11
+  speed tests took 23.6 s on one and 46 s on another, Dec 11). `ci_times.py` reads it from the
+  job's log that ran it (pytest's time after `== the speed tests, alone`; the `tour` job's, the
+  `tier1` job's in older runs) and shows it beside each run, in the table, the trend and the
+  warning, so a run over the budget on a slow runner can be told from a regression. Since Dec 12,
+  2026 the speed tests run outside coverage, so the gauge reads lower than in older runs.
 
-Tier 1 is the longest job, so most of the budget is its: its tests run in parallel, one worker per
-core ([`testing.md`](testing.md), "In parallel"), and it measures its own coverage rather than
-hand its data to a job after it. Its container image, which the tour runs in too, is kept between
-runs: `MUSIKATA_IMAGE_CACHE` names a folder `scripts/lib-tier1.sh` loads the image from, and saves
-it to once built, and both jobs cache that folder under a key of the image's recipe and the pins,
-so a runner loads it in seconds instead of building it with apt-get.
+Tier 1's tests and the tour are the two long jobs, and the rest of tier 1 is split so they end
+together:
+
+| Job | Runs |
+|---|---|
+| `tier1` | tier 1's tests in parallel, but the speed tests (`MUSIKATA_SPEED=apart`), six workers on the runner's four cores ([`testing.md`](testing.md), "In parallel"), under coverage; then the coverage report ("Coverage"), from its own data rather than handed to a job after it |
+| `tour` | the tour (A1.6); then the checks of `scripts/check.sh` (ruff, mypy with its cache kept between runs, the documents, the private names) and the speed tests, alone, one at a time (`MUSIKATA_SPEED=only`; [`testing.md`](testing.md), "Speed tests run alone"), each run whether the step before it passed or not |
+
+Tier 1's container image, which the tour runs in too, is kept between runs:
+`MUSIKATA_IMAGE_CACHE` names a folder `scripts/lib-tier1.sh` loads the image from, and saves it to
+once built, and both jobs cache that folder under a key of the image's recipe and the pins, so a
+runner loads it in seconds instead of building it with apt-get.
 
 ## When a step fails
 
