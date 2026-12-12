@@ -1,7 +1,8 @@
 """A root's id and finding its index (A2.9, R1.5): the index and caches of a root are kept under
 its id, made when it's first opened and kept in <root>/.musikata/root.json, so a drive given
 another letter or mount point keeps its index, and a copy of a root, keeping its id, gets one of
-its own, kept under the id and its path."""
+its own, kept under the id and its path. A paired root's index also keeps the log identity its
+folder had when this computer last synced it (`synced_log`, A8.12's checks)."""
 
 from __future__ import annotations
 
@@ -188,9 +189,28 @@ def find_index(root: str, base: str, clock: Clock) -> Found:
         key = path_key(root)
     folder = os.path.join(base, key)
     os.makedirs(folder, exist_ok=True)
-    record = {"format": FORMAT, "path": root, "opened": clock.now().isoformat()}
+    kept = _read_json(os.path.join(folder, "index.json")) or {}  # its other fields (`log`) kept
+    record = kept | {"format": FORMAT, "path": root, "opened": clock.now().isoformat()}
     _write_json(os.path.join(folder, "index.json"), record, "where the root was opened, and when")
     return Found(folder, key, writable)
+
+
+def synced_log(folder: str) -> str | None:
+    """The log identity the root had when this computer last synced it (A2.9, A8.12), kept in
+    its index's index.json: a folder whose song record names another was never synced here (a
+    copied folder, a second copy of the library), or was synced by another computer since. None
+    when this computer never synced it."""
+    value = (_read_json(os.path.join(folder, "index.json")) or {}).get("log")
+    return value if isinstance(value, str) and value else None
+
+
+def keep_synced_log(folder: str, identity: str) -> bool:
+    """`identity` kept as the root's log identity in its index's index.json (`synced_log`), its
+    other fields kept; False, logged, when it can't be written."""
+    path = os.path.join(folder, "index.json")
+    data = (_read_json(path) or {}) | {"log": identity}
+    data.setdefault("format", FORMAT)
+    return _write_json(path, data, "the log identity the root syncs under")
 
 
 def held_elsewhere(root: str, library: str, base: str) -> str | None:

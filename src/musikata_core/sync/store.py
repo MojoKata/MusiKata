@@ -53,6 +53,13 @@ use, and is set aside as `cluster.json.broken` (the latest kept) before a pairin
 whole through `listings.to_file` (`save_listings`), never over a newer format's or one that
 couldn't be read whole, since the values in it are kept nowhere else.
 
+**The song record**, `.musikata/sync/record.json` (A8.12), read through `record.from_file`
+(`load_record`: a row not of its shape dropped and logged, unknown fields kept) and written whole
+through `record.Record.to_file` (`save_record`) as compact JSON, a library of 50,000 songs being
+megabytes. A newer format's is read, never written; one that can't be read isn't written over; one
+broken, or not a record, is set aside as `record.json.broken` (the latest kept) before a fresh one
+is written: what it held is worked out again by the comparison (R20.14).
+
 **Which folder syncs each cluster here** (A8.9): `sync-folders.json` in the shared settings folder,
 beside the key, names for each cluster the index (A2.9) of the one folder this computer pairs in it
 (`load_folders`, `save_folders`), so a library folder copied to a second place on this computer,
@@ -95,7 +102,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
-from musikata_core.sync import cluster, keys, listings, wire
+from musikata_core.sync import cluster, keys, listings, record, wire
 from musikata_core.sync import log as logs
 
 log = logging.getLogger(__name__)
@@ -106,6 +113,7 @@ REMOVED_KEY = "sync-key-{}.removed.pem"  # a key this computer's records put out
 SYNC_DIR = "sync"  # in a root's .musikata (A2.8)
 CLUSTER_FILE = "cluster.json"
 LISTINGS_FILE = "listings.json"
+RECORD_FILE = "record.json"
 FOLDERS_FILE = "sync-folders.json"  # in the shared settings folder: the folder of each cluster
 FOLDERS_FORMAT = 1
 
@@ -612,6 +620,67 @@ def save_listings(root: str, found: ListingsFile, items: list[listings.Listing])
         return f"listings.json is {found.state}: it isn't written over"
     path = listings_path(root)
     if not write_json(path, listings.to_file(items, found.kept.extra), listings.FORMAT):
+        return f"{path} couldn't be written"
+    return ""
+
+
+# ---------- the song record (A8.12)
+
+
+def record_path(root: str) -> str:
+    """Where a root keeps its song record: `<root>/.musikata/sync/record.json`."""
+    return os.path.join(sync_dir(root), RECORD_FILE)
+
+
+@dataclass(frozen=True)
+class RecordFile:
+    """record.json as read: its content (`record.Found`: the record, None when there is none it
+    can use), the file's state (a Read's) and what was wrong."""
+
+    found: record.Found
+    state: str
+    detail: str = ""
+
+    @property
+    def writable(self) -> bool:
+        """Never over a newer format's or one that couldn't be read; a broken one is set aside
+        first."""
+        return self.state in (OK, MISSING, BROKEN)
+
+
+def load_record(root: str) -> RecordFile:
+    """The root's record.json, read in its shapes (`read_json`) and checked (`record.from_file`);
+    one that holds no record is BROKEN. What was wrong is logged."""
+    path = record_path(root)
+    found = read_json(path, record.FORMAT)
+    got = record.from_file(found.data)
+    for problem in got.problems:
+        log.warning("%s: %s", path, problem)
+    if found.state in (OK, NEWER) and got.record is None:
+        return RecordFile(got, BROKEN if found.state == OK else NEWER, "it holds no song record")
+    return RecordFile(got, found.state, found.detail)
+
+
+def save_record(root: str, kept: record.Record, state: str) -> str:
+    """record.json written whole over the file last read in `state`: "" once written, else why not
+    (a newer format's or an unreadable file: never written over; a write that failed). A broken
+    one is set aside as `record.json.broken` first."""
+    path = record_path(root)
+    if state == NEWER:
+        return "record.json is from a newer MusiKata: it is read, not written"
+    if state == UNREADABLE:
+        return "record.json can't be read, so it isn't written over"
+    if state == BROKEN:
+        try:
+            os.replace(path, path + BROKEN_SUFFIX)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            return f"record.json is broken and can't be set aside: {_why(e)}"
+        log.warning("%s was broken: set aside as %s", path, RECORD_FILE + BROKEN_SUFFIX)
+    data = kept.to_file()
+    body = json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n"
+    if not write_bytes(path, body.encode("utf-8")):
         return f"{path} couldn't be written"
     return ""
 
