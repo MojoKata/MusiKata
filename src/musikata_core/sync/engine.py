@@ -1423,12 +1423,12 @@ class Engine:
         root = self._root
         assert isinstance(root, RootFolder)
         why = store.save_record(root.root, rec, self._record_state)
+        if self.journal is not None:  # the journal's next save starts from it, written or not
+            self.journal.taken(rec)
         if why:
             log.warning("sync: %s", why)
             return False
         self._record_state = store.OK
-        if self.journal is not None:
-            self.journal.taken(rec)
         return True
 
     def _save_aside(self, kept: asides.Aside) -> bool:
@@ -1455,7 +1455,7 @@ class Engine:
         brought up kept as this copy's."""
         r = self.replica
         if r is not None:
-            r.keep_record(rec)
+            r.keep_record(rec, defer=True)  # written with the next batch or minute (M7)
 
     def _on_plan(self, plan: record.Plan) -> None:
         """A fill's plan (A8.12): for #180's comparison; kept for the State's counts now."""
@@ -1670,6 +1670,8 @@ class Engine:
 
         def drop(r: replica.Replica) -> replica.Out:
             r.keep_marks()
+            if r.unwritten and r.write_record():  # record.json written at last: batches go on
+                r.due = True
             return r.drop()
 
         self._call(drop)
@@ -1689,6 +1691,10 @@ class Engine:
         self._listings_file = store.load_listings(root.root)
 
     def _close_folder(self) -> None:
+        r = self.replica
+        if r is not None:
+            with self._rlock:
+                r.write_record()  # a save's record, kept for the minute, written now
         if self.journal is not None:
             self.journal.detach()
         if self._folder_timer is not None:

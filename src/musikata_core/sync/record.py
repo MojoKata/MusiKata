@@ -967,6 +967,10 @@ def parts(snap: Snapshot, room: int = wire.MAX_JSON) -> list[wire.Message]:
     ]
 
 
+MAX_PARTS = 16_384  # a snapshot's parts at most: 16 GiB of messages, far past any library's
+MAX_ROWS = 4_000_000  # a snapshot's files at most (a library of 2 million songs, and as many more)
+
+
 class Assembler:
     """A snapshot's messages gathered in order (a connection keeps it): `feed` gives the snapshot
     once the last part is in, None before; RecordError when a message isn't the next part of
@@ -992,6 +996,8 @@ class Assembler:
             or part != self._next
         ):
             raise RecordError(f"not part {self._next} of a snapshot")
+        if count > MAX_PARTS:  # M6 of the S9 review: a snapshot past any library's size
+            raise RecordError(f"a snapshot of {count} parts, past {MAX_PARTS}")
         if type(form) is not int or form < 1:
             raise RecordError("a snapshot's part has no format")
         if form > FORMAT:
@@ -1015,6 +1021,8 @@ class Assembler:
                 raise RecordError(f"{r.path!r:.80} has no whole hash to fetch it by")
             if r.path in self._rows:
                 raise RecordError(f"{r.path!r:.80} twice in one snapshot")
+            if len(self._rows) >= MAX_ROWS:
+                raise RecordError(f"a snapshot of more than {MAX_ROWS} files")
             self._rows[r.path] = r
         for v in values:
             if not (

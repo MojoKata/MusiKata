@@ -551,11 +551,13 @@ def test_what_couldnt_be_saved_or_made_is_said_and_sync_goes_on(caplog):
     w = World(2, 22)
     c = w._make(0, SONGS, True)
     r = c.replica
+    kept = r.save_record_
     r.save_record_ = lambda rec: False
     r.save_base = lambda b: False
     r.history = lambda e: (_ for _ in ()).throw(OSError("full"))
     w.scan(0)
     assert "couldn't be written" in caplog.text
+    r.save_record_ = kept  # a record not written holds the batches (M5): written now
     w.empty(1).replica.history = r.history
     w.connect(0, 1)
     w.settle()
@@ -740,7 +742,7 @@ def test_a_batch_run_without_a_reader_keeps_the_runs_rows():
     w.scan(0)
     w.step(10_000)
     r = w.copy(1).replica
-    r.due = True
+    r.due, r.planned_sign = True, None  # planned again, whatever changed
     job = r.batch()
     done = job.run(w.copy(1).disk)
     assert done.rows == {}
@@ -1379,3 +1381,177 @@ def test_a_save_between_a_batchs_run_and_its_end_keeps_the_saves_row():
     n = r.log.highest(r.log.own)
     w.scan(1)
     assert r.log.highest(r.log.own) == n
+
+
+def test_a_record_that_cant_be_written_keeps_batch_json_and_holds_the_batches():
+    """M5: record.json not written when a batch ends: batch.json stays (so a start takes the
+    batch's changes as sync's, never logging them as this computer's), no batch is made, and
+    once the record is written batch.json goes and the batches go on."""
+    w = World(2, 1)
+    w.found(0, {"a.flac": song_file("a")})
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    w.edit(0, "a.flac", year=1991)
+    w.scan(0)
+    while w._deliver():
+        pass
+    c1 = w.copy(1)
+    r = c1.replica
+    full = [True]
+    kept = r.save_record_
+    r.save_record_ = lambda rec: not full[0] and kept(rec)
+    job = r.batch()
+    w._take(1, r.ran(job, job.run(c1.disk, lambda s, k, v: [], c1.disk.look)))
+    assert c1.disk.batch is not None and r.unwritten  # batch.json kept
+    w.restart(1)  # a start then: the batch's change is sync's, logged by nobody
+    r = c1.replica
+    r.save_record_ = lambda rec: not full[0] and kept(rec)
+    w.scan(1)
+    assert all(logs.read(d).kind != logs.TAGS for (k, _), d in c1.keeper.entries.items()
+               if k == r.log.own)  # fmt: skip
+    w.edit(0, "a.flac", year=1992)
+    w.scan(0)
+    w.connect(0, 1)
+    w.settle()
+    assert c1.disk.files["a.flac"].fields["year"] == 1991 and r.batch() is None  # held
+    full[0] = False
+    r.due = True
+    w.settle()
+    assert c1.disk.files["a.flac"].fields["year"] == 1992 and c1.disk.batch is None
+
+
+def test_a_founder_that_lost_its_base_is_compared_back_in_from_a_members():
+    """M4 (decided Dec 12): a founder with its record and no base.json asks a member for a
+    snapshot, compared back in, and syncs again."""
+    w = two(71)
+    c0 = w.copy(0)
+    del c0.saved["base"]
+    w.restart(0)
+    assert c0.replica.want == replica.BACK
+    w.scan(0)
+    w.connect(0, 1)
+    w.settle()
+    assert c0.replica.base is not None and c0.replica.want == ""
+    w.edit(0, A, year=1990)
+    w.scan(0)
+    w.settle()
+    assert w.disk(1)[A][1]["year"] == 1990
+
+
+def test_a_founder_that_lost_its_base_with_no_member_holding_one_makes_it_again():
+    """M4 (decided Dec 12): no member has a base either (they wait for their fill): past
+    REBASE_S the founder's folder is the base again, and the newcomer fills from it."""
+    w = World(2, 72)
+    c0 = w.found(0, {"a.flac": song_file("a")})
+    del c0.saved["base"]
+    w.restart(0)
+    w.scan(0)
+    w.empty(1)
+    w.connect(0, 1)
+    start = w.clock.ms
+    for _ in range(3000):
+        w.step(1)
+    assert c0.replica.base is None and w.copy(1).replica.want == replica.FILL
+    w.settle()  # its clock moved on to each deadline, REBASE_S among them
+    assert w.clock.ms - start >= replica.REBASE_S * 1000
+    assert c0.replica.base is not None and w.disk(1) == w.disk(0)
+
+
+def test_a_snapshot_giver_silent_past_its_time_has_another_copy_asked():
+    """M6: the part asked must come within PART_S; a giver that never answers is passed by and
+    another copy asked, so the newcomer fills."""
+    w = World(3, 73)
+    w.found(0, {"a.flac": song_file("a")})
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    c2 = w.empty(2)
+    silent = replicas.Conn(0, 2, open=False)  # asked first; its frames go nowhere
+    out = c2.replica.connect(silent, w.copy(0).computer)
+    assert any(isinstance(m, dict) and m.get("type") == "snapshot" for m in out.send[silent])
+    w.connect(1, 2)
+    w.clock.ms += round(replica.PART_S * 1000) + 1
+    w._take(2, c2.replica.pump())
+    w.settle()
+    assert c2.replica.want == "" and c2.replica.base is not None  # taken from the other
+    w._take(2, c2.replica.closed(silent))  # the silent one's connection ends in time
+    w.settle()
+    assert w.disk(2) == w.disk(0)
+
+
+def test_a_snapshot_past_any_librarys_size_is_refused():
+    """M6: a snapshot declaring parts past MAX_PARTS, or holding files past MAX_ROWS, is refused
+    whole, never gathered for good."""
+    head = {"type": "record", "format": 1, "id": "0" * 64, "seen": {}, "upto": {},
+            "library": "11111111-1111-4111-8111-111111111111",
+            "log": "22222222-2222-4222-8222-222222222222"}  # fmt: skip
+    with pytest.raises(record.RecordError, match="parts"):
+        record.Assembler().feed(head | {"part": 0, "parts": 2**62, "songs": []})
+    a = record.Assembler()
+    songs = [{"path": f"{i}.flac", "size": 1, "sha256": f"{i:064x}"} for i in range(3)]
+    with pytest.raises(record.RecordError, match="more than 2 files"), \
+            pytest.MonkeyPatch.context() as mp:  # fmt: skip
+        mp.setattr(record, "MAX_ROWS", 2)
+        a.feed(head | {"part": 0, "parts": 1, "songs": songs})
+
+
+def test_a_snapshot_is_made_once_per_base_and_let_go_of_once_sent():
+    """M6: asks of part 0 again (a fill begun anew, another copy) reuse the snapshot made for
+    this base; its parts are let go of once the last is sent."""
+    w = two(74)
+    r = w.copy(0).replica
+    first = r._snapshot()
+    assert first is not None and r._snapshot() is first
+    w.empty(1)  # another fill of the same base, through the network
+    w.connect(0, 1)
+    w.settle()
+    assert r.snap_made is None
+
+
+def test_the_events_and_the_entries_read_are_kept_bounded():
+    """L3: the replica keeps its latest events only, and entries parsed while few."""
+    w = two(75)
+    r = w.copy(1).replica
+    for i in range(replica.EVENTS + 5):
+        r.events.append(("x", i))
+    assert len(r.events) == replica.EVENTS
+    r.parsed = {("x", i): None for i in range(replica.PARSED)}
+    w.edit(0, A, year=1)
+    w.scan(0)
+    w.settle()
+    assert len(r.parsed) < replica.PARSED
+
+
+def test_a_batch_with_nothing_new_makes_no_plan_and_a_saves_record_waits(monkeypatch):
+    """M7: after a batch that left nothing undone, a batch due with nothing landed and nothing
+    else a plan reads changed (an entry stored that can't be applied yet, a pump) makes no plan;
+    a save's record is written with the next batch, not at once; anything new is planned."""
+    w = two(76)
+    c1 = w.copy(1)
+    r = c1.replica
+    planned = []
+    real = apply.plan
+    monkeypatch.setattr(apply, "plan", lambda *a, **k: planned.append(1) or real(*a, **k))
+    r.due = True
+    w.settle()  # what the fill's last fetch made due, planned
+    planned.clear()
+    r.due = True
+    assert r.batch() is None and planned == []
+    writes = []
+    r.save_record_ = lambda rec: writes.append(rec) or True
+    r.keep_record(r.record, defer=True)
+    assert writes == [] and r.unwritten
+    r.due = True
+    job = r.batch()  # the record written first
+    assert len(writes) == 1 and not r.unwritten
+    if job is not None:
+        w._take(1, r.ran(job, job.run(c1.disk, lambda s, k, v: [], c1.disk.look)))
+    w.edit(0, A, year=1955)  # another copy's: planned
+    w.scan(0)
+    w.settle()
+    assert planned and w.disk(1)[A][1]["year"] == 1955
+    n = len(planned)
+    w.to_trash(1, C)  # a save here lands too: planned (a merge rule may act on it here)
+    w.settle()
+    assert len(planned) > n
