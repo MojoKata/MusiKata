@@ -60,8 +60,10 @@ jobs:
           path: build/image-cache
           key: tier1-image-${{ hashFiles('scripts/lib-tier1.sh', 'packaging/versions.env') }}
       - run: COWORKER_UNATTENDED=1 coworker/bin/coworker status --no-network   # the coworker protocol, unattended
-      # the tests in parallel, six workers on the runner's four cores (testing.md, "In parallel")
-      - run: mkdir -p build && MUSIKATA_SPEED=apart sh scripts/test-tier1.sh 2>&1 | tee build/ci-tier1.log
+      # the tests in parallel, six workers on the runner's four cores (testing.md, "In parallel"),
+      # after the runner's gauge, a few seconds of fixed work while it is idle (scripts/gauge.py),
+      # which scripts/ci_times.py reads from this job's log (ci.md, "Time budget")
+      - run: mkdir -p build && { python3 scripts/gauge.py || true; MUSIKATA_SPEED=apart sh scripts/test-tier1.sh; } 2>&1 | tee build/ci-tier1.log
       - if: failure()
         run: sh scripts/ci-tail.sh build/ci-tier1.log test-tier1.sh
       - name: the coverage

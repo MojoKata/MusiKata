@@ -9,11 +9,12 @@ and its run time, and the run's wall time, from the run's start to the `ci` gate
 The budget is the one ci.md's "Time budget" names, read from there, so the number lives in one
 place. A run is over it when its wall time is; when the wall time less its longest wait for a runner
 is within it, the runners' queue made the difference, which isn't ours to fix, and the warning says
-so. Beside each run, the speed phase's time: the speed tests run alone, the same work on every run,
-from the log of the job that ran them (`tour`; `tier1` before Dec 12, 2026), a gauge of the runner's
-speed, so a slow runner can be told from a regression. GitHub is read through `gh api` (GH_TOKEN;
-the workflow's `actions: read` lets a fork's pull request read its own run's jobs and their logs);
-the repository is GITHUB_REPOSITORY's, or REPO."""
+so. Beside each run, two gauges of its runners' speed, so a slow runner can be told from a
+regression: the speed phase's time, the speed tests run alone, the same work on every run, from the
+log of the job that ran them (`tour`; `tier1` before Dec 12, 2026), and tier 1's own, the seconds
+`scripts/gauge.py`'s fixed work took on the tier1 job's runner before its tests. GitHub is read
+through `gh api` (GH_TOKEN; the workflow's `actions: read` lets a fork's pull request read its own
+run's jobs and their logs); the repository is GITHUB_REPOSITORY's, or REPO."""
 
 from __future__ import annotations
 
@@ -38,6 +39,8 @@ SECTION = "## Time budget"
 # the job that runs it now first
 SPEED_MARK = "== the speed tests, alone"
 SPEED_JOBS = ("tour", "tier1")
+GAUGE_MARK = "== tier 1's gauge:"  # scripts/gauge.py's line, in the tier1 job's log
+GAUGE_JOB = "tier1"
 
 
 def seconds(stamp: str) -> float:
@@ -86,7 +89,8 @@ class Run:
     title: str
     jobs: list[Job]
     wall: float
-    speed: float | None = None  # the speed phase's seconds, the runner's gauge (None: not found)
+    speed: float | None = None  # the speed phase's seconds, the tour runner's gauge (None: none)
+    gauge: float | None = None  # gauge.py's seconds on tier1's runner (None: not found)
 
     @property
     def slowest(self) -> Job | None:
@@ -153,6 +157,26 @@ def speed_phase(log: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
+def gauge_line(log: str) -> float | None:
+    """The seconds scripts/gauge.py's fixed work took, from the tier1 job's log: its line,
+    "== tier 1's gauge: 2.41s (…)"; None when the log has none (a run from before it)."""
+    m = re.search(re.escape(GAUGE_MARK) + r" (\d+(?:\.\d+)?)s\b", log)
+    return float(m.group(1)) if m else None
+
+
+def seconds_of(s: float | None) -> str:
+    """A short time as "2.4 s", "—" when there is none."""
+    return "—" if s is None else f"{s:.1f} s"
+
+
+def gauges(run: Run) -> str:
+    """The run's two gauges, in words."""
+    return (
+        f"the speed phase, the tour runner's gauge, {span(run.speed)}; "
+        f"tier 1's runner's gauge, {seconds_of(run.gauge)}"
+    )
+
+
 def verdict(run: Run, minutes: float) -> str:
     """ "within" the budget; over it only by the runners' "queue" (the wall time less the longest
     wait is within); or "over"."""
@@ -180,8 +204,7 @@ def table(run: Run, minutes: float) -> str:
         "",
         f"Wall time {span(run.wall)}, against a budget of {amount(minutes)} minutes: "
         f"{verdict(run, minutes)}. Slowest job: {_slowest(run)}; "
-        f"longest wait for a runner {span(run.longest_queue)}; "
-        f"the speed phase, the runner's gauge, {span(run.speed)}.",
+        f"longest wait for a runner {span(run.longest_queue)}; {gauges(run)}.",
     ]
     return "\n".join(rows) + "\n"
 
@@ -189,13 +212,14 @@ def table(run: Run, minutes: float) -> str:
 def trend(runs: list[Run], minutes: float) -> str:
     """A row per run: its wall time, its verdict, its slowest job and its longest wait."""
     rows = [
-        "| Run | For | Wall | Budget | Slowest job | Longest wait | Speed phase |",
-        "|---|---|---:|---|---|---:|---:|",
+        "| Run | For | Wall | Budget | Slowest job | Longest wait | Speed phase | Tier 1 gauge |",
+        "|---|---|---:|---|---|---:|---:|---:|",
     ]
     for r in runs:
         rows.append(
             f"| {r.id} | {r.title} | {span(r.wall)} | {verdict(r, minutes)} "
-            f"| {_slowest(r)} | {span(r.longest_queue)} | {span(r.speed)} |"
+            f"| {_slowest(r)} | {span(r.longest_queue)} | {span(r.speed)} "
+            f"| {seconds_of(r.gauge)} |"
         )
     return "\n".join(rows) + "\n"
 
@@ -216,8 +240,8 @@ def warning(run: Run, minutes: float) -> str | None:
         )
     slow = run.slowest
     named = f"{slow.name} ran {span(slow.ran)}" if slow else "no job ran"
-    if run.speed is not None:
-        named += f"; the speed phase, the runner's gauge, {span(run.speed)}"
+    if run.speed is not None or run.gauge is not None:
+        named += f"; {gauges(run)}"
     return f"{head}: a regression to raise with the owner ({named})"
 
 
@@ -241,25 +265,47 @@ def fetch(
     return api_run, jobs["jobs"]
 
 
+def log_of(gh: Gh, repo: str, api_job: dict) -> str | None:
+    """A finished job's log; None when it can't be read (a log is GitHub's, and may lag its job's
+    end). The log keeps the colours of the tools' output, which `gh api` passes only when asked
+    to; a `gh` too old to know that flag is asked without it."""
+    path = f"repos/{repo}/actions/jobs/{api_job['id']}/logs"
+    for args in (["api", "--allow-escape-sequences", path], ["api", path]):
+        try:
+            return gh(args)
+        except (subprocess.CalledProcessError, OSError, ValueError):  # ValueError: not UTF-8
+            continue
+    return None
+
+
+def _finished(api_jobs: list[dict]) -> dict[str, dict]:
+    return {j["name"]: j for j in api_jobs if j.get("id") and j.get("completed_at")}
+
+
 def speed_of(gh: Gh, repo: str, api_jobs: list[dict]) -> float | None:
     """The speed phase's seconds, from the log of the first finished job of SPEED_JOBS that holds
-    it; None when none does or a log can't be read (a log is GitHub's, and may lag its job's end).
-    The log keeps the colours of the tools' output, which `gh api` passes only when asked to; a
-    `gh` too old to know that flag is asked without it."""
-    named = {j["name"]: j for j in api_jobs if j.get("id") and j.get("completed_at")}
+    it; None when none does or a log can't be read."""
+    named = _finished(api_jobs)
     for name in SPEED_JOBS:
-        if name not in named:
-            continue
-        path = f"repos/{repo}/actions/jobs/{named[name]['id']}/logs"
-        for args in (["api", "--allow-escape-sequences", path], ["api", path]):
-            try:
-                found = speed_phase(gh(args))
-            except (subprocess.CalledProcessError, OSError, ValueError):  # ValueError: not UTF-8
-                continue
+        if name in named and (log := log_of(gh, repo, named[name])) is not None:
+            found = speed_phase(log)
             if found is not None:
                 return found
-            break
     return None
+
+
+def gauge_of(gh: Gh, repo: str, api_jobs: list[dict]) -> float | None:
+    """Tier 1's gauge, from the finished tier1 job's log; None when it has none or can't be
+    read."""
+    job = _finished(api_jobs).get(GAUGE_JOB)
+    log = log_of(gh, repo, job) if job is not None else None
+    return gauge_line(log) if log is not None else None
+
+
+def timed(gh: Gh, repo: str, api_run: dict, api_jobs: list[dict], now: float) -> Run:
+    """A Run with its gauges read from its jobs' logs."""
+    run = run_of(api_run, api_jobs, now)
+    return replace(run, speed=speed_of(gh, repo, api_jobs), gauge=gauge_of(gh, repo, api_jobs))
 
 
 def last(gh: Gh, repo: str, n: int, event: str | None) -> list[int]:
@@ -290,7 +336,7 @@ def main(
     repo = env.get("GITHUB_REPOSITORY") or REPO
     if a.gate:
         api_run, api_jobs = fetch(gh, repo, env["GITHUB_RUN_ID"], env.get("GITHUB_RUN_ATTEMPT"))
-        run = replace(run_of(api_run, api_jobs, now()), speed=speed_of(gh, repo, api_jobs))
+        run = timed(gh, repo, api_run, api_jobs, now())
         out = table(run, minutes)
         sys.stdout.write(out)
         if env.get("GITHUB_STEP_SUMMARY"):
@@ -304,7 +350,7 @@ def main(
     runs = []
     for i in ids:
         api_run, api_jobs = fetch(gh, repo, i)
-        runs.append(replace(run_of(api_run, api_jobs, now()), speed=speed_of(gh, repo, api_jobs)))
+        runs.append(timed(gh, repo, api_run, api_jobs, now()))
     for run in runs:
         sys.stdout.write(table(run, minutes) + "\n")
     sys.stdout.write(trend(runs, minutes))

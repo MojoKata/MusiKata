@@ -140,22 +140,26 @@ around 5 minutes, it may come down to 6.
   cancelled: the table says "cancelled, no runner".
 - **The trend:** `scripts/ci_times.py --last 10` (with `--event pull_request` for pull requests'
   runs), or run ids, prints the same table for each run and a line per run: its wall time, its
-  verdict, its slowest job, its longest wait and its speed phase. It goes through `gh api`, as the
+  verdict, its slowest job, its longest wait and its two gauges. It goes through `gh api`, as the
   user `gh` is signed in as.
-- **The runner's gauge:** the speed phase, the speed tests run alone, does the same work on every
+- **The runners' gauges:** the speed phase, the speed tests run alone, does the same work on every
   run, so its time says how fast the runner was: GitHub's runners differ about twice (the same 11
   speed tests took 23.6 s on one and 46 s on another, Dec 11). `ci_times.py` reads it from the
   job's log that ran it (pytest's time after `== the speed tests, alone`; the `tour` job's, the
   `tier1` job's in older runs) and shows it beside each run, in the table, the trend and the
   warning, so a run over the budget on a slow runner can be told from a regression. Since Dec 12,
-  2026 the speed tests run outside coverage, so the gauge reads lower than in older runs.
+  2026 the speed tests run outside coverage, so the gauge reads lower than in older runs. Since
+  they run in the `tour` job, their time gauges the tour's runner, not tier1's: tier1's test step
+  first runs `scripts/gauge.py`, a few seconds of fixed work (SHA-256 over 1 MiB, 4,000 times) on
+  the idle runner, and prints `== tier 1's gauge: 2.41s (…)`, which `ci_times.py` reads from that
+  job's log and shows beside the speed phase as tier 1's gauge.
 
 Tier 1's tests and the tour are the two long jobs, and the rest of tier 1 is split so they end
 together:
 
 | Job | Runs |
 |---|---|
-| `tier1` | tier 1's tests in parallel, but the speed tests (`MUSIKATA_SPEED=apart`), six workers on the runner's four cores ([`testing.md`](testing.md), "In parallel"), under coverage; then the coverage report ("Coverage"), from its own data rather than handed to a job after it |
+| `tier1` | the runner's gauge (`scripts/gauge.py`); tier 1's tests in parallel, but the speed tests (`MUSIKATA_SPEED=apart`), six workers on the runner's four cores ([`testing.md`](testing.md), "In parallel"), under coverage; then the coverage report ("Coverage"), from its own data rather than handed to a job after it |
 | `tour` | the tour (A1.6); then the checks of `scripts/check.sh` (ruff, mypy with its cache kept between runs, the documents, the private names) and the speed tests, alone, one at a time (`MUSIKATA_SPEED=only`; [`testing.md`](testing.md), "Speed tests run alone"), each run whether the step before it passed or not |
 
 Tier 1's container image, which the tour runs in too, is kept between runs:
