@@ -126,6 +126,8 @@ class World:
             history_=c.history.append,
             on_plan=c.plans.append,
             new_identity=lambda: f"{n:08x}-2222-4000-8000-{self.rng.getrandbits(48):012x}",
+            drop_log=keeper.drop,
+            save_marks=keeper.save_marks,
         )
         disk.ready = r.transfers.ready
         c.replica = r
@@ -168,7 +170,9 @@ class World:
         )
         rec = old.saved.get("record")
         own = rec.log if rec is not None else log_id(i)
-        found = logs.restore(own, _chains(old.keeper), {}, applied, self.clock.ms + T0_MS, {})
+        found = logs.restore(
+            own, _chains(old.keeper), old.keeper.marks, applied, self.clock.ms + T0_MS, {}
+        )
         r = old.replica
         new = replica.Replica(
             LIBRARY,
@@ -197,6 +201,8 @@ class World:
             history_=r.history,
             on_plan=r.on_plan,
             new_identity=r.new_identity,
+            drop_log=old.keeper.drop,
+            save_marks=old.keeper.save_marks,
         )
         old.disk.ready = new.transfers.ready
         old.replica = new
@@ -204,6 +210,22 @@ class World:
             old.disk.batch, old.disk.look, respelled=old.disk.mend, spelling=old.disk.spelling
         )
         return old
+
+    def drop(self, *copies: int) -> None:
+        """Copies (every one, by default) run the drop rule as the engine does each minute, their
+        marks kept first; a crash mid-drop (`Crash`) restarts the copy."""
+        for i in copies or range(len(self.copies)):
+            c = self.copies[i]
+            if c is None:
+                continue
+            c.replica.keep_marks()
+            try:
+                out = c.replica.drop()
+            except Crash:
+                self.crashes += 1
+                self.restart(i)
+                continue
+            self._take(i, out)
 
     # ----- changes made on a copy's disk, then found by its scan
 
@@ -398,7 +420,7 @@ class World:
             c = self.copy(i)
             files = sorted(c.disk.files)
             what = rng.choice(
-                ["edit", "edit", "move", "add", "trash", "cut", "join", "crash", "value"]
+                ["edit", "edit", "move", "add", "trash", "cut", "join", "crash", "value", "drop"]
             )
             if what == "edit" and files:
                 self.edit(i, rng.choice(files), year=rng.randrange(1990, 2000))
@@ -421,6 +443,11 @@ class World:
                 self.connect_all()
             elif what == "crash":
                 c.crash = rng.randrange(0, 4)
+            elif what == "drop":  # the minute's drop rule, now and then a crash mid-drop
+                if rng.random() < 0.2:
+                    c.keeper.fail.add(rng.choice(["crash marks", "drop"]))
+                self.drop(i)
+                c.keeper.fail -= {"crash marks", "drop"}
             elif what == "value":  # a setting or an exclusion, as a copy's journal logs them
                 if rng.random() < 0.5:
                     self.value(

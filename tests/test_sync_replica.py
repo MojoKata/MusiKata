@@ -239,6 +239,15 @@ def test_any_scenario_leaves_every_copy_with_the_same_folder(seed, count):
     for i in range(3):  # each copy's stores hold the values that landed, the same everywhere
         assert {k: v for k, v in w.copy(i).values.items() if k in landed} == dict(landed)
         assert w.copy(i).replica.outcome.library.values == landed
+    w.drop()  # healed: what every copy applied dropped, the bases moved over it
+    w.settle()
+    w.drop()
+    if w.copy(1).disk.files:
+        w.edit(1, min(w.copy(1).disk.files), title="After the drop")
+    w.add(1, "New/After the drop.flac", song_file("after the drop"))
+    w.scan(1)
+    w.settle()
+    assert w.disk(0) == w.disk(1) == w.disk(2)
 
 
 # ---------- the states, as tables (A8.19, R20.6, R20.7)
@@ -887,3 +896,207 @@ def test_a_listing_kept_after_its_entries_were_dropped_closes_when_a_choice_of_i
     r.due = True
     w.settle()
     assert all(w.copy(i).replica.kept == () for i in (0, 1))
+
+
+# ---------- dropping entries (A8.10, decision 3 of Dec 12)
+
+
+def _held(w, i):
+    """What copy `i` keeps of each log: its first entry still held and its highest."""
+    r = w.copy(i).replica
+    return {k: (c.base, c.highest) for k, c in r.log.chains.items()}
+
+
+def _files(w, i):
+    return sorted(k for k in w.copy(i).keeper.entries)
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_entries_every_copy_applied_are_dropped_and_the_base_moves_over_them(n):
+    """A8.10's drop rule wired: once every member has applied an entry (and this copy applied
+    what each then had), it is dropped on each copy, its file gone, and the merge base (base.json)
+    holds what it changed; the log carries on past it, and a member that hasn't applied the
+    latest keeps it from being dropped."""
+    w = World(n, 50 + n)
+    w.found(0, SONGS)
+    for i in range(1, n):
+        w.empty(i)
+    w.connect_all()
+    w.settle()
+    w.edit(1, A, year=2001)
+    w.scan(1)
+    w.edit(0, B, title="Neap Tide")
+    w.scan(0)
+    w.settle()
+    w.drop()
+    w.settle()
+    w.drop()  # each copy's witnesses of the others' last `have`
+    for i in range(n):
+        r = w.copy(i).replica
+        assert all(base == top for base, top in _held(w, i).values()), i
+        assert _files(w, i) == [], i
+        assert r.base is w.copy(i).saved["base"]  # base.json written
+        assert r.base.library.files[A].fields["year"] == 2001
+        assert r.base.library.files[B].fields["title"] == "Neap Tide"
+        assert {k: p for k, (p, _) in r.base.seen.items()} == {
+            k: t for k, (_, t) in _held(w, i).items()
+        }
+    # the log carries on past the base
+    w.edit(n - 1, C, year=1999)
+    w.scan(n - 1)
+    w.settle()
+    assert all(w.disk(i) == w.disk(0) for i in range(n)) and w.disk(0)[C][1]["year"] == 1999
+    if n == 3:  # a member away: what it hasn't applied stays
+        for conn in [c for c in w.conns if c.open and 2 in (c.a, c.b)]:
+            w.cut(conn)
+        w.edit(0, A, year=2002)
+        w.scan(0)
+        w.settle()
+        w.drop()
+        assert any(base < top for base, top in _held(w, 0).values())
+        w.connect_all()
+        w.settle()
+        w.drop()
+        w.settle()
+        w.drop()
+        assert all(base == top for base, top in _held(w, 0).values())
+        assert w.disk(2)[A][1]["year"] == 2002
+    assert all(w.disk(i) == w.disk(0) for i in range(n))
+
+
+def test_a_newcomer_fills_from_a_base_moved_forward():
+    """After a drop the snapshot is the moved base, its positions past the dropped entries: a
+    folder joining then fills to the same library."""
+    w = World(3, 60)
+    w.found(0, SONGS)
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    w.copy(0).replica.members = lambda: [replicas.computer_id(1)]  # 2 not paired yet
+    w.copy(1).replica.members = lambda: [replicas.computer_id(0)]
+    w.edit(0, A, year=1977)
+    w.scan(0)
+    w.settle()
+    w.drop()
+    w.settle()
+    w.drop()
+    assert _files(w, 0) == [] and w.copy(0).replica.base.library.files[A].fields["year"] == 1977
+    w.empty(2)
+    w.connect_all()
+    w.settle()
+    assert w.disk(2) == w.disk(0)
+
+
+def test_a_member_away_a_year_is_compared_back_in():
+    """The year rule: entries stored here a year ago that a member holds are dropped though a
+    member away hasn't applied them; that member is then too far behind (its line says so) and
+    is compared back in from the moved base: what agrees stays, and the song that changed while
+    it was away is held for the comparison (#180's), never written over."""
+    w = World(3, 61)
+    w.found(0, SONGS)
+    w.empty(1)
+    w.empty(2)
+    w.connect_all()
+    w.settle()
+    for conn in [c for c in w.conns if c.open and 2 in (c.a, c.b)]:
+        w.cut(conn)
+    w.edit(0, A, year=1988)
+    w.scan(0)
+    w.settle()
+    w.drop()
+    assert any(base < top for base, top in _held(w, 0).values())  # not stable: 2 is away
+    w.clock.ms += logs.YEAR_MS + logs.DAY_MS
+    w.drop()
+    assert all(base == top for base, top in _held(w, 0).values())  # the year rule
+    far = []
+    w.connect(0, 2)
+    for _ in range(2000):
+        w.step(1)
+        far += [x.far for x in w.copy(0).replica.shown().lines if x.computer == w.copy(2).computer]
+    w.connect_all()
+    w.settle()
+    assert any(far)
+    plan = w.copy(2).plans[-1]
+    assert plan.back_in and [h.mine.path for h in plan.held] == [A]
+    assert {r.path for r, _ in plan.agree} == {B, C} and not plan.fetch
+    assert "year" not in w.disk(2)[A][1]  # held, not written over
+    assert {p: v for p, v in w.disk(2).items() if p != A} == {
+        p: v for p, v in w.disk(0).items() if p != A
+    }
+
+
+@pytest.mark.parametrize("at", ["crash marks", "drop"])
+def test_a_crash_mid_drop_lands_nothing_twice_and_the_next_drop_finishes_it(at):
+    """Crash-safe: base.json is written before the log's marks and files. A crash after it
+    (before the marks, or between the marks and the files) leaves entries the base holds: at the
+    next start none lands again, and the next drop takes their files."""
+    w = two(62)
+    w.edit(1, A, year=2003)
+    w.scan(1)
+    w.settle()
+    w.drop(1)
+    w.settle()
+    c = w.copy(0)
+    c.keeper.fail.add(at)
+    w.drop(0)  # the crash, then the start again
+    c.keeper.fail.discard(at)
+    assert w.crashes == 1
+    r = c.replica
+    assert r.base.library.files[A].fields["year"] == 2003  # base.json moved
+    floor = {k: p for k, (p, _) in r.base.seen.items()}
+    landed = r.applied_entries(r.ready())
+    assert all(e.n > floor.get(e.log, 0) for e in landed)  # nothing at or below the base again
+    assert _files(w, 0)  # their files still here
+    w.drop(0)
+    assert all(n > floor.get(k, 0) for k, n in _files(w, 0))
+    assert {k: b for k, (b, _) in _held(w, 0).items()} == {k: floor.get(k, 0) for k in floor}
+    w.edit(0, B, year=1966)
+    w.scan(0)
+    w.connect_all()  # the start dropped its connections
+    w.settle()
+    assert w.disk(1) == w.disk(0) and w.disk(1)[B][1]["year"] == 1966
+
+
+def test_the_drop_waits_on_a_batch_a_snapshot_and_no_members_and_on_base_json():
+    w = two(63)
+    r = w.copy(0).replica
+    r.members = lambda: []
+    assert r.drop() == replica.Out()
+    r.members = lambda: [replicas.computer_id(1)]
+    r.busy = True
+    assert r.drop() == replica.Out()
+    r.busy = False
+    w.edit(1, A, year=2004)
+    w.scan(1)
+    w.settle()
+    w.drop(1)
+    w.settle()
+    r.save_base = lambda b: False
+    before = _held(w, 0)
+    r.drop()
+    assert _held(w, 0) == before  # base.json not written: nothing dropped
+
+
+def test_what_is_dropped_holds_everything_its_entries_had_seen():
+    """`closed`: an entry the year rule would drop whose past (an entry of another log it had
+    seen) isn't dropped waits for it, and so does each after it in its log; and an entry kept
+    made apart from one that would drop holds that one back (a trash folded into the base
+    would lose to no edit made apart from it)."""
+
+    class E:
+        def __init__(self, seen):
+            self.seen = seen
+
+    seen = {("a", 1): {}, ("a", 2): {"b": 1}, ("a", 3): {}, ("b", 1): {"a": 1}}
+    entry = lambda k, n: E(seen[k, n])  # noqa: E731
+    assert replica.closed({"a": 3}, {}, entry) == {"a": 1}
+    assert replica.closed({"a": 3, "b": 1}, {}, entry) == {"a": 3, "b": 1}
+    assert replica.closed({"a": 3}, {"b": 1}, entry) == {"a": 3}  # b's 1 in the base already
+    assert replica.closed({"a": 1}, {"a": 1}, entry) == {}
+    # an entry kept that hadn't seen what would drop (made apart from it) holds it back
+    seen[("b", 2)] = {"a": 1}
+    assert replica.closed({"a": 3, "b": 1}, {}, entry, {"a": 3, "b": 2}) == {
+        "a": 1
+    }  # a 3 apart from b 1
+    seen[("b", 2)] = {"a": 3}
+    assert replica.closed({"a": 3, "b": 1}, {}, entry, {"a": 3, "b": 2}) == {"a": 3, "b": 1}

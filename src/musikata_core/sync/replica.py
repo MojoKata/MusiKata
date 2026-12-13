@@ -227,6 +227,40 @@ def to_send(mine: logs.Log, theirs: Mapping[str, tuple[int, str]]) -> int:
     return max(0, mine.highest(mine.own) - have)
 
 
+def closed(
+    upto: Mapping[str, int],
+    floor: Mapping[str, int],
+    entry: Callable[[str, int], logs.Entry],
+    highest: Mapping[str, int] | None = None,
+) -> dict[str, int]:
+    """How far each log may be dropped (`upto`, `log.drops`') cut so the merge base can move
+    over it (A8.11's before and after): what is dropped holds everything each of its entries had
+    seen past the base (`floor`, each log's position in it), and every entry kept after it (up
+    to each log's `highest` held) had seen all of it. Stability says nothing still to come is
+    concurrent with a dropped entry, but an entry held already may be (a tag edit made apart
+    from a trash): landed over a base holding the trash, it would find no song, where landed
+    with it the edit keeps the song. Such an entry holds the drop back until it, too, drops."""
+    out = {k: n for k, n in upto.items() if n > floor.get(k, 0)}
+    moved = True
+    while moved:
+        moved = False
+        for k in sorted(out):  # its past dropped too
+            for n in range(floor.get(k, 0) + 1, out[k] + 1):
+                seen = entry(k, n).seen or {}
+                if any(m > max(out.get(o, 0), floor.get(o, 0)) for o, m in seen.items()
+                       if o != k):  # fmt: skip
+                    out[k], moved = n - 1, True
+                    break
+        for j, top in sorted((highest or {}).items()):  # what is kept saw all of it
+            for n in range(max(out.get(j, 0), floor.get(j, 0)) + 1, top + 1):
+                seen = entry(j, n).seen or {}
+                for k in sorted(out):
+                    if k != j and seen.get(k, 0) < out[k]:
+                        out[k], moved = max(seen.get(k, 0), floor.get(k, 0)), True
+        out = {k: n for k, n in out.items() if n > floor.get(k, 0)}
+    return out
+
+
 # ---------- what the app shows
 
 
@@ -452,7 +486,9 @@ class Replica:
     before the log); `name()` its display name, `names()` the members' by id, `members()` the
     other members' ids; `synced()` and `keep_synced(identity)` the log identity its index keeps
     (A2.9); `history(entry)` writes a Change history entry; `blobs()` the pictures held;
-    `on_plan(plan)` a fill's plan (#180's comparison); `grew()` the log grew here."""
+    `on_plan(plan)` a fill's plan (#180's comparison); `grew()` the log grew here;
+    `drop_log(chain)` removes a log's files below its base, its marks saved first, and
+    `save_marks(chain)` keeps its marks (`store.LogFiles`')."""
 
     def __init__(
         self,
@@ -487,6 +523,8 @@ class Replica:
         blobs: Callable[[], Collection[str]] = tuple,
         on_plan: Callable[[record.Plan], object] = lambda plan: None,
         new_identity: Callable[[], str] = lambda: str(uuid.uuid4()),
+        drop_log: Callable[[logs.Chain], bool] = lambda chain: True,
+        save_marks: Callable[[logs.Chain], bool] = lambda chain: True,
     ) -> None:
         self.library, self.computer, self.clock = library, computer, clock
         self.log, self.keeper, self.record, self.base = log_, keeper, record_, base
@@ -499,6 +537,9 @@ class Replica:
         self.drop_batch, self.synced, self.keep_synced = drop_batch, synced, keep_synced
         self.history, self.blobs, self.on_plan = history_, blobs, on_plan
         self.new_identity = new_identity
+        self.drop_log, self.save_marks = drop_log, save_marks
+        self.marked: dict[str, logs.Marks] = {}  # each log's marks as last kept
+        self.leftovers = False  # the files a crash left below each log's base: removed once
         self.bucket = transfer.Bucket(limit, clock.monotonic())
         self.transfers = transfer.Transfers(files, clock, self.bucket, paused=paused)
         self.links: dict[Link, _Link] = {}
@@ -1069,6 +1110,71 @@ class Replica:
             out.batch = self.due = True
             out.take(self.pump())
         return out
+
+    # ----- dropping entries (A8.10, decision 3 of Dec 12)
+
+    def drop(self) -> Out:
+        """The drop rule run (`log.drops`: stable entries, and those stored here a year ago that
+        a member holds, never one this copy hasn't applied), cut to a set closed under what each
+        entry had seen (`closed`), and the merge base moved forward over them, crash-safe:
+        base.json written first (a crash after it leaves entries the base holds, never landed
+        again: they are at or below its positions), then each log's marks and its files below
+        the new base (`drop_log`). Nothing while a batch runs, a snapshot is wanted or taken, or
+        another sharer syncs the folder; nothing with no other member (every entry would be
+        stable). The others are told the log's new first entry (`have`)."""
+        out = Out()
+        if not self.leftovers:  # once a start: the files a crash left below each log's base
+            self.leftovers = True
+            for chain in self.log.chains.values():
+                if chain.base and self.drop_log(chain):
+                    self.marked[chain.identity] = logs.Marks.of(chain)
+        members = list(self.members())
+        if (not members or self.base is None or self.busy or self.want
+                or self.filling is not None or self.theirs):  # fmt: skip
+            return out
+        floor = {k: max(c.base, self.base.seen.get(k, (0, ""))[0])
+                 for k, c in self.log.chains.items()}  # fmt: skip
+        highest = {k: c.highest if c.newer is None else c.newer for k, c in self.log.chains.items()}
+        upto = closed(self.log.drops(members, self.now_ms()), floor, self.entry, highest)
+        # a log the base passed that still holds what it passed (a crash between base.json and
+        # the log's files): those dropped too
+        cut = {k: min(floor[k], c.highest) for k, c in self.log.chains.items()
+               if c.base < min(floor[k], c.highest)}  # fmt: skip
+        if not upto and not cut:
+            return out
+        fold = [self.entry(k, n) for k in sorted(upto) for n in range(floor[k] + 1, upto[k] + 1)]
+        if fold:
+            ahead = {(k, n) for k, c in self.log.chains.items() for n in c.ahead}
+            seen = dict(self.base.seen)
+            for k, n in upto.items():
+                if n > seen.get(k, (0, ""))[0]:
+                    fp = self.log.fingerprint_at(k, n)
+                    assert fp is not None
+                    seen[k] = (n, fp)
+            base = Base(merge.land(self.base.library, fold, ahead).library, seen)
+            if not self.save_base(base):
+                log.warning("base.json couldn't be written: no entry dropped")
+                return out
+            self.base = base
+        for k, n in sorted((cut | {k: max(n, cut.get(k, 0)) for k, n in upto.items()}).items()):
+            self.log.drop(k, n)
+            chain = self.log.chains[k]
+            if self.drop_log(chain):
+                self.marked[k] = logs.Marks.of(chain)
+            else:
+                log.warning("%s: the files of entries dropped stay until the next drop", k)
+            self.parsed = {ref: e for ref, e in self.parsed.items() if ref[0] != k or ref[1] > n}
+        log.info("sync: entries dropped, the merge base moved to %s", upto or cut)
+        out.take(self.pump())
+        return out
+
+    def keep_marks(self) -> None:
+        """Each log's marks kept where they changed (when each run of entries was stored, those
+        marked ahead, the base), so the year rule counts from the first store across restarts."""
+        for k, chain in sorted(self.log.chains.items()):
+            marks = logs.Marks.of(chain)
+            if self.marked.get(k) != marks and self.save_marks(chain):
+                self.marked[k] = marks
 
     # ----- pause, the limit
 

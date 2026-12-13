@@ -657,6 +657,26 @@ class MemoryKeeper:
         self.entries: dict[tuple[str, int], bytes] = {}
         self.waits: dict[tuple[str, int, str], bytearray] = {}
         self.fail: set[str] = set()
+        self.marks: dict[str, logs.Marks] = {}
+
+    def save_marks(self, chain: logs.Chain) -> bool:
+        if "marks" in self.fail:
+            return False
+        self.marks[chain.identity] = logs.Marks.of(chain)
+        return True
+
+    def drop(self, chain: logs.Chain) -> bool:
+        """`store.LogFiles.drop`: the marks saved, then the entries at or below the base gone;
+        "crash marks" in `fail` stops it before the marks, "drop" between the two (crashes)."""
+        if "crash marks" in self.fail:
+            raise Crash("before the marks")
+        if not self.save_marks(chain):
+            return False
+        if "drop" in self.fail:
+            raise Crash("between the marks and the files")
+        for k in [k for k in self.entries if k[0] == chain.identity and k[1] <= chain.base]:
+            del self.entries[k]
+        return True
 
     def keep(self, entry: logs.Entry) -> bool:
         if "keep" in self.fail:

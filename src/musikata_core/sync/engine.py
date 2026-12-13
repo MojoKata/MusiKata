@@ -1362,8 +1362,9 @@ class Engine:
         )  # fmt: skip
         index_dir = os.path.join(root.roots_base, root.index())
         part, span = self._sizes
+        keeper = store.LogFiles(root.root)
         r = replica.Replica(
-            library, self.computer.lower(), log_=found.log, keeper=store.LogFiles(root.root),
+            library, self.computer.lower(), log_=found.log, keeper=keeper,
             clock=self.clock, disk=disk, files=files, source=source, record_=found.record,
             base=found.base, aside=found.aside,
             founder=records.founding.computer == self.computer.lower(),
@@ -1377,6 +1378,7 @@ class Engine:
             keep_synced=lambda identity: roots.keep_synced_log(index_dir, identity),
             history_=lambda e: journals.keep_history(root.root, e, self._history_on()),
             blobs=files.blobs, on_plan=self._on_plan, new_identity=self._identity,
+            drop_log=keeper.drop, save_marks=keeper.save_marks,
         )  # fmt: skip
         r.kept = self._listings_file.kept.listings
         self._kept_listings = r.kept
@@ -1591,7 +1593,7 @@ class Engine:
 
     async def _tick_folder(self) -> None:
         """The replica's deadlines (the transfers' asks, the speed limit), the claim each minute,
-        listings.json kept at most once a minute."""
+        listings.json kept at most once a minute, the log's marks and its drop each minute."""
         while not self._closed:
             r = self.replica
             d = r.deadline() if r is not None else None
@@ -1607,6 +1609,7 @@ class Engine:
                 if self.clock.monotonic() >= self._claim_at:
                     self._claim_minute()
                     self._keep_listings()
+                    self._drop()
             except Exception as e:
                 self._failed("in the folder's timer", e)
 
@@ -1639,6 +1642,16 @@ class Engine:
             self._scan_wanted = r.due = True
             self._kick()
         self._changed()
+
+    def _drop(self) -> None:
+        """Each minute: the log's marks kept where they changed, and the drop rule run, the merge
+        base moved forward over what it drops (A8.10, decision 3 of Dec 12)."""
+
+        def drop(r: replica.Replica) -> replica.Out:
+            r.keep_marks()
+            return r.drop()
+
+        self._call(drop)
 
     def _keep_listings(self) -> None:
         """listings.json written when the listings changed, at most once a minute (A8.11)."""
