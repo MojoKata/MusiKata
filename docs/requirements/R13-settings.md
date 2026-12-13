@@ -80,6 +80,6 @@ song's tags**, or **Both** (R17.4).
 
 R13.12. **Sync** (`S06-settings-sync`): sync on or off, this computer's name, address and port,
 **Unpair this computer**, **Find computers** and **Add by address…**, the list of copies with each
-one's colour and **Unpair**, **Pause sync**, the speed limit, **Sync from this computer** in a
+one's colour and **Unpair**, **Pause sync**, the speed limit, **Sync here** in a
 shared folder, and the firewall help, as R20.6 lists them. A root that
 can't be written shows "Music root is readonly" here, with **Find computers** disabled (R20.1).

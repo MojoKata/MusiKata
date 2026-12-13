@@ -194,8 +194,9 @@ class Sync:
     """Sync as kept (R13.12, R20.8, A8.19): the two switches Settings shows under General (R13.2),
     **Keep running when no window is open** and **Start at login**, both off by default; and the
     Sync page's: sync on or off (off), the port (22718), the addresses added (host and port, in
-    the order added), and A8.7's "never reached" (until the first connection accepted). This
-    computer's display name is the `computer` group's (A2.8)."""
+    the order added), A8.7's "never reached" (until the first connection accepted), Pause sync
+    (off; a pause lasts across restarts, R20.19) and the speed limit (MB/s, above 0; None: Off,
+    the default). This computer's display name is the `computer` group's (A2.8)."""
 
     keep_running: bool = False
     start_at_login: bool = False
@@ -203,6 +204,8 @@ class Sync:
     port: int = SYNC_PORT
     addresses: tuple[tuple[str, int], ...] = ()
     never_reached: bool = True
+    paused: bool = False
+    limit: float | None = None
 
 
 @dataclass(frozen=True)
@@ -526,7 +529,24 @@ def _sync(value: object, problems: list[str]) -> Sync:
         problems.append(f"sync.port isn't a port from 1 to 65535: {port!r}; {default.port}")
         port = default.port
     reached = _flag(value, "never_reached", default.never_reached, problems, "sync")
-    return Sync(keep, login, on, port, _addresses(value.get("addresses", []), problems), reached)
+    paused = _flag(value, "paused", default.paused, problems, "sync")
+    return Sync(keep, login, on, port, _addresses(value.get("addresses", []), problems), reached,
+                paused, _limit(value.get("limit"), problems))  # fmt: skip
+
+
+MOST_LIMIT = 100_000.0  # MB/s: a speed limit past it is no limit a network has (R20.19)
+
+
+def _limit(value: object, problems: list[str]) -> float | None:
+    """sync.limit (R20.19): Off (null, or none written), or MB/s above 0 and at most MOST_LIMIT,
+    a number or one written as text ("5", " 2.5 "); Off, named, when it is neither."""
+    if value is None:
+        return None
+    number = None if isinstance(value, bool) else _number(value)
+    if number is None or not 0 < number <= MOST_LIMIT:
+        problems.append(f"sync.limit isn't Off or a number of MB/s above 0: {value!r}; Off")
+        return None
+    return number
 
 
 def _addresses(value: object, problems: list[str]) -> tuple[tuple[str, int], ...]:
@@ -880,7 +900,8 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
                  "start_at_login": shared.sync.start_at_login, "on": shared.sync.on,
                  "port": shared.sync.port,
                  "addresses": [{"host": h, "port": n} for h, n in shared.sync.addresses],
-                 "never_reached": shared.sync.never_reached},
+                 "never_reached": shared.sync.never_reached, "paused": shared.sync.paused,
+                 "limit": shared.sync.limit},
     }  # fmt: skip
 
 

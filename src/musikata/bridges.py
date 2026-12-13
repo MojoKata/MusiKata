@@ -590,6 +590,7 @@ class Library(QObject):
     lineChanged = Signal()  # the card's line: with `changed`, and as the scan's progress shows
     writableChanged = Signal()  # the root became read-only, or writable again (R1.5.2)
     scanningChanged = Signal()
+    scanEnded = Signal()  # noqa: N815  # a scan of the root, or of some of its folders, ended
     viewChanged = Signal()  # the view, and its header's title, modes and sorts
     moreShownChanged = Signal()  # the tour's ⋮ menu drawn open (X07), or closed
     searchChanged = Signal()
@@ -1238,6 +1239,8 @@ class Library(QObject):
             self.scanningChanged.emit()
             if isinstance(result, scanner.Result) and not result.missing:
                 self.check_heads()
+        if isinstance(result, scanner.Result) and not result.missing and not self._closed:
+            self.scanEnded.emit()  # sync scans the folder too (A8.19)
         self._next()
 
     def _next(self) -> None:
@@ -1686,6 +1689,12 @@ class Library(QObject):
     def _get_attention_tip(self) -> str:
         """The badge's tooltip (R2.8): 14 problems across 427 songs; "" for none."""
         return attention_count_text(*self._attention.counted()) if self._attention.total() else ""
+
+    def held_songs(self) -> tuple[str, ...]:
+        """The songs gone that wait on R2.10.1's question, by path: sync's scan logs nothing of
+        them meanwhile (A8.12). Asked from sync's thread: the list is only ever replaced whole on
+        this one, so a read sees one list or the other."""
+        return tuple(self._held)
 
     def _get_scanning(self) -> bool:
         return self._scanning

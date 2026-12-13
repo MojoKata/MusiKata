@@ -646,14 +646,16 @@ def test_what_was_typed_and_isnt_a_value_yet_stays_with_why():
 
 def test_the_cards_icon_shows_only_once_paired_and_never_on_a_root_that_cant_be_written():
     """R2.1.1, R20.7, R20.1: until #177 pairs the library, never; then always, its tooltip the
-    state: off, nobody reachable, fully synced, or a copy's newer version; the green line only
-    while songs move (#179)."""
+    state before the folder syncs: off, nobody reachable, fully synced, or a copy's newer
+    version; the green line only while songs move (the folder's states:
+    test_app_sync_showing.py)."""
     online = state(snap(copies=[a_copy(presence=Presence.ONLINE)]))
     assert card_of(online, False, True, "") == {
         "shown": False,
         "tip": "",
         "tone": "",
         "moving": False,
+        "progress": 0.0,
     }
     assert not card_of(online, True, True, sync_app.READ_ONLY)["shown"]
     assert card_of(online, True, True, "") == {
@@ -661,6 +663,7 @@ def test_the_cards_icon_shows_only_once_paired_and_never_on_a_root_that_cant_be_
         "tip": "Fully synced",
         "tone": "",
         "moving": False,
+        "progress": 0.0,
     }
     assert card_of(online, True, False, "")["tip"] == "Sync is off"
     assert card_of(None, True, True, "")["tone"] == "faint"
@@ -1780,7 +1783,7 @@ def test_the_tours_sync_screens_draw_what_their_mockups_draw(bridge):
     bridge.set_blocked(sync_app.READ_ONLY)  # the tour's demo library, mounted read-only
     seen = {}
     for screen in ("S06", "S09", "S10", "S11", "S12", "X09"):
-        bridge.go(*tour.sync_shown(screen, NOW))
+        bridge.go(*tour.sync_shown(screen, NOW), **tour.sync_going(screen))
         seen[screen] = (
             bridge.property("pageShown"),
             bridge.property("panelShown"),
@@ -1790,7 +1793,9 @@ def test_the_tours_sync_screens_draw_what_their_mockups_draw(bridge):
     page, _, _, _ = seen["S06"]
     assert page["name"] == "Studio-PC" and page["blocked"] == "" and page["leave"]
     assert [f["pill"] for f in page["found"]] == ["Paired", "", "Added"]
-    assert [c["name"] for c in page["copies"]] == ["Desktop", "Laptop", "Media-PC"]
+    assert [c["name"] for c in page["copies"]] == [
+        "Desktop", "Laptop", "Media-PC", "Attic-PC", "Garage-PC"
+    ]  # fmt: skip
     assert [r["pairAgain"] for r in page["refusals"]] == [False, True]
     assert seen["S09"][1]["words"] == "maple · drift · onion" and seen["S09"][1]["pair"]
     assert seen["S10"][1]["line"] == "The words didn't match"

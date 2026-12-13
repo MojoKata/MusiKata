@@ -367,13 +367,18 @@ Rectangle {
             ToolTip.visible: syncHover.hovered && (syncIcon.look.tip || "") !== ""
             ToolTip.text: syncIcon.look.tip || ""
             ToolTip.delay: 300
+            ToolTip {  // a tour's L39: the tooltip as the pointer on the icon shows it (`pinned`)
+                objectName: "rootSyncPinned"
+                visible: syncIcon.visible && syncIcon.look.pinned === true && !syncHover.hovered
+                text: syncIcon.look.tip || ""
+            }
         }
-        Rectangle {  // the green line along its bottom edge while songs move (R20.7, #179)
+        Rectangle {  // the green line along its bottom edge while songs move, as far as they have got (R20.7, R20.18)
             objectName: "rootSyncLine"
             visible: syncIcon.visible && syncIcon.look.moving === true
             x: 1
             y: card.height - 4
-            width: card.width - 2
+            width: Math.max(6, (card.width - 2) * (syncIcon.look.progress || 0))
             height: 3
             color: Theme.progress
         }

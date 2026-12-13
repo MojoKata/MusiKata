@@ -28,6 +28,7 @@ import weakref
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
+from typing import Any
 
 from PySide6.QtCore import QObject, Qt, QUrl, Signal, qVersion
 from PySide6.QtGui import QGuiApplication, QWindow
@@ -38,6 +39,7 @@ from shiboken6 import Shiboken
 from musikata_core import (
     __version__,
     albums,
+    art,
     db,
     history,
     nowplaying,
@@ -60,7 +62,9 @@ from musikata_core.online import http as online_http
 from musikata_core.online.cache import Cache as LookupCache
 from musikata_core.ratings import Writing, set_everything
 from musikata_core.sync import engine as sync_engine
+from musikata_core.sync import folder as sync_folder
 from musikata_core.sync import journal as sync_journal
+from musikata_core.sync import log as sync_log
 from musikata_core.tags import Job, Written
 from musikata_core.tags import save as save_tags
 
@@ -841,8 +845,9 @@ def load(
     playing_covers = PlayingCovers(look.reduce_motion, parent=engine)
     # Settings › Sync and the card's sync icon (R13.12, R20.7, A8.19): the engine made once sync
     # is on with this root open, and kept off while the root can't be written (R20.1)
-    sync = sync_of(env, shared, player, missing, library, root, key_of(index), found.skip)
-    sync.journal = journal
+    sync = sync_of(env, shared, player, missing, library, root, key_of(index), found.skip,
+                   journal, live, clock, index)  # fmt: skip
+    follow_sync(sync, library, player, changes)
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom, playing_covers,
                            sync)  # fmt: skip
@@ -953,6 +958,10 @@ def sync_of(
     root: str = "",
     index: str = "",
     skip: Iterable[str] = (),
+    journal: sync_journal.Journal | None = None,
+    live: Live | None = None,
+    clock: Clock | None = None,
+    db_index: db.Index | None = None,
 ) -> Sync:
     """Sync's bridge for this root (A8.19): its fields and this computer's name kept in the shared
     settings on the player's keeping thread, as Settings' are; its engine, made the first time
@@ -962,7 +971,11 @@ def sync_of(
     the scan skips (`skip`, R2.3.1: what an empty folder may still hold, R20.11) and whether its
     first scan has ended (the size a pairing tells, `RootFolder`); kept off while
     the root isn't there or can't be written (R20.1), followed as a refused save finds it so; and
-    the network's changes passed on (A8.6)."""
+    the network's changes passed on (A8.6). The folder's side is given the app's `journal`
+    (A8.10), the system's trash (`art.to_trash_at`), the batch writer's tags written with the
+    root's settings as Settings has them now (`live`: the ID3 version, modification times, the
+    rating scale) and whether its history is kept (R13.3), the root's index (`db_index`, where
+    sync's scan keeps its reads, A8.12) and the songs R2.10.1's question holds."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
 
     def keep(fields: Mapping[str, object]) -> None:
@@ -990,18 +1003,45 @@ def sync_of(
         on_reached: Callable[[], None],
     ) -> EngineLike:
         computer = settings.computer_id(path, home, name) or ""
-        return engine_maker(settings.shared_dir(env), computer, folder)(
+        side: dict[str, Any] = {"journal": journal, "trash": art.to_trash_at,
+                                "index": db_index, "held": library.held_songs}  # fmt: skip
+        if live is not None and folder is not None:
+            side["history_on"] = lambda: live.root.tags.history
+            at = clock if clock is not None else SystemClock()
+            side["write_tags"] = sync_folder.tag_writer(
+                folder.root, lambda: sync_log.iso(int(at.now().timestamp() * 1000)),
+                lambda: write_options(live),
+            )  # fmt: skip
+        return engine_maker(settings.shared_dir(env), computer, folder, **side)(
             config, on_state, on_reached
         )
 
     held = folder is not None and holds_cluster(root)
     sync = Sync(shared.sync, shared.computer_name or name, make, keep, keep_name,
-                blocked_text(missing, library.read_only), held=held, index=index)  # fmt: skip
+                blocked_text(missing, library.read_only), held=held, index=index,
+                journal_=journal)  # fmt: skip
     library.writableChanged.connect(
         lambda: sync.set_blocked(blocked_text(missing, library.read_only))
     )
     watch_network(sync)
     return sync
+
+
+def write_options(live: Live) -> dict[str, Any]:
+    """How a song's tags are written, as the root's Settings say now (R4.7.1, R4.7.2, R10.4.1):
+    `tags.save`'s ID3 version, modification times and rating scale."""
+    t = live.root.tags
+    return {"id3_version": t.id3_version, "keep_mtime": t.keep_modified_times,
+            "rating_scale": t.rating_scale}  # fmt: skip
+
+
+def follow_sync(sync: Sync, library: Library, player: Player, changes: ChangeHistory) -> None:
+    """Sync's engine told what it follows (A8.19): each scan of the folder ended (sync scans it
+    too), the song that stopped playing (its changes set aside tried again, A8.17); and Change
+    history given the cluster's names for the received batches' lines (X11)."""
+    library.scanEnded.connect(sync.scanned)
+    player.nowPlaying.connect(sync.playing)
+    sync.membersChanged.connect(changes.set_members)
 
 
 _NETWORK: list[bool] = []  # whether the system's network information was asked for, once
@@ -2068,8 +2108,16 @@ def beside(
 
     def say() -> None:  # the card's sync state once it shows (R20.7), else the music folder
         shell = session.shell
-        card = shell.sync.card() if shell is not None and shell.sync is not None else {}
+        sync = shell.sync if shell is not None else None
+        card = sync.card() if sync is not None else {}
         tray.set_state(tray_state(card, shown_path(session.root, home) if session.root else ""))
+        tray.set_sync(sync is not None and sync.runs_paired(),
+                      sync is not None and sync.config.paused)  # fmt: skip
+
+    def pause_sync() -> None:  # Pause sync / Resume (R20.8, R20.19): the page's own switch
+        sync = session.shell.sync if session.shell is not None else None
+        if sync is not None:
+            sync.setPaused(not sync.config.paused)
 
     def sing() -> None:  # the song playing, as the tooltip and Play / Pause show it
         player = session.shell.player if session.shell is not None else None
@@ -2098,6 +2146,7 @@ def beside(
     session.opened.connect(follow)
     session.lifted.connect(running.open)
     tray.playAsked.connect(play_pause)
+    tray.pauseAsked.connect(pause_sync)
     app.lastWindowClosed.connect(running.closed, Qt.ConnectionType.QueuedConnection)
     keeping = ThreadPoolExecutor(1, thread_name_prefix="login item")
 

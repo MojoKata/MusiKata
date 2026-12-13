@@ -19,6 +19,8 @@ Column {
     id: page
     required property var sync
     readonly property var shown: page.sync.pageShown
+    // where the copies and the shared folder's row start (a tour scrolls S06 and its inset there)
+    readonly property var places: ({ copies: copiesBox.y, shared: sharedBox.y })
     spacing: 0
     Component.onDestruction: page.sync.stopFinding()  // the page left: nothing more is asked
 
@@ -71,21 +73,84 @@ Column {
         }
     }
 
-    component Swatch: Rectangle {  // a computer's colour in Sync's listings (R20.12)
+    component Swatch: Rectangle {  // a computer's colour in Sync's listings (R20.12): a click picks another
         id: swatch
         property int colour: 0
         property string tip: ""
+        property string computer: ""  // whose colour: "" draws it only
         width: 14
         height: 14
         radius: 4
         color: Theme.computers[swatch.colour % Theme.computers.length]
-        border.color: Qt.rgba(1, 1, 1, 0.25)
-        Accessible.role: Accessible.Graphic
+        border.color: (Theme.keyboard && swatch.activeFocus) ? Theme.accentHi : Qt.rgba(1, 1, 1, 0.25)
+        activeFocusOnTab: swatch.computer !== "" && page.shown.paired
+        Accessible.role: swatch.computer !== "" ? Accessible.Button : Accessible.Graphic
         Accessible.name: swatch.tip
-        HoverHandler { id: swatchHover }
-        ToolTip.visible: swatchHover.hovered && swatch.tip !== ""
+        function pick() {
+            if (swatch.computer === "" || !page.shown.paired)
+                return
+            picker.computer = swatch.computer
+            picker.chosen = swatch.colour
+            picker.parent = swatch
+            picker.open()
+        }
+        Keys.onSpacePressed: swatch.pick()
+        Keys.onReturnPressed: swatch.pick()
+        HoverHandler { id: swatchHover; cursorShape: swatch.computer !== "" && page.shown.paired ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { onTapped: swatch.pick() }
+        ToolTip.visible: swatchHover.hovered && swatch.tip !== "" && !picker.visible
         ToolTip.text: swatch.tip
         ToolTip.delay: 400
+    }
+
+    Popup {  // a swatch's picker (R20.12, S06): the palette's colours, two rows of four, the one chosen checked
+        id: picker
+        objectName: "syncColourPicker"
+        property string computer: ""
+        property int chosen: 0
+        x: -12
+        y: 20
+        padding: 12
+        modal: false
+        focus: true
+        background: Rectangle { radius: 10; color: Theme.raised; border.color: Theme.borderStrong }
+        contentItem: Grid {
+            columns: 4
+            spacing: 8
+            Repeater {
+                model: Theme.computers.length
+                Rectangle {
+                    id: choice
+                    required property int index
+                    width: 24
+                    height: 24
+                    radius: 6
+                    color: Theme.computers[choice.index]
+                    border.color: choiceHover.hovered || choice.activeFocus ? Theme.text : Qt.rgba(1, 1, 1, 0.25)
+                    border.width: choiceHover.hovered || choice.activeFocus ? 2 : 1
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.Button
+                    Accessible.name: page.shown.palette[choice.index] || ""
+                    Accessible.checkable: true
+                    Accessible.checked: choice.index === picker.chosen
+                    function choose() { page.sync.setColour(picker.computer, choice.index); picker.close() }
+                    Keys.onSpacePressed: choice.choose()
+                    Keys.onReturnPressed: choice.choose()
+                    Icon {
+                        anchors.centerIn: parent
+                        visible: choice.index === picker.chosen
+                        name: "check"
+                        size: 14
+                        color: "#0b0d11"
+                    }
+                    HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: choice.choose() }
+                    ToolTip.visible: choiceHover.hovered
+                    ToolTip.text: page.shown.palette[choice.index] || ""
+                    ToolTip.delay: 400
+                }
+            }
+        }
     }
 
     component Line: Text {  // a line of words under a row
@@ -223,6 +288,7 @@ Column {
                 objectName: "syncSwatch"
                 anchors.verticalCenter: parent.verticalCenter
                 colour: page.shown.colour
+                computer: page.shown.computer
                 tip: qsTr("Colour in Sync's listings")
             }
             Box {
@@ -547,6 +613,7 @@ Column {
         }
     }
     Rectangle {
+        id: copiesBox
         objectName: "syncCopies"
         visible: page.shown.copies.length > 0
         width: page.width
@@ -567,7 +634,7 @@ Column {
                     height: copyRow.modelData.hint ? 56 : 40
                     Accessible.role: Accessible.ListItem
                     Accessible.name: copyRow.modelData.name
-                    Accessible.description: [copyRow.modelData.status, copyRow.modelData.detail, copyRow.modelData.hint].filter(t => t).join(" · ")
+                    Accessible.description: [copyRow.modelData.status, copyRow.modelData.behind, copyRow.modelData.detail, copyRow.modelData.hint].filter(t => t).join(" · ")
                     Rectangle { visible: copyRow.index > 0; x: 12; width: parent.width - 24; height: 1; color: Theme.border }
                     Icon {
                         x: 14
@@ -586,7 +653,14 @@ Column {
                         radius: 4
                         color: copyRow.modelData.online ? Theme.ok : Theme.faint
                     }
-                    Swatch { x: 36; y: 13; colour: copyRow.modelData.colour; tip: qsTr("Colour in Sync's listings") }
+                    Swatch {
+                        objectName: "syncCopySwatch_" + copyRow.index
+                        x: 36
+                        y: 13
+                        colour: copyRow.modelData.colour
+                        computer: copyRow.modelData.computer
+                        tip: qsTr("Colour in Sync's listings")
+                    }
                     Text {  // the name, then its state, as S06 draws them
                         id: copyName
                         x: 58
@@ -598,7 +672,8 @@ Column {
                     Text {
                         id: copyStatus
                         anchors { left: copyName.right; baseline: copyName.baseline }
-                        text: " · " + copyRow.modelData.status + (copyRow.modelData.detail ? " · " : "")
+                        text: " · " + copyRow.modelData.status + (copyRow.modelData.behind ? " · " + copyRow.modelData.behind : "")
+                              + (copyRow.modelData.detail ? " · " : "")
                         color: Theme.muted
                         font { family: Theme.sans; pixelSize: 13 }
                     }
@@ -738,10 +813,188 @@ Column {
         }
     }
 
+    // ---------- Sending and receiving, the speed limit (R20.19), the shared folder (R20.20) ----------
+
+    Item { width: 1; height: page.shown.sending.shown || page.shown.shared.shown ? 16 : 0 }
+    Rule { visible: page.shown.sending.shown || page.shown.shared.shown }
+    Item {
+        objectName: "sendingRow"
+        visible: page.shown.sending.shown
+        width: page.width
+        height: visible ? Math.max(sendingWords.height, 36) + 26 : 0
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Sending and receiving")
+        Column {
+            id: sendingWords
+            y: 13
+            width: parent.width - pauseButton.width - 24
+            spacing: 4
+            Text {
+                text: qsTr("Sending and receiving")
+                color: Theme.text
+                font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold }
+            }
+            Text {
+                objectName: "syncSendingLine"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                textFormat: Text.StyledText
+                // "Paused." in amber, then what Resume does (S06); else what the card says
+                text: (page.shown.sending.lead ? "<font color=\"" + Theme.warn + "\">" + page.shown.sending.lead + "</font> " : "")
+                      + page.shown.sending.line.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+            Repeater {  // a linked folder whose drive is away (R20.16)
+                model: page.shown.sending.away
+                Text {
+                    required property var modelData
+                    width: sendingWords.width
+                    wrapMode: Text.WordWrap
+                    text: modelData
+                    color: Theme.warn
+                    font { family: Theme.sans; pixelSize: 13 }
+                }
+            }
+        }
+        Btn {
+            id: pauseButton
+            objectName: "syncPause"
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            height: 34
+            icon: page.shown.sending.paused ? "play" : "pause"
+            label: page.shown.sending.button
+            tip: page.shown.sending.tip
+            onClicked: page.sync.setPaused(!page.shown.sending.paused)
+        }
+        Rule { anchors.bottom: parent.bottom }
+    }
+    Item {
+        objectName: "limitRow"
+        visible: page.shown.limit.shown
+        width: page.width
+        height: visible ? Math.max(limitWords.height, 36) + 26 : 0
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Speed limit")
+        Column {
+            id: limitWords
+            y: 13
+            width: parent.width - limitControls.width - 24
+            spacing: 4
+            Text {
+                text: qsTr("Speed limit")
+                color: Theme.text
+                font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold }
+            }
+            Text {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: qsTr("Off, or how fast this computer sends and receives, together.")
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+            Text {
+                objectName: "syncLimitError"
+                width: parent.width
+                visible: text !== ""
+                wrapMode: Text.WordWrap
+                text: page.shown.limit.error
+                color: Theme.warn
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+        }
+        Row {
+            id: limitControls
+            anchors { right: parent.right; top: parent.top; topMargin: 13 }
+            spacing: 10
+            Box {
+                objectName: "syncLimit"
+                width: 72
+                height: 34
+                name: qsTr("Speed limit in MB/s")
+                enabled: !page.shown.limit.off
+                text: page.shown.limit.text
+                placeholderText: page.shown.limit.off ? "" : "5"
+                inputMethodHints: Qt.ImhFormattedNumbersOnly
+                ToolTip.visible: hovered && !activeFocus
+                ToolTip.text: page.shown.limit.tip
+                ToolTip.delay: 400
+                onEditingFinished: if (text !== page.shown.limit.text) page.sync.setLimit(text)
+            }
+            ComboBox {  // Off or MB/s (S06)
+                id: unitMenu
+                objectName: "syncLimitUnit"
+                width: 124
+                height: 34
+                model: page.shown.limit.units
+                currentIndex: page.shown.limit.units.indexOf(page.shown.limit.unit)
+                Accessible.name: qsTr("Speed limit")
+                font { family: Theme.sans; pixelSize: 13 }
+                onActivated: (i) => page.sync.setLimitUnit(page.shown.limit.units[i])
+                ToolTip.visible: hovered && !popup.visible
+                ToolTip.text: page.shown.limit.tip
+                ToolTip.delay: 400
+                contentItem: Text {
+                    leftPadding: 14
+                    rightPadding: 34
+                    verticalAlignment: Text.AlignVCenter
+                    elide: Text.ElideRight
+                    text: unitMenu.displayText
+                    color: Theme.text
+                    font: unitMenu.font
+                }
+                background: Rectangle {
+                    radius: 10
+                    color: Theme.surface
+                    border.color: (Theme.keyboard && unitMenu.activeFocus) ? Theme.accentHi : Theme.borderStrong
+                }
+            }
+        }
+        Rule { anchors.bottom: parent.bottom }
+    }
+    Item {
+        id: sharedBox
+        objectName: "sharedRow"
+        visible: page.shown.shared.shown
+        width: page.width
+        height: visible ? Math.max(sharedWords.height, 36) + 26 : 0
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Shared folder")
+        Column {
+            id: sharedWords
+            y: 13
+            width: parent.width - takeButton.width - 24
+            spacing: 4
+            Text {
+                text: qsTr("Shared folder")
+                color: Theme.text
+                font { family: Theme.sans; pixelSize: 15; weight: Font.DemiBold }
+            }
+            Text {
+                objectName: "syncSharedLine"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                text: page.shown.shared.lead + " " + page.shown.shared.line
+                color: Theme.muted
+                font { family: Theme.sans; pixelSize: 13 }
+            }
+        }
+        Btn {
+            id: takeButton
+            objectName: "syncFromHere"
+            anchors { right: parent.right; verticalCenter: parent.verticalCenter }
+            height: 34
+            label: qsTr("Sync here")  // R20.20
+            tip: page.shown.shared.tip
+            onClicked: page.sync.syncFromHere()
+        }
+        Rule { anchors.bottom: parent.bottom }
+    }
+
     // ---------- the firewall (R20.5) ----------
 
-    Item { width: 1; height: 16 }
-    Rule { }
+    Item { width: 1; height: page.shown.sending.shown || page.shown.shared.shown ? 0 : 16 }
+    Rule { visible: !page.shown.sending.shown && !page.shown.shared.shown }
     Column {
         objectName: "syncFirewall"
         width: page.width

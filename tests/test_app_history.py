@@ -583,6 +583,66 @@ def test_undoing_a_received_batch_that_added_songs_asks_first_and_ctrl_z_passes_
         h.close()
 
 
+def test_a_received_batchs_line_names_the_computers_it_came_from():
+    """R20.16, A8.19, X11: "10:42 AM · Laptop · 15 files" for a batch received from Laptop, its
+    senders named, though this computer received and wrote it; a scan's finds name this computer;
+    a sender with no name known is "another computer" and the start of its id."""
+    received = Row("r", NOW, ME, history.RECEIVED, "From Studio-PC: tags of 2 songs", None,
+                   (("LD/01.flac", ("year",)),), 15, (OTHER,))  # fmt: skip
+    two = Row("t", NOW, ME, history.RECEIVED, "x", None, (), 1, (OTHER, "0123456789"))
+    found = Row("f", NOW, ME, history.FOUND, "Found on Laptop: 1 file added", None, (), 3)
+    shown = view_rows([received, two, found], set(), NOW, ME, "Laptop", {OTHER: "Studio-PC"}, UTC)
+    lines = [r["line"] for r in shown if r["kind"] == "entry"]
+    assert lines == ["9:00 PM · Studio-PC · 15 files",
+                     "9:00 PM · Studio-PC and another computer (01234567) · 1 file",
+                     "9:00 PM · Laptop · 3 files"]  # fmt: skip
+
+
+def test_the_index_keeps_a_received_entrys_senders_and_reads_them_back(tmp_path):
+    """A3.5, A8.19: the senders an entry's file names (`from`) are kept in the index beside it,
+    and listed with it; an entry of this computer's has none."""
+    music = str(tmp_path / "Music")
+    os.makedirs(os.path.join(music, ".musikata"))
+    folder = history.folder_of(music)
+    got = history.save_entry(folder, Entry("", NOW, ME, history.RECEIVED, "From Studio-PC: x",
+                                           (FileChange("a.flac", None, {}, added=True),),
+                                           from_=(OTHER, "abc")))  # fmt: skip
+    added = (FileChange("b.flac", None, {}, added=True),)
+    own = history.save_entry(folder, Entry("", NOW - timedelta(minutes=1), ME, "edit-tags", "y",
+                                           added))  # fmt: skip
+    index = db.Index(str(tmp_path / "musikata.db"))
+    try:
+        history.start(index, folder, NOW, 30)
+        rows = {r.name: r for r in history.rows(index.read(), 10, 2)}
+        assert rows[got.name].senders == (OTHER, "abc")
+        assert rows[own.name].senders == ()
+    finally:
+        index.close()
+
+
+def test_the_clusters_names_name_the_senders_and_the_question(root, qapp, qtbot):
+    """A8.19: the cluster's names, sync's, name a received batch's senders on its line and in
+    R20.16's question before any play file of theirs could (A2.8)."""
+    music, index, _ = root
+    h = ChangeHistory(music, index, FakeClock(NOW), lambda: ME, ME, "Laptop", settings.RootTags(),
+                      executor=ThreadPoolExecutor(1), zone=UTC)  # fmt: skip
+    try:
+        history.save_entry(history.folder_of(music), Entry(
+            "", NOW, ME, history.RECEIVED, "From Desk: tags of 1 song",
+            (FileChange("LD/01.flac", None, {}, added=True),), from_=(OTHER,)))  # fmt: skip
+        started(h, qtbot)
+        h.show()
+        assert entries(h) == [("From Desk: tags of 1 song", False)]
+        line = next(r["line"] for r in h.property("rows") if r["kind"] == "entry")
+        assert "another computer (6f1c0a5e)" in line
+        h.set_members({OTHER: "Desk"})
+        line = next(r["line"] for r in h.property("rows") if r["kind"] == "entry")
+        assert line == "9:00 PM · Desk · 1 file"
+        h.set_members({OTHER: "Desk"})  # as it was: nothing read again
+    finally:
+        h.close()
+
+
 def test_the_added_question_names_every_computer_and_counts_the_songs():
     entry = history.Entry("n", NOW, ME, history.RECEIVED, "", (), from_=(OTHER, "x", "y"))
     files = tuple(

@@ -42,7 +42,7 @@ from musikata_core import __version__, settings, update
 from musikata_core.online import fingerprint, http
 from musikata_core.sync import cluster as clusters
 from musikata_core.sync import engine as sync_engine
-from musikata_core.sync import firewall, pairing, peers, room, session
+from musikata_core.sync import firewall, pairing, peers, replica, room, session
 
 from . import layout
 from .about import About
@@ -75,7 +75,7 @@ from .scaling import Zoom, least_size
 from .shortcuts import Sheet
 from .smart import SmartPlaylists
 from .spectrumitem import CoverSpectrum
-from .sync import Sync
+from .sync import Peak, Sync
 from .tagsonline import LookUpTags
 from .tints import Tints
 from .updates import Updates
@@ -199,8 +199,18 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # Qt has no all spaces), so the pin is on top and on all spaces and the menu has All spaces, as
 # M01 and M02 draw them; X07 draws Linux's under X11, its ⋮ with All desktops.
 # S06 is Settings › Sync (R13.12, R20.6) on Studio-PC, paired, as its mockup draws it: Find
-# computers' rows with their pills, the copies with their colours and Unpair, and Refused's lines
-# (Sync.go: the tour's States, `sync_shown`, stand in for the engine's; nothing runs). S09 is the
+# computers' rows with their pills, the copies with their colours and Unpair (Attic-PC too far
+# behind, Garage-PC a newer version, Desktop's colour set), Refused's lines, Sending and receiving
+# paused with Resume and the speed limit at 5 MB/s (Sync.go: the tour's States, `sync_shown` and
+# `sync_going`, stand in for the engine's; nothing runs). S06-settings-sync-shared is its inset:
+# the same page on Den-PC, which shares the music folder with Studio-PC, Studio-PC holding its
+# claim, "Synced by Studio-PC." and Sync here (R20.20). L39 is Albums with the card
+# filling from Desktop (R20.18), its green line as far as the fill has got and its tooltip,
+# "Receiving from Desktop: 1,204 of 8,310 songs" and the bytes to go, shown as the pointer on the
+# icon shows it. X11 is ⋮ › Change history over Albums on Desktop, its sync entries (a batch
+# received from Laptop, a scan's finds, a choice made in Sync's listings, this computer's save,
+# yesterday's batch from Media-PC undone), and X12 the same with R20.16's question over them
+# (ChangeHistory.go: the rows `history_shown` makes stand in for the index's). S09 is the
 # pairing panel over it on Laptop, not yet paired, the three words shown; S10 the panel's first
 # ending, the words that didn't match; S11 Laptop's page once Desktop unpaired it, the notice in
 # the list's place; S12 Unpair this computer's question over Laptop's page, paired with three
@@ -625,7 +635,17 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("S01-settings-tags", {"view": "albums", "settings": "tags"}),
     ("S02-settings-patterns", {"view": "albums", "settings": "patterns"}),
     ("S07-settings-general", {"view": "albums", "settings": "general"}),
-    ("S06-settings-sync", {"view": "albums", "settings": "sync", "sync": "S06"}),
+    (
+        "S06-settings-sync",
+        {"view": "albums", "settings": "sync", "sync": "S06", "scroll": "copies"},
+    ),
+    (
+        "S06-settings-sync-shared",
+        {"view": "albums", "settings": "sync", "sync": "S06-shared", "scroll": "shared"},
+    ),
+    ("L39-sync-card", {"view": "albums", "sync": "L39"}),
+    ("X11-change-history", {"view": "albums", "history": "X11"}),
+    ("X12-undo-received-add", {"view": "albums", "history": "X12"}),
     ("S09-sync-pairing", {"view": "albums", "settings": "sync", "sync": "S09"}),
     ("S10-sync-pairing-ended", {"view": "albums", "settings": "sync", "sync": "S10"}),
     ("S11-sync-unpaired", {"view": "albums", "settings": "sync", "sync": "S11"}),
@@ -869,7 +889,7 @@ class Tour(QObject):
         if self.player is not None and "view" in step:
             self.player.go(step)
         if self.history is not None and "view" in step:
-            self.history.go(step)
+            self.history.go(step, history_shown(step.get("history"), self.history.now()))
         if self.edit is not None and self.library is not None and "view" in step:
             self.edit.go(step, self.library)
         if self.problems is not None and "view" in step:
@@ -915,7 +935,7 @@ class Tour(QObject):
             self.mini.go(step)
         if self.sync is not None and "view" in step:  # before Settings opens on its page
             toured, name, question = sync_shown(step.get("sync"), self.sync.now())
-            self.sync.go(toured, name, question)
+            self.sync.go(toured, name, question, **sync_going(step.get("sync")))
         if (
             self.first is not None
             and self._first_sync is not None
@@ -1387,7 +1407,9 @@ def _json(value: object) -> http.Answer:
 
 _SYNC_IDS = {
     name: f"{i:08x}-0000-4000-8000-{i:012x}"
-    for i, name in enumerate(("Studio-PC", "Desktop", "Laptop", "Media-PC"), 1)
+    for i, name in enumerate(
+        ("Studio-PC", "Desktop", "Laptop", "Media-PC", "Attic-PC", "Garage-PC", "Den-PC"), 1
+    )
 }
 _SYNC_KEYS = {name: f"{i:02x}" * 32 for i, name in enumerate(_SYNC_IDS, 1)}
 
@@ -1415,11 +1437,15 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
 
     if isinstance(screen, str) and screen.startswith("X10"):
         return _first_pair(screen), "Studio-PC", ""
+    if screen in ("S06-shared", "L39"):
+        return _syncing(screen, now), "Den-PC" if screen == "S06-shared" else "Studio-PC", ""
     if screen not in ("S06", "S09", "S10", "S11", "S12", "X09"):
         return None, "", ""
     me = "Studio-PC" if screen == "S06" else "Laptop"
     here = "192.168.1.20" if me == "Studio-PC" else "192.168.1.41"
-    order = ("Studio-PC", "Desktop", "Laptop", "Media-PC")
+    order: tuple[str, ...] = ("Studio-PC", "Desktop", "Laptop", "Media-PC")
+    if screen == "S06":  # S06's five copies (R20.12): too far behind and a newer version too
+        order = (*order, "Attic-PC", "Garage-PC")
     members = tuple(_member(n, i, me) for i, n in enumerate(order))
     port = peers.Port(peers.PortState.LISTENING, peers.PORT)
     copies: tuple[peers.Copy, ...] = ()
@@ -1434,6 +1460,8 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
             _copy("Laptop", now - timedelta(days=1), new_key=True),
             _copy("Media-PC", now, presence=peers.Presence.ONLINE, clock_off=True,
                   offset_ms=3 * 3_600_000),
+            _copy("Attic-PC", now, presence=peers.Presence.ONLINE),
+            _copy("Garage-PC", now, presence=peers.Presence.ONLINE, newer_format=True),
         )  # fmt: skip
         refusals = (
             peers.Refusal(
@@ -1489,12 +1517,118 @@ def sync_shown(screen: object, now: Any) -> tuple[sync_engine.State | None, str,
     snapshot = peers.Snapshot(
         True, port, f"This computer: {here}:{peers.PORT}", False, copies, (), refusals, None, True
     )
+    folder = None
+    if screen == "S06":  # paused (S06), Attic-PC compared back in, Desktop's colour set to blue
+        ids = {n: _SYNC_IDS[n] for n in order}
+        folder = replica.Shown(
+            (replica.Line(ids["Attic-PC"], True, True, far=True),
+             replica.Line(ids["Media-PC"], True), replica.Line(ids["Garage-PC"], True, newer=True)),
+            paused=True,
+        )  # fmt: skip
     state = sync_engine.State(
         snapshot, peers.PORT, firewall=firewall.help_for("linux", {"ufw"}, peers.PORT),
         finding=bool(found), found=found, pairing=panel, request=request, cluster=standing,
-        notice=notice,
+        notice=notice, folder=folder, doing=replica.PAUSED if folder is not None else "",
+        colours=((_SYNC_IDS["Desktop"], "blue"),) if folder is not None else (),
     )  # fmt: skip
     return state, me, "this" if screen == "S12" else ""
+
+
+# ---------- Change history's sync entries (X11, X12): the rows the index would list
+
+
+def history_shown(screen: object, now: Any) -> dict[str, Any] | None:
+    """X11's rows, on Desktop (A8.19): a batch received from Laptop, a scan's finds, a choice made
+    in Sync's listings that wrote no file, this computer's own save, and yesterday a batch from
+    Media-PC undone; X12 the same with R20.16's question over them, the three songs Laptop added.
+    None for any other screen: the index's own rows."""
+    if screen not in ("X11", "X12"):
+        return None
+    from datetime import timedelta
+
+    from musikata_core import history as change_history
+
+    from .history import added_question
+
+    me, laptop, media = _SYNC_IDS["Desktop"], _SYNC_IDS["Laptop"], _SYNC_IDS["Media-PC"]
+    local = now.astimezone()
+
+    def at(hour: int, minute: int, days: int = 0) -> Any:
+        return local.replace(hour=hour, minute=minute, second=0, microsecond=0) - timedelta(days)
+
+    added = ("Orbital Fern/Spore Theory/07 Lanternlight.flac",
+             "Orbital Fern/Spore Theory/08 Undertow.flac",
+             "Orbital Fern/Spore Theory/09 Low Tide Lights.flac")  # fmt: skip
+    received = change_history.Row(
+        "x11-5", at(10, 42), me, change_history.RECEIVED,
+        "From Laptop: tags of 12 songs, 3 songs added", None,
+        (("Lumen Drift/Glass Harbor/01 Glass Harbor.flac", ("year", "genres")),
+         (added[0], ("added",))), 15, (laptop,),
+    )  # fmt: skip
+    rows = [
+        received,
+        change_history.Row(
+            "x11-4", at(10, 5), me, change_history.FOUND, "Found on Desktop: 3 songs added", None,
+            (("Saffron Avenue/Paper Moons/01 Kindling.flac", ("added",)),), 3,
+        ),  # fmt: skip
+        change_history.Row("x11-3", at(9, 58), me, "settle", "Kept 2018 for Year of Small Hours",
+                           None, (), 0),  # fmt: skip
+        change_history.Row("x11-2", at(9, 30), me, change_history.ACTION, "", None,
+                           (("Lumen Drift/Tide Tables/03 Low Water.flac", ("title",)),), 2),
+        change_history.Row("x11-1", at(18, 12, 1), me, change_history.RECEIVED,
+                           "From Media-PC: ratings of 4 songs", None, (), 4, (media,)),
+    ]  # fmt: skip
+    names = {laptop: "Laptop", media: "Media-PC", me: "Desktop"}
+    question: dict[str, Any] = {}
+    if screen == "X12":
+        entry = change_history.Entry("x11-5", received.time, me, change_history.RECEIVED, "",
+                                     (), from_=(laptop,))  # fmt: skip
+        files = tuple(
+            change_history.FileUndo(change_history.FileChange(p, None, {}, added=True), p)
+            for p in added
+        )
+        question = added_question(change_history.Plan(entry, files), names)
+    return {"rows": rows, "undone": {"x11-1"}, "names": names, "question": question}
+
+
+# the songs a fill brings (L39, R20.18): 8,310 of them, 7,106 still to come, 41 GB
+L39_SONGS, L39_LEFT, L39_BYTES = 8310, 7106, 41_000_000_000
+
+
+def sync_going(screen: object) -> dict[str, Any]:
+    """What a Sync screen of the tour shows beside its State (`Sync.go`'s keywords): S06 paused,
+    its speed limit at 5 MB/s; L39 the card's tooltip shown, the fill's songs counted from its
+    start."""
+    if screen == "S06":
+        return {"paused": True, "limit": 5.0}
+    if screen == "L39":
+        return {"tip": True, "peak": Peak(files=L39_SONGS)}
+    return {}
+
+
+def _syncing(screen: str, now: Any) -> sync_engine.State:
+    """L39's Studio-PC, filling from Desktop (R20.18), and S06's inset: Den-PC, which shares the
+    music folder with Studio-PC, Studio-PC holding its claim (R20.20)."""
+    order = ("Studio-PC", "Desktop", "Laptop", "Den-PC")
+    me = "Den-PC" if screen == "S06-shared" else "Studio-PC"
+    members = tuple(_member(n, i, me) for i, n in enumerate(order))
+    copies = tuple(_copy(n, now, presence=peers.Presence.ONLINE) for n in order if n != me)
+    port = peers.Port(peers.PortState.LISTENING, peers.PORT)
+    snapshot = peers.Snapshot(True, port, f"This computer: 192.168.1.20:{peers.PORT}", False,
+                              copies, (), (), None, True)  # fmt: skip
+    if screen == "L39":
+        folder = replica.Shown(
+            (replica.Line(_SYNC_IDS["Desktop"], True, True, sending=True),), L39_LEFT, L39_BYTES,
+            (_SYNC_IDS["Desktop"],), snapshot=replica.FILL,
+        )  # fmt: skip
+        doing, claimed = replica.FILLING, ""
+    else:
+        folder, doing, claimed = replica.Shown(), replica.CLAIMED, _SYNC_IDS["Studio-PC"]
+    return sync_engine.State(
+        snapshot, peers.PORT, firewall=firewall.help_for("linux", {"ufw"}, peers.PORT),
+        cluster=sync_engine.Standing(True, members), folder=folder, doing=doing,
+        claimed_by=claimed,
+    )  # fmt: skip
 
 
 def _no_engine(*_: Any) -> Any:

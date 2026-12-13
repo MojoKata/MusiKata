@@ -178,7 +178,7 @@ Rectangle {
             required property var modelData
             readonly property string kind: modelData.kind
             width: rows.width
-            height: kind === "day" ? 38 : kind === "entry" ? 56 : kind === "file" ? 42 : 30
+            height: kind === "day" ? 38 : kind === "entry" ? entryBox.height + 6 : kind === "file" ? 42 : 30
             Accessible.role: kind === "day" ? Accessible.Heading : Accessible.ListItem
             Accessible.name: modelData.text
 
@@ -193,11 +193,12 @@ Rectangle {
                 font { family: Theme.sans; pixelSize: 11; weight: Font.Bold; letterSpacing: 0.4; capitalization: Font.AllUppercase }
             }
 
-            Rectangle {  // a save
+            Rectangle {  // a save: a title too long for one line takes two, its entry taller (X11)
+                id: entryBox
                 visible: row.kind === "entry"
                 y: 4
                 width: row.width
-                height: 50
+                height: entryTitle.height + 34
                 radius: 10
                 color: entryHover.hovered ? Theme.hover : Theme.surface
                 opacity: row.modelData.undone ? 0.6 : 1
@@ -210,9 +211,12 @@ Rectangle {
                     color: row.modelData.isUndo ? Theme.accent : Theme.ok
                 }
                 Text {
+                    id: entryTitle
                     x: 38
                     y: 7
                     width: entryUndo.x - x - 8
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
                     elide: Text.ElideRight
                     text: row.modelData.text || ""
                     color: Theme.text
@@ -220,7 +224,7 @@ Rectangle {
                 }
                 Text {
                     x: 38
-                    y: 27
+                    y: entryTitle.y + entryTitle.height + 1
                     width: entryUndo.x - x - 8
                     elide: Text.ElideRight
                     text: (row.modelData.undone ? qsTr("Undone") + " · " : "") + (row.modelData.line || "")

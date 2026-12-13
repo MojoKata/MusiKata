@@ -1491,10 +1491,11 @@ def sync(c: sqlite3.Connection, present: Iterable[str], entries: Sequence[Entry]
     added = 0
     for e in entries:
         cur = c.execute(
-            "INSERT OR IGNORE INTO change (name, time, computer, action, description, undoes)"
-            " VALUES (?, ?, ?, ?, ?, ?)",
-            (e.name, time_text(e.time), e.computer, e.action, e.description, e.undoes),
-        )
+            "INSERT OR IGNORE INTO change (name, time, computer, action, description, undoes,"
+            " senders) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (e.name, time_text(e.time), e.computer, e.action, e.description, e.undoes,
+             " ".join(e.from_) or None),
+        )  # fmt: skip
         if not cur.rowcount:
             continue
         added += 1
@@ -1529,7 +1530,8 @@ def finder(c: sqlite3.Connection) -> Callable[[str], list[str]]:
 @dataclass(frozen=True)
 class Row:
     """An entry as the index lists it, for the Change history view: its name, time, computer's
-    id, what it was, the entry it undoes, and its files (path and the fields it changed)."""
+    id, what it was, the entry it undoes, its files (path and the fields it changed), and, for a
+    batch received from other copies, the computers it came from (`senders`, their ids)."""
 
     name: str
     time: datetime
@@ -1539,6 +1541,7 @@ class Row:
     undoes: str | None
     files: tuple[tuple[str, tuple[str, ...]], ...]
     file_count: int
+    senders: tuple[str, ...] = ()
 
 
 def rows(c: sqlite3.Connection, limit: int, files: int, whole: Collection[str] = ()) -> list[Row]:
@@ -1547,11 +1550,11 @@ def rows(c: sqlite3.Connection, limit: int, files: int, whole: Collection[str] =
     out = []
     listed = c.execute(
         "SELECT id, name, time, computer, action, description, undoes,"
-        " (SELECT COUNT(*) FROM change_file WHERE change_id = change.id)"
+        " (SELECT COUNT(*) FROM change_file WHERE change_id = change.id), senders"
         " FROM change ORDER BY time DESC, name DESC LIMIT ?",
         (limit,),
     ).fetchall()
-    for cid, name, time, computer, action, description, undoes, count in listed:
+    for cid, name, time, computer, action, description, undoes, count, senders in listed:
         cap = -1 if name in whole else files
         found = c.execute(
             "SELECT path, fields FROM change_file WHERE change_id = ? ORDER BY position LIMIT ?",
@@ -1567,6 +1570,7 @@ def rows(c: sqlite3.Connection, limit: int, files: int, whole: Collection[str] =
                 undoes,
                 tuple((p, tuple(x for x in f.split(",") if x)) for p, f in found),
                 count,
+                tuple(str(senders).split()) if senders else (),
             )
         )
     return out

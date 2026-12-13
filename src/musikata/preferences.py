@@ -692,6 +692,7 @@ class Preferences(QObject):
         # Tags, as S01 draws it, until one is chosen; General, first, while there is no music
         # folder, its switches working as S04 draws it (R13.1)
         self._group = GROUPS[1][0] if state.folder else GROUPS[0][0]
+        self._scroll = ""  # a tour's: the part of Sync's page scrolled to ("copies", "shared")
         self._sheet = False
         self._message = ""
         self._dark = self._work_out_dark()
@@ -911,8 +912,11 @@ class Preferences(QObject):
         """A tour's step (A1.6): {"settings": "tags"} opens the dialog at that group, its rows as
         a root that can be written shows them, as S01 draws them (the tour's demo library is
         mounted read-only, and a tour keeps nothing either way); any other step leaves it
-        closed."""
+        closed; {"scroll": "copies"} scrolls Sync's page down to its copies, as S06 draws it, and
+        {"scroll": "shared"} to its shared folder's row, as S06's inset does."""
         group = step.get("settings")
+        scroll = step.get("scroll", "")
+        self._scroll = scroll if isinstance(scroll, str) else ""
         if isinstance(group, str):
             self._group = group
             self.state = replace(self.state, locked="")
@@ -964,6 +968,7 @@ class Preferences(QObject):
     dark = QtProperty(bool, lambda self: self._dark, notify=darkChanged)
     scrolling = QtProperty(QObject, lambda self: self._scrolling, constant=True)  # R6.13
     sync = QtProperty(QObject, lambda self: self._sync, constant=True)  # R13.12
+    scrollTo = QtProperty(str, lambda self: self._scroll, notify=changed)  # noqa: N815  # a tour's
     # R6.12.2: a click selects a folder, album, artist or genre and a double click opens it; off,
     # a click opens it
     openOnDoubleClick = QtProperty(

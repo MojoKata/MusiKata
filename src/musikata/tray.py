@@ -177,6 +177,12 @@ class Tray(QObject):
             self._state = state
             self.changed.emit()
 
+    def set_sync(self, syncing: bool, paused: bool) -> None:
+        """Whether sync runs (Pause sync / Resume shown, R20.8) and is paused (R20.19)."""
+        if (syncing, paused) != (self._syncing, self._paused):
+            self._syncing, self._paused = syncing, paused
+            self.changed.emit()
+
     def _shown(self) -> bool:
         return shown(self._keep)
 
