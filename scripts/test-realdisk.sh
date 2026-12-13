@@ -1,5 +1,6 @@
 #!/bin/sh
-# Sync's real-disk tests (the `realdisk` marker: names, apply and transfer on this computer's disk;
+# Sync's real-disk tests (the `realdisk` marker: names, apply, transfer and the engine's folder
+# edges on this computer's disk;
 # docs/process/testing.md, "Environments") with the Python given, as CI's macOS runner runs them on
 # its disk, which sets case aside (APFS): what only such a disk shows (a folder renamed in case
 # only, the probe finding case set aside) runs for real there and is skipped on a disk that tells
@@ -21,4 +22,5 @@ rm -rf "$SITE"
 cd "$HERE"
 echo "== sync's real-disk tests, on $(uname -s) $(uname -m)" >&2
 PYTHONPATH="$SITE" "$PY" -m pytest -q -p no:cacheprovider -p no:pytestqt -p no:xdist -m realdisk \
-    -rs tests/test_sync_names.py tests/test_sync_apply.py tests/test_sync_transfer.py "$@"
+    -rs tests/test_sync_names.py tests/test_sync_apply.py tests/test_sync_transfer.py \
+    tests/test_sync_engine_folder.py "$@"

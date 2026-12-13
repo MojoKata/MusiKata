@@ -252,6 +252,55 @@ class Shown:
     newer: tuple[str, ...] = ()
 
 
+# a copy's state on its line, and the folder's on the card (A8.19, R20.6, R20.7)
+SYNCED, SYNCING, PAUSED, AWAY, FAR, NEWER = "synced", "syncing", "paused", "away", "far", "newer"
+CLAIMED, ROOM, FILLING, BACK_IN, RECEIVING, SENDING, ALONE = (
+    "claimed", "room", "filling", "back in", "receiving", "sending", "alone"
+)  # fmt: skip
+
+
+def copy_state(
+    line: Line | None, *, online: bool, paused: bool = False, clock_off: bool = False,
+    newer: bool = False,
+) -> str:  # fmt: skip
+    """A copy's state, what its line says first (R20.6): it writes a newer log format (NEWER),
+    it is too far behind and compared back in (FAR), not reached (AWAY), its sync paused, here
+    or as its clock is off (PAUSED), still exchanging (SYNCING), else SYNCED."""
+    if newer or (line is not None and line.newer):
+        return NEWER
+    if line is not None and line.far:
+        return FAR
+    if not online or line is None or not line.connected:
+        return AWAY
+    if paused or clock_off:
+        return PAUSED
+    return SYNCING if line.syncing else SYNCED
+
+
+def folder_state(shown: Shown, *, claimed_by: str = "", reachable: bool = True) -> str:
+    """The folder's state, what the card says (A8.19): another sharer syncs it (CLAIMED),
+    paused, stopped short of room (ROOM), holding a newer format's entries (NEWER), filling or
+    compared back in, receiving files, sending (a copy lacks entries or is fetching), no copy
+    reachable (ALONE), else SYNCED."""
+    if claimed_by:
+        return CLAIMED
+    if shown.paused:
+        return PAUSED
+    if shown.room_short:
+        return ROOM
+    if shown.newer:
+        return NEWER
+    if shown.snapshot:
+        return FILLING if shown.snapshot == FILL else BACK_IN
+    if shown.files_left:
+        return RECEIVING
+    if any(x.to_send or x.sending or x.syncing for x in shown.lines if x.connected):
+        return SENDING
+    if not reachable or not any(x.connected for x in shown.lines):
+        return ALONE
+    return SYNCED
+
+
 # ---------- the replica's own data
 
 
@@ -366,8 +415,8 @@ class Batch:
             if paths is None:
                 continue
             values[scope, key] = value
-            for p in paths:
-                rows[p] = look(p) if look is not None else None
+            if look is not None:
+                rows |= {p: look(p) for p in paths}
         return Done(ran, values, rows)
 
 
@@ -805,6 +854,7 @@ class Replica:
         done_ids = {id(s) for s in ran.done}
         left = [s for s in job.plan.steps if id(s) not in done_ids]
         self.wants = transfer.wants_of(left, have=self.blobs())
+        self.transfers.members = frozenset(self.members())  # all say none: its bytes are nowhere
         if any(isinstance(e, transfer.Fetched) for e in self.transfers.want(self.wants)):
             out.batch = self.due = True
         if not self.swept:  # at start: waiting files no want wants removed
@@ -834,6 +884,7 @@ class Replica:
         look: Callable[[str], Row | None],
         leftover: Callable[[str, str], None] | None = None,
         away: Callable[[str], str | None] | None = None,
+        respelled: Callable[[str, str], str | None] | None = None,
     ) -> bool:
         """At start, before any scan (A8.13): a `batch.json` a crash left (`doc`, as read) looked
         at on the disk (`apply.recover`), each step done taken into the record as sync's, then
@@ -850,7 +901,7 @@ class Replica:
             self.cut = True
             return False
         if self.record is not None:
-            rows = apply.recover(found, self.record.rows, look, leftover, away)
+            rows = apply.recover(found, self.record.rows, look, leftover, away, respelled)
             self.keep_record(replace(self.record, rows=rows))
         self.drop_batch()
         self.due = True
@@ -878,14 +929,13 @@ class Replica:
         if record.stale(scan.started, self.written_ms):
             out.scan = True  # a batch closed while it ran: done again
             return out
-        for _ in range(2):
-            verdict = self._check()
-            if verdict.what != record.UP:
-                break
+        verdict = self._check()
+        if verdict.what == record.UP:  # behind its own log: brought up, nothing logged again
             own = self.log.own
             past = [self.entry(own, n) for n in range(self.record.n + 1,
                                                        self.log.highest(own) + 1)]  # fmt: skip
             self.keep_record(record.bring_up(self.record, past))
+            verdict = self._check()
         self.unheard = verdict.what == record.WAIT and verdict.why == record.UNHEARD
         if verdict.what == record.LOG:
             self._log_scan(out, scan)
@@ -894,11 +944,14 @@ class Replica:
             identity = self.new_identity()
             self.log.own = identity
             self.keep_synced(identity)
-            self.keep_record(record.fresh(self.library, identity, self.computer))
+            # nothing logged until compared: its rows are what the comparison plans
+            fresh = record.fresh(self.library, identity, self.computer)
+            self.keep_record(replace(fresh, rows=dict(scan.rows)))
             self.cut = False
             self.want, self.back_in = BACK, True
             out.take(self.pump())
         elif verdict.what == record.COMPARE and not self.want and self.filling is None:
+            self.keep_record(replace(self.record, rows=dict(scan.rows)))
             self.want, self.back_in = BACK, True
             out.take(self.pump())
         self.retry_now(asides.SCAN)
@@ -942,7 +995,7 @@ class Replica:
                 made[p] = scan.rows.get(p)
         diff = record.difference(rec.rows, scan.rows, held=scan.held, unreachable=scan.unreachable,
                                  excluded=scan.excluded, included=scan.included, made=made,
-                                 whole=scan.whole)  # fmt: skip
+                                 whole=scan.whole, folder_key=self.folder_key)  # fmt: skip
         logged: list[record.Change] = []
         for change in diff.changes:
             name = {"name": self.name()} if change.kind in logs.PLACING else {}
@@ -999,6 +1052,10 @@ class Replica:
             out.batch = self.due = True
             out.take(self.pump())
         return out
+
+    def folder_key(self, folder: str) -> str:
+        """A folder's key on this disk (its rule's `held`; NFC until the probe has said)."""
+        return self.rule.held(folder) if self.rule is not None else merge.nfc(folder)
 
     def alias(self, row: Row) -> Row:
         """A row as the scan reads it, its fingerprint the library's where a tag write here left

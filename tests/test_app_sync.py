@@ -1733,7 +1733,13 @@ def test_two_bridges_pair_their_engines_over_tls_on_loopback(tmp_path, qtbot):
         for b, other in ((studio, "Laptop"), (laptop, "Studio")):
             qtbot.waitUntil(lambda b=b: b.property("cardShown")["shown"], timeout=WAIT)
             assert [c["name"] for c in b.property("pageShown")["copies"]] == [other]
-            assert not b.property("panelShown")["open"] and not b.property("requestShown")["open"]
+            # the dialogs' close is a state of its own: waited for, not read off the card's
+            qtbot.waitUntil(
+                lambda b=b: (
+                    not b.property("panelShown")["open"] and not b.property("requestShown")["open"]
+                ),
+                timeout=WAIT,
+            )
         laptop.askLeave()
         assert laptop.property("questionShown")["detail"].startswith("It stops syncing with Studio")
         laptop.answerUnpair(True)

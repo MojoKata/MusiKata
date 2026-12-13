@@ -200,7 +200,7 @@ class World:
         )
         old.disk.ready = new.transfers.ready
         old.replica = new
-        new.recover(old.disk.batch, old.disk.look)
+        new.recover(old.disk.batch, old.disk.look, respelled=old.disk.mend)
         return old
 
     # ----- changes made on a copy's disk, then found by its scan

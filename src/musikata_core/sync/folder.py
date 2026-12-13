@@ -28,7 +28,6 @@ through the journal, so nothing is logged again."""
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import os
@@ -308,8 +307,3 @@ def load(root: str, library: str, now_ms: int, identity: Callable[[], str]) -> F
     if batch.state not in (store.MISSING, store.OK) and doc is None:
         doc = {}  # there, and can't be read: a cut (A8.12)
     return Found(rec, rf, base, af.kept, af, found.log, doc)
-
-
-def remove_quietly(path: str) -> None:
-    with contextlib.suppress(OSError):
-        os.remove(path)

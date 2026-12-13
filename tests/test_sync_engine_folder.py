@@ -10,6 +10,7 @@ through the sessions, the batches and scans on the folder's thread, the files on
 (testing.md, "Sync": "a few runs of two MusiKata cores over real TLS on loopback")."""
 
 import contextlib
+import hashlib
 import json
 import os
 import shutil
@@ -178,6 +179,7 @@ def test_a_crash_mid_batch_is_recovered_when_the_engine_starts_again(make, tmp_p
 # ---------- the folder's edges alone
 
 
+@pytest.mark.realdisk
 def test_the_scans_read_comes_from_the_last_read_while_size_and_time_hold(tmp_path):
     """M8: a file's tags and audio are read again only when its size or time changed."""
     reads = []
@@ -193,6 +195,7 @@ def test_the_scans_read_comes_from_the_last_read_while_size_and_time_hold(tmp_pa
     assert counted.full(str(root / "a.wav")).fields["title"] == "B"
 
 
+@pytest.mark.realdisk
 def test_a_songs_rating_kept_in_ratings_json_is_read_and_written_there(tmp_path):
     """R10.3: a WAV holds no rating: the batch writes it to ratings.json, and the scan reads it
     from there, so no scan logs it cleared."""
@@ -206,6 +209,7 @@ def test_a_songs_rating_kept_in_ratings_json_is_read_and_written_there(tmp_path)
     assert folder.kept_apart("a.wav", True) and not folder.kept_apart("a.txt", True)
 
 
+@pytest.mark.realdisk
 @pytest.mark.parametrize(
     "scope, key, value, check",
     [
@@ -266,6 +270,7 @@ def test_each_value_kept_beside_the_files_is_written_into_its_store(
     assert list(paths or []) == ([key] if scope in (merge.LIST, merge.RULE) else [])
 
 
+@pytest.mark.realdisk
 def test_a_base_kept_and_read_back_and_the_sync_files_read_at_start(tmp_path):
     from musikata_core.sync import replica
 
@@ -279,3 +284,56 @@ def test_a_base_kept_and_read_back_and_the_sync_files_read_at_start(tmp_path):
     assert found.base == base and found.record is None and found.batch == {}
     assert found.log.own == "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
     assert json.loads((root / ".musikata" / "sync" / "base.json").read_text())["library"] == LIB
+
+
+@pytest.mark.realdisk
+def test_the_reader_passes_by_what_isnt_read_and_keeps_what_it_read_small(tmp_path):
+    root = tmp_path / "music"
+    wav(str(root / "a.wav"), 1, title="A")
+    wav(str(root / "b.wav"), 2, title="B")
+    (root / "notes.txt").write_text("hi")
+    nothing = folder.Reader(str(root), lambda p: None)
+    assert nothing("a.wav") is None
+    small = folder.Reader(str(root), most=1)
+    assert small("a.wav") and small("b.wav") and len(small._kept) == 1
+    assert small("notes.txt").sha256 and not small("notes.txt").song
+    rows = folder.scan_rows(str(root), (), lambda p: None if p == "b.wav" else small(p))
+    assert sorted(rows) == ["a.wav", "notes.txt"]
+
+
+@pytest.mark.realdisk
+def test_an_entrys_fields_as_a_saves_changes_with_its_pictures_from_blobs(tmp_path):
+    root = tmp_path / "music"
+    blobs = root / ".musikata" / "sync" / "blobs"
+    blobs.mkdir(parents=True)
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 20
+    sha = hashlib.sha256(png).hexdigest()
+    (blobs / sha).write_bytes(png)
+    (blobs / ("0" * 64)).write_bytes(b"not its hash")
+    got = folder.changes_of(
+        str(root), {"title": "T", "genre": None, "cover": sha, "others": [sha], "rating": 3}
+    )
+    assert got["title"] == "T" and got["genres"] == [] and got["compilation"] is False
+    assert got["cover"].data == png and [p.data for p in got["others"]] == [png]
+    assert "rating" not in got
+    missing = folder.changes_of(str(root), {"cover": "0" * 64, "others": ["1" * 64]})
+    assert "cover" not in missing and "others" not in missing  # left as the file has them
+    assert folder.changes_of(str(root), {"cover": None})["cover"] is None
+    assert folder.picture_of(str(root), "0" * 64) is None
+
+
+def test_a_songs_fields_and_rating_go_into_a_file_that_holds_one(tmp_path, monkeypatch):
+    saved = []
+    monkeypatch.setattr(folder, "save_tags", lambda full, changes, **kw: saved.append(changes))
+    monkeypatch.setattr(folder, "kept_apart", lambda rel, write: False)
+    folder.tag_writer(str(tmp_path))(str(tmp_path / "a.flac"), {"title": "T", "rating": 5})
+    assert saved[0]["rating"] == 5 and saved[0]["title"] == "T"
+
+
+@pytest.mark.realdisk
+def test_a_list_of_songs_new_to_the_playlist_gets_lines_of_its_own(tmp_path):
+    root = tmp_path / "music"
+    (root / ".musikata").mkdir(parents=True)
+    paths = folder.Values(str(root)).write(merge.LIST, "New.m3u8", [["a/b.wav", None], "bad"])
+    assert paths == ["New.m3u8"]
+    assert "a/b.wav" in (root / "New.m3u8").read_text()

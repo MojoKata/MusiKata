@@ -157,6 +157,8 @@ class State:
     folder: replica.Shown | None = None  # the folder's side of sync, once it is in its cluster
     colours: tuple[tuple[str, str], ...] = ()  # each member's colour set, by computer (A8.19)
     claimed_by: str = ""  # another sharer syncs this folder (A8.18): "Synced by Studio-PC"
+    copies: tuple[tuple[str, str], ...] = ()  # each member's state (`replica.copy_state`)
+    doing: str = ""  # the folder's state (`replica.folder_state`), "" until it syncs
 
 
 @dataclass(frozen=True)
@@ -1387,7 +1389,7 @@ class Engine:
                                                  p.description, p.changes, name),
             )  # fmt: skip
         with self._rlock:
-            r.recover(found.batch, reader, disk.leftover, disk.away)
+            r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend)
         self._claim_minute()
         self._wake_r = asyncio.Event()
         self._folder_timer = self._loop.create_task(self._tick_folder())
@@ -2058,6 +2060,7 @@ class Engine:
             self._error = f"showing the pairing: {type(e).__name__}: {e}"
             shown = (None, None, None, None)
         edge = self.net
+        folder_shown = self._folder_shown()
         state = State(
             snapshot,
             edge.port if edge is not None else None,
@@ -2074,9 +2077,10 @@ class Engine:
             self._asking,
             *shown,
             self._root.index() if self._root is not None else "",
-            self._folder_shown(),
+            folder_shown,
             self._colour_of(),
             self._claimed_by,
+            *states_of(folder_shown, snapshot, self._claimed_by, self.config.paused),
         )
         with self._lock:
             self._state = state
@@ -2084,6 +2088,24 @@ class Engine:
             self.on_state(state)
         except Exception:  # the app's own; sync carries on
             log.exception("sync's state couldn't be handed to the app")
+
+
+def states_of(
+    shown: replica.Shown | None, snapshot: peers.Snapshot, claimed_by: str, paused: bool
+) -> tuple[tuple[tuple[str, str], ...], str]:
+    """Each member's state and the folder's, from the folder's side and peers' copies (A8.19)."""
+    if shown is None:
+        return (), ""
+    lines = {x.computer: x for x in shown.lines}
+    copies = tuple(
+        (c.computer, replica.copy_state(
+            lines.get(c.computer), online=c.presence is peers.Presence.ONLINE, paused=paused,
+            clock_off=c.clock_off, newer=c.newer_format,
+        ))
+        for c in snapshot.copies
+    )  # fmt: skip
+    reachable = any(c.presence is peers.Presence.ONLINE for c in snapshot.copies)
+    return copies, replica.folder_state(shown, claimed_by=claimed_by, reachable=reachable)
 
 
 def _whole(root: str, path: str) -> str | None:
