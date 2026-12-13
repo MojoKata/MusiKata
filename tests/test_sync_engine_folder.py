@@ -37,6 +37,7 @@ from musikata_core.sync import apply, claim, folder, merge, record, store
 from musikata_core.sync import journal as journals
 from musikata_core.sync import log as logs
 from musikata_core.sync.engine import CLOSE
+from musikata_core.sync.record import Row
 from musikata_core.tags import TagReadError
 from musikata_core.tags import read as read_tags
 from musikata_core.tags.safe import save as save_tags
@@ -48,6 +49,14 @@ SONGS = (
     "Lumen Drift/Glass Harbor/02 Neap.wav",
     "Gull/03 Gull.wav",
 )
+
+
+def later():
+    """A wall clock well past the files a test just wrote: their times are past the disk's tick,
+    so the reader keeps their reads (`folder.TICK_NS`)."""
+    import time
+
+    return time.time_ns() + 60 * 10**9
 
 
 def trasher(tmp_path, who):
@@ -199,7 +208,7 @@ def test_the_scans_read_comes_from_the_last_read_while_size_and_time_hold(tmp_pa
     root = tmp_path / "music"
     wav(str(root / "a.wav"), 1, title="A")
     look = folder.Reader(str(root))
-    counted = folder.Reader(str(root), lambda p: reads.append(p) or look._look(p))
+    counted = folder.Reader(str(root), lambda p: reads.append(p) or look._look(p), now_ns=later)
     first = counted("a.wav")
     assert counted("a.wav") == first and reads == ["a.wav"]
     save_tags(str(root / "a.wav"), {"title": "B"}, audio_hash=scanner.audio_hash)
@@ -219,11 +228,11 @@ def test_a_restart_reads_nothing_for_the_files_unchanged_since_the_last_scan(tmp
     (root / "notes.txt").write_text("hi")
     index = db.Index(str(tmp_path / "musikata.db"))
     try:
-        first = folder.Reader(str(root), reads=folder.Reads(index))
+        first = folder.Reader(str(root), reads=folder.Reads(index), now_ns=later)
         rows = folder.scan_rows(str(root), (), first)
         first.scanned(rows)
         assert first.looked == 4
-        again = folder.Reader(str(root), reads=folder.Reads(index))  # the restart
+        again = folder.Reader(str(root), reads=folder.Reads(index), now_ns=later)  # the restart
         assert folder.scan_rows(str(root), (), again) == rows and again.looked == 0
         save_tags(str(root / "b.wav"), {"title": "B"}, audio_hash=scanner.audio_hash)
         os.remove(root / "c.wav")
@@ -235,7 +244,7 @@ def test_a_restart_reads_nothing_for_the_files_unchanged_since_the_last_scan(tmp
         assert json.loads(kept["b.wav"])["fields"]["title"] == "B"
         index.write(lambda c: c.execute("UPDATE sync_read SET row = '{' WHERE path = 'a.wav'"))
         index.write(lambda c: None).result()
-        third = folder.Reader(str(root), reads=folder.Reads(index))
+        third = folder.Reader(str(root), reads=folder.Reads(index), now_ns=later)
         assert folder.scan_rows(str(root), (), third) == changed and third.looked == 1
     finally:
         index.close()
@@ -357,7 +366,7 @@ def test_the_reader_passes_by_what_isnt_read_and_keeps_what_it_read_small(tmp_pa
     (root / "notes.txt").write_text("hi")
     nothing = folder.Reader(str(root), lambda p: None)
     assert nothing("a.wav") is None
-    small = folder.Reader(str(root), most=1)
+    small = folder.Reader(str(root), most=1, now_ns=later)
     assert small("a.wav") and small("b.wav") and len(small._kept) == 1
     assert small("notes.txt").sha256 and not small("notes.txt").song
     rows = folder.scan_rows(str(root), (), lambda p: None if p == "b.wav" else small(p))
@@ -541,3 +550,63 @@ def test_the_engines_scan_names_the_folders_kept_out_and_the_links_leading_nowhe
     assert sorted(found.rows) == ["B/0.wav"] and found.started == 5
     assert list(found.held) == ["B/0.wav"]
     assert list(found.excluded) == ["Live"] and list(found.unreachable) == ["Away"]
+
+
+@pytest.mark.realdisk
+@pytest.mark.parametrize(
+    "key, path",
+    [
+        ("tags.history_days", ["tags", "history_days"]),
+        ("tags.root", ["tags", "root"]),  # a field named as set_root's own parameters
+        ("group", ["group"]),
+        ("sync.group", ["sync", "group"]),
+        ("organize.rules.various.after", ["organize", "rules", "various", "after"]),
+    ],
+)
+def test_a_setting_lands_at_its_path_in_settings_json_whatever_its_names(tmp_path, key, path):
+    """M3: a setting is written at its path in the file, at any depth (a later version's nested
+    group), whatever its names; None takes it out."""
+    root = tmp_path / "music"
+    (root / ".musikata").mkdir(parents=True)
+    assert folder.Values(str(root)).write(merge.SETTING, key, 3) == []
+    data = json.loads(Path(settings.root_path(str(root))).read_text())
+    for k in path:
+        data = data[k]
+    assert data == 3
+    folder.Values(str(root)).write(merge.SETTING, key, None)
+    data = json.loads(Path(settings.root_path(str(root))).read_text())
+    for k in path[:-1]:
+        data = data[k]
+    assert path[-1] not in data
+
+
+@pytest.mark.realdisk
+def test_a_rewrite_in_the_disks_tick_or_by_musikata_is_read_again(tmp_path):
+    """L2 (decided Dec 12): a file rewritten at the same size within one tick of the disk's
+    clock keeps its size and time; the reader keeps no read of a file whose time is within the
+    coarsest tick of now, and lets go of one MusiKata wrote."""
+    root = tmp_path / "music"
+    root.mkdir()
+    p = root / "a.flac"
+
+    def look(path):
+        data = (root / path).read_bytes()
+        return Row(path, len(data), "a" * 64, None, None, {"title": data[:5].decode()})
+
+    def write(text, at):
+        p.write_bytes(text + b"\0" * 100)
+        os.utime(p, ns=(at, at))
+
+    tick = os.stat(root).st_mtime_ns // 2_000_000_000 * 2_000_000_000
+    now = [tick + 10**9]  # within the tick
+    read = folder.Reader(str(root), look, now_ns=lambda: now[0])
+    write(b"First", tick)
+    assert read("a.flac").fields["title"] == "First"
+    write(b"Later", tick)  # the same size, the same time
+    assert read("a.flac").fields["title"] == "Later"
+    now[0] = tick + 10 * 10**9  # the tick long past: kept
+    assert read("a.flac").fields["title"] == "Later"
+    write(b"Third", tick)
+    assert read("a.flac").fields["title"] == "Later"  # what L2 is about
+    read.wrote(["a.flac"])  # MusiKata's own write: let go of
+    assert read("a.flac").fields["title"] == "Third"

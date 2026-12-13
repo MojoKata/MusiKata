@@ -535,10 +535,17 @@ def _chains(keeper: MemoryKeeper) -> dict[str, list[logs.Entry]]:
 
 def _write(c: Copy, scope: str, key: str, value: Any) -> list[str]:
     """A value written into copy `c`'s store, as `folder.Values` writes it: an exclusion is a
-    .musikataignore made or taken away (`Copy.ignored`), which its scan then honours."""
+    .musikataignore made or taken away (`Copy.ignored`), which its scan then honours; a list or
+    a rule rewrites its playlist's file (other bytes), named to be read again."""
     c.values[scope, key] = value
     if scope == merge.EXCLUDED:
         (c.ignored.add if value else c.ignored.discard)(key)
+    if scope in (merge.LIST, merge.RULE) and key in c.disk.files:  # the playlist rewritten
+        f = c.disk.files[key]
+        sha = digest(f"{key} written {merge.canonical(value)}")
+        c.disk.files[key] = dataclasses.replace(f, sha256=sha, size=f.size + 1)
+        c.disk.local.add(sha)
+        return [key]
     return []
 
 

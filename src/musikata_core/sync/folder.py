@@ -36,6 +36,7 @@ import os
 import posixpath
 import sqlite3
 import threading
+import time
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -69,6 +70,7 @@ def kept_apart(path: str, write: bool) -> bool:
 
 
 Read = tuple[int, int, Row]  # a file's size and modification time, and its row read then
+TICK_NS = 2_000_000_000  # the coarsest disk clock (FAT's 2 s): a time newer than this, not kept
 
 
 class Reads:
@@ -115,7 +117,10 @@ class Reader:
     """The scan's read of one file under `root` (`journal.looker`), from its last read while its
     size and modification time are the same; `look` reads it whole (tests pass a fake). With
     `reads` (the index's, `Reads`), the reads are kept there too, so a restart reads only what
-    changed: loaded at the first read, and written at the end of each scan (`scanned`)."""
+    changed: loaded at the first read, and written at the end of each scan (`scanned`). A file
+    whose time is within the disk's coarsest tick of now (`TICK_NS`) is read but not kept, and
+    one MusiKata wrote (`wrote`) is read whole again: a rewrite of the same size in one tick
+    keeps size and time (L2 of the S9 review)."""
 
     def __init__(
         self,
@@ -123,6 +128,7 @@ class Reader:
         look: Callable[[str], Row | None] | None = None,
         most: int = 200_000,
         reads: Reads | None = None,
+        now_ns: Callable[[], int] = time.time_ns,
     ) -> None:
         self.root, self._look = root, look or journal.looker(root)
         self._kept: dict[str, Read] = {}
@@ -133,6 +139,7 @@ class Reader:
         self._known: set[str] = set()  # the paths the index keeps a read of
         self._lock = threading.Lock()  # the scan's thread and a save's (the journal's look)
         self.looked = 0  # files read whole (not answered from a kept read)
+        self._now = now_ns  # the wall clock, as file times are kept (tests pass their own)
 
     def _stat(self, path: str) -> tuple[int, int] | None:
         try:
@@ -167,11 +174,21 @@ class Reader:
         self.looked += 1
         if row is None:
             return None
+        if self._now() - st[1] < TICK_NS:  # its time within the disk's tick: a rewrite of the
+            return self._rated(row)  # same size in that tick would read as this (L2): not kept
         with self._lock:
             if len(self._kept) >= self._most:
                 self._kept.clear()
             self._kept[path] = self._fresh[path] = (*st, row)
         return self._rated(row)
+
+    def wrote(self, paths: Iterable[str]) -> None:
+        """MusiKata wrote these files (a save, a batch's step or value): their last reads let go
+        of, so the next read reads them, whatever their size and time (L2 of the S9 review)."""
+        with self._lock:
+            for p in paths:
+                self._kept.pop(p, None)
+                self._fresh.pop(p, None)
 
     def scanned(self, seen: Collection[str]) -> None:
         """A whole scan ended, `seen` the paths it read: the reads since kept in the index, and
@@ -298,10 +315,8 @@ class Values:
         self.root = root
 
     def write(self, scope: str, key: str, value: Any) -> Sequence[str] | None:
-        if scope == merge.SETTING:
-            group, _, name = key.partition(".")
-            fields = {name: value} if name else {group: value}
-            return [] if settings.set_root(self.root, group if name else "", **fields) else None
+        if scope == merge.SETTING:  # by its path in settings.json, at any depth (M3)
+            return [] if settings.set_root_at(self.root, key.split("."), value) else None
         if scope == merge.EXCLUDED:
             if value:
                 scanner.ignore(self.root, key)

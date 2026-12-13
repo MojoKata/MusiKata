@@ -82,6 +82,7 @@ log = logging.getLogger(__name__)
 ASK = "snapshot"  # a snapshot's part asked (the receiver's), or none to give (the sender's)
 TYPES = transfer.TYPES | {record.TYPE, ASK}  # what a session passes up beside the log
 ASK_AGAIN_S = 30.0  # a copy that had no snapshot to give is asked again after this
+RAISED = "raised"  # why the latest batch stopped: its run raised (`Replica.failed`)
 BASE_FORMAT = 1  # base.json's
 FILL, BACK = "fill", "back"  # why a snapshot is wanted: a first fill, or compared back in
 VALUES = "values"  # record.json's field: the values this copy's stores were last given
@@ -254,6 +255,28 @@ def to_send(mine: logs.Log, theirs: Mapping[str, tuple[int, str]]) -> int:
     return max(0, mine.highest(mine.own) - have)
 
 
+CHANGED = "it changed since the record: the scan logs that first"
+
+
+def playlist_unfit(path: str, row: Row | None, look: Callable[[str], Row | None] | None) -> str:
+    """Why a playlist's list or rule isn't written into the file at `path` now ("" when it may
+    be): only a playlist's name (L4 of the S9 review: never a song's), only a file the record
+    holds that isn't a song, and only while the file is as the record has it (H3: changed outside
+    since, `CHANGED`, the scan logs that first, so no line of it is lost unseen); a name with
+    nothing there is made."""
+    if not path.lower().endswith(record.PLAYLISTS):
+        return "not a playlist's name"
+    if row is not None and row.song:
+        return "a song is there"
+    now = look(path) if look is not None else row
+    if row is None and now is None:
+        return ""  # none there yet: the list or rule makes it
+    if row is None or now is None or now.song or (None not in (now.sha256, row.sha256)
+                                                  and now.sha256 != row.sha256):  # fmt: skip
+        return CHANGED
+    return ""
+
+
 def excluded_of(library: merge.Library) -> list[str]:
     """The folders excluded (R2.11.1) as the entries land them."""
     return sorted(k for (scope, k), v in library.values.items() if scope == merge.EXCLUDED and v)
@@ -317,10 +340,11 @@ class Shown:
     """The folder's side of sync, for the app (A8.19): each copy's line; the files still to fetch
     and their bytes (`transfer.Transfers.left`), from whom; paused; the room short by (bytes, 0
     when it fits); filling or compared back in (FILL, BACK, ""); the latest batch's words; why the
-    latest batch stopped (`apply`'s ROOT, CLAIM, ROOM, RESCAN, or ""); the songs set aside, those
-    listed (failing a day, or Couldn't apply), the steps waiting, the deletes held (each its
-    listing), the linked folders away, the names some copy can't make, the files only this copy
-    holds after its fill (`alone`), the listings kept, and the logs held at a newer format."""
+    latest batch stopped (`apply`'s ROOT, CLAIM, ROOM, RESCAN, or RAISED, or ""); the songs set
+    aside, those listed (failing a day, or Couldn't apply), the steps waiting, the deletes held
+    (each its listing), the linked folders away, the names some copy can't make, the files only
+    this copy holds after its fill (`alone`), the listings kept, and the logs held at a newer
+    format."""
 
     lines: tuple[Line, ...] = ()
     files_left: int = 0
@@ -455,6 +479,7 @@ class Done:
     ran: apply.Ran
     values: Mapping[tuple[str, str], Any] = field(default_factory=dict)
     rows: Mapping[str, Row | None] = field(default_factory=dict)
+    rescan: bool = False  # a playlist changed since the record: scanned before it is written
 
 
 ValueWriter = Callable[[str, str, Any], "Sequence[str] | None"]
@@ -480,33 +505,44 @@ class Batch:
     scanned: frozenset[str] = frozenset()
     written: Mapping[tuple[str, str], Any] = field(default_factory=dict)  # the stores before
     upto: int = 0  # this copy's own log, its values counted to here
+    recorded: Mapping[str, Row] = field(default_factory=dict)  # the record's rows, all of them
 
     def run(
         self,
         disk: apply.Disk,
         write: ValueWriter = lambda scope, key, value: (),
         look: Callable[[str], Row | None] | None = None,
+        wrote: Callable[[Iterable[str]], object] = lambda paths: None,
     ) -> Done:
         """Its steps made on `disk` (`apply.run`), then each value written (`write`: the paths of
         the files it changed, None when it couldn't be: tried again next batch) and those files
-        read again (`look`). Run off the sync thread."""
+        read again (`look`, told first that they were written, `wrote`). Run off the sync
+        thread."""
         ran = apply.run(self.plan, disk, self.rows, self.aside, library=self.library,
                         computer=self.computer, now=self.now, scanned=self.scanned)  # fmt: skip
         values: dict[tuple[str, str], Any] = {}
         touched = [s.dest for s in ran.done if s.kind != apply.TRASH]
+        rescan = False
         if ran.stopped not in (apply.ROOT, apply.CLAIM):
             for (scope, key), value in self.values.items():
+                if scope in (merge.LIST, merge.RULE):  # a playlist's file, only as recorded
+                    why = playlist_unfit(key, ran.rows.get(key, self.recorded.get(key)), look)
+                    if why:
+                        log.warning("%s's %s isn't written now: %s", key, scope, why)
+                        rescan = rescan or why == CHANGED
+                        continue
                 try:
                     paths = write(scope, key, value)
-                except OSError as e:
+                except Exception as e:  # a store refusing a value (a newer one's shape): next batch
                     log.warning("%s %s couldn't be written: %s", scope, key, e)
                     paths = None
                 if paths is not None:
                     values[scope, key] = value
                     touched += paths
-        # each file it wrote read again: as the disk holds it
+        # each file it wrote read again (`wrote`: the reader lets go of its last read first, L2)
+        wrote(touched)
         rows = {p: look(p) for p in touched} if look is not None else {}
-        return Done(ran, values, rows)
+        return Done(ran, values, rows, rescan)
 
 
 class Replica:
@@ -866,13 +902,21 @@ class Replica:
         members = set(self.members()) | {self.computer}
         rule = names.rule_of(entries, members, own=self.rule)
         rows, planned = self.record.rows, out
+        # a playlist its list or rule keeps (M2 of the S9 review): its store rewrites its file,
+        # whose bytes the library doesn't follow, so at its path it is the library's file
+        kept = {k for (scope, k) in out.library.values if scope in (merge.LIST, merge.RULE)}
+        same = {p for p in kept if p in rows and p in out.library.files and not rows[p].song}
+        if same:
+            rows = {p: r for p, r in rows.items() if p not in same}
+            files = {p: f for p, f in out.library.files.items() if p not in same}
+            planned = replace(out, library=replace(out.library, files=files))
         excluded = excluded_of(out.library)
         if excluded:  # an exclusion travels (R2.11.1): what lies under it is left out here
             inside = record.within(excluded)
             rows = {p: r for p, r in rows.items() if not inside(p)}
-            files = {p: f for p, f in out.library.files.items() if not inside(p)}
+            files = {p: f for p, f in planned.library.files.items() if not inside(p)}
             trashed = tuple(t for t in out.trashed if not inside(t.path))
-            planned = replace(out, library=replace(out.library, files=files), trashed=trashed)
+            planned = replace(planned, library=replace(out.library, files=files), trashed=trashed)
         p = apply.plan(rows, planned, aside=self.aside, retry=self.retry,
                        settled=apply.settled(entries), away=apply.away(entries, self.computer),
                        mine=self.computer, rule=rule)  # fmt: skip
@@ -887,7 +931,7 @@ class Replica:
         looked, self.looked = frozenset(self.looked), set()
         return Batch(p, dict(rows), self.aside, applied, tuple(senders), values,
                      self.now_ms(), self.library, self.computer, out, scanned=looked,
-                     written=written, upto=upto)  # fmt: skip
+                     written=written, upto=upto, recorded=self.record.rows)  # fmt: skip
 
     def _planned(self, out: merge.Outcome) -> None:
         """A fill caught up (A8.12): what the folder holds planned against the library; what
@@ -940,6 +984,8 @@ class Replica:
             self.log.mark_applied(k, n)
         rows = rows_merged(job.rows, ran.rows, self.record.rows)
         for p, r in done.rows.items():
+            if job.rows.get(p) != self.record.rows.get(p):
+                continue  # a save wrote it meanwhile (L1 of the S9 review): the save's row stands
             if r is None:
                 rows.pop(p, None)
             else:
@@ -967,6 +1013,8 @@ class Replica:
         self.stopped, self.away = ran.stopped or "", ran.away
         if ran.stopped is None:
             self.drop_batch()
+        if done.rescan:  # a playlist changed outside since the record: logged first
+            out.scan = self.due = True
         if ran.stopped == apply.RESCAN:  # scanned, then told the next run (H2 of S9's review)
             self.rescan.add(ran.detail)
             out.scan = True
@@ -999,6 +1047,17 @@ class Replica:
         if self.due:
             out.batch = True
         return out
+
+    def failed(self, job: Batch) -> Out:
+        """A batch's run raised (M3 of the S9 review): nothing it did is taken, the record kept
+        as it was, and the folder planned again at its next scan (`RAISED`, what the card says),
+        never left waiting on a batch that will never end."""
+        self.busy = False
+        self.stopped = RAISED
+        log.warning(
+            "a batch of %d steps raised: planned again at the next scan", len(job.plan.steps)
+        )
+        return Out()
 
     def recover(
         self,
@@ -1057,6 +1116,8 @@ class Replica:
             landed = excluded_of(self.outcome.library)
             if not set(landed) <= set(scan.excluded):
                 scan = replace(scan, excluded=sorted({*scan.excluded, *landed}))
+        if self.stopped == RAISED:  # the last run raised: tried again
+            self.due = True
         if self.rescan:  # a run stopped for this scan: the next one is told it looked there
             self.looked |= self.rescan
             self.rescan.clear()

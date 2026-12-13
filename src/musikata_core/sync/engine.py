@@ -1445,7 +1445,10 @@ class Engine:
         """The journal's read of a file a save wrote (on its thread, holding the lock): as the
         scan reads it (A8.12)."""
         reader = self._reader
-        return reader(path) if reader is not None else None
+        if reader is None:
+            return None
+        reader.wrote([path])  # a save wrote it: read whole again (L2 of the S9 review)
+        return reader(path)
 
     def _journal_saved(self, rec: record.Record) -> None:
         """A save logged through the journal (on its thread, holding the lock): the record it
@@ -1537,13 +1540,29 @@ class Engine:
             looker: folders.Reader = self._reader
             self._job = "batch"
             self._spawn(self._folder_job(
-                lambda: job.run(disk, values.write, looker), lambda done: self._ran(job, done)
+                lambda: job.run(disk, values.write, looker, looker.wrote),
+                lambda done: self._ran(job, done),
+                lambda: self._call(lambda r: r.failed(job)),
             ), "applying a batch")  # fmt: skip
 
-    async def _folder_job(self, work: Callable[[], Any], then: Callable[[Any], None]) -> None:
+    async def _folder_job(
+        self,
+        work: Callable[[], Any],
+        then: Callable[[Any], None],
+        failed: Callable[[], None] = lambda: None,
+    ) -> None:
+        """`work` on the folder's thread, then `then` with what it gave; a `work` that raises is
+        said, and `failed` told (a batch's: the replica plans again later, M3 of the S9
+        review), never leaving the folder's jobs stuck."""
         assert self._loop is not None and self._worker is not None
         try:
-            done = await self._loop.run_in_executor(self._worker, work)
+            try:
+                done = await self._loop.run_in_executor(self._worker, work)
+            except Exception as e:
+                self._failed("in the folder's job", e)
+                if not self._closed:
+                    failed()
+                return
             if not self._closed:
                 then(done)
         finally:

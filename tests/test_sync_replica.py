@@ -1273,3 +1273,109 @@ def test_an_excluded_folder_is_left_out_everywhere_and_never_logged_missing():
         assert c.replica.shown().stopped == "" and not c.disk.trashed
         kinds = {logs.read(d).kind for (k, _), d in c.keeper.entries.items()}
         assert logs.MISSING not in kinds
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_a_playlists_list_landing_rewrites_its_file_and_nothing_puts_the_old_one_back(n):
+    """M2: an ordinary playlist's list lands as its store writes it (the file rewritten, other
+    bytes); the library still names the file by its first bytes, but a playlist its list or rule
+    keeps is the same file at its path, so no copy plans its old bytes back, none is set aside
+    and nothing stays to fetch, a copy away and back (n = 3) included."""
+    plain = merge.File(replicas.digest("mix v1"), 100, None, {}, None, 0)
+    w = World(n, 5)
+    w.found(0, {"a.flac": song_file("a"), "Mix.m3u8": plain})
+    for i in range(1, n):
+        w.empty(i)
+    w.connect_all()
+    w.settle()
+    if n == 3:
+        for conn in [c for c in w.conns if c.open and 2 in (c.a, c.b)]:
+            w.cut(conn)
+    lines = [["a.flac", song_file("a").hash]]
+    c0 = w.copy(0)  # Desktop's own edit: the file rewritten, its row brought up with its list
+    replicas._write(c0, merge.LIST, "Mix.m3u8", lines)  # (the journal's `rows_after`), logged
+    row = dataclasses.replace(c0.disk.look("Mix.m3u8"), lines=tuple(map(tuple, lines)))
+    r0 = c0.replica
+    r0.keep_record(dataclasses.replace(r0.record, rows={**r0.record.rows, "Mix.m3u8": row}))
+    w.value(0, "playlist", {"path": "Mix.m3u8", "lines": lines})
+    w.settle()
+    w.heal()
+    for i in range(n):
+        c = w.copy(i)
+        s = c.replica.shown()
+        assert (s.files_left, s.waiting, len(c.replica.aside.changes)) == (0, 0, 0), i
+        assert c.values[merge.LIST, "Mix.m3u8"] == lines
+        assert not any(st.dest == "Mix.m3u8" for st in c.replica.plan.steps), i
+
+
+def test_a_run_that_raises_leaves_nothing_stuck_and_the_next_scan_plans_again():
+    """M3: a batch whose run raised (a store refusing a value of a newer shape, a bug) clears
+    `busy`, says why, and the next scan plans it again; a value writer raising is a value not
+    written (tried next batch), never a run that raises."""
+    w = two(70)
+    r = w.copy(1).replica
+    w.value(0, "settings", {"setting": "tags.history_days", "value": 3})
+    while w._deliver():
+        pass
+    job = r.batch()
+    assert job is not None and r.busy and r.batch() is None
+
+    def refusing(scope, key, value):
+        raise TypeError("set_root() got multiple values for argument 'root'")
+
+    done = job.run(w.copy(1).disk, refusing, w.copy(1).disk.look)
+    assert dict(done.values) == {}
+    r.failed(job)
+    assert not r.busy and r.shown().stopped == replica.RAISED and r.batch() is None
+    w.scan(1)
+    assert r.batch() is not None
+
+
+@pytest.mark.parametrize(
+    "path, row, there, why",
+    [
+        ("Mix.m3u8", Row("Mix.m3u8", 3, None, "a" * 64), Row("Mix.m3u8", 3, None, "a" * 64), ""),
+        ("Mix.m3u8", None, None, ""),  # nothing there yet: made
+        ("Mix.M3U", Row("Mix.M3U", 3, None, "a" * 64), Row("Mix.M3U", 3, None, "a" * 64), ""),
+        ("a.flac", Row("a.flac", 3, "h" * 64, None), Row("a.flac", 3, "h" * 64, None),
+         "not a playlist's name"),
+        ("x.m3u8", Row("x.m3u8", 3, "h" * 64, None), None, "a song is there"),
+        ("Mix.m3u8", Row("Mix.m3u8", 3, None, "a" * 64), Row("Mix.m3u8", 4, None, "b" * 64),
+         replica.CHANGED),
+        ("Mix.m3u8", None, Row("Mix.m3u8", 4, None, "b" * 64), replica.CHANGED),
+        ("Mix.m3u8", Row("Mix.m3u8", 3, None, "a" * 64), None, replica.CHANGED),
+    ],
+)  # fmt: skip
+def test_a_playlists_list_or_rule_is_written_only_over_the_playlist_the_record_holds(
+    path, row, there, why
+):
+    """L4 and H3 of the S9 review: never over a song, nor over a playlist changed outside since
+    the record (the scan logs that first, so none of its lines is lost unseen)."""
+    assert replica.playlist_unfit(path, row, lambda p: there) == why
+
+
+def test_a_save_between_a_batchs_run_and_its_end_keeps_the_saves_row():
+    """L1: the batch read a file again after its step; a save here wrote it before the batch's
+    end reached the sync thread: the record keeps the save's row, so the next scan logs nothing
+    of it again."""
+    w = World(2, 4)
+    w.found(0, {"a.flac": song_file("a", title="T")})
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    w.edit(0, "a.flac", year=1999)
+    w.scan(0)
+    while w._deliver():
+        pass
+    c1 = w.copy(1)
+    r = c1.replica
+    job = r.batch()
+    done = job.run(c1.disk, lambda s, k, v: [], c1.disk.look)
+    w.edit(1, "a.flac", title="Saved here")  # the journal, under the lock
+    saved = dataclasses.replace(c1.disk.look("a.flac"), nonsound=r.record.rows["a.flac"].nonsound)
+    r.keep_record(dataclasses.replace(r.record, rows={**r.record.rows, "a.flac": saved}))
+    w._take(1, r.ran(job, done))
+    assert r.record.rows["a.flac"].fields["title"] == "Saved here"
+    n = r.log.highest(r.log.own)
+    w.scan(1)
+    assert r.log.highest(r.log.own) == n
