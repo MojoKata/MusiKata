@@ -568,6 +568,8 @@ class _Attached:
     save_record: Callable[[records.Record], object]
     look: Callable[[str], Row | None]
     grew: Callable[[], object]
+    sharing: Callable[[], bool] = lambda: False
+    share: Callable[[Part, str | None], bool] = lambda part, name: False
 
 
 @dataclass
@@ -604,13 +606,26 @@ class Journal:
         save_record: Callable[[records.Record], object] = lambda r: None,
         look: Callable[[str], Row | None] = lambda path: None,
         grew: Callable[[], object] = lambda: None,
+        sharing: Callable[[], bool] = lambda: False,
+        share: Callable[[Part, str | None], bool] = lambda part, name: False,
     ) -> None:
         """Sync's engine hands over this folder's log, where its entries are kept, this computer's
         id, the record (None: none yet; then only the log is written) with how it is saved, the
         scan's read of one file (`look`, a path under the root: its row, None when no file is
-        there), and what to tell once the log grew (the exchange, to send it)."""
+        there), and what to tell once the log grew (the exchange, to send it). While `sharing()`
+        (another computer holds the shared folder's claim, A8.18) a save is written to this
+        computer's own file instead (`share`: each part, with the display name a placing kind
+        carries), never logged here."""
         with self.lock:
-            self._on = _Attached(log_, keeper, computer, record, save_record, look, grew)
+            self._on = _Attached(log_, keeper, computer, record, save_record, look, grew, sharing,
+                                 share)  # fmt: skip
+
+    def taken(self, record: records.Record | None) -> None:
+        """The record as sync's engine has it now (a batch's, a scan's): the next save brings it
+        up from there."""
+        with self.lock:
+            if self._on is not None:
+                self._on.record = record
 
     def detach(self) -> None:
         with self.lock:
@@ -659,6 +674,14 @@ class Journal:
                 return out
             made = parts(wrote, most)
             count = len(made)
+            if on.sharing():  # another computer syncs this folder: its claimer logs it (A8.18)
+                for p in made:
+                    named = self._name() if p.kind in logs.PLACING else None
+                    if not on.share(p, named):
+                        out.stopped = "this computer's saves file couldn't be written"
+                        log.warning("a save wasn't kept for the claimer: %s", out.stopped)
+                        break
+                return out
             for i, p in enumerate(made, 1):
                 extra = {PART: [i, count]} if count > 1 else None
                 name = {"name": self._name()} if p.kind in logs.PLACING else {}
