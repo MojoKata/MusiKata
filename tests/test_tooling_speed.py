@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import conftest
 import pytest
@@ -103,6 +104,25 @@ def test_pytest_xdist_asks_conftest_how_many_workers_auto_is():
     assert conftest.pytest_xdist_auto_num_workers(None) == conftest.auto_workers(conftest.cores())
 
 
+def test_a_run_without_xdist_still_starts():
+    """Why: the hook naming `-n auto`'s workers is xdist's; a run with xdist left out
+    (`-p no:xdist`, as a coverage run by hand once was) stopped before any test, pytest not
+    knowing the hook."""
+    test = (
+        "tests/test_tooling_speed.py::test_auto_starts_one_and_a_half_workers_a_core_rounded_and_"
+    )
+    test += "at_least_one"
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", test],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "1 passed" in run.stdout
+
+
 def jobs_of(workflow):
     """{job name: its text} of a workflow of .github/workflows."""
     with open(os.path.join(ROOT, ".github", "workflows", workflow), encoding="utf-8") as f:
@@ -147,3 +167,34 @@ def test_no_property_names_its_own_count_so_the_deep_profile_reaches_every_one()
                     if re.search(r"max_examples\s*=\s*\d", line)
                 ]
     assert pinned == []
+
+
+def test_macos_runs_syncs_real_disk_tests_on_its_case_blind_disk():
+    """Decision 3 of Dec 12: a folder renamed in case only is tested on a real case-blind
+    filesystem, not only the model: the macos-arm64 job runs the `realdisk` tests of names, apply
+    and transfer with the build's Python (scripts/test-realdisk.sh; ci.md)."""
+    _, jobs = jobs_of("ci.yml")
+    mac = jobs["macos-arm64"]
+    assert "sh scripts/test-realdisk.sh build/macos-arm64/python/bin/python3" in mac
+    assert mac.index("scripts/build-macos.sh arm64") < mac.index("scripts/test-realdisk.sh")
+    with open(os.path.join(ROOT, "scripts", "test-realdisk.sh"), encoding="utf-8") as f:
+        script = f.read()
+    assert "-m realdisk" in script
+    for name in ("names", "apply", "transfer"):
+        path = f"tests/test_sync_{name}.py"
+        assert path in script
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            assert "@pytest.mark.realdisk" in f.read(), path
+
+
+def test_the_real_disk_run_turns_off_the_qt_and_xdist_plugins_by_their_own_names():
+    """Why: the macOS build's PySide6 is trimmed and holds no QtTest, which pytest-qt imports as it
+    starts; `-p no:pytestqt` named no plugin, so pytest-qt loaded and the run stopped before any
+    test (#213's CI, run 49065025787). `-p no:` takes a plugin's entry-point name."""
+    from importlib.metadata import entry_points
+
+    with open(os.path.join(ROOT, "scripts", "test-realdisk.sh"), encoding="utf-8") as f:
+        off = re.findall(r"-p no:([\w.-]+)", f.read())
+    names = {e.name for e in entry_points(group="pytest11")}
+    plugins = [p for p in off if p != "cacheprovider"]
+    assert sorted(plugins) == ["pytest-qt", "xdist"] and set(plugins) <= names

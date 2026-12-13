@@ -711,6 +711,23 @@ def test_two_forms_of_one_name_that_are_two_files_stay_two():
     assert kinds(gone) == [(logs.MISSING, [{"path": ACCENTED, "hash": digest("one"), "size": 100}])]
 
 
+def test_a_folder_renamed_by_hand_in_case_only_is_a_move_of_its_files():
+    """Decision 3, its owner's follow-up (B): the record holds a folder as this disk last spelled
+    it, so a scan finding it spelled as the record does logs nothing (spelled otherwise than the
+    library, the next batch renames it), and one finding it in another case was renamed by hand:
+    a move of each file in it, as any folder's rename, which every copy then takes."""
+    rec = by_path(song("Lumen Drift/Glass Harbor/01.flac", year=1), other("Lumen Drift/c.jpg"))
+    assert difference(rec, rec, whole=whole).changes == ()
+    scan = by_path(song("lumen drift/glass harbor/01.flac", year=1), other("lumen drift/c.jpg"))
+    d = difference(rec, scan, whole=whole)
+    assert kinds(d) == [(logs.MOVE, [
+        {"from": "Lumen Drift/Glass Harbor/01.flac", "to": "lumen drift/glass harbor/01.flac",
+         "hash": digest("one")},
+        {"from": "Lumen Drift/c.jpg", "to": "lumen drift/c.jpg", "hash": other().ident},
+    ])]  # fmt: skip
+    assert sorted(d.rows) == sorted(scan)
+
+
 @pytest.mark.parametrize("kw", ["excluded", "unreachable", "included", "held", "made"])
 def test_folders_and_paths_given_in_another_form_are_the_scans(kw):
     """An exclusion, an unreachable or included folder, R2.10.1's question and a batch's paths

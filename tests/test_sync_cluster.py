@@ -943,6 +943,25 @@ def test_the_shortest_vouching_chain_is_chosen_and_never_a_void_one():
     assert void.vouching(FP["D"]) == ()
 
 
+def test_a_chain_through_an_old_key_of_the_same_id_carries_that_keys_removal():
+    """The deep run's stranded copy (seed 479001599, drop 0.02): A brought C, C brought B, B
+    removed C (listing its own introduction) and brought C's new key. The new key's chain runs
+    through C's old one; to a copy holding only A's, B's and C's old introductions, the new key
+    takes an id the old one holds without replacing it, counting for nothing, unless the old
+    key's removal comes with it. It was left out (each id was looked at once, from the old key's
+    introduction), so C's new key was refused by A for good, stranded."""
+    c_old, b = intro("A", "C"), intro("C", "B", T + 1)
+    gone = removal("B", "C", [b], T + 2)
+    c_new = intro("B", "C", T + 3, key=NEW)
+    full = held(c_old, b, gone, c_new)
+    assert full.work_out().member(ID["C"]).fingerprint == NEW_FP
+    vouching = full.vouching(NEW_FP)
+    assert vouching[:4] == (FOUNDING, c_old, b, c_new) and gone in vouching
+    other = copy_of(c_old, b)  # A's copy: it never heard of the removal nor the new key
+    after = other.add([r.to_json() for r in vouching]).records.work_out()
+    assert after.member(ID["C"]).fingerprint == NEW_FP and after.is_in(FP["B"])
+
+
 def copy_of(*records):
     """Another copy holding only these records of the cluster."""
     return held(*records)

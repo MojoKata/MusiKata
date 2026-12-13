@@ -1,0 +1,472 @@
+"""Sync running for real (src/musikata_core/sync/engine.py's folder part, folder.py; A8.1, A8.10,
+A8.12 to A8.14, R20.13 to R20.18): two engines in one process, each on its own sync thread over
+real TLS 1.3 on loopback, each on a music folder of real WAV files: paired, the empty folder
+filled from the founder's snapshot, a tag edit found by a scan going each way, a crash mid-batch
+recovered as the engine starts again; and the folder's edges alone (the scan's read from its last
+read, a song's fields written, the values kept beside the files written into their stores).
+
+Why: the logic is the replica's, tested over fakes; these show the edges carry it: the frames
+through the sessions, the batches and scans on the folder's thread, the files on the disk
+(testing.md, "Sync": "a few runs of two MusiKata cores over real TLS on loopback")."""
+
+import contextlib
+import dataclasses
+import hashlib
+import json
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+from fakes import wav
+from test_sync_engine import (  # noqa: F401 (fixtures)
+    IDS,
+    LIB,
+    ShiftClock,
+    make,
+    music,
+    pair_by_address,
+    port_of,
+    wait_until,
+)
+from waits import WAIT_S
+
+from musikata_core import scanner, settings
+from musikata_core.sync import apply, claim, folder, merge, record, store
+from musikata_core.sync import journal as journals
+from musikata_core.sync import log as logs
+from musikata_core.sync.engine import CLOSE
+from musikata_core.tags import TagReadError
+from musikata_core.tags import read as read_tags
+from musikata_core.tags.safe import save as save_tags
+
+slow = pytest.mark.slow
+pytestmark = pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+SONGS = (
+    "Lumen Drift/Glass Harbor/01 Tidewater.wav",
+    "Lumen Drift/Glass Harbor/02 Neap.wav",
+    "Gull/03 Gull.wav",
+)
+
+
+def trasher(tmp_path, who):
+    """A trash of its own for an engine: a file moved there, where it went said."""
+    where = tmp_path / who / "trash"
+
+    def trash(full):
+        where.mkdir(parents=True, exist_ok=True)
+        to = where / f"{len(os.listdir(where))}-{os.path.basename(full)}"
+        shutil.move(full, to)
+        return str(to)
+
+    return trash
+
+
+def songs_of(root):
+    """Each song's title and year, as the folder holds them now (a file sync moves while it is
+    read: read again)."""
+    for _ in range(50):
+        out = {}
+        try:
+            for seen in scanner.walk(root):
+                tags, _ = read_tags(scanner.full_path(root, seen.path))
+                out[seen.path] = (tags.title, tags.year)
+        except OSError, TagReadError:
+            continue
+        return out
+    raise AssertionError("the folder never stood still")
+
+
+def advancing(e, condition, step=61.0):
+    """Waits for `condition`, moving the engines' one clock on a minute at a time (a file stands
+    a minute before it is offered), every engine ticked on the way."""
+    for _ in range(int(WAIT_S * 5)):
+        if wait_until(condition, 0.2):
+            return True
+        left = step
+        while left > 0:
+            e.clock.offset += min(left, 20.0)
+            left -= 20.0
+            for x in ENGINES:
+                with contextlib.suppress(RuntimeError):
+                    x.call(x.net.tick)
+    return condition()
+
+
+ENGINES = []
+
+
+CLOCK = ShiftClock()
+
+
+@pytest.fixture(autouse=True)
+def one_clock():
+    """Every engine of a test on one clock, moved together (no copy's clock seen off)."""
+    CLOCK.offset = 0.0
+    ENGINES.clear()
+    yield
+    ENGINES.clear()
+
+
+def engine(make, who, folder=None, **kw):  # noqa: F811
+    e = make(who, folder, clock=CLOCK, **kw)
+    ENGINES.append(e)
+    return e
+
+
+def paired_with_songs(make, tmp_path):  # noqa: F811
+    studio_folder = music(tmp_path, "Studio", LIB)
+    for i, path in enumerate(SONGS):
+        wav(os.path.join(studio_folder.root, path), i + 1, title=f"Song {i + 1}")
+    studio = engine(make, "Studio", studio_folder, trash=trasher(tmp_path, "Studio"))
+    laptop = engine(make, "Laptop", trash=trasher(tmp_path, "Laptop"))
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    studio.answer(CLOSE)
+    laptop.answer(CLOSE)
+    return studio, laptop
+
+
+@slow
+def test_paired_an_empty_folder_fills_and_an_edit_goes_each_way(make, tmp_path):  # noqa: F811
+    """R20.18, R20.13, R20.16: the newcomer takes the founder's snapshot and fetches every song;
+    a tag written on either is found by its scan and lands on the other."""
+    studio, laptop = paired_with_songs(make, tmp_path)
+    s_root, l_root = studio._root.root, laptop._root.root
+    assert advancing(studio, lambda: songs_of(l_root) == songs_of(s_root))
+    assert wait_until(
+        lambda: laptop.state().folder is not None and laptop.state().folder.files_left == 0
+    )
+    save_tags(os.path.join(l_root, SONGS[0]), {"year": 2001}, audio_hash=scanner.audio_hash)
+    laptop.scan()
+    assert advancing(studio, lambda: songs_of(s_root)[SONGS[0]] == ("Song 1", 2001))
+    save_tags(os.path.join(s_root, SONGS[1]), {"title": "Neap Tide"}, audio_hash=scanner.audio_hash)
+    studio.scan()
+    assert advancing(laptop, lambda: songs_of(l_root)[SONGS[1]][0] == "Neap Tide")
+    assert songs_of(l_root) == songs_of(s_root)
+    names = {
+        e for e in os.listdir(os.path.join(s_root, ".musikata", "history")) if e.endswith(".json")
+    }
+    assert names  # "From Laptop: …" on Studio
+    shown = studio.state().folder
+    assert shown is not None and any(line.connected for line in shown.lines)
+    assert "From Laptop" in shown.last
+
+
+class Crash(BaseException):
+    """The folder's thread stopping dead mid-batch."""
+
+
+@slow
+def test_a_crash_mid_batch_is_recovered_when_the_engine_starts_again(make, tmp_path):  # noqa: F811
+    """A8.13: a batch dying after batch.json is written leaves it; the next start recovers it
+    and the folder ends as the other's."""
+    calls = []
+
+    def crash(full, fields):
+        calls.append(full)
+        raise Crash("the computer went off")
+
+    studio, laptop = paired_with_songs(make, tmp_path)
+    s_root, l_root = studio._root.root, laptop._root.root
+    assert advancing(studio, lambda: songs_of(l_root) == songs_of(s_root))
+    laptop.close()
+    ENGINES.remove(laptop)
+    again = engine(
+        make, "Laptop", laptop._root, trash=trasher(tmp_path, "Laptop"), write_tags=crash
+    )
+    again.add_address("127.0.0.1", port_of(studio))
+    save_tags(os.path.join(s_root, SONGS[2]), {"year": 1999}, audio_hash=scanner.audio_hash)
+    studio.scan()
+    batch = os.path.join(store.sync_dir(l_root), apply.BATCH_FILE)
+    assert advancing(studio, lambda: calls and os.path.exists(batch))
+    again.close()
+    ENGINES.remove(again)
+    third = engine(make, "Laptop", laptop._root, trash=trasher(tmp_path, "Laptop"))
+    third.add_address("127.0.0.1", port_of(studio))
+    assert advancing(studio, lambda: songs_of(l_root)[SONGS[2]] == ("Song 3", 1999))
+    assert wait_until(lambda: not os.path.exists(batch))
+    assert third.state().error == "" or "Crash" not in third.state().error
+
+
+# ---------- the folder's edges alone
+
+
+@pytest.mark.realdisk
+def test_the_scans_read_comes_from_the_last_read_while_size_and_time_hold(tmp_path):
+    """M8: a file's tags and audio are read again only when its size or time changed."""
+    reads = []
+    root = tmp_path / "music"
+    wav(str(root / "a.wav"), 1, title="A")
+    look = folder.Reader(str(root))
+    counted = folder.Reader(str(root), lambda p: reads.append(p) or look._look(p))
+    first = counted("a.wav")
+    assert counted("a.wav") == first and reads == ["a.wav"]
+    save_tags(str(root / "a.wav"), {"title": "B"}, audio_hash=scanner.audio_hash)
+    assert counted("a.wav").fields["title"] == "B" and len(reads) == 2
+    assert counted("gone.wav") is None
+    assert counted.full(str(root / "a.wav")).fields["title"] == "B"
+
+
+@pytest.mark.realdisk
+def test_a_songs_rating_kept_in_ratings_json_is_read_and_written_there(tmp_path):
+    """R10.3: a WAV holds no rating: the batch writes it to ratings.json, and the scan reads it
+    from there, so no scan logs it cleared."""
+    root = tmp_path / "music"
+    (root / ".musikata").mkdir(parents=True)
+    wav(str(root / "a.wav"), 1, title="A")
+    write = folder.tag_writer(str(root), lambda: "2026-12-12T00:00:00.000Z")
+    write(str(root / "a.wav"), {"title": "A", "rating": 4})
+    row = folder.Reader(str(root))("a.wav")
+    assert row.fields["rating"] == 4 and row.fields["title"] == "A"
+    assert folder.kept_apart("a.wav", True) and not folder.kept_apart("a.txt", True)
+
+
+@pytest.mark.realdisk
+@pytest.mark.parametrize(
+    "scope, key, value, check",
+    [
+        (
+            merge.SETTING,
+            "tags.history_days",
+            30,
+            lambda root: (
+                settings.parse_root(settings.read_root(settings.root_path(root))[0]).data["tags"][
+                    "history_days"
+                ]
+                == 30
+            ),
+        ),
+        (
+            merge.EXCLUDED,
+            "Live",
+            True,
+            lambda root: os.path.exists(os.path.join(root, "Live", ".musikataignore")),
+        ),
+        (
+            merge.EXCLUDED,
+            "Studio",
+            False,
+            lambda root: not os.path.exists(os.path.join(root, "Studio", ".musikataignore")),
+        ),
+        (
+            merge.LIST,
+            "Lists/Mix.m3u8",
+            [["Gull/03 Gull.wav", None]],
+            lambda root: "../Gull/03 Gull.wav" in Path(root, "Lists/Mix.m3u8").read_text(),
+        ),
+        (
+            merge.RULE,
+            "Best.m3u8",
+            {"format": 1, "rating": 4},
+            lambda root: (
+                '#MUSIKATA-RULE:{"format":1,"rating":4}' in Path(root, "Best.m3u8").read_text()
+            ),
+        ),
+        (merge.COLOUR, "c", "teal", lambda root: True),
+    ],
+)
+def test_each_value_kept_beside_the_files_is_written_into_its_store(
+    tmp_path, scope, key, value, check
+):
+    """A8.13: a landed value written into this copy's own store, never through the journal; the
+    files it changed named, to be read again into the record."""
+    root = tmp_path / "music"
+    (root / ".musikata").mkdir(parents=True)
+    (root / "Live").mkdir()
+    (root / "Studio").mkdir()
+    (root / "Studio" / ".musikataignore").write_text("")
+    (root / "Lists").mkdir()
+    (root / "Lists" / "Mix.m3u8").write_text("#EXTM3U\n#EXTINF:12,Old\n../Gull/03 Gull.wav\n")
+    paths = folder.Values(str(root)).write(scope, key, value)
+    assert check(str(root))
+    assert list(paths or []) == ([key] if scope in (merge.LIST, merge.RULE) else [])
+
+
+@pytest.mark.realdisk
+def test_a_base_kept_and_read_back_and_the_sync_files_read_at_start(tmp_path):
+    from musikata_core.sync import replica
+
+    root = tmp_path / "music"
+    (root / ".musikata" / "sync").mkdir(parents=True)
+    rows = {"a.wav": record.Row("a.wav", 3, "a" * 64, "b" * 64, "c" * 64, {"title": "A"})}
+    base = replica.Base(replica.library_of(rows), {})
+    assert folder.save_base(str(root), LIB, base)
+    (root / ".musikata" / "sync" / "batch.json").write_text("{not json")
+    found = folder.load(str(root), LIB, 0, lambda: "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f")
+    assert found.base == base and found.record is None and found.batch == {}
+    assert found.log.own == "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+    assert json.loads((root / ".musikata" / "sync" / "base.json").read_text())["library"] == LIB
+
+
+@pytest.mark.realdisk
+def test_the_reader_passes_by_what_isnt_read_and_keeps_what_it_read_small(tmp_path):
+    root = tmp_path / "music"
+    wav(str(root / "a.wav"), 1, title="A")
+    wav(str(root / "b.wav"), 2, title="B")
+    (root / "notes.txt").write_text("hi")
+    nothing = folder.Reader(str(root), lambda p: None)
+    assert nothing("a.wav") is None
+    small = folder.Reader(str(root), most=1)
+    assert small("a.wav") and small("b.wav") and len(small._kept) == 1
+    assert small("notes.txt").sha256 and not small("notes.txt").song
+    rows = folder.scan_rows(str(root), (), lambda p: None if p == "b.wav" else small(p))
+    assert sorted(rows) == ["a.wav", "notes.txt"]
+
+
+@pytest.mark.realdisk
+def test_an_entrys_fields_as_a_saves_changes_with_its_pictures_from_blobs(tmp_path):
+    root = tmp_path / "music"
+    blobs = root / ".musikata" / "sync" / "blobs"
+    blobs.mkdir(parents=True)
+    png = b"\x89PNG\r\n\x1a\n" + b"x" * 20
+    sha = hashlib.sha256(png).hexdigest()
+    (blobs / sha).write_bytes(png)
+    (blobs / ("0" * 64)).write_bytes(b"not its hash")
+    got = folder.changes_of(
+        str(root), {"title": "T", "genre": None, "cover": sha, "others": [sha], "rating": 3}
+    )
+    assert got["title"] == "T" and got["genres"] == [] and got["compilation"] is False
+    assert got["cover"].data == png and [p.data for p in got["others"]] == [png]
+    assert "rating" not in got
+    missing = folder.changes_of(str(root), {"cover": "0" * 64, "others": ["1" * 64]})
+    assert "cover" not in missing and "others" not in missing  # left as the file has them
+    assert folder.changes_of(str(root), {"cover": None})["cover"] is None
+    assert folder.picture_of(str(root), "0" * 64) is None
+
+
+def test_a_songs_fields_and_rating_go_into_a_file_that_holds_one(tmp_path, monkeypatch):
+    saved = []
+    monkeypatch.setattr(folder, "save_tags", lambda full, changes, **kw: saved.append(changes))
+    monkeypatch.setattr(folder, "kept_apart", lambda rel, write: False)
+    folder.tag_writer(str(tmp_path))(str(tmp_path / "a.flac"), {"title": "T", "rating": 5})
+    assert saved[0]["rating"] == 5 and saved[0]["title"] == "T"
+
+
+@pytest.mark.realdisk
+def test_a_list_of_songs_new_to_the_playlist_gets_lines_of_its_own(tmp_path):
+    root = tmp_path / "music"
+    (root / ".musikata").mkdir(parents=True)
+    paths = folder.Values(str(root)).write(merge.LIST, "New.m3u8", [["a/b.wav", None], "bad"])
+    assert paths == ["New.m3u8"]
+    assert "a/b.wav" in (root / "New.m3u8").read_text()
+
+
+@slow
+def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):  # noqa: F811
+    """S8's journal attached (a save logged goes across, its record brought up with the
+    fingerprint it had), a colour into cluster.json, the claim another sharer holds ("Synced
+    by") and Sync from this computer, Pause and the limit, Retry, a song stopping."""
+    j = journals.Journal(now_ms=lambda: 0, name=lambda: "Studio")
+    studio_folder = music(tmp_path, "Studio", LIB)
+    for i, path in enumerate(SONGS):
+        wav(os.path.join(studio_folder.root, path), i + 1, title=f"Song {i + 1}")
+    studio = engine(make, "Studio", studio_folder, trash=trasher(tmp_path, "Studio"), journal=j)
+    plans = []
+
+    def taker(plan):
+        plans.append(plan)
+        raise RuntimeError("no comparison yet")
+
+    laptop = engine(make, "Laptop", trash=trasher(tmp_path, "Laptop"), on_plan=taker)
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    studio.answer(CLOSE)
+    laptop.answer(CLOSE)
+    s_root, l_root = studio._root.root, laptop._root.root
+    assert advancing(studio, lambda: songs_of(l_root) == songs_of(s_root))
+    assert wait_until(lambda: j.logging) and len(plans) == 1
+    # a save: a song moved, logged through the journal, its row's fingerprint kept
+    new = "Moved/01 Tidewater.wav"
+    os.makedirs(os.path.join(s_root, "Moved"))
+    os.rename(os.path.join(s_root, SONGS[0]), os.path.join(s_root, new))
+    hash_ = studio.replica.record.rows[SONGS[0]].hash
+    before = studio.replica.record.rows[SONGS[0]].nonsound
+    assert j.log([journals.Wrote(logs.MOVE, {"from": SONGS[0], "to": new, "hash": hash_})]).entries
+    assert studio.replica.record.rows[new].nonsound == before
+    j.log([journals.Wrote(logs.COLOUR, {"computer": IDS["Laptop"], "colour": "teal"})])
+    j.log(journals.settings_changed({}, {"tags": {"history_days": 30}}))
+    assert advancing(studio, lambda: new in songs_of(l_root))
+    assert wait_until(lambda: ("bbbbbbbb-0000-4000-8000-000000000000", "teal")
+                      in studio.state().colours)  # fmt: skip
+    laptops = lambda: settings.read_root(settings.root_path(l_root))[0] or ""  # noqa: E731
+    assert advancing(studio, lambda: '"history_days": 30' in laptops())
+    # the claim: Laptop's in Studio's folder (a folder they share): Synced by Laptop
+    claim_file = os.path.join(store.sync_dir(s_root), "claim.json")
+    with open(claim_file, "w") as f:
+        json.dump({"format": 1, "computer": IDS["Laptop"], "counter": 9}, f)
+    assert advancing(studio, lambda: studio.state().claimed_by == IDS["Laptop"])
+    assert studio.state().doing == "claimed"
+    assert not j.log([journals.Wrote(logs.SETTINGS, {"setting": "a.b", "value": 1})]).entries
+    assert os.path.exists(os.path.join(store.sync_dir(s_root), "shared", f"{IDS['Studio']}.json"))
+    studio.sync_from_here()
+    assert wait_until(lambda: studio.state().claimed_by == "")
+    # a claim naming no member is taken at once, the record handed over (A8.18)
+    studio.call(
+        lambda: setattr(
+            studio.replica,
+            "record",
+            dataclasses.replace(studio.replica.record, computer=IDS["Laptop"]),
+        )
+    )
+    with open(claim_file, "w") as f:
+        json.dump(
+            {"format": 1, "computer": "eeeeeeee-0000-4000-8000-000000000000", "counter": 1}, f
+        )
+    assert advancing(studio, lambda: studio.replica.record.computer == IDS["Studio"])
+    # a sharer's saves in its own file, read before a scan and logged as its entries
+    assert claim.save(
+        s_root, IDS["Laptop"], logs.SETTINGS, 0, "A setting", [{"setting": "c.d", "value": 7}]
+    )
+    studio.scan()
+    assert advancing(studio, lambda: studio.replica.record.shared.get(IDS["Laptop"]) == 1)
+    # the listings kept in listings.json, at most once a minute
+    held = apply.Hold(IDS["Laptop"], ((SONGS[1], "h"),), (), (("l" * 8, 1),), 0).listing
+    studio.call(lambda: setattr(studio.replica, "kept", (held,)))
+    listings_file = os.path.join(store.sync_dir(s_root), "listings.json")
+    assert advancing(studio, lambda: os.path.exists(listings_file))
+    # the app's calls
+    laptop.set_paused(True)
+    assert wait_until(lambda: laptop.state().folder.paused)
+    laptop.set_limit(5)
+    laptop.set_paused(False)
+    laptop.retry()
+    laptop.stopped_playing(SONGS[1])
+    laptop.scan()
+    assert wait_until(lambda: not laptop.state().folder.paused and laptop.config.limit == 5)
+    copies = dict(laptop.state().copies)
+    assert copies[IDS["Studio"]] in ("synced", "syncing")
+
+
+def test_a_sharers_save_goes_to_its_own_file_or_says_why_not(tmp_path):
+    """A8.18: while another holds the claim, a save is written to this computer's own file, and
+    one that can't be is said; nothing is logged here."""
+    j = journals.Journal(now_ms=lambda: 0, name=lambda: "Studio")
+    j.taken(None)  # not attached: nothing to take
+    kept = []
+    log_ = logs.Log("0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f")
+    j.attach(
+        log_,
+        store.LogFiles(str(tmp_path)),
+        IDS["Studio"],
+        sharing=lambda: True,
+        share=lambda part, name: kept.append((part.kind, name)) or len(kept) < 2,
+    )
+    w = journals.Wrote(logs.MOVE, {"from": "a.wav", "to": "b.wav", "hash": "a" * 64})
+    assert j.log([w]).stopped == "" and kept == [(logs.MOVE, "Studio")]
+    assert j.log([w]).stopped and log_.highest(log_.own) == 0
+
+
+def test_the_folders_files_that_cant_be_written_are_said(tmp_path, caplog):  # noqa: F811
+    from musikata_core.sync import aside as asides
+    from musikata_core.sync.engine import Config, Engine
+
+    root = music(tmp_path, "Studio", LIB)
+    e = Engine(str(tmp_path / "settings"), IDS["Studio"], Config(), root=root)
+    e._record_state = store.NEWER
+    rec = record.start(LIB, "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f", IDS["Studio"], ())
+    assert not e._save_record(rec)
+    e._aside_file = store.AsideFile(asides.Aside(), store.NEWER)
+    assert not e._save_aside(asides.Aside())
+    assert "newer" in caplog.text or "isn't written" in caplog.text
+    e._kick()  # no replica: nothing to do
+    assert e._saved_look("a.wav") is None
+    e._journal_saved(rec)

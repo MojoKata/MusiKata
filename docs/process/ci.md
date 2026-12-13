@@ -140,28 +140,45 @@ around 5 minutes, it may come down to 6.
   cancelled: the table says "cancelled, no runner".
 - **The trend:** `scripts/ci_times.py --last 10` (with `--event pull_request` for pull requests'
   runs), or run ids, prints the same table for each run and a line per run: its wall time, its
-  verdict, its slowest job, its longest wait and its speed phase. It goes through `gh api`, as the
+  verdict, its slowest job, its longest wait and its two gauges. It goes through `gh api`, as the
   user `gh` is signed in as.
-- **The runner's gauge:** the speed phase, the speed tests run alone, does the same work on every
+- **The runners' gauges:** the speed phase, the speed tests run alone, does the same work on every
   run, so its time says how fast the runner was: GitHub's runners differ about twice (the same 11
   speed tests took 23.6 s on one and 46 s on another, Dec 11). `ci_times.py` reads it from the
   job's log that ran it (pytest's time after `== the speed tests, alone`; the `tour` job's, the
   `tier1` job's in older runs) and shows it beside each run, in the table, the trend and the
   warning, so a run over the budget on a slow runner can be told from a regression. Since Dec 12,
-  2026 the speed tests run outside coverage, so the gauge reads lower than in older runs.
+  2026 the speed tests run outside coverage, so the gauge reads lower than in older runs. Since
+  they run in the `tour` job, their time gauges the tour's runner, not tier1's: tier1's test step
+  first runs `scripts/gauge.py`, a few seconds of fixed work (SHA-256 over 1 MiB, 4,000 times) on
+  the idle runner, and prints `== tier 1's gauge: 2.41s (…)`, which `ci_times.py` reads from that
+  job's log and shows beside the speed phase as tier 1's gauge.
 
 Tier 1's tests and the tour are the two long jobs, and the rest of tier 1 is split so they end
 together:
 
 | Job | Runs |
 |---|---|
-| `tier1` | tier 1's tests in parallel, but the speed tests (`MUSIKATA_SPEED=apart`), six workers on the runner's four cores ([`testing.md`](testing.md), "In parallel"), under coverage; then the coverage report ("Coverage"), from its own data rather than handed to a job after it |
+| `tier1` | the runner's gauge (`scripts/gauge.py`); tier 1's tests in parallel, but the speed tests (`MUSIKATA_SPEED=apart`), six workers on the runner's four cores ([`testing.md`](testing.md), "In parallel"), under coverage; then the coverage report ("Coverage"), from its own data rather than handed to a job after it |
 | `tour` | the tour (A1.6); then the checks of `scripts/check.sh` (ruff, mypy with its cache kept between runs, the documents, the private names) and the speed tests, alone, one at a time (`MUSIKATA_SPEED=only`; [`testing.md`](testing.md), "Speed tests run alone"), each run whether the step before it passed or not |
 
 Tier 1's container image, which the tour runs in too, is kept between runs:
 `MUSIKATA_IMAGE_CACHE` names a folder `scripts/lib-tier1.sh` loads the image from, and saves it to
 once built, and both jobs cache that folder under a key of the image's recipe and the pins, so a
 runner loads it in seconds instead of building it with apt-get.
+
+## Sync's disk tests on a case-blind disk
+
+Sync's tests of names, apply and transfer on this computer's disk (marked `realdisk`: the probe, the
+rename that never replaces, the music folder's edge, the waiting and offered files) run in tier 1 on
+Linux, whose disk tells case apart, and again in the `macos-arm64` job, after its build, on the
+runner's disk, which sets case aside (APFS) as most Macs' and Windows' do: `scripts/test-realdisk.sh`
+with the build's Python, pytest and Hypothesis installed beside it from `packaging/versions.env`,
+in a minute or so (the step's limit is 5). A test of what only a case-blind disk shows (a folder
+spelled otherwise renamed to the library's spelling in case only, decision 3 of Dec 12; the probe
+finding case set aside) runs for real there and is skipped where the tests' temporary folder tells
+case apart (`syncsim.case_blind`); one of what only a disk that tells case apart shows (two
+spellings, two folders) is skipped on the Mac.
 
 ## When a step fails
 

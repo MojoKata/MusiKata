@@ -2,3 +2,4 @@
 # (tests/conftest.py; docs/process/testing.md, "What each run may skip"). A line per test,
 # "<file>::<test>  # why"; <test> without its [parameters] covers every case, and "<file>::*" a
 # whole file. A skip not listed fails the run, and so does a listed test that ran.
+tests/test_sync_apply.py::test_on_a_case_blind_disk_a_folder_spelled_otherwise_takes_the_librarys_spelling  # a folder renamed in case only shows only on a disk that sets case aside; tier 1's tells case apart, and the macos-arm64 job runs it for real (scripts/test-realdisk.sh; ci.md)

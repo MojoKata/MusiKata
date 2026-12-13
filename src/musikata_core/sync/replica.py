@@ -1,0 +1,1149 @@
+"""One copy of a library in sync (A8.1, A8.2's `replica`, #179's engine slice): every mechanism of
+`musikata_core.sync` joined for one music folder, as plain logic with no socket, thread or file of
+its own. It holds the folder's log, its song record, its merge base, its changes set aside and its
+transfers; it is told what each connection carried and what the folder's scan found, and it says
+what to send on each connection, which connection to close, and which batch to make of the folder.
+`engine` runs it on the sync thread, a batch and a scan on a thread of their own; the simulation
+(`tests/syncsim.py`) and the tests drive it directly, with fakes for the disk.
+
+    r = Replica(library, computer, log=log, keeper=keeper, record=rec, base=base, clock=clock,
+                disk=disk, files=files, source=source, save_record=..., save_base=..., ...)
+    out = r.connect(link, other)                # a `sync` connection ready: `have`, asks
+    out = r.receive(link, item)                 # what it carried, item by item
+    out = r.closed(link) / r.pump()             # it ended; the log grew, time passed
+    job = r.batch()                             # what the entries make of the folder, or None
+    out = r.ran(job, job.run(disk, ...))        # run on a thread; then the record kept
+    out = r.scanned(Scan(started, rows, ...))   # the scan's rows: logged, or a fill begun
+    r.shown()                                   # what the app shows (`Shown`, plain data)
+
+Each `Out` names, per connection (any hashable the caller knows it by), the frames to send in order,
+and the connections to close (`Broken`: the other moved past an entry this copy couldn't keep).
+
+**The log** (A8.10): each ready connection runs a `log.Exchange` and a `transfer.Exchange`, their
+frames out through one `transfer.Mux` (a large entry's data between the transfer's parts); an entry
+stored through one connection is told to the others (`pump`). A log's `TooFar` marks the other's
+line "too far behind"; a `Behind` has this copy compared back in (a snapshot asked, below).
+
+**Applying** (A8.13): the entries this copy may apply (`merge.ready`, a save's parts together,
+`journal.complete`) land over the merge base (`merge.land`), and the plan (`apply.plan`, the
+cluster's strictest rule from every member's `allow`, the many-deletes holds and their settles,
+this copy's own `missing` not fetched back) is the batch. The entries count as applied once the
+batch ran, so what this copy says it has seen is what its folder holds. The run's rows are taken
+into the record but where a save changed a path while it ran (`rows_merged`); the changes set
+aside are kept (`aside.json`); what the batch still waits for is handed to the transfers, and a
+file fetched whole makes the next batch. A batch that made a file change writes Change history's
+"From Laptop: …" (`journal.received_entry`). **The values kept beside the files** (a setting, an
+exclusion, an ordinary playlist's list, a smart one's rule, a computer's colour) are written into
+this copy's own stores by the batch (`Values`), never logged again; the record keeps those
+written (`values` in record.json), so a crash between writes them again, and only what changed
+since is written. Dismissals are #180's.
+
+**The scan** (A8.12): a scan begun before the record was last written is dropped (`record.stale`)
+and done again; then `record.check`: UP brings the record up from the own log's entries; LOG logs
+the difference (each sharer's saves first, `claim.log_saves`, their paths taken as made) and
+writes "Found on Desktop: …"; FRESH takes a fresh log identity and is compared back in; WAIT waits
+for a member's word. A copy with no record yet takes its first: the founder's folder is the
+library before the log (its merge base, each file's whole hash worked out by the scan), any other
+copy's is what it holds before its fill.
+
+**The snapshot** (A8.10, A8.12): a copy with no merge base (a newcomer), or compared back in, asks
+one connection for a snapshot (`{"type": "snapshot", "part": i}`, one part at a time, so what
+waits to be sent stays small); the other answers each part with its `record` message, or `none`
+while it has no base yet, and is asked again after ASK_AGAIN_S. The base taken, the logs carried
+on from its positions (`record.carry_on`), the entries come by the exchange; once caught up
+(`record.caught_up`), what the folder holds is planned against the library (`record.plan`): what
+differs held for the comparison (`aside.LISTING`), what only it holds left as it is, and the plan
+handed to `on_plan` (#180's comparison). Nothing is deleted or written over.
+
+**What the app shows** (A8.19, R20.6, R20.7): `shown()` gives each copy's line (connected,
+syncing, what it lacks of this copy's log, too far behind, a newer format, compared back in) and
+the folder's (fetching from whom with what is left, paused, short of room, filling, the latest
+batch's words, the counts set aside and waiting, the holds, the linked folders away), each a plain
+value the Qt side words."""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from typing import Any
+
+from musikata_core import history
+from musikata_core.clock import Clock
+from musikata_core.sync import apply, claim, journal, listings, merge, names, record, transfer, wire
+from musikata_core.sync import aside as asides
+from musikata_core.sync import log as logs
+from musikata_core.sync.record import Row
+
+log = logging.getLogger(__name__)
+
+ASK = "snapshot"  # a snapshot's part asked (the receiver's), or none to give (the sender's)
+TYPES = transfer.TYPES | {record.TYPE, ASK}  # what a session passes up beside the log
+ASK_AGAIN_S = 30.0  # a copy that had no snapshot to give is asked again after this
+BASE_FORMAT = 1  # base.json's
+FILL, BACK = "fill", "back"  # why a snapshot is wanted: a first fill, or compared back in
+VALUES = "values"  # record.json's field: the values this copy's stores were last given
+VALUED = "valued"  # record.json's field: this copy's own log, its values counted to here
+ALIASES = "nonsound"  # record.json's field: each fingerprint a tag write left, to its library's
+WRITTEN = frozenset({merge.SETTING, merge.EXCLUDED, merge.RULE, merge.COLOUR, merge.LIST})
+
+Item = wire.Message | wire.Data
+Link = Hashable
+
+
+# ---------- plain functions
+
+
+@dataclass(frozen=True)
+class Base:
+    """The merge base (A8.10): the library before the entries this copy keeps, and how far it
+    holds each log (each chain's base, `n` and fingerprint)."""
+
+    library: merge.Library
+    seen: Mapping[str, tuple[int, str]] = field(default_factory=dict)
+
+
+def library_of(
+    rows: Mapping[str, Row], values: Mapping[tuple[str, str], Any] = {}
+) -> merge.Library:
+    """Rows (each with its whole hash) as the library `merge.land` takes, as a snapshot's base."""
+    return record.Snapshot("", "", {}, rows, values).base
+
+
+def base_to_file(library: str, base: Base) -> dict[str, Any]:
+    """base.json (`sync-base.v1.schema.json`): the library id, how far the base holds each log,
+    its files as the record's rows and its values (scope, key, value)."""
+    rows = record.library_rows(base.library)
+    seen = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(base.seen.items())}
+    values = [[sc, k, v] for (sc, k), v in sorted(base.library.values.items())]
+    return {"format": BASE_FORMAT, "library": library, "seen": seen,
+            "songs": [rows[p].to_json() for p in rows], "values": values}  # fmt: skip
+
+
+def base_from_file(data: Mapping[str, Any] | None, library: str) -> Base | None:
+    """base.json as read; None when it is missing, another library's or not a base (the copy
+    then takes a snapshot again, A8.10)."""
+    if data is None or data.get("library") != library:
+        return None
+    try:
+        message = {"type": record.TYPE, "format": BASE_FORMAT, "id": "0" * 64, "part": 0,
+                   "parts": 1, "library": library, "log": library, "seen": data.get("seen", {}),
+                   "songs": data.get("songs", []), "values": data.get("values", [])}  # fmt: skip
+        snap = record.Assembler().feed(message)
+    except record.RecordError as e:
+        log.warning("base.json isn't a merge base (%s): a snapshot is taken again", e)
+        return None
+    assert snap is not None
+    return Base(snap.base, dict(snap.seen))
+
+
+def rows_merged(
+    before: Mapping[str, Row], ran: Mapping[str, Row], now: Mapping[str, Row]
+) -> dict[str, Row]:
+    """The record's rows once a batch ran: the run's (`ran`, from the rows it was planned from,
+    `before`), but where a save changed a path meanwhile (`now` differs from `before` there), the
+    save's: what the save wrote is in the folder, and the run's check stopped short of it."""
+    out = dict(ran)
+    for p in set(before) | set(now):
+        if before.get(p) != now.get(p):
+            if p in now:
+                out[p] = now[p]
+            else:
+                out.pop(p, None)
+    return dict(sorted(out.items()))
+
+
+def written_values(rec: record.Record | None) -> dict[tuple[str, str], Any]:
+    """The values this copy's stores were last given (record.json's `values`)."""
+    found = rec.extra.get(VALUES) if rec is not None else None
+    out: dict[tuple[str, str], Any] = {}
+    for v in found if isinstance(found, list) else ():
+        if isinstance(v, list) and len(v) == 3 and isinstance(v[0], str) and isinstance(v[1], str):
+            out[v[0], v[1]] = v[2]
+    return out
+
+
+def with_values(rec: record.Record, values: Mapping[tuple[str, str], Any]) -> record.Record:
+    kept = [[sc, k, v] for (sc, k), v in sorted(values.items())]
+    return replace(rec, extra={**rec.extra, VALUES: kept})
+
+
+def own_values(
+    entries: Iterable[logs.Entry], identity: str, after: int
+) -> tuple[dict[tuple[str, str], Any], int]:
+    """The values this copy's own saves put in its stores (its log's entries past `after`, in
+    order: a setting, an exclusion, a rule, a colour, a list), and the last of its entries seen:
+    its stores hold them, whatever lands, until a batch writes another."""
+    out: dict[tuple[str, str], Any] = {}
+    last = after
+    for e in entries:
+        if e.log != identity or e.n <= after:
+            continue
+        last = max(last, e.n)
+        for c in e.obj.get("changes") or () if e.readable else ():
+            if not isinstance(c, dict):
+                continue
+            if e.kind == logs.PLAYLIST and isinstance(c.get("path"), str):
+                out[merge.LIST, merge.nfc(c["path"])] = c.get("lines")
+            elif e.kind in merge._VALUES:
+                scope, field_, value_of = merge._VALUES[e.kind]
+                if isinstance(c.get(field_), str):
+                    out[scope, merge.nfc(c[field_])] = value_of(c)
+    return out, last
+
+
+def values_due(
+    landed: Mapping[tuple[str, str], Any], written: Mapping[tuple[str, str], Any]
+) -> dict[tuple[str, str], Any]:
+    """The values to write into this copy's stores: each landed value of a scope sync writes
+    (`WRITTEN`: dismissals are #180's) that differs from what they were last given; a value no
+    longer landed (none of its entries kept) is left as it is."""
+    out = {}
+    for key, value in sorted(landed.items()):
+        if key[0] in WRITTEN and (key not in written or merge.canonical(written[key])
+                                  != merge.canonical(value)):  # fmt: skip
+            out[key] = value
+    return out
+
+
+def heard_of(
+    theirs: Iterable[Mapping[str, tuple[int, str]]], identity: str
+) -> dict[int, str] | None:
+    """What members have said of a log identity (record.check's `heard`): each `have`'s highest
+    entry of it, by `n`; None before any member's whole `have`."""
+    out: dict[int, str] | None = None
+    for t in theirs:
+        out = out if out is not None else {}
+        if identity in t:
+            n, fp = t[identity]
+            out[n] = fp
+    return out
+
+
+def to_send(mine: logs.Log, theirs: Mapping[str, tuple[int, str]]) -> int:
+    """How many entries of this copy's own log the other lacks ("12 changes to send", R20.6)."""
+    have = theirs.get(mine.own, (0, ""))[0]
+    return max(0, mine.highest(mine.own) - have)
+
+
+# ---------- what the app shows
+
+
+@dataclass(frozen=True)
+class Line:
+    """A copy's line (R20.6, A8.19): its id, whether a connection to it is ready, whether this
+    copy is still exchanging with it (`syncing`: its `have` not heard, or entries still to send or
+    files coming from it), the entries of this copy's log it lacks, whether it is too far behind
+    (compared back in), whether it writes a newer log format, and whether files come from it."""
+
+    computer: str
+    connected: bool = False
+    syncing: bool = False
+    to_send: int = 0
+    far: bool = False
+    newer: bool = False
+    sending: bool = False
+
+
+@dataclass(frozen=True)
+class Shown:
+    """The folder's side of sync, for the app (A8.19): each copy's line; the files still to fetch
+    and their bytes (`transfer.Transfers.left`), from whom; paused; the room short by (bytes, 0
+    when it fits); filling or compared back in (FILL, BACK, ""); the latest batch's words; why the
+    latest batch stopped (`apply`'s ROOT, CLAIM, ROOM, RESCAN, or ""); the songs set aside, those
+    listed (failing a day, or Couldn't apply), the steps waiting, the deletes held (each its
+    listing), the linked folders away, the names some copy can't make, the files only this copy
+    holds after its fill (`alone`), the listings kept, and the logs held at a newer format."""
+
+    lines: tuple[Line, ...] = ()
+    files_left: int = 0
+    bytes_left: int = 0
+    receiving: tuple[str, ...] = ()
+    paused: bool = False
+    room_short: int = 0
+    snapshot: str = ""
+    last: str = ""
+    stopped: str = ""
+    aside: int = 0
+    listed: tuple[asides.Change, ...] = ()
+    waiting: int = 0
+    holds: tuple[listings.Listing, ...] = ()
+    away: tuple[str, ...] = ()
+    unnamed: tuple[listings.Listing, ...] = ()
+    alone: tuple[str, ...] = ()
+    kept: tuple[listings.Listing, ...] = ()
+    newer: tuple[str, ...] = ()
+
+
+# a copy's state on its line, and the folder's on the card (A8.19, R20.6, R20.7)
+SYNCED, SYNCING, PAUSED, AWAY, FAR, NEWER = "synced", "syncing", "paused", "away", "far", "newer"
+CLAIMED, ROOM, FILLING, BACK_IN, RECEIVING, SENDING, ALONE = (
+    "claimed", "room", "filling", "back in", "receiving", "sending", "alone"
+)  # fmt: skip
+
+
+def copy_state(
+    line: Line | None, *, online: bool, paused: bool = False, clock_off: bool = False,
+    newer: bool = False,
+) -> str:  # fmt: skip
+    """A copy's state, what its line says first (R20.6): it writes a newer log format (NEWER),
+    it is too far behind and compared back in (FAR), not reached (AWAY), its sync paused, here
+    or as its clock is off (PAUSED), still exchanging (SYNCING), else SYNCED."""
+    if newer or (line is not None and line.newer):
+        return NEWER
+    if line is not None and line.far:
+        return FAR
+    if not online or line is None or not line.connected:
+        return AWAY
+    if paused or clock_off:
+        return PAUSED
+    return SYNCING if line.syncing else SYNCED
+
+
+def folder_state(shown: Shown, *, claimed_by: str = "", reachable: bool = True) -> str:
+    """The folder's state, what the card says (A8.19): another sharer syncs it (CLAIMED),
+    paused, stopped short of room (ROOM), holding a newer format's entries (NEWER), filling or
+    compared back in, receiving files, sending (a copy lacks entries or is fetching), no copy
+    reachable (ALONE), else SYNCED."""
+    if claimed_by:
+        return CLAIMED
+    if shown.paused:
+        return PAUSED
+    if shown.room_short:
+        return ROOM
+    if shown.newer:
+        return NEWER
+    if shown.snapshot:
+        return FILLING if shown.snapshot == FILL else BACK_IN
+    if shown.files_left:
+        return RECEIVING
+    if any(x.to_send or x.sending or x.syncing for x in shown.lines if x.connected):
+        return SENDING
+    if not reachable or not any(x.connected for x in shown.lines):
+        return ALONE
+    return SYNCED
+
+
+# ---------- the replica's own data
+
+
+@dataclass
+class Out:
+    """What a call gives: the frames to send per connection, in order; the connections to close;
+    and whether a batch or a scan is now due."""
+
+    send: dict[Link, list[Item]] = field(default_factory=dict)
+    close: list[Link] = field(default_factory=list)
+    batch: bool = False
+    scan: bool = False
+
+    def add(self, link: Link, items: Sequence[Item]) -> None:
+        if items:
+            self.send.setdefault(link, []).extend(items)
+
+    def take(self, other: Out) -> None:
+        for k, v in other.send.items():
+            self.add(k, v)
+        self.close += [c for c in other.close if c not in self.close]
+        self.batch = self.batch or other.batch
+        self.scan = self.scan or other.scan
+
+
+@dataclass(eq=False)
+class _Link:
+    other: str
+    exchange: logs.Exchange
+    tex: transfer.Exchange
+    mux: transfer.Mux
+    newer: bool = False
+    gather: record.Assembler | None = None  # a snapshot asked of it, its parts so far
+    again_at: float = 0.0  # it had none to give: not asked again before
+    snap: list[wire.Message] | None = None  # the snapshot it asked of this copy
+    far: set[str] = field(default_factory=set)
+    closed: bool = False
+
+
+@dataclass(frozen=True)
+class Scan:
+    """What a scan found (A8.12): when it began (UTC ms, `record.stale`), every file it doesn't skip
+    as the record's rows, the paths R2.10.1's question holds, the folders it couldn't reach, those
+    excluded and included again, each sharer's saves (`claim.read_saves`, by its computer), and
+    a song's whole hash when its row hasn't it."""
+
+    started: int
+    rows: Mapping[str, Row]
+    held: Collection[str] = ()
+    unreachable: Collection[str] = ()
+    excluded: Collection[str] = ()
+    included: Collection[str] = ()
+    saves: Mapping[str, claim.Saves] = field(default_factory=dict)
+    whole: Callable[[str], str | None] | None = None
+
+
+@dataclass(frozen=True)
+class Done:
+    """What a batch's run did (`Batch.run`): the run, the values written, and the rows of the
+    files writing them changed (a playlist's), read again."""
+
+    ran: apply.Ran
+    values: Mapping[tuple[str, str], Any] = field(default_factory=dict)
+    rows: Mapping[str, Row | None] = field(default_factory=dict)
+
+
+ValueWriter = Callable[[str, str, Any], "Sequence[str] | None"]
+
+
+@dataclass(frozen=True)
+class Batch:
+    """A batch to make (A8.13): its plan, the record's rows it was planned from, the changes set
+    aside then, how far each log is applied once it ran, the computers whose entries it lands,
+    the values to write, when it was made (UTC ms), the library the entries land, and the
+    paths a scan looked at since a run stopped there."""
+
+    plan: apply.Plan
+    rows: Mapping[str, Row]
+    aside: asides.Aside
+    applied: Mapping[str, int]
+    senders: tuple[str, ...]
+    values: Mapping[tuple[str, str], Any]
+    now: int
+    library: str
+    computer: str
+    outcome: merge.Outcome
+    scanned: frozenset[str] = frozenset()
+    written: Mapping[tuple[str, str], Any] = field(default_factory=dict)  # the stores before
+    upto: int = 0  # this copy's own log, its values counted to here
+
+    def run(
+        self,
+        disk: apply.Disk,
+        write: ValueWriter = lambda scope, key, value: (),
+        look: Callable[[str], Row | None] | None = None,
+    ) -> Done:
+        """Its steps made on `disk` (`apply.run`), then each value written (`write`: the paths of
+        the files it changed, None when it couldn't be: tried again next batch) and those files
+        read again (`look`). Run off the sync thread."""
+        ran = apply.run(self.plan, disk, self.rows, self.aside, library=self.library,
+                        computer=self.computer, now=self.now, scanned=self.scanned)  # fmt: skip
+        values: dict[tuple[str, str], Any] = {}
+        touched = [s.dest for s in ran.done if s.kind != apply.TRASH]
+        if ran.stopped not in (apply.ROOT, apply.CLAIM):
+            for (scope, key), value in self.values.items():
+                try:
+                    paths = write(scope, key, value)
+                except OSError as e:
+                    log.warning("%s %s couldn't be written: %s", scope, key, e)
+                    paths = None
+                if paths is not None:
+                    values[scope, key] = value
+                    touched += paths
+        # each file it wrote read again: as the disk holds it
+        rows = {p: look(p) for p in touched} if look is not None else {}
+        return Done(ran, values, rows)
+
+
+class Replica:
+    """One copy (the module's docstring). `library` and `computer` are the paired library's id and
+    this computer's; `log`, `keeper`, `record` (None: none yet), `base` (None: none yet) and
+    `aside` as read at start; `disk`, `files` and `source` the folder as `apply`, the transfers'
+    waiting files and what this copy offers; the `save_*` callables keep its files (False: not
+    kept, said); `founder` whether this computer founded the cluster (its folder is the library
+    before the log); `name()` its display name, `names()` the members' by id, `members()` the
+    other members' ids; `synced()` and `keep_synced(identity)` the log identity its index keeps
+    (A2.9); `history(entry)` writes a Change history entry; `blobs()` the pictures held;
+    `on_plan(plan)` a fill's plan (#180's comparison); `grew()` the log grew here."""
+
+    def __init__(
+        self,
+        library: str,
+        computer: str,
+        *,
+        log_: logs.Log,
+        keeper: logs.Keeper,
+        clock: Clock,
+        disk: apply.Disk,
+        files: transfer.Files,
+        source: transfer.Source,
+        record_: record.Record | None = None,
+        base: Base | None = None,
+        aside: asides.Aside | None = None,
+        founder: bool = False,
+        rule: names.Rule | None = None,
+        limit: int | None = None,
+        paused: bool = False,
+        part: int = transfer.PART,
+        span: int = transfer.SPAN,
+        name: Callable[[], str] = lambda: "",
+        names_: Callable[[], Mapping[str, str]] = dict,
+        members: Callable[[], Collection[str]] = tuple,
+        save_record: Callable[[record.Record], bool] = lambda r: True,
+        save_base: Callable[[Base], bool] = lambda b: True,
+        save_aside: Callable[[asides.Aside], bool] = lambda a: True,
+        drop_batch: Callable[[], object] = lambda: None,
+        synced: Callable[[], str | None] = lambda: None,
+        keep_synced: Callable[[str], object] = lambda identity: None,
+        history_: Callable[[history.Entry], object] = lambda entry: None,
+        blobs: Callable[[], Collection[str]] = tuple,
+        on_plan: Callable[[record.Plan], object] = lambda plan: None,
+        new_identity: Callable[[], str] = lambda: str(uuid.uuid4()),
+    ) -> None:
+        self.library, self.computer, self.clock = library, computer, clock
+        self.log, self.keeper, self.record, self.base = log_, keeper, record_, base
+        self.aside = aside or asides.Aside()
+        self.disk, self.files, self.source = disk, files, source
+        self.founder, self.rule = founder, rule
+        self.part, self.span = part, span
+        self.name, self.names, self.members = name, names_, members
+        self.save_record_, self.save_base, self.save_aside = save_record, save_base, save_aside
+        self.drop_batch, self.synced, self.keep_synced = drop_batch, synced, keep_synced
+        self.history, self.blobs, self.on_plan = history_, blobs, on_plan
+        self.new_identity = new_identity
+        self.bucket = transfer.Bucket(limit, clock.monotonic())
+        self.transfers = transfer.Transfers(files, clock, self.bucket, paused=paused)
+        self.links: dict[Link, _Link] = {}
+        self.parsed: dict[tuple[str, int], logs.Entry] = {}
+        # a snapshot wanted (FILL, BACK) and, once taken, its sender's positions to catch up with
+        self.want = FILL if base is None and not founder else ""
+        self.filling: record.Snapshot | None = None
+        self.back_in = False
+        self.retry: frozenset[asides.Song] = self.aside.due(asides.START)
+        self.due = True  # a batch to plan: at start, and after each change that lands something
+        self.busy = False  # a batch planned and not yet ran
+        self.written_ms = 0  # when the record was last written (UTC ms): `record.stale`
+        self.wants: list[transfer.Want] = []
+        self.swept = False
+        self.outcome: merge.Outcome | None = None
+        self.plan: apply.Plan | None = None
+        self.last = ""
+        self.stopped = ""
+        self.away: tuple[str, ...] = ()
+        self.alone: tuple[str, ...] = ()
+        self.kept: tuple[listings.Listing, ...] = ()
+        self.unnamed: tuple[listings.Listing, ...] = ()
+        self.events: list[tuple[str, object]] = []  # the log's and the transfer's, by the other
+        # a song's fingerprint as its file reads once sync or a save wrote its tags, to the one
+        # its library has (`alias`): a tag written changes the bytes outside the audio, which
+        # is never a change outside MusiKata's fields (A8.12)
+        found = record_.extra.get(ALIASES) if record_ is not None else None
+        self.aliases: dict[str, str] = {
+            k: v for k, v in (found.items() if isinstance(found, dict) else ())
+            if isinstance(k, str) and isinstance(v, str)
+        }  # fmt: skip
+        self.theirs = False  # another computer holds the shared folder's claim: nothing synced
+        self.unheard = False  # a scan waited for a member's word: done again once one is heard
+        self.cut = False  # a batch.json left that couldn't be read: a fresh identity (A8.12)
+        self.claimed = False  # the folder taken over by its claim (A8.18): synced here from now on
+
+    # ----- small helpers
+
+    def now_ms(self) -> int:
+        return round(self.clock.now().timestamp() * 1000)
+
+    def entry(self, identity: str, n: int) -> logs.Entry:
+        e = self.parsed.get((identity, n))
+        if e is None:
+            data = self.keeper.read(identity, n)
+            assert data is not None, f"{identity} {n} is held but can't be read"
+            e = self.parsed[identity, n] = logs.read(data)
+        return e
+
+    def keep_record(self, rec: record.Record) -> None:
+        """The record taken (a batch's, a scan's, or a save's through the journal) and kept, with
+        the fingerprints its tag writes left (`aliases`) of the songs it still holds."""
+        held = {r.nonsound for r in rec.rows.values() if r.nonsound is not None}
+        self.aliases = {k: v for k, v in self.aliases.items() if v in held}
+        rec = replace(rec, extra={**rec.extra, ALIASES: dict(sorted(self.aliases.items()))})
+        self.record = rec
+        self.written_ms = self.now_ms()
+        if not self.save_record_(rec):
+            log.warning("record.json couldn't be written: the next scan logs it again")
+
+    @property
+    def founding(self) -> bool:
+        """Whether the next scan founds the library (its rows' whole hashes wanted)."""
+        return self.record is None and self.base is None and self.founder
+
+    # ----- connections
+
+    def connect(self, link: Link, other: str, newer: bool = False) -> Out:
+        """A `sync` connection to `other` is ready (`newer`: it writes a newer log format)."""
+        ex = logs.Exchange(self.log, self.keeper, self.clock, other)
+        tex = transfer.Exchange(self.transfers, self.source, other, part=self.part, span=self.span)
+        mux = transfer.Mux(self.bucket, self.clock)
+        lk = self.links[link] = _Link(other, ex, tex, mux, newer)
+        out = Out()
+        self._log_out(out, link, lk, ex.start())
+        self._ask(out)
+        self._tx_out(out, link, lk, tex.pump())
+        return out
+
+    def closed(self, link: Link) -> Out:
+        lk = self.links.pop(link, None)
+        out = Out()
+        if lk is None:
+            return out
+        lk.closed = True
+        lk.tex.end()
+        self._ask(out)  # a snapshot it was asked for: of another now
+        for k, other in self.links.items():  # its fetch freed: another may take it
+            self._tx_out(out, k, other, other.tex.pump())
+        return out
+
+    def receive(self, link: Link, item: wire.Have | wire.Entry | Item, logged: bool) -> Out:
+        """One item a connection carried: one of the log's (`logged`: a `have`, an `entry`, or its
+        data), else one of the layer above's (the transfer's, a snapshot's)."""
+        out = Out()
+        lk = self.links.get(link)
+        if lk is None:
+            return out
+        if logged:
+            if isinstance(item, wire.Data):
+                lk.mux.received(item.chunk)
+            self._log_out(out, link, lk, lk.exchange.receive([item]))  # type: ignore[list-item]
+            return out
+        if isinstance(item, dict) and item.get("type") == ASK:
+            self._asked(out, link, lk, item)
+        elif isinstance(item, dict) and item.get("type") == record.TYPE:
+            self._part(out, link, lk, item)
+        else:
+            self._tx_out(out, link, lk, lk.tex.receive([item]))  # type: ignore[list-item]
+        return out
+
+    def pump(self) -> Out:
+        """The log grew here (a save, a scan), time passed, a pause or the limit changed: every
+        connection told and pumped."""
+        out = Out()
+        for link, lk in list(self.links.items()):
+            self._log_out(out, link, lk, lk.exchange.pump())
+            self._send(out, link, lk, lk.mux.pump())
+            self._tx_out(out, link, lk, lk.tex.pump())
+        self._ask(out)
+        return out
+
+    def deadline(self) -> float | None:
+        """When to `pump` next (monotonic seconds); None until something changes."""
+        times = []
+        for lk in self.links.values():
+            times += [t for t in (lk.tex.deadline(), lk.mux.deadline()) if t is not None]
+            if self.want and lk.gather is None and lk.again_at > self.clock.monotonic():
+                times.append(lk.again_at)
+        return min(times) if times else None
+
+    def _send(self, out: Out, link: Link, lk: _Link, items: Sequence[Item]) -> None:
+        if not lk.closed:
+            out.add(link, items)
+
+    def _log_out(self, out: Out, link: Link, lk: _Link, got: logs.Out) -> None:
+        if self.unheard and lk.exchange.heard:  # a member's word: the scan that waited, again
+            self.unheard, out.scan = False, True
+        grew = broken = False
+        for ev in got.events:
+            self.events.append((lk.other, ev))
+            if isinstance(ev, logs.Stored):
+                grew = True
+            elif isinstance(ev, logs.Broken):
+                broken = True
+                log.warning("the connection to %s closes: %s", lk.other, ev.reason)
+            elif isinstance(ev, logs.TooFar):
+                lk.far.add(ev.log)
+            elif isinstance(ev, logs.Behind) and not self.want:
+                self.want, self.back_in = BACK, True  # too far behind: compared back in
+            elif isinstance(ev, logs.Stuck | logs.Refused | logs.Forked):
+                log.warning("sync with %s: %s", lk.other, ev)
+        if broken:
+            out.close.append(link)
+            lk.closed = True
+            return
+        self._send(out, link, lk, lk.mux.log(got.send))
+        if grew:
+            out.batch = self.due = True
+            self.transfers.changed()
+            for k, other in self.links.items():
+                if k != link and not other.closed:
+                    self._log_out(out, k, other, other.exchange.pump())
+
+    def _tx_out(self, out: Out, link: Link, lk: _Link, got: transfer.Out) -> None:
+        freed = False
+        for ev in got.events:
+            self.events.append((lk.other, ev))
+            if isinstance(ev, transfer.Fetched):
+                out.batch = self.due = True
+            elif isinstance(ev, transfer.Unheld):  # no folder nor trash holds it (A8.14)
+                w = ev.want
+                song = (w.path, w.hash or w.sha256)
+                why = "no copy holds it, nor any trash"
+                self.aside = self.aside.put(song, asides.UNHELD, why, self.now_ms())
+                self.save_aside(self.aside)
+            elif isinstance(ev, transfer.FREED):
+                freed = True
+        self._send(out, link, lk, lk.mux.transfer(got.send))
+        if freed:
+            for k, other in self.links.items():
+                if k != link and not other.closed:
+                    self._tx_out(out, k, other, other.tex.pump())
+
+    # ----- the snapshot
+
+    def _ask(self, out: Out) -> None:
+        """A snapshot wanted and none under way: asked of the first connection that may have one."""
+        if not self.want or any(lk.gather is not None for lk in self.links.values()):
+            return
+        now = self.clock.monotonic()
+        for link, lk in self.links.items():
+            if not lk.closed and lk.again_at <= now:
+                lk.gather = record.Assembler()
+                self._send(out, link, lk, lk.mux.log([{"type": ASK, "part": 0}]))
+                return
+
+    def _asked(self, out: Out, link: Link, lk: _Link, m: Mapping[str, Any]) -> None:
+        part = m.get("part")
+        if "none" in m:  # the other has none to give yet: another, or it again later
+            lk.gather, lk.again_at = None, self.clock.monotonic() + ASK_AGAIN_S
+            self._ask(out)
+            return
+        if type(part) is not int or part < 0:
+            return
+        if part == 0 or lk.snap is None:
+            lk.snap = self._snapshot()
+        if lk.snap is None:
+            why = "this copy has no merge base yet"
+            self._send(out, link, lk, lk.mux.log([{"type": ASK, "none": why}]))
+        elif part < len(lk.snap):
+            self._send(out, link, lk, lk.mux.log([lk.snap[part]]))
+
+    def _snapshot(self) -> list[wire.Message] | None:
+        if self.base is None or self.want:
+            return None
+        snap = record.snapshot(self.library, self.log.own, self.base.library, self.base.seen,
+                               record.positions(self.log))  # fmt: skip
+        try:
+            return record.parts(snap)
+        except record.RecordError as e:
+            log.warning("a snapshot couldn't be made: %s", e)
+            return None
+
+    def _part(self, out: Out, link: Link, lk: _Link, m: Mapping[str, Any]) -> None:
+        if lk.gather is None:
+            return
+        try:
+            snap = lk.gather.feed(m)
+        except record.RecordError as e:
+            log.warning("a snapshot from %s refused: %s", lk.other, e)
+            lk.gather, lk.again_at = None, self.clock.monotonic() + ASK_AGAIN_S
+            self._ask(out)
+            return
+        if snap is None:
+            part = m.get("part")
+            nxt = part + 1 if isinstance(part, int) else 0
+            self._send(out, link, lk, lk.mux.log([{"type": ASK, "part": nxt}]))
+            return
+        lk.gather = None
+        self.took(snap)
+        out.batch = True
+
+    def took(self, snap: record.Snapshot) -> None:
+        """A snapshot taken (A8.10): its base this copy's merge base, its logs carried on from
+        there; the folder planned once the entries after it are applied."""
+        if snap.library != self.library:
+            log.warning("a snapshot of another library passed by")
+            return
+        self.base = Base(snap.base, dict(snap.seen))
+        for problem in record.carry_on(self.log, snap.seen):
+            log.warning("the snapshot: %s", problem)
+        if not self.save_base(self.base):
+            log.warning("base.json couldn't be written: a snapshot is taken again at the start")
+        self.filling, self.want, self.due = snap, "", True
+        self.parsed.clear()
+
+    # ----- applying
+
+    def applied_entries(self, applied: Mapping[str, int]) -> list[logs.Entry]:
+        """The entries landed over the base, up to `applied` of each log."""
+        out = []
+        base = self.base.seen if self.base is not None else {}
+        for identity, chain in sorted(self.log.chains.items()):
+            first = max(chain.base, base.get(identity, (0, ""))[0]) + 1
+            for n in range(first, min(applied.get(identity, 0), chain.highest) + 1):
+                out.append(self.entry(identity, n))
+        return out
+
+    def ready(self) -> dict[str, int]:
+        """How far each log may be applied now (`merge.ready`, a save's parts together)."""
+        held = [self.entry(k, n) for k in self.log.chains for n in self.log.applicable(k)]
+        held = journal.complete(held)
+        base = self.base.seen if self.base is not None else {}
+        floor = {k: max(c.base, base.get(k, (0, ""))[0]) for k, c in self.log.chains.items()}
+        return merge.ready(self.log.applied, held, floor)
+
+    def batch(self) -> Batch | None:
+        """The next batch, when one is due and none runs: what the entries this copy may apply
+        land, planned against the record; None while there is nothing to do, no record or base
+        yet, or a fill waits for the entries its snapshot's sender had applied."""
+        if not self.due or self.busy or self.theirs or self.record is None or self.base is None:
+            return None
+        self.due = False
+        applied = self.ready()
+        entries = self.applied_entries(applied)
+        ahead = {(k, n) for k, c in self.log.chains.items() for n in c.ahead}
+        out = merge.land(self.base.library, entries, ahead)
+        if self.filling is not None:
+            if not all(applied.get(k, 0) >= n for k, (n, _) in self.filling.upto.items()):
+                for k, n in applied.items():  # the entries before the fill's end are applied
+                    self.log.mark_applied(k, n)
+                return None
+            self._planned(out)
+        members = set(self.members()) | {self.computer}
+        rule = names.rule_of(entries, members, own=self.rule)
+        p = apply.plan(self.record.rows, out, aside=self.aside, retry=self.retry,
+                       settled=apply.settled(entries), away=apply.away(entries, self.computer),
+                       mine=self.computer, rule=rule)  # fmt: skip
+        senders = sorted({e.computer for e in entries if e.computer and e.computer != self.computer
+                          and self.log.applied.get(e.log, 0) < e.n})  # fmt: skip
+        found = self.record.extra.get(VALUED)
+        mine, upto = own_values(entries, self.log.own, found if isinstance(found, int) else 0)
+        written = written_values(self.record) | mine
+        values = values_due(out.library.values, written)
+        self.outcome, self.plan, self.busy = out, p, True
+        self._listings(out, p, entries)
+        return Batch(p, dict(self.record.rows), self.aside, applied, tuple(senders), values,
+                     self.now_ms(), self.library, self.computer, out, written=written,
+                     upto=upto)  # fmt: skip
+
+    def _planned(self, out: merge.Outcome) -> None:
+        """A fill caught up (A8.12): what the folder holds planned against the library; what
+        differs held for the comparison, what only it holds left where it is."""
+        assert self.filling is not None and self.record is not None
+        mine = dict(self.record.rows)
+        p = record.plan(record.library_rows(out.library), mine, back_in=self.back_in)
+        now = self.now_ms()
+        for h in p.held:
+            if h.mine is not None:
+                self.aside = self.aside.hold((h.mine.path, h.mine.ident or ""), "first pairing",
+                                             now)  # fmt: skip
+        self.alone = tuple(r.path for r in p.here)
+        rec = self.record.after(self.log, mine)
+        self.keep_record(rec.compared() if self.back_in else rec)
+        self.save_aside(self.aside)
+        self.filling, self.back_in = None, False
+        try:
+            self.on_plan(p)
+        except Exception:
+            log.exception("a fill's plan couldn't be handed on")
+
+    def _listings(self, out: merge.Outcome, p: apply.Plan, entries: Sequence[logs.Entry]) -> None:
+        held = {(e.log, e.n) for e in entries}
+        found = listings.worked_out(out.conflicts)
+        self.kept = tuple(listings.combine(self.kept, found, held))
+        if p.unnamed:
+            idents = {path: f.ident for path, f in out.library.files.items()}
+            members = set(self.members()) | {self.computer}
+            rules = names.member_rules(entries, members)
+            who = {path: names.blame(path, why, rules) for path, why in p.unnamed}
+            self.unnamed = tuple(listings.unnamed(dict(p.unnamed), idents, who))
+        else:
+            self.unnamed = ()
+
+    def ran(self, job: Batch, done: Done) -> Out:
+        """A batch's run kept (on the sync thread): its entries applied, the record and the
+        changes set aside written, what it still waits for handed to the transfers, its
+        Change history entry; batch.json removed last."""
+        assert self.record is not None
+        ran, out = done.ran, Out()
+        self.busy = False
+        before = {k: self.log.applied.get(k, 0) for k in job.applied}
+        for k, n in job.applied.items():
+            self.log.mark_applied(k, n)
+        rows = rows_merged(job.rows, ran.rows, self.record.rows)
+        for p, r in done.rows.items():
+            if r is None:
+                rows.pop(p, None)
+                continue
+            logical = rows[p].nonsound if p in rows else None
+            if r.song and logical is not None and r.nonsound not in (None, logical):
+                assert r.nonsound is not None
+                self.aliases[r.nonsound] = logical  # its tags written: no outside change
+                r = replace(r, nonsound=logical)
+            rows[p] = r
+        rec = self.record.after(self.log, rows)
+        written = dict(job.written) | dict(done.values)
+        rec = with_values(rec, written) if written else rec
+        self.keep_record(replace(rec, extra={**rec.extra, VALUED: job.upto}))
+        added = {k: c for k, c in self.aside.changes.items() if k not in job.aside.changes}
+        kept = ran.aside.moot(job.plan.songs)
+        self.aside = replace(kept, changes={**kept.changes, **added})
+        self.save_aside(self.aside)
+        self.retry = frozenset()
+        self.stopped, self.away = ran.stopped or "", ran.away
+        if ran.stopped is None:
+            self.drop_batch()
+        if ran.stopped == apply.RESCAN:
+            out.scan = True
+        done_ids = {id(s) for s in ran.done}
+        left = [s for s in job.plan.steps if id(s) not in done_ids]
+        self.wants = transfer.wants_of(left, have=self.blobs())
+        self.transfers.members = frozenset(self.members())  # all say none: its bytes are nowhere
+        if any(isinstance(e, transfer.Fetched) for e in self.transfers.want(self.wants)):
+            out.batch = self.due = True
+        if not self.swept:  # at start: waiting files no want wants removed
+            self.swept = True
+            self.transfers.sweep()
+        if ran.done:
+            names_ = self.names()
+            entry = journal.received_entry(list(ran.done), job.senders, names_, self.computer,
+                                           datetime.fromtimestamp(job.now / 1000, UTC))  # fmt: skip
+            self.last = apply.describe(
+                list(ran.done), [names_.get(c, "another computer") for c in job.senders]
+            )
+            if entry is not None:
+                try:
+                    self.history(entry)
+                except OSError as e:
+                    log.warning("the received batch's history entry couldn't be written: %s", e)
+        if any(self.log.applied.get(k, 0) > before[k] for k in before):
+            out.take(self.pump())
+        if self.due:
+            out.batch = True
+        return out
+
+    def recover(
+        self,
+        doc: Mapping[str, Any] | None,
+        look: Callable[[str], Row | None],
+        leftover: Callable[[str, str], None] | None = None,
+        away: Callable[[str], str | None] | None = None,
+        respelled: Callable[[str, str], str | None] | None = None,
+        spelling: Callable[[str], str | None] | None = None,
+    ) -> bool:
+        """At start, before any scan (A8.13): a `batch.json` a crash left (`doc`, as read) looked
+        at on the disk (`apply.recover`), each step done taken into the record as sync's, then
+        removed; the batch is planned again. One that can't be read is a cut (A8.12): False, the
+        folder then takes a fresh identity at its next scan, its half-made writes never logged as
+        this computer's."""
+        if doc is None:
+            return True
+        try:
+            found = apply.batch_of(doc)
+        except apply.BatchError as e:
+            log.warning("batch.json can't be read (%s): the folder is compared again", e)
+            self.drop_batch()
+            self.cut = True
+            return False
+        if self.record is not None:
+            rows = apply.recover(found, self.record.rows, look, leftover, away, respelled,
+                                 spelling)  # fmt: skip
+            self.keep_record(replace(self.record, rows=rows))
+        self.drop_batch()
+        self.due = True
+        return True
+
+    def retry_now(self, why: str, paths: Collection[str] = ()) -> None:
+        """The songs set aside tried again (`aside.due`): after a scan, on Retry, as a song stops
+        playing."""
+        due = self.aside.due(why, paths)
+        if due:
+            self.retry, self.due = self.retry | due, True
+
+    # ----- the scan
+
+    def scanned(self, scan: Scan) -> Out:
+        """A scan's rows (on the sync thread): a first record taken, or the checks then the
+        difference logged (the module's "The scan")."""
+        out = Out()
+        if self.theirs:  # another sharer syncs this folder: it logs what changed (A8.18)
+            return out
+        if self.record is None:
+            self._first(scan)
+            out.batch = self.due = True
+            return out
+        if record.stale(scan.started, self.written_ms):
+            out.scan = True  # a batch closed while it ran: done again
+            return out
+        verdict = self._check()
+        if verdict.what == record.UP:  # behind its own log: brought up, nothing logged again
+            own = self.log.own
+            past = [self.entry(own, n) for n in range(self.record.n + 1,
+                                                       self.log.highest(own) + 1)]  # fmt: skip
+            self.keep_record(record.bring_up(self.record, past))
+            verdict = self._check()
+        self.unheard = verdict.what == record.WAIT and verdict.why == record.UNHEARD
+        if verdict.what == record.LOG:
+            self._log_scan(out, scan)
+        elif verdict.what == record.FRESH:
+            log.warning("this folder takes a fresh log identity: %s", record.WHY.get(verdict.why))
+            identity = self.new_identity()
+            self.log.own = identity
+            self.keep_synced(identity)
+            # nothing logged until compared: its rows are what the comparison plans
+            fresh = record.fresh(self.library, identity, self.computer)
+            self.keep_record(replace(fresh, rows=dict(scan.rows)))
+            self.cut = False
+            self.want, self.back_in = BACK, True
+            out.take(self.pump())
+        elif verdict.what == record.COMPARE and not self.want and self.filling is None:
+            self.keep_record(replace(self.record, rows=dict(scan.rows)))
+            self.want, self.back_in = BACK, True
+            out.take(self.pump())
+        self.retry_now(asides.SCAN)
+        out.batch = out.batch or self.due
+        return out
+
+    def _first(self, scan: Scan) -> None:
+        rows = dict(scan.rows)
+        if self.founding:  # the library before the log: the merge base, each whole hash known
+            whole = scan.whole or (lambda p: None)
+            rows = {p: r if r.sha256 else replace(r, sha256=whole(p)) for p, r in rows.items()}
+            rows = {p: r for p, r in rows.items() if r.sha256}
+            self.base = Base(library_of(rows), {})
+            if not self.save_base(self.base):
+                log.warning("base.json couldn't be written")
+        self.keep_synced(self.log.own)
+        self.keep_record(record.start(self.library, self.log.own, self.computer, rows.values()))
+
+    def _check(self) -> record.Verdict:
+        assert self.record is not None
+        identity, own = self.record.log, self.log.own
+        chain = self.log.chain(own)
+        heard = heard_of((lk.exchange.their for lk in self.links.values()
+                          if lk.exchange.heard), identity)  # fmt: skip
+        forked = any(identity in lk.exchange.forked for lk in self.links.values())
+        return record.check(
+            self.record, library=self.library, synced=self.synced(), heard=heard,
+            claimed=self.claimed, forked=forked, cut=self.cut,
+            mine=lambda n: self.log.fingerprint_at(identity, n),
+            own=(chain.base + 1, chain.highest) if chain.highest else None,
+        )  # fmt: skip
+
+    def _log_scan(self, out: Out, scan: Scan) -> None:
+        assert self.record is not None
+        rec = self.record
+        made: dict[str, Row | None] = {}
+        for computer, saves in sorted(scan.saves.items()):  # a sharer's saves: its own entries
+            fresh = claim.unlogged(saves, rec.shared.get(computer, 0))
+            _, rec = claim.log_saves(self.log, rec, computer, saves, self._took_entry)
+            for p in claim.touched(fresh):
+                made[p] = scan.rows.get(p)
+        diff = record.difference(rec.rows, scan.rows, held=scan.held, unreachable=scan.unreachable,
+                                 excluded=scan.excluded, included=scan.included, made=made,
+                                 whole=scan.whole)  # fmt: skip
+        logged: list[record.Change] = []
+        for change in diff.changes:
+            name = {"name": self.name()} if change.kind in logs.PLACING else {}
+            try:
+                e = self.log.make(self.computer, self.now_ms(), change.kind, change.description,
+                                  [dict(x) for x in change.changes], **name)  # fmt: skip
+            except (logs.OwnLogCut, logs.EntryError) as err:
+                log.warning("a scan wasn't logged whole (%s): the next scan logs the rest", err)
+                break
+            if not self._kept(e):
+                break
+            logged.append(change)
+        else:
+            self.keep_record(rec.after(self.log, self._logical(rec.rows, diff)))
+            entry = journal.found_entry(rec.rows, logged, self.name(), self.computer,
+                                        self.clock.now())  # fmt: skip
+            if entry is not None:
+                try:
+                    self.history(entry)
+                except OSError as e:
+                    log.warning("the scan's history entry couldn't be written: %s", e)
+        if logged or scan.saves:
+            out.batch = self.due = True
+            out.take(self.pump())
+
+    def _logical(self, before: Mapping[str, Row], diff: record.Difference) -> dict[str, Row]:
+        """The scan's rows as the record keeps them: a song whose tags were written here (no
+        `outside` logged of it) keeps the fingerprint it had, its file's new one an alias."""
+        outside = {str(c.get("path")) for x in diff.changes if x.kind == logs.OUTSIDE
+                   for c in x.changes}  # fmt: skip
+        by_hash = {r.hash: r for r in before.values() if r.hash is not None}
+        rows = dict(diff.rows)
+        for p, r in diff.rows.items():
+            if r.song and p not in outside:
+                rows[p] = self.saved(r, before.get(p) or by_hash.get(r.hash or "")) or r
+        return rows
+
+    def _took_entry(self, e: logs.Entry) -> None:
+        self._kept(e)
+
+    def _kept(self, e: logs.Entry) -> bool:
+        if not self.keeper.keep(e):
+            log.warning("entry %d of %s couldn't be kept", e.n, e.log)
+            return False
+        self.log.add(e, self.now_ms())
+        self.log.mark_applied(e.log, e.n)
+        return True
+
+    def allow(self, rule: names.Rule) -> Out:
+        """What the probe found this folder allows (A8.15): this copy's own rule from now on, and
+        an `allow` entry logged when it isn't what this computer said last."""
+        self.rule = rule
+        held = [self.entry(k, n) for k, c in self.log.chains.items()
+                for n in range(c.base + 1, c.highest + 1)]  # fmt: skip
+        said = names.member_rules(held, {self.computer}).get(self.computer)
+        out = Out()
+        if said == rule:
+            return out
+        try:
+            e = self.log.make(self.computer, self.now_ms(), logs.ALLOW, "Names this folder allows",
+                              [names.allow_change(rule)])  # fmt: skip
+        except (logs.OwnLogCut, logs.EntryError) as err:
+            log.warning("what this folder allows wasn't logged: %s", err)
+            return out
+        if self._kept(e):
+            out.batch = self.due = True
+            out.take(self.pump())
+        return out
+
+    def alias(self, row: Row) -> Row:
+        """A row as the scan reads it, its fingerprint the library's where a tag write here left
+        it otherwise (`aliases`)."""
+        logical = self.aliases.get(row.nonsound or "") if row.song else None
+        return row if logical is None else replace(row, nonsound=logical)
+
+    def saved(self, row: Row | None, was: Row | None) -> Row | None:
+        """A file a save wrote as the journal reads it again: a song keeps the fingerprint it
+        had (`was`, its row before), as a save writes only tags."""
+        if row is None or not row.song or was is None or was.nonsound is None:
+            return row
+        if row.nonsound not in (None, was.nonsound):
+            assert row.nonsound is not None
+            self.aliases[row.nonsound] = was.nonsound
+        return replace(row, nonsound=was.nonsound)
+
+    # ----- pause, the limit
+
+    def set_paused(self, paused: bool) -> Out:
+        (self.transfers.pause if paused else self.transfers.resume)()
+        return self.pump()
+
+    def set_limit(self, rate: int | None) -> Out:
+        self.bucket.set(rate, self.clock.monotonic())
+        return self.pump()
+
+    # ----- what the app shows
+
+    def shown(self) -> Shown:
+        lines = []
+        newer_logs = self.log.newer()
+        for lk in self.links.values():
+            ex = lk.exchange
+            fetching = lk.tex.fetch is not None
+            lines.append(Line(lk.other, not lk.closed, not ex.heard or fetching
+                              or to_send(self.log, ex.their) > 0, to_send(self.log, ex.their),
+                              bool(lk.far), lk.newer, fetching))  # fmt: skip
+        files, size = self.transfers.left()
+        receiving = sorted({lk.other for lk in self.links.values() if lk.tex.fetch is not None})
+        now = self.now_ms()
+        p = self.plan
+        newer = sorted({self.entry(k, n).computer or k for k, n in newer_logs.items()
+                        if self.keeper.size(k, n) is not None})  # fmt: skip
+        return Shown(
+            tuple(sorted(lines, key=lambda x: x.computer)), files, size, tuple(receiving),
+            self.transfers.paused, self.transfers.short,
+            self.want or (FILL if self.filling is not None else ""), self.last, self.stopped,
+            len(self.aside.changes), self.aside.listed(now), len(p.waiting) if p else 0,
+            tuple(h.listing for h in p.held) if p else (), self.away, self.unnamed, self.alone,
+            self.kept, tuple(newer),
+        )  # fmt: skip

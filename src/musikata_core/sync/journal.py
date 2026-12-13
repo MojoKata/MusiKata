@@ -33,6 +33,13 @@ other in the log, each marked `part` (its place and their count, `[2, 3]`), and 
 them only once it holds them all (`complete`), so the save lands as one. A save of one entry has no
 `part`.
 
+**Dismissals follow a folder** (R20.24, decision 6 of Dec 12): a dismissal about an album's folder
+is keyed by the folder, so when a save's moves (Organize, an Undo) leave a folder with no song,
+the dismissals about it in effect (`folder_dismissals`, from `ignored.json`) are logged with the
+save (`followed`): each dismissed under the key of the folder most of its files went to and
+restored under the old one's, by the rule the local follow keeps them by (`attention.follows`),
+so every copy follows as this one does.
+
 **The journal** (`Journal`) is the one handle the app's saves log through: it holds nothing until
 sync's engine hands it the log, its keeper and the record (`attach`), and logs only while the
 library is paired (`paired`); sync off or paused logs all the same (R20.13), as only the exchange
@@ -61,7 +68,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from musikata_core import art, history, rootfiles, scanner
+from musikata_core import art, attention, history, rootfiles, scanner
 from musikata_core.art import ImageWritten
 from musikata_core.organize import Moved, Trashed
 from musikata_core.sync import apply
@@ -404,6 +411,50 @@ def restored(key: str) -> Wrote:
     return Wrote(logs.RESTORE, {"key": key})
 
 
+def followed(
+    wrote: Sequence[Wrote], rows: Mapping[str, Row], standing: Callable[[str], bool]
+) -> list[Wrote]:
+    """The dismissals a save's moves carry along (the module's "Dismissals follow a folder"): for
+    each folder the moves leave with no song (none of the record's songs `rows` there but those
+    the save moved away or trashed, and none moved in), to the folder most of its files went to
+    (`attention.follows`, the local follow's rule), each dismissal about the old folder in effect
+    (`standing(key)`) dismissed under the new folder's key and restored under the old one's."""
+    moves = [(str(w.change["from"]), str(w.change["to"])) for w in wrote if w.kind == logs.MOVE]
+    if not moves:
+        return []
+    record = {nfc(p): r for p, r in rows.items()}
+    gone = {nfc(old) for old, _ in moves}
+    gone |= {nfc(str(w.change["path"])) for w in wrote if w.kind == logs.TRASH}
+    songs = {p.rpartition("/")[0] for p, r in record.items() if r.song and p not in gone}
+    songs |= {nfc(new).rpartition("/")[0] for old, new in moves
+              if (r := record.get(nfc(old))) is None or r.song}  # fmt: skip
+    dismiss: list[Wrote] = []
+    restore: list[Wrote] = []
+    for old, dest in attention.follows(moves, lambda folder: nfc(folder) in songs).items():
+        for kind in attention.BY_ALBUM:
+            key = dismissal_key(kind, about=attention.folder_about(old))
+            if standing(key):
+                dismiss.append(dismissed(dismissal_key(kind, about=attention.folder_about(dest))))
+                restore.append(restored(key))
+    return dismiss + restore
+
+
+def folder_dismissals(root: str) -> Callable[[str], bool]:
+    """Whether a key is a dismissal about a folder (attention.BY_ALBUM) in effect in the root's
+    ignored.json (the newest of its kind and folder, a restoral over the dismissal it undoes): what
+    a save's moves carry along (`followed`). None in a root with no ignored.json."""
+    found = rootfiles.read_ignored(rootfiles.ignored_of(root))
+    newest: dict[tuple[str, str], rootfiles.Dismissal] = {}
+    for d in found.entries if found is not None else ():
+        if d.kind in attention.BY_ALBUM:
+            there = newest.get((d.kind, d.about))
+            if there is None or d.changed >= there.changed:
+                newest[(d.kind, d.about)] = d
+    keys = {dismissal_key(k, about=a) for (k, a), d in newest.items()
+            if d.modified != attention.RESTORED}  # fmt: skip
+    return keys.__contains__
+
+
 # ---------- the entries of a save
 
 
@@ -568,6 +619,8 @@ class _Attached:
     save_record: Callable[[records.Record], object]
     look: Callable[[str], Row | None]
     grew: Callable[[], object]
+    sharing: Callable[[], bool] = lambda: False
+    share: Callable[[Part, str | None], bool] = lambda part, name: False
 
 
 @dataclass
@@ -604,13 +657,26 @@ class Journal:
         save_record: Callable[[records.Record], object] = lambda r: None,
         look: Callable[[str], Row | None] = lambda path: None,
         grew: Callable[[], object] = lambda: None,
+        sharing: Callable[[], bool] = lambda: False,
+        share: Callable[[Part, str | None], bool] = lambda part, name: False,
     ) -> None:
         """Sync's engine hands over this folder's log, where its entries are kept, this computer's
         id, the record (None: none yet; then only the log is written) with how it is saved, the
         scan's read of one file (`look`, a path under the root: its row, None when no file is
-        there), and what to tell once the log grew (the exchange, to send it)."""
+        there), and what to tell once the log grew (the exchange, to send it). While `sharing()`
+        (another computer holds the shared folder's claim, A8.18) a save is written to this
+        computer's own file instead (`share`: each part, with the display name a placing kind
+        carries), never logged here."""
         with self.lock:
-            self._on = _Attached(log_, keeper, computer, record, save_record, look, grew)
+            self._on = _Attached(log_, keeper, computer, record, save_record, look, grew, sharing,
+                                 share)  # fmt: skip
+
+    def taken(self, record: records.Record | None) -> None:
+        """The record as sync's engine has it now (a batch's, a scan's): the next save brings it
+        up from there."""
+        with self.lock:
+            if self._on is not None:
+                self._on.record = record
 
     def detach(self) -> None:
         with self.lock:
@@ -644,7 +710,12 @@ class Journal:
         while not `logging`."""
         if not saved or not self.logging:
             return Logged()
-        return self.log(reported(root, saved, whole=whole, look=self.rows()))
+        wrote = reported(root, saved, whole=whole, look=self.rows())
+        if any(w.kind == logs.MOVE for w in wrote):  # the dismissals its moves carry along
+            rec = self.record
+            rows = dict(rec.rows) if rec is not None else {}
+            wrote += followed(wrote, rows, folder_dismissals(root))
+        return self.log(wrote)
 
     def log(self, wrote: Sequence[Wrote], most: int = SPLIT_AT) -> Logged:
         """The changes of one save, or one value kept, logged as its entries (`parts`), each made
@@ -659,6 +730,14 @@ class Journal:
                 return out
             made = parts(wrote, most)
             count = len(made)
+            if on.sharing():  # another computer syncs this folder: its claimer logs it (A8.18)
+                for p in made:
+                    named = self._name() if p.kind in logs.PLACING else None
+                    if not on.share(p, named):
+                        out.stopped = "this computer's saves file couldn't be written"
+                        log.warning("a save wasn't kept for the claimer: %s", out.stopped)
+                        break
+                return out
             for i, p in enumerate(made, 1):
                 extra = {PART: [i, count]} if count > 1 else None
                 name = {"name": self._name()} if p.kind in logs.PLACING else {}

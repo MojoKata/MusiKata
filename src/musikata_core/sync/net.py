@@ -1207,6 +1207,21 @@ class Net:
             if link.session is not None and not link.session.closed and not link.closed:
                 self._handle(link, link.session.hold(records))
 
+    def send(self, link: Link, items: Iterable[wire.Message | wire.Data]) -> None:
+        """The layer above's messages and data frames, in order, on a ready connection (the log's
+        and the transfer's, A8.10, A8.14); nothing once it isn't ready."""
+        s = link.session
+        for item in items:
+            if s is None or not s.ready or link.closed:
+                return
+            step = s.send_data(item.chunk) if isinstance(item, wire.Data) else s.send(item)
+            self._handle(link, step)
+
+    def end(self, link: Link, reason: str) -> None:
+        """The layer above ends a connection (an entry it couldn't keep, A8.10): its `bye`."""
+        if link.session is not None and not link.closed:
+            self._handle(link, link.session.close(reason))
+
     # ----- each connection
 
     def _received(self, link: Link, data: bytes) -> None:

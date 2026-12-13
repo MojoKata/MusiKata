@@ -1,0 +1,851 @@
+"""The engine's pure core (src/musikata_core/sync/replica.py; A8.1, A8.10, A8.12 to A8.14, A8.19):
+copies of one library driven through it over the simulation's fakes (`replicas.World`): founding,
+an empty folder filled from a snapshot, changes both ways, a crash mid-batch recovered, the values
+kept beside the files written into each copy's own stores; and its plain functions alone.
+
+Why: the engine joins every mechanism for one folder, and what it decides (what to send, when a
+batch is made, what the record keeps) is here, testable without a socket, a thread or a disk;
+the engine's own tests then only show the edges carry it (testing.md, "Sync")."""
+
+import dataclasses
+
+import pytest
+import replicas
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from replicas import World
+from replicas import song as song_file
+
+from musikata_core.sync import apply, claim, merge, names, record, replica
+from musikata_core.sync import aside as asides
+from musikata_core.sync import log as logs
+from musikata_core.sync.record import Row
+
+A, B, C = (
+    "Lumen Drift/Glass Harbor/01 Tidewater.flac",
+    "Lumen Drift/Glass Harbor/02 Neap.flac",
+    "Other/03 Gull.flac",
+)
+SONGS = {
+    A: song_file("a", title="Tidewater"),
+    B: song_file("b", title="Neap"),
+    C: song_file("c", title="Gull"),
+}
+
+
+def two(seed=0, **kw):
+    w = World(2, seed, **kw)
+    w.found(0, SONGS)
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    return w
+
+
+def test_an_empty_folder_fills_from_the_founders_snapshot():
+    """A8.10, R20.18: the newcomer takes the founder's merge base and fetches every file."""
+    w = two()
+    assert w.disk(1) == w.disk(0)
+    assert len(w.disk(1)) == 3
+    assert w.copy(1).plans and not w.copy(1).plans[0].held
+    assert w.copy(1).replica.shown().snapshot == ""
+
+
+def test_an_edit_goes_both_ways():
+    w = two(1)
+    w.edit(1, A, year=2001)
+    w.scan(1)
+    w.settle()
+    assert w.disk(0)[A][1]["year"] == 2001
+    w.edit(0, B, title="Neap Tide")
+    w.scan(0)
+    w.settle()
+    assert w.disk(1)[B][1]["title"] == "Neap Tide"
+    assert w.disk(0) == w.disk(1)
+    assert any("From Laptop" in e.description for e in w.copy(0).history)
+    assert any("Found on Desktop" in e.description for e in w.copy(0).history)
+
+
+def test_a_move_a_trash_and_a_new_file_go_across():
+    w = two(2)
+    w.move(0, A, "Moved/01 Tidewater.flac")
+    w.add(0, "New/04 Ebb.flac", song_file("d", title="Ebb"))
+    w.scan(0)
+    w.to_trash(0, C)
+    w.settle()
+    assert w.disk(1) == w.disk(0)
+    assert set(w.disk(1)) == {"Moved/01 Tidewater.flac", B, "New/04 Ebb.flac"}
+    assert [p for p, _ in w.copy(1).disk.trashed] == [C]
+
+
+def test_a_crash_mid_batch_is_recovered_at_the_next_start():
+    w = two(3)
+    w.edit(0, A, year=1999)
+    w.move(0, B, "Moved/02 Neap.flac")
+    w.scan(0)
+    w.copy(1).crash = 2  # batch.json written, then one step, then dead
+    w.settle()
+    assert w.crashes == 1
+    w.connect_all()
+    w.settle()
+    assert w.disk(1) == w.disk(0)
+    assert w.copy(1).disk.batch is None
+
+
+def test_a_change_made_apart_on_both_lands_alike_and_is_listed():
+    w = two(4)
+    c = w.conns[0]
+    w.cut(c)
+    w.edit(0, A, year=1990)
+    w.scan(0)
+    w.clock.ms += 5
+    w.edit(1, A, year=2020)
+    w.scan(1)
+    w.connect(0, 1)
+    w.settle()
+    assert w.disk(0) == w.disk(1)
+    assert w.disk(0)[A][1]["year"] == 2020
+    assert w.copy(0).replica.shown().kept and w.copy(1).replica.shown().kept
+
+
+def test_the_values_beside_the_files_reach_the_other_copys_stores():
+    """The values kept beside the files are written into the receiving copy's own stores, each
+    kind once (a setting, an exclusion and its inclusion, a smart rule, a colour, a list)."""
+    w = two(5)
+    w.value(0, "settings", {"setting": "tags.history_days", "value": 30})
+    w.value(0, "exclude", {"path": "Live"})
+    w.value(0, "rule", {"path": "Best.m3u8", "rule": {"format": 1, "rating": 4}})
+    w.value(0, "colour", {"computer": w.copy(0).computer, "colour": "teal"})
+    w.value(0, "playlist", {"path": "Mix.m3u8", "lines": [[A, SONGS[A].hash]]})
+    w.settle()
+    got = w.copy(1).values
+    assert got[merge.SETTING, "tags.history_days"] == 30
+    assert got[merge.EXCLUDED, "Live"] is True
+    assert got[merge.RULE, "Best.m3u8"] == {"format": 1, "rating": 4}
+    assert got[merge.COLOUR, w.copy(0).computer] == "teal"
+    assert got[merge.LIST, "Mix.m3u8"]
+    w.value(0, "include", {"path": "Live"})
+    w.settle()
+    assert w.copy(1).values[merge.EXCLUDED, "Live"] is False
+    assert replica.written_values(w.copy(1).replica.record)[merge.EXCLUDED, "Live"] is False
+
+
+# ---------- the plain functions
+
+
+def row(path, ident="x", **fields):
+    return Row(path, 1, ident, None, "n", fields)
+
+
+def test_the_runs_rows_but_where_a_save_changed_a_path_meanwhile():
+    before = {"a": row("a"), "b": row("b"), "c": row("c")}
+    ran = {"a": row("a", year=1), "b2": row("b2"), "c": row("c")}
+    now = {"a": row("a"), "b": row("b"), "c": row("c", title="saved"), "d": row("d")}
+    got = replica.rows_merged(before, ran, now)
+    assert got == {
+        "a": row("a", year=1),
+        "b2": row("b2"),
+        "c": row("c", title="saved"),
+        "d": row("d"),
+    }
+    assert replica.rows_merged(before, ran, {"a": row("a"), "b": row("b")}) == {
+        "a": row("a", year=1),
+        "b2": row("b2"),
+    }
+
+
+def test_the_values_due_are_those_changed_since_written_of_the_scopes_sync_writes():
+    landed = {
+        (merge.SETTING, "x"): 1,
+        (merge.DISMISSED, "k"): True,
+        (merge.LIST, "p"): [["a", "h"]],
+        (merge.COLOUR, "c"): "red",
+    }
+    written = {(merge.SETTING, "x"): 1, (merge.LIST, "p"): [["a", "g"]]}
+    assert replica.values_due(landed, written) == {
+        (merge.LIST, "p"): [["a", "h"]],
+        (merge.COLOUR, "c"): "red",
+    }
+
+
+def test_what_members_said_of_a_log_and_what_one_lacks():
+    assert replica.heard_of([], "L") is None
+    assert replica.heard_of([{"M": (3, "f")}], "L") == {}
+    assert replica.heard_of([{"L": (3, "f")}, {"L": (2, "e")}], "L") == {3: "f", 2: "e"}
+
+
+def test_a_base_written_and_read_back():
+    lib = replica.library_of(
+        {"a.flac": Row("a.flac", 3, "a" * 64, "b" * 64, "c" * 64, {"title": "A"})},
+        {(merge.SETTING, "x"): 1},
+    )
+    base = replica.Base(lib, {"0" * 8 + "-0000-4000-8000-" + "0" * 12: (2, "f" * 64)})
+    lid = "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f"
+    doc = replica.base_to_file(lid, base)
+    assert replica.base_from_file(doc, lid) == base
+    assert replica.base_from_file(doc, "1" + lid[1:]) is None
+    assert replica.base_from_file(None, lid) is None
+    assert replica.base_from_file({**doc, "songs": [{"path": "x"}]}, lid) is None
+
+
+# ---------- properties over the copies
+
+
+@pytest.mark.slow
+@settings(deadline=None)
+@given(st.integers(0, 2**32 - 1), st.integers(5, 30))
+def test_any_scenario_leaves_every_copy_with_the_same_folder(seed, count):
+    """A8.20: whatever each copy changes, whatever is cut and crashes, once healed every copy's
+    folder is the same, with nothing placed unchecked."""
+    w = World(3, seed)
+    w.found(0, SONGS)
+    w.empty(1)
+    w.empty(2)
+    w.connect_all()
+    w.settle()
+    w.random(count)
+    w.heal()
+    assert w.disk(0) == w.disk(1) == w.disk(2)
+    assert not any(w.copy(i).disk.unchecked for i in range(3))
+    landed = w.copy(0).replica.outcome.library.values
+    for i in range(3):  # each copy's stores hold the values that landed, the same everywhere
+        assert {k: v for k, v in w.copy(i).values.items() if k in landed} == dict(landed)
+        assert w.copy(i).replica.outcome.library.values == landed
+
+
+# ---------- the states, as tables (A8.19, R20.6, R20.7)
+
+
+def line(**kw):
+    return replica.Line("c", **{"connected": True, **kw})
+
+
+@pytest.mark.parametrize(
+    "the_line, online, paused, clock_off, newer, state",
+    [
+        (line(), True, False, False, False, replica.SYNCED),
+        (line(syncing=True), True, False, False, False, replica.SYNCING),
+        (line(syncing=True), True, True, False, False, replica.PAUSED),
+        (line(), True, False, True, False, replica.PAUSED),
+        (line(), False, False, False, False, replica.AWAY),
+        (None, True, False, False, False, replica.AWAY),
+        (line(connected=False), True, False, False, False, replica.AWAY),
+        (line(far=True), True, False, False, False, replica.FAR),
+        (line(far=True), False, True, False, False, replica.FAR),
+        (line(newer=True), True, False, False, False, replica.NEWER),
+        (None, False, False, False, True, replica.NEWER),
+    ],
+)
+def test_each_copys_state(the_line, online, paused, clock_off, newer, state):
+    """A copy's line, by precedence: a newer format, too far behind, away, paused (here, or
+    its clock off), syncing, else synced."""
+    got = replica.copy_state(
+        the_line, online=online, paused=paused, clock_off=clock_off, newer=newer
+    )
+    assert got == state
+
+
+@pytest.mark.parametrize(
+    "shown, claimed_by, reachable, state",
+    [
+        (replica.Shown(lines=(line(),)), "", True, replica.SYNCED),
+        (replica.Shown(lines=(line(),)), "studio", True, replica.CLAIMED),
+        (replica.Shown(lines=(line(),), paused=True), "", True, replica.PAUSED),
+        (replica.Shown(lines=(line(),), room_short=9), "", True, replica.ROOM),
+        (replica.Shown(lines=(line(),), newer=("Desktop",)), "", True, replica.NEWER),
+        (replica.Shown(snapshot=replica.FILL), "", True, replica.FILLING),
+        (replica.Shown(snapshot=replica.BACK), "", True, replica.BACK_IN),
+        (replica.Shown(lines=(line(),), files_left=3), "", True, replica.RECEIVING),
+        (replica.Shown(lines=(line(to_send=2),)), "", True, replica.SENDING),
+        (replica.Shown(lines=(line(sending=True),)), "", True, replica.SENDING),
+        (replica.Shown(lines=(line(connected=False, to_send=2),)), "", True, replica.ALONE),
+        (replica.Shown(), "", True, replica.ALONE),
+        (replica.Shown(lines=(line(),)), "", False, replica.ALONE),
+    ],
+)
+def test_the_folders_state(shown, claimed_by, reachable, state):
+    """The card's state, by precedence: another sharer's claim, paused, room, a newer format,
+    a fill, files coming, entries going, no copy reachable, else fully synced."""
+    assert replica.folder_state(shown, claimed_by=claimed_by, reachable=reachable) == state
+
+
+# ---------- each leftover of the slices before (S9's brief)
+
+
+def test_a_scan_begun_before_the_record_was_written_is_dropped_and_done_again():
+    """record.stale (#209): a batch closed while the scan ran."""
+    w = two(6)
+    r = w.copy(1).replica
+    out = r.scanned(replica.Scan(r.written_ms - 1, dict(r.record.rows)))
+    assert out.scan and not out.batch
+
+
+def test_a_record_behind_its_own_log_is_brought_up_logging_nothing_again():
+    """record.check UP: a crash between logging and writing record.json (bring_up)."""
+    w = two(7)
+    r = w.copy(1).replica
+    old = r.record
+    w.edit(1, A, year=1971)
+    w.scan(1)
+    n = r.log.highest(r.log.own)
+    r.record = old  # record.json as it was before the crash
+    w.scan(1)
+    assert r.log.highest(r.log.own) == n and r.record.n == n
+    assert r.record.rows[A].fields["year"] == 1971
+
+
+def test_a_folder_never_synced_here_takes_a_fresh_identity_and_is_compared_back_in():
+    """record.check FRESH (a copied folder, A8.12): a new log identity, then a snapshot asked
+    as compared back in; what only it holds is listed on it alone."""
+    w = two(8)
+    c = w.copy(1)
+    old = c.replica.log.own
+    c.saved["synced"] = "11111111-1111-4111-8111-111111111111"  # its index names another
+    w.add(1, "Only/Here.flac", song_file("here"))
+    w.scan(1)
+    assert c.replica.log.own != old and c.replica.record.compare
+    w.settle()
+    assert c.replica.want == "" and not c.replica.record.compare
+    assert c.replica.shown().alone == ("Only/Here.flac",)
+    assert c.plans[-1].back_in
+
+
+def test_a_record_waiting_on_its_comparison_asks_for_a_snapshot():
+    w = two(9)
+    r = w.copy(1).replica
+    r.record = r.record.__class__(**{**r.record.__dict__, "compare": True})
+    w.scan(1)
+    assert r.want == replica.BACK
+    w.settle()
+    assert not r.record.compare
+
+
+def test_a_sharers_saves_are_logged_as_its_own_and_their_paths_taken_as_made():
+    """claim (S7): the claimer reads each sharer's file before a scan and logs its saves as that
+    computer's entries; the paths they touched aren't logged again."""
+    w = two(10)
+    c = w.copy(0)
+    sharer = "0000000a-0000-4000-8000-00000000000a"
+    w.edit(0, A, year=1980)  # the sharer's save, on the shared folder
+    saves = claim.saved(
+        claim.Saves(sharer),
+        "tags",
+        w.clock.ms + replicas.T0_MS,
+        "Year",
+        [{"path": A, "hash": SONGS[A].hash, "fields": {"year": 1980}}],
+    )
+    rows = dict(replicas.rows_of(c.disk.files))
+    c.replica.scanned(replica.Scan(c.replica.written_ms + 1, rows, saves={sharer: saves}))
+    mine = [
+        c.replica.entry(c.replica.log.own, n)
+        for n in range(1, c.replica.log.highest(c.replica.log.own) + 1)
+    ]
+    assert [e.computer for e in mine if e.kind == "tags"] == [sharer]
+    assert c.replica.record.shared[sharer] == 1
+
+
+def test_bytes_no_copy_holds_set_the_song_aside_as_couldnt_apply():
+    """transfer.Unheld (S6): every member says it holds none."""
+    w = two(11)
+    r = w.copy(0).replica
+    ghost = song_file("ghost")
+    e = r.log.make(
+        w.copy(0).computer,
+        w.clock.ms + replicas.T0_MS,
+        "file",
+        "a file",
+        [
+            {
+                "path": "Ghost.flac",
+                "sha256": ghost.sha256,
+                "size": ghost.size,
+                "hash": ghost.hash,
+                "fields": {},
+                "added": logs.iso(0),
+            }
+        ],
+        name="Desktop",
+    )
+    assert r._kept(e)
+    r.due = True
+    w._take(0, r.pump())
+    w.settle()
+    shown = w.copy(1).replica.shown()
+    assert [x.reason for x in shown.listed] == [asides.UNHELD]
+
+
+def test_a_linked_folder_away_is_shown_and_its_steps_wait():
+    """Ran.away (S5): a linked folder whose drive is away gets no writes."""
+    w = two(12)
+    w.copy(1).disk.away_links = {"Other"}
+    w.edit(0, C, year=1960)
+    w.scan(0)
+    w.settle()
+    assert w.copy(1).replica.shown().away == ("Other",)
+    assert w.disk(1)[C][1].get("year") is None
+
+
+def test_a_step_that_fails_is_set_aside_and_tried_again_on_retry():
+    """aside (S5): set aside with why; Retry tries it again."""
+    w = two(13)
+    d = w.copy(1).disk
+    d.fail[("tags", A)] = PermissionError(13, "read-only", A)
+    w.edit(0, A, year=1950)
+    w.scan(0)
+    w.settle()
+    r = w.copy(1).replica
+    assert r.shown().aside == 1 and w.disk(1)[A][1].get("year") is None
+    d.fail.clear()
+    r.retry_now(asides.RETRY)
+    w.settle()
+    assert r.shown().aside == 0 and w.disk(1)[A][1]["year"] == 1950
+
+
+def test_pause_stops_asking_and_resume_goes_on():
+    """R20.19: paused, nothing is fetched; resumed, it comes."""
+    w = World(2, 14)
+    w.found(0, SONGS)
+    w.empty(1)
+    w._take(1, w.copy(1).replica.set_paused(True))
+    w.connect(0, 1)
+    w.settle()
+    assert w.copy(1).replica.shown().paused and len(w.disk(1)) == 0
+    w._take(1, w.copy(1).replica.set_limit(1_000_000))
+    w._take(1, w.copy(1).replica.set_paused(False))
+    w.settle()
+    assert w.disk(1) == w.disk(0)
+
+
+def test_a_copy_with_no_base_yet_says_none_and_is_asked_again_later():
+    """The snapshot: a newcomer asking another newcomer is told none, and asks again."""
+    w = World(3, 15)
+    w.empty(1)
+    w.empty(2)
+    w.connect(1, 2)
+    w.step(1000)  # each tells the other it has none: asked again every 30 seconds
+    assert all(w.copy(i).replica.want == replica.FILL for i in (1, 2))
+    assert w.copy(1).replica.deadline() is not None
+    w.found(0, SONGS)
+    w.connect_all()
+    w.settle()
+    assert w.disk(1) == w.disk(2) == w.disk(0)
+
+
+def test_an_entry_that_cant_be_kept_closes_the_connection():
+    """log.Broken: the other moved past it; the next connection sends it again."""
+    w = two(16)
+    w.copy(1).keeper.fail.add("keep")
+    w.edit(0, A, year=1940)
+    w.scan(0)
+    w.settle()
+    assert not any(c.open for c in w.conns)
+    w.copy(1).keeper.fail.clear()
+    w.connect(0, 1)
+    w.settle()
+    assert w.disk(1)[A][1]["year"] == 1940
+
+
+def test_too_far_behind_and_a_newer_format_are_on_the_copys_line_and_behind_asks_back_in():
+    w = two(17)
+    r = w.copy(0).replica
+    conn = w.conns[0]
+    lk = r.links[conn]
+    out = replica.Out()
+    r._log_out(out, conn, lk, logs.Out(events=[logs.TooFar("x", 1), logs.Stuck("x", 2, "y")]))
+    assert r.shown().lines[0].far
+    r._log_out(out, conn, lk, logs.Out(events=[logs.Behind("x", 5)]))
+    assert r.want == replica.BACK
+    w.cut(conn)
+    r.want = ""
+    w._take(0, r.connect(conn, w.copy(1).computer, newer=True))
+    assert r.shown().lines[0].newer
+
+
+def test_the_names_some_copy_cant_make_are_listed():
+    """names (S7): a copy whose folders refuse `:` says so in its `allow`; a song named with one
+    is written nowhere and listed."""
+    w = two(18)
+    w._take(1, w.copy(1).replica.allow(names.WINDOWS_NTFS))
+    w._take(1, w.copy(1).replica.allow(names.WINDOWS_NTFS))  # the same again: nothing logged
+    w.settle()
+    w.add(0, "AC:DC/Back.flac", song_file("back"))
+    w.scan(0)
+    w.settle()
+    assert w.copy(1).replica.shown().unnamed and "AC:DC/Back.flac" not in w.disk(1)
+    assert w.copy(0).replica.shown().unnamed
+
+
+def test_a_value_that_couldnt_be_written_is_tried_again_by_the_next_batch():
+    w = two(19)
+    fails = []
+
+    def write(c, scope, key, value):
+        if c.n == 1:
+            fails.append(key)
+        if fails == [key]:
+            return None
+        c.values[scope, key] = value
+        return []
+
+    replicas._write, old = write, replicas._write
+    try:
+        w.value(0, "settings", {"setting": "x.y", "value": 1})
+        w.settle()
+        assert (merge.SETTING, "x.y") not in w.copy(1).values
+        w.value(0, "settings", {"setting": "x.z", "value": 2})
+        w.settle()
+    finally:
+        replicas._write = old
+    assert w.copy(1).values[merge.SETTING, "x.y"] == 1
+
+
+def test_a_batch_json_that_cant_be_read_is_a_cut_and_the_folder_takes_a_fresh_identity():
+    """#209: a batch.json that can't be read leads to a fresh comparison."""
+    w = two(20)
+    r = w.copy(1).replica
+    old = r.log.own
+    assert not r.recover({"nonsense": 1}, w.copy(1).disk.look)
+    w.scan(1)
+    assert r.log.own != old and r.want == replica.BACK
+    assert r.recover(None, w.copy(1).disk.look)
+
+
+def test_a_tag_writes_fingerprint_is_the_librarys_and_a_saves_keeps_its_rows():
+    """A tag write changes the bytes outside the audio: never an outside change (A8.12)."""
+    w = two(21)
+    r = w.copy(1).replica
+    was = Row(A, 1, SONGS[A].hash, None, "e" * 64, dict(SONGS[A].fields))
+    r.record = r.record.after(r.log, {**r.record.rows, A: was})
+    moved = Row(A, 1, was.hash, None, "f" * 64, dict(was.fields))
+    assert r.saved(moved, was).nonsound == was.nonsound
+    assert r.alias(moved).nonsound == was.nonsound
+    assert r.saved(None, was) is None
+    assert r.saved(moved, None) is moved
+    r.keep_record(r.record)
+    assert r.record.extra[replica.ALIASES] == {"f" * 64: was.nonsound}
+
+
+def test_what_couldnt_be_saved_or_made_is_said_and_sync_goes_on(caplog):
+    w = World(2, 22)
+    c = w._make(0, SONGS, True)
+    r = c.replica
+    r.save_record_ = lambda rec: False
+    r.save_base = lambda b: False
+    r.history = lambda e: (_ for _ in ()).throw(OSError("full"))
+    w.scan(0)
+    assert "couldn't be written" in caplog.text
+    w.empty(1).replica.history = r.history
+    w.connect(0, 1)
+    w.settle()
+    w.edit(1, A, year=1930)
+    w.scan(1)
+    w.settle()
+    assert w.disk(0)[A][1]["year"] == 1930 and "history entry" in caplog.text
+    assert "the scan's history entry" in caplog.text
+    c.keeper.fail.add("keep")
+    w.edit(0, A, year=1931)
+    w.scan(0)
+    assert "couldn't be kept" in caplog.text
+
+
+def test_the_values_written_read_back_passing_by_what_isnt_one():
+    rec = replica.with_values(two(23).copy(0).replica.record, {(merge.SETTING, "x"): 1})
+    rec = rec.__class__(**{**rec.__dict__, "extra": {replica.VALUES: [["a", "b", 1], ["a"], 3]}})
+    assert replica.written_values(rec) == {("a", "b"): 1}
+    assert replica.written_values(None) == {}
+
+
+def test_a_batch_on_a_folder_not_this_librarys_writes_nothing():
+    """apply's ROOT: root.json isn't the paired library's (an empty mount point)."""
+    w = two(24)
+    w.copy(1).disk.root_id = "another"
+    w.edit(0, A, year=1920)
+    w.scan(0)
+    w.value(0, "settings", {"setting": "a.b", "value": 1})
+    w.settle()
+    r = w.copy(1).replica
+    assert r.shown().stopped == "root" and (merge.SETTING, "a.b") not in w.copy(1).values
+    job = r.batch() or None
+    assert job is None or job.run(w.copy(1).disk).ran.stopped == "root"
+
+
+def test_short_of_room_nothing_more_is_asked_and_the_card_says_so():
+    """R20.19, A8.16: the room looked at again each minute while short."""
+    w = World(2, 25)
+    w.found(0, SONGS)
+    c = w.empty(1)
+    c.disk.size, c.disk.free = 1000, 10
+    w.connect(0, 1)
+    for _ in range(5):
+        w.step(1000)
+        w.clock.ms += 61_000
+        w._take(1, c.replica.pump())
+        w._take(0, w.copy(0).replica.pump())
+    shown = c.replica.shown()
+    assert shown.room_short and replica.folder_state(shown) == replica.ROOM
+    c.disk.free = 10_000_000
+    w.settle()
+    assert w.disk(1) == w.disk(0)
+
+
+def test_a_founder_with_entries_before_the_newcomer_is_filled_once_it_has_them():
+    """The fill waits until the entries its sender had applied are applied (caught_up)."""
+    w = World(2, 26)
+    w.found(0, SONGS)
+    w.empty(1)
+    w.connect(0, 1)
+    w.step(1)
+    w.cut(w.conns[0])
+    w.edit(0, A, year=1910)
+    w.scan(0)  # waits for a member's word: logged once one is heard
+    w.connect(0, 1)
+    w.settle()
+    assert w.disk(1) == w.disk(0) and w.disk(1)[A][1]["year"] == 1910
+
+
+def test_a_newcomers_own_files_are_held_where_they_differ_and_kept_where_only_it_has_them():
+    """record.plan (A8.12): a file at a path the library holds otherwise is held for the
+    comparison; two of the library's names one name here held; one only here left as it is."""
+    files = {**SONGS, "x/Twin.flac": song_file("twin"), "x/twin.flac": song_file("twin 2")}
+    w = World(2, 27)
+    w.found(0, files)
+    w.empty(1, {A: song_file("a", title="Not Tidewater"), "Mine.flac": song_file("mine")})
+    w.connect(0, 1)
+    w.settle()
+    r = w.copy(1).replica
+    held = w.copy(1).plans[0].held
+    assert {h.how for h in held} >= {"tags", "name"}
+    assert r.shown().alone == ("Mine.flac",)
+    assert any(c.reason == asides.LISTING for c in r.aside.changes.values())
+
+
+def test_the_snapshots_odd_asks_and_parts_are_passed_by():
+    w = two(28)
+    r, conn = w.copy(0).replica, w.conns[0]
+    lk = r.links[conn]
+    assert not r.receive(conn, {"type": replica.ASK, "part": -1}, False).send
+    assert r.receive(conn, {"type": replica.ASK, "part": 5}, False).send == {}
+    lk.snap = None
+    assert r.receive(conn, {"type": replica.ASK, "part": 1}, False).send == {}  # one part only
+    assert not r.receive(conn, {"type": record.TYPE, "part": 0}, False).send  # not asked
+    assert not r.receive(object(), {"type": "x"}, False).send  # no such connection
+    r.want = replica.BACK  # wanting one itself: it gives none
+    assert "none" in r.receive(conn, {"type": replica.ASK, "part": 0}, False).send[conn][0]
+    r.want = ""
+    lk.closed = True
+    assert not r.pump().send.get(conn)
+
+
+def test_a_snapshot_of_another_library_or_crossing_a_log_held_is_said_and_passed_by(caplog):
+    w = two(29)
+    r = w.copy(1).replica
+    other = record.Snapshot("1" * 8 + "-1111-4111-8111-" + "1" * 12, r.log.own, {}, {})
+    r.took(other)
+    assert "another library" in caplog.text
+    w.edit(0, A, year=1880)
+    w.scan(0)
+    w.settle()
+    own0 = w.copy(0).replica.log.own
+    crossing = record.Snapshot(replicas.LIBRARY, own0, {own0: (1, "f" * 64)}, {})
+    r.took(crossing)
+    assert "the snapshot:" in caplog.text
+
+
+def test_a_second_behind_while_compared_back_in_asks_nothing_more():
+    w = two(30)
+    r, conn = w.copy(0).replica, w.conns[0]
+    out = replica.Out()
+    r._log_out(out, conn, r.links[conn], logs.Out(events=[logs.Behind("x", 5)] * 2))
+    assert r.want == replica.BACK
+
+
+def test_a_scan_when_another_sharer_syncs_the_folder_logs_nothing():
+    w = two(31)
+    r = w.copy(1).replica
+    r.theirs = True
+    w.edit(1, A, year=1900)
+    n = r.log.highest(r.log.own)
+    w.scan(1)
+    assert r.log.highest(r.log.own) == n and r.batch() is None
+
+
+def test_a_scan_whose_own_log_is_cut_logs_nothing_and_says_so(caplog):
+    """log.OwnLogCut: this copy holds less of its own log than it made."""
+    w = two(32)
+    r = w.copy(1).replica
+    r.log.applied[r.log.own] = r.log.highest(r.log.own) + 5
+    w.edit(1, A, year=1890)
+    w.scan(1)
+    assert "wasn't logged whole" in caplog.text
+    assert not r.allow(names.WINDOWS_NTFS).batch
+    assert "wasn't logged" in caplog.text
+
+
+def test_recovery_before_any_record_and_an_allow_that_cant_be_kept():
+    w = World(2, 33)
+    c = w._make(1, {}, False)
+    assert c.replica.recover(apply.batch_doc([], c.computer, 0), c.disk.look)
+    c.keeper.fail.add("keep")
+    assert not c.replica.allow(names.WINDOWS_NTFS).batch
+
+
+def test_a_saves_file_read_again_with_its_fingerprint_unchanged_needs_no_alias():
+    w = two(34)
+    r = w.copy(1).replica
+    was = Row(A, 1, SONGS[A].hash, None, "e" * 64, {})
+    assert r.saved(was, was) == was and r.aliases == {}
+
+
+def test_a_large_entry_goes_in_data_frames():
+    """A8.10: an entry past a message streamed and checked by its fingerprint."""
+    w = two(35)
+    lines = [[f"Songs/{i:05}-{'x' * 80}.flac", "a" * 64] for i in range(9000)]
+    w.value(0, "playlist", {"path": "Big.m3u8", "lines": lines})
+    w.settle()
+    assert len(w.copy(1).values[merge.LIST, "Big.m3u8"]) == 9000
+
+
+def test_a_fill_waits_for_the_entries_its_sender_had_applied():
+    """record.caught_up: planned only once applied as far as the snapshot's sender had."""
+    w = two(36)
+    w.edit(0, A, year=1860)
+    w.scan(0)
+    w.settle()
+    r = w.copy(1).replica
+    r.save_base = lambda b: False
+    own0 = w.copy(0).replica.log.own
+    ahead = record.Snapshot(replicas.LIBRARY, own0, {}, {}, upto={own0: (9, "f" * 64)})
+    r.took(ahead)
+    assert r.batch() is None and r.filling is ahead
+
+
+def test_a_batch_run_without_a_reader_keeps_the_runs_rows():
+    w = two(37)
+    w.edit(0, A, year=1870)
+    w.scan(0)
+    w.step(10_000)
+    r = w.copy(1).replica
+    r.due = True
+    job = r.batch()
+    done = job.run(w.copy(1).disk)
+    assert done.rows == {}
+    w._take(1, r.ran(job, done))
+    assert r.record.rows[A].fields["year"] == 1870
+
+
+@pytest.mark.slow
+def test_a_snapshot_past_a_message_goes_part_by_part_each_asked_in_turn():
+    """A8.10: the receiver asks each part once the one before came, so little waits to go."""
+    w = World(2, 38)
+    w.found(0, SONGS)
+    big = {
+        f"Many/{i:05} {'y' * 120}.flac": Row(
+            f"Many/{i:05} {'y' * 120}.flac", 9, "a" * 64, f"{i:064x}", "b" * 64, {"title": "x" * 40}
+        )
+        for i in range(9000)
+    }
+    w.copy(0).replica.base = replica.Base(replica.library_of(big))
+    w.empty(1)
+    w.connect(0, 1)
+    for _ in range(200):
+        w.step(50)
+        if w.copy(1).replica.base is not None:
+            break
+    assert len(w.copy(1).replica.base.library.files) == 9000
+
+
+def test_a_snapshot_that_cant_be_made_or_a_part_that_isnt_one_is_said(caplog):
+    w = two(39)
+    r0, r1, conn = w.copy(0).replica, w.copy(1).replica, w.conns[0]
+    huge = {"x.flac": Row("x.flac", 1, "a" * 64, "c" * 64, "b" * 64, {"title": "z" * (2 << 20)})}
+    r0.base = replica.Base(replica.library_of(huge))
+    assert "none" in r0.receive(conn, {"type": replica.ASK, "part": 0}, False).send[conn][0]
+    assert "couldn't be made" in caplog.text
+    r1.want = replica.BACK
+    r1.links[conn].gather = record.Assembler()
+    out = r1.receive(conn, {"type": record.TYPE, "part": 3, "parts": 2}, False)
+    assert "refused" in caplog.text and r1.links[conn].gather is None and not out.send
+
+
+def test_an_edit_made_here_meanwhile_stops_the_batch_for_a_scan_and_is_logged():
+    """A8.13: a file changed must still be what the record says; else a scan first, and the
+    edit made here is logged, never written over."""
+    w = two(40)
+    w.edit(1, A, title="Here")  # on Laptop's disk, its scan not yet run
+    w.edit(0, A, year=1850)
+    w.scan(0)
+    w.settle()
+    assert w.disk(0) == w.disk(1)
+    assert w.disk(1)[A][1] == {"title": "Here", "year": 1850}
+
+
+def test_what_a_run_couldnt_write_or_read_back_and_a_fill_plans_taker_failing(caplog):
+    w = World(2, 41)
+    w.found(0, SONGS)
+    c = w.empty(1)
+
+    def failing(plan):
+        raise RuntimeError("the comparison isn't there")
+
+    c.replica.on_plan = failing
+    w.connect(0, 1)
+    w.settle()
+    assert "couldn't be handed on" in caplog.text
+    r = c.replica
+    w.value(0, "settings", {"setting": "q.r", "value": 1})
+    w.step(10_000)
+    r.due = True
+    job = dataclasses.replace(r.batch(), values={(merge.SETTING, "q.r"): 1})
+
+    def write(scope, key, value):
+        raise OSError("read-only")
+
+    done = job.run(c.disk, write, lambda p: None)
+    assert "read-only" in caplog.text and not done.values
+    gone = replica.Done(done.ran, {}, {A: None})
+    w._take(1, r.ran(job, gone))
+    assert A not in r.record.rows
+
+
+def test_the_values_this_copys_own_saves_put_in_its_stores():
+    """Its stores hold them whatever lands, until a batch writes another."""
+    w = two(42)
+    r = w.copy(0).replica
+    me = w.copy(0).computer
+
+    def entry(kind, changes, n_time=0):
+        e = r.log.make(me, w.clock.ms + replicas.T0_MS, kind, "v", changes)
+        assert r._kept(e)
+        return e
+
+    es = [
+        entry("settings", [{"setting": "a.b", "value": 1}, "not a change", {"setting": 3}]),
+        entry("playlist", [{"path": "L.m3u8", "lines": []}, {"path": 4}]),
+        entry("tags", [{"path": A, "hash": SONGS[A].hash, "fields": {"year": 1}}]),
+    ]
+    got, last = replica.own_values(es, r.log.own, 0)
+    assert got == {(merge.SETTING, "a.b"): 1, (merge.LIST, "L.m3u8"): []}
+    assert last == es[-1].n
+    assert replica.own_values(es, r.log.own, last) == ({}, last)
+    assert replica.own_values(es, "another", 0) == ({}, 0)
+
+
+def test_a_batch_whose_files_keep_nothing_undo_could_put_back_writes_no_history(monkeypatch):
+    w = two(43)
+    before = list(w.copy(1).history)
+    monkeypatch.setattr(replica.journal, "received_entry", lambda *a: None)
+    w.edit(0, A, year=1840)
+    w.scan(0)
+    w.settle()
+    assert w.copy(1).history == before and "From Desktop" in w.copy(1).replica.shown().last
+
+
+def test_a_value_written_into_a_file_has_that_file_read_again():
+    w = two(44)
+    r = w.copy(1).replica
+    w.value(0, "playlist", {"path": "L.m3u8", "lines": []})
+    w.step(10_000)
+    r.due = True
+    job = dataclasses.replace(r.batch(), values={(merge.LIST, "L.m3u8"): []})
+    done = job.run(w.copy(1).disk, lambda scope, key, value: [key], lambda p: None)
+    assert done.rows == {"L.m3u8": None} and done.values
