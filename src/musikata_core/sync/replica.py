@@ -835,7 +835,8 @@ class Replica:
     def _listings(self, out: merge.Outcome, p: apply.Plan, entries: Sequence[logs.Entry]) -> None:
         held = {(e.log, e.n) for e in entries}
         found = listings.worked_out(out.conflicts)
-        self.kept = tuple(listings.combine(self.kept, found, held))
+        closed = listings.closed(entries)  # a kept listing a choice of which landed
+        self.kept = tuple(listings.combine(self.kept, found, held, closed))
         if p.unnamed:
             idents = {path: f.ident for path, f in out.library.files.items()}
             members = set(self.members()) | {self.computer}

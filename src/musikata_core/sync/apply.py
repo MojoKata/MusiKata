@@ -558,9 +558,10 @@ class Choices:
 
 
 def settled(entries: Iterable[logs.Entry]) -> Choices:
-    """The many-deletes settles among `entries` (`{"field": "deletes", "key": computer, "entries":
-    [[log, n]], "songs": [{"path", "hash"}], "value": "trash" | "keep"}`): the latest choice of each
-    delete entry and of each song; a change not of that shape passed by."""
+    """The many-deletes settles among `entries` (`{"field": "deletes", "key": computer, "listing",
+    "entries": [[log, n]], "songs": [{"path", "hash"}], "value": "trash" | "keep"}`, every
+    listing's shape): the latest choice of each delete entry and of each song; a change not of
+    that shape passed by."""
     by_entry: dict[Ref, tuple[When, str]] = {}
     by_song: dict[Song, tuple[When, str]] = {}
     named: set[Song] = set()
@@ -594,13 +595,11 @@ def settled(entries: Iterable[logs.Entry]) -> Choices:
 
 
 def settle_change(hold: Hold, value: str) -> dict[str, Any]:
-    """A many-deletes `settle`'s change: the computer, its delete entries (the choice covers every
-    song they send to the trash, on every copy, those that arrive later included), the hold's
-    songs as this copy holds them, and the choice."""
-    songs = [{"path": p, "hash": h} for p, h in hold.songs]
-    refs = [[log, n] for log, n in hold.entries]
-    return {"field": DELETES, "key": hold.computer, "entries": refs, "songs": songs,
-            "value": value}  # fmt: skip
+    """A many-deletes `settle`'s change, every listing's shape (`listings.settle_change`): the
+    computer, its delete entries (the choice covers every song they send to the trash, on every
+    copy, those that arrive later included), the hold's songs as this copy holds them, and the
+    choice."""
+    return listings.settle_change(hold.listing, value)
 
 
 def away(entries: Iterable[logs.Entry], computer: str) -> frozenset[tuple[str, str]]:

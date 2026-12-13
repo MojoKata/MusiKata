@@ -1,20 +1,21 @@
 """Which change wins (src/musikata_core/sync/merge.py; A8.11, R20.21): every pair of change kinds
 (a tag edit, a rating, a move, a rename, a trash, a new file, replaced audio, a change outside
 MusiKata's fields, an exclusion and its inclusion, a playlist's list, a smart rule, a dismissal and
-its restore, a setting, a colour, and kinds landed elsewhere: a join, a settle, a missing song)
-made on two copies, on one song and on two, on one field and on two, apart and one after seeing
-the other, the clocks tied (the tie by log identity) and apart either way: the same outcome in
-either order and with either twice, nothing lost, and what lost listed; three copies; before and
-after through the entries held (a copy that applied an entry before one it had seen); the rename's
-every shape; two files at one path and the plain name coming back; a trash against each kind that
-keeps a song and each that doesn't; playlists' whole lists and a list written over a file's lines;
-an entry marked ahead; changes that aren't their kind's shape; and Hypothesis over random sets of
-entries in any order.
+its restore, a setting, a colour, a settle choosing a field's value, and kinds landed elsewhere:
+a join, a missing song) made on two copies, on one song and on two, on one field and on two, apart
+and one after seeing the other, the clocks tied (the tie by log identity) and apart either way:
+the same outcome in either order and with either twice, nothing lost, and what lost listed; three
+copies; before and after through the entries held (a copy that applied an entry before one it had
+seen); the rename's every shape; two files at one path and the plain name coming back; a trash
+against each kind that keeps a song and each that doesn't; playlists' whole lists and a list
+written over a file's lines; an entry marked ahead; changes, and choices, that aren't their kind's
+shape; and Hypothesis over random sets of entries in any order.
 
 Why: every copy works out what lands from the entries alone, in whatever order they came. A rule
 that depends on that order, or a value that loses without a listing, is a library that differs from
 copy to copy or a change gone with no one told (A8.20; testing.md, "Shapes": `sync.merge`)."""
 
+import dataclasses
 import itertools
 import posixpath
 import random
@@ -39,9 +40,9 @@ from musikata_core.sync.merge import (
 )
 
 T = 1_765_465_200_000  # 2025-12-11 15:00 UTC
-A, B, C = log_id(1), log_id(2), log_id(3)
-PA, PB, PC = computer_id(1), computer_id(2), computer_id(3)
-WHO = {A: (PA, "Desktop"), B: (PB, "Laptop"), C: (PC, "Studio-PC")}
+A, B, C, D = log_id(1), log_id(2), log_id(3), log_id(4)
+PA, PB, PC, PD = computer_id(1), computer_id(2), computer_id(3), computer_id(4)
+WHO = {A: (PA, "Desktop"), B: (PB, "Laptop"), C: (PC, "Studio-PC"), D: (PD, "Den")}
 ONE, TWO = "Lumen Drift/Glass Harbor/01 Tidewater.flac", "Lumen Drift/Glass Harbor/02 Undertow.flac"
 F1, F2 = song_file("one", year=2019, genre="Electronic"), song_file("two", year=2019)
 BASE = Library({ONE: F1, TWO: F2}, {("setting", "tags.history_days"): 90})
@@ -190,7 +191,10 @@ def change(kind, author, path, f, variant):
                     "value": author}  # fmt: skip
         case "colour":
             return {"computer": computer_id(variant), "colour": f"#00000{author}"}
-    return named  # introduction, settle: other modules'
+        case "settle":  # a choice of a field's value, as a change of that field (keeping none)
+            return {"field": ("year", "genre")[variant], "key": None, "songs": [named],
+                    "value": f"{author}"}  # fmt: skip
+    return named  # introduction, missing: other modules'
 
 
 def sets(kind, author, path, variant):
@@ -198,7 +202,7 @@ def sets(kind, author, path, variant):
     a field of a song, a song's place or content, a path's files, a value beside the files."""
     c = change(kind, author, path, *SONGS[0 if path == ONE else 1][1:], variant)
     match kind:
-        case "tags":
+        case "tags" | "settle":
             return {(path, ("year", "genre")[variant]): str(author)}
         case "rating":
             return {(path, "rating"): 3 + author}
@@ -746,6 +750,126 @@ def test_a_change_not_of_its_kinds_shape_is_passed_by_and_said(kind, change, why
     out = land(BASE, [entry(A, 1, 0, kind, change)])
     assert [(p.ref, p.index, p.why) for p in out.passed] == [((A, 1), 0, why)]
     assert out.library == BASE
+
+
+ROWS = [{"value": "trash", "computers": [PA], "entries": [[A, 1]]}]
+
+
+@pytest.mark.parametrize(
+    "kind, change, why",
+    [
+        ("settle", {"value": 1}, "field isn't text"),
+        ("settle", {"field": "year"}, "value missing"),
+        ("settle", {"field": "year", "key": "k", "songs": [song()], "value": 1},
+         "a song's listing has no key"),
+        ("settle", {"field": "year", "songs": [], "value": 1}, "songs isn't a list of songs"),
+        ("settle", {"field": "year", "songs": "x", "value": 1}, "songs isn't a list of songs"),
+        ("settle", {"field": "year", "songs": ["x"], "value": 1}, "a song isn't an object"),
+        ("settle", {"field": "year", "songs": [{"path": "../x"}], "value": 1},
+         "isn't a path under the root"),
+        ("settle", {"field": "trash", "songs": [song()], "value": 1}, "value isn't a row's"),
+        ("settle", {"field": "rating", "songs": [song()], "value": "5"}, "value isn't a rating"),
+        ("settle", {"field": "rating", "songs": [song()], "value": True}, "value isn't a rating"),
+        ("settle", {"field": "outside", "songs": [song()], "value": ["a"]},
+         "value isn't a whole hash and a fingerprint"),
+        ("settle", {"field": "place", "songs": [song()], "value": ".musikata/x.flac"},
+         "isn't a path under the root"),
+        ("settle", {"field": "files", "songs": [], "value": []}, "songs isn't the one path"),
+        ("settle", {"field": "files", "songs": [{"path": ONE}], "value": []},
+         "value isn't the files kept"),
+        ("settle", {"field": "files", "songs": [{"path": ONE}], "value": [{"path": ONE}]},
+         "sha256 isn't text"),
+        ("settle", {"field": "setting", "value": 1}, "key isn't text"),
+        ("settle", {"field": "list", "key": "R.m3u8", "value": [[1]]},
+         "lines isn't a list of paths and hashes"),
+        ("unsettle", {"field": "year", "songs": [song()]}, "rows isn't a list of rows"),
+        ("unsettle", {"field": "year", "songs": [song()], "rows": ["x"]},
+         "a row without its value"),
+        ("unsettle", {"field": "year", "songs": [song()], "rows": [{"value": 1, "computers": [1]}]},
+         "a row not of its shape"),
+        ("unsettle", {"field": "year", "songs": [song()], "rows": [{"value": 1, "songs": "x"}]},
+         "a row not of its shape"),
+        ("unsettle", {"field": "year", "songs": [song()], "rows": [{"value": 1, "time": "Tue"}]},
+         "a row's time isn't a time"),
+        ("unsettle", {"field": "year", "songs": [song()],
+                      "rows": [{"value": 1, "entries": [[A, 0]]}]},
+         "isn't an entry: a log and a number"),
+        ("unsettle", {"field": "trash", "songs": [song()], "rows": ROWS, "settle": "x"},
+         "isn't an entry: a log and a number"),
+        ("unsettle", {"field": "trash", "songs": [song()], "rows": ROWS, "settle": [A, 9]},
+         "undoes a choice not held"),
+    ],
+)  # fmt: skip
+def test_a_choice_not_of_its_shape_is_passed_by_and_said(kind, change, why):
+    out = outcomes(BASE, [entry(C, 1, 0, kind, change)])
+    assert [p.why for p in out.passed] == [why] and out.library == BASE
+
+
+def test_a_choice_of_many_deletes_is_applys_and_a_song_named_that_isnt_here_is_passed_by():
+    """The many-deletes hold's choice is `apply`'s (nothing lands here); a choice naming a song
+    no file is lands on the others it names."""
+    deletes = {"field": "deletes", "key": PB, "entries": [[B, 1]], "songs": [song()],
+               "value": "keep"}  # fmt: skip
+    nowhere = {"path": "Nowhere.flac", "hash": "f" * 64}
+    year = {"field": "year", "key": None, "songs": [nowhere, song()], "value": 1999}
+    out = outcomes(BASE, [entry(C, 1, 0, "settle", deletes), entry(C, 2, 1, "settle", year)])
+    assert out.passed == () and out.library.files[ONE].fields["year"] == 1999
+
+
+def test_a_choice_undone_after_its_values_were_dropped_lists_them_from_the_rows_it_carries():
+    """The values a choice closed, their entries dropped once stable (A8.10, the base holding
+    what landed), come back from the rows its Undo carries, each with its computers and time; a
+    row naming other songs puts nothing back on this one."""
+    base = Library({ONE: dataclasses.replace(F1, fields={**F1.fields, "year": 2021})})
+    rows = [
+        {"value": 2021, "computers": [PB], "entries": [[B, 1]], "time": logs.iso(T + 9),
+         "songs": [song()]},
+        {"value": 2020, "computers": [PA, PC], "entries": [[A, 1]], "time": logs.iso(T),
+         "songs": [song()]},
+        {"value": 1, "computers": [], "entries": [[C, 1]], "songs": [song()]},
+        {"value": 7, "computers": [PA], "entries": [[A, 2]], "songs": [song(TWO, F2)]},
+    ]  # fmt: skip
+    undo = {"field": "year", "key": None, "songs": [song()], "settle": [C, 2], "rows": rows}
+    out = outcomes(base, [entry(D, 1, 30, "unsettle", undo, seen={A: 2, B: 1, C: 2})])
+    (c,) = out.conflicts
+    assert [(i.ref, i.computer, i.time, i.value) for i in c.items] == [
+        ((B, 1), PB, T + 9, 2021), ((A, 1), PA, T, 2020), ((C, 1), "", 0, 1),
+    ]  # fmt: skip
+    assert out.library.files[ONE].fields["year"] == 2021
+    other = undo | {"rows": [rows[3]]}
+    assert outcomes(base, [entry(D, 1, 30, "unsettle", other)]).conflicts == ()
+    before = {"field": "setting", "key": "k", "settle": [C, 2], "rows": [{"value": 1}]}
+    assert outcomes(base, [entry(D, 1, 30, "unsettle", before)]).library == base
+
+
+@pytest.mark.parametrize("undone", [False, True])
+def test_a_place_chosen_is_in_the_view_of_a_change_naming_audio_two_files_hold(undone):
+    """Rule B over a choice: two files of one audio, one moved two ways apart and the losing
+    place chosen (and that choice undone): a later edit naming the song by where its author saw
+    it lands on that file, never the other of that audio."""
+    x1 = merge.File(digest("X 1"), 40, digest("audio X"), {"title": "one"}, None, 2)
+    x2 = merge.File(digest("X 2"), 41, digest("audio X"), {"title": "two"}, None, 3)
+    base = Library({"a/1.flac": x1, "b/2.flac": x2})
+    h = x1.hash
+    a1 = entry(A, 1, 0, "move", {"from": "a/1.flac", "to": "X/1.flac", "hash": h})
+    b1 = entry(B, 1, 9, "move", {"from": "a/1.flac", "to": "Y/1.flac", "hash": h})
+    (c,) = land(base, [a1, b1]).conflicts
+    rows = [{"value": i.value, "computers": [i.computer], "entries": [list(i.ref)],
+             "songs": [{"path": "Y/1.flac", "hash": h}]} for i in c.items]  # fmt: skip
+    chosen = {"field": "place", "key": None, "songs": [{"path": "Y/1.flac", "hash": h}],
+              "value": "X/1.flac"}  # fmt: skip
+    es = [a1, b1, entry(C, 1, 20, "settle", chosen, seen={A: 1, B: 1})]
+    where = "X/1.flac"
+    if undone:
+        undo = {"field": "place", "key": None, "songs": [{"path": "Y/1.flac", "hash": h}],
+                "settle": [C, 1], "rows": rows}  # fmt: skip
+        es.append(entry(C, 2, 30, "unsettle", undo))
+        where = "Y/1.flac"
+    es.append(entry(C, len(es) - 1, 40, "tags", {"path": where, "hash": h,
+                                                 "fields": {"title": "edited"}}))  # fmt: skip
+    out = outcomes(base, es)
+    assert out.library.files[where].fields["title"] == "edited"
+    assert out.library.files["b/2.flac"].fields["title"] == "two"
 
 
 def test_entries_of_kinds_landed_elsewhere_and_of_a_newer_format_change_nothing():

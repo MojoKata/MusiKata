@@ -5,6 +5,9 @@ content. Plain data in and out; the file is `store`'s.
     found = worked_out(merge.land(base, entries).conflicts)
     kept = combine(stored, found, held)            # those whose entries are gone stay as they were
     doc = to_file(kept, extra); read = from_file(doc)
+    change = settle_change(listing, row.value)     # logged as a `settle`
+    undo = unsettle_change((log, n), listing)        # its Undo, an `unsettle`
+    kept = combine(kept, found, held, closed(entries))
 
 **A listing** is one song's field (a tag, `rating`, `outside`), its `place`, its `trash`, its
 `files` at one path, or one value kept beside the files (`field` its scope: a setting, an exclusion,
@@ -25,7 +28,15 @@ value it replaced a row with no entry.
 
 **Kept** (`combine`): what the entries held now work out replaces what was kept, but a kept listing
 one of whose entries is no longer held (dropped once stable, A8.10) stays as it was, since its
-values are no longer anywhere else; settling it is #180's (`settle`, `unsettle`).
+values are no longer anywhere else, until a choice of it lands (`closed`).
+
+**A choice** (`settle_change`) is one shape for every listing, `{field, key, listing, entries,
+songs, value}`: the listing's field, key and id, its entries, the songs settled and the value
+chosen; its Undo (`unsettle_change`) names the same listing, the settle it undoes and the
+listing's rows. `merge` lands both: a settle sets the value chosen as a change made after seeing
+the listing, so it closes every value its copy had seen and a value set apart from it lists the
+listing again, the choice among its rows; an unsettle puts the rows back. The many-deletes hold's
+settle (`apply.Hold.listing`) is this shape too, read by `apply.settled`.
 
 **listings.json** (`sync-listings.v1.schema.json`, A2.10), read in its shapes: a listing or row
 missing what it needs, or of another type, set apart and said, and written back as it was; the
@@ -158,16 +169,24 @@ def _song_key(s: Song) -> tuple[str, str]:
 
 
 def combine(
-    kept: Iterable[Listing], found: Iterable[Listing], held: Collection[Ref]
+    kept: Iterable[Listing],
+    found: Iterable[Listing],
+    held: Collection[Ref],
+    closed: Collection[str] = (),
 ) -> list[Listing]:
     """The listings to keep: those `found` from the entries held now, each keeping the fields a
     later version added to the one kept under its id (and to its rows, each the same value where
     it stands); each one kept
     before an entry of which is no longer `held` (dropped: its values are nowhere else); and each
-    of no entry (one copy's own, as "Only on this computer"); in order of id."""
+    of no entry (one copy's own, as "Only on this computer"); each of these two until a choice of
+    it lands (`closed`, its id: `closed`); in order of id."""
     kept = list(kept)
     before = {x.id: x for x in kept}
-    out = {x.id: x for x in kept if not x.entries or not x.entries <= set(held)}
+    held, closed = set(held), set(closed)
+    out = {
+        x.id: x for x in kept
+        if x.id not in closed and (not x.entries or not x.entries <= held)
+    }  # fmt: skip
     for x in found:
         old = before.get(x.id)
         if old is not None:
@@ -178,6 +197,62 @@ def combine(
             x = dataclasses.replace(x, rows=rows, extra={**old.extra, **x.extra})
         out[x.id] = x
     return [out[k] for k in sorted(out)]
+
+
+# ---------- a choice and its Undo
+
+
+def settle_change(
+    listing: Listing, value: Any, songs: Iterable[Song] | None = None
+) -> dict[str, Any]:
+    """A `settle`'s change, one shape for every listing: its `field`, `key`, id (`listing`), its
+    entries (what this copy had seen of it; the entry's own `seen` says the rest), the `songs` it
+    settles (the listing's unless given: a row's, say) and the `value` chosen (a row's value; for
+    files at one path the files kept, each as its row has it; for many deletes `trash` or
+    `keep`). The files a choice writes are parts of the same save."""
+    chosen = listing.songs if songs is None else tuple(songs)
+    return {
+        "field": listing.field,
+        "key": listing.key,
+        "listing": listing.id,
+        "entries": [list(r) for r in sorted(listing.entries)],
+        "songs": [_song_json(s) for s in chosen],
+        "value": value,
+    }
+
+
+def unsettle_change(settle: Ref, listing: Listing) -> dict[str, Any]:
+    """An `unsettle`'s change, a choice's Undo: the settle's shape naming the same listing, the
+    settle it undoes (`settle`, its log and number) and the listing's values (`rows`, as
+    `listings.json` writes them), which every copy lists again, each with its computers."""
+    return {
+        "field": listing.field,
+        "key": listing.key,
+        "listing": listing.id,
+        "entries": [list(r) for r in sorted(listing.entries)],
+        "songs": [_song_json(s) for s in listing.songs],
+        "settle": list(settle),
+        "rows": [_row_json(r) for r in listing.rows],
+    }
+
+
+def closed(entries: Iterable[logs.Entry]) -> frozenset[str]:
+    """The ids of the listings a `settle` among `entries` chose, but for those whose every such
+    settle an `unsettle` among them undid: `combine` drops a kept listing so closed."""
+    chosen: list[tuple[Ref, str]] = []
+    undone: set[Any] = set()
+    for e in entries:
+        if e.kind not in (logs.SETTLE, logs.UNSETTLE) or not e.readable:
+            continue
+        changes = e.obj.get("changes")
+        for c in changes if isinstance(changes, list) else ():
+            if not isinstance(c, dict):
+                continue
+            if e.kind == logs.SETTLE and isinstance(c.get("listing"), str):
+                chosen.append(((e.log, e.n), c["listing"]))
+            elif e.kind == logs.UNSETTLE:
+                undone.add(canonical(c.get("settle")))
+    return frozenset(lid for ref, lid in chosen if canonical(list(ref)) not in undone)
 
 
 # ---------- names some copy can't make (R20.17)

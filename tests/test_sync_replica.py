@@ -849,3 +849,35 @@ def test_a_value_written_into_a_file_has_that_file_read_again():
     job = dataclasses.replace(r.batch(), values={(merge.LIST, "L.m3u8"): []})
     done = job.run(w.copy(1).disk, lambda scope, key, value: [key], lambda p: None)
     assert done.rows == {"L.m3u8": None} and done.values
+
+
+def test_a_listing_kept_after_its_entries_were_dropped_closes_when_a_choice_of_it_lands():
+    """A listing kept once its entries were dropped (stable, its values nowhere else) stays until
+    a choice of it lands; then every copy's replica closes it (`listings.closed`, A8.11)."""
+    from musikata_core.sync import listings
+
+    w = two(6)
+    hash_ = SONGS[A].hash
+    gone = [
+        ("0" * 8 + "-1111-4000-8000-000000000009", 1),
+        ("0" * 8 + "-1111-4000-8000-00000000000a", 1),
+    ]
+    rows = tuple(
+        listings.Row(year, ("pc",), (ref,), None, ((A, hash_),), year == 2020)
+        for year, ref in ((2020, gone[0]), (2019, gone[1]))
+    )
+    x = listings.Listing(listings.listing_id("year", None, gone), "year", rows, ((A, hash_),))
+    for i in (0, 1):
+        w.copy(i).replica.kept = (x,)
+    w.edit(0, B, year=1)  # a batch with no choice: kept
+    w.scan(0)
+    w.settle()
+    assert all(w.copy(i).replica.kept == (x,) for i in (0, 1))
+    c, r = w.copy(1), w.copy(1).replica
+    e = r.log.make(c.computer, w.clock.ms + replicas.T0_MS, logs.SETTLE, "a choice",
+                   [listings.settle_change(x, 2020)])  # fmt: skip
+    assert r._kept(e)  # logged as its save would, and sent
+    w._take(1, r.pump())
+    r.due = True
+    w.settle()
+    assert all(w.copy(i).replica.kept == () for i in (0, 1))
