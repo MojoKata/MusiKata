@@ -98,10 +98,15 @@ Link = Hashable
 @dataclass(frozen=True)
 class Base:
     """The merge base (A8.10): the library before the entries this copy keeps, and how far it
-    holds each log (each chain's base, `n` and fingerprint)."""
+    holds each log (each chain's base, `n` and fingerprint); and, while a fill from it is under
+    way, how far its sender had applied each log, kept so a restart still plans the fill."""
 
     library: merge.Library
     seen: Mapping[str, tuple[int, str]] = field(default_factory=dict)
+    # a fill from it under way (H1 of the S9 review): how far its sender had applied each log,
+    # and whether it is a copy compared back in; None once the fill's plan is made
+    fill: Mapping[str, tuple[int, str]] | None = None
+    back: bool = False
 
 
 def library_of(
@@ -117,8 +122,29 @@ def base_to_file(library: str, base: Base) -> dict[str, Any]:
     rows = record.library_rows(base.library)
     seen = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(base.seen.items())}
     values = [[sc, k, v] for (sc, k), v in sorted(base.library.values.items())]
-    return {"format": BASE_FORMAT, "library": library, "seen": seen,
-            "songs": [rows[p].to_json() for p in rows], "values": values}  # fmt: skip
+    out = {"format": BASE_FORMAT, "library": library, "seen": seen,
+           "songs": [rows[p].to_json() for p in rows], "values": values}  # fmt: skip
+    if base.fill is not None:
+        upto = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(base.fill.items())}
+        out["fill"] = {"upto": upto, "back": base.back}
+    return out
+
+
+def fill_of(data: object) -> tuple[dict[str, tuple[int, str]] | None, bool]:
+    """base.json's `fill` as read: None when there is none; a fill whose positions can't be
+    read plans at once (nothing is written over: the plan is the comparison's)."""
+    if not isinstance(data, dict):
+        return None, False
+    upto = {}
+    found = data.get("upto")
+    for k, v in found.items() if isinstance(found, dict) else ():
+        if (
+            isinstance(v, dict)
+            and type(v.get("n")) is int
+            and isinstance(v.get("fingerprint"), str)
+        ):
+            upto[k] = (v["n"], v["fingerprint"])
+    return upto, data.get("back") is True
 
 
 def base_from_file(data: Mapping[str, Any] | None, library: str) -> Base | None:
@@ -135,7 +161,8 @@ def base_from_file(data: Mapping[str, Any] | None, library: str) -> Base | None:
         log.warning("base.json isn't a merge base (%s): a snapshot is taken again", e)
         return None
     assert snap is not None
-    return Base(snap.base, dict(snap.seen))
+    fill, back = fill_of(data.get("fill"))
+    return Base(snap.base, dict(snap.seen), fill, back)
 
 
 def rows_merged(
@@ -225,6 +252,11 @@ def to_send(mine: logs.Log, theirs: Mapping[str, tuple[int, str]]) -> int:
     """How many entries of this copy's own log the other lacks ("12 changes to send", R20.6)."""
     have = theirs.get(mine.own, (0, ""))[0]
     return max(0, mine.highest(mine.own) - have)
+
+
+def excluded_of(library: merge.Library) -> list[str]:
+    """The folders excluded (R2.11.1) as the entries land them."""
+    return sorted(k for (scope, k), v in library.values.items() if scope == merge.EXCLUDED and v)
 
 
 def closed(
@@ -540,6 +572,9 @@ class Replica:
         self.drop_log, self.save_marks = drop_log, save_marks
         self.marked: dict[str, logs.Marks] = {}  # each log's marks as last kept
         self.leftovers = False  # the files a crash left below each log's base: removed once
+        self.clean = False  # the last batch left the folder as the entries landed: all done
+        self.rescan: set[str] = set()  # where a run stopped for a scan, until a scan has run
+        self.looked: set[str] = set()  # where a scan has looked since: the next run's `scanned`
         self.bucket = transfer.Bucket(limit, clock.monotonic())
         self.transfers = transfer.Transfers(files, clock, self.bucket, paused=paused)
         self.links: dict[Link, _Link] = {}
@@ -548,6 +583,9 @@ class Replica:
         self.want = FILL if base is None and not founder else ""
         self.filling: record.Snapshot | None = None
         self.back_in = False
+        if base is not None and base.fill is not None:  # a fill a restart cut short (H1)
+            self.filling = record.Snapshot(library, "", base.seen, {}, upto=base.fill)
+            self.back_in = base.back
         self.retry: frozenset[asides.Song] = self.aside.due(asides.START)
         self.due = True  # a batch to plan: at start, and after each change that lands something
         self.busy = False  # a batch planned and not yet ran
@@ -780,7 +818,7 @@ class Replica:
         if snap.library != self.library:
             log.warning("a snapshot of another library passed by")
             return
-        self.base = Base(snap.base, dict(snap.seen))
+        self.base = Base(snap.base, dict(snap.seen), dict(snap.upto), self.back_in)
         for problem in record.carry_on(self.log, snap.seen):
             log.warning("the snapshot: %s", problem)
         if not self.save_base(self.base):
@@ -827,7 +865,15 @@ class Replica:
             self._planned(out)
         members = set(self.members()) | {self.computer}
         rule = names.rule_of(entries, members, own=self.rule)
-        p = apply.plan(self.record.rows, out, aside=self.aside, retry=self.retry,
+        rows, planned = self.record.rows, out
+        excluded = excluded_of(out.library)
+        if excluded:  # an exclusion travels (R2.11.1): what lies under it is left out here
+            inside = record.within(excluded)
+            rows = {p: r for p, r in rows.items() if not inside(p)}
+            files = {p: f for p, f in out.library.files.items() if not inside(p)}
+            trashed = tuple(t for t in out.trashed if not inside(t.path))
+            planned = replace(out, library=replace(out.library, files=files), trashed=trashed)
+        p = apply.plan(rows, planned, aside=self.aside, retry=self.retry,
                        settled=apply.settled(entries), away=apply.away(entries, self.computer),
                        mine=self.computer, rule=rule)  # fmt: skip
         senders = sorted({e.computer for e in entries if e.computer and e.computer != self.computer
@@ -838,9 +884,10 @@ class Replica:
         values = values_due(out.library.values, written)
         self.outcome, self.plan, self.busy = out, p, True
         self._listings(out, p, entries)
-        return Batch(p, dict(self.record.rows), self.aside, applied, tuple(senders), values,
-                     self.now_ms(), self.library, self.computer, out, written=written,
-                     upto=upto)  # fmt: skip
+        looked, self.looked = frozenset(self.looked), set()
+        return Batch(p, dict(rows), self.aside, applied, tuple(senders), values,
+                     self.now_ms(), self.library, self.computer, out, scanned=looked,
+                     written=written, upto=upto)  # fmt: skip
 
     def _planned(self, out: merge.Outcome) -> None:
         """A fill caught up (A8.12): what the folder holds planned against the library; what
@@ -855,8 +902,12 @@ class Replica:
                                              now)  # fmt: skip
         self.alone = tuple(r.path for r in p.here)
         rec = self.record.after(self.log, mine)
+        self.save_aside(self.aside)  # the holds first, then the record, then the fill done
         self.keep_record(rec.compared() if self.back_in else rec)
-        self.save_aside(self.aside)
+        assert self.base is not None
+        self.base = replace(self.base, fill=None, back=False)
+        if not self.save_base(self.base):
+            log.warning("base.json couldn't be written: the fill's plan is made again at start")
         self.filling, self.back_in = None, False
         try:
             self.on_plan(p)
@@ -895,8 +946,19 @@ class Replica:
                 rows[p] = r
         rec = self.record.after(self.log, rows)
         written = dict(job.written) | dict(done.values)
-        rec = with_values(rec, written) if written else rec
-        self.keep_record(replace(rec, extra={**rec.extra, VALUED: job.upto}))
+        # this copy's own saves made while the batch ran (the run holds no lock): a value both
+        # wrote is in the store as whichever wrote last, so it is written again next batch
+        own = self.log.own
+        first = max(job.upto, self.log.chain(own).base) + 1
+        since, valued = own_values([self.entry(own, n) for n in range(
+            first, self.log.highest(own) + 1)], own, job.upto)  # fmt: skip
+        for key, value in since.items():
+            if key in done.values:
+                written.pop(key, None)
+            else:
+                written[key] = value
+        rec = with_values(rec, written) if written or VALUES in rec.extra else rec
+        self.keep_record(replace(rec, extra={**rec.extra, VALUED: valued}))
         added = {k: c for k, c in self.aside.changes.items() if k not in job.aside.changes}
         kept = ran.aside.moot(job.plan.songs)
         self.aside = replace(kept, changes={**kept.changes, **added})
@@ -905,10 +967,14 @@ class Replica:
         self.stopped, self.away = ran.stopped or "", ran.away
         if ran.stopped is None:
             self.drop_batch()
-        if ran.stopped == apply.RESCAN:
+        if ran.stopped == apply.RESCAN:  # scanned, then told the next run (H2 of S9's review)
+            self.rescan.add(ran.detail)
             out.scan = True
         done_ids = {id(s) for s in ran.done}
         left = [s for s in job.plan.steps if id(s) not in done_ids]
+        pl = job.plan
+        self.clean = (ran.stopped is None and not left and not self.aside.changes
+                      and not (pl.waiting or pl.held or pl.unnamed or pl.fetch))  # fmt: skip
         self.wants = transfer.wants_of(left, have=self.blobs())
         self.transfers.members = frozenset(self.members())  # all say none: its bytes are nowhere
         if any(isinstance(e, transfer.Fetched) for e in self.transfers.want(self.wants)):
@@ -987,6 +1053,14 @@ class Replica:
         if record.stale(scan.started, self.written_ms):
             out.scan = True  # a batch closed while it ran: done again
             return out
+        if self.outcome is not None:  # the exclusions landed, which the folder may lack yet
+            landed = excluded_of(self.outcome.library)
+            if not set(landed) <= set(scan.excluded):
+                scan = replace(scan, excluded=sorted({*scan.excluded, *landed}))
+        if self.rescan:  # a run stopped for this scan: the next one is told it looked there
+            self.looked |= self.rescan
+            self.rescan.clear()
+            self.due = True
         verdict = self._check()
         if verdict.what == record.UP:  # behind its own log: brought up, nothing logged again
             own = self.log.own
@@ -1115,48 +1189,58 @@ class Replica:
 
     def drop(self) -> Out:
         """The drop rule run (`log.drops`: stable entries, and those stored here a year ago that
-        a member holds, never one this copy hasn't applied), cut to a set closed under what each
-        entry had seen (`closed`), and the merge base moved forward over them, crash-safe:
-        base.json written first (a crash after it leaves entries the base holds, never landed
-        again: they are at or below its positions), then each log's marks and its files below
-        the new base (`drop_log`). Nothing while a batch runs, a snapshot is wanted or taken, or
-        another sharer syncs the folder; nothing with no other member (every entry would be
-        stable). The others are told the log's new first entry (`have`)."""
+        a member holds, never one this copy hasn't applied), cut to a set the merge base can
+        move over (`closed`), and the base moved forward over them, crash-safe: base.json
+        written first (a crash after it leaves entries the base holds, never landed again: they
+        are at or below its positions, and this drop, at the next start, takes their files),
+        then each log's marks and its files below the new base (`drop_log`). Nothing is dropped
+        while a batch is due or runs, while the last one left a step undone (waiting, set aside,
+        held, a file to fetch: entries count as applied once their batch ran, and a step the
+        base no longer plans would never be made), while a file the entries renamed beside
+        another keeps its renamed name (its plain name's return needs them, A8.11), a snapshot is
+        wanted or taken, or another sharer syncs the folder; nor with no other member (every
+        entry would be stable). The others are told the log's new first entry (`have`)."""
         out = Out()
         if not self.leftovers:  # once a start: the files a crash left below each log's base
             self.leftovers = True
             for chain in self.log.chains.values():
                 if chain.base and self.drop_log(chain):
                     self.marked[chain.identity] = logs.Marks.of(chain)
-        members = list(self.members())
-        if (not members or self.base is None or self.busy or self.want
-                or self.filling is not None or self.theirs):  # fmt: skip
+        if self.base is None:
             return out
         floor = {k: max(c.base, self.base.seen.get(k, (0, ""))[0])
                  for k, c in self.log.chains.items()}  # fmt: skip
-        highest = {k: c.highest if c.newer is None else c.newer for k, c in self.log.chains.items()}
-        upto = closed(self.log.drops(members, self.now_ms()), floor, self.entry, highest)
         # a log the base passed that still holds what it passed (a crash between base.json and
-        # the log's files): those dropped too
+        # the log's files): dropped to the base
         cut = {k: min(floor[k], c.highest) for k, c in self.log.chains.items()
                if c.base < min(floor[k], c.highest)}  # fmt: skip
-        if not upto and not cut:
-            return out
-        fold = [self.entry(k, n) for k in sorted(upto) for n in range(floor[k] + 1, upto[k] + 1)]
-        if fold:
+        members = list(self.members())
+        upto: dict[str, int] = {}
+        if (members and not (self.busy or self.want or self.due or not self.clean
+                             or self.filling is not None or self.theirs)):  # fmt: skip
+            highest = {k: c.highest if c.newer is None else c.newer
+                       for k, c in self.log.chains.items()}  # fmt: skip
+            upto = closed(self.log.drops(members, self.now_ms()), floor, self.entry, highest)
+        if upto:
+            fold = [self.entry(k, n) for k in sorted(upto)
+                    for n in range(floor[k] + 1, upto[k] + 1)]  # fmt: skip
             ahead = {(k, n) for k, c in self.log.chains.items() for n in c.ahead}
+            landed = merge.land(self.base.library, fold, ahead)
             seen = dict(self.base.seen)
             for k, n in upto.items():
-                if n > seen.get(k, (0, ""))[0]:
-                    fp = self.log.fingerprint_at(k, n)
-                    assert fp is not None
-                    seen[k] = (n, fp)
-            base = Base(merge.land(self.base.library, fold, ahead).library, seen)
-            if not self.save_base(base):
+                fp = self.log.fingerprint_at(k, n)
+                assert fp is not None
+                seen[k] = (n, fp)
+            base = Base(landed.library, seen)
+            if landed.renamed:
+                upto = {}
+            elif self.save_base(base):
+                self.base = base
+            else:
                 log.warning("base.json couldn't be written: no entry dropped")
-                return out
-            self.base = base
-        for k, n in sorted((cut | {k: max(n, cut.get(k, 0)) for k, n in upto.items()}).items()):
+                upto = {}
+        dropping = cut | {k: max(n, cut.get(k, 0)) for k, n in upto.items()}
+        for k, n in sorted(dropping.items()):
             self.log.drop(k, n)
             chain = self.log.chains[k]
             if self.drop_log(chain):
@@ -1164,8 +1248,9 @@ class Replica:
             else:
                 log.warning("%s: the files of entries dropped stay until the next drop", k)
             self.parsed = {ref: e for ref, e in self.parsed.items() if ref[0] != k or ref[1] > n}
-        log.info("sync: entries dropped, the merge base moved to %s", upto or cut)
-        out.take(self.pump())
+        if dropping:
+            log.info("sync: entries dropped to %s, the merge base moved over them", dropping)
+            out.take(self.pump())
         return out
 
     def keep_marks(self) -> None:

@@ -521,3 +521,23 @@ def test_the_folders_files_that_cant_be_written_are_said(tmp_path, caplog):  # n
     e._kick()  # no replica: nothing to do
     assert e._saved_look("a.wav") is None
     e._journal_saved(rec)
+
+
+@pytest.mark.realdisk
+def test_the_engines_scan_names_the_folders_kept_out_and_the_links_leading_nowhere(tmp_path):
+    """M1: the scan the engine runs tells the replica the folders a .musikataignore keeps out
+    (an exclusion landed, or made here) and the linked folders that can't be reached, so it logs
+    nothing of what lies there (A8.12)."""
+    from musikata_core.sync import engine
+
+    root = tmp_path / "music"
+    wav(str(root / "Live" / "1.wav"), 1, title="Live")
+    wav(str(root / "B" / "0.wav"), 2, title="B")
+    folder.Values(str(root)).write(merge.EXCLUDED, "Live", True)
+    os.symlink(str(tmp_path / "gone"), str(root / "Away"))
+    found = engine._scan(engine.RootFolder(str(root), str(tmp_path / "roots")),
+                         folder.Reader(str(root)), False, (), lambda: 5,
+                         lambda: ["B/0.wav"])  # fmt: skip
+    assert sorted(found.rows) == ["B/0.wav"] and found.started == 5
+    assert list(found.held) == ["B/0.wav"]
+    assert list(found.excluded) == ["Live"] and list(found.unreachable) == ["Away"]

@@ -33,6 +33,38 @@
         ]
       }
     },
+    "fill": {
+      "description": "a fill from this base under way (A8.10): how far the snapshot's sender had applied each log, and whether this copy is compared back in; gone once the fill's plan is made",
+      "type": "object",
+      "properties": {
+        "upto": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "n": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "fingerprint": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "n",
+              "fingerprint"
+            ]
+          }
+        },
+        "back": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "upto"
+      ]
+    },
     "songs": {
       "type": "array",
       "items": {

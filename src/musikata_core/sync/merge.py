@@ -351,8 +351,9 @@ class Outcome:
     """What the entries make of the library: the files and values (`library`), the files a rule
     moved to the trash, each with where it was (Move to trash, a song's old audio; a file of the
     same bytes as one that stays included), what lost (`conflicts`), the changes
-    passed by, for each path the paths and hashes its file was ever named by (`names`), and
-    those the files in the trash were (`gone`)."""
+    passed by, for each path the paths and hashes its file was ever named by (`names`), those
+    the files in the trash were (`gone`), and each file renamed beside another at one path,
+    with that plain path, which it takes back when the other goes (`renamed`)."""
 
     library: Library
     trashed: tuple[Trashed, ...]
@@ -360,6 +361,7 @@ class Outcome:
     passed: tuple[Passed, ...]
     names: Mapping[str, frozenset[tuple[str, str]]]
     gone: frozenset[tuple[str, str]] = frozenset()
+    renamed: Mapping[str, str] = field(default_factory=dict)  # each file renamed: its plain path
 
 
 # ---------- the rename
@@ -1555,6 +1557,11 @@ class _Landing:
             tuple(self.passed),
             names,
             frozenset(gone),
+            {
+                s.path: s.plain
+                for s in self.songs.values()
+                if s.plain is not None and s.path in files and s.sid not in self.merged
+            },  # fmt: skip
         )
 
 

@@ -1100,3 +1100,176 @@ def test_what_is_dropped_holds_everything_its_entries_had_seen():
     }  # a 3 apart from b 1
     seen[("b", 2)] = {"a": 3}
     assert replica.closed({"a": 3, "b": 1}, {}, entry, {"a": 3, "b": 2}) == {"a": 3, "b": 1}
+
+
+# ---------- the S9 review's findings (Dec 12)
+
+
+def test_a_value_saved_while_a_batch_writes_an_older_one_is_written_again():
+    """H3: a setting saved here while a batch carrying an older value of it runs (the engine
+    plans under the lock and runs without it): the store ends with the value that landed."""
+    w = World(2, 3)
+    w.found(0, {"a.flac": song_file("a")})
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    key = "tags.history_days"
+    w.value(0, "settings", {"setting": key, "value": 5})
+    while w._deliver():
+        pass
+    c1 = w.copy(1)
+    job = c1.replica.batch()
+    assert dict(job.values) == {(merge.SETTING, key): 5}
+    w.clock.ms += 1000
+    w.value(1, "settings", {"setting": key, "value": 9})  # saved while the batch runs
+    done = job.run(c1.disk, lambda s, k, v: replicas._write(c1, s, k, v), c1.disk.look)
+    w._take(1, c1.replica.ran(job, done))
+    w.settle()
+    w.heal()
+    for i in (0, 1):
+        c = w.copy(i)
+        assert c.replica.outcome.library.values[merge.SETTING, key] == 9
+        assert c.values[merge.SETTING, key] == 9, i
+
+
+def _newcomer_with_its_own(seed=1):
+    """A founder and a newcomer whose folder holds songs of its own: the same audio as the
+    founder's a.flac with its own tags, another file at b.flac, c's audio at another place, and
+    a file only it holds."""
+    w = World(2, seed)
+    a = song_file("a", title="founder's")
+    w.found(0, {"a.flac": a, "b.flac": song_file("b"), "c.flac": song_file("c", title="C")})
+    mine_a = dataclasses.replace(a, fields={"title": "newcomer's"}, sha256="1" * 64)
+    w.empty(1, {"a.flac": mine_a, "b.flac": song_file("other b", title="newcomer's b"),
+                "elsewhere/c.flac": song_file("c", title="C"),
+                "own.flac": song_file("own")})  # fmt: skip
+    return w
+
+
+def _until_taken(w):
+    w.connect(0, 1)
+    c = w.copy(1)
+    for _ in range(10_000):
+        if c.replica.filling is not None:
+            break
+        w._deliver()
+    assert c.replica.filling is not None and c.saved["base"].fill is not None
+
+
+@pytest.mark.parametrize("restart", [False, True])
+def test_a_newcomer_restarting_mid_fill_still_has_its_folder_compared(restart):
+    """H1: base.json keeps the fill under way (its sender's positions), so a newcomer that
+    stops between taking the snapshot and the fill's plan still plans it at its next start:
+    nothing of its own is written over or moved, the plan goes to the comparison."""
+    w = _newcomer_with_its_own()
+    _until_taken(w)
+    if restart:
+        w.restart(1)
+        w.scan(1)
+        w.connect(0, 1)
+    w.settle()
+    w.heal()
+    c = w.copy(1)
+    assert len(c.plans) == 1 and {h.mine.path for h in c.plans[0].held} >= {"a.flac", "b.flac"}
+    titles = {p: v[1].get("title") for p, v in w.disk(1).items()}
+    assert titles["a.flac"] == "newcomer's" and "elsewhere/c.flac" in titles
+    assert c.saved["base"].fill is None and c.replica.shown().snapshot == ""
+
+
+def test_a_fill_whose_plan_isnt_marked_done_is_planned_again_at_start():
+    """H1's second case: the holds are kept before the record, and the fill is marked done in
+    base.json last: a start between plans it again, to the same holds."""
+    w = _newcomer_with_its_own(2)
+    _until_taken(w)
+    c = w.copy(1)
+    kept = c.replica.save_base
+    c.replica.save_base = lambda b: b.fill is not None and kept(b)  # the last write lost
+    w.settle()
+    first = sorted(c.replica.aside.changes)
+    assert first and c.saved["base"].fill is not None
+    w.restart(1)
+    c.replica.save_base = kept
+    w.scan(1)
+    w.connect(0, 1)
+    w.settle()
+    assert len(c.plans) == 2 and sorted(c.replica.aside.changes) == first
+    assert c.saved["base"].fill is None
+
+
+def test_a_file_renamed_beside_another_holds_the_drop_until_it_takes_its_name_back():
+    """Two files moved apart to one path: the later is renamed with its computer's name (A8.11),
+    and the entries that renamed it stay (nothing is dropped) while it has that name, as only
+    they say it takes the plain name back once the other goes; then the drop goes on."""
+    w = two(64)
+    w.move(0, A, "Moved/x.flac")
+    w.move(1, B, "Moved/x.flac")
+    w.scan(0)
+    w.scan(1)
+    w.settle()
+    assert any("(" in p for p in w.disk(0))  # one renamed
+    w.drop()
+    w.settle()
+    w.drop()
+    assert all(base < top for base, top in _held(w, 0).values() if top)
+    w.to_trash(0, "Moved/x.flac")
+    w.settle()
+    assert "Moved/x.flac" in w.disk(0) and w.disk(0) == w.disk(1)  # the plain name back
+    w.drop()
+    w.settle()
+    w.drop()
+    assert all(base == top for base, top in _held(w, 0).values())
+    w.edit(1, C, year=1950)
+    w.scan(1)
+    w.settle()
+    assert w.disk(0) == w.disk(1)
+
+
+def test_a_run_stopped_for_a_scan_at_a_file_the_scan_doesnt_read_sets_it_aside_and_goes_on():
+    """H2: a newcomer keeps a folder of its own out of its library (.musikataignore) holding a
+    file at a name the library places: the run stops for a scan there, the scan logs nothing,
+    and the next run, told the scan looked there, sets that song aside; the rest arrive, and a
+    later edit too."""
+    w = World(2, 2)
+    files = {"Live/1.flac": song_file("live 1"), "Z/9.flac": song_file("z")}
+    w.found(0, {**files, **{f"B/{i}.flac": song_file(f"b{i}") for i in range(3)}})
+    w.empty(1, {"Live/1.flac": song_file("Laptop's own live take")})
+    w.copy(1).ignored.add("Live")
+    w.scan(1)
+    w.connect(0, 1)
+    w.settle()
+    c = w.copy(1)
+    assert "Z/9.flac" in c.disk.files and len(c.replica.aside.changes) == 1
+    assert c.disk.files["Live/1.flac"].hash == song_file("Laptop's own live take").hash
+    w.edit(0, "B/0.flac", year=1999)
+    w.scan(0)
+    w.settle()
+    assert c.disk.files["B/0.flac"].fields["year"] == 1999
+
+
+def test_an_excluded_folder_is_left_out_everywhere_and_never_logged_missing():
+    """H2, M1 (decided Dec 12): an exclusion travels to every copy; what the library holds under
+    the folder is neither placed nor trashed anywhere, the scans that then pass the folder by log
+    nothing of it, and sync goes on past it."""
+    w = World(2, 4)
+    w.found(0, {"Live/1.flac": song_file("live 1"), "Live/2.flac": song_file("live 2"),
+                "B/0.flac": song_file("b0")})  # fmt: skip
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    w.value(0, "exclude", {"path": "Live"})  # Desktop's Ignore this folder
+    w.settle()
+    w.scan(1)
+    w.add(1, "Zed/new.flac", song_file("new"))
+    w.add(1, "A first/new.flac", song_file("new first"))
+    w.scan(1)
+    w.edit(0, "B/0.flac", year=1999)
+    w.scan(0)
+    w.settle()
+    for i in (0, 1):
+        c = w.copy(i)
+        assert c.ignored == {"Live"} and {"Live/1.flac", "Live/2.flac"} <= set(c.disk.files)
+        assert {"Zed/new.flac", "A first/new.flac"} <= set(c.disk.files)
+        assert c.disk.files["B/0.flac"].fields["year"] == 1999
+        assert c.replica.shown().stopped == "" and not c.disk.trashed
+        kinds = {logs.read(d).kind for (k, _), d in c.keeper.entries.items()}
+        assert logs.MISSING not in kinds

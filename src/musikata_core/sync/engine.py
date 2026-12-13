@@ -71,7 +71,7 @@ import subprocess
 import sys
 import threading
 import uuid
-from collections.abc import Callable, Coroutine, Iterable, Mapping
+from collections.abc import Callable, Collection, Coroutine, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, tzinfo
@@ -621,6 +621,7 @@ class Engine:
         history_on: Callable[[], bool] = lambda: True,
         on_plan: Callable[[record.Plan], object] = lambda plan: None,
         index: db.Index | None = None,
+        held: Callable[[], Collection[str]] = tuple,
     ) -> None:
         self.folder, self.computer, self.config = folder, computer, config
         # the music folder in sync: the app's journal, the trash, the tags' writer (A3.4's), the
@@ -629,6 +630,7 @@ class Engine:
         self.journal, self._trash, self._write_tags, self._look = journal, trash, write_tags, look
         self._sizes, self._history_on, self.on_plan = sizes, history_on, on_plan
         self._index = index  # the app's index of the root: sync's scan keeps its reads there
+        self._held = held  # the songs R2.10.1's question holds (the app's): logged as nothing
         self.replica: replica.Replica | None = None
         self._rlock: threading.RLock = journal.lock if journal is not None else threading.RLock()
         self._worker: ThreadPoolExecutor | None = None
@@ -1522,7 +1524,8 @@ class Engine:
             others = tuple(self._member_names())
             self._job = "scan"
             self._spawn(self._folder_job(
-                lambda: _scan(root, reader, founding, others, self._now_ms), self._scanned
+                lambda: _scan(root, reader, founding, others, self._now_ms, self._held),
+                self._scanned,
             ), "scanning the music folder")  # fmt: skip
         else:
             with self._rlock:
@@ -1552,12 +1555,11 @@ class Engine:
         if rule is not None:
             self._call(lambda r: r.allow(rule))
 
-    def _scanned(self, found: tuple[int, dict[str, Row], dict[str, claim.Saves]]) -> None:
-        started, rows, saves = found
+    def _scanned(self, scan: replica.Scan) -> None:
         root = self._root
         assert isinstance(root, RootFolder)
         whole = lambda p: _whole(root.root, p)  # noqa: E731
-        self._call(lambda r: r.scanned(replica.Scan(started, rows, saves=saves, whole=whole)))
+        self._call(lambda r: r.scanned(replace(scan, whole=whole)))
 
     def _ran(self, job: replica.Batch, done: replica.Done) -> None:
         self._call(lambda r: r.ran(job, done))
@@ -2142,12 +2144,16 @@ def _scan(
     founding: bool,
     others: Iterable[str],
     now_ms: Callable[[], int],
-) -> tuple[int, dict[str, Row], dict[str, claim.Saves]]:
+    held: Callable[[], Collection[str]] = tuple,
+) -> replica.Scan:
     """Sync's scan of the folder, on the folder's thread (A8.12): when it began, every file the
-    scan doesn't skip as rows (each song's whole hash worked out when it founds the library), and
-    each sharer's saves (A8.18)."""
+    scan doesn't skip as rows (each song's whole hash worked out when it founds the library), the
+    folders a .musikataignore keeps out (R2.11.1) and the links that lead nowhere (R2.10), whose
+    songs it logs nothing of, the songs R2.10.1's question holds (`held`, the app's), and each
+    sharer's saves (A8.18)."""
     started = now_ms()
-    rows = folders.scan_rows(root.root, root.skip, read)
+    tree = scanner.Tree()
+    rows = folders.scan_rows(root.root, root.skip, read, tree)
     if isinstance(read, folders.Reader):
         read.scanned(rows)  # its reads kept in the index, for a restart (A8.12)
     if founding:
@@ -2157,7 +2163,9 @@ def _scan(
     for c in others:
         if os.path.exists(claim.shared_path(root.root, c)):
             saves[c] = claim.read_saves(root.root, c)
-    return started, rows, saves
+    excluded = scanner.ignored_folders(root.root, root.skip)
+    return replica.Scan(started, rows, held=tuple(held()), unreachable=sorted(tree.unreachable),
+                        excluded=excluded, saves=saves)  # fmt: skip
 
 
 def _settle[T](future: asyncio.Future[T], value: T) -> None:

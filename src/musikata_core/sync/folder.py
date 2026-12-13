@@ -211,10 +211,16 @@ class Reader:
         return replace(row, fields=dict(sorted(fields.items())))
 
 
-def scan_rows(root: str, skip: Iterable[str], read: Callable[[str], Row | None]) -> dict[str, Row]:
-    """Every file the scan doesn't skip (R20.15, `scanner.walk`), as the record's rows."""
+def scan_rows(
+    root: str,
+    skip: Iterable[str],
+    read: Callable[[str], Row | None],
+    tree: scanner.Tree | None = None,
+) -> dict[str, Row]:
+    """Every file the scan doesn't skip (R20.15, `scanner.walk`), as the record's rows; `tree`
+    gets what the walk went through (the links that lead nowhere among it)."""
     out = {}
-    for seen in scanner.walk(root, skip):
+    for seen in scanner.walk(root, skip, tree=tree):
         row = read(seen.path)
         if row is not None:
             out[seen.path] = row

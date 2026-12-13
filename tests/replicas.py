@@ -67,6 +67,7 @@ class Copy:
     plans: list[record.Plan] = field(default_factory=list)
     saved: dict[str, Any] = field(default_factory=dict)  # record, base, aside as last kept
     crash: int | None = None  # the next batch crashes before this many operations
+    ignored: set[str] = field(default_factory=set)  # its folders holding a .musikataignore
 
     @property
     def computer(self) -> str:
@@ -273,6 +274,7 @@ class World:
         assert r._kept(e) and r.record is not None
         rows = {p: x for p, x in r.record.rows.items() if p != path}
         r.keep_record(r.record.after(r.log, rows))
+        r.due = True  # its batch made, as the engine's `_grew` makes it after a save
         self._take(i, r.pump())
 
     def add(self, i: int, path: str, f: merge.File) -> None:
@@ -281,15 +283,17 @@ class World:
         d.local.add(f.sha256)
 
     def scan(self, i: int) -> None:
+        """Copy `i`'s scan: every file but those under a folder holding a .musikataignore,
+        which it names as excluded (`scanner.walk`, `scanner.ignored_folders`, as the engine's)."""
         c = self.copy(i)
-        rows = dict(rows_of(c.disk.files))
+        inside = record.within(c.ignored)
+        rows = {p: r for p, r in rows_of(c.disk.files) if not inside(p)}
         self.clock.ms += 1
         started = self.clock.ms + T0_MS
         self.clock.ms += 1
-        self._take(
-            i,
-            c.replica.scanned(replica.Scan(started, rows, whole=lambda p: c.disk.files[p].sha256)),
-        )
+        scan = replica.Scan(started, rows, excluded=sorted(c.ignored),
+                            whole=lambda p: c.disk.files[p].sha256)  # fmt: skip
+        self._take(i, c.replica.scanned(scan))
 
     def value(self, i: int, kind: str, change: dict[str, Any]) -> None:
         """Copy `i` logs a value kept beside the files (a setting, an exclusion, a colour, a
@@ -302,7 +306,12 @@ class World:
             c.values[merge.LIST, change["path"]] = change["lines"]
         else:
             scope, field_, value_of = merge._VALUES[kind]
-            c.values[scope, change[field_]] = value_of(change)
+            _write(c, scope, change[field_], value_of(change))
+        if kind == logs.EXCLUDE:  # the journal forgets the folder's rows (`rows_after`)
+            assert r.record is not None
+            inside = record.within([change["path"]])
+            rows = {p: x for p, x in r.record.rows.items() if not inside(p)}
+            r.keep_record(r.record.after(r.log, rows))
         self._take(i, r.pump())
         r.due = True
 
@@ -525,7 +534,11 @@ def _chains(keeper: MemoryKeeper) -> dict[str, list[logs.Entry]]:
 
 
 def _write(c: Copy, scope: str, key: str, value: Any) -> list[str]:
+    """A value written into copy `c`'s store, as `folder.Values` writes it: an exclusion is a
+    .musikataignore made or taken away (`Copy.ignored`), which its scan then honours."""
     c.values[scope, key] = value
+    if scope == merge.EXCLUDED:
+        (c.ignored.add if value else c.ignored.discard)(key)
     return []
 
 
