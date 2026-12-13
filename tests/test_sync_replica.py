@@ -66,6 +66,34 @@ def test_an_edit_goes_both_ways():
     assert any("Found on Desktop" in e.description for e in w.copy(0).history)
 
 
+def test_fields_and_other_frames_changed_together_reach_the_other_copy_both():
+    """A8.12 (decision 1 of Dec 12): MusiKata's fields and another program's frames edited in
+    one go log both, and the other copy ends with both; neither copy plans an outside change
+    again after it."""
+    w = World(2, 41)
+    w.found(0, {p: dataclasses.replace(f, nonsound=replicas.digest(f"{p} frames"))
+                for p, f in SONGS.items()})  # fmt: skip
+    w.empty(1)
+    w.connect(0, 1)
+    w.settle()
+    w.edit(1, A, year=2002)
+    w.other_frames(1, A, "replaygain")
+    w.scan(1)
+    w.settle()
+    mine, theirs = w.copy(1).disk.files[A], w.copy(0).disk.files[A]
+    assert theirs.fields["year"] == 2002 and theirs.nonsound == mine.nonsound
+    kinds = [e.kind for (_, _), data in sorted(w.copy(1).keeper.entries.items())
+             for e in [logs.read(data)]]  # fmt: skip
+    assert kinds.count(logs.OUTSIDE) == 1 and logs.TAGS in kinds
+    held = [len(w.copy(i).keeper.entries) for i in (0, 1)]
+    files = [dict(w.copy(i).disk.files) for i in (0, 1)]
+    for i in (0, 1):
+        w.scan(i)
+    w.settle()
+    assert [len(w.copy(i).keeper.entries) for i in (0, 1)] == held  # nothing logged again
+    assert [dict(w.copy(i).disk.files) for i in (0, 1)] == files  # nor written again
+
+
 def test_a_move_a_trash_and_a_new_file_go_across():
     w = two(2)
     w.move(0, A, "Moved/01 Tidewater.flac")
@@ -510,21 +538,6 @@ def test_a_batch_json_that_cant_be_read_is_a_cut_and_the_folder_takes_a_fresh_id
     assert r.recover(None, w.copy(1).disk.look)
 
 
-def test_a_tag_writes_fingerprint_is_the_librarys_and_a_saves_keeps_its_rows():
-    """A tag write changes the bytes outside the audio: never an outside change (A8.12)."""
-    w = two(21)
-    r = w.copy(1).replica
-    was = Row(A, 1, SONGS[A].hash, None, "e" * 64, dict(SONGS[A].fields))
-    r.record = r.record.after(r.log, {**r.record.rows, A: was})
-    moved = Row(A, 1, was.hash, None, "f" * 64, dict(was.fields))
-    assert r.saved(moved, was).nonsound == was.nonsound
-    assert r.alias(moved).nonsound == was.nonsound
-    assert r.saved(None, was) is None
-    assert r.saved(moved, None) is moved
-    r.keep_record(r.record)
-    assert r.record.extra[replica.ALIASES] == {"f" * 64: was.nonsound}
-
-
 def test_what_couldnt_be_saved_or_made_is_said_and_sync_goes_on(caplog):
     w = World(2, 22)
     c = w._make(0, SONGS, True)
@@ -687,13 +700,6 @@ def test_recovery_before_any_record_and_an_allow_that_cant_be_kept():
     assert c.replica.recover(apply.batch_doc([], c.computer, 0), c.disk.look)
     c.keeper.fail.add("keep")
     assert not c.replica.allow(names.WINDOWS_NTFS).batch
-
-
-def test_a_saves_file_read_again_with_its_fingerprint_unchanged_needs_no_alias():
-    w = two(34)
-    r = w.copy(1).replica
-    was = Row(A, 1, SONGS[A].hash, None, "e" * 64, {})
-    assert r.saved(was, was) == was and r.aliases == {}
 
 
 def test_a_large_entry_goes_in_data_frames():

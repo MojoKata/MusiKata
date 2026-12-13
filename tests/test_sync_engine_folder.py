@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import shutil
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,7 @@ from test_sync_engine import (  # noqa: F401 (fixtures)
 )
 from waits import WAIT_S
 
-from musikata_core import scanner, settings
+from musikata_core import db, scanner, settings
 from musikata_core.sync import apply, claim, folder, merge, record, store
 from musikata_core.sync import journal as journals
 from musikata_core.sync import log as logs
@@ -205,6 +206,56 @@ def test_the_scans_read_comes_from_the_last_read_while_size_and_time_hold(tmp_pa
     assert counted("a.wav").fields["title"] == "B" and len(reads) == 2
     assert counted("gone.wav") is None
     assert counted.full(str(root / "a.wav")).fields["title"] == "B"
+
+
+@pytest.mark.realdisk
+def test_a_restart_reads_nothing_for_the_files_unchanged_since_the_last_scan(tmp_path):
+    """A8.12 (decision 2 of Dec 12): the scan's reads kept in the index (`sync_read`), so the
+    reader a restart makes reads only a file changed since; a file gone is taken out, and a
+    kept read that can't be read back is read again."""
+    root = tmp_path / "music"
+    for i, name in enumerate(("a.wav", "b.wav", "c.wav")):
+        wav(str(root / name), i + 1, title=name)
+    (root / "notes.txt").write_text("hi")
+    index = db.Index(str(tmp_path / "musikata.db"))
+    try:
+        first = folder.Reader(str(root), reads=folder.Reads(index))
+        rows = folder.scan_rows(str(root), (), first)
+        first.scanned(rows)
+        assert first.looked == 4
+        again = folder.Reader(str(root), reads=folder.Reads(index))  # the restart
+        assert folder.scan_rows(str(root), (), again) == rows and again.looked == 0
+        save_tags(str(root / "b.wav"), {"title": "B"}, audio_hash=scanner.audio_hash)
+        os.remove(root / "c.wav")
+        changed = folder.scan_rows(str(root), (), again)
+        assert again.looked == 1 and changed["b.wav"].fields["title"] == "B"
+        again.scanned(changed)
+        kept = dict(index.read().execute("SELECT path, row FROM sync_read").fetchall())
+        assert sorted(kept) == ["a.wav", "b.wav", "notes.txt"]
+        assert json.loads(kept["b.wav"])["fields"]["title"] == "B"
+        index.write(lambda c: c.execute("UPDATE sync_read SET row = '{' WHERE path = 'a.wav'"))
+        index.write(lambda c: None).result()
+        third = folder.Reader(str(root), reads=folder.Reads(index))
+        assert folder.scan_rows(str(root), (), third) == changed and third.looked == 1
+    finally:
+        index.close()
+
+
+def test_kept_reads_that_cant_be_reached_are_read_again_and_said(tmp_path, caplog):
+    """The index failing (a disk error, a table gone): every file is read again, and a read not
+    kept is said; the scan goes on either way."""
+
+    class Broken:
+        def read(self):
+            raise sqlite3.OperationalError("no such table: sync_read")
+
+        def write(self, fn):
+            raise sqlite3.OperationalError("disk I/O error")
+
+    reads = folder.Reads(Broken())
+    assert reads.load() == {}
+    reads.save({}, ["a.wav"])
+    assert "read again" in caplog.text and "couldn't be kept" in caplog.text
 
 
 @pytest.mark.realdisk

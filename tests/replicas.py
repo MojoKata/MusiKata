@@ -214,6 +214,16 @@ class World:
         d.files[path] = dataclasses.replace(f, fields=new, sha256=digest(f"{f.sha256} {new}"))
         d.local.add(d.files[path].sha256)
 
+    def other_frames(self, i: int, path: str, what: str) -> None:
+        """Another program's frames changed in a song on copy `i` (ReplayGain, its own): its
+        fingerprint and its whole hash, its fields as they were (A8.12)."""
+        d = self.copy(i).disk
+        f = d.files[path]
+        d.files[path] = dataclasses.replace(
+            f, nonsound=digest(f"{what} other frames"), sha256=digest(f"{f.sha256} {what}")
+        )
+        d.local.add(d.files[path].sha256)
+
     def move(self, i: int, path: str, to: str) -> None:
         d = self.copy(i).disk
         d.files[to] = d.files.pop(path)
@@ -496,4 +506,4 @@ def same(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return a == b
 
 
-__all__ = ["World", "apply", "record"]
+__all__ = ["World", "apply", "digest", "record"]

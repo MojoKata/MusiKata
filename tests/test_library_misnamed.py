@@ -114,8 +114,8 @@ def test_a_file_whose_bytes_are_another_kind_isnt_read_as_its_name_says(tmp_path
     wav(tmp_path / "Signal Fires.mp3", 3)
     shutil.copy(tmp_path / "Signal Fires.mp3", tmp_path / "Right.wav")
     asked = []
-    real = scanner.read_tags
-    monkeypatch.setattr(scanner, "read_tags", lambda p, *a: asked.append(p) or real(p, *a))
+    real = scanner.read_whole
+    monkeypatch.setattr(scanner, "read_whole", lambda f, p: asked.append(p) or real(f, p))
     r = _read(tmp_path, "Signal Fires.mp3")
     assert asked == [] and r.tags is None and r.info is None
     assert (r.cause, r.head_kind) == (misnamed.CAUSE, "wav")
@@ -252,8 +252,8 @@ def test_the_songs_an_index_had_are_looked_at_once_by_their_first_bytes_alone(li
         with open(path, "rb") as f:
             return f.read(64)
 
-    real = scanner.read_tags
-    monkeypatch.setattr(scanner, "read_tags", lambda *a: pytest.fail("read whole"))
+    real = scanner.read_whole
+    monkeypatch.setattr(scanner, "read_whole", lambda *a: pytest.fail("read whole"))
     with ThreadPoolExecutor(1) as pool:
 
         def workers():
@@ -262,7 +262,7 @@ def test_the_songs_an_index_had_are_looked_at_once_by_their_first_bytes_alone(li
 
         assert scanner.check_heads(str(music), index, workers, limit=4, head=head) == (4, 0)
         assert pools == []  # nothing misnamed among them: no worker asked for
-        monkeypatch.setattr(scanner, "read_tags", real)
+        monkeypatch.setattr(scanner, "read_whole", real)
         assert scanner.check_heads(str(music), index, workers, limit=4, head=head) == (2, 1)
         assert scanner.check_heads(str(music), index, workers, limit=4, head=head) == (0, 0)
     assert sorted(looked) == ["0.wav", "1.wav", "2.wav", "3.wav", "4.wav", "Signal Fires.mp3"]

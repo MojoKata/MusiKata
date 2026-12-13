@@ -802,9 +802,11 @@ def difference(
         nonsound = now.nonsound if now.nonsound is not None else before.nonsound
         if fields:
             out[logs.TAGS].append(_named(now) | {"fields": fields})
-            return replace(now, nonsound=nonsound)
+        # the fingerprint leaves MusiKata's fields out: a change of it is another program's
+        # frames, logged beside the fields' (a whole hash, which holds the fields, tells only
+        # while they stay)
         outside = nonsound != before.nonsound and before.nonsound is not None
-        if before.nonsound is None and None not in (before.sha256, now.sha256):
+        if before.nonsound is None and None not in (before.sha256, now.sha256) and not fields:
             outside = before.sha256 != now.sha256  # no fingerprint yet: its bytes tell
         if outside:
             done = hashed(now)

@@ -265,10 +265,10 @@ def test_a_reader_failing_in_a_way_no_one_expected_is_a_row_not_a_failed_scan(
     """A bug in reading one file (the MP4 reader once took iTunes' cpil, a bool, for a list) costs
     that file, listed with what went wrong, and never the rest of the scan."""
 
-    def broken(path):
+    def broken(fh, path):
         raise TypeError("'bool' object is not subscriptable")
 
-    monkeypatch.setattr(scanner, "read_tags", broken)
+    monkeypatch.setattr(scanner, "read_whole", broken)
     _touch(str(tmp_path / "a.m4a"))
     r = scanner.read_one(str(tmp_path), scanner.Seen("a.m4a", 1, 1))
     assert r.error == "TypeError: 'bool' object is not subscriptable" and r.tags is None
@@ -340,17 +340,17 @@ def test_every_scan_reads_again_a_file_that_failed_though_it_didnt_change(
     music, index = lib
     wav(music / "A" / "1.wav", 1, "One")
     wav(music / "A" / "2.wav", 2, "Two")
-    read_tags = scanner.read_tags
+    read_whole = scanner.read_whole
 
-    def refused(path):
+    def refused(fh, path):
         if path.endswith("2.wav"):
             raise PermissionError(13, "Permission denied", path)
-        return read_tags(path)
+        return read_whole(fh, path)
 
-    monkeypatch.setattr(scanner, "read_tags", refused)
+    monkeypatch.setattr(scanner, "read_whole", refused)
     known = _scan(music, index).folders
     assert _rows(index)["A/2.wav"][1:] == (None, "Permission denied")
-    monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
+    monkeypatch.setattr(scanner, "read_whole", read_whole)  # the permission fixed
     res = _scan(music, index, _scope("A", known=known) if partial else None)
     assert [s.path for s in res.read] == ["A/2.wav"] and (res.changed, res.unreadable) == (1, 0)
     assert _rows(index)["A/2.wav"][1:] == ("Two", None)
@@ -861,14 +861,14 @@ def test_an_ignore_file_that_cant_be_removed_says_so(tmp_path, caplog):
 def test_a_file_read_again_that_reads_is_a_song_like_any_other(lib, monkeypatch):
     music, index = lib
     wav(music / "A" / "1.wav", 1, "One")
-    read_tags = scanner.read_tags
+    read_whole = scanner.read_whole
 
-    def denied(path):
+    def denied(fh, path):
         raise PermissionError(13, "Permission denied", path)
 
-    monkeypatch.setattr(scanner, "read_tags", denied)
+    monkeypatch.setattr(scanner, "read_whole", denied)
     _scan(music, index)
-    monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
+    monkeypatch.setattr(scanner, "read_whole", read_whole)  # the permission fixed
     with ThreadPoolExecutor(1) as pool:
         r = scanner.read_again(str(music), index, pool, "A/1.wav")
     assert r is not None and r.error is None

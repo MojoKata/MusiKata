@@ -77,7 +77,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, tzinfo
 from typing import Any, Protocol
 
-from musikata_core import roots, scanner
+from musikata_core import db, roots, scanner
 from musikata_core.clock import Clock, SystemClock
 from musikata_core.sync import (
     apply,
@@ -620,6 +620,7 @@ class Engine:
         sizes: tuple[int, int] = (transfer.PART, transfer.SPAN),
         history_on: Callable[[], bool] = lambda: True,
         on_plan: Callable[[record.Plan], object] = lambda plan: None,
+        index: db.Index | None = None,
     ) -> None:
         self.folder, self.computer, self.config = folder, computer, config
         # the music folder in sync: the app's journal, the trash, the tags' writer (A3.4's), the
@@ -627,6 +628,7 @@ class Engine:
         # is kept, and a fill's plan's taker (#180's comparison)
         self.journal, self._trash, self._write_tags, self._look = journal, trash, write_tags, look
         self._sizes, self._history_on, self.on_plan = sizes, history_on, on_plan
+        self._index = index  # the app's index of the root: sync's scan keeps its reads there
         self.replica: replica.Replica | None = None
         self._rlock: threading.RLock = journal.lock if journal is not None else threading.RLock()
         self._worker: ThreadPoolExecutor | None = None
@@ -1344,7 +1346,8 @@ class Engine:
         if not library:
             return
         found = folders.load(root.root, library, self._now_ms(), self._identity)
-        reader = self._reader = folders.Reader(root.root, self._look)
+        reads = folders.Reads(self._index) if self._index is not None else None
+        reader = self._reader = folders.Reader(root.root, self._look, reads=reads)
         files = transfer.DiskFiles(root.root)
         self._record_state, self._aside_file = found.record_file.state, found.aside_file
         self._listings_file = store.load_listings(root.root)
@@ -1375,7 +1378,6 @@ class Engine:
             history_=lambda e: journals.keep_history(root.root, e, self._history_on()),
             blobs=files.blobs, on_plan=self._on_plan, new_identity=self._identity,
         )  # fmt: skip
-        reader.alias = r.alias
         r.kept = self._listings_file.kept.listings
         self._kept_listings = r.kept
         self.replica = r
@@ -1436,17 +1438,10 @@ class Engine:
         return True
 
     def _saved_look(self, path: str) -> Row | None:
-        """The journal's read of a file a save wrote (on its thread, holding the lock): a song
-        keeps the fingerprint its row had, here or where it was moved from (A8.12)."""
-        r, reader = self.replica, self._reader
-        if r is None or reader is None:
-            return None
-        row = reader(path)
-        rows = r.record.rows if r.record is not None else {}
-        was = rows.get(path)
-        if was is None and row is not None and row.song:
-            was = next((x for x in rows.values() if x.hash == row.hash), None)
-        return r.saved(row, was)
+        """The journal's read of a file a save wrote (on its thread, holding the lock): as the
+        scan reads it (A8.12)."""
+        reader = self._reader
+        return reader(path) if reader is not None else None
 
     def _journal_saved(self, rec: record.Record) -> None:
         """A save logged through the journal (on its thread, holding the lock): the record it
@@ -2140,6 +2135,8 @@ def _scan(
     each sharer's saves (A8.18)."""
     started = now_ms()
     rows = folders.scan_rows(root.root, root.skip, read)
+    if isinstance(read, folders.Reader):
+        read.scanned(rows)  # its reads kept in the index, for a restart (A8.12)
     if founding:
         rows = {p: r if r.sha256 else replace(r, sha256=_whole(root.root, p))
                 for p, r in rows.items()}  # fmt: skip

@@ -78,7 +78,7 @@ from musikata_core.sync.merge import canonical, nfc
 from musikata_core.sync.record import Row
 from musikata_core.tags import EXTENSIONS, Picture, TagReadError, Tags, Written, compose
 from musikata_core.tags import pictures as read_pictures
-from musikata_core.tags import read as read_tags
+from musikata_core.tags.read import read_whole
 
 log = logging.getLogger(__name__)
 
@@ -167,16 +167,17 @@ def looker(root: str) -> Callable[[str], Row | None]:
                 return None
             size = os.path.getsize(full)
             if os.path.splitext(full)[1].lower() in EXTENSIONS:
-                try:
-                    tags, info = read_tags(full)
-                    audio, nonsound = scanner.hashes(full, info.kind)
-                    pictures = read_pictures(full)
-                except TagReadError:
-                    pass
-                else:
-                    typed = info.kind not in ("aac", "alac")
-                    return Row(path, size, audio, None, nonsound,
-                               tag_fields(tags, pictures, typed))  # fmt: skip
+                with open(full, "rb") as fh:  # its tags and both hashes from one opening
+                    try:
+                        whole = read_whole(fh, full)
+                    except TagReadError:
+                        pass
+                    else:
+                        audio, nonsound = scanner.song_hashes(fh, size, whole.info.kind,
+                                                              whole.others)  # fmt: skip
+                        typed = whole.info.kind not in ("aac", "alac")
+                        return Row(path, size, audio, None, nonsound,
+                                   tag_fields(whole.tags, whole.pictures, typed))  # fmt: skip
             return Row(path, size, None, scanner.whole_hash(full))
         except OSError as e:
             log.warning("couldn't read %s for the song record: %s", path, e)

@@ -86,7 +86,6 @@ BASE_FORMAT = 1  # base.json's
 FILL, BACK = "fill", "back"  # why a snapshot is wanted: a first fill, or compared back in
 VALUES = "values"  # record.json's field: the values this copy's stores were last given
 VALUED = "valued"  # record.json's field: this copy's own log, its values counted to here
-ALIASES = "nonsound"  # record.json's field: each fingerprint a tag write left, to its library's
 WRITTEN = frozenset({merge.SETTING, merge.EXCLUDED, merge.RULE, merge.COLOUR, merge.LIST})
 
 Item = wire.Message | wire.Data
@@ -523,14 +522,6 @@ class Replica:
         self.kept: tuple[listings.Listing, ...] = ()
         self.unnamed: tuple[listings.Listing, ...] = ()
         self.events: list[tuple[str, object]] = []  # the log's and the transfer's, by the other
-        # a song's fingerprint as its file reads once sync or a save wrote its tags, to the one
-        # its library has (`alias`): a tag written changes the bytes outside the audio, which
-        # is never a change outside MusiKata's fields (A8.12)
-        found = record_.extra.get(ALIASES) if record_ is not None else None
-        self.aliases: dict[str, str] = {
-            k: v for k, v in (found.items() if isinstance(found, dict) else ())
-            if isinstance(k, str) and isinstance(v, str)
-        }  # fmt: skip
         self.theirs = False  # another computer holds the shared folder's claim: nothing synced
         self.unheard = False  # a scan waited for a member's word: done again once one is heard
         self.cut = False  # a batch.json left that couldn't be read: a fresh identity (A8.12)
@@ -550,11 +541,10 @@ class Replica:
         return e
 
     def keep_record(self, rec: record.Record) -> None:
-        """The record taken (a batch's, a scan's, or a save's through the journal) and kept, with
-        the fingerprints its tag writes left (`aliases`) of the songs it still holds."""
-        held = {r.nonsound for r in rec.rows.values() if r.nonsound is not None}
-        self.aliases = {k: v for k, v in self.aliases.items() if v in held}
-        rec = replace(rec, extra={**rec.extra, ALIASES: dict(sorted(self.aliases.items()))})
+        """The record taken (a batch's, a scan's, or a save's through the journal) and kept; a
+        development build's aliases of fingerprints (`nonsound`) dropped: the fingerprint leaves
+        MusiKata's fields out, so a tag written never changes it (A8.12)."""
+        rec = replace(rec, extra={k: v for k, v in rec.extra.items() if k != "nonsound"})
         self.record = rec
         self.written_ms = self.now_ms()
         if not self.save_record_(rec):
@@ -860,13 +850,8 @@ class Replica:
         for p, r in done.rows.items():
             if r is None:
                 rows.pop(p, None)
-                continue
-            logical = rows[p].nonsound if p in rows else None
-            if r.song and logical is not None and r.nonsound not in (None, logical):
-                assert r.nonsound is not None
-                self.aliases[r.nonsound] = logical  # its tags written: no outside change
-                r = replace(r, nonsound=logical)
-            rows[p] = r
+            else:
+                rows[p] = r
         rec = self.record.after(self.log, rows)
         written = dict(job.written) | dict(done.values)
         rec = with_values(rec, written) if written else rec
@@ -1041,7 +1026,7 @@ class Replica:
                 break
             logged.append(change)
         else:
-            self.keep_record(rec.after(self.log, self._logical(rec.rows, diff)))
+            self.keep_record(rec.after(self.log, diff.rows))
             entry = journal.found_entry(rec.rows, logged, self.name(), self.computer,
                                         self.clock.now())  # fmt: skip
             if entry is not None:
@@ -1052,18 +1037,6 @@ class Replica:
         if logged or scan.saves:
             out.batch = self.due = True
             out.take(self.pump())
-
-    def _logical(self, before: Mapping[str, Row], diff: record.Difference) -> dict[str, Row]:
-        """The scan's rows as the record keeps them: a song whose tags were written here (no
-        `outside` logged of it) keeps the fingerprint it had, its file's new one an alias."""
-        outside = {str(c.get("path")) for x in diff.changes if x.kind == logs.OUTSIDE
-                   for c in x.changes}  # fmt: skip
-        by_hash = {r.hash: r for r in before.values() if r.hash is not None}
-        rows = dict(diff.rows)
-        for p, r in diff.rows.items():
-            if r.song and p not in outside:
-                rows[p] = self.saved(r, before.get(p) or by_hash.get(r.hash or "")) or r
-        return rows
 
     def _took_entry(self, e: logs.Entry) -> None:
         self._kept(e)
@@ -1096,22 +1069,6 @@ class Replica:
             out.batch = self.due = True
             out.take(self.pump())
         return out
-
-    def alias(self, row: Row) -> Row:
-        """A row as the scan reads it, its fingerprint the library's where a tag write here left
-        it otherwise (`aliases`)."""
-        logical = self.aliases.get(row.nonsound or "") if row.song else None
-        return row if logical is None else replace(row, nonsound=logical)
-
-    def saved(self, row: Row | None, was: Row | None) -> Row | None:
-        """A file a save wrote as the journal reads it again: a song keeps the fingerprint it
-        had (`was`, its row before), as a save writes only tags."""
-        if row is None or not row.song or was is None or was.nonsound is None:
-            return row
-        if row.nonsound not in (None, was.nonsound):
-            assert row.nonsound is not None
-            self.aliases[row.nonsound] = was.nonsound
-        return replace(row, nonsound=was.nonsound)
 
     # ----- pause, the limit
 
