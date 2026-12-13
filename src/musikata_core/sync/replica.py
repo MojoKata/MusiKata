@@ -963,7 +963,8 @@ class Replica:
         # changed: no plan (M7 of the S9 review: 2 s at 50,000 songs). A save's own entries
         # land too (a merge rule may act on them here: a renamed file's name back after a trash)
         sign = self._signature(applied)
-        if self.clean and self.filling is None and sign == self.planned_sign:
+        if (self.clean and self.filling is None and sign == self.planned_sign
+                and self.record is self.ran_record):  # fmt: skip
             return None
         self.planned_sign = sign
         entries = self.applied_entries(applied)
@@ -1010,11 +1011,11 @@ class Replica:
                      written=written, upto=upto, recorded=self.record.rows)  # fmt: skip
 
     def _signature(self, applied: Mapping[str, int]) -> tuple[Any, ...]:
-        """What a plan reads: the entries applied, whether the record is still the one the last
-        batch left, the changes set aside and those to try again, the files fetched, the values
-        written, where a scan looked, the names' rule and the members."""
+        """What a plan reads but the record (the one the last batch left, `ran_record`): the
+        entries applied, the changes set aside and those to try again, the files fetched, the
+        values written, where a scan looked, the names' rule and the members."""
         return (
-            tuple(sorted(applied.items())), self.record is self.ran_record,
+            tuple(sorted(applied.items())),
             tuple(sorted((k, repr(v)) for k, v in self.aside.changes.items())),
             self.retry, self.fetched, merge.canonical(sorted(
                 [list(k), v] for k, v in written_values(self.record).items())),

@@ -11,7 +11,7 @@ import dataclasses
 
 import pytest
 import replicas
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 from replicas import World
 from replicas import song as song_file
@@ -1555,3 +1555,80 @@ def test_a_batch_with_nothing_new_makes_no_plan_and_a_saves_record_waits(monkeyp
     w.to_trash(1, C)  # a save here lands too: planned (a merge rule may act on it here)
     w.settle()
     assert len(planned) > n
+
+
+def _interleaved(w, i, rng):
+    """Copy `i`'s batch planned, then a save, a value or an edit made on it (as the journal or
+    the user does while the batch runs off the lock), then the batch run and ended."""
+    c = w.copy(i)
+    job = c.replica.batch()
+    if job is None:
+        return
+    files = sorted(c.disk.files)
+    what = rng.choice(["trash", "value", "edit", "none"])
+    if what == "trash" and files:
+        w.to_trash(i, rng.choice(files))
+    elif what == "value":
+        w.value(i, "settings", {"setting": "tags.history_days", "value": rng.randrange(1, 9)})
+    elif what == "edit" and files:
+        w.edit(i, rng.choice(files), year=rng.randrange(1990, 2000))
+    c.disk.ops, c.disk.crash_at = 0, None
+    done = job.run(c.disk, lambda s, k, v, c=c: replicas._write(c, s, k, v), c.disk.look)
+    w._take(i, c.replica.ran(job, done))
+    if what == "edit":
+        w.scan(i)  # one job at a time: the scan after the batch
+
+
+@pytest.mark.slow
+@settings(deadline=None)
+@given(st.integers(0, 2**32 - 1), st.integers(10, 40), st.booleans())
+@example(285, 40, True)  # the drop over a trash still to make (found by the S9 review's driver)
+@example(3215, 40, True)  # the drop over a file renamed beside another
+def test_any_scenario_with_restarts_saves_mid_batch_and_a_late_copy_converges(seed, ops, late):
+    """The S9 review's driver (conv.py): beside `World.random`, a restart at any moment, a
+    second connection to one copy, a save or an edit between a batch's plan and its run, and a
+    copy that joins late (restarting mid-fill as it may); once healed, every copy's folder,
+    values and stores are the same, and nothing was placed unchecked."""
+    w = World(3, seed)
+    w.found(0, {f"A/{i}.flac": song_file(f"s{i}", title=f"T{i}") for i in range(6)})
+    w.empty(1)
+    if not late:
+        w.empty(2)
+    w.connect_all()
+    w.settle()
+    rng = w.rng
+    for _ in range(ops):
+        live = [i for i, c in enumerate(w.copies) if c is not None]
+        i = rng.choice(live)
+        r = rng.random()
+        if w.copies[2] is None and r < 0.15:
+            w.empty(2)
+            w.connect_all()
+        elif r < 0.12:
+            w.restart(i)
+            w.scan(i)
+        elif r < 0.2:
+            others = [j for j in live if j != i]
+            if others:
+                w.connect(i, rng.choice(others))
+        elif r < 0.45:
+            _interleaved(w, i, rng)
+        elif w.copies[2] is None:  # `random` takes every copy: until the late one, an edit
+            files = sorted(w.copy(i).disk.files)
+            if files:
+                w.edit(i, rng.choice(files), year=rng.randrange(1990, 2000))
+                w.scan(i)
+        else:
+            w.random(1)
+        w.clock.ms += rng.randrange(1, 2000)
+        w.step(rng.randrange(0, 30))
+    if w.copies[2] is None:
+        w.empty(2)
+    w.heal()
+    w.heal()
+    assert w.disk(0) == w.disk(1) == w.disk(2)
+    landed = [dict(w.copy(i).replica.outcome.library.values) for i in range(3)]
+    assert landed[0] == landed[1] == landed[2]
+    for i in range(3):
+        assert {k: v for k, v in w.copy(i).values.items() if k in landed[i]} == landed[i]
+        assert not w.copy(i).disk.unchecked
