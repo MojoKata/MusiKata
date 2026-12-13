@@ -65,6 +65,32 @@
       "items": {
         "$ref": "#/$defs/row"
       }
+    },
+    "values": {
+      "description": "the values kept beside the files this copy's own stores were last given by sync (A8.13): each its scope, key and value",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {}
+        ],
+        "minItems": 3,
+        "maxItems": 3
+      }
+    },
+    "nonsound": {
+      "description": "each non-sound fingerprint a tag write left in a song's file (sync's or a save's), to the one its library has: never a change outside MusiKata's fields (A8.12)",
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{64}$"
+      }
     }
   },
   "required": [

@@ -70,16 +70,38 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import uuid
 from collections.abc import Callable, Coroutine, Iterable, Mapping
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, tzinfo
 from typing import Any, Protocol
 
 from musikata_core import roots, scanner
 from musikata_core.clock import Clock, SystemClock
+from musikata_core.sync import (
+    apply,
+    claim,
+    firewall,
+    keys,
+    lan,
+    merge,
+    names,
+    net,
+    pairing,
+    peers,
+    record,
+    replica,
+    session,
+    store,
+    transfer,
+)
+from musikata_core.sync import aside as asides
 from musikata_core.sync import cluster as clusters
-from musikata_core.sync import firewall, keys, lan, net, pairing, peers, session, store
+from musikata_core.sync import folder as folders
+from musikata_core.sync import journal as journals
+from musikata_core.sync import log as logs
+from musikata_core.sync.record import Row
 from musikata_core.sync.session import Cluster, Me
 
 log = logging.getLogger(__name__)
@@ -102,6 +124,8 @@ class Config:
     name: str = "MusiKata"
     addresses: tuple[tuple[str, int], ...] = ()
     never_reached: bool = True
+    paused: bool = False  # Pause sync (R20.19)
+    limit: float | None = None  # the speed limit in MB/s; None: Off
 
 
 @dataclass(frozen=True)
@@ -130,6 +154,11 @@ class State:
     cluster: Standing | None = None  # this copy's cluster, when it holds one's records
     notice: Notice | None = None  # why this copy is out (S11), until closed
     index: str = ""  # the key of the music folder's index (A2.9): another once it took an id
+    folder: replica.Shown | None = None  # the folder's side of sync, once it is in its cluster
+    colours: tuple[tuple[str, str], ...] = ()  # each member's colour set, by computer (A8.19)
+    claimed_by: str = ""  # another sharer syncs this folder (A8.18): "Synced by Studio-PC"
+    copies: tuple[tuple[str, str], ...] = ()  # each member's state (`replica.copy_state`)
+    doing: str = ""  # the folder's state (`replica.folder_state`), "" until it syncs
 
 
 @dataclass(frozen=True)
@@ -584,8 +613,37 @@ class Engine:
         instance: Callable[[], str] = net.instance_name,
         ask_public: Callable[[], lan.Verdict] | None = None,
         net_options: Mapping[str, Any] | None = None,
+        journal: journals.Journal | None = None,
+        trash: Callable[[str], bool | str | None] = lambda full: None,
+        write_tags: Callable[[str, Mapping[str, Any]], None] | None = None,
+        look: Callable[[str], Row | None] | None = None,
+        sizes: tuple[int, int] = (transfer.PART, transfer.SPAN),
+        history_on: Callable[[], bool] = lambda: True,
+        on_plan: Callable[[record.Plan], object] = lambda plan: None,
     ) -> None:
         self.folder, self.computer, self.config = folder, computer, config
+        # the music folder in sync: the app's journal, the trash, the tags' writer (A3.4's), the
+        # scan's read of a file (tests pass fakes), the transfer's sizes, whether the history
+        # is kept, and a fill's plan's taker (#180's comparison)
+        self.journal, self._trash, self._write_tags, self._look = journal, trash, write_tags, look
+        self._sizes, self._history_on, self.on_plan = sizes, history_on, on_plan
+        self.replica: replica.Replica | None = None
+        self._rlock: threading.RLock = journal.lock if journal is not None else threading.RLock()
+        self._worker: ThreadPoolExecutor | None = None
+        self._job = ""  # the folder's job under way: "probe", "scan", "batch"
+        self._probe_wanted = self._scan_wanted = self._force = False
+        self._reader: folders.Reader | None = None
+        self._disk: apply.Folder | None = None
+        self._record_state = store.MISSING
+        self._aside_file: store.AsideFile | None = None
+        self._listings_file: store.ListingsFile | None = None
+        self._kept_listings: tuple[Any, ...] = ()
+        self._fill_plan: record.Plan | None = None
+        self._watch = claim.Watch()
+        self._claim_at = 0.0
+        self._claimed_by = ""
+        self._wake_r: asyncio.Event | None = None
+        self._folder_timer: asyncio.Task[None] | None = None
         self.cluster, self.names = cluster or Cluster(), dict(names or {})
         self._root, self._zone, self._new_key, self._random = root, zone, new_key, random
         self.clock = clock if clock is not None else SystemClock()
@@ -689,6 +747,7 @@ class Engine:
             await self.net.drain()  # whatever the end got to, no socket is left open
 
     async def _end(self) -> None:
+        self._close_folder()
         if self.net is not None and self.peers is not None:
             self.net.act(self.peers.turn_off())
             await self.net.close()
@@ -737,12 +796,14 @@ class Engine:
             on_event=self._event,
             pairing_for=self._pairing_for,
             may_send=self._may_send,
+            passes=replica.TYPES,
             **self._net_options,
         )
         self.net.records, self.net.aside = self.records, self.aside
         self.peers.set_owed(self._owed(), self._out())
         for host, port in self.config.addresses:
             self._add(host, port)
+        self._open_folder()
 
     def _members(self) -> dict[str, str]:
         if self.records is not None:
@@ -1175,6 +1236,8 @@ class Engine:
         if not self._spreading and self._loop is not None:
             self._spreading = True
             self._loop.call_soon(self._spread)
+        if self.net is not None:
+            self._open_folder()
         self._changed()
 
     def _spread(self) -> None:
@@ -1187,6 +1250,15 @@ class Engine:
         """A session's event, after peers had it: records learned kept, a pairing begun shown, a
         connection's end counted for the deliveries."""
         s = link.session
+        if isinstance(ev, session.Ready):  # a member's `sync` connection: the folder's exchanges
+            newer = ev.log_format > session.LOG_FORMAT
+            self._call(lambda r: r.connect(link, ev.computer.lower(), newer))
+        elif isinstance(ev, session.LogReceived):
+            self._call(lambda r: r.receive(link, ev.item, True))
+        elif isinstance(ev, session.Received):
+            self._call(lambda r: r.receive(link, ev.item, False))
+        elif isinstance(ev, session.Closed) and self.replica is not None:
+            self._call(lambda r: r.closed(link))
         if isinstance(ev, session.PairingBegun):
             self._begun(link)
         elif isinstance(ev, session.Learned) and s is not None and s.records is not None:
@@ -1252,6 +1324,401 @@ class Engine:
 
     def _now_ms(self) -> int:
         return round(self.clock.now().timestamp() * 1000)
+
+    # ----- the music folder in sync (#179's engine slice), on the sync thread
+
+    def _open_folder(self) -> None:
+        """The folder's replica made once this copy is in its cluster (at start, or as a pairing
+        ends): its sync files read, the journal attached, `batch.json` recovered, the claim looked
+        at, then the probe and a scan."""
+        root, records = self._root, self.records
+        if (
+            self.replica is not None
+            or not isinstance(root, RootFolder)
+            or records is None
+            or not is_in(records, self.computer, self._fp)
+            or self._loop is None
+        ):
+            return
+        library = root.library()
+        if not library:
+            return
+        found = folders.load(root.root, library, self._now_ms(), self._identity)
+        reader = self._reader = folders.Reader(root.root, self._look)
+        files = transfer.DiskFiles(root.root)
+        self._record_state, self._aside_file = found.record_file.state, found.aside_file
+        self._listings_file = store.load_listings(root.root)
+        writer = self._write_tags or folders.tag_writer(root.root, lambda: logs.iso(self._now_ms()))
+        disk = self._disk = apply.Folder(
+            root.root, read=reader.full, trash=self._trash, write_tags=writer,
+            waiting=lambda s: files.waiting(s, r.transfers), claimed=self._holds,
+        )  # fmt: skip
+        source = transfer.DiskSource(
+            root.root, lambda: r.record.rows if r.record is not None else {},
+            lambda sha: folders.picture_of(root.root, sha),
+        )  # fmt: skip
+        index_dir = os.path.join(root.roots_base, root.index())
+        part, span = self._sizes
+        r = replica.Replica(
+            library, self.computer.lower(), log_=found.log, keeper=store.LogFiles(root.root),
+            clock=self.clock, disk=disk, files=files, source=source, record_=found.record,
+            base=found.base, aside=found.aside,
+            founder=records.founding.computer == self.computer.lower(),
+            limit=transfer.rate_of(self.config.limit), paused=self.config.paused, part=part,
+            span=span, name=lambda: self.config.name, names_=self._member_names,
+            members=lambda: tuple(self._member_names()),
+            save_record=self._save_record,
+            save_base=lambda b: folders.save_base(root.root, library, b),
+            save_aside=self._save_aside, drop_batch=disk.drop_batch,
+            synced=lambda: roots.synced_log(index_dir),
+            keep_synced=lambda identity: roots.keep_synced_log(index_dir, identity),
+            history_=lambda e: journals.keep_history(root.root, e, self._history_on()),
+            blobs=files.blobs, on_plan=self._on_plan, new_identity=self._identity,
+        )  # fmt: skip
+        reader.alias = r.alias
+        r.kept = self._listings_file.kept.listings
+        self._kept_listings = r.kept
+        self.replica = r
+        if self.journal is not None:
+            me = self.computer.lower()
+            self.journal.attach(
+                r.log, r.keeper, me, record=r.record, save_record=self._journal_saved,
+                look=self._saved_look, grew=lambda: self._later(self._grew),
+                sharing=lambda: r.theirs,
+                share=lambda p, name: claim.save(root.root, me, p.kind, self._now_ms(),
+                                                 p.description, p.changes, name),
+            )  # fmt: skip
+        with self._rlock:
+            r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend, disk.spelling)
+        self._claim_minute()
+        self._wake_r = asyncio.Event()
+        self._folder_timer = self._loop.create_task(self._tick_folder())
+        self._worker = ThreadPoolExecutor(1, thread_name_prefix="sync folder")
+        self._probe_wanted = self._scan_wanted = True
+        self._kick()
+        log.info("sync: %s opened, its log %s", root.root, r.log.own)
+
+    @staticmethod
+    def _identity() -> str:
+        return str(uuid.uuid4())
+
+    def _member_names(self) -> dict[str, str]:
+        if self.records is None:
+            return {}
+        c = self.records.work_out()
+        return {m.computer: m.name for m in c.members if m.computer != self.computer.lower()}
+
+    def _holds(self) -> bool:
+        """apply's `claimed`: this computer holds the folder's claim (A8.18), read each time."""
+        root = self._root
+        return isinstance(root, RootFolder) and claim.holds(root.root, self.computer.lower())
+
+    def _save_record(self, rec: record.Record) -> bool:
+        root = self._root
+        assert isinstance(root, RootFolder)
+        why = store.save_record(root.root, rec, self._record_state)
+        if why:
+            log.warning("sync: %s", why)
+            return False
+        self._record_state = store.OK
+        if self.journal is not None:
+            self.journal.taken(rec)
+        return True
+
+    def _save_aside(self, kept: asides.Aside) -> bool:
+        root = self._root
+        assert isinstance(root, RootFolder) and self._aside_file is not None
+        why = store.save_aside(root.root, self._aside_file, kept)
+        if why:
+            log.warning("sync: %s", why)
+            return False
+        self._aside_file = replace(self._aside_file, kept=kept, state=store.OK)
+        return True
+
+    def _saved_look(self, path: str) -> Row | None:
+        """The journal's read of a file a save wrote (on its thread, holding the lock): a song
+        keeps the fingerprint its row had, here or where it was moved from (A8.12)."""
+        r, reader = self.replica, self._reader
+        if r is None or reader is None:
+            return None
+        row = reader(path)
+        rows = r.record.rows if r.record is not None else {}
+        was = rows.get(path)
+        if was is None and row is not None and row.song:
+            was = next((x for x in rows.values() if x.hash == row.hash), None)
+        return r.saved(row, was)
+
+    def _journal_saved(self, rec: record.Record) -> None:
+        """A save logged through the journal (on its thread, holding the lock): the record it
+        brought up kept as this copy's."""
+        r = self.replica
+        if r is not None:
+            r.keep_record(rec)
+
+    def _on_plan(self, plan: record.Plan) -> None:
+        """A fill's plan (A8.12): for #180's comparison; kept for the State's counts now."""
+        self._fill_plan = plan
+        try:
+            self.on_plan(plan)
+        except Exception:
+            log.exception("the fill's plan couldn't be handed to the comparison")
+
+    def _call(self, fn: Callable[[replica.Replica], replica.Out]) -> None:
+        """`fn` given the replica under the journal's lock, what it says carried out."""
+        r = self.replica
+        if r is None:
+            return
+        with self._rlock:
+            out = fn(r)
+        self._carry(out)
+
+    def _carry(self, out: replica.Out) -> None:
+        if self.net is not None:
+            for link, items in out.send.items():
+                assert isinstance(link, net.Link)
+                self.net.send(link, items)
+            for link in out.close:
+                assert isinstance(link, net.Link)
+                self.net.end(link, session.BROKEN)
+        if out.scan:
+            self._scan_wanted = True
+        if out.batch or out.scan:
+            self._kick()
+        if self._wake_r is not None:
+            self._wake_r.set()
+        self._changed()
+
+    def _pump(self) -> None:
+        self._call(lambda r: r.pump())
+
+    def _grew(self) -> None:
+        """A save logged (the journal's `grew`): told to every copy, and its own batch made (the
+        values it set written as any batch writes them)."""
+
+        def grew(r: replica.Replica) -> replica.Out:
+            r.due = True
+            out = r.pump()
+            out.batch = True
+            return out
+
+        self._call(grew)
+
+    def _kick(self) -> None:
+        """The folder's next job, when none runs: the probe, a scan, else a batch (A8.1: one at a
+        time, on a thread of their own)."""
+        r, root = self.replica, self._root
+        if r is None or self._job or self._closed or not isinstance(root, RootFolder):
+            return
+        if self._probe_wanted:
+            self._probe_wanted = False
+            self._job = "probe"
+            where = names.probe_dir(root.root)
+            self._spawn(
+                self._folder_job(lambda: names.probe(names.RealFs(where, root.root)), self._probed),
+                "probing the music folder's names",
+            )
+        elif self._scan_wanted:
+            self._scan_wanted = False
+            founding = r.founding
+            assert self._reader is not None
+            reader: folders.Reader = self._reader
+            others = tuple(self._member_names())
+            self._job = "scan"
+            self._spawn(self._folder_job(
+                lambda: _scan(root, reader, founding, others, self._now_ms), self._scanned
+            ), "scanning the music folder")  # fmt: skip
+        else:
+            with self._rlock:
+                job = r.batch()
+            if job is None:
+                return
+            disk, values = self._disk, folders.Values(root.root)
+            assert disk is not None and self._reader is not None
+            looker: folders.Reader = self._reader
+            self._job = "batch"
+            self._spawn(self._folder_job(
+                lambda: job.run(disk, values.write, looker), lambda done: self._ran(job, done)
+            ), "applying a batch")  # fmt: skip
+
+    async def _folder_job(self, work: Callable[[], Any], then: Callable[[Any], None]) -> None:
+        assert self._loop is not None and self._worker is not None
+        try:
+            done = await self._loop.run_in_executor(self._worker, work)
+            if not self._closed:
+                then(done)
+        finally:
+            self._job = ""
+            if not self._closed:
+                self._kick()
+
+    def _probed(self, rule: names.Rule | None) -> None:
+        if rule is not None:
+            self._call(lambda r: r.allow(rule))
+
+    def _scanned(self, found: tuple[int, dict[str, Row], dict[str, claim.Saves]]) -> None:
+        started, rows, saves = found
+        root = self._root
+        assert isinstance(root, RootFolder)
+        whole = lambda p: _whole(root.root, p)  # noqa: E731
+        self._call(lambda r: r.scanned(replica.Scan(started, rows, saves=saves, whole=whole)))
+
+    def _ran(self, job: replica.Batch, done: replica.Done) -> None:
+        self._call(lambda r: r.ran(job, done))
+        self._colours()
+
+    def _colours(self) -> None:
+        """The members' colours the batches wrote (record.json's values), kept with the cluster
+        in cluster.json (A8.19), each member's by its key."""
+        r, records = self.replica, self.records
+        if r is None or records is None:
+            return
+        view = records.work_out()
+        wanted = dict(self._kept.member_unknown)
+        for (scope, key), value in replica.written_values(r.record).items():
+            m = view.member(key) if scope == merge.COLOUR else None
+            if m is not None and wanted.get(m.fingerprint, {}).get("colour") != value:
+                wanted[m.fingerprint] = {**wanted.get(m.fingerprint, {}), "colour": value}
+        if wanted != dict(self._kept.member_unknown):
+            self._kept = replace(self._kept, member_unknown=wanted)
+            self._save()
+            self._changed()
+
+    def _colour_of(self) -> tuple[tuple[str, str], ...]:
+        if self.records is None:
+            return ()
+        view = self.records.work_out()
+        out = []
+        for m in view.members:
+            c = self._kept.member_unknown.get(m.fingerprint, {}).get("colour")
+            if isinstance(c, str):
+                out.append((m.computer, c))
+        return tuple(out)
+
+    async def _tick_folder(self) -> None:
+        """The replica's deadlines (the transfers' asks, the speed limit), the claim each minute,
+        listings.json kept at most once a minute."""
+        while not self._closed:
+            r = self.replica
+            d = r.deadline() if r is not None else None
+            now = self.clock.monotonic()
+            wait = 1.0 if d is None else max(0.0, min(1.0, d - now))
+            assert self._wake_r is not None
+            self._wake_r.clear()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._wake_r.wait(), wait)
+            try:
+                if r is not None and d is not None and self.clock.monotonic() >= d:
+                    self._pump()
+                if self.clock.monotonic() >= self._claim_at:
+                    self._claim_minute()
+                    self._keep_listings()
+            except Exception as e:
+                self._failed("in the folder's timer", e)
+
+    def _claim_minute(self) -> None:
+        """The shared folder's claim looked at (A8.18): renewed while this computer's, taken when
+        free or not renewed for 10 minutes (or Sync from this computer), else another's."""
+        r, root = self.replica, self._root
+        if r is None or not isinstance(root, RootFolder):
+            return
+        self._claim_at = self.clock.monotonic() + claim.RENEW_EVERY
+        me = self.computer.lower()
+        found = claim.read_claim(root.root)
+        members = {*self._member_names(), me}
+        self._watch, what = claim.look(self._watch, found, me, members,
+                                       now=self.clock.monotonic(), force=self._force)  # fmt: skip
+        self._force = False
+        was = r.theirs
+        if what == claim.MINE:
+            claim.renew(root.root, me, found)
+        elif what == claim.TAKE and claim.take(root.root, me, found):
+            with self._rlock:
+                if r.record is not None and r.record.computer != me:
+                    r.keep_record(claim.handed(r.record, me))
+                    r.keep_synced(r.record.log)
+                r.claimed = True
+            what = claim.MINE
+        r.theirs = what != claim.MINE
+        self._claimed_by = found.claim.computer if r.theirs and found.claim is not None else ""
+        if was and not r.theirs:
+            self._scan_wanted = r.due = True
+            self._kick()
+        self._changed()
+
+    def _keep_listings(self) -> None:
+        """listings.json written when the listings changed, at most once a minute (A8.11)."""
+        r, root = self.replica, self._root
+        if r is None or not isinstance(root, RootFolder) or self._listings_file is None:
+            return
+        if r.kept == self._kept_listings:
+            return
+        why = store.save_listings(root.root, self._listings_file, list(r.kept))
+        if why:
+            log.warning("sync: %s", why)
+            return
+        self._kept_listings = r.kept
+        self._listings_file = store.load_listings(root.root)
+
+    def _close_folder(self) -> None:
+        if self.journal is not None:
+            self.journal.detach()
+        if self._folder_timer is not None:
+            self._folder_timer.cancel()
+        if self._worker is not None:
+            self._worker.shutdown(wait=False, cancel_futures=True)
+
+    # ----- what the app calls for the folder (any thread)
+
+    def scan(self) -> None:
+        """The app's scan of the folder ended (or a change was seen): sync scans it too."""
+
+        def go() -> None:
+            self._scan_wanted = True
+            self._kick()
+
+        self._later(go)
+
+    def retry(self, paths: Iterable[str] = ()) -> None:
+        """Retry (R20.23): the songs set aside tried again, those at `paths` (none: all)."""
+        paths = tuple(paths)
+
+        def go() -> None:
+            with self._rlock:
+                if self.replica is not None:
+                    self.replica.retry_now(asides.RETRY, paths)
+            self._kick()
+
+        self._later(go)
+
+    def stopped_playing(self, path: str) -> None:
+        """A song stopped playing (A8.17): its changes set aside tried again."""
+
+        def go() -> None:
+            with self._rlock:
+                if self.replica is not None:
+                    self.replica.retry_now(asides.STOPPED, (path,))
+            self._kick()
+
+        self._later(go)
+
+    def set_paused(self, paused: bool) -> None:
+        """Pause sync and Resume (R20.19): nothing asked, asks answered `none`; files kept."""
+        self.config = replace(self.config, paused=paused)
+        self._later(lambda: self._call(lambda r: r.set_paused(paused)))
+
+    def set_limit(self, mb_per_s: float | None) -> None:
+        """The speed limit (R20.19): Off (None), or MB/s, over everything sent and received."""
+        self.config = replace(self.config, limit=mb_per_s)
+        self._later(lambda: self._call(lambda r: r.set_limit(transfer.rate_of(mb_per_s))))
+
+    def sync_from_here(self) -> None:
+        """Sync from this computer (A8.18): the shared folder's claim taken at once."""
+
+        def go() -> None:
+            self._force = True
+            self._claim_minute()
+
+        self._later(go)
 
     # ----- pairing, on the sync thread
 
@@ -1578,6 +2045,18 @@ class Engine:
         self._publishing = True
         self._loop.call_soon(self._publish)
 
+    def _folder_shown(self) -> replica.Shown | None:
+        r = self.replica
+        if r is None:
+            return None
+        try:
+            with self._rlock:
+                return r.shown()
+        except Exception as e:
+            log.exception("sync's folder couldn't be shown")
+            self._error = f"showing the folder: {type(e).__name__}: {e}"
+            return None
+
     def _publish(self) -> None:
         self._publishing = False
         try:
@@ -1593,6 +2072,7 @@ class Engine:
             self._error = f"showing the pairing: {type(e).__name__}: {e}"
             shown = (None, None, None, None)
         edge = self.net
+        folder_shown = self._folder_shown()
         state = State(
             snapshot,
             edge.port if edge is not None else None,
@@ -1609,6 +2089,10 @@ class Engine:
             self._asking,
             *shown,
             self._root.index() if self._root is not None else "",
+            folder_shown,
+            self._colour_of(),
+            self._claimed_by,
+            *states_of(folder_shown, snapshot, self._claimed_by, self.config.paused),
         )
         with self._lock:
             self._state = state
@@ -1616,6 +2100,54 @@ class Engine:
             self.on_state(state)
         except Exception:  # the app's own; sync carries on
             log.exception("sync's state couldn't be handed to the app")
+
+
+def states_of(
+    shown: replica.Shown | None, snapshot: peers.Snapshot, claimed_by: str, paused: bool
+) -> tuple[tuple[tuple[str, str], ...], str]:
+    """Each member's state and the folder's, from the folder's side and peers' copies (A8.19)."""
+    if shown is None:
+        return (), ""
+    lines = {x.computer: x for x in shown.lines}
+    copies = tuple(
+        (c.computer, replica.copy_state(
+            lines.get(c.computer), online=c.presence is peers.Presence.ONLINE, paused=paused,
+            clock_off=c.clock_off, newer=c.newer_format,
+        ))
+        for c in snapshot.copies
+    )  # fmt: skip
+    reachable = any(c.presence is peers.Presence.ONLINE for c in snapshot.copies)
+    return copies, replica.folder_state(shown, claimed_by=claimed_by, reachable=reachable)
+
+
+def _whole(root: str, path: str) -> str | None:
+    """A file's whole hash (on the folder's thread), None when it can't be read."""
+    try:
+        return scanner.whole_hash(scanner.full_path(root, path))
+    except OSError:
+        return None
+
+
+def _scan(
+    root: RootFolder,
+    read: Callable[[str], Row | None],
+    founding: bool,
+    others: Iterable[str],
+    now_ms: Callable[[], int],
+) -> tuple[int, dict[str, Row], dict[str, claim.Saves]]:
+    """Sync's scan of the folder, on the folder's thread (A8.12): when it began, every file the
+    scan doesn't skip as rows (each song's whole hash worked out when it founds the library), and
+    each sharer's saves (A8.18)."""
+    started = now_ms()
+    rows = folders.scan_rows(root.root, root.skip, read)
+    if founding:
+        rows = {p: r if r.sha256 else replace(r, sha256=_whole(root.root, p))
+                for p, r in rows.items()}  # fmt: skip
+    saves = {}
+    for c in others:
+        if os.path.exists(claim.shared_path(root.root, c)):
+            saves[c] = claim.read_saves(root.root, c)
+    return started, rows, saves
 
 
 def _settle[T](future: asyncio.Future[T], value: T) -> None:
