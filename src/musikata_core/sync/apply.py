@@ -1514,9 +1514,11 @@ class Folder:
 
     def spelling(self, path: str) -> str | None:
         """`path` as the disk holds it: each part there as given found in the listing of its
-        folder, in the case and form the disk keeps it (one listing per folder until the next
-        change of spelling, a file's own name as given: it was just written so); a part not there
-        as given, in another Unicode form (`full`); None when nothing is there."""
+        folder, in the case and form the disk keeps it; a part not there as given, in another
+        Unicode form (`full`); None when nothing is there. The folders above the last part come
+        from a listing kept for the run (each folder listed once, again at the next run and after
+        a folder step); a folder's own name is read afresh, so the folder step's guard sees a
+        rename by hand made since; a file's own name is as given (it was just written so)."""
         cur, out = self.root, list[str]()
         parts = path.split("/")
         for i, part in enumerate(parts):
@@ -1526,16 +1528,19 @@ class Folder:
                 if not os.path.lexists(here):
                     return None
                 part = os.path.basename(here)
-            elif i < len(parts) - 1 or os.path.isdir(here):
+            elif i < len(parts) - 1:
                 part = self._listed_as(cur, part)
+            elif os.path.isdir(here):  # the folder itself: afresh
+                part = self._listed_as(cur, part, fresh=True)
             out.append(part)
             cur = os.path.join(cur, part)
         return "/".join(out)
 
-    def _listed_as(self, folder: str, part: str) -> str:
-        """`part`, there in `folder`, as the folder lists it."""
-        for fresh in (False, True):
-            names = None if fresh else self._dirs.get(folder)
+    def _listed_as(self, folder: str, part: str, fresh: bool = False) -> str:
+        """`part`, there in `folder`, as the folder lists it: from the listing kept, listed again
+        when it lacks it (or at once, `fresh`)."""
+        for again in (True,) if fresh else (False, True):
+            names = None if again else self._dirs.get(folder)
             if names is None:
                 try:
                     names = self._dirs[folder] = os.listdir(folder)

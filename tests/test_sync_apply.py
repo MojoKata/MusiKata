@@ -1942,11 +1942,35 @@ def test_the_folder_step_renames_case_only_on_a_disk_that_sets_it_aside(
     assert folder.respell("Lumen Drift", "Lumen Drift") is True  # spelled so already
 
 
+def case_blind_lookups(monkeypatch):
+    """This disk's lookups modelled as APFS's where it tells case apart (Linux): a path not there
+    as given is found whatever its parts' case, while a listing gives each name as the disk keeps
+    it. Patched in os.path for the test alone."""
+    lexists, isdir = os.path.lexists, os.path.isdir
+
+    def found(p):
+        p = os.fspath(p)
+        if lexists(p):
+            return p
+        parent, name = os.path.split(p)
+        up = found(parent) if parent and parent != p else None
+        if up is None or not isdir(up):
+            return None
+        hit = next((n for n in os.listdir(up) if n.casefold() == name.casefold()), None)
+        return None if hit is None else os.path.join(up, hit)
+
+    monkeypatch.setattr(os.path, "lexists", lambda p: found(p) is not None)
+    monkeypatch.setattr(os.path, "isdir", lambda p: (f := found(p)) is not None and isdir(f))
+
+
 @pytest.mark.realdisk
-def test_the_folder_says_how_it_spells_a_path(tmp_path):
+def test_the_folder_says_how_it_spells_a_path(tmp_path, monkeypatch):
     """What the record holds a file or a folder by (decision 3's follow-up): each part as the disk
     lists it, a folder in the case it keeps, one in another Unicode form found as `full` finds
-    it; nothing there, None. On a disk that sets case aside, another case finds the disk's."""
+    it; nothing there, None. On a disk that sets case aside (APFS on CI's Mac, modelled here),
+    another case finds the disk's, and a folder's own name is read afresh: renamed by hand since
+    its folder was listed, the new spelling (the folder step's guard, A8.15), where the listing
+    cached for the run (the folders above it) gave the old one."""
     root = a_root(tmp_path)
     nfd = unicodedata.normalize("NFD", "Café")
     write(root / "Lumen Drift" / nfd / "a.flac", "a")
@@ -1954,11 +1978,14 @@ def test_the_folder_says_how_it_spells_a_path(tmp_path):
     assert folder.spelling("Lumen Drift/Café/a.flac") == f"Lumen Drift/{nfd}/a.flac"
     assert folder.spelling("Lumen Drift") == "Lumen Drift"
     assert folder.spelling("Lumen Drift/none.flac") is None and folder.spelling("x/y") is None
-    blind = case_blind(root)
-    assert folder.spelling("lumen drift/Café") == (f"Lumen Drift/{nfd}" if blind else None)
-    if blind:  # renamed by hand since it was listed: listed again
-        os.rename(root / "Lumen Drift", root / "LUMEN DRIFT")
-        assert folder.spelling("Lumen Drift") == "LUMEN DRIFT"
+    assert case_blind(root) or folder.spelling("lumen drift/Café") is None
+    if not case_blind(root):
+        case_blind_lookups(monkeypatch)
+    assert folder.spelling("lumen drift/Café") == f"Lumen Drift/{nfd}"
+    os.rename(root / "Lumen Drift", root / "LUMEN DRIFT")  # by hand, the root's listing cached
+    assert folder.spelling("Lumen Drift") == "LUMEN DRIFT"
+    folder.save_batch({"steps": []})  # a run begins: the folders above a path listed again
+    assert folder.spelling("lumen drift/Café") == f"LUMEN DRIFT/{nfd}"
 
 
 @pytest.mark.realdisk
