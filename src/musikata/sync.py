@@ -670,6 +670,7 @@ SHARED_TIP = "Sync this folder from this computer now; {name} stops before its n
 SHARED_LINE = "This computer sends and receives nothing itself."  # R20.20, S06's inset
 FILLING = "Receiving the library's song list"  # a fill before its first file (R20.18)
 BACK_IN = "Comparing this library with the other computers"  # compared back in (R20.14)
+RAISED = "Stopped: changes couldn't be applied. They're tried again at the next scan."
 UNKNOWN = "another computer"
 
 
@@ -768,6 +769,8 @@ def doing_of(state: engine.State, names: Mapping[str, str], peak: Peak) -> tuple
         return f"Stopped: disk nearly full. {more} more needed.", "warn", False
     if doing == replica.NEWER:
         return peers.newer_format_text(_names(folder.newer, names)), "warn", False
+    if folder.stopped == replica.RAISED:  # the latest batch's run raised (A8.13)
+        return RAISED, "warn", False
     if doing in (replica.FILLING, replica.BACK_IN, replica.RECEIVING):
         if folder.files_left:
             return receiving_text(folder, names, peak), "", True
@@ -809,11 +812,11 @@ def card_of(
 ) -> dict[str, Any]:
     """The card's sync icon (R20.7, L39-sync-card): shown once the library is paired, and never on
     a root that can't be written (R20.1); its tooltip the state (the folder's, `doing_of`, once it
-    syncs; "Sync is off"; "Desktop has a newer version. Update here to keep syncing."; "No other
-    computer reachable"; "Fully synced"), then what needs a look ("· 3 to look at") and the linked
-    folders away; its tone (faint while it rests, amber for what needs this computer), and the
-    green line, which runs only while songs are sent or received, as long as they have got
-    (`progress`)."""
+    syncs, the latest batch's run that raised among them; "Sync is off"; "Desktop has a newer
+    version. Update here to keep syncing."; "No other computer reachable"; "Fully synced"), then
+    what needs a look ("· 3 to look at") and the linked folders away; its tone (faint while it
+    rests, amber for what needs this computer), and the green line, which runs only while songs
+    are sent or received, as long as they have got (`progress`)."""
     if not paired or blocked:
         return {"shown": False, "tip": "", "tone": "", "moving": False, "progress": 0.0}
     snap = state.peers if state is not None else None

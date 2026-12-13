@@ -1690,6 +1690,12 @@ class Library(QObject):
         """The badge's tooltip (R2.8): 14 problems across 427 songs; "" for none."""
         return attention_count_text(*self._attention.counted()) if self._attention.total() else ""
 
+    def held_songs(self) -> tuple[str, ...]:
+        """The songs gone that wait on R2.10.1's question, by path: sync's scan logs nothing of
+        them meanwhile (A8.12). Asked from sync's thread: the list is only ever replaced whole on
+        this one, so a read sees one list or the other."""
+        return tuple(self._held)
+
     def _get_scanning(self) -> bool:
         return self._scanning
 

@@ -102,6 +102,12 @@ def card(given, peak=sync_app.NO_PEAK):
         (replica.SENDING, folder(lines=(line(syncing=True),)), {}, Peak(),
          ("Catching up with Laptop", "", True)),
         (replica.ALONE, folder(), {}, Peak(), ("No other computer reachable", "faint", False)),
+        (replica.SYNCED, folder(stopped=replica.RAISED), {}, Peak(),
+         ("Stopped: changes couldn't be applied. They're tried again at the next scan.", "warn",
+          False)),
+        (replica.RECEIVING, folder(stopped=replica.RAISED, files_left=3), {}, Peak(),
+         ("Stopped: changes couldn't be applied. They're tried again at the next scan.", "warn",
+          False)),
     ],
 )  # fmt: skip
 def test_the_cards_tooltip_tone_and_line_are_the_folders_state_in_words(
@@ -455,6 +461,7 @@ def test_the_apps_engine_is_given_the_folders_side_with_the_roots_settings(tmp_p
         assert made.journal is s.sync.journal is s.changes.journal
         assert made._trash is art.to_trash_at and made._write_tags is not None
         assert made._history_on() is True
+        assert made._index is s.index and made._held() == ()  # R2.10.1's held songs: none
         s.prefs.set("tags.history", False)
         assert made._history_on() is False
     finally:

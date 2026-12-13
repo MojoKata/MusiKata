@@ -846,7 +846,7 @@ def load(
     # Settings › Sync and the card's sync icon (R13.12, R20.7, A8.19): the engine made once sync
     # is on with this root open, and kept off while the root can't be written (R20.1)
     sync = sync_of(env, shared, player, missing, library, root, key_of(index), found.skip,
-                   journal, live, clock)  # fmt: skip
+                   journal, live, clock, index)  # fmt: skip
     follow_sync(sync, library, player, changes)
     prefs = preferences_of(root, env, found, shared, live, player, now, tints, mini, library,
                            panel, index.read, gate, lookup_cache, zoom, playing_covers,
@@ -961,6 +961,7 @@ def sync_of(
     journal: sync_journal.Journal | None = None,
     live: Live | None = None,
     clock: Clock | None = None,
+    db_index: db.Index | None = None,
 ) -> Sync:
     """Sync's bridge for this root (A8.19): its fields and this computer's name kept in the shared
     settings on the player's keeping thread, as Settings' are; its engine, made the first time
@@ -973,7 +974,8 @@ def sync_of(
     the network's changes passed on (A8.6). The folder's side is given the app's `journal`
     (A8.10), the system's trash (`art.to_trash_at`), the batch writer's tags written with the
     root's settings as Settings has them now (`live`: the ID3 version, modification times, the
-    rating scale) and whether its history is kept (R13.3)."""
+    rating scale) and whether its history is kept (R13.3), the root's index (`db_index`, where
+    sync's scan keeps its reads, A8.12) and the songs R2.10.1's question holds."""
     path, home, name = settings.shared_path(env), home_of(env), computer_name()
 
     def keep(fields: Mapping[str, object]) -> None:
@@ -1001,7 +1003,8 @@ def sync_of(
         on_reached: Callable[[], None],
     ) -> EngineLike:
         computer = settings.computer_id(path, home, name) or ""
-        side: dict[str, Any] = {"journal": journal, "trash": art.to_trash_at}
+        side: dict[str, Any] = {"journal": journal, "trash": art.to_trash_at,
+                                "index": db_index, "held": library.held_songs}  # fmt: skip
         if live is not None and folder is not None:
             side["history_on"] = lambda: live.root.tags.history
             at = clock if clock is not None else SystemClock()
