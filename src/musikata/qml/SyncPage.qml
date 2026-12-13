@@ -984,7 +984,7 @@ Column {
             objectName: "syncFromHere"
             anchors { right: parent.right; verticalCenter: parent.verticalCenter }
             height: 34
-            label: qsTr("Sync here")  // R20.20's Sync from this computer, in a button's two words
+            label: qsTr("Sync here")  // R20.20
             tip: page.shown.shared.tip
             onClicked: page.sync.syncFromHere()
         }

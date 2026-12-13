@@ -5534,7 +5534,7 @@ def runs(p, x, y, parts, size=12, h=None, w=2000):
 
 COPIES_LIST = (   # the cluster's other copies (R20.12) on Studio-PC: its state, its name, the rest of its line
     ("warn", "Laptop", [(" · Last seen yesterday · ", "muted"), ("Laptop has a new key. Pair it again.", "warn")]),
-    ("faint", "Desktop", [(" · Last seen Dec 9 · 12 songs to send", "muted")]),
+    ("faint", "Desktop", [(" · Last seen Dec 9 · 12 changes to send", "muted")]),
     ("warn", "Media-PC", [(" · Online · ", "muted"), ("Media-PC's clock is 3 hours off", "warn")]),
 )
 # the keys Studio-PC refused (A8.6, R20.12, #178's walk thru of Dec 11, item 1), latest first: the
@@ -5758,7 +5758,7 @@ def copy_line(p, cx, ly, cw, lh, tone, name, rest, swatch=None, buttons=("Unpair
 # that say why a copy waits: a new key, its clock, too far behind, a newer version
 COPIES_S06 = (
     ("warn", "Laptop", [(" · Last seen yesterday · ", "muted"), ("Laptop has a new key. Pair it again.", "warn")]),
-    ("faint", "Desktop", [(" · Last seen Dec 9 · 12 songs to send", "muted")]),
+    ("faint", "Desktop", [(" · Last seen Dec 9 · 12 changes to send", "muted")]),
     ("warn", "Media-PC", [(" · Online · ", "muted"), ("Media-PC's clock is 3 hours off", "warn")]),
     ("warn", "Attic-PC", [(" · Online · ", "muted"), ("Too far behind: comparing it with this copy", "warn")]),
     ("warn", "Garage-PC", [(" · Online · ", "muted"),
@@ -5784,11 +5784,11 @@ def colour_picker(p, x, y, chosen, hover=None):
 
 def s06_settings_sync(p):
     """Settings › Sync on Studio-PC (R13.12, R20.6), scrolled down past its first rows to the copies,
-    paused: each copy's line with its colour swatch and what it waits on (12 songs to send, a new key,
+    paused: each copy's line with its colour swatch and what it waits on (12 changes to send, a new key,
     a clock off, too far behind, a newer version); the keys refused; Sending and receiving paused,
     with Resume; the speed limit at 5 MB/s; the firewall help. Desktop's swatch clicked, its picker
     open, the pointer on pink. Inset at the foot: the same page on Den-PC, which shares this folder
-    with Studio-PC (R20.20): "Synced by Studio-PC" and Sync from this computer."""
+    with Studio-PC (R20.20): "Synced by Studio-PC" and Sync here."""
     cx, cw, at = sync_page(p, copies=COPIES_S06, refusals=REFUSALS_LIST, h=764, scroll=258, paused=True,
                            speed=5, card="paused")
     sx, sy = at["swatch"]["Desktop"]
@@ -5800,14 +5800,14 @@ def s06_settings_sync(p):
     shadow(p, cx - 8, iy, cw + 16, ih, 12, 18)
     rect(p, cx - 8, iy, cw + 16, ih, 12, "bg", "accent", 1.2, dash=[4, 3])
     text(p, cx + 4, iy + 6, "ON DEN-PC, WHICH SHARES THIS MUSIC FOLDER WITH STUDIO-PC", 10, "faint", 700, h=20)
-    bw = tw("Sync from this computer", 12.5, 600) + 32
+    bw = tw("Sync here", 12.5, 600) + 32
     text(p, cx + 4, iy + 30, "Shared folder", 13.5, "text", 600, w=cw - bw - 24)
     runs(p, cx + 4, iy + 51, [("Synced by Studio-PC. ", "text"),
                               ("This computer sends and receives nothing itself.", "muted")], 12,
          w=cw - bw - 24)
-    button(p, cx + cw - bw - 4, iy + 34, "Sync from this computer", "ghost", h=32, w=bw, size=12.5)
+    button(p, cx + cw - bw - 4, iy + 34, "Sync here", "ghost", h=32, w=bw, size=12.5)
     para(p, cx + 4, iy + 80, cw - 8, "Its card's sync icon is faint, its tooltip \"Synced by Studio-PC\" "
-         "(L39). Sync from this computer takes the claim at once; Studio-PC stops before its next batch.",
+         "(L39). Sync here takes the claim at once; Studio-PC stops before its next batch.",
          12, "faint")
 
 
@@ -6227,7 +6227,7 @@ def x10_first_run_pair(p):
 
 L39_STATES = (   # the card's other states (R20.7) and their tooltips
     ("look", "Fully synced · 3 to look at"),
-    (("sending", 0.62), "Sending to Laptop: 12 songs"),
+    (("sending", 0.62), "Sending to Laptop: 12 changes"),
     ("paused", "Paused"),
     ("stopped", "Stopped: disk nearly full. 18 GB more needed."),
     ("shared", "Synced by Studio-PC"),

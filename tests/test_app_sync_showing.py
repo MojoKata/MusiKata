@@ -3,7 +3,7 @@ the tray; #179's S10: A8.19, R20.6, R20.7, R20.8, R20.12, R20.16, R20.18, R20.19
 S06-settings-sync, L39-sync-card): the card's tooltip, tone and progress line for each of the
 folder's states, as a table; each copy's line with how far behind it is, too far behind and its
 colour set; Sending and receiving, the speed limit and the shared folder's rows; the bridge's Pause
-sync, speed limit, Sync from this computer, colour picked, and the folder's calls, over a fake
+sync, speed limit, Sync here, colour picked, and the folder's calls, over a fake
 engine; the tray's Pause sync; and the page and the card in the window.
 
 Why: the engine's folder states reach the user only through these words; a state drawn wrong (a
@@ -327,7 +327,7 @@ def test_mb_s_chosen_at_first_is_5_and_a_number_typed_while_off_is_taken(qapp):
 
 
 def test_sync_from_here_the_folders_calls_and_the_names_reach_the_engine(bridge):  # noqa: F811
-    """R20.20, A8.17, A8.19: Sync from this computer; each scan of the folder ended; the song
+    """R20.20, A8.17, A8.19: Sync here; each scan of the folder ended; the song
     that stopped playing; Retry; the cluster's names for Change history; nothing before the
     engine is made."""
     bridge.syncFromHere()
@@ -495,7 +495,7 @@ S06_PAUSED = paired(
 def test_the_pages_new_rows_draw_and_do_what_they_say(shell, qtbot, qtlog):  # noqa: F811
     """S06, R20.19, R20.20: Sending and receiving paused and running, the speed limit at 5 MB/s,
     and the shared folder, in both themes at the mockups' size and the design point, every text
-    in its box; Pause and Resume, the limit typed, Sync from this computer and a colour picked
+    in its box; Pause and Resume, the limit typed, Sync here and a colour picked
     reach the bridge."""
     open_sync(shell, qtbot)
     b = shell.sync
@@ -591,7 +591,7 @@ def test_the_cards_line_is_as_long_as_the_songs_have_got_and_its_tooltip_pinned(
 
 def test_the_tours_syncing_screens_draw_what_their_mockups_draw(bridge):  # noqa: F811
     """A1.6, S06, L39: S06 paused at 5 MB/s, Attic-PC too far behind, Garage-PC a newer version,
-    Desktop's colour set; its inset on Den-PC, Synced by Studio-PC with Sync from this computer;
+    Desktop's colour set; its inset on Den-PC, Synced by Studio-PC with Sync here;
     L39's card filling from Desktop, its tooltip shown."""
     bridge.go(*tour.sync_shown("S06", NOW), **tour.sync_going("S06"))
     page = bridge.property("pageShown")

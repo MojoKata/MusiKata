@@ -38,7 +38,7 @@ reach it (`network_changed`, from `QNetworkInformation` in `app`).
   left" takes Explain's place while it lasts.
 - **Sending and receiving and the speed limit** (R20.19, S06): Pause sync / Resume, also the
   tray's (R20.8), and Off or a number of MB/s, kept in the shared settings and given to the engine;
-  **Sync from this computer** in a folder another sharer syncs (R20.20), in their place.
+  **Sync here** in a folder another sharer syncs (R20.20), in their place.
 - **The card's sync icon** (R20.7, L39-sync-card) shows once the library is paired, and only then:
   its tooltip is the folder's state in words (`doing_of`), then what needs a look and the linked
   folders away; its green line runs only while songs move, as long as they have got (`Peak`).
@@ -667,7 +667,7 @@ LIMIT_TIP = "Off, or how many MB/s this computer sends and receives, together"
 LIMIT_UNITS = ("Off", "MB/s")  # the speed limit's menu (S06)
 LIMIT_DEFAULT = 5.0  # MB/s, when MB/s is chosen with no number typed before
 SHARED_TIP = "Sync this folder from this computer now; {name} stops before its next batch"
-SHARED_LINE = "This computer sends and receives nothing of its own."  # S06's inset
+SHARED_LINE = "This computer sends and receives nothing itself."  # R20.20, S06's inset
 FILLING = "Receiving the library's song list"  # a fill before its first file (R20.18)
 BACK_IN = "Comparing this library with the other computers"  # compared back in (R20.14)
 UNKNOWN = "another computer"
@@ -890,7 +890,7 @@ def limit_row(config: settings.Sync, typed: Mapping[str, str], paired: bool) -> 
 
 def shared_row(state: engine.State | None) -> dict[str, Any]:
     """A shared folder another sharer syncs (R20.20, S06's inset): "Synced by Studio-PC." and
-    what that means, with Sync from this computer, which takes the claim at once."""
+    what that means, with Sync here, which takes the claim at once."""
     claimed = state.claimed_by if state is not None else ""
     if not claimed or state is None:
         return {"shown": False, "lead": "", "line": "", "tip": ""}
@@ -1342,7 +1342,7 @@ class Sync(QObject):
 
     @Slot()
     def syncFromHere(self) -> None:  # noqa: N802
-        """Sync from this computer (R20.20, A8.18): the shared folder's claim taken at once."""
+        """Sync here (R20.20, A8.18): the shared folder's claim taken at once."""
         if self._engine is not None and not self._shown.blocked:
             self._engine.sync_from_here()
 

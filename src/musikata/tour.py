@@ -204,7 +204,7 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # paused with Resume and the speed limit at 5 MB/s (Sync.go: the tour's States, `sync_shown` and
 # `sync_going`, stand in for the engine's; nothing runs). S06-settings-sync-shared is its inset:
 # the same page on Den-PC, which shares the music folder with Studio-PC, Studio-PC holding its
-# claim, "Synced by Studio-PC." and Sync from this computer (R20.20). L39 is Albums with the card
+# claim, "Synced by Studio-PC." and Sync here (R20.20). L39 is Albums with the card
 # filling from Desktop (R20.18), its green line as far as the fill has got and its tooltip,
 # "Receiving from Desktop: 1,204 of 8,310 songs" and the bytes to go, shown as the pointer on the
 # icon shows it. X11 is ⋮ › Change history over Albums on Desktop, its sync entries (a batch
