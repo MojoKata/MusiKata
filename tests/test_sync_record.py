@@ -711,31 +711,21 @@ def test_two_forms_of_one_name_that_are_two_files_stay_two():
     assert kinds(gone) == [(logs.MISSING, [{"path": ACCENTED, "hash": digest("one"), "size": 100}])]
 
 
-def test_a_folder_spelled_otherwise_on_a_case_blind_disk_logs_nothing():
-    """Decision 3 = B: on a disk that sets case aside (`folder_key`, its rule's `held`), a scan
-    reading a folder in another case than the record holds it (`lumen drift/` for `Lumen Drift/`,
-    renamed by hand or a file put into it) logs nothing: the rows are taken under the scan's
-    spelling, and the next batch renames the folder to the library's. A file's own name in
-    another case is still a move, and a disk that tells case apart still logs the folder's."""
-    from musikata_core.sync import names
-
-    blind = names.WINDOWS_NTFS.held
+def test_a_folder_renamed_by_hand_in_case_only_is_a_move_of_its_files():
+    """Decision 3, its owner's follow-up (B): the record holds a folder as this disk last spelled
+    it, so a scan finding it spelled as the record does logs nothing (spelled otherwise than the
+    library, the next batch renames it), and one finding it in another case was renamed by hand:
+    a move of each file in it, as any folder's rename, which every copy then takes."""
     rec = by_path(song("Lumen Drift/Glass Harbor/01.flac", year=1), other("Lumen Drift/c.jpg"))
+    assert difference(rec, rec, whole=whole).changes == ()
     scan = by_path(song("lumen drift/glass harbor/01.flac", year=1), other("lumen drift/c.jpg"))
-    d = difference(rec, scan, whole=whole, folder_key=blind)
-    assert d.changes == () and sorted(d.rows) == sorted(scan)
-    assert [c.kind for c in difference(rec, scan, whole=whole).changes] == [logs.MOVE]
-    renamed = by_path(
-        song("lumen drift/glass harbor/01 X.flac", year=1), other("lumen drift/c.jpg")
-    )
-    moved = difference(rec, renamed, whole=whole, folder_key=blind)
-    assert kinds(moved) == [(logs.MOVE, [{"from": "Lumen Drift/Glass Harbor/01.flac",
-                                          "to": "lumen drift/glass harbor/01 X.flac",
-                                          "hash": digest("one")}])]  # fmt: skip
-    own = by_path(song("Lumen Drift/Glass Harbor/01.FLAC", year=1), other("Lumen Drift/c.jpg"))
-    assert [c.kind for c in difference(rec, own, whole=whole, folder_key=blind).changes] == [
-        logs.MOVE
-    ]  # a file's own name in another case: a rename
+    d = difference(rec, scan, whole=whole)
+    assert kinds(d) == [(logs.MOVE, [
+        {"from": "Lumen Drift/Glass Harbor/01.flac", "to": "lumen drift/glass harbor/01.flac",
+         "hash": digest("one")},
+        {"from": "Lumen Drift/c.jpg", "to": "lumen drift/c.jpg", "hash": other().ident},
+    ])]  # fmt: skip
+    assert sorted(d.rows) == sorted(scan)
 
 
 @pytest.mark.parametrize("kw", ["excluded", "unreachable", "included", "held", "made"])

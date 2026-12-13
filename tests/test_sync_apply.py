@@ -915,6 +915,72 @@ def test_a_crash_between_the_two_renames_is_finished_at_the_next_start(at):
     assert sorted(ran.rows) == sorted(disk.files)
 
 
+def scanned_on(disk):
+    """What a scan of `disk` reads: each file at the path the disk holds it under."""
+    return {p: apply.row_of(p, f) for p, f in disk.files.items()}
+
+
+def test_the_record_holds_the_disks_spelling_so_a_scan_logs_only_a_rename_by_hand():
+    """Decision 3, its owner's follow-up: a file moved or placed into a folder the disk spells
+    otherwise is recorded as the disk holds it, so a run stopped before the folder step leaves a
+    record a scan agrees with (nothing logged, the step planned again), never one a scan would read
+    as a rename by hand."""
+    library = {"Lumen Drift/Tidewater.flac": A1, "Lumen Drift/Kindling.flac": A2}
+    disk, mine, p = spelled_case(["lumen drift/Tidewater.flac"], library)
+    p = dataclasses.replace(p, steps=tuple(s for s in p.steps if s.kind != apply.FOLDER))
+    ran = go(p, disk, mine)  # as if stopped before its folder step
+    assert sorted(ran.rows) == sorted(disk.files) == ["lumen drift/Kindling.flac",
+                                                      "lumen drift/Tidewater.flac"]  # fmt: skip
+    assert record.difference(ran.rows, scanned_on(disk)).changes == ()
+    again = apply.plan(ran.rows, merge.land(Library(library), []), rule=BLIND)
+    assert folder_steps(again) == [("lumen drift", "Lumen Drift")]
+
+
+def test_a_folder_renamed_by_hand_since_the_record_stops_the_folder_step_for_a_scan():
+    """The folder step renames only a folder the disk still spells as the record does: one
+    renamed by hand since (`LUMEN DRIFT`) stops the run for a scan, which logs that rename."""
+    library = {"Lumen Drift/Tidewater.flac": A1}
+    disk, mine, p = spelled_case(["lumen drift/Tidewater.flac"], library)
+    p = dataclasses.replace(p, steps=tuple(s for s in p.steps if s.kind == apply.FOLDER))
+    disk.files = {p.replace("lumen drift", "LUMEN DRIFT"): f for p, f in disk.files.items()}
+    ran = go(p, disk, mine)
+    assert ran.stopped == apply.RESCAN and ran.detail == "lumen drift"
+    assert sorted(disk.files) == ["LUMEN DRIFT/Tidewater.flac"]
+    diff = record.difference(ran.rows, scanned_on(disk))
+    assert [(c.kind, [x["to"] for x in c.changes]) for c in diff.changes] == [
+        (logs.MOVE, ["LUMEN DRIFT/Tidewater.flac"])
+    ]
+
+
+@pytest.mark.parametrize("by_hand", [False, True])
+def test_a_rename_by_hand_while_a_folder_step_was_half_made_recovery_first_then_the_scan(by_hand):
+    """A crash between the folder step's two renames, the folder left under its half-way name;
+    then, before the next start, someone renames that folder by hand (`LUMEN DRIFT`), or no one
+    does. Recovery runs first: it finishes the step where the half-way folder is still there, else
+    leaves the record as this disk last spelled it; then the scan logs only what was renamed by
+    hand, a move every copy takes."""
+    library = {"Lumen Drift/Tidewater.flac": A1}
+    disk, mine, p = spelled_case(["lumen drift/Tidewater.flac"], library, direct=False)
+    disk.crash_at = next(i for i, s in enumerate(p.steps) if s.kind == apply.FOLDER) + 2
+    with pytest.raises(Crash):
+        go(p, disk, mine)
+    disk.crash_at = None
+    assert sorted(disk.files) == [".lumen drift.musikata-case/Tidewater.flac"]
+    if by_hand:
+        disk.files = {"LUMEN DRIFT/Tidewater.flac": disk.files.popitem()[1]}
+    rows_now = apply.recover(apply.batch_of(disk.batch), mine, disk.look,
+                             respelled=disk.mend, spelling=disk.spelling)  # fmt: skip
+    diff = record.difference(rows_now, scanned_on(disk))
+    if by_hand:
+        assert sorted(rows_now) == ["lumen drift/Tidewater.flac"]  # as this disk last spelled it
+        assert [(c.kind, [(x["from"], x["to"]) for x in c.changes]) for c in diff.changes] == [
+            (logs.MOVE, [("lumen drift/Tidewater.flac", "LUMEN DRIFT/Tidewater.flac")])
+        ]
+    else:
+        assert sorted(disk.files) == sorted(rows_now) == ["Lumen Drift/Tidewater.flac"]
+        assert diff.changes == ()
+
+
 def test_a_temporary_name_taken_leaves_the_folder_as_it_is_and_tries_again_later():
     library = {"Lumen Drift/Tidewater.flac": A1}
     disk, mine, p = spelled_case(
@@ -1862,6 +1928,25 @@ def test_the_folder_step_renames_case_only_on_a_disk_that_sets_it_aside(
 
 
 @pytest.mark.realdisk
+def test_the_folder_says_how_it_spells_a_path(tmp_path):
+    """What the record holds a file or a folder by (decision 3's follow-up): each part as the disk
+    lists it, a folder in the case it keeps, one in another Unicode form found as `full` finds
+    it; nothing there, None. On a disk that sets case aside, another case finds the disk's."""
+    root = a_root(tmp_path)
+    nfd = unicodedata.normalize("NFD", "Café")
+    write(root / "Lumen Drift" / nfd / "a.flac", "a")
+    folder = a_folder(root)
+    assert folder.spelling("Lumen Drift/Café/a.flac") == f"Lumen Drift/{nfd}/a.flac"
+    assert folder.spelling("Lumen Drift") == "Lumen Drift"
+    assert folder.spelling("Lumen Drift/none.flac") is None and folder.spelling("x/y") is None
+    blind = case_blind(root)
+    assert folder.spelling("lumen drift/Café") == (f"Lumen Drift/{nfd}" if blind else None)
+    if blind:  # renamed by hand since it was listed: listed again
+        os.rename(root / "Lumen Drift", root / "LUMEN DRIFT")
+        assert folder.spelling("Lumen Drift") == "LUMEN DRIFT"
+
+
+@pytest.mark.realdisk
 def test_a_folder_step_a_crash_cut_short_is_finished_at_the_next_start(tmp_path, monkeypatch):
     root = a_root(tmp_path)
     write(root / "x" / ".lumen drift.musikata-case" / "a.flac", "a")
@@ -1939,7 +2024,8 @@ def test_a_file_the_disk_names_in_nfd_is_changed_where_it_is_and_no_twin_folder_
         "Abba",
         unicodedata.normalize("NFD", "Café"),
     ]
-    assert sorted(ran.rows) == sorted(["Café/02.flac", nfd_path]) and len(ran.rows) == 2
+    moved_to = unicodedata.normalize("NFD", "Café") + "/02.flac"  # recorded as the disk holds it
+    assert sorted(ran.rows) == sorted([moved_to, nfd_path]) and len(ran.rows) == 2
     assert [f for f, _ in tags] == [
         str(root / nfd_path),
         str(root / unicodedata.normalize("NFD", "Café") / "02.flac"),

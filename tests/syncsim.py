@@ -460,6 +460,15 @@ class FakeDisk:
         self._renamed(at, new)
         return True
 
+    def spelling(self, path: str) -> str | None:
+        """`path` as this disk holds it (a file's, or a folder's), None when nothing is there."""
+        t = self.traits
+        if t is None:
+            there = path in self.files or any(q.startswith(path + "/") for q in self.files)
+            return path if there else None
+        at = self._at(path)
+        return at if at in self.files else self._folders().get(t.held(path))
+
     def mend(self, path: str, to: str) -> str | None:
         t = self.traits
         if t is None or t.case:
@@ -473,8 +482,10 @@ class FakeDisk:
         new = f"{parent}/{name}" if parent else name
         if half in folders.values() and t.held(new) not in folders:
             self._renamed(half, new)
-        now = self._folders().get(t.held(new))
-        return None if now is None else to if now == new else path
+        now = self._folders().get(t.held(new))  # as the disk spells it now: by hand, maybe
+        if now is None:
+            return None
+        return f"{up}/{now.rpartition('/')[2]}" if up else now
 
     def write_tags(self, path: str, fields: dict[str, object]) -> None:
         self._op("tags", path)
@@ -1232,7 +1243,8 @@ class Sim:
                 c.disk.crash_at = None
                 if c.disk.batch is not None:  # the next start: batch.json read back
                     rows = apply.recover(apply.batch_of(c.disk.batch), c.record.rows, c.disk.look,
-                                         respelled=c.disk.mend)  # fmt: skip
+                                         respelled=c.disk.mend,
+                                         spelling=c.disk.spelling)  # fmt: skip
                     one = c.disk.traits.held if c.disk.traits is not None else (lambda q: q)
                     assert {one(q) for q in rows} == {one(q) for q in c.disk.files}, (
                         "the recovered record isn't the disk"
@@ -1457,8 +1469,6 @@ class Sim:
         record taken from it."""
         c = self.copies[i]
         assert c.record is not None
-        if c.disk.traits is not None:  # its folders compared as its filesystem names them
-            kw.setdefault("folder_key", c.disk.traits.held)
         diff = record.difference(
             c.record.rows, dict(rows_of(files)), whole=lambda p: files[p].sha256, **kw
         )  # type: ignore[arg-type]

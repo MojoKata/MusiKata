@@ -885,6 +885,7 @@ class Replica:
         leftover: Callable[[str, str], None] | None = None,
         away: Callable[[str], str | None] | None = None,
         respelled: Callable[[str, str], str | None] | None = None,
+        spelling: Callable[[str], str | None] | None = None,
     ) -> bool:
         """At start, before any scan (A8.13): a `batch.json` a crash left (`doc`, as read) looked
         at on the disk (`apply.recover`), each step done taken into the record as sync's, then
@@ -901,7 +902,8 @@ class Replica:
             self.cut = True
             return False
         if self.record is not None:
-            rows = apply.recover(found, self.record.rows, look, leftover, away, respelled)
+            rows = apply.recover(found, self.record.rows, look, leftover, away, respelled,
+                                 spelling)  # fmt: skip
             self.keep_record(replace(self.record, rows=rows))
         self.drop_batch()
         self.due = True
@@ -995,7 +997,7 @@ class Replica:
                 made[p] = scan.rows.get(p)
         diff = record.difference(rec.rows, scan.rows, held=scan.held, unreachable=scan.unreachable,
                                  excluded=scan.excluded, included=scan.included, made=made,
-                                 whole=scan.whole, folder_key=self.folder_key)  # fmt: skip
+                                 whole=scan.whole)  # fmt: skip
         logged: list[record.Change] = []
         for change in diff.changes:
             name = {"name": self.name()} if change.kind in logs.PLACING else {}
@@ -1064,10 +1066,6 @@ class Replica:
             out.batch = self.due = True
             out.take(self.pump())
         return out
-
-    def folder_key(self, folder: str) -> str:
-        """A folder's key on this disk (its rule's `held`; NFC until the probe has said)."""
-        return self.rule.held(folder) if self.rule is not None else merge.nfc(folder)
 
     def alias(self, row: Row) -> Row:
         """A row as the scan reads it, its fingerprint the library's where a tag write here left

@@ -37,8 +37,12 @@ earliest file's spelling) gets a `folder` step, after the batch's other steps, p
 Where the disk holds both spellings as one folder (`Disk.respell`) it is renamed in case only,
 through a half-way name where the filesystem needs it (`… .musikata-case`), never over another
 folder, and the record's rows under it take the new spelling; where they are two folders (a disk
-that tells case apart) the step does nothing, and the files move as any move. Nothing is logged:
-the scan compares folders by the disk's key (`record.difference`'s `folder_key`).
+that tells case apart) the step does nothing, and the files move as any move. The record holds
+each path as the disk spells it (a file moved or placed into a folder spelled otherwise, as the
+disk holds it: `Disk.spelling`), so a scan finding a folder in another case than the record knows
+it was renamed by hand and logs it, a move of its files every copy takes (the library's spelling
+then the new one); the folder step renames only a folder the disk still spells as the record does,
+and stops the run for a scan at one renamed since.
 
 **Many deletes** (R20.16): the files one computer's entries would send to the trash here (each
 `trash`, a `replace`'s old file, an Undo's trashes, which are trashes as any), counted on this copy
@@ -706,6 +710,7 @@ def recover(
     leftover: Callable[[str, str], None] | None = None,
     away: Callable[[str], str | None] | None = None,
     respelled: Callable[[str, str], str | None] | None = None,
+    spelling: Callable[[str], str | None] | None = None,
 ) -> dict[str, Row]:
     """The record's rows once each step `batch` names that the disk shows done (`look(path)`:
     what a path holds now, None when nothing) is taken as sync's (the module's "Crash
@@ -716,11 +721,24 @@ def recover(
     or a copy across drives and the original's) has `leftover(old, new)` remove the old name when
     it is that file. A step in a linked folder not reached (`away`) is left as it was: its file
     can't be looked at, and a trash there read as made would bring the song back from the scan
-    once the drive is back. A folder step (`respelled(path, to)`: a rename through a half-way name
-    a crash cut short finished, and how the disk spells the folder now, `to` or `path`, None
-    where it holds the two as two folders) has the record's rows under it, the files the batch
-    put there among them, spelled as the disk does."""
+    once the drive is back. A file the batch put where the disk spells a folder otherwise
+    (`spelling(path)`) is recorded in the folder's spelling the record knew before the batch, as
+    this disk last showed it, or as the disk spells it when the record knew no such folder. A
+    folder step (`respelled(path, to)`: a rename through a half-way name a crash cut short
+    finished, and how the disk spells the folder now, None where it holds the two as two folders)
+    has the record's rows under it, the files the batch put there among them, take `to` or keep
+    `path` as the disk spells it; a folder the disk spells any other way was renamed by hand since,
+    which recovery leaves for the scan to log."""
     out = dict(rows)
+    known = {nfc(f).casefold(): f for p in rows for f in _folders(p)}  # as this disk showed them
+
+    def at(path: str) -> str:
+        found = spelling(path) if spelling is not None else None
+        if found is None or found == path:
+            return path
+        folder, _, name = found.rpartition("/")
+        return f"{known.get(nfc(folder).casefold(), folder)}/{name}" if folder else name
+
     folders = [s for s in batch.steps if s.kind == FOLDER]
     batch = replace(batch, steps=tuple(s for s in batch.steps if s.kind != FOLDER))
     if away is not None:
@@ -756,11 +774,12 @@ def recover(
             out.pop(s.path)
             if leftover is not None and look(s.path) is not None:
                 leftover(s.path, s.dest)
-        out[s.dest] = there
+        dest = at(s.dest) if s.kind in (MOVE, PLACE) else s.dest
+        out[dest] = there if dest == s.dest else replace(there, path=dest)
     for s in folders:
         now = respelled(s.path, s.to) if respelled is not None and s.to is not None else None
-        if now is not None and s.to is not None:
-            out = renamed_rows(out, *((s.path, s.to) if now == s.to else (s.to, s.path)))
+        if now is not None and s.to is not None and nfc(now) in (s.to, s.path):
+            out = renamed_rows(out, *((s.path, s.to) if nfc(now) == s.to else (s.to, s.path)))
     return dict(sorted(out.items()))
 
 
@@ -811,6 +830,10 @@ class Disk(Protocol):
 
     def write_tags(self, path: str, fields: Mapping[str, Any]) -> None: ...
 
+    def spelling(self, path: str) -> str | None:
+        """`path` (a file's or a folder's) as the disk holds it, each part as it lists it: on a
+        disk that sets case aside, in the case it keeps; None when nothing is there."""
+
     def respell(self, path: str, to: str) -> bool:
         """The folder at `path` renamed `to`, a spelling of the same name (case aside), when the
         disk holds the two as one folder: a rename of case only, through a half-way name where
@@ -833,6 +856,23 @@ class Ran:
     needed: int = 0
     waiting: tuple[Step, ...] = ()
     away: tuple[str, ...] = ()  # the linked folders not reached, whose steps wait
+
+
+def _spelled(s: Step, at: str) -> Step:
+    """`s` with the path it puts its file at as the disk holds it (`at`)."""
+    assert s.now is not None
+    now = replace(s.now, path=at)
+    return replace(s, to=at, now=now) if s.kind == MOVE else replace(s, path=at, now=now)
+
+
+def _repathed(s: Step, at: Mapping[str, str]) -> Step:
+    """A later step of a file this run put where the disk spells it otherwise (`at`): at that
+    path."""
+    q = at.get(s.path)
+    if q is None:
+        return s
+    return replace(s, path=q, was=s.was and replace(s.was, path=q),
+                   now=s.now and (s.now if s.kind == MOVE else replace(s.now, path=q)))  # fmt: skip
 
 
 def _after(rows: dict[str, Row], s: Step) -> None:
@@ -870,6 +910,7 @@ def run(
     moved: dict[Song, Song] = {}  # a song moved in this run: its name now
     away: set[str] = set()
     looked = {name_key(x) for x in scanned}
+    spelled_at: dict[str, str] = {}  # a path this run put a file at: as the disk spells it
 
     def kept() -> asides.Aside:
         return aside.put_all({moved.get(k, k): v for k, v in failed.items()}, now)
@@ -918,8 +959,20 @@ def run(
             continue
         if i and (no := unsafe(i)) is not None:
             return no
+        s = _repathed(s, spelled_at)
         if s.kind == FOLDER:  # case only; a disk that tells case apart has two folders: none
             assert s.to is not None
+            there = disk.spelling(s.path)
+            if there is None:
+                continue  # nothing there any more
+            if nfc(there) == s.to:
+                out = renamed_rows(out, s.path, s.to)  # spelled so already
+                continue
+            if nfc(there) != s.path:  # renamed by hand since the record: the scan logs it
+                if name_key(s.path) in looked:
+                    waiting.append(s)
+                    continue
+                return stop(i, RESCAN, s.path)
             try:
                 renamed = disk.respell(s.path, s.to)
             except OSError as e:  # a half-way name taken, or the folder in use: the next batch
@@ -979,6 +1032,11 @@ def run(
                 return stop(i, ROOM, s.dest)
             put_aside(s, *asides.reason_of(e))
             continue
+        if s.kind in (MOVE, PLACE):  # recorded as the disk holds it: a folder it spells otherwise
+            at = disk.spelling(s.dest)
+            if at is not None and at != s.dest:
+                spelled_at[s.dest] = at
+                s = _spelled(s, at)
         _after(out, s)
         leaving.discard(key(s.path))
         done.append(s)
@@ -1177,6 +1235,7 @@ class Folder:
         self._read, self._trash, self._write_tags = read, trash, write_tags
         self._waiting, self._claimed = waiting, claimed
         self._listed: dict[str, list[str]] = {}  # each folder's names, this run's (`named`)
+        self._dirs: dict[str, list[str]] = {}  # each folder's names by its full path (`spelling`)
 
     def full(self, path: str) -> str:
         """`path` on the disk: as given when it is there, else each part that is there in another
@@ -1271,6 +1330,7 @@ class Folder:
 
     def save_batch(self, doc: Mapping[str, Any]) -> bool:
         self._listed.clear()  # a run begins: the folders listed again
+        self._dirs.clear()
         return store.write_json(self.batch_path, doc, FORMAT)
 
     def _changed(self, *paths: str) -> None:
@@ -1402,6 +1462,7 @@ class Folder:
         except OSError:
             return False
         self._listed.clear()
+        self._dirs.clear()
         if nfc(old) == nfc(name):
             return True
         rename_new(src, new)  # a rename of case only of the folder itself
@@ -1422,8 +1483,9 @@ class Folder:
     def mend(self, path: str, to: str) -> str | None:
         """At the next start (`recover`'s `respelled`): a folder rename a crash cut short between
         its two renames finished (the half-way name renamed `to`, nothing there under the new
-        spelling); how the disk spells the folder now, `to` or `path`, where it holds the two as
-        one folder; None where it doesn't (two folders, or none)."""
+        spelling); how the disk spells the folder now (`to`, `path`, or another case someone gave
+        it by hand), where it holds the two as one folder; None where it doesn't (two folders, or
+        none)."""
         folder, _, old = path.rpartition("/")
         parent = self.full(folder) if folder else self.root
         name = to.rpartition("/")[2]
@@ -1440,4 +1502,49 @@ class Folder:
             one = False
         if not one:
             return None
-        return to if self._spelled_as(parent, name) else path
+        try:
+            listed = os.listdir(parent)
+        except OSError:
+            return None
+        key = nfc(name).casefold()
+        now = next((n for n in listed if n == name), None) or next(
+            (n for n in listed if nfc(n).casefold() == key), name
+        )
+        return f"{folder}/{now}" if folder else now
+
+    def spelling(self, path: str) -> str | None:
+        """`path` as the disk holds it: each part there as given found in the listing of its
+        folder, in the case and form the disk keeps it (one listing per folder until the next
+        change of spelling, a file's own name as given: it was just written so); a part not there
+        as given, in another Unicode form (`full`); None when nothing is there."""
+        cur, out = self.root, list[str]()
+        parts = path.split("/")
+        for i, part in enumerate(parts):
+            here = os.path.join(cur, part)
+            if not os.path.lexists(here):
+                here = self._spelled([*out, part])
+                if not os.path.lexists(here):
+                    return None
+                part = os.path.basename(here)
+            elif i < len(parts) - 1 or os.path.isdir(here):
+                part = self._listed_as(cur, part)
+            out.append(part)
+            cur = os.path.join(cur, part)
+        return "/".join(out)
+
+    def _listed_as(self, folder: str, part: str) -> str:
+        """`part`, there in `folder`, as the folder lists it."""
+        for fresh in (False, True):
+            names = None if fresh else self._dirs.get(folder)
+            if names is None:
+                try:
+                    names = self._dirs[folder] = os.listdir(folder)
+                except OSError:
+                    return part
+            if part in names:
+                return part
+            key = nfc(part).casefold()
+            found = next((n for n in names if nfc(n).casefold() == key), None)
+            if found is not None:
+                return found
+        return part

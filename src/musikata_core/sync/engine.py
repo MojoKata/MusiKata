@@ -1389,7 +1389,7 @@ class Engine:
                                                  p.description, p.changes, name),
             )  # fmt: skip
         with self._rlock:
-            r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend)
+            r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend, disk.spelling)
         self._claim_minute()
         self._wake_r = asyncio.Event()
         self._folder_timer = self._loop.create_task(self._tick_folder())
