@@ -16,11 +16,13 @@ written over: no file leaves but into its trash by a rule, no file is renamed ov
 made here since the last scan is scanned first, and a crash at any point leaves each step made or
 not, never made twice (testing.md, "Shapes": `sync.apply`, `sync.room`)."""
 
+import ctypes
 import dataclasses
 import errno
 import json
 import os
 import pathlib
+import sys
 import unicodedata
 
 import pytest
@@ -1487,7 +1489,20 @@ def test_the_systems_exclusive_rename_is_found_by_platform():
     assert calls == [(-100, b"a", -100, b"b", 1), (b"a", b"b", 4)]
     assert apply._excl("linux", object()) is None and apply._excl("win32") is None
     assert apply._excl("freebsd14") is None
-    assert apply._excl("linux") is not None  # this system's own
+
+
+@pytest.mark.realdisk
+@pytest.mark.skipif(not sys.platform.startswith(("linux", "darwin")), reason="Windows' rename")
+def test_this_systems_exclusive_rename_is_found_and_refuses_a_name_taken(tmp_path):
+    """This system's own (Linux's renameat2, macOS's renamex_np, run on CI's Mac): found in its C
+    library, it renames to a free name and refuses one a file holds, touching neither."""
+    excl = apply._excl(sys.platform)
+    assert excl is not None
+    a, b = write(tmp_path / "a", "a"), write(tmp_path / "b", "b")
+    assert excl(os.fsencode(a), os.fsencode(b)) == -1 and ctypes.get_errno() == errno.EEXIST
+    assert a.read_text() == "a" and b.read_text() == "b"
+    assert excl(os.fsencode(a), os.fsencode(tmp_path / "c")) == 0
+    assert not a.exists() and (tmp_path / "c").read_text() == "a"
 
 
 def a_root(tmp_path, library=LIBRARY):

@@ -16,3 +16,5 @@ tests/test_sync_store.py::test_a_link_planted_at_a_temporary_name_is_never_follo
 tests/test_sync_store.py::test_a_written_file_has_the_systems_usual_permissions  # the umask is POSIX's
 tests/test_sync_net.py::test_a_system_tool_missing_failing_or_late_answers_none  # the tools it runs are POSIX sh's; Windows' PowerShell is faked in the tests beside it
 tests/test_sync_net.py::test_a_certificate_that_cant_be_loaded_keeps_sync_off_and_says_why  # a read-only folder is POSIX permissions'
+tests/test_sync_apply.py::test_this_systems_exclusive_rename_is_found_and_refuses_a_name_taken  # Windows' own rename refuses a name taken: there is no exclusive rename to find (apply.rename_new)
+tests/test_sync_apply.py::test_the_folder_step_on_a_disk_that_tells_case_apart_does_nothing  # two spellings as two folders show only on a disk that tells case apart; NTFS here sets case aside, and tier 1 runs it on Linux's
