@@ -191,6 +191,7 @@ def test_a_base_written_and_read_back():
 # ---------- properties over the copies
 
 
+@pytest.mark.slow
 @settings(deadline=None)
 @given(st.integers(0, 2**32 - 1), st.integers(5, 30))
 def test_any_scenario_leaves_every_copy_with_the_same_folder(seed, count):
@@ -732,6 +733,7 @@ def test_a_batch_run_without_a_reader_keeps_the_runs_rows():
     assert r.record.rows[A].fields["year"] == 1870
 
 
+@pytest.mark.slow
 def test_a_snapshot_past_a_message_goes_part_by_part_each_asked_in_turn():
     """A8.10: the receiver asks each part once the one before came, so little waits to go."""
     w = World(2, 38)
