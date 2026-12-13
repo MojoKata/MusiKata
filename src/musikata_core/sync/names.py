@@ -9,6 +9,7 @@ logic over plain data; the probe works through a small interface (`Probed`), `Re
     rule.refuses("AC:DC/x.flac")              # CHARACTER, where some copy refuses `:`
     out = clashes({path: added}, rule)        # each name some copy can't make, and why
     new = renames({path: added}, out, rule)   # Rename everywhere: names every copy can make
+    spelled = spellings({path: added}, out, rule)  # each folder's spelling, by its key
     found = probe(RealFs(folder, root))       # what a folder allows: an `allow` change
 
 **A path under the root** (`problem`) on any system: parts between `/`, none empty, `.` or `..` (so
@@ -51,6 +52,14 @@ A stricter copy joining tightens the rule at once, and its clashes are listed as
 name given a `_`), each folder taking the spelling the library already holds for its key, cut to the
 rule's lengths, and ` 2`, ` 3` before the extension while its key is taken: a name every copy can
 make, one key each. Logged as `move` entries (`rename_changes`), it reaches every copy as any move.
+
+**The library's spelling** (`spellings`) of a folder is the spelling of the earliest added file
+under it whose name no copy finds a clash with: one spelling for each key, as `clashes` keeps it,
+and the one Rename everywhere puts a folder in. A copy whose disk sets case aside and holds the
+folder spelled otherwise renames it to that spelling (`apply`'s folder step, A8.13): two copies
+whose folders are spelled two ways each rename theirs to the library's, and nothing is logged; a
+folder renamed by hand in case only is logged as a move of its files (A8.15), and that spelling
+becomes the library's.
 
 **The probe** (`probe`) writes in a folder of its own (`.musikata/sync/probe/`, or a hidden
 `.musikata-probe/` in a linked folder, which the scan skips) and removes it after, and first what a
@@ -408,6 +417,19 @@ def _folder(rule: Rule, folders: list[str], part: str, taken: Collection[str],
         k += 1
 
 
+def spellings(files: Mapping[str, int | None], clashed: Collection[str], rule: Rule
+              ) -> dict[str, str]:  # fmt: skip
+    """The library's spelling of each folder (the module's "The library's spelling"): by the
+    folder's key under `rule`, the spelling of the earliest added of the library's paths (`files`,
+    each with when it was added) under it, those `clashed` passed by; each in NFC."""
+    out: dict[str, str] = {}
+    for p in _order(files):
+        if p not in clashed:
+            for folder in _folders(nfc(p)):
+                out.setdefault(rule.key(folder), folder)
+    return out
+
+
 def renames(files: Mapping[str, int | None], clashed: Collection[str], rule: Rule
             ) -> dict[str, str]:  # fmt: skip
     """Rename everywhere: each path of `clashed` (of the library `files`, each with when it was
@@ -415,14 +437,8 @@ def renames(files: Mapping[str, int | None], clashed: Collection[str], rule: Rul
     everywhere"), the earliest added renamed first. A path no name fits (a rule whose lengths
     leave no room for one) is left out."""
     clashed = set(clashed)
-    taken: set[str] = set()  # the files' keys
-    spelled: dict[str, str] = {}  # a folder's key: its spelling
-    for p in _order(files):
-        if p not in clashed:
-            q = nfc(p)
-            taken.add(rule.key(q))
-            for folder in _folders(q):
-                spelled.setdefault(rule.key(folder), folder)
+    taken = {rule.key(nfc(p)) for p in files if p not in clashed}  # the files' keys
+    spelled = spellings(files, clashed, rule)  # a folder's key: its spelling
     out: dict[str, str] = {}
     for p in [p for p in _order(files) if p in clashed]:
         parts = nfc(p).split("/")

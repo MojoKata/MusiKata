@@ -20,7 +20,18 @@ import pytest
 from fakes import FakeClock, fill
 from syncsim import LIBRARY, MemoryKeeper, computer_id, log_id
 
-from musikata_core import art, db, history, organize, playlists, ratings, scanner, smart, tags
+from musikata_core import (
+    art,
+    db,
+    history,
+    organize,
+    playlists,
+    ratings,
+    rootfiles,
+    scanner,
+    smart,
+    tags,
+)
 from musikata_core.history import Recording
 from musikata_core.sync import journal, record
 from musikata_core.sync import log as logs
@@ -151,6 +162,14 @@ def organize_files(r: Root):  # Organize and Rename: moves under the root (R12, 
     batch(r, organize.move_jobs(r.root, moves), organize.move_file)
 
 
+def organize_a_folder(r: Root):  # Organize emptying a folder its dismissals are about (R20.24)
+    rootfiles.save_ignored(rootfiles.ignored_of(r.root), [
+        rootfiles.Dismissal("cover-small", "LD", None, 1.0, "2026-12-12T19:00:00Z"),
+    ])  # fmt: skip
+    moves = [organize.Move(p, f"Lumen Drift/{p[3:]}", hash=r.look(p).hash) for p in (SONG, MP3)]
+    batch(r, organize.move_jobs(r.root, moves), organize.move_file)
+
+
 def bring_in(r: Root):  # Organize's files brought in (R12.5): a Recording that keeps nothing
     outside = os.path.join(os.path.dirname(r.root), "in.mp3")
     shutil.copyfile(r.full(MP3), outside)
@@ -188,6 +207,14 @@ SITES = {
     "Lyrics": (lyrics, [("tags", [MP3]), ("file", ["LD/01.lrc"])]),
     "the tag tools": (fields_tools, [("tags", [SONG, MP3])]),
     "Organize": (organize_files, [("move", [f"{SONG}>Lumen Drift/01 Neap Tide.flac"])]),
+    "Organize, a folder's dismissals following": (
+        organize_a_folder,
+        [
+            ("move", [f"{SONG}>Lumen Drift/01.flac", f"{MP3}>Lumen Drift/02.mp3"]),
+            ("dismiss", ["cover-small:Lumen Drift"]),
+            ("restore", ["cover-small:LD"]),
+        ],
+    ),
     "files brought in": (bring_in, [("file", ["In/in.mp3"])]),
     "Move to trash": (move_to_trash, [("trash", [MP3, "LD/cover.jpg"])]),
     "ratings.json": (ratings_kept_apart, [("tags", [SONG]), ("rating", [SONG])]),
@@ -197,7 +224,10 @@ SITES = {
 
 
 def _named(e: logs.Entry) -> tuple[str, list[str]]:
-    paths = [c["path"] if "path" in c else f"{c['from']}>{c['to']}" for c in e.obj["changes"]]
+    paths = [
+        c["path"] if "path" in c else c["key"] if "key" in c else f"{c['from']}>{c['to']}"
+        for c in e.obj["changes"]
+    ]
     return e.kind, paths
 
 

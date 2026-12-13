@@ -41,9 +41,11 @@ as the exclusion travels apart); a folder included again (`included`: compared w
 instead, never logged over theirs); and the paths a batch record names (`made`: what the scan finds
 there taken into the record when it is what the batch said it would hold, A8.13; anything else
 logged against what it said). Paths are compared in NFC, the exact path first (A8.15: a scan reads
-names as its filesystem keeps them). A song read as unreadable where the record held it a song, and
-a file whose whole hash or a new song's isn't known yet, waits: nothing is logged for it and the
-record keeps what it held, so the next scan finds it again.
+names as its filesystem keeps them). A folder in another case than the record holds it was renamed
+by hand (the record holds each path as this disk last spelled it, A8.15): a move of each file in
+it, as any folder's rename. A song read as unreadable where the record held it a song, and a file
+whose whole hash or a new song's isn't known yet, waits: nothing is logged for it and the record
+keeps what it held, so the next scan finds it again.
 
 **The checks** (A8.12, R20.14): the difference is logged only once this copy has heard what a
 member holds of the folder's log identity, and only when the record is there and of this library,
@@ -691,7 +693,7 @@ def difference(
     can't be worked out), asked only for a new song's file or a change outside MusiKata's fields
     when its row doesn't hold it. Paths are compared in NFC, the exact path first: a record and a
     scan that spell one name in two forms (macOS keeps NFD) are one file, and two files of two
-    forms (Linux keeps both) stay two."""
+    forms (Linux keeps both) stay two; a folder in another case was renamed by hand (A8.15)."""
     nfc = merge.nfc
     made = {nfc(p): r for p, r in (made or {}).items()}
     held = {nfc(p) for p in held}

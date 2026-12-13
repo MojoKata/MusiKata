@@ -13,7 +13,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from syncsim import PATHS as SIM_PATHS
-from syncsim import Sim, computer_id, digest, log_id, song_file
+from syncsim import Sim, case_blind, computer_id, digest, log_id, song_file
 
 from musikata_core.sync import listings, merge, names
 from musikata_core.sync import log as logs
@@ -576,6 +576,7 @@ def test_a_probe_whose_files_cant_be_removed_after_still_answers():
 # ---------- the probe on this computer's disk
 
 
+@pytest.mark.realdisk
 def test_the_probe_on_this_computers_disk_writes_in_its_own_folder_and_removes_it(tmp_path):
     root = str(tmp_path)
     where = names.probe_dir(root)
@@ -589,8 +590,10 @@ def test_the_probe_on_this_computers_disk_writes_in_its_own_folder_and_removes_i
     if sys.platform.startswith("linux"):
         assert found == LINUX
     assert found is not None and found.refuses("Abba/x.flac") is None
+    assert found.case is not case_blind(root)  # what a disk that sets case aside shows
 
 
+@pytest.mark.realdisk
 def test_a_linked_folders_probe_is_hidden_in_it(tmp_path):
     root = str(tmp_path)
     where = names.probe_dir(root, "Archive/Old")
@@ -600,6 +603,7 @@ def test_a_linked_folders_probe_is_hidden_in_it(tmp_path):
     assert os.listdir(os.path.join(root, "Archive", "Old")) == []
 
 
+@pytest.mark.realdisk
 def test_the_real_folder_answers_each_question(tmp_path):
     fs = names.RealFs(str(tmp_path / "p"), str(tmp_path))
     assert fs.root_units == len(str(tmp_path)) + 1
@@ -714,3 +718,72 @@ def test_copies_on_every_kind_of_filesystem_end_the_same_and_overwrite_nothing(c
         assert c.lost == [] and c.disk.bad_names == 0 and c.disk.refused == 0, sim.log
         assert held_on(c) == in_library(c), sim.log
         assert c.disk.batch is None
+        # each name as the library spells it, a folder's case too (decision 3 = B)
+        named = c.outcome.library.files
+        assert sorted(merge.nfc(p) for p in c.disk.files) == sorted(named), sim.log
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_folder_spelled_otherwise_on_a_case_blind_copy_takes_the_librarys_spelling(seed):
+    """Decision 3 = B in the simulation: the Linux copy adds `Marrow Oak/…`, and the Mac, cut off,
+    `marrow oak/…` (a folder of its own, before it heard of the other). Joined, the library spells
+    the folder as its earliest file does; the Mac places the other's file into its folder as the
+    disk spells it and renames the folder to the library's spelling, its own file clashing until
+    Rename everywhere, crashing a third of the time; then every copy holds the library's names,
+    the folder's case too, and the Mac logged no move for the spelling."""
+    sim = a_mixed_sim(3, seed, crash=0.33)
+    sim.cut(1)
+    for i, path, added in ((0, "Marrow Oak/Ember.flac", 1000), (1, "marrow oak/Kindle.flac", 2000)):
+        files = dict(sim.copies[i].disk.files)
+        made = song_file(path, added=added)
+        files[path] = dataclasses.replace(made, nonsound=digest(f"{path} outside"))
+        sim.scan(i, files)
+    sim.join(1)
+    sim.heal()
+    for i in range(3):
+        sim.retry(i, "start")
+    mac = sim.copies[1]
+    assert sorted(f for f in mac.disk.files if f.lower().startswith("marrow")) == [
+        "Marrow Oak/Ember.flac",
+        "Marrow Oak/Kindle.flac",
+    ], sim.log
+    assert mac.unnamed == {"marrow oak/Kindle.flac": names.CASE}, sim.log
+    sim.rename_everywhere(0)
+    sim.heal()
+    for i in range(3):
+        sim.retry(i, "start")
+    library = sim.copies[0].outcome.library.files
+    assert "Marrow Oak/Kindle.flac" in library
+    for c in sim.copies:
+        assert c.outcome.library.files == library and c.unnamed == {}, sim.log
+        assert sorted(merge.nfc(p) for p in c.disk.files) == sorted(library), sim.log
+        assert c.lost == [] and c.disk.refused == 0 and c.disk.bad_names == 0, sim.log
+    own = [e for e in sim.applied(1) if e.computer == mac.computer and e.kind == logs.MOVE]
+    assert own == []
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_folder_renamed_by_hand_in_case_only_on_a_case_blind_copy_is_taken_by_every_copy(seed):
+    """Decision 3, its owner's follow-up (B): on the Mac, someone renames `Lumen Drift/` to
+    `lumen drift/` by hand. Its scan finds the folder spelled otherwise than its record (the last
+    spelling this disk showed): a move of each of its files, logged, so the library's spelling
+    becomes the new one; every copy takes it (the Windows copy by a rename of case only, the Linux
+    ones by moves), crashing a third of the time, and none renames it back."""
+    sim = a_mixed_sim(4, seed, crash=0.33)
+    mac = sim.copies[1]
+    files = {p.replace("Lumen Drift/", "lumen drift/"): f for p, f in mac.disk.files.items()}
+    sim.scan(1, files)
+    sim.heal()
+    for _ in range(2):
+        for i in range(4):
+            sim.retry(i, "start")
+    library = sim.copies[0].outcome.library.files
+    assert sorted(library) == sorted(
+        p.replace("Lumen Drift/", "lumen drift/") for p in SIM_PATHS[:2]
+    )
+    for c in sim.copies:
+        assert c.outcome.library.files == library and c.unnamed == {}, sim.log
+        assert sorted(merge.nfc(p) for p in c.disk.files) == sorted(library), sim.log
+        assert c.lost == [] and c.disk.refused == 0 and c.disk.bad_names == 0, sim.log
+    logged = [e for e in sim.applied(0) if e.computer == mac.computer and e.kind == logs.MOVE]
+    assert len(logged) == 1 and len(logged[0].obj["changes"]) == 2

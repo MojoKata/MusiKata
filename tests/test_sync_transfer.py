@@ -1481,6 +1481,7 @@ def root(tmp_path):
     return str(r)
 
 
+@pytest.mark.realdisk
 def test_disk_files_write_resume_check_and_drop_beside_the_place(root):
     files = transfer.DiskFiles(root)
     data = body(20)
@@ -1506,6 +1507,7 @@ def test_disk_files_write_resume_check_and_drop_beside_the_place(root):
     assert size >= free > 0
 
 
+@pytest.mark.realdisk
 def test_disk_files_read_a_waiting_songs_audio_hash_as_its_places_kind(root):
     files = transfer.DiskFiles(root)
     song = b"ID3\x04\x00\x00" + bytes([0, 0, 0, 2]) + b"ab" + body(40)
@@ -1518,6 +1520,7 @@ def test_disk_files_read_a_waiting_songs_audio_hash_as_its_places_kind(root):
     assert files.audio(w) == scanner.audio_hash(path + ".copy.mp3", "mp3")
 
 
+@pytest.mark.realdisk
 def test_disk_files_list_waiting_files_and_skip_the_roots_own_folder(root):
     files = transfer.DiskFiles(root)
     for path in ("A/.1.flac.musikata-sync", ".top.mp3.musikata-sync", "A/B/.x.musikata-sync",
@@ -1539,6 +1542,7 @@ def test_disk_files_list_waiting_files_and_skip_the_roots_own_folder(root):
     ]
 
 
+@pytest.mark.realdisk
 def test_disk_files_keep_pictures_in_blobs_named_by_their_hash(root):
     files = transfer.DiskFiles(root)
     jpeg = body(30, "jpeg")
@@ -1555,6 +1559,7 @@ def test_disk_files_keep_pictures_in_blobs_named_by_their_hash(root):
     assert files.blobs() == [] and not files.write(Want(PICTURE, "1" * 64), 3, b"x")
 
 
+@pytest.mark.realdisk
 def test_disk_files_that_cant_be_written_or_read_say_so(root, monkeypatch):
     files = transfer.DiskFiles(root)
     w = want_file("A/1.flac", b"abc")
@@ -1571,6 +1576,7 @@ def put(root, path, data):
     return full
 
 
+@pytest.mark.realdisk
 def test_disk_source_finds_a_file_by_whole_hash_the_path_asked_first(root):
     data = body(30)
     for p in ("B/copy.pdf", "A/x.pdf"):
@@ -1594,6 +1600,7 @@ def test_disk_source_finds_a_file_by_whole_hash_the_path_asked_first(root):
     assert src.find(Ask(sha(data), FILE, 0, 1)) is None  # the record's rows, gone from the disk
 
 
+@pytest.mark.realdisk
 def test_disk_source_finds_a_song_by_its_audio_and_declares_its_whole_hash(root, monkeypatch):
     v1, v2 = TAGGED_V1, TAGGED_V2
     put(root, "A/x.flac", v2)
@@ -1631,6 +1638,7 @@ def binned(root, trash_dir, path, data, *, song=True):
     return place
 
 
+@pytest.mark.realdisk
 def test_disk_files_restore_a_file_from_where_this_copy_put_it_in_the_trash(root, tmp_path):
     trash = str(tmp_path / "Trash")
     binned(root, trash, "A/x.flac", TAGGED_V2)
@@ -1647,6 +1655,7 @@ def test_disk_files_restore_a_file_from_where_this_copy_put_it_in_the_trash(root
     assert not files.restore(want_file("D/cover.jpg", cover))
 
 
+@pytest.mark.realdisk
 def test_disk_source_serves_from_its_trash_by_hash_alone_when_its_folder_holds_none(root, tmp_path):
     """Decision 2: a copy whose trash still holds the file serves it, by its hash, nothing else."""
     trash = str(tmp_path / "Trash")
@@ -1664,6 +1673,7 @@ def test_disk_source_serves_from_its_trash_by_hash_alone_when_its_folder_holds_n
     assert src.find(Ask("", FILE, 0, 9, "", "a" * 64)) is None
 
 
+@pytest.mark.realdisk
 def test_a_trash_place_that_cant_be_read_or_isnt_its_hash_serves_and_restores_nothing(
     root, tmp_path
 ):
@@ -1683,6 +1693,7 @@ def test_a_trash_place_that_cant_be_read_or_isnt_its_hash_serves_and_restores_no
     assert outside.where == song and outside.end <= len(TAGGED_V2)
 
 
+@pytest.mark.realdisk
 def test_disk_source_pictures_from_blobs_checked_against_their_name_else_from_a_file(root):
     jpeg = body(30, "jpeg")
     blobs = transfer.blobs_dir(root)
@@ -1704,6 +1715,7 @@ def test_disk_source_pictures_from_blobs_checked_against_their_name_else_from_a_
     assert transfer.DiskSource(root, dict).find(Ask("1" * 64, PICTURE, 0, 1)) is None
 
 
+@pytest.mark.realdisk
 def test_a_4_gb_sparse_file_is_offered_and_resumed_past_32_bits(root):
     """Shapes: a file of 4 GB (sparse): found with its size, read and written at offsets past 4
     GiB, its waiting file resumed there."""
@@ -1731,6 +1743,7 @@ def test_a_4_gb_sparse_file_is_offered_and_resumed_past_32_bits(root):
     assert files.write(w, big - 4, b"tail") and files.held(w) == big
 
 
+@pytest.mark.realdisk
 def test_a_splice_on_disk_writes_the_senders_outside_bytes_around_this_copys_audio(root):
     own = (
         b"ID3\x04\x00\x00"
@@ -1761,6 +1774,7 @@ def test_a_splice_on_disk_writes_the_senders_outside_bytes_around_this_copys_aud
     assert not os.path.exists(files.path(w) + ".musikata-tmp")
 
 
+@pytest.mark.realdisk
 def test_a_splice_cut_short_is_refused_and_leaves_no_temporary_file(root):
     own = b"ID3\x04\x00\x00" + bytes([0, 0, 0, 2]) + b"ab" + body(40)
     path = os.path.join(root, "x.mp3")
@@ -1783,6 +1797,7 @@ def encoded(tmp_path_factory):
     return out
 
 
+@pytest.mark.realdisk
 @pytest.mark.parametrize("kind", list(demo.KINDS))
 def test_each_kind_spliced_on_disk_is_the_senders_file_byte_for_byte(encoded, tmp_path, kind):
     """Shapes: a change outside MusiKata's fields, in each kind of R2.2: the sender's file
@@ -1810,11 +1825,13 @@ def test_each_kind_spliced_on_disk_is_the_senders_file_byte_for_byte(encoded, tm
     assert files.check(w) == sha(new)
 
 
+@pytest.mark.realdisk
 def test_a_song_kind_is_read_from_its_extension():
     assert transfer.kind_of("A/x.FLAC") == "flac" and transfer.kind_of("A/x.oga") == "vorbis"
     assert transfer.kind_of("A/cover.jpg") == "other" and transfer.kind_of("x") == "other"
 
 
+@pytest.mark.realdisk
 def test_two_copies_on_real_disks_move_a_file_and_its_outside_change(tmp_path):
     clock = FakeClock(T0)
     roots = [str(tmp_path / n) for n in ("x", "y")]

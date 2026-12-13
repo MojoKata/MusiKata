@@ -285,6 +285,7 @@ def test_a_computer_that_left_and_then_lost_its_key_still_hands_over_its_removal
 @settings(deadline=None)
 @given(seed=st.integers(0, 2**32 - 1), drop=st.sampled_from([0.0, 0.02, 0.1]))
 @example(seed=0, drop=0.0)
+@example(seed=479001599, drop=0.02)  # the deep run's: a chain through a new key's old one
 def test_any_scenario_on_any_network_agrees_once_connected(copies, seed, drop):
     """The seed's own scenario (pairing, removing, leaving, renaming, keys lost, copies cut off and
     joined, connections dropped, records duplicated), then every copy joined: every two copies that
