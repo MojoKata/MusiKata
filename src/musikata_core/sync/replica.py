@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from collections import deque
 from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -82,11 +83,15 @@ log = logging.getLogger(__name__)
 ASK = "snapshot"  # a snapshot's part asked (the receiver's), or none to give (the sender's)
 TYPES = transfer.TYPES | {record.TYPE, ASK}  # what a session passes up beside the log
 ASK_AGAIN_S = 30.0  # a copy that had no snapshot to give is asked again after this
+RAISED = "raised"  # why the latest batch stopped: its run raised (`Replica.failed`)
+REBASE_S = 600.0  # a founder with no base asks members this long before it makes one again
+PART_S = 120.0  # a snapshot's part asked must come by then, else another copy is asked
+EVENTS = 1_000  # the latest events kept (`Replica.events`)
+PARSED = 20_000  # entries kept parsed at most (`Replica.entry`): read again past it
 BASE_FORMAT = 1  # base.json's
 FILL, BACK = "fill", "back"  # why a snapshot is wanted: a first fill, or compared back in
 VALUES = "values"  # record.json's field: the values this copy's stores were last given
 VALUED = "valued"  # record.json's field: this copy's own log, its values counted to here
-ALIASES = "nonsound"  # record.json's field: each fingerprint a tag write left, to its library's
 WRITTEN = frozenset({merge.SETTING, merge.EXCLUDED, merge.RULE, merge.COLOUR, merge.LIST})
 
 Item = wire.Message | wire.Data
@@ -99,10 +104,15 @@ Link = Hashable
 @dataclass(frozen=True)
 class Base:
     """The merge base (A8.10): the library before the entries this copy keeps, and how far it
-    holds each log (each chain's base, `n` and fingerprint)."""
+    holds each log (each chain's base, `n` and fingerprint); and, while a fill from it is under
+    way, how far its sender had applied each log, kept so a restart still plans the fill."""
 
     library: merge.Library
     seen: Mapping[str, tuple[int, str]] = field(default_factory=dict)
+    # a fill from it under way (H1 of the S9 review): how far its sender had applied each log,
+    # and whether it is a copy compared back in; None once the fill's plan is made
+    fill: Mapping[str, tuple[int, str]] | None = None
+    back: bool = False
 
 
 def library_of(
@@ -118,8 +128,29 @@ def base_to_file(library: str, base: Base) -> dict[str, Any]:
     rows = record.library_rows(base.library)
     seen = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(base.seen.items())}
     values = [[sc, k, v] for (sc, k), v in sorted(base.library.values.items())]
-    return {"format": BASE_FORMAT, "library": library, "seen": seen,
-            "songs": [rows[p].to_json() for p in rows], "values": values}  # fmt: skip
+    out = {"format": BASE_FORMAT, "library": library, "seen": seen,
+           "songs": [rows[p].to_json() for p in rows], "values": values}  # fmt: skip
+    if base.fill is not None:
+        upto = {k: {"n": n, "fingerprint": fp} for k, (n, fp) in sorted(base.fill.items())}
+        out["fill"] = {"upto": upto, "back": base.back}
+    return out
+
+
+def fill_of(data: object) -> tuple[dict[str, tuple[int, str]] | None, bool]:
+    """base.json's `fill` as read: None when there is none; a fill whose positions can't be
+    read plans at once (nothing is written over: the plan is the comparison's)."""
+    if not isinstance(data, dict):
+        return None, False
+    upto = {}
+    found = data.get("upto")
+    for k, v in found.items() if isinstance(found, dict) else ():
+        if (
+            isinstance(v, dict)
+            and type(v.get("n")) is int
+            and isinstance(v.get("fingerprint"), str)
+        ):
+            upto[k] = (v["n"], v["fingerprint"])
+    return upto, data.get("back") is True
 
 
 def base_from_file(data: Mapping[str, Any] | None, library: str) -> Base | None:
@@ -136,7 +167,8 @@ def base_from_file(data: Mapping[str, Any] | None, library: str) -> Base | None:
         log.warning("base.json isn't a merge base (%s): a snapshot is taken again", e)
         return None
     assert snap is not None
-    return Base(snap.base, dict(snap.seen))
+    fill, back = fill_of(data.get("fill"))
+    return Base(snap.base, dict(snap.seen), fill, back)
 
 
 def rows_merged(
@@ -228,6 +260,67 @@ def to_send(mine: logs.Log, theirs: Mapping[str, tuple[int, str]]) -> int:
     return max(0, mine.highest(mine.own) - have)
 
 
+CHANGED = "it changed since the record: the scan logs that first"
+
+
+def playlist_unfit(path: str, row: Row | None, look: Callable[[str], Row | None] | None) -> str:
+    """Why a playlist's list or rule isn't written into the file at `path` now ("" when it may
+    be): only a playlist's name (L4 of the S9 review: never a song's), only a file the record
+    holds that isn't a song, and only while the file is as the record has it (H3: changed outside
+    since, `CHANGED`, the scan logs that first, so no line of it is lost unseen); a name with
+    nothing there is made."""
+    if not path.lower().endswith(record.PLAYLISTS):
+        return "not a playlist's name"
+    if row is not None and row.song:
+        return "a song is there"
+    now = look(path) if look is not None else row
+    if row is None and now is None:
+        return ""  # none there yet: the list or rule makes it
+    if row is None or now is None or now.song or (None not in (now.sha256, row.sha256)
+                                                  and now.sha256 != row.sha256):  # fmt: skip
+        return CHANGED
+    return ""
+
+
+def excluded_of(library: merge.Library) -> list[str]:
+    """The folders excluded (R2.11.1) as the entries land them."""
+    return sorted(k for (scope, k), v in library.values.items() if scope == merge.EXCLUDED and v)
+
+
+def closed(
+    upto: Mapping[str, int],
+    floor: Mapping[str, int],
+    entry: Callable[[str, int], logs.Entry],
+    highest: Mapping[str, int] | None = None,
+) -> dict[str, int]:
+    """How far each log may be dropped (`upto`, `log.drops`') cut so the merge base can move
+    over it (A8.11's before and after): what is dropped holds everything each of its entries had
+    seen past the base (`floor`, each log's position in it), and every entry kept after it (up
+    to each log's `highest` held) had seen all of it. Stability says nothing still to come is
+    concurrent with a dropped entry, but an entry held already may be (a tag edit made apart
+    from a trash): landed over a base holding the trash, it would find no song, where landed
+    with it the edit keeps the song. Such an entry holds the drop back until it, too, drops."""
+    out = {k: n for k, n in upto.items() if n > floor.get(k, 0)}
+    moved = True
+    while moved:
+        moved = False
+        for k in sorted(out):  # its past dropped too
+            for n in range(floor.get(k, 0) + 1, out[k] + 1):
+                seen = entry(k, n).seen or {}
+                if any(m > max(out.get(o, 0), floor.get(o, 0)) for o, m in seen.items()
+                       if o != k):  # fmt: skip
+                    out[k], moved = n - 1, True
+                    break
+        for j, top in sorted((highest or {}).items()):  # what is kept saw all of it
+            for n in range(max(out.get(j, 0), floor.get(j, 0)) + 1, top + 1):
+                seen = entry(j, n).seen or {}
+                for k in sorted(out):
+                    if k != j and seen.get(k, 0) < out[k]:
+                        out[k], moved = max(seen.get(k, 0), floor.get(k, 0)), True
+        out = {k: n for k, n in out.items() if n > floor.get(k, 0)}
+    return out
+
+
 # ---------- what the app shows
 
 
@@ -252,10 +345,11 @@ class Shown:
     """The folder's side of sync, for the app (A8.19): each copy's line; the files still to fetch
     and their bytes (`transfer.Transfers.left`), from whom; paused; the room short by (bytes, 0
     when it fits); filling or compared back in (FILL, BACK, ""); the latest batch's words; why the
-    latest batch stopped (`apply`'s ROOT, CLAIM, ROOM, RESCAN, or ""); the songs set aside, those
-    listed (failing a day, or Couldn't apply), the steps waiting, the deletes held (each its
-    listing), the linked folders away, the names some copy can't make, the files only this copy
-    holds after its fill (`alone`), the listings kept, and the logs held at a newer format."""
+    latest batch stopped (`apply`'s ROOT, CLAIM, ROOM, RESCAN, or RAISED, or ""); the songs set
+    aside, those listed (failing a day, or Couldn't apply), the steps waiting, the deletes held
+    (each its listing), the linked folders away, the names some copy can't make, the files only
+    this copy holds after its fill (`alone`), the listings kept, and the logs held at a newer
+    format."""
 
     lines: tuple[Line, ...] = ()
     files_left: int = 0
@@ -359,6 +453,7 @@ class _Link:
     mux: transfer.Mux
     newer: bool = False
     gather: record.Assembler | None = None  # a snapshot asked of it, its parts so far
+    gather_at: float = 0.0  # the part asked must come by then, else another copy is asked (M6)
     again_at: float = 0.0  # it had none to give: not asked again before
     snap: list[wire.Message] | None = None  # the snapshot it asked of this copy
     far: set[str] = field(default_factory=set)
@@ -390,6 +485,7 @@ class Done:
     ran: apply.Ran
     values: Mapping[tuple[str, str], Any] = field(default_factory=dict)
     rows: Mapping[str, Row | None] = field(default_factory=dict)
+    rescan: bool = False  # a playlist changed since the record: scanned before it is written
 
 
 ValueWriter = Callable[[str, str, Any], "Sequence[str] | None"]
@@ -415,33 +511,44 @@ class Batch:
     scanned: frozenset[str] = frozenset()
     written: Mapping[tuple[str, str], Any] = field(default_factory=dict)  # the stores before
     upto: int = 0  # this copy's own log, its values counted to here
+    recorded: Mapping[str, Row] = field(default_factory=dict)  # the record's rows, all of them
 
     def run(
         self,
         disk: apply.Disk,
         write: ValueWriter = lambda scope, key, value: (),
         look: Callable[[str], Row | None] | None = None,
+        wrote: Callable[[Iterable[str]], object] = lambda paths: None,
     ) -> Done:
         """Its steps made on `disk` (`apply.run`), then each value written (`write`: the paths of
         the files it changed, None when it couldn't be: tried again next batch) and those files
-        read again (`look`). Run off the sync thread."""
+        read again (`look`, told first that they were written, `wrote`). Run off the sync
+        thread."""
         ran = apply.run(self.plan, disk, self.rows, self.aside, library=self.library,
                         computer=self.computer, now=self.now, scanned=self.scanned)  # fmt: skip
         values: dict[tuple[str, str], Any] = {}
         touched = [s.dest for s in ran.done if s.kind != apply.TRASH]
+        rescan = False
         if ran.stopped not in (apply.ROOT, apply.CLAIM):
             for (scope, key), value in self.values.items():
+                if scope in (merge.LIST, merge.RULE):  # a playlist's file, only as recorded
+                    why = playlist_unfit(key, ran.rows.get(key, self.recorded.get(key)), look)
+                    if why:
+                        log.warning("%s's %s isn't written now: %s", key, scope, why)
+                        rescan = rescan or why == CHANGED
+                        continue
                 try:
                     paths = write(scope, key, value)
-                except OSError as e:
+                except Exception as e:  # a store refusing a value (a newer one's shape): next batch
                     log.warning("%s %s couldn't be written: %s", scope, key, e)
                     paths = None
                 if paths is not None:
                     values[scope, key] = value
                     touched += paths
-        # each file it wrote read again: as the disk holds it
+        # each file it wrote read again (`wrote`: the reader lets go of its last read first, L2)
+        wrote(touched)
         rows = {p: look(p) for p in touched} if look is not None else {}
-        return Done(ran, values, rows)
+        return Done(ran, values, rows, rescan)
 
 
 class Replica:
@@ -453,7 +560,9 @@ class Replica:
     before the log); `name()` its display name, `names()` the members' by id, `members()` the
     other members' ids; `synced()` and `keep_synced(identity)` the log identity its index keeps
     (A2.9); `history(entry)` writes a Change history entry; `blobs()` the pictures held;
-    `on_plan(plan)` a fill's plan (#180's comparison); `grew()` the log grew here."""
+    `on_plan(plan)` a fill's plan (#180's comparison); `grew()` the log grew here;
+    `drop_log(chain)` removes a log's files below its base, its marks saved first, and
+    `save_marks(chain)` keeps its marks (`store.LogFiles`')."""
 
     def __init__(
         self,
@@ -488,6 +597,8 @@ class Replica:
         blobs: Callable[[], Collection[str]] = tuple,
         on_plan: Callable[[record.Plan], object] = lambda plan: None,
         new_identity: Callable[[], str] = lambda: str(uuid.uuid4()),
+        drop_log: Callable[[logs.Chain], bool] = lambda chain: True,
+        save_marks: Callable[[logs.Chain], bool] = lambda chain: True,
     ) -> None:
         self.library, self.computer, self.clock = library, computer, clock
         self.log, self.keeper, self.record, self.base = log_, keeper, record_, base
@@ -500,14 +611,34 @@ class Replica:
         self.drop_batch, self.synced, self.keep_synced = drop_batch, synced, keep_synced
         self.history, self.blobs, self.on_plan = history_, blobs, on_plan
         self.new_identity = new_identity
+        self.drop_log, self.save_marks = drop_log, save_marks
+        self.marked: dict[str, logs.Marks] = {}  # each log's marks as last kept
+        self.leftovers = False  # the files a crash left below each log's base: removed once
+        self.clean = False  # the last batch left the folder as the entries landed: all done
+        self.unwritten = False  # record.json not written by its last write: tried again
+        self.planned_sign: tuple[Any, ...] | None = None  # what the last plan depended on
+        self.ran_record: record.Record | None = None  # the record the last batch left
+        self.fetched = 0  # files fetched whole so far: each may make a plan
+        self.snap_made: tuple[Any, list[wire.Message]] | None = None  # the last snapshot made
+        self.unbatched = False  # batch.json kept until the record of its batch is written
+        self.rescan: set[str] = set()  # where a run stopped for a scan, until a scan has run
+        self.looked: set[str] = set()  # where a scan has looked since: the next run's `scanned`
         self.bucket = transfer.Bucket(limit, clock.monotonic())
         self.transfers = transfer.Transfers(files, clock, self.bucket, paused=paused)
         self.links: dict[Link, _Link] = {}
         self.parsed: dict[tuple[str, int], logs.Entry] = {}
         # a snapshot wanted (FILL, BACK) and, once taken, its sender's positions to catch up with
         self.want = FILL if base is None and not founder else ""
+        # a founder with its record and no base (base.json lost, M4 of the S9 review): compared
+        # back in from a member's base, else, past REBASE_S, its base made again from its folder
+        self.rebase_at: float | None = None
+        if base is None and founder and record_ is not None:
+            self.want, self.rebase_at = BACK, clock.monotonic() + REBASE_S
         self.filling: record.Snapshot | None = None
-        self.back_in = False
+        self.back_in = self.rebase_at is not None
+        if base is not None and base.fill is not None:  # a fill a restart cut short (H1)
+            self.filling = record.Snapshot(library, "", base.seen, {}, upto=base.fill)
+            self.back_in = base.back
         self.retry: frozenset[asides.Song] = self.aside.due(asides.START)
         self.due = True  # a batch to plan: at start, and after each change that lands something
         self.busy = False  # a batch planned and not yet ran
@@ -522,15 +653,8 @@ class Replica:
         self.alone: tuple[str, ...] = ()
         self.kept: tuple[listings.Listing, ...] = ()
         self.unnamed: tuple[listings.Listing, ...] = ()
-        self.events: list[tuple[str, object]] = []  # the log's and the transfer's, by the other
-        # a song's fingerprint as its file reads once sync or a save wrote its tags, to the one
-        # its library has (`alias`): a tag written changes the bytes outside the audio, which
-        # is never a change outside MusiKata's fields (A8.12)
-        found = record_.extra.get(ALIASES) if record_ is not None else None
-        self.aliases: dict[str, str] = {
-            k: v for k, v in (found.items() if isinstance(found, dict) else ())
-            if isinstance(k, str) and isinstance(v, str)
-        }  # fmt: skip
+        # the log's and the transfer's, by the other: the latest only (L3 of the S9 review)
+        self.events: deque[tuple[str, object]] = deque(maxlen=EVENTS)
         self.theirs = False  # another computer holds the shared folder's claim: nothing synced
         self.unheard = False  # a scan waited for a member's word: done again once one is heard
         self.cut = False  # a batch.json left that couldn't be read: a fresh identity (A8.12)
@@ -544,26 +668,51 @@ class Replica:
     def entry(self, identity: str, n: int) -> logs.Entry:
         e = self.parsed.get((identity, n))
         if e is None:
+            if len(self.parsed) >= PARSED:  # entries read are kept while few (L3)
+                self.parsed.clear()
             data = self.keeper.read(identity, n)
             assert data is not None, f"{identity} {n} is held but can't be read"
             e = self.parsed[identity, n] = logs.read(data)
         return e
 
-    def keep_record(self, rec: record.Record) -> None:
-        """The record taken (a batch's, a scan's, or a save's through the journal) and kept, with
-        the fingerprints its tag writes left (`aliases`) of the songs it still holds."""
-        held = {r.nonsound for r in rec.rows.values() if r.nonsound is not None}
-        self.aliases = {k: v for k, v in self.aliases.items() if v in held}
-        rec = replace(rec, extra={**rec.extra, ALIASES: dict(sorted(self.aliases.items()))})
+    def keep_record(self, rec: record.Record, defer: bool = False) -> None:
+        """The record taken (a batch's, a scan's, or a save's through the journal) and kept; a
+        development build's aliases of fingerprints (`nonsound`) dropped: the fingerprint leaves
+        MusiKata's fields out, so a tag written never changes it (A8.12). `defer`: written
+        later (`write_record`), with the next batch or minute."""
+        rec = replace(rec, extra={k: v for k, v in rec.extra.items() if k != "nonsound"})
         self.record = rec
         self.written_ms = self.now_ms()
-        if not self.save_record_(rec):
-            log.warning("record.json couldn't be written: the next scan logs it again")
+        if defer:  # a save's (M7 of the S9 review): written with the next batch or minute; a
+            self.unwritten = True  # crash before is a record behind its own log, brought up
+            return
+        self.unwritten = not self.save_record_(rec)
+        if self.unwritten:
+            log.warning("record.json couldn't be written: batches wait until it is")
+
+    def write_record(self) -> bool:
+        """record.json written again where the last write failed (M5 of the S9 review), then a
+        batch's batch.json, kept until then, let go of; whether the record is written."""
+        if self.unwritten and self.record is not None:
+            self.unwritten = not self.save_record_(self.record)
+            if self.unwritten:
+                log.warning("record.json couldn't be written: batches wait until it is")
+            if not self.unwritten and self.unbatched:
+                self.unbatched = False
+                self.drop_batch()
+        return not self.unwritten
 
     @property
     def founding(self) -> bool:
-        """Whether the next scan founds the library (its rows' whole hashes wanted)."""
-        return self.record is None and self.base is None and self.founder
+        """Whether the next scan founds the library (its rows' whole hashes wanted), or makes
+        a founder's lost base again (`rebasing`)."""
+        return (self.record is None and self.base is None and self.founder) or self.rebasing
+
+    @property
+    def rebasing(self) -> bool:
+        """A founder with no base whose members gave none by REBASE_S: its next scan makes it."""
+        return (self.rebase_at is not None and self.base is None
+                and self.clock.monotonic() >= self.rebase_at)  # fmt: skip
 
     # ----- connections
 
@@ -615,11 +764,19 @@ class Replica:
         """The log grew here (a save, a scan), time passed, a pause or the limit changed: every
         connection told and pumped."""
         out = Out()
+        now = self.clock.monotonic()
+        for lk in self.links.values():  # a giver silent past PART_S: another asked (M6)
+            if lk.gather is not None and now >= lk.gather_at:
+                log.warning(
+                    "a snapshot's part from %s didn't come: another copy is asked", lk.other
+                )
+                lk.gather, lk.again_at = None, now + ASK_AGAIN_S
         for link, lk in list(self.links.items()):
             self._log_out(out, link, lk, lk.exchange.pump())
             self._send(out, link, lk, lk.mux.pump())
             self._tx_out(out, link, lk, lk.tex.pump())
         self._ask(out)
+        out.scan = out.scan or self.rebasing  # the founder's base made again by a scan
         return out
 
     def deadline(self) -> float | None:
@@ -629,6 +786,10 @@ class Replica:
             times += [t for t in (lk.tex.deadline(), lk.mux.deadline()) if t is not None]
             if self.want and lk.gather is None and lk.again_at > self.clock.monotonic():
                 times.append(lk.again_at)
+            if lk.gather is not None:
+                times.append(lk.gather_at)
+        if self.rebase_at is not None and self.base is None:
+            times.append(self.rebase_at)
         return min(times) if times else None
 
     def _send(self, out: Out, link: Link, lk: _Link, items: Sequence[Item]) -> None:
@@ -669,6 +830,7 @@ class Replica:
         for ev in got.events:
             self.events.append((lk.other, ev))
             if isinstance(ev, transfer.Fetched):
+                self.fetched += 1
                 out.batch = self.due = True
             elif isinstance(ev, transfer.Unheld):  # no folder nor trash holds it (A8.14)
                 w = ev.want
@@ -693,7 +855,7 @@ class Replica:
         now = self.clock.monotonic()
         for link, lk in self.links.items():
             if not lk.closed and lk.again_at <= now:
-                lk.gather = record.Assembler()
+                lk.gather, lk.gather_at = record.Assembler(), now + PART_S
                 self._send(out, link, lk, lk.mux.log([{"type": ASK, "part": 0}]))
                 return
 
@@ -705,24 +867,32 @@ class Replica:
             return
         if type(part) is not int or part < 0:
             return
-        if part == 0 or lk.snap is None:
+        if part == 0 or lk.snap is None:  # one snapshot made per base, whoever asks (M6)
             lk.snap = self._snapshot()
         if lk.snap is None:
             why = "this copy has no merge base yet"
             self._send(out, link, lk, lk.mux.log([{"type": ASK, "none": why}]))
         elif part < len(lk.snap):
             self._send(out, link, lk, lk.mux.log([lk.snap[part]]))
+            if part == len(lk.snap) - 1:  # its last part sent: its memory let go of
+                lk.snap = self.snap_made = None
 
     def _snapshot(self) -> list[wire.Message] | None:
         if self.base is None or self.want:
             return None
+        positions = record.positions(self.log)
+        key = (id(self.base), tuple(sorted(positions.items())))
+        if self.snap_made is not None and self.snap_made[0] == key:
+            return self.snap_made[1]
         snap = record.snapshot(self.library, self.log.own, self.base.library, self.base.seen,
-                               record.positions(self.log))  # fmt: skip
+                               positions)  # fmt: skip
         try:
-            return record.parts(snap)
+            parts = record.parts(snap)
         except record.RecordError as e:
             log.warning("a snapshot couldn't be made: %s", e)
             return None
+        self.snap_made = (key, parts)
+        return parts
 
     def _part(self, out: Out, link: Link, lk: _Link, m: Mapping[str, Any]) -> None:
         if lk.gather is None:
@@ -737,6 +907,7 @@ class Replica:
         if snap is None:
             part = m.get("part")
             nxt = part + 1 if isinstance(part, int) else 0
+            lk.gather_at = self.clock.monotonic() + PART_S
             self._send(out, link, lk, lk.mux.log([{"type": ASK, "part": nxt}]))
             return
         lk.gather = None
@@ -749,12 +920,13 @@ class Replica:
         if snap.library != self.library:
             log.warning("a snapshot of another library passed by")
             return
-        self.base = Base(snap.base, dict(snap.seen))
+        self.base = Base(snap.base, dict(snap.seen), dict(snap.upto), self.back_in)
         for problem in record.carry_on(self.log, snap.seen):
             log.warning("the snapshot: %s", problem)
         if not self.save_base(self.base):
             log.warning("base.json couldn't be written: a snapshot is taken again at the start")
         self.filling, self.want, self.due = snap, "", True
+        self.rebase_at = None
         self.parsed.clear()
 
     # ----- applying
@@ -783,8 +955,18 @@ class Replica:
         yet, or a fill waits for the entries its snapshot's sender had applied."""
         if not self.due or self.busy or self.theirs or self.record is None or self.base is None:
             return None
+        if not self.write_record():  # the last record not written: nothing more made (M5)
+            return None
         self.due = False
         applied = self.ready()
+        # nothing landed since a batch that left nothing undone, and nothing else a plan reads
+        # changed: no plan (M7 of the S9 review: 2 s at 50,000 songs). A save's own entries
+        # land too (a merge rule may act on them here: a renamed file's name back after a trash)
+        sign = self._signature(applied)
+        if (self.clean and self.filling is None and sign == self.planned_sign
+                and self.record is self.ran_record):  # fmt: skip
+            return None
+        self.planned_sign = sign
         entries = self.applied_entries(applied)
         ahead = {(k, n) for k, c in self.log.chains.items() for n in c.ahead}
         out = merge.land(self.base.library, entries, ahead)
@@ -796,7 +978,23 @@ class Replica:
             self._planned(out)
         members = set(self.members()) | {self.computer}
         rule = names.rule_of(entries, members, own=self.rule)
-        p = apply.plan(self.record.rows, out, aside=self.aside, retry=self.retry,
+        rows, planned = self.record.rows, out
+        # a playlist its list or rule keeps (M2 of the S9 review): its store rewrites its file,
+        # whose bytes the library doesn't follow, so at its path it is the library's file
+        kept = {k for (scope, k) in out.library.values if scope in (merge.LIST, merge.RULE)}
+        same = {p for p in kept if p in rows and p in out.library.files and not rows[p].song}
+        if same:
+            rows = {p: r for p, r in rows.items() if p not in same}
+            files = {p: f for p, f in out.library.files.items() if p not in same}
+            planned = replace(out, library=replace(out.library, files=files))
+        excluded = excluded_of(out.library)
+        if excluded:  # an exclusion travels (R2.11.1): what lies under it is left out here
+            inside = record.within(excluded)
+            rows = {p: r for p, r in rows.items() if not inside(p)}
+            files = {p: f for p, f in planned.library.files.items() if not inside(p)}
+            trashed = tuple(t for t in out.trashed if not inside(t.path))
+            planned = replace(planned, library=replace(out.library, files=files), trashed=trashed)
+        p = apply.plan(rows, planned, aside=self.aside, retry=self.retry,
                        settled=apply.settled(entries), away=apply.away(entries, self.computer),
                        mine=self.computer, rule=rule)  # fmt: skip
         senders = sorted({e.computer for e in entries if e.computer and e.computer != self.computer
@@ -807,9 +1005,22 @@ class Replica:
         values = values_due(out.library.values, written)
         self.outcome, self.plan, self.busy = out, p, True
         self._listings(out, p, entries)
-        return Batch(p, dict(self.record.rows), self.aside, applied, tuple(senders), values,
-                     self.now_ms(), self.library, self.computer, out, written=written,
-                     upto=upto)  # fmt: skip
+        looked, self.looked = frozenset(self.looked), set()
+        return Batch(p, dict(rows), self.aside, applied, tuple(senders), values,
+                     self.now_ms(), self.library, self.computer, out, scanned=looked,
+                     written=written, upto=upto, recorded=self.record.rows)  # fmt: skip
+
+    def _signature(self, applied: Mapping[str, int]) -> tuple[Any, ...]:
+        """What a plan reads but the record (the one the last batch left, `ran_record`): the
+        entries applied, the changes set aside and those to try again, the files fetched, the
+        values written, where a scan looked, the names' rule and the members."""
+        return (
+            tuple(sorted(applied.items())),
+            tuple(sorted((k, repr(v)) for k, v in self.aside.changes.items())),
+            self.retry, self.fetched, merge.canonical(sorted(
+                [list(k), v] for k, v in written_values(self.record).items())),
+            frozenset(self.looked), self.rule, tuple(sorted(self.members())),
+        )  # fmt: skip
 
     def _planned(self, out: merge.Outcome) -> None:
         """A fill caught up (A8.12): what the folder holds planned against the library; what
@@ -824,8 +1035,12 @@ class Replica:
                                              now)  # fmt: skip
         self.alone = tuple(r.path for r in p.here)
         rec = self.record.after(self.log, mine)
+        self.save_aside(self.aside)  # the holds first, then the record, then the fill done
         self.keep_record(rec.compared() if self.back_in else rec)
-        self.save_aside(self.aside)
+        assert self.base is not None
+        self.base = replace(self.base, fill=None, back=False)
+        if not self.save_base(self.base):
+            log.warning("base.json couldn't be written: the fill's plan is made again at start")
         self.filling, self.back_in = None, False
         try:
             self.on_plan(p)
@@ -858,19 +1073,28 @@ class Replica:
             self.log.mark_applied(k, n)
         rows = rows_merged(job.rows, ran.rows, self.record.rows)
         for p, r in done.rows.items():
+            if job.rows.get(p) != self.record.rows.get(p):
+                continue  # a save wrote it meanwhile (L1 of the S9 review): the save's row stands
             if r is None:
                 rows.pop(p, None)
-                continue
-            logical = rows[p].nonsound if p in rows else None
-            if r.song and logical is not None and r.nonsound not in (None, logical):
-                assert r.nonsound is not None
-                self.aliases[r.nonsound] = logical  # its tags written: no outside change
-                r = replace(r, nonsound=logical)
-            rows[p] = r
+            else:
+                rows[p] = r
         rec = self.record.after(self.log, rows)
         written = dict(job.written) | dict(done.values)
-        rec = with_values(rec, written) if written else rec
-        self.keep_record(replace(rec, extra={**rec.extra, VALUED: job.upto}))
+        # this copy's own saves made while the batch ran (the run holds no lock): a value both
+        # wrote is in the store as whichever wrote last, so it is written again next batch
+        own = self.log.own
+        first = max(job.upto, self.log.chain(own).base) + 1
+        since, valued = own_values([self.entry(own, n) for n in range(
+            first, self.log.highest(own) + 1)], own, job.upto)  # fmt: skip
+        for key, value in since.items():
+            if key in done.values:
+                written.pop(key, None)
+            else:
+                written[key] = value
+        rec = with_values(rec, written) if written or VALUES in rec.extra else rec
+        self.keep_record(replace(rec, extra={**rec.extra, VALUED: valued}))
+        self.ran_record = self.record
         added = {k: c for k, c in self.aside.changes.items() if k not in job.aside.changes}
         kept = ran.aside.moot(job.plan.songs)
         self.aside = replace(kept, changes={**kept.changes, **added})
@@ -878,14 +1102,25 @@ class Replica:
         self.retry = frozenset()
         self.stopped, self.away = ran.stopped or "", ran.away
         if ran.stopped is None:
-            self.drop_batch()
-        if ran.stopped == apply.RESCAN:
+            if self.unwritten:  # its record not written: batch.json says what sync made
+                self.unbatched = True
+            else:
+                self.drop_batch()
+        if done.rescan:  # a playlist changed outside since the record: logged first
+            out.scan = self.due = True
+        if ran.stopped == apply.RESCAN:  # scanned, then told the next run (H2 of S9's review)
+            self.rescan.add(ran.detail)
             out.scan = True
         done_ids = {id(s) for s in ran.done}
         left = [s for s in job.plan.steps if id(s) not in done_ids]
+        pl = job.plan
+        self.clean = (ran.stopped is None and not left and not ran.waiting
+                      and not self.aside.changes
+                      and not (pl.waiting or pl.held or pl.unnamed))  # fmt: skip
         self.wants = transfer.wants_of(left, have=self.blobs())
         self.transfers.members = frozenset(self.members())  # all say none: its bytes are nowhere
         if any(isinstance(e, transfer.Fetched) for e in self.transfers.want(self.wants)):
+            self.fetched += 1
             out.batch = self.due = True
         if not self.swept:  # at start: waiting files no want wants removed
             self.swept = True
@@ -907,6 +1142,17 @@ class Replica:
         if self.due:
             out.batch = True
         return out
+
+    def failed(self, job: Batch) -> Out:
+        """A batch's run raised (M3 of the S9 review): nothing it did is taken, the record kept
+        as it was, and the folder planned again at its next scan (`RAISED`, what the card says),
+        never left waiting on a batch that will never end."""
+        self.busy, self.clean, self.planned_sign = False, False, None
+        self.stopped = RAISED
+        log.warning(
+            "a batch of %d steps raised: planned again at the next scan", len(job.plan.steps)
+        )
+        return Out()
 
     def recover(
         self,
@@ -958,9 +1204,21 @@ class Replica:
             self._first(scan)
             out.batch = self.due = True
             return out
+        if self.rebasing:
+            self._rebase(scan)
         if record.stale(scan.started, self.written_ms):
             out.scan = True  # a batch closed while it ran: done again
             return out
+        if self.outcome is not None:  # the exclusions landed, which the folder may lack yet
+            landed = excluded_of(self.outcome.library)
+            if not set(landed) <= set(scan.excluded):
+                scan = replace(scan, excluded=sorted({*scan.excluded, *landed}))
+        if self.stopped == RAISED:  # the last run raised: tried again
+            self.due = True
+        if self.rescan:  # a run stopped for this scan: the next one is told it looked there
+            self.looked |= self.rescan
+            self.rescan.clear()
+            self.due = True
         verdict = self._check()
         if verdict.what == record.UP:  # behind its own log: brought up, nothing logged again
             own = self.log.own
@@ -1002,6 +1260,25 @@ class Replica:
         self.keep_synced(self.log.own)
         self.keep_record(record.start(self.library, self.log.own, self.computer, rows.values()))
 
+    def _rebase(self, scan: Scan) -> None:
+        """A founder's lost base made again (M4, decided Dec 12): no member had one to give, so
+        none holds one; its folder, as at its first paired scan, is the library before the
+        entries it holds past what it applied (its positions), each file by its whole hash, and
+        the others fill from it as any newcomer does, their folders compared."""
+        whole = scan.whole or (lambda p: None)
+        rows = {p: r if r.sha256 else replace(r, sha256=whole(p)) for p, r in scan.rows.items()}
+        rows = {p: r for p, r in rows.items() if r.sha256}
+        seen = {}
+        for k, n in self.log.applied.items():
+            fp = self.log.fingerprint_at(k, n)
+            if n and fp is not None:
+                seen[k] = (n, fp)
+        self.base = Base(library_of(rows), seen)
+        if not self.save_base(self.base):
+            log.warning("base.json couldn't be written")
+        log.warning("no member had a merge base: this founder's folder is the base again")
+        self.want, self.back_in, self.rebase_at, self.due = "", False, None, True
+
     def _check(self) -> record.Verdict:
         assert self.record is not None
         identity, own = self.record.log, self.log.own
@@ -1041,7 +1318,7 @@ class Replica:
                 break
             logged.append(change)
         else:
-            self.keep_record(rec.after(self.log, self._logical(rec.rows, diff)))
+            self.keep_record(rec.after(self.log, diff.rows))
             entry = journal.found_entry(rec.rows, logged, self.name(), self.computer,
                                         self.clock.now())  # fmt: skip
             if entry is not None:
@@ -1052,18 +1329,6 @@ class Replica:
         if logged or scan.saves:
             out.batch = self.due = True
             out.take(self.pump())
-
-    def _logical(self, before: Mapping[str, Row], diff: record.Difference) -> dict[str, Row]:
-        """The scan's rows as the record keeps them: a song whose tags were written here (no
-        `outside` logged of it) keeps the fingerprint it had, its file's new one an alias."""
-        outside = {str(c.get("path")) for x in diff.changes if x.kind == logs.OUTSIDE
-                   for c in x.changes}  # fmt: skip
-        by_hash = {r.hash: r for r in before.values() if r.hash is not None}
-        rows = dict(diff.rows)
-        for p, r in diff.rows.items():
-            if r.song and p not in outside:
-                rows[p] = self.saved(r, before.get(p) or by_hash.get(r.hash or "")) or r
-        return rows
 
     def _took_entry(self, e: logs.Entry) -> None:
         self._kept(e)
@@ -1097,21 +1362,81 @@ class Replica:
             out.take(self.pump())
         return out
 
-    def alias(self, row: Row) -> Row:
-        """A row as the scan reads it, its fingerprint the library's where a tag write here left
-        it otherwise (`aliases`)."""
-        logical = self.aliases.get(row.nonsound or "") if row.song else None
-        return row if logical is None else replace(row, nonsound=logical)
+    # ----- dropping entries (A8.10, decision 3 of Dec 12)
 
-    def saved(self, row: Row | None, was: Row | None) -> Row | None:
-        """A file a save wrote as the journal reads it again: a song keeps the fingerprint it
-        had (`was`, its row before), as a save writes only tags."""
-        if row is None or not row.song or was is None or was.nonsound is None:
-            return row
-        if row.nonsound not in (None, was.nonsound):
-            assert row.nonsound is not None
-            self.aliases[row.nonsound] = was.nonsound
-        return replace(row, nonsound=was.nonsound)
+    def drop(self) -> Out:
+        """The drop rule run (`log.drops`: stable entries, and those stored here a year ago that
+        a member holds, never one this copy hasn't applied), cut to a set the merge base can
+        move over (`closed`), and the base moved forward over them, crash-safe: base.json
+        written first (a crash after it leaves entries the base holds, never landed again: they
+        are at or below its positions, and this drop, at the next start, takes their files),
+        then each log's marks and its files below the new base (`drop_log`). Nothing is dropped
+        while a batch is due or runs, while the last one left a step undone (waiting, set aside,
+        held, a file to fetch: entries count as applied once their batch ran, and a step the
+        base no longer plans would never be made), while a file the entries renamed beside
+        another keeps its renamed name (its plain name's return needs them, A8.11), a snapshot is
+        wanted or taken, or another sharer syncs the folder; nor with no other member (every
+        entry would be stable). The others are told the log's new first entry (`have`)."""
+        out = Out()
+        if not self.leftovers:  # once a start: the files a crash left below each log's base
+            self.leftovers = True
+            for chain in self.log.chains.values():
+                if chain.base and self.drop_log(chain):
+                    self.marked[chain.identity] = logs.Marks.of(chain)
+        if self.base is None:
+            return out
+        floor = {k: max(c.base, self.base.seen.get(k, (0, ""))[0])
+                 for k, c in self.log.chains.items()}  # fmt: skip
+        # a log the base passed that still holds what it passed (a crash between base.json and
+        # the log's files): dropped to the base
+        cut = {k: min(floor[k], c.highest) for k, c in self.log.chains.items()
+               if c.base < min(floor[k], c.highest)}  # fmt: skip
+        members = list(self.members())
+        upto: dict[str, int] = {}
+        if (members and not (self.busy or self.want or self.due or not self.clean
+                             or self.filling is not None or self.theirs)):  # fmt: skip
+            highest = {k: c.highest if c.newer is None else c.newer
+                       for k, c in self.log.chains.items()}  # fmt: skip
+            upto = closed(self.log.drops(members, self.now_ms()), floor, self.entry, highest)
+        if upto:
+            fold = [self.entry(k, n) for k in sorted(upto)
+                    for n in range(floor[k] + 1, upto[k] + 1)]  # fmt: skip
+            ahead = {(k, n) for k, c in self.log.chains.items() for n in c.ahead}
+            landed = merge.land(self.base.library, fold, ahead)
+            seen = dict(self.base.seen)
+            for k, n in upto.items():
+                fp = self.log.fingerprint_at(k, n)
+                assert fp is not None
+                seen[k] = (n, fp)
+            base = Base(landed.library, seen)
+            if landed.renamed:
+                upto = {}
+            elif self.save_base(base):
+                self.base = base
+            else:
+                log.warning("base.json couldn't be written: no entry dropped")
+                upto = {}
+        dropping = cut | {k: max(n, cut.get(k, 0)) for k, n in upto.items()}
+        for k, n in sorted(dropping.items()):
+            self.log.drop(k, n)
+            chain = self.log.chains[k]
+            if self.drop_log(chain):
+                self.marked[k] = logs.Marks.of(chain)
+            else:
+                log.warning("%s: the files of entries dropped stay until the next drop", k)
+            self.parsed = {ref: e for ref, e in self.parsed.items() if ref[0] != k or ref[1] > n}
+        if dropping:
+            log.info("sync: entries dropped to %s, the merge base moved over them", dropping)
+            out.take(self.pump())
+        return out
+
+    def keep_marks(self) -> None:
+        """Each log's marks kept where they changed (when each run of entries was stored, those
+        marked ahead, the base), so the year rule counts from the first store across restarts."""
+        for k, chain in sorted(self.log.chains.items()):
+            marks = logs.Marks.of(chain)
+            if self.marked.get(k) != marks and self.save_marks(chain):
+                self.marked[k] = marks
 
     # ----- pause, the limit
 

@@ -38,6 +38,47 @@ UNRATED = ("wav", "aiff")  # R10.4: kinds whose ratings the root's ratings.json 
 # a change, normalized: each field it names with its value as `normalize` gives it
 Change = Mapping[str, object]
 
+# MusiKata's own frames, comments and atoms in each kind's tags (A8.12): those a save of R4.1's
+# fields (`FIELDS`) writes or clears, and those it reads them from. Whatever else a tag holds is
+# another program's (ReplayGain, an encoder's, a frame MusiKata doesn't know), and what the
+# non-sound fingerprint covers (read.others). ID3: by frame id, but COMM (the comment's only,
+# parse.is_comment), TXXX (the MusicBrainz ids', by description in any case) and UFID (the
+# recording's id, parse.MBID_UFID's); POPM is the rating's whatever its user.
+OWN_ID3 = frozenset({
+    *parse.ID3.values(), "TRCK", "TPOS", "TDRC", "TYER", "TDAT", "TIME", "TCON", "TCMP", "POPM",
+    "USLT", "SYLT", "APIC",
+})  # fmt: skip
+OWN_TXXX = frozenset(d.casefold() for d in parse.MBID_TXXX.values())
+OWN_VORBIS = frozenset({
+    *parse.VORBIS.values(), "ALBUM ARTIST", "DESCRIPTION", "TRACKNUMBER", "TRACKTOTAL",
+    "TOTALTRACKS", "DISCNUMBER", "DISCTOTAL", "TOTALDISCS", "DATE", "YEAR", "GENRE",
+    "COMPILATION", "RATING", "FMPS_RATING", "LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS",
+    "METADATA_BLOCK_PICTURE", "COVERART", *parse.MBID_VORBIS.values(),
+})  # fmt: skip
+OWN_MP4 = frozenset({
+    *parse.MP4.values(), "trkn", "disk", "\xa9day", "\xa9gen", "gnre", "cpil", "covr", "\xa9lyr",
+    *(f"----:com.apple.itunes:{n}".casefold() for n in ("RATING", "FMPS_Rating",
+                                                         *parse.MBID_MP4.values())),
+})  # fmt: skip
+
+
+def own_id3(fid: str, desc: str = "", owner: str = "") -> bool:
+    """Whether an ID3 frame (its id, and a COMM's or TXXX's description, a UFID's owner) is one
+    of MusiKata's own (`OWN_ID3`)."""
+    if fid == "COMM":
+        return parse.is_comment(desc)
+    if fid == "TXXX":
+        return desc.casefold() in OWN_TXXX
+    if fid == "UFID":
+        return owner == parse.MBID_UFID
+    return fid in OWN_ID3
+
+
+def own_mp4(key: str) -> bool:
+    """Whether an MP4 atom (Mutagen's key, a freeform one `----:mean:name` in any case) is one of
+    MusiKata's own (`OWN_MP4`)."""
+    return (key.casefold() if key.startswith("----:") else key) in OWN_MP4
+
 
 def normalize(changes: Mapping[str, object]) -> dict[str, object]:
     """A save's changes, by R4.1 field (`FIELDS`), as the writers take them: text stripped, and
@@ -519,6 +560,7 @@ def image_size(data: bytes) -> tuple[int, int, int]:
 INFO = {"title": ("INAM",), "artist": ("IART",), "album": ("IPRD",), "genres": ("IGNR",),
         "year": ("ICRD",), "track": ("ITRK", "IPRT"), "comment": ("ICMT",),
         "composer": ("ICMP",)}  # fmt: skip
+OWN_INFO = frozenset(i for ids in INFO.values() for i in ids)  # MusiKata's own (`OWN_ID3`'s)
 
 
 def info(change: Change) -> dict[str, str | None]:

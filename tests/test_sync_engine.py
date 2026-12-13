@@ -370,6 +370,9 @@ def make(tmp_path):
         )  # fmt: skip
         made.append(e)
         e.start()
+        # on once sync is on (`start` returns before): a press or a call before is refused, and
+        # a refused call is tried again only after seconds of real time
+        assert wait_until(lambda: e.state().peers.on)
         return e
 
     yield make_engine
@@ -378,7 +381,10 @@ def make(tmp_path):
 
 
 def port_of(e):
-    assert wait_until(lambda: e.state().port is not None)
+    """The port `e` listens on, once it takes calls: bound, and sync on in peers (a call that
+    comes before is dropped, SYNC_OFF, and the caller tries again only after 5 seconds of real
+    time, then 10, then 20: on a busy machine past the tests' ceiling)."""
+    assert wait_until(lambda: e.state().port is not None and e.state().peers.on)
     return e.state().port
 
 
@@ -852,7 +858,7 @@ def test_unpairing_a_computer_away_tells_it_when_it_comes_back(make, tmp_path):
     studio.call(lambda: None)
     studio.remove_address("127.0.0.1", 0)
     studio.add_address("127.0.0.1", port_of(laptop))
-    assert wait_until(lambda: laptop.state().notice is not None)
+    assert advancing(lambda: laptop.state().notice is not None, studio, laptop)
     assert laptop.state().notice.kind == cluster.REMOVED
     assert laptop.state().notice.line.startswith("Studio unpaired this computer on ")
     assert wait_until(lambda: studio.state().cluster.owed == 0)

@@ -33,10 +33,10 @@ import logging
 import os
 import sqlite3
 import stat
-from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor
 from dataclasses import dataclass, field, replace
-from typing import BinaryIO, Literal
+from typing import Any, BinaryIO, Literal
 
 from . import (
     albums,
@@ -56,8 +56,9 @@ from . import (
 )
 from .clock import Clock, SystemClock
 from .rootfiles import path_under as path_under  # A2.8's naming, here as ever
-from .tags import EXTENSIONS, AudioInfo, TagReadError, Tags, Written, is_leftover, pictures
-from .tags import read as read_tags
+from .tags import EXTENSIONS, AudioInfo, TagReadError, Tags, Written, is_leftover
+from .tags.compose import OWN_INFO
+from .tags.read import open_song, others_of, read_whole
 from .tags.safe import TMP, remove_stale
 
 log = logging.getLogger(__name__)
@@ -660,24 +661,197 @@ def audio_hash(path: str, kind: str) -> str:
         return _audio_digest(f, start, end)
 
 
+NONSOUND = b"musikata nonsound 2\n"  # the fingerprint's form (A8.12): MusiKata's fields left out
+PADDING = frozenset({b"free", b"skip", b"wide", b"JUNK", b"junk", b"PAD ", b"pad ", b"FLLR"})
+_MP4_BOXES = frozenset({b"moov", b"trak", b"mdia", b"minf", b"stbl", b"dinf", b"edts", b"udta",
+                        b"mvex", b"moof", b"traf"})  # fmt: skip
+
+
 def nonsound(path: str, kind: str) -> str:
-    """The non-sound fingerprint (A8.12): SHA-256 of the bytes before the audio's start, as an
-    8-byte little-endian count, then those bytes and the bytes after its end (`audio_range`). It
-    changes when anything outside the audio frames does (a tag, a picture, ReplayGain, another
-    program's frame, a block moved from the file's start to its end), and never when nothing
-    does."""
+    """The non-sound fingerprint (A8.12) of the song at `path`, read as `kind`, from one opening
+    of it (`song_hashes`)."""
+    return hashes(path, kind)[1]
+
+
+def hashes(path: str, kind: str) -> tuple[str, str]:
+    """A song's audio hash (A2.3) and non-sound fingerprint (A8.12), from one opening of it: its
+    tags read through it (`others_of`), then its bytes (`song_hashes`)."""
+    size = os.path.getsize(path)
+    with open(path, "rb") as f:
+        try:
+            k, found = open_song(path, _name_of(path, kind), f)
+            others: Sequence[tuple[str, str]] | None = others_of(k, found, f)
+        except TagReadError, ValueError:
+            others = None
+        return song_hashes(f, size, kind, others)
+
+
+def _name_of(path: str, kind: str) -> str:
+    """A name whose extension says `kind` (a misnamed file is read as the kind it is)."""
+    ext = {"vorbis": ".ogg", "aac": ".m4a", "alac": ".m4a", "aiff": ".aiff"}.get(kind, f".{kind}")
+    return path if EXTENSIONS.get(os.path.splitext(path)[1].lower()) == kind else path + ext
+
+
+def song_hashes(
+    f: BinaryIO, size: int, kind: str, others: Sequence[tuple[str, str]] | None
+) -> tuple[str, str]:
+    """A song's audio hash (A2.3) and its non-sound fingerprint (A8.12), from the file open as
+    `f` (`size` bytes, read as `kind`) and what its tags hold that isn't MusiKata's (`others`,
+    tags.read.others_of; None: its tags couldn't be read). The fingerprint covers what MusiKata
+    doesn't manage: those others, then each part of the file outside both its tag blocks and
+    its audio (`outside_parts`), each with its length; so an edit of MusiKata's fields by any
+    program, a tag block grown or its padding changed, leaves it as it was, and another
+    program's frame or the file's other blocks change it. A file whose tags or blocks can't be
+    read is fingerprinted by its bytes outside the audio (`raw_nonsound`)."""
+    f.seek(0)
+    start, end = audio_range(f, size, kind)
+    audio = _audio_digest(f, start, end)
+    parts = outside_parts(f, size, kind) if others is not None else None
+    if others is None or parts is None:
+        return audio, _nonsound_digest(f, size, start, end)
+    h = hashlib.sha256(NONSOUND)
+    for key, value in others:
+        for text in (key, value):
+            data = text.encode("utf-8")
+            h.update(len(data).to_bytes(8, "little") + data)
+    h.update(b"\xff" * 8)  # the others end; the file's parts follow
+    for part in parts:
+        h.update(len(part).to_bytes(8, "little") + part)
+    return audio, h.hexdigest()
+
+
+def raw_nonsound(path: str, kind: str) -> str:
+    """The bytes before the audio, as an 8-byte little-endian count, then those bytes and the
+    bytes after its end, hashed: the fingerprint of a song whose tags can't be read."""
     size = os.path.getsize(path)
     with open(path, "rb") as f:
         start, end = audio_range(f, size, kind)
         return _nonsound_digest(f, size, start, end)
 
 
-def hashes(path: str, kind: str) -> tuple[str, str]:
-    """A song's audio hash (A2.3) and non-sound fingerprint (A8.12), from one opening of it."""
-    size = os.path.getsize(path)
-    with open(path, "rb") as f:
-        start, end = audio_range(f, size, kind)
-        return _audio_digest(f, start, end), _nonsound_digest(f, size, start, end)
+def outside_parts(f: BinaryIO, size: int, kind: str) -> list[bytes] | None:
+    """The parts of a song's file outside both its tag blocks and its audio, in order, each as
+    its kind's id then its body (A8.12); None when its layout can't be read. MP3: none (the
+    ID3v2 tag with its padding, ID3v1 and APEv2 are tags, the rest audio). FLAC: each metadata
+    block but the comments, pictures and padding. Ogg: each header packet but the comments'.
+    MP4: each atom but the audio (`mdat`), padding and `udta`'s `meta` (the tags), a chunk
+    offset table by its count alone (a tag grown moves the audio). WAV and AIFF: each chunk but
+    the audio, the ID3 tag and padding; RIFF INFO's items but MusiKata's own."""
+    try:
+        if kind == "flac":
+            return _flac_parts(f, size)
+        if kind in ("vorbis", "opus"):
+            return _ogg_parts(f, size)
+        if kind in ("aac", "alac", "m4a"):
+            return _mp4_parts(f, 0, size, top=True)
+        if kind in ("wav", "aiff"):
+            return _riff_parts(f, size, kind)
+    except (OSError, ValueError, EOFError) as e:
+        log.debug("a file's layout couldn't be read: %s", e)
+        return None
+    return []
+
+
+def _read_exact(f: BinaryIO, n: int) -> bytes:
+    data = f.read(n)
+    if len(data) < n:
+        raise EOFError("cut short")
+    return data
+
+
+def _flac_parts(f: BinaryIO, size: int) -> list[bytes]:
+    f.seek(0)
+    if f.read(4) != b"fLaC":
+        raise ValueError("not FLAC")
+    out, pos = [], 4
+    while pos + 4 <= size:
+        f.seek(pos)
+        h = _read_exact(f, 4)
+        n = int.from_bytes(h[1:4], "big")
+        kind = h[0] & 0x7F
+        if kind not in (1, 4, 6):  # padding, the comments, a picture: the tags
+            out.append(bytes([kind]) + _read_exact(f, n))
+        pos += 4 + n
+        if h[0] & 0x80:
+            break
+    return out
+
+
+def _ogg_parts(f: BinaryIO, size: int) -> list[bytes]:
+    from mutagen.ogg import OggPage
+
+    f.seek(0)
+    pages: list[Any] = []
+    while f.tell() < size:
+        page = OggPage(f)  # type: ignore[no-untyped-call]  # Mutagen's own, untyped
+        if page.position not in (0, -1) and pages:
+            break
+        pages.append(page)
+    packets: list[bytes] = OggPage.to_packets(pages, strict=False) if pages else []  # type: ignore[no-untyped-call]  # noqa: E501
+    return [p for i, p in enumerate(packets) if i != 1]  # the second: the comments
+
+
+def _mp4_parts(f: BinaryIO, at: int, end: int, top: bool = False, udta: bool = False
+               ) -> list[bytes]:  # fmt: skip
+    out, pos = [], at
+    while pos + 8 <= end:
+        f.seek(pos)
+        h = _read_exact(f, 8)
+        n, name, head = int.from_bytes(h[:4], "big"), h[4:8], 8
+        if n == 1:
+            n, head = int.from_bytes(_read_exact(f, 8), "big"), 16
+        elif n == 0 and top:
+            n = end - pos
+        if n < head or pos + n > end:
+            raise ValueError("an atom past its box")
+        body = (pos + head, pos + n)
+        if name in PADDING or (top and name == b"mdat") or (udta and name == b"meta"):
+            pass
+        elif name in _MP4_BOXES:
+            out.append(b"[" + name)
+            out += _mp4_parts(f, *body, udta=name == b"udta")
+            out.append(b"]" + name)
+        elif name in (b"stco", b"co64"):  # the chunks' offsets: where the audio is, not what
+            f.seek(body[0] + 4)
+            out.append(name + _read_exact(f, 4))
+        else:
+            f.seek(body[0])
+            out.append(name + _read_exact(f, body[1] - body[0]))
+        pos += n
+    return out
+
+
+def _riff_parts(f: BinaryIO, size: int, kind: str) -> list[bytes]:
+    f.seek(0)
+    head = _read_exact(f, 12)
+    order: Literal["big", "little"] = "little" if kind == "wav" else "big"
+    audio = b"data" if kind == "wav" else b"SSND"
+    out, pos = [head[8:12]], 12
+    while pos + 8 <= size:
+        f.seek(pos)
+        h = _read_exact(f, 8)
+        cid, n = h[:4], int.from_bytes(h[4:8], order)
+        body = _read_exact(f, min(n, size - pos - 8)) if cid != audio else b""
+        if cid == audio or cid in PADDING or cid.lower() == b"id3 ":
+            pass
+        elif cid == b"LIST" and body[:4] == b"INFO":
+            out += _info_parts(body)
+        else:
+            out.append(cid + body)
+        pos += 8 + n + (n & 1)
+    return out
+
+
+def _info_parts(body: bytes) -> list[bytes]:
+    """A RIFF INFO list's items but MusiKata's own (compose.OWN_INFO), each its id and text."""
+    out, pos = [], 4
+    while pos + 8 <= len(body):
+        sid = body[pos : pos + 4]
+        n = int.from_bytes(body[pos + 4 : pos + 8], "little")
+        if sid.decode("latin-1") not in OWN_INFO:
+            out.append(b"INFO" + sid + body[pos + 8 : pos + 8 + n].rstrip(b"\0"))
+        pos += 8 + n + (n & 1)
+    return out
 
 
 def whole_hash(path: str) -> str:
@@ -701,9 +875,12 @@ def read_one(root: str, seen: Seen) -> Read:
     if found is not None and misnamed.wrong(seen.path, found):
         return misread(seen, path, found)
     try:
-        t, info = read_tags(path)
-        cover = attention.cover_of(pictures(path)) if t.has_cover else None
-        digest, outside = hashes(path, info.kind)
+        size = os.path.getsize(path)
+        with open(path, "rb") as fh:  # its tags, pictures and hashes from one opening (A8.12)
+            whole = read_whole(fh, path)
+            t, info = whole.tags, whole.info
+            cover = attention.cover_of(whole.pictures) if t.has_cover else None
+            digest, outside = song_hashes(fh, size, info.kind, whole.others)
         return Read(seen, t, info, digest, cover=cover, encoding=encodings.flag(t),
                     head_kind=found, nonsound=outside)  # fmt: skip
     except TagReadError as e:

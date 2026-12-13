@@ -948,12 +948,12 @@ def test_a_file_read_again_now_reads_on_a_worker_and_the_lists_follow(
     error when it doesn't."""
     root = tmp_path / "Music"
     wav(root / "A" / "1.wav", 1, "One")
-    read_tags = scanner.read_tags
+    read_whole = scanner.read_whole
 
-    def denied(path):
+    def denied(fh, path):
         raise PermissionError(13, "Permission denied", path)
 
-    monkeypatch.setattr(scanner, "read_tags", denied)
+    monkeypatch.setattr(scanner, "read_whole", denied)
     lib = bridges.Library(str(root), index, str(tmp_path), threads)
     with qtbot.waitSignal(lib.scanningChanged, timeout=WAIT):
         lib.rescan()
@@ -964,7 +964,7 @@ def test_a_file_read_again_now_reads_on_a_worker_and_the_lists_follow(
     lib.read_again("A/1.wav", gave.append)  # still denied: its new error
     qtbot.waitUntil(lambda: len(gave) == 1, timeout=WAIT)
     assert gave[0].cause == "permission"
-    monkeypatch.setattr(scanner, "read_tags", read_tags)  # the permission fixed
+    monkeypatch.setattr(scanner, "read_whole", read_whole)  # the permission fixed
     with qtbot.waitSignal(lib.reloaded, timeout=WAIT):
         lib.read_again("A/1.wav")
     qtbot.waitUntil(lambda: lib.property("songs").count == 1, timeout=WAIT)

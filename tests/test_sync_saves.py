@@ -508,3 +508,60 @@ def test_a_trash_place_that_can_t_be_kept_is_said_and_a_file_unread_passed_by(
 
     assert journal.kept_trash(lib.root, to_trash_at, lambda: True)(lib.full("Live"))
     assert "couldn't be kept" in caplog.text
+
+
+def _original_date(path: str) -> None:
+    """Another program's frame: the original release's full date (ID3v2.4's TDOR), which an
+    ID3v2.3 tag holds as its year alone (TORY)."""
+    import mutagen
+    import mutagen.id3
+
+    f = mutagen.File(path)
+    if f.tags is None:
+        f.add_tags()
+    f.tags.add(mutagen.id3.TDOR(encoding=3, text="2001-05-03"))
+    f.save(v2_version=4)
+
+
+def test_a_save_that_changes_another_programs_frames_logs_them_as_outside(made, tmp_path):
+    """Decision 4 of Dec 12: MusiKata's save in ID3v2.3 makes another program's v2.4 date
+    (TDOR, 2001-05-03) a year (TORY, 2001): the file's fingerprint changes beyond its fields,
+    and the save logs it as `outside` too, a part of the same save, the record taking the new
+    fingerprint and whole hash, so no copy plans a fetch of bytes no copy holds and no scan
+    logs it again. An MP3 and a WAV."""
+    from fakes import wav
+
+    root = tmp_path / "Music"
+    (root / "LD").mkdir(parents=True)
+    shutil.copyfile(made["mp3"], root / MP3)
+    wav(str(root / "LD" / "03.wav"), 3, "Gull")
+    for p in (MP3, "LD/03.wav"):
+        _original_date(str(root / p))
+    look = journal.looker(str(root))
+    log, keeper = logs.Log(OWN), MemoryKeeper()
+    rec = record.start(LIBRARY, OWN, ME, [look(p) for p in (MP3, "LD/03.wav")])
+    before = {p: rec.rows[p].nonsound for p in (MP3, "LD/03.wav")}
+    saved: list[record.Record] = []
+    j = Journal(now_ms=lambda: 1, name=lambda: "Desktop")
+    j.attach(log, keeper, ME, record=rec, save_record=saved.append, look=look,
+             whole=lambda p: scanner.whole_hash(scanner.full_path(str(root), p)))  # fmt: skip
+    index = db.Index(str(tmp_path / "musikata.db"))
+    try:
+        r = Root(str(root), index, FakeClock(WHEN), j, log, keeper, look)
+        jobs = [Job(r.full(p), {"title": "Retitled"}) for p in (MP3, "LD/03.wav")]
+        batch(r, jobs, lambda job: tags.save(job.path, job.changes, id3_version="2.3",
+                                             audio_hash=scanner.audio_hash))  # fmt: skip
+    finally:
+        index.close()
+    made_ = r.entries(0)
+    assert [e.kind for e in made_] == [logs.OUTSIDE, logs.TAGS]
+    assert [journal.part_of(e) for e in made_] == [(1, 2), (2, 2)]
+    outside = {c["path"]: c for c in made_[0].obj["changes"]}
+    assert sorted(outside) == sorted([MP3, "LD/03.wav"])
+    for p in outside:
+        now = look(p)
+        assert now.nonsound != before[p] and outside[p]["nonsound"] == now.nonsound
+        assert outside[p]["sha256"] == scanner.whole_hash(r.full(p))
+        assert saved[-1].rows[p].nonsound == now.nonsound
+    diff = record.difference(saved[-1].rows, {p: look(p) for p in (MP3, "LD/03.wav")})
+    assert diff.changes == ()  # nothing for a scan to log again

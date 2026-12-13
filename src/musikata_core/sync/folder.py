@@ -2,8 +2,9 @@
 of `replica` that touch a real disk, each small enough to read whole. Nothing here decides; each
 only reads or writes what the logic said.
 
-    read = Reader(root)                        # the scan's read of a file, from its last read
+    read = Reader(root, reads=Reads(index))    # the scan's read of a file, from its last read
     rows = scan_rows(root, skip, read)         # every file the scan doesn't skip, as rows
+    read.scanned(rows)                         # the reads kept in the index for a restart
     write = tag_writer(root)                   # a batch's `tags` step into a song (A3.4's save)
     Values(root).write(scope, key, value)      # a value kept beside the files, into its store
     found = load(root, computer, library, now) # record.json, base.json, aside.json and the log
@@ -11,8 +12,9 @@ only reads or writes what the logic said.
 **The scan's read** (`Reader`) is `journal.looker`'s (A8.12: the same form the journal's rows
 take, `tag_fields`), answered from the file's last read while its size and modification time are
 the same (the run's check before each step, `apply.Folder.matches`, never reads whole files again),
-and with the rating `ratings.json` keeps for a song whose ratings are kept there (R10.3) in its
-fields, as a save logs it (`rating`), so no scan finds it cleared.
+kept in the index across restarts (`Reads`: `sync_read`, decision 2 of Dec 12), and with the
+rating `ratings.json` keeps for a song whose ratings are kept there (R10.3) in its fields, as a
+save logs it (`rating`), so no scan finds it cleared.
 
 **A tags step** (`tag_writer`): the fields an entry names written as a save writes them
 (`tags.safe.save`, the cover and the other pictures from `blobs/` by their hash), but the rating of
@@ -32,11 +34,14 @@ import json
 import logging
 import os
 import posixpath
-from collections.abc import Callable, Iterable, Mapping, Sequence
+import sqlite3
+import threading
+import time
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from musikata_core import history, playlists, ratings, scanner, settings, smart
+from musikata_core import db, history, playlists, ratings, scanner, settings, smart
 from musikata_core.sync import apply, journal, merge, record, store, transfer
 from musikata_core.sync import aside as asides
 from musikata_core.sync import log as logs
@@ -64,18 +69,77 @@ def kept_apart(path: str, write: bool) -> bool:
     return kind is not None and not ratings.in_file(kind, write)
 
 
+Read = tuple[int, int, Row]  # a file's size and modification time, and its row read then
+TICK_NS = 2_000_000_000  # the coarsest disk clock (FAT's 2 s): a time newer than this, not kept
+
+
+class Reads:
+    """The scan's reads kept in the index (`sync_read`, A2.1; decision 2 of Dec 12), so a
+    restart reads only the files changed since: `load` gives them all, `save` writes those read
+    since and takes out those gone. A row that can't be read back is passed by (read again)."""
+
+    def __init__(self, index: db.Index) -> None:
+        self.index = index
+
+    def load(self) -> dict[str, Read]:
+        out = {}
+        try:
+            found = self.index.read().execute("SELECT path, size, mtime_ns, row FROM sync_read")
+            for path, size, mtime, text in found:
+                try:
+                    out[path] = (size, mtime, record.row_of(json.loads(text)))
+                except (ValueError, record.RecordError) as e:
+                    log.warning("sync's kept read of %s passed by: %s", path, e)
+        except sqlite3.Error as e:
+            log.warning("sync's kept reads couldn't be read: every file is read again: %s", e)
+        return out
+
+    def save(self, read: Mapping[str, Read], gone: Collection[str]) -> None:
+        rows = [(p, size, mtime, json.dumps(r.to_json(), ensure_ascii=False))
+                for p, (size, mtime, r) in sorted(read.items())]  # fmt: skip
+
+        def write(c: sqlite3.Connection) -> None:
+            c.executemany("DELETE FROM sync_read WHERE path = ?", [(p,) for p in sorted(gone)])
+            c.executemany(
+                "INSERT INTO sync_read (path, size, mtime_ns, row) VALUES (?, ?, ?, ?)"
+                " ON CONFLICT (path) DO UPDATE SET size = excluded.size,"
+                " mtime_ns = excluded.mtime_ns, row = excluded.row",
+                rows,
+            )
+
+        try:
+            self.index.write(write).result()
+        except sqlite3.Error as e:
+            log.warning("sync's reads couldn't be kept: the next start reads them again: %s", e)
+
+
 class Reader:
     """The scan's read of one file under `root` (`journal.looker`), from its last read while its
-    size and modification time are the same; `look` reads it whole (tests pass a fake)."""
+    size and modification time are the same; `look` reads it whole (tests pass a fake). With
+    `reads` (the index's, `Reads`), the reads are kept there too, so a restart reads only what
+    changed: loaded at the first read, and written at the end of each scan (`scanned`). A file
+    whose time is within the disk's coarsest tick of now (`TICK_NS`) is read but not kept, and
+    one MusiKata wrote (`wrote`) is read whole again: a rewrite of the same size in one tick
+    keeps size and time (L2 of the S9 review)."""
 
     def __init__(
-        self, root: str, look: Callable[[str], Row | None] | None = None, most: int = 200_000
+        self,
+        root: str,
+        look: Callable[[str], Row | None] | None = None,
+        most: int = 200_000,
+        reads: Reads | None = None,
+        now_ns: Callable[[], int] = time.time_ns,
     ) -> None:
         self.root, self._look = root, look or journal.looker(root)
-        self._kept: dict[str, tuple[int, int, Row]] = {}
+        self._kept: dict[str, Read] = {}
         self._most = most
         self._apart: tuple[int, dict[str, int]] | None = None  # ratings.json's, by its mtime
-        self.alias: Callable[[Row], Row] = lambda row: row  # the replica's (`Replica.alias`)
+        self._reads, self._loaded = reads, reads is None
+        self._fresh: dict[str, Read] = {}  # read since the last `scanned`, to keep
+        self._known: set[str] = set()  # the paths the index keeps a read of
+        self._lock = threading.Lock()  # the scan's thread and a save's (the journal's look)
+        self.looked = 0  # files read whole (not answered from a kept read)
+        self._now = now_ns  # the wall clock, as file times are kept (tests pass their own)
 
     def _stat(self, path: str) -> tuple[int, int] | None:
         try:
@@ -84,21 +148,58 @@ class Reader:
             return None
         return st.st_size, st.st_mtime_ns
 
+    def _load(self) -> None:
+        if self._loaded:
+            return
+        self._loaded = True
+        assert self._reads is not None
+        found = self._reads.load()
+        with self._lock:
+            self._known = set(found)
+            for path, read in list(found.items())[: self._most]:
+                self._kept.setdefault(path, read)
+
     def __call__(self, path: str) -> Row | None:
+        self._load()
         st = self._stat(path)
         if st is None:
-            self._kept.pop(path, None)
+            with self._lock:
+                self._kept.pop(path, None)
             return None
-        kept = self._kept.get(path)
+        with self._lock:
+            kept = self._kept.get(path)
         if kept is not None and kept[:2] == st:
-            return self.alias(self._rated(kept[2]))
+            return self._rated(kept[2])
         row = self._look(path)
+        self.looked += 1
         if row is None:
             return None
-        if len(self._kept) >= self._most:
-            self._kept.clear()
-        self._kept[path] = (*st, row)
-        return self.alias(self._rated(row))
+        if self._now() - st[1] < TICK_NS:  # its time within the disk's tick: a rewrite of the
+            return self._rated(row)  # same size in that tick would read as this (L2): not kept
+        with self._lock:
+            if len(self._kept) >= self._most:
+                self._kept.clear()
+            self._kept[path] = self._fresh[path] = (*st, row)
+        return self._rated(row)
+
+    def wrote(self, paths: Iterable[str]) -> None:
+        """MusiKata wrote these files (a save, a batch's step or value): their last reads let go
+        of, so the next read reads them, whatever their size and time (L2 of the S9 review)."""
+        with self._lock:
+            for p in paths:
+                self._kept.pop(p, None)
+                self._fresh.pop(p, None)
+
+    def scanned(self, seen: Collection[str]) -> None:
+        """A whole scan ended, `seen` the paths it read: the reads since kept in the index, and
+        those of paths it didn't see taken out."""
+        if self._reads is None:
+            return
+        with self._lock:
+            fresh, self._fresh = self._fresh, {}
+            gone = self._known - set(seen)
+            self._known = (self._known - gone) | set(fresh)
+        self._reads.save(fresh, gone)
 
     def full(self, full: str) -> Row | None:
         """By its full path, as `apply.Folder` asks."""
@@ -127,10 +228,16 @@ class Reader:
         return replace(row, fields=dict(sorted(fields.items())))
 
 
-def scan_rows(root: str, skip: Iterable[str], read: Callable[[str], Row | None]) -> dict[str, Row]:
-    """Every file the scan doesn't skip (R20.15, `scanner.walk`), as the record's rows."""
+def scan_rows(
+    root: str,
+    skip: Iterable[str],
+    read: Callable[[str], Row | None],
+    tree: scanner.Tree | None = None,
+) -> dict[str, Row]:
+    """Every file the scan doesn't skip (R20.15, `scanner.walk`), as the record's rows; `tree`
+    gets what the walk went through (the links that lead nowhere among it)."""
     out = {}
-    for seen in scanner.walk(root, skip):
+    for seen in scanner.walk(root, skip, tree=tree):
         row = read(seen.path)
         if row is not None:
             out[seen.path] = row
@@ -208,10 +315,8 @@ class Values:
         self.root = root
 
     def write(self, scope: str, key: str, value: Any) -> Sequence[str] | None:
-        if scope == merge.SETTING:
-            group, _, name = key.partition(".")
-            fields = {name: value} if name else {group: value}
-            return [] if settings.set_root(self.root, group if name else "", **fields) else None
+        if scope == merge.SETTING:  # by its path in settings.json, at any depth (M3)
+            return [] if settings.set_root_at(self.root, key.split("."), value) else None
         if scope == merge.EXCLUDED:
             if value:
                 scanner.ignore(self.root, key)

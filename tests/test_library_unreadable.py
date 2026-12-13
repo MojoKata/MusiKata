@@ -212,10 +212,10 @@ def test_a_read_that_fails_keeps_its_exact_error_and_its_cause(tmp_path):
 def test_a_read_denied_or_gone_keeps_its_cause(tmp_path, monkeypatch):
     wav(tmp_path / "1.wav", 1)
 
-    def denied(path):
+    def denied(fh, path):
         raise _wrapped(PermissionError(errno.EACCES, "Permission denied", path))
 
-    monkeypatch.setattr(scanner, "read_tags", denied)
+    monkeypatch.setattr(scanner, "read_whole", denied)
     r = _read(tmp_path, "1.wav")
     assert r.error.startswith("[Errno 13] Permission denied") and r.cause == unreadable.PERMISSION
     monkeypatch.undo()
@@ -224,10 +224,10 @@ def test_a_read_denied_or_gone_keeps_its_cause(tmp_path, monkeypatch):
 
 
 def test_a_reader_failing_in_a_way_no_one_expected_is_plainly_unreadable(tmp_path, monkeypatch):
-    def broken(path):
+    def broken(fh, path):
         raise struct.error("unpack requires a buffer of 4 bytes")
 
-    monkeypatch.setattr(scanner, "read_tags", broken)
+    monkeypatch.setattr(scanner, "read_whole", broken)
     wav(tmp_path / "1.wav", 1)
     assert _read(tmp_path, "1.wav").cause == unreadable.OTHER
 

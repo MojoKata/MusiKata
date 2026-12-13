@@ -469,7 +469,7 @@ def test_the_record_is_brought_up_with_the_save_so_the_next_scan_logs_nothing():
     assert before is not None
     moved = "Lumen Drift/Signal Fires.flac"
     c.disk[moved] = dataclasses.replace(c.disk.pop(SONG), path=moved, fields={"year": 2019},
-                                        nonsound=digest("n3"), added=None)  # fmt: skip
+                                        added=None)  # fmt: skip  # its fingerprint as it was
     del c.disk[OTHER]
     c.disk["cover.jpg"] = Row("cover.jpg", 3, None, digest_bytes(b"new"))
     wrote = [
