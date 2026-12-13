@@ -13,7 +13,7 @@ import pytest
 from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from syncsim import PATHS as SIM_PATHS
-from syncsim import Sim, computer_id, digest, log_id, song_file
+from syncsim import Sim, case_blind, computer_id, digest, log_id, song_file
 
 from musikata_core.sync import listings, merge, names
 from musikata_core.sync import log as logs
@@ -576,6 +576,7 @@ def test_a_probe_whose_files_cant_be_removed_after_still_answers():
 # ---------- the probe on this computer's disk
 
 
+@pytest.mark.realdisk
 def test_the_probe_on_this_computers_disk_writes_in_its_own_folder_and_removes_it(tmp_path):
     root = str(tmp_path)
     where = names.probe_dir(root)
@@ -589,8 +590,10 @@ def test_the_probe_on_this_computers_disk_writes_in_its_own_folder_and_removes_i
     if sys.platform.startswith("linux"):
         assert found == LINUX
     assert found is not None and found.refuses("Abba/x.flac") is None
+    assert found.case is not case_blind(root)  # what a disk that sets case aside shows
 
 
+@pytest.mark.realdisk
 def test_a_linked_folders_probe_is_hidden_in_it(tmp_path):
     root = str(tmp_path)
     where = names.probe_dir(root, "Archive/Old")
@@ -600,6 +603,7 @@ def test_a_linked_folders_probe_is_hidden_in_it(tmp_path):
     assert os.listdir(os.path.join(root, "Archive", "Old")) == []
 
 
+@pytest.mark.realdisk
 def test_the_real_folder_answers_each_question(tmp_path):
     fs = names.RealFs(str(tmp_path / "p"), str(tmp_path))
     assert fs.root_units == len(str(tmp_path)) + 1

@@ -167,6 +167,19 @@ Tier 1's container image, which the tour runs in too, is kept between runs:
 once built, and both jobs cache that folder under a key of the image's recipe and the pins, so a
 runner loads it in seconds instead of building it with apt-get.
 
+## Sync's disk tests on a case-blind disk
+
+Sync's tests of names, apply and transfer on this computer's disk (marked `realdisk`: the probe, the
+rename that never replaces, the music folder's edge, the waiting and offered files) run in tier 1 on
+Linux, whose disk tells case apart, and again in the `macos-arm64` job, after its build, on the
+runner's disk, which sets case aside (APFS) as most Macs' and Windows' do: `scripts/test-realdisk.sh`
+with the build's Python, pytest and Hypothesis installed beside it from `packaging/versions.env`,
+in a minute or so (the step's limit is 5). A test of what only a case-blind disk shows (a folder
+spelled otherwise renamed to the library's spelling in case only, decision 3 of Dec 12; the probe
+finding case set aside) runs for real there and is skipped where the tests' temporary folder tells
+case apart (`syncsim.case_blind`); one of what only a disk that tells case apart shows (two
+spellings, two folders) is skipped on the Mac.
+
 ## When a step fails
 
 Each script step tees its output to `build/ci-<job>.log`, and when it fails, `scripts/ci-tail.sh`

@@ -355,14 +355,16 @@ display ("last played", the 180-day cleanup of A2.9, the sleep timer).
 | Linux Mint 22.3, LMDE 7, Ubuntu 26.04 | 2, 3 | the AppImage started on X11 and Wayland, MPRIS seen by the desktop |
 | Windows 10 22H2 VM | 2, 3 | the installer, the suite on Windows, the tour, uninstall |
 | Windows 11 VM | 2 | the installer, the suite on Windows, the tour, uninstall: what can be automated, and never a field test |
-| macOS 14 or newer, Apple silicon (CI runner, and a real Mac) | 2, 3 | the arm64 bundle, the suite on macOS |
+| macOS 14 or newer, Apple silicon (CI runner, and a real Mac) | 2, 3 | the arm64 bundle, the suite on macOS; on CI, sync's real-disk tests (`realdisk`) on its case-blind disk ([`ci.md`](ci.md)) |
 | macOS, Intel (the owner's Mac, on the newest macOS it runs) | 3 | the x86_64 bundle installed from the tap and used by hand |
 
 ## CI
 
 GitHub Actions, each action pinned by commit SHA: tier 1 on every pull request and push to `master`;
 the tour, with its screenshots kept as the run's artifact; the four builds (`appimage`, `windows`,
-`macos-arm64`, `macos-x86_64`), unsigned, each with its `.sha256`; once a week,
+`macos-arm64`, `macos-x86_64`), unsigned, each with its `.sha256`, the `macos-arm64` one then
+running sync's real-disk tests on its disk, which sets case aside ([`ci.md`](ci.md), "Sync's disk
+tests on a case-blind disk"); once a week,
 `scripts/check-services.py` against the real services (A7.8), failing the run when one has changed
 (the `services` workflow, `.github/workflows/services.yml`, also started by hand; never on a push
 or a pull request); and once a week the property tests under the `deep` profile, thousands of

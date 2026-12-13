@@ -24,7 +24,19 @@ import pathlib
 import unicodedata
 
 import pytest
-from syncsim import GB, LIBRARY, Crash, FakeDisk, computer_id, digest, log_id, rows_of, song_file
+from syncsim import (
+    GB,
+    LIBRARY,
+    Crash,
+    FakeDisk,
+    case_blind,
+    computer_id,
+    digest,
+    forms_one,
+    log_id,
+    rows_of,
+    song_file,
+)
 
 from musikata_core.sync import apply, listings, merge, names, record, room, store
 from musikata_core.sync import aside as asides
@@ -1278,6 +1290,7 @@ def write(path, text):
     return path
 
 
+@pytest.mark.realdisk
 def test_a_rename_never_replaces_a_file_there(tmp_path):
     a, b = write(tmp_path / "a", "a"), write(tmp_path / "b", "b")
     with pytest.raises(FileExistsError):
@@ -1287,15 +1300,21 @@ def test_a_rename_never_replaces_a_file_there(tmp_path):
     assert not a.exists() and (tmp_path / "c").read_text() == "a"
 
 
+@pytest.mark.realdisk
 def test_a_rename_to_the_file_itself_by_another_name_goes_on(tmp_path):
     """A rename of case only on a filesystem that sets case aside finds the file itself at the
     new name (here a second link to it): the file is renamed, nothing replaced."""
     a = write(tmp_path / "a", "a")
-    os.link(a, tmp_path / "A")
+    blind = case_blind(tmp_path)
+    if not blind:  # a disk that tells case apart: the file's second name made by a link
+        os.link(a, tmp_path / "A")
     apply.rename_new(str(a), str(tmp_path / "A"))
     assert (tmp_path / "A").read_text() == "a"
+    if blind:  # renamed for real, in case only
+        assert "A" in os.listdir(tmp_path) and "a" not in os.listdir(tmp_path)
 
 
+@pytest.mark.realdisk
 def test_a_rename_refused_for_a_file_that_isnt_the_one_moved_when_the_look_fails(
     tmp_path, monkeypatch
 ):
@@ -1310,6 +1329,7 @@ def test_a_rename_refused_for_a_file_that_isnt_the_one_moved_when_the_look_fails
     assert b.read_text() == "b"
 
 
+@pytest.mark.realdisk
 def test_without_the_systems_exclusive_rename_a_hard_link_refuses(tmp_path, monkeypatch):
     monkeypatch.setattr(apply, "_EXCL", None)
     a, b = write(tmp_path / "a", "a"), write(tmp_path / "b", "b")
@@ -1329,6 +1349,7 @@ def fake_excl(err):
     return call
 
 
+@pytest.mark.realdisk
 @pytest.mark.parametrize("err", [errno.EINVAL, errno.ENOSYS, errno.EOPNOTSUPP])
 def test_a_filesystem_refusing_the_exclusive_flag_falls_back_to_a_link(tmp_path, monkeypatch, err):
     monkeypatch.setattr(apply, "_EXCL", fake_excl(err))
@@ -1337,6 +1358,7 @@ def test_a_filesystem_refusing_the_exclusive_flag_falls_back_to_a_link(tmp_path,
     assert (tmp_path / "c").read_text() == "a"
 
 
+@pytest.mark.realdisk
 def test_the_exclusive_renames_other_errors_are_raised(tmp_path, monkeypatch):
     monkeypatch.setattr(apply, "_EXCL", fake_excl(errno.EACCES))
     a = write(tmp_path / "a", "a")
@@ -1345,6 +1367,7 @@ def test_the_exclusive_renames_other_errors_are_raised(tmp_path, monkeypatch):
     assert a.exists()
 
 
+@pytest.mark.realdisk
 def test_a_filesystem_without_links_looks_then_renames(tmp_path, monkeypatch):
     monkeypatch.setattr(apply, "_EXCL", None)
 
@@ -1359,6 +1382,7 @@ def test_a_filesystem_without_links_looks_then_renames(tmp_path, monkeypatch):
     assert (tmp_path / "c").read_text() == "a" and b.read_text() == "b"
 
 
+@pytest.mark.realdisk
 def test_a_links_other_errors_are_raised(tmp_path, monkeypatch):
     monkeypatch.setattr(apply, "_EXCL", None)
 
@@ -1371,6 +1395,7 @@ def test_a_links_other_errors_are_raised(tmp_path, monkeypatch):
         apply.rename_new(str(a), str(tmp_path / "c"))
 
 
+@pytest.mark.realdisk
 def test_windows_own_rename_is_used_there(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(os, "rename", lambda a, b: calls.append((a, b)))
@@ -1378,6 +1403,7 @@ def test_windows_own_rename_is_used_there(tmp_path, monkeypatch):
     assert calls == [("a", "b")]
 
 
+@pytest.mark.realdisk
 def test_the_systems_exclusive_rename_is_found_by_platform():
     calls = []
 
@@ -1431,6 +1457,7 @@ def a_folder(root, trashed=None, tags=None, waiting=None, claimed=lambda: True, 
     )
 
 
+@pytest.mark.realdisk
 def test_the_folder_reads_root_json_the_claim_and_its_room(tmp_path):
     root = a_root(tmp_path)
     folder = a_folder(root, claimed=lambda: False)
@@ -1441,6 +1468,7 @@ def test_the_folder_reads_root_json_the_claim_and_its_room(tmp_path):
                         write_tags=print, waiting=lambda s: None).library() is None  # fmt: skip
 
 
+@pytest.mark.realdisk
 def test_the_folder_looks_at_a_file_and_the_names_one_with_a_path(tmp_path):
     root = a_root(tmp_path)
     write(root / "x" / "Tidewater.flac", "one")
@@ -1457,9 +1485,13 @@ def test_the_folder_looks_at_a_file_and_the_names_one_with_a_path(tmp_path):
     assert folder.named("TOP.flac") == ["top.flac"]
     assert folder.same("top.flac", "top.flac") and not folder.same("top.flac", "x/Tidewater.flac")
     assert not folder.same("top.flac", "none.flac")  # nothing there: not one file
-    assert folder.full("x/Café.flac") == str(root / "x" / unicodedata.normalize("NFD", "Café.flac"))
+    found = folder.full("x/Café.flac")
+    assert os.path.samefile(found, root / "x" / unicodedata.normalize("NFD", "Café.flac"))
+    if not forms_one(root):  # where NFC doesn't open it, found under the disk's spelling
+        assert found == str(root / "x" / unicodedata.normalize("NFD", "Café.flac"))
 
 
+@pytest.mark.realdisk
 def test_the_folder_keeps_batch_json_and_reads_it_back(tmp_path):
     root = a_root(tmp_path)
     folder = a_folder(root)
@@ -1477,6 +1509,7 @@ def test_the_folder_keeps_batch_json_and_reads_it_back(tmp_path):
     assert folder.drop_batch() and not os.path.exists(folder.batch_path)
 
 
+@pytest.mark.realdisk
 def test_the_folder_moves_places_rewrites_trashes_and_writes_tags(tmp_path):
     root = a_root(tmp_path)
     write(root / "a.flac", "a")
@@ -1508,6 +1541,7 @@ def test_the_folder_moves_places_rewrites_trashes_and_writes_tags(tmp_path):
         folder.rewrite(nothing)
 
 
+@pytest.mark.realdisk
 def test_an_outside_change_put_in_place_writes_again_the_fields_edited_here(tmp_path):
     """Shapes (`sync.transfer`): fields edited here that the sender hadn't seen are written
     again once its file, changed outside MusiKata's fields, is put in place; fields the same
@@ -1527,6 +1561,7 @@ def test_an_outside_change_put_in_place_writes_again_the_fields_edited_here(tmp_
     assert tags == []  # the same fields: nothing written
 
 
+@pytest.mark.realdisk
 def test_a_file_placed_holds_the_librarys_fields_written_where_its_bytes_hold_others(tmp_path):
     """Decision 1 (Dec 12): a song fetched by its audio holds the fields of the copy that sent
     it; once placed, the library's current fields are written into it (and nothing is written
@@ -1545,6 +1580,7 @@ def test_a_file_placed_holds_the_librarys_fields_written_where_its_bytes_hold_ot
     assert tags == []
 
 
+@pytest.mark.realdisk
 def test_the_folder_keeps_where_the_trash_put_each_file_it_moved_there(tmp_path):
     """Decision 2 (Dec 12): MusiKata knows where it put a file in the trash: each trash a batch
     makes is kept in `trashed.json` with its hashes, so a song a winning edit brings back is
@@ -1578,6 +1614,7 @@ def test_the_folder_keeps_where_the_trash_put_each_file_it_moved_there(tmp_path)
     assert [b.path for b in apply.load_binned(str(root))] == ["a.flac"]
 
 
+@pytest.mark.realdisk
 def test_a_file_that_isnt_a_song_is_kept_by_its_whole_hash_worked_out_as_it_is_trashed(tmp_path):
     root = a_root(tmp_path)
     write(root / "notes.txt", "notes")
@@ -1605,6 +1642,7 @@ def test_a_file_that_isnt_a_song_is_kept_by_its_whole_hash_worked_out_as_it_is_t
     assert not (root / "more.txt").exists() and apply.load_binned(str(root)) == []
 
 
+@pytest.mark.realdisk
 @pytest.mark.parametrize(
     "doc",
     [
@@ -1622,6 +1660,7 @@ def test_trashed_json_not_of_its_shape_keeps_only_what_is(tmp_path, doc):
     assert apply.load_binned(str(root)) == []
 
 
+@pytest.mark.realdisk
 def test_a_linked_folder_is_reached_only_with_this_librarys_mark(tmp_path):
     """The scan marks each linked folder it reaches (`.musikata-link`, the library's id), once:
     a linked folder whose mark is gone (its drive unmounted, the link leading to the empty mount
@@ -1654,6 +1693,7 @@ def test_a_linked_folder_is_reached_only_with_this_librarys_mark(tmp_path):
     assert apply.mark_links(str(root), ["Locked"], LIBRARY) == []  # can't be written: said
 
 
+@pytest.mark.realdisk
 def test_a_drive_without_a_trash_refuses_a_delete(tmp_path):
     root = a_root(tmp_path)
     write(root / "a.flac", "a")
@@ -1662,6 +1702,7 @@ def test_a_drive_without_a_trash_refuses_a_delete(tmp_path):
     assert (root / "a.flac").exists()
 
 
+@pytest.mark.realdisk
 def test_a_batch_made_on_a_real_folder_end_to_end(tmp_path):
     """A move, a new file placed from its waiting name, and a trash, through `run` on a real
     folder: batch.json written first, the record kept up, nothing renamed over a file."""
@@ -1731,6 +1772,7 @@ def _scanned(folder, paths):
     return {k: dataclasses.replace(folder.look(k), path=k) for k in paths}
 
 
+@pytest.mark.realdisk
 def test_a_folder_renamed_in_case_only_moves_its_file_on_a_case_blind_disk(tmp_path):
     """Another copy renamed ABBA/ to Abba/; here the disk sets case aside and lists the folder
     under the new spelling: the file itself, by key and as one file, is the move's own source,
@@ -1753,8 +1795,11 @@ def test_a_folder_renamed_in_case_only_moves_its_file_on_a_case_blind_disk(tmp_p
     p = apply.plan(mine, merge.land(base, es))
     assert folder.named("Abba/01.flac") == ["Abba/01.flac"]  # as the disk lists it: one file
     ran = apply.run(p, folder, mine, asides.Aside(), library=LIBRARY, computer=ME, now=T)
-    assert ran.stopped is None and [s.kind for s in ran.done] == [MOVE, TAGS]
+    blind = case_blind(root)  # here the folder step renames it too (decision 3 = B)
+    made = [MOVE, TAGS, apply.FOLDER] if blind else [MOVE, TAGS]
+    assert ran.stopped is None and [s.kind for s in ran.done] == made
     assert [f for _, f in tags] == [{"year": 2}] and (root / "ABBA" / "01.flac").exists()
+    assert ("Abba" if blind else "ABBA") in os.listdir(root)
 
 
 def one_folder_by_case(monkeypatch):
@@ -1770,10 +1815,13 @@ def one_folder_by_case(monkeypatch):
     monkeypatch.setattr(apply.os.path, "samefile", samefile)
 
 
+@pytest.mark.realdisk
 def test_the_folder_step_on_a_disk_that_tells_case_apart_does_nothing(tmp_path):
     """Two spellings that are two folders, or a new spelling that isn't there: nothing renamed,
     and recovery reads it as no folder step to finish."""
     root = a_root(tmp_path)
+    if case_blind(root):
+        pytest.skip("this disk sets case aside: two spellings are one folder here")
     write(root / "lumen drift" / "a.flac", "a")
     folder = a_folder(root)
     assert folder.respell("lumen drift", "Lumen Drift") is False  # no folder of that spelling
@@ -1784,6 +1832,7 @@ def test_the_folder_step_on_a_disk_that_tells_case_apart_does_nothing(tmp_path):
     assert folder.mend("lumen drift", "Lumen Drift") is None
 
 
+@pytest.mark.realdisk
 @pytest.mark.parametrize("keeps", [False, True], ids=["one rename", "through a half-way name"])
 def test_the_folder_step_renames_case_only_on_a_disk_that_sets_it_aside(
     tmp_path, monkeypatch, keeps
@@ -1812,6 +1861,7 @@ def test_the_folder_step_renames_case_only_on_a_disk_that_sets_it_aside(
     assert folder.respell("Lumen Drift", "Lumen Drift") is True  # spelled so already
 
 
+@pytest.mark.realdisk
 def test_a_folder_step_a_crash_cut_short_is_finished_at_the_next_start(tmp_path, monkeypatch):
     root = a_root(tmp_path)
     write(root / "x" / ".lumen drift.musikata-case" / "a.flac", "a")
@@ -1824,6 +1874,38 @@ def test_a_folder_step_a_crash_cut_short_is_finished_at_the_next_start(tmp_path,
     assert folder.mend("y/Lumen Drift", "y/lumen drift") == "y/lumen drift"  # spelled so
 
 
+@pytest.mark.realdisk
+def test_on_a_case_blind_disk_a_folder_spelled_otherwise_takes_the_librarys_spelling(tmp_path):
+    """Decision 3 = B on a real disk that sets case aside (CI's macOS runner): the folder and the
+    one inside it spelled otherwise are renamed in case only, parents first, and a file's own name
+    in another case too; the record holds the disk's spelling, and the next plan has nothing."""
+    root = a_root(tmp_path)
+    if not case_blind(root):
+        pytest.skip("this disk tells case apart: CI's macOS runner shows it")
+    write_song(root / "lumen drift" / "glass harbor" / "01 tidewater.flac", "one", {"year": 1})
+    write_song(root / "lumen drift" / "cover.flac", "two")
+    f1 = merge.File(digest("one whole"), 3, digest("one"), {"year": 1}, added=1)
+    f2 = merge.File(digest("two whole"), 3, digest("two"), added=2)
+    library = Library({"Lumen Drift/Glass Harbor/01 Tidewater.flac": f1,
+                       "Lumen Drift/cover.flac": f2})  # fmt: skip
+    folder = a_folder(root)
+    on_disk = ["lumen drift/glass harbor/01 tidewater.flac", "lumen drift/cover.flac"]
+    mine = {p: dataclasses.replace(song_reader(str(root / p)), path=p, added=None) for p in on_disk}
+    folder._read = song_reader
+    p = apply.plan(mine, merge.land(library, []), rule=names.MACOS)
+    assert [(s.path, s.to) for s in p.steps if s.kind == apply.FOLDER] == [
+        ("lumen drift", "Lumen Drift"),
+        ("Lumen Drift/glass harbor", "Lumen Drift/Glass Harbor"),
+    ]
+    ran = apply.run(p, folder, mine, asides.Aside(), library=LIBRARY, computer=ME, now=T)
+    assert ran.stopped is None and ran.waiting == ()
+    assert "Lumen Drift" in os.listdir(root) and "lumen drift" not in os.listdir(root)
+    assert os.listdir(root / "Lumen Drift" / "Glass Harbor") == ["01 Tidewater.flac"]
+    assert sorted(ran.rows) == sorted(library.files)
+    assert apply.plan(ran.rows, merge.land(library, []), rule=names.MACOS).steps == ()
+
+
+@pytest.mark.realdisk
 def test_a_file_the_disk_names_in_nfd_is_changed_where_it_is_and_no_twin_folder_made(tmp_path):
     """On a disk that keeps names byte for byte (ext4, NTFS), a folder copied from a Mac holds
     NFD: a tags step acts at the row's own path, and a move into that folder goes into it, never
@@ -1831,6 +1913,8 @@ def test_a_file_the_disk_names_in_nfd_is_changed_where_it_is_and_no_twin_folder_
     nfc_path = "Café/01 Été.flac"
     nfd_path = unicodedata.normalize("NFD", nfc_path)
     root = a_root(tmp_path)
+    if forms_one(root):
+        pytest.skip("this disk opens NFC and NFD as one name: no twin folder can be made")
     write_song(root / nfd_path, "one", {"year": 2019})
     write_song(root / "Abba" / "02.flac", "two", {"year": 1})
     f1 = merge.File(digest("one whole"), 3, digest("one"), {"year": 2019})

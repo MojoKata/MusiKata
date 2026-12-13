@@ -167,3 +167,21 @@ def test_no_property_names_its_own_count_so_the_deep_profile_reaches_every_one()
                     if re.search(r"max_examples\s*=\s*\d", line)
                 ]
     assert pinned == []
+
+
+def test_macos_runs_syncs_real_disk_tests_on_its_case_blind_disk():
+    """Decision 3 of Dec 12: a folder renamed in case only is tested on a real case-blind
+    filesystem, not only the model: the macos-arm64 job runs the `realdisk` tests of names, apply
+    and transfer with the build's Python (scripts/test-realdisk.sh; ci.md)."""
+    _, jobs = jobs_of("ci.yml")
+    mac = jobs["macos-arm64"]
+    assert "sh scripts/test-realdisk.sh build/macos-arm64/python/bin/python3" in mac
+    assert mac.index("scripts/build-macos.sh arm64") < mac.index("scripts/test-realdisk.sh")
+    with open(os.path.join(ROOT, "scripts", "test-realdisk.sh"), encoding="utf-8") as f:
+        script = f.read()
+    assert "-m realdisk" in script
+    for name in ("names", "apply", "transfer"):
+        path = f"tests/test_sync_{name}.py"
+        assert path in script
+        with open(os.path.join(ROOT, path), encoding="utf-8") as f:
+            assert "@pytest.mark.realdisk" in f.read(), path

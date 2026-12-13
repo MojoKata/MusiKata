@@ -83,6 +83,7 @@ import errno
 import hashlib
 import heapq
 import json
+import os
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -488,6 +489,31 @@ class FakeDisk:
         if not self.transfer or f.hash is None or not f.fields:
             return f
         return dataclasses.replace(f, sha256=digest(f"{f.hash} {merge.canonical(dict(f.fields))}"))
+
+
+def case_blind(folder: str | os.PathLike[str]) -> bool:
+    """Whether the disk `folder` is on sets case aside (APFS and NTFS as most hold them, exFAT):
+    a file made there found under its name in another case. The real-disk tests (`realdisk`) of
+    what only such a disk shows run for real where it does (CI's macOS runner) and are skipped
+    elsewhere."""
+    probe = os.path.join(folder, ".Case-Probe")
+    with open(probe, "w"):
+        pass
+    try:
+        return os.path.exists(os.path.join(folder, ".case-probe"))
+    finally:
+        os.remove(probe)
+
+
+def forms_one(folder: str | os.PathLike[str]) -> bool:
+    """Whether the disk `folder` is on opens a name in NFC and in NFD as one file (APFS, HFS+)."""
+    probe = os.path.join(folder, ".form-probe-\u00e9")
+    with open(probe, "w"):
+        pass
+    try:
+        return os.path.exists(os.path.join(folder, ".form-probe-e\u0301"))
+    finally:
+        os.remove(probe)
 
 
 def _folders_of(path: str) -> list[str]:
