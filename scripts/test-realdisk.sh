@@ -22,5 +22,5 @@ rm -rf "$SITE"
 cd "$HERE"
 echo "== sync's real-disk tests, on $(uname -s) $(uname -m)" >&2
 PYTHONPATH="$SITE" MUSIKATA_SKIPS="${MUSIKATA_SKIPS-macos}" "$PY" -m pytest -q -p no:cacheprovider \
-    -p no:pytestqt -p no:xdist -m realdisk -rs \
+    -p no:pytest-qt -p no:xdist -m realdisk -rs \
     tests/test_sync_names.py tests/test_sync_apply.py tests/test_sync_transfer.py "$@"

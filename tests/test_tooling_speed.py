@@ -185,3 +185,16 @@ def test_macos_runs_syncs_real_disk_tests_on_its_case_blind_disk():
         assert path in script
         with open(os.path.join(ROOT, path), encoding="utf-8") as f:
             assert "@pytest.mark.realdisk" in f.read(), path
+
+
+def test_the_real_disk_run_turns_off_the_qt_and_xdist_plugins_by_their_own_names():
+    """Why: the macOS build's PySide6 is trimmed and holds no QtTest, which pytest-qt imports as it
+    starts; `-p no:pytestqt` named no plugin, so pytest-qt loaded and the run stopped before any
+    test (#213's CI, run 49065025787). `-p no:` takes a plugin's entry-point name."""
+    from importlib.metadata import entry_points
+
+    with open(os.path.join(ROOT, "scripts", "test-realdisk.sh"), encoding="utf-8") as f:
+        off = re.findall(r"-p no:([\w.-]+)", f.read())
+    names = {e.name for e in entry_points(group="pytest11")}
+    plugins = [p for p in off if p != "cacheprovider"]
+    assert sorted(plugins) == ["pytest-qt", "xdist"] and set(plugins) <= names
