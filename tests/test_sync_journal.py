@@ -228,6 +228,122 @@ def test_a_dismissal_s_key_is_the_same_whatever_the_text_s_form_and_the_fields_o
     assert journal.dismissal_key("names", about=nfd) == f"names:{nfc}"
 
 
+def _songs(*paths: str) -> dict[str, Row]:
+    return {p: Row(p, 10, digest(p)) for p in paths}
+
+
+FOLLOW_CASES = {  # the save's changes, the record's rows before it, the keys dismissed: logged
+    "a folder's songs moved out, its cover dismissal follows": (
+        [
+            ("move", "LD/01.flac", "Lumen Drift/01.flac"),
+            ("move", "LD/02.flac", "Lumen Drift/02.flac"),
+        ],
+        _songs("LD/01.flac", "LD/02.flac") | {"LD/cover.jpg": Row("LD/cover.jpg", 3, None, H2)},
+        {"cover-small:LD"},
+        [("dismiss", "cover-small:Lumen Drift"), ("restore", "cover-small:LD")],
+    ),
+    "every kind about the folder, and none about another": (
+        [("move", "LD/01.flac", "New/01.flac")],
+        _songs("LD/01.flac", "Other/x.flac"),
+        {"album-differs:LD", "path-differs:LD", "cover-none:Other", "same-song:LD"},
+        [
+            ("dismiss", "album-differs:New"),
+            ("dismiss", "path-differs:New"),
+            ("restore", "album-differs:LD"),
+            ("restore", "path-differs:LD"),
+        ],
+    ),
+    "to the folder most of its songs went to": (
+        [
+            ("move", "LD/01.flac", "A/01.flac"),
+            ("move", "LD/02.flac", "B/02.flac"),
+            ("move", "LD/03.flac", "B/03.flac"),
+        ],
+        _songs("LD/01.flac", "LD/02.flac", "LD/03.flac"),
+        {"cover-none:LD"},
+        [("dismiss", "cover-none:B"), ("restore", "cover-none:LD")],
+    ),
+    "a song left behind: the folder keeps its dismissals": (
+        [("move", "LD/01.flac", "New/01.flac")],
+        _songs("LD/01.flac", "LD/02.flac"),
+        {"cover-none:LD"},
+        [],
+    ),
+    "the song left behind trashed by the same save: it follows": (
+        [("move", "LD/01.flac", "New/01.flac"), ("trash", "LD/02.flac")],
+        _songs("LD/01.flac", "LD/02.flac"),
+        {"cover-none:LD"},
+        [("dismiss", "cover-none:New"), ("restore", "cover-none:LD")],
+    ),
+    "a song moved in: the folder keeps its dismissals": (
+        [("move", "LD/01.flac", "New/01.flac"), ("move", "Old/09.flac", "LD/09.flac")],
+        _songs("LD/01.flac", "Old/09.flac"),
+        {"cover-none:LD", "cover-none:Old"},
+        [("dismiss", "cover-none:LD"), ("restore", "cover-none:Old")],
+    ),
+    "renamed within its folder: nothing follows": (
+        [("move", "LD/01.flac", "LD/01 Tidewater.flac")],
+        _songs("LD/01.flac"),
+        {"cover-none:LD"},
+        [],
+    ),
+    'the root\'s own songs, about "."': (
+        [("move", "01.flac", "LD/01.flac")],
+        _songs("01.flac"),
+        {"cover-none:."},
+        [("dismiss", "cover-none:LD"), ("restore", "cover-none:.")],
+    ),
+    "a folder with no dismissal: nothing": (
+        [("move", "LD/01.flac", "New/01.flac")],
+        _songs("LD/01.flac"),
+        set(),
+        [],
+    ),
+    "no move: nothing": ([("trash", "LD/01.flac")], _songs("LD/01.flac"), {"cover-none:LD"}, []),
+}
+
+
+@pytest.mark.parametrize("case", FOLLOW_CASES)
+def test_a_saves_moves_carry_the_dismissals_about_the_folder_they_left(case):
+    """Decision 6 of Dec 12 (R20.24, A8.11): a folder a save's moves leave with no song has the
+    dismissals about it follow its songs, as the local follow makes them (attention.follows), and
+    the save logs each: restored under the old folder's key, dismissed under the new one's."""
+    made, rows, standing, logged = FOLLOW_CASES[case]
+    wrote = [
+        Wrote("move", {"from": c[1], "to": c[2], "hash": digest(c[1])})
+        if c[0] == "move"
+        else Wrote("trash", {"path": c[1], "hash": digest(c[1])})
+        for c in made
+    ]
+    got = journal.followed(wrote, rows, standing.__contains__)
+    assert [(w.kind, w.change["key"]) for w in got] == logged
+
+
+def test_the_dismissals_in_effect_are_read_from_ignored_json(tmp_path):
+    """The folder dismissals in effect, by their keys: each kind about a folder, the newest of a
+    kind and folder counting (a restoral over its dismissal); a song's or a name's never."""
+    from musikata_core import rootfiles
+
+    root = tmp_path / "Music"
+    (root / ".musikata").mkdir(parents=True)
+    t1, t2 = "2026-12-12T10:00:00Z", "2026-12-12T11:00:00Z"
+    kept = [
+        rootfiles.Dismissal("cover-none", "LD", None, 1.0, t1),
+        rootfiles.Dismissal("album-differs", "LD", None, 1.0, t1),
+        rootfiles.Dismissal("album-differs", "LD", None, 0.0, t2),  # restored since
+        rootfiles.Dismissal("path-differs", ".", None, 1.0, t1),
+        rootfiles.Dismissal("same-song", "LD/01.flac", H1, 1.0, t1),
+        rootfiles.Dismissal("names-artist", "LD", None, None, t1),
+    ]
+    rootfiles.save_ignored(rootfiles.ignored_of(str(root)), kept)
+    standing = journal.folder_dismissals(str(root))
+    assert sorted(k for k in ("cover-none:LD", "album-differs:LD", "path-differs:.",
+                              "same-song:LD/01.flac", "names-artist:LD") if standing(k)) == [
+        "cover-none:LD", "path-differs:."
+    ]  # fmt: skip
+    assert not journal.folder_dismissals(str(tmp_path / "none"))("cover-none:LD")
+
+
 def test_each_kind_s_description_says_what_it_holds():
     one, two = [{"path": "a", "setting": "tags.x"}], [{"path": "a"}, {"path": "b"}]
     assert journal.describe("tags", [{"fields": {"year": 1}}]) == "Year on 1 song"
@@ -698,3 +814,26 @@ def test_a_copy_with_sync_off_logs_its_saves_as_ever_and_sends_them_once_back():
     sim.join(0)
     sim.heal()
     assert sim.copies[1].disk.files[PATHS[0]].fields["year"] == 4
+
+
+def test_a_folder_moved_on_one_copy_takes_its_dismissals_along_on_every_copy():
+    """Decision 6 of Dec 12 (R20.24): copy 0 dismisses a problem about Lumen Drift/, then moves the
+    folder's songs to another folder (Organize): its save carries the dismissal along, logged with
+    it, and every other copy, applying the save, holds the dismissal under the new folder and none
+    under the old."""
+    from syncsim import PATHS
+    from test_sync_merge import a_sim
+
+    from musikata_core.sync import merge
+
+    sim = a_sim(3, 11)
+    old, new = "cover-small:Lumen Drift", "cover-small:Lumen Drift (2019)"
+    sim.value(0, logs.DISMISS, old)
+    sim.heal()
+    assert all(c.folder.values.get((merge.DISMISSED, old)) is True for c in sim.copies)
+    sim.organize(0, {p: p.replace("Lumen Drift/", "Lumen Drift (2019)/") for p in PATHS[:2]})
+    sim.heal()
+    for c in sim.copies:
+        assert sorted(c.disk.files) == sorted(f"Lumen Drift (2019)/{p[12:]}" for p in PATHS[:2])
+        assert c.folder.values.get((merge.DISMISSED, new)) is True, c.n
+        assert c.folder.values.get((merge.DISMISSED, old)) is False, c.n

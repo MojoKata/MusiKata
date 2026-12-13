@@ -1260,6 +1260,29 @@ class Sim:
         song = self._song(i, path)
         return self.change(i, logs.MOVE, [{"from": path, "to": to, "hash": song["hash"]}])
 
+    def organize(self, i: int, moves: dict[str, str]) -> list[logs.Entry]:
+        """Copy `i` moves files as Organize does (R12), one save: written to its disk, then logged
+        through the journal with the dismissals its moves carry along (`journal.followed`,
+        decision 6 of Dec 12: each about a folder left with no song, restored there and dismissed
+        where its songs went), the copy's own dismissals those its values hold."""
+        c = self.copies[i]
+        assert c.record is not None
+        wrote = [journal.Wrote(logs.MOVE, {"from": p, "to": to, "hash": self._song(i, p)["hash"]})
+                 for p, to in moves.items()]  # fmt: skip
+        self._save(c, logs.MOVE, [dict(w.change) for w in wrote])
+
+        def standing(key: str) -> bool:
+            return c.folder.values.get((merge.DISMISSED, key)) is True
+
+        wrote += journal.followed(wrote, c.record.rows, standing)
+        j = journal.Journal(now_ms=c.clock.ms, name=lambda: c.name)
+        j.attach(c.log, c.keeper, c.computer, record=c.record, look=c.disk.look)
+        got = j.log(wrote)
+        assert got.entries and not got.stopped, got.stopped
+        c.record = j.record
+        self.saves += 1
+        return [self._logged(i, e) for e in got.entries]
+
     def trash(self, i: int, path: str) -> logs.Entry:
         return self.change(i, logs.TRASH, [self._song(i, path)])
 

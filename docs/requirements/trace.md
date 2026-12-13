@@ -1647,3 +1647,14 @@ A table row is traced whole, its cells as written.
 | R20.21 | \| Moved or renamed two ways \| The latest move wins everywhere \| | test_moved_two_ways_the_latest_move_wins_and_the_places_are_listed, test_a_move_made_apart_that_loses_moves_nothing, later: #180 |
 | R20.21 | \| Moved to the trash on one, changed on another \| The change wins; the song stays | test_a_trash_loses_to_each_change_that_keeps_a_song_made_apart, test_a_song_moved_apart_from_its_trash_stays_at_its_new_place, test_a_copy_offline_while_the_others_change_ends_as_they_do, later: #180 |
 | R20.21 | \| One ordinary playlist (R8.1) changed on two copies \| The latest list wins everywhere \| | test_a_playlist_changed_on_two_copies_the_latest_whole_list_and_the_other_listed, later: #180 |
+
+## 20.24. Dismissals on every copy
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.24 | Dismissals on every copy. | statement |
+| R20.24 | A problem dismissed in Needs attention (R2.8) is dismissed on every copy | test_a_dismissal_and_its_restoral_are_logged_for_sync_by_their_key, test_exclusions_playlists_rules_and_dismissals_are_their_own_kinds, later: #179 |
+| R20.24 | A dismissal names the song by its audio hash and a fingerprint of its tags | test_a_dismissal_s_key_is_the_same_whatever_the_text_s_form_and_the_fields_order, test_a_dismissal_s_key_is_worked_out_from_the_folder |
+| R20.24 | A problem dismissed about an album's folder follows its songs when MusiKata moves them all to another folder (Organize, an Undo), on every copy | test_a_saves_moves_carry_the_dismissals_about_the_folder_they_left, test_the_dismissals_in_effect_are_read_from_ignored_json, test_every_save_site_is_the_entries_of_what_it_wrote_and_no_scan_logs_it_again, test_a_folder_moved_on_one_copy_takes_its_dismissals_along_on_every_copy |
+| R20.24 | A file with no audio hash or no tags | test_a_dismissal_s_key_is_worked_out_from_the_folder, test_a_file_that_can_t_be_read_is_none_to_the_record_and_its_key_falls_back |
+| R20.24 | Not now: a copy that holds only part of the library | statement |
