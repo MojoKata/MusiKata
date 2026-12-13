@@ -41,11 +41,11 @@ as the exclusion travels apart); a folder included again (`included`: compared w
 instead, never logged over theirs); and the paths a batch record names (`made`: what the scan finds
 there taken into the record when it is what the batch said it would hold, A8.13; anything else
 logged against what it said). Paths are compared in NFC, the exact path first (A8.15: a scan reads
-names as its filesystem keeps them), and on a disk that sets case aside its folders by its key
-(`folder_key`): a folder spelled otherwise is no change, and the next batch renames it. A song
-read as unreadable where the record held it a song, and a file whose whole hash or a new song's
-isn't known yet, waits: nothing is logged for it and the record keeps what it held, so the next
-scan finds it again.
+names as its filesystem keeps them). A folder in another case than the record holds it was renamed
+by hand (the record holds each path as this disk last spelled it, A8.15): a move of each file in
+it, as any folder's rename. A song read as unreadable where the record held it a song, and a file
+whose whole hash or a new song's isn't known yet, waits: nothing is logged for it and the record
+keeps what it held, so the next scan finds it again.
 
 **The checks** (A8.12, R20.14): the difference is logged only once this copy has heard what a
 member holds of the folder's log identity, and only when the record is there and of this library,
@@ -567,27 +567,16 @@ def stale(scan_started: int, record_written: int) -> bool:
     return scan_started < record_written
 
 
-def _same_form(
-    record: Mapping[str, Row],
-    scanned: Mapping[str, Row],
-    folder_key: Callable[[str], str] = merge.nfc,
-) -> dict[str, Row]:
-    """The record's rows, each the scan finds under another Unicode form of its path, or its
-    folders under another spelling of one name (`folder_key`), its own name the same (and not
-    under its own path), taken under the scan's spelling: the same file, as its filesystem keeps
-    it."""
-
-    def key(p: str) -> tuple[str, str]:
-        folder, _, name = p.rpartition("/")
-        return folder_key(folder), merge.nfc(name)
-
+def _same_form(record: Mapping[str, Row], scanned: Mapping[str, Row]) -> dict[str, Row]:
+    """The record's rows, each the scan finds under another Unicode form of its path (and not
+    under its own) taken under the scan's spelling: the same file, as its filesystem keeps it."""
     out = dict(record)
-    spare: dict[tuple[str, str], str] = {}
+    spare: dict[str, str] = {}
     for p in sorted(record, reverse=True):
         if p not in scanned:
-            spare[key(p)] = p
+            spare[merge.nfc(p)] = p
     for p in sorted(scanned):
-        q = spare.pop(key(p), None) if p not in out else None
+        q = spare.pop(merge.nfc(p), None) if p not in out else None
         if q is not None:
             out[p] = replace(out.pop(q), path=p)
     return out
@@ -696,7 +685,6 @@ def difference(
     included: Collection[str] = (),
     made: Mapping[str, Row | None] | None = None,
     whole: Callable[[str], str | None] | None = None,
-    folder_key: Callable[[str], str] = merge.nfc,
 ) -> Difference:
     """The scan's difference against the record (the module's "The difference"): `record` and
     `scanned` rows by path; `held` the paths R2.10.1's open question names; `unreachable`,
@@ -705,16 +693,13 @@ def difference(
     can't be worked out), asked only for a new song's file or a change outside MusiKata's fields
     when its row doesn't hold it. Paths are compared in NFC, the exact path first: a record and a
     scan that spell one name in two forms (macOS keeps NFD) are one file, and two files of two
-    forms (Linux keeps both) stay two. `folder_key` is the disk's key of a folder (its rule's
-    `names.Rule.held`): on a disk that sets case aside, a record row the scan finds with its
-    folders spelled otherwise, its own name the same, is that file too, nothing logged (A8.15:
-    the next batch renames the folder to the library's spelling)."""
+    forms (Linux keeps both) stay two; a folder in another case was renamed by hand (A8.15)."""
     nfc = merge.nfc
     made = {nfc(p): r for p, r in (made or {}).items()}
     held = {nfc(p) for p in held}
     is_excluded, is_unreachable = within(excluded), within(unreachable)
     is_included = within(included)
-    record = _same_form(record, scanned, folder_key)
+    record = _same_form(record, scanned)
     rows: dict[str, Row] = {}
     old: dict[str, Row] = {}  # the record's rows the difference looks at
     new: dict[str, Row] = {}  # the scan's

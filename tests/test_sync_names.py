@@ -760,3 +760,30 @@ def test_a_folder_spelled_otherwise_on_a_case_blind_copy_takes_the_librarys_spel
         assert c.lost == [] and c.disk.refused == 0 and c.disk.bad_names == 0, sim.log
     own = [e for e in sim.applied(1) if e.computer == mac.computer and e.kind == logs.MOVE]
     assert own == []
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_folder_renamed_by_hand_in_case_only_on_a_case_blind_copy_is_taken_by_every_copy(seed):
+    """Decision 3, its owner's follow-up (B): on the Mac, someone renames `Lumen Drift/` to
+    `lumen drift/` by hand. Its scan finds the folder spelled otherwise than its record (the last
+    spelling this disk showed): a move of each of its files, logged, so the library's spelling
+    becomes the new one; every copy takes it (the Windows copy by a rename of case only, the Linux
+    ones by moves), crashing a third of the time, and none renames it back."""
+    sim = a_mixed_sim(4, seed, crash=0.33)
+    mac = sim.copies[1]
+    files = {p.replace("Lumen Drift/", "lumen drift/"): f for p, f in mac.disk.files.items()}
+    sim.scan(1, files)
+    sim.heal()
+    for _ in range(2):
+        for i in range(4):
+            sim.retry(i, "start")
+    library = sim.copies[0].outcome.library.files
+    assert sorted(library) == sorted(
+        p.replace("Lumen Drift/", "lumen drift/") for p in SIM_PATHS[:2]
+    )
+    for c in sim.copies:
+        assert c.outcome.library.files == library and c.unnamed == {}, sim.log
+        assert sorted(merge.nfc(p) for p in c.disk.files) == sorted(library), sim.log
+        assert c.lost == [] and c.disk.refused == 0 and c.disk.bad_names == 0, sim.log
+    logged = [e for e in sim.applied(0) if e.computer == mac.computer and e.kind == logs.MOVE]
+    assert len(logged) == 1 and len(logged[0].obj["changes"]) == 2

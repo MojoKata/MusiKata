@@ -57,7 +57,9 @@ make, one key each. Logged as `move` entries (`rename_changes`), it reaches ever
 under it whose name no copy finds a clash with: one spelling for each key, as `clashes` keeps it,
 and the one Rename everywhere puts a folder in. A copy whose disk sets case aside and holds the
 folder spelled otherwise renames it to that spelling (`apply`'s folder step, A8.13): two copies
-whose folders are spelled two ways each rename theirs to the library's, and nothing is logged.
+whose folders are spelled two ways each rename theirs to the library's, and nothing is logged; a
+folder renamed by hand in case only is logged as a move of its files (A8.15), and that spelling
+becomes the library's.
 
 **The probe** (`probe`) writes in a folder of its own (`.musikata/sync/probe/`, or a hidden
 `.musikata-probe/` in a linked folder, which the scan skips) and removes it after, and first what a
