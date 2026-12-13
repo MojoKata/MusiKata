@@ -714,3 +714,45 @@ def test_copies_on_every_kind_of_filesystem_end_the_same_and_overwrite_nothing(c
         assert c.lost == [] and c.disk.bad_names == 0 and c.disk.refused == 0, sim.log
         assert held_on(c) == in_library(c), sim.log
         assert c.disk.batch is None
+        # each name as the library spells it, a folder's case too (decision 3 = B)
+        named = c.outcome.library.files
+        assert sorted(merge.nfc(p) for p in c.disk.files) == sorted(named), sim.log
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_a_folder_spelled_otherwise_on_a_case_blind_copy_takes_the_librarys_spelling(seed):
+    """Decision 3 = B in the simulation: the Linux copy adds `Marrow Oak/…`, and the Mac, cut off,
+    `marrow oak/…` (a folder of its own, before it heard of the other). Joined, the library spells
+    the folder as its earliest file does; the Mac places the other's file into its folder as the
+    disk spells it and renames the folder to the library's spelling, its own file clashing until
+    Rename everywhere, crashing a third of the time; then every copy holds the library's names,
+    the folder's case too, and the Mac logged no move for the spelling."""
+    sim = a_mixed_sim(3, seed, crash=0.33)
+    sim.cut(1)
+    for i, path, added in ((0, "Marrow Oak/Ember.flac", 1000), (1, "marrow oak/Kindle.flac", 2000)):
+        files = dict(sim.copies[i].disk.files)
+        made = song_file(path, added=added)
+        files[path] = dataclasses.replace(made, nonsound=digest(f"{path} outside"))
+        sim.scan(i, files)
+    sim.join(1)
+    sim.heal()
+    for i in range(3):
+        sim.retry(i, "start")
+    mac = sim.copies[1]
+    assert sorted(f for f in mac.disk.files if f.lower().startswith("marrow")) == [
+        "Marrow Oak/Ember.flac",
+        "Marrow Oak/Kindle.flac",
+    ], sim.log
+    assert mac.unnamed == {"marrow oak/Kindle.flac": names.CASE}, sim.log
+    sim.rename_everywhere(0)
+    sim.heal()
+    for i in range(3):
+        sim.retry(i, "start")
+    library = sim.copies[0].outcome.library.files
+    assert "Marrow Oak/Kindle.flac" in library
+    for c in sim.copies:
+        assert c.outcome.library.files == library and c.unnamed == {}, sim.log
+        assert sorted(merge.nfc(p) for p in c.disk.files) == sorted(library), sim.log
+        assert c.lost == [] and c.disk.refused == 0 and c.disk.bad_names == 0, sim.log
+    own = [e for e in sim.applied(1) if e.computer == mac.computer and e.kind == logs.MOVE]
+    assert own == []

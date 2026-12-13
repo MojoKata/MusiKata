@@ -711,6 +711,33 @@ def test_two_forms_of_one_name_that_are_two_files_stay_two():
     assert kinds(gone) == [(logs.MISSING, [{"path": ACCENTED, "hash": digest("one"), "size": 100}])]
 
 
+def test_a_folder_spelled_otherwise_on_a_case_blind_disk_logs_nothing():
+    """Decision 3 = B: on a disk that sets case aside (`folder_key`, its rule's `held`), a scan
+    reading a folder in another case than the record holds it (`lumen drift/` for `Lumen Drift/`,
+    renamed by hand or a file put into it) logs nothing: the rows are taken under the scan's
+    spelling, and the next batch renames the folder to the library's. A file's own name in
+    another case is still a move, and a disk that tells case apart still logs the folder's."""
+    from musikata_core.sync import names
+
+    blind = names.WINDOWS_NTFS.held
+    rec = by_path(song("Lumen Drift/Glass Harbor/01.flac", year=1), other("Lumen Drift/c.jpg"))
+    scan = by_path(song("lumen drift/glass harbor/01.flac", year=1), other("lumen drift/c.jpg"))
+    d = difference(rec, scan, whole=whole, folder_key=blind)
+    assert d.changes == () and sorted(d.rows) == sorted(scan)
+    assert [c.kind for c in difference(rec, scan, whole=whole).changes] == [logs.MOVE]
+    renamed = by_path(
+        song("lumen drift/glass harbor/01 X.flac", year=1), other("lumen drift/c.jpg")
+    )
+    moved = difference(rec, renamed, whole=whole, folder_key=blind)
+    assert kinds(moved) == [(logs.MOVE, [{"from": "Lumen Drift/Glass Harbor/01.flac",
+                                          "to": "lumen drift/glass harbor/01 X.flac",
+                                          "hash": digest("one")}])]  # fmt: skip
+    own = by_path(song("Lumen Drift/Glass Harbor/01.FLAC", year=1), other("Lumen Drift/c.jpg"))
+    assert [c.kind for c in difference(rec, own, whole=whole, folder_key=blind).changes] == [
+        logs.MOVE
+    ]  # a file's own name in another case: a rename
+
+
 @pytest.mark.parametrize("kw", ["excluded", "unreachable", "included", "held", "made"])
 def test_folders_and_paths_given_in_another_form_are_the_scans(kw):
     """An exclusion, an unreachable or included folder, R2.10.1's question and a batch's paths

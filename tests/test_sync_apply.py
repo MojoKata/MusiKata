@@ -786,6 +786,143 @@ def test_case_twins_in_the_library_wait_written_nowhere_while_some_copy_sets_cas
     assert apart.unnamed == () and apart.waiting == ()
 
 
+# ---------- a folder spelled otherwise on a case-blind disk (decision 3 of Dec 12)
+
+BLIND = names.WINDOWS_NTFS  # sets case aside, keeps names as written
+
+
+def spelled_case(disk_paths, library, *, traits=BLIND, rule=BLIND, direct=True):
+    """A disk of `traits` holding `disk_paths` (each the library file of its key in `library`,
+    a path to its file), its record as the scan reads it (the disk's spelling), and the plan of
+    `library` against it under `rule`."""
+    by_key = {names.nfc(p).casefold(): f for p, f in library.items()}
+    files = {p: by_key.get(names.nfc(p).casefold(), song_file(p)) for p in disk_paths}
+    disk = FakeDisk(files, traits=traits)
+    disk.case_direct = direct
+    mine = {p: apply.row_of(p, f) for p, f in disk.files.items()}
+    return disk, mine, apply.plan(mine, merge.land(Library(library), []), rule=rule)
+
+
+def folder_steps(p):
+    return [(s.path, s.to) for s in p.steps if s.kind == apply.FOLDER]
+
+
+A1, A2 = song_file("tidewater", added=1), song_file("kindling", added=2)
+
+
+@pytest.mark.parametrize("direct", [True, False])
+def test_a_folder_spelled_otherwise_on_a_case_blind_disk_is_renamed_to_the_librarys_spelling(
+    direct,
+):
+    """Decision 3 = B: the disk holds `lumen drift/` for the library's `Lumen Drift/` (one name
+    to it): the folder is renamed to the library's spelling, case only (through a temporary name
+    where the filesystem needs it), after the batch's other steps; a file placed into it goes into
+    the folder as the disk holds it, and the record is the disk's spelling after."""
+    library = {"Lumen Drift/Tidewater.flac": A1, "Lumen Drift/Kindling.flac": A2}
+    disk, mine, p = spelled_case(["lumen drift/Tidewater.flac"], library, direct=direct)
+    assert kinds(p)[-1] == (apply.FOLDER, "lumen drift", "Lumen Drift")
+    assert folder_steps(p) == [("lumen drift", "Lumen Drift")]
+    ran = go(p, disk, mine)
+    assert ran.stopped is None and ran.waiting == ()
+    assert sorted(disk.files) == sorted(library) and sorted(ran.rows) == sorted(library)
+    assert disk.refused == 0 and disk.bad_names == 0
+    assert apply.plan(ran.rows, merge.land(Library(library), []), rule=BLIND).steps == ()
+
+
+def test_a_nested_folder_and_a_files_own_name_in_another_case_are_each_renamed_top_down():
+    library = {
+        "Lumen Drift/Glass Harbor/01 Tidewater.flac": A1,
+        "Lumen Drift/Glass Harbor/02 Kindling.flac": A2,
+        "Lumen Drift/Marrow/03.flac": song_file("three", added=3),
+    }
+    disk, mine, p = spelled_case(
+        ["lumen drift/glass harbor/01 tidewater.flac", "lumen drift/glass harbor/02 Kindling.flac",
+         "lumen drift/Marrow/03.flac"],
+        library,
+    )  # fmt: skip
+    assert folder_steps(p) == [
+        ("lumen drift", "Lumen Drift"),
+        ("Lumen Drift/glass harbor", "Lumen Drift/Glass Harbor"),
+    ]
+    ran = go(p, disk, mine)
+    assert ran.stopped is None and sorted(disk.files) == sorted(library)
+    assert sorted(ran.rows) == sorted(library)
+
+
+def test_a_file_the_library_holds_under_another_spelling_is_renamed_with_its_folder():
+    """A file in the folder whose own library path keeps the other spelling (a case clash, written
+    only where it was made) goes with the folder: one name either way on this disk; the record
+    holds it as the disk now does."""
+    late = song_file("late", added=9)
+    library = {"Lumen Drift/Tidewater.flac": A1, "lumen drift/Late.flac": late}
+    disk, mine, p = spelled_case(["lumen drift/Tidewater.flac", "lumen drift/Late.flac"], library)
+    assert p.unnamed == (("lumen drift/Late.flac", names.CASE),)
+    ran = go(p, disk, mine)
+    assert sorted(disk.files) == ["Lumen Drift/Late.flac", "Lumen Drift/Tidewater.flac"]
+    assert sorted(ran.rows) == sorted(disk.files)
+
+
+@pytest.mark.parametrize("traits", [None, names.LINUX])
+def test_on_a_disk_that_tells_case_apart_two_spellings_are_never_one_folder(traits):
+    """A disk that tells case apart, in a cluster that sets it aside: the folder step finds two
+    folders (or none of the new spelling) and does nothing; the files move as any move."""
+    library = {"Lumen Drift/Tidewater.flac": A1, "Lumen Drift/Kindling.flac": A2}
+    disk, mine, p = spelled_case(
+        ["lumen drift/Tidewater.flac", "Lumen Drift/Kindling.flac"], library, traits=traits
+    )
+    ran = go(p, disk, mine)
+    assert ran.stopped is None and sorted(disk.files) == sorted(library)
+    assert not any(s.kind == apply.FOLDER for s in ran.done)
+    assert [op for op in disk.order if op[0] == "folder"] == []
+
+
+def test_where_every_copy_tells_case_apart_no_folder_is_renamed():
+    library = {"Lumen Drift/Tidewater.flac": A1}
+    _, _, p = spelled_case(["lumen drift/Tidewater.flac"], library, rule=names.LINUX)
+    assert folder_steps(p) == []
+
+
+@pytest.mark.parametrize("at", [1, 2])
+def test_a_crash_between_the_two_renames_is_finished_at_the_next_start(at):
+    """A filesystem that renames case only through a temporary name, crashed between the two
+    renames (or before them): the next start finishes it from batch.json, the record follows, and
+    the batch planned again has nothing left."""
+    library = {"Lumen Drift/Tidewater.flac": A1}
+    disk, mine, p = spelled_case(["lumen drift/Tidewater.flac"], library, direct=False)
+    folder_at = next(i for i, s in enumerate(p.steps) if s.kind == apply.FOLDER)
+    disk.crash_at = folder_at + at  # batch.json and the steps before it: then its renames
+    with pytest.raises(Crash):
+        go(p, disk, mine)
+    disk.crash_at = None
+    assert any(q.startswith(".lumen drift.musikata-case/") for q in disk.files) == (at == 2)
+    rows_now = apply.recover(apply.batch_of(disk.batch), mine, disk.look, respelled=disk.mend)
+    assert sorted(disk.files) == sorted(rows_now)
+    again = apply.plan(rows_now, merge.land(Library(library), []), rule=BLIND)
+    ran = go(again, disk, rows_now)
+    assert ran.stopped is None and sorted(disk.files) == ["Lumen Drift/Tidewater.flac"]
+    assert sorted(ran.rows) == sorted(disk.files)
+
+
+def test_a_temporary_name_taken_leaves_the_folder_as_it_is_and_tries_again_later():
+    library = {"Lumen Drift/Tidewater.flac": A1}
+    disk, mine, p = spelled_case(
+        ["lumen drift/Tidewater.flac", ".lumen drift.musikata-case/x.txt"], library, direct=False
+    )
+    before = dict(disk.files)
+    ran = go(p, disk, mine)
+    assert ran.stopped is None and disk.files == before  # nothing overwritten, nor renamed
+    assert [s.kind for s in ran.waiting] == [apply.FOLDER] and disk.refused == 1
+    assert sorted(ran.rows) == sorted(disk.files)  # the record as the disk spells it
+
+
+def test_a_folder_step_in_batch_json_reads_back():
+    library = {"Lumen Drift/Tidewater.flac": A1}
+    _, _, p = spelled_case(["lumen drift/Tidewater.flac"], library)
+    doc = json.loads(json.dumps(apply.batch_doc(p.steps, ME, T)))
+    back = apply.batch_of(doc).steps
+    assert [(s.kind, s.path, s.to) for s in back] == [(s.kind, s.path, s.to) for s in p.steps]
+
+
 ERRORS = [
     (OSError(errno.EBUSY, "busy"), asides.IN_USE),
     (PermissionError(errno.EACCES, "denied"), asides.READ_ONLY),
@@ -1618,6 +1755,73 @@ def test_a_folder_renamed_in_case_only_moves_its_file_on_a_case_blind_disk(tmp_p
     ran = apply.run(p, folder, mine, asides.Aside(), library=LIBRARY, computer=ME, now=T)
     assert ran.stopped is None and [s.kind for s in ran.done] == [MOVE, TAGS]
     assert [f for _, f in tags] == [{"year": 2}] and (root / "ABBA" / "01.flac").exists()
+
+
+def one_folder_by_case(monkeypatch):
+    """This disk modelled as one that sets case aside, for the folder step: two spellings of a
+    name that are there are one folder (`samefile`)."""
+    real = os.path.samefile
+
+    def samefile(a, b):
+        if os.path.normcase(a).casefold() == os.path.normcase(b).casefold():
+            return os.path.lexists(a) or os.path.lexists(b)
+        return real(a, b)
+
+    monkeypatch.setattr(apply.os.path, "samefile", samefile)
+
+
+def test_the_folder_step_on_a_disk_that_tells_case_apart_does_nothing(tmp_path):
+    """Two spellings that are two folders, or a new spelling that isn't there: nothing renamed,
+    and recovery reads it as no folder step to finish."""
+    root = a_root(tmp_path)
+    write(root / "lumen drift" / "a.flac", "a")
+    folder = a_folder(root)
+    assert folder.respell("lumen drift", "Lumen Drift") is False  # no folder of that spelling
+    write(root / "Lumen Drift" / "b.flac", "b")
+    assert folder.respell("lumen drift", "Lumen Drift") is False  # two folders
+    assert folder.respell("gone", "Gone") is False
+    assert sorted(os.listdir(root)) == [".musikata", "Lumen Drift", "lumen drift"]
+    assert folder.mend("lumen drift", "Lumen Drift") is None
+
+
+@pytest.mark.parametrize("keeps", [False, True], ids=["one rename", "through a half-way name"])
+def test_the_folder_step_renames_case_only_on_a_disk_that_sets_it_aside(
+    tmp_path, monkeypatch, keeps
+):
+    """The folder step on the folder edge, the disk modelled as setting case aside: one rename,
+    or, where the filesystem keeps the old spelling after it, through a hidden half-way name."""
+    root = a_root(tmp_path)
+    write(root / "lumen drift" / "glass harbor" / "a.flac", "a")
+    one_folder_by_case(monkeypatch)
+    if keeps:  # the first rename made as nothing, as such a filesystem makes it
+        real, calls = apply.rename_new, []
+
+        def rename_new(src, dst):
+            calls.append((os.path.basename(src), os.path.basename(dst)))
+            if len(calls) > 1:
+                real(src, dst)
+
+        monkeypatch.setattr(apply, "rename_new", rename_new)
+    folder = a_folder(root)
+    assert folder.respell("lumen drift", "Lumen Drift") is True
+    assert sorted(os.listdir(root)) == [".musikata", "Lumen Drift"]
+    assert (root / "Lumen Drift" / "glass harbor" / "a.flac").read_text() == "a"
+    if keeps:
+        assert calls[1:] == [("lumen drift", ".lumen drift.musikata-case"),
+                             (".lumen drift.musikata-case", "Lumen Drift")]  # fmt: skip
+    assert folder.respell("Lumen Drift", "Lumen Drift") is True  # spelled so already
+
+
+def test_a_folder_step_a_crash_cut_short_is_finished_at_the_next_start(tmp_path, monkeypatch):
+    root = a_root(tmp_path)
+    write(root / "x" / ".lumen drift.musikata-case" / "a.flac", "a")
+    folder = a_folder(root)
+    assert folder.mend("x/lumen drift", "x/Lumen Drift") == "x/Lumen Drift"
+    assert sorted(os.listdir(root / "x")) == ["Lumen Drift"]
+    one_folder_by_case(monkeypatch)
+    write(root / "y" / "lumen drift" / "b.flac", "b")
+    assert folder.mend("y/lumen drift", "y/Lumen Drift") == "y/lumen drift"  # never renamed
+    assert folder.mend("y/Lumen Drift", "y/lumen drift") == "y/lumen drift"  # spelled so
 
 
 def test_a_file_the_disk_names_in_nfd_is_changed_where_it_is_and_no_twin_folder_made(tmp_path):
