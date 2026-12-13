@@ -83,14 +83,6 @@
         "minItems": 3,
         "maxItems": 3
       }
-    },
-    "nonsound": {
-      "description": "each non-sound fingerprint a tag write left in a song's file (sync's or a save's), to the one its library has: never a change outside MusiKata's fields (A8.12)",
-      "type": "object",
-      "additionalProperties": {
-        "type": "string",
-        "pattern": "^[0-9a-f]{64}$"
-      }
     }
   },
   "required": [

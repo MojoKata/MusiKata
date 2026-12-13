@@ -521,10 +521,33 @@ def test_a_song_moved_and_retagged_is_a_move_then_its_tags_at_the_new_path():
 
 def test_tags_log_only_the_fields_changed_a_field_gone_as_null():
     before = song(year=1, genre=["Rock"], title="A")
-    after = song(year=2, title="A", nonsound="other")
+    after = song(year=2, title="A")
     assert logged([before], [after]) == [
         (logs.TAGS, [{"path": SONG, "hash": before.hash, "fields": {"genre": None, "year": 2}}])
     ]
+
+
+def test_fields_and_other_frames_changed_in_one_go_log_both():
+    """The fingerprint leaves MusiKata's fields out (A8.12, decision 1 of Dec 12): one changed
+    with the fields is another program's frames, logged as `outside` beside the `tags`, and the
+    record keeps the new fingerprint and the file's whole hash."""
+    before = song(year=1, title="A")
+    after = song(year=2, title="A", nonsound="replaygain")
+    assert logged([before], [after]) == [
+        (logs.OUTSIDE, [{"path": SONG, "hash": before.hash, "sha256": whole(SONG),
+                         "nonsound": digest("replaygain")}]),
+        (logs.TAGS, [{"path": SONG, "hash": before.hash, "fields": {"year": 2}}]),
+    ]  # fmt: skip
+    diff = difference(by_path(before), by_path(after), whole=whole)
+    assert diff.rows[SONG].nonsound == digest("replaygain")
+
+
+def test_fields_changed_with_no_fingerprint_yet_are_tags_alone():
+    """Without a fingerprint, the whole hash stands for it only while the fields stay: changed
+    with them, it can't tell another program's frames apart."""
+    before = song(year=1, nonsound=None, sha=whole(SONG))
+    after = song(year=2, nonsound=None, sha="9" * 64)
+    assert [k for k, _ in logged([before], [after])] == [logs.TAGS]
 
 
 def test_only_fields_outside_musikatas_changed_is_outside_with_the_files_hashes():

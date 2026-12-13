@@ -67,6 +67,7 @@ class Copy:
     plans: list[record.Plan] = field(default_factory=list)
     saved: dict[str, Any] = field(default_factory=dict)  # record, base, aside as last kept
     crash: int | None = None  # the next batch crashes before this many operations
+    ignored: set[str] = field(default_factory=set)  # its folders holding a .musikataignore
 
     @property
     def computer(self) -> str:
@@ -126,6 +127,8 @@ class World:
             history_=c.history.append,
             on_plan=c.plans.append,
             new_identity=lambda: f"{n:08x}-2222-4000-8000-{self.rng.getrandbits(48):012x}",
+            drop_log=keeper.drop,
+            save_marks=keeper.save_marks,
         )
         disk.ready = r.transfers.ready
         c.replica = r
@@ -168,7 +171,9 @@ class World:
         )
         rec = old.saved.get("record")
         own = rec.log if rec is not None else log_id(i)
-        found = logs.restore(own, _chains(old.keeper), {}, applied, self.clock.ms + T0_MS, {})
+        found = logs.restore(
+            own, _chains(old.keeper), old.keeper.marks, applied, self.clock.ms + T0_MS, {}
+        )
         r = old.replica
         new = replica.Replica(
             LIBRARY,
@@ -197,6 +202,8 @@ class World:
             history_=r.history,
             on_plan=r.on_plan,
             new_identity=r.new_identity,
+            drop_log=old.keeper.drop,
+            save_marks=old.keeper.save_marks,
         )
         old.disk.ready = new.transfers.ready
         old.replica = new
@@ -205,6 +212,22 @@ class World:
         )
         return old
 
+    def drop(self, *copies: int) -> None:
+        """Copies (every one, by default) run the drop rule as the engine does each minute, their
+        marks kept first; a crash mid-drop (`Crash`) restarts the copy."""
+        for i in copies or range(len(self.copies)):
+            c = self.copies[i]
+            if c is None:
+                continue
+            c.replica.keep_marks()
+            try:
+                out = c.replica.drop()
+            except Crash:
+                self.crashes += 1
+                self.restart(i)
+                continue
+            self._take(i, out)
+
     # ----- changes made on a copy's disk, then found by its scan
 
     def edit(self, i: int, path: str, **fields: object) -> None:
@@ -212,6 +235,16 @@ class World:
         f = d.files[path]
         new = {k: v for k, v in {**f.fields, **fields}.items() if v is not None}
         d.files[path] = dataclasses.replace(f, fields=new, sha256=digest(f"{f.sha256} {new}"))
+        d.local.add(d.files[path].sha256)
+
+    def other_frames(self, i: int, path: str, what: str) -> None:
+        """Another program's frames changed in a song on copy `i` (ReplayGain, its own): its
+        fingerprint and its whole hash, its fields as they were (A8.12)."""
+        d = self.copy(i).disk
+        f = d.files[path]
+        d.files[path] = dataclasses.replace(
+            f, nonsound=digest(f"{what} other frames"), sha256=digest(f"{f.sha256} {what}")
+        )
         d.local.add(d.files[path].sha256)
 
     def move(self, i: int, path: str, to: str) -> None:
@@ -241,6 +274,7 @@ class World:
         assert r._kept(e) and r.record is not None
         rows = {p: x for p, x in r.record.rows.items() if p != path}
         r.keep_record(r.record.after(r.log, rows))
+        r.due = True  # its batch made, as the engine's `_grew` makes it after a save
         self._take(i, r.pump())
 
     def add(self, i: int, path: str, f: merge.File) -> None:
@@ -249,15 +283,17 @@ class World:
         d.local.add(f.sha256)
 
     def scan(self, i: int) -> None:
+        """Copy `i`'s scan: every file but those under a folder holding a .musikataignore,
+        which it names as excluded (`scanner.walk`, `scanner.ignored_folders`, as the engine's)."""
         c = self.copy(i)
-        rows = dict(rows_of(c.disk.files))
+        inside = record.within(c.ignored)
+        rows = {p: r for p, r in rows_of(c.disk.files) if not inside(p)}
         self.clock.ms += 1
         started = self.clock.ms + T0_MS
         self.clock.ms += 1
-        self._take(
-            i,
-            c.replica.scanned(replica.Scan(started, rows, whole=lambda p: c.disk.files[p].sha256)),
-        )
+        scan = replica.Scan(started, rows, excluded=sorted(c.ignored),
+                            whole=lambda p: c.disk.files[p].sha256)  # fmt: skip
+        self._take(i, c.replica.scanned(scan))
 
     def value(self, i: int, kind: str, change: dict[str, Any]) -> None:
         """Copy `i` logs a value kept beside the files (a setting, an exclusion, a colour, a
@@ -270,7 +306,12 @@ class World:
             c.values[merge.LIST, change["path"]] = change["lines"]
         else:
             scope, field_, value_of = merge._VALUES[kind]
-            c.values[scope, change[field_]] = value_of(change)
+            _write(c, scope, change[field_], value_of(change))
+        if kind == logs.EXCLUDE:  # the journal forgets the folder's rows (`rows_after`)
+            assert r.record is not None
+            inside = record.within([change["path"]])
+            rows = {p: x for p, x in r.record.rows.items() if not inside(p)}
+            r.keep_record(r.record.after(r.log, rows))
         self._take(i, r.pump())
         r.due = True
 
@@ -388,7 +429,7 @@ class World:
             c = self.copy(i)
             files = sorted(c.disk.files)
             what = rng.choice(
-                ["edit", "edit", "move", "add", "trash", "cut", "join", "crash", "value"]
+                ["edit", "edit", "move", "add", "trash", "cut", "join", "crash", "value", "drop"]
             )
             if what == "edit" and files:
                 self.edit(i, rng.choice(files), year=rng.randrange(1990, 2000))
@@ -411,6 +452,11 @@ class World:
                 self.connect_all()
             elif what == "crash":
                 c.crash = rng.randrange(0, 4)
+            elif what == "drop":  # the minute's drop rule, now and then a crash mid-drop
+                if rng.random() < 0.2:
+                    c.keeper.fail.add(rng.choice(["crash marks", "drop"]))
+                self.drop(i)
+                c.keeper.fail -= {"crash marks", "drop"}
             elif what == "value":  # a setting or an exclusion, as a copy's journal logs them
                 if rng.random() < 0.5:
                     self.value(
@@ -488,7 +534,18 @@ def _chains(keeper: MemoryKeeper) -> dict[str, list[logs.Entry]]:
 
 
 def _write(c: Copy, scope: str, key: str, value: Any) -> list[str]:
+    """A value written into copy `c`'s store, as `folder.Values` writes it: an exclusion is a
+    .musikataignore made or taken away (`Copy.ignored`), which its scan then honours; a list or
+    a rule rewrites its playlist's file (other bytes), named to be read again."""
     c.values[scope, key] = value
+    if scope == merge.EXCLUDED:
+        (c.ignored.add if value else c.ignored.discard)(key)
+    if scope in (merge.LIST, merge.RULE) and key in c.disk.files:  # the playlist rewritten
+        f = c.disk.files[key]
+        sha = digest(f"{key} written {merge.canonical(value)}")
+        c.disk.files[key] = dataclasses.replace(f, sha256=sha, size=f.size + 1)
+        c.disk.local.add(sha)
+        return [key]
     return []
 
 
@@ -496,4 +553,4 @@ def same(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return a == b
 
 
-__all__ = ["World", "apply", "record"]
+__all__ = ["World", "apply", "digest", "record"]

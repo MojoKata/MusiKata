@@ -383,6 +383,19 @@ def _v21(c: sqlite3.Connection) -> None:
 
 
 def _v22(c: sqlite3.Connection) -> None:
+    """Sync's scan's reads kept (A8.12, decision 2 of Dec 12): `sync_read` holds each file as
+    sync's scan last read it (its row of the song record as JSON, `record.Row.to_json`) with the
+    size and modification time its file had then, so a restart reads only the files changed
+    since. And each song's non-sound fingerprint, which now leaves MusiKata's fields out (decision
+    1), is worked out again by the next scan (through `song_unfingerprinted`)."""
+    c.execute(
+        "CREATE TABLE sync_read (path TEXT PRIMARY KEY, size INTEGER NOT NULL,"
+        " mtime_ns INTEGER NOT NULL, row TEXT NOT NULL)"
+    )
+    c.execute("UPDATE song SET nonsound = NULL")
+
+
+def _v23(c: sqlite3.Connection) -> None:
     """A received batch's senders (R20.16, A8.19): the computers a change history entry received
     from other copies came from (`change.senders`, their ids space-separated; NULL for every other
     entry), so its line in Change history names them, as X11 draws "Laptop". The received entries
@@ -394,7 +407,7 @@ def _v22(c: sqlite3.Connection) -> None:
 
 MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [
     _v1, _v2, _v3, _v4, _v5, _v6, _v7, _v8, _v9, _v10, _v11, _v12, _v13, _v14, _v15, _v16, _v17,
-    _v18, _v19, _v20, _v21, _v22,
+    _v18, _v19, _v20, _v21, _v22, _v23,
 ]  # fmt: skip
 
 

@@ -372,28 +372,29 @@ def _mp3(head=b"", body=b"\xff\xfb" + b"\x11" * 1000, v1=True):
     return v2 + body + (b"TAG" + b"\0" * 125 if v1 else b""), len(v2), len(v2) + len(body)
 
 
-def test_the_fingerprint_is_the_hash_of_the_bytes_outside_the_audio(tmp_path):
+def test_a_song_whose_tags_cant_be_read_is_fingerprinted_by_its_bytes_outside_the_audio(tmp_path):
     data, start, end = _mp3(b"TIT2 one")
     path = tmp_path / "a.mp3"
     path.write_bytes(data)
     expected = sha(start.to_bytes(8, "little") + data[:start] + data[end:])
-    assert scanner.nonsound(str(path), "mp3") == expected
+    assert scanner.raw_nonsound(str(path), "mp3") == expected
+    assert scanner.nonsound(str(path), "mp3") == expected  # Mutagen finds no MP3 in it
     assert scanner.hashes(str(path), "mp3") == (scanner.audio_hash(str(path), "mp3"), expected)
 
 
-def test_the_fingerprint_changes_with_a_tag_and_never_with_the_audio_alone(tmp_path):
+def test_the_raw_fingerprint_changes_with_a_tag_and_never_with_the_audio_alone(tmp_path):
     a, b, c, d = (tmp_path / f"{n}.mp3" for n in "abcd")
     a.write_bytes(_mp3(b"TIT2 one")[0])
     b.write_bytes(_mp3(b"TIT2 two")[0])  # a tag changed
     c.write_bytes(_mp3(b"TIT2 one", body=b"\xff\xfb" + b"\x22" * 1000)[0])  # other audio
     d.write_bytes(_mp3(b"TIT2 one")[0])  # a copy
-    printed = {p.name: scanner.nonsound(str(p), "mp3") for p in (a, b, c, d)}
+    printed = {p.name: scanner.raw_nonsound(str(p), "mp3") for p in (a, b, c, d)}
     assert printed["a.mp3"] == printed["c.mp3"] == printed["d.mp3"] != printed["b.mp3"]
     heard = {p.name: scanner.audio_hash(str(p), "mp3") for p in (a, b, c)}
     assert heard["a.mp3"] == heard["b.mp3"] != heard["c.mp3"]
 
 
-def test_a_block_moved_from_the_files_start_to_its_end_changes_the_fingerprint(tmp_path):
+def test_a_block_moved_from_the_files_start_to_its_end_changes_the_raw_fingerprint(tmp_path):
     """The bytes before the audio and after it are one string but for their count: a tag moved
     from the front to the back is a change outside the audio, though its bytes are the same."""
     body = b"\xff\xfb" + b"\x11" * 1000
@@ -402,7 +403,7 @@ def test_a_block_moved_from_the_files_start_to_its_end_changes_the_fingerprint(t
     back = v2 + body + b"\0" * 125
     (tmp_path / "front.mp3").write_bytes(front)
     (tmp_path / "back.mp3").write_bytes(back)
-    assert scanner.nonsound(str(tmp_path / "front.mp3"), "mp3") != scanner.nonsound(
+    assert scanner.raw_nonsound(str(tmp_path / "front.mp3"), "mp3") != scanner.raw_nonsound(
         str(tmp_path / "back.mp3"), "mp3"
     )
 
@@ -411,7 +412,7 @@ KINDS = ("mp3", "flac", "aac", "alac", "m4a", "wav", "aiff", "vorbis", "opus", "
 
 
 @given(st.binary(max_size=300), st.sampled_from(KINDS), st.integers(0, 299), st.integers(0, 255))
-def test_the_fingerprint_reads_exactly_the_bytes_outside_the_audio_of_any_file(
+def test_the_raw_fingerprint_reads_exactly_the_bytes_outside_the_audio_of_any_file(
     data, kind, at, value
 ):
     """Property: over any bytes read as any kind, a byte changed inside the audio's range leaves
@@ -432,7 +433,7 @@ def test_the_fingerprint_reads_exactly_the_bytes_outside_the_audio_of_any_file(
         ranges = []
         for content in (data, changed):
             ranges.append(scanner.audio_range(io.BytesIO(content), len(content), kind))
-        printed = [scanner.nonsound(p, kind) for p in paths]
+        printed = [scanner.raw_nonsound(p, kind) for p in paths]
     if ranges[0] != ranges[1]:
         return
     start, end = ranges[0]
@@ -454,14 +455,17 @@ def test_the_whole_hash_is_the_files_sha256():
         assert scanner.whole_hash(path) == sha(b"booklet" * 1000)
 
 
-def test_a_wav_keeps_its_fingerprint_until_its_tags_change(tmp_path):
+def test_a_wav_keeps_its_fingerprint_until_another_programs_frame_changes(tmp_path):
     wav(tmp_path / "a.wav", 1, "Signal Fires")
     shutil.copy(tmp_path / "a.wav", tmp_path / "b.wav")
     before = scanner.nonsound(str(tmp_path / "a.wav"), "wav")
     assert scanner.nonsound(str(tmp_path / "b.wav"), "wav") == before
     assert scanner.nonsound(str(tmp_path / "a.wav"), "wav") == before  # read again: the same
     f = mutagen.File(str(tmp_path / "b.wav"))
-    f.tags.add(mutagen.id3.TIT2(encoding=3, text="Glass Harbor"))
+    f.tags.add(mutagen.id3.TIT2(encoding=3, text="Glass Harbor"))  # MusiKata's field
+    f.save()
+    assert scanner.nonsound(str(tmp_path / "b.wav"), "wav") == before
+    f.tags.add(mutagen.id3.TXXX(encoding=3, desc="REPLAYGAIN_TRACK_GAIN", text="-3.1 dB"))
     f.save()
     assert scanner.nonsound(str(tmp_path / "b.wav"), "wav") != before
     assert scanner.audio_hash(str(tmp_path / "b.wav"), "wav") == scanner.audio_hash(
@@ -479,43 +483,147 @@ def audio(tmp_path_factory):
     return out
 
 
-def _outside(path):
-    """A change outside MusiKata's fields, as another program makes it: a private frame or
-    field of its own."""
+def _other_frame(path, key="REPLAYGAIN_TRACK_GAIN", value="-3.10 dB"):
+    """A frame that isn't MusiKata's, set as another program sets it (ReplayGain, by default)."""
     f = mutagen.File(path)
     if f.tags is None:
         f.add_tags()
     if isinstance(f.tags, mutagen.id3.ID3):
-        f.tags.add(mutagen.id3.TXXX(encoding=3, desc="Other Program", text="1"))
+        f.tags.add(mutagen.id3.TXXX(encoding=3, desc=key, text=value))
     elif isinstance(f.tags, mutagen.mp4.MP4Tags):
-        f.tags["----:com.example:other"] = [mutagen.mp4.MP4FreeForm(b"1")]
+        f.tags[f"----:com.apple.iTunes:{key.lower()}"] = [mutagen.mp4.MP4FreeForm(value.encode())]
     else:
-        f.tags["OTHER_PROGRAM"] = ["1"]
+        f.tags[key] = [value]
     f.save()
+
+
+def _own_by_another(path):
+    """A field of MusiKata's (the title) set by another program, in its own way (ID3 in UTF-16)."""
+    f = mutagen.File(path)
+    if f.tags is None:
+        f.add_tags()
+    if isinstance(f.tags, mutagen.id3.ID3):
+        f.tags.add(mutagen.id3.TIT2(encoding=1, text="By Another"))
+    elif isinstance(f.tags, mutagen.mp4.MP4Tags):
+        f.tags["\xa9nam"] = ["By Another"]
+    else:
+        f.tags["TITLE"] = ["By Another"]
+    f.save()
+
+
+def _padded(path):
+    """The tags rewritten as they were, with more padding (in Ogg within its pages, as
+    `_saved`)."""
+    f = mutagen.File(path)
+    if f.tags is None:
+        f.add_tags()
+    f.save(padding=lambda info: 64 if path.endswith((".ogg", ".opus")) else 50_000)
+
+
+def _saved(path, kind):
+    """MusiKata's save of its fields: text, genres, a rating where the file holds one, lyrics,
+    and a cover, growing the tag block (in Ogg within its pages: a page more moves the audio's
+    bytes, which a safe write refuses, A3.4)."""
+    small = kind in ("vorbis", "opus")
+    cover = tags.Picture(
+        3, "image/png", b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * (1 if small else 80)
+    )
+    changes = {"title": "Signal Fires", "genres": ["Ambient"], "lyrics": "la la",
+               "comment": "x" * (200 if small else 3000), "cover": cover}  # fmt: skip
+    if kind not in ("wav", "aiff"):
+        changes["rating"] = 4
+    tags.save(path, changes, audio_hash=scanner.audio_hash)
 
 
 @pytest.mark.slow
 @pytest.mark.parametrize("kind", list(demo.KINDS))
-def test_each_kinds_fingerprint_changes_with_its_tags_and_outside_fields_and_not_its_audio(
-    audio, tmp_path, kind
-):
-    """A8.12, per kind of R2.2: a copy and a second read have the same fingerprint; a tag edit
-    and another program's field change it, and the audio hash stays, and the fields MusiKata reads
-    stay the same through the other program's change: that is what `outside` is."""
+def test_each_kinds_fingerprint_leaves_musikatas_fields_out(audio, tmp_path, kind):
+    """A8.12, per kind of R2.2 (decision 1 of Dec 12): the fingerprint covers what MusiKata
+    doesn't manage. The file carries another program's frame from the start (an encoder's
+    setting), so each row changes a file that has others."""
     ext = os.path.splitext(audio[kind])[1]
-    a, b, c = (str(tmp_path / f"{n}{ext}") for n in "abc")
-    for p in (a, b, c):
-        shutil.copyfile(audio[kind], p)
-    demo.tag(a, demo.Song(a, kind, {"title": "Signal Fires", "artist": "Lumen Drift"}))
-    shutil.copyfile(a, c)
-    first, heard = scanner.nonsound(a, kind), scanner.audio_hash(a, kind)
-    assert scanner.nonsound(a, kind) == first == scanner.nonsound(c, kind)
-    assert scanner.nonsound(b, kind) != first  # untagged: its tags differ
-    _outside(c)
-    assert scanner.nonsound(c, kind) != first and scanner.audio_hash(c, kind) == heard
-    assert tags.read(c)[0] == tags.read(a)[0]
-    read = scanner.read_one(str(tmp_path), scanner.Seen(os.path.basename(c), 1, 1))
-    assert read.nonsound == scanner.nonsound(c, read.info.kind) and read.audio_hash == heard
+    path = lambda n: str(tmp_path / f"{n}{ext}")  # noqa: E731
+    shutil.copyfile(audio[kind], path("base"))
+    _other_frame(path("base"), "ENCODER_SETTINGS", "-q 5")
+    before = scanner.hashes(path("base"), kind)
+    rows = {
+        "MusiKata's fields saved by MusiKata, the tag block grown": (_saved, "same", "same"),
+        "a field of MusiKata's set by another program": (_own_by_another, "same", "same"),
+        "only the padding changed": (_padded, "same", "same"),
+        "another program's frame added (ReplayGain)": (_other_frame, "differs", "same"),
+        "another program's frame changed": (
+            lambda p: _other_frame(p, "ENCODER_SETTINGS", "-q 9"), "differs", "same"),
+        "a frame MusiKata doesn't know": (
+            lambda p: _other_frame(p, "X_UNKNOWN", "1"), "differs", "same"),
+    }  # fmt: skip
+    for i, (row, (change, printed, heard)) in enumerate(rows.items()):
+        shutil.copyfile(path("base"), path(i))
+        change(path(i)) if change is not _saved else _saved(path(i), kind)
+        audio_hash, fingerprint = scanner.hashes(path(i), kind)
+        assert (fingerprint == before[1]) is (printed == "same"), row
+        assert (audio_hash == before[0]) is (heard == "same"), row
+        assert scanner.nonsound(path(i), kind) == fingerprint  # read again: the same
+    # the audio changed: its hash tells, whatever the fingerprint says (FLAC's STREAMINFO and
+    # MP4's sample tables describe the audio from outside it, so theirs differs too)
+    demo.encode(path("other"), kind, 1.0, 440)
+    _other_frame(path("other"), "ENCODER_SETTINGS", "-q 5")
+    heard_other, printed_other = scanner.hashes(path("other"), kind)
+    assert heard_other != before[0]
+    assert (printed_other != before[1]) is (kind in ("flac", "aac", "alac"))
+    read = scanner.read_one(str(tmp_path), scanner.Seen(os.path.basename(path("base")), 1, 1))
+    assert (read.audio_hash, read.nonsound) == before  # the scan's read: the same, one opening
+
+
+def test_mp3s_own_tags_id3v1_apev2_and_versions_are_read_for_the_fingerprint(tmp_path):
+    """An MP3: an ID3v1 tag (MusiKata keeps it in step) is left out, an APEv2 tag's items
+    (mp3gain's ReplayGain) are another program's, and a save converting ID3v2.3 to ID3v2.4 keeps
+    another program's frames as they read."""
+    import mutagen.apev2
+
+    body = bytes(_mpeg_frames())
+    path = tmp_path / "a.mp3"
+    path.write_bytes(body)
+    t = mutagen.id3.ID3()
+    t.add(mutagen.id3.TXXX(encoding=0, desc="Other Program", text=["a", "b"]))
+    t.add(mutagen.id3.TIT2(encoding=0, text="One"))
+    t.save(str(path), v2_version=3, v1=0)
+    first = scanner.nonsound(str(path), "mp3")
+    assert first != scanner.raw_nonsound(str(path), "mp3")  # read as a song
+    tags.save(str(path), {"title": "Two"}, audio_hash=scanner.audio_hash)  # as ID3v2.4
+    assert mutagen.id3.ID3(str(path)).version[1] == 4
+    assert scanner.nonsound(str(path), "mp3") == first
+    with open(path, "ab") as f:
+        f.write(b"TAG" + b"Three".ljust(30, b"\0") + b"\0" * 95)  # an ID3v1 tag
+    assert scanner.nonsound(str(path), "mp3") == first
+    ape = mutagen.apev2.APEv2()
+    ape["REPLAYGAIN_TRACK_GAIN"] = "-6.1 dB"
+    ape.save(str(path))
+    assert scanner.nonsound(str(path), "mp3") != first
+
+
+def _mpeg_frames(n=20):
+    """`n` silent MPEG-1 Layer III frames (128 kb/s, 44.1 kHz), which Mutagen reads as an MP3."""
+    frame = b"\xff\xfb\x90\x64" + b"\0" * 413
+    return frame * n
+
+
+def test_a_wavs_info_items_but_musikatas_are_others(tmp_path):
+    """A WAV's RIFF INFO: MusiKata's items (its title, INAM) left out, another's (ISFT) in."""
+    wav(tmp_path / "a.wav", 1)
+    data = (tmp_path / "a.wav").read_bytes()
+
+    def with_info(items):
+        body = b"INFO" + b"".join(k + len(v).to_bytes(4, "little") + v + b"\0" * (len(v) & 1)
+                                  for k, v in items)  # fmt: skip
+        chunk = b"LIST" + len(body).to_bytes(4, "little") + body
+        out = data[:4] + (len(data) - 8 + len(chunk)).to_bytes(4, "little") + data[8:] + chunk
+        path = tmp_path / f"{len(items)}-{items[0][1][:3].decode()}.wav"
+        path.write_bytes(out)
+        return scanner.nonsound(str(path), "wav")
+
+    plain = with_info([(b"ISFT", b"Lavf\0")])
+    assert with_info([(b"ISFT", b"Lavf\0"), (b"INAM", b"One\0")]) == plain
+    assert with_info([(b"ISFT", b"Other\0")]) != plain
 
 
 # ---------- the fingerprint in the index
@@ -530,26 +638,18 @@ def test_a_scan_keeps_each_songs_fingerprint_and_one_musikata_wrote_is_worked_ou
         assert not any(name == "fingerprint_one" for name, _ in pool.jobs)  # read with its tags
     printed = dict(index.read().execute("SELECT path, nonsound FROM song").fetchall())
     assert printed["A/1.wav"] == scanner.nonsound(str(music / "A" / "1.wav"), "wav")
-    assert first.fingerprinted == 0 and len(set(printed.values())) == 2
+    # the two differ only in MusiKata's fields and their audio: one fingerprint (A8.12)
+    assert first.fingerprinted == 0 and len(set(printed.values())) == 1
     path = str(music / "A" / "1.wav")
     written = tags.save(path, {"title": "Retitled"}, audio_hash=scanner.audio_hash)
     index.write(lambda c: scanner.wrote(c, str(music), [written])).result()
     row = index.read().execute("SELECT nonsound FROM song WHERE path = 'A/1.wav'").fetchone()
-    assert row == (None,)  # the write changed it, and isn't read back for it
+    assert row == (None,)  # the write may have changed it (a save's others), not read back
     with Recording() as pool:
         again = _scan(music, index, pool=pool)
         assert ("fingerprint_one", 1) in pool.jobs and again.changed == 0
     row = index.read().execute("SELECT nonsound FROM song WHERE path = 'A/1.wav'").fetchone()
-    assert (
-        row
-        == (
-            scanner.nonsound(
-                path,
-                "wav",
-            ),
-        )
-        and row[0] != printed["A/1.wav"]
-    )
+    assert row == (scanner.nonsound(path, "wav"),) and row[0] == printed["A/1.wav"]
 
 
 def test_a_partial_scan_works_out_only_its_own_songs_fingerprints(lib):

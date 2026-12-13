@@ -28,7 +28,7 @@ import math
 import os
 import sys
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -1638,6 +1638,41 @@ def set_root(root: str, group: str, **fields: object) -> Root | None:
         log.warning("didn't keep %s: %s couldn't be read, and is left as it is", what, path)
         return None
     data = with_root_fields(found, group, fields)
+    if not save(path, data, what):
+        return None
+    return parse_root(json.dumps(data))
+
+
+def set_root_at(root: str, keys: Sequence[str], value: object) -> Root | None:
+    """`set_root` for one value at any depth: `keys` its path in settings.json (sync's
+    `settings` entry, `organize.rules.various.after`), each group made as needed, None taking the
+    value out; a name of any spelling, `root` and `group` included."""
+    if not keys:
+        return None
+    path = root_path(root)
+    what = ".".join(keys)
+    text, error = read_root(path)
+    if error:
+        log.warning("didn't keep %s: %s couldn't be read", what, path)
+        return None
+    found = parse_root(text) if text is not None else Root()
+    if found.newer:
+        log.warning("didn't keep %s: %s is a newer MusiKata's", what, path)
+        return None
+    if text is not None and not found.data and found.problems:
+        log.warning("didn't keep %s: %s couldn't be read, and is left as it is", what, path)
+        return None
+    data = with_root_fields(found, "", {})
+    target: dict[str, object] = data
+    for k in keys[:-1]:
+        old = target.get(k)
+        target[k] = dict(old) if isinstance(old, dict) else {}
+        target = target[k]  # type: ignore[assignment]  # made a dict just above
+    if value is None:
+        target.pop(keys[-1], None)
+    else:
+        target[keys[-1]] = [list(v) if isinstance(v, tuple) else v for v in value] if isinstance(
+            value, tuple | list) else value  # fmt: skip
     if not save(path, data, what):
         return None
     return parse_root(json.dumps(data))

@@ -71,13 +71,13 @@ import subprocess
 import sys
 import threading
 import uuid
-from collections.abc import Callable, Coroutine, Iterable, Mapping
+from collections.abc import Callable, Collection, Coroutine, Iterable, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, tzinfo
 from typing import Any, Protocol
 
-from musikata_core import roots, scanner
+from musikata_core import db, roots, scanner
 from musikata_core.clock import Clock, SystemClock
 from musikata_core.sync import (
     apply,
@@ -620,6 +620,8 @@ class Engine:
         sizes: tuple[int, int] = (transfer.PART, transfer.SPAN),
         history_on: Callable[[], bool] = lambda: True,
         on_plan: Callable[[record.Plan], object] = lambda plan: None,
+        index: db.Index | None = None,
+        held: Callable[[], Collection[str]] = tuple,
     ) -> None:
         self.folder, self.computer, self.config = folder, computer, config
         # the music folder in sync: the app's journal, the trash, the tags' writer (A3.4's), the
@@ -627,6 +629,8 @@ class Engine:
         # is kept, and a fill's plan's taker (#180's comparison)
         self.journal, self._trash, self._write_tags, self._look = journal, trash, write_tags, look
         self._sizes, self._history_on, self.on_plan = sizes, history_on, on_plan
+        self._index = index  # the app's index of the root: sync's scan keeps its reads there
+        self._held = held  # the songs R2.10.1's question holds (the app's): logged as nothing
         self.replica: replica.Replica | None = None
         self._rlock: threading.RLock = journal.lock if journal is not None else threading.RLock()
         self._worker: ThreadPoolExecutor | None = None
@@ -1344,7 +1348,8 @@ class Engine:
         if not library:
             return
         found = folders.load(root.root, library, self._now_ms(), self._identity)
-        reader = self._reader = folders.Reader(root.root, self._look)
+        reads = folders.Reads(self._index) if self._index is not None else None
+        reader = self._reader = folders.Reader(root.root, self._look, reads=reads)
         files = transfer.DiskFiles(root.root)
         self._record_state, self._aside_file = found.record_file.state, found.aside_file
         self._listings_file = store.load_listings(root.root)
@@ -1359,8 +1364,9 @@ class Engine:
         )  # fmt: skip
         index_dir = os.path.join(root.roots_base, root.index())
         part, span = self._sizes
+        keeper = store.LogFiles(root.root)
         r = replica.Replica(
-            library, self.computer.lower(), log_=found.log, keeper=store.LogFiles(root.root),
+            library, self.computer.lower(), log_=found.log, keeper=keeper,
             clock=self.clock, disk=disk, files=files, source=source, record_=found.record,
             base=found.base, aside=found.aside,
             founder=records.founding.computer == self.computer.lower(),
@@ -1374,8 +1380,8 @@ class Engine:
             keep_synced=lambda identity: roots.keep_synced_log(index_dir, identity),
             history_=lambda e: journals.keep_history(root.root, e, self._history_on()),
             blobs=files.blobs, on_plan=self._on_plan, new_identity=self._identity,
+            drop_log=keeper.drop, save_marks=keeper.save_marks,
         )  # fmt: skip
-        reader.alias = r.alias
         r.kept = self._listings_file.kept.listings
         self._kept_listings = r.kept
         self.replica = r
@@ -1387,6 +1393,7 @@ class Engine:
                 sharing=lambda: r.theirs,
                 share=lambda p, name: claim.save(root.root, me, p.kind, self._now_ms(),
                                                  p.description, p.changes, name),
+                whole=lambda p: _whole(root.root, p),
             )  # fmt: skip
         with self._rlock:
             r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend, disk.spelling)
@@ -1417,12 +1424,12 @@ class Engine:
         root = self._root
         assert isinstance(root, RootFolder)
         why = store.save_record(root.root, rec, self._record_state)
+        if self.journal is not None:  # the journal's next save starts from it, written or not
+            self.journal.taken(rec)
         if why:
             log.warning("sync: %s", why)
             return False
         self._record_state = store.OK
-        if self.journal is not None:
-            self.journal.taken(rec)
         return True
 
     def _save_aside(self, kept: asides.Aside) -> bool:
@@ -1436,24 +1443,20 @@ class Engine:
         return True
 
     def _saved_look(self, path: str) -> Row | None:
-        """The journal's read of a file a save wrote (on its thread, holding the lock): a song
-        keeps the fingerprint its row had, here or where it was moved from (A8.12)."""
-        r, reader = self.replica, self._reader
-        if r is None or reader is None:
+        """The journal's read of a file a save wrote (on its thread, holding the lock): as the
+        scan reads it (A8.12)."""
+        reader = self._reader
+        if reader is None:
             return None
-        row = reader(path)
-        rows = r.record.rows if r.record is not None else {}
-        was = rows.get(path)
-        if was is None and row is not None and row.song:
-            was = next((x for x in rows.values() if x.hash == row.hash), None)
-        return r.saved(row, was)
+        reader.wrote([path])  # a save wrote it: read whole again (L2 of the S9 review)
+        return reader(path)
 
     def _journal_saved(self, rec: record.Record) -> None:
         """A save logged through the journal (on its thread, holding the lock): the record it
         brought up kept as this copy's."""
         r = self.replica
         if r is not None:
-            r.keep_record(rec)
+            r.keep_record(rec, defer=True)  # written with the next batch or minute (M7)
 
     def _on_plan(self, plan: record.Plan) -> None:
         """A fill's plan (A8.12): for #180's comparison; kept for the State's counts now."""
@@ -1525,7 +1528,8 @@ class Engine:
             others = tuple(self._member_names())
             self._job = "scan"
             self._spawn(self._folder_job(
-                lambda: _scan(root, reader, founding, others, self._now_ms), self._scanned
+                lambda: _scan(root, reader, founding, others, self._now_ms, self._held),
+                self._scanned,
             ), "scanning the music folder")  # fmt: skip
         else:
             with self._rlock:
@@ -1537,13 +1541,29 @@ class Engine:
             looker: folders.Reader = self._reader
             self._job = "batch"
             self._spawn(self._folder_job(
-                lambda: job.run(disk, values.write, looker), lambda done: self._ran(job, done)
+                lambda: job.run(disk, values.write, looker, looker.wrote),
+                lambda done: self._ran(job, done),
+                lambda: self._call(lambda r: r.failed(job)),
             ), "applying a batch")  # fmt: skip
 
-    async def _folder_job(self, work: Callable[[], Any], then: Callable[[Any], None]) -> None:
+    async def _folder_job(
+        self,
+        work: Callable[[], Any],
+        then: Callable[[Any], None],
+        failed: Callable[[], None] = lambda: None,
+    ) -> None:
+        """`work` on the folder's thread, then `then` with what it gave; a `work` that raises is
+        said, and `failed` told (a batch's: the replica plans again later, M3 of the S9
+        review), never leaving the folder's jobs stuck."""
         assert self._loop is not None and self._worker is not None
         try:
-            done = await self._loop.run_in_executor(self._worker, work)
+            try:
+                done = await self._loop.run_in_executor(self._worker, work)
+            except Exception as e:
+                self._failed("in the folder's job", e)
+                if not self._closed:
+                    failed()
+                return
             if not self._closed:
                 then(done)
         finally:
@@ -1555,12 +1575,11 @@ class Engine:
         if rule is not None:
             self._call(lambda r: r.allow(rule))
 
-    def _scanned(self, found: tuple[int, dict[str, Row], dict[str, claim.Saves]]) -> None:
-        started, rows, saves = found
+    def _scanned(self, scan: replica.Scan) -> None:
         root = self._root
         assert isinstance(root, RootFolder)
         whole = lambda p: _whole(root.root, p)  # noqa: E731
-        self._call(lambda r: r.scanned(replica.Scan(started, rows, saves=saves, whole=whole)))
+        self._call(lambda r: r.scanned(replace(scan, whole=whole)))
 
     def _ran(self, job: replica.Batch, done: replica.Done) -> None:
         self._call(lambda r: r.ran(job, done))
@@ -1596,7 +1615,7 @@ class Engine:
 
     async def _tick_folder(self) -> None:
         """The replica's deadlines (the transfers' asks, the speed limit), the claim each minute,
-        listings.json kept at most once a minute."""
+        listings.json kept at most once a minute, the log's marks and its drop each minute."""
         while not self._closed:
             r = self.replica
             d = r.deadline() if r is not None else None
@@ -1612,6 +1631,7 @@ class Engine:
                 if self.clock.monotonic() >= self._claim_at:
                     self._claim_minute()
                     self._keep_listings()
+                    self._drop()
             except Exception as e:
                 self._failed("in the folder's timer", e)
 
@@ -1645,6 +1665,18 @@ class Engine:
             self._kick()
         self._changed()
 
+    def _drop(self) -> None:
+        """Each minute: the log's marks kept where they changed, and the drop rule run, the merge
+        base moved forward over what it drops (A8.10, decision 3 of Dec 12)."""
+
+        def drop(r: replica.Replica) -> replica.Out:
+            r.keep_marks()
+            if r.unwritten and r.write_record():  # record.json written at last: batches go on
+                r.due = True
+            return r.drop()
+
+        self._call(drop)
+
     def _keep_listings(self) -> None:
         """listings.json written when the listings changed, at most once a minute (A8.11)."""
         r, root = self.replica, self._root
@@ -1660,6 +1692,10 @@ class Engine:
         self._listings_file = store.load_listings(root.root)
 
     def _close_folder(self) -> None:
+        r = self.replica
+        if r is not None:
+            with self._rlock:
+                r.write_record()  # a save's record, kept for the minute, written now
         if self.journal is not None:
             self.journal.detach()
         if self._folder_timer is not None:
@@ -2134,12 +2170,18 @@ def _scan(
     founding: bool,
     others: Iterable[str],
     now_ms: Callable[[], int],
-) -> tuple[int, dict[str, Row], dict[str, claim.Saves]]:
+    held: Callable[[], Collection[str]] = tuple,
+) -> replica.Scan:
     """Sync's scan of the folder, on the folder's thread (A8.12): when it began, every file the
-    scan doesn't skip as rows (each song's whole hash worked out when it founds the library), and
-    each sharer's saves (A8.18)."""
+    scan doesn't skip as rows (each song's whole hash worked out when it founds the library), the
+    folders a .musikataignore keeps out (R2.11.1) and the links that lead nowhere (R2.10), whose
+    songs it logs nothing of, the songs R2.10.1's question holds (`held`, the app's), and each
+    sharer's saves (A8.18)."""
     started = now_ms()
-    rows = folders.scan_rows(root.root, root.skip, read)
+    tree = scanner.Tree()
+    rows = folders.scan_rows(root.root, root.skip, read, tree)
+    if isinstance(read, folders.Reader):
+        read.scanned(rows)  # its reads kept in the index, for a restart (A8.12)
     if founding:
         rows = {p: r if r.sha256 else replace(r, sha256=_whole(root.root, p))
                 for p, r in rows.items()}  # fmt: skip
@@ -2147,7 +2189,9 @@ def _scan(
     for c in others:
         if os.path.exists(claim.shared_path(root.root, c)):
             saves[c] = claim.read_saves(root.root, c)
-    return started, rows, saves
+    excluded = scanner.ignored_folders(root.root, root.skip)
+    return replica.Scan(started, rows, held=tuple(held()), unreachable=sorted(tree.unreachable),
+                        excluded=excluded, saves=saves)  # fmt: skip
 
 
 def _settle[T](future: asyncio.Future[T], value: T) -> None:
