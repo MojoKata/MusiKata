@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 
 import conftest
 import pytest
@@ -101,6 +102,25 @@ def test_auto_starts_one_and_a_half_workers_a_core_rounded_and_at_least_one():
 
 def test_pytest_xdist_asks_conftest_how_many_workers_auto_is():
     assert conftest.pytest_xdist_auto_num_workers(None) == conftest.auto_workers(conftest.cores())
+
+
+def test_a_run_without_xdist_still_starts():
+    """Why: the hook naming `-n auto`'s workers is xdist's; a run with xdist left out
+    (`-p no:xdist`, as a coverage run by hand once was) stopped before any test, pytest not
+    knowing the hook."""
+    test = (
+        "tests/test_tooling_speed.py::test_auto_starts_one_and_a_half_workers_a_core_rounded_and_"
+    )
+    test += "at_least_one"
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:xdist", "-p", "no:cacheprovider", test],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert "1 passed" in run.stdout
 
 
 def jobs_of(workflow):
