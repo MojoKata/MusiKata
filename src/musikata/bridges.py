@@ -590,6 +590,7 @@ class Library(QObject):
     lineChanged = Signal()  # the card's line: with `changed`, and as the scan's progress shows
     writableChanged = Signal()  # the root became read-only, or writable again (R1.5.2)
     scanningChanged = Signal()
+    scanEnded = Signal()  # noqa: N815  # a scan of the root, or of some of its folders, ended
     viewChanged = Signal()  # the view, and its header's title, modes and sorts
     moreShownChanged = Signal()  # the tour's ⋮ menu drawn open (X07), or closed
     searchChanged = Signal()
@@ -1238,6 +1239,8 @@ class Library(QObject):
             self.scanningChanged.emit()
             if isinstance(result, scanner.Result) and not result.missing:
                 self.check_heads()
+        if isinstance(result, scanner.Result) and not result.missing and not self._closed:
+            self.scanEnded.emit()  # sync scans the folder too (A8.19)
         self._next()
 
     def _next(self) -> None:

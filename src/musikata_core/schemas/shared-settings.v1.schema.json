@@ -500,6 +500,19 @@
         "never_reached": {
           "type": "boolean",
           "description": "No other computer has reached this one yet (R20.5, A8.7), true until the first connection accepted"
+        },
+        "paused": {
+          "type": "boolean",
+          "description": "Pause sync (R20.19), off by default: nothing sent or received while on, across restarts"
+        },
+        "limit": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "exclusiveMinimum": 0,
+          "maximum": 100000,
+          "description": "The speed limit (R20.19) in MB/s over what is sent and received together; null (or none written) for Off, the default"
         }
       },
       "description": "R13.12, R20.8: Keep running and Start at login shown under Settings › General (R13.2), the rest on the Sync page (R20.6)"

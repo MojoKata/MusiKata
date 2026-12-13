@@ -1690,6 +1690,16 @@ def test_sync_broken_in_another_type_takes_its_defaults_off(group, problem):
         ({"addresses": [{"host": "a", "port": "1"}]}, "holds what isn't", settings.Sync()),
         ({"addresses": [{"host": "a", "port": False}]}, "holds what isn't", settings.Sync()),
         ({"addresses": [{"host": 5, "port": 1}]}, "holds what isn't", settings.Sync()),
+        ({"paused": "yes"}, "sync.paused isn't true or false", settings.Sync()),
+        ({"paused": None}, "sync.paused isn't true or false", settings.Sync()),
+        ({"limit": 0}, "sync.limit isn't Off or a number", settings.Sync()),
+        ({"limit": -5}, "sync.limit isn't Off or a number", settings.Sync()),
+        ({"limit": "fast"}, "sync.limit isn't Off or a number", settings.Sync()),
+        ({"limit": "5 MB/s"}, "sync.limit isn't Off or a number", settings.Sync()),
+        ({"limit": True}, "sync.limit isn't Off or a number", settings.Sync()),
+        ({"limit": "NaN"}, "sync.limit isn't Off or a number", settings.Sync()),
+        ({"limit": 1e9}, "sync.limit isn't Off or a number", settings.Sync()),
+        ({"limit": [5]}, "sync.limit isn't Off or a number", settings.Sync()),
     ],
 )  # fmt: skip
 def test_the_sync_pages_fields_broken_are_named_and_take_their_defaults(group, problem, want):
@@ -1730,6 +1740,42 @@ def test_the_sync_pages_fields_round_trip_with_what_the_group_doesnt_know(tmp_pa
     assert twice.problems == () and twice.sync.addresses == (("pc.lan", 1),)
 
 
+@pytest.mark.parametrize(
+    "group, want",
+    [
+        ({}, (False, None)),  # an older file's: running, Off
+        ({"limit": None}, (False, None)),
+        ({"limit": 5}, (False, 5.0)),
+        ({"limit": 2.5, "paused": True}, (True, 2.5)),
+        ({"limit": " 3 "}, (False, 3.0)),  # a number written as text
+        ({"limit": 100000}, (False, 100000.0)),
+    ],
+)
+def test_pause_and_the_speed_limit_are_read_in_each_shape_they_come_in(group, want):
+    """R20.19, R13.9: Pause sync off and the speed limit Off in a file without them; a limit a
+    number of MB/s above 0, or one written as text."""
+    got = parse({"format": 1, "sync": group})
+    assert got.problems == ()
+    assert (got.sync.paused, got.sync.limit) == want
+
+
+def test_pause_and_the_speed_limit_are_kept_and_read_back_valid_by_the_schema(tmp_path):
+    """R20.19 ("a pause lasts across restarts"), A2.10: Pause sync and the speed limit are kept
+    in the `sync` group, read back as written, Off as null, the file valid by its schema."""
+    path = str(tmp_path / "settings.json")
+    assert settings.set_shared(path, str(tmp_path), "pc", "sync", paused=True, limit=2.5)
+    kept = settings.load(path, str(tmp_path))
+    assert kept.problems == () and (kept.sync.paused, kept.sync.limit) == (True, 2.5)
+    with open(path, encoding="utf-8") as f:
+        validate(json.load(f), SCHEMA)
+    assert settings.set_shared(path, str(tmp_path), "pc", "sync", paused=False, limit=None)
+    kept = settings.load(path, str(tmp_path))
+    assert (kept.sync.paused, kept.sync.limit) == (False, None)
+    assert settings.shared_values(kept)["sync"]["limit"] is None
+    with open(path, encoding="utf-8") as f:
+        validate(json.load(f), SCHEMA)
+
+
 def test_this_computers_display_name_is_kept_beside_its_id(tmp_path):
     """R20.6, A2.8: the Sync page's Name is the shared settings' `computer.name`, its id kept, or
     made when there is none."""
@@ -1760,7 +1806,7 @@ def test_the_two_switches_of_r20_8_are_off_until_kept_then_read_and_written_back
     assert parse(SHARED_EXAMPLE).sync == settings.Sync()
     assert settings.shared_values(settings.Shared())["sync"] == {
         "keep_running": False, "start_at_login": False, "on": False, "port": 22718,
-        "addresses": [], "never_reached": True}  # fmt: skip
+        "addresses": [], "never_reached": True, "paused": False, "limit": None}  # fmt: skip
     on = parse({"format": 1, "sync": {"keep_running": True, "start_at_login": True, "speed": 1}})
     assert on.problems == () and on.sync == settings.Sync(True, True)
     path = str(tmp_path / "settings.json")

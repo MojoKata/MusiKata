@@ -237,6 +237,16 @@ Item {
 
         // ---------- the chosen group's rows ----------
 
+        Binding {  // a tour's S06: Sync's page scrolled down to its copies, or its inset to the shared folder
+            target: pane
+            property: "contentY"
+            when: dialog.settings.scrollTo !== "" && syncLoader.item !== null
+            value: syncLoader.item !== null && syncLoader.item.places[dialog.settings.scrollTo] !== undefined
+                   ? Math.max(0, Math.min(pane.contentHeight - pane.height,
+                                          syncLoader.y + syncLoader.item.places[dialog.settings.scrollTo] - 36))
+                   : 0
+        }
+
         Flickable {
             id: pane
             objectName: "settingsRows"
@@ -646,6 +656,7 @@ Item {
                     }
                 }
                 Loader {  // Sync's page (R13.12, S06), its own bridge's (musikata.sync)
+                    id: syncLoader
                     objectName: "syncPage"
                     active: dialog.settings.opened && dialog.settings.group === "sync"
                             && dialog.settings.waiting === "" && dialog.settings.sync !== null

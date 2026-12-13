@@ -36,9 +36,16 @@ reach it (`network_changed`, from `QNetworkInformation` in `app`).
 - **Refused** (A8.6, #178's walk thru of Dec 11, item 1): a line per key refused, with Explain and
   Dismiss, and Pair again for a new key, which pairs with it again in place. "Explaining · 8 min
   left" takes Explain's place while it lasts.
-- **Pause sync and the speed limit** (R20.19) are #179's: left out of the page until then.
+- **Sending and receiving and the speed limit** (R20.19, S06): Pause sync / Resume, also the
+  tray's (R20.8), and Off or a number of MB/s, kept in the shared settings and given to the engine;
+  **Sync from this computer** in a folder another sharer syncs (R20.20), in their place.
 - **The card's sync icon** (R20.7, L39-sync-card) shows once the library is paired, and only then:
-  its tooltip is the state's; the green line runs only while songs move (#179).
+  its tooltip is the folder's state in words (`doing_of`), then what needs a look and the linked
+  folders away; its green line runs only while songs move, as long as they have got (`Peak`).
+- **Each copy's colour** (R20.12) is the one a `colour` entry set, else its order's; a colour
+  picked is logged as such an entry through the journal, which reaches every copy.
+- **The folder's side** is told of each scan of the app's that ended, the song that stopped
+  playing, and Retry (A8.17), and Change history is given the cluster's names (X11).
 - **A folder given another library id** by pairing (R20.11: an empty folder takes the other's)
   has its index under the new id from then on (A2.9): once the panel and the request are closed,
   the app opens the root again, under that id (`indexMoved`)."""
@@ -49,7 +56,7 @@ import logging
 import math
 import os
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, tzinfo
 from typing import Any, Protocol
@@ -60,8 +67,21 @@ from PySide6.QtGui import QGuiApplication
 
 from musikata_core import settings
 from musikata_core.clock import Clock, SystemClock
-from musikata_core.sync import engine, firewall, journal, pairing, peers, session, store, wire
+from musikata_core.sync import (
+    engine,
+    firewall,
+    journal,
+    pairing,
+    peers,
+    replica,
+    session,
+    store,
+    wire,
+)
+from musikata_core.sync import log as logs
 from musikata_core.sync.peers import Presence, Try
+
+from . import models
 
 log = logging.getLogger(__name__)
 
@@ -185,14 +205,30 @@ def refused_hint(name: str) -> str:
     return f"Look at {name}'s Sync page to see why"
 
 
+def to_send_text(n: int) -> str:
+    """How far behind a copy is (R20.12, S06): what it lacks of this copy's log, "12 changes to
+    send" ("" when nothing)."""
+    if n <= 0:
+        return ""
+    return f"{n:,} change to send" if n == 1 else f"{n:,} changes to send"
+
+
 def copy_line(
-    copy: peers.Copy, now: datetime, colour: int, zone: tzinfo | None = None
+    copy: peers.Copy,
+    now: datetime,
+    colour: int,
+    zone: tzinfo | None = None,
+    *,
+    far: bool = False,
+    to_send: int = 0,
 ) -> dict[str, Any]:
-    """A copy's line (R20.12, S06, S08): its name, Online or "Last seen Dec 9", what needs a look
-    (`detail`, amber with the warning glyph: a new key, a refusal, a newer version, its clock off,
-    a firewall maybe blocking it, the first that holds) and a quiet hint after it (`hint`: where
-    to see why it refused), its colour's place in the palette, and whether it offers Pair (`pair`:
-    it refused this computer, explaining that it knows it by another key, S08)."""
+    """A copy's line (R20.12, S06, S08): its name, Online or "Last seen Dec 9", how far behind it
+    is (`behind`, quiet: "12 changes to send", known while it is connected), what needs a look
+    (`detail`, amber with the warning glyph: a new key, a refusal, a newer version, too far behind
+    and compared back in (`far`, R20.14), its clock off, a firewall maybe blocking it, the first
+    that holds) and a quiet hint after it (`hint`: where to see why it refused), its colour's place
+    in the palette, and whether it offers Pair (`pair`: it refused this computer, explaining that it
+    knows it by another key, S08)."""
     status = "Online" if copy.presence is Presence.ONLINE else peers.last_seen_text(
         copy.last_seen, now, zone)  # fmt: skip
     detail = hint = ""
@@ -203,6 +239,8 @@ def copy_line(
         hint = "" if copy.refused else refused_hint(copy.name)
     elif copy.newer_format:
         detail = peers.newer_format_text(copy.name)
+    elif far:
+        detail = FAR_TEXT
     elif copy.clock_off and copy.offset_ms is not None:
         detail = peers.clock_off_text(copy.name, copy.offset_ms)
     elif copy.blocked:
@@ -211,6 +249,7 @@ def copy_line(
         "computer": copy.computer,
         "name": copy.name,
         "status": status,
+        "behind": "" if far else to_send_text(to_send),
         "detail": detail,
         "hint": hint,
         "warn": detail != "",
@@ -226,17 +265,25 @@ def member_line(
     copy: peers.Copy | None,
     now: datetime,
     zone: tzinfo | None = None,
+    *,
+    line: replica.Line | None = None,
+    colour: str = "",
 ) -> dict[str, Any]:
     """A member of the cluster as the list of copies shows it (R20.12): its line as the peers'
-    snapshot has it (`copy_line`; "Not seen yet" before any), named as the records name it, its
-    colour by its order (A8.19), and its key, which Pair on the line is given (S08)."""
+    snapshot has it (`copy_line`; "Not seen yet" before any), named as the records name it, how
+    far behind it is and whether it is too far behind, as the folder's side has it (`line`), its
+    colour (the one set, else its order's, A8.19: `colour_place`), and its key, which Pair on the
+    line is given (S08)."""
     if copy is None:
         copy = peers.Copy(
             member.computer, member.name, Presence.AWAY, None, None, None,
             False, False, False, False, False, None,
         )  # fmt: skip
-    line = copy_line(replace(copy, name=member.name), now, member.order, zone)
-    return {**line, "computer": member.computer, "key": member.key}
+    far = line is not None and line.far
+    to_send = line.to_send if line is not None and line.connected else 0
+    shown = copy_line(replace(copy, name=member.name), now, colour_place(colour, member.order),
+                      zone, far=far, to_send=to_send)  # fmt: skip
+    return {**shown, "computer": member.computer, "key": member.key}
 
 
 def copies_of(
@@ -252,15 +299,26 @@ def copies_of(
         copies = snap.copies if snap is not None else ()
         return [copy_line(c, now, i + 1, zone) for i, c in enumerate(copies)], 0
     me = next((m for m in standing.members if m.this), None)
+    colours = {c.lower(): v for c, v in (state.colours if state is not None else ())}
+    mine = colour_place(colours.get(me.computer.lower(), ""), me.order) if me is not None else 0
     if not standing.paired:
-        return [], me.order if me is not None else 0
+        return [], mine
     by_id = {c.computer.lower(): c for c in (snap.copies if snap is not None else ())}
+    folder = state.folder if state is not None else None
+    sides = {x.computer.lower(): x for x in (folder.lines if folder is not None else ())}
     lines = [
-        member_line(m, by_id.get(m.computer.lower()), now, zone)
+        member_line(
+            m,
+            by_id.get(m.computer.lower()),
+            now,
+            zone,
+            line=sides.get(m.computer.lower()),
+            colour=colours.get(m.computer.lower(), ""),
+        )  # fmt: skip
         for m in standing.members
         if not m.this
     ]
-    return lines, me.order if me is not None else 0
+    return lines, mine
 
 
 def target_text(target: peers.TargetState) -> str:
@@ -455,6 +513,19 @@ def found_rows(state: engine.State | None) -> list[dict[str, Any]]:
 
 
 @dataclass(frozen=True)
+class Peak:
+    """The most files seen left to receive, and the most changes seen left to send, since songs
+    began moving: the "of 8,310" of the card's tooltip and the progress line's whole (R20.7,
+    R20.18), as the engine says only what is left. Each starts again once its count is 0."""
+
+    files: int = 0
+    sends: int = 0
+
+
+NO_PEAK = Peak()
+
+
+@dataclass(frozen=True)
 class Shown:
     """What the page is made from beside the engine's State: the settings, this computer's name,
     whether the root can be written (`blocked`: why not, "" when it can), the platform, and the
@@ -467,6 +538,7 @@ class Shown:
     names: Mapping[str, str] | None = None
     typed: Mapping[str, str] | None = None  # what was typed that isn't a value yet, and why
     adding: bool = False  # Add by address…'s field open
+    peak: Peak = NO_PEAK  # the most seen left to receive and to send since songs began moving
 
 
 def page_of(
@@ -499,6 +571,9 @@ def page_of(
                           "warn": bool(why)})  # fmt: skip
     copies, colour = copies_of(state, now, zone)
     paired = state is not None and state.cluster is not None and state.cluster.paired
+    card = card_of(state, paired, on, shown.blocked, shown.peak)
+    members = state.cluster.members if state is not None and state.cluster is not None else ()
+    me = next((m for m in members if m.this), None) if paired else None
     notice = notice_of(state)
     refusals = [refusal_line(r, names, now, zone) for r in (snap.refusals if snap else ())]
     help_ = state.firewall if state is not None and state.firewall is not None else None
@@ -527,6 +602,7 @@ def page_of(
         "address": (snap.address if running and snap is not None else OFF_LINE),
         "portProblem": port_line,
         "colour": colour,
+        "computer": me.computer if me is not None else "",
         "paired": paired,
         "leave": paired and can,
         "leaveLine": LEAVE_LINE if paired and can else "",
@@ -557,6 +633,12 @@ def page_of(
             public_text(state.public_reason, shown.platform) if public and state is not None else ""
         ),  # fmt: skip
         "problems": problems,
+        "palette": [n.title() for n in COLOURS],  # the picker's colours, each named (S06)
+        "sending": sending_row(state, c, paired and can, card),
+        "limit": limit_row(
+            c, typed, paired and can and not (state is not None and state.claimed_by)
+        ),
+        "shared": shared_row(state if paired and can else None),
     }
 
 
@@ -571,25 +653,255 @@ def public_text(reason: str, platform: str = sys.platform) -> str:
     return SAY_PUBLIC
 
 
-def card_of(state: engine.State | None, paired: bool, on: bool, blocked: str) -> dict[str, Any]:
+# ---------- syncing, on the card and the page (#179's S10: R20.7, R20.12, R20.19, R20.20)
+
+# the palette of computers' colours, by name as a `colour` entry carries it (A8.19), in
+# Theme.qml's `computers` order: the first six each member's default in turn, by its order
+COLOURS = ("teal", "blue", "amber", "purple", "pink", "lime", "silver", "tan")
+FAR_TEXT = "Too far behind: comparing it with this copy"  # R20.14, S06
+PAUSED = "Paused"  # R20.19
+PAUSED_LINE = "Resume carries on where it stopped."  # S06, after "Paused."
+PAUSE_TIP = "Stop sending and receiving until Resume, across restarts"
+RESUME_TIP = "Carry on sending and receiving where it stopped"
+LIMIT_TIP = "Off, or how many MB/s this computer sends and receives, together"
+LIMIT_UNITS = ("Off", "MB/s")  # the speed limit's menu (S06)
+LIMIT_DEFAULT = 5.0  # MB/s, when MB/s is chosen with no number typed before
+SHARED_TIP = "Sync this folder from this computer now; {name} stops before its next batch"
+SHARED_LINE = "This computer sends and receives nothing of its own."  # S06's inset
+FILLING = "Receiving the library's song list"  # a fill before its first file (R20.18)
+BACK_IN = "Comparing this library with the other computers"  # compared back in (R20.14)
+UNKNOWN = "another computer"
+
+
+def colour_place(colour: str, order: int) -> int:
+    """A computer's colour's place in the palette (R20.12, A8.19): the one set by its `colour`
+    entry (`COLOURS`' name), else its order's default, the first six in turn; a name this version
+    doesn't know (a later version's colour) is read as the default."""
+    if colour in COLOURS:
+        return COLOURS.index(colour)
+    return order % 6
+
+
+def names_of(state: engine.State | None) -> dict[str, str]:
+    """The computers' display names by id, in lower case: the cluster's members, then the copies
+    heard of (A8.9)."""
+    out: dict[str, str] = {}
+    if state is None:
+        return out
+    for c in state.peers.copies:
+        out[c.computer.lower()] = c.name
+    for m in state.cluster.members if state.cluster is not None else ():
+        out[m.computer.lower()] = m.name
+    return out
+
+
+def look_count(folder: replica.Shown | None) -> int:
+    """What needs a look in Sync's listings (R20.7, R20.23): the listings waiting for a choice,
+    the many-deletes holds and the names some copy can't make, each once, and the changes listed
+    as Couldn't apply."""
+    if folder is None:
+        return 0
+    ids = {x.id for x in (*folder.kept, *folder.holds, *folder.unnamed)}
+    return len(ids) + len(folder.listed)
+
+
+def sends_of(folder: replica.Shown | None) -> int:
+    """The changes this copy's connected copies still lack of its log (R20.12)."""
+    if folder is None:
+        return 0
+    return sum(x.to_send for x in folder.lines if x.connected)
+
+
+def peak_after(peak: Peak, folder: replica.Shown | None) -> Peak:
+    """`peak` after the folder's side changed (`Peak`)."""
+    files = folder.files_left if folder is not None else 0
+    sends = sends_of(folder)
+    return Peak(max(peak.files, files) if files else 0, max(peak.sends, sends) if sends else 0)
+
+
+def _names(ids: Iterable[str], names: Mapping[str, str]) -> str:
+    """Computers named in a sentence: "Laptop", "Laptop and Desktop", "A, B and C"."""
+    found = [names.get(i.lower(), UNKNOWN) for i in ids]
+    found = list(dict.fromkeys(found))
+    if len(found) < 2:
+        return found[0] if found else UNKNOWN
+    return f"{', '.join(found[:-1])} and {found[-1]}"
+
+
+def receiving_text(folder: replica.Shown, names: Mapping[str, str], peak: Peak) -> str:
+    """ "Receiving from Desktop: 1,204 of 8,310 songs · 41 GB to go" (R20.7): the files come, of
+    the most seen left since they began (`Peak`), and their bytes left."""
+    whole = max(peak.files, folder.files_left)
+    done = whole - folder.files_left
+    who = _names(folder.receiving, names) if folder.receiving else UNKNOWN
+    noun = "song" if whole == 1 else "songs"
+    return (f"Receiving from {who}: {done:,} of {whole:,} {noun} · "
+            f"{models.size_text(folder.bytes_left)} to go")  # fmt: skip
+
+
+def sending_text(folder: replica.Shown, names: Mapping[str, str]) -> str:
+    """ "Sending to Laptop: 12 changes" (R20.7): the copies connected that lack this copy's
+    changes, and how many; while a copy's own count isn't heard yet, "Catching up with Laptop"."""
+    lacking = [x for x in folder.lines if x.connected and x.to_send]
+    if lacking:
+        n = sum(x.to_send for x in lacking)
+        noun = "change" if n == 1 else "changes"
+        return f"Sending to {_names([x.computer for x in lacking], names)}: {n:,} {noun}"
+    busy = [x.computer for x in folder.lines if x.connected and (x.syncing or x.sending)]
+    return f"Catching up with {_names(busy, names)}"
+
+
+def doing_of(state: engine.State, names: Mapping[str, str], peak: Peak) -> tuple[str, str, bool]:
+    """The folder's state in words (R20.7, L39-sync-card), its tone (faint while it rests or
+    another syncs; warn for what needs this computer: room, a newer version) and whether songs
+    move (the progress line), from the engine's `doing` (`replica.folder_state`)."""
+    folder, doing = state.folder, state.doing
+    if folder is None or not doing:
+        return "", "", False
+    if doing == replica.CLAIMED:
+        return f"Synced by {names.get(state.claimed_by.lower(), UNKNOWN)}", "faint", False
+    if doing == replica.PAUSED:
+        return PAUSED, "faint", False
+    if doing == replica.ROOM:
+        more = models.size_text(folder.room_short)
+        return f"Stopped: disk nearly full. {more} more needed.", "warn", False
+    if doing == replica.NEWER:
+        return peers.newer_format_text(_names(folder.newer, names)), "warn", False
+    if doing in (replica.FILLING, replica.BACK_IN, replica.RECEIVING):
+        if folder.files_left:
+            return receiving_text(folder, names, peak), "", True
+        return (FILLING, "", True) if doing == replica.FILLING else (BACK_IN, "", False)
+    if doing == replica.SENDING:
+        return sending_text(folder, names), "", True
+    if doing == replica.ALONE:
+        return NONE_REACHABLE, "faint", False
+    return FULLY_SYNCED, "", False
+
+
+def progress_of(state: engine.State | None, peak: Peak) -> float:
+    """How far the songs moving have got, 0 to 1, for the progress line's length (R20.7, R20.18):
+    the files received of the most seen left, else the changes sent of the most seen left."""
+    folder = state.folder if state is not None else None
+    if folder is None:
+        return 0.0
+    if folder.files_left:
+        whole = max(peak.files, folder.files_left)
+        return (whole - folder.files_left) / whole
+    sends = sends_of(folder)
+    if sends:
+        whole = max(peak.sends, sends)
+        return (whole - sends) / whole
+    return 0.0
+
+
+def away_text(away: Sequence[str]) -> str:
+    """The linked folders whose drive is away (R20.16), their changes waiting: "1 linked folder
+    away"."""
+    n = len(away)
+    if not n:
+        return ""
+    return "1 linked folder away" if n == 1 else f"{n:,} linked folders away"
+
+
+def card_of(
+    state: engine.State | None, paired: bool, on: bool, blocked: str, peak: Peak = NO_PEAK
+) -> dict[str, Any]:
     """The card's sync icon (R20.7, L39-sync-card): shown once the library is paired, and never on
-    a root that can't be written (R20.1); its tooltip the state ("Fully synced", "No other
-    computer reachable", "Desktop has a newer version. Update here to keep syncing.", "Sync is
-    off"), its tone (faint while off, amber for what needs updating) and the green line, which
-    runs only while songs move (#179: never yet)."""
+    a root that can't be written (R20.1); its tooltip the state (the folder's, `doing_of`, once it
+    syncs; "Sync is off"; "Desktop has a newer version. Update here to keep syncing."; "No other
+    computer reachable"; "Fully synced"), then what needs a look ("· 3 to look at") and the linked
+    folders away; its tone (faint while it rests, amber for what needs this computer), and the
+    green line, which runs only while songs are sent or received, as long as they have got
+    (`progress`)."""
     if not paired or blocked:
-        return {"shown": False, "tip": "", "tone": "", "moving": False}
+        return {"shown": False, "tip": "", "tone": "", "moving": False, "progress": 0.0}
     snap = state.peers if state is not None else None
-    if not on or snap is None or not snap.on:
-        return {"shown": True, "tip": CARD_OFF, "tone": "faint", "moving": False}
-    newer = next((c for c in snap.copies if c.newer_format), None)
-    if newer is not None:
-        tip, tone = peers.newer_format_text(newer.name), "warn"
-    elif not snap.any_online:
-        tip, tone = NONE_REACHABLE, "faint"
+    moving, progress = False, 0.0
+    if not on or snap is None or not snap.on or state is None:
+        tip, tone = CARD_OFF, "faint"
     else:
-        tip, tone = FULLY_SYNCED, ""
-    return {"shown": True, "tip": tip, "tone": tone, "moving": False}
+        tip, tone, moving = doing_of(state, names_of(state), peak)
+        if moving:
+            progress = progress_of(state, peak)
+        if not tip:
+            newer = next((c for c in snap.copies if c.newer_format), None)
+            if newer is not None:
+                tip, tone = peers.newer_format_text(newer.name), "warn"
+            elif not snap.any_online:
+                tip, tone = NONE_REACHABLE, "faint"
+            else:
+                tip, tone = FULLY_SYNCED, ""
+    folder = state.folder if state is not None else None
+    more = [f"{n:,} to look at" for n in (look_count(folder),) if n]
+    more += [t for t in (away_text(folder.away if folder is not None else ()),) if t]
+    return {"shown": True, "tip": " · ".join([tip, *more]), "tone": tone, "moving": moving,
+            "progress": progress}  # fmt: skip
+
+
+def limit_of_text(text: object) -> float | str:
+    """The speed limit typed (R20.19): a number of MB/s above 0, at most 100,000 ("5", "2.5",
+    "2,5"), or why it can't be one."""
+    words = str(text).strip().replace(",", ".")
+    try:
+        n = float(words)
+    except ValueError:
+        n = math.nan
+    if not math.isfinite(n) or not 0 < n <= settings.MOST_LIMIT:
+        return "A number of MB/s above 0, such as 5"
+    return n
+
+
+def limit_text(limit: float | None) -> str:
+    """A limit as its field shows it: "5", "2.5"; "" for Off."""
+    if limit is None:
+        return ""
+    return f"{limit:g}"
+
+
+def sending_row(
+    state: engine.State | None, config: settings.Sync, paired: bool, card: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Sending and receiving (R20.19, S06), while the library is paired and this computer syncs
+    the folder (another sharer's claim: the shared folder's row instead, R20.20): paused, "Paused."
+    in amber and "Resume carries on where it stopped." with Resume; else what the card says, with
+    Pause sync; the linked folders away, each named (R20.16)."""
+    folder = state.folder if state is not None else None
+    away = [f"{p} is away: its changes wait until its drive is back." for p in
+            (folder.away if folder is not None else ())]  # fmt: skip
+    if config.paused:
+        lead, line, button, tip = f"{PAUSED}.", PAUSED_LINE, "Resume", RESUME_TIP
+    else:
+        words = str(card.get("tip", "")) if card.get("shown") else ""
+        lead, line, button, tip = "", words.split(" · ")[0], "Pause sync", PAUSE_TIP
+    shown = paired and not (state is not None and state.claimed_by)
+    return {"shown": shown, "paused": config.paused, "lead": lead, "line": line,
+            "button": button, "tip": tip, "away": away}  # fmt: skip
+
+
+def limit_row(config: settings.Sync, typed: Mapping[str, str], paired: bool) -> dict[str, Any]:
+    """The speed limit (R20.19, S06): Off or MB/s in its menu, and the number in a field beside
+    it, what was typed shown with why it can't be one; shown with Sending and receiving."""
+    unit = LIMIT_UNITS[0] if config.limit is None else LIMIT_UNITS[1]
+    return {"shown": paired, "units": list(LIMIT_UNITS), "unit": unit, "off": config.limit is None,
+            "text": typed.get("limit", limit_text(config.limit)),
+            "error": typed.get("limitError", ""), "tip": LIMIT_TIP}  # fmt: skip
+
+
+def shared_row(state: engine.State | None) -> dict[str, Any]:
+    """A shared folder another sharer syncs (R20.20, S06's inset): "Synced by Studio-PC." and
+    what that means, with Sync from this computer, which takes the claim at once."""
+    claimed = state.claimed_by if state is not None else ""
+    if not claimed or state is None:
+        return {"shown": False, "lead": "", "line": "", "tip": ""}
+    name = names_of(state).get(claimed.lower(), UNKNOWN)
+    return {"shown": True, "lead": f"Synced by {name}.", "line": SHARED_LINE,
+            "tip": SHARED_TIP.format(name=name)}  # fmt: skip
+
+
+def stopped_playing(before: str, now: str) -> str:
+    """The song that stopped playing when the one playing became `now` ("" for none): `before`,
+    when it was one and isn't the same (A8.17: its changes set aside tried again)."""
+    return before if before and before != now else ""
 
 
 def tray_state(card: Mapping[str, Any], folder: str) -> str:
@@ -636,11 +948,27 @@ class EngineLike(Protocol):
 
     def close_notice(self) -> None: ...
 
+    def scan(self) -> None: ...
+
+    def retry(self, paths: Iterable[str] = ()) -> None: ...
+
+    def stopped_playing(self, path: str) -> None: ...
+
+    def set_paused(self, paused: bool) -> None: ...
+
+    def set_limit(self, mb_per_s: float | None) -> None: ...
+
+    def sync_from_here(self) -> None: ...
+
 
 # makes the engine: its config, then where its States and "reached" go (on the sync thread)
 MakeEngine = Callable[
     [engine.Config, Callable[[engine.State], None], Callable[[], None]], EngineLike
 ]
+
+
+def _closed(*_: object) -> EngineLike:
+    raise RuntimeError("sync is closed: no engine is made")
 
 
 class Sync(QObject):
@@ -654,6 +982,7 @@ class Sync(QObject):
 
     changed = Signal()
     requested = Signal()  # a request came up (X09): the app opens the window over it
+    membersChanged = Signal(object)  # noqa: N815  # the cluster's names by id, as they change
     indexMoved = Signal()  # noqa: N815  # the folder took another library id: opened again
     _arrived = Signal(object)  # a State, from the sync thread
     _reached = Signal()  # "never reached" cleared, from the sync thread
@@ -671,6 +1000,7 @@ class Sync(QObject):
         held: bool = False,
         index: str = "",
         parent: QObject | None = None,
+        journal_: journal.Journal | None = None,
     ) -> None:
         super().__init__(parent)
         self._shown = Shown(config, name, blocked, platform)
@@ -679,11 +1009,14 @@ class Sync(QObject):
         self._held, self._index = held, index
         # the logging edge every save logs through (sync.journal, A8.10), which the engine attaches
         # to this folder's log while the library is paired (#179's engine slice)
-        self.journal: journal.Journal | None = None
+        self.journal = journal_
         self._engine: EngineLike | None = None
         self._state: engine.State | None = None
         self._question: dict[str, Any] | None = None  # Unpair's, while it asks (S12)
         self._moved = False  # the index moved under another id, said once
+        self._last_limit = config.limit or LIMIT_DEFAULT  # MB/s, for MB/s chosen again
+        self._playing = ""  # the song playing, by its full path ("" for none)
+        self._pinned = False  # the card's tooltip shown without the pointer (a tour's L39)
         self._closed = False
         self._arrived.connect(self._take, Qt.ConnectionType.QueuedConnection)
         self._reached.connect(self._was_reached, Qt.ConnectionType.QueuedConnection)
@@ -706,7 +1039,7 @@ class Sync(QObject):
             return
         c, name = self._shown.config, self._shown.name
         made = self._make(
-            engine.Config(c.on, c.port, name, c.addresses, c.never_reached),
+            engine.Config(c.on, c.port, name, c.addresses, c.never_reached, c.paused, c.limit),
             self._arrived.emit,
             self._reached.emit,
         )
@@ -721,6 +1054,12 @@ class Sync(QObject):
             return
         before = self._state
         self._state = state
+        names = names_of(state)
+        if names != names_of(before):
+            self.membersChanged.emit(names)
+        peak = peak_after(self._shown.peak, state.folder)
+        if peak != self._shown.peak:
+            self._shown = replace(self._shown, peak=peak)
         if state.request is not None and (before is None or before.request is None):
             self.requested.emit()
         if self._question is not None and not (state.cluster and state.cluster.paired):
@@ -771,6 +1110,7 @@ class Sync(QObject):
         few seconds at most (A8.19)."""
         self._closed = True
         made, self._engine = self._engine, None
+        self._make = _closed  # what it made the engine with let go of (A1.3: nothing kept past)
         if made is not None:
             made.close()
 
@@ -954,19 +1294,133 @@ class Sync(QObject):
         if self._engine is not None:
             self._engine.close_notice()
 
+    # ---------- syncing: pause, the speed limit, the claim, the colours, the folder's calls
+
+    @Slot(bool)
+    def setPaused(self, paused: bool) -> None:  # noqa: N802
+        """Pause sync / Resume (R20.19), on the page and the tray's menu (R20.8): kept, so a pause
+        lasts across restarts, and given to the engine."""
+        if paused == self._shown.config.paused:
+            return
+        self._set_config(paused=paused)
+        if self._engine is not None:
+            self._engine.set_paused(paused)
+        self.changed.emit()
+
+    @Slot(str)
+    def setLimitUnit(self, unit: str) -> None:  # noqa: N802
+        """The speed limit's menu (R20.19): Off, or MB/s at the number last typed (5 at first)."""
+        if unit == LIMIT_UNITS[0]:
+            self._typed(limit="", limitError="")
+            self._limit(None)
+        elif unit == LIMIT_UNITS[1] and self._shown.config.limit is None:
+            typed = limit_of_text((self._shown.typed or {}).get("limit", ""))
+            self._typed(limit="", limitError="")
+            self._limit(typed if isinstance(typed, float) else self._last_limit)
+        self.changed.emit()
+
+    @Slot(str)
+    def setLimit(self, text: str) -> None:  # noqa: N802
+        """The speed limit's number, as typed (R20.19): MB/s, the menu set to MB/s; or why it
+        can't be one, said under it."""
+        limit = limit_of_text(text)
+        if isinstance(limit, str):
+            self._typed(limit=text, limitError=limit)
+        else:
+            self._typed(limit="", limitError="")
+            self._limit(limit)
+        self.changed.emit()
+
+    def _limit(self, limit: float | None) -> None:
+        if limit is not None:
+            self._last_limit = limit
+        if limit != self._shown.config.limit:
+            self._set_config(limit=limit)
+            if self._engine is not None:
+                self._engine.set_limit(limit)
+
+    @Slot()
+    def syncFromHere(self) -> None:  # noqa: N802
+        """Sync from this computer (R20.20, A8.18): the shared folder's claim taken at once."""
+        if self._engine is not None and not self._shown.blocked:
+            self._engine.sync_from_here()
+
+    @Slot(str, int)
+    def setColour(self, computer: str, place: int) -> None:  # noqa: N802
+        """A colour picked in a swatch's picker (R20.12): a `colour` entry of the log naming the
+        computer (A8.19), which reaches every copy; nothing while the library isn't paired, or
+        for a place that isn't the palette's."""
+        if not 0 <= place < len(COLOURS) or not computer or self.journal is None:
+            return
+        standing = self._standing()
+        if standing is None or not standing.paired:
+            return
+        wrote = journal.Wrote(logs.COLOUR, {"computer": computer.lower(), "colour": COLOURS[place]})
+        done = self.journal.log([wrote])
+        if done.stopped:
+            log.warning("the colour of %s wasn't logged: %s", computer, done.stopped)
+
+    def scanned(self) -> None:
+        """The app's scan of the folder ended (A8.19): sync scans it too."""
+        if self._engine is not None:
+            self._engine.scan()
+
+    def playing(self, path: str) -> None:
+        """The song playing now ("" for none): the one that stopped, its changes set aside tried
+        again (A8.17, `stopped_playing`)."""
+        stopped = stopped_playing(self._playing, path)
+        self._playing = path
+        if stopped and self._engine is not None:
+            self._engine.stopped_playing(stopped)
+
+    def retry(self, paths: Iterable[str] = ()) -> None:
+        """Retry (R20.23, #180's panel): the changes set aside at `paths` (none: all) tried
+        again."""
+        if self._engine is not None:
+            self._engine.retry(paths)
+
+    def runs_paired(self) -> bool:
+        """Whether sync runs in a paired library: the tray's Pause sync / Resume shows (R20.8)."""
+        standing = self._standing()
+        return self._runs() and standing is not None and standing.paired
+
+    def member_names(self) -> dict[str, str]:
+        """The cluster's computers' display names by id (Change history names them, A8.19)."""
+        return names_of(self._state)
+
     def _standing(self) -> engine.Standing | None:
         return self._state.cluster if self._state is not None else None
 
-    def go(self, state: engine.State | None, name: str = "", question: str = "") -> None:
+    def go(
+        self,
+        state: engine.State | None,
+        name: str = "",
+        question: str = "",
+        *,
+        paused: bool = False,
+        limit: float | None = None,
+        peak: Peak = NO_PEAK,
+        tip: bool = False,
+    ) -> None:
         """A tour's step (A1.6): the page, the dialogs and the card drawn from `state`, a State
         the tour made as a mockup draws it (None: as before sync ran), for this computer named
         `name`, on a root that can be written (the tour's demo library is mounted read-only), and
-        Unpair's question open on the copy `question` names ("this": Unpair this computer's);
-        nothing runs or is kept, and no engine is made."""
+        Unpair's question open on the copy `question` names ("this": Unpair this computer's),
+        paused or not, at the speed limit `limit`, the songs moving of `peak`, the card's
+        tooltip shown (`tip`, L39's, as the pointer on the icon shows it); nothing runs or is
+        kept, and no engine is made."""
         on = state is not None and state.peers.on
-        config = replace(self._shown.config, on=on, never_reached=False)
+        config = replace(self._shown.config, on=on, never_reached=False, paused=paused,
+                         limit=limit)  # fmt: skip
+        self._pinned = tip
         self._shown = replace(
-            self._shown, config=config, name=name or self._shown.name, blocked="", adding=False
+            self._shown,
+            config=config,
+            name=name or self._shown.name,
+            blocked="",
+            adding=False,
+            peak=peak,
+            typed=None,
         )
         self._state = state
         self._question = None
@@ -984,7 +1438,8 @@ class Sync(QObject):
     def card(self) -> dict[str, Any]:
         standing = self._standing()
         paired = standing is not None and standing.paired
-        return card_of(self._state, paired, self._runs(), self._shown.blocked)
+        card = card_of(self._state, paired, self._runs(), self._shown.blocked, self._shown.peak)
+        return {**card, "pinned": self._pinned and card["shown"]}
 
     def panel(self) -> dict[str, Any]:
         return panel_of(self._state.pairing if self._state is not None else None)
@@ -1028,10 +1483,13 @@ def engine_maker(
     computer: str,
     root: engine.Folder | None = None,
     finder: Callable[[], Any] | None = None,
+    **folder_side: Any,
 ) -> MakeEngine:
     """The real engine's maker: the key in the shared settings folder (`folder`), this computer's
     id, the music folder it pairs and keeps the cluster of (`root`: `engine.RootFolder` over the
-    index the app opened, A2.9), and mDNS by python-zeroconf (A8.3; `finder` makes another)."""
+    index the app opened, A2.9), mDNS by python-zeroconf (A8.3; `finder` makes another), and what
+    the folder's side is given (`folder_side`, A8.19: the app's `journal`, the `trash`, the batch
+    writer's `write_tags`, `history_on`, a fill's plan's taker `on_plan`)."""
 
     def make(
         config: engine.Config,
@@ -1043,7 +1501,7 @@ def engine_maker(
         return engine.Engine(
             folder, computer, config, root=root,
             finder=finder() if finder is not None else ZeroconfFinder(),
-            on_state=on_state, on_reached=on_reached,
+            on_state=on_state, on_reached=on_reached, **folder_side,
         )  # fmt: skip
 
     return make

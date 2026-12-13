@@ -54,7 +54,7 @@ LABELS = {
     "compilation": "Compilation", "rating": "Rating", "artistsort": "Artist sort",
     "albumartistsort": "Album artist sort", "albumsort": "Album sort", "cover": "Cover",
     "others": "Other pictures", "plays": "Plays", "trashed": "Moved to the trash",
-    "deleted": "Deleted for good",
+    "deleted": "Deleted for good", "added": "Added",
     "path": "Place", "lyrics": "Lyrics", "mbids": "MusicBrainz ids",
 }  # fmt: skip
 RATE = "rate"  # a save of ratings (R10.2)
@@ -107,6 +107,14 @@ def computer_text(computer: str, own: str | None, own_name: str, names: Mapping[
     return names.get(computer) or f"another computer ({computer[:8]})"
 
 
+def who_text(row: Row, own: str | None, own_name: str, names: Mapping[str, str]) -> str:
+    """Whom an entry's line names (R4.9, A8.19, X11): a batch received from other copies its
+    senders ("Laptop", "Laptop and Desktop"), every other entry the computer that saved it."""
+    if row.senders:
+        return names_text([computer_text(c, own, own_name, names) for c in row.senders])
+    return computer_text(row.computer, own, own_name, names)
+
+
 def files_text(n: int) -> str:
     return f"{n:,} file" if n == 1 else f"{n:,} files"
 
@@ -139,9 +147,8 @@ def view_rows(
             day = local.date()
             out.append({"kind": "day", "text": day_text(local, today)})
         line = " · ".join(
-            (clock_text(local), computer_text(r.computer, own, own_name, names),
-             files_text(r.file_count))
-        )  # fmt: skip
+            (clock_text(local), who_text(r, own, own_name, names), files_text(r.file_count))
+        )
         out.append({
             "kind": "entry", "name": r.name, "text": title_of(r), "line": line,
             "undone": r.name in undone, "isUndo": r.action == history.UNDO,
@@ -397,6 +404,8 @@ class ChangeHistory(QObject):
         self._folder = history.folder_of(root)
         self._watcher: watch.Watcher | None = None
         self._names: dict[str, str] = {}
+        self._members: dict[str, str] = {}  # the cluster's names (sync's), over the play files'
+        self._toured: Mapping[str, Any] | None = None  # a tour's rows (X11, X12), while shown
         self._senders: dict[str, str] = {}  # a received batch's computers' names, as planned
         self._expanded: set[str] = set()
         self._rows: list[dict[str, object]] = []
@@ -451,10 +460,11 @@ class ChangeHistory(QObject):
 
     def _after_read(self, _done: object) -> None:
         """On the thread, after a read: the computers' names, for the panel."""
-        computers = [
-            c for (c,) in self._index.read().execute("SELECT DISTINCT computer FROM change")
-        ]
-        others = [c for c in computers if c != self._own]
+        c = self._index.read()
+        computers = [n for (n,) in c.execute("SELECT DISTINCT computer FROM change")]
+        computers += [n for (s,) in c.execute("SELECT DISTINCT senders FROM change WHERE senders"
+                                              " IS NOT NULL") for n in str(s).split()]  # fmt: skip
+        others = [n for n in dict.fromkeys(computers) if n != self._own]
         self._read.emit(history.computer_names(self._musikata, others))
 
     @Slot(object)
@@ -472,14 +482,35 @@ class ChangeHistory(QObject):
             self.refresh()
 
     def reload(self) -> None:
-        """The panel's rows read again from the index."""
+        """The panel's rows read again from the index (a tour's own, while it shows them)."""
+        if self._toured is not None:
+            t = self._toured
+            self._rows = view_rows(t["rows"], t.get("undone", set()), self._clock.now(), self._own,
+                                   self._own_name, t.get("names", {}), self._zone)  # fmt: skip
+            self.changed.emit()
+            return
         c = self._index.read()
         listed = history.rows(c, LISTED, FILES, self._expanded)
         self._rows = view_rows(
-            listed, history.undone(c), self._clock.now(), self._own, self._own_name, self._names,
-            self._zone,
+            listed, history.undone(c), self._clock.now(), self._own, self._own_name,
+            {**self._names, **self._members}, self._zone,
         )  # fmt: skip
         self.changed.emit()
+
+    def now(self) -> datetime:
+        """The time on the history's clock, which the days are told from."""
+        return self._clock.now()
+
+    @Slot(object)
+    def set_members(self, names: Mapping[str, str]) -> None:
+        """The cluster's computers by id with their display names now (sync's, A8.19): the
+        received batches' lines and R20.16's question name them so, before their own play files
+        could (A2.8)."""
+        names = dict(names)
+        if names != self._members:
+            self._members = names
+            if self._open:
+                self.reload()
 
     # ---------- the panel ----------
 
@@ -494,9 +525,21 @@ class ChangeHistory(QObject):
         self._open = False
         self.changed.emit()
 
-    def go(self, step: Mapping[str, object]) -> None:
-        """A tour's step (A1.6): the panel open when it says {"history": True}, else closed."""
-        if step.get("history"):
+    def go(self, step: Mapping[str, object], toured: Mapping[str, Any] | None = None) -> None:
+        """A tour's step (A1.6): the panel open when it says {"history": …}, else closed; with
+        `toured`, the rows a mockup draws (X11, X12: `rows`, the history's Rows; `undone`, their
+        names; `names`, the computers' by id) and the question open over them (`question`), in
+        place of the index's, until the next step."""
+        self._toured = toured
+        if toured is not None:
+            self._open = True
+            self._question = dict(toured.get("question") or {})
+            self.questionChanged.emit()
+            self.reload()
+        elif step.get("history"):
+            if self._question:
+                self._question = {}
+                self.questionChanged.emit()
             self.show()
         elif self._open:
             self.hide()
@@ -601,7 +644,8 @@ class ChangeHistory(QObject):
             return
         if planned.added and not added_ok:  # R20.16: songs a received batch added, asked first
             self._plan, self._adding = planned, True
-            self._question = added_question(planned, {**self._names, **self._senders})
+            self._question = added_question(planned, {**self._names, **self._senders,
+                                                      **self._members})  # fmt: skip
             self._open = True
             self.questionChanged.emit()
             self.changed.emit()

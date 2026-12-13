@@ -176,9 +176,14 @@ def changes_of(root: str, fields: Mapping[str, Any]) -> dict[str, object]:
 
 
 def tag_writer(
-    root: str, now: Callable[[], str] | None = None
+    root: str,
+    now: Callable[[], str] | None = None,
+    options: Callable[[], Mapping[str, Any]] = dict,
 ) -> Callable[[str, Mapping[str, Any]], None]:
-    """A batch's `tags` step written into the song at a full path (the module's "A tags step")."""
+    """A batch's `tags` step written into the song at a full path (the module's "A tags step"),
+    as a save writes it with the root's settings as they are at each write (`options`: the
+    writer's ID3 version, modification times and rating scale, `tags.save`'s; none: its
+    defaults)."""
 
     def write(full: str, fields: Mapping[str, Any]) -> None:
         rel = os.path.relpath(full, root).replace(os.sep, "/")
@@ -186,7 +191,7 @@ def tag_writer(
         changes = changes_of(root, fields)
         if not apart:
             changes["rating"] = fields.get("rating")
-        save_tags(full, changes, audio_hash=scanner.audio_hash)
+        save_tags(full, changes, audio_hash=scanner.audio_hash, **options())
         if apart:
             stars = fields.get("rating")
             when = now() if now is not None else logs.iso(0)
