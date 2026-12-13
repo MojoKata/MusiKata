@@ -15,8 +15,10 @@ moved (`organize.Moved`) is `move`, or `file` when it came from outside the root
 in); a file or folder moved to the trash (`organize.Trashed`), and a copy deleted for good (R2.12),
 is `trash`, a song each; an image file written beside the songs (`art.ImageWritten`: cover.jpg, an
 `.lrc`) is `file` when new, `replace` when changed in place (a file that isn't a song, A8.12), and
-`trash` when removed. Nothing a save makes is `outside` (a change outside MusiKata's fields): only
-a scan finds those.
+`trash` when removed. A save writes only MusiKata's fields, but writing them can change another
+program's frames (an ID3v2.3 save makes a v2.4 original date a year): the songs whose non-sound
+fingerprint read again differs are `outside` changes too, parts of the same save (`outside_of`,
+decision 4 of Dec 12); any other change outside MusiKata's fields only a scan finds.
 
 **Values kept beside the files** travel as entries, never as files (R20.13): the root's
 `settings.json` as `settings`, one per setting changed, by its path in the file
@@ -88,8 +90,8 @@ SPLIT_AT = logs.MAX_ENTRY - ENVELOPE  # bytes of changes one entry of a save hol
 # the kinds a save's entries come in, in A8.12's order: moves first, so a song's later changes
 # name it where it is now; a trash last, so nothing after names a song gone
 ORDER = (
-    logs.MOVE, logs.REPLACE, logs.TAGS, logs.RATING, logs.FILE, logs.PLAYLIST, logs.RULE,
-    logs.SETTINGS, logs.EXCLUDE, logs.INCLUDE, logs.DISMISS, logs.RESTORE, logs.TRASH,
+    logs.MOVE, logs.REPLACE, logs.OUTSIDE, logs.TAGS, logs.RATING, logs.FILE, logs.PLAYLIST,
+    logs.RULE, logs.SETTINGS, logs.EXCLUDE, logs.INCLUDE, logs.DISMISS, logs.RESTORE, logs.TRASH,
 )  # fmt: skip
 
 
@@ -564,6 +566,42 @@ def _touched(wrote: Iterable[Wrote]) -> list[str]:
     return list(out)
 
 
+def outside_of(
+    rows: Mapping[str, Row],
+    wrote: Sequence[Wrote],
+    after: Mapping[str, Row],
+    whole: Callable[[str], str | None],
+) -> tuple[list[Wrote], dict[str, Row]]:
+    """What a save changed of another program's frames (decision 4 of Dec 12): each song it
+    touched whose non-sound fingerprint read again (`after`, `rows_after`'s) differs from its
+    row before (`rows`; a moved one's, where it was), as an `outside` change with the file's
+    whole hash (an ID3v2.3 save makes a v2.4 original date a year), logged with the save's other
+    changes so no copy plans the old bytes back; the rows with those whole hashes. A song whose
+    whole hash can't be worked out keeps its old fingerprint in the record: its scan logs it."""
+    was: dict[str, Row | None] = {}
+    said = {str(w.change["path"]) for w in wrote if w.kind == logs.OUTSIDE}  # logged as such
+    for w in wrote:
+        if w.kind == logs.MOVE:
+            was[str(w.change["to"])] = rows.get(str(w.change["from"]))
+    out, kept = [], dict(after)
+    for path in _touched(wrote):
+        if path in said:
+            continue
+        now, then = after.get(path), was.get(path, rows.get(path))
+        if now is None or then is None or not now.song or now.hash != then.hash:
+            continue  # gone, not a song, or other audio (a `replace`): no frames of its kept
+        if None in (now.nonsound, then.nonsound) or now.nonsound == then.nonsound:
+            continue
+        sha = whole(path)
+        if sha is None:
+            kept[path] = replace(now, nonsound=then.nonsound)
+            continue
+        out.append(Wrote(logs.OUTSIDE, {"path": path, "hash": now.hash, "sha256": sha,
+                                        "nonsound": now.nonsound}))  # fmt: skip
+        kept[path] = replace(now, sha256=sha)
+    return out, kept
+
+
 def rows_after(
     rows: Mapping[str, Row], wrote: Sequence[Wrote], look: Callable[[str], Row | None]
 ) -> dict[str, Row]:
@@ -622,6 +660,7 @@ class _Attached:
     grew: Callable[[], object]
     sharing: Callable[[], bool] = lambda: False
     share: Callable[[Part, str | None], bool] = lambda part, name: False
+    whole: Callable[[str], str | None] = lambda path: None
 
 
 @dataclass
@@ -660,6 +699,7 @@ class Journal:
         grew: Callable[[], object] = lambda: None,
         sharing: Callable[[], bool] = lambda: False,
         share: Callable[[Part, str | None], bool] = lambda part, name: False,
+        whole: Callable[[str], str | None] = lambda path: None,
     ) -> None:
         """Sync's engine hands over this folder's log, where its entries are kept, this computer's
         id, the record (None: none yet; then only the log is written) with how it is saved, the
@@ -667,10 +707,12 @@ class Journal:
         there), and what to tell once the log grew (the exchange, to send it). While `sharing()`
         (another computer holds the shared folder's claim, A8.18) a save is written to this
         computer's own file instead (`share`: each part, with the display name a placing kind
-        carries), never logged here."""
+        carries), never logged here. `whole` gives a file's whole hash (a path under the root;
+        None: it can't be read), for the `outside` part of a save that changed another program's
+        frames (`outside_of`)."""
         with self.lock:
             self._on = _Attached(log_, keeper, computer, record, save_record, look, grew, sharing,
-                                 share)  # fmt: skip
+                                 share, whole)  # fmt: skip
 
     def taken(self, record: records.Record | None) -> None:
         """The record as sync's engine has it now (a batch's, a scan's): the next save brings it
@@ -729,6 +771,11 @@ class Journal:
             on = self._on
             if on is None or not self._paired():
                 return out
+            after: dict[str, Row] | None = None
+            if on.record is not None and not on.sharing():  # its files read again, once
+                after = rows_after(on.record.rows, wrote, on.look)
+                more, after = outside_of(on.record.rows, wrote, after, on.whole)
+                wrote = [*wrote, *more]
             made = parts(wrote, most)
             count = len(made)
             if on.sharing():  # another computer syncs this folder: its claimer logs it (A8.18)
@@ -757,9 +804,8 @@ class Journal:
             if out.stopped:
                 log.warning("a save wasn't logged whole (%s): the next scan logs the rest",
                             out.stopped)  # fmt: skip
-            if out.entries and not out.stopped and on.record is not None:
-                on.record = _brought_up(on.record, on.log, rows_after(on.record.rows, wrote,
-                                                                      on.look))  # fmt: skip
+            if out.entries and not out.stopped and on.record is not None and after is not None:
+                on.record = _brought_up(on.record, on.log, after)
                 on.save_record(on.record)
             if out.entries:
                 log.info("logged %d entries (%s) in %s, up to %d", len(out.entries),

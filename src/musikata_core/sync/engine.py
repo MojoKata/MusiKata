@@ -1393,6 +1393,7 @@ class Engine:
                 sharing=lambda: r.theirs,
                 share=lambda p, name: claim.save(root.root, me, p.kind, self._now_ms(),
                                                  p.description, p.changes, name),
+                whole=lambda p: _whole(root.root, p),
             )  # fmt: skip
         with self._rlock:
             r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend, disk.spelling)
