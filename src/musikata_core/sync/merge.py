@@ -70,7 +70,19 @@ be told); else the file at the path (replaced since):
   beside the files (`Library.values`, by scope and key): the latest lands, the others are listed.
   None of them keeps a song from a trash;
 - an entry marked ahead (A8.10) that lands a value over another is listed with the value it
-  replaced.
+  replaced;
+- `settle` (`field`, `key`, `listing`, `entries`, `songs`, `value`: a choice on a listing,
+  `listings.settle_change`) sets the value chosen on the songs it names (or the value beside the
+  files its key names) as a change of that field does, made after seeing the listing: it closes
+  every value its author had seen, and a value set apart from it stays, listed with the choice
+  among its rows; two made apart are two values, the latest landed. Its trash listing's choice is
+  `trash` (a trash) or a kept row (a change that keeps the song); its files at one path's, the
+  files kept, each other file its author had seen sent to the trash, so two made apart keep every
+  file either kept, listed again. A place chosen, or a field, keeps no song from a trash. The
+  many-deletes hold's (`deletes`) is `apply`'s;
+- `unsettle` (a choice's Undo: `settle`, the one it undoes, and `rows`, the listing's values)
+  puts the rows' values back on the songs it names, each with its entry, as they were before the
+  choice; for a trash or files at one path, it takes back what its settle judged.
 
 **Listings as data.** A `Conflict` is one song's field (or `place`, `trash`, `files`, a value's
 scope) with every value of its frontier: each entry's value, its computer and time, and whether it
@@ -103,7 +115,12 @@ SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST = (
     "setting", "excluded", "dismissed", "rule", "colour", "list"
 )  # fmt: skip
 SCOPES = frozenset({SETTING, EXCLUDED, DISMISSED, RULE, COLOUR, LIST})
+_BY_PATH = frozenset({EXCLUDED, RULE, LIST})  # the scopes whose key is a path under the root
 KEEPING = frozenset({logs.TAGS, logs.RATING, logs.MOVE, logs.REPLACE, logs.OUTSIDE})
+CHOICES = frozenset({logs.SETTLE, logs.UNSETTLE})
+# the listings whose choices other modules read: the many-deletes hold's (`apply.DELETES`), and a
+# name some copy can't make (`listings.NAMED`: never settled, Rename everywhere renames)
+ELSEWHERE = frozenset({"deletes", "name"})
 NAME_MAX = 64  # characters of a computer's name a rename puts in
 NAME_BYTES = 100  # and bytes of UTF-8: with the extension, room is left for the name's start
 EXT_MAX = 16  # characters of an extension kept as one; past it, a dot in the name
@@ -466,6 +483,76 @@ def _opt_str(c: Mapping[str, Any], key: str) -> str | None:
     return v or None
 
 
+def _lines(v: Any) -> list[list[Any]]:
+    """An ordinary playlist's list: each line a path and an audio hash (or None)."""
+    if not isinstance(v, list) or not all(
+        isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
+        and (x[1] is None or isinstance(x[1], str)) for x in v
+    ):  # fmt: skip
+        raise _Bad("lines isn't a list of paths and hashes")
+    return [list(x) for x in v]
+
+
+def _ref(v: Any) -> Ref:
+    if not (isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and v[0]
+            and type(v[1]) is int and v[1] > 0):  # fmt: skip
+        raise _Bad("isn't an entry: a log and a number")
+    return (v[0], v[1])
+
+
+def _chosen(name: str, v: Any) -> Any:
+    """A song's value a settle chooses, in its field's shape: a place a path under the root, an
+    outside change its whole hash and fingerprint, a rating a number or none."""
+    if name == PLACE:
+        return _path({"to": v}, "to")
+    if name == OUTSIDE:
+        if not (isinstance(v, list) and len(v) == 2 and isinstance(v[0], str) and v[0]
+                and (v[1] is None or isinstance(v[1], str))):  # fmt: skip
+            raise _Bad("value isn't a whole hash and a fingerprint")
+        return (v[0], v[1])
+    if name == RATING and v is not None and type(v) is not int:
+        raise _Bad("value isn't a rating")
+    return v
+
+
+@dataclass(frozen=True)
+class _RowOf:
+    """A row an unsettle carries: its value, entries and computers, time and songs."""
+
+    value: Any
+    entries: tuple[Ref, ...]
+    computers: tuple[str, ...]
+    time: int | None
+    songs: frozenset[tuple[str, str | None]]
+
+
+def _rows(v: Any) -> list[_RowOf]:
+    """An unsettle's `rows`, as `listings.json` writes a listing's."""
+    if not isinstance(v, list) or not v:
+        raise _Bad("rows isn't a list of rows")
+    out = []
+    for r in v:
+        if not isinstance(r, dict) or "value" not in r:
+            raise _Bad("a row without its value")
+        entries, computers, songs = r.get("entries", []), r.get("computers", []), r.get("songs", [])
+        if not (isinstance(entries, list) and isinstance(computers, list)
+                and all(isinstance(x, str) for x in computers) and isinstance(songs, list)
+                and all(isinstance(s, dict) for s in songs)):  # fmt: skip
+            raise _Bad("a row not of its shape")
+        try:
+            time = logs._ms(r["time"]) if r.get("time") is not None else None
+        except logs.EntryError:
+            raise _Bad("a row's time isn't a time") from None
+        named = frozenset((_path(s, "path"), _opt_str(s, "hash")) for s in songs)
+        refs = tuple(_ref(x) for x in entries)
+        out.append(_RowOf(r["value"], refs, tuple(computers), time, named))
+    return out
+
+
+def _covers(r: _RowOf, song: tuple[str, str | None] | None) -> bool:
+    return song is None or song in r.songs
+
+
 def _fields(c: Mapping[str, Any], key: str = "fields") -> dict[str, Any]:
     v = c.get(key, {})
     if not isinstance(v, dict):
@@ -511,6 +598,10 @@ class _Song:
     born: tuple[Any, ...] = ()  # where it came from: the base's path, the entry that added it
     standing: list[_E] = field(default_factory=list)  # its trashes after every keeping change
     adds: list[_E] = field(default_factory=list)  # the file entries found one file in it
+    settles: list[_E] = field(default_factory=list)  # the choices of its trash listing
+    by_files: set[Ref] = field(default_factory=set)  # the choices of its files at one path
+    chose: dict[Ref, Any] = field(default_factory=dict)  # a choice that kept it: the row chosen
+    outside_lost: list[Item] = field(default_factory=list)  # outside values apart, settled
 
 
 def _touches(e: logs.Entry) -> tuple[set[str], set[str]]:
@@ -519,7 +610,16 @@ def _touches(e: logs.Entry) -> tuple[set[str], set[str]]:
     for c in e.obj.get("changes") or ():
         if not isinstance(c, dict):
             continue
-        for part in (c, c.get("new")):
+        parts = [c, c.get("new")]
+        if e.kind in CHOICES:  # a choice's songs, the files it keeps, the places it chooses
+            rows: list[Any] = c["rows"] if isinstance(c.get("rows"), list) else []
+            values = [c.get("value"), *(r.get("value") for r in rows if isinstance(r, dict))]
+            for v in [*values, c.get("songs")]:
+                if isinstance(v, list):
+                    parts += v
+                elif isinstance(v, str) and c.get("field") == PLACE:
+                    folders.add(name_key(posixpath.dirname(v)))
+        for part in parts:
             if not isinstance(part, dict):
                 continue
             for k in ("path", "from", "to"):
@@ -643,6 +743,7 @@ class _Landing:
         # each song a replacement split in two (made apart from another replacement or from an
         # outside change): the replacement, the old file's song and the new rip's
         self.splits: list[tuple[_E, int, int]] = []
+        self.judged: dict[Ref, list[int]] = {}  # a choice of a trash or files: the songs it judged
         self._base = True  # the base's songs keep their paths
         for path in sorted(base.files, key=lambda p: (nfc(p), p)):
             self._new(nfc(path), base.files[path], None)
@@ -934,7 +1035,8 @@ class _Landing:
         if self.moving:
             self._go(list(self.moving.values()))
             for s in self.moving.values():
-                self._keep(s, e)
+                if e.kind not in CHOICES:  # a place chosen keeps no song from a trash
+                    self._keep(s, e)
 
     def _place(self, e: _E, c: Mapping[str, Any]) -> _Song:
         """A move's change: its song's place set (the latest move apart wins); its author knows
@@ -953,8 +1055,8 @@ class _Landing:
             win = self._winner(s.place)
             if win.value not in (s.path, s.plain):
                 going.append((s, win))
-        for s, win in going:
-            s.placer = self.read[win.ref]
+        for s, win in going:  # (a place an unsettle put back, its entry dropped since: by it)
+            s.placer = self.read.get(win.ref) or self.read[self.landing]  # type: ignore[index]
             if s.files_with is not None:  # off a name it was renamed to: no plain name back
                 self.groups[s.files_with].remove(s.sid)
                 self._renamed(s, None)
@@ -987,16 +1089,10 @@ class _Landing:
             old = self.base_values.get((scope, key))
             self.values[scope, key] = self._set(frontier, e, value_of(c), old)
         elif kind == logs.PLAYLIST:  # keys NFC, as every key beside the files
-            lines = c.get("lines")
-            if not isinstance(lines, list) or not all(
-                isinstance(x, list) and len(x) == 2 and isinstance(x[0], str)
-                and (x[1] is None or isinstance(x[1], str)) for x in lines
-            ):  # fmt: skip
-                raise _Bad("lines isn't a list of paths and hashes")
             key = _path(c, "path")
             frontier = self.values.get((LIST, key), [])
             old = self.base_values.get((LIST, key))
-            self.values[LIST, key] = self._set(frontier, e, [list(x) for x in lines], old)
+            self.values[LIST, key] = self._set(frontier, e, _lines(c.get("lines")), old)
         elif kind == logs.FILE:
             f, path = _file(c, e.time), _path(c, "path")
             self._learn(self._new(path, f, e), path, f.ident)  # where its author put it
@@ -1013,6 +1109,8 @@ class _Landing:
                     old = x.file.fields.get(name)
                     x.fields[name] = self._set(x.fields.get(name, []), e, value, old)
                 self._keep(x, e)
+        elif kind in CHOICES:
+            self._choice(e, c)
         elif kind == logs.OUTSIDE:
             now, ident = (_str(c, "sha256"), _opt_str(c, "nonsound")), _opt_str(c, "hash")
             found = self._resolve(_path(c, "path"), ident)
@@ -1039,11 +1137,181 @@ class _Landing:
         elif kind == logs.TRASH:
             s = self._song(c)
             for x in (s, *self._also(s, e)):  # a split song: each file by its own keeping changes
-                x.trashes.append(e)
-                if all(self.causal.before(k.ref, e.ref) for k in x.keeps):
-                    x.standing.append(e)
-                self._judge(x)
-        # other kinds are other modules' (the cluster's, the listings', the record's): passed by
+                self._trash_by(x, e)
+        # other kinds are other modules' (the cluster's, the record's): passed by
+
+    def _trash_by(self, s: _Song, e: _E) -> None:
+        """`s` sent to the trash by `e`: standing when `e` came after every change that keeps it."""
+        s.trashes.append(e)
+        if all(self.causal.before(k.ref, e.ref) for k in s.keeps):
+            s.standing.append(e)
+        self._judge(s)
+
+    # ----- a choice (settle) and its Undo (unsettle)
+
+    def _choice(self, e: _E, c: Mapping[str, Any]) -> None:
+        """A `settle` sets the value chosen as any change of its field does, made after seeing the
+        listing (so it closes every value its author had seen, and one set apart from it stays,
+        listed with it); an `unsettle` puts back the values its listing held (`rows`), or, for a
+        trash or files at one path, takes back what its `settle` judged."""
+        name = _str(c, "field")
+        if name in ELSEWHERE:
+            return  # the many-deletes hold's, `apply`'s
+        undo = e.kind == logs.UNSETTLE
+        rows = _rows(c.get("rows")) if undo else []
+        if not undo and "value" not in c:
+            raise _Bad("value missing")
+        value = c.get("value")
+        if name in SCOPES:
+            key = _path(c, "key") if name in _BY_PATH else nfc(_str(c, "key"))
+            frontier = self.values.get((name, key), [])
+            if not undo:
+                value = _lines(value) if name == LIST else value
+                frontier = self._set(frontier, e, value, self.base_values.get((name, key)))
+            else:
+                frontier = self._restore(frontier, e, rows, None, name)
+            if frontier:  # (an Undo with nothing to put back: none)
+                self.values[name, key] = frontier
+            return
+        if c.get("key") is not None:
+            raise _Bad("a song's listing has no key")
+        if undo and name in (TRASH, FILES):
+            self._withdraw(_ref(c.get("settle")))
+            return
+        if name == FILES:
+            self._keep_files(e, c, value)
+            return
+        songs = self._songs_of(c)
+        if name == TRASH:
+            if not isinstance(value, str):
+                raise _Bad("value isn't a row's")
+            for _, s in songs:
+                self.judged.setdefault(e.ref, []).append(s.sid)
+                s.settles.append(e)
+                if value == TRASH:
+                    self._trash_by(s, e)
+                else:  # kept: the change it keeps the song by
+                    s.chose[e.ref] = value
+                    self._keep(s, e)
+            return
+        if not undo:
+            value = _chosen(name, value)
+        for named, s in songs:
+            for x in (s, *self._also(s, e)):  # a split song: on both its files
+                if name == PLACE:
+                    old: Any = x.path
+                    frontier = x.place
+                elif name == OUTSIDE:
+                    old, frontier = (x.file.sha256, x.file.nonsound), x.outside
+                else:
+                    old, frontier = x.file.fields.get(name), x.fields.get(name, [])
+                now = (
+                    self._restore(frontier, e, rows, named, name)
+                    if undo else self._set(frontier, e, value, old)
+                )  # fmt: skip
+                if not now:
+                    continue  # nothing to put back on it
+                if name == PLACE:
+                    x.place = now
+                    self.moving[x.sid] = x
+                elif name == OUTSIDE:
+                    if len(x.outside) > 1:  # its losers' files go to the trash all the same
+                        x.outside_lost += x.outside
+                    x.outside = now
+                else:
+                    x.fields[name] = now
+
+    def _songs_of(self, c: Mapping[str, Any]) -> list[tuple[tuple[str, str | None], _Song]]:
+        """The songs a choice names (`songs`: each path and hash), each by its name and as found
+        here in its author's view; one found nowhere is passed by, the others land."""
+        songs = c.get("songs")
+        if not isinstance(songs, list) or not songs:
+            raise _Bad("songs isn't a list of songs")
+        out = []
+        for v in songs:
+            if not isinstance(v, dict):
+                raise _Bad("a song isn't an object")
+            path, ident = _path(v, "path"), _opt_str(v, "hash")
+            s = self._resolve(path, ident)
+            if s is not None:
+                out.append(((path, ident), s))
+        return out
+
+    def _keep_files(self, e: _E, c: Mapping[str, Any], kept: Any) -> None:
+        """Files at one path settled: each its author had seen kept when the choice names it
+        (`value`, the files kept: path and audio or whole hash), else sent to the trash by it. Two
+        choices made apart keep every file either kept: a keep is a change that keeps a file."""
+        songs = c.get("songs")
+        if not isinstance(songs, list) or len(songs) != 1 or not isinstance(songs[0], dict):
+            raise _Bad("songs isn't the one path")
+        if not isinstance(kept, list) or not kept or not all(isinstance(f, dict) for f in kept):
+            raise _Bad("value isn't the files kept")
+        path = _path(songs[0], "path")
+        names = set()
+        for f in kept:
+            names.add((_path(f, "path"), _opt_str(f, "hash") or _str(f, "sha256")))
+        group = {self._live(sid).sid: None for sid in self.groups.get(path, ())}
+        for sid in group:
+            x = self.songs[sid]
+            if x.placer is not None and not self._saw(x.placer.ref):
+                continue  # a file its author hadn't seen: still listed
+            self.judged.setdefault(e.ref, []).append(sid)
+            x.by_files.add(e.ref)
+            if x.names & names:
+                x.chose[e.ref] = FILES
+                self._keep(x, e)
+            else:
+                self._trash_by(x, e)
+
+    def _withdraw(self, ref: Ref) -> None:
+        """What the choice `ref` judged of a trash or of files at one path, taken back: each song
+        judged as if it had never been made."""
+        if ref not in self.read:
+            raise _Bad("undoes a choice not held")
+        for sid in self.judged.pop(ref, ()):
+            x = self.songs[sid]
+            x.trashes = [t for t in x.trashes if t.ref != ref]
+            x.keeps = [k for k in x.keeps if k.ref != ref]
+            x.settles = [t for t in x.settles if t.ref != ref]
+            x.by_files.discard(ref)
+            x.chose.pop(ref, None)
+            before = self.causal.before
+            x.standing = [t for t in x.trashes if all(before(k.ref, t.ref) for k in x.keeps)]
+            self._judge(x)
+
+    def _restore(
+        self,
+        frontier: list[Item],
+        e: _E,
+        rows: list[_RowOf],
+        song: tuple[str, str | None] | None,
+        name: str,
+    ) -> list[Item]:
+        """The values `rows` held (on `song`, or all of them: a value beside the files) back in
+        the frontier, each with its entry, computer and time (as the entry held says, else the
+        row), in place of those the unsettle had seen; nothing to put back, the frontier as it
+        was (none: none)."""
+        back: list[Item] = []
+        was = next((r.value for r in rows if not r.entries and _covers(r, song)), None)
+        for r in rows:
+            if not _covers(r, song):
+                continue
+            value = tuple(r.value) if name == OUTSIDE and isinstance(r.value, list) else r.value
+            for i, ref in enumerate(r.entries):
+                held = self.causal.entries.get(ref)
+                if held is not None and held.computer is not None and held.time is not None:
+                    who, when, kind = held.computer, held.time, held.kind
+                else:  # dropped once stable: as the row says
+                    who = r.computers[i] if len(r.computers) == len(r.entries) else (
+                        r.computers[0] if r.computers else "")  # fmt: skip
+                    when, kind = r.time or 0, ""
+                replaced = was if ref in self.ahead else None
+                back.append(Item(ref, who, when, value, kind, replaced))
+        if not back:
+            return frontier
+        kept = [x for x in frontier if not self.causal.before(x.ref, e.ref)]
+        refs = {x.ref for x in kept}
+        return kept + [x for x in back if x.ref not in refs]
 
     def _outside_old(self, s: _Song, e: _E, ident: str, now: tuple[str, str | None]) -> None:
         """An outside change of audio the song held before a replacement made apart from it: that
@@ -1123,7 +1391,7 @@ class _Landing:
         self._key(s.sid, key)
         for name, value in sorted(new.fields.items()):  # the new file's own; the rest stay
             s.fields[name] = self._set(s.fields.get(name, []), e, value, s.file.fields.get(name))
-        s.outside = []
+        s.outside, s.outside_lost = [], []
         s.file, s.placer = File(**{**new.__dict__, "fields": s.file.fields}), e
         self._name(s)
         self._keep(s, e)
@@ -1209,12 +1477,22 @@ class _Landing:
         return out
 
     def _trash(self, s: _Song, song: tuple[str, str]) -> list[Conflict]:
-        apart = self.causal.apart
-        trashes = [t for t in s.trashes if any(apart(t.ref, k.ref) for k in s.keeps)]
-        keeps = [k for k in s.keeps if any(apart(k.ref, t.ref) for t in s.trashes)]
+        apart, before = self.causal.apart, self.causal.before
+
+        def listed(t: _E, k: _E) -> bool:
+            """A trash and a change made apart, unless a choice of the trash listing came after
+            both (settled), or both are choices of files at one path (that listing's)."""
+            return (
+                apart(t.ref, k.ref)
+                and not (t.ref in s.by_files and k.ref in s.by_files)
+                and not any(before(t.ref, x.ref) and before(k.ref, x.ref) for x in s.settles)
+            )
+
+        trashes = [t for t in s.trashes if any(listed(t, k) for k in s.keeps)]
+        keeps = [k for k in s.keeps if any(listed(t, k) for t in s.trashes)]
         if s.trashed:  # one of the adds found one file made apart from its trash: listed, the
             first = min(s.standing, key=lambda x: x.latest)  # trash landed (an add keeps none)
-            adds = [a for a in s.adds if apart(a.ref, first.ref)]
+            adds = [a for a in s.adds if listed(first, a)]
             if not adds:
                 return []
             items = [Item(first.ref, first.computer, first.time, TRASH, TRASH)]
@@ -1222,7 +1500,7 @@ class _Landing:
             return [Conflict(TRASH, song, None, tuple(items), trashed=True)]
         if not trashes:
             return []
-        items = [Item(k.ref, k.computer, k.time, k.kind, k.kind) for k in keeps]
+        items = [Item(k.ref, k.computer, k.time, s.chose.get(k.ref, k.kind), k.kind) for k in keeps]
         items.sort(key=lambda x: (-x.time, x.ref))
         items += [Item(t.ref, t.computer, t.time, TRASH, TRASH) for t in trashes]
         return [Conflict(TRASH, song, None, tuple(items))]
@@ -1242,9 +1520,10 @@ class _Landing:
         for s in self.songs.values():
             if s.sid in self.merged:
                 continue
-            if len(s.outside) > 1:  # outside changes made apart: each loser's file overwritten
-                win, f = self._winner(s.outside), self._now(s)
-                for x in s.outside:
+            if len(s.outside) > 1 or s.outside_lost:  # outside changes made apart: each loser's
+                win, f = self._winner(s.outside), self._now(s)  # file overwritten (settled too)
+                closed = [x for x in s.outside_lost if canonical(x.value) != canonical(win.value)]
+                for x in [*s.outside, *closed]:
                     if x is not win:
                         sha, nonsound = x.value
                         lost = File(sha, f.size, f.hash, f.fields, nonsound, f.added, f.origin)

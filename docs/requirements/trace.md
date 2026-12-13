@@ -1647,3 +1647,54 @@ A table row is traced whole, its cells as written.
 | R20.21 | \| Moved or renamed two ways \| The latest move wins everywhere \| | test_moved_two_ways_the_latest_move_wins_and_the_places_are_listed, test_a_move_made_apart_that_loses_moves_nothing, later: #180 |
 | R20.21 | \| Moved to the trash on one, changed on another \| The change wins; the song stays | test_a_trash_loses_to_each_change_that_keeps_a_song_made_apart, test_a_song_moved_apart_from_its_trash_stays_at_its_new_place, test_a_copy_offline_while_the_others_change_ends_as_they_do, later: #180 |
 | R20.21 | \| One ordinary playlist (R8.1) changed on two copies \| The latest list wins everywhere \| | test_a_playlist_changed_on_two_copies_the_latest_whole_list_and_the_other_listed, later: #180 |
+
+## 20.22. The first pairing of different libraries
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.22 | The first pairing of different libraries | statement |
+| R20.22 | Two folders holding different libraries (copies made before MusiKata, copied without .musikata, or set up apart on each computer) become one library when paired, which is likely a user's first use of sync | later: #180 |
+| R20.22 | The same comparison brings back a copy whose song record can't be trusted (R20.14). - Only the computer that asked is asked (S13-sync-combine) | later: #180 |
+| R20.22 | Once both have pressed Pair, its panel says "Desktop's library and this one will become one" over "1,020 songs here, 1,412 there | later: #180 |
+| R20.22 | Songs on one side go to the other; songs that differ are listed to settle.", with Cancel and Combine ("Make one library of the two, on every computer") | later: #180 |
+| R20.22 | Its Cancel ends the pairing on both, "Laptop cancelled" on the other | later: #180 |
+| R20.22 | The other computer's request shows the words and Pair as for any pairing (R20.10), and learns of the combining in its "Paired with Laptop" line | later: #180 |
+| R20.22 | "Comparing 1,412 songs here with 1,020 there | later: #180 |
+| R20.22 | Songs that differ are listed in Needs attention." - One library id is kept: that of the copy already in a cluster, whose cluster the other joins, or the asker's when neither is paired (R20.11) | later: #180 |
+| R20.22 | The settings of the library kept are kept. - What agrees, and the songs missing on either side (matched by path and audio hash), sync at once, under the room rule (R20.19) | later: #180 |
+| R20.22 | Nothing is deleted and nothing is overwritten. - Two different songs at one path are both kept, the other library's renamed with its computer's name as R20.21 says; two different files at one path that aren't songs (a playlist, a cover, a booklet) are listed as differing, as a song's tags are. - Each song that differs, in its tags, its rating or its place, is listed (R20.23, L41-attention-differs) | test_two_files_added_at_one_path_both_stay_the_later_renamed, test_the_plan_agrees_holds_what_differs_and_offers_what_only_this_copy_holds, later: #180 |
+| R20.22 | Title differs between Desktop and Laptop"), each settled alone | later: #180 |
+| R20.22 | Every copy lists the same rows, a third computer's too. - One row for the pairing, "Desktop and Laptop differ · 214 songs", settles them all: its panel has two rows, Desktop's and Laptop's "for every song still listed", and Apply applies the one chosen once, as one Change history entry that Undo reverses. - Nothing is checked when such a panel opens, as no value is held by both copies, and Apply w | later: #180 |
+| R20.22 | An edit to a field that differs, made on any copy, settles that field's row, as fixing it by hand does (R20.23) | test_ids_name_the_field_key_and_entries_and_a_third_value_makes_a_new_one, later: #180 |
+
+## 20.23. The Sync group in Needs attention
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.23 | The Sync group in Needs attention (R2.8, L40-attention-sync), on every copy, lists the conflicts of R20.21, the differing songs of R20.22, songs missing (R20.15), many deletes (R20.16), changes that couldn't be applied (R20.16) and names a copy can't hold (R20.17), and on a copy compared back in, the songs only it holds (R20.14). - The Sync chip, clicked, chooses Sync and opens a menu of All and e | test_copies_changing_apart_on_a_faulty_network_end_the_same_losing_nothing, later: #180 |
+| R20.23 | Changed, Two files, Moved, Trashed and edited, Missing, Removed, Differs (the first pairing's, and the songs only this copy holds), Couldn't apply and Can't be named. - Under the Sync chip every row is listed, each made only as it scrolls into view, so a grid of thousands opens as quickly as one of three | later: #180 |
+| R20.23 | The search box (R2.7) narrows it to the rows whose song matches, and the kind menu to one kind; narrowed, the line's right end says how many rows are left of all ("24 of 1,214") where R2.8 puts the songs' count. - Under All (R2.8), the grid is a section after the library's headings, in the chips' order: its heading ("Sync · 8") over its first 3 rows, then "…and N more", which lists the rest in pla | later: #180 |
+| R20.23 | Each row counts as one problem, in the sidebar's count, the chips and the Sync chip's menu. - A grid, one problem per row, in words: the song, then the problem ("Small Hours · Lumen Drift | later: #180 |
+| R20.23 | Year changed on two computers"; past two, a count | later: #180 |
+| R20.23 | "Year changed on 3 computers"), and the pills of the computers involved at its right end | later: #180 |
+| R20.23 | A row is one line where it fits, and otherwise the song over the problem | later: #180 |
+| R20.23 | Rows have no buttons, there is no choice for all, and a sync listing has no Ignore. - Clicking a row opens its panel, docked on the right where the Problems panel opens (R2.8.1), on that problem only, as Settle… on its card in the song's Problems panel does, one panel there at a time (R2.8.1): the song's cover, title, artist and file; the problem; the song's other problems as "Also:" links; and a  | test_one_field_set_two_ways_is_one_listing_a_row_per_value_the_latest_first, later: #180 |
+| R20.23 | "Moved to trash" with the trash glyph), with a pill per computer that chose it, the computer's name in its colour (R20.12) | later: #180 |
+| R20.23 | The value from before the changes has no row. - The pin (a map pin) marks this computer's own choice, and is only ever beside its own pill; a computer that took no part has none | later: #180 |
+| R20.23 | The check the panel opens with is on the value every computer holds. - The rows' order: the pinned row, then the row every computer holds, then the rest, latest change first. - Choosing | later: #180 |
+| R20.23 | A round mark where one row can be chosen; for files at one path a checkbox per file, a file left unchecked going to every computer's trash, and Apply needs one checked | test_each_listing_closed_by_a_choice_of_each_row_its_value_landed, later: #180 |
+| R20.23 | Apply, at the panel's bottom right, settles the problem and selects the next row. - Listings that aren't conflicts (songs missing, changes that couldn't be applied, names a copy can't hold, songs only this copy holds) are a row per song, each settled alone with its own choices; many deletes stay one row for their batch ("Laptop removed 1,204 songs"), and so do more than 20 songs one scan found mis | test_a_choice_undone_lists_its_listing_again_on_every_copy, test_files_at_one_path_settled_two_ways_apart_are_all_kept_and_listed_on_every_copy, later: #180 |
+| R20.23 | So does fixing it by hand, such as a third title typed in Edit tags | test_ids_name_the_field_key_and_entries_and_a_third_value_makes_a_new_one, test_a_value_set_after_seeing_another_replaces_it_unlisted |
+| R20.23 | A choice settles the values its copy had seen when it was made: a value set apart from it, on a copy that hadn't seen it, lists the problem again on every copy, with the chosen value among its rows. - Settled two ways on two copies while apart, the later choice wins, and it is listed again, between the two choices | test_each_listing_with_a_value_set_apart_from_its_choice_is_listed_again, test_a_choice_made_apart_from_a_third_value_lists_it_again_on_every_copy, test_each_listing_settled_two_ways_apart_is_listed_again_between_the_two_choices, test_copies_choosing_apart_end_alike_each_choice_closing_only_what_it_had_seen |
+| R20.23 | Files at one path settled two ways keep every file either choice kept, on every copy, and are listed again. - Each choice is a change history entry, so it can be undone, even one that changes no file (the value every computer holds, chosen): the entry keeps the listing's values | test_files_at_one_path_settled_two_ways_apart_are_all_kept_and_listed_on_every_copy, test_each_listing_settled_two_ways_apart_is_listed_again_between_the_two_choices, later: #180 |
+| R20.23 | Undoing it writes back the values from before it, if it changed any, and lists the problem again on every copy. - A clock that ran ahead (R20.13): each value an entry so stamped set is listed with the value it replaced ("Year changed while Laptop's clock was ahead"), as Changed. - The card's tooltip counts them (R20.7) | test_each_choice_undone_lists_its_listing_again_as_it_was, test_a_choice_undone_lists_its_listing_again_on_every_copy, test_a_clock_ahead_is_its_own_listing_with_the_value_it_replaced, later: #180 |
+
+## 20.24. Dismissals on every copy
+
+| Item | Sentence starts | Shown by |
+|---|---|---|
+| R20.24 | Dismissals on every copy | statement |
+| R20.24 | A problem dismissed in Needs attention (R2.8) is dismissed on every copy | test_every_pair_of_change_kinds_lands_the_same_in_any_order_nothing_lost_and_listed, later: #180 |
+| R20.24 | A dismissal names the song by its audio hash and a fingerprint of its tags (their values in one form, with its cover's hash), not the file's modification time, which differs on every copy; a real change to the tags still brings the problem back | test_a_dismissal_and_its_restoral_are_logged_for_sync_by_their_key, later: #180 |
+| R20.24 | A file with no audio hash or no tags (one that can't be read, or with the wrong extension) is named by its size and a hash of the whole file, and a cover problem's fingerprint includes the cover | test_a_dismissal_and_its_restoral_are_logged_for_sync_by_their_key, later: #180 |
+| R20.24 | Not now: a copy that holds only part of the library | statement |
