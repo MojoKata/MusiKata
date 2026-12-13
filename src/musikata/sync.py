@@ -697,12 +697,13 @@ def names_of(state: engine.State | None) -> dict[str, str]:
 
 def look_count(folder: replica.Shown | None) -> int:
     """What needs a look in Sync's listings (R20.7, R20.23): the listings waiting for a choice,
-    the many-deletes holds and the names some copy can't make, each once, and the changes listed
-    as Couldn't apply."""
+    the many-deletes holds and the names some copy can't make, each once, the changes listed as
+    Couldn't apply, and the songs only this copy holds once compared back in (R20.14: "Only on
+    this computer", a row each)."""
     if folder is None:
         return 0
     ids = {x.id for x in (*folder.kept, *folder.holds, *folder.unnamed)}
-    return len(ids) + len(folder.listed)
+    return len(ids) + len(folder.listed) + len(folder.alone)
 
 
 def sends_of(folder: replica.Shown | None) -> int:

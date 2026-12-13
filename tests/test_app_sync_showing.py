@@ -117,8 +117,9 @@ def test_the_cards_tooltip_tone_and_line_are_the_folders_state_in_words(
 
 
 def test_what_needs_a_look_and_the_linked_folders_away_follow_the_state():
-    """R20.7 ("Fully synced · 3 to look at"), R20.16: the listings, the holds and the names some
-    copy can't make, each once, and Couldn't apply's changes; then the linked folders away."""
+    """R20.7 ("Fully synced · 3 to look at"), R20.16, R20.14: the listings, the holds and the
+    names some copy can't make, each once, Couldn't apply's changes and the songs only this copy
+    holds; then the linked folders away."""
     listings = replica.listings
     a, b = listings.Listing("a", "year", ()), listings.Listing("b", "deletes", ())
     looked = folder(kept=(a, b), holds=(b,), unnamed=(listings.Listing("c", "name", ()),))
@@ -128,6 +129,7 @@ def test_what_needs_a_look_and_the_linked_folders_away_follow_the_state():
     assert card(paired(replica.PAUSED, away))["tip"] == (
         "Paused · 3 to look at · 1 linked folder away"
     )
+    assert sync_app.look_count(replace(looked, alone=("x.flac", "y.flac"))) == 5  # a row each
     assert sync_app.away_text(("a", "b")) == "2 linked folders away"
     assert sync_app.look_count(None) == 0
 
