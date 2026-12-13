@@ -1383,7 +1383,7 @@ class Engine:
             me = self.computer.lower()
             self.journal.attach(
                 r.log, r.keeper, me, record=r.record, save_record=self._journal_saved,
-                look=self._saved_look, grew=lambda: self._later(self._pump),
+                look=self._saved_look, grew=lambda: self._later(self._grew),
                 sharing=lambda: r.theirs,
                 share=lambda p, name: claim.save(root.root, me, p.kind, self._now_ms(),
                                                  p.description, p.changes, name),
@@ -1490,6 +1490,18 @@ class Engine:
 
     def _pump(self) -> None:
         self._call(lambda r: r.pump())
+
+    def _grew(self) -> None:
+        """A save logged (the journal's `grew`): told to every copy, and its own batch made (the
+        values it set written as any batch writes them)."""
+
+        def grew(r: replica.Replica) -> replica.Out:
+            r.due = True
+            out = r.pump()
+            out.batch = True
+            return out
+
+        self._call(grew)
 
     def _kick(self) -> None:
         """The folder's next job, when none runs: the probe, a scan, else a batch (A8.1: one at a

@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 from fakes import wav
 from test_sync_engine import (  # noqa: F401 (fixtures)
+    IDS,
     LIB,
     ShiftClock,
     make,
@@ -31,7 +32,10 @@ from waits import WAIT_S
 
 from musikata_core import scanner, settings
 from musikata_core.sync import apply, folder, merge, record, store
+from musikata_core.sync import journal as journals
+from musikata_core.sync import log as logs
 from musikata_core.sync.engine import CLOSE
+from musikata_core.tags import TagReadError
 from musikata_core.tags import read as read_tags
 from musikata_core.tags.safe import save as save_tags
 
@@ -58,11 +62,18 @@ def trasher(tmp_path, who):
 
 
 def songs_of(root):
-    out = {}
-    for seen in scanner.walk(root):
-        tags, _ = read_tags(scanner.full_path(root, seen.path))
-        out[seen.path] = (tags.title, tags.year)
-    return out
+    """Each song's title and year, as the folder holds them now (a file sync moves while it is
+    read: read again)."""
+    for _ in range(50):
+        out = {}
+        try:
+            for seen in scanner.walk(root):
+                tags, _ = read_tags(scanner.full_path(root, seen.path))
+                out[seen.path] = (tags.title, tags.year)
+        except OSError, TagReadError:
+            continue
+        return out
+    raise AssertionError("the folder never stood still")
 
 
 def advancing(e, condition, step=61.0):
@@ -337,3 +348,58 @@ def test_a_list_of_songs_new_to_the_playlist_gets_lines_of_its_own(tmp_path):
     paths = folder.Values(str(root)).write(merge.LIST, "New.m3u8", [["a/b.wav", None], "bad"])
     assert paths == ["New.m3u8"]
     assert "a/b.wav" in (root / "New.m3u8").read_text()
+
+
+@slow
+def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):  # noqa: F811
+    """S8's journal attached (a save logged goes across, its record brought up with the
+    fingerprint it had), a colour into cluster.json, the claim another sharer holds ("Synced
+    by") and Sync from this computer, Pause and the limit, Retry, a song stopping."""
+    j = journals.Journal(now_ms=lambda: 0, name=lambda: "Studio")
+    studio_folder = music(tmp_path, "Studio", LIB)
+    for i, path in enumerate(SONGS):
+        wav(os.path.join(studio_folder.root, path), i + 1, title=f"Song {i + 1}")
+    studio = engine(make, "Studio", studio_folder, trash=trasher(tmp_path, "Studio"), journal=j)
+    laptop = engine(make, "Laptop", trash=trasher(tmp_path, "Laptop"))
+    pair_by_address(studio, laptop, "Studio", "Laptop")
+    studio.answer(CLOSE)
+    laptop.answer(CLOSE)
+    s_root, l_root = studio._root.root, laptop._root.root
+    assert advancing(studio, lambda: songs_of(l_root) == songs_of(s_root))
+    assert wait_until(lambda: j.logging)
+    # a save: a song moved, logged through the journal, its row's fingerprint kept
+    new = "Moved/01 Tidewater.wav"
+    os.makedirs(os.path.join(s_root, "Moved"))
+    os.rename(os.path.join(s_root, SONGS[0]), os.path.join(s_root, new))
+    hash_ = studio.replica.record.rows[SONGS[0]].hash
+    before = studio.replica.record.rows[SONGS[0]].nonsound
+    assert j.log([journals.Wrote(logs.MOVE, {"from": SONGS[0], "to": new, "hash": hash_})]).entries
+    assert studio.replica.record.rows[new].nonsound == before
+    j.log([journals.Wrote(logs.COLOUR, {"computer": IDS["Laptop"], "colour": "teal"})])
+    j.log(journals.settings_changed({}, {"tags": {"history_days": 30}}))
+    assert advancing(studio, lambda: new in songs_of(l_root))
+    assert wait_until(lambda: ("bbbbbbbb-0000-4000-8000-000000000000", "teal")
+                      in studio.state().colours)  # fmt: skip
+    laptops = lambda: settings.read_root(settings.root_path(l_root))[0] or ""  # noqa: E731
+    assert advancing(studio, lambda: '"history_days": 30' in laptops())
+    # the claim: Laptop's in Studio's folder (a folder they share): Synced by Laptop
+    claim_file = os.path.join(store.sync_dir(s_root), "claim.json")
+    with open(claim_file, "w") as f:
+        json.dump({"format": 1, "computer": IDS["Laptop"], "counter": 9}, f)
+    assert advancing(studio, lambda: studio.state().claimed_by == IDS["Laptop"])
+    assert studio.state().doing == "claimed"
+    assert not j.log([journals.Wrote(logs.SETTINGS, {"setting": "a.b", "value": 1})]).entries
+    assert os.path.exists(os.path.join(store.sync_dir(s_root), "shared", f"{IDS['Studio']}.json"))
+    studio.sync_from_here()
+    assert wait_until(lambda: studio.state().claimed_by == "")
+    # the app's calls
+    laptop.set_paused(True)
+    assert wait_until(lambda: laptop.state().folder.paused)
+    laptop.set_limit(5)
+    laptop.set_paused(False)
+    laptop.retry()
+    laptop.stopped_playing(SONGS[1])
+    laptop.scan()
+    assert wait_until(lambda: not laptop.state().folder.paused and laptop.config.limit == 5)
+    copies = dict(laptop.state().copies)
+    assert copies[IDS["Studio"]] in ("synced", "syncing")

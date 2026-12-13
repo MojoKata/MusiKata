@@ -1009,7 +1009,7 @@ class Replica:
                 break
             logged.append(change)
         else:
-            self.keep_record(rec.after(self.log, diff.rows))
+            self.keep_record(rec.after(self.log, self._logical(rec.rows, diff)))
             entry = journal.found_entry(rec.rows, logged, self.name(), self.computer,
                                         self.clock.now())  # fmt: skip
             if entry is not None:
@@ -1020,6 +1020,18 @@ class Replica:
         if logged or scan.saves:
             out.batch = self.due = True
             out.take(self.pump())
+
+    def _logical(self, before: Mapping[str, Row], diff: record.Difference) -> dict[str, Row]:
+        """The scan's rows as the record keeps them: a song whose tags were written here (no
+        `outside` logged of it) keeps the fingerprint it had, its file's new one an alias."""
+        outside = {str(c.get("path")) for x in diff.changes if x.kind == logs.OUTSIDE
+                   for c in x.changes}  # fmt: skip
+        by_hash = {r.hash: r for r in before.values() if r.hash is not None}
+        rows = dict(diff.rows)
+        for p, r in diff.rows.items():
+            if r.song and p not in outside:
+                rows[p] = self.saved(r, before.get(p) or by_hash.get(r.hash or "")) or r
+        return rows
 
     def _took_entry(self, e: logs.Entry) -> None:
         self._kept(e)

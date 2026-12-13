@@ -7,6 +7,8 @@ Why: the engine joins every mechanism for one folder, and what it decides (what 
 batch is made, what the record keeps) is here, testable without a socket, a thread or a disk;
 the engine's own tests then only show the edges carry it (testing.md, "Sync")."""
 
+import dataclasses
+
 import pytest
 import replicas
 from hypothesis import given, settings
@@ -527,13 +529,14 @@ def test_what_couldnt_be_saved_or_made_is_said_and_sync_goes_on(caplog):
     r.history = lambda e: (_ for _ in ()).throw(OSError("full"))
     w.scan(0)
     assert "couldn't be written" in caplog.text
-    w.empty(1)
+    w.empty(1).replica.history = r.history
     w.connect(0, 1)
     w.settle()
     w.edit(1, A, year=1930)
     w.scan(1)
     w.settle()
     assert w.disk(0)[A][1]["year"] == 1930 and "history entry" in caplog.text
+    assert "the scan's history entry" in caplog.text
     c.keeper.fail.add("keep")
     w.edit(0, A, year=1931)
     w.scan(0)
@@ -723,3 +726,76 @@ def test_a_batch_run_without_a_reader_keeps_the_runs_rows():
     assert done.rows == {}
     w._take(1, r.ran(job, done))
     assert r.record.rows[A].fields["year"] == 1870
+
+
+def test_a_snapshot_past_a_message_goes_part_by_part_each_asked_in_turn():
+    """A8.10: the receiver asks each part once the one before came, so little waits to go."""
+    w = World(2, 38)
+    w.found(0, SONGS)
+    big = {
+        f"Many/{i:05} {'y' * 120}.flac": Row(
+            f"Many/{i:05} {'y' * 120}.flac", 9, "a" * 64, f"{i:064x}", "b" * 64, {"title": "x" * 40}
+        )
+        for i in range(9000)
+    }
+    w.copy(0).replica.base = replica.Base(replica.library_of(big))
+    w.empty(1)
+    w.connect(0, 1)
+    for _ in range(200):
+        w.step(50)
+        if w.copy(1).replica.base is not None:
+            break
+    assert len(w.copy(1).replica.base.library.files) == 9000
+
+
+def test_a_snapshot_that_cant_be_made_or_a_part_that_isnt_one_is_said(caplog):
+    w = two(39)
+    r0, r1, conn = w.copy(0).replica, w.copy(1).replica, w.conns[0]
+    huge = {"x.flac": Row("x.flac", 1, "a" * 64, "c" * 64, "b" * 64, {"title": "z" * (2 << 20)})}
+    r0.base = replica.Base(replica.library_of(huge))
+    assert "none" in r0.receive(conn, {"type": replica.ASK, "part": 0}, False).send[conn][0]
+    assert "couldn't be made" in caplog.text
+    r1.want = replica.BACK
+    r1.links[conn].gather = record.Assembler()
+    out = r1.receive(conn, {"type": record.TYPE, "part": 3, "parts": 2}, False)
+    assert "refused" in caplog.text and r1.links[conn].gather is None and not out.send
+
+
+def test_an_edit_made_here_meanwhile_stops_the_batch_for_a_scan_and_is_logged():
+    """A8.13: a file changed must still be what the record says; else a scan first, and the
+    edit made here is logged, never written over."""
+    w = two(40)
+    w.edit(1, A, title="Here")  # on Laptop's disk, its scan not yet run
+    w.edit(0, A, year=1850)
+    w.scan(0)
+    w.settle()
+    assert w.disk(0) == w.disk(1)
+    assert w.disk(1)[A][1] == {"title": "Here", "year": 1850}
+
+
+def test_what_a_run_couldnt_write_or_read_back_and_a_fill_plans_taker_failing(caplog):
+    w = World(2, 41)
+    w.found(0, SONGS)
+    c = w.empty(1)
+
+    def failing(plan):
+        raise RuntimeError("the comparison isn't there")
+
+    c.replica.on_plan = failing
+    w.connect(0, 1)
+    w.settle()
+    assert "couldn't be handed on" in caplog.text
+    r = c.replica
+    w.value(0, "settings", {"setting": "q.r", "value": 1})
+    w.step(10_000)
+    r.due = True
+    job = dataclasses.replace(r.batch(), values={(merge.SETTING, "q.r"): 1})
+
+    def write(scope, key, value):
+        raise OSError("read-only")
+
+    done = job.run(c.disk, write, lambda p: None)
+    assert "read-only" in caplog.text and not done.values
+    gone = replica.Done(done.ran, {}, {A: None})
+    w._take(1, r.ran(job, gone))
+    assert A not in r.record.rows
