@@ -164,7 +164,8 @@ _root = ROOT  # the folder test ids are relative to: pytest's rootdir (pytest_co
 # (Qt's event loop, QML incubating, child processes, PulseAudio, the disk, sync over loopback), so
 # a worker per core left the cores idle part of the time; the speed tests run alone, after, so the
 # extra workers never touch what they time. MUSIKATA_WORKERS as a number still wins: the scripts
-# pass it to -n as it is, and only `auto` comes here.
+# pass it to -n as it is, and only `auto` comes here. The hook is xdist's: optional, so a run
+# without xdist (`-p no:xdist`) doesn't stop at a hook pytest doesn't know.
 def auto_workers(cores):
     """The workers `-n auto` starts on `cores` cores: 1.5 a core, halves rounded up, at least 1."""
     return max(1, (3 * cores + 1) // 2)
@@ -177,6 +178,7 @@ def cores():
     return os.cpu_count() or 1
 
 
+@pytest.hookimpl(optionalhook=True)
 def pytest_xdist_auto_num_workers(config):
     return auto_workers(cores())
 

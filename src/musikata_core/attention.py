@@ -843,22 +843,37 @@ def dismissed(
     return out
 
 
+def follows(moves: Sequence[tuple[str, str]], kept: Callable[[str], bool]) -> dict[str, str]:
+    """Where the dismissals about each folder the moves (old and new paths under the root) left
+    follow: to the folder most of its files went to (the first of those as many), for each folder
+    that holds no song once they are made (`kept(folder)` false) and isn't that folder itself.
+    The one rule of the local follow (`followed`) and of the one logged with the save for the other
+    copies (sync.journal.followed, R20.24)."""
+    went: dict[str, Counter[str]] = {}
+    for old, new in moves:
+        went.setdefault(old.rpartition("/")[0], Counter())[new.rpartition("/")[0]] += 1
+    out: dict[str, str] = {}
+    for old, to in went.items():
+        dest = to.most_common(1)[0][0]
+        if dest != old and not kept(old):
+            out[old] = dest
+    return out
+
+
 def followed(c: sqlite3.Connection, moves: Sequence[tuple[str, str]]) -> list[Dismissal]:
     """In the writer's transaction, once files MusiKata moved (R12) are followed in the index
     (organize.index_moves): the dismissals about an album's or a folder's songs (BY_ALBUM) whose
     folder the moves (old and new paths under the root) left with no song, made anew about the
-    folder most of its songs went to, with their kind, file time and when they were dismissed, and
-    put in the index (rootfiles.load_ignored); those made, for ignored.json. A dismissal about a
-    song follows it by its audio hash already (A2.8)."""
-    went: dict[str, Counter[str]] = {}
-    for old, new in moves:
-        went.setdefault(old.rpartition("/")[0], Counter())[new.rpartition("/")[0]] += 1
+    folder most of its songs went to (`follows`), with their kind, file time and when they were
+    dismissed, and put in the index (rootfiles.load_ignored); those made, for ignored.json. A
+    dismissal about a song follows it by its audio hash already (A2.8)."""
+
+    def kept(folder: str) -> bool:
+        found = c.execute("SELECT 1 FROM song WHERE folder = ? LIMIT 1", (folder,)).fetchone()
+        return found is not None
+
     out: list[Dismissal] = []
-    for old, to in went.items():
-        dest = to.most_common(1)[0][0]
-        if dest == old or c.execute("SELECT 1 FROM song WHERE folder = ? LIMIT 1",
-                                    (old,)).fetchone():  # fmt: skip
-            continue
+    for old, dest in follows(moves, kept).items():
         marks = ", ".join("?" * len(BY_ALBUM))
         for kind, hash_, modified, changed in c.execute(
             f"SELECT kind, hash, modified, changed FROM ignored WHERE about = ?"

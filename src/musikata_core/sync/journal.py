@@ -33,6 +33,13 @@ other in the log, each marked `part` (its place and their count, `[2, 3]`), and 
 them only once it holds them all (`complete`), so the save lands as one. A save of one entry has no
 `part`.
 
+**Dismissals follow a folder** (R20.24, decision 6 of Dec 12): a dismissal about an album's folder
+is keyed by the folder, so when a save's moves (Organize, an Undo) leave a folder with no song,
+the dismissals about it in effect (`folder_dismissals`, from `ignored.json`) are logged with the
+save (`followed`): each dismissed under the key of the folder most of its files went to and
+restored under the old one's, by the rule the local follow keeps them by (`attention.follows`),
+so every copy follows as this one does.
+
 **The journal** (`Journal`) is the one handle the app's saves log through: it holds nothing until
 sync's engine hands it the log, its keeper and the record (`attach`), and logs only while the
 library is paired (`paired`); sync off or paused logs all the same (R20.13), as only the exchange
@@ -61,7 +68,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any
 
-from musikata_core import art, history, rootfiles, scanner
+from musikata_core import art, attention, history, rootfiles, scanner
 from musikata_core.art import ImageWritten
 from musikata_core.organize import Moved, Trashed
 from musikata_core.sync import apply
@@ -404,6 +411,50 @@ def restored(key: str) -> Wrote:
     return Wrote(logs.RESTORE, {"key": key})
 
 
+def followed(
+    wrote: Sequence[Wrote], rows: Mapping[str, Row], standing: Callable[[str], bool]
+) -> list[Wrote]:
+    """The dismissals a save's moves carry along (the module's "Dismissals follow a folder"): for
+    each folder the moves leave with no song (none of the record's songs `rows` there but those
+    the save moved away or trashed, and none moved in), to the folder most of its files went to
+    (`attention.follows`, the local follow's rule), each dismissal about the old folder in effect
+    (`standing(key)`) dismissed under the new folder's key and restored under the old one's."""
+    moves = [(str(w.change["from"]), str(w.change["to"])) for w in wrote if w.kind == logs.MOVE]
+    if not moves:
+        return []
+    record = {nfc(p): r for p, r in rows.items()}
+    gone = {nfc(old) for old, _ in moves}
+    gone |= {nfc(str(w.change["path"])) for w in wrote if w.kind == logs.TRASH}
+    songs = {p.rpartition("/")[0] for p, r in record.items() if r.song and p not in gone}
+    songs |= {nfc(new).rpartition("/")[0] for old, new in moves
+              if (r := record.get(nfc(old))) is None or r.song}  # fmt: skip
+    dismiss: list[Wrote] = []
+    restore: list[Wrote] = []
+    for old, dest in attention.follows(moves, lambda folder: nfc(folder) in songs).items():
+        for kind in attention.BY_ALBUM:
+            key = dismissal_key(kind, about=attention.folder_about(old))
+            if standing(key):
+                dismiss.append(dismissed(dismissal_key(kind, about=attention.folder_about(dest))))
+                restore.append(restored(key))
+    return dismiss + restore
+
+
+def folder_dismissals(root: str) -> Callable[[str], bool]:
+    """Whether a key is a dismissal about a folder (attention.BY_ALBUM) in effect in the root's
+    ignored.json (the newest of its kind and folder, a restoral over the dismissal it undoes): what
+    a save's moves carry along (`followed`). None in a root with no ignored.json."""
+    found = rootfiles.read_ignored(rootfiles.ignored_of(root))
+    newest: dict[tuple[str, str], rootfiles.Dismissal] = {}
+    for d in found.entries if found is not None else ():
+        if d.kind in attention.BY_ALBUM:
+            there = newest.get((d.kind, d.about))
+            if there is None or d.changed >= there.changed:
+                newest[(d.kind, d.about)] = d
+    keys = {dismissal_key(k, about=a) for (k, a), d in newest.items()
+            if d.modified != attention.RESTORED}  # fmt: skip
+    return keys.__contains__
+
+
 # ---------- the entries of a save
 
 
@@ -659,7 +710,12 @@ class Journal:
         while not `logging`."""
         if not saved or not self.logging:
             return Logged()
-        return self.log(reported(root, saved, whole=whole, look=self.rows()))
+        wrote = reported(root, saved, whole=whole, look=self.rows())
+        if any(w.kind == logs.MOVE for w in wrote):  # the dismissals its moves carry along
+            rec = self.record
+            rows = dict(rec.rows) if rec is not None else {}
+            wrote += followed(wrote, rows, folder_dismissals(root))
+        return self.log(wrote)
 
     def log(self, wrote: Sequence[Wrote], most: int = SPLIT_AT) -> Logged:
         """The changes of one save, or one value kept, logged as its entries (`parts`), each made

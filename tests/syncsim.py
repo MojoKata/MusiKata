@@ -83,6 +83,7 @@ import errno
 import hashlib
 import heapq
 import json
+import os
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -240,7 +241,10 @@ class FakeDisk:
     name is kept in its form (`stored`: macOS's NFD) and a new one goes into the folder already
     there under another case, and a name it refuses is refused (EINVAL, counted in `bad_names`:
     never, as the plan writes only what every copy can make). Without, it is the disk #207's
-    tests were written for: exact paths, a name taken by its name key."""
+    tests were written for: exact paths, a name taken by its name key. A folder is renamed in
+    case only (`respell`, decision 3 of Dec 12) where the traits set case aside, in one rename,
+    or with `case_direct` false through a half-way name (each rename an operation), never over
+    another folder; `mend` finishes one a crash cut short."""
 
     def __init__(
         self,
@@ -276,6 +280,7 @@ class FakeDisk:
         self.unchecked: list[str] = []
         self.emptied = False  # its trash emptied: it restores and serves nothing from there
         self.away_links: set[str] = set()  # linked folders not reached
+        self.case_direct = True  # a rename of case only made in one rename
 
     def _op(self, kind: str, path: str) -> None:
         if self.crash_at is not None and self.ops >= self.crash_at:
@@ -389,8 +394,8 @@ class FakeDisk:
         self._op("move", path)
         at = self._at(path)
         self._free(to, but=at)
+        new = self._spelled(to)  # into its folder as the disk spells it, the file itself there
         f = self.files.pop(at)
-        new = self._spelled(to)
         self.files[new] = f
         if at in self.mtime:
             self.mtime[new] = self.mtime.pop(at)
@@ -415,6 +420,62 @@ class FakeDisk:
             dataclasses.replace(f, sha256=whole, nonsound=step.file.nonsound)
         )
 
+    def _folders(self) -> dict[str, str]:
+        """Each folder the disk holds, by the name it holds it under (`held`)."""
+        assert self.traits is not None
+        return {self.traits.held(f): f for q in self.files for f in _folders_of(q)}
+
+    def _renamed(self, at: str, to: str) -> None:
+        if any(q == to or q.startswith(to + "/") for q in self.files):
+            self.refused += 1
+            raise FileExistsError(errno.EEXIST, "a folder is there", to)
+        for q in [q for q in self.files if q.startswith(at + "/")]:
+            new = to + q[len(at) :]
+            self.files[new] = self.files.pop(q)
+            if q in self.mtime:
+                self.mtime[new] = self.mtime.pop(q)
+
+    def respell(self, path: str, to: str) -> bool:
+        t = self.traits
+        if t is None or t.case:
+            return False  # two spellings, two folders
+        at = self._folders().get(t.held(path))
+        if at is None:
+            return False
+        parent, _, old = at.rpartition("/")
+        name = t.stored(to.rpartition("/")[2])
+        new = f"{parent}/{name}" if parent else name
+        if at == new:
+            return True
+        self._op("folder", path)
+        if not self.case_direct:
+            half = apply.CASE_HALF.format(old)
+            half = f"{parent}/{half}" if parent else half
+            if t.held(half) in self._folders():
+                self.refused += 1
+                raise FileExistsError(errno.EEXIST, "a folder is there", half)
+            self._renamed(at, half)
+            self._op("folder", half)
+            at = half
+        self._renamed(at, new)
+        return True
+
+    def mend(self, path: str, to: str) -> str | None:
+        t = self.traits
+        if t is None or t.case:
+            return None
+        folders = self._folders()
+        up, _, old = path.rpartition("/")
+        parent = folders.get(t.held(up), up) if up else ""
+        half = apply.CASE_HALF.format(old)
+        half = f"{parent}/{half}" if parent else half
+        name = t.stored(to.rpartition("/")[2])
+        new = f"{parent}/{name}" if parent else name
+        if half in folders.values() and t.held(new) not in folders:
+            self._renamed(half, new)
+        now = self._folders().get(t.held(new))
+        return None if now is None else to if now == new else path
+
     def write_tags(self, path: str, fields: dict[str, object]) -> None:
         self._op("tags", path)
         at = self._at(path)
@@ -428,6 +489,31 @@ class FakeDisk:
         if not self.transfer or f.hash is None or not f.fields:
             return f
         return dataclasses.replace(f, sha256=digest(f"{f.hash} {merge.canonical(dict(f.fields))}"))
+
+
+def case_blind(folder: str | os.PathLike[str]) -> bool:
+    """Whether the disk `folder` is on sets case aside (APFS and NTFS as most hold them, exFAT):
+    a file made there found under its name in another case. The real-disk tests (`realdisk`) of
+    what only such a disk shows run for real where it does (CI's macOS runner) and are skipped
+    elsewhere."""
+    probe = os.path.join(folder, ".Case-Probe")
+    with open(probe, "w"):
+        pass
+    try:
+        return os.path.exists(os.path.join(folder, ".case-probe"))
+    finally:
+        os.remove(probe)
+
+
+def forms_one(folder: str | os.PathLike[str]) -> bool:
+    """Whether the disk `folder` is on opens a name in NFC and in NFD as one file (APFS, HFS+)."""
+    probe = os.path.join(folder, ".form-probe-\u00e9")
+    with open(probe, "w"):
+        pass
+    try:
+        return os.path.exists(os.path.join(folder, ".form-probe-e\u0301"))
+    finally:
+        os.remove(probe)
 
 
 def _folders_of(path: str) -> list[str]:
@@ -1145,7 +1231,8 @@ class Sim:
                 self.log.append(f"{i} crashes: {e}")
                 c.disk.crash_at = None
                 if c.disk.batch is not None:  # the next start: batch.json read back
-                    rows = apply.recover(apply.batch_of(c.disk.batch), c.record.rows, c.disk.look)
+                    rows = apply.recover(apply.batch_of(c.disk.batch), c.record.rows, c.disk.look,
+                                         respelled=c.disk.mend)  # fmt: skip
                     one = c.disk.traits.held if c.disk.traits is not None else (lambda q: q)
                     assert {one(q) for q in rows} == {one(q) for q in c.disk.files}, (
                         "the recovered record isn't the disk"
@@ -1216,14 +1303,15 @@ class Sim:
                 files[path] = dataclasses.replace(
                     files[path], fields={k: v for k, v in fields.items() if v is not None}
                 )
-            elif kind == logs.MOVE and x["from"] in files:
-                files[str(x["to"])] = files.pop(str(x["from"]))
+            elif kind == logs.MOVE and x["from"] in files:  # into a folder as the disk spells it
+                to = c.disk._spelled(str(x["to"]))
+                files[to] = files.pop(str(x["from"]))
             elif kind == logs.TRASH and path in files:
                 gone = files.pop(path)
                 c.disk.trashed.append((path, gone))
                 c.trash.append(gone)
             elif kind == logs.FILE:
-                files[path] = self._file(x, at)
+                files[c.disk._spelled(path)] = self._file(x, at)
             elif kind == logs.REPLACE and path in files:
                 old = files.pop(path)
                 c.disk.trashed.append((path, old))
@@ -1259,6 +1347,29 @@ class Sim:
     def move(self, i: int, path: str, to: str) -> logs.Entry:
         song = self._song(i, path)
         return self.change(i, logs.MOVE, [{"from": path, "to": to, "hash": song["hash"]}])
+
+    def organize(self, i: int, moves: dict[str, str]) -> list[logs.Entry]:
+        """Copy `i` moves files as Organize does (R12), one save: written to its disk, then logged
+        through the journal with the dismissals its moves carry along (`journal.followed`,
+        decision 6 of Dec 12: each about a folder left with no song, restored there and dismissed
+        where its songs went), the copy's own dismissals those its values hold."""
+        c = self.copies[i]
+        assert c.record is not None
+        wrote = [journal.Wrote(logs.MOVE, {"from": p, "to": to, "hash": self._song(i, p)["hash"]})
+                 for p, to in moves.items()]  # fmt: skip
+        self._save(c, logs.MOVE, [dict(w.change) for w in wrote])
+
+        def standing(key: str) -> bool:
+            return c.folder.values.get((merge.DISMISSED, key)) is True
+
+        wrote += journal.followed(wrote, c.record.rows, standing)
+        j = journal.Journal(now_ms=c.clock.ms, name=lambda: c.name)
+        j.attach(c.log, c.keeper, c.computer, record=c.record, look=c.disk.look)
+        got = j.log(wrote)
+        assert got.entries and not got.stopped, got.stopped
+        c.record = j.record
+        self.saves += 1
+        return [self._logged(i, e) for e in got.entries]
 
     def trash(self, i: int, path: str) -> logs.Entry:
         return self.change(i, logs.TRASH, [self._song(i, path)])
@@ -1346,6 +1457,8 @@ class Sim:
         record taken from it."""
         c = self.copies[i]
         assert c.record is not None
+        if c.disk.traits is not None:  # its folders compared as its filesystem names them
+            kw.setdefault("folder_key", c.disk.traits.held)
         diff = record.difference(
             c.record.rows, dict(rows_of(files)), whole=lambda p: files[p].sha256, **kw
         )  # type: ignore[arg-type]

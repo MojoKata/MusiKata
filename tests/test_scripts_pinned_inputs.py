@@ -30,6 +30,7 @@ FILES = [
     "scripts/test-tier1.sh",
     "scripts/test-tour.sh",
     "scripts/test-mutate.sh",
+    "scripts/test-realdisk.sh",
 ]
 
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}(?![0-9a-z])")

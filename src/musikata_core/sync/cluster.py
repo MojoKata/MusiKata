@@ -971,15 +971,18 @@ class Records:
                 work += self._chain(r.signer, c.known_depth, c.introductions_of)
             if isinstance(r, Introduction):
                 brought.add(r.newcomer)
-                if r.computer not in lined:  # each id's line once: the others under it, and
-                    lined.add(r.computer)  # the removals of their keys
-                    others = [i.newcomer for i in under[r.computer]]
+                if r.computer not in lined:  # each id's line once: the others under it
+                    lined.add(r.computer)
                     work += [i for i in under[r.computer] if i.newcomer != r.newcomer]
-                    if r.computer == self.founding.computer:  # the founder's id: its key too
-                        others.append(self.founding.signer)
-                    for k in others:
-                        if k != r.newcomer:
-                            work += c.removals_of.get(k, ())
+                # and for each introduction, the removals of the id's other keys: a chain may
+                # pass through two keys of one id (an old key introduced the introducer of its
+                # new one), and the new one counts only with the old one's removal
+                others = [i.newcomer for i in under[r.computer]]
+                if r.computer == self.founding.computer:  # the founder's id: its key too
+                    others.append(self.founding.signer)
+                for k in others:
+                    if k != r.newcomer:
+                        work += c.removals_of.get(k, ())
         return tuple(out.values())
 
     def removals_of_id(self, computer: str) -> tuple[Record, ...]:
