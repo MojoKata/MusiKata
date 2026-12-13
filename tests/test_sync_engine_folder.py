@@ -10,6 +10,7 @@ through the sessions, the batches and scans on the folder's thread, the files on
 (testing.md, "Sync": "a few runs of two MusiKata cores over real TLS on loopback")."""
 
 import contextlib
+import dataclasses
 import hashlib
 import json
 import os
@@ -31,7 +32,7 @@ from test_sync_engine import (  # noqa: F401 (fixtures)
 from waits import WAIT_S
 
 from musikata_core import scanner, settings
-from musikata_core.sync import apply, folder, merge, record, store
+from musikata_core.sync import apply, claim, folder, merge, record, store
 from musikata_core.sync import journal as journals
 from musikata_core.sync import log as logs
 from musikata_core.sync.engine import CLOSE
@@ -360,13 +361,19 @@ def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):
     for i, path in enumerate(SONGS):
         wav(os.path.join(studio_folder.root, path), i + 1, title=f"Song {i + 1}")
     studio = engine(make, "Studio", studio_folder, trash=trasher(tmp_path, "Studio"), journal=j)
-    laptop = engine(make, "Laptop", trash=trasher(tmp_path, "Laptop"))
+    plans = []
+
+    def taker(plan):
+        plans.append(plan)
+        raise RuntimeError("no comparison yet")
+
+    laptop = engine(make, "Laptop", trash=trasher(tmp_path, "Laptop"), on_plan=taker)
     pair_by_address(studio, laptop, "Studio", "Laptop")
     studio.answer(CLOSE)
     laptop.answer(CLOSE)
     s_root, l_root = studio._root.root, laptop._root.root
     assert advancing(studio, lambda: songs_of(l_root) == songs_of(s_root))
-    assert wait_until(lambda: j.logging)
+    assert wait_until(lambda: j.logging) and len(plans) == 1
     # a save: a song moved, logged through the journal, its row's fingerprint kept
     new = "Moved/01 Tidewater.wav"
     os.makedirs(os.path.join(s_root, "Moved"))
@@ -392,6 +399,30 @@ def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):
     assert os.path.exists(os.path.join(store.sync_dir(s_root), "shared", f"{IDS['Studio']}.json"))
     studio.sync_from_here()
     assert wait_until(lambda: studio.state().claimed_by == "")
+    # a claim naming no member is taken at once, the record handed over (A8.18)
+    studio.call(
+        lambda: setattr(
+            studio.replica,
+            "record",
+            dataclasses.replace(studio.replica.record, computer=IDS["Laptop"]),
+        )
+    )
+    with open(claim_file, "w") as f:
+        json.dump(
+            {"format": 1, "computer": "eeeeeeee-0000-4000-8000-000000000000", "counter": 1}, f
+        )
+    assert advancing(studio, lambda: studio.replica.record.computer == IDS["Studio"])
+    # a sharer's saves in its own file, read before a scan and logged as its entries
+    assert claim.save(
+        s_root, IDS["Laptop"], logs.SETTINGS, 0, "A setting", [{"setting": "c.d", "value": 7}]
+    )
+    studio.scan()
+    assert advancing(studio, lambda: studio.replica.record.shared.get(IDS["Laptop"]) == 1)
+    # the listings kept in listings.json, at most once a minute
+    held = apply.Hold(IDS["Laptop"], ((SONGS[1], "h"),), (), (("l" * 8, 1),), 0).listing
+    studio.call(lambda: setattr(studio.replica, "kept", (held,)))
+    listings_file = os.path.join(store.sync_dir(s_root), "listings.json")
+    assert advancing(studio, lambda: os.path.exists(listings_file))
     # the app's calls
     laptop.set_paused(True)
     assert wait_until(lambda: laptop.state().folder.paused)
@@ -403,3 +434,39 @@ def test_saves_through_the_journal_the_claim_and_the_apps_calls(make, tmp_path):
     assert wait_until(lambda: not laptop.state().folder.paused and laptop.config.limit == 5)
     copies = dict(laptop.state().copies)
     assert copies[IDS["Studio"]] in ("synced", "syncing")
+
+
+def test_a_sharers_save_goes_to_its_own_file_or_says_why_not(tmp_path):
+    """A8.18: while another holds the claim, a save is written to this computer's own file, and
+    one that can't be is said; nothing is logged here."""
+    j = journals.Journal(now_ms=lambda: 0, name=lambda: "Studio")
+    j.taken(None)  # not attached: nothing to take
+    kept = []
+    log_ = logs.Log("0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f")
+    j.attach(
+        log_,
+        store.LogFiles(str(tmp_path)),
+        IDS["Studio"],
+        sharing=lambda: True,
+        share=lambda part, name: kept.append((part.kind, name)) or len(kept) < 2,
+    )
+    w = journals.Wrote(logs.MOVE, {"from": "a.wav", "to": "b.wav", "hash": "a" * 64})
+    assert j.log([w]).stopped == "" and kept == [(logs.MOVE, "Studio")]
+    assert j.log([w]).stopped and log_.highest(log_.own) == 0
+
+
+def test_the_folders_files_that_cant_be_written_are_said(tmp_path, caplog):  # noqa: F811
+    from musikata_core.sync import aside as asides
+    from musikata_core.sync.engine import Config, Engine
+
+    root = music(tmp_path, "Studio", LIB)
+    e = Engine(str(tmp_path / "settings"), IDS["Studio"], Config(), root=root)
+    e._record_state = store.NEWER
+    rec = record.start(LIB, "0b6fd2a4-7c1e-4f3b-9e8d-2a1c5b7d9e0f", IDS["Studio"], ())
+    assert not e._save_record(rec)
+    e._aside_file = store.AsideFile(asides.Aside(), store.NEWER)
+    assert not e._save_aside(asides.Aside())
+    assert "newer" in caplog.text or "isn't written" in caplog.text
+    e._kick()  # no replica: nothing to do
+    assert e._saved_look("a.wav") is None
+    e._journal_saved(rec)

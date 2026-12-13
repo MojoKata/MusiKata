@@ -85,6 +85,7 @@ ASK_AGAIN_S = 30.0  # a copy that had no snapshot to give is asked again after t
 BASE_FORMAT = 1  # base.json's
 FILL, BACK = "fill", "back"  # why a snapshot is wanted: a first fill, or compared back in
 VALUES = "values"  # record.json's field: the values this copy's stores were last given
+VALUED = "valued"  # record.json's field: this copy's own log, its values counted to here
 ALIASES = "nonsound"  # record.json's field: each fingerprint a tag write left, to its library's
 WRITTEN = frozenset({merge.SETTING, merge.EXCLUDED, merge.RULE, merge.COLOUR, merge.LIST})
 
@@ -167,6 +168,30 @@ def written_values(rec: record.Record | None) -> dict[tuple[str, str], Any]:
 def with_values(rec: record.Record, values: Mapping[tuple[str, str], Any]) -> record.Record:
     kept = [[sc, k, v] for (sc, k), v in sorted(values.items())]
     return replace(rec, extra={**rec.extra, VALUES: kept})
+
+
+def own_values(
+    entries: Iterable[logs.Entry], identity: str, after: int
+) -> tuple[dict[tuple[str, str], Any], int]:
+    """The values this copy's own saves put in its stores (its log's entries past `after`, in
+    order: a setting, an exclusion, a rule, a colour, a list), and the last of its entries seen:
+    its stores hold them, whatever lands, until a batch writes another."""
+    out: dict[tuple[str, str], Any] = {}
+    last = after
+    for e in entries:
+        if e.log != identity or e.n <= after:
+            continue
+        last = max(last, e.n)
+        for c in e.obj.get("changes") or () if e.readable else ():
+            if not isinstance(c, dict):
+                continue
+            if e.kind == logs.PLAYLIST and isinstance(c.get("path"), str):
+                out[merge.LIST, merge.nfc(c["path"])] = c.get("lines")
+            elif e.kind in merge._VALUES:
+                scope, field_, value_of = merge._VALUES[e.kind]
+                if isinstance(c.get(field_), str):
+                    out[scope, merge.nfc(c[field_])] = value_of(c)
+    return out, last
 
 
 def values_due(
@@ -388,6 +413,8 @@ class Batch:
     computer: str
     outcome: merge.Outcome
     scanned: frozenset[str] = frozenset()
+    written: Mapping[tuple[str, str], Any] = field(default_factory=dict)  # the stores before
+    upto: int = 0  # this copy's own log, its values counted to here
 
     def run(
         self,
@@ -401,22 +428,19 @@ class Batch:
         ran = apply.run(self.plan, disk, self.rows, self.aside, library=self.library,
                         computer=self.computer, now=self.now, scanned=self.scanned)  # fmt: skip
         values: dict[tuple[str, str], Any] = {}
-        rows: dict[str, Row | None] = {}
-        if look is not None:  # each file it wrote read again: as the disk holds it
-            rows = {s.dest: look(s.dest) for s in ran.done if s.kind != apply.TRASH}
-        if ran.stopped in (apply.ROOT, apply.CLAIM):
-            return Done(ran, {}, rows)
-        for (scope, key), value in self.values.items():
-            try:
-                paths = write(scope, key, value)
-            except OSError as e:
-                log.warning("%s %s couldn't be written: %s", scope, key, e)
-                paths = None
-            if paths is None:
-                continue
-            values[scope, key] = value
-            if look is not None:
-                rows |= {p: look(p) for p in paths}
+        touched = [s.dest for s in ran.done if s.kind != apply.TRASH]
+        if ran.stopped not in (apply.ROOT, apply.CLAIM):
+            for (scope, key), value in self.values.items():
+                try:
+                    paths = write(scope, key, value)
+                except OSError as e:
+                    log.warning("%s %s couldn't be written: %s", scope, key, e)
+                    paths = None
+                if paths is not None:
+                    values[scope, key] = value
+                    touched += paths
+        # each file it wrote read again: as the disk holds it
+        rows = {p: look(p) for p in touched} if look is not None else {}
         return Done(ran, values, rows)
 
 
@@ -777,11 +801,15 @@ class Replica:
                        mine=self.computer, rule=rule)  # fmt: skip
         senders = sorted({e.computer for e in entries if e.computer and e.computer != self.computer
                           and self.log.applied.get(e.log, 0) < e.n})  # fmt: skip
-        values = values_due(out.library.values, written_values(self.record))
+        found = self.record.extra.get(VALUED)
+        mine, upto = own_values(entries, self.log.own, found if isinstance(found, int) else 0)
+        written = written_values(self.record) | mine
+        values = values_due(out.library.values, written)
         self.outcome, self.plan, self.busy = out, p, True
         self._listings(out, p, entries)
         return Batch(p, dict(self.record.rows), self.aside, applied, tuple(senders), values,
-                     self.now_ms(), self.library, self.computer, out)  # fmt: skip
+                     self.now_ms(), self.library, self.computer, out, written=written,
+                     upto=upto)  # fmt: skip
 
     def _planned(self, out: merge.Outcome) -> None:
         """A fill caught up (A8.12): what the folder holds planned against the library; what
@@ -839,8 +867,9 @@ class Replica:
                 r = replace(r, nonsound=logical)
             rows[p] = r
         rec = self.record.after(self.log, rows)
-        written = written_values(self.record) | dict(done.values)
-        self.keep_record(with_values(rec, written) if written else rec)
+        written = dict(job.written) | dict(done.values)
+        rec = with_values(rec, written) if written else rec
+        self.keep_record(replace(rec, extra={**rec.extra, VALUED: job.upto}))
         added = {k: c for k, c in self.aside.changes.items() if k not in job.aside.changes}
         kept = ran.aside.moot(job.plan.songs)
         self.aside = replace(kept, changes={**kept.changes, **added})

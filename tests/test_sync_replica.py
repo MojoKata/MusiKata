@@ -206,6 +206,10 @@ def test_any_scenario_leaves_every_copy_with_the_same_folder(seed, count):
     w.heal()
     assert w.disk(0) == w.disk(1) == w.disk(2)
     assert not any(w.copy(i).disk.unchecked for i in range(3))
+    landed = w.copy(0).replica.outcome.library.values
+    for i in range(3):  # each copy's stores hold the values that landed, the same everywhere
+        assert {k: v for k, v in w.copy(i).values.items() if k in landed} == dict(landed)
+        assert w.copy(i).replica.outcome.library.values == landed
 
 
 # ---------- the states, as tables (A8.19, R20.6, R20.7)
@@ -799,3 +803,47 @@ def test_what_a_run_couldnt_write_or_read_back_and_a_fill_plans_taker_failing(ca
     gone = replica.Done(done.ran, {}, {A: None})
     w._take(1, r.ran(job, gone))
     assert A not in r.record.rows
+
+
+def test_the_values_this_copys_own_saves_put_in_its_stores():
+    """Its stores hold them whatever lands, until a batch writes another."""
+    w = two(42)
+    r = w.copy(0).replica
+    me = w.copy(0).computer
+
+    def entry(kind, changes, n_time=0):
+        e = r.log.make(me, w.clock.ms + replicas.T0_MS, kind, "v", changes)
+        assert r._kept(e)
+        return e
+
+    es = [
+        entry("settings", [{"setting": "a.b", "value": 1}, "not a change", {"setting": 3}]),
+        entry("playlist", [{"path": "L.m3u8", "lines": []}, {"path": 4}]),
+        entry("tags", [{"path": A, "hash": SONGS[A].hash, "fields": {"year": 1}}]),
+    ]
+    got, last = replica.own_values(es, r.log.own, 0)
+    assert got == {(merge.SETTING, "a.b"): 1, (merge.LIST, "L.m3u8"): []}
+    assert last == es[-1].n
+    assert replica.own_values(es, r.log.own, last) == ({}, last)
+    assert replica.own_values(es, "another", 0) == ({}, 0)
+
+
+def test_a_batch_whose_files_keep_nothing_undo_could_put_back_writes_no_history(monkeypatch):
+    w = two(43)
+    before = list(w.copy(1).history)
+    monkeypatch.setattr(replica.journal, "received_entry", lambda *a: None)
+    w.edit(0, A, year=1840)
+    w.scan(0)
+    w.settle()
+    assert w.copy(1).history == before and "From Desktop" in w.copy(1).replica.shown().last
+
+
+def test_a_value_written_into_a_file_has_that_file_read_again():
+    w = two(44)
+    r = w.copy(1).replica
+    w.value(0, "playlist", {"path": "L.m3u8", "lines": []})
+    w.step(10_000)
+    r.due = True
+    job = dataclasses.replace(r.batch(), values={(merge.LIST, "L.m3u8"): []})
+    done = job.run(w.copy(1).disk, lambda scope, key, value: [key], lambda p: None)
+    assert done.rows == {"L.m3u8": None} and done.values

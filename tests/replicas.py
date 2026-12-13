@@ -387,7 +387,9 @@ class World:
             i = rng.randrange(len(self.copies))
             c = self.copy(i)
             files = sorted(c.disk.files)
-            what = rng.choice(["edit", "edit", "move", "add", "trash", "cut", "join", "crash"])
+            what = rng.choice(
+                ["edit", "edit", "move", "add", "trash", "cut", "join", "crash", "value"]
+            )
             if what == "edit" and files:
                 self.edit(i, rng.choice(files), year=rng.randrange(1990, 2000))
                 self.scan(i)
@@ -409,6 +411,16 @@ class World:
                 self.connect_all()
             elif what == "crash":
                 c.crash = rng.randrange(0, 4)
+            elif what == "value":  # a setting or an exclusion, as a copy's journal logs them
+                if rng.random() < 0.5:
+                    self.value(
+                        i,
+                        "settings",
+                        {"setting": "tags.history_days", "value": rng.randrange(1, 9)},
+                    )
+                else:
+                    kind = rng.choice(["exclude", "include"])
+                    self.value(i, kind, {"path": "Live"})
             self.clock.ms += rng.randrange(1, 2000)
             self.step(rng.randrange(0, 40))
 
