@@ -10,7 +10,6 @@ docs/mockups/README.md.
 """
 
 import io
-import itertools
 import math
 import os
 import random
@@ -5238,7 +5237,7 @@ def s05_settings_appearance(p):
             rect(p, x1, y1, wide, high, 10, "hover" if under else "input",
                  "accent" if on else "borderStrong" if under else "border", 1.8 if on else 1)
             own = {k: C[k] for k in ("cyan", "accent", "pink")}
-            C.update(zip(own, card["dark"]))
+            C.update({k: palettes.of(card["value"])["dark"][k] for k in own})
             waveform(p, x1 + 12, y1 + 8, wide - 24, 30, 0.75, seed=11)
             C.update(own)
             text(p, x1 + 12, y1 + 44, card["label"], 12, "text" if on or under else "muted", 600, h=18)
@@ -7099,12 +7098,10 @@ def render(name, fn):
     # 256 colours: the design tokens exactly, so a thin line of one (the green progress line) keeps its
     # colour, and the rest of the palette chosen from the picture
     tokens = {QColor(v).getRgb()[:3] for v in [*C.values(), *CCOL.values(), "#c9cdd8", "#ffffff", "#0b0d11"]}
-    if name.startswith("S05"):   # the palettes' cards: each one's gradient in seven steps
+    if name.startswith("S05"):   # the palettes' cards: each one's gradient in eight steps
         from musikata import palettes
         for card in palettes.cards():
-            a, b, c = (QColor(v).getRgb()[:3] for v in card["dark"])
-            for (u, v), t in itertools.product(((a, b), (b, c)), (0, 1 / 3, 2 / 3, 1)):
-                tokens.add(tuple(round(i + (j - i) * t) for i, j in zip(u, v)))
+            tokens.update(QColor(v).getRgb()[:3] for v in card["dark"][::2])
     tokens = sorted(tokens)
     chosen = rgb.quantize(256 - len(tokens)).getpalette()[:3 * (256 - len(tokens))]
     palette = Image.new("P", (1, 1))

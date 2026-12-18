@@ -14,11 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
-from PySide6.QtCore import QObject, Signal
-
 from musikata_core import settings
-from musikata_core.analysis.peaks import Peaks
 
 # each theme's colours, in this order, then its Genres tiles' eight
 TOKENS = (
@@ -148,30 +144,39 @@ def of(name: str) -> dict[str, Any]:
     return _PALETTES.get(name, _PALETTES[settings.PALETTE])
 
 
+# the cards' small waveform: its bars' heights, 0 to 1, a song's made-up shape, the same on each;
+# the first PLAYED of them in the palette's gradient. Plain bars, not the Waveform item (waveitem):
+# the cards are made again at each change, and an item made in Python is never let go (A5.3)
+BARS = (
+    0.36, 0.52, 0.74, 0.60, 0.48, 0.56, 0.50, 0.82, 1.00, 0.92, 0.70,
+    0.42, 0.30, 0.66, 0.88, 0.78, 0.58, 0.68, 0.46, 0.38, 0.30,
+)  # fmt: skip
+PLAYED = 16
+
+
+def blend(colours: list[str], at: float) -> str:
+    """The colour `at`, 0 to 1, of the visualizations' gradient through three, its middle at 0.6,
+    as the waveform's is (waveitem)."""
+    (a, b), share = (colours[:2], at / 0.6) if at < 0.6 else (colours[1:], (at - 0.6) / 0.4)
+    pairs = ((int(a[i : i + 2], 16), int(b[i : i + 2], 16)) for i in (1, 3, 5))
+    return "#" + "".join(f"{round(x + (y - x) * share):02x}" for x, y in pairs)
+
+
 def cards() -> list[dict[str, Any]]:
     """The picker's cards, in its order: each palette's value, its name, its colours in words
-    (the tooltip), and the gradient its small waveform is drawn in, in each theme."""
+    (the tooltip), and the colours of its small waveform's played bars in each theme."""
     return [
         {
             "value": name,
             "label": name.capitalize(),
             "tip": WORDS[name],
-            **{t: [of(name)[t][k] for k in TOKENS[:3]] for t in ("dark", "light")},
+            **{
+                theme: [
+                    blend([of(name)[theme][k] for k in TOKENS[:3]], i / (PLAYED - 1))
+                    for i in range(PLAYED)
+                ]
+                for theme in ("dark", "light")
+            },
         }
         for name in settings.PALETTES
     ]
-
-
-class Sample(QObject):
-    """The cards' small waveform, a source as the Waveform item takes one (waveitem): a song's
-    made-up shape, swelling twice, the same on every card."""
-
-    changed = Signal()
-
-    def __init__(self, parent: QObject | None = None) -> None:
-        super().__init__(parent)
-        at = np.linspace(0.0, 1.0, 48, dtype=np.float32)
-        swell = 0.35 + 0.45 * np.sin(np.pi * at) ** 2 + 0.2 * np.sin(np.pi * 5 * at) ** 2
-        beat = 0.75 + 0.25 * np.cos(np.arange(48) * 2.4)
-        top = (swell * beat).astype(np.float32)
-        self.peaks: Peaks = np.stack([top, -top], axis=1)

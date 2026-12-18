@@ -1732,7 +1732,6 @@ def first_start(env: Mapping[str, str]) -> FirstStart:
     their own for the main window that follows (A1.3), and the zoom keys (R13.8, R18.3) set its
     Text size as Settings' row does; it has no message to say the size in."""
     first = FirstRun(music_folder(home_of(env)), home_of(env))
-    waveitem.register()  # Settings' palette cards draw it (R13.8)
     engine = QQmlApplicationEngine()
     title_bar = TitleBar()  # its own header and buttons, as the main window's (R6.4)
     # the shared settings (R13.9), as a configured root's window would take them

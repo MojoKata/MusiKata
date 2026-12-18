@@ -42,7 +42,7 @@ from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent, QWheelEv
 from PySide6.QtTest import QTest
 from waits import WAIT
 
-from musikata import app, layout, miniplayer, resting, scaling, titlebar, tour, windows
+from musikata import app, layout, miniplayer, palettes, resting, scaling, titlebar, tour, windows
 from musikata.miniplayer import LAYOUTS, MARGIN, layout_named
 from musikata_core import art, scanner, settings
 from musikata_core.tags import AudioInfo, Tags
@@ -1905,7 +1905,11 @@ def test_the_pin_is_drawn_in_the_accent_while_on_and_white_over_a_cover(shell, q
     settle(window, qtbot)
     pin = tree.named(window.contentItem(), "miniPin", visible=True)[0]
     over = name in ("cover", "card")
-    colours = {"accentHi": "#c4b5fd", "muted": "#99a0b2", "white": "#ffffff"}  # R6.2's, dark
+    colours = {
+        "accentHi": palettes.of(settings.PALETTE)["dark"]["accentHi"],
+        "muted": "#99a0b2",
+        "white": "#ffffff",
+    }  # R6.2's, dark
     for _ in range(4):
         state = shell.mini.property("pin")
         at = pin.mapToScene(QPointF(0, 0))
@@ -1966,7 +1970,7 @@ def test_shuffle_and_repeat_on_over_a_cover_are_the_dark_themes_accent_in_the_li
         assert item.property("on"), name
         at = item.mapToScene(QPointF(0, 0))
         seen = inked(window.grabWindow(), (at.x(), at.y(), item.width(), item.height()))
-        assert near(seen, "#c4b5fd"), (name, seen.name())
+        assert near(seen, palettes.of(settings.PALETTE)["dark"]["accentHi"]), (name, seen.name())
 
 
 @pytest.mark.slow

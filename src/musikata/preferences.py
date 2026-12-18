@@ -310,7 +310,8 @@ def rows_of(group: str, state: State) -> list[dict[str, Any]]:
                  "choice", SHARED, value=look["theme"], options=_options(THEMES)),
             _row("appearance.palette", "Colour palette",
                  "The visualizations, progress, buttons and selection.", "palette", SHARED,
-                 value=look.get("palette", settings.PALETTE), options=palettes.cards(), wide=True),
+                 value=look.get("palette", settings.PALETTE), options=palettes.cards(),
+                 bars=list(palettes.BARS), wide=True),
             _row("appearance.analyzer_bands", "Analyzer bands",
                  "How many bands the 3D analyzer draws, from 32 Hz to 16 kHz.", "choice", SHARED,
                  value=look["analyzer_bands"], options=_options([(48, "48"), (96, "96"),
@@ -702,7 +703,6 @@ class Preferences(QObject):
         self._message = ""
         self._dark = self._work_out_dark()
         self._palette = self._chosen_palette()
-        self._sample = palettes.Sample(self)  # the palette cards' waveform
         look = state.shared["appearance"]
         # the wheel's smooth scrolling (R6.13), as every view of the window reads it
         self._scrolling = Scrolling(
@@ -981,7 +981,6 @@ class Preferences(QObject):
     themes = QtProperty(list, _get_themes, notify=changed)
     dark = QtProperty(bool, lambda self: self._dark, notify=darkChanged)
     palette = QtProperty(dict, lambda self: palettes.of(self._palette), notify=paletteChanged)
-    sample = QtProperty(QObject, lambda self: self._sample, constant=True)
     scrolling = QtProperty(QObject, lambda self: self._scrolling, constant=True)  # R6.13
     sync = QtProperty(QObject, lambda self: self._sync, constant=True)  # R13.12
     scrollTo = QtProperty(str, lambda self: self._scroll, notify=changed)  # noqa: N815  # a tour's

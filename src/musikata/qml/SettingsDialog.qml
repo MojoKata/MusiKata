@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import MusiKata
 import "."
 
 // The Settings dialog (R13.1, S01-settings-tags), a sheet over the main window as the app's
@@ -604,17 +603,25 @@ Item {
                                         Keys.onSpacePressed: pick()
                                         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: swatch.pick() }
-                                        Waveform {
+                                        Item {  // the small waveform
                                             x: 12
                                             y: 8
                                             width: swatch.width - 24
                                             height: 30
-                                            source: dialog.settings.sample
-                                            progress: 0.75
-                                            playedFrom: swatch.colours[0]
-                                            playedMid: swatch.colours[1]
-                                            playedTo: swatch.colours[2]
-                                            rest: Theme.borderStrong
+                                            Repeater {
+                                                model: row.modelData.bars
+                                                Rectangle {
+                                                    required property int index
+                                                    required property real modelData
+                                                    // on whole pixels, as the waveform's are, so each is as sharp as the next
+                                                    x: Math.round(index * parent.width / row.modelData.bars.length)
+                                                    y: 15 - height / 2
+                                                    width: 2
+                                                    height: 2 * Math.round(modelData * 15)
+                                                    radius: 1
+                                                    color: index < swatch.colours.length ? swatch.colours[index] : Theme.borderStrong
+                                                }
+                                            }
                                         }
                                         Text {
                                             x: 12

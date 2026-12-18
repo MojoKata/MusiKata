@@ -14,9 +14,8 @@ import sys
 import pytest
 import tree
 
-from musikata import palettes, tints, waveitem
+from musikata import palettes, tints
 from musikata_core import settings
-from musikata_core.analysis import peaks
 
 sys.path.insert(0, os.path.join(tree.QML, "..", "..", "..", "scripts"))
 import app_icon  # noqa: E402
@@ -158,14 +157,18 @@ def test_the_pickers_cards_are_the_palettes_in_order_each_with_its_gradient():
     cards = palettes.cards()
     assert [c["value"] for c in cards] == list(settings.PALETTES)
     assert [c["label"] for c in cards[:3]] == ["Ember", "Neon", "Ocean"]
-    assert cards[0]["dark"] == ["#ffd84d", "#fb8a45", "#e23d4f"]
     assert all(c["light"] != c["dark"] for c in cards)
     assert cards[0]["tip"] == "Yellow, orange and red" and len({c["tip"] for c in cards}) == 12
 
 
-def test_the_cards_waveform_is_a_shape_the_waveform_item_draws():
-    made = palettes.Sample()
-    heights = peaks.bars(made.peaks, 22)
-    assert made.peaks.shape == (48, 2) and heights.max() == 1.0 and heights.min() > 0.1
-    assert len(set(heights.round(2))) > 8  # a song's, not a block
-    assert waveitem.slots(73.7, 2.0, 1.3)[0] == 22  # as many as a card has room for
+def test_a_cards_waveform_is_bars_the_played_ones_in_the_palettes_gradient():
+    """Its ends are the gradient's, its middle the accent's, as the waveform's are; and the cards
+    hold no item made in Python, which a row made again would leave behind (A5.3)."""
+    assert len(palettes.BARS) == 21 and max(palettes.BARS) == 1.0 and min(palettes.BARS) > 0.2
+    for card, theme in itertools.product(palettes.cards(), THEMES):
+        own = palettes.of(card["value"])[theme]
+        drawn = card[theme]
+        assert len(drawn) == palettes.PLAYED < len(palettes.BARS)
+        assert (drawn[0], drawn[9], drawn[-1]) == (own["cyan"], own["accent"], own["pink"])
+    assert palettes.blend(["#000000", "#ffffff", "#ff0000"], 0.3) == "#808080"
+    assert "import MusiKata" not in tree.qml("SettingsDialog.qml")
