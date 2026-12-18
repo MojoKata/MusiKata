@@ -3,7 +3,7 @@ import QtQuick.Controls.Basic
 import "."
 
 // A genre in the Genres view (R9.1, G01-genres): a card tinted in the genre's own colour (one of
-// Theme's, the same for the genre wherever it is shown), its name, its songs and albums, and three
+// the palette's eight, R6.2.3, the same for the genre wherever it is shown), its name, its songs and albums, and three
 // of its covers overlapping. As Folders' tiles (FolderTile, R6.12.2): a click selects it (`tapped`,
 // with the keys held), a double click opens its page (`activated`); under the pointer, and while
 // it is selected, a round checkbox sits at its bottom right, clear of its name and covers
@@ -21,9 +21,7 @@ Item {
     required property int tone
     property bool selected: false
     property bool menuOpen: false
-    readonly property var tones: [Theme.accent, Theme.cyan, Theme.warn, Theme.pink, Theme.ok,
-                                  Theme.err, Theme.accentHi, Theme.progress]
-    readonly property color tint: tile.tones[tile.tone % tile.tones.length]
+    readonly property color tint: Theme.tiles[tile.tone % Theme.tiles.length]  // the palette's eight (R6.2.3)
     readonly property bool loading: {
         for (let i = 0; i < pieces.count; i++)
             if (pieces.itemAt(i) && pieces.itemAt(i).loading) return true
@@ -68,7 +66,7 @@ Item {
         width: tile.width - 36
         elide: Text.ElideRight
         text: tile.line
-        color: Theme.muted
+        color: Theme.cell  // muted falls under R18.4's 4.5:1 on the brightest tiles
         font { family: Theme.sans; pixelSize: 12 }
     }
     Repeater {  // three of its covers, overlapping

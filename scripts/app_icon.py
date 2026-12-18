@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """MusiKata's icon for each build: the sidebar's tile (src/musikata/qml/Sidebar.qml, R6.3), a
-rounded square in the accent's gradient with a waveform's bars, drawn at each size it is shown.
+rounded square in the default palette's gradient (R6.2.3: Ember's, whichever palette is chosen in
+the app) with a waveform's bars, drawn at each size it is shown.
 
     scripts/app_icon.py png OUT.png [SIZE]     the AppImage's (256 by default)
     scripts/app_icon.py ico OUT.ico            the Windows build's: 16 to 256 pixels
@@ -17,7 +18,7 @@ import sys
 
 # the sidebar's tile: 30 pixels square, radius 9, its gradient and its bars' heights
 TILE, RADIUS = 30.0, 9.0
-STOPS = ((0.0, "#22d3ee"), (0.55, "#a78bfa"), (1.0, "#f472b6"))  # Theme.cyan, accent, pink
+STOPS = ((0.0, "#e3bc26"), (0.55, "#fb8a45"), (1.0, "#e23d4f"))  # musikata.palettes.SYSTEM_ICON
 BARS = (6, 12, 17, 10, 14, 7)
 ICO_SIZES = (16, 24, 32, 48, 64, 128, 256)
 # the ICNS types that hold a PNG, by size (Apple's icns format)

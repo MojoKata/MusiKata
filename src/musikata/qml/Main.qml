@@ -147,6 +147,7 @@ Window {
                                   || win.shortcuts.opened
 
     Binding { target: Theme; property: "dark"; value: win.settings.dark }  // R6.2, R13.8
+    Binding { target: Theme; property: "palette"; value: win.settings.palette }  // R6.2.3
     Binding { target: Theme; property: "keys"; value: win.input }  // R18.2: the keys, the rings
     Binding { target: Theme; property: "keyboard"; value: win.input.keyboard }
     Binding { target: Theme; property: "tabbed"; value: win.input.tabbed }  // R11.4.2, R15.4

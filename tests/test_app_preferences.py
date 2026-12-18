@@ -22,10 +22,12 @@ import pytest
 import tree
 from fakes import FakeClock, FakeEngine, fill
 from PySide6.QtCore import QPointF, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtQml import QQmlProperty
 from PySide6.QtTest import QTest
 from waits import WAIT
 
-from musikata import app, layout, preferences, scaling, tour
+from musikata import app, layout, palettes, preferences, scaling, tour
 from musikata.miniplayer import MARGIN
 from musikata.preferences import ROOT, SHARED, Change, Hooks, Preferences, State
 from musikata_core import albums, db, nowplaying, settings
@@ -51,7 +53,7 @@ def test_the_groups_are_s01s_in_its_order_and_each_row_has_a_name_a_line_and_a_c
         "General", "Tags", "Path patterns", "Album art", "Playlists", "Playback", "Appearance",
         "Online", "Lyrics", "Sync",
     ]  # fmt: skip
-    kinds = {"choice", "switch", "number", "text", "list", "buttons", "menu"}
+    kinds = {"choice", "switch", "number", "text", "list", "buttons", "menu", "palette"}
     for group, _, _ in preferences.GROUPS:
         rows = preferences.rows_of(group, state())
         assert rows or group == "sync", group  # Sync's page is its own (musikata.sync)
@@ -179,6 +181,19 @@ def test_cycle_pattern_and_cymatic_cycle_are_rows_beside_cymatic_sand(qapp):
     prefs.set("appearance.cymatic_cycle", False)
     assert seen == [("appearance", {"cymatic_cycle_seconds": 60}),
                     ("appearance", {"cymatic_cycle": False})]  # fmt: skip
+
+
+def test_the_colour_palette_is_a_row_of_cards_under_theme_ember_to_start():
+    """R6.2.3, R13.8, #218: the twelve palettes, a card each, kept in the shared settings."""
+    keys = [r["key"] for r in preferences.rows_of("appearance", state())]
+    assert keys[:2] == ["appearance.theme", "appearance.palette"]
+    r = row("appearance", "appearance.palette")
+    assert (r["name"], r["kind"], r["file"], r["value"], r["later"], r["wide"]) == (
+        "Colour palette", "palette", SHARED, "ember", "", True)  # fmt: skip
+    assert r["options"] == palettes.cards()
+    assert preferences.change("appearance.palette", "volt", state()) == Change(
+        SHARED, "appearance", {"palette": "volt"})  # fmt: skip
+    assert preferences.change("appearance.palette", "dusk", state()).startswith("One of Ember, Ne")
 
 
 def test_a_root_whose_settings_cant_be_changed_shows_them_unchanged_and_says_why():
@@ -499,6 +514,19 @@ def test_a_root_change_is_given_to_its_consumers_and_kept_in_its_file_at_once(br
     b.set("patterns.organize", "{artist}/{title}")
     assert b.state.typed == {} and seen.kept[-1].fields == {"organize": "{artist}/{title}"}
     qtbot.waitUntil(lambda: b.state.example == "e.g. {artist}/{title}", timeout=WAIT)
+
+
+def test_a_palette_chosen_is_given_to_the_theme_and_a_theme_chosen_leaves_it(bridge, qtbot):
+    b, seen = bridge(system=lambda: "dark")
+    assert b.property("palette") == palettes.of("ember")
+    with qtbot.waitSignal(b.paletteChanged, timeout=WAIT):
+        b.set("appearance.palette", "ocean")
+    assert b.property("palette") == palettes.of("ocean")
+    assert seen.shared == [("appearance", {"palette": "ocean"})]
+    with qtbot.assertNotEmitted(b.paletteChanged):
+        b.setTheme("light")
+        b.set("appearance.palette", "dusk")
+    assert b.property("palette") == palettes.of("ocean") and len(seen.shared) == 2
 
 
 def test_a_shared_change_is_given_to_the_app_and_the_theme_follows_the_system(bridge, qtbot):
@@ -834,6 +862,56 @@ def test_every_group_loads_with_no_warning_and_its_text_in_its_boxes(shell, qtbo
     prefs.editGenres()
     settle(shell, qtbot)
     assert find(shell, "genreSheet").isVisible() and layout.faults(shell.window) == []
+    assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
+
+
+@pytest.mark.slow
+def test_a_palettes_card_recolours_the_window_at_once_and_is_kept(shell, qtbot, tmp_path, qtlog):
+    """R6.2.3, R13.8: a click on a card, or Space on it, which keeps the focus; the window's icon
+    and what is in the accent follow, in both themes; the shared settings.json says which."""
+    prefs = shell.prefs
+    prefs.setTheme("dark")
+    prefs.go({"settings": "appearance"})
+    settle(shell, qtbot)
+
+    def edge(name):
+        return QQmlProperty(find(shell, f"palette_{name}"), "border.color").read().name()
+
+    def icon():  # the sidebar's tile at its left edge, the dialog closed over it
+        prefs.close()
+        logo = find(shell, "sideLogo")
+        at = logo.mapToScene(QPointF(0.5, logo.height() / 2)).toPoint()
+        drawn = shell.window.grabWindow().pixelColor(at)
+        prefs.open()
+        return drawn
+
+    def near(colour, wanted):
+        rgb = zip(colour.getRgb()[:3], QColor(wanted).getRgb()[:3], strict=True)
+        return all(abs(a - b) <= 20 for a, b in rgb)  # a pixel or two into the gradient
+
+    ember, neon, volt = (palettes.of(n) for n in ("ember", "neon", "volt"))
+    assert edge("ember") == ember["dark"]["accent"]
+    assert near(icon(), ember["icon"][0])
+    click(shell, find(shell, "palette_neon"))
+    qtbot.waitUntil(lambda: edge("neon") == neon["dark"]["accent"], timeout=WAIT)
+    assert near(icon(), neon["icon"][0]) and edge("ember") != ember["dark"]["accent"]
+    prefs.setTheme("light")
+    qtbot.waitUntil(lambda: edge("neon") == neon["light"]["accent"], timeout=WAIT)
+    assert near(icon(), neon["icon"][0])  # the same in both themes
+    find(shell, "palette_volt").forceActiveFocus()
+    QTest.keyClick(shell.window, Qt.Key.Key_Space)
+    qtbot.waitUntil(lambda: find(shell, "palette_volt").hasActiveFocus(), timeout=WAIT)
+    assert prefs.property("palette") == volt and near(icon(), volt["icon"][0])
+
+    def kept():
+        path = settings.shared_path(shell_env(tmp_path))
+        return settings.load(path, str(tmp_path)).appearance.palette == "volt"
+
+    qtbot.waitUntil(kept, timeout=WAIT)  # written on the keeping thread
+    for size in (tour.SHOT, (960, 600)):  # six cards to a row, then four
+        shell.window.resize(*size)
+        settle(shell, qtbot)
+        assert layout.faults(shell.window) == [], size
     assert [r.message for r in qtlog.records if "qml" in r.message.lower()] == []
 
 

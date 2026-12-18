@@ -1,12 +1,14 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import MusiKata
 import "."
 
 // The Settings dialog (R13.1, S01-settings-tags), a sheet over the main window as the app's
 // dialogs are (R6.8): "Settings" and its ×, the groups down the left, the chosen group's title with
 // the pill saying which settings file it is in (R13.9; on each row instead where a group's rows are
 // in both), then its rows, each a name, the line saying what it does and its control: a choice of
-// a few (S01's segments), a switch, a number, a text, a menu (the output device), buttons, or a
+// a few (S01's segments), a switch, a number, a text, a menu (the output device), buttons, the
+// colour palettes' cards (S05, R13.8), each with a small waveform in its colours, or a
 // list with Add, ↑, ↓ and × (Folders to skip, the articles, the user's path patterns). A change
 // takes effect at once; there is no Save button. A row whose effect comes later carries a Later
 // pill saying so. Genre list › Edit list… opens a sheet over it of the list, one genre a line
@@ -563,6 +565,77 @@ Item {
                                     dialog.settings.set(row.modelData.key, text)
                                 }
                             }
+                            Grid {  // the colour palettes, a card each (R6.2.3)
+                                id: cards
+                                visible: row.modelData.kind === "palette"
+                                columns: width >= 600 ? 6 : width >= 400 ? 4 : 3  // the rows full
+                                spacing: 10
+                                width: listBox.width
+                                function chosenCard() {
+                                    const at = row.modelData.options.findIndex(o => o.value === row.modelData.value)
+                                    return at < 0 ? null : cardOf.itemAt(at)
+                                }
+                                Repeater {
+                                    id: cardOf
+                                    model: row.modelData.kind === "palette" ? row.modelData.options : []
+                                    Rectangle {
+                                        id: swatch
+                                        required property var modelData
+                                        readonly property bool chosen: modelData.value === row.modelData.value
+                                        readonly property var colours: Theme.dark ? modelData.dark : modelData.light
+                                        objectName: "palette_" + modelData.value
+                                        width: (cards.width - (cards.columns - 1) * cards.spacing) / cards.columns
+                                        height: 70
+                                        radius: 10
+                                        color: cardHover.hovered ? Theme.hover : Theme.input
+                                        border.width: chosen || (Theme.keyboard && activeFocus) ? 2 : 1
+                                        border.color: (Theme.keyboard && activeFocus) ? Theme.accentHi : chosen ? Theme.accent
+                                                      : cardHover.hovered ? Theme.borderStrong : Theme.border
+                                        activeFocusOnTab: true
+                                        Accessible.role: Accessible.RadioButton
+                                        Accessible.name: modelData.label
+                                        Accessible.checkable: true
+                                        Accessible.checked: chosen
+                                        Accessible.description: modelData.tip
+                                        ToolTip.visible: cardHover.hovered
+                                        ToolTip.text: modelData.tip
+                                        ToolTip.delay: 400
+                                        function pick() { dialog.focusKey = row.modelData.key; dialog.settings.set(row.modelData.key, swatch.modelData.value) }
+                                        Keys.onSpacePressed: pick()
+                                        HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
+                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: swatch.pick() }
+                                        Waveform {
+                                            x: 12
+                                            y: 8
+                                            width: swatch.width - 24
+                                            height: 30
+                                            source: dialog.settings.sample
+                                            progress: 0.75
+                                            playedFrom: swatch.colours[0]
+                                            playedMid: swatch.colours[1]
+                                            playedTo: swatch.colours[2]
+                                            rest: Theme.borderStrong
+                                        }
+                                        Text {
+                                            x: 12
+                                            y: 44
+                                            width: swatch.width - x - (swatch.chosen ? 26 : 8)
+                                            elide: Text.ElideRight
+                                            text: swatch.modelData.label
+                                            color: swatch.chosen || cardHover.hovered ? Theme.text : Theme.muted
+                                            font { family: Theme.sans; pixelSize: 12; weight: Font.DemiBold }
+                                        }
+                                        Icon {
+                                            visible: swatch.chosen
+                                            x: swatch.width - 22
+                                            y: 47
+                                            name: "check"
+                                            size: 12
+                                            color: Theme.accentHi
+                                        }
+                                    }
+                                }
+                            }
                             Repeater {
                                 model: row.modelData.kind === "list" ? row.modelData.items : []
                                 Rectangle {
@@ -649,7 +722,8 @@ Item {
                             const used = modelData.kind === "switch" ? toggle : modelData.kind === "number" ? number
                                        : modelData.kind === "text" ? (row.below ? wideBox : textBox)
                                        : modelData.kind === "menu" ? menu
-                                       : modelData.kind === "list" ? addBox : null
+                                       : modelData.kind === "list" ? addBox
+                                       : modelData.kind === "palette" ? cards.chosenCard() : null
                             if (used !== null)
                                 Qt.callLater(() => used.forceActiveFocus())  // once it is in the scene
                         }

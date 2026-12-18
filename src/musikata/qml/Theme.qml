@@ -7,25 +7,45 @@ import QtQuick
 // which Python works out (musikata.preferences.dark_of).
 QtObject {
     property bool dark: true
+    // the colour palette chosen (R6.2.3, musikata.palettes.of), bound as `dark` is: the colours that
+    // are MusiKata's own, in each theme, and its icon's three; the default's, Ember's, until then
+    property var palette: ({
+        dark: {
+            cyan: "#ffd84d", accent: "#fb8a45", pink: "#e23d4f",
+            progress: "#ffc53d", accentHi: "#ffb38a", accentSoft: "#4b2003",
+            sel: "#4b2003", primaryA: "#904101", primaryB: "#a54c04",
+            tiles: ["#ffd84d", "#fb8a45", "#e23d4f", "#d63aa6", "#8f4fd0", "#9ea32e", "#f6e0bd", "#5f86c9"]
+        },
+        light: {
+            cyan: "#c27b00", accent: "#ae5007", pink: "#e23d4f",
+            progress: "#ae6f07", accentHi: "#8b3e00", accentSoft: "#fee1d2",
+            sel: "#ffdac7", primaryA: "#904101", primaryB: "#a54c04",
+            tiles: ["#c8a409", "#cd6007", "#bb0030", "#ae0783", "#7423b6", "#797c03", "#d3a658", "#3b64ab"]
+        },
+        icon: ["#e3bc26", "#fb8a45", "#e23d4f"]
+    })
+    readonly property var look: dark ? palette.dark : palette.light
+    readonly property var tiles: look.tiles  // the Genres tiles' eight (R9.1)
+    readonly property var icon: palette.icon  // MusiKata's icon in the window, the same in both themes
     readonly property color bg: dark ? "#0e1014" : "#f7f8fa"
     readonly property color side: dark ? "#12151b" : "#eef0f4"
     readonly property color surface: dark ? "#171a21" : "#ffffff"
     readonly property color raised: dark ? "#1e222b" : "#ffffff"
     readonly property color hover: dark ? "#252a35" : "#e3e6ee"
-    readonly property color sel: dark ? "#2a2550" : "#e4ddfb"
+    readonly property color sel: look.sel
     readonly property color border: dark ? "#232731" : "#dde1e8"
     readonly property color borderStrong: dark ? "#323744" : "#c3c8d3"
     readonly property color text: dark ? "#eceef4" : "#14161c"
     readonly property color cell: dark ? "#c9cdd8" : "#2b2f3a"         // a list's cells, a shade under text
     readonly property color muted: dark ? "#99a0b2" : "#545b6b"
     readonly property color faint: dark ? "#838a9d" : "#5c6373"
-    readonly property color accent: dark ? "#a78bfa" : "#6d4fd8"
-    readonly property color accentHi: dark ? "#c4b5fd" : "#5b3cc4"
-    readonly property color accentSoft: dark ? "#2b2450" : "#e9e3fd"
-    readonly property color primaryA: dark ? "#6d28d9" : "#6d28d9"
-    readonly property color primaryB: dark ? "#7c3aed" : "#7c3aed"
-    readonly property color cyan: dark ? "#22d3ee" : "#0e7490"
-    readonly property color pink: dark ? "#f472b6" : "#be185d"
+    readonly property color accent: look.accent
+    readonly property color accentHi: look.accentHi
+    readonly property color accentSoft: look.accentSoft
+    readonly property color primaryA: look.primaryA
+    readonly property color primaryB: look.primaryB
+    readonly property color cyan: look.cyan
+    readonly property color pink: look.pink
     readonly property color ok: dark ? "#34d399" : "#047857"
     readonly property color warn: dark ? "#fbbf24" : "#b45309"
     readonly property color err: dark ? "#fb7185" : "#be123c"
@@ -35,7 +55,7 @@ QtObject {
     readonly property color alarm: "#d92d2f"
     readonly property color warnSoft: dark ? "#3a2e12" : "#fdf3dc"    // behind what is amber: R2.10.1's question
     readonly property color star: dark ? "#fbbf24" : "#d97706"
-    readonly property color progress: dark ? "#4ade80" : "#15803d"
+    readonly property color progress: look.progress
     // each computer's colour in Sync's listings (R20.12, A8.19), taken in turn, kept apart from each
     // other and from both themes' surfaces
     // each computer's colour in Sync's listings (R20.12, A8.19), musikata.sync.COLOURS' order: the
@@ -51,7 +71,7 @@ QtObject {
     readonly property color picture: "#ffffff"
     readonly property color pictureDim: "#b8ffffff"
     readonly property color pictureInk: "#111111"
-    readonly property color pictureAccent: "#c4b5fd"
+    readonly property color pictureAccent: palette.dark.accentHi
     // whether the keyboard is the input in use (musikata.lastinput, bound in Main.qml and
     // FirstRun.qml): MusiKata's own focusable items ring their focus only then (R18.2, Ring.qml)
     property bool keyboard: false

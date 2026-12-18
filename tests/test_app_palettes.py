@@ -1,0 +1,171 @@
+"""The colour palettes (src/musikata/palettes.py; R6.2.3, #218): every palette whole, its colours
+reading as R18.4 asks in both themes, its Genres tiles apart from each other, the theme starting in
+the default, and the system's icon the default's.
+
+Why: a palette is a row of forty colours nobody sees together, and a wrong one shows only to whoever
+picks it: a link too faint to read, two genres in one colour, white bars lost on a pale icon."""
+
+import itertools
+import math
+import os
+import re
+import sys
+
+import pytest
+import tree
+
+from musikata import palettes, tints, waveitem
+from musikata_core import settings
+from musikata_core.analysis import peaks
+
+sys.path.insert(0, os.path.join(tree.QML, "..", "..", "..", "scripts"))
+import app_icon  # noqa: E402
+
+THEMES = ("dark", "light")
+HEX = re.compile(r"#[0-9a-f]{6}")
+# Theme.qml's `tone: dark ? A : B`, the colours that are no palette's
+PLAIN = {
+    name: dict(zip(THEMES, pair, strict=True))
+    for name, *pair in re.findall(
+        r'color (\w+): dark \? "(#[0-9a-f]{6})" : "(#[0-9a-f]{6})"', tree.qml("Theme.qml")
+    )
+}
+EVERY = pytest.mark.parametrize("name, theme", list(itertools.product(settings.PALETTES, THEMES)))
+
+
+def rgb(colour):
+    return tuple(int(colour[i : i + 2], 16) / 255 for i in (1, 3, 5))
+
+
+def contrast(a, b):
+    """WCAG's contrast of two colours, 1 to 21."""
+    low, high = sorted(tints.luminance(rgb(c)) for c in (a, b))
+    return (high + 0.05) / (low + 0.05)
+
+
+def over(colour, ground, share):
+    """`colour` at `share` of opacity over `ground`."""
+    mixed = (c * share + g * (1 - share) for c, g in zip(rgb(colour), rgb(ground), strict=True))
+    return "#" + "".join(f"{round(v * 255):02x}" for v in mixed)
+
+
+def oklab(colour):
+    """A colour in OKLab, where a distance is about what an eye sees."""
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb(colour))
+    cone = [
+        math.cbrt(x * r + y * g + z * b)
+        for x, y, z in (
+            (0.4122214708, 0.5363325363, 0.0514459929),
+            (0.2119034982, 0.6806995451, 0.1073969566),
+            (0.0883024619, 0.2817188376, 0.6299787005),
+        )
+    ]
+    return [
+        sum(k * c for k, c in zip(row, cone, strict=True))
+        for row in (
+            (0.2104542553, 0.7936177850, -0.0040720468),
+            (1.9779984951, -2.4285922050, 0.4505937099),
+            (0.0259040371, 0.7827717662, -0.8086757660),
+        )
+    ]
+
+
+def closest(tiles, ground):
+    """How far apart the two nearest of `tiles` are, each as its tile draws it on `ground`."""
+    drawn = [oklab(over(c, ground, 0.30)) for c in tiles]
+    return min(math.dist(a, b) for a, b in itertools.combinations(drawn, 2))
+
+
+def test_each_palette_the_settings_know_is_whole_and_the_default_is_ember():
+    assert settings.PALETTE == "ember" == settings.PALETTES[0] and len(settings.PALETTES) == 12
+    assert tuple(palettes._PALETTES) == settings.PALETTES
+    for name in settings.PALETTES:
+        one = palettes.of(name)
+        assert set(one) == {*THEMES, "icon"} and len(one["icon"]) == 3
+        for theme in THEMES:
+            assert set(one[theme]) == {*palettes.TOKENS, "tiles"}
+            assert len(set(one[theme]["tiles"])) == 8, (name, theme)
+        colours = [*one["icon"], *(c for t in THEMES for v in one[t].values()
+                                   for c in ([v] if isinstance(v, str) else v))]  # fmt: skip
+        assert all(HEX.fullmatch(c) for c in colours), name
+    assert len({str(palettes.of(n)) for n in settings.PALETTES}) == 12
+    assert palettes.of("dusk") is palettes.of("ember")  # a name that is none
+
+
+@EVERY
+def test_what_is_read_in_a_palettes_colours_is_at_least_4_5_to_1(name, theme):
+    """R18.4: links on every surface and on a selection, the text of a selected row, and the
+    primary button's white."""
+    own = palettes.of(name)[theme]
+    surfaces = [PLAIN[g][theme] for g in ("bg", "side", "surface", "raised")]
+    for ground in (*surfaces, own["sel"], own["accentSoft"]):
+        assert contrast(own["accentHi"], ground) >= 4.5, ground
+    for ground, words in itertools.product(("sel", "accentSoft"), ("text", "cell", "muted")):
+        assert contrast(PLAIN[words][theme], own[ground]) >= 4.5, (ground, words)
+    assert contrast(own["accent"], PLAIN["bg"][theme]) >= 4.5  # Needs attention's "…and 4 more"
+    assert min(contrast("#ffffff", own[k]) for k in ("primaryA", "primaryB")) >= 4.5
+
+
+@EVERY
+def test_what_is_drawn_in_a_palettes_colours_is_at_least_3_to_1(name, theme):
+    """R18.4: the accent's fills and outlines on every surface, a tick on the accent, and the
+    gradient and the progress on the window. The marks R18.4 excepts, a switch's knob and the
+    equalizer's chosen band's number, are near white on the accent by choice (#218)."""
+    own, ground = palettes.of(name)[theme], PLAIN["bg"][theme]
+    for surface in ("bg", "side", "surface", "raised"):
+        assert contrast(own["accent"], PLAIN[surface][theme]) >= 3, surface
+    for drawn in ("cyan", "pink", "progress"):
+        assert contrast(own[drawn], ground) >= 3, drawn
+
+
+@EVERY
+def test_a_palettes_genre_tiles_are_told_apart_and_their_words_read(name, theme):
+    """R9.1: a tile is its colour at 30 % over the window, where the eight of the look before the
+    palettes came as near each other as 0.022 (its two greens) in the dark theme and 0.017 in the
+    light one; its name and its line, in `cell`, are over that (R18.4)."""
+    ground, tiles = PLAIN["bg"][theme], palettes.of(name)[theme]["tiles"]
+    assert closest(tiles, ground) > {"dark": 0.034, "light": 0.023}[theme]
+    for words in ("text", "cell"):
+        assert min(contrast(PLAIN[words][theme], over(c, ground, 0.30)) for c in tiles) >= 4.5
+
+
+def test_the_icons_white_bars_show_on_every_palettes_and_the_systems_is_the_defaults():
+    """The bars are as clear as on the icon's cyan before the palettes, 1.8:1; the build's icon
+    (scripts/app_icon.py, which imports nothing of MusiKata's) and the tray's are Ember's."""
+    for name in settings.PALETTES:
+        assert min(contrast("#ffffff", c) for c in palettes.of(name)["icon"]) > 1.79, name
+    assert tuple(palettes.of("ember")["icon"]) == palettes.SYSTEM_ICON
+    assert tuple(zip((0.0, 0.55, 1.0), palettes.SYSTEM_ICON, strict=True)) == app_icon.STOPS
+
+
+def test_the_theme_starts_in_the_default_palette_and_takes_its_own_colours_from_the_one_bound():
+    """Theme.qml's own copy, shown until the window binds Settings', is Ember's to the colour, and
+    none of a palette's colours is written anywhere else in it."""
+    text = tree.qml("Theme.qml")
+    start = text.index("property var palette: ({")
+    copy = text[start : text.index("})", start)]
+    ember = palettes.of("ember")
+    expected = [c for t in THEMES for v in ember[t].values()
+                for c in ([v] if isinstance(v, str) else v)]  # fmt: skip
+    assert HEX.findall(copy) == [*expected, *ember["icon"]]
+    for token in palettes.TOKENS:
+        assert f"readonly property color {token}: look.{token}\n" in text, token
+    for window in ("Main.qml", "FirstRun.qml"):
+        assert 'property: "palette"; value: win.settings.palette' in tree.qml(window)
+
+
+def test_the_pickers_cards_are_the_palettes_in_order_each_with_its_gradient():
+    cards = palettes.cards()
+    assert [c["value"] for c in cards] == list(settings.PALETTES)
+    assert [c["label"] for c in cards[:3]] == ["Ember", "Neon", "Ocean"]
+    assert cards[0]["dark"] == ["#ffd84d", "#fb8a45", "#e23d4f"]
+    assert all(c["light"] != c["dark"] for c in cards)
+    assert cards[0]["tip"] == "Yellow, orange and red" and len({c["tip"] for c in cards}) == 12
+
+
+def test_the_cards_waveform_is_a_shape_the_waveform_item_draws():
+    made = palettes.Sample()
+    heights = peaks.bars(made.peaks, 22)
+    assert made.peaks.shape == (48, 2) and heights.max() == 1.0 and heights.min() > 0.1
+    assert len(set(heights.round(2))) > 8  # a song's, not a block
+    assert waveitem.slots(73.7, 2.0, 1.3)[0] == 22  # as many as a card has room for

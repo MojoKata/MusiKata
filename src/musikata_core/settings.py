@@ -92,6 +92,13 @@ ANALYZER_BANDS = (48, 96, 128)  # R11.3.1's band counts
 ANALYZER_SPEEDS = (6.0, 3.0, 1.5)  # the gear's speeds (R11.3.1): the seconds each holds
 ANALYZER_SECONDS = (1.0, 12.0)  # the seconds a hand-edited file may give, at least and at most
 THEMES = ("system", "dark", "light")  # R6.2, R13.8: Match system the default
+# R6.2.3, R13.8: the colour palettes, in the picker's order, and the default (musikata.palettes has
+# their colours)
+PALETTES = (
+    "ember", "neon", "ocean", "cobalt", "twilight", "amethyst",
+    "aurora", "forest", "volt", "brass", "sunset", "mono",
+)  # fmt: skip
+PALETTE = "ember"
 TEXT_SIZES = (80, 200)  # R18.3, R13.8: the text size in per cent, at least and at most
 # its steps, as a browser's zoom has them (#143): the zoom keys step through them and Settings
 # offers them; a value kept between two (an older MusiKata's 120, a hand edit) is read as the
@@ -107,7 +114,8 @@ class Appearance:
     ANALYZER_BANDS, and the seconds its landscape holds (its speed), set from its gear and kept
     (R11.3.1); Cymatic's sand, one of CYMATIC_SANDS, set from its gear and kept (R11.6.3), its
     Cycle pattern, on or off (off by default), set from its gear or Settings, and the seconds each
-    figure holds while it cycles, one of CYMATIC_CYCLES, set only in Settings (R11.6.5); and its
+    figure holds while it cycles, one of CYMATIC_CYCLES, set only in Settings (R11.6.5); the
+    colour palette, one of PALETTES (R6.2.3); and its
     Lyrics switch, on or off (R17.3); and Smooth scrolling (R6.13) and Open on
     double-click (R6.12.2), each on or off, on by default. An older version's `minimize_for_mini`
     (Minimize MusiKata when the mini player opens, gone with the second window, #143) is no longer
@@ -127,6 +135,7 @@ class Appearance:
     cymatic_sand: str = "medium"
     cymatic_cycle: bool = False
     cymatic_cycle_seconds: int = 15
+    palette: str = PALETTE
 
 
 SERVICES = ("musicbrainz", "coverartarchive", "acoustid", "lrclib")  # R16.1's, each its own switch
@@ -401,7 +410,8 @@ def _appearance(value: object, problems: list[str]) -> Appearance:
             f" or {CYMATIC_CYCLES[-1]} seconds: {found!r}; {default.cymatic_cycle_seconds}"
         )
         every = default.cymatic_cycle_seconds
-    look = (lyrics, theme, tint, size, motion, smooth, double, sand, cycle, int(every))
+    palette = _choice(value, "palette", PALETTES, default.palette, problems, "appearance")
+    look = (lyrics, theme, tint, size, motion, smooth, double, sand, cycle, int(every), palette)
     return Appearance(shown, int(bands), float(seconds), *look)
 
 
@@ -885,7 +895,7 @@ def shared_values(shared: Shared) -> dict[str, dict[str, object]]:
             "tint": a.tint, "text_size": a.text_size, "reduce_motion": a.reduce_motion,
             "smooth_scrolling": a.smooth_scrolling, "open_on_double_click": a.open_on_double_click,
             "cymatic_sand": a.cymatic_sand, "cymatic_cycle": a.cymatic_cycle,
-            "cymatic_cycle_seconds": a.cymatic_cycle_seconds,
+            "cymatic_cycle_seconds": a.cymatic_cycle_seconds, "palette": a.palette,
         },
         "online": {
             "allowed": o.allowed, "services": dict(o.services), "save_mbids": o.save_mbids,

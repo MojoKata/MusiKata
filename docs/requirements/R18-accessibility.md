@@ -28,7 +28,9 @@ the first start's. At every Text size, what the pointer hovers and clicks is wha
 
 R18.4. **Contrast and colour.** Text is at least 4.5:1 against what it is drawn on, and large
 text, icons and the lines that bound controls at least 3:1 (WCAG 2.2 AA), in both themes; a test
-checks every text token against every surface it is used on (R6.2). Nothing is told by colour
+checks every text token against every surface it is used on (R6.2), in every palette (R6.2.3). Two
+marks on the accent are the exception, near white in the dark theme as a slider's thumb is: the knob
+of a switch that is on and the number on the equalizer's chosen band (#218). Nothing is told by colour
 alone: chips carry an icon and a word, path-match dots (R2.9.5) have a tooltip and are in the
 folder's accessible name, and old and new values in previews (R3.7) are struck through and
 labelled, not only red and green.

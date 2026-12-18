@@ -56,9 +56,9 @@ Rectangle {
         radius: 9
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Theme.cyan }
-            GradientStop { position: 0.55; color: Theme.accent }
-            GradientStop { position: 1; color: Theme.pink }
+            GradientStop { position: 0; color: Theme.icon[0] }
+            GradientStop { position: 0.55; color: Theme.icon[1] }
+            GradientStop { position: 1; color: Theme.icon[2] }
         }
         Repeater {
             model: [6, 12, 17, 10, 14, 7]

@@ -216,7 +216,8 @@ MINI_PASSES: tuple[tuple[None, int], ...] = ((None, 100), (None, LARGE), (None, 
 # the list's place; S12 Unpair this computer's question over Laptop's page, paired with three
 # others; X09 the request from Desktop over Albums, the library paired, its card's sync icon shown.
 # S01 is Settings (R13.1) at Tags over Albums, as its mockup draws it; S02 has no mockup: its Path
-# patterns, with the demo library's song as the layout's example. S07 is its General, whose rows
+# patterns, with the demo library's song as the layout's example. S05 is its Appearance, the
+# palettes' cards under Theme (R6.2.3). S07 is its General, whose rows
 # are in both settings files and say which (R13.9), the folder's then the two switches of R20.8
 # (Preferences.go: nothing is kept, and the rows are shown as a root that can be written shows
 # them, the demo library being mounted read-only). S04 is Settings on the first start's window
@@ -634,6 +635,7 @@ STEPS: list[tuple[str, dict[str, Any]]] = [
     ("X03-change-history", {"view": "songs", "select": [], "history": True}),
     ("S01-settings-tags", {"view": "albums", "settings": "tags"}),
     ("S02-settings-patterns", {"view": "albums", "settings": "patterns"}),
+    ("S05-settings-appearance", {"view": "albums", "settings": "appearance"}),
     ("S07-settings-general", {"view": "albums", "settings": "general"}),
     (
         "S06-settings-sync",
