@@ -157,6 +157,8 @@ class State:
     folder: replica.Shown | None = None  # the folder's side of sync, once it is in its cluster
     colors: tuple[tuple[str, str], ...] = ()  # each member's color set, by computer (A8.19)
     claimed_by: str = ""  # another sharer syncs this folder (A8.18): "Synced by Studio-PC"
+    claim_away: bool = False  # and it can't be reached to ask: Sync here, if it no longer does
+    took_from: str = ""  # the sharer whose claim was taken, as it said it syncs this no longer
     copies: tuple[tuple[str, str], ...] = ()  # each member's state (`replica.copy_state`)
     doing: str = ""  # the folder's state (`replica.folder_state`), "" until it syncs
 
@@ -643,9 +645,16 @@ class Engine:
         self._listings_file: store.ListingsFile | None = None
         self._kept_listings: tuple[Any, ...] = ()
         self._fill_plan: record.Plan | None = None
-        self._watch = claim.Watch()
+        # the shared folder's claim (A8.18): this computer's, by its id; the one another holds,
+        # what its holder said of it, since when its holder has had no connection here (None: it
+        # has one), whether that has been long enough to say; and whose it was when taken
+        self._claim_id = ""
         self._claim_at = 0.0
-        self._claimed_by = ""
+        self._claimed_by = self._took_from = ""
+        self._claim_answer: claim.Answer | None = None
+        self._claim_broken = self._claim_away = False
+        self._alone_since: float | None = None
+        self._sync_links: dict[str, net.Link] = {}  # each member's ready `sync` connection
         self._wake_r: asyncio.Event | None = None
         self._folder_timer: asyncio.Task[None] | None = None
         self.cluster, self.names = cluster or Cluster(), dict(names or {})
@@ -800,7 +809,7 @@ class Engine:
             on_event=self._event,
             pairing_for=self._pairing_for,
             may_send=self._may_send,
-            passes=replica.TYPES,
+            passes=replica.TYPES | claim.TYPES,
             **self._net_options,
         )
         self.net.records, self.net.aside = self.records, self.aside
@@ -1257,12 +1266,19 @@ class Engine:
         if isinstance(ev, session.Ready):  # a member's `sync` connection: the folder's exchanges
             newer = ev.log_format > session.LOG_FORMAT
             self._call(lambda r: r.connect(link, ev.computer.lower(), newer))
+            self._sync_links[ev.computer.lower()] = link
+            self._ask_holder(ev.computer.lower())
         elif isinstance(ev, session.LogReceived):
             self._call(lambda r: r.receive(link, ev.item, True))
         elif isinstance(ev, session.Received):
-            self._call(lambda r: r.receive(link, ev.item, False))
-        elif isinstance(ev, session.Closed) and self.replica is not None:
-            self._call(lambda r: r.closed(link))
+            if isinstance(ev.item, dict) and ev.item["type"] in claim.TYPES:
+                self._claim_said(link, ev.item)
+            else:
+                self._call(lambda r: r.receive(link, ev.item, False))
+        elif isinstance(ev, session.Closed):
+            if self.replica is not None:
+                self._call(lambda r: r.closed(link))
+            self._holder_gone(link)
         if isinstance(ev, session.PairingBegun):
             self._begun(link)
         elif isinstance(ev, session.Learned) and s is not None and s.records is not None:
@@ -1397,7 +1413,7 @@ class Engine:
             )  # fmt: skip
         with self._rlock:
             r.recover(found.batch, reader, disk.leftover, disk.away, disk.mend, disk.spelling)
-        self._claim_minute()
+        self._look_at_claim()
         self._wake_r = asyncio.Event()
         self._folder_timer = self._loop.create_task(self._tick_folder())
         self._worker = ThreadPoolExecutor(1, thread_name_prefix="sync folder")
@@ -1614,7 +1630,7 @@ class Engine:
         return tuple(out)
 
     async def _tick_folder(self) -> None:
-        """The replica's deadlines (the transfers' asks, the speed limit), the claim each minute,
+        """The replica's deadlines (the transfers' asks, the speed limit), the claim looked at and
         listings.json kept at most once a minute, the log's marks and its drop each minute."""
         while not self._closed:
             r = self.replica
@@ -1628,42 +1644,118 @@ class Engine:
             try:
                 if r is not None and d is not None and self.clock.monotonic() >= d:
                     self._pump()
+                self._say_away()
                 if self.clock.monotonic() >= self._claim_at:
-                    self._claim_minute()
+                    self._look_at_claim()
                     self._keep_listings()
                     self._drop()
             except Exception as e:
                 self._failed("in the folder's timer", e)
 
-    def _claim_minute(self) -> None:
-        """The shared folder's claim looked at (A8.18): renewed while this computer's, taken when
-        free or not renewed for 10 minutes (or Sync from this computer), else another's."""
+    def _look_at_claim(self) -> None:
+        """The shared folder's claim read and acted on (A8.18): at the folder's opening, each
+        minute, once its holder answers or its connection ends, and on Sync here. This computer's
+        own, or taken, the folder is synced here; else it is another's, and its holder is asked."""
         r, root = self.replica, self._root
         if r is None or not isinstance(root, RootFolder):
             return
-        self._claim_at = self.clock.monotonic() + claim.RENEW_EVERY
+        self._claim_at = self.clock.monotonic() + claim.LOOK_EVERY
+        if root.library() != r.library:  # a drive away: nothing read there, nor made in its place
+            return
         me = self.computer.lower()
         found = claim.read_claim(root.root)
-        members = {*self._member_names(), me}
-        self._watch, what = claim.look(self._watch, found, me, members,
-                                       now=self.clock.monotonic(), force=self._force)  # fmt: skip
-        self._force = False
-        was = r.theirs
-        if what == claim.MINE:
-            claim.renew(root.root, me, found)
-        elif what == claim.TAKE and claim.take(root.root, me, found):
+        theirs = found.claim.computer if found.claim is not None else ""
+        what = claim.look(found, me, {*self._member_names(), me}, self._claim_answer,
+                          again=self._claim_broken, force=self._force)  # fmt: skip
+        self._claim_broken = found.state == claim.BROKEN
+        asked, self._force, was = not self._force, False, r.theirs
+        if what == claim.MINE and found.claim is not None:
+            self._claim_id = found.claim.id or claim.take(root.root, me)  # its own, after a crash
+        elif what == claim.TAKE and (held := claim.take(root.root, me, self._claim_id)):
             with self._rlock:
                 if r.record is not None and r.record.computer != me:
                     r.keep_record(claim.handed(r.record, me))
                     r.keep_synced(r.record.log)
                 r.claimed = True
-            what = claim.MINE
+            what, self._claim_id = claim.MINE, held
+            if asked and theirs in self._member_names():
+                self._took_from = theirs
+                log.info("sync: %s syncs this folder no longer: taken", theirs)
         r.theirs = what != claim.MINE
-        self._claimed_by = found.claim.computer if r.theirs and found.claim is not None else ""
+        if r.theirs:
+            self._claim_id = self._took_from = ""
+            if theirs != self._claimed_by:
+                self._alone_since = None
+            self._claimed_by = theirs
+            self._ask_holder(theirs)
+        else:
+            self._claimed_by, self._claim_answer = "", None
+            self._claim_away, self._alone_since = False, None
         if was and not r.theirs:
             self._scan_wanted = r.due = True
             self._kick()
         self._changed()
+
+    def _ask_holder(self, computer: str) -> None:
+        """The holder of the folder's claim asked whether it syncs the folder under it, over its
+        connection, when `computer` is it and it hasn't answered for this claim."""
+        root = self._root
+        if not computer or computer != self._claimed_by or not isinstance(root, RootFolder):
+            return
+        found, link = claim.read_claim(root.root).claim, self._sync_links.get(computer)
+        if found is None or found.computer != computer or link is None or self.net is None:
+            return
+        if self._claim_answer is None or self._claim_answer.id != found.id:
+            self.net.send(link, [claim.ask(found.id)])
+
+    def _claim_said(self, link: net.Link, message: Mapping[str, Any]) -> None:
+        """A question of this computer's claim answered, or the holder's answer taken."""
+        assert self.net is not None
+        if message["type"] == claim.ASK:
+            own = claim.asked(message)
+            if own is None:
+                self.net.end(link, session.BROKEN)
+                return
+            self.net.send(link, [claim.said(own, self._syncs_under(own))])
+            return
+        answer = claim.answered(message)
+        if answer is None:
+            self.net.end(link, session.BROKEN)
+        elif self._claimed_by and self._sync_links.get(self._claimed_by) is link:
+            self._claim_answer, self._claim_away, self._alone_since = answer, False, None
+            self._look_at_claim()
+
+    def _syncs_under(self, own: str) -> bool:
+        """Whether this computer syncs its folder under the claim `own` now: its folder there (a
+        drive pulled out may be in the computer that asks) and its claim.json that claim."""
+        r, root = self.replica, self._root
+        if not own or own != self._claim_id or r is None or r.theirs:
+            return False
+        assert isinstance(root, RootFolder)
+        return claim.read_claim(root.root).claim == claim.Claim(self.computer.lower(), own)
+
+    def _holder_gone(self, link: net.Link) -> None:
+        """A connection ended: the claim's holder's, its answer holds no longer, and the claim is
+        looked at now (it let go of it, when its library closed)."""
+        gone = [c for c, other in self._sync_links.items() if other is link]
+        for c in gone:
+            del self._sync_links[c]
+        if self._claimed_by in gone:
+            self._claim_answer = None
+            self._look_at_claim()
+
+    def _say_away(self) -> None:
+        """The claim's holder without a connection here for AWAY_AFTER: said (R20.20); the claim
+        is left as it is."""
+        away = False
+        if self._claimed_by and self._claim_answer is None:
+            now = self.clock.monotonic()
+            if self._alone_since is None:
+                self._alone_since = now
+            away = now - self._alone_since >= claim.AWAY_AFTER
+        if away != self._claim_away:
+            self._claim_away = away
+            self._changed()
 
     def _drop(self) -> None:
         """Each minute: the log's marks kept where they changed, and the drop rule run, the merge
@@ -1700,6 +1792,10 @@ class Engine:
             self.journal.detach()
         if self._folder_timer is not None:
             self._folder_timer.cancel()
+        # the claim let go of (A8.18): a batch still running stops before its next step
+        if self._claim_id and isinstance(self._root, RootFolder):
+            claim.release(self._root.root, self.computer.lower(), self._claim_id)
+            self._claim_id = ""
         if self._worker is not None:
             self._worker.shutdown(wait=False, cancel_futures=True)
 
@@ -1752,7 +1848,7 @@ class Engine:
 
         def go() -> None:
             self._force = True
-            self._claim_minute()
+            self._look_at_claim()
 
         self._later(go)
 
@@ -2128,6 +2224,8 @@ class Engine:
             folder_shown,
             self._color_of(),
             self._claimed_by,
+            self._claim_away,
+            self._took_from,
             *states_of(folder_shown, snapshot, self._claimed_by, self.config.paused),
         )
         with self._lock:

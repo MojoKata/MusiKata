@@ -1,32 +1,38 @@
 """A shared folder's claim (A8.18, R20.20): which of the computers sharing a music folder syncs it,
 and the saves the others make there, which the claimer logs as theirs. The claim's logic is plain
-(`look`, over what `claim.json` holds, this computer's own monotonic clock and what it saw last);
+(`look`, over what `claim.json` holds and what its holder answered);
 `.musikata/sync/claim.json` and `.musikata/sync/shared/<computer id>.json` are read and written by
 the thin edge below, through `store`.
 
     found = read_claim(root)                       # Found: the claim, or why there is none
-    watch, what = look(watch, found, me, members, now=monotonic())
-    if what == MINE: renew(root, me, found)        # each minute: its counter raised
-    if what == TAKE: take(root, me, found)         # written and read back: held or not
+    what = look(found, me, members, answer)        # MINE, THEIRS or TAKE
+    if what == TAKE: held = take(root, me)         # written and read back: its id, or ""
+    ask(found.claim.id) -> the holder's connection # THEIRS, not answered yet: is it synced there?
+    answered(message)                              # its Answer, for the next look
     holds(root, me)                                # apply's `claimed`, before each batch and step
+    release(root, me, held)                        # the library closed: the claim removed
 
     saves = save(root, me, kind, time, description, changes)     # a sharer's save, once it ends
     entries, record = log_saves(log, record, computer, read_saves(root, computer))
     drop_logged(root, me, record)                  # the sharer: those the record says are logged
 
-**The claim** is `claim.json`: the claiming computer's id and a counter it raises each minute
-(`renew`). A sharer reads it each minute (`look`) and remembers what it saw and since when by its
-own monotonic clock (`Watch`); the counter still for TAKE_AFTER (10 minutes) there, the sharer may
-take it. No time is written, so no two computers' clocks are ever compared, and the claimer's may
-be anything. **Sync from this computer** takes it at once (`force`). A claim that is missing (the
-folder never synced) or names a computer outside the cluster is taken at once; one empty or broken
-is a claim that doesn't move (taken after TAKE_AFTER: a tool half-way through writing it gets the
-time to finish). Taking is writing the file whole (`os.replace`) and reading it back (`take`); the
-claimer reads it before each batch and each step (`holds`, apply's `claimed`), and one that finds
-another's id stops before it writes. Two taking at once end with whichever wrote last: each reads
-the other's id back, or its own. The record, the log identity and the folder's sync files are the
-folder's, so the taker carries on the log (`handed`: the record now this computer's, A8.12's
-checks passing it as synced here).
+**The claim** is `claim.json`: the claiming computer's id and the claim's own, a new one each time
+it is taken. It is written as the library opens and removed as it closes, and not touched between
+(a folder a cloud service carries would send it again each time). So a claim found may be left from
+a crash, a power cut, or a drive pulled out, and its holder is asked: `ask` goes to it on its sync
+connection and it answers whether it syncs the folder under that claim now. The claim's id is what
+tells this folder from another copy of the library the holder may have opened since. **Yes**: its
+(THEIRS). **No**: taken (TAKE). **No answer** (it can't be reached): left as it is, however long
+(THEIRS), no clock ever taking it; **Sync here** takes it at once (`force`). A claim this computer
+wrote itself, before a crash, is its still, under the same id. One missing (the folder never synced,
+or let go of) or naming a computer outside the cluster, which can't be asked, is taken at once; one
+empty or broken names nobody to ask, and is taken once a second look finds it so still (a tool
+half-way through writing it gets the time to finish). Taking is writing the file whole
+(`os.replace`) and reading it back (`take`); the claimer reads it before each batch and each step
+(`holds`, apply's `claimed`), and one that finds another's id stops before it writes. Two taking at
+once end with whichever wrote last: each reads the other's id back, or its own. The record, the log
+identity and the folder's sync files are the folder's, so the taker carries on the log (`handed`:
+the record now this computer's, A8.12's checks passing it as synced here).
 
 **The other sharer** syncs nothing itself. It writes each save, once it ends, as an entry of its
 own file, `shared/<computer id>.json` (`save`): A8.10's `kind`, `time`, `description` and
@@ -42,8 +48,10 @@ save not of its shape, or of a kind only the cluster's own entries carry, is pas
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import uuid
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -52,15 +60,17 @@ from musikata_core.sync import log as logs
 from musikata_core.sync import record as records
 from musikata_core.sync import store
 
+log = logging.getLogger(__name__)
+
 FORMAT = 1  # claim.json's and each sharer's file's
 CLAIM_FILE = "claim.json"
 SHARED_DIR = "shared"
-TAKE_AFTER = 600.0  # seconds on the taker's monotonic clock: a claim not renewed, taken
-RENEW_EVERY = 60.0  # seconds: the claimer raises its counter, a sharer reads the claim
+LOOK_EVERY = 60.0  # seconds: the claim read again, by its holder and by a sharer
+AWAY_AFTER = 30.0  # seconds without its holder's connection before it is said to be away
 COUNTER_MAX = 2**53 - 1  # as JSON's numbers hold whole numbers exactly
 
 # what a look says
-MINE = "mine"  # this computer holds it: renew it, sync
+MINE = "mine"  # this computer holds it: sync
 THEIRS = "theirs"  # another holds it: sync nothing, write saves to its own file
 TAKE = "take"  # take it now
 
@@ -73,13 +83,14 @@ _ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 
 @dataclass(frozen=True)
 class Claim:
-    """What `claim.json` holds: the claiming computer and its counter."""
+    """What `claim.json` holds: the claiming computer and the claim's own id ("": none, in a file
+    an early build wrote)."""
 
     computer: str
-    counter: int
+    id: str
 
     def to_file(self) -> dict[str, Any]:
-        return {"format": FORMAT, "computer": self.computer, "counter": self.counter}
+        return {"format": FORMAT, "computer": self.computer, "id": self.id}
 
 
 @dataclass(frozen=True)
@@ -94,45 +105,70 @@ def claim_of(data: Mapping[str, Any] | None) -> Claim | None:
     """A claim from `claim.json`'s object; None when it isn't of a claim's shape."""
     if data is None:
         return None
-    computer, counter = data.get("computer"), data.get("counter")
+    computer, own = data.get("computer"), data.get("id", "")
     if not isinstance(computer, str) or not _ID.fullmatch(computer):
         return None
-    if not isinstance(counter, int) or isinstance(counter, bool) or not 0 <= counter <= COUNTER_MAX:
+    if not isinstance(own, str) or (own and not _ID.fullmatch(own)):
         return None
-    return Claim(computer, counter)
+    return Claim(computer, own)
 
 
 @dataclass(frozen=True)
-class Watch:
-    """What a sharer saw of the claim (its computer and counter; None: none, or broken), and when
-    it first saw it so, on its own monotonic clock (None before its first look)."""
+class Answer:
+    """What a claim's holder said of it: the claim's id, and whether it syncs the folder under it
+    now."""
 
-    seen: tuple[str, int] | None = None
-    since: float | None = None
+    id: str
+    syncing: bool
 
 
 def look(
-    watch: Watch, found: Found, me: str, members: Collection[str], *, now: float,
-    force: bool = False,
-) -> tuple[Watch, str]:  # fmt: skip
+    found: Found, me: str, members: Collection[str], answer: Answer | None = None, *,
+    again: bool = False, force: bool = False,
+) -> str:  # fmt: skip
     """What this computer (`me`, of the cluster's `members`) does with the claim it just read
-    (`found`), at `now` on its own monotonic clock: MINE, THEIRS or TAKE (the module's "The
-    claim"); `force`, Sync from this computer: TAKE. The watch kept for the next look."""
+    (`found`): MINE, THEIRS or TAKE (the module's "The claim"). `answer`, its holder's latest, of
+    this claim or an earlier one; `again`, the look before found it broken too; `force`, Sync
+    here."""
     claim = found.claim
     if claim is not None and claim.computer == me:
-        return Watch(), MINE
-    if force or found.state == MISSING or (claim is not None and claim.computer not in members):
-        return Watch(), TAKE
-    seen = (claim.computer, claim.counter) if claim is not None else None
-    if watch.since is None or watch.seen != seen:
-        return Watch(seen, now), THEIRS
-    return watch, TAKE if now - watch.since >= TAKE_AFTER else THEIRS
+        return MINE
+    if force or found.state == MISSING:
+        return TAKE
+    if claim is None:
+        return TAKE if again else THEIRS
+    if claim.computer not in members:
+        return TAKE
+    said_no = answer is not None and answer.id == claim.id and not answer.syncing
+    return TAKE if said_no else THEIRS
 
 
-def next_claim(me: str, found: Found) -> Claim:
-    """What renewing or taking writes: this computer's id, the counter past the one read."""
-    counter = found.claim.counter if found.claim is not None else 0
-    return Claim(me, counter + 1 if counter < COUNTER_MAX else 0)
+# ---------- the question and its answer, on the holder's `sync` connection
+
+ASK, SAID = "claim", "claim_held"
+TYPES = frozenset({ASK, SAID})  # what a session passes up to the engine for the claim
+
+
+def ask(claim_id: str) -> dict[str, Any]:
+    """The question to a claim's holder: does it sync the folder under this claim now?"""
+    return {"type": ASK, "id": claim_id}
+
+
+def said(claim_id: str, syncing: bool) -> dict[str, Any]:
+    """The holder's answer."""
+    return {"type": SAID, "id": claim_id, "syncing": syncing}
+
+
+def asked(message: Mapping[str, Any]) -> str | None:
+    """The claim a question is of; None when it isn't of its shape."""
+    own = message.get("id")
+    return own if isinstance(own, str) and (not own or _ID.fullmatch(own)) else None
+
+
+def answered(message: Mapping[str, Any]) -> Answer | None:
+    """The holder's answer as read; None when it isn't of its shape."""
+    own, syncing = asked(message), message.get("syncing")
+    return Answer(own, syncing) if own is not None and isinstance(syncing, bool) else None
 
 
 # ---------- the edge: claim.json
@@ -152,17 +188,28 @@ def read_claim(root: str) -> Found:
     return Found(claim) if claim is not None else Found(None, BROKEN)
 
 
-def renew(root: str, me: str, found: Found) -> bool:
-    """The claim's counter raised (each minute, by its holder); False when it couldn't be."""
-    return store.write_json(claim_path(root), next_claim(me, found).to_file(), FORMAT)
+def take(root: str, me: str, claim_id: str = "") -> str:
+    """The claim written as this computer's, under `claim_id` (none: a new one), and read back:
+    its id when this computer holds it, "" when it couldn't be written or another wrote last."""
+    wanted = Claim(me, claim_id or str(uuid.uuid4()))
+    if not store.write_json(claim_path(root), wanted.to_file(), FORMAT):
+        return ""
+    return wanted.id if read_claim(root).claim == wanted else ""
 
 
-def take(root: str, me: str, found: Found) -> bool:
-    """The claim written as this computer's and read back: whether this computer holds it (two
-    taking at once: the last write holds it)."""
-    if not store.write_json(claim_path(root), next_claim(me, found).to_file(), FORMAT):
+def release(root: str, me: str, claim_id: str) -> bool:
+    """The claim this computer holds as `claim_id` removed, the library closing; another's, taken
+    since, is left. Whether it is gone, or another's."""
+    if read_claim(root).claim != Claim(me, claim_id):
+        return True
+    try:
+        os.remove(claim_path(root))
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        log.warning("the folder's claim couldn't be removed: %s", e)
         return False
-    return holds(root, me)
+    return True
 
 
 def holds(root: str, me: str) -> bool:
